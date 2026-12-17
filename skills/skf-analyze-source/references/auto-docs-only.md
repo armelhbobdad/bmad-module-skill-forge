@@ -3,6 +3,7 @@ nextStepFile: 'health-check.md'
 outputFile: '{forge_data_folder}/analyze-source-report-{project_name}.md'
 writeSkillBriefHelper: '{project-root}/_bmad/skf/scripts/skf-write-skill-brief.py'
 skillInventoryHelper: '{project-root}/_bmad/skf/scripts/skf-skill-inventory.py'
+composeDescriptionHelper: '{project-root}/_bmad/skf/scripts/skf-compose-description.py'
 ---
 
 # Step 1a §0a: Docs-Only Short-Circuit
@@ -73,6 +74,14 @@ confirmed_units:
 
 `{writeSkillBriefHelper}` is SKF's `skf-write-skill-brief.py` helper under the module root. If it is missing, HARD HALT (exit code 3, `halt_reason: "resolution-failure"`, phase `auto-docs-only:4`): "`skf-write-skill-brief.py` is missing. Ask the bmad skill to run `bmad setup skf` from the project root."
 
+The brief's description is the one `{composeDescriptionHelper}` (SKF's `skf-compose-description.py` helper under the module root) composes for a target with no local folder:
+
+```bash
+uv run {composeDescriptionHelper} compose --skill-name "{skill_name}" --target "{url}"
+```
+
+Bind `{description}` ← the `description` it prints, used as written: `The {skill_name} skill, from {url}. Use when working with code or content from {url}.` When the helper is missing, write that sentence yourself.
+
 Write the flat context below as `{run_dir}/brief-{skill_name}.json`, a file and never an echo'd string:
 
 ```json
@@ -83,7 +92,7 @@ Write the flat context below as `{run_dir}/brief-{skill_name}.json`, a file and 
   "source_type":      "docs-only",
   "source_repo":      "{url}",
   "language":         "documentation",
-  "description":      "Skill created from documentation at {url}",
+  "description":      "{description}",
   "forge_tier":       "{forge_tier}",
   "created":          "{current_date}",
   "created_by":       "{author_name}",

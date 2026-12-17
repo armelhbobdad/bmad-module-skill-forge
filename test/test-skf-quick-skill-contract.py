@@ -3571,6 +3571,37 @@ def _description_rule() -> str:
     return rule
 
 
+def test_compile_checks_the_description_without_counting_by_eye(tmp_path):
+    """N14: Quick Skill bans angle brackets in the description, as Create Skill does, and checks it with the
+    shared helper, which counts UTF-16 units as SKF Skill Check does; a description with no problem is used as it
+    is, so a good one comes out byte-identical."""
+    text = _read(COMPILE)
+    assert "composeDescriptionHelper: '{project-root}/_bmad/skf/scripts/skf-compose-description.py'\n" in text
+    rule = _flat(_description_rule())
+    assert rule.endswith("It holds no angle bracket: the Claude platform refuses a description with an XML tag, so "
+                         "write `{name}` for `<name>` and `` `Array{T}` `` for `` `Array<T>` ``, as Create Skill "
+                         "does."), rule
+    check = _section(text, "**Check the description**", "### 3. ")
+    [command] = [line.strip() for line in check.splitlines() if line.strip().startswith("uv run ")]
+    assert command == 'uv run {composeDescriptionHelper} check --json-file "{run_dir}/description.json"'
+    assert "A description with no problem is used as it is." in _flat(check)
+    assert "`angle-brackets` takes `sanitized` (the one change made to an override's words" in _flat(check)
+    [edit] = [_flat(line) for line in text.splitlines() if line.startswith("- **IF E**")]
+    assert "Run §2's check on the reply" in edit
+    argv = [sys.executable, str(SCRIPTS / "skf-compose-description.py"), "check", "--json-file",
+            str(tmp_path / "description.json")]
+    example = "Fast JSON parser for Node.js. Use when parsing JSON with fastjson in a Node.js project."
+    for description, codes, sanitized in (
+        (example, [], example),
+        ("Typed `Array<T>` helpers. Use when typing arrays in a TypeScript project.", ["angle-brackets"],
+         "Typed `Array{T}` helpers. Use when typing arrays in a TypeScript project."),
+        ("Use when " + "\U0001F600" * 508, ["over-limit"], "Use when " + "\U0001F600" * 508),
+    ):
+        (tmp_path / "description.json").write_text(json.dumps({"description": description}), encoding="utf-8")
+        out = json.loads(subprocess.run(argv, capture_output=True, timeout=60, check=True).stdout)
+        assert ([p["code"] for p in out["problems"]], out["sanitized"]) == (codes, sanitized)
+
+
 def test_compile_asks_for_a_use_when_clause_and_50_characters():
     """Quick Skill's description carries a literal `Use when` and 50 characters, the two description rules SKF
     Skill Check scores, so a campaign's Tier B gate reads a full description score. A `--description` or [E] text

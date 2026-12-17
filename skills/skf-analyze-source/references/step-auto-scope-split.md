@@ -66,7 +66,7 @@ This is the one statement of what each boundary's brief holds; §8 writes these 
 - **Name:** the one §4a gave it, suffix included.
 - **Scope:** `scope.type` ← its §4a `{scope_type}`, `scope.include` and `scope.exclude` from §5a, and `scope.notes` ← `Decomposed from {project_name} ({N} skills): boundary {i}/{N}, {boundary role}.`, where `{boundary role}` says in a few words what the boundary is for (for example `core library` or `CLI`).
 - **Language:** the one §5a detected.
-- **Description:** one to three sentences naming the parent project and the boundary's role (for example "Core library package of the my-monorepo project, providing..."), worded toward `intent_hint` when it is not empty.
+- **Description:** one to three sentences naming the parent project and the boundary's role and holding a literal `Use when` clause (for example "Core library package of the my-monorepo project, providing... Use when building ..."), worded toward `intent_hint` when it is not empty. §8 checks it as it checks a single scope's.
 
 ### 7. The Decomposition Report
 

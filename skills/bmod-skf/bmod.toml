@@ -100,6 +100,7 @@ scripts = [
   "scripts/skf-clear-staged.py",
   "scripts/skf-comention-pairs.py",
   "scripts/skf-compare-file-hashes.py",
+  "scripts/skf-compose-description.py",
   "scripts/skf-count-imports.py",
   "scripts/skf-count-tokens.py",
   "scripts/skf-derive-assembly-shape.py",

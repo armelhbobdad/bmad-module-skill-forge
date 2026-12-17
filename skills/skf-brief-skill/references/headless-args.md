@@ -3,6 +3,7 @@ nextStepFile: 'analyze-target.md'
 ratifyFile: 'references/gather-intent-ratify.md'
 validateBriefInputsHelper: '{project-root}/_bmad/skf/scripts/skf-validate-brief-inputs.py'
 checkUrlsHelper: '{project-root}/_bmad/skf/scripts/skf-check-urls.py'
+composeDescriptionHelper: '{project-root}/_bmad/skf/scripts/skf-compose-description.py'
 ---
 
 # Step 1 (Headless): Input Gate
@@ -88,10 +89,16 @@ From `normalized`, before step 2 runs:
 - **Version:** a `target_version` sets `version` too; without one, step 2 detects the version.
 - **Doc URLs:** check every `doc_urls` entry with the one call below. A URL that is `ok` passes silently. Keep any other, log `"warn: could not reach {url} ({status or error})"`, with `{status or error}` from its entry, and write it to `{run_dir}/warning.txt` with a file write, never `echo`, then run `uv run {emitEnvelopeHelper} record --run-dir "{run_dir}" --warning "$(cat "{run_dir}/warning.txt")"`: the failure shows now instead of in skf-create-skill. Record the failures one at a time, each record before the next write, since they share that file.
 - **Name collision:** when `{forge_data_folder}/{skill_name}/skill-brief.yaml` exists, log `"warn: skill name '{skill_name}' collides with existing brief at {path}"`, write it to `{run_dir}/warning.txt` with a file write, never `echo`, then run `uv run {emitEnvelopeHelper} record --run-dir "{run_dir}" --warning "$(cat "{run_dir}/warning.txt")"`, and proceed: step 5 §2b halts with `overwrite-cancelled` unless `force` was supplied.
-- **Description:** compose 1-3 sentences that say what the skill is and contain a literal `Use when` clause, in the spirit of `{descriptionVoiceExamplesPath}` (load it), from the first seed available:
+- **Description:** compose 1-3 sentences that say what the skill is and contain a literal `Use when` clause, in the spirit of `{descriptionVoiceExamplesPath}` (load it), from the first seed available, then check it (**Check the description** below):
   1. `intent`.
   2. The repository's own description, when `target_repo` is a GitHub URL: `gh api repos/{owner}/{repo} --jq .description` (5-second timeout). When it is not empty, log `"info: description seeded from GitHub repo description"`.
-  3. None (a local path, an empty description, a failed call): write `"The {skill_name} skill, from {target_repo}. Use when working with code or content from {target_repo}."`, log `"warn: description synthesized without intent or repo description: narrow registry text."` and record it: `uv run {emitEnvelopeHelper} record --run-dir "{run_dir}" --warning "warn: description synthesized without intent or repo description: narrow registry text."`.
+  3. None (a local path, an empty description, a failed call): the description is the one `{composeDescriptionHelper}` (SKF's `skf-compose-description.py` helper under the module root) prints, used as written. Pass `--root` only when `target_repo` is a local path:
+
+     ```bash
+     uv run {composeDescriptionHelper} compose --skill-name "{skill_name}" --target "{target_repo}" --root "{target_repo}"
+     ```
+
+     It seeds from the description the target's root manifest gives its package (package.json, pyproject.toml, Cargo.toml and the other manifests SKF reads a version from), then from the README tagline (the first sentence after its title), and adds `Use when working with {skill_name}.`; with neither, or for a URL, its `description` is `"The {skill_name} skill, from {target_repo}. Use when working with code or content from {target_repo}."`. When its `seed` is `manifest` or `readme`, log `"info: description seeded from {seed_source}"`. When it is `fallback`, or the helper is missing (write that sentence yourself then), log `"warn: description synthesized without intent or repo description: narrow registry text."` and record it: `uv run {emitEnvelopeHelper} record --run-dir "{run_dir}" --warning "warn: description synthesized without intent or repo description: narrow registry text."`.
 
 Use `{checkUrlsHelper}` (SKF's `skf-check-urls.py` helper under the module root) and pass the `doc_urls` URLs one per line, without their labels:
 
@@ -102,6 +109,17 @@ SKF_URLS
 ```
 
 It prints `[{url, ok, status, error}]` in input order: each URL is asked with HEAD, redirects followed, and again with GET when the server answers 403, 405 or 501. When `{checkUrlsHelper}` is missing, run `curl -sIL --max-time 5 "{url}"` for each URL instead and take a 2xx or 3xx on its last status line as `ok`.
+
+**Check the description**, whichever seed gave it, with `{composeDescriptionHelper}`, which counts its length in UTF-16 units as SKF Skill Check does. Stage it as JSON in a file, so no quote, backtick or `$` in it passes through the shell:
+
+```bash
+cat > "{run_dir}/description.json" <<'SKF_JSON'
+{"description": "<the description>"}
+SKF_JSON
+uv run {composeDescriptionHelper} check --json-file "{run_dir}/description.json"
+```
+
+A description that passes the first check is kept as it is. When `ok` is false, correct the description once as each `problems[]` message says, stage it and check it again. When a problem is left, keep the description, log `"warn: description check: <the problem codes>"`, write it to `{run_dir}/warning.txt` with a file write, never `echo`, then run `uv run {emitEnvelopeHelper} record --run-dir "{run_dir}" --warning "$(cat "{run_dir}/warning.txt")"`. When the helper is missing, skip the check.
 
 ### 6. Continue
 

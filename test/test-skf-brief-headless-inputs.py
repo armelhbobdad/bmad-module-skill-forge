@@ -211,10 +211,59 @@ def test_the_input_gate_merges_and_validates_before_it_derives():
     assert derive.startswith("### 5. Derive the Brief Fields\n\nFrom `normalized`")
     assert "`{descriptionVoiceExamplesPath}`" in derive and "literal `Use when` clause" in derive
     # the fallback with no seed keeps that rule too: "Use the ... skill to work with ..." had no `Use when`
-    [fallback] = re.findall(r'3\. None \([^)]*\): write `"([^`]*)"`', derive)
+    [fallback] = re.findall(r'with neither, or for a URL, its `description` is `"([^`]*)"`', derive)
     assert "Use when" in fallback and fallback.count(". ") == 1, fallback
     # GitHub owners match case-insensitively while the API keeps the case.
     assert "both lower-cased" in _section(text, "### 4. Source Authority")
+
+
+def _derive_command(needle: str) -> str:
+    derive = _section(_read(HEADLESS_ARGS), "### 5. Derive the Brief Fields")
+    lines = [line.strip() for line in derive.splitlines() if needle in line and "```" not in line]
+    assert len(lines) == 1, (needle, lines)
+    return lines[0]
+
+
+def _run_documented(command: str, values: dict) -> subprocess.CompletedProcess:
+    words = [re.sub(r"@@([\w-]+)@@", lambda m: values[m.group(1)], word)
+             for word in shlex.split(re.sub(r"\{([\w-]+)\}", r"@@\1@@", command))]
+    assert words[:2] == ["uv", "run"], words
+    return subprocess.run([sys.executable, *words[2:]], capture_output=True, timeout=60)
+
+
+def test_a_local_target_without_intent_is_seeded_from_its_manifest_then_checked(tmp_path):
+    """N14 (hc-queue seed-local-path, w3-accept item 7): seed 3 runs the compose helper, which reads the local
+    target's manifest description, then its README tagline, before the old fallback, and every description is
+    checked by the helper, which counts UTF-16 units; seeds 1 and 2 are composed as before."""
+    text = _read(HEADLESS_ARGS)
+    assert "composeDescriptionHelper: '{project-root}/_bmad/skf/scripts/skf-compose-description.py'" in \
+        _frontmatter(HEADLESS_ARGS)
+    derive = _section(text, "### 5. Derive the Brief Fields")
+    assert "  1. `intent`.\n  2. The repository's own description, when `target_repo` is a GitHub URL" in derive
+    compose = _derive_command("uv run {composeDescriptionHelper} compose")
+    helper = str(SCRIPTS / "skf-compose-description.py")
+    target = tmp_path / "libs" / "tinylib"
+    target.mkdir(parents=True)
+    (target / "pyproject.toml").write_text(
+        '[project]\nname = "tinylib"\ndescription = "Parses durations like 1h30m into seconds"\n', encoding="utf-8")
+    values = {"composeDescriptionHelper": helper, "skill_name": "tinylib", "target_repo": str(target)}
+    out = json.loads(_run_documented(compose, values).stdout)
+    assert (out["seed"], out["description"]) == (
+        "manifest", "Parses durations like 1h30m into seconds. Use when working with tinylib.")
+    (target / "pyproject.toml").unlink()
+    out = json.loads(_run_documented(compose, values).stdout)
+    assert out["seed"] == "fallback"
+    [fallback] = re.findall(r'with neither, or for a URL, its `description` is `"([^`]*)"`', derive)
+    assert out["description"] == fallback.replace("{skill_name}", "tinylib").replace("{target_repo}", str(target))
+    # the check reads the staged file the prose writes, so a quote or `$` never passes through the shell
+    check = _derive_command("uv run {composeDescriptionHelper} check")
+    run_dir = tmp_path / "run"
+    run_dir.mkdir()
+    good = 'Parses "1h30m" durations. Use when converting $DURATION strings to seconds in Python.'
+    (run_dir / "description.json").write_text(json.dumps({"description": good}), encoding="utf-8")
+    verdict = json.loads(_run_documented(check, {"composeDescriptionHelper": helper, "run_dir": str(run_dir)}).stdout)
+    assert (verdict["ok"], verdict["sanitized"]) == (True, good)
+    assert "A description that passes the first check is kept as it is." in derive
 
 
 def test_every_warning_the_input_gate_logs_reaches_the_envelope():
