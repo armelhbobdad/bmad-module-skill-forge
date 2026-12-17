@@ -76,6 +76,7 @@ Every file in the per-skill output carries a specific job. Here's the lookup tab
 | What signatures, types, and examples did the extractor actually capture? | `forge-data/{name}/{version}/evidence-report.md` |
 | How was the skill scored? Show me the math. | `forge-data/{name}/{version}/test-report-{name}-{run_id}.md` (one report per run, named with the run ID; the newest one counts. Test Skill gives a report this name only once its checks pass, so a run that halts leaves just its hidden in-progress file, `.skf-test-report-{name}-{run_id}.md`, and the last finished report still counts. Reports from SKF 2.x and earlier are named `test-report-{name}.md`) |
 | How was the skill scoped, and what was deliberately left out? | `forge-data/{name}/skill-brief.yaml` |
+| Does the package contradict itself, cite unpinned docs or state old changelog behavior as current? | the test report's Claim Checks (advisory) section (see [Claim checks](#claim-checks-advisory)) |
 
 Everything a reader needs to reconstruct the compilation is in the two sibling directories: `skills/` ships to consumers, `forge-data/` is the audit trail.
 
@@ -249,6 +250,37 @@ The test report includes a score breakdown table showing each category's raw sco
 | **Total** | | **100%** | **90.45%** |
 
 The report also records `analysisConfidence`, how Test Skill read the source (`full`, `provenance-map`, `metadata-only`, `remote-only` or `docs-only`), and includes a degradation notice when source access was limited. It records the health of the tools the run used apart from that, as `toolingStatus`: `ok`, or `frontmatter-validator-timeout`.
+
+---
+
+## Claim checks (advisory)
+
+After its other checks, Test Skill runs three claim checks on the package itself. They are scripts: no model runs and nothing is fetched, and the step reads only their counts, so they cost a run almost no tokens. Each looks for one shape of wrong claim that the package can settle on its own:
+
+- **Package disagrees with itself.** A count the package states in prose that its own files contradict:
+  - a `SKILL.md` tier line whose `N T1`, `T1 (N entries)`, `N T1-low`, `N T3` or `N items, all T1` disagrees with `metadata.json`'s `confidence_distribution`, or whose first total no count in `metadata.json` records;
+  - `N T2 annotations` when the package carries fewer `[QMD:...]` citations than N (each T2 annotation carries one);
+  - `N <things>:` above a list or table that holds another number of items;
+  - a count the package corrects elsewhere ("58 globs, not 60") that it still states the old way, on a line that shares a code span with the correction.
+
+  A number after a word such as step, section, rule, HTTP, port, Node or version is not read as a count.
+- **Doc provenance not pinned.** A cited documentation URL that cannot be read again at the version the skill pins:
+  - a `doc_sources` entry or an `[EXT:...]` citation that reads a repository at `main`, `master`, `trunk`, `develop`, `HEAD` or any `refs/heads/` branch on GitHub;
+  - an `[EXT:...]` citation of a docs page whose URL names no version and that no `doc_sources` entry records with a content hash and a fetch date.
+
+  A URL at a tag or a commit is pinned. So is a URL with a version in its path (`/1.4.2/`, `/v1/`, `/3/`, `/1.x/`), a package CDN URL at an exact version (`pkg@1.4.2`) and a web archive snapshot. A docs-only skill pins each page it fetched by recording the page's hash and fetch date in `doc_sources`, so such a page is pinned at any URL, a repository branch included. A skill built from source does not get that exemption for a branch: its docs can be read at the tag or commit it pins.
+- **History stated as present.** A sentence that cites a changelog or release notes, names a version older than the pin and states that version's behavior as current, while the package's own note for a later version, up to the pin, says the behavior changed. For example, a tessl-cli skill pinned to 0.129.0 that says "Since 0.99.0 every `--json` command routes errors to stderr" while its own 0.129.0 note says failures now print a JSON document on stdout.
+
+Precision comes first, so each rule is narrow:
+- A count about the upstream tool is never checked, since the package cannot settle it.
+- A dated history entry, a `T2-past` note, a past-tense sentence and a sentence that itself states a change ("instead of", "no longer") are history already.
+- An old note that no later note of the package contradicts is left alone: whether it still holds is a judgment.
+- The provenance and history checks do not run on a stack skill, whose composed skills pin their own versions.
+- The history check needs a version it can compare, such as 1.4.2, 1.10 or 2.0.0-beta.1. The report says when a check did not run, and why.
+
+The checks are advice. Each finding is a row of the report's **Claim Checks (advisory)** section, after the Gap Report, with its file and line, its shape and the reason. Each of the first 20 findings is also a `claim-check` warning in the `SKF_TEST_RESULT_JSON` line and the result files, then one warning counts the rest. No finding changes the score, the verdict, the hard gate or the exit code. None is a gap, so Update Skill's `--from-test-report` does not act on them. If the checks cannot run, the section says why and the run goes on.
+
+Skill Forge 14.2 adds judged checks: read-only judges that read each cited excerpt at the pinned version, sampled by risk and capped at a quarter of Test Skill's token cost. They stay advisory through 14.x.
 
 ---
 

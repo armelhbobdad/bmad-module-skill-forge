@@ -1,0 +1,5 @@
+type: added
+scope: skf-test-skill
+summary: |
+  Test Skill now runs advisory claim checks on the skill package after its other checks, with no model and no fetch. They look for three kinds of wrong claim the package can settle by itself: a count it states that its own `metadata.json`, `[QMD:...]` citations or lists contradict, a cited documentation URL on a moving branch (`main`, `master`, `trunk`, `HEAD`), unless a docs-only skill records the page's hash and fetch date in `doc_sources`, or an unversioned docs page that `doc_sources` does not record that way, and an older changelog fact stated as current behavior that the package's own later note says changed. Each finding is listed with its file, line and reason in a new `Claim Checks (advisory)` section at the end of the test report. The first 20 findings also become `claim-check` warnings in the `SKF_TEST_RESULT_JSON` line and the result files, then one warning counts the rest. They are advice only: no score, verdict, hard gate, gap or exit code moves, and Update Skill's `--from-test-report` does not act on them. `check-metadata-coherence.py` gains `--skill-dir` for the first kind.
+prs: [1379]

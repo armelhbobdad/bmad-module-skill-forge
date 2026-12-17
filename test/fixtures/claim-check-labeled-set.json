@@ -1,0 +1,846 @@
+{
+  "description": "Claim Check labeled set, slice 1: short package excerpts from SKF's 13.0.0 dogfood sweeps and 14.0.2 re-baseline claim ledgers, each with the ledger's label and what the deterministic detectors are expected to report. Each row is a minimal package: metadata.json fields, the excerpt lines in the file they came from, and a count of synthesized [QMD:] citations where the T2 annotation rule needs one. Line numbers differ from the source packages.",
+  "rows": [
+    {
+      "id": "cocoindex-13.0.0-row-6",
+      "ledger": "cocoindex-code-cli 0.2.44, 13.0.0 dogfood sweep, refuted row 6",
+      "label": {
+        "verdict": "refuted",
+        "shape": "self-disagreement"
+      },
+      "note": "The table row kept its hand count after the package's own correction block gave 58.",
+      "package": {
+        "metadata": {
+          "name": "cocoindex-code-cli",
+          "version": "0.2.44",
+          "source_ref": "v0.2.44",
+          "confidence_distribution": {
+            "t1": 150,
+            "t1_low": 0,
+            "t2": 0,
+            "t3": 0
+          }
+        },
+        "files": {
+          "SKILL.md": [
+            "---",
+            "name: cocoindex-code-cli",
+            "description: Drives the ccc command line.",
+            "---",
+            "",
+            "# ccc",
+            "",
+            "See references/pattern-settings.md."
+          ],
+          "references/pattern-settings.md": [
+            "| Key | Default | Rule |",
+            "|-----|---------|------|",
+            "| `include_patterns` | 60 globs, `**/*.py` to `**/*.f03` (code, Markdown, text, JSON, YAML, TOML, HTML, CSS and more) | a key that is present replaces the whole default list [SRC:src/cocoindex_code/settings.py:L19] [SRC:src/cocoindex_code/settings.py:L639] |",
+            "",
+            "- **Default `include_patterns`:** 58 globs, not 60 (first `**/*.py`, last `**/*.f03`) [SRC:src/cocoindex_code/settings.py:L19]."
+          ]
+        }
+      },
+      "expect": [
+        {
+          "shape": "self-disagreement",
+          "rule": "corrected count",
+          "file": "references/pattern-settings.md",
+          "contains": "60 globs, `**/*.py`"
+        }
+      ]
+    },
+    {
+      "id": "tessl-14.0.2-rows-6-7",
+      "ledger": "tessl-cli 0.129.0, 14.0.2 re-baseline, confirmed row 6 and refuted row 7 (self-disagreement)",
+      "label": {
+        "verdict": "refuted",
+        "shape": "self-disagreement"
+      },
+      "note": "Row 6 (69 items, all T3) agrees with confidence_distribution. Row 7 (18 T2 annotations) is a known miss: metadata.json t2 bins extracted items, not annotations, and the package carries 30 [QMD:] citations, so it can hold 18 annotations. The qmd-cli row 15 below has the same form and is confirmed.",
+      "package": {
+        "metadata": {
+          "name": "tessl-cli",
+          "version": "0.129.0",
+          "scope_type": "docs-only",
+          "confidence_distribution": {
+            "t1": 0,
+            "t1_low": 0,
+            "t2": 0,
+            "t3": 69
+          },
+          "stats": {
+            "exports_documented": 69,
+            "exports_public_api": 69,
+            "exports_internal": 0,
+            "exports_total": 69
+          }
+        },
+        "files": {
+          "SKILL.md": [
+            "---",
+            "name: tessl-cli",
+            "description: Tessl CLI 0.129.0 as scripts call it.",
+            "---",
+            "",
+            "# Tessl CLI 0.129.0",
+            "",
+            "## Overview",
+            "",
+            "- Forge tier: Deep. 69 documented items (commands, environment variables, JSON documents and documented behaviors), all T3 (external docs), plus 18 T2 changelog annotations"
+          ]
+        },
+        "qmd_citations": 30
+      },
+      "expect": []
+    },
+    {
+      "id": "qmd-14.0.2-rows-14-15",
+      "ledger": "qmd-cli 2.9.0, 14.0.2 re-baseline, refuted row 14 (self-disagreement) and confirmed row 15",
+      "label": {
+        "verdict": "refuted",
+        "shape": "self-disagreement"
+      },
+      "note": "Row 15 (16 T2 annotations, t2: 0) is confirmed, which is why a T2 annotation count is never compared with confidence_distribution.t2. Row 14 is a known miss: 339 is the line's own 338 T1 + 1 T1-low and the confidence_distribution sum; the sweep compared it with exports_total, which counts a different set for a reference app.",
+      "package": {
+        "metadata": {
+          "name": "qmd-cli",
+          "version": "2.9.0",
+          "source_ref": "v2.9.0",
+          "scope_type": "reference-app",
+          "ast_node_count": 338,
+          "confidence_distribution": {
+            "t1": 338,
+            "t1_low": 1,
+            "t2": 0,
+            "t3": 0
+          },
+          "stats": {
+            "exports_documented": 18,
+            "exports_public_api": 84,
+            "exports_internal": 292,
+            "exports_total": 376,
+            "pattern_surfaces_documented": 18
+          }
+        },
+        "files": {
+          "SKILL.md": [
+            "---",
+            "name: qmd-cli",
+            "description: Drives the qmd 2.9.0 command line.",
+            "---",
+            "",
+            "# qmd CLI 2.9.0",
+            "",
+            "## Overview",
+            "",
+            "- 339 exports extracted from 11 files (338 T1 AST, 1 T1-low), 16 T2 annotations from the issue, PR and changelog history"
+          ]
+        },
+        "qmd_citations": 26
+      },
+      "expect": []
+    },
+    {
+      "id": "skill-check-14.0.2-row-4",
+      "ledger": "skill-check-rules 1.2.0, 14.0.2 re-baseline, confirmed row 4",
+      "label": {
+        "verdict": "confirmed",
+        "shape": "none"
+      },
+      "package": {
+        "metadata": {
+          "name": "skill-check-rules",
+          "version": "1.2.0",
+          "source_ref": "v1.2.0",
+          "confidence_distribution": {
+            "t1": 80,
+            "t1_low": 0,
+            "t2": 0,
+            "t3": 0
+          },
+          "stats": {
+            "exports_documented": 80,
+            "exports_public_api": 21,
+            "exports_internal": 60,
+            "exports_total": 81
+          }
+        },
+        "files": {
+          "SKILL.md": [
+            "---",
+            "name: skill-check-rules",
+            "description: Rule catalogue of skill-check 1.2.0.",
+            "---",
+            "",
+            "# skill-check 1.2.0",
+            "",
+            "## Overview",
+            "",
+            "- 80 exports, all T1 (ast-grep). 20 of them are public through `src/index.ts`, which also exports `renderHtml` from `src/core/html-report.ts`, outside this skill's scope; the other 60 are module exports a faithful port still has to reproduce."
+          ]
+        }
+      },
+      "expect": []
+    },
+    {
+      "id": "gh-cli-13.0.0-skill-md-14",
+      "ledger": "gh-cli 2.107.0, 13.0.0 dogfood sweep, note on SKILL.md:14 (harvest section 6, package disagrees with itself)",
+      "label": {
+        "verdict": "refuted",
+        "shape": "self-disagreement"
+      },
+      "note": "The T1 and T1-low counts agree with confidence_distribution. The 11 T2 and 6 T3 annotations are a known miss, for the reason given on the tessl-cli row: the package carries 15 [QMD:] citations.",
+      "package": {
+        "metadata": {
+          "name": "gh-cli",
+          "version": "2.107.0",
+          "source_ref": "v2.107.0",
+          "confidence_distribution": {
+            "t1": 35,
+            "t1_low": 30,
+            "t2": 0,
+            "t3": 0
+          },
+          "stats": {
+            "exports_documented": 65,
+            "exports_public_api": 60,
+            "exports_internal": 1,
+            "exports_total": 61
+          }
+        },
+        "files": {
+          "SKILL.md": [
+            "---",
+            "name: gh-cli",
+            "description: GitHub CLI 2.107.0 for automation.",
+            "---",
+            "",
+            "# gh 2.107.0",
+            "",
+            "## Overview",
+            "",
+            "- **API:** 65 definitions from 36 files: 35 T1 (AST-verified), 30 T1-low (read from source); 11 T2 and 6 T3 annotations"
+          ]
+        },
+        "qmd_citations": 15
+      },
+      "expect": []
+    },
+    {
+      "id": "agentskills-13.0.0-skills-ref-api-18",
+      "ledger": "agentskills-spec 0.1.0, 13.0.0 dogfood sweep, confirmed",
+      "label": {
+        "verdict": "confirmed",
+        "shape": "none"
+      },
+      "package": {
+        "metadata": {
+          "name": "agentskills-spec",
+          "version": "0.1.0",
+          "source_commit": "83021e2be457a9b6679148719c1f6074f0ad975e"
+        },
+        "files": {
+          "SKILL.md": [
+            "---",
+            "name: agentskills-spec",
+            "description: The Agent Skills spec.",
+            "---",
+            "",
+            "# Agent Skills",
+            "",
+            "See references/skills-ref-api.md."
+          ],
+          "references/skills-ref-api.md": [
+            "`skills_ref.__all__` holds eight names: `SkillError`, `ParseError`, `ValidationError`, `SkillProperties`, `find_skill_md`, `validate`, `read_properties`, `to_prompt` [SRC:skills-ref/src/skills_ref/__init__.py:L9]. `__version__ = \"0.1.0\"` [SRC:skills-ref/src/skills_ref/__init__.py:L20]. `parse_frontmatter` and `validate_metadata` are module-level functions outside `__all__`; the CLI functions `main`, `validate_cmd`, `read_properties_cmd` and `to_prompt_cmd` are click commands, not library API."
+          ]
+        }
+      },
+      "expect": []
+    },
+    {
+      "id": "skill-check-14.0.2-row-221",
+      "ledger": "skill-check-rules 1.2.0, 14.0.2 re-baseline, refuted row 221 (unpinned-doc-provenance)",
+      "label": {
+        "verdict": "refuted",
+        "shape": "unpinned-doc-provenance"
+      },
+      "package": {
+        "metadata": {
+          "name": "skill-check-rules",
+          "version": "1.2.0",
+          "source_ref": "v1.2.0",
+          "doc_sources": [
+            {
+              "url": "https://github.com/thedaviddias/skill-check/blob/main/docs/skills/split-into-references/SKILL.md",
+              "detected_via": "readme_link",
+              "content_hash": "sha256:55b2e0b03f75c4d01dc7286dfc19af317909701a8e84cef71c1d0ed6f49a5ca2",
+              "recorded_at": "2026-12-16T13:36:59+00:00"
+            },
+            {
+              "url": "https://raw.githubusercontent.com/thedaviddias/skill-check/v1.2.0/docs/config.md",
+              "detected_via": "docs_folder",
+              "content_hash": "sha256:af85d012a3253e77d0f354fbb325386e09ebe8fa9a7d3e9e38e224c5472373cc",
+              "recorded_at": "2026-12-16T13:36:59+00:00"
+            }
+          ]
+        },
+        "files": {
+          "SKILL.md": [
+            "---",
+            "name: skill-check-rules",
+            "description: Rule catalogue of skill-check 1.2.0.",
+            "---",
+            "",
+            "# skill-check 1.2.0",
+            "",
+            "Rules."
+          ]
+        }
+      },
+      "expect": [
+        {
+          "shape": "unpinned-doc-provenance",
+          "rule": "moving branch in doc_sources",
+          "file": "metadata.json",
+          "contains": "blob/main/docs/skills/split-into-references"
+        }
+      ]
+    },
+    {
+      "id": "skill-check-14.0.2-quoted-message",
+      "ledger": "skill-check-rules 1.2.0, 14.0.2 re-baseline: the tool's own message, quoted in a fence (confirmed text)",
+      "label": {
+        "verdict": "confirmed",
+        "shape": "none"
+      },
+      "note": "A URL inside a code fence quotes the tool's output; it is not a citation.",
+      "package": {
+        "metadata": {
+          "name": "skill-check-rules",
+          "version": "1.2.0",
+          "source_ref": "v1.2.0"
+        },
+        "files": {
+          "SKILL.md": [
+            "---",
+            "name: skill-check-rules",
+            "description: Rule catalogue of skill-check 1.2.0.",
+            "---",
+            "",
+            "# skill-check 1.2.0",
+            "",
+            "Rules."
+          ],
+          "references/rules-catalogue.md": [
+            "- suggestion:",
+            "",
+            "```text",
+            "Run \"npx skill-check split-body <skill-dir-or-file>\" to preview section-based extraction into references/*.md, then re-run with \"--write\". For editorial cleanup, use docs/skills/split-into-references/SKILL.md (https://github.com/thedaviddias/skill-check/blob/main/docs/skills/split-into-references/SKILL.md).",
+            "```"
+          ]
+        }
+      },
+      "expect": []
+    },
+    {
+      "id": "qmd-14.0.2-rows-171-173-and-97",
+      "ledger": "qmd-cli 2.9.0, 14.0.2 re-baseline, confirmed rows 171 to 173 (doc_sources at v2.9.0) and unverifiable row 97 (unpinned-doc-provenance)",
+      "label": {
+        "verdict": "unverifiable",
+        "shape": "unpinned-doc-provenance"
+      },
+      "note": "doc_sources at the v2.9.0 tag are pinned. Row 97 is a known miss: it rests on tracker state (#997 still open), not on a cited URL, so the URL rules do not reach it.",
+      "package": {
+        "metadata": {
+          "name": "qmd-cli",
+          "version": "2.9.0",
+          "source_ref": "v2.9.0",
+          "doc_sources": [
+            {
+              "url": "https://raw.githubusercontent.com/tobi/qmd/v2.9.0/docs/PROCESSORS.md",
+              "detected_via": "docs_folder",
+              "content_hash": "sha256:47e1ceb500f8bb910428768c091184126f2872ec3c82566b629981bc4cb9b1ea",
+              "recorded_at": "2026-12-16T13:35:01+00:00"
+            },
+            {
+              "url": "https://raw.githubusercontent.com/tobi/qmd/v2.9.0/docs/SYNTAX.md",
+              "detected_via": "docs_folder",
+              "content_hash": "sha256:1b596857e4f92050d8f2965e61ef484a2f32ff46292b2a63486a4b0f129d34a4",
+              "recorded_at": "2026-12-16T13:35:01+00:00"
+            },
+            {
+              "url": "https://raw.githubusercontent.com/tobi/qmd/v2.9.0/README.md",
+              "detected_via": "readme_always",
+              "content_hash": "sha256:4a23308a0cf56a8bd1269f41f77636f5afc120aa5bfed66d6229dd6451504ac3",
+              "recorded_at": "2026-12-16T13:35:01+00:00"
+            }
+          ]
+        },
+        "files": {
+          "SKILL.md": [
+            "---",
+            "name: qmd-cli",
+            "description: Drives the qmd 2.9.0 command line.",
+            "---",
+            "",
+            "# qmd CLI 2.9.0",
+            "",
+            "## Migration",
+            "",
+            "- `startMcpServer`/`startMcpHttpServer`: #997 is still open in the tracker (MCP and `bench` loading models from an untrusted project config); 2.9.0's changelog says MCP startup now enforces local config trust before selecting models [QMD:qmd-cli-temporal:targeted-issues.md] [SRC:CHANGELOG.md:L55]"
+          ]
+        }
+      },
+      "expect": []
+    },
+    {
+      "id": "tessl-14.0.2-row-3",
+      "ledger": "tessl-cli 0.129.0, 14.0.2 re-baseline, confirmed row 3; the ledger marks no row unpinned because doc_sources pins every page by sha256",
+      "label": {
+        "verdict": "confirmed",
+        "shape": "none"
+      },
+      "package": {
+        "metadata": {
+          "name": "tessl-cli",
+          "version": "0.129.0",
+          "scope_type": "docs-only",
+          "doc_sources": [
+            {
+              "url": "https://docs.tessl.io/reference/cli-commands.md",
+              "detected_via": "brief_doc_urls",
+              "content_hash": "sha256:e87bc9d51e16138dd6f5ba29ebb144619c9776b0b67b5823b4443aa9242b017f",
+              "recorded_at": "2026-12-16T13:56:48.135452+00:00"
+            }
+          ]
+        },
+        "files": {
+          "SKILL.md": [
+            "---",
+            "name: tessl-cli",
+            "description: Tessl CLI 0.129.0 as scripts call it.",
+            "---",
+            "",
+            "# Tessl CLI 0.129.0",
+            "",
+            "## Overview",
+            "",
+            "The Tessl CLI (`tessl`) runs Tessl's server-side skill reviews, Snyk-powered security scans and evaluations, and manages sign-in, workspaces and API keys [EXT:https://docs.tessl.io/reference/cli-commands.md]."
+          ]
+        }
+      },
+      "expect": []
+    },
+    {
+      "id": "gh-cli-13.0.0-doc-sources",
+      "ledger": "gh-cli 2.107.0, 13.0.0 dogfood sweep, pattern 5 (doc_sources on trunk)",
+      "label": {
+        "verdict": "noted",
+        "shape": "unpinned-doc-provenance"
+      },
+      "package": {
+        "metadata": {
+          "name": "gh-cli",
+          "version": "2.107.0",
+          "source_ref": "v2.107.0",
+          "doc_sources": [
+            {
+              "url": "https://raw.githubusercontent.com/cli/cli/trunk/docs/README.md",
+              "detected_via": "docs_folder",
+              "content_hash": "sha256:50350dbc8fe53bdfe4b25591ec1fa5bb15153a732bde20558974098c44afa90b",
+              "recorded_at": "2026-12-12T23:09:36+00:00"
+            },
+            {
+              "url": "https://raw.githubusercontent.com/cli/cli/trunk/docs/api-and-hosts.md",
+              "detected_via": "docs_folder",
+              "content_hash": "sha256:e248df6eec28911e23a1a586afef374acb414317d48d72898b52a0e03eb460b0",
+              "recorded_at": "2026-12-12T23:09:36+00:00"
+            }
+          ]
+        },
+        "files": {
+          "SKILL.md": [
+            "---",
+            "name: gh-cli",
+            "description: GitHub CLI 2.107.0 for automation.",
+            "---",
+            "",
+            "# gh 2.107.0",
+            "",
+            "Commands."
+          ]
+        }
+      },
+      "expect": [
+        {
+          "shape": "unpinned-doc-provenance",
+          "rule": "moving branch in doc_sources",
+          "file": "metadata.json",
+          "contains": "https://raw.githubusercontent.com/cli/cli/trunk/docs/README.md"
+        }
+      ]
+    },
+    {
+      "id": "agentskills-13.0.0-row-U17",
+      "ledger": "agentskills-spec 0.1.0, 13.0.0 dogfood sweep, unverifiable row U17 (external site, not the pinned tree)",
+      "label": {
+        "verdict": "unverifiable",
+        "shape": "unpinned-doc-provenance"
+      },
+      "package": {
+        "metadata": {
+          "name": "agentskills-spec",
+          "version": "0.1.0",
+          "source_commit": "83021e2be457a9b6679148719c1f6074f0ad975e"
+        },
+        "files": {
+          "SKILL.md": [
+            "---",
+            "name: agentskills-spec",
+            "description: The Agent Skills spec.",
+            "---",
+            "",
+            "# Agent Skills",
+            "",
+            "See references/specification.md."
+          ],
+          "references/specification.md": [
+            "# Specification",
+            "",
+            "The normative format, rule by rule, from `docs/specification.mdx`. The published page at agentskills.io/specification carried the same rules when fetched for this skill [EXT:https://agentskills.io/specification.md]."
+          ]
+        }
+      },
+      "expect": [
+        {
+          "shape": "unpinned-doc-provenance",
+          "rule": "unversioned docs page",
+          "file": "references/specification.md",
+          "contains": "agentskills.io/specification.md"
+        }
+      ]
+    },
+    {
+      "id": "tessl-14.0.2-rows-393-395",
+      "ledger": "tessl-cli 0.129.0, 14.0.2 re-baseline, refuted row 393 (history-as-present) and confirmed row 395, both at references/json-output-and-changelog.md:13",
+      "label": {
+        "verdict": "refuted",
+        "shape": "history-as-present"
+      },
+      "note": "One finding, on the 0.99.0 clause (row 393); the 0.117.0 sentence in the same paragraph (row 395) is not flagged. The 0.129.0 note that contradicts it is in SKILL.md.",
+      "package": {
+        "metadata": {
+          "name": "tessl-cli",
+          "version": "0.129.0",
+          "scope_type": "docs-only",
+          "doc_sources": [
+            {
+              "url": "https://docs.tessl.io/reference/cli-commands.md",
+              "detected_via": "brief_doc_urls",
+              "content_hash": "sha256:e87bc9d51e16138dd6f5ba29ebb144619c9776b0b67b5823b4443aa9242b017f",
+              "recorded_at": "2026-12-16T13:56:48.135452+00:00"
+            },
+            {
+              "url": "https://docs.tessl.io/changelog-cli.md",
+              "detected_via": "brief_doc_urls",
+              "content_hash": "sha256:9eff143727efbacb5570fa0e31aeac02665fea79362ccb9483fd0a160d5c3f1f",
+              "recorded_at": "2026-12-16T13:56:48.135452+00:00"
+            }
+          ]
+        },
+        "files": {
+          "SKILL.md": [
+            "---",
+            "name: tessl-cli",
+            "description: Tessl CLI 0.129.0 as scripts call it.",
+            "---",
+            "",
+            "# Tessl CLI 0.129.0",
+            "",
+            "## Gotchas",
+            "",
+            "- `--json` failures: from 0.129.0 they print an `{\"error\": ...}` document on stdout, where older CLIs reported them on stderr [QMD:tessl-cli-docs:page-10.md]"
+          ],
+          "references/json-output-and-changelog.md": [
+            "# JSON Output Rules",
+            "",
+            "## stdout and stderr with --json",
+            "",
+            "Since 0.99.0 every `--json` command writes one pretty-printed document to stdout and routes hints, progress, warnings and errors to stderr, so stdout stays parseable; the same release added `--json` to `tessl whoami`, `tessl config get`, `tessl config list`, `tessl org list`, `tessl plugin info`, `tessl workspace list` and `tessl workspace list-members` [EXT:https://docs.tessl.io/changelog-cli.md]. Since 0.117.0, large `--json` output piped to another program is no longer cut short when the CLI exits [EXT:https://docs.tessl.io/changelog-cli.md]."
+          ]
+        }
+      },
+      "expect": [
+        {
+          "shape": "history-as-present",
+          "rule": "older version stated as current, contradicted by a later note",
+          "file": "references/json-output-and-changelog.md",
+          "contains": "Since 0.99.0 every"
+        }
+      ]
+    },
+    {
+      "id": "tessl-14.0.2-row-232",
+      "ledger": "tessl-cli 0.129.0, 14.0.2 re-baseline, confirmed row 232",
+      "label": {
+        "verdict": "confirmed",
+        "shape": "none"
+      },
+      "note": "An old 'since' note that no later note of the package contradicts is left alone.",
+      "package": {
+        "metadata": {
+          "name": "tessl-cli",
+          "version": "0.129.0",
+          "scope_type": "docs-only",
+          "doc_sources": [
+            {
+              "url": "https://docs.tessl.io/reference/cli-commands.md",
+              "detected_via": "brief_doc_urls",
+              "content_hash": "sha256:e87bc9d51e16138dd6f5ba29ebb144619c9776b0b67b5823b4443aa9242b017f",
+              "recorded_at": "2026-12-16T13:56:48.135452+00:00"
+            },
+            {
+              "url": "https://docs.tessl.io/changelog-cli.md",
+              "detected_via": "brief_doc_urls",
+              "content_hash": "sha256:9eff143727efbacb5570fa0e31aeac02665fea79362ccb9483fd0a160d5c3f1f",
+              "recorded_at": "2026-12-16T13:56:48.135452+00:00"
+            }
+          ]
+        },
+        "files": {
+          "SKILL.md": [
+            "---",
+            "name: tessl-cli",
+            "description: Tessl CLI 0.129.0 as scripts call it.",
+            "---",
+            "",
+            "# Tessl CLI 0.129.0",
+            "",
+            "## Gotchas",
+            "",
+            "- `--json` failures: from 0.129.0 they print an `{\"error\": ...}` document on stdout, where older CLIs reported them on stderr [QMD:tessl-cli-docs:page-10.md]"
+          ],
+          "references/auth-and-install.md": [
+            "# Auth",
+            "",
+            "## Sign-in",
+            "",
+            "- `--device` signs in with a device code, `--loopback` with a local browser redirect; use only one [EXT:https://docs.tessl.io/reference/cli-commands.md]. Loopback has been the default since 0.101.0 [EXT:https://docs.tessl.io/changelog-cli.md]"
+          ]
+        }
+      },
+      "expect": []
+    },
+    {
+      "id": "tessl-13.0.0-row-2-corrected",
+      "ledger": "tessl-cli 0.129.0, 13.0.0 dogfood sweep, refuted row 2 (changelog stated as present), as corrected in place after the sweep",
+      "label": {
+        "verdict": "refuted-then-corrected",
+        "shape": "history-as-present"
+      },
+      "note": "The correction sits in the same bullet as the 0.99.0 sentence, so nothing is flagged.",
+      "package": {
+        "metadata": {
+          "name": "tessl-cli",
+          "version": "0.129.0",
+          "scope_type": "docs-only",
+          "doc_sources": [
+            {
+              "url": "https://docs.tessl.io/reference/cli-commands.md",
+              "detected_via": "brief_doc_urls",
+              "content_hash": "sha256:e87bc9d51e16138dd6f5ba29ebb144619c9776b0b67b5823b4443aa9242b017f",
+              "recorded_at": "2026-12-16T13:56:48.135452+00:00"
+            },
+            {
+              "url": "https://docs.tessl.io/changelog-cli.md",
+              "detected_via": "brief_doc_urls",
+              "content_hash": "sha256:9eff143727efbacb5570fa0e31aeac02665fea79362ccb9483fd0a160d5c3f1f",
+              "recorded_at": "2026-12-16T13:56:48.135452+00:00"
+            }
+          ]
+        },
+        "files": {
+          "SKILL.md": [
+            "---",
+            "name: tessl-cli",
+            "description: Tessl CLI 0.129.0 as scripts call it.",
+            "---",
+            "",
+            "# Tessl CLI 0.129.0",
+            "",
+            "See references/json-output.md."
+          ],
+          "references/json-output.md": [
+            "# JSON output",
+            "",
+            "## Streams",
+            "",
+            "- Every `--json` command writes one pretty-printed document to stdout and sends hints, progress and warnings to stderr, so stdout stays parseable (0.99.0) [EXT:https://docs.tessl.io/changelog-cli.md]. Since 0.129.0 a failing `--json` command prints its `{\"error\": ...}` document on stdout instead of an error line on stderr, and exits non-zero with the same code as without `--json` [EXT:https://docs.tessl.io/reference/cli-commands.md]"
+          ]
+        }
+      },
+      "expect": []
+    },
+    {
+      "id": "cocoindex-13.0.0-t2-history",
+      "ledger": "cocoindex-code-cli 0.2.44, 13.0.0 dogfood sweep, unverifiable row 5 (release notes only)",
+      "label": {
+        "verdict": "unverifiable",
+        "shape": "none"
+      },
+      "note": "A T2 history line is framed as history already.",
+      "package": {
+        "metadata": {
+          "name": "cocoindex-code-cli",
+          "version": "0.2.44",
+          "source_ref": "v0.2.44"
+        },
+        "files": {
+          "SKILL.md": [
+            "---",
+            "name: cocoindex-code-cli",
+            "description: Drives the ccc command line.",
+            "---",
+            "",
+            "# ccc",
+            "",
+            "See references/pattern-cli-commands.md."
+          ],
+          "references/pattern-cli-commands.md": [
+            "# Commands",
+            "",
+            "## init",
+            "",
+            "T2 history: auto-init since v0.2.38 (PR #213); no auto-init of the user settings folder since v0.2.43 (PR #297) [QMD:cocoindex-code-cli-temporal:releases.md]. Open issue #276 proposes watcher-driven refresh [QMD:cocoindex-code-cli-temporal:issues.md]."
+          ]
+        }
+      },
+      "expect": []
+    },
+    {
+      "id": "oms-storybook-react-vite-10.3.5-unpkg",
+      "ledger": "oh-my-skills oms-storybook-react-vite 10.3.5, PR #1379 review round 1 (1379-detectors-1): two false findings",
+      "label": {
+        "verdict": "confirmed",
+        "shape": "none"
+      },
+      "note": "A package CDN URL at an exact version (pkg@x.y.z) names its version and cannot change, so it is pinned.",
+      "package": {
+        "metadata": {
+          "name": "oms-storybook-react-vite",
+          "version": "10.3.5",
+          "source_ref": "v10.3.5",
+          "skill_type": "single"
+        },
+        "files": {
+          "SKILL.md": [
+            "---",
+            "name: oms-storybook-react-vite",
+            "description: Storybook 10.3.5 for React and Vite.",
+            "---",
+            "",
+            "# Storybook",
+            "",
+            "See references/core-api.md."
+          ],
+          "references/core-api.md": [
+            "# Core API",
+            "",
+            "This row's type and the five below are `@vitest/spy` 3.2.4's, which `spy.ts` re-exports with `export type * from '@vitest/spy'` (with that package's other exported types); `Procedure` is that package's `(...args: any[]) => any`, which it does not export | `[SRC:code/core/src/test/spy.ts:L15]` `[SRC:code/core/src/test/spy.ts:L1]` `[EXT:https://unpkg.com/@vitest/spy@3.2.4/dist/index.d.ts]`.",
+            "",
+            "Every name below so keeps the type `@testing-library/dom` gives it: the signatures are those of `@testing-library/dom` 10.4.1, the version the repository's `yarn.lock` resolves `[EXT:https://unpkg.com/@testing-library/dom@10.4.1/types/index.d.ts]`."
+          ]
+        }
+      },
+      "expect": []
+    },
+    {
+      "id": "oms-cognee-1.6.14-tier-line",
+      "ledger": "oh-my-skills oms-cognee 1.6.14, PR #1379 review",
+      "label": {
+        "verdict": "refuted",
+        "shape": "self-disagreement"
+      },
+      "note": "The tier line kept 1.6.2's counts (T1 36, T1-low 50) after metadata.json was recounted to t1 78, t1_low 32.",
+      "package": {
+        "metadata": {
+          "name": "oms-cognee",
+          "version": "1.6.14",
+          "source_ref": "v1.6.14",
+          "skill_type": "single",
+          "confidence_distribution": {
+            "t1": 78,
+            "t1_low": 32,
+            "t2": 0,
+            "t3": 0
+          },
+          "stats": {
+            "exports_documented": 110,
+            "exports_public_api": 110
+          }
+        },
+        "files": {
+          "SKILL.md": [
+            "---",
+            "name: oms-cognee",
+            "description: Cognee 1.6.14 memory API.",
+            "---",
+            "",
+            "# Cognee",
+            "",
+            "- **Confidence:** T1 (36 entries) where an ast-grep recipe extracted the signature from the source tree; T1-low (50) where it was read by eye."
+          ]
+        }
+      },
+      "expect": [
+        {
+          "shape": "self-disagreement",
+          "rule": "tier count",
+          "file": "SKILL.md",
+          "contains": "T1 (36 entries)"
+        }
+      ]
+    },
+    {
+      "id": "oms-cognee-1.6.2-tier-line",
+      "ledger": "oh-my-skills oms-cognee 1.6.2, PR #1379 review",
+      "label": {
+        "verdict": "confirmed",
+        "shape": "none"
+      },
+      "note": "The same tier line where metadata.json agrees with it: the control for the 1.6.14 row.",
+      "package": {
+        "metadata": {
+          "name": "oms-cognee",
+          "version": "1.6.2",
+          "source_ref": "v1.6.2",
+          "skill_type": "single",
+          "confidence_distribution": {
+            "t1": 36,
+            "t1_low": 50,
+            "t2": 0,
+            "t3": 0
+          },
+          "stats": {
+            "exports_documented": 86,
+            "exports_public_api": 86
+          }
+        },
+        "files": {
+          "SKILL.md": [
+            "---",
+            "name: oms-cognee",
+            "description: Cognee 1.6.2 memory API.",
+            "---",
+            "",
+            "# Cognee",
+            "",
+            "- **Confidence:** T1 (36 entries) where an ast-grep recipe extracted the signature from the source tree; T1-low (50) where it was read by eye."
+          ]
+        }
+      },
+      "expect": []
+    }
+  ]
+}
