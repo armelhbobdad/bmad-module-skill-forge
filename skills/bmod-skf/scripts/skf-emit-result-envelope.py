@@ -253,15 +253,19 @@ with the warning `result_dir_ignored: <workflow> writes no result file`.
 Cost. The `cost` object holds only values a workflow can read, never an
 estimate:
 
-  started_at   ISO-8601 UTC: the run's start, read from the clock stamp its
-               run id starts with, `YYYYMMDDTHHMMSSZ` (skf-run-lock.py's
-               run ids: Test Skill, Rename Skill) or `YYYYMMDD-HHmmss`
-               (Audit Skill, Verify Stack, Refine Architecture). A run
-               folder `mktemp` named (`<workflow>-XXXXXXXX`) records no
-               start, so its envelope has neither this key nor the next.
+  started_at   ISO-8601 UTC: the run's start, read as UTC from the clock
+               stamp its run id starts with, `YYYYMMDDTHHMMSSZ`
+               (skf-run-lock.py's run ids: Test Skill, Rename Skill) or
+               `YYYYMMDD-HHmmss` (Audit Skill, Verify Stack, Refine
+               Architecture, each stamped from the UTC clock, never in the
+               machine's zone). A stamp moved a few seconds forward because
+               another run had taken the folder's name gives a start a few
+               seconds late. A run folder `mktemp` named
+               (`<workflow>-XXXXXXXX`) records no start, so its envelope has
+               neither this key nor the next.
   wall_time_s  whole seconds from started_at to the clock this call reads
-               for `timestamp`; left out when the clock reads earlier than
-               the start.
+               for `timestamp`. When the clock reads earlier than the
+               start, both keys are left out.
   effort       the effort level the session runs at, from CLAUDE_EFFORT,
                which Claude Code sets for its Bash tool and hook commands
                (`low`, `medium`, `high`, `xhigh`, `max`); left out when the

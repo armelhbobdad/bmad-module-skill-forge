@@ -668,7 +668,7 @@ When the per-batch summary file cannot be written, `summary_path` is null and `b
 
 | Field | Where it comes from | When it is there |
 | --- | --- | --- |
-| `started_at` | the clock stamp the run's id starts with (the run folder's name) | Test Skill, Rename Skill, Audit Skill, Verify Stack and Refine Architecture, whose run ids start with the time the run started; a workflow whose run folder has a random name records no start |
+| `started_at` | the clock stamp the run's id starts with (the run folder's name), which every workflow stamps in UTC; a stamp moved a few seconds forward because another run had taken the folder's name gives a start a few seconds late | Test Skill, Rename Skill, Audit Skill, Verify Stack and Refine Architecture, whose run ids start with the time the run started; a workflow whose run folder has a random name records no start |
 | `wall_time_s` | the seconds from `started_at` to the moment the line was built | with `started_at` |
 | `effort` | the `CLAUDE_EFFORT` variable Claude Code sets for the commands a session runs | under Claude Code |
 

@@ -4095,6 +4095,55 @@ def test_an_envelope_carries_the_cost_its_run_can_know(tmp_path):
     assert "cost" not in _ts_halt(tmp_path, "skf-test-skill-aB3dE6gH", env)
 
 
+def _timestamp_bindings() -> dict[str, str]:
+    """Each workflow whose run folder is named `<workflow>-{timestamp}`, with the binding its SKILL.md gives the stamp."""
+    out = {}
+    for skill_md in sorted((ROOT / "skills").glob("skf-*/SKILL.md")):
+        text = skill_md.read_text(encoding="utf-8")
+        if re.search(r"^\s*- `run_dir` ← `[^`]*-\{timestamp\}`", text, re.M):
+            [binding] = re.findall(r"^\s*- `timestamp` ← (.+)$", text, re.M)
+            out[skill_md.parent.name] = binding
+    return out
+
+
+def test_every_run_folder_named_for_its_start_is_stamped_in_utc():
+    """1381-cost-envelope-1: the emitter reads a `YYYYMMDD-HHmmss` run id as UTC, so each workflow whose run folder
+    carries one stamps it in UTC. Audit Skill bound `now`, which runs stamped in local time: east of UTC its cost lost
+    the start, west of UTC the wall time grew by the zone's offset."""
+    bindings = _timestamp_bindings()
+    assert sorted(bindings) == ["skf-audit-skill", "skf-refine-architecture", "skf-verify-stack"]
+    for workflow, binding in bindings.items():
+        assert "date -u +%Y%m%d-%H%M%S" in binding or binding.startswith("UTC `YYYYMMDD-HHmmss`"), (workflow, binding)
+    assert bindings["skf-audit-skill"].startswith("the output of `date -u +%Y%m%d-%H%M%S`")
+
+
+@pytest.mark.parametrize("tz", ["GST-4", "EST5", "UTC0"], ids=["east-of-utc", "west-of-utc", "utc"])
+def test_a_run_stamped_as_audit_skill_binds_it_gives_its_start_in_every_time_zone(tmp_path, tz):
+    """1381-cost-envelope-1: an Audit Skill run folder stamped as SKILL.md binds it (`date -u`) gives the same
+    start and a wall time of seconds east of UTC, west of UTC and at UTC: the emitter reads the stamp as UTC, never
+    in the machine's zone, and an explicit `Z` stamp reads the same."""
+    env = {k: v for k, v in os.environ.items() if k != "CLAUDE_EFFORT"}
+    env["TZ"] = tz
+    before = int(time.time())
+    for run_dir, prefix in ((f"skf-audit-skill-{time.strftime('%Y%m%d-%H%M%S', time.gmtime(before - 30))}",
+                             "SKF_AUDIT_RESULT_JSON: "),
+                            (f"skf-test-skill-{time.strftime('%Y%m%dT%H%M%SZ', time.gmtime(before - 30))}-0123abcd",
+                             "SKF_TEST_RESULT_JSON: ")):
+        run = tmp_path / run_dir
+        run.mkdir()
+        workflow = "skf-audit-skill" if run_dir.startswith("skf-audit-skill-") else "skf-test-skill"
+        done = subprocess.run([sys.executable, str(SCRIPT_PATH), "emit-halt", "--workflow", workflow,
+                               "--run-dir", str(run), "--target", "stderr", "--phase", "init:resolve",
+                               "--halt-reason", "helper-missing" if workflow == "skf-audit-skill" else "helper-failed",
+                               "--skill-name", "demo", "--reason", "x"],
+                              capture_output=True, timeout=10, cwd=tmp_path, env=env)
+        assert done.returncode == 0, done.stderr.decode("utf-8", "replace")
+        [line] = done.stderr.decode("utf-8").splitlines()
+        cost = json.loads(line.removeprefix(prefix))["cost"]
+        assert cost["started_at"] == time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(before - 30)), (tz, workflow)
+        assert 30 <= cost["wall_time_s"] <= 30 + int(time.time()) - before, (tz, workflow)
+
+
 def test_a_typed_cost_is_dropped_for_the_stamped_one():
     schema, _ = mod.load_workflow_schema("skf-audit-skill")
     payload = {"status": "success", "skill_name": "demo", "drift_score": "CLEAN", "report_path": "/r.md",
