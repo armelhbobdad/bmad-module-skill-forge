@@ -46,7 +46,7 @@ An alias takes its arguments after it, and they go, in order, to the inputs of t
 
 Pipeline-level arguments (e.g., `--pin <version>`) are passed to the first workflow's data context. The workflow decides how to consume them. For the `forge-auto` pipeline, `--pin` flows to AN, where `step-auto-scope.md §0b` uses it for pin resolution.
 
-`--one-session` is a switch, not an input: no workflow takes it. It runs the whole chain in the session that starts it, as SKF 14.0 ran every chain, where a headless start would otherwise give each workflow a session of its own (Sessions, below). `parse-pipeline.py` returns it as `one_session`, never in `args`.
+`--split` and `--one-session` are switches, not inputs: no workflow takes them. `--split` runs one workflow per session (Sessions, below). `--one-session` runs the whole chain in the session that starts it, which every chain already does unless it carries `--split`, and skips the fresh-session offer of an interactive chain; it wins when both are given. `parse-pipeline.py` returns them as `split` and `one_session`, never in `args`.
 
 ## Sessions
 
@@ -54,11 +54,11 @@ A context window holds one large workflow, not a chain of them: a Create Skill s
 
 | Policy | When | How the chain runs |
 | --- | --- | --- |
-| `split` | a headless start (`--headless`, `-H`, or `headless_mode: true`) | one workflow per session: after each step that leaves a next one, the `step` call parks the journal (`status` `handoff`) and the session ends on the handoff line; a new session resumes the chain from the journal, with no context carried over |
+| `split` | an invocation that carries `--split` | one workflow per session: after each step that leaves a next one, the `step` call parks the journal (`status` `handoff`) and the session ends on the handoff line; a new session resumes the chain from the journal, with no context carried over |
 | `offer` | an interactive start | every workflow in this session, but after a Create Skill whose next step is Test Skill, the forger offers to go on in a fresh session: the user's yes parks the chain (`pipeline-journal.py handoff`) and gives the line to paste, `/skf-forger resume`; a no, the default, goes on here |
-| `single` | an invocation that carries `--one-session` | every workflow in this session, as SKF 14.0 ran every chain |
+| `single` | a headless start (`--headless`, `-H`, or `headless_mode: true`), or an invocation that carries `--one-session` | every workflow in this session, as SKF 14.0 ran every chain |
 
-The split is static: it never depends on how full the context is, which a workflow cannot read. A parked session's last line is the handoff line `pipeline-journal.py` builds, which names the prompt that resumes the chain:
+A headless chain runs `single` through 14.x, so a caller that runs a whole chain in one `claude -p` call gets the whole chain and its pipeline result; Skill Forge 15.0 plans to make `split` the headless default. The split is static: it never depends on how full the context is, which a workflow cannot read. A parked session's last line is the handoff line `pipeline-journal.py` builds, which names the prompt that resumes the chain:
 
 ```text
 SKF_PIPELINE_HANDOFF_JSON: {"status": "handoff", "run_id": "20261001T120000Z-3f9a1c2e", "resume_at": "TS", "remaining": ["TS", "EX"], "prompt": "/skf-forger resume --headless"}
@@ -133,6 +133,7 @@ The forger keeps a chain's state on disk, never only in the conversation, so a c
 | `history` | each halt a resume or repair picked up again: its code, reason, repair and time |
 | `sessions` | the session policy (Sessions) the current session runs the chain under: `split`, `offer` or `single` |
 | `one_session` | true when the invocation carried `--one-session`, which keeps `single` at every resume |
+| `split` | true when the invocation carried `--split`, which keeps `split` at every resume unless `one_session` is true |
 | `handoffs` | each session boundary the chain crossed: the step it parked at (`index`, `code`) and when (`at`) |
 
 Each entry of `steps` has one shape, in the journal and in the pipeline result alike:

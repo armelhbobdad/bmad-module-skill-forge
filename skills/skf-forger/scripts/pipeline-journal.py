@@ -147,8 +147,12 @@ as `sessions`:
            is TS, `step` reports the boundary `offer`: the session asks
            whether to go on in a fresh session (`handoff`) or here
 
-An invocation that carries `--one-session` runs `single` whatever --sessions
-names, at `start` and at every `reopen` (the journal keeps `one_session`).
+An invocation that carries `--split` runs `split` whatever --sessions
+names, at `start` and at every `reopen` (the journal keeps `split`); one
+that carries `--one-session` runs `single` the same way (the journal keeps
+`one_session`), and `--one-session` wins when both are given. So a chain
+runs `split` only when its invocation asked for it: the forger passes
+`single` for a headless session and `offer` for an interactive one.
 Each boundary a chain crossed is in the journal's `handoffs`: the step it
 parked at (`index`, `code`) and when (`at`). The `handoff` a parked chain
 prints holds the `prompt` that resumes it in a new session
@@ -805,10 +809,13 @@ def _policy(journal: dict) -> str:
     return value if value in SESSION_POLICIES else "single"
 
 
-def _session_policy(requested: str | None, one_session: bool) -> str:
-    """The policy a session runs a chain under: `single` when the invocation carried --one-session."""
+def _session_policy(requested: str | None, one_session: bool, split: bool = False) -> str:
+    """The policy a session runs a chain under: `single` when the invocation carried --one-session, else
+    `split` when it carried --split, else the one the session asked for."""
     if one_session:
         return "single"
+    if split:
+        return "split"
     return requested if requested in SESSION_POLICIES else "single"
 
 
@@ -1014,7 +1021,8 @@ def cmd_start(args) -> dict:
         raise JournalError("not-runnable", "The invocation does not parse to a runnable plan: "
                                            "step 1 halts on it before any journal starts.")
     one_session = bool(parsed.get("one_session"))
-    sessions = _session_policy(args.sessions, one_session)
+    split = bool(parsed.get("split"))
+    sessions = _session_policy(args.sessions, one_session, split)
     now = _now()
     run_id = new_run_id(now)
     run_dir = Path(args.run_root) / f"{RUN_PREFIX}{run_id}"
@@ -1037,6 +1045,7 @@ def cmd_start(args) -> dict:
         "history": [],
         "sessions": sessions,
         "one_session": one_session,
+        "split": split,
         "handoffs": [],
     }
     path = run_dir / JOURNAL
@@ -1496,7 +1505,8 @@ def cmd_reopen(args) -> dict:
         first["target"] = skill  # no step before it hands the skill on in this run
     journal["status"] = "running"
     journal["updated_at"] = now
-    journal["sessions"] = _session_policy(args.sessions, journal.get("one_session") is True)
+    journal["sessions"] = _session_policy(args.sessions, journal.get("one_session") is True,
+                                          journal.get("split") is True)
     _save(path, journal)
     run = [i for i in range(at, len(steps)) if steps[i]["status"] == "pending"]
     return {"status": "ok", "journal": str(path), "offer": offer["offer"], "repair": offer["repair"],

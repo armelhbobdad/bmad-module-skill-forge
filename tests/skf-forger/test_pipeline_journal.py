@@ -2533,6 +2533,36 @@ def test_one_session_keeps_the_whole_chain_in_one_session_at_start_and_at_every_
     assert chain.ran("BS")["boundary"] is None
 
 
+def test_split_runs_one_workflow_per_session_whatever_the_session_asks_and_one_session_wins(chain, tmp_path, cli,
+                                                                                              clock):
+    """`--split` is the opt-in: the journal keeps it, so a headless session that binds `single` still splits, at
+    `start` and at every `reopen`; with `--one-session` too, the chain stays in one session."""
+    out = _start_split(chain, FORGE_AUTO + " --split", sessions="single")
+    assert out["sessions"] == "split"
+    assert out["args"] == {"project_path": HONO, "pin": "v4.6.0"}
+    assert (chain.data()["sessions"], chain.data()["split"], chain.data()["one_session"]) == ("split", True, False)
+    assert chain.ran("AN")["handoff"]["resume_at"] == {"index": 1, "code": "BS"}
+    assert chain.resume()["kind"] == "handoff"
+    assert _reopen(chain, sessions="single")["sessions"] == "split"
+    both = Chain(tmp_path / "both", cli, clock)
+    assert _start_split(both, FORGE_AUTO + " --split --one-session", sessions="offer")["sessions"] == "single"
+    assert both.data()["split"] is True and both.ran("AN")["boundary"] is None
+    plain = Chain(tmp_path / "plain", cli, clock)
+    assert _start_split(plain, FORGE_AUTO, sessions="single")["sessions"] == "single"
+    assert plain.data()["split"] is False and plain.ran("AN")["boundary"] is None
+
+
+def test_a_parse_reads_split_as_a_switch_and_keeps_it_in_the_form_to_parse_again():
+    parsed = PARSER.parse_pipeline("QS TS EX --split --pin 1.2.0")
+    assert (parsed["valid"], parsed["split"], parsed["one_session"]) == (True, True, False)
+    assert parsed["args"] == {"pin": "1.2.0"}
+    assert parsed["first_input"]["form"] == "QS[<target>] TS EX --pin 1.2.0 --split"
+    assert PARSER.parse_pipeline("forge-quick cognee")["split"] is False
+    both = PARSER.parse_pipeline("QS TS --one-session --split")
+    assert (both["one_session"], both["split"]) == (True, True)
+    assert both["first_input"]["form"] == "QS[<target>] TS --one-session --split"
+
+
 def test_a_parse_reads_one_session_as_a_switch_and_keeps_it_in_the_form_to_parse_again():
     parsed = PARSER.parse_pipeline("QS TS EX --one-session --pin 1.2.0")
     assert (parsed["valid"], parsed["one_session"]) == (True, True)
@@ -2562,10 +2592,25 @@ def test_the_contracts_and_the_run_procedure_document_the_session_policies():
     assert '--sessions {pipeline_sessions} <<\'SKF_PIPELINE\'' in text
     assert 'reopen --journal "<journal>" --sessions {pipeline_sessions}' in text
     hand_off = text.split("7. **Hand off.**", 1)[1].split("\n## ", 1)[0]
-    for token in ("writes no pipeline result", "`prompt`", "`--one-session`",
+    for token in ("writes no pipeline result", "`prompt`", "`--split`",
                   "display the `handoff`'s `line` verbatim as the very last line"):
         assert token in hand_off, token
     assert "When the call's `boundary` is `handoff`" in _step_d()
+
+
+def test_the_split_is_opt_in_and_a_headless_chain_runs_in_one_session_by_default():
+    """D1: through 14.x a headless chain is one session, so one `claude -p` call still runs a whole chain; only
+    `--split` runs one workflow per session, and every page that says so names 15.0's planned flip."""
+    step3 = _read(PIPELINE_MODE).split("3. **Force `{headless_mode}` = true**", 1)[1].split("\n4. ", 1)[0]
+    assert "`single` when the `{headless_mode}` On Activation step 4 resolved is true" in step3
+    assert "else `offer`" in step3 and "`split` when" not in step3
+    assert "An invocation that carries `--split` (the parse's `split`) runs one workflow per session" in step3
+    rows = {re.findall(r"`([a-z]+)`", row[0])[0]: row[1] for row in _table(_section(_read(CONTRACTS), "## Sessions"))}
+    assert rows["split"] == "an invocation that carries `--split`"
+    assert rows["single"].startswith("a headless start")
+    for page in (CONTRACTS, REPO / "docs" / "workflows.md", REPO / "docs" / "forge-auto.md"):
+        assert "15.0 plans to make" in _read(page), page
+    assert "--headless --split'" in _read(REPO / "docs" / "workflows.md")
 
 
 # --------------------------------------------------------------------------
