@@ -2142,15 +2142,19 @@ class TestSnippetLengthBounds:
         assert not re.search(r"\btokens?\b|\b\d+-token\b", fmt), "the snippet format states no token budget"
 
     def test_every_copy_of_the_snippet_target_is_the_counters(self):
-        """#1388 round 1: skill-sections.md (twice), Quick Skill's template and compile step and Stack Skill's
-        template give the snippet target too. Each still gives it, and every copy under skills/ and docs/ states
-        skf-count-tokens.py's SNIPPET_BUDGET_BYTES, so a new budget cannot leave one behind."""
+        """#1388 round 1: skill-sections.md (twice), Quick Skill's template and compile step, Stack Skill's
+        template and this validator's comment give the snippet target too. Each still gives it, and every copy
+        under skills/ and docs/ written as "N bytes per skill" or "N-byte target per skill", across a line
+        break or a comment's `#` too, states skf-count-tokens.py's SNIPPET_BUDGET_BYTES. A copy worded
+        otherwise, such as the counter's own "average block of 600 bytes or less", is not read here."""
         counter = (SCRIPT.parent / "skf-count-tokens.py").read_text(encoding="utf-8")
         [budget] = re.findall(r"^SNIPPET_BUDGET_BYTES = (\d+)$", counter, re.MULTILINE)
-        figure = re.compile(r"(?<![\w,-])(\d[\d,]*)(?: bytes|-byte target) per skill")
+        gap = r"(?:\s*\n\s*#)?\s+"  # a space, or a line break, with a comment's `#` when there is one
+        figure = re.compile(rf"(?<![\w,-])(\d[\d,]*)(?:{gap}bytes|-byte{gap}target){gap}per{gap}skill")
         skills = REPO_ROOT / "skills"
         sections = skills / "bmod-skf" / "scripts" / "shared" / "references" / "skill-sections.md"
         copies = {
+            SCRIPT: 1,
             sections: 2,
             skills / "skf-quick-skill" / "assets" / "skill-template.md": 1,
             skills / "skf-quick-skill" / "references" / "compile.md": 1,
