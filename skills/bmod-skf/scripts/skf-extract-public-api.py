@@ -1534,15 +1534,20 @@ def _py_all_unread(node: ast.AST | None) -> bool:
 _PY_ALL_KEEPING_CALLS = ("sorted", "list", "tuple", "set", "frozenset")
 
 
-def _py_all_self(node: ast.AST | None, names: list[str]) -> list[str] | None:
-    """The names an `__all__` value holds when it reads nothing but the
-    module's own `__all__`, which holds `names` before it, and string
-    literals: `sorted(__all__)`, `list(__all__)`, a comprehension over it
-    (an `if` in it can only drop names, so all are kept), or such a value
-    joined with a literal list, as in `__all__ + ["Z"]` or `[*__all__,
-    "Z"]`. None when the value holds any other part, or no `__all__`."""
+def _py_all_self(node: ast.AST | None, names: list[str]) -> tuple[list[str], bool] | None:
+    """How an `__all__` value that reads the module's own `__all__` reads,
+    `__all__` holding `names` before it: (the names it holds, whether it
+    also holds a part no reader of this file can list). The module's own
+    `__all__` gives `names` alone, in `sorted()`, `list()`, `tuple()`,
+    `set()` or `frozenset()`, in a comprehension that passes each of its
+    names through (an `if` in it can only drop names, so all are kept), or
+    as a part of a `+` or a starred element, whose other parts add their
+    literal names as `__all__ += ...` would: `__all__ + ["Z"]` holds
+    `names` and Z, `__all__ + _x.__all__` holds `names` and a part no
+    reader can list. None when the value reads no `__all__` of its own in
+    one of these ways."""
     if isinstance(node, ast.Name):
-        return list(names) if node.id == "__all__" else None
+        return (list(names), False) if node.id == "__all__" else None
     if isinstance(node, ast.Call):
         func = node.func.id if isinstance(node.func, ast.Name) else None
         keywords = ("key", "reverse") if func == "sorted" else ()
@@ -1556,38 +1561,43 @@ def _py_all_self(node: ast.AST | None, names: list[str]) -> list[str] | None:
                 and isinstance(node.elt, ast.Name) and node.elt.id == loop.target.id):
             return _py_all_self(loop.iter, names)
         return None
+    # each part: (its reading when it reads the module's own `__all__`, its
+    # reading otherwise, as `__all__ += <part>` reads it)
+    parts: list[tuple[tuple[list[str], bool] | None, tuple[list[str], bool]]] = []
     if isinstance(node, ast.BinOp) and isinstance(node.op, ast.Add):
-        left, right = _py_all_self(node.left, names), _py_all_self(node.right, names)
-        if left is None and right is None:
-            return None
-        if left is None and not _py_all_unread(node.left):
-            left = _literal_names(node.left)
-        if right is None and not _py_all_unread(node.right):
-            right = _literal_names(node.right)
-        return None if left is None or right is None else left + right
-    if isinstance(node, (ast.List, ast.Tuple)) and any(isinstance(e, ast.Starred) for e in node.elts):
-        found: list[str] = []
+        parts = [(_py_all_self(side, names), (_literal_names(side) or [], _py_all_unread(side)))
+                 for side in (node.left, node.right)]
+    elif isinstance(node, (ast.List, ast.Tuple)) and any(isinstance(e, ast.Starred) for e in node.elts):
         for elt in node.elts:
             if isinstance(elt, ast.Starred):
-                part = _py_all_self(elt.value, names)
+                parts.append((_py_all_self(elt.value, names), ([], True)))
+            elif isinstance(elt, ast.Constant) and isinstance(elt.value, str):
+                parts.append((None, ([elt.value], False)))
             else:
-                part = [elt.value] if isinstance(elt, ast.Constant) and isinstance(elt.value, str) else None
-            if part is None:
-                return None
-            found += part
-        return found
-    return None
+                parts.append((None, ([], _py_all_unread(elt))))
+    if all(own is None for own, _ in parts):
+        return None
+    found: list[str] = []
+    unread = False
+    for own, other in parts:
+        got, more = own if own is not None else other
+        found += got
+        unread = unread or more
+    return found, unread
 
 
-def _py_all_step(node: ast.stmt, names: list[str] | None,
-                 dynamic: bool) -> tuple[list[str] | None, bool, bool] | None:
+def _py_all_step(node: ast.stmt, names: list[str] | None, dynamic: bool,
+                 keep: bool = False) -> tuple[list[str] | None, bool, bool] | None:
     """What a module-level statement does to the module's `__all__`, read so
     far as `names` (None before any) and `dynamic` (whether it holds a part
     no reader of this file can list): (names, dynamic, unread) after it,
     with unread True when this statement adds such a part; None when it
-    gives `__all__` no value. A value that reads only the module's own
-    `__all__` (_py_all_self) keeps the reading it had, with the literal
-    names it joins to it."""
+    gives `__all__` no value. A value that reads the module's own
+    `__all__` (_py_all_self) keeps the names it had, with those it joins to
+    them. With `keep` (quick mode), a value with no literal part that reads
+    no `__all__` of its own, such as `_names()`, also leaves the names as
+    they were, as 14.0.2 read it; without, `__all__` then holds no name
+    this file can list."""
     if isinstance(node, (ast.Assign, ast.AnnAssign, ast.AugAssign)):
         targets = node.targets if isinstance(node, ast.Assign) else [node.target]
         if node.value is None or "__all__" not in [n for t in targets for n in _target_names(t)]:
@@ -1603,11 +1613,13 @@ def _py_all_step(node: ast.stmt, names: list[str] | None,
     if not add and names is not None:
         own = _py_all_self(value, names)
         if own is not None:
-            return own, dynamic, False
-    unread = _py_all_unread(value)
+            return own[0], dynamic or own[1], own[1]
+    unread, listed = _py_all_unread(value), _literal_names(value)
     if add:
-        return (names or []) + (_literal_names(value) or []), dynamic or unread, unread
-    return _literal_names(value), unread, unread
+        return (names or []) + (listed or []), dynamic or unread, unread
+    if keep and listed is None and names is not None:
+        return names, True, unread
+    return listed, unread, unread
 
 
 def _py_all_unread_line(text: str) -> int | None:
@@ -1615,14 +1627,15 @@ def _py_all_unread_line(text: str) -> int | None:
     that is no string literal, whose names no reader of this file alone can
     list (a value that reads only the module's own `__all__`, such as
     `sorted(__all__)` after a list, is no such part: see _py_all_step);
-    None when there is none or the module does not parse."""
+    None when there is none or the module does not parse. It reads
+    `__all__` as quick mode does (`keep`)."""
     try:
         tree = ast.parse(text)
     except SyntaxError:
         return None
     names, dynamic = None, False
     for node in _module_statements(tree.body):
-        step = _py_all_step(node, names, dynamic)
+        step = _py_all_step(node, names, dynamic, keep=True)
         if step is not None:
             names, dynamic, unread = step
             if unread:
@@ -4145,16 +4158,17 @@ def _py_bindings(text: str, whole: bool = True) -> tuple[list[str] | None, dict[
     a reader takes it with the names the module binds and those its star
     imports give, as for a module with none. With `whole` False (quick
     mode, which warns of such a part) it is that literal part as a plain
-    list. A value that reads only the module's own `__all__`, such as
-    `sorted(__all__)`, keeps the reading before it (_py_all_step). Raises
-    SyntaxError."""
+    list. A value that reads the module's own `__all__`, such as
+    `sorted(__all__)` or `__all__ + _x.__all__`, keeps the names before it,
+    and in quick mode so does a value with no literal part that replaces
+    them, such as `_names()` (_py_all_step). Raises SyntaxError."""
     tree = ast.parse(text)
     all_names: list[str] | None = None
     dynamic = False  # the current __all__ holds a part no reader of this file can list
     bound: dict[str, dict] = {}
     stars: list[dict] = []
     for node in _module_statements(tree.body):
-        step = _py_all_step(node, all_names, dynamic)
+        step = _py_all_step(node, all_names, dynamic, keep=not whole)
         if step is not None:
             all_names, dynamic, _ = step
         if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
