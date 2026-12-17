@@ -2605,12 +2605,27 @@ calls = log.read_text(encoding="utf-8").splitlines() if log.exists() else []
 log.write_text("".join(f"{c}\n" for c in [*calls, sys.argv[2]]), encoding="utf-8")
 session = plan[len(calls)]
 if session.get("write"):
-    outcome = pathlib.Path("_bmad/_memory/forger-sidecar/pipeline-result-latest.json")
+    outcome = pathlib.Path(os.environ["STUB_OUTCOME"])
     outcome.parent.mkdir(parents=True, exist_ok=True)
     outcome.write_text(json.dumps({"status": session["write"], "run_id": "r1"}), encoding="utf-8")
+    if session.get("old_mtime"):
+        os.utime(outcome, (1, 1))  # older than any marker the loop could make: an mtime test reads no result
 print(json.dumps({"result": session.get("text", "Pipeline summary."), "total_cost_usd": 0.25}))
 sys.exit(session.get("exit", 0))
 """
+# The project's sidecar_path is not the default, so a loop that assumes the default finds no result.
+SIDECAR = "state/forger"
+V7 = _load("v7_project", REPO / "test" / "fixtures" / "bmad-v7" / "v7_project.py")
+# bash runs the documented loop, also under -e and -o pipefail as a CI step does (GitHub Actions runs `run:` under
+# `bash -e`, or `bash -eo pipefail` with `shell: bash`); busybox sh compares file times in whole seconds, as macOS
+# /bin/bash 3.2 does.
+LOOP_SHELLS = [
+    pytest.param(("bash", "-c"), id="bash"),
+    pytest.param(("bash", "-e", "-c"), id="bash-e"),
+    pytest.param(("bash", "-eo", "pipefail", "-c"), id="bash-eo-pipefail"),
+    pytest.param(("busybox", "sh", "-c"), id="busybox-sh",
+                 marks=pytest.mark.skipif(not shutil.which("busybox"), reason="busybox is not installed")),
+]
 
 
 def _documented_loop() -> str:
@@ -2619,41 +2634,103 @@ def _documented_loop() -> str:
     return script
 
 
-@pytest.mark.skipif(sys.platform == "win32" or not shutil.which("bash") or not shutil.which("jq"),
-                    reason="the documented loop is a bash script that reads JSON with jq")
-@pytest.mark.parametrize(("plan", "code", "message"), [
-    pytest.param([{"text": HANDOFF_TEXT}, {"write": "success"}], 0, "", id="handoff-then-success"),
-    pytest.param([{"text": HANDOFF_TEXT}, {"exit": 1}], 1, "claude -p failed", id="claude-fails"),
-    pytest.param([{"text": HANDOFF_TEXT}, {"text": "Pipeline [2/5]: Starting BS..."}], 1,
-                 "the last session wrote no pipeline result", id="cut-off"),
-    pytest.param([{"text": HANDOFF_TEXT}, {"write": "partial"}], 1, "", id="chain-halted"),
-    pytest.param([{"text": "cut off before any step"}], 1, "the last session wrote no pipeline result",
-                 id="stale-result-from-an-earlier-chain"),
-])
-def test_the_documented_split_loop_fails_unless_the_chain_succeeded(tmp_path, plan, code, message):
-    """1381-split-journal-5: the docs' `claude -p` loop runs a session per handoff line, and exits non-zero when
-    `claude -p` fails, when the last session wrote no pipeline result, or when the chain did not succeed; `.result`
-    is only the final message, so the outcome comes from the pipeline result file."""
+def _run_loop(tmp_path: Path, shell: tuple, plan: list, *, earlier: dict | None = None, config: bool = True,
+              path: str | None = None, sidecar: tuple = (f"{{project-root}}/{SIDECAR}", SIDECAR)
+              ) -> subprocess.CompletedProcess:
+    """The documented loop run by `shell` in a BMAD v7 project whose sidecar_path is `sidecar` (its config value,
+    and the folder it names in the project), with a stub `claude` that plays `plan` (one dict per session) and a
+    stub `uv` that runs BMAD's resolver; `earlier` is the result an earlier chain left, `path` the PATH (the stubs'
+    folder and the system's by default)."""
     stub = tmp_path / "bin"
     stub.mkdir()
     (stub / "stub.py").write_text(STUB_CLAUDE, encoding="utf-8")
     (stub / "claude").write_text(f'#!/bin/sh\nexec "{sys.executable}" "{stub / "stub.py"}" "$@"\n', encoding="utf-8")
-    (stub / "claude").chmod(0o755)
+    (stub / "uv").write_text(f'#!/bin/sh\n[ "$1" = run ] && shift\nexec "{sys.executable}" "$@"\n', encoding="utf-8")
+    for name in ("claude", "uv"):
+        (stub / name).chmod(0o755)
     project = tmp_path / "project"
-    earlier = project / "_bmad" / "_memory" / "forger-sidecar" / "pipeline-result-latest.json"
-    earlier.parent.mkdir(parents=True)
-    earlier.write_text(json.dumps({"status": "success", "run_id": "r0"}), encoding="utf-8")
-    os.utime(earlier, (1, 1))  # an earlier chain's success, which the loop must not read as this chain's
-    env = {**os.environ, "PATH": f"{stub}{os.pathsep}{os.environ['PATH']}", "STUB_PLAN": json.dumps(plan),
-           "STUB_LOG": str(tmp_path / "prompts.log")}
-    done = subprocess.run(["bash", "-c", _documented_loop()], cwd=project, env=env, capture_output=True, text=True,
-                          timeout=60)
+    V7.make_v7_project(project, extra_skf={"sidecar_path": sidecar[0]}, config_toml=config)
+    outcome = project / sidecar[1] / "pipeline-result-latest.json"
+    if earlier is not None:
+        outcome.parent.mkdir(parents=True, exist_ok=True)
+        outcome.write_text(json.dumps(earlier["result"]), encoding="utf-8")
+        os.utime(outcome, (earlier["mtime"], earlier["mtime"]))
+    (tmp_path / "tmp").mkdir()
+    env = {**os.environ, "PATH": path or f"{stub}{os.pathsep}{os.environ['PATH']}", "STUB_PLAN": json.dumps(plan),
+           "STUB_LOG": str(tmp_path / "prompts.log"), "STUB_OUTCOME": str(outcome), "TMPDIR": str(tmp_path / "tmp")}
+    return subprocess.run([shutil.which(shell[0]), *shell[1:], _documented_loop()], cwd=project, env=env,
+                          capture_output=True, text=True, timeout=60)
+
+
+# An earlier chain's success, which the loop must not read as this chain's: older than this chain, and, as a clock
+# set back or a copied file leaves it, newer.
+EARLIER = {"result": {"status": "success", "run_id": "r0"}, "mtime": 1}
+EARLIER_NEWER = {**EARLIER, "mtime": 4102444800}  # 2100-01-01
+
+
+@pytest.mark.skipif(sys.platform == "win32" or not shutil.which("bash") or not shutil.which("jq"),
+                    reason="the documented loop is a bash script that reads JSON with jq")
+@pytest.mark.parametrize("shell", LOOP_SHELLS)
+@pytest.mark.parametrize(("plan", "earlier", "code", "message"), [
+    pytest.param([{"text": HANDOFF_TEXT}, {"write": "success"}], EARLIER, 0, "", id="handoff-then-success"),
+    pytest.param([{"write": "success"}], None, 0, "", id="one-session-success"),
+    pytest.param([{"text": HANDOFF_TEXT}, {"write": "success", "old_mtime": True}], EARLIER, 0, "",
+                 id="success-in-the-same-second"),
+    pytest.param([{"text": HANDOFF_TEXT}, {"exit": 1}], EARLIER, 1, "claude -p failed", id="claude-fails"),
+    pytest.param([{"text": HANDOFF_TEXT}, {"text": "Pipeline [2/5]: Starting BS..."}], None, 1,
+                 "the last session wrote no pipeline result", id="cut-off"),
+    pytest.param([{"text": HANDOFF_TEXT}, {"write": "partial"}], EARLIER, 1, "", id="chain-halted"),
+    pytest.param([{"text": "cut off before any step"}], EARLIER, 1, "the last session wrote no pipeline result",
+                 id="stale-result-from-an-earlier-chain"),
+    pytest.param([{"text": "cut off before any step"}], EARLIER_NEWER, 1, "the last session wrote no pipeline result",
+                 id="stale-result-with-a-newer-mtime"),
+])
+def test_the_documented_split_loop_fails_unless_the_chain_succeeded(tmp_path, shell, plan, earlier, code, message):
+    """1381-split-journal-5: the docs' `claude -p` loop runs a session per handoff line, and exits non-zero when
+    `claude -p` fails, when the last session wrote no pipeline result, or when the chain did not succeed; `.result`
+    is only the final message, so the outcome comes from the pipeline result file, in the folder `sidecar_path` names
+    (not always the default). Whether the last session wrote it is read from its content, never from file times,
+    which busybox sh and macOS /bin/bash 3.2 compare in whole seconds."""
+    done = _run_loop(tmp_path, shell, plan, earlier=earlier)
     assert done.returncode == code, done.stdout + done.stderr
     assert message in done.stderr
     prompts = _read(tmp_path / "prompts.log").splitlines()
     assert prompts == ["/skf-forger forge-auto https://github.com/honojs/hono --headless --split",
                        "/skf-forger resume --headless"][:len(plan)]
     assert done.stderr.count("session cost (USD): 0.25") == len(plan) - (plan[-1].get("exit", 0) != 0)
+    # it makes no temporary file of its own (the stub uv makes none either; the real uv keeps its lock file there)
+    assert list((tmp_path / "tmp").iterdir()) == []
+
+
+@pytest.mark.skipif(sys.platform == "win32" or not shutil.which("bash") or not shutil.which("jq"),
+                    reason="the documented loop is a bash script that reads JSON with jq")
+@pytest.mark.parametrize("shell", LOOP_SHELLS)
+@pytest.mark.parametrize("sidecar", [("{project-root}", "."), ("{project-root}//state/forger", "state/forger")],
+                         ids=["the-project-root", "a-doubled-slash"])
+def test_the_documented_split_loop_reads_a_project_root_sidecar_path_as_ferris_does(tmp_path, shell, sidecar):
+    """skf-preflight.py's PROJECT_ROOT_RE: a bare `{project-root}`, or one followed by any run of slashes, is the
+    project root, so the loop looks where Ferris writes."""
+    done = _run_loop(tmp_path, shell, [{"write": "success"}], sidecar=sidecar)
+    assert done.returncode == 0, done.stdout + done.stderr
+
+
+@pytest.mark.skipif(sys.platform == "win32" or not shutil.which("bash") or not shutil.which("jq"),
+                    reason="the documented loop is a bash script that reads JSON with jq")
+@pytest.mark.parametrize("shell", LOOP_SHELLS)
+def test_the_documented_split_loop_stops_before_any_session_without_jq_or_the_sidecar_path(tmp_path, shell):
+    """The loop checks jq first, then reads sidecar_path, and starts no session when either is missing."""
+    plan = [{"write": "success"}]
+    no_jq = tmp_path / "no-jq"
+    no_jq.mkdir()
+    done = _run_loop(no_jq, shell, plan, earlier=EARLIER, path=str(no_jq / "bin"))
+    assert (done.returncode, done.stderr.strip()) == (1, "this script needs jq")
+    assert not (no_jq / "prompts.log").exists()
+    no_config = tmp_path / "no-config"
+    no_config.mkdir()
+    done = _run_loop(no_config, shell, plan, config=False)
+    assert done.returncode == 1
+    assert done.stderr.splitlines()[-1] == "cannot read modules.skf.sidecar_path"
+    assert not (no_config / "prompts.log").exists()
 
 
 def test_a_parse_reads_split_as_a_switch_and_keeps_it_in_the_form_to_parse_again():
