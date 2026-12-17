@@ -197,6 +197,13 @@ def test_envelope_block_agrees_with_the_schema(path):
             assert allowed is None or code in allowed, (reason, code)
         if "success_exit_code" in meta:
             assert allowed is None or meta["success_exit_code"] in allowed
+    # A finish of its own: a status the envelope allows, neither the halt status nor success, with the one
+    # halt_reason it carries, which exit_codes maps (skf-campaign's completed-with-failures, skills-failed, 14).
+    finishes = meta.get("finish_halt_reasons") or {}
+    assert len(set(finishes.values())) == len(finishes), finishes
+    for status, reason in finishes.items():
+        assert status in props["status"]["enum"] and status not in (meta["halt_status"], "success"), status
+        assert reason in (codes or {}) and reason in _halt_reasons(schema), (status, reason)
     result_file = meta.get("result_file")
     assert result_file is None or re.fullmatch(r"[a-z][a-z-]*-result", result_file), result_file
     # #1134: each halt default names an envelope field and gives it a value the field accepts.
@@ -252,7 +259,14 @@ def _halt_payload(schema: dict, halt_reason) -> dict:
     return payload
 
 
-HALTS = [(path, reason) for path in ENVELOPE_SCHEMAS for reason in _halt_reasons(_load(path))]
+def _finish_reasons(schema: dict) -> set:
+    """The halt_reasons a finish of its own carries (finish_halt_reasons): no halt ever takes them."""
+    return set((_meta(schema).get("finish_halt_reasons") or {}).values())
+
+
+HALTS = [(path, reason) for path in ENVELOPE_SCHEMAS for reason in _halt_reasons(_load(path))
+         if reason not in _finish_reasons(_load(path))]
+FINISHES = [(path, reason) for path in ENVELOPE_SCHEMAS for reason in sorted(_finish_reasons(_load(path)))]
 
 
 @pytest.mark.parametrize("path,halt_reason", HALTS,
@@ -277,6 +291,19 @@ def test_every_halt_reason_emits_a_schema_valid_envelope(path, halt_reason):
     if halt_reason is not None:
         assert inner["halt_reason"] == halt_reason
         assert inner["exit_code"] == meta["exit_codes"][halt_reason]
+
+
+@pytest.mark.parametrize("path,halt_reason", FINISHES, ids=[f"{p.name}:{r}" for p, r in FINISHES])
+def test_a_finish_s_halt_reason_is_no_halt(path, halt_reason):
+    """skf-campaign's skills-failed comes only on its completed-with-failures line, never on a halt's."""
+    schema = _load(path)
+    proc = subprocess.run(
+        [sys.executable, str(SCRIPT_PATH), "emit-halt", "--workflow", _meta(schema)["workflow"]],
+        input=json.dumps(_halt_payload(schema, halt_reason)),
+        capture_output=True, text=True, encoding="utf-8", timeout=20,
+    )
+    assert proc.returncode != 0 and f"halt_reason {halt_reason!r} comes only with status" in proc.stderr, \
+        proc.stdout + proc.stderr
 
 
 def test_setup_prefix_matches_the_emitter_constant():

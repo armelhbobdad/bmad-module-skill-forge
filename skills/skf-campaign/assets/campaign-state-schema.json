@@ -57,7 +57,7 @@
         },
         "fail_on_skill_failure": {
           "type": ["boolean", "null"],
-          "description": "True when the campaign was started or resumed with --fail-on-skill-failure (campaign-state.py init or set-campaign --fail-on-skill-failure): a finished campaign in which any skill failed then ends with status error, halt_reason skills-failed and exit code 14 instead of success. Null or absent (the default, and a state written before it) keeps exit code 0 with the failures counted in skills_failed."
+          "description": "True when the campaign was started or resumed with --fail-on-skill-failure (campaign-state.py init or set-campaign --fail-on-skill-failure): a finished campaign in which any skill failed then ends with status completed-with-failures, halt_reason skills-failed and exit code 14 instead of success. Null or absent (the default, and a state written before it) keeps exit code 0 with the failures counted in skills_failed."
         },
         "unattended": {
           "type": ["boolean", "null"],

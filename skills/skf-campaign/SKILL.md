@@ -62,7 +62,7 @@ Run these steps once, in order, before dispatching to Mode Routing.
    | `--manifest <file>` | Seed step-01 targets from a plain-text `name,repo_url,tier,pin` manifest. Implies `--headless`. |
    | `--from <skill>` | Resume override (see Mode Routing). |
    | `--unattended` | With `campaign resume`: from then on the skill loop takes each blocked skill's headless default and logs it (type `auto`), while every other gate, Export's included, still asks (step-resume §4). A new campaign chooses it at the plan gate, `[U]nattended`. |
-   | `--fail-on-skill-failure` | Opt-in: a campaign that finishes with any failed skill ends as failed, `status` `error`, `halt_reason` `skills-failed`, exit code 14, instead of `success` and exit code 0 (step-11). Setup records it in the state for a new campaign and step-resume §4 for a resumed one, so it holds for the rest of the campaign. |
+   | `--fail-on-skill-failure` | Opt-in: a campaign that finishes with any failed skill ends as failed, `status` `completed-with-failures`, `halt_reason` `skills-failed`, exit code 14, instead of `success` and exit code 0 (step-11). Setup records it in the state for a new campaign and step-resume §4 for a resumed one, so it holds for the rest of the campaign. |
 
    If `--brief` or `--manifest` is set, force `{headless_mode} = true` (log "headless: coerced by --brief/--manifest" if it was false). This is deliberate: a seeded run is an unattended run (CI), so it takes the default at every gate. To review the plan and the export, give the same file at the Setup question instead, which stays interactive. step-01 §1 documents the manifest format and validates every target.
 
@@ -105,7 +105,7 @@ These rules apply to every step in this workflow:
 
 | Aspect | Detail |
 |--------|--------|
-| **Inputs** | `campaign` to start a new campaign; `campaign resume [--from=<skill>] [--unattended]` to resume from last active or specified skill; `campaign status` for a read-only progress summary; `--fail-on-skill-failure` on `campaign` or `campaign resume` ends a campaign that finishes with a failed skill with exit code 14 (`skills-failed`) instead of 0 |
+| **Inputs** | `campaign` to start a new campaign; `campaign resume [--from=<skill>] [--unattended]` to resume from last active or specified skill; `campaign status` for a read-only progress summary; `--fail-on-skill-failure` on `campaign` or `campaign resume` ends a campaign that finishes with a failed skill with `status` `completed-with-failures` and exit code 14 (`skills-failed`) instead of 0 |
 | **Outputs** | `_campaign-state.yaml` (state), `campaign-brief.yaml` (machine-generated brief), `campaign-report.md` (post-campaign summary), `_campaign-decision-log.md` (append-only rationale), all under `{campaignWorkspacePath}`; `SKF_CAMPAIGN_RESULT_JSON` (headless envelope) |
 
 ## Contracts

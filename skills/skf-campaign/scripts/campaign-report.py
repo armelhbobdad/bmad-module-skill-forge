@@ -65,10 +65,11 @@ instead of an earlier run's envelope.
 `failed_run` is true when the state's `campaign.fail_on_skill_failure` is
 true (the campaign was started or resumed with --fail-on-skill-failure) and
 `skills_failed` is above 0. The report is still written, and the payload
-then ends the campaign as failed: `status` error and `halt_reason`
-skills-failed, which the emitter maps to exit code 14, with every other
-field as on success. Without the flag a failed skill never changes the
-payload's `status` success: the failures are in `skills_failed`.
+then ends the campaign as failed: `status` completed-with-failures and
+`halt_reason` skills-failed, which the emitter maps to exit code 14, with
+every other field as on success. That is the line 15.0 plans as the
+default. Without the flag a failed skill never changes the payload's
+`status` success: the failures are in `skills_failed`.
 
 Exit codes:
   0  success
@@ -512,7 +513,7 @@ def run(
     campaign = state.get("campaign") if isinstance(state.get("campaign"), dict) else {}
     result["failed_run"] = campaign.get("fail_on_skill_failure") is True and result["skills_failed"] > 0
     _write_context(context_file, {
-        "status": "error" if result["failed_run"] else "success",
+        "status": "completed-with-failures" if result["failed_run"] else "success",
         **({"halt_reason": "skills-failed"} if result["failed_run"] else {}),
         "skills_completed": result["skills_completed"],
         "skills_failed": result["skills_failed"],
