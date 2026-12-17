@@ -23,6 +23,9 @@ compareDocHashesHelper: '{project-root}/_bmad/skf/scripts/skf-detect-docs.py'
 # `{upstreamLicenseHelper}`: the upstream license of the scripts and assets
 # the package copies from the source. HALT if it is missing.
 upstreamLicenseHelper: '{project-root}/_bmad/skf/scripts/skf-upstream-license.py'
+# `{syncTierCountsHelper}`: SKILL.md's tier counts, from the metadata.json
+# this file wrote. HALT if it is missing.
+syncTierCountsHelper: '{project-root}/_bmad/skf/scripts/skf-sync-tier-counts.py'
 ---
 
 # Step 5 §3b: Write Updated metadata.json
@@ -109,6 +112,14 @@ uv run {compareDocHashesHelper} refresh-hashes "{skill_package}/metadata.json" -
 ```
 
 It sets the `content_hash` and `recorded_at` of each `doc_sources[]` entry whose URL is in the comparison's `changed[]`, and appends an entry for each URL of the records' `changed_urls` and `exports[].url` that `doc_sources` does not hold, fetched and hashed as create-skill's `hash-urls` does (`detected_via` `brief_doc_urls`, `content_hash` null when it cannot fetch it), so the next update compares it too: detect-changes.md §1 passes `--fetch-null`, which fetches an entry with a null hash again and counts it changed once it can be read. It keeps every other entry and field, and rewrites `metadata.json` through one rename: never edit `doc_sources` by hand. On exit 0, add `doc-source-added: {url}` to `warnings[]` for each URL in its `added`, and `doc-not-hashed: {url} ({reason})` for each entry of its `fetch_failed`, recorded as **Warnings go to the run log** says. On exit 2, no JSON, or the helper is missing: HALT with status `halted-for-write-failure` (halt procedure: `phase: "write:doc-sources"`, `path: "{skill_package}/metadata.json"`, `reason: "<its error, or skf-detect-docs.py is missing; ask the bmad skill to run bmad setup skf from the project root>"`).
+
+**Bring SKILL.md's tier counts up to date.** The confidence summary create-skill wrote into SKILL.md's Overview, such as "T1 (36 entries) ...; T1-low (50) ...", came through the merge as written, while the `metadata` call above recounted `confidence_distribution`. Use `{syncTierCountsHelper}` (SKF's `skf-sync-tier-counts.py` helper under the module root) and, from `{project-root}`, run:
+
+```bash
+uv run {syncTierCountsHelper} sync --skill-md "{skill_package}/SKILL.md" --metadata "{skill_package}/metadata.json" > "{run_dir}/tier-counts.json"
+```
+
+It rewrites each tier count SKILL.md states ("N T1", "T1 (N)", "T1-low (N entries)" and the like, as Test Skill's claim check reads them) that differs from metadata.json, outside the frontmatter, code fences and `[MANUAL]` blocks, and changes nothing else; a stack skill is `skipped`. On exit 0, write.md §4 lists each of its `rewritten[]` in the evidence report's Merge Results; add each of its `warnings` to `warnings[]`, recorded as **Warnings go to the run log** says: each names a line it left (a stale count in the frontmatter or a `[MANUAL]` block, or an "all T1" claim the counts no longer bear out) for the user to correct. On exit 1, 2, no JSON, or the helper is missing: HALT with status `halted-for-write-failure` (halt procedure: `phase: "write:artifact-write"`, `path: "{skill_package}/SKILL.md"`, `reason: "<its stderr, or skf-sync-tier-counts.py is missing; ask the bmad skill to run bmad setup skf from the project root>"`).
 
 **Ship the upstream license**, last, once `metadata.json` lists this version's scripts and assets: they are verbatim copies of upstream files, and a license such as MIT asks that its notice go with every copy. Skip it under the drift override (`{workspace_drift_status}` is `overridden`): `{source_root}` is HEAD, not the pinned commit, so the version keeps the license files and the record it holds. Otherwise use `{upstreamLicenseHelper}` (SKF's `skf-upstream-license.py` helper under the module root) and, from `{project-root}`, run it, passing `--source-root "{source_root}"` when the skill has a source tree (a docs-only skill copies nothing):
 

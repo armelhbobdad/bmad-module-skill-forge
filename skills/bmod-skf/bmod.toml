@@ -165,6 +165,7 @@ scripts = [
   "scripts/skf-source-tree.py",
   "scripts/skf-structural-diff.py",
   "scripts/skf-summarize-validation.py",
+  "scripts/skf-sync-tier-counts.py",
   "scripts/skf-tessl-review.py",
   "scripts/skf-update-active-symlink.py",
   "scripts/skf-update-run-state.py",
