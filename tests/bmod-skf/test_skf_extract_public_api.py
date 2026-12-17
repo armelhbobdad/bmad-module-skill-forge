@@ -637,10 +637,12 @@ class TestQuickPythonForms:
         ("sorted(__all__)", []),
         ("[n for n in __all__ if not n.startswith('_')]", []),
         ("__all__ + ['Other']", [("Other", "class")]),
-    ], ids=["sorted", "listcomp", "joined"])
+        ("[*__all__]", []),
+    ], ids=["sorted", "listcomp", "joined", "starred"])
     def test_an_all_rebuilt_from_its_own_list_is_read_unwarned(self, value, extra):
         """1391 review: `__all__ = sorted(__all__)` after a list holds that list. #1377 read it as no `__all__`,
-        which gave helper and Other too."""
+        which gave helper and Other too. 14.0.2 and #1377 read `__all__ + ['Other']` as Other alone and
+        `[*__all__]` as nothing, each with the warning (1392 review)."""
         src = (f"__all__ = ['X', 'Y']\n__all__ = {value}\n"
                "def X(): pass\ndef Y(): pass\ndef helper(): pass\nclass Other: pass\n")
         names, warnings = _scan(mod.scan_exports_python, src, "pkg/__init__.py")
@@ -652,15 +654,29 @@ class TestQuickPythonForms:
         ("__all__ = _names()\n__all__ += ['Z']\n", [("Z", "def")]),
         ("__all__ = _a.__all__\n__all__ += ['Z']\n", [("Z", "def")]),
         ("__all__ = __all__ + _b.__all__\n", []),
-    ], ids=["call", "another", "call-then-literal", "another-then-literal", "joined-another"])
+        ("__all__ = __all__[:]\n", []),
+    ], ids=["call", "another", "call-then-literal", "another-then-literal", "joined-another", "slice"])
     def test_a_list_rebuilt_from_a_part_it_cannot_read_keeps_its_names(self, statements, extra):
         """1391 master's decision: quick mode reads a list rebuilt from a part it cannot read as 14.0.2 did, the
-        earlier list and any names added after it, with one warning on the rebuild."""
+        earlier list and any names added after it, with one warning on the rebuild. A value built from the
+        module's own `__all__` in a form quick mode does not follow, such as a slice, is such a part."""
         src = (f"from . import _a, _b\n__all__ = ['X', 'Y']\n{statements}"
                "def X(): pass\ndef Y(): pass\ndef Z(): pass\ndef helper(): pass\n")
         names, warnings = _scan(mod.scan_exports_python, src, "pkg/__init__.py")
         assert names == [("X", "def"), ("Y", "def"), *extra]
         assert len(warnings) == 1 and warnings[0].startswith("pkg/__init__.py line 3: `__all__` takes names")
+
+    @pytest.mark.parametrize("value, warned", [("['Z']", False), ("['Z'] + _names()", True)],
+                             ids=["literal", "literal-and-call"])
+    def test_a_list_reassigned_to_a_value_with_a_literal_part_reads_that_part(self, value, warned):
+        """1392 review: quick mode keeps the earlier list only for a value with no literal part. A value with
+        one reads as 14.0.2 read it, as its literal names, with the warning when it also holds a part quick mode
+        cannot read."""
+        src = (f"__all__ = ['X', 'Y']\n__all__ = {value}\n"
+               "def X(): pass\ndef Y(): pass\ndef Z(): pass\ndef helper(): pass\n")
+        names, warnings = _scan(mod.scan_exports_python, src, "pkg/__init__.py")
+        assert names == [("Z", "def")]
+        assert [w.split(":")[0] for w in warnings] == (["pkg/__init__.py line 2"] if warned else [])
 
     def test_a_star_import_from_the_package_is_warned(self):
         src = "from .star import *\nfrom os.path import *\nfrom pkg.more import *\ndef run(): pass\n"
@@ -2535,9 +2551,11 @@ class TestTextReaders:
         quick, _, _ = mod._py_bindings(text, whole=False)
         assert (type(quick) is list and quick == literal) if literal else quick is None  # as before
         assert mod._py_all_unread_line(text) is not None  # quick mode warns of it
-        # a later literal assignment is a whole list again
+        # a later literal assignment is a whole list again, in both modes
         whole, _, _ = mod._py_bindings(text + "__all__ = ['z']\n")
         assert type(whole) is list and whole == ["z"] and mod._listed_all(whole) == ["z"]
+        quick, _, _ = mod._py_bindings(text + "__all__ = ['z']\n", whole=False)
+        assert type(quick) is list and quick == ["z"]
         texted, _, _ = mod._py_text_bindings("__all__ = (\n    _x.__all__\n    + ['a']\n)\n")
         assert isinstance(texted, mod._PartialAll) and texted == ["a"]
         assert type(mod._py_text_bindings("__all__ = (\n    _x.__all__\n    + ['a']\n)\n", whole=False)[0]) is list
@@ -2557,13 +2575,20 @@ class TestTextReaders:
         ("sorted(__all__ + ['Z'])", ["X", "Y", "Z"]),
         ("('Z',) + tuple(__all__)", ["Z", "X", "Y"]),
         ("[*__all__, 'Z']", ["X", "Y", "Z"]),
+        ("[*__all__]", ["X", "Y"]),
+        ("(*__all__,)", ["X", "Y"]),
+        ("[*sorted(__all__)]", ["X", "Y"]),
     ], ids=["bare", "sorted", "sorted-key", "list", "tuple", "sorted-set", "list-frozenset", "listcomp", "genexp",
-            "setcomp", "joined", "sorted-joined", "joined-first", "starred"])
+            "setcomp", "joined", "sorted-joined", "joined-first", "starred", "starred-alone", "starred-tuple",
+            "starred-sorted"])
     def test_python_bindings_keep_an_all_rebuilt_from_itself(self, value, names) -> None:
         """1391 review: a value that reads only the module's own `__all__` (and string literals) holds the names
-        it held, plus those literals. 14.0.2 kept the earlier list (without the literals); #1377 read it as no
-        `__all__`, in full and quick mode, so a module's helpers became public. Quick mode no longer warns of
-        it."""
+        it held, plus those literals. Quick mode no longer warns of it. 14.0.2 kept the earlier list for the bare
+        name, the calls, the comprehensions and `sorted(__all__ + ['Z'])`; it read `__all__ + ['Z']`,
+        `('Z',) + tuple(__all__)` and `[*__all__, 'Z']` as their literal names only, and the last three rows as
+        nothing (1392 review). #1377 read those joins as their literal names (a _PartialAll in full mode) and the
+        last three as nothing in quick mode; it read the rest, and the last three in full mode, as no `__all__`, so
+        a module's helpers became public."""
         for assign in ("__all__ =", "__all__: list[str] ="):
             text = f"__all__ = ['X', 'Y']\n{assign} {value}\n"
             for whole in (True, False):
@@ -2590,12 +2615,15 @@ class TestTextReaders:
 
     @pytest.mark.parametrize("value", [
         "_names()", "_x.__all__", "NAMES", "sorted(NAMES)", "[n.upper() for n in __all__]",
-    ], ids=["call", "another", "variable", "sorted-variable", "listcomp-changes-names"])
+        "[n for n in __all__ for n in OTHER]", "__all__[:]", "list(dict.fromkeys(__all__))",
+    ], ids=["call", "another", "variable", "sorted-variable", "listcomp-changes-names", "two-generators", "slice",
+            "dict-fromkeys"])
     @pytest.mark.parametrize("then, added", [("", []), ("__all__ += ['Z']\n", ["Z"])], ids=["alone", "then-literal"])
     def test_python_bindings_read_an_all_rebuilt_from_another_part(self, value, then, added) -> None:
         """A list given `__all__` and then rebuilt from a part no reader of the file can list: full mode reads it
         as #1377 does, as no `__all__` beside the names added after it. Quick mode keeps the earlier list, with its
-        warning, as 14.0.2 read it."""
+        warning, as 14.0.2 read it. A value built from the module's own `__all__` in a form `_py_all_self` does
+        not follow (a second generator, a slice, another call) is such a part (1392 review)."""
         text = f"__all__ = ['X', 'Y']\n__all__ = {value}\n{then}"
         all_names, _, _ = mod._py_bindings(text)
         assert isinstance(all_names, mod._PartialAll) and all_names == added
@@ -2607,14 +2635,16 @@ class TestTextReaders:
         ("_b.__all__ + __all__", "_b.__all__"),
         ("sorted(__all__ + _b.__all__)", "_b.__all__"),
         ("[*__all__, *_b.__all__]", "_b.__all__"),
+        ("[*__all__, NAME]", "[NAME]"),
         ("__all__ + _b.__all__ + ['Z']", "_b.__all__ + ['Z']"),
         ("__all__ + [*_b.__all__, 'Z']", "[*_b.__all__, 'Z']"),
-    ], ids=["joined", "joined-first", "sorted-joined", "starred", "joined-literal", "joined-starred"])
+    ], ids=["joined", "joined-first", "sorted-joined", "starred", "starred-variable", "joined-literal",
+            "joined-starred"])
     def test_python_bindings_read_the_own_all_joined_to_another_part_as_an_addition(self, value, others) -> None:
         """1391 master's decision: `__all__ = __all__ + _b.__all__` reads as `__all__ += _b.__all__` does, the
         earlier names and the part's literal names as a _PartialAll in full mode, and in quick mode those names,
-        with the warning. 14.0.2 read the first four as the earlier list and the last two as their literal names
-        only."""
+        with the warning. 14.0.2 read the first three as the earlier list, the two starred lists as nothing and
+        the last two as their literal names only (1392 review)."""
         text = f"__all__ = ['X', 'Y']\n__all__ = {value}\n"
         added = f"__all__ = ['X', 'Y']\n__all__ += {others}\n"
         for whole in (True, False):
