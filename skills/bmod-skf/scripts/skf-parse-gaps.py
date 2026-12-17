@@ -1029,6 +1029,10 @@ CHANGE_CATEGORIES = {
 # is answered null, NO_METHOD when it is a `signature-mismatch` gap of a method's form (method_form), and
 # INCOMPLETE_DOCS when it is a docs-only skill's incomplete item (_DOCS_ONLY_REMEDIATION).
 NOT_ROUTED_REASONS = {
+    "missing-command": (
+        "a command is no export, and update-skill repairs exports through the provenance map and metadata "
+        "`exports[]`, so a person documents the command in SKILL.md or a reference file from the declaration the "
+        "gap cites, then re-runs Test Skill"),
     "stale-documentation": (
         "the source has no line to repair the name from, so a person removes its documentation when the name is "
         "gone from the source, fixes the brief's scope when the surface missed it, or, when the source still "

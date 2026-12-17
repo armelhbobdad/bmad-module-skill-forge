@@ -1281,6 +1281,43 @@ def test_a_docs_only_skill_s_incomplete_items_are_not_routed_and_ask_nothing(tmp
         assert not mod.written_remediation(gap["remediation"]), gap["remediation"]
 
 
+def test_a_missing_command_is_not_routed_and_asks_nothing(tmp_path: Path):
+    """naming-outputs-3: Test Skill filed each `Missing command: {name}` gap of a run the command surface decides
+    under `missing-export`, whose remediation translate read as a person's, so it asked rule R1's `rescope` for
+    each, then routed it as NEW_EXPORT, writing a command path such as `collection add` into the provenance map
+    and metadata `exports[]`. The ledger now files it as `missing-command`: through gap-ledger.py, parse and
+    translate, nothing is asked, no manifest entry is written, and the gap is listed as not routed with the
+    reason that says a person documents the command."""
+    coverage = tmp_path / "coverage.json"
+    coverage.write_text(json.dumps({"branch": "command", "missing": ["collection add", "watch"], "stale": [],
+                                    "missingCommands": [
+                                        {"name": "collection add", "file": "src/cli/qmd.ts", "line": 812},
+                                        {"name": "watch", "file": "src/cli/main.ts", "line": None}]}),
+                        encoding="utf-8")
+    ledger = tmp_path / "test-findings.json"
+    proc = run(LEDGER_SCRIPT, "append", "--ledger", str(ledger), "--stage", "coverage-check", "--from", "coverage",
+               "--input", str(coverage))
+    assert proc.returncode == 0, proc.stdout + proc.stderr
+    proc = run(SCRIPT, "parse", "--ledger", str(ledger))
+    assert proc.returncode == 0, proc.stdout + proc.stderr
+    parsed = json.loads(proc.stdout)
+    assert [(g["category"], g["export"]) for g in parsed["gaps"]] == [("missing-command", "collection add"),
+                                                                       ("missing-command", "watch")]
+    code, out, path = _translate_cli(tmp_path, parsed)
+    assert code == 0 and out["status"] == "written" and out["gap_count"] == 0, out
+    reason = mod.NOT_ROUTED_REASONS["missing-command"]
+    assert [(n["category"], n["reason"]) for n in out["not_routed"]] == [("missing-command", reason)] * 2
+    assert json.loads(path.read_bytes())["entries"] == []
+    gid = parsed["gaps"][0]["id"]
+    assert f"test-report: not routed: {gid} (missing-command): {reason}" in out["warnings"]
+    # a written remediation that names removal asks no rescope either: the category is never routed
+    manifest, summary = _translate(_gap("GAP-001", "missing-command", export="collection add", severity="Medium",
+                                        remediation="`collection add` is internal: remove it from the surface."))
+    assert manifest["entries"] == [] and summary["status"] == "written", summary
+    assert summary["not_routed"] == [{"id": "GAP-001", "title": "a gap", "category": "missing-command",
+                                      "reason": reason}]
+
+
 def test_translate_writes_a_rescope_with_its_amendment():
     gap = _gap("GAP-001", "missing-export", export="search", severity="Medium",
                remediation="Remove `search` from the public surface.")

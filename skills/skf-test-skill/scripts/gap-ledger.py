@@ -276,7 +276,7 @@ cites (never read; default `metadata.json`):
             first), else SKILL.md, its issue naming the fields it lacks.
             command branch (the command surface decides the verdict): each
             `missingCommands` item, a command the source declares that no
-            documented command names, is one Medium `missing-export` gap
+            documented command names, is one Medium `missing-command` gap
             `Missing command: {name}` at its `{file}:{line}`.
             Every per-name gap carries `export`.
   guards    --input load-coverage-inputs.py's surface result; --metadata.
@@ -537,6 +537,7 @@ CATEGORIES: dict[str, tuple[str, str]] = {
     "fabricated-signature": ("Coverage", "a documented export that is absent at the cited source line"),
     "stale-documentation": ("Coverage", "documentation for an export the enumerated source surface lacks"),
     "missing-type": ("Coverage", "a type or interface the skill does not document"),
+    "missing-command": ("Coverage", "a command the source declares that the skill does not document"),
     "provenance-completeness": ("Coverage", "an export the skill documents that the provenance map lacks"),
     "provenance-line": (
         "Coverage",
@@ -597,6 +598,8 @@ ACTIONS = {
     "stale-documentation": "check each name against the source and the brief's scope, then update or remove its "
                            "documentation or fix the scope (Update Skill does not repair it)",
     "missing-type": "document each type, with its fields or members, from the source",
+    "missing-command": "document each command, with its synopsis, arguments and flags, from its declaration in the "
+                       "source (Update Skill does not repair it)",
     "provenance-completeness": "add a provenance map entry for each documented export the map lacks",
     "provenance-line": "point each provenance entry at the file and line that define its export, and move its "
                        "citations there",
@@ -1973,8 +1976,10 @@ def from_coverage(cov: object, surface: object = None, signatures: object = None
 
 
 def _missing_command_gaps(cov: dict) -> list[dict]:
-    """The command branch's `missingCommands`: one Medium `missing-export` gap per command the source declares
-    that no documented command names, at the line that declares it."""
+    """The command branch's `missingCommands`: one Medium `missing-command` gap per command the source declares
+    that no documented command names, at the line that declares it. A command is no export, so its own category
+    keeps it off Update Skill's export route, which would write the command path into the provenance map and
+    metadata `exports[]`."""
     items = cov.get("missingCommands")
     if not isinstance(items, list):
         raise AdapterError("--input (reconcile-coverage.py): the command branch's result has no "
@@ -1989,7 +1994,7 @@ def _missing_command_gaps(cov: dict) -> list[dict]:
         where = f"{item['file']}:{line}" if line is not None else item["file"]
         name = item["name"]
         records.append(_gap(
-            "Medium", "missing-export", f"Missing command: {name}", where,
+            "Medium", "missing-command", f"Missing command: {name}", where,
             f"Document the `{name}` command in SKILL.md or a reference file: read its declaration at `{where}` "
             "and add its synopsis, its arguments and flags and what it does, citing that line.",
             issue=f"`{name}` is a command the source declares, and no command SKILL.md and references/ document "
