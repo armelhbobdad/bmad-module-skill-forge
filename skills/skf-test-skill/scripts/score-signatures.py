@@ -1112,10 +1112,10 @@ def _has_signature(entry: dict) -> bool:
     """`params`, `return_type` or `usage_signature` as a list or a non-blank
     string, or, for a kind the inventory contract gives `params`
     (validate-inventory.py's SIGNATURE_KINDS), an empty `params` string: the
-    form of one that takes none. A `command` (a command-line command) has
-    none: no source declaration is its form (validate-inventory.py's
-    COMMAND_KIND)."""
-    if entry.get("kind") == _inventory().COMMAND_KIND:
+    form of one that takes none. A `command` (a command-line command) and a
+    `tool` (a tool a server exposes to an agent) have none: no source
+    declaration is their form (validate-inventory.py's INTERFACE_KINDS)."""
+    if entry.get("kind") in _inventory().INTERFACE_KINDS:
         return False
     if entry.get("kind") in _inventory().SIGNATURE_KINDS and isinstance(entry.get("params"), str):
         return True

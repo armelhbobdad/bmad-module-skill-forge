@@ -68,7 +68,9 @@ Context payload shape (consumed by `write`):
       # two back when the user confirms them):
       "registry_path":  "registry/index.ts",
       "ui_variants":    [{"name": "shadcnui", "package": "packages/ui"}],
-      "demo_patterns":  ["**/demo/**", "**/*.stories.*"]
+      "demo_patterns":  ["**/demo/**", "**/*.stories.*"],
+      # the surface skf-test-skill scores a CLI skill on
+      "coverage_surface": "export" | "command"
     },
 
     # Conditionally present:
@@ -134,6 +136,7 @@ Flat input form (`--from-flat`):
     "scope_registry_path":  null | "registry/index.ts",
     "scope_ui_variants":    null | [{"name": "...", "package": "..."}],
     "scope_demo_patterns":  null | ["**/demo/**"],
+    "scope_coverage_surface": null | "export" | "command",
     "doc_urls":             null | [{"url": "...", "label": "...", "source": "..."}],
     "scripts_intent":       null | "detect" | "none" | "...",
     "assets_intent":        null | "detect" | "none" | "...",
@@ -530,6 +533,13 @@ def validate_context(ctx: dict[str, Any], given: dict[str, Any] | None = None) -
     return warnings
 
 
+# The optional scope fields a re-write keeps verbatim, in the schema doc's
+# order: the component-library ones, then the surface skf-test-skill scores a
+# CLI skill on (`command` makes its command surface decide the verdict).
+SCOPE_EXTRAS = ("registry_path", "ui_variants", "demo_patterns", "coverage_surface")
+COVERAGE_SURFACES = ("export", "command")
+
+
 def _check_component_fields(scope: dict[str, Any]) -> None:
     """scope.registry_path / scope.ui_variants / scope.demo_patterns: optional
     component-library fields. A brief can author them, and create-skill
@@ -558,6 +568,10 @@ def _check_component_fields(scope: dict[str, Any]) -> None:
                 if value is not None and (not isinstance(value, str) or not value):
                     _die(f"scope.ui_variants[{i}].{key} must be a non-empty string when present",
                          field="scope.ui_variants")
+    coverage_surface = scope.get("coverage_surface")
+    if coverage_surface is not None and coverage_surface not in COVERAGE_SURFACES:
+        _die(f"scope.coverage_surface must be one of {', '.join(COVERAGE_SURFACES)} when present",
+             field="scope.coverage_surface")
 
 
 # The scope field each amendment action changes, and whether its path is then in that field.
@@ -673,9 +687,10 @@ def assemble_brief(ctx: dict[str, Any], resolved_version: str) -> dict[str, Any]
     if scope_amendments is not None:
         brief["scope"]["amendments"] = scope_amendments
 
-    # Conditional: the component-library fields, verbatim, after amendments
-    # and in the schema doc's order. Absent -> keys omitted.
-    for field in ("registry_path", "ui_variants", "demo_patterns"):
+    # Conditional: the component-library fields and the coverage surface,
+    # verbatim, after amendments and in the schema doc's order. Absent -> keys
+    # omitted.
+    for field in SCOPE_EXTRAS:
         value = ctx["scope"].get(field)
         if value is not None:
             brief["scope"][field] = value
@@ -796,6 +811,7 @@ _FLAT_SCOPE_KEYS = (
     "scope_registry_path",
     "scope_ui_variants",
     "scope_demo_patterns",
+    "scope_coverage_surface",
 )
 
 
@@ -857,8 +873,9 @@ def flat_to_nested(flat: dict[str, Any]) -> dict[str, Any]:
             scope["tier_a_include"] = flat["scope_tier_a_include"]
         if "scope_amendments" in flat and flat["scope_amendments"] is not None:
             scope["amendments"] = flat["scope_amendments"]
-        # Optional component-library fields: the same null-drop semantics.
-        for field in ("registry_path", "ui_variants", "demo_patterns"):
+        # Optional component-library fields and the coverage surface: the same
+        # null-drop semantics.
+        for field in SCOPE_EXTRAS:
             if flat.get(f"scope_{field}") is not None:
                 scope[field] = flat[f"scope_{field}"]
         nested["scope"] = scope

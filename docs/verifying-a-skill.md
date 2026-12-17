@@ -192,9 +192,32 @@ Some categories cannot be scored for every skill. These conditions skip Signatur
 | **Source not on disk**: Test Skill works from the saved provenance map (`analysisConfidence` `provenance-map`), from the export list in the skill's `metadata.json` (`metadata-only`) or from a remote read of the source (`remote-only`) | Signature Accuracy, Type Coverage | Names can be matched, but signatures cannot be re-checked without the source |
 | **Stack skill**, any tier | Signature Accuracy, Type Coverage | The signatures and types belong to the libraries the stack combines |
 | **Reference-app skill**, any tier | Signature Accuracy, Type Coverage | It documents how parts are wired together, not a library's exports |
+| **Command surface** decides because the export surface counts no name | Signature Accuracy, Type Coverage | No export signature or type was compared |
 | **Forge / Forge+ / Deep** individual skill with its source on disk | None | Full AST-backed scoring |
 
 When categories are skipped, their combined weight is redistributed proportionally to the remaining active categories. A Quick-tier skill and a Deep-tier skill both pass at the same 80% threshold. The score reflects what your tier can actually measure.
+
+### CLI skills: the command surface
+
+Export Coverage counts the names a library exports. A CLI documents commands, which no export barrel holds, so for a CLI the export surface can measure what the skill leaves out on purpose: a skill for the qmd CLI documents its commands and is measured against the 38 names its SDK exports. Test Skill therefore also reads the **command surface**: the commands the source declares, read from the scoped source files alone. SKF never runs the tool or its `--help`. The reader knows click, Typer and argparse in Python, commander and yargs in JavaScript and TypeScript, a hand-rolled `switch` on the command name (with a nested `switch` on the subcommand), and cobra in Go. Any other form, such as Rust's clap or an `if` chain, gives no command. It reads each command's full path from what adds it to what: cobra's `AddCommand` calls across packages (`pr merge`), click groups and Typer apps across modules, and commander's `program.addCommand(db)`. A command the program's help hides (`hidden=True`, cobra's `Hidden: true`, commander's `{hidden: true}`, argparse's `help=argparse.SUPPRESS`) and the program's own root command are listed in the report as declared but not counted.
+
+A documented command documents a declared one in either of two ways:
+
+- **By name.** `qmd collection add <path>` names the declared `collection add`, and its parent `collection`. The first word, the program's name, may be left out, and an alias counts. When the reader cannot see what a command is added to (a group from a module it cannot resolve), a documented name that ends with the command's words names it: `tool db migrate` names such a `migrate`.
+- **By citation.** The command's own `[AST:]` or `[SRC:]` citation, with a line, lands in the command's declaration or in the constructor or decorated function that declares it (`[AST:src/cli/commands/deploy.ts:L12]` for a `deploy` command registered on that line). Two commands that read alike because neither's parent is known are told apart only this way.
+
+The command surface is shown, not imposed:
+
+| Run | Verdict surface | What the report shows |
+|---|---|---|
+| The export surface counts names (the default) | Export | The export score decides. A **Command Surface** subsection at the end of the Completeness Score section shows the command coverage and score beside it, as information only |
+| `--surface=command`, or `scope.coverage_surface: command` in the brief | Command | The command score decides; the export score is shown beside it. The flag wins over the brief |
+| The export surface counts no name, and a CLI framework in the source declares commands | Command | The run scores on its commands where it used to halt `indeterminate-surface`, without Signature Accuracy and Type Coverage, since no export was compared. The halt's advice to check `scope.include` stays as a note. Commands found only in a `switch` on a command name keep the halt unless you ask for the command surface |
+| `--surface=export`, or `scope.coverage_surface: export` | Export | As before, a run whose export surface counts no name halts `indeterminate-surface` |
+
+So a run that gets a score from its exports keeps its verdict, its score and its gaps unless you opt in. When the command surface decides, each declared command no documented command names is a Medium `Missing command` gap at the line that declares it, and no documented name is judged stale. A documented command the reader did not find may be declared in a form it does not read.
+
+On the two CLI skills of the 14.0.2 re-baseline, the qmd skill scores 22.48% (FAIL) on its SDK exports and 97.66% on its 35 commands (only `skill help` is undocumented). The skill-check skill scores 100% on both.
 
 ### Hard gate
 
@@ -250,6 +273,8 @@ The test report includes a score breakdown table showing each category's raw sco
 | Coherence | N/A | 0% | 0% |
 | External Validation | 78% | 10% | 7.8% |
 | **Total** | | **100%** | **90.45%** |
+
+A run with a command surface adds a **Command Surface** subsection under the Result: the surface that decided the verdict and why, and, when the other surface is shown beside it, a table of each surface's coverage, score and result, the shadow row marked as information only.
 
 The report also records `analysisConfidence`, how Test Skill read the source (`full`, `provenance-map`, `metadata-only`, `remote-only` or `docs-only`), and includes a degradation notice when source access was limited. It records the health of the tools the run used apart from that, as `toolingStatus`: `ok`, or `frontmatter-validator-timeout`.
 

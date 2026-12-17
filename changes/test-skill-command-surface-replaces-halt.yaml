@@ -1,0 +1,5 @@
+type: changed
+scope: skf-test-skill
+summary: |
+  A skill whose export surface counts no name now gets a score on its command surface, where Test Skill used to halt `indeterminate-surface` with no verdict, when a CLI framework in its scoped source (click, Typer, argparse, commander, yargs or cobra) declares commands. The commands are the denominator, and each one no documented command names is a Medium `Missing command` gap at the line that declares it. Such a run skips Signature Accuracy and Type Coverage, as a reference app does, and their weight goes to the other categories, since no export signature or type was compared. The halt's advice to check `scope.include` stays in the report as a note, since a library whose scope misses its entry point may still hold a command-line script. The halt stays when the static reader finds no command, when the only commands it finds sit in a `switch` on a command name (which a program that is no CLI may hold too) and the run did not ask for the command surface, and for a run given `--surface=export` or a brief with `scope.coverage_surface: export`. No run that gets a score today changes its verdict.
+prs: [1378]

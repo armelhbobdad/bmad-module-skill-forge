@@ -30,6 +30,7 @@
 | `scope.registry_path` | string | Path from the source root (non-empty) | Optional, for `scope.type: "component-library"`. The component registry file. `skf-create-skill` step 3d reads it instead of detecting a registry, and writes it back, with a `demo-and-registry` amendment, when the user confirms a detected registry or gives its path. |
 | `scope.ui_variants` | array | `{name, package?}` objects (`name` non-empty) | Optional, for `scope.type: "component-library"`. The design system variants, the first one primary. |
 | `scope.demo_patterns` | array | Glob patterns (non-empty strings) | Optional, for `scope.type: "component-library"`. The demo and example files `skf-create-skill` step 3d leaves out. Step 3d reads them instead of detecting demo files, and writes them back, with a `demo-and-registry` amendment per glob, when the user confirms or adjusts the detected ones. |
+| `scope.coverage_surface` | string | `export` or `command` | Optional. The surface `skf-test-skill` scores a CLI skill on. `command`: the commands the source declares, read statically (SKF never runs the tool), decide the verdict, and the export score is shown beside it. `export`: the export surface decides even where it counts no name, so such a run halts `indeterminate-surface` as before. Absent: the export surface decides wherever it counts a name, with the command score shown beside it as information only, and the command surface decides a run whose export surface counts none. Test Skill's `--surface=<export\|command>` flag wins over it. |
 
 When `source_type: "docs-only"`:
 - `source_repo` becomes optional (set to doc site URL for reference)
@@ -105,6 +106,7 @@ scope:
   # demo_patterns:                         # Optional, auto-detected if omitted
   #   - "**/demo/**"
   #   - "**/*.stories.*"
+  # coverage_surface: "command"            # Optional: test a CLI skill on its commands
 ```
 
 ### Scope Rationale (Optional)

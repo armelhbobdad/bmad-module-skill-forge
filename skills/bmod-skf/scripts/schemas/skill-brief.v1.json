@@ -145,6 +145,11 @@
           "type": "array",
           "description": "Optional, for scope.type component-library: globs of the demo and example files step 3d leaves out. skf-create-skill step 3d reads them instead of detecting demo files, and writes them back when the user confirms or gives them.",
           "items": { "type": "string", "minLength": 1 }
+        },
+        "coverage_surface": {
+          "type": "string",
+          "enum": ["export", "command"],
+          "description": "Optional: the surface skf-test-skill scores a CLI skill on. `command` makes the commands the source declares, read statically, decide the verdict, and shows the export score beside it; `export` keeps the export surface even where it counts no name (the run then halts `indeterminate-surface`). Absent: the export surface decides wherever it counts a name, and the command score is shown beside it."
         }
       }
     }

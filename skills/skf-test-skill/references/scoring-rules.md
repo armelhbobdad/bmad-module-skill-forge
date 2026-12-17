@@ -4,7 +4,7 @@
 
 Scripts compute every score, so this file keeps no copy of their rules:
 
-- `scripts/compute-score.py` owns the category weights (contextual and naive), the redistribution of each skipped category's weight (Quick tier, docs-only, State 2, no local source at States 3 and 4, a stack, a reference app, no external validation score), the State 2 undercount deduction, the minimum-evidence floor (INCONCLUSIVE), the two caps and the threshold fallback, in the order its docstring states. score.md sets the flags it reads and reads its verdict.
+- `scripts/compute-score.py` owns the category weights (contextual and naive), the redistribution of each skipped category's weight (Quick tier, docs-only, State 2, no local source at States 3 and 4, a stack, a reference app, a command verdict because the export surface counts no name, where no export signature or type was compared, no external validation score), the State 2 undercount deduction, the minimum-evidence floor (INCONCLUSIVE), the two caps and the threshold fallback, in the order its docstring states. score.md sets the flags it reads and reads its verdict.
 - `scripts/aggregate-coherence.py` owns the contextual coherence split between reference validity and integration completeness; coherence-contextual.md §5 decides which integration patterns are complete.
 - `scripts/reconcile-coverage.py` computes Export Coverage on every branch; a docs-only skill takes its `docsOnly` branch, the documentation completeness ratio coverage-check.md §2c names. `scripts/score-signatures.py` computes Signature Accuracy and Type Coverage.
 

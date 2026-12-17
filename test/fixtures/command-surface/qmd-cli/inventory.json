@@ -1,0 +1,234 @@
+{
+  "exports": [
+    {
+      "name": "qmd --version",
+      "kind": "command",
+      "description": ""
+    },
+    {
+      "name": "qmd bench",
+      "kind": "command",
+      "description": ""
+    },
+    {
+      "name": "qmd cleanup",
+      "kind": "command",
+      "description": ""
+    },
+    {
+      "name": "qmd collection",
+      "kind": "command",
+      "description": ""
+    },
+    {
+      "name": "qmd collection add",
+      "kind": "command",
+      "description": ""
+    },
+    {
+      "name": "qmd collection exclude",
+      "kind": "command",
+      "description": ""
+    },
+    {
+      "name": "qmd collection help",
+      "kind": "command",
+      "description": ""
+    },
+    {
+      "name": "qmd collection include",
+      "kind": "command",
+      "description": ""
+    },
+    {
+      "name": "qmd collection list",
+      "kind": "command",
+      "description": ""
+    },
+    {
+      "name": "qmd collection metadata",
+      "kind": "command",
+      "description": ""
+    },
+    {
+      "name": "qmd collection remove",
+      "kind": "command",
+      "description": ""
+    },
+    {
+      "name": "qmd collection rename",
+      "kind": "command",
+      "description": ""
+    },
+    {
+      "name": "qmd collection show",
+      "kind": "command",
+      "description": ""
+    },
+    {
+      "name": "qmd collection update-cmd",
+      "kind": "command",
+      "description": ""
+    },
+    {
+      "name": "qmd context add",
+      "kind": "command",
+      "description": ""
+    },
+    {
+      "name": "qmd context list",
+      "kind": "command",
+      "description": ""
+    },
+    {
+      "name": "qmd context rm",
+      "kind": "command",
+      "description": ""
+    },
+    {
+      "name": "qmd doctor",
+      "kind": "command",
+      "description": ""
+    },
+    {
+      "name": "qmd embed",
+      "kind": "command",
+      "description": ""
+    },
+    {
+      "name": "qmd get",
+      "kind": "command",
+      "description": ""
+    },
+    {
+      "name": "qmd init",
+      "kind": "command",
+      "description": ""
+    },
+    {
+      "name": "qmd ls",
+      "kind": "command",
+      "description": ""
+    },
+    {
+      "name": "qmd mcp",
+      "kind": "command",
+      "description": ""
+    },
+    {
+      "name": "qmd mcp stop",
+      "kind": "command",
+      "description": ""
+    },
+    {
+      "name": "qmd multi-get",
+      "kind": "command",
+      "description": ""
+    },
+    {
+      "name": "qmd pull",
+      "kind": "command",
+      "description": ""
+    },
+    {
+      "name": "qmd query",
+      "kind": "command",
+      "description": ""
+    },
+    {
+      "name": "qmd search",
+      "kind": "command",
+      "description": ""
+    },
+    {
+      "name": "qmd skill install",
+      "kind": "command",
+      "description": ""
+    },
+    {
+      "name": "qmd skill show",
+      "kind": "command",
+      "description": ""
+    },
+    {
+      "name": "qmd skills get",
+      "kind": "command",
+      "description": ""
+    },
+    {
+      "name": "qmd skills list",
+      "kind": "command",
+      "description": ""
+    },
+    {
+      "name": "qmd skills path",
+      "kind": "command",
+      "description": ""
+    },
+    {
+      "name": "qmd status",
+      "kind": "command",
+      "description": ""
+    },
+    {
+      "name": "qmd trust",
+      "kind": "command",
+      "description": ""
+    },
+    {
+      "name": "qmd update",
+      "kind": "command",
+      "description": ""
+    },
+    {
+      "name": "qmd vsearch",
+      "kind": "command",
+      "description": ""
+    },
+    {
+      "name": "get",
+      "kind": "tool",
+      "description": ""
+    },
+    {
+      "name": "metadata",
+      "kind": "tool",
+      "description": ""
+    },
+    {
+      "name": "multi_get",
+      "kind": "tool",
+      "description": ""
+    },
+    {
+      "name": "query",
+      "kind": "tool",
+      "description": ""
+    },
+    {
+      "name": "status",
+      "kind": "tool",
+      "description": ""
+    },
+    {
+      "name": "CollectionConfig",
+      "kind": "interface",
+      "description": ""
+    },
+    {
+      "name": "OutputFormat",
+      "kind": "type",
+      "description": ""
+    },
+    {
+      "name": "getConfigDir",
+      "kind": "function",
+      "description": ""
+    },
+    {
+      "name": "getDefaultDbPath",
+      "kind": "function",
+      "description": ""
+    }
+  ]
+}

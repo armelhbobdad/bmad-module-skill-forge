@@ -1,0 +1,5 @@
+type: docs
+scope: skf-test-skill
+summary: |
+  The docs now describe Test Skill's command surface for CLI skills: how the commands a source declares are read statically, how a documented command is matched to one by its name or its citation, when the command score decides the verdict and when it is only shown beside the export score, and the `--surface=<export|command>` flag and `scope.coverage_surface` brief key that opt in (Verifying a Skill, Workflows). Create Skill's and Update Skill's reference-app notes, the source access protocol and the reference-app scope template no longer say Test Skill will count a reference app's pattern surfaces: no score counts them, and a reference app that ships a CLI can be scored on its commands instead.
+prs: [1378]

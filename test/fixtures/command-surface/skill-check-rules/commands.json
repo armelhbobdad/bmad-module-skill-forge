@@ -1,0 +1,148 @@
+{
+  "commands": [
+    {
+      "name": "check",
+      "file": "src/cli/main.ts",
+      "line": 972,
+      "end": 1255,
+      "framework": "commander",
+      "aliases": [],
+      "function": null,
+      "functionLine": null,
+      "parentKnown": true
+    },
+    {
+      "name": "split-body",
+      "file": "src/cli/main.ts",
+      "line": 1258,
+      "end": 1363,
+      "framework": "commander",
+      "aliases": [],
+      "function": null,
+      "functionLine": null,
+      "parentKnown": true
+    },
+    {
+      "name": "report",
+      "file": "src/cli/main.ts",
+      "line": 1367,
+      "end": 1417,
+      "framework": "commander",
+      "aliases": [],
+      "function": null,
+      "functionLine": null,
+      "parentKnown": true
+    },
+    {
+      "name": "security-scan",
+      "file": "src/cli/main.ts",
+      "line": 1421,
+      "end": 1465,
+      "framework": "commander",
+      "aliases": [],
+      "function": null,
+      "functionLine": null,
+      "parentKnown": true
+    },
+    {
+      "name": "rules",
+      "file": "src/cli/main.ts",
+      "line": 1468,
+      "end": 1499,
+      "framework": "commander",
+      "aliases": [],
+      "function": null,
+      "functionLine": null,
+      "parentKnown": true
+    },
+    {
+      "name": "new",
+      "file": "src/cli/main.ts",
+      "line": 1502,
+      "end": 1545,
+      "framework": "commander",
+      "aliases": [],
+      "function": null,
+      "functionLine": null,
+      "parentKnown": true
+    },
+    {
+      "name": "diff",
+      "file": "src/cli/main.ts",
+      "line": 1548,
+      "end": 1588,
+      "framework": "commander",
+      "aliases": [],
+      "function": null,
+      "functionLine": null,
+      "parentKnown": true
+    },
+    {
+      "name": "watch",
+      "file": "src/cli/main.ts",
+      "line": 1592,
+      "end": 1661,
+      "framework": "commander",
+      "aliases": [],
+      "function": null,
+      "functionLine": null,
+      "parentKnown": true
+    },
+    {
+      "name": "init",
+      "file": "src/cli/main.ts",
+      "line": 1664,
+      "end": 1685,
+      "framework": "commander",
+      "aliases": [],
+      "function": null,
+      "functionLine": null,
+      "parentKnown": true
+    }
+  ],
+  "frameworks": {
+    "commander": 9
+  },
+  "filesRead": 27,
+  "files": [
+    "src/cli/main.ts"
+  ],
+  "notCounted": [],
+  "skipped": [],
+  "warnings": [],
+  "scope": {
+    "include": [
+      "src/rules/**",
+      "src/core/artifact.ts",
+      "src/core/frontmatter.ts",
+      "src/core/discovery.ts",
+      "src/core/links.ts",
+      "src/core/rule-engine.ts",
+      "src/core/analyze.ts",
+      "src/core/config.ts",
+      "src/core/defaults.ts",
+      "src/core/duplicates.ts",
+      "src/core/quality-score.ts",
+      "src/core/fix.ts",
+      "src/core/baseline.ts",
+      "src/core/sarif.ts",
+      "src/core/github-formatter.ts",
+      "src/core/formatters.ts",
+      "src/core/allowlist.ts",
+      "src/core/body-split.ts",
+      "src/core/agent-scan.ts",
+      "src/core/errors.ts",
+      "src/cli/main.ts",
+      "src/types.ts",
+      "schemas/config.schema.json",
+      "docs/rules.md",
+      "docs/config.md",
+      "README.md"
+    ],
+    "exclude": [
+      "fixtures/**",
+      "tests/**",
+      "**/*.test.ts"
+    ]
+  }
+}

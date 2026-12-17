@@ -352,6 +352,59 @@ def test_a_nested_package_name_in_the_set_is_not_stale():
 
 
 # --------------------------------------------------------------------------
+# A documented command or tool is no stale export (14.0.2 re-baseline, bug 1)
+# --------------------------------------------------------------------------
+
+# The 14.0.2 re-baseline's qmd-cli shape: the CLI commands and the MCP tools the skill documents, beside the SDK
+# barrel it counts. Before, each command and tool was a Medium `stale-documentation` gap telling the user to remove
+# the documentation of a real command (42 of them on qmd-cli, 8 on skill-check-rules).
+QMD_INTERFACE = ([{"name": n, "kind": "command"} for n in ("qmd search", "qmd collection add", "qmd --version")]
+                 + [{"name": n, "kind": "tool"} for n in ("query", "multi_get")])
+
+
+def test_barrel_a_documented_command_or_tool_is_not_stale():
+    out = reconcile({"denominatorSource": "barrel", "barrelSet": ["getDefaultDbPath", "Collection"],
+                     "allSet": ["getDefaultDbPath", "Collection"],
+                     "exports": QMD_INTERFACE + [{"name": "getDefaultDbPath", "kind": "function"},
+                                                 {"name": "OutputFormat", "kind": "type"}]})
+    assert (out["stale"], out["staleCount"]) == (["OutputFormat"], 1)
+    # The numerator and the denominator are what they were: only the stale list changes.
+    assert (out["documented"], out["denominator"], out["exportCoverage"]) == (1, 2, 50.0)
+    assert out["missing"] == ["Collection"]
+
+
+def test_a_name_documented_as_a_command_and_as_an_export_is_still_reconciled():
+    """`scan` documented both as a command and as a function stays a stale candidate when the source lacks it."""
+    out = reconcile({"denominatorSource": "barrel", "barrelSet": ["alpha"],
+                     "exports": [{"name": "scan", "kind": "command"}, {"name": "scan", "kind": "function"},
+                                 {"name": "alpha", "kind": "function"}]})
+    assert out["stale"] == ["scan"]
+
+
+def test_a_command_named_like_an_export_still_counts_in_the_numerator():
+    """Only the stale list leaves interfaces out: a barrel name the skill documents as a command counts as it did,
+    so no score moves."""
+    out = reconcile({"denominatorSource": "barrel", "barrelSet": ["check", "beta"],
+                     "exports": [{"name": "check", "kind": "command"}]})
+    assert (out["documented"], out["documentedNames"], out["stale"]) == (1, ["check"], [])
+
+
+def test_scalar_a_documented_command_or_tool_is_not_stale():
+    out = _scalar_over_set(exports=[{"name": n, "kind": "function"} for n in DOCUMENTED] + QMD_INTERFACE)
+    assert out["stale"] == ["phantomOne", "phantomTwo"]
+    assert (out["documented"], out["exportCoverage"]) == (3, 60.0)
+
+
+def test_scalar_lookup_numerator_is_unchanged_by_the_interface_rule():
+    """The scalar lookup still counts every documented name the text writes, a command's included: the fix moves
+    the stale list only, never a numerator (14.x is additive)."""
+    exports = [{"name": "alpha", "kind": "function"}, {"name": "deploy", "kind": "command"}]
+    out = reconcile({"denominatorSource": "scalar", "denominatorValue": 4, "skillPackagePath": "/unused",
+                     "exports": exports}, doc_text="alpha deploy")
+    assert (out["documented"], out["numeratorSource"]) == (2, "lookup")
+
+
+# --------------------------------------------------------------------------
 # A stale name is one the whole surface lacks, on both branches (#912)
 # --------------------------------------------------------------------------
 
@@ -1765,3 +1818,143 @@ def test_the_record_reads_the_candidates_load_coverage_inputs_writes(tmp_path):
         assert f'"{field}":' in written, field
     assert set(mod.DENOMINATOR_ANNOTATIONS) == {"standard-barrel", "empty-barrel", "stratified-scope",
                                                 "pattern-reference", "specific-modules", "multi-entry"}
+
+
+# --------------------------------------------------------------------------
+# Command branch: the commands the source declares (read-command-surface.py read)
+# --------------------------------------------------------------------------
+
+DECLARED = [
+    {"name": "deploy", "file": "src/cli.py", "line": 10, "end": 19, "function": "deploy", "functionLine": 12,
+     "aliases": ["d"]},
+    {"name": "db", "file": "src/cli.py", "line": 20, "end": 24},
+    {"name": "db migrate", "file": "src/cli.py", "line": 25, "end": 40},
+    # cobra `create`s no `AddCommand` the reader resolved adds: their parents are unknown
+    {"name": "create", "file": "pkg/pr/create.go", "line": 5, "end": 30, "function": "NewCmdCreate",
+     "functionLine": 3, "parentKnown": False},
+    {"name": "create", "file": "pkg/issue/create.go", "line": 5, "end": 30, "function": "NewCmdCreate",
+     "functionLine": 3, "parentKnown": False},
+]
+
+
+def _command_skill(tmp_path, skill_md: str) -> str:
+    (tmp_path / "SKILL.md").write_text(skill_md, encoding="utf-8")
+    return str(tmp_path)
+
+
+def test_command_branch_binds_by_name_with_the_program_word_and_aliases():
+    out = reconcile({"denominatorSource": "command", "commands": DECLARED[:3], "exports": [
+        {"name": "tool d --force", "kind": "command"},
+        {"name": "tool db migrate <to>", "kind": "command"},
+        # a tool and an export are not commands
+        {"name": "db", "kind": "tool"},
+        {"name": "deploy", "kind": "function"},
+    ]})
+    assert out["branch"] == "command" and out["staleApplicable"] is False and out["stale"] == []
+    # `tool db migrate` names `db migrate` and `db`, the parent it documents a subcommand of
+    assert (out["documented"], out["denominator"], out["exportCoverage"]) == (3, 3, 100.0)
+    assert [(b["command"], b["by"], b["entries"]) for b in out["bindings"]] == [
+        ("db", ["name"], ["tool db migrate <to>"]),
+        ("db migrate", ["name"], ["tool db migrate <to>"]),
+        ("deploy", ["name"], ["tool d --force"]),
+    ]
+
+
+def test_command_branch_binds_by_the_citation_a_documented_command_writes(tmp_path):
+    skill = _command_skill(tmp_path, "\n".join([
+        "# tool",
+        "",
+        "| Command | What |",
+        "|---------|------|",
+        "| `tool ship` | Deploys the app [AST:src/cli.py:L12] |",
+        "| `tool new` | Opens an issue [AST:pkg/issue/create.go:L3] |",
+        "",
+    ]))
+    out = reconcile({"denominatorSource": "command", "commands": DECLARED, "skillPackagePath": skill, "exports": [
+        {"name": "tool ship", "kind": "command", "at": "SKILL.md:5"},
+        {"name": "tool new", "kind": "command", "at": "SKILL.md:6"},
+    ]})
+    # `ship` names no command, but its citation lands in `deploy`'s function; two `create`s whose parents are
+    # unknown cannot be told apart by a name, so only a citation binds one, and the other stays missing, its
+    # place in its label
+    assert [(b["command"], b["by"]) for b in out["bindings"]] == [
+        ("create (pkg/issue/create.go:5)", ["citation"]),
+        ("deploy", ["citation"]),
+    ]
+    assert out["missing"] == ["create (pkg/pr/create.go:5)", "db", "db migrate"]
+    assert out["missingCommands"][0] == {"name": "create (pkg/pr/create.go:5)", "file": "pkg/pr/create.go",
+                                         "line": 5}
+    assert (out["documented"], out["denominator"], out["exportCoverage"]) == (2, 5, 40.0)
+
+
+def test_a_command_whose_parents_are_unknown_is_named_by_the_words_a_documented_name_ends_with():
+    """A subcommand added to a group another module defines, or a parameter: `tool db migrate` names it."""
+    declared = [{"name": "migrate", "file": "tool/db_cmds.py", "line": 3, "end": 5, "parentKnown": False},
+                {"name": "serve", "file": "tool/main.py", "line": 9, "end": 12}]
+    out = reconcile({"denominatorSource": "command", "commands": declared, "exports": [
+        {"name": "tool db migrate --dry-run", "kind": "command"},
+        # a known path is named from the front only: `tool admin serve` names no `serve` of the root
+        {"name": "tool admin serve", "kind": "command"},
+    ]})
+    assert [(b["command"], b["by"]) for b in out["bindings"]] == [("migrate", ["name"])]
+    assert out["missing"] == ["serve"] and out["unbound"] == ["tool admin serve"]
+
+
+def test_the_same_path_in_two_entry_points_is_named_by_it_and_an_unknown_parent_is_not():
+    """cocoindex-code: its Typer `index` and its MCP server's argparse `index` are both full paths, both named
+    by `ccc index`. A `list` whose parents are unknown, which `pr list` ends with, needs a citation."""
+    declared = [{"name": "index", "file": "src/cli.py", "line": 689, "end": 700},
+                {"name": "index", "file": "src/server.py", "line": 261, "end": 270},
+                {"name": "pr list", "file": "pkg/pr/list.go", "line": 9, "end": 40},
+                {"name": "list", "file": "pkg/orphan/list.go", "line": 9, "end": 40, "parentKnown": False}]
+    out = reconcile({"denominatorSource": "command", "commands": declared, "exports": [
+        {"name": "ccc index", "kind": "command"}, {"name": "gh pr list", "kind": "command"}]})
+    assert [(b["command"], b["by"]) for b in out["bindings"]] == [
+        ("index (src/cli.py:689)", ["name"]), ("index (src/server.py:261)", ["name"]), ("pr list", ["name"])]
+    assert out["missing"] == ["list"]
+
+
+def test_the_commands_read_left_out_are_listed_and_rendered_never_counted(tmp_path):
+    out = reconcile({"denominatorSource": "command", "commands": DECLARED[:1],
+                     "commandNotCounted": [{"name": "run-daemon", "file": "src/cli.py", "line": 1219,
+                                            "framework": "typer", "why": "hidden"},
+                                           {"name": "gh", "file": "pkg/cmd/root/root.go", "line": 9,
+                                            "framework": "cobra", "why": "program"}],
+                     "exports": [{"name": "tool deploy", "kind": "command"}]})
+    assert (out["documented"], out["denominator"]) == (1, 1)
+    assert out["notCounted"] == [{"name": "run-daemon", "file": "src/cli.py", "line": 1219, "why": "hidden"},
+                                 {"name": "gh", "file": "pkg/cmd/root/root.go", "line": 9, "why": "program"}]
+    out["commandFiles"] = ["src/cli.py"]
+    assert "- **Declared, Not Counted:** `run-daemon` (hidden), `gh` (the program itself)" in mod.render(out)
+
+
+def test_command_branch_reads_no_citation_of_a_whole_file(tmp_path):
+    skill = _command_skill(tmp_path, "# tool\n\n- `tool ship`: deploys [SRC:src/cli.py]\n")
+    out = reconcile({"denominatorSource": "command", "commands": DECLARED[:3], "skillPackagePath": skill,
+                     "exports": [{"name": "tool ship", "kind": "command", "at": "SKILL.md:3"}]})
+    assert out["documented"] == 0 and out["unbound"] == ["tool ship"]
+
+
+def test_command_branch_refuses_an_empty_surface_and_needs_the_inventory():
+    assert reconcile({"denominatorSource": "command", "commands": [], "exports": []})["code"] == "INVALID_INPUT"
+    assert reconcile({"denominatorSource": "command", "commands": DECLARED})["code"] == "INVALID_INPUT"
+
+
+def test_command_branch_from_the_file_flags_and_its_render(tmp_path):
+    fixtures = REPO_ROOT / "test" / "fixtures" / "command-surface" / "skill-check-rules"
+    out_path = tmp_path / "coverage.json"
+    proc = subprocess.run([sys.executable, str(SCRIPT_PATH), "--denominator-source", "command",
+                           "--commands", str(fixtures / "commands.json"),
+                           "--inventory", str(fixtures / "inventory.json"), "--output", str(out_path)],
+                          capture_output=True, text=True, encoding="utf-8")
+    assert proc.returncode == 0, proc.stderr
+    coverage = json.loads(out_path.read_text(encoding="utf-8"))
+    assert (coverage["documented"], coverage["denominator"], coverage["frameworks"]) == (9, 9, {"commander": 9})
+    # `skill-check`, the program itself, names no command the program declares
+    assert coverage["unbound"] == ["skill-check"]
+    text = mod.render(coverage)
+    assert text.startswith("**Denominator:** command surface (9 commands the source declares, read statically "
+                           "from 1 file: commander 9)\n")
+    assert "| `check` | yes | name | src/cli/main.ts:972 | PASS |" in text
+    assert "- **Documented Commands That Name No Declared Command:** `skill-check`" in text
+    assert "| Export Coverage (command surface) | 100% |" in text
