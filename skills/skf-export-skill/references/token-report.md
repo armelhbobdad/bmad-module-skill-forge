@@ -13,7 +13,7 @@ To calculate approximate token counts for all exported artifacts and present a c
 
 - Focus only on token counting and reporting: this step writes nothing, and deletes only a dry run's stage folder (§3)
 - Auto-proceed when complete
-- **Multi-skill mode:** when step 1 loaded more than one skill (`len(skill_batch) > 1`), run the helper once per skill, then present one aggregate table with one row per skill (context-snippet.md, SKILL.md, metadata.json, references/, package total) and the Context Budget Impact per skill (its `context_budget.on_trigger`, `full_disclosure` and `snippet`). The `managed_section` and `context_budget.always_on` values are identical across runs (same target files): measure and report them once for the run.
+- **Multi-skill mode:** when step 1 loaded more than one skill (`len(skill_batch) > 1`), run the helper once per skill, then present one aggregate table with one row per skill (context-snippet.md, SKILL.md, metadata.json, references/, package total) and the Context Budget Impact per skill (its `context_budget.on_trigger`, `full_disclosure` and `snippet`). The `managed_section`, `context_budget.always_on` and `snippet_budget.managed_section` values are identical across runs (same target files): measure and report them once for the run.
 
 ## MANDATORY SEQUENCE
 
@@ -35,7 +35,7 @@ uv run {countTokensHelper} {resolved_skill_package} --snippet "{export_stage_dir
 
 Each `tokens` value is a char-over-four estimate (`len(text)//4`, the SKF-wide convention shared with `skf-validate-output.py`); each `words` value is the whitespace-split count for the report's Words column.
 
-**If `passive_context` was disabled:** run `uv run {countTokensHelper} {resolved_skill_package} --no-snippet`, with no `--target-file`, so it reports no `context-snippet.md` row and no managed section whatever is on disk, and render the context-snippet.md and Managed section rows, the always-on cost and the benchmark as "N/A (disabled)", since `{passive_context}` is false.
+**If `passive_context` was disabled:** run `uv run {countTokensHelper} {resolved_skill_package} --no-snippet`, with no `--target-file`, so it reports no `context-snippet.md` row and no managed section whatever is on disk, and render the context-snippet.md and Managed section rows, the always-on cost and the snippet budget as "N/A (disabled)", since `{passive_context}` is false.
 
 ### 2. Present Token Report
 
@@ -57,6 +57,13 @@ The Context Budget Impact lines, per skill in multi-skill mode (the always-on co
 - `{snippet-tokens}` ← `context_budget.snippet`, the context-snippet.md row's tokens
 - `{skill-name}` ← `skill_package`, its last folder (multi-skill mode only)
 
+The Snippet Budget values, in UTF-8 bytes, per skill in multi-skill mode (the managed section's once for the run):
+
+- `{budget-bytes}` ← `snippet_budget.budget_bytes`, the budget per skill: what one skill's snippet should add to every session
+- `{snippet-bytes}` ← `snippet_budget.snippet.bytes`, the snippet's size, and `{over-bytes}` ← `snippet_budget.snippet.over`, the bytes above the budget (0 when within it)
+- `{longest-line}` ← `snippet_budget.snippet.longest_line.line`, `{longest-field}` ← `snippet_budget.snippet.longest_line.field` (the line's key, such as `gotchas` or `api`; `unnamed` when null) and `{longest-bytes}` ← `snippet_budget.snippet.longest_line.bytes`
+- `{section-bytes}` ← `snippet_budget.managed_section.bytes` and `{bytes-per-skill}` ← `snippet_budget.managed_section.bytes_per_skill`, the measured block and its bytes over its skills (N/A when null)
+
 "**Token Report**
 
 | Artifact | Words | Est. Tokens | Notes |
@@ -73,15 +80,17 @@ The Context Budget Impact lines, per skill in multi-skill mode (the always-on co
 - **On-trigger cost:** ~{skill-tokens} tokens (when SKILL.md is loaded)
 - **Full disclosure cost:** ~{total-tokens} tokens (if references/ also loaded)
 
-**Benchmark:** Target is ~80-120 tokens per skill in managed section. Current: ~{snippet-tokens} tokens."
+**Snippet budget:** {budget-bytes} bytes per skill. This snippet: {snippet-bytes} bytes (~{snippet-tokens} tokens). Managed section: {section-bytes} bytes, {bytes-per-skill} per skill."
 
-**In multi-skill mode**, render the Context Budget Impact and the Benchmark this way instead: the always-on cost once for the run, then one line per skill, each from that skill's own run:
+**In multi-skill mode**, render the Context Budget Impact and the snippet budget this way instead: the always-on cost once for the run, then one line per skill, each from that skill's own run:
 
 "**Context Budget Impact:**
 - **Always-on cost:** ~{managed-section-tokens} tokens (measured in {measured-file}; the managed section is in {target-file-list})
-- **{skill-name}:** on-trigger ~{skill-tokens} tokens, full disclosure ~{total-tokens} tokens, snippet ~{snippet-tokens} tokens
+- **{skill-name}:** on-trigger ~{skill-tokens} tokens, full disclosure ~{total-tokens} tokens, snippet ~{snippet-tokens} tokens ({snippet-bytes} bytes)
 
-**Benchmark:** Target is ~80-120 tokens per skill in managed section."
+**Snippet budget:** {budget-bytes} bytes per skill. Managed section: {section-bytes} bytes, {bytes-per-skill} per skill."
+
+**A snippet over the budget.** For each skill whose `snippet_budget.snippet.over` is above 0, display warning (code `snippet_over_budget`): "**{skill-name}: snippet over budget:** {snippet-bytes} bytes, {over-bytes} above the {budget-bytes}-byte budget per skill; its longest line is line {longest-line} (`{longest-field}`, {longest-bytes} bytes)." It is a warning only: the snippet and the managed section are written as they are, and nothing is trimmed for it. A skill within the budget, a run with passive context off, and a snippet the helper did not find (`snippet_budget.snippet` null) give no warning.
 
 ### 3. Proceed to Summary
 

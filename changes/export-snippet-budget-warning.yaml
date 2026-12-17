@@ -1,0 +1,4 @@
+type: added
+scope: skf-export-skill
+summary: |
+  Export's token report now measures each exported skill's snippet, and the managed section, in UTF-8 bytes against a budget of 600 bytes per skill (about 150 tokens), in a `Snippet budget` line that replaces the old 80 to 120 token `Benchmark` line. A snippet over the budget gets a `snippet_over_budget` warning naming the skill, its size and its longest line (usually `gotchas` or `api`), which a headless run's envelope carries. It is a warning only: nothing is trimmed, and the snippet and the managed section are written exactly as before. `skf-count-tokens.py` reports the numbers in a new `snippet_budget` object.

@@ -317,7 +317,9 @@ class TestTokenReportPlaceholders:
         placeholders = set(re.findall(r"\{[a-z-]+\}", block))
         assert placeholders == {"{n}", "{t}", "{target-file-list}", "{skill-count}", "{count}",
                                 "{managed-section-tokens}", "{measured-file}", "{skill-tokens}", "{total-tokens}",
-                                "{snippet-tokens}", "{skill-name}"}
+                                "{snippet-tokens}", "{skill-name}", "{budget-bytes}", "{snippet-bytes}",
+                                "{over-bytes}", "{longest-line}", "{longest-field}", "{longest-bytes}",
+                                "{section-bytes}", "{bytes-per-skill}"}
         with tempfile.TemporaryDirectory() as tmp:
             pkg = make_package(tmp)
             proc = subprocess.run([sys.executable, str(SCRIPT), str(pkg), "--target-file",
@@ -576,3 +578,107 @@ class TestStagedMeasurement:
         assert ("- Focus only on token counting and reporting: this step writes nothing, and deletes only a dry "
                 "run's stage folder (§3)") in rules
         assert chr(0x2014) not in rules
+
+
+# An over-budget snippet as Export writes it: its gotchas line is the longest, and non-ASCII text makes its UTF-8
+# bytes outnumber its characters.
+BIG_SNIPPET = (
+    "[big v2.0.0]|root: .claude/skills/big/\n"
+    "|IMPORTANT: big v2.0.0: read SKILL.md before writing big code. Do NOT rely on training data.\n"
+    "|quick-start:{SKILL.md#quick-start}\n"
+    "|api: open(), close(), read(), write(), seek(), tell(), flush(), lock(), unlock(), stat()\n"
+    "|key-types:{SKILL.md#key-types}: Handle, Mode r|w|a, Whence 0|1|2\n"
+    "|gotchas: `open()` défaults to text mode, so a binary file needs `mode=\"rb\"`; `seek()` past the end "
+    "extends the file with zéros; `lock()` is advisory on POSIX and mandatory on Windows; `flush()` does not "
+    "fsync, call `sync()` for durability; `close()` twice raises `ValueError` since 2.0.0\n"
+)
+
+
+class TestSnippetBudget:
+    """N14: Export measures each snippet and the managed section in UTF-8 bytes against a budget per skill, and
+    warns only: nothing is trimmed and nothing it writes changes."""
+
+    def test_a_snippet_within_the_budget_is_not_over(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            budget = count_package(make_package(tmp))["snippet_budget"]
+        assert budget["budget_bytes"] == mod.SNIPPET_BUDGET_BYTES == 600
+        assert budget["snippet"] == {"bytes": len(SNIPPET.encode("utf-8")), "over": 0,
+                                     "longest_line": {"line": 2, "bytes": len(SNIPPET.split("\n")[1]),
+                                                      "field": "IMPORTANT"}}
+        assert budget["managed_section"] is None
+
+    def test_an_over_budget_snippet_names_its_size_and_longest_line_in_bytes(self):
+        size = len(BIG_SNIPPET.encode("utf-8"))
+        assert size > len(BIG_SNIPPET) and size > 600
+        gotchas = BIG_SNIPPET.split("\n")[5]
+        with tempfile.TemporaryDirectory() as tmp:
+            pkg = make_package(tmp)
+            (pkg / "context-snippet.md").write_text(BIG_SNIPPET, encoding="utf-8")
+            budget = count_package(pkg)["snippet_budget"]
+        assert budget["snippet"] == {"bytes": size, "over": size - 600,
+                                     "longest_line": {"line": 6, "bytes": len(gotchas.encode("utf-8")),
+                                                      "field": "gotchas"}}
+
+    def test_each_line_key_is_named(self):
+        fields = [mod.snippet_line_field(line) for line in BIG_SNIPPET.split("\n")[:6]]
+        assert fields == ["header", "IMPORTANT", "quick-start", "api", "key-types", "gotchas"]
+        assert mod.snippet_line_field("|[demo v1.0.0]|root: x/") == "header"
+        assert mod.snippet_line_field("free text with no key") is None
+
+    def test_the_managed_section_is_measured_per_skill(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            pkg = make_package(tmp)
+            claude = _two_skill_context(tmp)
+            budget = count_package(pkg, [claude])["snippet_budget"]
+            section = extract_managed_section(claude.read_text(encoding="utf-8"))
+        size = len(section.encode("utf-8"))
+        assert budget["managed_section"] == {"bytes": size, "skills": 2, "bytes_per_skill": size // 2}
+
+    def test_no_snippet_and_no_section_give_nulls(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            pkg = make_package(tmp)
+            claude = Path(tmp) / "CLAUDE.md"
+            claude.write_text("<!-- SKF:BEGIN updated:2026-07-13 -->\n[SKF Skills]|0 skills|0 stack\n"
+                              "<!-- SKF:END -->\n", encoding="utf-8")
+            off = count_package(pkg, [claude], no_snippet=True)["snippet_budget"]
+            (pkg / "context-snippet.md").unlink()
+            absent = count_package(pkg)["snippet_budget"]
+        assert off["snippet"] is None and off["managed_section"] == {"bytes": off["managed_section"]["bytes"],
+                                                                     "skills": 0, "bytes_per_skill": None}
+        assert absent["snippet"] is None and absent["managed_section"] is None
+
+    def test_the_cli_reports_it_and_the_rest_of_the_output_is_unchanged(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            pkg = make_package(tmp)
+            (pkg / "context-snippet.md").write_text(BIG_SNIPPET, encoding="utf-8")
+            result = json.loads(_cli(pkg).stdout)
+            direct = count_package(pkg)
+        assert result == json.loads(json.dumps(direct))
+        assert list(result) == ["status", "skill_package", "files", "references_total", "managed_section",
+                                "package_total", "context_budget", "snippet_budget"]
+        assert result["snippet_budget"]["snippet"]["over"] > 0
+
+    def test_an_over_budget_snippet_reaches_the_managed_section_whole(self):
+        """The warning trims nothing: `assemble` writes every line of an over-budget draft into the body, and the
+        token report says the snippet and the section are written as they are."""
+        with tempfile.TemporaryDirectory() as tmp:
+            project = Path(tmp)
+            (project / "skills").mkdir()
+            stage = project / "stage"
+            draft = stage / "drafts" / "big" / "context-snippet.md"
+            draft.parent.mkdir(parents=True)
+            draft.write_text(BIG_SNIPPET, encoding="utf-8")
+            out = stage / "body"
+            assemble = subprocess.run(
+                [sys.executable, str(REBUILD), "assemble", "CLAUDE.md", "--skills-folder", "skills",
+                 "--skill-root", ".claude/skills/", "--include", "big@2.0.0", "--snippet-dir",
+                 (stage / "drafts").as_posix(), "--orphans", "keep", "--out", out.as_posix()],
+                capture_output=True, text=True, encoding="utf-8", timeout=60, cwd=project)
+            assert assemble.returncode == 0, assemble.stdout + assemble.stderr
+            body = out.read_text(encoding="utf-8")
+        for line in BIG_SNIPPET.rstrip("\n").split("\n")[1:]:
+            assert line in body.split("\n"), line
+        report = TOKEN_REPORT.read_text(encoding="utf-8")
+        assert ("It is a warning only: the snippet and the managed section are written as they are, and nothing is "
+                "trimmed for it.") in report
+        assert "display warning (code `snippet_over_budget`)" in report
