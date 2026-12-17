@@ -259,8 +259,9 @@ def validate_body_structure(content):
 
 # The context snippet's length bounds, in `len(text)//4` tokens. The ceiling is
 # the hard 300-token ceiling export-skill's generate-snippet.md §4 sets (a Deep
-# snippet may pass the ~80-120 target when its gotchas carry load-bearing
-# breaking-change notices), so a snippet that step accepts is never flagged.
+# snippet may pass the 600-byte target per skill when its gotchas carry
+# load-bearing breaking-change notices), so a snippet that step accepts is never
+# flagged.
 SNIPPET_TOKEN_FLOOR = 40
 SNIPPET_TOKEN_CEILING = 300
 

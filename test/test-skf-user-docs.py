@@ -3213,15 +3213,28 @@ def test_skill_model_says_what_export_writes_and_what_the_snippet_budget_checks(
     assert "Export trims a snippet only past 300 tokens" in text
 
 
+# The snippet size SKF gave before 14.1, in any spelling: `~80-120`, `80 to 120`, `80\u2013120`.
+OLD_SNIPPET_FIGURE = re.compile(r"(?<!\d)80 ?(?:-|\u2013|to) ?120(?!\d)")
+
+
 def test_every_page_gives_the_snippet_the_same_size():
     """#1386 round 1: README.md, how-it-works.md and skill-model.md no longer promise 80 to 120 tokens, and each
-    gives the size skill-model.md measures."""
+    gives the size skill-model.md measures. No file under skills/ or docs/ gives that figure either, in any
+    spelling: the snippet format references kept `~80-120 tokens` after the pages dropped it."""
     size = "650 to 1,400 bytes"
     for path in (REPO_ROOT / "README.md", DOCS / "how-it-works.md", SKILL_MODEL):
         text = path.read_text(encoding="utf-8")
-        for old in ("80 to 120", "80\u2013120", "80-120"):
-            assert old not in text, (path.name, old)
+        assert not OLD_SNIPPET_FIGURE.search(text), path.name
         assert size in text and "160 to 350 tokens" in text, path.name
+    found = []
+    for path in sorted(p for root in (REPO_ROOT / "skills", DOCS) for p in root.rglob("*") if p.is_file()):
+        data = path.read_bytes()
+        if b"\0" in data:  # a binary file, such as a bytecode cache
+            continue
+        found += [f"{path.relative_to(REPO_ROOT).as_posix()}:{number}"
+                  for number, line in enumerate(data.decode("utf-8", errors="replace").splitlines(), 1)
+                  if OLD_SNIPPET_FIGURE.search(line)]
+    assert found == []
 
 
 def test_the_docs_name_the_description_seeds_of_brief_and_analyze_source():

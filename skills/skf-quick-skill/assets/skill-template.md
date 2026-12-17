@@ -50,7 +50,7 @@ description: >
 
 ## context-snippet.md Format (Vercel-Aligned)
 
-Indexed format targeting ~80-120 tokens per skill:
+Indexed format, with a target of 600 bytes per skill (about 150 tokens), the figure Export Skill's token report measures each snippet against:
 
 ```markdown
 [{skill_name} v{version}]|root: skills/{skill_name}/
