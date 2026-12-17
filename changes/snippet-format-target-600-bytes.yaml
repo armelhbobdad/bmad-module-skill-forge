@@ -1,3 +1,4 @@
 type: docs
 summary: |
   The snippet format references Create Skill and Quick Skill write `context-snippet.md` from now give the target Export Skill's token report measures each snippet against, 600 bytes per skill (about 150 tokens), instead of `~80-120 tokens`, a figure the user docs had already dropped. Stack Skill's names the 120-token budget it trims a stack snippet to, and the 600-byte target Export then measures it against. The workflows guide's `--split` loop now reads a `sidecar_path` written as a TOML number or boolean as Ferris reads it.
+prs: [1388]
