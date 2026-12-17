@@ -92,7 +92,7 @@ If the renderer exits non-zero, its error line names the file or the field at fa
 
 **If `{overrides.skip_snippet}` is true**, skip generation, write no `{run_dir}/context-snippet.md`, and note in the §5 preview: "context-snippet.md skipped per `--skip-snippet` override."
 
-Otherwise, produce context-snippet.md in the Vercel-aligned indexed format from `{skillTemplateData}` § "context-snippet.md Format" (~80-120 tokens).
+Otherwise, produce context-snippet.md in the Vercel-aligned indexed format from `{skillTemplateData}` § "context-snippet.md Format" (a target of 600 bytes per skill, about 150 tokens, the figure Export Skill's token report measures each snippet against; nothing in this step trims for it).
 
 Its `{version}` is the `version` of `{run_dir}/metadata.json`, which §3 rendered.
 

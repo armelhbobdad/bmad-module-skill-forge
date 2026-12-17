@@ -88,7 +88,7 @@ ceilings at compile time:
 
 ## context-snippet.md Format (Vercel-Aligned)
 
-Indexed format targeting ~80-120 tokens per stack, each integration pair as `{a}+{b}` (`|integrations: none` for a stack with no pair):
+Indexed format with a budget of 120 tokens per stack, which step 7 §5 trims the snippet to (Export Skill's token report then measures it against its 600-byte target per skill, about 150 tokens), each integration pair as `{a}+{b}` (`|integrations: none` for a stack with no pair):
 
 ```markdown
 [{stack_name} v{version}]|root: skills/{stack_name}/

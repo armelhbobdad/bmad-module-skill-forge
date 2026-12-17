@@ -529,7 +529,7 @@ Add `--headless` or `-H` to any workflow command to skip all confirmation gates.
 prompt='/skf-forger forge-auto https://github.com/honojs/hono --headless --split'
 command -v jq >/dev/null || { echo 'this script needs jq' >&2; exit 1; }
 sidecar=$( { uv run _bmad/scripts/resolve_config.py --project-root . --key modules.skf.sidecar_path || :; } |
-  jq -r '."modules.skf.sidecar_path" // empty | sub("^[{]project-root[}]([/\\\\]+|$)"; "./")')
+  jq -r '."modules.skf.sidecar_path" | values | scalars | tostring | sub("^[{]project-root[}]([/\\\\]+|$)"; "./")')
 [ -n "$sidecar" ] || { echo 'cannot read modules.skf.sidecar_path' >&2; exit 1; }
 outcome="$sidecar/pipeline-result-latest.json"
 before=$(cat "$outcome" 2>/dev/null || :)

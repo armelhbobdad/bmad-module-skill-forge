@@ -2705,11 +2705,13 @@ def test_the_documented_split_loop_fails_unless_the_chain_succeeded(tmp_path, sh
 @pytest.mark.skipif(sys.platform == "win32" or not shutil.which("bash") or not shutil.which("jq"),
                     reason="the documented loop is a bash script that reads JSON with jq")
 @pytest.mark.parametrize("shell", LOOP_SHELLS)
-@pytest.mark.parametrize("sidecar", [("{project-root}", "."), ("{project-root}//state/forger", "state/forger")],
-                         ids=["the-project-root", "a-doubled-slash"])
-def test_the_documented_split_loop_reads_a_project_root_sidecar_path_as_ferris_does(tmp_path, shell, sidecar):
-    """skf-preflight.py's PROJECT_ROOT_RE: a bare `{project-root}`, or one followed by any run of slashes, is the
-    project root, so the loop looks where Ferris writes."""
+@pytest.mark.parametrize("sidecar", [("{project-root}", "."), ("{project-root}//state/forger", "state/forger"),
+                                     ("{project-root}\\state", "state"), (5, "5"), (False, "false")],
+                         ids=["the-project-root", "a-doubled-slash", "a-back-slash", "a-toml-integer", "a-toml-false"])
+def test_the_documented_split_loop_reads_sidecar_path_as_ferris_does(tmp_path, shell, sidecar):
+    """skf-preflight.py's PROJECT_ROOT_RE: a bare `{project-root}`, or one followed by any run of slashes or back
+    slashes, is the project root; and its _text reads a TOML number or boolean as its text (`false` too), so the
+    loop looks where Ferris writes."""
     done = _run_loop(tmp_path, shell, [{"write": "success"}], sidecar=sidecar)
     assert done.returncode == 0, done.stdout + done.stderr
 
