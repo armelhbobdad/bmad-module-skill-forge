@@ -1,5 +1,5 @@
 type: docs
 scope: skf-forger
 summary: |
-  The workflows guide's `claude -p` loop for a `--split` chain now finds the pipeline result where Ferris writes it, in the folder `sidecar_path` names, read through BMAD's resolver, rather than assuming the default `_bmad/_memory/forger-sidecar`. It tells this chain's result from an earlier one by the file's content, not its time, which busybox sh and macOS `/bin/bash` 3.2 compare in whole seconds, so a last session that finishes in the second the loop started no longer reads as "wrote no pipeline result". It makes no temporary file of its own, and stops before the first session when `jq` is missing or `sidecar_path` does not read.
+  The workflows guide's `claude -p` loop for a `--split-sessions` chain now finds the pipeline result where Ferris writes it, in the folder `sidecar_path` names, read through BMAD's resolver, rather than assuming the default `_bmad/_memory/forger-sidecar`. It tells this chain's result from an earlier one by the file's content, not its time, which busybox sh and macOS `/bin/bash` 3.2 compare in whole seconds, so a last session that finishes in the second the loop started no longer reads as "wrote no pipeline result". It makes no temporary file of its own, and stops before the first session when `jq` is missing or `sidecar_path` does not read.
 prs: [1387]

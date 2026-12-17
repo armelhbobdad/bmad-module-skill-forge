@@ -72,7 +72,7 @@ Output (stdout, one object):
                                       # removed
     "one_session": <bool>,            # --one-session: the whole chain in the
                                       # session that starts it
-    "split": <bool>                   # --split: one workflow per session
+    "split": <bool>                   # --split-sessions: one workflow per session
   }
 
 A plan entry's `min`, `mode` and `target` are its bracket values, and its
@@ -82,12 +82,12 @@ A plan entry's `min`, `mode` and `target` are its bracket values, and its
 `args` holds only what the invocation gave: `project_path` (forge-auto),
 `target_repo` and `skill_name` (forge), `target` (forge-quick), `skill_name`
 (maintain), and `pin`. `--headless`/`-H` is Ferris's own flag, read at
-activation, so it is accepted and not returned. `--split` and
+activation, so it is accepted and not returned. `--split-sessions` and
 `--one-session` say how the forger runs the chain, not what a workflow
 takes: they set `split` and `one_session`, never `args`, and
-pipeline-journal.py `start` reads them there. `--split` runs one workflow
-per session; `--one-session`, the default, runs the whole chain in the
-session that starts it and wins when both are given.
+pipeline-journal.py `start` reads them there. `--split-sessions` runs one
+workflow per session; `--one-session`, the default, runs the whole chain in
+the session that starts it and wins when both are given.
 
 `first_input` names the input the chain's first workflow lacks (`input`, as
 "a target"). `form` is the invocation to parse again with the answer in
@@ -239,7 +239,7 @@ VALUE_FLAGS = {"--pin": "pin"}
 IGNORED_FLAGS = frozenset({"--headless", "-H"})
 # Pipeline-level switches, with no value: each sets its result key true. They
 # say how the forger runs the chain, so no workflow takes them as an input.
-SWITCH_FLAGS = {"--one-session": "one_session", "--split": "split"}
+SWITCH_FLAGS = {"--one-session": "one_session", "--split-sessions": "split"}
 
 _TOKEN_RE = re.compile(r"^([A-Za-z]+)(?:\[([^\]]*)\])?$")
 _ARROWS = re.compile(r"->|→|\u2014>|»")
@@ -472,11 +472,11 @@ def _form(result, index, token):
 
 
 def _with_pin(text, result):
-    """`text` with the pipeline-level flags the invocation gave: `--pin <version>`, `--one-session`, `--split`."""
+    """`text` with the pipeline-level flags the invocation gave: `--pin <version>`, `--one-session`, `--split-sessions`."""
     args = result["args"]
     text = f"{text} --pin {shlex.quote(args['pin'])}" if args.get("pin") else text
     text = f"{text} --one-session" if result.get("one_session") else text
-    return f"{text} --split" if result.get("split") else text
+    return f"{text} --split-sessions" if result.get("split") else text
 
 
 def _needs(code, needs, form, rest):
