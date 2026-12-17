@@ -8,8 +8,9 @@
  * and runs with HOME and USERPROFILE set to a temp folder. Covers:
  * - newestInMajor: stays in the major, skips prereleases, build metadata and
  *   deprecated versions, and compares by semver (14.10.0 after 14.9.0)
- * - readLockPin: a release tag, another ref, the default branch, a local
- *   folder or a fork, a GitHub URL source, no lock or no entry
+ * - readLockPin: a release tag, a prerelease tag, a commit, another ref,
+ *   the default branch, a local folder or a fork, a GitHub URL source, no
+ *   lock or no entry
  * - A project pinned to v14.0.2 is told the exact line for the newest 14.x
  *   and never a 15.x one, with a note on the newer major; the run changes
  *   nothing; an install at the newest, or past it, has nothing to move
@@ -18,6 +19,11 @@
  *   and with --yes nothing runs
  * - No install, an install from the default branch or a local folder: no
  *   registry read; a record with no version and no lock entry: exit 1
+ * - A lock on a prerelease tag moves to the newest stable release of its
+ *   major, never to another prerelease; a lock on a commit gets the add line
+ *   too, and never the claim that npx skills update moves it (the skills CLI
+ *   resolves a tag or a commit to the same commit again); a branch lock is
+ *   told npx skills update
  * - An install in the home folder only gets -g
  * - --yes runs the exact line printed (a stub npx on PATH) and exits 1 when
  *   the skills CLI fails
@@ -114,6 +120,8 @@ async function project({ version = '14.0.2', lock, folder = '.agents/skills', re
   return dir;
 }
 
+const COMMIT = '3c3e2b4890d2f6a8b1c5e7f9a0b2c4d6e8f0a1b2';
+
 const tagged = (ref) => ({ source: REPOSITORY, sourceType: 'github', ref, skillPath: 'skills/bmod-skf/SKILL.md' });
 
 /** Every file under `dir` with its text, for a "changes nothing" check. */
@@ -172,6 +180,10 @@ async function testReadLockPin() {
   const read = async (lock) => readLockPin(await project({ lock }));
   assert(JSON.stringify(await read(tagged('v14.0.2'))) === '{"tag":"v14.0.2"}', 'a release tag');
   assert(JSON.stringify(await read(tagged('main'))) === '{"ref":"main"}', 'another ref');
+  assert(JSON.stringify(await read(tagged('next/v15'))) === '{"ref":"next/v15"}', 'a branch is another ref');
+  assert(JSON.stringify(await read(tagged('v14.1.0-rc.1'))) === '{"tag":"v14.1.0-rc.1"}', 'a prerelease tag is a tag pin');
+  assert(JSON.stringify(await read(tagged(COMMIT))) === `{"commit":"${COMMIT}"}`, 'a 40-hex ref is a commit');
+  assert(JSON.stringify(await read(tagged(COMMIT.slice(0, 12)))) === `{"ref":"${COMMIT.slice(0, 12)}"}`, 'a short hex ref is another ref');
   assert(JSON.stringify(await read({ source: REPOSITORY, sourceType: 'github' })) === '{"branch":true}', 'no ref: the default branch');
   assert(
     JSON.stringify(await read({ ...tagged('v14.0.2'), source: `https://github.com/${REPOSITORY}.git` })) === '{"tag":"v14.0.2"}',
@@ -243,6 +255,66 @@ async function testPinnedProject() {
   );
 }
 
+async function testPrereleaseAndCommitLocks() {
+  console.log(`\n${colors.yellow}A lock on a prerelease tag or a commit${colors.reset}`);
+  const rc = await runPin(await project({ version: '14.1.0-rc.1', lock: tagged('v14.1.0-rc.1') }), FAKE);
+  assert(
+    rc.status === 0 && JSON.stringify(addLines(rc.output)) === JSON.stringify([`npx skills add ${REPOSITORY}#v14.1.0 --skill "*"`]),
+    'a v14.1.0-rc.1 lock moves to 14.1.0, the newest stable 14.x, not to 14.2.0-rc.1',
+    rc.output,
+  );
+  assert(rc.fetched && rc.output.includes('pinned to v14.1.0-rc.1'), 'it reads the registry and names the prerelease pin', rc.output);
+  assert(!rc.output.includes('npx skills update'), 'it never says npx skills update moves a tag', rc.output);
+
+  const ahead = await runPin(await project({ version: '14.2.0-rc.1', lock: tagged('v14.2.0-rc.1') }), FAKE);
+  assert(
+    ahead.status === 0 && addLines(ahead.output).length === 0 && ahead.output.includes('newer than 14.1.0'),
+    'a prerelease lock past the newest stable of its major has nothing to move',
+    ahead.output,
+  );
+
+  const rcNoVersion = await runPin(await project({ recordText: '[bmod]\ncode = "skf"\n', lock: tagged('v14.1.0-rc.1') }), FAKE);
+  assert(
+    addLines(rcNoVersion.output)[0] === `npx skills add ${REPOSITORY}#v14.1.0 --skill "*"`,
+    'a record with no version takes the prerelease tag',
+    rcNoVersion.output,
+  );
+
+  const commit = await runPin(await project({ version: '14.0.2', lock: tagged(COMMIT) }), FAKE);
+  assert(
+    commit.status === 0 && JSON.stringify(addLines(commit.output)) === JSON.stringify([`npx skills add ${REPOSITORY}#v14.1.0 --skill "*"`]),
+    'a commit lock gets the line that adds the newest 14.x at its tag',
+    commit.output,
+  );
+  assert(commit.output.includes(`the commit ${COMMIT.slice(0, 12)}`), 'it names the commit', commit.output);
+  assert(
+    commit.output.includes('npx skills update keeps') && !commit.output.includes('updates it'),
+    'it says npx skills update keeps the commit, never that it updates it',
+    commit.output,
+  );
+
+  const commitAtNewest = await runPin(await project({ version: '14.1.0', lock: tagged(COMMIT) }), FAKE);
+  assert(
+    commitAtNewest.status === 0 && addLines(commitAtNewest.output).length === 0 && commitAtNewest.output.includes('nothing to move'),
+    'a commit lock at the newest 14.x has nothing to move',
+    commitAtNewest.output,
+  );
+  assert(
+    commitAtNewest.output.includes('npx skills update keeps') && commitAtNewest.output.includes('at a release tag'),
+    'and it says what moves a commit',
+    commitAtNewest.output,
+  );
+
+  const stub = await npxStub(0);
+  const yes = await runPin(await project({ version: '14.0.2', lock: tagged(COMMIT) }), FAKE, { args: ['--yes'], env: stub.env });
+  const logged = (await fs.pathExists(stub.log)) ? (await fs.readFile(stub.log, 'utf8')).trim() : '';
+  assert(
+    yes.status === 0 && logged.includes(`${REPOSITORY}#v14.1.0`),
+    '--yes on a commit lock runs the add line',
+    `${logged}\n${yes.output}`,
+  );
+}
+
 async function testRegistryUnreadable() {
   console.log(`\n${colors.yellow}The registry cannot be read${colors.reset}`);
   const stub = await npxStub(0);
@@ -281,6 +353,11 @@ async function testNothingToRead() {
 
   const ref = await runPin(await project({ lock: tagged('next/v15') }), FAKE);
   assert(ref.status === 0 && ref.output.includes('the ref next/v15'), 'another ref: named, nothing to move', ref.output);
+  assert(
+    ref.output.includes('npx skills update') && !ref.fetched && addLines(ref.output).length === 0,
+    'a branch ref: npx skills update, no registry read and no add line',
+    ref.output,
+  );
 
   const local = await runPin(await project({ lock: { source: '../skf/skills', sourceType: 'local' } }), FAKE);
   assert(
@@ -362,6 +439,7 @@ async function main() {
     testNewestInMajor();
     await testReadLockPin();
     await testPinnedProject();
+    await testPrereleaseAndCommitLocks();
     await testRegistryUnreadable();
     await testNothingToRead();
     await testGlobalInstall();

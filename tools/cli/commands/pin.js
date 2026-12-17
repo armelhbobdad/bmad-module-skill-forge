@@ -9,12 +9,18 @@
  * The installed version is the record's `[bmod] version`; its major is the
  * one the command stays in, so it never moves an install across a major.
  * The project's skills-lock.json, where the skills CLI records each skill's
- * source and ref, says whether the install is pinned to a tag at all: one
- * from the default branch, another ref or another source has nothing to
- * move. The versions come from the npm registry, which this package reads
- * for its update notice too: the release workflow pushes each release's tag
+ * source and ref, says how the install is pinned. `npx skills update`
+ * resolves a ref as a branch, then as a tag, so it moves an install from the
+ * default branch or another branch, and keeps one on a tag (a prerelease tag
+ * included) or a commit on that same commit: only adding Skill Forge again at
+ * a release tag moves those. So a release tag, a prerelease tag and a commit
+ * are pins to move; the default branch, another ref and another source are
+ * not. The versions come from the npm registry, which this package reads for
+ * its update notice too: the release workflow pushes each release's tag
  * before it publishes the version, so a version npm has is a tag the skills
- * CLI can install. A deprecated version and a prerelease are never picked.
+ * CLI can install. A deprecated version and a prerelease are never picked,
+ * so an install on a prerelease tag moves to the newest stable release of
+ * its major once that release is newer than the prerelease.
  */
 
 const path = require('node:path');
@@ -29,7 +35,9 @@ const { fetchReleases } = require('../lib/version-check');
 const brand = { gold: chalk.hex('#FBBF24') };
 const LOCK_FILE = 'skills-lock.json';
 const STABLE = /^(\d+)\.\d+\.\d+$/;
-const TAG = /^v(\d+\.\d+\.\d+)$/;
+// A release or prerelease tag (v14.1.0, v14.1.0-rc.1), and a full commit SHA as the skills CLI takes one.
+const TAG = /^v\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$/;
+const COMMIT = /^[0-9a-f]{40}$/i;
 
 /** The command that adds Skill Forge at `version`, with -g for an install in the home folder. */
 function addCommand(version, global = false) {
@@ -55,8 +63,9 @@ function newestInMajor(versions, major) {
 
 /**
  * How the project's skills-lock.json records Skill Forge's record: `{ tag }`
- * (`v14.0.2`) for a release tag, `{ ref }` for another ref, `{ branch: true }`
- * for the default branch (no ref), `{ source }` for another source (a
+ * for a release or prerelease tag (`v14.0.2`, `v14.1.0-rc.1`), `{ commit }`
+ * for a full commit SHA, `{ ref }` for another ref (a branch), `{ branch:
+ * true }` for the default branch (no ref), `{ source }` for another source (a
  * folder, a fork), or null when it has no entry for the record.
  */
 async function readLockPin(root) {
@@ -75,13 +84,14 @@ async function readLockPin(root) {
     return { source: String(entry.source || 'an unknown source') };
   }
   if (typeof entry.ref !== 'string' || entry.ref === '') return { branch: true };
-  return TAG.test(entry.ref) ? { tag: entry.ref } : { ref: entry.ref };
+  if (TAG.test(entry.ref)) return { tag: entry.ref };
+  return COMMIT.test(entry.ref) ? { commit: entry.ref.toLowerCase() } : { ref: entry.ref };
 }
 
 /**
  * What pin does for a project: `{ lines, exitCode }`, plus `command` when
  * there is a newer release to move to. `fetch` reads the registry; it runs
- * only once the install is known to be pinned to a tag.
+ * only once the install is known to be pinned to a tag or a commit.
  */
 async function pinPlan(state, lock, version, fetch = fetchReleases) {
   const record = state.records[0];
@@ -122,7 +132,11 @@ async function pinPlan(state, lock, version, fetch = fetchReleases) {
       lines: [`Skill Forge is ${where}, but its record names no release version, so the major to stay in is not known.`],
     };
   }
-  const pinned = pin?.tag ? `, pinned to ${pin.tag}` : '';
+  const pinned = pin?.tag ? `, pinned to ${pin.tag}` : pin?.commit ? `, pinned to the commit ${pin.commit.slice(0, 12)}` : '';
+  // The skills CLI resolves a commit to itself, so `npx skills update` never moves this install.
+  const keeps = pin?.commit
+    ? [`${commands(version).skillsUpdate} keeps it on that commit: adding Skill Forge again at a release tag is what moves it.`]
+    : [];
   const result = await fetch();
   if (result.error) {
     return {
@@ -152,7 +166,10 @@ async function pinPlan(state, lock, version, fetch = fetchReleases) {
         ? `the newest ${major}.x release`
         : `newer than ${newest}, the newest ${major}.x release npm has`
       : `npm has no stable ${major}.x release`;
-    return { exitCode: 0, lines: [`Skill Forge ${installed} is ${where}${pinned}: ${why}, so there is nothing to move.`, ...newerMajor] };
+    return {
+      exitCode: 0,
+      lines: [`Skill Forge ${installed} is ${where}${pinned}: ${why}, so there is nothing to move.`, ...keeps, ...newerMajor],
+    };
   }
   const command = addCommand(newest, global);
   return {
@@ -160,6 +177,7 @@ async function pinPlan(state, lock, version, fetch = fetchReleases) {
     command,
     lines: [
       `Skill Forge ${installed} is ${where}${pinned}.`,
+      ...keeps,
       `The newest ${major}.x release is ${newest}. To move to it, run from the project folder:`,
       `    ${brand.gold(command)}`,
       `Then ask your agent to run ${brand.gold('bmad setup')} ${chalk.dim('(Claude Code: /bmad setup)')}: it installs ${newest}'s scripts and offers any migration it brings.`,
@@ -171,7 +189,7 @@ async function pinPlan(state, lock, version, fetch = fetchReleases) {
 module.exports = {
   command: 'pin',
   description:
-    'Print the skills CLI command that moves a Skill Forge install pinned to a release tag to the newest release of its major (never a newer major); --yes runs it',
+    'Print the skills CLI command that moves a Skill Forge install pinned to a tag or a commit to the newest stable release of its major (never another major); --yes runs it',
   options: [['--yes', 'run the skills CLI command instead of only printing it']],
   addCommand,
   newestInMajor,
