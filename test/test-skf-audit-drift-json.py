@@ -2026,7 +2026,7 @@ def test_step_4_halts_on_a_template_that_names_no_readable_file():
     helpers = step_4.index('`halt_reason: "helper-missing"`) at phase `on-activation:helpers`')
     check = step_4.index(TEMPLATE_CHECK)
     halt = step_4.index(TEMPLATE_HALT)
-    mkdir = step_4.index('mkdir -p "{project-root}/_bmad-output/.skf-run" && mkdir "{run_dir}"')
+    mkdir = step_4.index('claim-run --run-root "{project-root}/_bmad-output/.skf-run" --prefix skf-audit-skill-')
     assert helpers < check < halt < mkdir
     message = step_4[halt:mkdir]
     assert 'with `"path"` that path' in message

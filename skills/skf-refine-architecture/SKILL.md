@@ -64,7 +64,7 @@ When `{headless_mode}` is true, a run ends on one `SKF_REFINE_ARCHITECTURE_RESUL
 1. **Load config.** Bind `{preflightHelper}` ← {project-root}/_bmad/skf/scripts/skf-preflight.py, and run `uv run "{preflightHelper}" --project-root "{project-root}" --config-only`. From its JSON bind `project_name` and `author_name` from `config`, and `output_folder`, `skills_output_folder`, `forge_data_folder` and `sidecar_path` from `config.<name>_resolved` (absolute paths); display each `warnings` entry. If the preflight is missing, or the call exits non-zero or prints no JSON, HALT (exit code 2, `halt_reason: "input-missing"`, phase `on-activation:config`) before any write: "SKF cannot load its config: {its `error`, else its first stderr line, else: SKF is not set up in this project, so ask the bmad skill to run `bmad setup skf`}". It comes before the emitter is resolved, so it shows its message alone, in every mode.
 
 2. **Compute run-scoped variables:**
-   - `timestamp` ← the output of `date -u +%Y%m%d-%H%M%S`, run once now.
+   - `timestamp` ← the output of `date -u +%Y%m%d-%H%M%S`, run once now. init.md §0's run folder may move it on by a second, when a run that started in the same second already holds that name.
    - `run_dir` ← `{project-root}/_bmad-output/.skf-run/skf-refine-architecture-{timestamp}`
 
 3. **Resolve `{headless_mode}`**: true if `--headless` or `-H` was passed as an argument, or if `headless_mode: true` in `{sidecar_path}/preferences.yaml`. Default: false.

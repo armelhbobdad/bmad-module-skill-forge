@@ -395,7 +395,9 @@ def test_the_activation_halts_emit_before_the_run_folder_exists():
     # pass their payload with SKILL.md's block, not through the folder they have not made (#1179).
     pre = _init_pre_flight()
     assert pre.index("**Write probe") < pre.index("**Run folder (exit 4).**")
-    assert 'mkdir -p "{project-root}/_bmad-output/.skf-run" && mkdir "{run_dir}"' in pre
+    assert ('uv run {emitEnvelopeHelper} claim-run --run-root "{project-root}/_bmad-output/.skf-run" '
+            '--prefix skf-refine-architecture- --stamp "{timestamp}"') in pre
+    assert "Bind `{timestamp}` ← its `timestamp` and `{run_dir}` ← its `run_dir`" in pre
     assert ("Until the run folder exists, a headless halt here passes its payload on stdin with the `emit-halt` "
             "block SKILL.md On Activation §5 shows, not through `{run_dir}/halt.json`.") in pre
     shown = _section(activation, "5. **Pre-flight", "6. Load")
@@ -416,7 +418,7 @@ def test_init_runs_the_pre_flight_and_the_append_steps_before_its_first_prompt()
     record = ('uv run {emitEnvelopeHelper} record --run-dir "{run_dir}" '
               '--warning "$(cat "{run_dir}/resolver-warning.txt")"')
     steps = ["**Config-completeness (exit 3).**", "**Write probe (exit 4).**", "**Run folder (exit 4).**",
-             'mkdir "{run_dir}"', "`{run_dir}/resolver-warning.txt` with a file write, never `echo`", record,
+             'claim-run --run-root', "`{run_dir}/resolver-warning.txt` with a file write, never `echo`", record,
              "run each entry in `workflow.activation_steps_append` in order, then go on to §1."]
     at = [pre.index(step) for step in steps]
     assert at == sorted(at), steps

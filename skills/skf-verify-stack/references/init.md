@@ -36,10 +36,10 @@ Display the line it prints, then stop with the halt's exit code (`references/exi
 **Pre-flight: run folder and write probe.** Both run before the first prompt. Create the run folder:
 
 ```bash
-mkdir -p "{project-root}/_bmad-output/.skf-run" && mkdir "{run_dir}"
+uv run {emitEnvelopeHelper} claim-run --run-root "{project-root}/_bmad-output/.skf-run" --prefix skf-verify-stack- --stamp "{timestamp}"
 ```
 
-If the command fails, HALT (exit code 4, `halt_reason: "write-failed"`) at phase `init:run-folder`: "Cannot create the run folder `{run_dir}`: {the first stderr line}." With no folder to stage in, a headless run passes the payload to the emitter directly, with `"customization_resolver_unavailable": "<reason>"` added when SKILL.md On Activation step 4 kept one:
+It makes the folder with one `mkdir`, so two runs that start in the same second never share it: when another run already holds `skf-verify-stack-{timestamp}`, it takes the next second's free name. Bind `{timestamp}` ← its `timestamp` and `{run_dir}` ← its `run_dir`, so `{outputFile}` (§4) and the result file named from the run's stamp are this run's alone too. If the command fails, HALT (exit code 4, `halt_reason: "write-failed"`) at phase `init:run-folder`: "Cannot create the run folder `{run_dir}`: {the `message` of its JSON error, else its first stderr line}." With no folder to stage in, a headless run passes the payload to the emitter directly, with `"customization_resolver_unavailable": "<reason>"` added when SKILL.md On Activation step 4 kept one:
 
 ```bash
 uv run {emitEnvelopeHelper} emit-halt --workflow skf-verify-stack --target stderr <<'SKF_VS_HALT'

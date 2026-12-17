@@ -131,6 +131,12 @@ Subcommands:
              folders nothing in which changed for a week (see "Run root
              hygiene" below). Setup's On Activation runs it.
 
+  claim-run  Make a run folder named for the time its run started,
+             `<prefix><YYYYMMDD-HHmmss>`, that no other run holds, and
+             print its path and stamp (see "Run folders named for a
+             second" below). Audit Skill, Verify Stack and Refine
+             Architecture make their run folders with it.
+
 Workflow schemas. A workflow's envelope schema is
 `schemas/skf-<name>-result-envelope.v<N>.json`, found beside this script in
 both the source tree and an installed project. --workflow takes the
@@ -485,6 +491,7 @@ the first of `uv run`, `python3`, `python` and `py -3` that works.
   uv run skf-emit-result-envelope.py record --run-dir "{run_dir}" --warning "customization_resolver_unavailable: <reason>"
   uv run skf-emit-result-envelope.py record --run-dir "{run_dir}" --warnings-file "{run_dir}/translate.json"
   uv run skf-emit-result-envelope.py sweep-runs --run-root "{project-root}/_bmad-output/.skf-run" --prefix skf-setup-
+  uv run skf-emit-result-envelope.py claim-run --run-root "{project-root}/_bmad-output/.skf-run" --prefix skf-audit-skill- --stamp "{timestamp}"
 
 Run root hygiene (`sweep-runs`). Every workflow's run folders sit in one
 run root, `_bmad-output/.skf-run/`, and BMAD keeps planning output that
@@ -514,6 +521,37 @@ is never a candidate:
    "removed": [name, ...], "failed": [name, ...]}. A usage error (a root
   not called `.skf-run`, a prefix of another shape, --days below 1)
   exits 1 with a JSON error on stderr.
+
+Run folders named for a second (`claim-run`). A workflow whose run folder
+and report files carry the second the run started, `<YYYYMMDD-HHmmss>`,
+names its run folder `<prefix><stamp>` in the run root, and two runs that
+start in the same second would take one name. claim-run makes the folder
+with one mkdir, which fails when the name exists, so no two runs ever hold
+the same folder, and moves on to the next second's name when another run
+holds it:
+
+  - --run-root must name a folder called `.skf-run`; it is created when
+    missing, as `mkdir -p` would. --prefix is `skf-` plus a workflow name
+    and a `-`, as sweep-runs takes it.
+  - --stamp is the `YYYYMMDD-HHmmss` the run took at activation, from
+    whichever clock its workflow reads; it is tried first. When a folder
+    or a file of that name exists, the stamp moves on by one second (the
+    calendar's, so 20261231-235959 is followed by 20270101-000000) and
+    the call tries again, up to 60 names. With no --stamp, or one that is
+    not a `YYYYMMDD-HHmmss` time, the first name is the clock's, in UTC.
+  - The folder name stays `<prefix><YYYYMMDD-HHmmss>`: what reads the time
+    back from it (the result file stamp of a `result_stamp: "run_id"`
+    workflow) reads the stamp the run kept. The run binds its timestamp
+    and its run folder from the output, so every file it names from the
+    timestamp is that run's alone too.
+
+  It prints one JSON object and exits 0 when it made the folder:
+  {"status": "ok", "run_dir": str, "timestamp": str, "requested": str|null}
+  (`run_dir` absolute; `requested` the --stamp given, null for none). A
+  usage error (a root not called `.skf-run`, a prefix of another shape)
+  exits 1, and a folder it cannot make (the run root not writable, 60
+  names taken) exits 2, each with a JSON error on stderr and no folder
+  made.
 
 Exit codes:
   0 success
@@ -2888,6 +2926,83 @@ def sweep_runs(run_root: Path, prefix: str, days: int = STALE_RUN_DAYS, now: flo
     return result
 
 
+CLAIM_RUN_TRIES = 60
+_FILE_STAMP_RE = re.compile(r"^(\d{4})(\d{2})(\d{2})-(\d{2})(\d{2})(\d{2})$")
+
+
+def _days_in_month(year: int, month: int) -> int:
+    if month == 2:
+        return 29 if year % 4 == 0 and (year % 100 != 0 or year % 400 == 0) else 28
+    return 30 if month in (4, 6, 9, 11) else 31
+
+
+def _stamp_fields(stamp) -> tuple[int, int, int, int, int, int] | None:
+    """(year, month, day, hour, minute, second) of a `YYYYMMDD-HHmmss` time, or None when it names no time."""
+    m = _FILE_STAMP_RE.match(stamp) if isinstance(stamp, str) else None
+    if m is None:
+        return None
+    y, mo, d, h, mi, s = (int(g) for g in m.groups())
+    if not (1 <= mo <= 12 and 1 <= d <= _days_in_month(y, mo) and h <= 23 and mi <= 59 and s <= 59):
+        return None
+    return y, mo, d, h, mi, s
+
+
+def _next_stamp(fields: tuple[int, int, int, int, int, int]) -> tuple[int, int, int, int, int, int]:
+    """The calendar second after a valid stamp's."""
+    y, mo, d, h, mi, s = fields
+    s += 1
+    if s == 60:
+        s, mi = 0, mi + 1
+    if mi == 60:
+        mi, h = 0, h + 1
+    if h == 24:
+        h, d = 0, d + 1
+    if d > _days_in_month(y, mo):
+        d, mo = 1, mo + 1
+    if mo == 13:
+        mo, y = 1, y + 1
+    return y, mo, d, h, mi, s
+
+
+def claim_run(run_root: Path, prefix: str, stamp: str | None = None, now: float | None = None) -> dict:
+    """Make `<run_root>/<prefix><stamp>`, moving the stamp on a second at a time past names another run holds.
+
+    Raises OSError when the folder cannot be made, FileExistsError when
+    every one of CLAIM_RUN_TRIES names is taken.
+    """
+    fields = _stamp_fields(stamp)
+    if fields is None:
+        fields = _utc_parts(int(time.time() if now is None else now))
+    run_root.mkdir(parents=True, exist_ok=True)
+    first = None
+    for _ in range(CLAIM_RUN_TRIES):
+        name = "{:04d}{:02d}{:02d}-{:02d}{:02d}{:02d}".format(*fields)
+        first = first or name
+        folder = run_root / f"{prefix}{name}"
+        try:
+            os.mkdir(folder)
+        except FileExistsError:
+            fields = _next_stamp(fields)
+            continue
+        return {"status": "ok", "run_dir": str(folder.absolute()), "timestamp": name,
+                "requested": stamp if isinstance(stamp, str) else None}
+    raise FileExistsError(f"every run folder name from {prefix}{first} to {prefix}{name} is taken")
+
+
+def cmd_claim_run(args) -> None:
+    run_root = Path(args.run_root)
+    if run_root.name != RUN_ROOT_NAME:
+        _die(1, f"--run-root must name the {RUN_ROOT_NAME} folder, got {args.run_root!r}")
+    if not _sweep_prefix_ok(args.prefix):
+        _die(1, f"--prefix must be skf- plus a workflow name and a hyphen, such as skf-audit-skill-, "
+                f"got {args.prefix!r}")
+    try:
+        result = claim_run(run_root, args.prefix, args.stamp)
+    except OSError as error:
+        _die(2, f"cannot create a run folder in {run_root}: {error.strerror or error}")
+    print(json.dumps(result))
+
+
 def cmd_sweep_runs(args) -> None:
     run_root = Path(args.run_root)
     if run_root.name != RUN_ROOT_NAME:
@@ -2940,6 +3055,11 @@ def main() -> None:
     p_sweep.add_argument("--prefix", required=True, help="The run folders to sweep, such as skf-setup-.")
     p_sweep.add_argument("--days", type=int, default=STALE_RUN_DAYS,
                          help=f"Remove a folder nothing in which changed for this many days (default {STALE_RUN_DAYS}).")
+    p_claim = sub.add_parser("claim-run", help="Make a run folder named for its start second that no other run holds.")
+    p_claim.add_argument("--run-root", required=True, help="The run root, {project-root}/_bmad-output/.skf-run.")
+    p_claim.add_argument("--prefix", required=True, help="The run folder's prefix, such as skf-audit-skill-.")
+    p_claim.add_argument("--stamp", default=None,
+                         help="The run's start, YYYYMMDD-HHmmss, tried first (default: the clock's, in UTC).")
     for p in (p_emit, p_halt):
         p.add_argument("--workflow", required=p is p_halt, default=None,
                        help="Workflow folder name or schema stem (emit: skf-init-forge when omitted).")
@@ -3034,6 +3154,8 @@ def main() -> None:
         cmd_render_report(args)
     elif cmd == "sweep-runs":
         cmd_sweep_runs(args)
+    elif cmd == "claim-run":
+        cmd_claim_run(args)
 
 
 if __name__ == "__main__":

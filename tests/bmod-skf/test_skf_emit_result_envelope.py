@@ -162,7 +162,8 @@ def test_envelope_helper_and_schema_cite_no_issue_or_pr_numbers():
 
 def test_docstring_lists_every_subcommand():
     subs = re.findall(r'sub\.add_parser\("([a-z-]+)"', SCRIPT_PATH.read_text(encoding="utf-8"))
-    assert subs == ["emit", "emit-halt", "emit-blocked", "record", "validate", "render-report", "sweep-runs"]
+    assert subs == ["emit", "emit-halt", "emit-blocked", "record", "validate", "render-report", "sweep-runs",
+                    "claim-run"]
     section = mod.__doc__.split("Subcommands:")[1].split("Context payload shape")[0]
     for name in subs:
         assert re.search(rf"^  {re.escape(name)}\b", section, re.M), name
@@ -3919,6 +3920,144 @@ def test_after_a_sweep_git_lists_nothing_under_the_run_root_and_still_lists_bmad
     status = subprocess.run(["git", "-C", str(project), "status", "--porcelain", "--untracked-files=all"],
                             capture_output=True, text=True, check=True).stdout.splitlines()
     assert status == ["?? _bmad-output/planning/prd.md"]
+
+
+# ─── run folders named for a second (claim-run) ─────────────────────────────
+
+
+def test_two_runs_started_in_the_same_second_get_two_run_folders(tmp_path):
+    """The second run never adopts the first one's folder: it takes the next second's name, and both names keep
+    the `<prefix><YYYYMMDD-HHmmss>` shape that what reads a run's start back from its folder name parses."""
+    root = tmp_path / "_bmad-output" / ".skf-run"
+    first = mod.claim_run(root, "skf-audit-skill-", "20261216-101500")
+    second = mod.claim_run(root, "skf-audit-skill-", "20261216-101500")
+    assert (first["timestamp"], second["timestamp"]) == ("20261216-101500", "20261216-101501")
+    assert first["run_dir"] != second["run_dir"]
+    assert first["requested"] == second["requested"] == "20261216-101500"
+    for claimed in (first, second):
+        folder = Path(claimed["run_dir"])
+        assert folder.is_dir() and folder.parent == root and folder.is_absolute()
+        assert folder.name == f"skf-audit-skill-{claimed['timestamp']}"
+        # Verify Stack's result file takes the run's stamp from its run id (result_stamp "run_id").
+        assert mod._is_file_stamp(folder.name[len("skf-audit-skill-"):])
+    assert sorted(entry.name for entry in root.iterdir()) == ["skf-audit-skill-20261216-101500",
+                                                             "skf-audit-skill-20261216-101501"]
+
+
+def test_runs_started_together_never_share_a_run_folder(tmp_path):
+    """Four processes started at once with one stamp each make a folder of their own, as two headless audits
+    started in one second must."""
+    root = tmp_path / ".skf-run"
+    calls = [subprocess.Popen([sys.executable, str(SCRIPT_PATH), "claim-run", "--run-root", str(root),
+                               "--prefix", "skf-audit-skill-", "--stamp", "20261216-101500"],
+                              stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, encoding="utf-8")
+             for _ in range(4)]
+    results = []
+    for call in calls:
+        out, err = call.communicate(timeout=60)
+        assert call.returncode == 0, err
+        results.append(json.loads(out))
+    assert sorted(r["timestamp"] for r in results) == [f"20261216-10150{n}" for n in range(4)]
+    assert len({r["run_dir"] for r in results}) == 4
+    assert all(Path(r["run_dir"]).is_dir() for r in results)
+
+
+@pytest.mark.parametrize("stamp,after", [
+    ("20261216-101559", "20261216-101600"),
+    ("20261216-105959", "20261216-110000"),
+    ("20261216-235959", "20261217-000000"),
+    ("20260430-235959", "20260501-000000"),
+    ("20240228-235959", "20240229-000000"),
+    ("20230228-235959", "20230301-000000"),
+    ("21000228-235959", "21000301-000000"),
+    ("20000228-235959", "20000229-000000"),
+    ("20261231-235959", "20270101-000000"),
+])
+def test_a_taken_name_moves_on_by_one_calendar_second(tmp_path, stamp, after):
+    root = tmp_path / ".skf-run"
+    (root / f"skf-verify-stack-{stamp}").mkdir(parents=True)
+    assert mod.claim_run(root, "skf-verify-stack-", stamp)["timestamp"] == after
+
+
+def test_a_file_that_holds_the_name_counts_as_taken(tmp_path):
+    root = tmp_path / ".skf-run"
+    root.mkdir()
+    (root / "skf-refine-architecture-20261216-101500").write_text("", encoding="utf-8")
+    claimed = mod.claim_run(root, "skf-refine-architecture-", "20261216-101500")
+    assert claimed["timestamp"] == "20261216-101501" and Path(claimed["run_dir"]).is_dir()
+
+
+@pytest.mark.parametrize("stamp", [None, "", "now", "2026-12-16T10:15:00Z", "20261216T101500Z", "20261316-101500",
+                                   "20260230-101500", "20261216-246000", "20261216-101500-3f9a1c2e"])
+def test_no_stamp_or_one_that_names_no_second_takes_the_utc_clock(tmp_path, stamp):
+    now = 1797416100  # 2026-12-16T10:15:00Z
+    claimed = mod.claim_run(tmp_path / ".skf-run", "skf-audit-skill-", stamp, now=now)
+    assert claimed["timestamp"] == mod._stamps(now)[1] == "20261216-101500"
+    assert claimed["requested"] == stamp
+
+
+def test_claim_run_gives_up_after_sixty_taken_names_and_makes_nothing(tmp_path):
+    root = tmp_path / ".skf-run"
+    names = []
+    fields = mod._stamp_fields("20261216-101500")
+    for _ in range(mod.CLAIM_RUN_TRIES):
+        names.append("skf-audit-skill-{:04d}{:02d}{:02d}-{:02d}{:02d}{:02d}".format(*fields))
+        (root / names[-1]).mkdir(parents=True)
+        fields = mod._next_stamp(fields)
+    done = _cli("claim-run", "--run-root", str(root), "--prefix", "skf-audit-skill-", "--stamp", "20261216-101500")
+    assert (done.returncode, done.stdout) == (2, "")
+    message = json.loads(done.stderr)["message"]
+    assert f"every run folder name from {names[0]} to {names[-1]} is taken" in message
+    assert sorted(entry.name for entry in root.iterdir()) == names
+
+
+@pytest.mark.parametrize("args,message", [
+    (["--run-root", "{tmp}/_bmad-output", "--prefix", "skf-audit-skill-"], "--run-root must name the .skf-run folder"),
+    (["--run-root", "{tmp}/.skf-run", "--prefix", "skf-"], "--prefix must be skf- plus a workflow name"),
+    (["--run-root", "{tmp}/.skf-run", "--prefix", "../skf-audit-skill-"], "--prefix must be skf- plus a workflow name"),
+], ids=["not-the-run-root", "no-workflow", "a-path"])
+def test_claim_run_refuses_a_root_or_prefix_of_another_shape(tmp_path, args, message):
+    done = _cli(*["claim-run", *(arg.replace("{tmp}", str(tmp_path)) for arg in args)])
+    assert (done.returncode, done.stdout) == (1, "")
+    assert message in json.loads(done.stderr)["message"]
+    assert not (tmp_path / ".skf-run").exists() and not (tmp_path / "_bmad-output").exists()
+
+
+def test_claim_run_prints_the_folder_it_made(tmp_path):
+    root = tmp_path / "_bmad-output" / ".skf-run"
+    done = _cli("claim-run", "--run-root", str(root), "--prefix", "skf-verify-stack-", "--stamp", "20261216-101500")
+    assert done.returncode == 0, done.stderr
+    assert json.loads(done.stdout) == {"status": "ok", "run_dir": str((root / "skf-verify-stack-20261216-101500")
+                                                                      .absolute()),
+                                       "timestamp": "20261216-101500", "requested": "20261216-101500"}
+
+
+# Each workflow whose run folder is named for the second it started, with the file that makes the folder.
+SECOND_NAMED_RUNS = {
+    "skf-audit-skill": "SKILL.md",
+    "skf-verify-stack": "references/init.md",
+    "skf-refine-architecture": "references/init.md",
+}
+
+
+def test_every_run_folder_named_for_a_second_is_claimed():
+    """A workflow that binds `{run_dir}` to `.skf-run/<workflow>-{timestamp}` makes it with claim-run, never with
+    a mkdir that a run started in the same second would find taken, and rebinds its timestamp from the call."""
+    skills = ROOT / "skills"
+    binding = re.compile(r"`run_dir` ← `\{project-root\}/_bmad-output/\.skf-run/(skf-[a-z-]+)-\{timestamp\}`")
+    named = {m.group(1) for path in skills.glob("*/SKILL.md") for m in binding.finditer(path.read_text(
+        encoding="utf-8"))}
+    assert named == set(SECOND_NAMED_RUNS)
+    for workflow, maker in SECOND_NAMED_RUNS.items():
+        folder = skills / workflow
+        texts = {path: path.read_text(encoding="utf-8") for path in folder.rglob("*.md")}
+        claim = (f'uv run {{emitEnvelopeHelper}} claim-run --run-root "{{project-root}}/_bmad-output/.skf-run" '
+                 f'--prefix {workflow}- --stamp "{{timestamp}}"')
+        assert [path.relative_to(folder).as_posix() for path, text in texts.items() if claim in text] == [maker]
+        text = " ".join(texts[folder / maker].split())
+        after = text[text.index(claim):]
+        assert after.index("Bind `{timestamp}` ← its `timestamp` and `{run_dir}` ← its `run_dir`") < 600
+        assert not any('mkdir "{run_dir}"' in t for t in texts.values()), workflow
 
 
 # ─── tool versions, the ccc embedder and a large first index ───────────────
