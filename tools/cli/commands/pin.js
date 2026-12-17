@@ -91,8 +91,11 @@ async function readLockPin(root) {
 
 /**
  * What pin does for a project: `{ lines, exitCode }`, plus `command` when
- * there is a newer release to move to. `fetch` reads the registry; it runs
- * only once the install is known to be pinned to a tag or a commit.
+ * there is a newer release to move to. `fetch` reads the registry once the
+ * installed version is known: for an install pinned to a tag or a commit,
+ * and for one the project's lock does not describe (no entry, or an
+ * install in the home folder). It never runs for an install from a branch,
+ * another ref or another source.
  */
 async function pinPlan(state, lock, version, fetch = fetchReleases) {
   const record = state.records[0];
