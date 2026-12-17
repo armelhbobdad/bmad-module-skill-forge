@@ -297,7 +297,7 @@ Then create it under the in-progress name `{forge_version}/.skf-test-report-{ski
 ---
 workflowType: 'test-skill'
 skillName: '{skill_name}'
-skillDir: '{resolved_skill_package}'
+skillDir: '{skill_dir_record}'
 runId: '{run_id}'
 testMode: ''
 forgeTier: '{detected_tier}'
@@ -317,7 +317,7 @@ nextWorkflow: ''
 ---
 ```
 
-Replace the template's frontmatter with this block (the two hold the same keys). Then replace `{{skillName}}` in the template's H1 with `{skill_name}`, so the report's title is `# Test Report: {skill_name}`: report.md §4c halts on a report without that line. `toolingStatus` is the `tooling_status` §3b set: score.md §3a reads it back for Cap 1. `threshold` and `thresholdSource` are the pass threshold §1b resolved and its source: score.md §1 reads them back, and score.md §6's `settle` rewrites `threshold` with the threshold the verdict was settled against. Coverage-check writes `analysisConfidence` once source-access-protocol.md resolves the source access (its Docs-Only Run writes `docs-only`), and score.md §7, or step-hard-gate.md §3 on a run the hard gate blocks, writes it again: `full`, `provenance-map`, `metadata-only`, `remote-only` or `docs-only`. report.md §4c halts on a report that holds none of them. `docsOnly` stays empty until coverage-check §0 writes it, and score.md §3a reads both back.
+Replace the template's frontmatter with this block (the two hold the same keys). `{skill_dir_record}` is `{resolved_skill_package}` relative to `{project-root}`, written with `/`, when it sits inside `{project-root}`, and `{resolved_skill_package}` as it is when it does not: the report is committed with the forge data, so it names no folder of this machine it can avoid. Then replace `{{skillName}}` in the template's H1 with `{skill_name}`, so the report's title is `# Test Report: {skill_name}`: report.md §4c halts on a report without that line. `toolingStatus` is the `tooling_status` §3b set: score.md §3a reads it back for Cap 1. `threshold` and `thresholdSource` are the pass threshold §1b resolved and its source: score.md §1 reads them back, and score.md §6's `settle` rewrites `threshold` with the threshold the verdict was settled against. Coverage-check writes `analysisConfidence` once source-access-protocol.md resolves the source access (its Docs-Only Run writes `docs-only`), and score.md §7, or step-hard-gate.md §3 on a run the hard gate blocks, writes it again: `full`, `provenance-map`, `metadata-only`, `remote-only` or `docs-only`. report.md §4c halts on a report that holds none of them. `docsOnly` stays empty until coverage-check §0 writes it, and score.md §3a reads both back.
 
 ### 7. Report Initialization Status
 

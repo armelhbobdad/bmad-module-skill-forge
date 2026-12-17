@@ -39,7 +39,7 @@ Display the line it prints, as the run's last line, then stop. If the emitter ex
 
 ### 1. Resolve Skill Directory
 
-Read {outputFile} frontmatter to get the skill directory path (`skillDir`).
+Read {outputFile} frontmatter to get the skill directory path (`skillDir`), and bind `{skillDir}` ← `{project-root}/` followed by that value when it is relative (init.md writes it relative to the project root), or the value as it is when it is absolute (a report written before Skill Forge 14.1, or a package outside the project). report.md's claim checks use the same `{skillDir}`.
 
 ### 2. Run SKF Skill Check
 

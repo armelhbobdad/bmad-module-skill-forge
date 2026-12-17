@@ -64,10 +64,16 @@ Subcommands:
          [--stale <file>] [--provenance <file>] [--inventory <file>]
          [--skill-dir <dir>] [--metadata <path>] [--served <family>]...
          [--not-applicable <index>:<rule-id>]... [--skill-check-not-run <file>]
-         [--settlements <file>]
+         [--settlements <file>] [--project-root <dir>]
       Build the records from the result file a script wrote (see Adapters
       below) instead of reading them, then append them as above, with the
-      same output. A gap a script finds is recorded with a fixed title,
+      same output. The metadata.json and brief paths a record cites (its
+      Source, its remediation) are written relative to the project root
+      when they sit inside it, and kept absolute otherwise, since the ledger
+      is committed with the forge data. The project root is --project-root,
+      else the folder that holds `_bmad-output/.skf-run/<run>/` when the
+      first --input sits in such a run folder (where every Test Skill step
+      writes its run files), else none, and every path is kept as given. A gap a script finds is recorded with a fixed title,
       Source, `export` and remediation, so a rerun dedupes it. Each kind
       reads one --input (structure reads one or more) and only the options
       its entry names; any other option, or a file that does not hold the
@@ -2721,8 +2727,61 @@ def from_structure(results: list[object], served: list[str] | None = None) -> li
     return records
 
 
+def project_relative(value, root):
+    """`value` as a project-relative path written with `/` when it is an absolute path inside `root`.
+
+    A relative value, a value that is not a string and every value when
+    `root` is None come back unchanged; an absolute path outside the project
+    stays absolute (written with `/`), never a `../` chain. Keep identical to
+    project_relative in skf-emit-result-envelope.py.
+    """
+    if not isinstance(value, str) or not value or root is None:
+        return value
+    path = Path(value)
+    if not path.is_absolute():
+        return value
+    for candidate, base in ((Path(os.path.normpath(path)), Path(os.path.normpath(root))),
+                            (path.resolve(), Path(root).resolve())):
+        try:
+            relative = candidate.relative_to(base)
+        except ValueError:
+            continue
+        return relative.as_posix() or "."
+    return path.as_posix()
+
+
+def project_root_of(run_file):
+    """The project root of a file in a run folder, `{project-root}/_bmad-output/.skf-run/<run>/<file>`, else None,
+    read as project_root_of in skf-emit-result-envelope.py reads the run folder itself."""
+    if not run_file:
+        return None
+    run = Path(os.path.abspath(run_file)).parent
+    if run.parent.name == ".skf-run" and run.parent.parent.name == "_bmad-output":
+        return run.parent.parent.parent
+    return None
+
+
+def _relative_inputs(result, root):
+    """A result whose `inputs.brief` and `inputs.metadata` (the labels a record cites) are project_relative."""
+    if root is None or not isinstance(result, dict) or not isinstance(result.get("inputs"), dict):
+        return result
+    inputs = {key: project_relative(value, root) if key in ("brief", "metadata") else value
+              for key, value in result["inputs"].items()}
+    return {**result, "inputs": inputs}
+
+
 def build_records(args: argparse.Namespace) -> list[dict]:
-    """The records `append --from` appends. Raises AdapterError."""
+    """The records `append --from` appends. Raises AdapterError.
+
+    With a project root (--project-root, else the project of the first
+    --input's run folder), the metadata.json and brief paths a record cites
+    as its Source, and names in its remediation, are written relative to it
+    when they sit inside it, so a committed ledger names no folder of the
+    machine that ran the test.
+    """
+    root = getattr(args, "project_root", None) or project_root_of((args.input or [None])[0])
+    if root is not None:
+        args = argparse.Namespace(**{**vars(args), "metadata": project_relative(args.metadata, root)})
     kind = args.adapter
     stray = sorted(o for o in ALL_ADAPTER_OPTIONS - ADAPTER_OPTIONS[kind] if getattr(args, o) is not None)
     if stray:
@@ -2734,10 +2793,10 @@ def build_records(args: argparse.Namespace) -> list[dict]:
         raise AdapterError(f"--from {kind} reads {wanted}")
     if kind == "structure":
         return from_structure([read_result(p, "--input") for p in inputs], args.served)
-    data = read_result(inputs[0], "--input")
+    data = _relative_inputs(read_result(inputs[0], "--input"), root)
     if kind == "coverage":
-        files = {o: read_result(getattr(args, o), "--" + o) if getattr(args, o) is not None else None
-                 for o in ("surface", "signatures", "numerator", "stale", "provenance", "inventory")}
+        files = {o: _relative_inputs(read_result(getattr(args, o), "--" + o), root) if getattr(args, o) is not None
+                 else None for o in ("surface", "signatures", "numerator", "stale", "provenance", "inventory")}
         return from_coverage(data, skill_dir=args.skill_dir, metadata=args.metadata, **files)
     if kind == "guards":
         return from_guards(data, args.metadata)
@@ -3025,6 +3084,9 @@ def _build_parser() -> argparse.ArgumentParser:
                                        "its declaring file)")
     p.add_argument("--skill-dir", help="coverage: the skill package (a stale name's documenting line)")
     p.add_argument("--metadata", help="the metadata.json path a record cites as its Source (not read)")
+    p.add_argument("--project-root", metavar="DIR",
+                   help="any --from kind: write the metadata.json and brief paths a record cites relative to DIR "
+                        "when they sit inside it (default: the project of the first --input's run folder)")
     p.add_argument("--served", action="append", choices=FAMILIES,
                    help="structure: a family another heading serves (the caller's judgment); repeatable")
     p.add_argument("--not-applicable", action="append", metavar="INDEX:RULE",

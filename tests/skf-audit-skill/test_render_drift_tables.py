@@ -1237,7 +1237,8 @@ STAGE_COMMANDS = {
                      'uv run {renderDriftTablesScript} constituents "{auditDataFolder}/constituent-freshness.json"',
                      "Constituent freshness not rendered: {error}", SLOT),
     "provenance": (REPORT, "### 3. Add Provenance Section", "### 4.",
-                   'uv run {renderDriftTablesScript} provenance "{outputFile}" --stage-data "{auditDataFolder}"',
+                   'uv run {renderDriftTablesScript} provenance "{outputFile}" --stage-data "{auditDataFolder}" '
+                   '--project-root "{project-root}"',
                    "Provenance table not rendered: {error}", "{what the provenance command printed, unchanged}"),
 }
 
@@ -1282,11 +1283,11 @@ def test_the_new_stage_commands_render_the_saved_files(tmp_path):
     _write_json(data / "constituent-freshness.json", FRESHNESS)
     report = _report(forge_version / "drift-report-20260101-000000.md", FRONT)
     values = {"{auditDataFolder}": data.as_posix(), "{timestamp}": "20260101-000000",
-              "{outputFile}": report.as_posix()}
+              "{outputFile}": report.as_posix(), "{project-root}": tmp_path.as_posix()}
     expected = {"semantic": render.render_semantic(semantic),
                 "doc-drift": render.render_doc_drift(DOC_DRIFT_RESULT, "20260101-000000"),
                 "constituents": render.render_constituents(FRESHNESS),
-                "provenance": render.render_provenance(FRONT, data.as_posix())}
+                "provenance": render.render_provenance(FRONT, data.as_posix(), tmp_path.as_posix())}
     for command, (path, start, end, *_) in STAGE_COMMANDS.items():
         words = shlex.split(_fenced(_slice(_read(path), start, end), "{renderDriftTablesScript}"))
         assert words[:4] == ["uv", "run", "{renderDriftTablesScript}", command]

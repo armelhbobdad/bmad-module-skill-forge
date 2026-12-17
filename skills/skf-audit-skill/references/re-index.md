@@ -84,6 +84,7 @@ The runner stops its ast-grep runs after 540 seconds and still writes its JSON (
 uv run {extractionSnapshotHelper} build \
     --source-root "{source_root}" \
     --source-path "{source_path}" \
+    --project-root "{project-root}" \
     --tier "{tier}" \
     --date "{timestamp}" \
     --provenance-map "{provenanceMap}" \

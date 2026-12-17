@@ -461,7 +461,8 @@ def test_report_emit_writes_the_result_files(tmp_path, record_status):
     assert (record["skill"], record["status"]) == ("skf-drop-skill", record_status)
     assert re.fullmatch(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ", record["timestamp"])
     assert record["run_id"] == "Ab3dE5gH"
-    assert record["outputs"] == [{"type": "skill", "path": deleted}]
+    # The result file names its output relative to the project root (14.1), the envelope's own path kept absolute.
+    assert record["outputs"] == [{"type": "skill", "path": Path(deleted).relative_to(tmp_path).as_posix()}]
     assert record["headless_decisions"] == decisions
     assert [(d["gate"], d["reason"]) for d in decisions] == [("select.mode", "--mode argument"),
                                                             ("select.confirm", "headless auto-confirm")]

@@ -1550,7 +1550,8 @@ def _provenance(tmp_path: Path, front: dict) -> dict:
     report = tmp_path / "drift-report-20260101-000000.md"
     report.write_bytes(("---\n" + yaml.safe_dump(front, sort_keys=False) + "---\n\n# Drift Report\n").encode("utf-8"))
     section = _slice(_read(REPORT), "### 3. Add Provenance Section", "### 4.")
-    values = {"{outputFile}": str(report), "{auditDataFolder}": str(tmp_path / "stage")}
+    values = {"{outputFile}": str(report), "{auditDataFolder}": str(tmp_path / "stage"),
+              "{project-root}": str(tmp_path)}
     result = _run_prose(_fenced_line(section, "{renderDriftTablesScript}"), values)
     assert result.returncode == 0, result.stdout + result.stderr
     return dict(re.findall(r"^\| \*\*(.+?)\*\* \| (.+) \|$", result.stdout, re.M))
@@ -1580,7 +1581,8 @@ def test_the_provenance_table_reads_the_frontmatter(tmp_path):
             cell = no_tag[row] if field == "remote_head" else rows[row]
             assert expected[field] in cell, (row, field, cell)
     assert "a1b2c3d0" not in rows["Baseline Ref / Commit"]
-    assert rows["Stage Data"].startswith(render_mod.code(str(tmp_path / "stage") + "/") + ": the JSON this run saved")
+    # the stage folder sits inside the project root, so the table names it relative to it
+    assert rows["Stage Data"].startswith(render_mod.code("stage/") + ": the JSON this run saved")
 
 
 def test_no_step_keeps_a_value_no_stage_reads():

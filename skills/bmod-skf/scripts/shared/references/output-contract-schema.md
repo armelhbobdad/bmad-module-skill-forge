@@ -21,7 +21,7 @@ Every pipeline-capable skill writes a result JSON file at its final step. This e
 }
 ```
 
-The shared emitter stamps `timestamp` (UTC, from the clock), `run_id` (when the run has a run folder), `headless_decisions` and `warnings` (from the run sink, see `headless-gate-convention.md`) into the record it writes. The workflow supplies the rest.
+The shared emitter stamps `timestamp` (UTC, from the clock), `run_id` (when the run has a run folder), `headless_decisions` and `warnings` (from the run sink, see `headless-gate-convention.md`) into the record it writes. The workflow supplies the rest. The record is committed with the forge data, so when the run folder sits under the project's `_bmad-output/.skf-run/`, the emitter writes each `outputs[].path` relative to the project root, with `/` (an absolute path the workflow gave included), and keeps a path outside the project absolute. A `report_path` the record holds keeps its absolute value and gains a `report_path_relative` beside it, as the result envelope schemas that hold `report_path` describe. Skill Forge 15.0 writes the relative value into `report_path` itself in these files. A reader joins a relative path to the project root and takes an absolute one as written, so records written before 14.1 still read.
 
 ## Filenames
 

@@ -2330,11 +2330,75 @@ def _write_json_atomic(path: Path, value) -> None:
         raise
 
 
-def _result_record(payload: dict, envelope: dict, timestamp, run_id, decisions: list, warnings: list):
-    """The result file's content: the stamped result contract, or the envelope."""
+def project_root_of(run_path: Path | None) -> Path | None:
+    """The project a run folder sits in, {project-root}/_bmad-output/.skf-run/<workflow>-<run_id>/; None for
+    no run folder or one elsewhere."""
+    if run_path is None:
+        return None
+    runs = Path(os.path.abspath(run_path)).parent
+    if runs.name == ".skf-run" and runs.parent.name == "_bmad-output":
+        return runs.parent.parent
+    return None
+
+
+def project_relative(value, root: Path | None):
+    """`value` as a project-relative path written with `/` when it is an absolute path inside `root`.
+
+    A relative value, a value that is not a string and every value when
+    `root` is None come back unchanged; an absolute path outside the project
+    stays absolute (written with `/`), never a `../` chain.
+    """
+    if not isinstance(value, str) or not value or root is None:
+        return value
+    path = Path(value)
+    if not path.is_absolute():
+        return value
+    for candidate, base in ((Path(os.path.normpath(path)), Path(os.path.normpath(root))),
+                            (path.resolve(), Path(root).resolve())):
+        try:
+            relative = candidate.relative_to(base)
+        except ValueError:
+            continue
+        return relative.as_posix() or "."
+    return path.as_posix()
+
+
+def with_relative_report_path(record: dict, root: Path | None) -> dict:
+    """`record` with `report_path_relative`, project_relative's form of `report_path`, right after it (null
+    for a null report_path). Unchanged without `report_path` or with no project root."""
+    if root is None or "report_path" not in record:
+        return record
+    value = record["report_path"]
+    out = {}
+    for key, item in record.items():
+        if key == "report_path_relative":
+            continue
+        out[key] = item
+        if key == "report_path":
+            out["report_path_relative"] = project_relative(value, root) if isinstance(value, str) else None
+    return out
+
+
+def _relative_outputs(record: dict, root: Path | None) -> dict:
+    """`record` with each `outputs[].path` the result contract lists as project_relative writes it."""
+    outputs = record.get("outputs")
+    if root is None or not isinstance(outputs, list):
+        return record
+    rewritten = [{**item, "path": project_relative(item["path"], root)} if isinstance(item, dict) else item
+                 for item in outputs]
+    return {**record, "outputs": rewritten}
+
+
+def _result_record(payload: dict, envelope: dict, timestamp, run_id, decisions: list, warnings: list,
+                   root: Path | None = None):
+    """The result file's content: the stamped result contract, or the envelope.
+
+    With the project root, each `outputs[].path` is written project-relative
+    and a `report_path` gains its `report_path_relative` sibling.
+    """
     contract = payload.get("result_contract")
     if contract is None:
-        return envelope
+        return with_relative_report_path(envelope, root)
     record = dict(contract)
     for key in CONTRACT_DEFAULTS:
         if key not in record and key in payload:
@@ -2344,7 +2408,7 @@ def _result_record(payload: dict, envelope: dict, timestamp, run_id, decisions: 
         record["run_id"] = run_id
     record["headless_decisions"] = list(decisions)
     record["warnings"] = list(warnings)
-    return record
+    return with_relative_report_path(_relative_outputs(record, root), root)
 
 
 def fold_rename_record(payload: dict, run_dir: Path | None, label: str) -> dict:
@@ -2498,6 +2562,8 @@ def run_emit(workflow: str | None, *, halt: bool, label: str, run_dir: str | Non
                   "result_path": per_run.as_posix() if per_run else None, "cost": cost}
         envelope = build_envelope(schema, payload, halt=halt, stamps=stamps,
                                   decisions=decisions, warnings=warnings)
+        if "report_path_relative" in _inner_schema(schema).get("properties", {}):
+            envelope = with_relative_report_path(envelope, project_root_of(run_path))
         errors = contract_errors(schema, envelope)
         if errors:
             if per_run is not None:
@@ -2511,7 +2577,8 @@ def run_emit(workflow: str | None, *, halt: bool, label: str, run_dir: str | Non
 
     envelope, warnings = assemble()
     if per_run is not None:
-        record = _result_record(payload, envelope, timestamp, run_id, decisions, warnings)
+        record = _result_record(payload, envelope, timestamp, run_id, decisions, warnings,
+                                project_root_of(run_path))
         latest = result_path_dir / f"{stem}-latest.json"
         for path in (per_run, latest):
             try:

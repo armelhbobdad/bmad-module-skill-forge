@@ -281,7 +281,7 @@ Exit 0: write its output unchanged where the section below places it. Exit 2 is 
 
 **Tier:** {detected_tier}
 **Source Access:** {analysis_confidence}
-**Source Path:** {source_path}
+**Source Path:** {source_path, relative to `{project-root}`, with `/`, when inside it}
 **Workspace Layout:** {source_workspace_kind | single package | unknown (no local source, or the §0b helper failed)}
 {the render output}
 
