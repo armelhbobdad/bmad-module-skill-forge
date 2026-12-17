@@ -154,6 +154,7 @@ validator (Ajv's default mode) still compiles the schema:
     "halt_status":       "blocked",
     "exit_codes":        {"<halt_reason>": <exit code>, ...},
     "success_exit_code": 0,
+    "finish_halt_reasons": {"<status>": "<halt_reason>", ...},
     "result_file":       "update-skill-result" | null,
     "result_stamp":      "run_id",
     "halt_defaults":     {"<field>": <value>, ...}
@@ -163,12 +164,16 @@ validator (Ajv's default mode) still compiles the schema:
   envelope); halt_status is the status a halt envelope carries unless its
   payload names one; exit_codes maps each halt_reason to its exit code, and
   success_exit_code is the code a null halt_reason carries (both optional);
-  result_file is the stem of the run's result files (null: none);
-  result_stamp "run_id" (optional) names the per-run result file after the
-  run's own stamp instead of the clock (see "Result files"); halt_defaults
-  (optional) gives a halt the value of each envelope field its payload and
-  its halt state leave out, before the placeholders below, and never applies
-  to a finished run (skf-brief-skill's: skill_name `unknown`).
+  finish_halt_reasons (optional) maps a finished run's status, neither
+  success nor halt_status, to the one halt_reason it carries, whose exit
+  code exit_codes gives (skf-campaign's: completed-with-failures,
+  skills-failed, exit code 14); result_file is the stem of the run's
+  result files (null: none); result_stamp "run_id" (optional) names the
+  per-run result file after the run's own stamp instead of the clock (see
+  "Result files"); halt_defaults (optional) gives a halt the value of each
+  envelope field its payload and its halt state leave out, before the
+  placeholders below, and never applies to a finished run
+  (skf-brief-skill's: skill_name `unknown`).
 
 Building an envelope (every workflow but skf-init-forge). Each payload key is an
 envelope field of the same name, except `result_contract` and
@@ -183,9 +188,10 @@ envelope field of the same name, except `result_contract` and
   - exit_code, when the payload has none, is exit_codes[halt_reason], or
     for a finished run with a null halt_reason success_exit_code (else 0);
     a halt without a mapped halt_reason must give its exit_code. A status
-    equal to halt_status needs a halt_reason and any other status a null
-    one, and exit_code must match the mapping, when the schema declares
-    them.
+    equal to halt_status needs a halt_reason, a status finish_halt_reasons
+    maps needs the halt_reason it maps (which no other status may carry),
+    and any other status a null one, and exit_code must match the mapping,
+    when the schema declares them.
   - Stamped from the run, never typed: `timestamp` (ISO-8601 UTC, from the
     clock), `run_id` (the --run-dir folder name without its
     `<workflow>-` prefix) and `result_path` (the per-run result file this
@@ -632,7 +638,7 @@ RENAME_WORKFLOW = "skf-rename-skill"
 # The `$defs` entry whose `const` holds a schema's emitter settings.
 META_KEY = "skf-envelope"
 META_FIELDS = ("workflow", "prefix", "wrapper", "halt_status", "exit_codes",
-               "success_exit_code", "result_file", "result_stamp", "halt_defaults")
+               "success_exit_code", "finish_halt_reasons", "result_file", "result_stamp", "halt_defaults")
 SINK_DECISIONS = "headless-decisions.jsonl"
 SINK_WARNINGS = "warnings.jsonl"
 # The run's halt state, which emit-halt --run-dir reads (see "Run sink").
@@ -2313,10 +2319,19 @@ def contract_errors(schema: dict, envelope) -> list[str]:
     halt_status = meta.get("halt_status")
     if halt_status and "status" in props and "halt_reason" in props:
         status, reason = inner.get("status"), inner.get("halt_reason")
-        if status == halt_status and reason is None:
-            errors.append(f"halt_reason must be set when status is {halt_status!r}")
-        if status != halt_status and reason is not None:
-            errors.append(f"halt_reason must be null when status is {status!r}; got {reason!r}")
+        # A finish of its own (finish_halt_reasons) carries the one halt_reason it maps, which no other status may.
+        finishes = meta.get("finish_halt_reasons") or {}
+        owner = next((s for s, r in finishes.items() if isinstance(reason, str) and r == reason), None)
+        if isinstance(status, str) and status in finishes:
+            if reason != finishes[status]:
+                errors.append(f"halt_reason must be {finishes[status]!r} when status is {status!r}; got {reason!r}")
+        elif owner is not None:
+            errors.append(f"halt_reason {reason!r} comes only with status {owner!r}; got {status!r}")
+        else:
+            if status == halt_status and reason is None:
+                errors.append(f"halt_reason must be set when status is {halt_status!r}")
+            if status != halt_status and reason is not None:
+                errors.append(f"halt_reason must be null when status is {status!r}; got {reason!r}")
     if meta.get("exit_codes") and "exit_code" in inner:
         reason = inner.get("halt_reason")
         expected = _derived_exit_code(meta, reason) if (reason is not None or "success_exit_code" in meta) else None

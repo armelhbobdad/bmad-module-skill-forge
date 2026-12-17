@@ -990,6 +990,43 @@ def test_exit_code_must_match_the_mapping():
     assert "does not match canonical mapping for halt_reason 'input-missing' (expected 2)" in error
 
 
+def _finish_schema() -> dict:
+    """The demo envelope with a finish of its own, `partly-done`, which carries halt_reason `write-failed` and so
+    exits 4 (as skf-campaign's completed-with-failures carries skills-failed and exits 14)."""
+    schema = _demo_schema()
+    schema["$defs"][mod.META_KEY]["const"]["finish_halt_reasons"] = {"partly-done": "write-failed"}
+    schema["properties"]["status"]["enum"] = ["success", "error", "partly-done"]
+    return schema
+
+
+def test_a_finish_status_carries_its_halt_reason_and_that_reason_s_exit_code():
+    schema = _finish_schema()
+    ctx = {"status": "partly-done", "halt_reason": "write-failed", "skill_name": "demo", "count": 1, "files": [],
+           "error": None}
+    env = mod.build_envelope(schema, ctx, halt=False, stamps=STAMPS, decisions=[], warnings=[])
+    assert (env["status"], env["halt_reason"], env["exit_code"]) == ("partly-done", "write-failed", 4)
+    assert mod.contract_errors(schema, env) == []
+    # the halt status still takes any halt_reason but the finish's, and success none
+    halt = {**ctx, "status": "error", "halt_reason": "input-missing"}
+    env = mod.build_envelope(schema, halt, halt=False, stamps=STAMPS, decisions=[], warnings=[])
+    assert mod.contract_errors(schema, env) == []
+
+
+@pytest.mark.parametrize("status, halt_reason, message", [
+    ("partly-done", None, "halt_reason must be 'write-failed' when status is 'partly-done'; got None"),
+    ("partly-done", "input-missing", "halt_reason must be 'write-failed' when status is 'partly-done'; "
+                                     "got 'input-missing'"),
+    ("error", "write-failed", "halt_reason 'write-failed' comes only with status 'partly-done'; got 'error'"),
+    ("success", "write-failed", "halt_reason 'write-failed' comes only with status 'partly-done'; got 'success'"),
+])
+def test_a_finish_status_and_its_halt_reason_come_together(status, halt_reason, message):
+    schema = _finish_schema()
+    ctx = {"status": status, "halt_reason": halt_reason, "skill_name": "demo", "count": 1, "files": [],
+           "error": None}
+    env = mod.build_envelope(schema, ctx, halt=False, stamps=STAMPS, decisions=[], warnings=[])
+    assert message in mod.contract_errors(schema, env)
+
+
 def test_halt_needs_a_phase_and_a_reason():
     with pytest.raises(SystemExit) as exc:
         mod.build_envelope(json.loads(SCHEMA_PATH.read_text(encoding="utf-8")), {"phase": "p"}, halt=True)
