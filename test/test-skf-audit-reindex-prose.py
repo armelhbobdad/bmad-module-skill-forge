@@ -642,15 +642,22 @@ def test_a_baseline_gap_is_read_with_the_kind_its_declaration_has() -> None:
     text = _read(RE_INDEX)
     build = _flow(_slice(text, "**2. Build the snapshot.**", "**3. What the runner leaves.**"))
     assert ("Item 3 reads the gaps once: when `complete` is true and `extraction_gaps` still lists a name after "
-            "that read (one the reader could not place), warn \"**Extraction gap:** {name} ({file}:{line}) was not "
-            "found by eye; step 3 reports it as removed.\" for each and go on to §4 without reading again") in build
+            "that read (one the reader could not place), go on to §4 without reading again, with one warning for "
+            "each. For a gap whose `entry` is null, a provenance map entry: \"**Extraction gap:** {name} "
+            "({file}:{line}) was not found by eye; step 3 reports it as removed.\"") in build
+    # an entry point's gap can have no file, and the map need not hold its name: it is no removal then
+    assert ("For a gap with an `entry`: \"**Extraction gap:** {entry} exports {name}, which neither a recipe nor the "
+            "read by eye found{ in {file}, when the gap names one}; step 3 reports it as removed only when the "
+            "provenance map holds it, and otherwise this audit does not cover it.\"") in build
     leaves = _flow(_slice(text, "**3. What the runner leaves.**", SNAPSHOT_WRITE))
     assert ("a gap whose `entry` is null is a provenance map entry the runner leaves out (a Python or Rust "
             "underscore name such as `__version__`) that its file still declares, a class member such as "
             "`App.update` included") in leaves
-    # an entry no rule can check has no line: the read settles it, and not finding it is no warning
+    # an entry no rule can check has no line: the read settles it, and the last build's warnings name it
     assert "- **`to_read`, `extraction_gaps` or `unchecked` is not empty**" in build
-    assert "An `unchecked` entry that read did not find is gone: go on without a warning" in build
+    assert ("An `unchecked` entry that read did not find is gone: step 3 reports it as removed, and the `warnings` of "
+            "the last build name it.") in build
+    assert "without a warning" not in build
     assert ("each name in `unchecked`, in its `file`: a provenance map entry no rule could check, so it has no line. "
             "Record it as a gap whose `entry` is null, at the line that declares it, only when the file still declares "
             "it. A class member counts when its own class or one it extends declares it, here or in the file that "
@@ -668,6 +675,28 @@ def test_a_baseline_gap_is_read_with_the_kind_its_declaration_has() -> None:
         assert rule in leaves, rule
     for gone in ("a module) that", "for a module or package (a gap at line 1", "`module cognee.modules.pipelines`"):
         assert gone not in text, gone
+
+
+def test_the_step_shows_the_snapshots_warnings() -> None:
+    """The build writes `warnings` (an export outside the scope it left out, the entries no rule can check) and no
+    step showed them. The line it prints carries them, and the step displays and records each one."""
+    build = _flow(_slice(_read(RE_INDEX), "**2. Build the snapshot.**", "**3. What the runner leaves.**"))
+    for token in ('- **`warnings` is not empty** on the build that goes on to §4: display each as "**Snapshot '
+                  'warning:** {warning}"', "write `snapshot_warning: {warning}` to `{run_dir}/warning.txt`"):
+        assert token in build, token
+    assert '"counts", "public_surface", "warnings"} on stdout' in _flow(SNAPSHOT_MOD.__doc__)
+    schema = json.loads((SRC / "bmod-skf" / "scripts" / "schemas" / "skf-audit-result-envelope.v1.json")
+                        .read_text(encoding="utf-8"))["properties"]["warnings"]["description"]
+    assert "snapshot_warning (with the warning)" in schema and "map_entries_without_source_file" in schema
+
+
+def test_the_ast_fallback_message_gives_the_labels_the_snapshot_writes() -> None:
+    """A file ast-grep read in part keeps the exports a recipe matched at T1, whatever the details say of the file:
+    the message promised T1-low for all of them."""
+    text = _flow(_read(RE_INDEX))
+    assert ("its exports were read from source: one a recipe had already matched keeps its T1 label, and every other "
+            "is labeled T1-low.") in text
+    assert "read from source and labeled T1-low" not in text
 
 
 def test_re_index_always_scans_the_bounded_list() -> None:

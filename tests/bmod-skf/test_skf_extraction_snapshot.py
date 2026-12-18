@@ -438,7 +438,7 @@ def test_an_entry_the_lookup_will_not_read_is_named_in_the_warning(tmp_path):
 @pytest.mark.parametrize("still", [True, False], ids=["still-declared", "gone"])
 def test_an_unchecked_member_is_listed_for_a_by_eye_read(tmp_path, still):
     """The build names each entry no rule can check on the line step 2 acts on, not only in the snapshot's
-    warnings, which no step reads: recorded by eye it is held, and left out it stays listed, for step 3 to report
+    warnings: recorded by eye it is held, and left out it stays listed, for step 3 to report
     removed."""
     text = "package a\n\nfunc (a *App) Stop() {}\n" if still else "package a\n\n// Stop is gone\n"
     root = _tree(tmp_path / "src", {"pkg/a.go": text})

@@ -183,8 +183,8 @@ build
   Prints {"status": "ok", "output", "runner_status", "complete",
   "to_read": [{"file", "status", "issue"}, ...] (the `parse-failed` and
   `unread` files), "extraction_gaps", "unchecked", "ast_fallback_files",
-  "files_by_status", "counts", "public_surface"} on stdout: what step 2
-  acts on, so it never opens the runner's JSON.
+  "files_by_status", "counts", "public_surface", "warnings"} on stdout:
+  what step 2 acts on, so it never opens the runner's JSON.
 
 relocation-candidates
 
@@ -841,7 +841,7 @@ def _cmd_build(args: argparse.Namespace) -> dict:
             "extraction_gaps": snapshot["extraction_gaps"], "unchecked": snapshot["unchecked"],
             "ast_fallback_files": snapshot["ast_fallback_files"],
             "files_by_status": snapshot["files_by_status"], "counts": snapshot["counts"],
-            "public_surface": snapshot["public_surface"]}
+            "public_surface": snapshot["public_surface"], "warnings": snapshot["warnings"]}
 
 
 def _cmd_relocation_candidates(args: argparse.Namespace) -> dict:
