@@ -1,5 +1,5 @@
 /**
- * Tests for the version places and tools/stamp-bmod.js
+ * Tests for the version places, tools/stamp-bmod.js and tools/stamp-install-tag.js
  *
  * A release writes its version into five files, and they must stay equal:
  * package.json, package-lock.json (its `version` and `packages[""].version`),
@@ -23,7 +23,17 @@
  *   --check` writes nothing, a refused stamp leaves the file as it was,
  *   `--check` alone passes when the five agree and names each place that
  *   differs, cannot be read, or a record that cannot be stamped, and a
- *   usage error exits 2.
+ *   usage error exits 2;
+ * - the install commands users copy (`npx skills add ...#v<version>`): in
+ *   this repository each one names the package.json version or, at a
+ *   prerelease, the newest stable release of CHANGELOG.md, and no tracked
+ *   file outside tools/stamp-install-tag.js's list holds one but the history
+ *   (CHANGELOG.md, changes/, release-audits/, memory/) and the tests, and
+ *   docs/_internal/RELEASING.md's table lists the same files; on
+ *   throwaway checkouts a stable version is written into each of them and
+ *   into nothing else, twice over with the same result, a prerelease writes
+ *   nothing, and a place that lost or gained a command, or is gone, stops the
+ *   run before any file is written.
  *
  * `npm run test:changes-tool` runs this file after test/test-release-state.js,
  * so the required em-dash job runs it on every pull request.
@@ -37,10 +47,12 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 
+const installTag = require('../tools/stamp-install-tag.js');
 const stampBmod = require('../tools/stamp-bmod.js');
 
 const REPO = path.join(__dirname, '..');
 const TOOL = path.join(REPO, 'tools', 'stamp-bmod.js');
+const INSTALL_TOOL = path.join(REPO, 'tools', 'stamp-install-tag.js');
 const RECORD = stampBmod.RECORD_FILE;
 
 let passed = 0;
@@ -87,6 +99,45 @@ test("this repository's bmod.toml can be stamped", () => {
   const stamped = stampBmod.stampText(text, stampBmod.STAMP_PROBE);
   assert.notStrictEqual(stamped, text);
   assert.strictEqual(stamped.split('\n').length, text.split('\n').length);
+});
+
+test('every install command users copy names the newest stable release', () => {
+  const expected = installTag.installVersion(REPO, installTag.packageVersion(REPO));
+  const problems = installTag.installTagDrift(REPO, expected);
+  assert.ok(problems.length === 0, `\n  ${problems.join('\n  ')}\n  Run node tools/stamp-install-tag.js --version ${expected}`);
+});
+
+// The history names the release each text was written for, and the tests hold fixtures; no release moves those.
+const NOT_STAMPED = [':!CHANGELOG.md', ':!changes', ':!release-audits', ':!memory', ':!test', ':!tests'];
+
+test('no file outside the list holds an install command with a release tag', () => {
+  const grep = spawnSync(
+    'git',
+    ['grep', '-lIE', String.raw`bmad-module-skill-forge[^[:space:]]*#v[0-9]+\.[0-9]+\.[0-9]+`, '--', '.', ...NOT_STAMPED],
+    {
+      cwd: REPO,
+      encoding: 'utf8',
+    },
+  );
+  assert.strictEqual(grep.status, 0, `git grep: ${grep.stderr}`);
+  assert.deepStrictEqual(
+    grep.stdout.trim().split('\n').sort(),
+    installTag.INSTALL_PLACES.map((place) => place.file).sort(),
+    'add the file to INSTALL_PLACES in tools/stamp-install-tag.js and to the git add of release.yaml, so each release moves its command',
+  );
+});
+
+test("RELEASING.md's table lists each file with its number of install commands", () => {
+  const releasing = fs.readFileSync(path.join(REPO, 'docs', '_internal', 'RELEASING.md'), 'utf8');
+  const rows = [
+    ...releasing.matchAll(
+      /^\| `([^`]+)` +\| (\d+) install commands? \(stable only\) +\| `Move the install commands to the new tag` +\|$/gm,
+    ),
+  ];
+  assert.deepStrictEqual(
+    rows.map(([, file, commands]) => ({ file, commands: Number(commands) })),
+    installTag.INSTALL_PLACES.map(({ file, commands }) => ({ file, commands })),
+  );
 });
 
 // --- The stamp rule ---
@@ -288,6 +339,143 @@ test('usage errors exit 2', () => {
   const root = makeTree('13.0.0');
   for (const args of [[], ['--version'], ['--version', '--check'], ['--bogus']]) {
     assert.strictEqual(runStamp(root, ...args).status, 2, args.join(' '));
+  }
+});
+
+// --- The install commands, on throwaway checkouts ---
+
+const ADD = 'npx skills add armelhbobdad/bmad-module-skill-forge#v';
+// What no release moves: BMAD's own tag, a placeholder, the x.y form, BMAD v6's @ pin and a fork's tag.
+const UNMOVED = [
+  'npx skills add bmad-code-org/BMAD-METHOD/skills/core-tools#v7.2.1 --skill "*"',
+  `\`${ADD}<version> --skill "*"\` or \`${ADD}14.x.y\``,
+  '--custom-source https://github.com/armelhbobdad/bmad-module-skill-forge@v12.0.1',
+  'npx skills add someone/bmad-module-skill-forge#v13.0.0',
+].join('\n');
+
+/** A checkout at package version `version` whose CHANGELOG.md's newest stable release is `stable`, and whose docs install `tag`. */
+function makeDocs(version, stable, tag = stable) {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'skf-install-tag-'));
+  tmpRoots.push(root);
+  writeFile(root, 'package.json', json({ name: 'toy', version }));
+  writeFile(
+    root,
+    'CHANGELOG.md',
+    `# Changelog\n\n## [Unreleased]\n\n## [${stable}](x) (2026-12-18)\n\n${ADD}13.0.0\n\n## [13.0.0](x) (2026-12-12)\n`,
+  );
+  for (const { file, commands } of installTag.INSTALL_PLACES) {
+    // The second command of a file is in the form BMAD's installer takes, at the end of a sentence.
+    const lines = [`${ADD}${tag} --skill "*"`, `Or \`npx bmad-method install -m armelhbobdad/bmad-module-skill-forge/skills#v${tag}\`.`];
+    writeFile(root, file, `${UNMOVED}\r\n${lines.slice(0, commands).join('\n')}\n`);
+  }
+  return root;
+}
+
+function runInstall(root, ...args) {
+  const result = spawnSync(process.execPath, [INSTALL_TOOL, ...args, '--root', root], { encoding: 'utf8' });
+  return { status: result.status, out: `${result.stdout}${result.stderr}` };
+}
+
+/** Every file of a makeDocs checkout, by name. */
+const docsOf = (root) =>
+  Object.fromEntries(
+    ['package.json', 'CHANGELOG.md', ...installTag.INSTALL_PLACES.map((place) => place.file)].map((file) => [
+      file,
+      fs.readFileSync(path.join(root, file), 'utf8'),
+    ]),
+  );
+
+test('a stable version goes into every install command and nothing else, and a second run changes nothing', () => {
+  for (const [was, version] of [
+    ['14.1.0', '14.1.1'],
+    ['14.1.0', '14.2.0'],
+    ['14.9.0', '15.0.0'],
+    ['14.0.0-rc.1', '14.0.0'],
+  ]) {
+    const root = makeDocs(version, '14.1.0', was);
+    const result = runInstall(root, '--version', version);
+    assert.strictEqual(result.status, 0, result.out);
+    assert.ok(result.out.includes(`docs/getting-started.md:6  v${was} -> v${version}`), result.out);
+    assert.ok(result.out.includes(`Stamped v${version} into 8 install commands in 6 files.`), result.out);
+    const after = docsOf(root);
+    assert.deepStrictEqual(after, docsOf(makeDocs(version, '14.1.0', version)), version);
+    assert.strictEqual(runInstall(root, '--version', version).status, 0);
+    assert.deepStrictEqual(docsOf(root), after, 'the second run');
+    assert.strictEqual(runInstall(root, '--check').status, 0);
+  }
+});
+
+test('a prerelease leaves the install commands on the newest stable release', () => {
+  for (const version of ['14.2.0-rc.0', '14.1.1-alpha.0', '15.0.0-beta.3']) {
+    const root = makeDocs(version, '14.1.0');
+    const before = docsOf(root);
+    const result = runInstall(root, '--version', version);
+    assert.strictEqual(result.status, 0, result.out);
+    assert.ok(result.out.includes(`${version} is a prerelease: every install command stays on v14.1.0`), result.out);
+    assert.deepStrictEqual(docsOf(root), before);
+    const check = runInstall(root, '--check');
+    assert.strictEqual(check.status, 0, check.out);
+    assert.ok(check.out.includes('Every install command names v14.1.0'), check.out);
+    // A prerelease whose docs already name it, or an older release, is refused.
+    for (const tag of [version, '14.0.0']) {
+      const wrong = runInstall(makeDocs(version, '14.1.0', tag), '--version', version);
+      assert.strictEqual(wrong.status, 1, wrong.out);
+      assert.ok(wrong.out.includes(`README.md:5 installs v${tag}, but the newest stable release is v14.1.0`), wrong.out);
+    }
+  }
+});
+
+test('--check names each install command that another release left behind', () => {
+  const result = runInstall(makeDocs('14.1.0', '14.1.0', '14.0.0'), '--check');
+  assert.strictEqual(result.status, 1, result.out);
+  assert.strictEqual(result.out.match(/ installs v14\.0\.0, but the newest stable release is v14\.1\.0/g).length, 8, result.out);
+});
+
+test('--version with --check writes no install command', () => {
+  const root = makeDocs('14.1.1', '14.1.0');
+  const before = docsOf(root);
+  const result = runInstall(root, '--version', '14.1.1', '--check');
+  assert.strictEqual(result.status, 0, result.out);
+  assert.ok(result.out.includes('Would stamp v14.1.1 into 8 install commands in 6 files. Nothing was written.'), result.out);
+  assert.deepStrictEqual(docsOf(root), before);
+});
+
+test('a place that lost or gained an install command, or is gone, stops the stamp before any file is written', () => {
+  const last = installTag.INSTALL_PLACES.at(-1).file;
+  const breaks = {
+    'found 0': (root) => writeFile(root, last, 'npx skills add armelhbobdad/bmad-module-skill-forge --skill "*"\n'),
+    'found 2 (line 5: v14.1.0, line 6: v13.0.0)': (root) => fs.appendFileSync(path.join(root, last), `${ADD}13.0.0\n`),
+    'cannot read': (root) => fs.rmSync(path.join(root, last)),
+  };
+  for (const [says, spoil] of Object.entries(breaks)) {
+    const root = makeDocs('14.1.1', '14.1.0');
+    const first = fs.readFileSync(path.join(root, 'README.md'), 'utf8');
+    spoil(root);
+    for (const args of [['--version', '14.1.1'], ['--check']]) {
+      const result = runInstall(root, ...args);
+      assert.strictEqual(result.status, 1, result.out);
+      assert.ok(result.out.includes(`${last}: `) && result.out.includes(says), result.out);
+      assert.strictEqual(fs.readFileSync(path.join(root, 'README.md'), 'utf8'), first, says);
+    }
+  }
+});
+
+test('an old release a place keeps on purpose neither moves nor counts', () => {
+  const text = `${ADD}13.0.1 rolls back\n${ADD}14.1.0 installs\n`;
+  assert.deepStrictEqual(installTag.installCommands(text, ['13.0.1']), [{ line: 2, version: '14.1.0' }]);
+  assert.strictEqual(installTag.stampText(text, '14.1.1', ['13.0.1']), text.replace('14.1.0', '14.1.1'));
+});
+
+test('a bad version, a prerelease with no stable release behind it and usage errors stop the install stamp', () => {
+  const root = makeDocs('14.1.0', '14.1.0');
+  for (const version of ['v14.1.1', '14.1', '14.1.1+build.1'])
+    assert.strictEqual(runInstall(root, '--version', version).status, 1, version);
+  writeFile(root, 'CHANGELOG.md', '# Changelog\n\n## [Unreleased]\n\n## [1.0.0-rc.1](x) (2026-04-21)\n');
+  const unknown = runInstall(root, '--version', '14.2.0-rc.0');
+  assert.strictEqual(unknown.status, 1, unknown.out);
+  assert.ok(unknown.out.includes('CHANGELOG.md has no "## [X.Y.Z]" heading'), unknown.out);
+  for (const args of [[], ['--version'], ['--bogus'], ['extra', '--check']]) {
+    assert.strictEqual(runInstall(root, ...args).status, 2, args.join(' '));
   }
 });
 
