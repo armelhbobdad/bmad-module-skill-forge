@@ -1,5 +1,5 @@
 type: fixed
-scope: skf-rename-skill, skf-drop-skill
+scope: skf-rename-skill, skf-drop-skill, skf-create-skill, skf-quick-skill, skf-create-stack-skill
 summary: |
-  Rename Skill and Drop Skill accept two files that a later 14.x Test Skill will write beside a version's test report, `claims-ledger-{run_id}.json` and `signature-shadow-{run_id}.json`. Without this, a project still on this release would refuse to rename or purge a skill that a newer Skill Forge had tested, and name those files as not its own. This release writes neither file.
+  Rename Skill and Drop Skill accept two files that a later 14.x Test Skill will write beside a version's test report, `claims-ledger-{run_id}.json` and `signature-shadow-{run_id}.json`. Without this, a project still on this release would refuse to rename or purge a skill that a newer Skill Forge had tested, and name those files as not its own; where the skills and forge data settings name one folder, Create Skill, Quick Skill and Create Stack Skill would refuse to write that version again. This release writes neither file.
 prs: [1400]
