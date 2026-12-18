@@ -537,8 +537,8 @@ def test_update_skill_lists_the_upstream_license_codes_spelled_one_way():
 
 def test_test_skill_indeterminate_surface_gives_the_contract_causes():
     """The schema's indeterminate-surface causes are the invocation contract's row word for word (the row puts the
-    flag and the brief key in backticks). select() keeps the export surface when the static reader finds no command,
-    even on a run that asked for the command surface, and coverage-check.md halts a docs-only skill that documents
+    flag and the brief key in backticks). select() keeps the export surface when no command was found (the static reader
+    runs only on a local source), even on a run that asked for the command surface, and coverage-check.md halts a docs-only skill that documents
     nothing the same way."""
     halt = _load(SCHEMA_DIR / "skf-test-result-envelope.v1.json")["properties"]["halt_reason"]["description"]
     [causes] = re.findall(r"indeterminate-surface \((.*?): no score can be attached\)", halt)
@@ -546,7 +546,8 @@ def test_test_skill_indeterminate_surface_gives_the_contract_causes():
     [row] = [line for line in contract.splitlines() if line.startswith("| `indeterminate-surface` |")]
     assert row.replace("`", "") == f"| indeterminate-surface | coverage-check.md §2b: {causes}, so no score can be attached |"
     for cause in (
-        "zero exports where the static reader finds no command, even on a run that asked for the command surface",
+        "zero exports where no command was found (the static reader runs only on a local source), even on a run that "
+        "asked for the command surface",
         "zero exports where it finds commands only in a dispatch switch and the run did not ask for the command surface",
         "zero exports on a run that asked for the export surface with --surface=export or scope.coverage_surface: "
         "export in the brief",
