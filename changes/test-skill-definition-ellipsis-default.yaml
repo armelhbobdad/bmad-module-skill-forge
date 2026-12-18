@@ -2,3 +2,4 @@ type: fixed
 scope: skf-test-skill
 summary: |
   Test Skill now reads a documented text that starts with `def`, `async def`, `function` or `fn` and a name as a signature, even when it writes no types and gives a parameter a `...` default. `def f(a, b=...)` was read as a call, so a parameter it leaves out (the source's `c` in `def f(a, b, c)`) went unnoticed, and so did a parameter it marks optional that the source requires. A real call, such as `search(node_name=...)`, is still read as a call that shows only some of its arguments. So a skill that documents such a definition with a missing parameter, or with a wrong optional or required mark, can now get a Critical signature gap, score lower and go from PASS to FAIL. The same holds when its return type contradicts the source's annotation: `score-signatures.py` lowers that mismatch to Info only when the parameters agree, and it now sees that they do not.
+prs: [1406]

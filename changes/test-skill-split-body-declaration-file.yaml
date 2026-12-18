@@ -2,3 +2,4 @@ type: fixed
 scope: skf-test-skill
 summary: |
   Test Skill's signature rules now say that two documented forms of one JavaScript function do not contradict each other when one cites its `.js` file and the other the `.d.ts` file that types it, such as `uid(len)` in SKILL.md and `uid(length?: number): string` in a reference file. The rule for comparing a form with the source already said so. The rule for comparing SKILL.md with its reference files did not, so a run could report the pair as a High split-body mismatch, which blocks the gate.
+prs: [1406]
