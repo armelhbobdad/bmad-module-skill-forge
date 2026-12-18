@@ -15,7 +15,8 @@ tests pin its behaviour instead of the prose:
   section and defect key it derives from a --stdin heading and name. With a
   short_description, the title, the regression title and the body header
   it prints, and the description's rules (UltraCode Goal's, #226). The
-  health check's own stage, whose step file is shared/health-check.md.
+  health check's own stage, whose step file is shared/health-check.md for
+  both files of the step.
 - lookup: every branch, the legacy demotions, a cache that is not usable,
   the regression's opening line, --repo, with the gh call replaced in the
   loaded module (no test runs the gh a developer has installed), and end to
@@ -36,7 +37,9 @@ tests pin its behaviour instead of the prose:
   [modules.skf], read through skf-preflight.py and BMAD's resolver, each
   typed value a state, with no YAML library.
 - check-draft: a draft that names the project's or the home folder is
-  refused, naming each line, before anything is posted.
+  refused, naming each line, before anything is posted. On Windows, the
+  same answer on every Python, with the folder as Git Bash writes it
+  (/d/work/proj) and as Windows does (D:\\work\\proj).
 
 No test reads or writes the real $HOME/.skf: every call names its cache, or
 runs with HOME pointed at a temporary folder.
@@ -65,6 +68,8 @@ HELPER = REPO / "skills" / "bmod-skf" / "scripts" / "skf-health-check-seen.py"
 RUN_LOCK = REPO / "skills" / "bmod-skf" / "scripts" / "skf-run-lock.py"
 QUICK_METADATA = REPO / "skills" / "bmod-skf" / "scripts" / "skf-render-quick-metadata.py"
 SHARED_HEALTH_CHECK = REPO / "skills" / "bmod-skf" / "scripts" / "shared" / "health-check.md"
+# What the step loads only for a finding: it holds every helper call but `settings`.
+SHARED_FINDINGS = SHARED_HEALTH_CHECK.with_name("health-check-findings.md")
 HEALTH_CHECK_REPO = "armelhbobdad/bmad-module-skill-forge"
 
 # The worked example of the fingerprint prose test: two different defects in the only section of one step file.
@@ -1547,10 +1552,11 @@ def test_parallel_records_lose_none(tmp_path):
 
 
 def _step_calls(subcommand: str) -> list[str]:
-    """The fenced `uv run {seenCacheHelper} <subcommand> ...` lines of the shared health check, the helper quoted
-    or not."""
+    """The fenced `uv run {seenCacheHelper} <subcommand> ...` lines of the shared health check's two files, the
+    helper quoted or not."""
     prefixes = [f"uv run {helper} {subcommand}" for helper in ("{seenCacheHelper}", '"{seenCacheHelper}"')]
-    return [line for line in SHARED_HEALTH_CHECK.read_text(encoding="utf-8").splitlines()
+    return [line for path in (SHARED_HEALTH_CHECK, SHARED_FINDINGS)
+            for line in path.read_text(encoding="utf-8").splitlines()
             if any(line == prefix or line.startswith(prefix + " ") for prefix in prefixes)]
 
 
@@ -1605,16 +1611,18 @@ def test_the_steps_lookup_and_record_calls_share_the_default_cache(tmp_path):
     env = {**os.environ, "HOME": str(home), "USERPROFILE": str(home)}
     cache = home / ".skf" / "health-check-seen.json"
     ids = {"{fp}": FP_A, "{legacy_fp}": LEGACY, "{today}": DAY, "{healthCheckRepo}": HEALTH_CHECK_REPO}
-    # §5a-i's call after [R] or [C], then §5b's after a new issue, each with its --regression form.
-    reacted, reacted_regression, created, regression = _step_calls("record")
-    assert reacted_regression == f"{reacted} --regression" and regression == f"{created} --regression"
+    # §5b's one call, for a new issue and after [R] or [C]; after a regression verdict it ends with --regression.
+    (call,) = _step_calls("record")
+    assert "end that call with ` --regression`" in SHARED_FINDINGS.read_text(encoding="utf-8")
+    regression = f"{call} --regression"
+    action = "{created|reacted|commented}"
 
     def mark_resolved():  # CONTRIBUTING.md's call once the defect is fixed
         code, out, err = _cli("record", "--fp", FP_A, "--action", "resolved", "--issue-url", "", "--date", DAY,
                               env=env)
         assert code == 0 and json.loads(out)["written"] is True, err
 
-    first = _run_step_call(created, {**ids, "{new_issue_url}": URL}, env)
+    first = _run_step_call(call, {**ids, action: "created", "{issue_url}": URL}, env)
     assert first["written"] is True and cache.is_file()
     mark_resolved()
     (lookup_call,) = _step_calls("lookup")
@@ -1622,18 +1630,19 @@ def test_the_steps_lookup_and_record_calls_share_the_default_cache(tmp_path):
     assert (found["verdict"], found["opening_line"]) == ("regression", LOCAL_REGRESSION.replace("2026-07-19", DAY))
     # The plain call leaves the fix alone; the regression call records the recurrence's issue.
     new_url = "https://github.com/o/r/issues/77"
-    assert _run_step_call(created, {**ids, "{new_issue_url}": new_url}, env)["written"] is False
-    assert _run_step_call(regression, {**ids, "{new_issue_url}": new_url}, env)["record"] == {
+    new_issue = {**ids, action: "created", "{issue_url}": new_url}
+    assert _run_step_call(call, new_issue, env)["written"] is False
+    assert _run_step_call(regression, new_issue, env)["record"] == {
         "issue_url": new_url, "action": "created", "date": DAY}
     # A record of an issue on another repository than the health check's is no record for the step's lookup.
     assert _run_step_call(lookup_call, ids, env) == UNSEEN
     # The same after [R] or [C] on an open issue that reports the recurrence.
     mark_resolved()
-    open_issue = {**ids, "{reacted|commented}": "commented", "{url}": "https://github.com/o/r/issues/78"}
-    assert _run_step_call(reacted, open_issue, env)["written"] is False
-    assert _run_step_call(reacted_regression, open_issue, env)["record"] == {
+    open_issue = {**ids, action: "commented", "{issue_url}": "https://github.com/o/r/issues/78"}
+    assert _run_step_call(call, open_issue, env)["written"] is False
+    assert _run_step_call(regression, open_issue, env)["record"] == {
         "issue_url": "https://github.com/o/r/issues/78", "action": "commented", "date": DAY}
-    out = _run_step_call(reacted, {**ids, "{fp}": FP_B, "{reacted|commented}": "reacted", "{url}": URL}, env)
+    out = _run_step_call(call, {**ids, "{fp}": FP_B, action: "reacted", "{issue_url}": URL}, env)
     assert out["record"]["action"] == "reacted"
     assert set(json.loads(cache.read_text(encoding="utf-8"))) == {FP_A, FP_B}
 
@@ -1917,7 +1926,8 @@ def _own_args(step_file: str = "shared/health-check.md", severity: str = "bug") 
 class TestOwnStage:
     @pytest.mark.parametrize("step_file", ["shared/health-check.md", "health-check.md", "src/shared/health-check.md",
                                            "_bmad/skf/scripts/shared/health-check.md",
-                                           "C:\\work\\_bmad\\skf\\shared\\health-check.md"])
+                                           "C:\\work\\_bmad\\skf\\shared\\health-check.md",
+                                           "shared/health-check-findings.md", "health-check-findings.md"])
     def test_the_shared_health_check_is_its_step_file(self, step_file):
         code, out, err = _cli(*_own_args(step_file), stdin=_names(OWN_HEADING, "queue hint", short_description="x"))
         assert code == 0, err
@@ -1931,15 +1941,42 @@ class TestOwnStage:
         assert _action_title_re().match(payload["title"]).groups() == ("bug", payload["fp"])
 
     def test_its_headings_are_the_shared_health_checks(self):
-        shared = _mod()._stage_headings(SHARED_HEALTH_CHECK)
-        assert OWN_HEADING.lstrip("# ") in shared
+        """Both files': a section the split moved keeps the fingerprint it had in the one file."""
+        first, second = (_mod()._stage_headings(path) for path in (SHARED_HEALTH_CHECK, SHARED_FINDINGS))
+        assert OWN_HEADING.lstrip("# ") in first
+        # The two headings both files open with are the one file's of 14.1, so a defect that §3 puts under "the file's
+        # H1" keeps its fingerprint in either. No other section shares a slug.
+        assert second[:2] == ["Health Check: Workflow Self-Improvement", "MANDATORY SEQUENCE"]
+        assert [heading for heading in second if heading in first] == second[:2]
+        shared = first + second[2:]
         slugs = [_mod().section_slug(heading) for heading in shared]
-        assert all(slugs) and len(slugs) == len(set(slugs)), "two sections of the step share a slug"
+        assert all(slugs) and len(slugs) == len(set(slugs)) == 16, "two sections of the step share a slug"
         for heading in shared:
             code, _, err = _cli(*_own_args(), stdin=_names(heading, "queue hint"))
             assert code == 0, (heading, err)
         code, out, err = _cli(*_own_args(), stdin=_names(HEADING, "queue hint"))
         assert code == 2 and out == "" and "section_heading" in json.loads(err)["message"]
+
+    @pytest.mark.parametrize("step_file", ["shared/health-check.md", "shared/health-check-findings.md"])
+    @pytest.mark.parametrize("heading,slug", [
+        ("### 0. Announce Arrival", "announce-arrival"),
+        ("### 5c. Local-Queue Path (Every Finding That Stays Local)", "local-queue-path-every-finding-that-stays-local"),
+    ], ids=["kept", "moved"])
+    def test_a_section_hashes_alike_whichever_file_is_named(self, step_file, heading, slug):
+        """The fingerprint 14.1 gave it, so a finding already queued or recorded is found again."""
+        code, out, err = _cli(*_own_args(step_file), stdin=_names(heading, "queue hint"))
+        assert code == 0, err
+        keyed = f"bug|health-check|src/shared/health-check.md|{slug}|queue-hint"
+        assert json.loads(out)["tuple"] == keyed
+        assert json.loads(out)["fp"] == "fp-" + hashlib.sha1(keyed.encode("utf-8")).hexdigest()[:7]
+
+    def test_an_install_without_the_second_file_names_it(self, tmp_path, monkeypatch):
+        shared = tmp_path / "shared"
+        shared.mkdir()
+        (shared / "health-check.md").write_bytes(SHARED_HEALTH_CHECK.read_bytes())
+        monkeypatch.setattr(_mod(), "OWN_STEP_PATHS", tuple(shared / name for name in _mod().OWN_FILES))
+        with pytest.raises(_mod().UsageError, match=r"shared/health-check-findings\.md is not in this helper's folder"):
+            _mod().step_file_path("health-check", "shared/health-check.md")
 
     @pytest.mark.parametrize("step_file", ["src/skf-test-skill/references/health-check.md", "Health-Check.md",
                                            "inventory-contract.md", "other/health-check.md",
@@ -2667,6 +2704,22 @@ def _check(draft: Path, project: str, home: Path) -> tuple[int, str, str]:
     return _cli("check-draft", "--body-file", str(draft), "--project-dir", project, env=_home_env(home))
 
 
+def _windows_realpath(links: dict[str, str]):
+    """ntpath.realpath on a Windows whose current drive is D: and whose only links are these."""
+    import ntpath
+
+    def realpath(path, **_):
+        path = str(path)
+        if not ntpath.splitdrive(path)[0] and path[:1] in ("/", "\\"):
+            path = "D:" + path
+        path = ntpath.normpath(path)
+        for link, target in links.items():
+            if path.lower() == link.lower() or path.lower().startswith(link.lower() + "\\"):
+                return target + path[len(link):]
+        return path
+    return realpath
+
+
 class TestCheckDraft:
     @pytest.fixture
     def home(self, tmp_path):
@@ -2795,6 +2848,133 @@ class TestCheckDraft:
         code, out, err = _check(_draft(tmp_path), "project", home)
         assert code == 2 and out == "" and "--project-dir" in json.loads(err)["message"]
 
+    # ------------------------------------------------ Windows, run on any system
+
+    @pytest.fixture(params=["3.11 and 3.12", "3.13 and later"])
+    def windows(self, request, monkeypatch, home):
+        """The helper as each Python runs it on Windows: 3.11 and 3.12 take a path with a root and no drive as
+        absolute, 3.13 and later do not. realpath reads such a path on the current drive, D:, and follows one link,
+        D:/ln to D:/real."""
+        with_drive = re.compile(r"[A-Za-z]:[\\/]|[\\/]{2}").match
+        rooted = re.compile(r"(?:[A-Za-z]:)?[\\/]").match
+        isabs = rooted if request.param.startswith("3.11") else with_drive
+        module = _mod()
+        monkeypatch.setattr(module, "_IS_WINDOWS", True)
+        monkeypatch.setattr(module.os.path, "isabs", lambda path: bool(isabs(str(path))))
+        monkeypatch.setattr(module.os.path, "realpath", _windows_realpath({"D:\\ln": "D:\\real"}))
+        monkeypatch.setattr(module.Path, "home", staticmethod(lambda: "C:\\Users\\someone"))
+        return module
+
+    def test_ntpath_tells_the_two_pythons_apart(self):
+        """What the fixture stands for, on the Python this runs on."""
+        import ntpath
+        assert ntpath.isabs("/d/work/proj") is (sys.version_info < (3, 13))
+        assert ntpath.isabs("D:/work/proj") and ntpath.isabs("\\\\server\\share\\proj")
+
+    @pytest.mark.parametrize("project", ["/d/work/proj", "/D/work/proj/", "D:\\work\\proj", "D:/work/proj"])
+    @pytest.mark.parametrize("text", ["D:\\work\\proj\\x.md", "D:/work/proj/x.md", "d:/Work/proj", "/d/work/proj/x.md",
+                                      "file:///D:/work/proj/x.md", "\\d\\work\\proj\\x.md",
+                                      "D:\\d\\work\\proj\\x.md", "D:/d/work/proj",
+                                      '{"path": "D:\\\\work\\\\proj\\\\x.md"}', "\\\\d\\\\work\\\\proj", "D:\\work/proj",
+                                      "D:/work\\proj", "D://work//proj"])
+    def test_a_windows_project_is_found_in_every_form(self, tmp_path, windows, project, text):
+        """Git Bash hands over /d/work/proj for D:\\work\\proj, and prints it so in the output a draft may quote. SKF's
+        other helpers take that path as it is, so Python prints it as \\d\\work\\proj or, resolved, D:\\d\\work\\proj;
+        their JSON doubles each backslash."""
+        body = _draft(tmp_path, rest=f"\n- `{text}`\n")
+        with pytest.raises(windows.UsageError, match="holds the project's folder"):
+            windows.check_draft(body, project)
+
+    @pytest.mark.parametrize("project", ["/d/ln/proj", "D:\\ln\\proj"])
+    @pytest.mark.parametrize("text", ["D:\\real\\proj\\x.md", "/d/real/proj", "D:\\ln\\proj", "/d/ln/proj"])
+    def test_a_windows_project_behind_a_link_is_found_by_both_its_names(self, tmp_path, windows, project, text):
+        with pytest.raises(windows.UsageError, match="holds the project's folder"):
+            windows.check_draft(_draft(tmp_path, rest=f"\n- `{text}`\n"), project)
+
+    def test_a_git_bash_project_is_found_where_python_resolves_it_unconverted(self, tmp_path, windows, monkeypatch):
+        """A folder D:\\d may exist, and be a link: a helper that resolved /d/work/proj itself prints that target."""
+        monkeypatch.setattr(windows.os.path, "realpath", _windows_realpath({"D:\\d": "E:\\disk"}))
+        with pytest.raises(windows.UsageError, match="holds the project's folder"):
+            windows.check_draft(_draft(tmp_path, rest="\n- `E:\\disk\\work\\proj\\x.md`\n"), "/d/work/proj")
+
+    @pytest.mark.parametrize("text", ["/c/Users/someone/notes.md", "C:\\Users\\someone\\notes.md", "~/notes.md",
+                                      "\\c\\Users\\someone\\notes.md", "C:\\\\Users\\\\someone\\\\notes.md"])
+    def test_a_windows_home_is_found_in_every_form(self, tmp_path, windows, text):
+        body = _draft(tmp_path, rest=f"\n- `{text}`\n")
+        with pytest.raises(windows.UsageError, match="holds the home folder"):
+            windows.check_draft(body, "/d/work/proj")
+
+    @pytest.mark.parametrize("text", ["/c/Users/someone/notes.md", "C:\\Users\\someone\\notes.md"])
+    def test_a_home_folder_set_as_git_bash_writes_it_is_found_in_both_forms(self, tmp_path, windows, monkeypatch, text):
+        monkeypatch.setattr(windows.Path, "home", staticmethod(lambda: "/c/Users/someone"))
+        with pytest.raises(windows.UsageError, match="holds the home folder"):
+            windows.check_draft(_draft(tmp_path, rest=f"\n- `{text}`\n"), "/d/work/proj")
+        monkeypatch.setattr(windows.Path, "home", staticmethod(lambda: "/c"))
+        with pytest.raises(windows.UsageError, match="holds the home folder"):
+            windows.check_draft(_draft(tmp_path, rest="\n- `/c/x.md`\n"), "/d/work/proj")
+
+    @pytest.mark.parametrize("home_folder", ["C:\\Users\\someone", "/c/Users/someone"])
+    @pytest.mark.parametrize("text", ["~/code/proj/x.md", "%USERPROFILE%\\code\\proj", "$HOME\\\\code\\\\proj",
+                                      "\\c\\Users\\someone\\code\\proj\\x.md"])
+    @pytest.mark.parametrize("project", ["/c/Users/someone/code/proj", "C:\\Users\\someone\\code\\proj"])
+    def test_a_windows_project_below_home_is_found_through_home(self, tmp_path, windows, monkeypatch, home_folder, text,
+                                                                project):
+        monkeypatch.setattr(windows.Path, "home", staticmethod(lambda: home_folder))
+        with pytest.raises(windows.UsageError, match="holds the project's folder"):
+            windows.check_draft(_draft(tmp_path, rest=f"\n- `{text}`\n"), project)
+
+    @pytest.mark.parametrize("text", ["/d/work/project/x.md", "D:/work/proj2", "/e/work/proj", "E:\\work\\proj",
+                                      "https://example.com/d/work/proj", "/d/work", "\\d\\work\\proj2",
+                                      "D:\\\\work\\\\proj-old", "D:\\d\\work", "src/d/work/proj", "D:/workproj", "/d/workproj"])
+    def test_another_windows_folder_is_no_match(self, tmp_path, windows, text):
+        assert windows.check_draft(_draft(tmp_path, rest=f"\n- `{text}`\n"), "/d/work/proj") == {"clean": True}
+
+    @pytest.mark.parametrize("project", ["/work/proj", "\\work\\proj", "/tmp/proj", "D:work", "proj"])
+    def test_a_windows_project_with_no_drive_is_refused_on_every_python(self, tmp_path, windows, project):
+        """Git Bash mounts /tmp on a folder elsewhere, so the path does not tell which folder a draft may name: the
+        draft stays unchecked and is queued, never posted, as Python 3.13 and later already had it."""
+        with pytest.raises(windows.UsageError, match="--project-dir must be the project's absolute path, with its drive"):
+            windows.check_draft(_draft(tmp_path), project)
+
+    def test_a_windows_share_or_a_drives_root_is_taken(self, tmp_path, windows):
+        """A share starts with two separators, so /server/share/proj is another folder. A drive's root names nothing,
+        but /d is also a folder's name to Python, and Python 3.11 refused it."""
+        share = "\\\\server\\share\\proj"
+        for text in ("//server/share/proj/x.md", share, json.dumps(share)):
+            with pytest.raises(windows.UsageError, match="holds the project's folder"):
+                windows.check_draft(_draft(tmp_path, rest=f"\n- `{text}`\n"), share)
+        other = _draft(tmp_path, rest="\n- `/server/share/proj/x.md`\n")
+        assert windows.check_draft(other, share) == {"clean": True}
+        for root in ("/d", "/d/", "D:\\"):
+            assert windows.check_draft(_draft(tmp_path), root) == {"clean": True}
+        named = _draft(tmp_path, rest="\n- `/d/x.md`\n")
+        assert windows.check_draft(named, "D:\\") == {"clean": True}
+        for text in ("/d/x.md", "\\d\\x.md", "\\\\d\\\\x.md", "D:\\d\\x.md"):
+            with pytest.raises(windows.UsageError, match="holds the project's folder"):
+                windows.check_draft(_draft(tmp_path, rest=f"\n- `{text}`\n"), "/d")
+
+    @pytest.mark.skipif(os.name == "nt", reason="on Windows /d/work/proj is a folder of drive D")
+    def test_a_posix_folder_of_one_letter_is_no_drive(self, tmp_path, home):
+        for text, code in (("/d/work/proj/x.md", 2), ("D:/work/proj/x.md", 0)):
+            assert _check(_draft(tmp_path, rest=f"\n- `{text}`\n"), "/d/work/proj", home)[0] == code, text
+
+    @pytest.mark.parametrize("text", ["/work//proj", "//work/proj", "/work\\proj", "\\\\work\\\\proj"])
+    def test_doubled_or_mixed_separators_match_on_windows_alone(self, monkeypatch, text):
+        monkeypatch.setattr(_mod(), "_IS_WINDOWS", False)
+        assert not _mod()._folder_re("/work/proj").search(text)
+        assert all(_mod()._folder_re("/work/proj").search(form) for form in ("/work/proj/x", "\\work\\proj"))
+
+    def test_a_long_run_of_separators_is_read_in_one_pass(self, monkeypatch):
+        monkeypatch.setattr(_mod(), "_IS_WINDOWS", True)
+        pattern = _mod()._folder_re("/d/work/proj", "\\\\server\\share")
+        start = time.monotonic()
+        assert not pattern.search("/" * 200_000 + " D:" + "\\" * 200_000)
+        assert time.monotonic() - start < 5
+
+    def test_a_folder_given_with_mixed_separators_still_matches_as_given(self):
+        pattern = _mod()._folder_re("C:\\work/proj")
+        assert all(pattern.search(text) for text in ("C:\\work/proj/x", "C:/work/proj/x", "C:\\work\\proj\\x"))
+
     def test_a_draft_that_cannot_be_read_exits_1(self, tmp_path, home):
         code, out, err = _check(tmp_path / "bodies" / "missing.md", PROJECT, home)
         assert code == 1 and out == "" and "--body-file" in json.loads(err)["message"]
@@ -2838,7 +3018,7 @@ def test_the_helper_finds_files_from_its_own_place_never_the_project():
     in its shared/ folder and the workflows sit beside the record. Only `settings --project-root` names the project,
     to read its config through preflight."""
     text = HELPER.read_text(encoding="utf-8")
-    assert "OWN_STEP_PATH = HERE / OWN_FOLDER / RELAY" in text
+    assert "OWN_STEP_PATHS = tuple(HERE / OWN_FOLDER / name for name in OWN_FILES)" in text
     assert 'beside = here.parent.parent / workflow / "references"' in text
     body = text.split('"""', 2)[2]
     assert "{project-root}" not in body

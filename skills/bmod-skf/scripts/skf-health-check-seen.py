@@ -116,15 +116,18 @@ from a checkout, a CLI install or a plugin gets one fingerprint:
              loads shared/health-check.md (WORKFLOWS: every skf-* folder but
              skf-forger), as written there: skf-test-skill, never test-skill
              or Test Skill. Or health-check (OWN_STAGE), the health check's
-             own stage, for a defect in shared/health-check.md itself. A
+             own stage, for a defect in shared/health-check.md itself or in
+             shared/health-check-findings.md, the second half of the step,
+             which it loads only for a finding (OWN_FILES). A
              workflow renamed since findings were first filed hashes under
              its old name (HASHED_NAMES): skf-init-forge hashes as skf-setup,
              in this field and in its step file's src/ path.
   step_file  src/<workflow>/references/<file>.md. With --workflow
-             health-check it is src/shared/health-check.md: --step-file is
-             health-check.md, alone or under a shared/ folder, and the heading
-             is checked against the health-check.md in the module root's
-             shared/ folder. Otherwise --step-file may be the
+             health-check it is src/shared/health-check.md for both files, so
+             a section keeps its fingerprint whichever of them holds it:
+             --step-file is either one's name, alone or under a shared/
+             folder, and the heading is checked against the two in the module
+             root's shared/ folder. Otherwise --step-file may be the
              file's name, references/<file>.md, its src/ path, its skills/
              path, its installed path or an absolute one: only its last component is
              kept, and it must be, letter case included, the name of a file
@@ -370,7 +373,15 @@ sentence, never as the start of a longer name (`.bak` included) or inside
 another path; a root folder (/ or C:\\) matches nothing. The home folder,
 and a project folder below it, also match as ~/, $HOME, ${HOME} or
 %USERPROFILE% writes them, but for SKF's own ~/.skf/ (the seen cache).
---project-dir must be absolute. A --body-file that cannot be read exits 1.
+On Windows Git Bash writes a folder on a drive its own way (D:\\work\\proj is
+/d/work/proj), so there each folder matches in both forms, whichever one
+--project-dir is in, with its separators mixed or doubled too, as JSON writes
+them. A --project-dir in the Git Bash form also matches as Python reads it
+unconverted: a folder of the current drive, D:\\d\\work\\proj.
+--project-dir must be absolute, on Windows with a drive or a UNC share
+whatever the Python: 3.11 and 3.12 take a path with neither (/tmp/proj) as
+absolute, and Git Bash mounts such a one on a folder elsewhere.
+A --body-file that cannot be read exits 1.
 
   Output: {"clean": true}
 
@@ -475,10 +486,13 @@ SKILL_FOLDERS = frozenset((*WORKFLOWS, "skf-forger"))
 # relay files.
 RELAY = "health-check.md"
 RELAYS_WITH_INSTRUCTIONS = ("skf-quick-skill", "skf-update-skill", "skf-verify-stack")
-# The health check's own stage: a defect in shared/health-check.md itself, which the step queues and never posts.
+# The health check's own stage: a defect in the step's own two files, which the step queues and never posts. Both hash
+# as health-check.md, the one file that held both through 14.1, so a section keeps the fingerprint it had there.
 OWN_STAGE = "health-check"
 OWN_STEP_FILE = "src/shared/health-check.md"
-# The folder that holds shared/health-check.md, as a --step-file path may name it.
+# What every run loads, then what only a run with a finding does.
+OWN_FILES = (RELAY, "health-check-findings.md")
+# The folder that holds OWN_FILES, as a --step-file path may name it.
 OWN_FOLDER = "shared"
 
 # Each rule is matched with fullmatch: `$` alone would let a value that ends in a newline through.
@@ -574,8 +588,8 @@ _REPLACE_POLL_SECONDS = 0.02
 HERE = Path(__file__).resolve().parent
 # The folder above the module root, the record skills/bmod-skf/ or _bmad/skf/: where a VERSION file sits.
 MODULE_ROOT = HERE.parent
-# The shared health check, in the module root's shared/ folder: the step file of a finding of the own stage.
-OWN_STEP_PATH = HERE / OWN_FOLDER / RELAY
+# The shared health check's files, in the module root's shared/ folder: the step file of a finding of the own stage.
+OWN_STEP_PATHS = tuple(HERE / OWN_FOLDER / name for name in OWN_FILES)
 SOURCE_TREE_HELPER = HERE / "skf-source-tree.py"
 RUN_LOCK_HELPER = HERE / "skf-run-lock.py"
 QUICK_METADATA_HELPER = HERE / "skf-render-quick-metadata.py"
@@ -635,15 +649,16 @@ def _check_workflow(workflow: str) -> None:
                          f"health check's own instructions, got {workflow!r}")
 
 
-def _own_step_file(step_file: str, parts: list[str]) -> tuple[str, Path]:
-    """The own stage's step file: health-check.md, alone or under a shared/ folder, never a workflow's relay."""
-    if parts[-1] != RELAY or (len(parts) >= 2 and parts[-2] != OWN_FOLDER):
+def _own_step_file(step_file: str, parts: list[str]) -> tuple[str, tuple[Path, ...]]:
+    """The own stage's step file: one of OWN_FILES, alone or under a shared/ folder, never a workflow's relay."""
+    if parts[-1] not in OWN_FILES or (len(parts) >= 2 and parts[-2] != OWN_FOLDER):
         raise UsageError(f"--step-file {step_file!r} is not the shared health check: with --workflow {OWN_STAGE}, "
                          f"--step-file is {OWN_FOLDER}/{RELAY}")
-    if not OWN_STEP_PATH.is_file():
-        raise UsageError(f"--step-file {step_file!r}: {OWN_FOLDER}/{RELAY} is not in this helper's folder, so "
-                         f"its headings cannot be read")
-    return OWN_STEP_FILE, OWN_STEP_PATH
+    for path in OWN_STEP_PATHS:
+        if not path.is_file():
+            raise UsageError(f"--step-file {step_file!r}: {OWN_FOLDER}/{path.name} is not in this helper's folder, so "
+                             f"its headings cannot be read")
+    return OWN_STEP_FILE, OWN_STEP_PATHS
 
 
 def _installed(here: Path) -> bool:
@@ -721,8 +736,9 @@ def workflow_references(workflow: str, here: Path = HERE, home: Path | None = No
     return (own or found or [beside])[0]
 
 
-def step_file_path(workflow: str, step_file: str) -> tuple[str, Path]:
-    """(the step file's hashed form, its path in this module). Raises UsageError for a file not of the workflow."""
+def step_file_path(workflow: str, step_file: str) -> tuple[str, tuple[Path, ...]]:
+    """(the step file's hashed form, the files in this module whose headings it may name: its own, or the health
+    check's two). Raises UsageError for a file not of the workflow."""
     _check_field("--step-file", step_file)
     parts = [part for part in _PATH_SEP_RE.split(step_file.strip()) if part]
     if not parts:
@@ -754,7 +770,7 @@ def step_file_path(workflow: str, step_file: str) -> tuple[str, Path]:
     if name not in listing or not path.is_file():
         raise UsageError(f"--step-file {step_file!r} is no file of {workflow}/references/: --workflow is the workflow "
                          f"whose references/ folder holds the step file")
-    return f"src/{HASHED_NAMES.get(workflow, workflow)}/references/{name}", path
+    return f"src/{HASHED_NAMES.get(workflow, workflow)}/references/{name}", (path,)
 
 
 def _heading_text(text: str) -> str:
@@ -918,14 +934,14 @@ def fingerprint(severity: str, workflow: str, step_file: str, section: str | Non
     if severity not in SEVERITIES:
         raise UsageError(f"--severity must be one of {', '.join(SEVERITIES)}, got {severity!r}")
     _check_workflow(workflow)
-    hashed_step_file, path = step_file_path(workflow, step_file)
+    hashed_step_file, paths = step_file_path(workflow, step_file)
     _one_of("--section", section, "section_heading", names)
     _one_of("--defect-key", key, "defect_name", names)
 
     if "section_heading" in names:
         heading = names["section_heading"]
         try:
-            headings = _stage_headings(path)
+            headings = [heading for path in paths for heading in _stage_headings(path)]
         except (OSError, UnicodeDecodeError) as exc:
             raise UsageError(f"cannot read {hashed_step_file}: {exc}") from None
         section = section_slug(heading)
@@ -1538,21 +1554,65 @@ _PATH_END = r"(?![\w\-]|\.[\w\-])"
 _NOT_SKF_HOME = r"(?![\\/]" + re.escape(SKF_HOME_FOLDER) + r"\b)"
 
 
-def _path_forms(folder: str) -> list[str]:
-    """folder in either separator, its trailing separators dropped; [] for a root (`/` or a bare drive, `C:`)."""
-    path = folder.rstrip("/\\")
-    parts = [part for part in _PATH_SEP_RE.split(path) if part]
-    if not parts or (len(parts) == 1 and parts[0].endswith(":")):
+# A folder on a drive as Git Bash (MSYS) writes it, /d/work/proj for D:\work\proj: the drive's letter, then the rest.
+_MSYS_PATH_RE = re.compile(r"/([A-Za-z])((?:/.*)?)", re.DOTALL)
+# A folder with its drive, D:/work/proj: the same two parts.
+_DRIVE_PATH_RE = re.compile(r"([A-Za-z]):(/.*)", re.DOTALL)
+
+
+def _drive_form(folder: str) -> str:
+    """On Windows, the folder a Git Bash path names, /d/work/proj, with its drive, D:/work/proj; else folder as is."""
+    msys = _MSYS_PATH_RE.fullmatch(folder) if _IS_WINDOWS else None
+    return f"{msys[1].upper()}:{msys[2] or '/'}" if msys else folder
+
+
+def _is_absolute(folder: str) -> bool:
+    """os.path.isabs, as Python 3.13 and later read a Windows path: with a drive and a root, or a UNC share.
+
+    3.11 and 3.12 also take a path with a root and no drive. Git Bash mounts such a one (/tmp/proj) on a folder
+    elsewhere, whose name it does not tell.
+    """
+    if not _IS_WINDOWS:
+        return os.path.isabs(folder)
+    start = folder[:3].replace("/", "\\")
+    return start.startswith("\\\\") or start[1:] == ":\\"
+
+
+def _base_path(folder: str) -> str:
+    """folder with `/` as its separator and no trailing one; "" for a root (`/` or a bare drive, `C:`)."""
+    path = folder.rstrip("/\\").replace("\\", "/")
+    parts = [part for part in path.split("/") if part]
+    return "" if not parts or (len(parts) == 1 and parts[0].endswith(":")) else path
+
+
+def _separated(path: str) -> list[str]:
+    """Patterns for path, whose separator is `/`: in either separator, and on Windows in any mix and number of them, as
+    a quoted JSON string doubles each one."""
+    if _IS_WINDOWS:
+        return [r"[\\/]+".join(re.escape(part) for part in path.split("/") if part)]
+    return [re.escape(path), re.escape(path.replace("/", "\\"))]
+
+
+def _path_patterns(folder: str) -> list[str]:
+    """Patterns for folder's path, its trailing separators dropped: as given and in either separator or, on Windows, in
+    any separators, with one on a drive as Git Bash writes it too. [] for a root."""
+    path = _base_path(folder)
+    if not path:
         return []
-    return sorted({path, path.replace("\\", "/"), path.replace("/", "\\")}, key=len, reverse=True)
+    if not _IS_WINDOWS:
+        return [re.escape(folder.rstrip("/\\")), *_separated(path)]
+    drive = _DRIVE_PATH_RE.fullmatch(path)
+    if drive:
+        return [*_separated(path), *(r"[\\/]+" + form for form in _separated(drive[1] + drive[2]))]
+    # A UNC share starts with two separators, the Git Bash form with one.
+    return [(r"[\\/]{2,}" if path.startswith("//") else r"[\\/]+") + form for form in _separated(path)]
 
 
 def _under_home(folder: str, home: str | None) -> str | None:
     """folder's path below home, "" for home itself, or None when it is not there (letter case aside)."""
-    folders, homes = _path_forms(folder), _path_forms(home) if home else []
-    if not folders or not homes:
+    path, base = _base_path(folder), _base_path(_drive_form(home)) if home else ""
+    if not path or not base:
         return None
-    path, base = folders[0].replace("\\", "/"), homes[0].replace("\\", "/")
     if path.lower() == base.lower():
         return ""
     if path.lower().startswith(base.lower() + "/"):
@@ -1561,18 +1621,17 @@ def _under_home(folder: str, home: str | None) -> str | None:
 
 
 def _folder_re(*folders: str, home: str | None = None) -> re.Pattern | None:
-    """Each folder's path in either separator and any letter case, as a whole path; with home, a folder that is home
-    or below it also as `~`, `$HOME`, `${HOME}` or `%USERPROFILE%` writes it. None when every folder is a root."""
+    """Each folder's path (_path_patterns) in any letter case, as a whole path; with home, a folder that is home or
+    below it also as `~`, `$HOME`, `${HOME}` or `%USERPROFILE%` writes it. None when every folder is a root."""
     forms = []
     for folder in folders:
-        forms += [re.escape(form) + _PATH_END for form in _path_forms(folder)]
+        forms += [form + _PATH_END for form in _path_patterns(folder)]
         below = _under_home(folder, home)
         if below == "":
             forms += [re.escape(variable) + _PATH_END + _NOT_SKF_HOME for variable in HOME_VARIABLES]
             forms.append(r"~(?=[\\/])" + _NOT_SKF_HOME)
         elif below:
-            forms += [re.escape(prefix + sep + below.replace("/", sep)) + _PATH_END
-                      for prefix in ("~", *HOME_VARIABLES) for sep in ("/", "\\")]
+            forms += [form + _PATH_END for prefix in ("~", *HOME_VARIABLES) for form in _separated(f"{prefix}/{below}")]
     if not forms:
         return None
     return re.compile(_PATH_START + "(?:" + "|".join(forms) + ")", re.IGNORECASE)
@@ -1581,8 +1640,10 @@ def _folder_re(*folders: str, home: str | None = None) -> re.Pattern | None:
 def check_draft(body_file: Path, project_dir: str, title: str | None = None) -> dict:
     """Refuse a draft, or its title, that names the project's folder or the home folder. Raises UsageError or
     WriteError."""
-    if not os.path.isabs(project_dir):
-        raise UsageError(f"--project-dir must be the project's absolute path, got {project_dir!r}")
+    folder = _drive_form(project_dir)
+    if not _is_absolute(folder):
+        raise UsageError(f"--project-dir must be the project's absolute path{', with its drive' if _IS_WINDOWS else ''}"
+                         f", got {project_dir!r}")
     try:
         text = body_file.read_bytes().decode("utf-8-sig", errors="replace")
     except OSError as exc:
@@ -1591,10 +1652,12 @@ def check_draft(body_file: Path, project_dir: str, title: str | None = None) -> 
         home = str(Path.home())
     except (RuntimeError, KeyError):  # no home folder to name
         home = None
-    # The project as given and as the file system resolves it: a project reached through a symlink has two paths.
-    project = _folder_re(project_dir, os.path.realpath(project_dir), home=home)
+    # The project as given and as the file system resolves it: a project reached through a symlink has two paths. On
+    # Windows a Git Bash path has two more: SKF's other helpers get it unconverted, where Python reads /d/work/proj as
+    # \d\work\proj on the current drive, and they print it so.
+    project = _folder_re(project_dir, folder, os.path.realpath(project_dir), os.path.realpath(folder), home=home)
     patterns = [("the project's folder", project_dir, project),
-                ("the home folder", home, _folder_re(home, home=home) if home else None)]
+                ("the home folder", home, _folder_re(home, _drive_form(home), home=home) if home else None)]
     lines = ([("the title", title)] if title is not None else []) + [
         (f"line {n}", line) for n, line in enumerate(text.splitlines(), 1)]
     found = []
@@ -1605,8 +1668,8 @@ def check_draft(body_file: Path, project_dir: str, title: str | None = None) -> 
             found.append(f"{where} holds {hit[0]}, {hit[1]}")
     if found:
         raise UsageError(f"--body-file {body_file} names a folder of the user's, which an issue never does: "
-                         f"{'; '.join(found)}. Rewrite each such line or the title, citing SKF's files by their "
-                         f"module path (src/<workflow>/references/<file>.md, src/shared/...)")
+                         f"{'; '.join(found)}. Rewrite each such line or the title, citing SKF's files by the "
+                         f"name an issue gives them (src/<workflow>/references/<file>.md, src/shared/...)")
     return {"clean": True}
 
 
