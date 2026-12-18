@@ -2,3 +2,4 @@ type: fixed
 scope: skf-quick-skill, skf-export-skill, skf-create-stack-skill, skf-update-skill
 summary: |
   The output check these skills run (`skf-validate-output.py`; in Update Skill only when SKF Skill Check gives no result) starts again with any PyYAML version. Since 14.0.0 it asked for PyYAML 6.0.4 or later, so it could not start where uv had an older PyYAML cached and no network, or where a package cooldown or a mirror did not offer 6.0.4 yet. No other helper sets a minimum PyYAML version.
+prs: [1404]
