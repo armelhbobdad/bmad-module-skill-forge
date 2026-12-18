@@ -2699,6 +2699,22 @@ def _check(draft: Path, project: str, home: Path) -> tuple[int, str, str]:
     return _cli("check-draft", "--body-file", str(draft), "--project-dir", project, env=_home_env(home))
 
 
+def _windows_realpath(links: dict[str, str]):
+    """ntpath.realpath on a Windows whose current drive is D: and whose only links are these."""
+    import ntpath
+
+    def realpath(path, **_):
+        path = str(path)
+        if not ntpath.splitdrive(path)[0] and path[:1] in ("/", "\\"):
+            path = "D:" + path
+        path = ntpath.normpath(path)
+        for link, target in links.items():
+            if path.lower() == link.lower() or path.lower().startswith(link.lower() + "\\"):
+                return target + path[len(link):]
+        return path
+    return realpath
+
+
 class TestCheckDraft:
     @pytest.fixture
     def home(self, tmp_path):
@@ -2832,14 +2848,15 @@ class TestCheckDraft:
     @pytest.fixture(params=["3.11 and 3.12", "3.13 and later"])
     def windows(self, request, monkeypatch, home):
         """The helper as each Python runs it on Windows: 3.11 and 3.12 take a path with a root and no drive as
-        absolute, 3.13 and later do not."""
+        absolute, 3.13 and later do not. realpath reads such a path on the current drive, D:, and follows one link,
+        D:/ln to D:/real."""
         with_drive = re.compile(r"[A-Za-z]:[\\/]|[\\/]{2}").match
         rooted = re.compile(r"(?:[A-Za-z]:)?[\\/]").match
         isabs = rooted if request.param.startswith("3.11") else with_drive
         module = _mod()
         monkeypatch.setattr(module, "_IS_WINDOWS", True)
         monkeypatch.setattr(module.os.path, "isabs", lambda path: bool(isabs(str(path))))
-        monkeypatch.setattr(module.os.path, "realpath", lambda path, **_: str(path))
+        monkeypatch.setattr(module.os.path, "realpath", _windows_realpath({"D:\\ln": "D:\\real"}))
         monkeypatch.setattr(module.Path, "home", staticmethod(lambda: "C:\\Users\\someone"))
         return module
 
@@ -2851,26 +2868,59 @@ class TestCheckDraft:
 
     @pytest.mark.parametrize("project", ["/d/work/proj", "/D/work/proj/", "D:\\work\\proj", "D:/work/proj"])
     @pytest.mark.parametrize("text", ["D:\\work\\proj\\x.md", "D:/work/proj/x.md", "d:/Work/proj", "/d/work/proj/x.md",
-                                      "file:///D:/work/proj/x.md"])
+                                      "file:///D:/work/proj/x.md", "\\d\\work\\proj\\x.md",
+                                      "D:\\d\\work\\proj\\x.md", "D:/d/work/proj",
+                                      '{"path": "D:\\\\work\\\\proj\\\\x.md"}', "\\\\d\\\\work\\\\proj", "D:\\work/proj",
+                                      "D:/work\\proj", "D://work//proj"])
     def test_a_windows_project_is_found_in_every_form(self, tmp_path, windows, project, text):
-        """Git Bash hands over /d/work/proj for D:\\work\\proj, and prints it so in the output a draft may quote."""
+        """Git Bash hands over /d/work/proj for D:\\work\\proj, and prints it so in the output a draft may quote. SKF's
+        other helpers take that path as it is, so Python prints it as \\d\\work\\proj or, resolved, D:\\d\\work\\proj;
+        their JSON doubles each backslash."""
         body = _draft(tmp_path, rest=f"\n- `{text}`\n")
         with pytest.raises(windows.UsageError, match="holds the project's folder"):
             windows.check_draft(body, project)
 
-    @pytest.mark.parametrize("text", ["/c/Users/someone/notes.md", "C:\\Users\\someone\\notes.md", "~/notes.md"])
+    @pytest.mark.parametrize("project", ["/d/ln/proj", "D:\\ln\\proj"])
+    @pytest.mark.parametrize("text", ["D:\\real\\proj\\x.md", "/d/real/proj", "D:\\ln\\proj", "/d/ln/proj"])
+    def test_a_windows_project_behind_a_link_is_found_by_both_its_names(self, tmp_path, windows, project, text):
+        with pytest.raises(windows.UsageError, match="holds the project's folder"):
+            windows.check_draft(_draft(tmp_path, rest=f"\n- `{text}`\n"), project)
+
+    def test_a_git_bash_project_is_found_where_python_resolves_it_unconverted(self, tmp_path, windows, monkeypatch):
+        """A folder D:\\d may exist, and be a link: a helper that resolved /d/work/proj itself prints that target."""
+        monkeypatch.setattr(windows.os.path, "realpath", _windows_realpath({"D:\\d": "E:\\disk"}))
+        with pytest.raises(windows.UsageError, match="holds the project's folder"):
+            windows.check_draft(_draft(tmp_path, rest="\n- `E:\\disk\\work\\proj\\x.md`\n"), "/d/work/proj")
+
+    @pytest.mark.parametrize("text", ["/c/Users/someone/notes.md", "C:\\Users\\someone\\notes.md", "~/notes.md",
+                                      "\\c\\Users\\someone\\notes.md", "C:\\\\Users\\\\someone\\\\notes.md"])
     def test_a_windows_home_is_found_in_every_form(self, tmp_path, windows, text):
         body = _draft(tmp_path, rest=f"\n- `{text}`\n")
         with pytest.raises(windows.UsageError, match="holds the home folder"):
             windows.check_draft(body, "/d/work/proj")
 
-    def test_a_git_bash_project_below_home_is_found_through_home(self, tmp_path, windows):
-        body = _draft(tmp_path, rest="\n- `~/proj/x.md`\n")
+    @pytest.mark.parametrize("text", ["/c/Users/someone/notes.md", "C:\\Users\\someone\\notes.md"])
+    def test_a_home_folder_set_as_git_bash_writes_it_is_found_in_both_forms(self, tmp_path, windows, monkeypatch, text):
+        monkeypatch.setattr(windows.Path, "home", staticmethod(lambda: "/c/Users/someone"))
+        with pytest.raises(windows.UsageError, match="holds the home folder"):
+            windows.check_draft(_draft(tmp_path, rest=f"\n- `{text}`\n"), "/d/work/proj")
+        monkeypatch.setattr(windows.Path, "home", staticmethod(lambda: "/c"))
+        with pytest.raises(windows.UsageError, match="holds the home folder"):
+            windows.check_draft(_draft(tmp_path, rest="\n- `/c/x.md`\n"), "/d/work/proj")
+
+    @pytest.mark.parametrize("home_folder", ["C:\\Users\\someone", "/c/Users/someone"])
+    @pytest.mark.parametrize("text", ["~/code/proj/x.md", "%USERPROFILE%\\code\\proj", "$HOME\\\\code\\\\proj",
+                                      "\\c\\Users\\someone\\code\\proj\\x.md"])
+    @pytest.mark.parametrize("project", ["/c/Users/someone/code/proj", "C:\\Users\\someone\\code\\proj"])
+    def test_a_windows_project_below_home_is_found_through_home(self, tmp_path, windows, monkeypatch, home_folder, text,
+                                                                project):
+        monkeypatch.setattr(windows.Path, "home", staticmethod(lambda: home_folder))
         with pytest.raises(windows.UsageError, match="holds the project's folder"):
-            windows.check_draft(body, "/c/Users/someone/proj")
+            windows.check_draft(_draft(tmp_path, rest=f"\n- `{text}`\n"), project)
 
     @pytest.mark.parametrize("text", ["/d/work/project/x.md", "D:/work/proj2", "/e/work/proj", "E:\\work\\proj",
-                                      "https://example.com/d/work/proj", "/d/work"])
+                                      "https://example.com/d/work/proj", "/d/work", "\\d\\work\\proj2",
+                                      "D:\\\\work\\\\proj-old", "D:\\d\\work", "src/d/work/proj", "D:/workproj", "/d/workproj"])
     def test_another_windows_folder_is_no_match(self, tmp_path, windows, text):
         assert windows.check_draft(_draft(tmp_path, rest=f"\n- `{text}`\n"), "/d/work/proj") == {"clean": True}
 
@@ -2882,16 +2932,39 @@ class TestCheckDraft:
             windows.check_draft(_draft(tmp_path), project)
 
     def test_a_windows_share_or_a_drives_root_is_taken(self, tmp_path, windows):
-        body = _draft(tmp_path, rest="\n- `//server/share/proj/x.md`\n")
-        with pytest.raises(windows.UsageError, match="holds the project's folder"):
-            windows.check_draft(body, "\\\\server\\share\\proj")
+        """A share starts with two separators, so /server/share/proj is another folder. A drive's root names nothing,
+        but /d is also a folder's name to Python, and Python 3.11 refused it."""
+        share = "\\\\server\\share\\proj"
+        for text in ("//server/share/proj/x.md", share, json.dumps(share)):
+            with pytest.raises(windows.UsageError, match="holds the project's folder"):
+                windows.check_draft(_draft(tmp_path, rest=f"\n- `{text}`\n"), share)
+        other = _draft(tmp_path, rest="\n- `/server/share/proj/x.md`\n")
+        assert windows.check_draft(other, share) == {"clean": True}
         for root in ("/d", "/d/", "D:\\"):
             assert windows.check_draft(_draft(tmp_path), root) == {"clean": True}
+        named = _draft(tmp_path, rest="\n- `/d/x.md`\n")
+        assert windows.check_draft(named, "D:\\") == {"clean": True}
+        for text in ("/d/x.md", "\\d\\x.md", "\\\\d\\\\x.md", "D:\\d\\x.md"):
+            with pytest.raises(windows.UsageError, match="holds the project's folder"):
+                windows.check_draft(_draft(tmp_path, rest=f"\n- `{text}`\n"), "/d")
 
     @pytest.mark.skipif(os.name == "nt", reason="on Windows /d/work/proj is a folder of drive D")
     def test_a_posix_folder_of_one_letter_is_no_drive(self, tmp_path, home):
         for text, code in (("/d/work/proj/x.md", 2), ("D:/work/proj/x.md", 0)):
             assert _check(_draft(tmp_path, rest=f"\n- `{text}`\n"), "/d/work/proj", home)[0] == code, text
+
+    @pytest.mark.parametrize("text", ["/work//proj", "//work/proj", "/work\\proj", "\\\\work\\\\proj"])
+    def test_doubled_or_mixed_separators_match_on_windows_alone(self, monkeypatch, text):
+        monkeypatch.setattr(_mod(), "_IS_WINDOWS", False)
+        assert not _mod()._folder_re("/work/proj").search(text)
+        assert all(_mod()._folder_re("/work/proj").search(form) for form in ("/work/proj/x", "\\work\\proj"))
+
+    def test_a_long_run_of_separators_is_read_in_one_pass(self, monkeypatch):
+        monkeypatch.setattr(_mod(), "_IS_WINDOWS", True)
+        pattern = _mod()._folder_re("/d/work/proj", "\\\\server\\share")
+        start = time.monotonic()
+        assert not pattern.search("/" * 200_000 + " D:" + "\\" * 200_000)
+        assert time.monotonic() - start < 5
 
     def test_a_folder_given_with_mixed_separators_still_matches_as_given(self):
         pattern = _mod()._folder_re("C:\\work/proj")

@@ -375,9 +375,12 @@ and a project folder below it, also match as ~/, $HOME, ${HOME} or
 %USERPROFILE% writes them, but for SKF's own ~/.skf/ (the seen cache).
 On Windows Git Bash writes a folder on a drive its own way (D:\\work\\proj is
 /d/work/proj), so there each folder matches in both forms, whichever one
---project-dir is in. --project-dir must be absolute, on Windows with a drive
-or a UNC share whatever the Python: 3.11 and 3.12 take a path with neither
-(/tmp/proj) as absolute, and Git Bash mounts such a one on a folder elsewhere.
+--project-dir is in, with its separators mixed or doubled too, as JSON writes
+them. A --project-dir in the Git Bash form also matches as Python reads it
+unconverted: a folder of the current drive, D:\\d\\work\\proj.
+--project-dir must be absolute, on Windows with a drive or a UNC share
+whatever the Python: 3.11 and 3.12 take a path with neither (/tmp/proj) as
+absolute, and Git Bash mounts such a one on a folder elsewhere.
 A --body-file that cannot be read exits 1.
 
   Output: {"clean": true}
@@ -1576,26 +1579,38 @@ def _is_absolute(folder: str) -> bool:
 
 
 def _base_path(folder: str) -> str:
-    """folder with its drive, `/` as its separator and no trailing one; "" for a root (`/` or a bare drive, `C:`)."""
-    path = _drive_form(folder).rstrip("/\\").replace("\\", "/")
+    """folder with `/` as its separator and no trailing one; "" for a root (`/` or a bare drive, `C:`)."""
+    path = folder.rstrip("/\\").replace("\\", "/")
     parts = [part for part in path.split("/") if part]
     return "" if not parts or (len(parts) == 1 and parts[0].endswith(":")) else path
 
 
-def _path_forms(folder: str) -> list[str]:
-    """folder as given and in either separator, its trailing separators dropped, and one on a drive as Git Bash writes
-    it too; [] for a root."""
+def _separated(path: str) -> list[str]:
+    """Patterns for path, whose separator is `/`: in either separator, and on Windows in any mix and number of them, as
+    a quoted JSON string doubles each one."""
+    if _IS_WINDOWS:
+        return [r"[\\/]+".join(re.escape(part) for part in path.split("/") if part)]
+    return [re.escape(path), re.escape(path.replace("/", "\\"))]
+
+
+def _path_patterns(folder: str) -> list[str]:
+    """Patterns for folder's path, its trailing separators dropped: as given and in either separator or, on Windows, in
+    any separators, with one on a drive as Git Bash writes it too. [] for a root."""
     path = _base_path(folder)
     if not path:
         return []
+    if not _IS_WINDOWS:
+        return [re.escape(folder.rstrip("/\\")), *_separated(path)]
     drive = _DRIVE_PATH_RE.fullmatch(path)
-    msys = [f"/{drive[1].lower()}{drive[2]}"] if drive else []
-    return list(dict.fromkeys([folder.rstrip("/\\"), path, path.replace("/", "\\"), *msys]))
+    if drive:
+        return [*_separated(path), *(r"[\\/]+" + form for form in _separated(drive[1] + drive[2]))]
+    # A UNC share starts with two separators, the Git Bash form with one.
+    return [(r"[\\/]{2,}" if path.startswith("//") else r"[\\/]+") + form for form in _separated(path)]
 
 
 def _under_home(folder: str, home: str | None) -> str | None:
     """folder's path below home, "" for home itself, or None when it is not there (letter case aside)."""
-    path, base = _base_path(folder), _base_path(home) if home else ""
+    path, base = _base_path(folder), _base_path(_drive_form(home)) if home else ""
     if not path or not base:
         return None
     if path.lower() == base.lower():
@@ -1606,18 +1621,17 @@ def _under_home(folder: str, home: str | None) -> str | None:
 
 
 def _folder_re(*folders: str, home: str | None = None) -> re.Pattern | None:
-    """Each folder's path in either separator and any letter case, as a whole path; with home, a folder that is home
-    or below it also as `~`, `$HOME`, `${HOME}` or `%USERPROFILE%` writes it. None when every folder is a root."""
+    """Each folder's path (_path_patterns) in any letter case, as a whole path; with home, a folder that is home or
+    below it also as `~`, `$HOME`, `${HOME}` or `%USERPROFILE%` writes it. None when every folder is a root."""
     forms = []
     for folder in folders:
-        forms += [re.escape(form) + _PATH_END for form in _path_forms(folder)]
+        forms += [form + _PATH_END for form in _path_patterns(folder)]
         below = _under_home(folder, home)
         if below == "":
             forms += [re.escape(variable) + _PATH_END + _NOT_SKF_HOME for variable in HOME_VARIABLES]
             forms.append(r"~(?=[\\/])" + _NOT_SKF_HOME)
         elif below:
-            forms += [re.escape(prefix + sep + below.replace("/", sep)) + _PATH_END
-                      for prefix in ("~", *HOME_VARIABLES) for sep in ("/", "\\")]
+            forms += [form + _PATH_END for prefix in ("~", *HOME_VARIABLES) for form in _separated(f"{prefix}/{below}")]
     if not forms:
         return None
     return re.compile(_PATH_START + "(?:" + "|".join(forms) + ")", re.IGNORECASE)
@@ -1638,10 +1652,12 @@ def check_draft(body_file: Path, project_dir: str, title: str | None = None) -> 
         home = str(Path.home())
     except (RuntimeError, KeyError):  # no home folder to name
         home = None
-    # The project as given and as the file system resolves it: a project reached through a symlink has two paths.
-    project = _folder_re(folder, os.path.realpath(folder), home=home)
+    # The project as given and as the file system resolves it: a project reached through a symlink has two paths. On
+    # Windows a Git Bash path has two more: SKF's other helpers get it unconverted, where Python reads /d/work/proj as
+    # \d\work\proj on the current drive, and they print it so.
+    project = _folder_re(project_dir, folder, os.path.realpath(project_dir), os.path.realpath(folder), home=home)
     patterns = [("the project's folder", project_dir, project),
-                ("the home folder", home, _folder_re(home, home=home) if home else None)]
+                ("the home folder", home, _folder_re(home, _drive_form(home), home=home) if home else None)]
     lines = ([("the title", title)] if title is not None else []) + [
         (f"line {n}", line) for n, line in enumerate(text.splitlines(), 1)]
     found = []
