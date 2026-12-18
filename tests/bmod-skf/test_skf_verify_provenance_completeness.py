@@ -5604,6 +5604,13 @@ class Pair<A, B> {
         ("src/a.ts", "export type App = {\n  readonly [P in K]?: string;\n};\n", "App.stop"),
         ("src/a.ts", "import { Far } from './far';\n\nclass Base extends Far {\n  run() {}\n}\nexport "
          "class App extends Base {\n  go() {}\n}\n", "App.stop"),
+        ("pkg/a.py", "from typing import TYPE_CHECKING\n\nif TYPE_CHECKING:\n    from typing import Protocol\nelse:\n"
+         "    from ._compat import Runtime\n    Protocol = Runtime\n\n\nclass App(Protocol):\n    pass\n", "App.stop"),
+        ("pkg/a.py", "import typing as t\n\nfrom ._compat import shim\n\nt, other = shim(t)\n\n\nclass App(t.Protocol):\n"
+         "    pass\n", "App.stop"),
+        ("src/a.ts", "import { Far } from './far';\n\nexport class App<T = { x: '<' }> extends Far<T> {\n  go() {}\n}\n",
+         "App.stop"),
+        ("src/a.ts", "export class $App {\n  // $zap() went to the plugin\n  go() {}\n}\n", "$App.$zap"),
         ("pkg/a.go", "package a\n\nfunc (a *App) Stop() {}\n", "App.Stop"),
     ], ids=["py-imported-base", "py-base-of-base", "py-moved", "py-star", "ts-star", "py-alias", "py-stub",
             "py-unnamed-owner", "py-local", "ts-imported-base", "ts-interface-base", "ts-type-of-another", "ts-union-arm-elsewhere", "ts-class-value",
@@ -5611,7 +5618,8 @@ class Pair<A, B> {
             "ts-unbalanced-word-absent", "py-called", "py-attribute", "py-setattr", "py-syntax-error", "py-imported",
             "ts-parameter", "ts-unbalanced", "ts-one-line", "py-own-protocol", "py-own-abc-by-module",
             "py-asyncio-protocol", "py-protocol-from-asyncio", "py-protocol-from-two-places", "py-own-object",
-            "ts-star-type", "ts-one-line-other-base", "ts-mapped-key", "ts-readonly-mapped-key", "ts-base-of-base", "go"])
+            "ts-star-type", "ts-one-line-other-base", "ts-mapped-key", "ts-readonly-mapped-key", "ts-base-of-base",
+            "py-protocol-else", "py-typing-rebound", "ts-bracket-in-type-default", "ts-dollar-names", "go"])
     def test_a_member_the_rule_cannot_settle_is_unchecked(self, tmp_path: Path, file: str, text: str,
                                                           name: str) -> None:
         # never read as removed in silence, also when the file exports a function of the member's name: a by-eye read
@@ -5644,14 +5652,47 @@ class Pair<A, B> {
                                             tmp_path, set(), {file})
         assert gaps == [] and [u["name"] for u in unchecked] == ["App.stop"]
 
-    def test_a_deleted_member_does_not_read_the_whole_file_again(self, tmp_path: Path, monkeypatch) -> None:
+    @pytest.mark.parametrize("text", [
+        "".join(f"V{i} = {i}\n" for i in range(300)) + "class App:\n    run = 1\n",
+        "class App:\n" + "".join(f"    v{i} = {i}\n" for i in range(300)),
+    ], ids=["module", "class"])
+    def test_a_deleted_member_does_not_read_the_whole_file_again(self, tmp_path: Path, monkeypatch, text: str) -> None:
         # 200 names gone from a file of 20,000 statements took 17 s when each name went through them all
-        root = self._root(tmp_path, {"pkg/a.py": "".join(f"V{i} = {i}\n" for i in range(300)) + "class App:\n    run = 1\n"})
-        seen, rule = [], mod._py_targets
-        monkeypatch.setattr(mod, "_py_targets", lambda node: seen.append(node) or rule(node))
-        entries = [{"export_name": f"App.gone{i}", "source_file": "pkg/a.py"} for i in range(50)]
-        assert mod.baseline_gaps({"entries": entries}, root, set(), {"pkg/a.py"}) == ([], [])
-        assert len(seen) == 301
+        root = self._root(tmp_path, {"pkg/a.py": text})
+        counts = []
+        for names in (1, 50):
+            seen = {"_py_block": 0, "_word_lines": 0}
+            with monkeypatch.context() as patch:
+                for helper in seen:
+                    def counted(value, helper=helper, rule=getattr(mod, helper)):
+                        seen[helper] += 1
+                        return rule(value)
+                    patch.setattr(mod, helper, counted)
+                entries = [{"export_name": f"App.gone{i}", "source_file": "pkg/a.py"} for i in range(names)]
+                assert mod.baseline_gaps({"entries": entries}, root, set(), {"pkg/a.py"}) == ([], [])
+            counts.append(seen)
+        assert counts == [{"_py_block": 3, "_word_lines": 1}] * 2  # the module for two facts, and the class
+
+    def test_a_member_in_another_unicode_form_is_declared(self, tmp_path: Path) -> None:
+        # Python reads `\ufb01nd` (one ligature) as `find`, so the file's text does not hold the name its class declares
+        root = self._root(tmp_path, {"pkg/a.py": "class App:\n    x = 1\n\n    def \ufb01nd(self):\n        pass\n"})
+        gaps, unchecked = mod.baseline_gaps(
+            {"entries": [{"export_name": "App.find", "source_file": "pkg/a.py"}]}, root, set(), {"pkg/a.py"})
+        assert [(g["name"], g["line"]) for g in gaps] == [("App.find", 4)] and unchecked == []
+
+    def test_a_long_call_chain_does_not_stop_a_run(self, tmp_path: Path) -> None:
+        # `ast.unparse` raised RecursionError on it, in `verify` too, which 14.1.0 finished
+        # an assignment counts only for the class its whole chain names
+        text = ("x" + ".a()" * 250 + ".stop = 1\n\n\nclass App:\n    class Meta:\n        pass\n\n\nclass Pool:\n"
+                "    def stop(self):\n        pass\n\n\nPool.halt = 1\nApp.halt = 2\nApp.Else.limit = 3\n"
+                "App.Meta.limit = 4\nApp.Meta.stop = 5\n")
+        root, names = self._root(tmp_path, {"pkg/a.py": text}), ["App.Meta.limit", "App.halt", "App.stop"]
+        prov = {"entries": [{"export_name": n, "export_type": "method", "source_file": "pkg/a.py", "source_line": 4}
+                            for n in names]}
+        gaps, unchecked = mod.baseline_gaps(prov, root, set(), {"pkg/a.py"})
+        assert {g["name"]: g["line"] for g in gaps} == {"App.halt": 15, "App.Meta.limit": 17} and unchecked == []
+        assert [(s["export_name"], s["definition_lines"]) for s in mod.verify({"exports": names}, prov, root)["stale"]] == [
+            (n, []) for n in names]
 
     def test_a_file_that_is_there_but_cannot_be_read_proves_nothing(self, tmp_path: Path, monkeypatch) -> None:
         root = self._root(tmp_path, {"pkg/a.py": "class App:\n    pass\n"})
@@ -5734,18 +5775,17 @@ class TestAMemberStaysWithItsOwnClass:
         assert mod.definition_lines_report(rel, "DropHandle.watch", src, 10)["definition_lines"] == []
 
     @pytest.mark.parametrize("rel", sorted(FILES))
-    def test_classify_stale_calls_a_member_fabricated_only_on_proof(self, tmp_path: Path, rel: str) -> None:
+    def test_classify_stale_reads_no_class(self, tmp_path: Path, rel: str) -> None:
+        # Test Skill's gate reads its answer: a name no line of the file defines stays fabricated, also when the class
+        # has a base from elsewhere, and another class's line still clears one
         src = tmp_path / "src"
         _write_text(src, rel, self.FILES[rel])
-        _write_text(src, "star.ts", "export * from 'openai';\n")
-        names = {"DropHandle.close": rel, "UpdateHandle.close": rel, "DropHandle.watch": rel, "Chat.create": "star.ts"}
-        prov = {"entries": [{"export_name": n, "source_file": f, "source_line": 10 if f == rel else 1} for n, f in names.items()]}
-        found = {r["name"]: r for r in mod.classify_stale(list(names), prov, src)}
-        # its class has a base from elsewhere; its class is all here; another class's line clears it, as before
-        assert {n: (r["fabricated"], r["reason"]) for n, r in found.items()} == {
-            "DropHandle.close": (False, "unchecked"), "UpdateHandle.close": (True, "not-defined"),
-            "DropHandle.watch": (False, "defined"), "Chat.create": (False, "unchecked")}
-        assert found["Chat.create"]["entries"][0]["star"] == "openai"
+        names = ["DropHandle.close", "UpdateHandle.close", "DropHandle.watch"]
+        prov = {"entries": [{"export_name": n, "source_file": rel, "source_line": 10} for n in names]}
+        found = {r["name"]: (r["fabricated"], r["reason"], r["entries"][0]["definition_lines"])
+                 for r in mod.classify_stale(names, prov, src)}
+        assert found == {"DropHandle.close": (True, "not-defined", []), "UpdateHandle.close": (True, "not-defined", []),
+                         "DropHandle.watch": (False, "defined", [7])}
 
 
 class TestLookupSkipsPinnedToTheirSources:

@@ -629,9 +629,7 @@ Subcommands:
     chain that leaves the files the resolver reads, loops or ends at
     another declaration.
     Otherwise the reason is `defined` (a cited file defines the name),
-    `unchecked` (no rule could check a cited file, and none defines it, or
-    the name is dotted and a cited file does not prove the member gone, by
-    `baseline_gaps`' rule: its class extends one of another file) or
+    `unchecked` (no rule could check a cited file, and none defines it) or
     `no-entry` (the map has no entry for the name).
     An entry with no `source_file` (update-skill writes one for an
     `unknown` NEW_EXPORT) cites no file to check: its `line_check` is
@@ -2558,6 +2556,7 @@ def _missed_definition_lines(
     line: int,
     defs: list[int],
     every: set[int],
+    own_class: bool = True,
 ) -> list[int]:
     """The `definition_lines` a finding lists for a recorded `line` that is
     not one of `defs` (`_definition_matches` over the same `cache`).
@@ -2569,7 +2568,8 @@ def _missed_definition_lines(
     other answer gives `defs` as they are. One line is no answer for a
     dotted name whose own class does not declare it there (`_dotted_line`):
     the list is then empty, so nobody moves `App.close` onto the `close` of
-    another class.
+    another class. classify-stale, which moves nothing, asks without that
+    (`own_class`): a line of another class still clears a name.
     """
     if line in every:
         return sorted(set(defs) | {line})
@@ -2581,7 +2581,7 @@ def _missed_definition_lines(
             lines, definition_name(export_name), defs, cache.py_statement_starts(path, lines)
         )
         defs = defs if first is None else [first]
-    if "." in export_name and len(defs) == 1 and _dotted_line(rel, export_name, source_root, cache)[0] != defs[0]:
+    if own_class and "." in export_name and len(defs) == 1 and _dotted_line(rel, export_name, source_root, cache)[0] != defs[0]:
         return []
     return defs
 
@@ -2643,7 +2643,7 @@ def definition_lines_report(
         report["line_is_definition"] = line in defs
         if line not in defs:
             defs = _missed_definition_lines(
-                source_file, judged, source_root, cache, line, defs, every
+                source_file, judged, source_root, cache, line, defs, every, own_class=fold
             )
     report["definition_lines"] = defs
     return report
@@ -2694,8 +2694,7 @@ def _stale_line_check(
     """(line_check, definition_lines) of one provenance entry of a stale name.
 
     The documented name is judged as written, with no bookkeeping-variant
-    fold: a variant the cited file never defines stays fabricated. A dotted
-    name keeps every match, so a line of another class still clears it."""
+    fold: a variant the cited file never defines stays fabricated."""
     source_file = _entry_file(entry)
     if source_file is None:
         # no file to check: it neither proves the name fabricated nor clears it
@@ -2707,7 +2706,7 @@ def _stale_line_check(
             source_file,
             name,
             source_root,
-            line if isinstance(line, int) and "." not in name else None,
+            line if isinstance(line, int) else None,
             export_type if isinstance(export_type, str) else None,
             fold=False,
         )
@@ -3092,9 +3091,13 @@ _PY_BARE_BASES = frozenset({"object", "builtins.object", "abc.ABC", "typing.Gene
                             "typing_extensions.Generic", "typing_extensions.Protocol"})
 _PY_TYPE_ALIAS = getattr(ast, "TypeAlias", ())  # Python 3.12 and above
 # A Python module's own statements: its classes, where each name it imports comes
-# from (`t.Protocol` is `typing.Protocol` after `import typing as t`), and what it
-# assigns, by the last name of the target.
-_PyModule = tuple[list[ast.ClassDef], dict[str, set[str]], dict[str | None, list[ast.expr]]]
+# from (`t.Protocol` is `typing.Protocol` after `import typing as t`), what it
+# assigns, by the last name of the target, and `_py_bound` of the module (None) and
+# of each class `_py_member` has read.
+_PyModule = tuple[
+    list[ast.ClassDef], dict[str, set[str]], dict[str | None, list[ast.expr]],
+    dict[ast.ClassDef | None, dict[str, int]],
+]
 # After one of these words a TS/JS `/` begins a regular expression.
 _JS_REGEX_AFTER_RE = re.compile(r"(?<![\w$.])(?:return|typeof|case|in|of|void|delete|throw|new|else|do|await|yield)\s*$")
 _JS_OWNER_KINDS = r"(?P<kind>class|interface|enum|const\s+enum|namespace|module|type|const|let|var)"
@@ -3167,19 +3170,32 @@ def _py_module(lines: list[str]) -> _PyModule | None:
                 origins.setdefault(bound, set()).add(source + (item.name if item.asname else bound))
         for target in _py_targets(node):
             targets.setdefault(getattr(target, "attr", getattr(target, "id", None)), []).append(target)
-    return classes, origins, targets
+    return classes, origins, targets, {None: _py_bound(tree.body)}
 
 
-def _py_binding_line(node: ast.stmt, name: str) -> int | None:
-    """The line on which a statement binds `name`, None when it does not: a
-    `def` or a `class` (never its decorator), or a name it assigns."""
-    if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
-        return node.lineno if node.name == name else None
-    for target in _py_targets(node):
-        for sub in ast.walk(target):
-            if isinstance(sub, ast.Name) and isinstance(sub.ctx, ast.Store) and sub.id == name:
-                return sub.lineno
-    return None
+def _py_bound(body: list[ast.stmt]) -> dict[str, int]:
+    """The first line on which the statements of a module or class body bind
+    each name: a `def` or a `class` (never its decorator), or a name one
+    assigns."""
+    bound: dict[str, int] = {}
+    for node in _py_block(body):
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+            names = [(node.name, node.lineno)]
+        else:
+            names = [(sub.id, sub.lineno) for target in _py_targets(node) for sub in ast.walk(target)
+                     if isinstance(sub, ast.Name) and isinstance(sub.ctx, ast.Store)]
+        for name, line in names:
+            bound[name] = min(line, bound.get(name, line))
+    return bound
+
+
+def _py_names(node: ast.expr, parts: list[str]) -> bool:
+    """True when an expression is the dotted name `parts` spell."""
+    for part in parts[:0:-1]:
+        if not isinstance(node, ast.Attribute) or node.attr != part:
+            return False
+        node = node.value
+    return isinstance(node, ast.Name) and node.id == parts[0]
 
 
 def _py_member(
@@ -3192,11 +3208,11 @@ def _py_member(
     gone only when the file does not import one of those classes too, none
     has a base from elsewhere, their lines never hold its name and no line
     quotes it (`setattr`)."""
-    (top, origins, targets), held = module, where.get(member, [])
-    inside = top
-    for owner in owners:
-        found = [cls for cls in inside if cls.name == owner]
-        inside = [node for cls in found for node in _py_block(cls.body) if isinstance(node, ast.ClassDef)]
+    (top, origins, targets, bound), held = module, where.get(member, [])
+    found = [cls for cls in top if cls.name == owners[0]]
+    for owner in owners[1:]:
+        found = [node for cls in found for node in _py_block(cls.body)
+                 if isinstance(node, ast.ClassDef) and node.name == owner]
     if not found:
         return None
     proven, family = owners[0] not in origins, []
@@ -3205,20 +3221,24 @@ def _py_member(
         if cls in family:
             continue
         family.append(cls)
-        bound = [line for node in _py_block(cls.body) if held and (line := _py_binding_line(node, member)) is not None]
-        if bound:
-            return min(bound), True, None  # an overload or a getter comes first, as an entry cites it
+        if cls not in bound:
+            bound[cls] = _py_bound(cls.body)
+        if member in bound[cls]:
+            return bound[cls][member], True, None  # an overload or a getter comes first, as an entry cites it
         for base in cls.bases:
             base = base.value if isinstance(base, ast.Subscript) else base
-            name = getattr(base, "id", None)
+            name = root = getattr(base, "id", None)
             here = [c for c in top if c.name == name and c is not cls]
             found += here
             sources = origins.get(name, {name} - targets.keys())  # a name bound nowhere is a builtin
             if isinstance(base, ast.Attribute):
-                sources = {f"{source}.{base.attr}" for source in origins.get(getattr(base.value, "id", None), ())}
-            proven = proven and (name not in origins if here else bool(sources) and sources <= _PY_BARE_BASES)
+                root = getattr(base.value, "id", None)
+                sources = {f"{source}.{base.attr}" for source in origins.get(root, ())}
+            # an import the module also binds another way (`else: Protocol = _Runtime`) is not the standard one
+            bare = root not in bound[None] and bool(sources) and sources <= _PY_BARE_BASES
+            proven = proven and (name not in origins if here else bare)
     for target in targets.get(member, ()):
-        if isinstance(target, ast.Attribute) and ast.unparse(target.value) == ".".join(owners):
+        if isinstance(target, ast.Attribute) and _py_names(target.value, owners):
             return target.lineno, True, None
     proven = proven and not any(cls.lineno <= number <= cls.end_lineno for cls in family for number in held)
     quoted = any(f"{quote}{member}{quote}" in lines[number - 1] for number in held for quote in "'\"")
@@ -3331,14 +3351,18 @@ def _js_declarations(
 def _js_bases(kind: str, header: str) -> list[str] | None:
     """What a class or an interface extends, as written but for its type
     arguments. None for a `type` or a variable whose value names something
-    (`= Base & {`, `= make({`), whose members it may have."""
+    (`= Base & {`, `= make({`), whose members it may have, and for a header
+    whose angle brackets do not pair (`<T = { x: '<' }>`)."""
     text = header.replace("=>", "")
     while (shorter := re.sub(r"<[^<>]*>", "", text)) != text:
         text = shorter
     if kind == "type" or kind in _JS_VAR_KEYWORDS:
         value = re.sub(r"\bas\s+const\b", "", text.partition("=")[2])
         return None if not value.strip() or _JS_IDENT_RE.search(value) else []
-    clause = re.search(r"\bextends\b(.*?)(?:\bimplements\b|$)", text.partition("{")[0])
+    text = text.partition("{")[0]
+    if "<" in text or ">" in text:
+        return None
+    clause = re.search(r"\bextends\b(.*?)(?:\bimplements\b|$)", text)
     return [base.strip() for base in clause.group(1).split(",")] if clause else []
 
 
@@ -4784,7 +4808,6 @@ def classify_stale(
                     aliased[name] = alias
         except _LOOKUP_ERRORS:
             aliased, suspect_declared = {}, {}
-    cache = _SourceCache()
     for item in results:
         name = item["name"]
         if name in suspects:
@@ -4794,9 +4817,6 @@ def classify_stale(
                     fabricated=False, reason=STALE_ALIASED,
                     defined_at=defined_at, declared_in=suspect_declared.get(name), renames=local,
                 )
-            elif "." in name and not all(_dotted_line(f, name, source_root, cache)[1] for f in suspects[name]):
-                # a member its file does not prove gone (its class extends one of another file)
-                item.update(fabricated=False, reason=STALE_UNCHECKED)
             continue  # any other suspect stays fabricated, both null
         item["defined_at"] = found.get(name)
         item["declared_in"] = declared.get(name)
