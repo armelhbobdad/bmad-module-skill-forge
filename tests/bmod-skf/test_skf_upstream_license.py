@@ -145,6 +145,9 @@ def test_no_upstream_license_warns_and_is_recorded(tmp_path):
     assert out["license_status"] == "none-found"
     assert len(out["warnings"]) == 1 and "scripts/run.sh" in out["warnings"][0]
     assert "ship without one" in out["warnings"][0]
+    # The code the Update envelope's warnings description lists, spelled one way with Create's
+    # `upstream-license-not-shipped:`.
+    assert out["warnings"][0].startswith("upstream-license: ")
     record = _meta(package)["upstream_files"]
     assert record["license_status"] == "none-found" and record["licenses"] == []
     assert record["files"][0]["licenses"] == [] and record["files"][0]["source_commit"] == COMMIT
@@ -241,7 +244,8 @@ def test_a_source_file_outside_the_tree_is_warned_not_looked_up(tmp_path):
     package = _package(tmp_path, [("scripts/a.sh", "../escape/a.sh")])
     out = json.loads(_ship(package, src).stdout)
     assert out["license_status"] == "none-found"
-    assert any("records no source_file inside the source tree" in w for w in out["warnings"])
+    [warning] = [w for w in out["warnings"] if "records no source_file inside the source tree" in w]
+    assert warning.startswith("upstream-license: scripts/a.sh records no source_file")
 
 
 def test_copied_files_with_no_source_tree_is_an_input_error_and_writes_nothing(tmp_path):
