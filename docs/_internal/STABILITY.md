@@ -108,7 +108,7 @@ The following surfaces are explicitly excluded from this contract. Changes to an
 
 ## How to Use This Contract
 
-Pin SKF by its major version to get minor and patch updates and nothing breaking: install it with the skills CLI at a release tag of that major (`npx skills add armelhbobdad/bmad-module-skill-forge#v14.1.1 --skill "*"`, then move to a newer `v14.x.y` tag), and run the helper CLI as `npx bmad-module-skill-forge@14`. A package that depends on the helper CLI pins it with a caret range:
+Pin SKF by its major version to get minor and patch updates and nothing breaking: install it with the skills CLI at a release tag of that major (`npx skills add armelhbobdad/bmad-module-skill-forge#v14.1.2 --skill "*"`, then move to a newer `v14.x.y` tag), and run the helper CLI as `npx bmad-module-skill-forge@14`. A package that depends on the helper CLI pins it with a caret range:
 
 ```json
 "bmad-module-skill-forge": "^14.0.0"
