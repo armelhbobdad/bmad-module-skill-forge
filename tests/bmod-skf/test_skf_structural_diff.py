@@ -1149,6 +1149,61 @@ class TestBoundFunctionKinds:
         assert ([e["name"] for e in r["removed"]], r["changed"]) == (["gone"], [])
 
 
+class TestNoSourceFile:
+    """A map entry that names no source file is the map's fault: no re-extraction reads a file for it, so its absence
+    from the snapshot says nothing about the source (uitripled's `RegistryItemType`, cocoindex's `Chunk`)."""
+
+    NO_FILE = {"source_file": None, "source_line": None}
+
+    def test_it_is_named_and_not_removed(self):
+        base = [_prov_entry(), _prov_entry(export_name="RegistryItemType", **self.NO_FILE)]
+        r = diff_inventories(base, [_snap_export()])
+        assert (r["removed"], r["summary"]["removed"]) == ([], 0)
+        assert [(e["name"], e["file"]) for e in r["no_source_file"]] == [("RegistryItemType", None)]
+        assert r["summary"]["no_source_file"] == 1 and r["summary"]["unchanged"] == 1
+        # the record is the one removed[] would have held
+        gone = diff_inventories(base[:1], [])["removed"][0]
+        assert set(r["no_source_file"][0]) == set(gone)
+
+    @pytest.mark.parametrize("file", [None, "", "  "], ids=["null", "empty", "blank"])
+    def test_an_entry_that_names_a_file_is_still_removed(self, file):
+        base = [_prov_entry(export_name="Nowhere", source_file=file), _prov_entry(), _prov_entry(export_name="gone")]
+        r = diff_inventories(base, [_snap_export()])
+        assert [e["name"] for e in r["removed"]] == ["gone"]
+        assert [e["name"] for e in r["no_source_file"]] == ["Nowhere"]
+
+    def test_one_found_by_its_name_is_compared(self):
+        """cocoindex 1.0.0's `Chunk`: the snapshot holds the name once, so the two are paired, and a real change of
+        its kind is reported."""
+        base = [_prov_entry(), _prov_entry(export_name="Chunk", export_type="dataclass", **self.NO_FILE)]
+        curr = [_snap_export(), _snap_export(name="Chunk", type="function", file="pkg/chunk.py", line=26)]
+        r = diff_inventories(base, curr)
+        assert [(c["name"], c["field"], c["current_value"]) for c in r["changed"]] == [("Chunk", "type", "function")]
+        assert (r["no_source_file"], r["removed"], r["added"]) == ([], [], [])
+
+    def test_a_name_the_snapshot_holds_twice_is_not_guessed(self):
+        base = [_prov_entry(), _prov_entry(export_name="GET", **self.NO_FILE)]
+        curr = [_snap_export(), _route("GET", "a.ts", 1), _route("GET", "b.ts", 1)]
+        r = diff_inventories(base, curr)
+        assert [e["name"] for e in r["no_source_file"]] == ["GET"]
+        assert (r["removed"], r["ambiguous_names"]) == ([], []) and len(r["added"]) == 2
+
+    def test_an_inventory_with_no_file_at_all_is_compared_by_name(self):
+        """Nothing says which entry is at fault when none names a file: a missing name is removed, as before."""
+        base = [{"name": "keep"}, {"name": "gone"}]
+        r = diff_inventories(base, [{"name": "keep"}])
+        assert [e["name"] for e in r["removed"]] == ["gone"] and r["no_source_file"] == []
+
+    def test_it_never_sets_the_exit_code(self, tmp_path):
+        base = [_prov_entry(), _prov_entry(export_name="Nowhere", **self.NO_FILE)]
+        current = _write(tmp_path / "snapshot.json", {"exports": [_snap_export()]})
+        res = _run([str(_write(tmp_path / "map.json", {"entries": base})), str(current)])
+        assert res.returncode == 0, res.stdout + res.stderr
+        res = _run([str(_write(tmp_path / "map.json", {"entries": base + [_prov_entry(export_name="gone")]})),
+                    str(current)])
+        assert res.returncode == 1, res.stdout + res.stderr
+
+
 class TestPublicSurface:
     """skf-extraction-snapshot.py build --scope-type public-api marks each export `public`; after the pairing, an
     export marked false that pairs with no map entry goes to not_public[], never added[]. Fixtures hold no

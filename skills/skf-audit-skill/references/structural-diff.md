@@ -54,7 +54,7 @@ With `-o` the helper saves the diff to the file and prints one line, `{"status":
 - It starts `Cannot write output`: HALT with **exit 4**, `halt_reason: "write-failed"`, phase `structural-diff:diff`, `"path": "{auditDataFolder}/structural-diff.json"`.
 - Otherwise it names `{provenanceMap}`, which step 1 §4 read: HALT with **exit 3**, `halt_reason: "provenance-invalid"`, phase `structural-diff:diff`, `"path": "{provenanceMap}"`, showing the `error`.
 
-The saved diff holds every set §5 renders. This step reads three of its fields itself: §1b reads `summary.removed` and the `name` of each `removed[]` entry (an export in the provenance map but not in the snapshot), and §6 records `applied_transforms` (each transform the helper applied, with its count) in the drift report's frontmatter for step 6's Provenance table.
+The saved diff holds every set §5 renders. One is no drift and reaches no finding of step 5: `no_source_file[]`, the map entries that name no source file (the map is at fault, not the source). This step reads three of its fields itself: §1b reads `summary.removed` and the `name` of each `removed[]` entry (an export in the provenance map but not in the snapshot), and §6 records `applied_transforms` (each transform the helper applied, with its count) in the drift report's frontmatter for step 6's Provenance table.
 
 ### 1b. Find Relocated Exports (Forge+ and Deep with ccc)
 
@@ -123,7 +123,7 @@ Render the section's tables from the saved files, never by hand: a hand copy of 
 uv run {renderDriftTablesScript} structural "{auditDataFolder}/structural-diff.json" --file-drift "{auditDataFolder}/file-drift.json"
 ```
 
-It prints the section's tables (`--help` lists them). Among them, a **Provenance label differences (not drift)** table comes only when `label_changes[]` is non-empty and an **Off the public surface:** note under the Summary only when `summary.not_public` is above 0, neither counted in Total Drift Items. A rollup changes no count: the headings and the summary come from the JSON.
+It prints the section's tables (`--help` lists them). Among them, a **Provenance label differences (not drift)** table comes only when `label_changes[]` is non-empty and two notes under the Summary each come only when their set is non-empty: **Off the public surface:** (`not_public[]`) and **Provenance map entries to fix:** (`no_source_file[]`). Neither is counted in Total Drift Items. A rollup changes no count: the headings and the summary come from the JSON.
 
 Append to {outputFile}:
 
@@ -135,6 +135,8 @@ Append to {outputFile}:
 
 {what the command printed, unchanged}
 ```
+
+When `summary.no_source_file` is above 0, the score leaves those entries out, so record them for the envelope: `uv run {emitEnvelopeHelper} record --run-dir "{run_dir}" --warning "map_entries_without_source_file: {their names, comma-separated}"`, and display the note.
 
 When §4b skipped its check and the printed tables hold no Script/Asset Drift heading, add its `### Script/Asset Drift: skipped ({the reason})` note after them. When the command exits non-zero, its JSON `error`, else its first stderr line, says what it could not read: write `Structural drift tables not rendered: {error}` in place of its output and go on, since step 5 classifies the saved diff, not these tables.
 

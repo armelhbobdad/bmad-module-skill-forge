@@ -353,6 +353,23 @@ def test_one_export_off_the_public_surface_reads_in_the_singular(tmp_path):
     assert "| **Total Drift Items** | 0 |" in out
 
 
+def test_a_map_entry_with_no_source_file_is_named_as_the_maps_fault(tmp_path):
+    """L352: the entry has no Removed row and no Total Drift Items, and the note names it and says how to fix it; a
+    removal beside it keeps both."""
+    entries = [_entry("keep", "pkg/a.py", 1), _entry("gone", "pkg/a.py", 9), _entry("Nowhere", None, None)]
+    diff = _diff(tmp_path, entries, [_export("keep", "pkg/a.py", 1)])
+    out = render.render_structural(diff)
+    (removed,) = _rows(_section(out, "### Removed Exports (1)"))
+    assert "`gone`" in removed and "| **Total Drift Items** | 1 |" in out
+    assert ("**Provenance map entries to fix:** `Nowhere`. This entry names no source file, so no file was read for "
+            "it and this audit cannot say whether the source still declares it. The fault is the map's: it is not "
+            "reported as removed and is excluded from Total Drift Items. Set each entry's `source_file` and "
+            "`source_line` to the line that declares it.") in _section(out, "### Summary")
+    two = render.render_structural(_diff(tmp_path, entries + [_entry("Other", "", None)], []))
+    assert "`Nowhere`, `Other`. These entries name no source file" in two and "they are not reported" in two
+    assert "entries to fix" not in render.render_structural(_diff(tmp_path, entries[:2], []))
+
+
 def test_a_removed_file_reads_as_one_row(tmp_path):
     entries = [_entry(f"r{i:02}", "pkg/legacy.py", i + 1) for i in range(12)] + [_entry("keep", "pkg/core.py", 1)]
     diff = _diff(tmp_path, entries, [_export("keep", "pkg/core.py", 1)])

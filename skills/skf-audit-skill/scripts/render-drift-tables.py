@@ -42,6 +42,10 @@ structural DIFF [--file-drift FILE]
                                 diff left out of Added Exports, which are
                                 not drift; the first ten of not_public[]
                                 as `name` (`file`), then `and N more`)
+    **Provenance map entries to fix:** (only when no_source_file[] is
+                                non-empty: every entry that names no
+                                source file, by name, which is the map's
+                                fault and no drift)
     ### By Library              a stack diff (--group-by source_library):
                                 each groups[] entry's counts
     ### Script/Asset Drift (added N, removed N, changed N)
@@ -652,6 +656,15 @@ def render_structural(diff, file_drift=None, file_drift_skipped=None) -> str:
                   f"map does not hold {'is' if one else 'are'} off this public-api skill's public surface "
                   f"(`not_public[]` in the saved diff), so {'it is' if one else 'they are'} not reported as added "
                   f"and {'is' if one else 'are'} excluded from Total Drift Items{listed}.")
+    unlocated = _records(diff, "no_source_file")
+    if unlocated:
+        one = len(unlocated) == 1
+        block += (f"\n\n**Provenance map entries to fix:** {', '.join(export_cell(r) for r in unlocated)}. "
+                  f"{'This entry names' if one else 'These entries name'} no source file, so no file was read for "
+                  f"{'it' if one else 'them'} and this audit cannot say whether the source still declares "
+                  f"{'it' if one else 'them'}. The fault is the map's: {'it is' if one else 'they are'} not reported "
+                  f"as removed and {'is' if one else 'are'} excluded from Total Drift Items. Set each entry's "
+                  "`source_file` and `source_line` to the line that declares it.")
     parts.append(block)
 
     groups = _records(diff, "groups")

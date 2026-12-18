@@ -63,6 +63,13 @@ Matching:
   listed in ambiguous_names[] with the files on each side, for a reviewer
   to judge.
 
+  A baseline entry that names no file, in an inventory whose other entries
+  do, is the entry's fault, not the source's: no re-extraction reads a file
+  for it. When its name occurs once on each side it is paired by name as
+  above; otherwise it goes to no_source_file[], not removed[], and counts
+  in no drift. A baseline none of whose entries names a file is compared by
+  name, as before.
+
 Public surface:
   A current entry may carry `public`, true or false: the mark
   skf-extraction-snapshot.py build --scope-type public-api gives each
@@ -200,7 +207,8 @@ Output:
   JSON object:
     summary:            { added, removed, changed, moved, unchanged,
                           label_changes, ambiguous_names,
-                          signature_unverified, not_public }
+                          signature_unverified, not_public,
+                          no_source_file }
     added:              list of entries present in current but not baseline
     removed:            list of entries present in baseline but not current
     changed:            list of { name, field, baseline_value, current_value,
@@ -228,6 +236,9 @@ Output:
                         not ambiguous (see Public surface): exports off a
                         public-api skill's public surface, left out of
                         added[]. Not drift, never in the exit code
+    no_source_file:     list of baseline entries that name no file and pair
+                        with no current entry (see Matching): the map entry
+                        is at fault. Not drift, never in the exit code
     unchanged_count:    number of entries that matched with no field change
                         (a label change or an unverified signature alone
                         leaves an entry unchanged)
@@ -239,7 +250,8 @@ Output:
                         step 6's Provenance section so a reviewer can tell
                         which differences the diff collapsed.
 
-  added[], removed[] and not_public[] hold normalized records: name, type,
+  added[], removed[], not_public[] and no_source_file[] hold normalized
+  records: name, type,
   signature, params, return_type, file, line, confidence and
   extraction_method, and `public` when the entry carries a true or false
   mark (see Public surface).
@@ -273,8 +285,9 @@ Exit codes:
      an output that cannot be written, or a usage error ({status: "error",
      error} on stdout, or argparse's usage on stderr)
   Label differences (label_changes), unverified signatures
-  (signature_unverified) and exports off the public surface (not_public) do
-  not count toward the exit code.
+  (signature_unverified), exports off the public surface (not_public)
+  and entries that name no file (no_source_file) do not count toward the
+  exit code.
 """
 
 from __future__ import annotations
@@ -918,7 +931,7 @@ def _unverified_signature(base_rec: dict, curr_rec: dict) -> dict | None:
 
 
 LISTS = ["added", "removed", "changed", "moved", "ambiguous_names", "label_changes", "signature_unverified",
-         "not_public"]
+         "not_public", "no_source_file"]
 
 
 def _key_order(key: tuple) -> tuple:
@@ -934,6 +947,7 @@ def _diff_records(
     current: dict[tuple, dict],
     unchanged_names: collections.Counter | None = None,
     transform_counts: collections.Counter | None = None,
+    files_recorded: bool = False,
 ) -> dict:
     """Diff two (name, file)-keyed record sets: the LISTS, plus the counts
     unchanged_count and changed_exports (exports with a changed field).
@@ -942,6 +956,8 @@ def _diff_records(
     unchanged (--files): each counts on both sides when a move needs a name
     unique on both sides. transform_counts gains one export-type for each
     matched export whose types name one kind (_export_type_collapses).
+    files_recorded says the baseline records its exports' files, so a
+    leftover baseline entry that names none goes to no_source_file[].
     """
     if transform_counts is None:
         transform_counts = collections.Counter()
@@ -963,6 +979,17 @@ def _diff_records(
         added_by_name[key[0]].append(key)
 
     pairs: list[tuple[tuple, tuple]] = [(key, key) for key in baseline if key in current]
+    no_source_file: list[dict] = []
+    if files_recorded:
+        for key in [k for k in removed_keys if k[1] is None]:
+            name = key[0]
+            if name in added_by_name and base_names[name] == 1 and curr_names[name] == 1:
+                continue  # paired by its name below
+            no_source_file.append(baseline[key])
+            removed_keys.remove(key)
+            removed_by_name[name].remove(key)
+            if not removed_by_name[name]:
+                del removed_by_name[name]
     ambiguous_names: list[dict] = []
     for name in sorted(set(removed_by_name) & set(added_by_name)):
         if base_names[name] == 1 and curr_names[name] == 1:
@@ -1070,6 +1097,7 @@ def _diff_records(
         "label_changes": label_changes,
         "signature_unverified": signature_unverified,
         "not_public": not_public,
+        "no_source_file": no_source_file,
         "unchanged_count": unchanged_count,
         "changed_exports": changed_exports,
     }
@@ -1086,6 +1114,7 @@ def _summary(part: dict) -> dict:
         "ambiguous_names": len(part["ambiguous_names"]),
         "signature_unverified": len(part["signature_unverified"]),
         "not_public": len(part["not_public"]),
+        "no_source_file": len(part["no_source_file"]),
     }
 
 
@@ -1115,7 +1144,8 @@ def diff_inventories(
 
     Returns a dict with keys: summary, added, removed, changed, moved,
     ambiguous_names, label_changes, signature_unverified, not_public,
-    unchanged_count, applied_transforms; with group_by, group_by and
+    no_source_file, unchanged_count, applied_transforms;
+    with group_by, group_by and
     groups; and with files, file_scope (see the module docstring). files
     limits the diff to the exports of those files, and every other export
     is taken as unchanged. signature_format is the baseline map's (the
@@ -1140,6 +1170,8 @@ def diff_inventories(
     transform_counts: collections.Counter = collections.Counter()
     scope = None if files is None else {key for key in map(_file_key, files) if key}
     legacy = legacy_signatures(signature_format)
+    files_recorded = any(isinstance(entry, dict) and _file_key(_first(entry, "file", "source_file"))
+                         for entry in baseline_entries)
 
     base_groups: dict[str | None, list] = collections.defaultdict(list)
     curr_groups: dict[str | None, list] = collections.defaultdict(list)
@@ -1176,6 +1208,7 @@ def diff_inventories(
             _normalize_entries(curr_part, reexport_map, transform_counts, legacy),
             unchanged_names,
             transform_counts,
+            files_recorded,
         )
         if group_by:
             for name in LISTS:
