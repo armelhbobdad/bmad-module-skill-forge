@@ -1398,6 +1398,16 @@ def test_the_extraction_surface_is_the_public_names_less_outside_scope(tmp_path)
     helper = next(e for e in out["exports"] if e["name"] == "helper")
     assert (helper["file"], helper["line"]) == ("src/helper.ts", 1)
     assert out["extraction"]["fallback"] == {"needed": False, "reason": None}
+    assert "commonjs" not in out["extraction"]
+
+
+@pytest.mark.parametrize("read, warnings, said", [(True, ["left"], ["left"]), (True, [], []), (False, ["left"], None)])
+def test_a_surface_says_that_its_names_come_from_commonjs(tmp_path, read, warnings, said):
+    """gap-ledger.py blames no documented name on such a surface, and the report says so, warnings or none."""
+    data = json.loads(json.dumps(EXTRACTION))
+    data["entry_points"]["commonjs"], data["warnings"] = read, warnings
+    out = _surface(tmp_path, "--extraction", _write(tmp_path / "extract-full.json", data))
+    assert out["extraction"].get("commonjs") == said
 
 
 def test_the_surface_with_output_prints_only_its_summary(tmp_path):

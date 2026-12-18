@@ -571,7 +571,10 @@ holds, so the per-file scan has to run instead. A run keeps its exports
 whatever its status; `extraction.readByEye` lists the files to read by eye,
 at any status: each file the runner could not parse or decode (a
 `syntax-errors` or `not-utf8` file issue) and, on an `incomplete` run, each
-file a failed call names. `extraction.unread` lists the files nobody can
+file a failed call names. `extraction.commonjs`, there only when the runner
+read the names from CommonJS modules (its `--commonjs`), lists its warnings:
+that reading runs no code, so it may lack a name.
+`extraction.unread` lists the files nobody can
 read (a `missing` or `unreadable` file issue); a `no-recipes` file, such as
 a stylesheet, holds nothing to read and is in neither list.
 
@@ -1787,8 +1790,9 @@ UNREADABLE_ISSUES = frozenset({"missing", "unreadable"})
 
 def _extraction_summary(data: dict, language: str | None) -> dict:
     """The surface's `extraction` object: the runner's status and counts,
-    the files to read by eye, the files no one can read and the fallback
-    verdict."""
+    the files to read by eye, the files no one can read, the fallback
+    verdict and, when the runner read the names from CommonJS modules, its
+    warnings (`commonjs`): such a reading may lack a name."""
     counts = data.get("counts") if isinstance(data.get("counts"), dict) else {}
     arms = data.get("arms") if isinstance(data.get("arms"), dict) else {}
     entry_points = data.get("entry_points") if isinstance(data.get("entry_points"), dict) else {}
@@ -1828,6 +1832,8 @@ def _extraction_summary(data: dict, language: str | None) -> dict:
         "readByEye": read_by_eye,
         "unread": unread,
         "fallback": {"needed": reason is not None, "reason": reason},
+        **({"commonjs": [w for w in data.get("warnings") or [] if isinstance(w, str)]}
+           if entry_points.get("commonjs") is True else {}),
     }
 
 

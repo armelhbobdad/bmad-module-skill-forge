@@ -40,10 +40,10 @@ uv run {commandSurfaceScript} select --commands "{run_dir}/commands.json" --surf
 
 The run is about to stop with no export, and its source holds JavaScript or TypeScript that the recipe runner read for ES module exports alone. Read the names its CommonJS modules export (`module.exports`, `exports.name`, `export =`) before it does:
 
-1. Run §2's recipe runner command again with `--commonjs` added, over the same `extract-full.json`, and go through §2 from there, its **Compare the signatures** included, saving each file again under its name. When `extraction.fallback.needed` is true, run no Fallback Per-File Scan: the first pass read those files and found no name.
+1. Run §2's recipe runner command again with `--commonjs` added, over the same `extract-full.json`, and go through §2 from there, its **Compare the signatures** included, saving each file again under its name. When `extraction.fallback.needed` is true, run no Fallback Per-File Scan: the first pass read those files and found no name. The `--results` of this pass are its `signatures-<n>.txt`, never a `per-file-<n>.txt` the first pass left. When this call prints no JSON, whatever its exit code, stop as §2b does with no name, its message ending with what the call wrote on stderr.
 2. Take §2b again from its top. `readCommonjs` is now absent, so a run comes here once. Names found give it its denominator; with none, it stops as §2b says, and its message ends with each `surface-choice.json` `commonjsWarnings` entry.
 
-When the run goes on, list each `commonjsWarnings` entry in the Coverage Analysis section: it names a statement whose names the runner did not read, so the denominator may lack them.
+The runner ran none of the code, so these names may lack one that is set at run time or by another module. When the run goes on, the scripts say so from `surface.json` `extraction.commonjs`: §5's render adds it to the Coverage Analysis section, with the runner's warnings, and §5b records each documented name they lack as an Info `Not checked by script` gap, never as fabricated or stale. Add no gap of your own for such a name.
 
 ## Command Branch
 

@@ -1217,6 +1217,33 @@ def test_render_lists_the_coverage_warnings():
     assert "Coverage Warnings" not in over_all
 
 
+@pytest.mark.parametrize("warnings, stale, lines", [
+    ([], ["gone"], [
+        "- **Stale Documentation:** N/A: the CommonJS names may be incomplete, so 1 documented name they lack was not "
+        "checked by script",
+        "- **CommonJS Names:** read from the source without running it, so a name set at run time or by another module "
+        "may be missing from the exports counted here"]),
+    (["index.js line 2: a", "lib.js line 9: b"], ["gone", "old"], [
+        "- **Stale Documentation:** N/A: the CommonJS names may be incomplete, so 2 documented names they lack were not "
+        "checked by script",
+        "- **CommonJS Names:** read from the source without running it, so a name set at run time or by another module "
+        "may be missing from the exports counted here. The runner did not read:",
+        "  - index.js line 2: a", "  - lib.js line 9: b"]),
+    ([], [], [
+        "- **Stale Documentation:** N/A: the CommonJS names may be incomplete",
+        "- **CommonJS Names:** read from the source without running it, so a name set at run time or by another module "
+        "may be missing from the exports counted here"]),
+], ids=["silent", "warned", "every-name-read"])
+def test_render_always_says_that_names_were_read_from_commonjs(warnings, stale, lines):
+    coverage = {"branch": "enumerated", "denominator": 1, "documented": 1, "missingCount": 0, "exportCoverage": 100.0,
+                "documentedNames": ["run"], "missing": [], "stale": stale, "staleCount": len(stale),
+                "staleApplicable": True}
+    text = mod.render(coverage, {**SURFACE, "extraction": {"commonjs": warnings}}).splitlines()
+    at = text.index(lines[0])
+    assert text[at:at + len(lines)] == lines
+    assert "CommonJS" not in mod.render(coverage, SURFACE)
+
+
 def test_render_lists_the_borderline_calls(tmp_path):
     """#1021: the inventory's `undecided` readings reach coverage.json on every branch, each command coverage-check
     runs reading the inventory, and render lists them, then the judges' from signatures.json, under Borderline Calls

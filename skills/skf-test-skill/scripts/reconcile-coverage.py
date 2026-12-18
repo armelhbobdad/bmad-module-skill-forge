@@ -246,7 +246,10 @@ header lines, from the run files:
                        Critical mismatches (with the Low and Info ones,
                        counted as matching, beside it when there are any)
                        and warnings, the numerator surplus when the ratio
-                       was capped, and the names the --surface leaves out
+                       was capped, for names read from CommonJS modules
+                       (`extraction.commonjs`) that this reading may lack
+                       one, with the runner's warnings, in place of the
+                       stale count, and the names the --surface leaves out
                        or puts back: `excluded.outsideScope` (scoped out
                        by the brief), `excluded.nestedEntries` (a nested
                        Python entry point's names) and
@@ -1190,7 +1193,19 @@ def render(coverage, surface=None, signatures=None, inputs=None):
                      + (f", plus {lenient} graded Low or Info and counted as matching" if lenient else ""))
     else:
         lines.append("- **Signature Mismatches:** N/A")
-    if coverage.get("staleApplicable"):
+    extraction = surface.get("extraction") if surface is not None else None
+    commonjs = extraction.get("commonjs") if isinstance(extraction, dict) else None
+    if isinstance(commonjs, list):
+        # the runner ran none of the code, so a documented name the reading lacks may well be an export
+        unchecked = coverage.get("staleCount") if coverage.get("staleApplicable") else 0
+        lines.append("- **Stale Documentation:** N/A: the CommonJS names may be incomplete"
+                     + (f", so {unchecked} documented {'name' if unchecked == 1 else 'names'} they lack "
+                        f"{'was' if unchecked == 1 else 'were'} not checked by script" if unchecked else ""))
+        lines.append("- **CommonJS Names:** read from the source without running it, so a name set at run time or by "
+                     "another module may be missing from the exports counted here"
+                     + (". The runner did not read:" if commonjs else ""))
+        lines += [f"  - {w}" for w in commonjs if isinstance(w, str)]
+    elif coverage.get("staleApplicable"):
         lines.append(f"- **Stale Documentation:** {coverage.get('staleCount')}, documented extras included")
     else:
         lines.append(f"- **Stale Documentation:** N/A: {NO_NAMES.get(branch, 'the denominator names no stale export')}")
