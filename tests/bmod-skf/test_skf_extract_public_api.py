@@ -3825,7 +3825,9 @@ def _public(out: dict) -> dict[str, tuple[str, int, str]]:
 
 
 def _others(out: dict) -> list[tuple[str, str, str, int]]:
-    return [(o["name"], o["local"], o["file"], o["line"]) for o in out["entry_point_diff"]["other_definitions"]]
+    """The other definitions, less the name of _cjs_package's `demo`: its own test reads a package's name."""
+    return [(o["name"], o["local"], o["file"], o["line"]) for o in out["entry_point_diff"]["other_definitions"]
+            if o["local"] != "demo"]
 
 
 def _recorded(out: dict) -> list[tuple[str, int, str, str, str]]:
@@ -4282,7 +4284,7 @@ class TestCommonJs:
         assert sorted(_recorded(out)) == expected
         assert _public(out) == {name: ("index.js", line, "declaration") for name, line, *_ in expected}
         diff = out["entry_point_diff"]
-        assert (diff["extraction_gaps"], diff["internal"], diff["other_definitions"], out["warnings"]) == ([], [], [], [])
+        assert (diff["extraction_gaps"], diff["internal"], _others(out), out["warnings"]) == ([], [], [], [])
         assert out["entry_points"]["commonjs"] is True
         assert out["counts"]["exports_public_api"] == len(expected)
         low = sum(confidence == "T1-low" for _, _, _, confidence, _ in expected)
@@ -4715,6 +4717,68 @@ class TestCommonJs:
         assert (second["verdict"], second["exportDenominator"], "readCommonjs" in second) == (choice, len(names), False)
         assert json.loads(Path(files["surface"]).read_text(encoding="utf-8"))["sets"]["all"] == names
         assert len(second["commonjsWarnings"]) == warned
+        capsys.readouterr()
+
+    @pytest.mark.parametrize("name, source, one, others", [
+        ("split2", "module.exports = function split(a) {};\n", "split", ["split2"]),
+        ("@npmcli/write-file.atomic", "module.exports = writeFile;\nclass writeFile {}\n", "writeFile", ["writeFileAtomic"]),
+        ("slash", "module.exports = slash;\nfunction slash(a) {}\n", "slash", []),
+        ("7zip-bin", "module.exports = run;\nfunction run(a) {}\n", "run", []),
+        (["no-name"], "module.exports = run;\nfunction run(a) {}\n", "run", []),
+        ("the-tool", "module.exports = run;\nfunction run(a) {}\nrun.default = run;\nrun.b = 1;\n", "run",
+         ["default", "theTool"]),
+        ("the-tool", "exports.run = run;\nfunction run(a) {}\n", None, []),
+        ("the-tool", "const run = { a: 1 };\nmodule.exports = run;\n", None, []),
+        ("the-tool", "module.exports = (a) => a;\n", None, []),
+    ], ids=["function", "a-scope-and-a-class", "its-own-name", "no-identifier", "no-string", "with-members", "a-named-export",
+            "an-object", "anonymous"])
+    def test_the_one_value_a_package_exports_goes_by_its_name_too(self, tmp_path, capsys, name, source, one, others):
+        """halt-2: whoever requires split2 names what `module.exports = function split` gives, most often `split2`."""
+        _, out = _cjs_full(capsys, _cjs_package(tmp_path, source, name=name))
+        assert [e.get("one_export") for e in out["entry_points"]["files"]] == [one]
+        assert [(o[0], o[1]) for o in _others(out)] == [(one, other) for other in others]
+        assert out["counts"]["effective_denominator"] == len(_public(out))
+
+    def test_the_package_s_name_is_no_name_of_a_subpath(self, tmp_path, capsys):
+        """`require('the-tool/lib')` loads another module."""
+        _, out = _cjs_full(capsys, _cjs_package(
+            tmp_path, {"index.js": "exports.a = 1;\n", "lib.js": "module.exports = run;\nfunction run(a) {}\n"},
+            name="the-tool", exports={".": "./index.js", "./lib": "./lib.js"}))
+        assert {e["subpath"]: e.get("one_export") for e in out["entry_points"]["files"]} == {".": None, "./lib": "run"}
+        assert _others(out) == []
+
+    @pytest.mark.parametrize("documented, stops", [("theTool", False), ("run", False), ("wrapped", True)])
+    def test_the_one_value_under_another_name_never_fails_a_skill(self, tmp_path, capsys, documented, stops):
+        """halt-2: the package's name counts as the source's. A name nobody can match stops the run as 14.1 did, and
+        the run does not go back to read CommonJS again."""
+        tests = SCRIPT.parents[2] / "skf-test-skill" / "scripts"
+        root = _cjs_package(tmp_path / "src", "module.exports = function run(a) {};\n", name="@acme/the-tool")
+        names = ("metadata", "inventory", "extraction", "surface", "commands", "choice", "coverage")
+        files = {name: str(tmp_path / f"{name}.json") for name in names}
+        _tree(tmp_path, {"metadata.json": json.dumps({"name": "demo", "exports": [documented]}),
+                         "inventory.json": json.dumps({"exports": [{"name": documented, "kind": "function"}]})})
+
+        def run(script: str, *args: str) -> None:
+            done = subprocess.run([sys.executable, str(tests / script), *args], capture_output=True, text=True)
+            assert done.returncode == 0, done.stderr + done.stdout
+
+        def choice(*flag: str) -> dict:
+            assert mod.main(["--mode", "full", "--source-root", str(root), "-o", files["extraction"], *flag]) == 0
+            run("load-coverage-inputs.py", "surface", "--extraction", files["extraction"], "--metadata",
+                files["metadata"], "--output", files["surface"])
+            run("read-command-surface.py", "read", "--source-root", str(root), "--output", files["commands"])
+            run("read-command-surface.py", "select", "--commands", files["commands"], "--surface", files["surface"],
+                "--extraction", files["extraction"], "--inventory", files["inventory"], "--output", files["choice"])
+            return json.loads(Path(files["choice"]).read_text(encoding="utf-8"))
+        assert choice()["readCommonjs"] is True
+        second = choice("--commonjs")
+        assert (second["verdict"], "readCommonjs" in second, second["exportDenominator"]) == ("export", False, int(not stops))
+        assert [("`run`, `theTool`" in w) for w in second["commonjsWarnings"]] == ([True] if stops else [])
+        if not stops:
+            run("reconcile-coverage.py", "--denominator-source", "barrel", "--inventory", files["inventory"], "--surface",
+                files["surface"], "--output", files["coverage"])
+            coverage = json.loads(Path(files["coverage"]).read_text(encoding="utf-8"))
+            assert (coverage["documentedNames"], coverage["stale"], coverage["exportCoverage"]) == (["run"], [], 100.0)
         capsys.readouterr()
 
     def test_a_run_without_the_flag_never_reads_commonjs(self, tmp_path, capsys, monkeypatch):

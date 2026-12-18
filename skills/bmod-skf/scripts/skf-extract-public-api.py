@@ -624,8 +624,12 @@ names the package) gives a function or a class, the value members of a
 namespace and those of an object type, never a variable's own name, nor
 the `_exports` tsc writes. A `.d.ts` entry point's names come before its
 .js file's. The one function or class a module exports is one public
-name: its second name (`module.exports.default = f`, or its name in the
-.js file beside a `.d.ts`) is an `other_definitions` row. A name a
+name, which its entry point carries as `one_export`: its second name
+(`module.exports.default = f`, or its name in the .js file beside a
+`.d.ts`) is an `other_definitions` row, and so is the package's own name
+in camel case, without its scope, for the module the package's name loads
+(split2's `module.exports = function split() {}` is `split2` to its
+user). A name a
 `require` passes on has one record, at its declaration; the module that
 renames it (`exports.loose = require('./eq').eq`), or passes on a name
 with no declaration to record, has the `re-export` record of it. A
@@ -746,7 +750,9 @@ Output JSON (stdout, or -o):
                      "files": [{"language", "file", "package", "subpath",
                                 "resolution": "file" | "source-guess"
                                   | "conventional" | "package",
-                                "in_scope": bool}, ...],
+                                "in_scope": bool,
+                                # only with --commonjs, when the module exports one function or class: its name
+                                "one_export": "<name>"}, ...],
                      "exports_maps": [{"package", "subpaths": [...],
                                        "non_root_subpaths": N,
                                        "wildcard_subpaths": N}, ...],
@@ -4901,7 +4907,9 @@ def _cjs_surface(root: Path, entries: list[dict], tree: set[str], surface: _Surf
     none. The one function or class a module exports is one public name
     however many it goes by (`module.exports = f; module.exports.default =
     f`, or another name in the `.d.ts` of the same subpath): the first, the
-    others being `others` rows of it. Each entry point gives its names, a
+    others being `others` rows of it, the package's own name in camel case
+    among them, since whoever requires the module names its value. Its entry
+    points carry that public name as `one_export`. Each entry point gives its names, a
     warning for what the reader left, or both."""
     modules: dict[str, _CjsModule | None] = {}
     merged: dict[str, dict[str, tuple[_CjsPlace, str | None]]] = {}
@@ -5007,6 +5015,15 @@ def _cjs_surface(root: Path, entries: list[dict], tree: set[str], surface: _Surf
                    "holds brackets full mode cannot pair" if not read.paired else "holds no export full mode reads")
             warnings.append(f"{file} {why}: read the names it exports, if any, by eye")
     warnings[:] = dict.fromkeys(warnings)
+    for entry in entries:
+        name = given.get((entry["package"], entry["subpath"]))
+        if name in surface.names:
+            entry["one_export"] = name
+            own = re.sub(r"[-.]+(\w)", lambda m: m.group(1).upper(),
+                         str(_manifest(root, entry["package"]).get("name")).split("/")[-1])
+            if entry["subpath"] == "." and re.fullmatch(_CJS_NAME, own):
+                held = surface.names[name]
+                surface.add(name, held["entry"], "declaration", held["file"], held["line"], None, own)  # no row for name
 
     declared = [p for p in places.values() if p.value.at is not None]
     files = {p.module.file: p.module for p in declared}

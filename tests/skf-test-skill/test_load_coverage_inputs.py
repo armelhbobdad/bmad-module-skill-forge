@@ -1414,6 +1414,21 @@ def test_a_surface_says_that_its_names_come_from_commonjs(tmp_path, read, warnin
     assert out["extraction"].get("commonjs") == said
 
 
+def test_a_surface_gives_the_other_names_of_the_one_value_a_module_exports(tmp_path):
+    """Those of its rows, less a name another export has; nothing for another export, nor without a CommonJS reading."""
+    data = json.loads(json.dumps(EXTRACTION))
+    diff = data["entry_point_diff"]
+    row = {"entry": "src/index.ts", "file": "src/index.ts", "via": "declaration", "from": None, "line": 1}
+    diff["public"] += [{**row, "name": "run", "local": "start"}, {**row, "name": "other", "local": "inner"}]
+    diff["other_definitions"] = [{**row, "name": "run", "local": local} for local in ("theTool", "default", "other", None)]
+    data["entry_points"]["files"][0]["one_export"] = "run"
+    data["entry_points"]["files"].append({**data["entry_points"]["files"][0], "one_export": "scopedOut"})
+    for read, names in ((True, {"run": ["default", "start", "theTool"]}), (False, None)):
+        data["entry_points"]["commonjs"] = read
+        out = _surface(tmp_path, "--extraction", _write(tmp_path / "extract-full.json", data))
+        assert out["extraction"].get("otherNames") == names
+
+
 def test_the_surface_with_output_prints_only_its_summary(tmp_path):
     """#1040: with --output the surface goes to the file alone, which the later commands and the step read by path,
     and stdout gives what the step decides on: the record count, the denominator, the extraction's by-eye, unread

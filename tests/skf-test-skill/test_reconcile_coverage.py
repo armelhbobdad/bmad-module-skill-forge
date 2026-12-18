@@ -1244,6 +1244,32 @@ def test_render_always_says_that_names_were_read_from_commonjs(warnings, stale, 
     assert "CommonJS" not in mod.render(coverage, SURFACE)
 
 
+def test_another_name_of_the_one_commonjs_value_counts_once(tmp_path):
+    """split2's `module.exports = function split` is `split2` to its user: either name, or both, is one export."""
+    surface = {"exports": [{"name": "split", "kind": "function", "file": "index.js", "line": 1}],
+               "sets": {"all": ["split"], "root": ["split"], "none": ["b"]},
+               "extraction": {"commonjs": [], "otherNames": {"split": ["default", "split2"]}}}
+
+    def count(*names: str, named: str = "all", **entry) -> dict:
+        proc = _run_cli(["--denominator-source", "barrel", "--surface", _write(tmp_path / "surface.json", surface),
+                         "--surface-set", named, "--inventory", _write(tmp_path / "inventory.json", {
+                             "exports": [{"name": name, "kind": "function", **entry} for name in names]})])
+        assert proc.returncode == 0, proc.stdout + proc.stderr
+        return json.loads(proc.stdout)
+    keys = ("documentedNames", "missing", "stale", "countedAs")
+    assert [count("split2").get(k) for k in keys] == [["split"], [], [], {"split2": "split"}]
+    assert [count("split", "split2").get(k) for k in keys] == [["split"], [], [], {"split2": "split"}]
+    assert [count("split").get(k) for k in keys] == [["split"], [], [], None]
+    assert [count("splitter").get(k) for k in keys] == [[], ["split"], ["splitter"], None]
+    assert count("split2", kind="method")["documentedNames"] == []  # a member of something else
+    # a set that does not count the value names nothing counted
+    assert [count("split2", named="none").get(k) for k in keys] == [[], ["b"], [], None]
+    text = mod.render(count("split2"), surface).splitlines()
+    assert ("- **Counted Under Another Name:** `split2` as `split`, the source's name for the one value that module "
+            "exports; its signature was not compared") in text
+    assert "Another Name" not in mod.render(count("split"), surface)
+
+
 def test_render_lists_the_borderline_calls(tmp_path):
     """#1021: the inventory's `undecided` readings reach coverage.json on every branch, each command coverage-check
     runs reading the inventory, and render lists them, then the judges' from signatures.json, under Borderline Calls

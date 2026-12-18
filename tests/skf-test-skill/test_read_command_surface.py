@@ -875,6 +875,51 @@ def test_no_note_says_a_run_halts_that_goes_on_to_read_commonjs(tmp_path, framew
     assert "the run halts `indeterminate-surface`" in halts
 
 
+def _one_value(counted: list[str], branch: str = "barrel", others: dict | None = None) -> dict:
+    return {"denominator": {"branch": branch, "surfaceSet": "root"}, "sets": {"all": ["x", "y"], "root": counted},
+            "extraction": {"commonjs": [], "otherNames": {"run": ["theTool"]} if others is None else others}}
+
+
+@pytest.mark.parametrize("surface, documented, names", [
+    (_one_value(["run"]), ["wrapped"], ["run", "theTool"]),
+    (_one_value(["run"]), [], ["run", "theTool"]),
+    (_one_value(["run"]), [("run", "method")], ["run", "theTool"]),
+    (_one_value(["run"]), ["wrapped", "run"], []),
+    (_one_value(["run"]), ["theTool"], []),
+    # another name, or the name of another export: the source gives it, so a skill without it lacks it
+    (_one_value(["run", "b"]), ["wrapped"], []),
+    (_one_value(["b"]), ["wrapped"], []),
+    (_one_value([]), ["wrapped"], []),
+    (_one_value(["run"], others={}), ["wrapped"], []),
+    (_one_value(["run"], "scalar"), ["wrapped"], []),
+    ({**_one_value(["run"]), "extraction": None}, ["wrapped"], []),
+    (None, ["wrapped"], []),
+], ids=["another-name", "no-name", "a-method", "the-source-s", "the-package-s", "two-exports", "a-named-export", "no-export",
+        "no-one-value", "scalar", "no-extraction", "no-surface"])
+def test_the_one_commonjs_value_a_skill_names_otherwise_halts_the_run(surface, documented, names):
+    """halt-2: whoever requires the package names that value, so 0 of 1 would blame a correct skill."""
+    entries = [{"name": name, "kind": kind} for name, kind in (
+        item if isinstance(item, tuple) else (item, "function") for item in documented)]
+    assert mod.unnamed_export(surface, {"exports": entries}) == names
+    assert mod.unnamed_export(surface, None) == []  # a run that gives no inventory keeps its count
+
+
+def test_select_says_what_the_source_calls_the_value_the_skill_names_otherwise(tmp_path):
+    read = _extraction(entry_points={"commonjs": True}, warnings=["left"])
+    paths = {name: tmp_path / f"{name}.json" for name in ("commands", "surface", "extraction", "inventory", "output")}
+    for name, data in (("commands", {"commands": []}), ("surface", _one_value(["run"])), ("extraction", read),
+                       ("inventory", {"exports": [{"name": "wrapped", "kind": "function"}]})):
+        paths[name].write_text(json.dumps(data), encoding="utf-8")
+    proc = _run("select", *[word for name, path in paths.items() for word in (f"--{name}", str(path))])
+    assert proc.returncode == 0, proc.stderr
+    choice = json.loads(paths["output"].read_text(encoding="utf-8"))
+    assert (choice["exportDenominator"], "readCommonjs" in choice) == (0, False)
+    assert choice["commonjsWarnings"] == ["left", (
+        "the only export the run counts is the one function or class a module exports: the source calls it `run`, and "
+        "whoever requires the module picks its name. The skill documents none of `run`, `theTool`, so the run cannot "
+        "tell whether it covers it")]
+
+
 def test_select_reads_the_extraction_of_a_run_that_is_no_stack(tmp_path):
     paths = {name: tmp_path / f"{name}.json" for name in ("commands", "surface", "extraction", "output")}
     for name, data in (("commands", {"commands": []}), ("surface", EMPTY_BARREL), ("extraction", _extraction())):
@@ -955,6 +1000,7 @@ def test_coverage_check_runs_the_reader_and_the_choice_with_flags_they_take():
         mod._build_parser().parse_args(argv)
     # without it no run would read CommonJS before it halts
     assert mod._build_parser().parse_args(commands[1]).extraction.endswith("run_dir/extract-full.json")
+    assert mod._build_parser().parse_args(commands[1]).inventory.endswith("run_dir/inventory.json")
     [branch] = _commands(text, "uv run {reconcileScript} --denominator-source command ")
     reconcile._build_parser().parse_args(["--denominator-source", "command", *branch])
     # the HALT the command surface replaces names the choice

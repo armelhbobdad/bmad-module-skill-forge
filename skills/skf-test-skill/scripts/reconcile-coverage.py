@@ -110,6 +110,7 @@ each sets the input field it names and wins over the same field in the JSON:
                         allSet, the whole surface both branches find a
                         stale name against (its `all` set and every name on
                         its `exports` records, a nested entry's included);
+                        otherNames, its `extraction.otherNames`;
                         and what the scalar branch reads: surfaceSet (that
                         name), sourceRead (its
                         `guards.deflation.applicable`) and setCounted (its
@@ -137,6 +138,7 @@ Input schema (one object):
     "perFileResults": [ {"exports_found": ["a", ...]} ],   # barrel: union'd if no barrelSet
     "surfaceSet": "tier_a_include",                        # scalar: barrelSet's name (null or "" is "all")
     "allSet": ["a", "b", "c", ...],                        # barrel, scalar: the whole public surface (stale)
+    "otherNames": {"a": ["a2", ...]},                      # barrel: the other names of a CommonJS module's one value
     "sourceRead": <bool>,                                  # scalar: the surface was read from the source
     "setCounted": <bool>,                                  # scalar: count barrelSet (a trusted scope set)
     "denominatorValue": <int>,                             # scalar/stack: resolved denominator
@@ -155,6 +157,7 @@ Output (stdout, one object):
     "denominator": <int>,
     "documented": <int>,
     "documentedNames": [names],  # enumerated, scalar counting its set: the documented names the numerator counts
+    "countedAs": {name: name},   # enumerated, when not empty: a documented name -> the CommonJS name it counts as
     "missing": [names],          # enumerated, scalar counting its set: source names not documented; others: []
     "missingCount": <int>,       # always present; never negative
     "stale": [names],            # enumerated, scalar on a source-read surface: documented names not in source
@@ -249,7 +252,9 @@ header lines, from the run files:
                        was capped, for names read from CommonJS modules
                        (`extraction.commonjs`) that this reading may lack
                        one, with the runner's warnings, in place of the
-                       stale count, and the names the --surface leaves out
+                       stale count, and each documented name that
+                       counts under the source's (`countedAs`), and the
+                       names the --surface leaves out
                        or puts back: `excluded.outsideScope` (scoped out
                        by the brief), `excluded.nestedEntries` (a nested
                        Python entry point's names) and
@@ -363,6 +368,19 @@ def interface_names(exports):
 def build_stale_candidates(exports):
     """The documented names the export reconciliation can find stale: build_documented_set less interface_names."""
     return build_documented_set(exports) - interface_names(exports)
+
+
+def _counted_exports(inp):
+    """The inventory's entries, one under another name of the only value a CommonJS module exports (`otherNames`,
+    {name: [other names]}) given the name the surface counts; and {other name: that name} of each one changed.
+
+    >>> _counted_exports({"exports": [{"name": "split2"}, {"name": "x"}], "otherNames": {"split": ["split2"]}})
+    ([{'name': 'split'}, {'name': 'x'}], {'split2': 'split'})
+    """
+    counted = {other: name for name, others in (inp.get("otherNames") or {}).items() for other in others}
+    changed = {name: counted[name] for name in sorted(build_documented_set(inp.get("exports"))) if name in counted}
+    return [{**entry, "name": changed[entry["name"]]} if isinstance(entry, dict) and isinstance(entry.get("name"), str)
+            and entry["name"] in changed else entry for entry in inp.get("exports") or []], changed
 
 
 def build_barrel_set(inp):
@@ -712,8 +730,10 @@ def _reconcile(inp, doc_text=None):
         return _command_surface(inp, doc_text)
 
     if source == "barrel":
-        documented_set = build_documented_set(inp.get("exports"))
+        exports, changed = _counted_exports(inp)
+        documented_set = build_documented_set(exports)
         barrel_set = build_barrel_set(inp)
+        counted_as = {other: name for other, name in changed.items() if name in barrel_set}
         if not barrel_set:
             return make_error(
                 "barrel branch: barrel_set is empty (denominator 0). "
@@ -723,7 +743,7 @@ def _reconcile(inp, doc_text=None):
         missing = sorted(barrel_set - documented_set)
         # A documented name the counted set leaves out but the whole surface holds is neither counted nor stale,
         # and neither is a documented command or tool, which declares no export (build_stale_candidates).
-        stale = sorted(build_stale_candidates(inp.get("exports")) - _whole(inp, barrel_set))
+        stale = sorted(build_stale_candidates(exports) - _whole(inp, barrel_set))
         denominator = len(barrel_set)
         documented = len(documented_names)
         return {
@@ -738,6 +758,7 @@ def _reconcile(inp, doc_text=None):
             "staleCount": len(stale),
             "staleApplicable": True,
             "exportCoverage": round2(documented / denominator * 100),
+            **({"countedAs": counted_as} if counted_as else {}),
         }
 
     # scalar / stack: looked-up numerator against SKILL.md ∪ references
@@ -1205,6 +1226,9 @@ def render(coverage, surface=None, signatures=None, inputs=None):
                      "another module may be missing from the exports counted here"
                      + (". The runner did not read:" if commonjs else ""))
         lines += [f"  - {w}" for w in commonjs if isinstance(w, str)]
+        lines += [f"- **Counted Under Another Name:** `{other}` as `{name}`, the source's name for the one value that "
+                  "module exports; its signature was not compared"
+                  for other, name in (coverage.get("countedAs") or {}).items()]
     elif coverage.get("staleApplicable"):
         lines.append(f"- **Stale Documentation:** {coverage.get('staleCount')}, documented extras included")
     else:
@@ -1375,6 +1399,9 @@ def apply_file_inputs(inp, args):
             records = data.get("exports") if isinstance(data.get("exports"), list) else []
             on_records = [r.get("name") for r in records if isinstance(r, dict)]
             inp["allSet"] = sorted({n for n in sets["all"] + on_records if isinstance(n, str) and n})
+        extraction = data.get("extraction")
+        if isinstance(extraction, dict) and isinstance(extraction.get("otherNames"), dict):
+            inp["otherNames"] = extraction["otherNames"]
         guards = data.get("guards")
         deflation = guards.get("deflation") if isinstance(guards, dict) else None
         inp["sourceRead"] = isinstance(deflation, dict) and deflation.get("applicable") is True
