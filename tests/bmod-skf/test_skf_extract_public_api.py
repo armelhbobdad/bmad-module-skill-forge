@@ -666,17 +666,22 @@ class TestQuickPythonForms:
         assert names == [("X", "def"), ("Y", "def"), *extra]
         assert len(warnings) == 1 and warnings[0].startswith("pkg/__init__.py line 3: `__all__` takes names")
 
-    @pytest.mark.parametrize("value, warned", [("['Z']", False), ("['Z'] + _names()", True)],
-                             ids=["literal", "literal-and-call"])
-    def test_a_list_reassigned_to_a_value_with_a_literal_part_reads_that_part(self, value, warned):
+    @pytest.mark.parametrize("value, expected, warned", [
+        ("['Z']", ["Z"], False),
+        ("['Z'] + _names()", ["Z"], True),
+        ("[]", [], False),
+        ("[*_a.__all__]", [], True),
+    ], ids=["literal", "literal-and-call", "empty", "another-starred"])
+    def test_a_list_reassigned_to_a_value_with_a_literal_part_reads_that_part(self, value, expected, warned):
         """1392 review: quick mode keeps the earlier list only for a value with no literal part. A value with
         one reads as 14.0.2 read it, as its literal names, with the warning when it also holds a part quick mode
-        cannot read."""
-        src = (f"__all__ = ['X', 'Y']\n__all__ = {value}\n"
+        cannot read. A list literal with no literal name, `[]` or one that only spreads another list, is a
+        literal part too: the earlier names are gone, not kept."""
+        src = (f"from . import _a\n__all__ = ['X', 'Y']\n__all__ = {value}\n"
                "def X(): pass\ndef Y(): pass\ndef Z(): pass\ndef helper(): pass\n")
         names, warnings = _scan(mod.scan_exports_python, src, "pkg/__init__.py")
-        assert names == [("Z", "def")]
-        assert [w.split(":")[0] for w in warnings] == (["pkg/__init__.py line 2"] if warned else [])
+        assert names == [(name, "def") for name in expected]
+        assert [w.split(":")[0] for w in warnings] == (["pkg/__init__.py line 3"] if warned else [])
 
     def test_a_star_import_from_the_package_is_warned(self):
         src = "from .star import *\nfrom os.path import *\nfrom pkg.more import *\ndef run(): pass\n"
