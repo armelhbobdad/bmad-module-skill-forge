@@ -5,7 +5,7 @@
   "description": "Single-line JSON document skf-campaign emits when {headless_mode} is true, prefixed with the literal 'SKF_CAMPAIGN_RESULT_JSON: ': once at the end of a campaign (step 11, after its final state write and the on_complete hook), which the end-of-run health check displays as the run's last line, again as the last line of a headless resume that finds the campaign already complete, and once on stderr at every HARD HALT (status error). The shared emitter, skf-emit-result-envelope.py, builds every line from the payload the step stages (at the end, the context campaign-report.py writes; at a HARD HALT, the one campaign-state.py halt-payload prints), derives exit_code from halt_reason and checks the line against this schema, so the model never types it. This schema is the one definition of the envelope: the skill's references/campaign-contracts.md lists the exit codes and holds the halt command.",
   "$defs": {
     "skf-envelope": {
-      "description": "The shared emitter's settings for this workflow, read by skf-emit-result-envelope.py: the workflow, the line's prefix, the wrapper, the status a halt carries and the exit code of each halt_reason. Campaign writes no result file of its own (its state, report and decision log hold the record). Nothing in the schema references this entry, so it constrains no envelope.",
+      "description": "The shared emitter's settings for this workflow, read by skf-emit-result-envelope.py: the workflow, the line's prefix, the wrapper, the status a halt carries, the exit code of each halt_reason and the halt_reason the completed-with-failures finish carries. Campaign writes no result file of its own (its state, report and decision log hold the record). Nothing in the schema references this entry, so it constrains no envelope.",
       "const": {
         "workflow": "skf-campaign",
         "prefix": "SKF_CAMPAIGN_RESULT_JSON",
@@ -27,6 +27,9 @@
           "skills-failed": 14
         },
         "success_exit_code": 0,
+        "finish_halt_reasons": {
+          "completed-with-failures": "skills-failed"
+        },
         "result_file": null
       }
     }
@@ -49,8 +52,8 @@
   "properties": {
     "status": {
       "type": "string",
-      "enum": ["success", "error"],
-      "description": "'success' when the campaign completed and its report was written, failed skills included (skills_failed counts them). 'error' on any HARD HALT, and on the two finishes that keep the state intact: a campaign that completed but whose report could not be generated (halt_reason report-failure, exit_code 10, campaign_report_path null), and, only when the campaign was started or resumed with the opt-in --fail-on-skill-failure, a campaign that completed with at least one failed skill (halt_reason skills-failed, exit_code 14, the report written)."
+      "enum": ["success", "error", "completed-with-failures"],
+      "description": "'success' when the campaign completed and its report was written, failed skills included (skills_failed counts them), unless the campaign was started or resumed with the opt-in --fail-on-skill-failure. 'completed-with-failures', only with that flag, when the campaign completed, its report was written and at least one skill failed: halt_reason skills-failed, exit_code 14, and every other field as on success. 'error' on any HARD HALT, and on the one finish that keeps the state intact without its report: a campaign that completed but whose report could not be generated (halt_reason report-failure, exit_code 10, campaign_report_path null), which wins over completed-with-failures."
     },
     "exit_code": {
       "type": "integer",
@@ -75,7 +78,7 @@
         "dependency-blocked",
         "skills-failed"
       ],
-      "description": "Null on success. The Exit Codes meaning of the halt otherwise, so a pipeline branches on the failure class without parsing the message; report-failure and skills-failed are the finishes described under status, and skills-failed comes only with --fail-on-skill-failure."
+      "description": "Null on success. The Exit Codes meaning of the halt otherwise, so a pipeline branches on the failure class without parsing the message; report-failure and skills-failed are the finishes described under status, and skills-failed comes only with --fail-on-skill-failure, on the completed-with-failures line."
     },
     "phase": {
       "type": "string",

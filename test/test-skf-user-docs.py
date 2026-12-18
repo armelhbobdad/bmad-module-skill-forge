@@ -1525,7 +1525,7 @@ def test_campaign_doc_follows_the_state_helper_and_the_result_line():
     assert "timestamped" in log and all(f"`{kind}`" in log for kind in ("decision", "auto", "event"))
     assert "halts the resume with exit code 8 (`missing-brief`)" in doc
     assert ("a headless resume prints the line the campaign finished with again: its success line, or its "
-            "report-failure (exit code 10) or skills-failed (exit code 14) finish") in doc
+            "report-failure (exit code 10) or completed-with-failures (exit code 14) finish") in doc
     maintenance = _read(CAMPAIGN / "references" / "step-11-maintenance.md")
     assert "run it now, after the final state write" in maintenance
     assert "run `{onComplete}` without `--report-path`" in maintenance

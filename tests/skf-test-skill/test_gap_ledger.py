@@ -2725,11 +2725,30 @@ class TestCoverageAdapter:
                                          {"name": "skill help", "file": "src/cli/qmd.ts", "line": 5440},
                                          {"name": "watch", "file": "src/cli/main.ts", "line": None}]})
         assert brief(records) == [
-            ("Medium", "missing-export", "Missing command: skill help", "src/cli/qmd.ts:5440", "skill help"),
-            ("Medium", "missing-export", "Missing command: watch", "src/cli/main.ts", "watch"),
+            ("Medium", "missing-command", "Missing command: skill help", "src/cli/qmd.ts:5440", "skill help"),
+            ("Medium", "missing-command", "Missing command: watch", "src/cli/main.ts", "watch"),
         ]
         assert "read its declaration at `src/cli/qmd.ts:5440`" in records[0]["remediation"]
         assert mod.from_coverage({"branch": "command", "missingCommands": []}) == []
+
+    def test_a_missing_command_keeps_its_own_category_through_the_cli(self, ledger: Path, tmp_path: Path):
+        """A command is no export: its gap is a Coverage `missing-command` gap, not `missing-export`, so Update
+        Skill lists it instead of routing it as a new export (gap-driven.md's Not routed list), while it stays a
+        Medium gap that blocks nothing."""
+        assert mod.CATEGORIES["missing-command"][0] == "Coverage"
+        coverage = write_json(tmp_path / "coverage.json", {
+            "branch": "command", "missing": ["collection add"], "stale": [],
+            "missingCommands": [{"name": "collection add", "file": "src/cli/qmd.ts", "line": 812}]})
+        proc = from_file(ledger, "coverage-check", "coverage", coverage)
+        assert proc.returncode == 0, proc.stdout + proc.stderr
+        [record] = ledger_records(ledger)
+        assert brief([record]) == [("Medium", "missing-command", "Missing command: collection add",
+                                    "src/cli/qmd.ts:812", "collection add")]
+        assert record["group"] == "Coverage"
+        text = run("render", "--ledger", str(ledger)).stdout
+        assert "**Category:** Coverage (missing-command)" in text
+        assert f"| Medium | 1 | missing-command (1): {mod.ACTIONS['missing-command']} |" in text
+        assert "missing-export" not in text
 
     @pytest.mark.parametrize("cov", [
         {"branch": "command"},

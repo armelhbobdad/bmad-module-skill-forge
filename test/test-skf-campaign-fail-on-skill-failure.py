@@ -4,10 +4,12 @@ Without the flag nothing changes: a campaign whose skills failed finishes
 with status success, exit code 0, and skills_failed counting them. With it,
 Setup (campaign-state.py init) or a resume (set-campaign) records
 campaign.fail_on_skill_failure, and campaign-report.py then writes the
-finished campaign's payload as status error, halt_reason skills-failed,
-which the shared emitter maps to exit code 14, the report still written.
-The docs, the skill's flag rows and the step files name the flag, and the
-docs say 15.0 plans to make the non-zero exit the default, as ROADMAP does.
+finished campaign's payload as status completed-with-failures and
+halt_reason skills-failed, which the shared emitter maps to exit code 14,
+the report still written. That is the line 15.0 plans to make the default,
+so the flag's users see no change then. The docs, the skill's
+flag rows and the step files name the flag, and the docs say 15.0 plans to
+make it the default, as ROADMAP does.
 """
 
 from __future__ import annotations
@@ -106,7 +108,8 @@ def test_without_the_flag_a_failed_skill_keeps_exit_code_0(tmp_path, capsys, fla
 def test_with_the_flag_a_failed_skill_ends_the_campaign_with_exit_code_14(tmp_path, capsys):
     result, envelope = _report(tmp_path, capsys, _state(failed=True, flag=True))
     assert result["failed_run"] is True
-    assert (envelope["status"], envelope["exit_code"], envelope["halt_reason"]) == ("error", 14, "skills-failed")
+    assert (envelope["status"], envelope["exit_code"], envelope["halt_reason"]) == ("completed-with-failures", 14,
+                                                                                   "skills-failed")
     # Every other field is the success one: the report is written and the counts are the run's.
     assert envelope["campaign_report_path"] == result["report_path"]
     assert (envelope["skills_completed"], envelope["skills_failed"]) == (1, 1)
@@ -121,7 +124,7 @@ def test_with_the_flag_a_campaign_with_no_failed_skill_still_succeeds(tmp_path, 
 
 
 def test_a_report_that_fails_keeps_report_failure(tmp_path, capsys):
-    # The degraded finish wins: the report is missing, which skills-failed would hide.
+    # The degraded finish wins: the report is missing, which completed-with-failures would hide.
     context = tmp_path / "_result-context.json"
     rc = report.run(str(_write_state(tmp_path, _state(failed=True, flag=True))), str(tmp_path / "missing.md"),
                     str(tmp_path / "r.md"), str(context), "ws/log.md")
@@ -131,15 +134,53 @@ def test_a_report_that_fails_keeps_report_failure(tmp_path, capsys):
     assert (envelope["status"], envelope["exit_code"], envelope["halt_reason"]) == ("error", 10, "report-failure")
 
 
-def test_the_schema_maps_skills_failed_to_14_and_keeps_every_earlier_value():
+def test_the_schema_gives_the_flag_s_finish_its_own_status_and_keeps_every_earlier_value():
+    """The flag's finish is a status of its own, the one 15.0 plans as the default, kebab-case like every other
+    multi-word status. It keeps halt_reason skills-failed, from which the emitter derives exit code 14 as it
+    derives every campaign exit code, and which no other status may carry."""
     schema = json.loads(ENVELOPE_SCHEMA.read_text(encoding="utf-8"))
     meta = schema["$defs"]["skf-envelope"]["const"]
     assert meta["exit_codes"]["skills-failed"] == 14
+    assert meta["finish_halt_reasons"] == {"completed-with-failures": "skills-failed"}
     assert meta["success_exit_code"] == 0
     assert schema["properties"]["exit_code"]["enum"] == list(range(0, 1)) + list(range(2, 15))
-    assert schema["properties"]["status"]["enum"] == ["success", "error"]
+    # 14.0's values first, unchanged; the new status is added after them
+    assert schema["properties"]["status"]["enum"] == ["success", "error", "completed-with-failures"]
     assert schema["properties"]["halt_reason"]["enum"][-1] == "skills-failed"
-    assert "--fail-on-skill-failure" in schema["properties"]["status"]["description"]
+    status = schema["properties"]["status"]["description"]
+    assert "--fail-on-skill-failure" in status and "'completed-with-failures'" in status
+    assert "on the completed-with-failures line" in schema["properties"]["halt_reason"]["description"]
+
+
+@pytest.mark.parametrize("status, halt_reason, exit_code, message", [
+    ("error", "skills-failed", 14, "halt_reason 'skills-failed' comes only with status 'completed-with-failures'"),
+    ("completed-with-failures", None, 0, "halt_reason must be 'skills-failed' when status is "
+                                         "'completed-with-failures'; got None"),
+    ("completed-with-failures", "report-failure", 10, "halt_reason must be 'skills-failed'"),
+], ids=["the-14.1-pre-release-shape", "no-halt-reason", "another-halt-reason"])
+def test_the_emitter_refuses_a_finish_whose_status_and_halt_reason_disagree(tmp_path, status, halt_reason,
+                                                                            exit_code, message):
+    payload = {"status": status, "halt_reason": halt_reason, "exit_code": exit_code, "skills_completed": 1,
+               "skills_failed": 1, "decision_log": "ws/_campaign-decision-log.md"}
+    proc = subprocess.run([sys.executable, str(EMITTER), "emit", "--workflow", "skf-campaign"],
+                          input=json.dumps(payload), capture_output=True, text=True, encoding="utf-8", timeout=30)
+    assert proc.returncode != 0 and message in proc.stdout + proc.stderr, proc.stdout + proc.stderr
+
+
+def test_the_flag_changes_only_the_status_and_the_exit_code(tmp_path, capsys):
+    """Without the flag a campaign with a failed skill still succeeds; with it, the line is the same but for
+    its status, halt_reason and exit code (the report written, the counts and scores the run's)."""
+    plain_dir, flagged_dir = tmp_path / "plain", tmp_path / "flagged"
+    plain_dir.mkdir()
+    flagged_dir.mkdir()
+    _result, plain = _report(plain_dir, capsys, _state(failed=True, flag=None))
+    _result, flagged = _report(flagged_dir, capsys, _state(failed=True, flag=True))
+    assert (plain["status"], plain["exit_code"], plain["halt_reason"]) == ("success", 0, None)
+    assert (flagged["status"], flagged["exit_code"], flagged["halt_reason"]) == ("completed-with-failures", 14,
+                                                                                 "skills-failed")
+    differ = {k for k in plain.keys() | flagged.keys()
+              if k != "campaign_report_path" and plain.get(k) != flagged.get(k)}
+    assert differ == {"status", "exit_code", "halt_reason"}
 
 
 # ---------------------------------------------------------------------------
@@ -216,8 +257,8 @@ def _finish(capsys, state_file: pathlib.Path, context: pathlib.Path) -> dict:
     return payload
 
 
-@pytest.mark.parametrize("flag, expected", [(True, ("error", 14, "skills-failed")), (None, ("success", 0, None))],
-                         ids=["flag", "no-flag"])
+@pytest.mark.parametrize("flag, expected", [(True, ("completed-with-failures", 14, "skills-failed")),
+                                            (None, ("success", 0, None))], ids=["flag", "no-flag"])
 def test_a_from_resume_that_finds_nothing_open_keeps_the_finish(tmp_path, capsys, flag, expected):
     # The review's case: skill a completed, b failed, `resume --from b --next` finds nothing after b, and no
     # payload from step-11 is on disk.
@@ -247,7 +288,8 @@ def test_a_payload_an_earlier_campaign_left_is_not_replayed(tmp_path, capsys):
     path = _write_state(tmp_path, state)
     context = tmp_path / "_result-context.json"
     context.write_text('{"status": "success", "skills_completed": 9, "skills_failed": 0}', encoding="utf-8")
-    assert _finish(capsys, path, context)["halt_reason"] == "skills-failed"
+    payload = _finish(capsys, path, context)
+    assert (payload["status"], payload["halt_reason"]) == ("completed-with-failures", "skills-failed")
 
 
 def test_a_payload_that_does_not_parse_falls_back_to_the_state(tmp_path, capsys):
@@ -270,7 +312,8 @@ def _text(path: pathlib.Path) -> str:
 def test_the_skill_lists_the_flag_in_its_overrides_and_its_inputs_row():
     skill = _text(SKILL / "SKILL.md")
     [row] = [line for line in skill.splitlines() if line.strip().startswith(f"| `{FLAG}` |")]
-    assert "exit code 14" in row and "`skills-failed`" in row and "instead of `success` and exit code 0" in row
+    assert "exit code 14" in row and "`completed-with-failures`" in row and "`skills-failed`" in row
+    assert "instead of `success` and exit code 0" in row and "`error`" not in row
     [inputs] = [line for line in skill.splitlines() if line.startswith("| **Inputs** |")]
     assert f"`{FLAG}` on `campaign` or `campaign resume`" in inputs
 
@@ -284,17 +327,25 @@ def test_setup_and_resume_record_it_and_step_11_reports_it():
     maintenance = _text(SKILL / "references" / "step-11-maintenance.md")
     assert "`failed_run`" in maintenance and "Without the flag a failed skill never fails the campaign." in maintenance
     contracts = _text(SKILL / "references" / "campaign-contracts.md")
-    assert re.search(r"^\| 14 +\| skills-failed +\| \*\*with `--fail-on-skill-failure` only\*\*", contracts, re.M)
+    assert re.search(r"^\| 14 +\| skills-failed +\| \*\*with `--fail-on-skill-failure` only\*\*.*"
+                     r"\(`status` `completed-with-failures`\)", contracts, re.M)
 
 
 def test_the_docs_list_the_flag_and_the_15_0_default():
     docs = _text(REPO_ROOT / "docs" / "campaign.md")
     [row] = [line for line in docs.splitlines() if line.startswith(f"| `{FLAG}` |")]
     assert "`exit_code` 14" in row and "`skills_failed` counts it" in row
-    assert "15.0 plans to make the non-zero exit the default, with a `completed_with_failures` status." in row
+    assert ("`status` `completed-with-failures`, `halt_reason` `skills-failed` and `exit_code` 14 instead of "
+            "`success` and 0") in row
+    assert ("15.0 plans to make this the default, with the same status and exit code, so the flag already gives the "
+            "line 15.0 will print without it.") in row
     assert "`14` skills-failed, only with `--fail-on-skill-failure`" in docs
+    assert "its line's `status` is `completed-with-failures`" in docs
+    assert "completed_with_failures" not in docs and "`status` `error`, `halt_reason` `skills-failed`" not in docs
     workflows = _text(REPO_ROOT / "docs" / "workflows.md")
     assert f"Add `{FLAG}` to `campaign` or `campaign resume`" in workflows
     roadmap = _text(REPO_ROOT / "ROADMAP.md")
     assert "Campaign gets an opt-in `--fail-on-skill-failure` flag" in roadmap
-    assert "as it does from 14.1 with `--fail-on-skill-failure`, with a `completed_with_failures` status" in roadmap
+    assert ("with exit code 14 and the `completed-with-failures` status. `--fail-on-skill-failure` already gives "
+            "that line from 14.1, so the flag's users see no change.") in roadmap
+    assert "completed_with_failures" not in roadmap

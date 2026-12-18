@@ -175,8 +175,8 @@ Operations:
                     completed and failed counts and the decision log
                     beside the state, or, when the state records
                     fail_on_skill_failure and a skill failed, the
-                    skills-failed finish (status error, halt_reason
-                    skills-failed).
+                    completed-with-failures finish (status
+                    completed-with-failures, halt_reason skills-failed).
   resume            Compute the resume point (read-only): the stage and step
                     file to chain to, from the state and --from.
 
@@ -1289,7 +1289,7 @@ def op_finish_payload(args: argparse.Namespace) -> dict:
     # --fail-on-skill-failure: the finish step-11 would have written, never a success line over failed skills.
     flagged = campaign.get("fail_on_skill_failure") is True and failed > 0
     return {
-        "status": "error" if flagged else "success",
+        "status": "completed-with-failures" if flagged else "success",
         **({"halt_reason": "skills-failed"} if flagged else {}),
         "skills_completed": sum(1 for s in skills if s.get("status") == "completed"),
         "skills_failed": failed,
@@ -1402,7 +1402,8 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--notes", help="the brief's notes (default: the --brief-file's notes, else empty)")
     p.add_argument("--fail-on-skill-failure", action="store_true",
                    help="the campaign's --fail-on-skill-failure: campaign.fail_on_skill_failure true, so the "
-                        "finished campaign's envelope reports skills-failed (exit code 14) when a skill failed")
+                        "finished campaign's envelope reports completed-with-failures (exit code 14) when a skill "
+                        "failed")
 
     command("set-stage", "write campaign.current_stage", stage="required")
 
