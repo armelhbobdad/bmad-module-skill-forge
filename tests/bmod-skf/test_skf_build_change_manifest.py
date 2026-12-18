@@ -3304,6 +3304,37 @@ class TestGapRecords:
         # a name the map lacks has no entry to move: a blocking gap of it finishes, with the one line its file gives
         assert check(citation={"file": path, "line": 4}) == ("moved", f"{path}:9", None)
 
+    def test_an_instances_member_moves_to_the_line_its_class_declares(self, tmp_path: Path) -> None:
+        # storybook's generatorRegistry.get, recorded at the instance's line: its class is in the file
+        root = tmp_path / "src tree"
+        (root / "src").mkdir(parents=True)
+        (root / "src/reg.ts").write_text("export class Reg {\n  get(id: string) {}\n}\n\n"
+                                         "export const reg = new Reg();\n", encoding="utf-8")
+        entry = _gap_entry("GAP-001", "reg.get", "MODIFIED_EXPORT", severity="Critical",
+                           match=_found("src/reg.ts", 5, "method"))
+        records, _ = _records([entry], source_root=root, remediation=_remediation(("src/reg.ts", [])))
+        [record] = records["verification"]
+        assert (record["verification"], record["new_location"]) == ("moved", "src/reg.ts:2")
+
+    def test_a_member_left_out_says_which_lines_count(self, tmp_path: Path) -> None:
+        # `no line of its file defines it` alone read as untrue beside the `close` of another class
+        old = {"entries": [_entry("App.close", "pkg/app.py", 4), _entry("nothing", "pkg/app.py", 4)]}
+        root = tmp_path / "src tree"
+        (root / "pkg").mkdir(parents=True)
+        (root / "pkg/app.py").write_text("from .base import Base\n\n\nclass App(Base):\n    pass\n\n\nclass Pool:\n"
+                                         "    def close(self): ...\n", encoding="utf-8")
+        entries = [_gap_entry("GAP-001", "App.close", "MODIFIED_EXPORT", match=_found("pkg/app.py", 4, "method")),
+                   _gap_entry("GAP-002", "nothing", "MODIFIED_EXPORT", match=_found("pkg/app.py", 4))]
+        records, _ = _records(entries, source_root=root, remediation=_remediation(("pkg/app.py", [])))
+        _, out = mod.apply_update(update_type="gap-driven", provenance=old, skill_name="lib", records=records,
+                                  test_report_run_id="r", **BLOCK)
+        said = {name: next(w for w in out["warnings"] if f"provenance: {name} " in w or f"provenance: {name}:" in w)
+                for name in ("App.close", "nothing")}
+        words = "no-definition: no line of its file defines it, by the definition-line rules"
+        assert (f"{words}, which count for a member only a line its own class, or one that class extends, is seen to "
+                "declare") in said["App.close"]
+        assert f"{words})" in said["nothing"]
+
     def test_a_file_no_rule_covers_waits_on_its_declaring_line(self, tmp_path: Path) -> None:
         entry = _gap_entry("GAP-001", "add", "MODIFIED_EXPORT", match=_found("lib.rs", 1))
         records, summary = _records([entry], tmp_path, plan=True)

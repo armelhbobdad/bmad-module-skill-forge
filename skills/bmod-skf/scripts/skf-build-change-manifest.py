@@ -2277,10 +2277,13 @@ def _apply_gap_driven(pmap: _Map, records: dict, merge_records: dict | None, dri
     note = _drift_note(drift)
 
     def why(r: dict) -> str:
-        """The cause of an `unknown` outcome its record gives, `<unknown_reason>: <words>`, else ''."""
+        """The cause of an `unknown` outcome its record gives, `<unknown_reason>: <words>`, else ''. A class member
+        with no definition line may have one the check did not count, because it is seen in another class."""
         reason = r.get("unknown_reason")
-        return f"{reason}: {UNKNOWN_REASONS[reason]}" if r.get("verification") == "unknown" \
-            and reason in UNKNOWN_REASONS else ""
+        if r.get("verification") != "unknown" or reason not in UNKNOWN_REASONS:
+            return ""
+        other = reason == "no-definition" and "." in (_name_of(r) or "")
+        return f"{reason}: {UNKNOWN_REASONS[reason]}{MEMBER_LINE if other else ''}"
 
     def unchecked(r: dict) -> str | None:
         """The warning for an export the map holds that its spot-check could not locate, which stays unchanged: a
@@ -3110,6 +3113,8 @@ UNKNOWN_REASONS = {
     "outside-scope": "the brief's scope leaves out a file the gap cites or its Remediation names, so the export is "
                      "not read there",
 }
+# What the no-definition words add for a class member (`App.close`): the file may hold a `close` that is not its own.
+MEMBER_LINE = ", which count for a member only a line its own class, or one that class extends, is seen to declare"
 # A cited-elsewhere entry's citation_check when the brief's scope leaves the cited file out, so no check ran there.
 OUTSIDE_SCOPE_CHECK = "not run: the brief's scope leaves it out"
 # The fix for a file the brief's scope leaves out that the skill covers: an include may miss it, or an exclude take it.
