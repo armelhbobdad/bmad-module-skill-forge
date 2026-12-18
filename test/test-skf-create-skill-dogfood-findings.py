@@ -4,7 +4,8 @@
 - ccc-discover.md §3 builds the discovery query from the brief's `scope` object
   (`scope.type` and the `scope.include` patterns), never from the object itself,
   and its worked example renders as the rule says.
-- step-doc-sources.md §2 detects the docs at the ref step 3 resolved, as §3
+- step-doc-sources.md §2 skips a local folder and a repository on another host,
+  and detects the docs of every other source at the ref step 3 resolved, as §3
   records the README at it.
 - validate.md §7a records the entries whose source line the verifier did not
   check (`summary.line_check_skipped`), so a skipped check is never silent.
@@ -117,6 +118,43 @@ def test_doc_detection_reads_the_docs_folder_at_the_resolved_ref():
             'could not resolve ref {source_ref}"`') in detect
     helper = _read(REPO / "skills" / "bmod-skf" / "scripts" / "skf-detect-docs.py")
     assert '"code": "REF_FALLBACK"' in helper
+
+
+def test_only_a_local_folder_or_another_host_skips_doc_detection():
+    """The detector reads only a github.com repository URL and exits 2 (INVALID_URL) on anything else, so every run on
+    a local folder used to carry a "detection partial" warning. A github.com repository in another form keeps that
+    warning, since its docs were not detected: the skip would call it no github.com repository."""
+    text = _read(REFS / "step-doc-sources.md")
+    detect = _slice(text, "### 2. Run Doc Detection", "### 2a.")
+    [skip] = [part for part in detect.split("\n\n") if part.startswith("**If `{source_repo}` is a local folder")]
+    condition = skip.split("\n")[0]
+    # Step 3 records `local` for this form too, so `{source_ref}` alone cannot tell the two branches apart.
+    assert "(never `github.com/owner/repo`, although step 3 reads that form as a local source too, " in condition
+    assert "or a repository on another host than `github.com` or `www.github.com` (`https://gitlab.com/owner/repo`, " in condition
+    assert "Run no detection" in skip and "continue at §3" in skip
+    # The note is no warning: the Rules record only the notes that say detection went wrong.
+    assert '`"Doc sources: detection skipped, {source_repo} is not a github.com repository"`' in skip
+    rules = _slice(text, "## Rules", "## MANDATORY SEQUENCE")
+    assert "Doc sources: detection skipped" not in rules and "`Doc sources: detection partial`" in rules
+    # Every other source runs the detector, whose exit 2 the result envelope carries as a warning.
+    other = _slice(detect, "**For every other `{source_repo}`, a github.com repository in whatever form the brief gives it:**",
+                   "**Handle exit codes:**")
+    assert detect.index(skip) < detect.index(other) and "--repo-url {source_repo}" in other
+    form = ("`https://github.com/<owner>/<repo>`", "`http://` or a `www.` host too, optionally ending in `.git` or `/`)")
+    assert f"The helper reads {form[0]} ({form[1]} and exits 2" in other
+    brief = _read(REPO / "skills" / "skf-brief-skill" / "references" / "step-auto-brief.md")
+    assert f"of the form skf-detect-docs.py reads ({form[0]}, {form[1]}" in brief
+    assert "exits 2 on another form (`owner/repo`, `github.com/owner/repo`, an SSH URL, a URL below the repository's root)" in other
+    assert "Do not turn `owner/repo` into a URL here: a folder such as `packages/lib` has the same shape." in other
+    # What the two branches say of the helper: it reads none of these forms.
+    helper = REPO / "skills" / "bmod-skf" / "scripts" / "skf-detect-docs.py"
+    for source in ("https://gitlab.com/owner/repo", "owner/repo", "github.com/owner/repo", "git@github.com:owner/repo.git"):
+        run = subprocess.run([sys.executable, str(helper), "--repo-url", source], capture_output=True, text=True,
+                             encoding="utf-8", timeout=60)
+        assert run.returncode == 2 and json.loads(run.stderr)["code"] == "INVALID_URL", (source, run.stderr)
+    # §3 records the README of a local source without any detected entry.
+    record = _slice(text, "### 3. Record the Doc Sources", "### 4.")
+    assert "or adds the README entry `readme-entry` builds" in record and "(a `file://` URL for a local source)" in record
 
 
 def test_the_provenance_record_names_the_entries_whose_line_was_not_checked():

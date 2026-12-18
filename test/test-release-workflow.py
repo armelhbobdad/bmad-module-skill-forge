@@ -62,14 +62,20 @@ Covers:
     and the summary read dist_tag, no substring test on the version is left,
     and npm never runs without a dist_tag
   - Commit version bump: git commit --no-verify, with HUSKY "0" still at job
-    level, adding exactly the five version places of tools/stamp-bmod.js
-    and CHANGELOG.md
+    level, adding exactly the five version places of tools/stamp-bmod.js,
+    CHANGELOG.md and the files of tools/stamp-install-tag.js
   - Stamp the version into skills/bmod-skf/bmod.toml: every bump but a
     resume runs it right after the pinned.yaml step and before the notes;
     end to end on a throwaway checkout, it rewrites only the record's
     version line and passes when the five places agree, stops naming a
     place that lags, and refuses a version BMAD cannot order, leaving the
     record as it was
+  - Move the install commands to the new tag: every bump but a resume runs
+    it right after the record's stamp and before the notes; end to end on a
+    throwaway checkout, a stable version moves every command, a second run
+    (a re-run of the job) changes nothing, a prerelease leaves them on the
+    newest stable release, and a file that lost its command stops the step
+    with no file written
   - Refuse a bump past an unpublished release or not above npm latest: the
     tool it runs refuses only through `guard` (tested in
     test/test-release-state.js), which reads npm's latest for exactly the
@@ -154,6 +160,7 @@ CLEANUP = "Close the bot PR and delete its branch after a failed run"
 VERSION = "Get new version and previous tag"
 PINNED_YAML = "Update docs/_data/pinned.yaml skf_version"
 STAMP = "Stamp the version into skills/bmod-skf/bmod.toml"
+INSTALL_TAG = "Move the install commands to the new tag"
 DRY_RUN = "Pre-publish dry-run (catch package validation failures before tag push)"
 COMMIT = "Commit version bump"
 PUBLISH = "Publish to npm via OIDC trusted publishing"
@@ -1225,6 +1232,7 @@ def test_version_step_runs_before_every_file_it_feeds_is_written():
         "Update marketplace.json version",
         PINNED_YAML,
         STAMP,
+        INSTALL_TAG,
         "Write release notes and CHANGELOG.md",
     ]
     for writer in writers:
@@ -1327,14 +1335,16 @@ def test_husky_opt_out_stays_at_job_level():
 
 
 @needs_node
-def test_the_release_commit_adds_exactly_the_five_version_places_and_the_changelog():
+def test_the_release_commit_adds_exactly_the_files_the_bump_steps_write():
     places = list(dict.fromkeys(place["file"] for place in release_state("VERSION_PLACES", "stamp-bmod.js")))
     assert len(places) == 5, places
     adds = [line.split()[2:] for line in step(COMMIT)["run"].splitlines() if line.strip().startswith("git add ")]
-    assert adds == [[*places, "CHANGELOG.md"]]
+    install = [place["file"] for place in release_state("INSTALL_PLACES", "stamp-install-tag.js")]
+    assert len(install) == 6, install
+    assert adds == [[*places, "CHANGELOG.md"], install]
 
 
-def test_every_bump_but_resume_stamps_the_record_right_after_pinned_yaml():
+def test_every_bump_but_resume_stamps_the_record_then_the_install_commands_right_after_pinned_yaml():
     branch = {"version": {"new_version": "13.0.0-rc.1", "dist_tag": "rc"}}
     for ref, bump, outputs in [
         ("refs/heads/main", "major", CUT_OUTPUTS),
@@ -1342,9 +1352,11 @@ def test_every_bump_but_resume_stamps_the_record_right_after_pinned_yaml():
         ("refs/heads/next/v13", "rc", branch),
     ]:
         ran = steps_that_run(ref, bump, outputs)
-        assert ran[ran.index(PINNED_YAML) + 1] == STAMP, (ref, bump)
-        assert ran.index(STAMP) < ran.index(NOTES) < ran.index(COMMIT), (ref, bump)
-    assert step(STAMP)["env"] == {"VERSION": "${{ steps.version.outputs.new_version }}"}
+        at = ran.index(PINNED_YAML)
+        assert ran[at + 1 : at + 3] == [STAMP, INSTALL_TAG], (ref, bump)
+        assert ran.index(INSTALL_TAG) < ran.index(NOTES) < ran.index(COMMIT), (ref, bump)
+    for name in (STAMP, INSTALL_TAG):
+        assert step(name)["env"] == {"VERSION": "${{ steps.version.outputs.new_version }}"}
 
 
 def stamp_checkout(root: Path, version: str, lagging: dict[str, str] | None = None) -> Path:
@@ -1408,6 +1420,68 @@ def test_the_stamp_step_refuses_a_version_bmad_cannot_order_and_writes_nothing(t
     assert "ignores build metadata" in result.out
     assert "All 6 version fields" not in result.out
     assert record.read_text(encoding="utf-8") == before
+
+
+def docs_checkout(root: Path, version: str) -> dict[str, Path]:
+    """A checkout bumped to `version`, with the real docs and CHANGELOG.md of this repository's newest stable release."""
+    files = [place["file"] for place in release_state("INSTALL_PLACES", "stamp-install-tag.js")]
+    for name in (*files, "CHANGELOG.md", "tools/stamp-install-tag.js", "tools/stamp-bmod.js", "tools/layout.js"):
+        (root / name).parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy(REPO_ROOT / name, root / name)
+    (root / "package.json").write_text(json.dumps({"name": "toy", "version": version}), encoding="utf-8")
+    return {name: root / name for name in files}
+
+
+def newest_stable() -> str:
+    """The newest release CHANGELOG.md has a heading for, which the install commands name."""
+    changelog = (REPO_ROOT / "CHANGELOG.md").read_text(encoding="utf-8")
+    return re.search(r"(?m)^## \[(\d+\.\d+\.\d+)\]", changelog).group(1)
+
+
+@needs_shell
+@needs_node
+def test_the_install_tag_step_moves_every_command_of_the_docs_and_a_second_run_changes_nothing(tmp_path):
+    checkout = tmp_path / "checkout"
+    docs = docs_checkout(checkout, "99.0.0")
+    before = {name: path.read_text(encoding="utf-8") for name, path in docs.items()}
+    stable = newest_stable()
+    for run in ("first", "second"):
+        (tmp_path / run).mkdir()
+        result = run_step(tmp_path / run, INSTALL_TAG, {"VERSION": "99.0.0"}, cwd=checkout)
+        assert result.code == 0, result.out
+        assert "Every install command names v99.0.0, the newest stable release." in result.out
+        after = {name: path.read_text(encoding="utf-8") for name, path in docs.items()}
+        # Nothing but the tag of this repository's install commands moves.
+        assert after == {
+            name: re.sub(rf"(bmad-module-skill-forge(?:/skills)?#v){re.escape(stable)}\b", r"\g<1>99.0.0", text)
+            for name, text in before.items()
+        }
+        assert all(text != before[name] for name, text in after.items())
+
+
+@needs_shell
+@needs_node
+def test_the_install_tag_step_leaves_the_docs_on_the_newest_stable_release_for_a_prerelease(tmp_path):
+    checkout = tmp_path / "checkout"
+    docs = docs_checkout(checkout, "99.0.0-rc.1")
+    before = {name: path.read_bytes() for name, path in docs.items()}
+    result = run_step(tmp_path, INSTALL_TAG, {"VERSION": "99.0.0-rc.1"}, cwd=checkout)
+    assert result.code == 0, result.out
+    assert f"99.0.0-rc.1 is a prerelease: every install command stays on v{newest_stable()}" in result.out
+    assert {name: path.read_bytes() for name, path in docs.items()} == before
+
+
+@needs_shell
+@needs_node
+def test_the_install_tag_step_stops_before_it_writes_when_a_file_lost_its_command(tmp_path):
+    checkout = tmp_path / "checkout"
+    docs = docs_checkout(checkout, "99.0.0")
+    docs["docs/index.md"].write_text("No install command here.\n", encoding="utf-8")
+    before = {name: path.read_bytes() for name, path in docs.items()}
+    result = run_step(tmp_path, INSTALL_TAG, {"VERSION": "99.0.0"}, cwd=checkout)
+    assert result.code == 1, result.out
+    assert "docs/index.md: expected 1 install command(s) with a release tag (#vX.Y.Z), found 0" in result.out
+    assert {name: path.read_bytes() for name, path in docs.items()} == before
 
 
 @needs_node
@@ -1634,6 +1708,7 @@ def test_a_resumed_cut_never_bumps_tests_commits_or_opens_a_pr():
         "Update marketplace.json version",
         PINNED_YAML,
         STAMP,
+        INSTALL_TAG,
         "Write release notes and CHANGELOG.md",
         COMMIT,
         *PR_FLOW,

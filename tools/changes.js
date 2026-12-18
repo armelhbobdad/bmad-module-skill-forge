@@ -1703,8 +1703,9 @@ function botBranch(env) {
     return {
       exempt: true,
       note:
-        `${head} is the release branch of release.yaml: its release commit only bumps the version and renders the notes ` +
-        'from fragments already merged, so it needs no fragment of its own.',
+        `${head} is the release branch of release.yaml: its release commit only bumps the version, moves the docs' install ` +
+        'commands to the new tag when it is a stable one, and renders the notes from fragments already merged, so it ' +
+        'needs no fragment of its own.',
     };
   }
   let why = `it comes from ${env.PR_HEAD_REPO}, not ${env.GITHUB_REPOSITORY}`;

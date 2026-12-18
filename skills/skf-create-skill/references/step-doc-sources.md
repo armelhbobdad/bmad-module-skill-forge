@@ -41,9 +41,14 @@ Otherwise check that `{source_repo}` is available from the skill brief.
 - Add evidence note: `"Doc sources: detection skipped, no source_repo in brief"`
 - Skip to step 3, with no detected entries.
 
-**If `{source_repo}` is available:**
+**If `{source_repo}` is a local folder (never `github.com/owner/repo`, although step 3 reads that form as a local source too, with `{source_ref}` `local`) or a repository on another host than `github.com` or `www.github.com` (`https://gitlab.com/owner/repo`, `git@gitlab.com:owner/repo.git`):**
+- Run no detection: the helper reads only github.com repositories, and exits 2 with `INVALID_URL` on any other source
+- Add evidence note: `"Doc sources: detection skipped, {source_repo} is not a github.com repository"`
+- Skip §2a and continue at §3, with no detected entries: it still records the README of a local source.
 
-Invoke the detect-docs script, saving what it prints:
+**For every other `{source_repo}`, a github.com repository in whatever form the brief gives it:**
+
+Invoke the detect-docs script with `{source_repo}` as the brief writes it, saving what it prints. The helper reads `https://github.com/<owner>/<repo>` (`http://` or a `www.` host too, optionally ending in `.git` or `/`) and exits 2 on another form (`owner/repo`, `github.com/owner/repo`, an SSH URL, a URL below the repository's root), so the run says that its docs were not detected. Do not turn `owner/repo` into a URL here: a folder such as `packages/lib` has the same shape.
 
 ```bash
 uv run {detectDocsHelper} \

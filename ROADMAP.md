@@ -25,7 +25,7 @@ Skill Forge shipped ten major versions between 4 November and 15 December 2026. 
 
 The [stability contract](docs/_internal/STABILITY.md#release-policy) states this policy as the rule releases follow, with what enforces each part today and what only review checks.
 
-A project that pins a release tag still moves to a new tag for each 14.x release, because the skills CLI installs from a tag. A helper that moves a tag-pinned install to the newest 14.x, `npx bmad-module-skill-forge@14 pin`, comes with this policy.
+A project that pins a release tag still moves to a new tag for each 14.x release, because the skills CLI installs from a tag. A helper that moves a tag-pinned install to the newest 14.x, `npx bmad-module-skill-forge@latest pin`, comes with this policy.
 
 ---
 

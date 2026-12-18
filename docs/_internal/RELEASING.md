@@ -309,7 +309,7 @@ After the tests, the `Write release notes and CHANGELOG.md` step renders the sam
 
 ### The five version places
 
-A release writes its version into five files, and `Commit version bump` adds exactly these and `CHANGELOG.md` to the release commit:
+A release writes its version into five files, and a stable release also moves the [install commands](#the-install-commands) of six more to its tag. `Commit version bump` adds exactly these and `CHANGELOG.md` to the release commit:
 
 | File                              | Field                                | Written by the `release.yaml` step                 |
 | --------------------------------- | ------------------------------------ | -------------------------------------------------- |
@@ -318,10 +318,26 @@ A release writes its version into five files, and `Commit version bump` adds exa
 | `.claude-plugin/marketplace.json` | `plugins[0].version`                 | `Update marketplace.json version`                  |
 | `docs/_data/pinned.yaml`          | `skf_version`                        | `Update docs/_data/pinned.yaml skf_version`        |
 | `skills/bmod-skf/bmod.toml`       | `[bmod] version`                     | `Stamp the version into skills/bmod-skf/bmod.toml` |
+| `README.md`                       | 1 install command (stable only)      | `Move the install commands to the new tag`         |
+| `CONTRIBUTING.md`                 | 1 install command (stable only)      | `Move the install commands to the new tag`         |
+| `docs/index.md`                   | 1 install command (stable only)      | `Move the install commands to the new tag`         |
+| `docs/getting-started.md`         | 2 install commands (stable only)     | `Move the install commands to the new tag`         |
+| `docs/upgrading-to-13.md`         | 1 install command (stable only)      | `Move the install commands to the new tag`         |
+| `docs/_internal/STABILITY.md`     | 1 install command (stable only)      | `Move the install commands to the new tag`         |
 
-The last one is the version of SKF's BMAD v7 module record: `bmad setup` installs it, and BMAD's update check compares it with the record on `main` ([§ Merge and release in one sitting](#merge-and-release-in-one-sitting)). The stamp step runs on every bump but `resume`, right after the `pinned.yaml` step, and runs `tools/stamp-bmod.js` twice: `--version <version>` rewrites the record, then `--check` reads all five places and fails, naming each one, when any differs from `package.json`. The tool follows the rule of BMAD's own `stamp_release.py`: the record has exactly one `[bmod]` header line and exactly one `version = "..."` line inside that table; only that line is rewritten, as text, so its comment and every other byte stay; and the stamped file must parse to the original with only `[bmod] version` changed. It refuses a version that is not SemVer, one with build metadata (BMAD ignores it when ordering, so `13.0.0+1` would compare equal to `13.0.0`) and one with `-dev` (BMAD cannot order it). A refusal or a place out of step stops the run before `Commit version bump`, with nothing committed or pushed.
+`skills/bmod-skf/bmod.toml` holds the version of SKF's BMAD v7 module record: `bmad setup` installs it, and BMAD's update check compares it with the record on `main` ([§ Merge and release in one sitting](#merge-and-release-in-one-sitting)). The stamp step runs on every bump but `resume`, right after the `pinned.yaml` step, and runs `tools/stamp-bmod.js` twice: `--version <version>` rewrites the record, then `--check` reads all five places and fails, naming each one, when any differs from `package.json`. The tool follows the rule of BMAD's own `stamp_release.py`: the record has exactly one `[bmod]` header line and exactly one `version = "..."` line inside that table; only that line is rewritten, as text, so its comment and every other byte stay; and the stamped file must parse to the original with only `[bmod] version` changed. It refuses a version that is not SemVer, one with build metadata (BMAD ignores it when ordering, so `13.0.0+1` would compare equal to `13.0.0`) and one with `-dev` (BMAD cannot order it). A refusal or a place out of step stops the run before `Commit version bump`, with nothing committed or pushed.
 
 The same check runs elsewhere: `node tools/stamp-bmod.js --check` by hand, `npm run docs:validate-drift` (its `VERSION_DRIFT:` findings), and in `npm test`, `test/test-version-sync.js` (with `test/test-bmod-record.js` for `marketplace.json`). `node tools/stamp-bmod.js --version <version> --check` runs the stamp's own checks on the record and writes nothing. Keep the record's `version` line in the one form the stamper rewrites (a double-quoted string, alone on its line, inside `[bmod]`): BMAD's `validate_manifests.py` also refuses a record its own stamper cannot stamp.
+
+### The install commands
+
+The install commands users copy are pinned to a release tag (`npx skills add armelhbobdad/bmad-module-skill-forge#v<version> --skill "*"`). The `Move the install commands to the new tag` step runs `tools/stamp-install-tag.js` on every bump but `resume`, right after the record's stamp:
+
+- **A stable release** writes its tag into each of them. The tool lists the six files and how many commands each holds (`INSTALL_PLACES`). When one cannot be read or holds another number, it names the file and stops the run before it writes any of them, with nothing committed or pushed. A second run with the same version changes nothing.
+- **A prerelease** writes nothing: the commands stay on the newest stable release, the newest release heading of `CHANGELOG.md`.
+- **`resume`** skips the step: the release commit it finishes already holds the new tag.
+
+The step then runs `--check`, which fails when a command names another release. `test/test-version-sync.js` runs the same check in `npm test` and on every pull request, and also fails on an install command with a release tag in a file the list leaves out: add that file to `INSTALL_PLACES` and to the second `git add` of `Commit version bump`. To name an old release on purpose in a listed file, add its version to that file's `keeps`. `#v<version>`, `#v14.x.y`, BMAD v6's `@v12.0.1`, `CHANGELOG.md` and `changes/` never move. Neither do the mentions of a major (`v14.x.y`, `bmad-module-skill-forge@14`): the pull request that prepares a major edits those by hand.
 
 ### Merge and release in one sitting
 
@@ -329,6 +345,8 @@ The record's `update_source` is `github:armelhbobdad/bmad-module-skill-forge/ski
 
 - an install pinned to a tag (the npm helper's `install` prints a `#v<version>` command) is told to add SKF again at `#v<new version>`, which fails until that tag is pushed;
 - an install that is not pinned follows `main` on `npx skills update`, so it takes whatever `main` holds.
+
+The README on `main` has the same gap: from the bot PR's merge until the tag is pushed, minutes later in a run that goes through, its install command names a tag that does not exist yet, so a user who copies it then gets an error, not an older release. The docs site has no gap, since it is built from the tag, and npm publishes its README after the tag.
 
 So:
 
@@ -355,7 +373,7 @@ node tools/stamp-bmod.js --check                # all five places hold the packa
 
 Dispatch `major` to go from the last RC to `3.0.0`. A release that needs no RC dispatches `major` or `minor` directly.
 
-The npm dist-tag comes from the version, in the `Get new version and previous tag` step of `release.yaml`: `latest` for a stable version, and `alpha`, `beta` or `rc` for a prerelease whose first identifier is that id (`3.0.0-rc.1` goes to `rc`). The dry-run, the publish, the GitHub Release's prerelease flag and the docs deploy all read that one `dist_tag`. The step stops the run, before `marketplace.json`, `pinned.yaml`, `bmod.toml` or `CHANGELOG.md` is written, when the version is not a valid semantic version or is a prerelease with any other id, so a version the rule does not know is never published to `latest`. A new prerelease channel therefore takes an edit to that step as well as to the `version_bump` choices and `PREIDS` in `tools/changes.js`.
+The npm dist-tag comes from the version, in the `Get new version and previous tag` step of `release.yaml`: `latest` for a stable version, and `alpha`, `beta` or `rc` for a prerelease whose first identifier is that id (`3.0.0-rc.1` goes to `rc`). The dry-run, the publish, the GitHub Release's prerelease flag and the docs deploy all read that one `dist_tag`. The step stops the run, before `marketplace.json`, `pinned.yaml`, `bmod.toml`, an install command or `CHANGELOG.md` is written, when the version is not a valid semantic version or is a prerelease with any other id, so a version the rule does not know is never published to `latest`. A new prerelease channel therefore takes an edit to that step as well as to the `version_bump` choices and `PREIDS` in `tools/changes.js`.
 
 ### Dist-tag policy
 
@@ -407,6 +425,8 @@ git merge-base --is-ancestor <temp-branch-sha> origin/main \
 ```
 
 The tag anchors on the bot PR's merge commit on `main`, not on the temp branch (see the `Create and push tag` step's main-dispatch path), so deleting the branch after the merge orphans nothing. The exception is a pull request that merged into `main` while the release waited for checks and approval (`strict_required_status_checks_policy` is `false`, so the bot PR is not rebased first): the merge commit's tree then holds that pull request, which the published package does not, so the tag goes on the release commit itself, which `main` reaches through the merge commit. The next release then renders that pull request's fragment and checks its surfaces. If the bot PR was squash- or rebase-merged in that case, the release commit is not on `main`, and the run stops before tagging or publishing. The resume path refuses that case too: ship the version forward with `patch` as in [§ Scenario H](#scenario-h-bot-pr-merged-but-the-version-was-not-published), with no tag to delete. The reachability check is what distinguishes this from the tag-orphan case in [§ Scenario D](#scenario-d--tag-exists-but-npm-publish-failed); if the commit is _not_ reachable, the merge did not land: the branch belongs to a run still in progress, or to a failed run whose last step could not finish, and `gh pr list --head <branch> --state all` tells which.
+
+While a release waits, merge no pull request that edits the lines around an [install command](#the-install-commands): a stable release commit edits those lines too, so the bot PR can conflict and never merge. If it does, the run fails and closes it: dispatch `release.yaml` again. Do not use **Re-run failed jobs** for a conflict: it builds from the old commit and conflicts again.
 
 ### Finishing a cut whose bot PR merged
 
@@ -514,6 +534,7 @@ Placeholder substitutions used throughout:
   ```
 
 - **Expected outcome.** `latest` now resolves to `<previous_good>`; `npm install bmad-module-skill-forge@<bad>` emits a deprecation warning; the subsequent patch cut advances `latest` to `<next_version>` cleanly.
+- **Install commands.** The npm commands above do not reach them: the README on `main` and the docs site install `#v<bad>` until the next patch ships, and `test/test-version-sync.js` refuses a pull request that points them back at `<previous_good>`. So ship the patch first, ahead of any other follow-up. Run `npm dist-tag add` before the patch publishes: after it, the command would take `latest` away from `<next_version>`.
 - **Constraints.** Valid only while the blast radius is small. If any downstream has already pinned to `<bad>`, Scenario B applies instead — reverting `latest` won't reach those installs.
 - **Verification.**
 
@@ -540,6 +561,7 @@ Placeholder substitutions used throughout:
   ```
 
 - **Expected outcome.** `npm install bmad-module-skill-forge` starts emitting the deprecation warning; the new patch publishes cleanly; `latest` advances to `<next_version>`.
+- **Install commands.** The deprecation does not reach them: the README on `main` and the docs site install `#v<bad>` until the next patch ships, as in Scenario A. So ship the patch first, ahead of any other follow-up.
 - **Constraints.** **Do NOT** `npm dist-tag add @<previous_good> latest` in this scenario. Once users may have installed `<bad>`, moving `latest` back splits them across two versions and hides the fix. Ship forward via patch bump.
 - **Verification.**
 
@@ -807,7 +829,7 @@ Placeholder substitutions used throughout:
 
 - **Expected outcome.** The same `<version>` is out: tagged, published to npm with provenance under the dist-tag of a normal cut, released on GitHub and, for a stable version, deployed to the docs site, with nothing bumped or committed ([§ Finishing a cut whose bot PR merged](#finishing-a-cut-whose-bot-pr-merged)). The run summary lists what the run did and what was already there.
 - **Constraints.** Resume finishes only the version `main` carries, from its merged bot PR, and refuses the cases listed in [§ Finishing a cut whose bot PR merged](#finishing-a-cut-whose-bot-pr-merged). While `main` carries the unpublished version, a `minor` or `major` dispatch is refused: it would cut past it.
-- **Fallback: ship forward with `patch`.** When `<version>` cannot be published (a defect in the release commit, a bot PR squash- or rebase-merged while `main` moved), fix `main` by pull request and cut the next patch. The gate, the notes and their compare link all start at the last stable tag, and fragments stay in `changes/` after a release, so a `patch` is enough even for a major: an unpublished `3.0.0` gives `3.0.1` with the same notes, and the gate still counts it a major step from `v2.2.0`. Delete the unpublished version's tag first if the run pushed one (after `npm view` confirms npm does not have it): with the tag kept, the gate measures from it and finds no fragment. `CHANGELOG.md` then holds both the unshipped `3.0.0` block and the `3.0.1` one; delete the unshipped block by pull request.
+- **Fallback: ship forward with `patch`.** When `<version>` cannot be published (a defect in the release commit, a bot PR squash- or rebase-merged while `main` moved), fix `main` by pull request and cut the next patch. The gate, the notes and their compare link all start at the last stable tag, and fragments stay in `changes/` after a release, so a `patch` is enough even for a major: an unpublished `3.0.0` gives `3.0.1` with the same notes, and the gate still counts it a major step from `v2.2.0`. If the run pushed the unpublished version's tag, keep it until right before you dispatch the patch, since the README on `main` installs from it. Then, once `npm view` confirms npm does not have the version, delete the tag locally and on `origin` (`git tag -d v<version>`, `git push --delete origin v<version>`), run the preview and dispatch, in that order. With the tag kept, the gate measures from it, finds only the fix's own fragment and passes, so the notes would leave out everything from the unpublished version. `CHANGELOG.md` then holds both the unshipped `3.0.0` block and the `3.0.1` one; delete the unshipped block by pull request, and only after the patch is out: the rule that keeps a prerelease's [install commands](#the-install-commands) on the newest stable release, and two tests of `npm test`, read the newest heading.
 - **Verification.**
 
   ```bash

@@ -15,8 +15,10 @@ name: Release
 #    version is bumped in its five places: package.json, package-lock.json,
 #    .claude-plugin/marketplace.json, docs/_data/pinned.yaml and
 #    skills/bmod-skf/bmod.toml (tools/stamp-bmod.js, which then checks
-#    that all five agree), and the fragments added since the last stable
-#    tag are rendered into release_notes.md (the GitHub Release body),
+#    that all five agree), a stable release moves the install commands of
+#    the README and the docs to its tag (tools/stamp-install-tag.js), and
+#    the fragments added since the last stable tag are rendered into
+#    release_notes.md (the GitHub Release body),
 #    release_review.md (the "Review before approving" section of the bot
 #    PR, given in full in the run summary) and, for a stable release only,
 #    a new block in CHANGELOG.md.
@@ -272,12 +274,12 @@ jobs:
           esac
 
       # Every later step takes the version and the npm dist-tag from here, so
-      # this step fails before marketplace.json, pinned.yaml, bmod.toml or
-      # CHANGELOG.md is written when either one is wrong. The version goes
-      # into a plain assignment first: the default `bash -e` shell stops the
-      # step when node fails there, where a failed command substitution
-      # inside echo's argument would not, and an empty new_version would
-      # reach the file writes, the commit and the tag.
+      # this step fails before marketplace.json, pinned.yaml, bmod.toml, an
+      # install command or CHANGELOG.md is written when either one is wrong.
+      # The version goes into a plain assignment first: the default `bash -e`
+      # shell stops the step when node fails there, where a failed command
+      # substitution inside echo's argument would not, and an empty
+      # new_version would reach the file writes, the commit and the tag.
       #
       # dist_tag is the one npm dist-tag rule, read by the dry-run, the
       # publish, the GitHub Release's prerelease flag, the docs deploy and
@@ -391,6 +393,24 @@ jobs:
           node tools/stamp-bmod.js --version "$VERSION"
           node tools/stamp-bmod.js --check
 
+      # The install commands users copy (README.md, CONTRIBUTING.md, the docs
+      # and STABILITY.md) are pinned to a release tag, which a stable release
+      # moves to its own. tools/stamp-install-tag.js lists each file and how
+      # many commands it holds, and stops the run before it writes any of
+      # them when a file does not hold exactly those. A prerelease writes
+      # nothing: the commands stay on the newest stable release. Its --check
+      # then reads them back and stops the run when one names another release.
+      # Like bmod.toml, main names the new tag from the bot PR's merge until
+      # the tag step pushes it (RELEASING.md, "Merge and release in one
+      # sitting").
+      - name: Move the install commands to the new tag
+        if: github.event.inputs.version_bump != 'resume'
+        env:
+          VERSION: ${{ steps.version.outputs.new_version }}
+        run: |
+          node tools/stamp-install-tag.js --version "$VERSION"
+          node tools/stamp-install-tag.js --check
+
       # Renders the change fragments added since the last stable tag
       # (tools/changes.js; the format is in changes/README.md). A stable
       # release inserts the block under the empty "## [Unreleased]" of
@@ -461,10 +481,13 @@ jobs:
         # leaving it out let the lockfile fall behind package.json.
         # --no-verify keeps the pre-commit hook off the release commit, as the
         # job's HUSKY: "0" does; see the comment there for why both stay.
+        # The second `git add` is the files of tools/stamp-install-tag.js,
+        # which a prerelease leaves as they were.
         env:
           NEW_VERSION: ${{ steps.version.outputs.new_version }}
         run: |
           git add package.json package-lock.json .claude-plugin/marketplace.json docs/_data/pinned.yaml skills/bmod-skf/bmod.toml CHANGELOG.md
+          git add README.md CONTRIBUTING.md docs/index.md docs/getting-started.md docs/upgrading-to-13.md docs/_internal/STABILITY.md
           git commit --no-verify -m "release: bump to v$NEW_VERSION"
 
       # -----------------------------------------------------------------
