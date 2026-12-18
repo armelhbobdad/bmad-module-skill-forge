@@ -824,14 +824,18 @@ jobs:
           # any conclusion that is not green, and 100 minutes of waits
           # (TIMEOUT) before it gives up, under the step's own timeout. A read
           # that fails is a pending tick, so only the timeout ends the wait.
-          # python (windows-latest) is the longest check: it runs the Python
-          # tests on Python 3.11 and 3.15 and the ast-grep tests on ast-grep's
-          # minimum, and took 47.0 and 64.6 minutes in quality runs
-          # 49076858793 and 49086547462 of 2026-12-13 (37.7 in run
-          # 49095180122, before the 3.15 run). The pull_request run the wait
+          # python (windows-latest) runs the longest: the Python tests on
+          # Python 3.11 and 3.15 and the ast-grep tests on ast-grep's minimum.
+          # In the 20 newest successful quality runs on 2026-12-18 it ran for
+          # a median of 71.4 minutes and at most 81.5, python (macos-latest)
+          # for 54.5 and 65.6. It is not always the last to finish: a job
+          # first waits for a runner, up to 18.7 minutes on Windows and 18.8
+          # on macOS in those runs, and an hour or more on macOS when GitHub
+          # is short of its runners, which those runs do not show (they leave
+          # out the ones GitHub cancelled). The pull_request run the wait
           # counts can also start minutes after the dispatched one: at 20
           # minutes, the v3.0.0 run of 2026-10-04 timed out 11 seconds before
-          # that job went green.
+          # python (windows-latest) went green.
           ELAPSED=0
           TIMEOUT=6000
           PENDING=()
@@ -869,7 +873,10 @@ jobs:
               # wait: failure, cancelled, timed_out, action_required, stale,
               # and one this step does not know. tools/release-state.js
               # (GREEN_CONCLUSIONS) reads the checks of a resumed cut the same
-              # way; keep the two in step.
+              # way; keep the two in step. A check GitHub cancelled because it
+              # had no runner for the job fails the wait too, and the step does
+              # not run it again: RELEASING.md, "When GitHub has no macOS runner",
+              # says why, and what to do.
               case "$CONCL" in
                 success|skipped|neutral)
                   : # green

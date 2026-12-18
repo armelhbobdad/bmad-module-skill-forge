@@ -36,8 +36,9 @@ Covers:
     longer say the PR was left open, and that name version_bump=resume, not
     Re-run failed jobs, once the bot PR has merged (or say what to do either
     way when its state cannot be read), any conclusion but success, skipped
-    and neutral failing the wait as tools/release-state.js counts it, and a
-    step timeout that leaves the loop's own timeout room to come first
+    and neutral (cancelled included, with no job run again) failing the wait
+    as tools/release-state.js counts it, and a step timeout that leaves the
+    loop's own timeout room to come first
   - Cancel action_required pull_request runs: the run list read as one list,
     a failed list read again, then an error
   - Both steps: the head commit lookup retried, then an error
@@ -566,13 +567,16 @@ def test_wait_reads_the_bot_pr_and_the_version_of_the_cut():
     loop = wait_timeout()
     assert wait["timeout-minutes"] * 60 >= loop + 600
     # python (windows-latest) runs the Python tests twice (3.11 and 3.15) and
-    # took up to 64.6 minutes (quality run 49086547462): the wait covers it,
-    # with room for the bot PR's run to start late.
+    # took up to 81.5 minutes in the 20 successful quality runs read on
+    # 2026-12-18: the wait covers it, with a little room for a late start.
     assert loop >= 90 * 60
 
 
 @needs_shell
-@pytest.mark.parametrize("conclusion", [pytest.param("stale", id="stale"), pytest.param("not_yet_known", id="unknown")])
+@pytest.mark.parametrize(
+    "conclusion",
+    [pytest.param("cancelled", id="cancelled"), pytest.param("stale", id="stale"), pytest.param("not_yet_known", id="unknown")],
+)
 def test_wait_fails_on_a_conclusion_that_is_not_green(tmp_path, conclusion):
     runs = pages(
         [
@@ -584,6 +588,16 @@ def test_wait_fails_on_a_conclusion_that_is_not_green(tmp_path, conclusion):
     assert result.code == 1, result.out
     assert f"Required context(s) failed: lint(conclusion={conclusion}" in result.out
     assert "All 2 required contexts green" not in result.out
+    # On the first read, and with no job run again: a cancelled check included
+    # (RELEASING.md, "When GitHub has no macOS runner", says why).
+    assert not result.slept(20)
+    assert not result.called("gh", "rerun") and not result.called("gh", "workflow run")
+
+
+def test_the_wait_step_names_the_runbook_section_on_a_cancelled_check():
+    section = "When GitHub has no macOS runner"
+    assert f'"{section}"' in step(WAIT)["run"]
+    assert f"### {section}\n" in RELEASING.read_text(encoding="utf-8")
 
 
 @needs_node
