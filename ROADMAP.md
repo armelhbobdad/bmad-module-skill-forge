@@ -1,8 +1,8 @@
 # Roadmap
 
-Where Skill Forge is going after 14.0, and why. Last updated on 2026-12-16.
+Where Skill Forge is going after 14.0, and why. Last updated on 2026-12-19.
 
-Everything here is a plan, not a promise. Targets can move, and the order of the work can change once 14.1's new measurements are in. A "target" is the date we aim for. "No sooner than" is the earliest date something can happen, not the date it will.
+Everything here is a plan, not a promise. Targets can move, and the order of the work can change once the new baseline's measurements are in. A "target" is the date we aim for. "No sooner than" is the earliest date something can happen, not the date it will.
 
 **Where 14.0 leaves Skill Forge.** 14.0 brought validation and security inside Skill Forge: SKF Skill Check scores every skill, and built-in security checks that need no account or token replaced the external scanner. Most of the work since 13.0 made the existing workflows more robust. Our own test runs on real libraries and tools point to three problems that matter most now:
 
@@ -31,11 +31,11 @@ A project that pins a release tag still moves to a new tag for each 14.x release
 
 ## 14.1: trust and cost
 
-Target: mid-January 2027. Nothing in 14.1 is breaking.
+Released on 18 December 2026 as 14.1.0, ahead of its mid-January target. Nothing in 14.1 is breaking. This section is the plan for 14.1, and the [changelog](CHANGELOG.md) lists what changed for users. The cost and time numbers of the new baseline have not shipped yet (see [the dates below](#dates-and-events-we-will-revisit)).
 
 14.1 makes verdicts measure the right thing, says exactly what each verdict covers, and starts to bring the cost of a run down.
 
-- **A new baseline, with published cost and time numbers.** We will run the current 14.0 release on real libraries and tools again, with the model and the effort level pinned, and record the minutes, cost, peak context and verdict of each workflow. The numbers will be published with 14.1. They replace the time estimates in the docs, such as forge-auto's "3 to 5 minutes", which predate 14.0. Before each later 14.x minor, a smaller run on three skills (a library, a command-line tool and a docs-only skill) checks that nothing got worse.
+- **A new baseline, with published cost and time numbers.** We will run Skill Forge on real libraries and tools again, with the model and the effort level pinned, and record the minutes, cost, peak context and verdict of each workflow. The numbers are still to be published. They replace the time estimates in the docs, such as forge-auto's "3 to 5 minutes", which predate 14.0. Before each later 14.x minor, a smaller run on three skills (a library, a command-line tool and a docs-only skill) checks that nothing got worse.
 - **Command-surface scoring for CLI skills (opt-in).** A skill for a command-line tool documents commands, not a library's exports, so Test Skill can fail a correct CLI skill today. In 14.1 a command counts as documented when the skill cites the function that defines it. The command score is opt-in and shows beside the current score. Skill Forge reads commands from the source only: it never runs the tool's `--help`.
 - **Extraction fidelity.** The extractor will keep Python's positional-only (`/`) and keyword-only (`*`) markers and the `async` flag, stop reading a one-line function body as a return type, and read TypeScript `declare module` blocks. Quick Skill will warn when it finds no exports. Audit Skill will know the new markers, so it does not report them as upstream drift.
 - **Saying exactly what a verdict checked.** A PASS will say what it covers. The security result will list the files it counted but did not read. Export Skill will scan the exact package it writes again, as advice. Create Skill will warn when the ccc index uses a remote embedder, as Setup already does. Warnings that some workflows drop today will reach their result envelopes. Campaign gets an opt-in `--fail-on-skill-failure` flag, so CI can tell a campaign where a skill failed from one where every skill passed.
@@ -159,7 +159,7 @@ Skill Forge checks skills against the [Agent Skills spec](https://github.com/age
 
 | When | Event | What we will decide |
 | --- | --- | --- |
-| About mid-January 2027 | 14.1 target | Publish the full re-baseline's cost and time numbers with 14.1, then run the three-skill check before each later 14.x minor |
+| About mid-January 2027 | The new baseline | Publish its cost and time numbers, and run the three-skill check before each later 14.x minor |
 | 2027-01-27 | [NVIDIA SkillSpector](https://github.com/NVIDIA/SkillSpector) reaches six months of GitHub releases | Whether Skill Forge offers it as an opt-in scanner. Sooner if its open macOS and Windows issues close and its JSON report gains a top-level schema version |
 | 2027-02-05 | [NVIDIA SkillEvaluator](https://github.com/NVIDIA/SkillEvaluator) checkpoint | Check again the agent-harness facts the discovery pre-flight would rely on |
 | About March 2027, or later | Earliest 15.0 | Set the 15.0 date when 14.2 ships |
