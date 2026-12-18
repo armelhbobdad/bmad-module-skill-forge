@@ -125,14 +125,18 @@ writing one JSON object.
                was asked for, or the only commands sit in a dispatch
                switch, which a program that is no CLI may hold too, and
                the command surface was not asked for: the run then halts
-               as it did;
+               as it did. With `denominator.commonjs` (the only export
+               names come from CommonJS modules, which counted none up to
+               14.1.0) the command surface decides in the same cases
+               (`why` `commonjs-exports`, the same two categories
+               skipped), the export surface its shadow;
             4. the command surface asked for: it decides (`why`
                `requested`), the export surface its shadow;
             5. else the export surface decides, and the command surface is
                its shadow.
           {"verdict": "export" | "command", "why": "default" |
-          "no-export-surface" | "requested", "shadow": "command" | "export"
-          | null, "requested": "command" | "export" | null, "requestedBy":
+          "no-export-surface" | "commonjs-exports" | "requested",
+          "shadow": "command" | "export" | null, "requested": "command" | "export" | null, "requestedBy":
           "flag" | "brief" | null, "exportDenominator": <int | null>,
           "commandCount": <int>, "notes": [str]}
 
@@ -1601,13 +1605,20 @@ def select(commands: dict, surface: dict | None = None, coverage_inputs: dict | 
             out["notes"].append(f"the command surface was asked for ({asked_by}), but the static reader found no "
                                 "command declaration in the scoped source files: the export surface decides")
         return out
+    frameworks = {c.get("framework") for c in commands.get("commands") or [] if isinstance(c, dict)}
+    switch_only = asked != "command" and not frameworks - {"dispatch-switch"}
+    if exported and surface["denominator"].get("commonjs") is True and asked != "export" and not switch_only:
+        out.update({"verdict": "command", "why": "commonjs-exports", "shadow": "export"})
+        out["notes"].append(f"the only export names come from CommonJS modules, so the {count} commands the source "
+                            "declares still decide the verdict. If the skill documents a library, pass "
+                            "`--surface=export` or set `scope.coverage_surface: export` in the brief")
+        return out
     if exported == 0:
         if asked == "export":
             out["notes"].append(f"the export surface was asked for ({asked_by}) and counts no name: the run halts "
                                 "`indeterminate-surface` as it did before the command surface")
             return out
-        frameworks = {c.get("framework") for c in commands.get("commands") or [] if isinstance(c, dict)}
-        if asked != "command" and not frameworks - {"dispatch-switch"}:
+        if switch_only:
             # A `switch` on a command name is no sign of a CLI by itself (a webview's `switch (message.command)`):
             # without a framework's declaration or a request, the run halts as it did, its scope advice intact.
             out["notes"].append(f"the export surface counts no name, and the {count} commands the static reader "

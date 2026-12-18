@@ -505,7 +505,10 @@ included, and `*` and `?` stay inside one.
 Denominator (surface `denominator`): the Source API Surface Definition's
 clause (source-access-protocol.md), the branch reconcile-coverage.py takes
 and the set it and score-signatures.py --surface-set read: {clause, branch,
-surfaceSet, ladderStep, absentSet, rebuild, barrel, setCounted}.
+surfaceSet, ladderStep, absentSet, rebuild, barrel, setCounted}, and
+`commonjs`, true, only when the extraction's `entry_points.commonjs` says
+every export name comes from a CommonJS module: read-command-surface.py
+select then keeps a program's commands as the surface that decides.
 `setCounted` (null off the scalar branch) says whether the scalar branch
 counts its `surfaceSet` as the numerator's set: true only for a scope set
 (not `all`) whose every name sits at the file that defines it, as the
@@ -1822,6 +1825,7 @@ def _extraction_summary(data: dict, language: str | None) -> dict:
         "arms": arms,
         "curatedSubset": counts.get("curated_subset") if isinstance(counts.get("curated_subset"), bool) else None,
         "entryPointStatus": entry_points.get("status"),
+        **({"commonjs": True} if entry_points.get("commonjs") is True else {}),
         # A run that read a file in scope and found no entry point says so whether or not ast-grep ran.
         "entryPointsFound": (bool(entry_points["files"]) if isinstance(entry_points.get("files"), list)
                              and data.get("files_in_scope") else None),
@@ -2485,6 +2489,8 @@ def surface(args: argparse.Namespace) -> dict:
     out["denominator"] = pick_denominator(sets, stats_eff, swap, barrel, arms, scope_type, skill_type, monorepo,
                                           bool(args.pattern_reference_intent), curated, source_read,
                                           defining and whole)
+    if extracted is not None and extracted["extraction"].get("commonjs"):
+        out["denominator"]["commonjs"] = True
 
     return {
         "inputs": {

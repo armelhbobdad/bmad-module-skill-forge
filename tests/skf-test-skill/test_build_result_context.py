@@ -1074,6 +1074,16 @@ def test_settle_names_the_command_surface_when_it_decides(tmp_path):
         "used to halt `indeterminate-surface`\n")
 
 
+def test_settle_says_why_the_commands_decide_beside_commonjs_names(tmp_path):
+    report = _settle_report(tmp_path)
+    choice = _choice(tmp_path, verdict="command", why="commonjs-exports", shadow=None, notes=[])
+    proc = _settle(report, _scored(tmp_path, all=97.14), _external(tmp_path), "--surface-choice", str(choice))
+    assert proc.returncode == 0, proc.stderr
+    assert proc.stdout.endswith(
+        "**Verdict Surface:** command (the only export names come from CommonJS modules, so the commands the source "
+        "declares still decide, and Signature Accuracy and Type Coverage are skipped)\n")
+
+
 def test_settle_shows_no_command_surface_for_a_library_with_nothing_to_show(tmp_path):
     """An ordinary library run: the export surface decides, with no shadow and no note. The section is the one a
     run without --surface-choice prints, with no empty Command Surface subsection."""

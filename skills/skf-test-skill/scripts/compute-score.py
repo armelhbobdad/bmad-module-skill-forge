@@ -25,7 +25,7 @@ read from the run folder by path, so no score is copied out of the report:
   --surface     load-coverage-inputs.py surface --output: its `state2` counts
   --surface-choice  read-command-surface.py select --output: `noExportSurface`
                 true when its `verdict` is `command` and its `why` is
-                `no-export-surface`, false otherwise
+                `no-export-surface` or `commonjs-exports`, false otherwise
 Each file sets its fields and wins over the same field in the JSON; a file
 that holds an error envelope or lacks its field is refused (exit 2).
 Two flags must agree with the files, so a flag a long run lost cannot skip
@@ -59,9 +59,9 @@ Input schema (one object):
     "toolingStatus": "<optional: 'ok', or the tooling problem, e.g. 'frontmatter-validator-timeout'>",
     "state2Counts": {"provenance": N, "metadata": N, "union": N},  # optional, State 2
     "noExportSurface": <bool, optional: the command surface decides because the
-                        export surface counts no name, so no export signature
-                        or type was compared; skips Signature Accuracy and Type
-                        Coverage>
+                        export surface counts no name, or only a CommonJS
+                        module's, so no export signature or type is scored;
+                        skips Signature Accuracy and Type Coverage>
   }
 
 Verdict order (each step reads the one before it):
@@ -697,7 +697,8 @@ def apply_score_files(inp, args):
 
 def _apply_surface_choice(inp, args):
     """Set `noExportSurface` from read-command-surface.py select's result: true when the command surface decides
-    because the export surface counts no name, so nothing compared an export signature or type. With --coverage,
+    because the export surface counts no name, or only a CommonJS module's, which counted none up to 14.1.0, so it
+    scores no export signature or type. With --coverage,
     a `command` verdict needs a command coverage file and an `export` one any other, so the shadow surface's
     coverage is never scored as the verdict's."""
     path = args.surface_choice
@@ -711,7 +712,7 @@ def _apply_surface_choice(inp, args):
             raise ScoreFileError(
                 f"--surface-choice {path} names the {verdict} surface as the verdict's, but --coverage "
                 f"{args.coverage} is the {source!r} branch's: pass the verdict surface's coverage.json")
-    inp["noExportSurface"] = verdict == "command" and data.get("why") == "no-export-surface"
+    inp["noExportSurface"] = verdict == "command" and data.get("why") in ("no-export-surface", "commonjs-exports")
 
 
 def _resolve_input(args: argparse.Namespace) -> str:

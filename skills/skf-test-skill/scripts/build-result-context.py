@@ -614,6 +614,8 @@ def surface_lines(scored: dict, surfaces: dict) -> list[str]:
            "no-export-surface": "the export surface counts no name, so the run takes the commands the source "
                                 "declares instead of halting `indeterminate-surface`, and skips Signature Accuracy "
                                 "and Type Coverage, as no export was compared",
+           "commonjs-exports": "the only export names come from CommonJS modules, so the commands the source declares "
+                               "still decide, and Signature Accuracy and Type Coverage are skipped",
            "requested": ("asked for with `--surface=command`" if choice.get("requestedBy") == "flag"
                          else "asked for by the brief's `scope.coverage_surface`")}.get(choice.get("why"), "")
     lines = ["", "### Command Surface", "", f"**Verdict Surface:** {verdict} ({why})"]

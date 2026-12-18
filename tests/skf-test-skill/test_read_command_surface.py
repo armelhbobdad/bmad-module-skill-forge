@@ -778,6 +778,7 @@ SWITCH_ONLY = {"commands": [{"name": "editor.format", "file": "src/server.ts", "
                              "framework": "dispatch-switch"}]}
 BARREL = {"denominator": {"branch": "barrel", "surfaceSet": "all"}, "sets": {"all": ["a", "b"]}}
 EMPTY_BARREL = {"denominator": {"branch": "barrel", "surfaceSet": "all"}, "sets": {"all": []}}
+COMMONJS = {"denominator": {"branch": "barrel", "surfaceSet": "all", "commonjs": True}, "sets": {"all": ["a", "b"]}}
 
 
 @pytest.mark.parametrize("case, kwargs, verdict, why, shadow", [
@@ -792,6 +793,10 @@ EMPTY_BARREL = {"denominator": {"branch": "barrel", "surfaceSet": "all"}, "sets"
     ("brief", {"surface": BARREL, "brief_value": "command"}, "command", "requested", "export"),
     ("flag-over-brief", {"surface": BARREL, "requested": "export", "brief_value": "command"},
      "export", "default", "command"),
+    # the only names come from CommonJS, which counted none up to 14.1.0: the commands still decide
+    ("commonjs", {"surface": COMMONJS}, "command", "commonjs-exports", "export"),
+    ("commonjs-asked", {"surface": COMMONJS, "requested": "command"}, "command", "commonjs-exports", "export"),
+    ("commonjs-export-asked", {"surface": COMMONJS, "brief_value": "export"}, "export", "default", "command"),
     # an export surface asked for keeps the halt it had
     ("export-keeps-halt", {"surface": EMPTY_BARREL, "requested": "export"}, "export", "default", None),
     # rules 1 and 2: no command surface to show
@@ -817,6 +822,15 @@ def test_a_dispatch_switch_alone_keeps_the_halt_unless_the_command_surface_is_as
     assert (framework["verdict"], framework["why"]) == ("command", "no-export-surface")
     assert "check `scope.include` in the brief" in framework["notes"][0]
     assert "Signature Accuracy and Type Coverage are skipped" in framework["notes"][0]
+
+
+def test_commonjs_names_beside_a_dispatch_switch_score_on_the_export_surface():
+    """A run that halted: no framework declares a command, so the names it now has decide, the switch their shadow."""
+    out = mod.select(SWITCH_ONLY, COMMONJS)
+    assert (out["verdict"], out["why"], out["shadow"], out["notes"]) == ("export", "default", "command", [])
+    asked = mod.select(SWITCH_ONLY, COMMONJS, requested="command")
+    assert (asked["verdict"], asked["why"], asked["shadow"]) == ("command", "commonjs-exports", "export")
+    assert "`scope.coverage_surface: export`" in asked["notes"][0]
 
 
 def test_select_without_commands_keeps_the_export_surface_and_says_why():
