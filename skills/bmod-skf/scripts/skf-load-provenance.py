@@ -52,7 +52,8 @@ Subcommand:
           "export_count": <int>,
           "generated_at": "<YYYY-MM-DDTHH:MM:SSZ or null>",
           "age_days": <int or null>,
-          "age_source": "last_update" | "generated_at" | "mtime" | null
+          "age_source": "last_update" | "generated_at" | "mtime" | null,
+          "age_from": "<YYYY-MM-DDTHH:MM:SSZ or null>"
         }
 
       Bounded scan = union of `entries[].source_file` and
@@ -100,6 +101,8 @@ Subcommand:
           else as above. Update Skill writes `last_update` and leaves
           `generated_at` as Create Skill wrote it. The other fields do not
           change.
+        - `age_from` is the date `age_source` names, in UTC: the one
+          `age_days` counts from.
 
   baseline --metadata <metadata.json> --current-tier <tier> [--brief <skill-brief.yaml>]
            [--provenance-map <map.json>] [--now <ISO-8601>]
@@ -383,13 +386,14 @@ def provenance_age(
     data: dict, mtime: datetime | None = None, now: datetime | None = None,
     from_last_update: bool = False,
 ) -> dict:
-    """{generated_at, age_days, age_source} for the audit baseline.
+    """{generated_at, age_days, age_source, age_from} for the audit baseline.
 
     `generated_at` is the map's field in UTC (null when absent or not
     ISO-8601). The age counts whole days from it to `now` (the current time
     when None), else from `mtime` (the file's modification time), never
     below 0. With `from_last_update`, the map's `last_update`, when it
-    reads as ISO-8601, comes before `generated_at`.
+    reads as ISO-8601, comes before `generated_at`. `age_from` is the date
+    the age counts from, in UTC.
     """
     generated = _parse_iso_utc(data.get("generated_at"))
     updated = _parse_iso_utc(data.get("last_update")) if from_last_update else None
@@ -408,6 +412,7 @@ def provenance_age(
         "generated_at": generated.strftime("%Y-%m-%dT%H:%M:%SZ") if generated else None,
         "age_days": age_days,
         "age_source": source,
+        "age_from": since.strftime("%Y-%m-%dT%H:%M:%SZ") if since else None,
     }
 
 

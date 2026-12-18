@@ -1167,6 +1167,36 @@ def test_provenance_adds_each_tail_when_its_value_is_set(tmp_path):
     assert (forge["Tools Used"], forge["AST fallback files"]) == ("ast-grep", "none")
 
 
+
+@pytest.mark.parametrize("source,date,cell", [
+    ("last_update", "2025-12-30T00:00:00Z", "3 days (last updated 2025-12-30T00:00:00Z)"),
+    ("generated_at", "2025-12-01T00:00:00Z", "3 days (generated 2025-12-01T00:00:00Z)"),
+    ("mtime", "2025-12-30T00:00:00Z", "3 days (file last changed 2025-12-30T00:00:00Z)"),
+    ("last_update", None, "3 days (generated 2025-12-01T00:00:00Z)"),
+    (None, "2025-12-30T00:00:00Z", "3 days (generated 2025-12-01T00:00:00Z)"),
+])
+def test_the_age_shows_the_date_it_counts_from(source, date, cell):
+    """The count runs from the last update when the map has one, so the creation date beside it did not match
+    (L354). A report that records neither the source nor its date, as older ones do, shows the creation date."""
+    front = {**FRONT, "provenance_age_days": 3, "provenance_age_source": source, "provenance_age_from": date}
+    assert _provenance_rows(render.render_provenance(front, "d"))["Provenance Age"] == cell
+
+
+def test_the_days_and_their_date_are_the_map_facts(tmp_path):
+    """skf-load-provenance.py gives the two together: the date shown is the one the days count from."""
+    provenance = _write_json(tmp_path / "map.json", {"entries": [], "generated_at": "2025-07-05T00:00:00Z",
+                                                     "last_update": "2026-04-01T00:00:00Z"})
+    helper = DIFF.with_name("skf-load-provenance.py")
+    proc = subprocess.run([sys.executable, str(helper), "normalize", str(provenance), "--now", "2026-05-01T00:00:00Z",
+                           "--age-from-last-update"], capture_output=True, text=True, encoding="utf-8", timeout=60,
+                          check=False)
+    facts = json.loads(proc.stdout)
+    front = {**FRONT, "provenance_generated_at": facts["generated_at"], "provenance_age_days": facts["age_days"],
+             "provenance_age_source": facts["age_source"], "provenance_age_from": facts["age_from"]}
+    assert _provenance_rows(render.render_provenance(front, "d"))["Provenance Age"] == (
+        "30 days (last updated 2026-04-01T00:00:00Z)")
+
+
 def test_provenance_reads_n_a_for_a_value_the_run_does_not_have():
     rows = _provenance_rows(render.render_provenance({key: None for key in FRONT}, "d"))
     assert list(rows) == PROVENANCE_FIELDS

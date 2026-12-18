@@ -158,7 +158,10 @@ provenance REPORT --stage-data DIR [--project-root ROOT]
   knowledge/progressive-capability.md lists them), Source Path (and the
   private tree, when source_tree is set), Skill Path, Audited Version (and
   the export manifest's version, when manifest_version is set),
-  Provenance Map, Provenance Age, AST fallback files (none when empty, n/a
+  Provenance Map, Provenance Age (the days, and the date they count from:
+  provenance_age_from, which provenance_age_source says is the last update,
+  the creation or the file's last change; an older report, which records
+  neither, shows its creation date), AST fallback files (none when empty, n/a
   at Quick tier), Applied Transforms (`<transform>` ×<count>, or none),
   Baseline Ref / Commit, Audit Ref / Commit, Upstream Latest, Upstream
   Moved (and the ref, when true) and Stage Data (DIR/). A commit shows its
@@ -252,6 +255,8 @@ TIER_TOOLS = {
 # A commit shows this many characters, as skf-check-workspace-drift.py's short().
 SHORT_COMMIT = 7
 _COMMIT_RE = re.compile(r"[0-9a-fA-F]{7,64}")
+# What provenance_age_source names, as the Provenance Age row says it.
+AGE_SOURCES = {"last_update": "last updated", "generated_at": "generated", "mtime": "file last changed"}
 _FRONTMATTER_RE = re.compile(r"\A---[ \t]*\n(.*?)^---[ \t]*$", re.M | re.S)
 
 
@@ -1023,10 +1028,13 @@ def render_provenance(front: dict, stage_data: str, project_root: str | None = N
         version += f" ({text(front['audited_version_reason'])})"
     if _set(front.get("manifest_version")):
         version += f"; the export manifest names {code(front['manifest_version'])}"
-    age, generated = front.get("provenance_age_days"), front.get("provenance_generated_at")
+    age, since = front.get("provenance_age_days"), front.get("provenance_age_from")
+    source_word = AGE_SOURCES.get(front.get("provenance_age_source"))
+    if not _set(since) or source_word is None:  # a report written before either was recorded
+        since, source_word = front.get("provenance_generated_at"), AGE_SOURCES["generated_at"]
     age_cell = f"{text(age)} days" if _set(age) else NA
-    if _set(generated):
-        age_cell += f" (generated {text(generated)})"
+    if _set(since):
+        age_cell += f" ({source_word} {text(since)})"
     quick = isinstance(front.get("forge_tier"), str) and front["forge_tier"].strip().casefold() == "quick"
     fallback = NA if quick else _list_cell(front.get("ast_fallback_files"), code)
     latest = front.get("latest_tag") if _set(front.get("latest_tag")) else short_commit(front.get("remote_head"))
