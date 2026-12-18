@@ -111,7 +111,8 @@ build
   Output (-o), the snapshot step 3 reads:
 
     {
-      "extraction_date": "<--date>",
+      "extraction_date": "<--date; a YYYYMMDD-HHMMSS run stamp, which is
+                          UTC, as YYYY-MM-DDTHH:MM:SSZ>",
       "confidence_tier": "<--tier>",
       "source_root": "<--source-path, else --source-root; relative to
                       --project-root, with /, when it sits inside it>",
@@ -284,6 +285,8 @@ COMMIT_RE = re.compile(r"[0-9a-fA-F]{7,64}")
 # gives names its text does not hold.
 STAR_RE = re.compile(r"(?:^|[;}])\s*(?:from\s+\S+\s+import\s*\*|export\s*(?:type\s*)?\*)"
                      r"|^(?=.*\bexports\b).*\brequire\s*\(", re.M)
+# The run's timestamp, which audit-skill stamps in UTC.
+RUN_STAMP_RE = re.compile(r"(\d{4})(\d{2})(\d{2})-(\d{2})(\d{2})(\d{2})")
 EXIT_ERROR = 2
 
 
@@ -586,6 +589,14 @@ def _variants(provenance: dict, roots: list[Path], statuses: dict[str, str],
     return list(variants.values()), list(unproven.values())
 
 
+def _run_date(date: str) -> str:
+    """The run's timestamp with its zone: audit-skill's `YYYYMMDD-HHMMSS`
+    stamp is UTC, so it is written as `YYYY-MM-DDTHH:MM:SSZ`; any other
+    value as it is."""
+    stamp = RUN_STAMP_RE.fullmatch(date)
+    return "{}-{}-{}T{}:{}:{}Z".format(*stamp.groups()) if stamp else date
+
+
 def _ordered(exports) -> list[dict]:
     return sorted(exports, key=lambda e: (e["file"], e["line"] if isinstance(e["line"], int) else 0, e["name"]))
 
@@ -743,7 +754,7 @@ def build(source_root: Path, tier: str, date: str, provenance: dict | None, runn
                             + ", ".join(f"{u['name']} ({u['file']})" for u in unchecked))
     surface_state = _mark_public(ordered, runner, scope_type)
     return {
-        "extraction_date": date,
+        "extraction_date": _run_date(date),
         "confidence_tier": tier,
         "source_root": root_text if root_text is not None else str(source_root),
         "bounded_scan": provenance is not None,
@@ -984,7 +995,8 @@ def _build_parser() -> argparse.ArgumentParser:
                       help="the project root: the recorded source_root is written relative to it when it sits "
                            "inside it (the snapshot is committed with the forge data)")
     snap.add_argument("--tier", required=True, help="the forge tier the re-index ran at")
-    snap.add_argument("--date", required=True, help="the run's timestamp, recorded as extraction_date")
+    snap.add_argument("--date", required=True,
+                      help="the run's timestamp, recorded as extraction_date (YYYYMMDD-HHMMSS is read as UTC)")
     snap.add_argument("--provenance-map", help="the provenance map: its files are the files in scope")
     snap.add_argument("--extraction", help="the JSON skf-extract-public-api.py --mode full wrote")
     snap.add_argument("--details", action="append",

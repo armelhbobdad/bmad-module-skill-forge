@@ -268,7 +268,7 @@ def test_the_cli_writes_the_snapshot_and_reports_errors(tmp_path):
     assert (code, line["status"], line["complete"], line["runner_status"]) == (0, "ok", True, "ok")
     assert (line["to_read"], line["extraction_gaps"], line["ast_fallback_files"]) == ([], [], [])
     snap = json.loads(out.read_text(encoding="utf-8"))
-    assert (snap["extraction_date"], snap["confidence_tier"], snap["files_scanned"]) == ("20260101-000000", "Forge", 1)
+    assert (snap["extraction_date"], snap["confidence_tier"], snap["files_scanned"]) == ("2026-01-01T00:00:00Z", "Forge", 1)
     assert snap["source_root"] == str(root)
     bad = _write(tmp_path / "details.json", {"files": "lib-a/a.py"})
     code, line = _run("build", "--source-root", str(root), "--tier", "Forge", "--date", "t",
@@ -506,6 +506,13 @@ def test_a_module_or_package_gap_is_an_export(tmp_path, files, entry, signature)
     # the map entry it stands for diffs unchanged
     result = diff_mod.diff_inventories(provenance["entries"], snap["exports"])
     assert (result["removed"], result["added"], result["changed"]) == ([], [], [])
+
+
+@pytest.mark.parametrize("date,recorded", [
+    ("20261218-193145", "2026-12-18T19:31:45Z"), ("2026-12-18", "2026-12-18"), ("t", "t")])
+def test_the_run_stamp_is_recorded_as_utc(tmp_path, date, recorded):
+    root = _tree(tmp_path / "src", {"a.py": ""})
+    assert mod.build(root, "Forge", date, None, {"status": "ok", "exports": []}, [], [])["extraction_date"] == recorded
 
 
 # --------------------------------------------------------------------------

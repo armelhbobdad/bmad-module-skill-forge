@@ -970,13 +970,14 @@ DOC_DRIFT_RESULT = {
 def test_doc_drift_rows_follow_the_one_row_rule():
     """The rule doc-drift.md stated (#600), now the renderer's: each changed
     entry, then each fetch_failed one, then each skipped_null_hash one; an
-    unchanged entry gets no row. Detected At is the run's timestamp."""
+    unchanged entry gets no row. Detected At is the run's timestamp,
+    which is UTC and says so; any other value prints as it is."""
     out = render.render_doc_drift(DOC_DRIFT_RESULT, "20260101-000000")
     lines = out.splitlines()
     assert lines[0] == "| URL | Old Hash | New Hash | Detected At |"
     assert _rows(out) == [
-        "| `https://docs.x/api.md` | `sha256:aa` | `sha256:bb` | 20260101-000000 |",
-        "| `https://docs.x/gone.md` | `sha256:cc` | _(fetch failed: HTTP 404)_ | 20260101-000000 |",
+        "| `https://docs.x/api.md` | `sha256:aa` | `sha256:bb` | 2026-01-01T00:00:00Z |",
+        "| `https://docs.x/gone.md` | `sha256:cc` | _(fetch failed: HTTP 404)_ | 2026-01-01T00:00:00Z |",
         "| `https://docs.x/new.md` | _(not recorded)_ | n/a | n/a |"]
     assert lines[-1] == "**1 of 4 tracked documentation source(s) have changed since compile.**"
     assert "ok.md" not in out
@@ -984,6 +985,11 @@ def test_doc_drift_rows_follow_the_one_row_rule():
     counted = {**DOC_DRIFT_RESULT, "stats": {**DOC_DRIFT_RESULT["stats"], "changed": 3, "total_tracked": 9}}
     assert render.render_doc_drift(counted, "x").splitlines()[-1] == (
         "**3 of 9 tracked documentation source(s) have changed since compile.**")
+
+
+def test_a_stamp_that_is_no_run_timestamp_prints_as_written():
+    out = render.render_doc_drift(DOC_DRIFT_RESULT, "2026-01-01")
+    assert _cells(_rows(out)[0])[3] == "2026-01-01"
 
 
 def test_a_pipe_in_a_url_or_a_reason_keeps_the_columns():
@@ -996,7 +1002,7 @@ def test_a_pipe_in_a_url_or_a_reason_keeps_the_columns():
     assert [len(_cells(row)) for row in rows] == [4, 4]
     assert _cells(rows[0])[0] == "`https://x/a\\|b.md`"
     assert _cells(rows[1]) == ["`https://x/c\\|d.md`", "`sha256:3`", "_(fetch failed: HTTP 502 \\| bad\\_gateway)_",
-                               "20260101-000000"]
+                               "2026-01-01T00:00:00Z"]
     clean = {**data, "changed": [], "stats": {**data["stats"], "changed": 0, "unchanged": 1}}
     assert ("**Could not be fetched:** `https://x/c\\|d.md` (HTTP 502 \\| bad\\_gateway)."
             in render.render_doc_drift(clean, "x"))

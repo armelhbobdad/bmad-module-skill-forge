@@ -131,7 +131,8 @@ doc-drift DOC_DRIFT --detected-at WHEN
                                 then each skipped_null_hash one (Old Hash
                                 `_(not recorded)_`, the last two cells n/a),
                                 Detected At reading WHEN (the run's
-                                timestamp)
+                                timestamp; a YYYYMMDD-HHMMSS stamp is UTC
+                                and reads YYYY-MM-DDTHH:MM:SSZ)
   and the **<changed> of <total_tracked> tracked documentation source(s)
   have changed since compile.** line. Otherwise a no-drift line counting
   stats.unchanged of stats.total_tracked, then a **Could not be fetched:**
@@ -255,6 +256,8 @@ TIER_TOOLS = {
 # A commit shows this many characters, as skf-check-workspace-drift.py's short().
 SHORT_COMMIT = 7
 _COMMIT_RE = re.compile(r"[0-9a-fA-F]{7,64}")
+# audit-skill's run timestamp, stamped in UTC.
+_RUN_STAMP_RE = re.compile(r"(\d{4})(\d{2})(\d{2})-(\d{2})(\d{2})(\d{2})")
 # What provenance_age_source names, as the Provenance Age row says it.
 AGE_SOURCES = {"last_update": "last updated", "generated_at": "generated", "mtime": "file last changed"}
 _FRONTMATTER_RE = re.compile(r"\A---[ \t]*\n(.*?)^---[ \t]*$", re.M | re.S)
@@ -336,6 +339,17 @@ def _table(header: tuple[str, ...], rows: list[list[str]]) -> str:
     lines = ["| " + " | ".join(header) + " |", "|" + "|".join("-" * (len(h) + 2) for h in header) + "|"]
     lines += ["| " + " | ".join(row) + " |" for row in rows]
     return "\n".join(lines)
+
+
+def utc_stamp(value):
+    """The run's `YYYYMMDD-HHMMSS` timestamp, which is UTC, with its zone;
+    any other value as it is.
+
+    >>> utc_stamp("20261218-193145"), utc_stamp("2026-12-18"), utc_stamp(None)
+    ('2026-12-18T19:31:45Z', '2026-12-18', None)
+    """
+    stamp = _RUN_STAMP_RE.fullmatch(value) if isinstance(value, str) else None
+    return "{}-{}-{}T{}:{}:{}Z".format(*stamp.groups()) if stamp else value
 
 
 def _distinct(values) -> list:
@@ -898,7 +912,7 @@ def render_doc_drift(data, detected_at) -> str:
     changed, total = _count(stats, "changed"), _count(stats, "total_tracked")
     failed, unhashed = _records(data, "fetch_failed"), _records(data, "skipped_null_hash")
     if changed > 0:
-        when = text(detected_at)
+        when = text(utc_stamp(detected_at))
         rows = [[code(r.get("url")), code(r.get("old_hash")), code(r.get("new_hash")), when]
                 for r in _records(data, "changed")]
         rows += [[code(r.get("url")), code(r.get("old_hash")), f"_(fetch failed: {text(r.get('reason'))})_", when]

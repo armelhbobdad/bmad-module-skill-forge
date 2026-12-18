@@ -1987,7 +1987,7 @@ def test_a_docs_only_skill_is_graded_by_its_documents(tmp_path, changed, unreach
     section = audit.render(DOC_DRIFT)
     if changed:
         assert section.splitlines()[-1] == "**1 of 2 tracked documentation source(s) have changed since compile.**"
-        assert f"| {TIMESTAMP} |" in section
+        assert "| 2026-01-01T00:00:00Z |" in section  # the run's UTC stamp, with its zone
     else:
         assert section.startswith(f"No documentation drift detected. {stats['unchanged']} of 2 tracked")
     rules = _flow(_slice(_read(DOC_DRIFT), "**Once the comparison is saved, a docs-only skill**", "### 3."))
