@@ -15,7 +15,8 @@ tests pin its behaviour instead of the prose:
   section and defect key it derives from a --stdin heading and name. With a
   short_description, the title, the regression title and the body header
   it prints, and the description's rules (UltraCode Goal's, #226). The
-  health check's own stage, whose step file is shared/health-check.md.
+  health check's own stage, whose step file is shared/health-check.md for
+  both files of the step.
 - lookup: every branch, the legacy demotions, a cache that is not usable,
   the regression's opening line, --repo, with the gh call replaced in the
   loaded module (no test runs the gh a developer has installed), and end to
@@ -67,6 +68,8 @@ HELPER = REPO / "skills" / "bmod-skf" / "scripts" / "skf-health-check-seen.py"
 RUN_LOCK = REPO / "skills" / "bmod-skf" / "scripts" / "skf-run-lock.py"
 QUICK_METADATA = REPO / "skills" / "bmod-skf" / "scripts" / "skf-render-quick-metadata.py"
 SHARED_HEALTH_CHECK = REPO / "skills" / "bmod-skf" / "scripts" / "shared" / "health-check.md"
+# What the step loads only for a finding: it holds every helper call but `settings`.
+SHARED_FINDINGS = SHARED_HEALTH_CHECK.with_name("health-check-findings.md")
 HEALTH_CHECK_REPO = "armelhbobdad/bmad-module-skill-forge"
 
 # The worked example of the fingerprint prose test: two different defects in the only section of one step file.
@@ -1549,10 +1552,11 @@ def test_parallel_records_lose_none(tmp_path):
 
 
 def _step_calls(subcommand: str) -> list[str]:
-    """The fenced `uv run {seenCacheHelper} <subcommand> ...` lines of the shared health check, the helper quoted
-    or not."""
+    """The fenced `uv run {seenCacheHelper} <subcommand> ...` lines of the shared health check's two files, the
+    helper quoted or not."""
     prefixes = [f"uv run {helper} {subcommand}" for helper in ("{seenCacheHelper}", '"{seenCacheHelper}"')]
-    return [line for line in SHARED_HEALTH_CHECK.read_text(encoding="utf-8").splitlines()
+    return [line for path in (SHARED_HEALTH_CHECK, SHARED_FINDINGS)
+            for line in path.read_text(encoding="utf-8").splitlines()
             if any(line == prefix or line.startswith(prefix + " ") for prefix in prefixes)]
 
 
@@ -1607,16 +1611,18 @@ def test_the_steps_lookup_and_record_calls_share_the_default_cache(tmp_path):
     env = {**os.environ, "HOME": str(home), "USERPROFILE": str(home)}
     cache = home / ".skf" / "health-check-seen.json"
     ids = {"{fp}": FP_A, "{legacy_fp}": LEGACY, "{today}": DAY, "{healthCheckRepo}": HEALTH_CHECK_REPO}
-    # §5a-i's call after [R] or [C], then §5b's after a new issue, each with its --regression form.
-    reacted, reacted_regression, created, regression = _step_calls("record")
-    assert reacted_regression == f"{reacted} --regression" and regression == f"{created} --regression"
+    # §5b's one call, for a new issue and after [R] or [C]; after a regression verdict it ends with --regression.
+    (call,) = _step_calls("record")
+    assert "end that call with ` --regression`" in SHARED_FINDINGS.read_text(encoding="utf-8")
+    regression = f"{call} --regression"
+    action = "{created|reacted|commented}"
 
     def mark_resolved():  # CONTRIBUTING.md's call once the defect is fixed
         code, out, err = _cli("record", "--fp", FP_A, "--action", "resolved", "--issue-url", "", "--date", DAY,
                               env=env)
         assert code == 0 and json.loads(out)["written"] is True, err
 
-    first = _run_step_call(created, {**ids, "{new_issue_url}": URL}, env)
+    first = _run_step_call(call, {**ids, action: "created", "{issue_url}": URL}, env)
     assert first["written"] is True and cache.is_file()
     mark_resolved()
     (lookup_call,) = _step_calls("lookup")
@@ -1624,18 +1630,19 @@ def test_the_steps_lookup_and_record_calls_share_the_default_cache(tmp_path):
     assert (found["verdict"], found["opening_line"]) == ("regression", LOCAL_REGRESSION.replace("2026-07-19", DAY))
     # The plain call leaves the fix alone; the regression call records the recurrence's issue.
     new_url = "https://github.com/o/r/issues/77"
-    assert _run_step_call(created, {**ids, "{new_issue_url}": new_url}, env)["written"] is False
-    assert _run_step_call(regression, {**ids, "{new_issue_url}": new_url}, env)["record"] == {
+    new_issue = {**ids, action: "created", "{issue_url}": new_url}
+    assert _run_step_call(call, new_issue, env)["written"] is False
+    assert _run_step_call(regression, new_issue, env)["record"] == {
         "issue_url": new_url, "action": "created", "date": DAY}
     # A record of an issue on another repository than the health check's is no record for the step's lookup.
     assert _run_step_call(lookup_call, ids, env) == UNSEEN
     # The same after [R] or [C] on an open issue that reports the recurrence.
     mark_resolved()
-    open_issue = {**ids, "{reacted|commented}": "commented", "{url}": "https://github.com/o/r/issues/78"}
-    assert _run_step_call(reacted, open_issue, env)["written"] is False
-    assert _run_step_call(reacted_regression, open_issue, env)["record"] == {
+    open_issue = {**ids, action: "commented", "{issue_url}": "https://github.com/o/r/issues/78"}
+    assert _run_step_call(call, open_issue, env)["written"] is False
+    assert _run_step_call(regression, open_issue, env)["record"] == {
         "issue_url": "https://github.com/o/r/issues/78", "action": "commented", "date": DAY}
-    out = _run_step_call(reacted, {**ids, "{fp}": FP_B, "{reacted|commented}": "reacted", "{url}": URL}, env)
+    out = _run_step_call(call, {**ids, "{fp}": FP_B, action: "reacted", "{issue_url}": URL}, env)
     assert out["record"]["action"] == "reacted"
     assert set(json.loads(cache.read_text(encoding="utf-8"))) == {FP_A, FP_B}
 
@@ -1919,7 +1926,8 @@ def _own_args(step_file: str = "shared/health-check.md", severity: str = "bug") 
 class TestOwnStage:
     @pytest.mark.parametrize("step_file", ["shared/health-check.md", "health-check.md", "src/shared/health-check.md",
                                            "_bmad/skf/scripts/shared/health-check.md",
-                                           "C:\\work\\_bmad\\skf\\shared\\health-check.md"])
+                                           "C:\\work\\_bmad\\skf\\shared\\health-check.md",
+                                           "shared/health-check-findings.md", "health-check-findings.md"])
     def test_the_shared_health_check_is_its_step_file(self, step_file):
         code, out, err = _cli(*_own_args(step_file), stdin=_names(OWN_HEADING, "queue hint", short_description="x"))
         assert code == 0, err
@@ -1933,7 +1941,8 @@ class TestOwnStage:
         assert _action_title_re().match(payload["title"]).groups() == ("bug", payload["fp"])
 
     def test_its_headings_are_the_shared_health_checks(self):
-        shared = _mod()._stage_headings(SHARED_HEALTH_CHECK)
+        """Both files': a section the split moved keeps the fingerprint it had in the one file."""
+        shared = _mod()._stage_headings(SHARED_HEALTH_CHECK) + _mod()._stage_headings(SHARED_FINDINGS)
         assert OWN_HEADING.lstrip("# ") in shared
         slugs = [_mod().section_slug(heading) for heading in shared]
         assert all(slugs) and len(slugs) == len(set(slugs)), "two sections of the step share a slug"
@@ -1942,6 +1951,27 @@ class TestOwnStage:
             assert code == 0, (heading, err)
         code, out, err = _cli(*_own_args(), stdin=_names(HEADING, "queue hint"))
         assert code == 2 and out == "" and "section_heading" in json.loads(err)["message"]
+
+    @pytest.mark.parametrize("step_file", ["shared/health-check.md", "shared/health-check-findings.md"])
+    @pytest.mark.parametrize("heading,slug", [
+        ("### 0. Announce Arrival", "announce-arrival"),
+        ("### 5c. Local-Queue Path (Every Finding That Stays Local)", "local-queue-path-every-finding-that-stays-local"),
+    ], ids=["kept", "moved"])
+    def test_a_section_hashes_alike_whichever_file_is_named(self, step_file, heading, slug):
+        """The fingerprint 14.1 gave it, so a finding already queued or recorded is found again."""
+        code, out, err = _cli(*_own_args(step_file), stdin=_names(heading, "queue hint"))
+        assert code == 0, err
+        keyed = f"bug|health-check|src/shared/health-check.md|{slug}|queue-hint"
+        assert json.loads(out)["tuple"] == keyed
+        assert json.loads(out)["fp"] == "fp-" + hashlib.sha1(keyed.encode("utf-8")).hexdigest()[:7]
+
+    def test_an_install_without_the_second_file_names_it(self, tmp_path, monkeypatch):
+        shared = tmp_path / "shared"
+        shared.mkdir()
+        (shared / "health-check.md").write_bytes(SHARED_HEALTH_CHECK.read_bytes())
+        monkeypatch.setattr(_mod(), "OWN_STEP_PATHS", tuple(shared / name for name in _mod().OWN_FILES))
+        with pytest.raises(_mod().UsageError, match=r"shared/health-check-findings\.md is not in this helper's folder"):
+            _mod().step_file_path("health-check", "shared/health-check.md")
 
     @pytest.mark.parametrize("step_file", ["src/skf-test-skill/references/health-check.md", "Health-Check.md",
                                            "inventory-contract.md", "other/health-check.md",
@@ -2910,7 +2940,7 @@ def test_the_helper_finds_files_from_its_own_place_never_the_project():
     in its shared/ folder and the workflows sit beside the record. Only `settings --project-root` names the project,
     to read its config through preflight."""
     text = HELPER.read_text(encoding="utf-8")
-    assert "OWN_STEP_PATH = HERE / OWN_FOLDER / RELAY" in text
+    assert "OWN_STEP_PATHS = tuple(HERE / OWN_FOLDER / name for name in OWN_FILES)" in text
     assert 'beside = here.parent.parent / workflow / "references"' in text
     body = text.split('"""', 2)[2]
     assert "{project-root}" not in body

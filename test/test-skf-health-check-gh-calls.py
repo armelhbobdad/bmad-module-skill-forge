@@ -60,7 +60,10 @@ import re
 import tomllib
 
 REPO = pathlib.Path(__file__).resolve().parent.parent
-SHARED_HEALTH_CHECK = REPO / "skills" / "bmod-skf" / "scripts" / "shared" / "health-check.md"
+SHARED = REPO / "skills" / "bmod-skf" / "scripts" / "shared"
+# The step is two files: every run loads the first, which loads the second only when the run has a finding.
+CLEAN_RUN_FILE = SHARED / "health-check.md"
+FINDINGS_FILE = SHARED / "health-check-findings.md"
 
 REPO_ROOT = REPO
 ISSUE_TEMPLATE = REPO / ".github" / "ISSUE_TEMPLATE" / "workflow-health-check.md"
@@ -107,6 +110,11 @@ GH_START = re.compile(r"(?<![^\s;&|(])gh ")
 
 def _read(path: pathlib.Path) -> str:
     return path.read_text(encoding="utf-8")
+
+
+def _step() -> str:
+    """The whole step as a run with a finding reads it: §0 to §2, then §3 to §5c."""
+    return _read(CLEAN_RUN_FILE) + "\n" + _read(FINDINGS_FILE)
 
 
 def _slice(text: str, start: str, end: str) -> str:
@@ -175,7 +183,7 @@ def test_the_extractor_finds_indented_chained_prefixed_and_wrapped_calls():
 
 def test_every_gh_call_with_a_placeholder_names_the_health_check_repository():
     """A call that names no repository reacts, comments or files on the folder's own repository."""
-    calls = _gh_calls(_read(SHARED_HEALTH_CHECK))
+    calls = _gh_calls(_step())
     for name, start in REQUIRED_CALLS.items():
         assert any(call.startswith(start) for call in calls), f"{name} not found: {start!r} in {calls}"
     for call in calls:
@@ -195,31 +203,31 @@ def test_every_gh_call_with_a_placeholder_names_the_health_check_repository():
         # `gh search`'s --repo is an OWNER/REPO filter on gh's default host: it cannot search another host (#1237).
         assert not call.startswith("gh search "), call
     # A --hostname of the step's own would pin github.com for OWNER/REPO while --repo follows gh's default host.
-    assert "--hostname {" not in _read(SHARED_HEALTH_CHECK)
+    assert "--hostname {" not in _step()
     # A call with no placeholder can only be one the step mentions, never one it runs on an issue.
     plain = {call for call in calls if not PLACEHOLDER.search(call)}
     assert plain <= MENTIONS, plain - MENTIONS
     # The local queue's hint that posted the queue file's frontmatter is gone: the helper's `queue` prints commands.
-    assert '--title \\"[title]\\"' not in _read(SHARED_HEALTH_CHECK)
+    assert '--title \\"[title]\\"' not in _step()
 
 
 def test_every_gh_call_stands_alone():
     """An allow rule matches a command, not a chain: a call with shell glue is one a headless run cannot be allowed."""
-    for call in _gh_calls(_read(SHARED_HEALTH_CHECK)):
+    for call in _gh_calls(_step()):
         for glue in ("||", "&&", "|", ";", "2>"):
             assert glue not in call, (glue, call)
 
 
 def test_every_gh_call_names_the_repository_right_after_its_subcommand():
     """So a rule scoped to the repository, `Bash(gh issue create --repo OWNER/REPO *)`, matches the call."""
-    for call in _gh_calls(_read(SHARED_HEALTH_CHECK)):
+    for call in _gh_calls(_step()):
         words = call.split()
         if "--repo" in words:
             assert words.index("--repo") == 3, call
 
 
 def test_r_and_c_react_and_comment_on_the_health_check_issue():
-    actions = _slice(_read(SHARED_HEALTH_CHECK), "Execute the chosen action:", SUB_STEP_5A_II)
+    actions = _slice(_step(), "Execute the chosen action:", SUB_STEP_5A_II)
     # No leading slash, as the repository's other `gh api` calls write the path; a named host goes to --hostname
     # through `{healthCheckHostFlag}` (#1237).
     assert ("- **R:** `gh api {healthCheckHostFlag} -X POST repos/{healthCheckOwnerRepo}/issues/{N}/reactions "
@@ -231,39 +239,32 @@ def test_r_and_c_react_and_comment_on_the_health_check_issue():
             "`{localFallbackFolder}/bodies/{fp}-comment-{timestamp}.md`, check that file as §3 checks a draft, and "
             "show the user its text. Then run the same reaction call, then "
             f"`gh issue comment --repo {{healthCheckRepo}} {{N}} {COMMENT_FILE}`. If the Write fails, make no call for "
-            "this finding: log the error and write the finding to the local queue (§5c) with the failed-submission "
-            "reason; a comment the check refused twice or could not check posts nothing either, and the finding goes "
-            "there with the unchecked-draft reason.") in _flow(actions)
+            "this finding: log the error and queue the finding (§5c) with the failed-submission reason; a comment the "
+            "check refused twice or could not check posts nothing either, and its finding is queued with the "
+            "unchecked-draft reason.") in _flow(actions)
     # Every issue call names the repository (test_every_gh_call_with_a_placeholder_names_the_health_check_repository).
     assert "If the **R** or **C** call exits non-zero" in _flow(actions)
 
 
 def test_only_a_reaction_or_comment_that_posted_is_recorded():
-    text = _read(SHARED_HEALTH_CHECK)
+    text = _step()
     choice = _flow(_slice(text, SUB_STEP_5A_I, SUB_STEP_5A_II))
     rule = ("If the **R** or **C** call exits non-zero, log its stderr message and make no further call for this "
             "finding: **C** posts no comment after a failed reaction, and a reaction it already added stays. Record "
-            "nothing (run neither record call below) and write the finding to the local queue (§5c) with the "
-            "failed-submission reason.")
+            "nothing and queue the finding (§5c) with the failed-submission reason.")
     assert rule in choice
-    success = ("When every call of **R** or **C** succeeded, record the outcome under `{fp}`, also when the match was "
-               "found by `{legacy_fp}`: `reacted` after **R** and `commented` after **C**")
+    success = ("When every call of **R** or **C** succeeded, record the outcome under `{fp}` as §5b says, also when the "
+               "match was found by `{legacy_fp}`.")
     assert success in choice
     assert "After **R** or **C**, record the outcome" not in choice
-    # The rule holds back both record calls, so after a `regression` verdict the `resolved` record stays too.
-    record = ('uv run {seenCacheHelper} record --fp "{fp}" --action {reacted|commented} --issue-url "{url}" '
-              '--date "{today}"')
-    plain = choice.index(f"{record} ```")
-    regression = choice.index(f"{record} --regression ```")
-    instead = choice.index("When sub-step 1 returned `regression`, run this one instead")
-    assert choice.index(rule) < choice.index(success) < plain < instead < regression
-    # The queue takes the finding, with a reason of its own.
-    queue = _flow(text[text.index("### 5c."):])
-    assert "or a search, reaction, comment or new issue that failed (§5a)." in queue
+    # The rule comes first and holds back §5b's call, plain or with --regression, so after a `regression` verdict the
+    # `resolved` record stays too. §5b repeats that nothing is recorded for a failed call.
+    assert choice.index(rule) < choice.index(success) and "{seenCacheHelper} record" not in choice
+    assert "not a failed or refused call" in _flow(_slice(text, "### 5b.", "### 5c."))
     reasons = _flow(_slice(text, "`{reason}` is the sentence", "When `{result_envelope_line}` is bound"))
-    assert '"Posting these to GitHub failed." (the failed-submission reason).' in reasons
-    assert ('"SKF\'s health-check helper could not fingerprint these findings, so they carry the fingerprint N/A; '
-            'compute it with its fingerprint call before submitting." (the could-not-fingerprint reason)') in reasons
+    assert '- failed-submission: "Posting these to GitHub failed."' in reasons
+    assert ('- could-not-fingerprint: "SKF\'s health-check helper could not fingerprint these findings, so they carry '
+            'the fingerprint N/A; compute it with its fingerprint call before submitting."') in reasons
     # A reason its route quotes is not listed again.
     assert "the one its route quotes, or the one named here:" in reasons
     assert '"The review gate queued these locally."' not in reasons
@@ -272,7 +273,7 @@ def test_only_a_reaction_or_comment_that_posted_is_recorded():
 
 def test_no_body_goes_on_the_command_line():
     """Inside double quotes the shell runs each backticked span of a body, so every body goes to `gh` as a file."""
-    text = _read(SHARED_HEALTH_CHECK)
+    text = _step()
     # Not in a call and not in the prose either, so no copied example puts a body back on the command line.
     inline = re.search(r"--body(?!-file)", text)
     assert inline is None, text[max(0, inline.start() - 80):inline.end() + 80]
@@ -286,7 +287,7 @@ def test_no_body_goes_on_the_command_line():
 
 
 def test_each_body_is_written_to_a_file_with_the_write_tool():
-    text = _read(SHARED_HEALTH_CHECK)
+    text = _step()
     raw = _slice(text, CREATE, "When sub-step 1 returned `regression`, put")
     # The command keeps its other lines; the title is the one the helper printed.
     assert ('  --title "{title}" \\\n'
@@ -315,14 +316,13 @@ def test_each_body_is_written_to_a_file_with_the_write_tool():
 
 
 def test_a_create_that_failed_goes_to_the_local_queue_with_its_body():
-    text = _read(SHARED_HEALTH_CHECK)
+    text = _step()
     create = _flow(_slice(text, CREATE, CLOSING))
     recorded = "After the issue is created, record it under `{fp}` as §5b says."
     retry = ("If `gh issue create` exits non-zero, run it once more without its `--label` line, with the same title "
-             "(`{regression_title}` after a `regression` verdict) and the same body file: a reporter without push "
-             "access to `{healthCheckRepo}` can set no label, and the dedup Action labels the issue from its title.")
-    failed = ("If the retry exits non-zero too, log its stderr message, record nothing, and write the finding to the "
-              "local queue (§5c) with the failed-submission reason.")
+             "and body file: a reporter without push access to `{healthCheckRepo}` can set no label.")
+    failed = ("If the retry exits non-zero too, log its stderr message, record nothing, and queue the finding (§5c) "
+              "with the failed-submission reason.")
     assert recorded in create and retry in create and failed in create
     assert create.index(recorded) < create.index(retry) < create.index(failed)
     # §5b records a create that succeeded on either run.
@@ -341,7 +341,7 @@ def test_a_create_that_failed_goes_to_the_local_queue_with_its_body():
 
 def test_the_label_create_runs_on_its_own_and_its_failure_is_no_error():
     """A reporter without push access cannot create the `fp-*` label: the create goes on, retried without labels."""
-    text = _read(SHARED_HEALTH_CHECK)
+    text = _step()
     label = _slice(text, "**First, create the `{fp}` label**", CREATE)
     # The prose names `gh issue create`, which fails on a label that does not exist; the call is the label's alone.
     calls = [call for call in _gh_calls(label) if PLACEHOLDER.search(call)]
@@ -353,9 +353,8 @@ def test_the_label_create_runs_on_its_own_and_its_failure_is_no_error():
             "`{healthCheckRepo}` and cannot create one. Go on to the create.") in _flow(label)
     # The title keeps the prefix the dedup Action labels a report without labels from.
     create = _flow(_slice(text, CREATE, CLOSING))
-    assert ("Keep the title's `[health-check][{severity}][{fp}] {workflow}: ` prefix exactly as the helper printed it: "
-            "the dedup Action reads the severity and the fingerprint from it to label an issue filed without "
-            "labels.") in create
+    assert ("Keep the title's `[health-check][{severity}][{fp}] {workflow}: ` prefix as printed: from it, the dedup "
+            "Action labels an issue filed without labels.") in create
     # The local queue's third command files without labels, so it needs no push access.
     hint = _flow(_slice(text, "{reason} Run a finding's first two commands", "`{reason}` is the sentence"))
     assert ("Without push access to {healthCheckRepo}, run its third command alone instead: you can neither create a "
@@ -367,7 +366,7 @@ def test_a_run_that_posts_and_queues_says_workflow_complete_once_and_last():
     issues-created block ended "Workflow complete." and §5c then wrote the failed finding and said it again: an
     agent that stops at the first completion line, as #1115 found agents do, loses the finding the queue was to
     keep. The created block now ends without it, and one closing rule says where the line comes."""
-    text = _read(SHARED_HEALTH_CHECK)
+    text = _step()
     display = _slice(text, "After creating all issues, display", "### 5b.")
     assert display.count('"Workflow complete."') == 2 and "\nWorkflow complete.\"" not in display
     assert '{list each issue URL}"\n\n**Closing line.**' in display
@@ -407,7 +406,7 @@ def _section(text: str, heading: str) -> str:
 
 
 def test_an_empty_repository_turns_the_check_off_before_anything_else():
-    text = _read(SHARED_HEALTH_CHECK)
+    text = _step()
     arrival = _section(text, "### 0. Announce Arrival")
     # Before the announcement, and so before the reflection.
     assert arrival.index("**Off switch.**") < arrival.index("**Display:**")
@@ -434,7 +433,8 @@ def test_an_empty_repository_turns_the_check_off_before_anything_else():
     # §3 reads what the one settings call printed: it makes no second one, and an off state stopped the check in §0.
     settings = _flow(_slice(text, "**Read the settings.**", "**A refused call.**"))
     assert "**Read the settings.** §0's `settings` call printed" in settings
-    assert ("and `{healthCheckAutosubmit}` its `autosubmit`, which is off without a helper. On `invalid`,") in settings
+    assert ("and `{healthCheckAutosubmit}` its `autosubmit`, which is off without a helper. When its `repo_state` is "
+            "`invalid`,") in settings
     assert "On `off`" not in settings
     assert helper().DEFAULT_REPO == DEFAULT_REPO
 
@@ -442,13 +442,13 @@ def test_an_empty_repository_turns_the_check_off_before_anything_else():
 def test_a_clean_or_switched_off_run_makes_only_the_settings_call():
     """Zero overhead: a clean or switched-off run makes the one settings call of §0, which reads the off switch, and
     every other helper call waits until a finding exists (§3)."""
-    text = _read(SHARED_HEALTH_CHECK)
+    text = _step()
     before = text[:text.index("### 3. Draft Each Finding")]
     assert re.findall(r'^uv run "?\{seenCacheHelper\}"? ([\w-]+)', before, re.MULTILINE) == ["settings"]
     assert before.index("uv run \"{seenCacheHelper}\" settings") < before.index("### 1. Reflect on the Run")
     # A run with findings skips the clean-run close that sits between them.
     reflect = _flow(_section(text, "### 1. Reflect on the Run"))
-    assert "If there is none, close the clean run (§2); otherwise go on to §3." in reflect
+    assert "If there is none, close the clean run (§2); otherwise go on to §3, in `{findingsFile}`." in reflect
     draft = text[text.index("### 3. Draft Each Finding"):]
     assert "settings" not in re.findall(r'^uv run "?\{seenCacheHelper\}"? ([\w-]+)', draft, re.MULTILINE)
     assert draft.index("**The helper.** `{seenCacheHelper}` is the helper §0 resolved.") < draft.index(
@@ -460,7 +460,7 @@ def test_a_later_check_in_one_session_reviews_only_what_came_after_the_last():
     earlier check in the same session already showed, queued or filed. A check that was off reviewed nothing, so it
     sets no start, and a check run on request (Ferris's health-check bullet) reviews the whole workflow it is run
     for, whose own check may already have run."""
-    text = _read(SHARED_HEALTH_CHECK)
+    text = _step()
     reflect = _flow(_section(text, "### 1. Reflect on the Run"))
     assert ("Silently review this session, from the end of the last health check in it that was not off (its start "
             "when none did; for a check run on request, the start of the workflow it is run for), for each point "
@@ -477,14 +477,14 @@ def test_a_later_check_in_one_session_reviews_only_what_came_after_the_last():
 
 def test_the_issue_text_is_english_and_the_displays_are_the_users_language():
     """Round 2: a non-English session filed issues the maintainers read in that language."""
-    rules = _flow(_slice(_read(SHARED_HEALTH_CHECK), WRITING_RULES, "**Issue body format:**"))
+    rules = _flow(_slice(_step(), WRITING_RULES, "**Issue body format:**"))
     # What the user approves is what is posted: a draft, a title or a comment is never shown translated.
     # BMAD v7 binds no communication_language: the conversation's language is the one a rules file may set.
     assert ("- **Write it in English.** The short description, the issue body and a **C** comment are in English "
             "whatever language the conversation is in (BMAD's `_bmad/custom/rules.toml` can set one); the gate and "
             "every other display stay in the conversation's language, and a title, a draft or a comment is shown "
             "exactly as written.") in rules
-    assert "{communication_language}" not in _read(SHARED_HEALTH_CHECK)
+    assert "{communication_language}" not in _step()
     docs = _flow(_slice(_read(WORKFLOWS_DOC), "### What gets sent", "### The review gate"))
     assert "It is written in English, whatever language Ferris speaks with you." in docs
 
@@ -492,7 +492,7 @@ def test_the_issue_text_is_english_and_the_displays_are_the_users_language():
 def test_no_limit_is_shouted_and_the_version_cell_is_said_once():
     """Round 2 leanness: the last all-caps limit is gone, and the Environment table's version cell is not restated
     after the version call."""
-    text = _read(SHARED_HEALTH_CHECK)
+    text = _step()
     assert not re.search(r"\bONE\b", text)
     assert "Write its `version` into the Environment table" not in text
     assert "| SKF Version | {the `version` the helper prints, below, else N/A} |" in text
@@ -501,22 +501,77 @@ def test_no_limit_is_shouted_and_the_version_cell_is_said_once():
     assert "Run Mode is `headless` when `{headless_mode}` is true, else `interactive`." in _flow(text)
 
 
-def test_the_step_stays_within_its_token_budget():
-    """The step is read at the end of all 15 workflows (UltraCode Goal's quality gate, round 1, architecture-1): it
-    stays one file of at most 9,000 tokens by SKF's chars/4 convention."""
-    assert len(_read(SHARED_HEALTH_CHECK)) // 4 <= 9000
+def test_each_file_of_the_step_stays_within_its_budget():
+    """The first file is read at the end of all 15 workflows, so it holds what a clean run acts on and no more. The
+    second is read once by a run with a finding: an agent's shell prints at most 30,000 characters of a file, and 16
+    of 18 measured runs read the one 36,000-character file twice for it."""
+    assert len(_read(CLEAN_RUN_FILE)) <= 5_200
+    assert len(_read(FINDINGS_FILE)) < 30_000
+
+
+# ---------------------------------------------------------------- two files: what a run loads, and when
+
+
+SECTIONS = {CLEAN_RUN_FILE: ["### 0. Announce Arrival", "### 1. Reflect on the Run", "### 2. Close a Clean Run"],
+            FINDINGS_FILE: ["### 3. Draft Each Finding (Only If Issues Exist)", "### 4. User Review Gate",
+                            "### 5. Route Each Finding by Severity", "### 5a. Live-Submit Path: Dedup and Create",
+                            "### 5b. On success, update the seen-cache",
+                            "### 5c. Local-Queue Path (Every Finding That Stays Local)"]}
+
+
+def test_a_clean_run_loads_one_file_that_drafts_queues_and_posts_nothing():
+    """A clean or switched-off run acts on §0 to §2 alone. Its file holds no section, command or folder that
+    writes, queues or posts, so nothing can leave the machine before the second file, and its rules, are read."""
+    for path, headings in SECTIONS.items():
+        assert re.findall(r"^### [0-9].*$", _read(path), re.MULTILINE) == headings, path.name
+    clean = _read(CLEAN_RUN_FILE)
+    assert _gh_calls(clean) == []
+    for absent in ("{localFallbackFolder}", "{draft_path}", "{seenCachePath}", "--body-file", "Write tool",
+                   "gh issue", "gh api", "gh label", "## Evidence"):
+        assert absent not in clean, absent
+    assert re.findall(r'^uv run "?\{seenCacheHelper\}"? ([\w-]+)', clean, re.MULTILINE) == ["settings"]
+
+
+def test_a_run_with_a_finding_reads_the_privacy_rules_before_it_writes_or_posts():
+    """The only way past §2 loads the findings file whole, and the file says so again at its top, for an agent that
+    reads it in pieces."""
+    clean = _read(CLEAN_RUN_FILE)
+    frontmatter, body = clean.split("\n---\n", 1)
+    assert re.search(r"^findingsFile: 'shared/health-check-findings\.md'", frontmatter, re.MULTILINE)
+    reflect = _flow(_section(clean, "### 1. Reflect on the Run"))
+    assert ("**With a finding**, load `{findingsFile}`, read it to its end, then execute it from its §3 on. Draft, "
+            "queue and post nothing, and run no `gh` call, before you have read all of it: its writing rules keep the "
+            "user's paths, names and secrets out of a public issue.") in reflect
+    # Nothing else in the first file sends a run into §3 to §5c.
+    assert body.count("{findingsFile}") == 3 and reflect.count("{findingsFile}") == 2
+    findings = _read(FINDINGS_FILE)
+    top = _flow(findings[:findings.index("### 3.")])
+    assert ("Read this file to its end before you write, queue or post anything: **Name nothing of the user's** (§3) "
+            "governs every title, body and comment.") in top
+    for rule in ("**Name nothing of the user's.** The title, every section of the body and a **C** comment",
+                 "uv run {seenCacheHelper} check-draft --body-file", "the user's folders, which a public issue must "
+                 "never name", "Never put a body on the command line"):
+        assert rule in findings and rule not in clean, rule
+
+
+def test_a_findings_file_that_cannot_be_read_writes_and_posts_nothing():
+    """A half-updated install may hold the first file and not the second. Its rules are then unread, so the run shows
+    its findings in the session alone, and still ends on the two last lines every run ends on."""
+    reflect = _flow(_section(_read(CLEAN_RUN_FILE), "### 1. Reflect on the Run"))
+    assert ("If it cannot be read, write and post nothing: display one line for each finding, `Health check note: "
+            '{what bit}, in {step file} "{section heading}".`, then "Workflow complete.", then, when '
+            "`{result_envelope_line}` is bound, that line verbatim, as the last line, and STOP.") in reflect
 
 
 def test_a_value_that_is_no_repository_queues_every_finding_and_runs_no_gh_call():
     """A URL or a value with shell characters is never handed to `gh` or to the helper's `--repo`: the helper's
     `settings` checks it against REPO_RE, which test-skf-health-check-seen.py pins with every typed value."""
-    text = _read(SHARED_HEALTH_CHECK)
+    text = _step()
     settings = _flow(_slice(text, "**Read the settings.**", "**A refused call.**"))
     # The line names the value as `settings` printed it, so the user sees what to fix.
-    assert ("On `invalid`, `{healthCheckRepo}` is no repository: display \"**Health Check:** `health_check_repo` is "
+    assert ("When its `repo_state` is `invalid`, `{healthCheckRepo}` is no repository: display \"**Health Check:** `health_check_repo` is "
             "`{repo}` under `[modules.skf]`, which is not OWNER/REPO or HOST/OWNER/REPO, so no finding will be "
-            "submitted.\", run no `gh` call, and send every finding to the local queue (§5c) with the no-repository "
-            "reason.") in settings
+            "submitted.\", run no `gh` call, and queue every finding (§5c) with the no-repository reason.") in settings
     # The step no longer sorts the value by eye.
     assert "letters, digits and `-` in the owner" not in text
     module = helper()
@@ -529,12 +584,12 @@ def test_a_value_that_is_no_repository_queues_every_finding_and_runs_no_gh_call(
     queue = _flow(text[text.index("### 5c."):])
     assert "and nor does any finding when `{healthCheckRepo}` is no repository (§3)" in queue
     reasons = _flow(_slice(text, "`{reason}` is the sentence", "When `{result_envelope_line}` is bound"))
-    assert ('"health_check_repo under [modules.skf] is not a repository; fix it, then submit these." (the '
-            'no-repository reason)') in reasons
+    assert ('- no-repository: "health_check_repo under [modules.skf] is not a repository; fix it, then submit '
+            'these."') in reasons
 
 
 def test_the_gate_shows_each_draft_and_names_the_repository_before_it_halts():
-    gate = _section(_read(SHARED_HEALTH_CHECK), "### 4. User Review Gate")
+    gate = _section(_step(), "### 4. User Review Gate")
     halt = gate.index("**HALT and wait for user input.**")
     shown = _flow(gate[:halt])
     assert ("**If interactive:** show every finding: for each one, its title (§3), the path of its draft and the "
@@ -550,8 +605,8 @@ def test_the_gate_shows_each_draft_and_names_the_repository_before_it_halts():
                        ("E", "Edit: let me revise before submitting"),
                        ("Q", "Queue locally: save every finding to {localFallbackFolder}/, submit nothing")]
     assert "- **IF Y or A:** Proceed to step 5" in gate[halt:]
-    route = _flow(_section(_read(SHARED_HEALTH_CHECK), "### 5. Route Each Finding by Severity"))
-    assert "- **\\[A]**: every finding goes to the live-submit path (step 5a below)." in route
+    route = _flow(_section(_step(), "### 5. Route Each Finding by Severity"))
+    assert "- **\\[A]**: every finding goes to the live-submit path (§5a)." in route
 
 
 def test_no_yes_no_prompt_is_left():
@@ -563,7 +618,7 @@ def test_no_yes_no_prompt_is_left():
 
 
 def test_a_headless_run_queues_or_submits_its_bug_findings_only():
-    text = _read(SHARED_HEALTH_CHECK)
+    text = _step()
     gate = _section(text, "### 4. User Review Gate")
     (annotation,) = [block for block in gate.split("\n\n") if block.startswith("**GATE [default: Q]**")]
     flow = _flow(annotation)
@@ -578,34 +633,34 @@ def test_a_headless_run_queues_or_submits_its_bug_findings_only():
     assert re.findall(r"\bchoose \*\*\[(\w)\]\*\*", annotation) == ["Q", "Y"]
     route = _flow(_section(text, "### 5. Route Each Finding by Severity"))
     assert ("- **\\[Y]**, and a headless run that chose it: each finding whose severity is in "
-            "`{liveSubmitSeverities}`, a `bug`, goes to the live-submit path (step 5a below)") in route
-    assert '"Headless runs never submit friction or gap findings." in a headless one' in route
-    frontmatter = text.split("\n---\n", 1)[0]
-    assert "healthCheckAutosubmit: '{health_check_autosubmit}'" in frontmatter
-    assert "liveSubmitSeverities: ['bug']" in frontmatter
+            "`{liveSubmitSeverities}`, a `bug`, goes to the live-submit path (§5a)") in route
+    assert ('with the reason "Friction and gap findings stay local unless you choose [A].", or the GATE\'s own in a '
+            "headless run.") in route
+    assert "liveSubmitSeverities: ['bug']" in _read(FINDINGS_FILE).split("\n---\n", 1)[0]
+    # Only the `settings` call gives the two keys' values: no file binds one to the config's raw string.
+    assert "{health_check_autosubmit}" not in text and "{health_check_repo}" not in text
     module = helper()
     assert module.settings_from(None, True)["autosubmit"] is True
     assert module.settings_from(None, "true")["autosubmit"] is False
 
 
 def test_a_refused_gh_call_stops_every_later_one_and_queues_what_is_left():
-    text = _read(SHARED_HEALTH_CHECK)
+    text = _step()
     rule = _flow(_slice(text, "**A refused `gh` call.**", "**3. Remote dedup search**"))
     for needle in (
         "When the session refuses `gh auth status` or any later `gh` call of §5a, so that the command never ran",
         "make no further `gh` call in this check: a refused call is no failure, so it gets no retry and no other "
         "call after it.",
-        "Write this finding and every live-submit finding not yet submitted to the local queue (§5c), with the "
-        "refused-gh reason.",
+        "Queue this finding and every live-submit finding not yet submitted (§5c), with the refused-gh reason.",
     ):
         assert needle in rule, needle
     # A `gh auth status` that ran and failed is no refusal: gh is unavailable.
     assert ("If it runs and fails (no `gh`, or not logged in), fall through to step 5c with the gh-unavailable "
             "reason.") in _flow(text)
     reasons = _flow(_slice(text, "`{reason}` is the sentence", "When `{result_envelope_line}` is bound"))
-    assert ('"You declined a gh call; nothing was posted." and "A gh call was refused in this session; allow the '
-            'health check\'s gh commands, as health_check_autosubmit\'s docs say, to submit headless." (the refused-gh '
-            'reason, interactive and headless)') in reasons
+    assert ('- refused-gh: "You declined a gh call; nothing was posted." or, headless, "A gh call was refused in this '
+            "session; allow the health check's gh commands, as health_check_autosubmit's docs say, to submit "
+            'headless."') in reasons
     # The headless reason points at the allow rules the docs give, each scoped or not: the four gh commands, the
     # helper and the writes to the queue folder. A headless run never reacts or comments, so it needs no rule for it.
     docs = _flow(_slice(_read(WORKFLOWS_DOC), "### Submitting from headless runs", "### Submitting a queued finding"))
@@ -656,33 +711,33 @@ def test_a_refused_helper_call_or_write_is_no_missing_helper():
     """A refusal never ran the call: it is neither the missing-helper case ("bmad setup skf") nor a failed Write that
     drops the finding. One before the gate skips it (round 1, architecture-3): the gate would show drafts and offer
     submissions that do not exist."""
-    text = _read(SHARED_HEALTH_CHECK)
+    text = _step()
     rule = _flow(_slice(text, "**A refused call.**", "**Name the step file, the section and the defect.**"))
     for needle in (
         "so a refused helper call (any `uv run` of `{seenCacheHelper}`) is no missing helper and a refused Write no "
         "failed one.",
         "After the session refuses a helper call or a Write of this step, make no further helper call, Write or `gh` "
-        "call in this check, and send every finding not yet submitted to the local queue (§5c) with the refused "
-        "reason.",
+        "call in this check, and queue every finding not yet submitted (§5c) with the refused reason.",
         "A refusal before the review gate skips §4 and §5: go straight to §5c.",
     ):
         assert needle in rule, needle
     queue = _flow(text[text.index("### 5c."):])
-    assert "or a refused call, which skips §4 before the gate (§3)" in queue
     assert ("or after a refused call (§3): list its draft (§3) in the queue file's place, or display the text of a "
             "finding that has no draft on disk") in queue
     reasons = _flow(_slice(text, "`{reason}` is the sentence", "When `{result_envelope_line}` is bound"))
-    assert ('"You declined one of the health check\'s calls; nothing more was posted." and "A call of the health check '
-            'was refused in this session; allow its helper, its writes and its gh commands, as '
-            'health_check_autosubmit\'s docs say, to submit headless." (the refused reason, interactive and '
-            'headless)') in reasons
+    assert ('- refused: "You declined one of the health check\'s calls; nothing more was posted." or, headless, "A call '
+            "of the health check was refused in this session; allow its helper, its writes and its gh commands, as "
+            'health_check_autosubmit\'s docs say, to submit headless."') in reasons
 
 
 def test_a_finding_about_the_health_check_itself_is_only_ever_queued():
-    text = _read(SHARED_HEALTH_CHECK)
+    text = _step()
     defect = _flow(_slice(text, "**A defect in this step.**", "**The helper.**"))
-    assert ("its workflow is `health-check` and its step file `shared/health-check.md`. It is never posted (§4)."
-            in defect)
+    # Either file's: the helper checks the heading against both and hashes one name (TestOwnStage).
+    assert ("A defect in this file's or `health-check.md`'s own instructions, or in the helper or a `gh` command they "
+            "run, that bites while this step runs is a finding about the health check itself: its workflow is "
+            "`health-check` and its step file `shared/health-check.md`, whichever of the two holds it. It is never "
+            "posted (§4).") in defect
     assert "Take at most one per check" in defect and "Display any further one only as a one-line note" in defect
     gate = _flow(_section(text, "### 4. User Review Gate"))
     assert ("Every route that submits or queues it (**\\[Y]**, **\\[A]**, **\\[Q]** and a headless run) writes it to "
@@ -700,13 +755,13 @@ def test_a_finding_about_the_health_check_itself_is_only_ever_queued():
 
 
 def test_the_evidence_cites_only_skfs_own_files():
-    rules = _flow(_slice(_read(SHARED_HEALTH_CHECK), WRITING_RULES, "**Issue body format:**"))
+    rules = _flow(_slice(_step(), WRITING_RULES, "**Issue body format:**"))
     # Every section, the title and a comment, not only the Evidence.
     assert ("**Name nothing of the user's.** The title, every section of the body and a **C** comment describe SKF's "
             "instruction, never the user's work: they name no project, library, skill, file or path of the user's and "
             "no secret, and Evidence quotes only SKF's own files (its step files, SKILL.md files, shared files and "
             "scripts)") in rules
-    body = _slice(_read(SHARED_HEALTH_CHECK), "**Issue body format:**", "### 4.")
+    body = _slice(_step(), "**Issue body format:**", "### 4.")
     assert "`skills/" not in body, "an example that names a user's folder"
     template = _flow(_slice(_read(ISSUE_TEMPLATE), "## Evidence", "## Impact"))
     assert "citations of SKF's own files" in template and "Never your project's code" in template
@@ -723,7 +778,7 @@ def test_a_draft_that_names_the_users_folders_is_never_posted():
     """Round 1, enhancement-1: the post that cannot be undone, with autosubmit nobody reads first, is checked by the
     helper after each draft Write (test-skf-health-check-seen.py pins the check), its title included, and so is a
     comment's body and a re-keyed draft."""
-    text = _read(SHARED_HEALTH_CHECK)
+    text = _step()
     draft = _slice(text, WRITE_DRAFT, WRITING_RULES)
     call = ('uv run {seenCacheHelper} check-draft --body-file "{draft_path}" --title "{title}" --project-dir '
             '"{project-root}"\n')
@@ -737,24 +792,22 @@ def test_a_draft_that_names_the_users_folders_is_never_posted():
     assert ("When it exits 2 with a message that names lines or the title holding the project's folder or the home "
             "folder, rewrite them, citing SKF's files by their module path "
             "(`src/skf-test-skill/references/report.md:12`), and run the call once more. A draft refused twice, or one "
-            "the call could not check (any other exit 2, a failure or no JSON), goes to the local queue (§5c) with the "
-            "unchecked-draft reason and is never posted.") in flow
+            "the call could not check (any other exit 2, a failure or no JSON), is queued (§5c) with the "
+            "unchecked-draft reason and never posted.") in flow
     # An edit at the gate, a comment's body and a re-keyed draft are checked too.
     assert "check each changed draft as §3 does" in _flow(_section(text, "### 4. User Review Gate"))
     choice = _flow(_slice(text, SUB_STEP_5A_I, SUB_STEP_5A_II))
     assert "check that file as §3 checks a draft" in choice
     assert "write and check the draft anew under the new `{fp}`, as §3 does" in choice
     reasons = _flow(_slice(text, "`{reason}` is the sentence", "When `{result_envelope_line}` is bound"))
-    assert ('"These drafts may name a folder of yours; check them before submitting." (the unchecked-draft '
-            'reason)') in reasons
-    assert "an unchecked draft" in _flow(text[text.index("### 5c."):])
+    assert '- unchecked-draft: "These drafts may name a folder of yours; check them before submitting."' in reasons
     # [Q], at the gate or headless, keeps the reason §3 gave a finding it already sent to the queue.
     assert ("or the GATE's own reason in a headless run; one that §3 sent there keeps its reason, as §5 says. STOP "
             "after §5c") in _flow(_slice(text, "- **IF Q:**", "### 5."))
 
 
 def test_the_local_queue_is_written_by_the_helper_with_the_commands_that_submit_it():
-    text = _read(SHARED_HEALTH_CHECK)
+    text = _step()
     queue = text[text.index("### 5c."):]
     assert ('uv run {seenCacheHelper} queue --queue-dir "{localFallbackFolder}" --body-file "{draft_path}" '
             '--title "{title}" --repo "{healthCheckRepo}"\n') in queue
@@ -768,11 +821,10 @@ def test_the_queue_links_the_issue_form_on_the_repositorys_host_and_a_block_of_d
     """#1237: the queue's link pasted `{healthCheckRepo}` after github.com, a 404 for a HOST/OWNER/REPO value and
     meaningless for one that is no repository, and a block that listed drafts, printing no command, still said to run
     a finding's first two commands."""
-    text = _read(SHARED_HEALTH_CHECK)
+    text = _step()
     settings = _flow(_slice(text, "**Read the settings.**", "**A refused call.**"))
-    assert ('§0\'s `settings` call printed `{"repo_state", "repo", "host", "owner_repo", "host_flag", "is_default", '
-            '"autosubmit"}`. From here on `{healthCheckRepo}` is its `repo`, `{healthCheckHost}` its `host`, '
-            "`{healthCheckOwnerRepo}` its "
+    assert ("§0's `settings` call printed the values of this file: `{healthCheckRepo}` is its `repo`, "
+            "`{healthCheckHost}` its `host`, `{healthCheckOwnerRepo}` its "
             "`owner_repo`, `{healthCheckHostFlag}` its `host_flag` (empty for OWNER/REPO) and `{healthCheckAutosubmit}` "
             "its `autosubmit`, which is off without a helper.") in settings
     # Named apart from another step's `{host}` or `{owner}`, and only ever as the helper printed them.
@@ -794,12 +846,20 @@ def test_the_queue_links_the_issue_form_on_the_repositorys_host_and_a_block_of_d
 
 
 def test_every_stop_of_the_step_ends_on_the_envelope_line():
-    text = _read(SHARED_HEALTH_CHECK)
+    text = _step()
     draft = _flow(_slice(text, WRITE_DRAFT, WRITING_RULES))
     assert ('When no finding survives this step, display "**Health Check:** no finding could be drafted, so nothing '
             'was reviewed or sent." and then "Workflow complete.", then, when `{result_envelope_line}` is bound, that '
             "line verbatim, as the last line, and STOP.") in draft
-    assert "the stop when no finding survives §3," in _flow(_section(text, "### 0. Announce Arrival"))
+    # The first file names its own three stops and leaves the rest to the second, whose four each say it themselves.
+    assert ("wherever this step stops (the off switch below, the clean-run stop in §2, the stop in §1 when "
+            "`{findingsFile}` cannot be read, or a stop of that file, which names each of its own) it displays that "
+            "line verbatim as its very last line") in _flow(_section(text, "### 0. Announce Arrival"))
+    findings = _flow(_read(FINDINGS_FILE))
+    assert findings.count("as the last line") == 4
+    for stop in ("### 2. Close a Clean Run", "- **IF N:**", "**Closing line.**", '"Workflow complete." When '
+                 "`{result_envelope_line}` is bound (§0), display it verbatim after that block"):
+        assert _flow(text).count(stop) == 1, stop
 
 
 def test_the_docs_cover_the_off_switch_what_is_sent_the_gate_autosubmit_and_the_own_stage():

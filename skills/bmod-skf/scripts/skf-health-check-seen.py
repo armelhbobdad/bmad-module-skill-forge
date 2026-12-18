@@ -116,15 +116,18 @@ from a checkout, a CLI install or a plugin gets one fingerprint:
              loads shared/health-check.md (WORKFLOWS: every skf-* folder but
              skf-forger), as written there: skf-test-skill, never test-skill
              or Test Skill. Or health-check (OWN_STAGE), the health check's
-             own stage, for a defect in shared/health-check.md itself. A
+             own stage, for a defect in shared/health-check.md itself or in
+             shared/health-check-findings.md, the second half of the step,
+             which it loads only for a finding (OWN_FILES). A
              workflow renamed since findings were first filed hashes under
              its old name (HASHED_NAMES): skf-init-forge hashes as skf-setup,
              in this field and in its step file's src/ path.
   step_file  src/<workflow>/references/<file>.md. With --workflow
-             health-check it is src/shared/health-check.md: --step-file is
-             health-check.md, alone or under a shared/ folder, and the heading
-             is checked against the health-check.md in the module root's
-             shared/ folder. Otherwise --step-file may be the
+             health-check it is src/shared/health-check.md for both files, so
+             a section keeps its fingerprint whichever of them holds it:
+             --step-file is either one's name, alone or under a shared/
+             folder, and the heading is checked against the two in the module
+             root's shared/ folder. Otherwise --step-file may be the
              file's name, references/<file>.md, its src/ path, its skills/
              path, its installed path or an absolute one: only its last component is
              kept, and it must be, letter case included, the name of a file
@@ -480,10 +483,13 @@ SKILL_FOLDERS = frozenset((*WORKFLOWS, "skf-forger"))
 # relay files.
 RELAY = "health-check.md"
 RELAYS_WITH_INSTRUCTIONS = ("skf-quick-skill", "skf-update-skill", "skf-verify-stack")
-# The health check's own stage: a defect in shared/health-check.md itself, which the step queues and never posts.
+# The health check's own stage: a defect in the step's own two files, which the step queues and never posts. Both hash
+# as health-check.md, the one file that held both through 14.1, so a section keeps the fingerprint it had there.
 OWN_STAGE = "health-check"
 OWN_STEP_FILE = "src/shared/health-check.md"
-# The folder that holds shared/health-check.md, as a --step-file path may name it.
+# What every run loads, then what only a run with a finding does.
+OWN_FILES = (RELAY, "health-check-findings.md")
+# The folder that holds OWN_FILES, as a --step-file path may name it.
 OWN_FOLDER = "shared"
 
 # Each rule is matched with fullmatch: `$` alone would let a value that ends in a newline through.
@@ -579,8 +585,8 @@ _REPLACE_POLL_SECONDS = 0.02
 HERE = Path(__file__).resolve().parent
 # The folder above the module root, the record skills/bmod-skf/ or _bmad/skf/: where a VERSION file sits.
 MODULE_ROOT = HERE.parent
-# The shared health check, in the module root's shared/ folder: the step file of a finding of the own stage.
-OWN_STEP_PATH = HERE / OWN_FOLDER / RELAY
+# The shared health check's files, in the module root's shared/ folder: the step file of a finding of the own stage.
+OWN_STEP_PATHS = tuple(HERE / OWN_FOLDER / name for name in OWN_FILES)
 SOURCE_TREE_HELPER = HERE / "skf-source-tree.py"
 RUN_LOCK_HELPER = HERE / "skf-run-lock.py"
 QUICK_METADATA_HELPER = HERE / "skf-render-quick-metadata.py"
@@ -640,15 +646,16 @@ def _check_workflow(workflow: str) -> None:
                          f"health check's own instructions, got {workflow!r}")
 
 
-def _own_step_file(step_file: str, parts: list[str]) -> tuple[str, Path]:
-    """The own stage's step file: health-check.md, alone or under a shared/ folder, never a workflow's relay."""
-    if parts[-1] != RELAY or (len(parts) >= 2 and parts[-2] != OWN_FOLDER):
+def _own_step_file(step_file: str, parts: list[str]) -> tuple[str, tuple[Path, ...]]:
+    """The own stage's step file: one of OWN_FILES, alone or under a shared/ folder, never a workflow's relay."""
+    if parts[-1] not in OWN_FILES or (len(parts) >= 2 and parts[-2] != OWN_FOLDER):
         raise UsageError(f"--step-file {step_file!r} is not the shared health check: with --workflow {OWN_STAGE}, "
                          f"--step-file is {OWN_FOLDER}/{RELAY}")
-    if not OWN_STEP_PATH.is_file():
-        raise UsageError(f"--step-file {step_file!r}: {OWN_FOLDER}/{RELAY} is not in this helper's folder, so "
-                         f"its headings cannot be read")
-    return OWN_STEP_FILE, OWN_STEP_PATH
+    for path in OWN_STEP_PATHS:
+        if not path.is_file():
+            raise UsageError(f"--step-file {step_file!r}: {OWN_FOLDER}/{path.name} is not in this helper's folder, so "
+                             f"its headings cannot be read")
+    return OWN_STEP_FILE, OWN_STEP_PATHS
 
 
 def _installed(here: Path) -> bool:
@@ -726,8 +733,9 @@ def workflow_references(workflow: str, here: Path = HERE, home: Path | None = No
     return (own or found or [beside])[0]
 
 
-def step_file_path(workflow: str, step_file: str) -> tuple[str, Path]:
-    """(the step file's hashed form, its path in this module). Raises UsageError for a file not of the workflow."""
+def step_file_path(workflow: str, step_file: str) -> tuple[str, tuple[Path, ...]]:
+    """(the step file's hashed form, the files in this module whose headings it may name: its own, or the health
+    check's two). Raises UsageError for a file not of the workflow."""
     _check_field("--step-file", step_file)
     parts = [part for part in _PATH_SEP_RE.split(step_file.strip()) if part]
     if not parts:
@@ -759,7 +767,7 @@ def step_file_path(workflow: str, step_file: str) -> tuple[str, Path]:
     if name not in listing or not path.is_file():
         raise UsageError(f"--step-file {step_file!r} is no file of {workflow}/references/: --workflow is the workflow "
                          f"whose references/ folder holds the step file")
-    return f"src/{HASHED_NAMES.get(workflow, workflow)}/references/{name}", path
+    return f"src/{HASHED_NAMES.get(workflow, workflow)}/references/{name}", (path,)
 
 
 def _heading_text(text: str) -> str:
@@ -923,14 +931,14 @@ def fingerprint(severity: str, workflow: str, step_file: str, section: str | Non
     if severity not in SEVERITIES:
         raise UsageError(f"--severity must be one of {', '.join(SEVERITIES)}, got {severity!r}")
     _check_workflow(workflow)
-    hashed_step_file, path = step_file_path(workflow, step_file)
+    hashed_step_file, paths = step_file_path(workflow, step_file)
     _one_of("--section", section, "section_heading", names)
     _one_of("--defect-key", key, "defect_name", names)
 
     if "section_heading" in names:
         heading = names["section_heading"]
         try:
-            headings = _stage_headings(path)
+            headings = [heading for path in paths for heading in _stage_headings(path)]
         except (OSError, UnicodeDecodeError) as exc:
             raise UsageError(f"cannot read {hashed_step_file}: {exc}") from None
         section = section_slug(heading)

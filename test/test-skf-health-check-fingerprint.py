@@ -36,7 +36,10 @@ import subprocess
 import pytest
 
 REPO = pathlib.Path(__file__).resolve().parent.parent
-SHARED_HEALTH_CHECK = REPO / "skills" / "bmod-skf" / "scripts" / "shared" / "health-check.md"
+SHARED = REPO / "skills" / "bmod-skf" / "scripts" / "shared"
+# The step is two files: every run loads the first, which loads the second only when the run has a finding.
+CLEAN_RUN_FILE = SHARED / "health-check.md"
+FINDINGS_FILE = SHARED / "health-check-findings.md"
 ISSUE_TEMPLATE = REPO / ".github" / "ISSUE_TEMPLATE" / "workflow-health-check.md"
 WORKFLOWS_DOC = REPO / "docs" / "workflows.md"
 DEDUP_WORKFLOW = REPO / ".github" / "workflows" / "health-check-dedup.yaml"
@@ -58,6 +61,11 @@ KEYS = ("const-holding-function", "shared-text")
 
 def _read(path: pathlib.Path) -> str:
     return path.read_text(encoding="utf-8")
+
+
+def _step() -> str:
+    """The whole step as a run with a finding reads it: §0 to §2, then §3 to §5c."""
+    return _read(CLEAN_RUN_FILE) + "\n" + _read(FINDINGS_FILE)
 
 
 def _slice(text: str, start: str, end: str) -> str:
@@ -88,7 +96,7 @@ def _helper():
 
 
 def test_the_fingerprint_hashes_the_defect_key():
-    text = _read(SHARED_HEALTH_CHECK)
+    text = _step()
     # The draft's header shows the fields in the form the helper prints, never a doubled `src/skf-skf-` prefix.
     assert "skf-{workflow}" not in text
     step = _slice(text, DRAFT, WRITE_DRAFT)
@@ -114,7 +122,7 @@ def test_the_fingerprint_hashes_the_defect_key():
 
 
 def test_the_defect_key_rule_says_how_to_pick_it():
-    rule = _flow(_slice(_read(SHARED_HEALTH_CHECK), DRAFT, WRITE_DRAFT))
+    rule = _flow(_slice(_step(), DRAFT, WRITE_DRAFT))
     for needle in (
         "in the step file's or the code's own words: a script by its file name, a function, a script subcommand",
         "Pick the most specific name the fix would edit, so two defects in one section get two fingerprints and two "
@@ -140,7 +148,7 @@ def test_the_defect_key_rule_says_how_to_pick_it():
 
 
 def test_the_step_says_how_to_name_the_step_file_and_the_section():
-    rule = _flow(_slice(_read(SHARED_HEALTH_CHECK), DRAFT, WRITE_DRAFT))
+    rule = _flow(_slice(_step(), DRAFT, WRITE_DRAFT))
     for needle in (
         # A step file one workflow loads from another's references/ is that other workflow's: one fingerprint. The
         # helper names that workflow when it is given the wrong one (test-skf-health-check-seen.py).
@@ -167,23 +175,20 @@ def test_the_step_says_how_to_name_the_step_file_and_the_section():
 
 def test_a_refused_value_is_fixed_once_and_never_loops():
     """A headless run has nobody to fix a value for it: a second refusal sends the finding to the local queue."""
-    text = _read(SHARED_HEALTH_CHECK)
+    text = _step()
     rule = _flow(_slice(text, DRAFT, WRITE_DRAFT))
     assert ("On exit 2 its stderr line names the value it refused: fix that value, or for a refused heading take the "
             "heading that encloses it (the file's H1 at the top), and run the call once more. Never loop: when that "
-            "second call is refused too, log its message, naming the finding, give the finding the fingerprint `N/A` "
-            "and send it to the local queue (§5c) with the could-not-fingerprint reason.") in rule
+            "second call is refused too, log its message and treat the finding as one whose names file could not be "
+            "read.") in rule
     assert "Fix that value by its rule and run the call again." not in rule
     # A names file that was never written makes a call that prints no JSON: that is no missing helper.
     assert ("If the Write fails, or the shell says it cannot open that file, make no fingerprint call for this finding "
-            "(a call that cannot read its names file prints no JSON, which does not mean the helper is missing): log "
-            "the error, naming the finding, give the finding the fingerprint `N/A` and send it to the local queue "
-            "(§5c) with the could-not-fingerprint reason.") in rule
+            "(it would print no JSON, and the helper is not missing): log the error, naming the finding, give it the "
+            "fingerprint `N/A` and queue it (§5c) with the could-not-fingerprint reason.") in rule
     queue = _flow(text[text.index("### 5c."):])
-    assert ("a missing helper, no fingerprint, an unchecked draft, no repository or a refused call, which skips §4 "
-            "before the gate (§3)") in queue
-    assert ('"SKF\'s health-check helper could not fingerprint these findings, so they carry the fingerprint N/A; '
-            'compute it with its fingerprint call before submitting." (the could-not-fingerprint reason)') in queue
+    assert ('- could-not-fingerprint: "SKF\'s health-check helper could not fingerprint these findings, so they carry '
+            'the fingerprint N/A; compute it with its fingerprint call before submitting."') in queue
     assert "refused-values" not in text and "as its message says" not in text
     # Every route has its draft and fingerprint before the gate: §3 runs the call for each finding, so **IF Q** and a
     # headless run need no call of their own.
@@ -196,7 +201,7 @@ def test_the_helpers_slug_and_key_rules_give_the_steps_examples():
     """The model no longer turns a heading into a slug or a name into a key: the helper does, so the step states
     neither rule (UltraCode Goal's quality gate, round 1, leanness-1) and the helper holds both, with every example
     the step and the old prose gave."""
-    text = _read(SHARED_HEALTH_CHECK)
+    text = _step()
     rule = _flow(_slice(text, DRAFT, WRITE_DRAFT))
     for gone in ("The section slug is the heading with its leading", "The helper drops the backticks or quotes",
                  "keeps its last path component"):
@@ -244,20 +249,21 @@ def test_the_defect_key_examples_name_real_things():
 def test_the_step_hashes_nothing_and_works_no_cache_by_hand():
     """#1122: every fingerprint and seen-cache read and write is a {seenCacheHelper} call, which
     test-skf-health-check-seen.py pins, and test-skf-helper-call-contract.py checks against its parser."""
-    text = _read(SHARED_HEALTH_CHECK)
+    text = _step()
     for gone in ("sha1sum", "shasum", "python -c", "timeout 10", "Read `{seenCachePath}`", "append to `{seenCachePath}`",
                  "Read the existing file", "**Legacy records.**"):
         assert gone not in text, gone
     calls = re.findall(r'^uv run "?\{seenCacheHelper\}"? ([\w-]+)(?: |$)', text, re.MULTILINE)
     # §0 reads the settings once (its off switch); §3 fingerprints and checks each finding and takes the version for
-    # its draft's Environment; §5a-i and §5b each have a plain record call and one with --regression; §5c queues each
+    # its draft's Environment; §5b's one record call serves a new issue, a reaction and a comment; §5c queues each
     # finding that stays local.
-    assert calls == ["settings", "fingerprint", "check-draft", "version", "lookup", "record", "record", "record",
-                     "record", "queue"], calls
-    frontmatter = text.split("\n---\n", 1)[0]
-    # One path, under the SKF module root, as the path convention says: SKF 13 keeps no checkout fallback.
-    assert "\nseenCacheHelper: '{project-root}/_bmad/skf/scripts/skf-health-check-seen.py'\n" in frontmatter + "\n"
-    assert "{project-root}/src/" not in frontmatter and "{project-root}/skills/" not in frontmatter
+    assert calls == ["settings", "fingerprint", "check-draft", "version", "lookup", "record", "queue"], calls
+    # One path, under the SKF module root, as the path convention says: SKF 13 keeps no checkout fallback. Both files
+    # bind it, since each one's own calls run it.
+    for path in (CLEAN_RUN_FILE, FINDINGS_FILE):
+        frontmatter = _read(path).split("\n---\n", 1)[0] + "\n"
+        assert "\nseenCacheHelper: '{project-root}/_bmad/skf/scripts/skf-health-check-seen.py'\n" in frontmatter, path
+        assert "{project-root}/src/" not in frontmatter and "{project-root}/skills/" not in frontmatter, path
     assert "seenCachePath: '$HOME/.skf/health-check-seen.json'" in frontmatter
     # §0 names the helper for its settings call, and §3 uses the one it named.
     off_switch = _flow(_slice(text, "**Off switch.**", "### 1."))
@@ -268,15 +274,16 @@ def test_the_step_hashes_nothing_and_works_no_cache_by_hand():
     assert "> **Path convention:** This file is referenced as `shared/health-check.md`" in text
     # No helper, no hand-rolled fallback: the findings stay local, with their own reason.
     assert ("If it is missing, give each finding the fingerprint `N/A`, write its draft by hand as **Write the "
-            "draft** says, and send every finding that §4 does not discard to the local queue (§5c) with the "
-            "missing-helper reason: there is no fallback.") in step
+            "draft** says, and queue every finding that §4 does not discard (§5c) with the missing-helper reason: "
+            "there is no fallback.") in step
     assert "Never hash a fingerprint or read or write `{seenCachePath}` by hand: the helper does both." in step
     assert "On exit 2 its stderr line names the value it refused" in step
     # A call the helper never answered (uv or Python could not start it) is a missing helper, not a value to fix.
     assert ("JSON on neither stream means the helper did not run: treat it as missing (fingerprint `N/A`, "
             "missing-helper reason).") in step
     queue = _flow(text[text.index("### 5c."):])
-    assert "gh unavailable or refused (§5a sub-step 2)" in queue
+    # Each route states its own reason, so the queue lists none of them again.
+    assert "Each finding here carries the reason its route gave it (§3 to §5a)." in queue
     # A finding with no fingerprint has no header the queue call reads: its hand-written draft stands in.
     assert ("A finding with the fingerprint `N/A` gets no queue call, and nor does any finding when `{healthCheckRepo}` "
             "is no repository (§3) or after a refused call (§3): list its draft (§3) in the queue file's place") in queue
@@ -286,8 +293,10 @@ def test_the_step_hashes_nothing_and_works_no_cache_by_hand():
     assert ("A finding with the fingerprint `N/A` has no `body_header`: write its header by hand in the same form, "
             "with the workflow, the step file as `src/{workflow}/references/{file}.md`") in draft
     assert ("`N/A` as the Fingerprint and in the `Section fingerprint:` line, and the defect name, each in backticks. "
-            "Name its draft `{localFallbackFolder}/bodies/hc-{workflow}-{timestamp}-{i}-draft.md`, `{i}` being the "
-            "finding's number, and its title `[health-check][{severity}][N/A] {workflow}: {short description}`.") in draft
+            "Name its draft `{localFallbackFolder}/bodies/hc-{workflow}-{timestamp}-{i}-draft.md`, and its title "
+            "`[health-check][{severity}][N/A] {workflow}: {short description}`.") in draft
+    # The names file says what `{i}` is, a few lines above.
+    assert "`{timestamp}` being the time of the write as YYYYMMDD-HHmmss and `{i}` the finding's number" in step
 
 
 # ---------------------------------------------------------------- the legacy fallback
@@ -297,7 +306,7 @@ def test_the_step_maps_each_verdict_to_its_action():
     """The helper works the cache, the issue's state, --repo and the legacy fallback (test-skf-health-check-seen.py
     pins every branch); the step maps its five verdicts to skip, submit or submit with a `## Regression` section
     (UltraCode Goal's quality gate, round 1, leanness-2)."""
-    text = _read(SHARED_HEALTH_CHECK)
+    text = _step()
     raw = _slice(text, SUB_STEP_2, SUB_STEP_3)
     assert 'uv run {seenCacheHelper} lookup --fp "{fp}" --legacy-fp "{legacy_fp}" --repo "{healthCheckRepo}"\n' in raw
     step = _flow(raw)
@@ -313,8 +322,8 @@ def test_the_step_maps_each_verdict_to_its_action():
         "- `regression`: file it under `{regression_title}` in place of `{title}` (§5a-ii, §5c), and add a "
         "`## Regression` section to the draft right above `## Finding`, holding the `opening_line` exactly as printed.",
         "- `possible-regression`: add the same section, and keep `{title}`: the fix it links may be another defect's.",
-        "Every verdict but `handled` goes on to sub-step 2. If adding the `## Regression` section fails, log its error "
-        "and write the finding to the local queue (§5c) with the failed-submission reason.",
+        "If adding the `## Regression` section fails, log its error and queue the finding (§5c) with the "
+        "failed-submission reason.",
     ):
         assert needle in step, needle
     # What the helper decides is no longer retold.
@@ -328,22 +337,22 @@ def test_the_step_maps_each_verdict_to_its_action():
 
 
 def test_a_legacy_regression_is_only_a_possible_one():
-    text = _read(SHARED_HEALTH_CHECK)
+    text = _step()
     step = _flow(_slice(text, SUB_STEP_2, SUB_STEP_3))
     assert "- `possible-regression`: add the same section, and keep `{title}`" in step
     # The helper writes the line, as UCG's does (test-skf-health-check-seen.py's TestOpeningLine pins its text).
     assert "holding the `opening_line` exactly as printed" in step
     assert "\u2014 REGRESSION" not in text, "the old suffix marker"
     assert "resolved {date}.`" not in text, "no hand-written line that dates a fix by its report"
-    # The title marker stays with `regression` alone.
+    # The title marker stays with `regression` alone: `possible-regression` keeps `{title}`, said once, above.
     create = _flow(_slice(text, SUB_STEP_5A_II, "### 5b."))
     assert ("When sub-step 1 returned `regression`, put `{regression_title}` in that `--title` value in place of "
             "`{title}`") in create
-    assert "A `possible-regression` gets its `## Regression` section and no title marker." in create
+    assert "possible-regression" not in create
 
 
 def test_the_remote_search_falls_back_to_the_legacy_fingerprint():
-    text = _read(SHARED_HEALTH_CHECK)
+    text = _step()
     search = _slice(text, SUB_STEP_4, "**5a-i. If a matching open issue exists:**")
     command = ('gh issue list --repo {healthCheckRepo} --state open --search "{fp} in:title" '
                '--json number,url,title --limit 1')
@@ -354,15 +363,14 @@ def test_the_remote_search_falls_back_to_the_legacy_fingerprint():
     flow = _flow(search)
     assert "When it finds none, search once more, for the section fingerprint in titles and bodies" in flow
     # Bodies too: a keyed issue from the same section under another key carries the section fingerprint only there.
-    assert "Each issue this second search finds is only a possible match: the user decides at 5a-i." in flow
+    assert "Each issue this second search finds is only a possible match (§5a-i)." in flow
     # A search that fails decides nothing: no match is known, so the finding is neither filed nor dropped (#1237).
-    assert ("A search that exits non-zero sends the finding to the local queue (§5c) with the failed-submission "
-            "reason.") in flow
+    assert "When a search exits non-zero, queue the finding (§5c) with the failed-submission reason." in flow
 
 
 def test_a_keyless_fingerprint_is_not_dated_to_this_change():
     """Older SKF installs keep filing keyless fingerprints after this ships."""
-    text = _flow(_read(SHARED_HEALTH_CHECK))
+    text = _flow(_step())
     assert "filed before fingerprints carried a defect key" not in text
     assert "made before the key existed" not in text
     assert ("`{legacy_fp}` is the section fingerprint, the same hash without the defect key, so a match on it is only "
@@ -370,7 +378,7 @@ def test_a_keyless_fingerprint_is_not_dated_to_this_change():
 
 
 def test_a_legacy_match_goes_to_the_users_choice():
-    choice = _flow(_slice(_read(SHARED_HEALTH_CHECK), "**5a-i. If a matching open issue exists:**", SUB_STEP_5A_II))
+    choice = _flow(_slice(_step(), "**5a-i. If a matching open issue exists:**", SUB_STEP_5A_II))
     assert ("When the issues were found by `{legacy_fp}`, list each one and present the same options under this "
             "opening instead") in choice
     assert '"**Possible match:** #{N}: {title} (one line for each issue found)' in choice
@@ -383,23 +391,20 @@ def test_a_legacy_match_goes_to_the_users_choice():
     assert ("**Headless default: \\[S].** Only the user decides a match: a headless run takes **\\[S]** at an exact or "
             "a possible match, with the match or the possible-match reason.") in choice
     # #1202: only a reaction or comment that posted is recorded (test-skf-health-check-gh-calls.py pins the rest).
-    assert ("When every call of **R** or **C** succeeded, record the outcome under `{fp}`, also when the match was "
-            "found by `{legacy_fp}`: `reacted` after **R** and `commented` after **C**") in choice
-    raw = _slice(_read(SHARED_HEALTH_CHECK), "**5a-i. If a matching open issue exists:**", SUB_STEP_5A_II)
-    reaction = ('uv run {seenCacheHelper} record --fp "{fp}" --action {reacted|commented} --issue-url "{url}" '
-                '--date "{today}"')
-    assert f"{reaction}\n" in raw and f"{reaction} --regression\n" in raw
-    # After a regression verdict, a plain call leaves the hand-written `resolved` record in place, so every later
-    # session would get `regression` again and ask about the same open issue (#1122, review loop 1).
-    assert "When sub-step 1 returned `regression`, run this one instead:" in choice
+    assert ("When every call of **R** or **C** succeeded, record the outcome under `{fp}` as §5b says, also when the "
+            "match was found by `{legacy_fp}`.") in choice
+    # §5b's call, its --regression form and what to do with its answer serve **R** and **C** too
+    # (test_the_seen_cache_is_written_under_the_new_fingerprint).
+    cache = _flow(_slice(_step(), "### 5b.", "### 5c."))
+    assert ("The same call records **R** as `reacted` and **C** as `commented` (§5a-i), `{issue_url}` being the "
+            "matched issue's `url`.") in cache
     assert "- **S:** Record nothing" in choice
-    assert "Read what the call prints as §5b says; if it fails, log its stderr message and go on." in choice
 
 
 def test_new_at_an_exact_match_names_the_defect_more_specifically():
     """The issue 5a-ii creates carries the `{fp}` label, which the dedup Action closes as a duplicate of the
     open match: [N] there has to change the key first. A possible match carries another label."""
-    choice = _flow(_slice(_read(SHARED_HEALTH_CHECK), "**5a-i. If a matching open issue exists:**", SUB_STEP_5A_II))
+    choice = _flow(_slice(_step(), "**5a-i. If a matching open issue exists:**", SUB_STEP_5A_II))
     assert ("**N:** After a match found by `{fp}`, a new issue under that fingerprint would be closed as its duplicate: "
             "choose a more specific defect name that sets this defect apart, still in the source's words, write the "
             "names file anew, run §3's fingerprint call again and write and check the draft anew under the new `{fp}`, "
@@ -413,21 +418,22 @@ def test_new_at_an_exact_match_names_the_defect_more_specifically():
 
 
 def test_a_run_with_nobody_to_ask_queues_with_its_own_reason():
-    text = _read(SHARED_HEALTH_CHECK)
-    queue = _flow(text[text.index("### 5c."):])
-    assert "**\\[S]** (§5a-i)" in queue
+    text = _step()
+    skip = _flow(_slice(text, "- **S:**", "If the **R** or **C** call exits non-zero"))
+    assert skip.strip() == ("- **S:** Record nothing, and queue the finding (§5c) with the reason \"You skipped these at "
+                            "the dedup gate.\", or a headless run's own (above).")
     reasons = _flow(_slice(text, "`{reason}` is the sentence", "When `{result_envelope_line}` is bound"))
-    assert ('"These may match an open issue from the same section; review them before submitting." '
-            "(the possible-match reason)") in reasons
-    assert ('"These match an open issue with the same fingerprint; react or comment there, or file them anyway, after '
-            'review." (the match reason)') in reasons
+    assert ('- possible-match: "These may match an open issue from the same section; review them before '
+            'submitting."') in reasons
+    assert ('- match: "These match an open issue with the same fingerprint; react or comment there, or file them '
+            'anyway, after review."') in reasons
 
 
 def test_a_differently_named_report_is_left_to_the_docs_and_the_action():
     """The step no longer retells what the fingerprint cannot catch or what the dedup Action does with a shared
     section fingerprint (round 1, leanness-2): the docs say it (test_the_docs_state_the_keyed_fingerprint) and the
     Action does it (the node tests below)."""
-    text = _read(SHARED_HEALTH_CHECK)
+    text = _step()
     assert "safe but unlinked" not in text and "possible-duplicate" not in text
     bullet = next(line for line in _read(WORKFLOWS_DOC).splitlines() if line.startswith("- **Fingerprint dedup.**"))
     assert ("Two reports of one defect often name it differently, so a report you open anyway can arrive as a new "
@@ -435,29 +441,31 @@ def test_a_differently_named_report_is_left_to_the_docs_and_the_action():
 
 
 def test_the_seen_cache_is_written_under_the_new_fingerprint():
-    text = _read(SHARED_HEALTH_CHECK)
+    text = _step()
     assert "After the issue is created, record it under `{fp}` as §5b says." in _flow(text)
     raw = _slice(text, "### 5b.", "### 5c.")
-    created = 'uv run {seenCacheHelper} record --fp "{fp}" --action created --issue-url "{new_issue_url}" --date "{today}"'
-    assert f"{created}\n" in raw and f"{created} --regression\n" in raw
+    call = ('uv run {seenCacheHelper} record --fp "{fp}" --action {created|reacted|commented} --issue-url '
+            '"{issue_url}" --date "{today}"')
+    assert f"{call}\n" in raw
     cache = _flow(raw)
-    assert ("When sub-step 1 returned `regression`, run this one instead: the new issue tracks the recurrence, so it "
-            "replaces the `resolved` record the fix left under `{fp}`.") in cache
+    assert ("record the new issue under `{fp}` as `created`, `{issue_url}` being the URL `gh issue create` "
+            "printed.") in cache
+    # After a regression verdict, a plain call leaves the hand-written `resolved` record in place, so every later
+    # session would get `regression` again and ask about the same open issue (#1122, review loop 1).
+    assert ("When sub-step 1 returned `regression`, end that call with ` --regression`: the open issue tracks the "
+            "recurrence, so it replaces the `resolved` record the fix left under `{fp}`.") in cache
     # What the helper guarantees is its own (TestRecord): the step keeps what the model acts on (spec-gh-1122).
     assert ('`"written": false` is no error: the helper kept a `resolved` record, which only `--regression` '
             "replaces.") in cache
-    assert ("If the call fails, log its stderr message and go on: a lost record costs at most a duplicate report, "
-            "which the dedup Action closes.") in cache
+    assert "If the call fails, log its stderr message and go on." in cache
     assert "**What the helper guarantees.**" not in cache
     # A cache the helper set aside is named to the user, who can still copy its records back.
-    assert ("When `set_aside` is not null, after this call or §5a-i's, tell the user that `{seenCachePath}` did not "
-            "parse, so it was renamed to that path and a new cache was started, and that they keep its records by "
+    assert ("When `set_aside` is not null, tell the user that `{seenCachePath}` did not parse, so it was renamed to "
+            "that path and a new cache was started, and that they keep its records by "
             "fixing that file and copying its entries into `{seenCachePath}`.") in cache
-    # The vocabulary stays; the helper makes the folder, so the step does not.
-    assert "**The `action` vocabulary is `created`, `reacted`, `commented`, `resolved`.**" in cache
-    assert ("Nothing else is recorded: not a queued finding, not **\\[S]**, not a failed or refused call. A queued "
-            "finding is not an issue, and a record for it would suppress the same defect when a later run approves "
-            "it.") in cache
+    # The call names the three actions the step writes; the helper makes the folder, so the step does not.
+    assert ("Nothing else is recorded: not a queued finding, not **\\[S]**, not a failed or refused call. A record for "
+            "a queued finding would suppress the same defect when a later run approves it.") in cache
     assert "Ensure the parent directory exists." not in text
 
 
@@ -465,7 +473,7 @@ def test_the_seen_cache_is_written_under_the_new_fingerprint():
 
 
 def test_the_issue_body_records_every_fingerprint_input():
-    text = _read(SHARED_HEALTH_CHECK)
+    text = _step()
     body = _slice(text, "**Issue body format:**", "### 4.")
     headings = _headings(body)
     order = ["## Workflow", "## Step File", "## Section", "## Severity", "## Fingerprint", "## Defect Key",
@@ -492,7 +500,7 @@ def test_the_body_format_opens_with_the_helpers_body_header():
                                    "documented-inventory-contract", "const-holding-function", BARE_FP, SECTION_FP)
     assert body.startswith(header + "\n## Finding\n"), body[:400]
     assert ("**Issue body format:** the sections from `## Workflow` to `## Defect Key` are the `body_header` the "
-            "fingerprint call printed, copied exactly as printed.") in _read(SHARED_HEALTH_CHECK)
+            "fingerprint call printed, copied exactly as printed.") in _step()
 
 
 def test_the_environment_rows_are_the_same_in_the_step_the_template_and_the_docs():
@@ -501,7 +509,7 @@ def test_the_environment_rows_are_the_same_in_the_step_the_template_and_the_docs
         return [line.split("|")[1].strip() for line in table.splitlines()
                 if line.startswith("|") and not set(line) <= set("|- ")]
 
-    step = _slice(_read(SHARED_HEALTH_CHECK), "## Environment\n", "```\n")
+    step = _slice(_step(), "## Environment\n", "```\n")
     template = _read(ISSUE_TEMPLATE).split("## Environment\n", 1)[1]
     docs = _slice(_read(WORKFLOWS_DOC), "### What gets sent", "### The review gate")
     expected = ["Field", "Date", "OS", "AI Editor", "Model", "Forge Tier", "Run Mode", "SKF Version"]
@@ -806,7 +814,7 @@ def _labeled(number: int, *labels: str) -> list:
 def _skf_title(severity: str, fp: str, regression: bool = False) -> str:
     """SKF's title as §5a-ii's create command takes it from the helper: `{title}`, or `{regression_title}` after a
     regression, whose marker comes before the description."""
-    text = _read(SHARED_HEALTH_CHECK)
+    text = _step()
     command = _slice(text, "**Then create the issue:**", "When sub-step 1 returned `regression`, put")
     (template,) = re.findall(r'--title "([^"]+)"', command)
     assert template == "{title}"
@@ -818,7 +826,7 @@ def _skf_title(severity: str, fp: str, regression: bool = False) -> str:
 
 def _skf_body(severity: str, fp: str, section_fp: str) -> str:
     """SKF's issue body as the body format writes it, its machine-read fields filled in."""
-    body = _slice(_read(SHARED_HEALTH_CHECK), "**Issue body format:**", "\n```\n")
+    body = _slice(_step(), "**Issue body format:**", "\n```\n")
     body = body.split("```markdown\n", 1)[1] + "\n"
     for placeholder, value in {"{workflow}": "skf-test-skill",
                                "{step_file}": "src/skf-test-skill/references/inventory-contract.md",
@@ -987,7 +995,7 @@ def test_the_action_header_says_it_flags_and_never_closes_a_section_match():
     assert "adds the `possible-duplicate` label" in header
     assert "It closes nothing on that match" in header
     assert "numbered below this one" in header
-    assert "client-side dedup in skills/bmod-skf/scripts/shared/health-check.md" in header
+    assert "client-side dedup in skills/bmod-skf/scripts/shared/health-check-findings.md" in header
 
 
 def test_the_action_header_says_a_report_without_labels_is_labeled():

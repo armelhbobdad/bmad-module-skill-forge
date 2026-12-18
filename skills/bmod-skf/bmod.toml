@@ -64,6 +64,7 @@ scripts = [
   "scripts/shared/data/ast-grep-recipes.yaml",
   "scripts/shared/data/ide-context-files.json",
   "scripts/shared/data/language-corpora.json",
+  "scripts/shared/health-check-findings.md",
   "scripts/shared/health-check.md",
   "scripts/shared/references/compile-assembly-rules.md",
   "scripts/shared/references/compose-mode-rules.md",

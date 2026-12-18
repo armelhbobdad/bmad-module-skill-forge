@@ -36,7 +36,7 @@ A workflow directory holds some or all of these files, and each has a specific j
 | `knowledge/skf-knowledge-index.csv` | Knowledge fragment index with columns id, name, description, tags, tier, and fragment file path                                                          | Read by steps to decide which fragments to load   |
 | `knowledge/*.md`          | 14 reusable fragments plus the overview.md index: cross-cutting principles and patterns (for example `zero-hallucination.md`, `confidence-tiers.md`, `ccc-bridge.md`) | Selectively read into context when a step directs |
 | `skf-*.py`                | Cross-workflow Python scripts at the top of the module root: preflight checks, manifest operations, managed-section rebuilds, frontmatter and output validation, severity classification, structural diffing, skill inventory, result-envelope emission, language, docs and tools detection, content hashing, and atomic writes (see [`skills/bmod-skf/scripts/`](https://github.com/armelhbobdad/bmad-module-skill-forge/tree/main/skills/bmod-skf/scripts)) | Invoked by any workflow that needs deterministic computation |
-| `shared/health-check.md`  | The last step of every workflow. It looks back at the run and records any problems in SKF's own instructions | After the workflow's final report |
+| `shared/health-check.md`  | The last step of every workflow. It looks back at the run and, when it finds a problem in SKF's own instructions, loads `shared/health-check-findings.md` to record it | After the workflow's final report |
 | `shared/references/*.md`  | Rules several workflows follow, such as pipeline contracts, the result-file format, headless gate handling and Tessl Review | Read by steps on demand |
 
 ```mermaid
