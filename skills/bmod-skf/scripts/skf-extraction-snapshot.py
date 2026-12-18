@@ -90,6 +90,21 @@ build
   null; only --scope-type public-api loads skf-extraction-inventory.py,
   from beside this script.
 
+  Bookkeeping variants (with --provenance-map). An older map can hold one
+  export twice, the second time under a variant of its name that no source
+  declares: `X_def`, `X_exact` or `a11y_X` (the verifier's `fold_base`).
+  `variants` lists each such entry with the `base` it stands for, and step
+  3's diff compares it as that base instead of reporting it removed. An
+  entry is one only on proof: its file, Python or TS/JS, is read and holds
+  no export of its name, the snapshot holds the base at that file, and the
+  same file at the map's `source_commit`, read with `git cat-file` from
+  --source-root or --source-path, names the base and never the entry's own
+  name. So a real `flow_def` that the source dropped or renamed to `flow`
+  is no variant. When that commit cannot be read, or the file passes names
+  on that its text does not hold (a star import or export, or a CommonJS
+  module exported whole), one warning names the entries that may be
+  variants, and they stay removed. A dotted name is never one.
+
   Details file: {"files": [paths read by eye], "exports": [export objects]}
   (either key may be absent). Give --details once per file: one per worker.
 
@@ -115,6 +130,7 @@ build
       "extraction_gaps": [{"name", "file", "line", "entry",
                            "export_type"?}, ...],
       "unchecked": [{"name", "file", "export_type"}, ...],
+      "variants": [{"name", "base", "file"}, ...],
       "truncated": bool,               # a recipe hit the runner's head cap
       "cap_hits": ["<recipe id>", ...],
       "outside_scope": [{"path": "<file>", "names": [...],
@@ -233,6 +249,7 @@ import argparse
 import importlib.util
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -260,6 +277,13 @@ CCC_SETTINGS = "settings.yml"
 CCC_LIMIT = 5
 # Seconds one relocation search may take.
 SEARCH_TIMEOUT = 600
+# Seconds git may take to print one file of the map's commit.
+BLOB_TIMEOUT = 60
+COMMIT_RE = re.compile(r"[0-9a-fA-F]{7,64}")
+# A star import or export, or a CommonJS module passed on whole: the file
+# gives names its text does not hold.
+STAR_RE = re.compile(r"(?:^|[;}])\s*(?:from\s+\S+\s+import\s*\*|export\s*(?:type\s*)?\*)"
+                     r"|^(?=.*\bexports\b).*\brequire\s*\(", re.M)
 EXIT_ERROR = 2
 
 
@@ -300,9 +324,11 @@ def _provenance():
 
 def _verifier():
     """skf-verify-provenance-completeness.py, for its baseline gaps
-    (`baseline_gaps`, by its declaration rule `declared_line`) and the
-    module a file is (`_module_name`)."""
-    return _sibling("skf-verify-provenance-completeness.py", "baseline_gaps", "declared_line", "_module_name")
+    (`baseline_gaps`, by its declaration rule `declared_line`), the module
+    a file is (`_module_name`) and the base of a variant name
+    (`fold_base`)."""
+    return _sibling("skf-verify-provenance-completeness.py", "baseline_gaps", "declared_line", "_module_name",
+                    "fold_base")
 
 
 def _public_api(scope_type: str | None) -> bool:
@@ -506,6 +532,60 @@ def _module_export(gap: dict) -> dict:
     }
 
 
+def _pinned_text(file: str, commit: str, roots: list[Path]) -> str | None:
+    """`file` (relative to a root) as it is at `commit`, read by git from the
+    first of `roots` whose repository holds that commit; None when none does.
+    Nothing is fetched: a clone without the commit's blobs proves nothing."""
+    for root in roots:
+        try:
+            result = subprocess.run(["git", "-C", str(root), "cat-file", "blob", f"{commit}:./{file}"],
+                                    stdin=subprocess.DEVNULL, capture_output=True, check=False, timeout=BLOB_TIMEOUT,
+                                    env={**os.environ, "GIT_NO_LAZY_FETCH": "1", "GIT_TERMINAL_PROMPT": "0"})
+        except (OSError, subprocess.TimeoutExpired):
+            continue
+        if result.returncode == 0:
+            return result.stdout.decode("utf-8", "replace")
+    return None
+
+
+def _names(text: str, name: str) -> bool:
+    """True when `text` holds `name` as a whole identifier."""
+    return re.search(rf"(?<![\w$]){re.escape(name)}(?![\w$])", text) is not None
+
+
+def _variants(provenance: dict, roots: list[Path], statuses: dict[str, str],
+              exports: list[dict]) -> tuple[list[dict], list[dict]]:
+    """(variants, unproven): the map entries that stand for an export of the
+    snapshot under a bookkeeping variant of its name, each {name, base,
+    file}, and those that may, when the file at the map's commit does not
+    settle it (see the module docstring)."""
+    held = {(e["name"], e["file"]) for e in exports}
+    commit = provenance.get("source_commit")
+    readable = isinstance(commit, str) and COMMIT_RE.fullmatch(commit.strip()) is not None
+    texts: dict[str, str | None] = {}
+    variants: dict[tuple[str, str], dict] = {}
+    unproven: dict[tuple[str, str], dict] = {}
+    entries = provenance.get("entries")
+    for entry in entries if isinstance(entries, list) else []:
+        if not isinstance(entry, dict) or not isinstance(entry.get("export_name"), str) \
+                or not isinstance(entry.get("source_file"), str):
+            continue
+        name, file = entry["export_name"].strip(), _posix(entry["source_file"])
+        base = None if "." in name else _verifier().fold_base(name)
+        if base is None or (name, file) in held or (base, file) not in held \
+                or statuses.get(file) not in BASELINE_GAP_STATUSES \
+                or Path(file).suffix.lower() not in PYTHON_SUFFIXES + TSJS_SUFFIXES:
+            continue
+        if file not in texts:
+            texts[file] = _pinned_text(file, commit.strip(), roots) if readable else None
+        text, item = texts[file], {"name": name, "base": base, "file": file}
+        if text is None or (not _names(text, name) and STAR_RE.search(text)):
+            unproven.setdefault((name, file), item)
+        elif _names(text, base) and not _names(text, name):
+            variants.setdefault((name, file), item)
+    return list(variants.values()), list(unproven.values())
+
+
 def _ordered(exports) -> list[dict]:
     return sorted(exports, key=lambda e: (e["file"], e["line"] if isinstance(e["line"], int) else 0, e["name"]))
 
@@ -542,8 +622,10 @@ def project_relative(value, root):
 
 def build(source_root: Path, tier: str, date: str, provenance: dict | None, runner: dict | None,
           details_files: list[str], details_exports: list[dict], root_text: str | None = None,
-          scope_type: str | None = None) -> dict:
-    """The snapshot (see the module docstring)."""
+          scope_type: str | None = None, recorded_root: Path | None = None) -> dict:
+    """The snapshot (see the module docstring). recorded_root is the source
+    root the map records, when it is not `source_root`: the two places the
+    map's commit is looked for."""
     warnings: list[str] = []
     runner = runner or {}
     runner_status = runner.get("status") if runner else None
@@ -627,11 +709,22 @@ def build(source_root: Path, tier: str, date: str, provenance: dict | None, runn
         fallback_files = [] if tier.strip().lower() == "quick" else [AST_GREP_UNAVAILABLE]
     gaps = _extraction_gaps(runner, ordered) if ran else []
     unchecked: list[dict] = []
+    variants: list[dict] = []
     if provenance is not None:
-        baseline, unchecked = _baseline_gaps(provenance, source_root, {f["file"]: f["status"] for f in files},
-                                             ordered, {(g["name"], g["file"]) for g in gaps})
+        statuses = {f["file"]: f["status"] for f in files}
+        roots = [source_root] + ([recorded_root] if recorded_root not in (None, source_root) else [])
+        variants, unproven = _variants(provenance, roots, statuses, ordered)
+        listed = {(item["name"], item["file"]) for item in gaps + variants}
+        baseline, unchecked = _baseline_gaps(provenance, source_root, statuses, ordered, listed)
         modules = [_module_export(g) for g in baseline if _module_type(g)]
         gaps += [g for g in baseline if not _module_type(g)]
+        if unproven:
+            one = len(unproven) == 1
+            warnings.append(f"{len(unproven)} map entr{'y' if one else 'ies'} may be another name of an export the "
+                            f"snapshot holds, but the source at the map's commit does not prove it (the commit "
+                            f"cannot be read, or the file passes on names it does not hold), so step 3 reports "
+                            f"{'it' if one else 'them'} removed: "
+                            + ", ".join(f"{u['name']} for {u['base']} ({u['file']})" for u in unproven))
         if modules:
             for record in modules:
                 library = libraries.get(record["file"])
@@ -664,6 +757,7 @@ def build(source_root: Path, tier: str, date: str, provenance: dict | None, runn
         "ast_fallback_files": fallback_files,
         "extraction_gaps": gaps,
         "unchecked": unchecked,
+        "variants": variants,
         "truncated": bool(runner.get("truncated")) or bool(cap_hits),
         "cap_hits": cap_hits,
         "outside_scope": _outside_scope(runner) if ran else [],
@@ -831,8 +925,9 @@ def _cmd_build(args: argparse.Namespace) -> dict:
         details_files += files
         details_exports += exports
     root_text = project_relative(args.source_path or args.source_root, args.project_root)
+    recorded = Path(args.project_root or ".") / args.source_path if args.source_path else None
     snapshot = build(root, args.tier, args.date, provenance, runner, details_files, details_exports,
-                     root_text=root_text, scope_type=args.scope_type)
+                     root_text=root_text, scope_type=args.scope_type, recorded_root=recorded)
     _write(Path(args.output), snapshot)
     return {"status": "ok", "output": args.output, "runner_status": snapshot["runner_status"],
             "complete": snapshot["complete"],

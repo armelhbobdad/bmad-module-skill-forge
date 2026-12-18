@@ -508,6 +508,106 @@ def test_a_module_or_package_gap_is_an_export(tmp_path, files, entry, signature)
     assert (result["removed"], result["added"], result["changed"]) == ([], [], [])
 
 
+# --------------------------------------------------------------------------
+# bookkeeping variants: a map entry that is a second name of an export
+# --------------------------------------------------------------------------
+
+MOCK = "export function mockChannel(): Channel {\n  return new Channel();\n}\n"
+
+
+def _committed(root: Path, files: dict[str, str]) -> str:
+    """A git work tree at `root` with `files` committed; the commit's hash."""
+    _git_tree(root, files)
+    env = {**os.environ, "HUSKY": "0"}
+    for args in (["-c", "user.name=t", "-c", "user.email=t@example.com", "-c", "commit.gpgsign=false", "commit", "-q",
+                  "--no-verify", "-m", "x"], ["rev-parse", "HEAD"]):
+        done = subprocess.run(["git", "-C", str(root), *args], capture_output=True, text=True, check=True, timeout=60,
+                              env=env)
+    return done.stdout.strip()
+
+
+def _variant_build(tmp_path, pinned: str, current: str, held: str, name="mockChannel_def", file="src/mock.ts",
+                   commit: str | None = None, recorded: bool = True):
+    """A build over a tree with no git of its own, the map's commit in the recorded source root."""
+    clone = tmp_path / "clone"
+    sha = _committed(clone, {file: pinned})
+    tree = _tree(tmp_path / "tree", {file: current})
+    entry = _entry(name, file, "function", 1, params=[], return_type="Channel")
+    provenance = {"source_commit": sha if commit is None else commit, "entries": [entry]}
+    runner = {"status": "ok", "exports": [_export(held, file, 1, signature=current.splitlines()[0])]}
+    snap = mod.build(tree, "Forge", "t", provenance, runner, [], [], recorded_root=clone if recorded else None)
+    diff = diff_mod.diff_inventories(provenance["entries"], snap["exports"], variants=diff_mod.variants_from_data(snap))
+    return snap, diff
+
+
+def test_a_second_name_no_source_ever_declared_is_a_variant(tmp_path):
+    """storybook 10.3.5's `mockChannel_def`: the file at the map's commit declares `mockChannel` and never names
+    `mockChannel_def`, so the entry stands for `mockChannel` and step 3 compares it as that."""
+    snap, diff = _variant_build(tmp_path, MOCK, "\n" + MOCK, "mockChannel")
+    assert snap["variants"] == [{"name": "mockChannel_def", "base": "mockChannel", "file": "src/mock.ts"}]
+    assert (snap["warnings"], snap["unchecked"], snap["extraction_gaps"]) == ([], [], [])
+    assert (diff["removed"], diff["added"]) == ([], []) and diff["summary"]["folded_variants"] == 1
+
+
+@pytest.mark.parametrize("pinned, current, held, name", [
+    ("export function flow_def() {}\nexport function flow() {}\n", "export function flow() {}\n", "flow", "flow_def"),
+    ("export function flow_def() {}\n", "export function flow() {}\n", "flow", "flow_def"),
+    ("export const a11y_flow = 1;\nexport const flow = 1;\n", "export const flow = 1;\n", "flow", "a11y_flow"),
+    ("export const flow_exact = 1, flow = 2;\n", "export const flow = 2;\n", "flow", "flow_exact"),
+    ("export const other = 1;\n", "export function flow() {}\n", "flow", "flow_def"),
+], ids=["dropped-beside-its-base", "renamed-to-its-base", "a-prefix", "a-suffix", "a-base-the-commit-never-had"])
+def test_a_real_removal_shaped_like_a_variant_is_reported(tmp_path, pinned, current, held, name):
+    """cocoindex 0.3.37 exports a real `flow_def`: a name the source declared at the map's commit is no variant,
+    whatever its shape, so dropping it or renaming it to its base is a removal."""
+    snap, diff = _variant_build(tmp_path, pinned, current, held, name)
+    assert snap["variants"] == []
+    assert [e["name"] for e in diff["removed"]] == [name]
+
+
+def test_a_removed_base_takes_its_variant_with_it(tmp_path):
+    snap, diff = _variant_build(tmp_path, MOCK, "export function other() {}\n", "other")
+    assert snap["variants"] == [] and [e["name"] for e in diff["removed"]] == ["mockChannel_def"]
+
+
+def test_a_changed_base_is_reported_under_its_own_name(tmp_path):
+    snap, diff = _variant_build(tmp_path, MOCK, "export function mockChannel(name: string): Channel {\n}\n",
+                                "mockChannel")
+    assert len(snap["variants"]) == 1
+    assert [(c["name"], c["field"], c["current_value"]) for c in diff["changed"]] == [
+        ("mockChannel", "params", ["name: string"])]
+
+
+@pytest.mark.parametrize("case", ["no-commit", "not-a-hash", "an-option", "unknown-commit", "no-repository",
+                                  "a-star-export"])
+def test_a_variant_the_commit_cannot_prove_stays_removed_and_is_named(tmp_path, case):
+    commit = {"no-commit": "", "not-a-hash": "HEAD", "an-option": "--batch", "unknown-commit": "0" * 40}.get(case)
+    pinned = MOCK + ("export * from './more';\n" if case == "a-star-export" else "")
+    snap, diff = _variant_build(tmp_path, pinned, MOCK, "mockChannel", commit=commit, recorded=case != "no-repository")
+    assert snap["variants"] == [] and [e["name"] for e in diff["removed"]] == ["mockChannel_def"]
+    (warning,) = snap["warnings"]
+    assert "step 3 reports it removed: mockChannel_def for mockChannel (src/mock.ts)" in warning
+
+
+def test_the_cli_finds_the_commit_in_the_recorded_source_root(tmp_path):
+    """--source-root is audit-skill's private tree, which holds only the audited commit; --source-path is the clone
+    the map was compiled from, relative to --project-root or not. The printed line carries the warnings."""
+    sha = _committed(tmp_path / "project" / "clone", {"src/mock.ts": MOCK})
+    tree = _tree(tmp_path / "tree", {"src/mock.ts": MOCK})
+    provenance = _write(tmp_path / "map.json", {"source_commit": sha, "entries": [
+        _entry("mockChannel_def", "src/mock.ts", "function")]})
+    extraction = _write(tmp_path / "extraction.json", {"status": "ok", "exports": [
+        _export("mockChannel", "src/mock.ts", 1, signature=MOCK.splitlines()[0])]})
+    build = ["build", "--source-root", str(tree), "--tier", "Forge", "--date", "t", "--provenance-map",
+             str(provenance), "--extraction", str(extraction), "-o", str(tmp_path / "snapshot.json")]
+    code, line = _run(*build, "--source-path", "clone", "--project-root", str(tmp_path / "project"))
+    snap = json.loads((tmp_path / "snapshot.json").read_text(encoding="utf-8"))
+    assert (code, line["warnings"], [v["base"] for v in snap["variants"]]) == (0, [], ["mockChannel"])
+    code, line = _run(*build)
+    snap = json.loads((tmp_path / "snapshot.json").read_text(encoding="utf-8"))
+    assert (code, snap["variants"]) == (0, [])
+    assert line["warnings"] == snap["warnings"] and "mockChannel_def for mockChannel" in line["warnings"][0]
+
+
 def test_a_module_export_sorts_among_the_runner_exports(tmp_path):
     root = _tree(tmp_path / "src", {"pkg/__init__.py": "def a():\n    pass\n", "pkg/z.py": "def b():\n    pass\n"})
     provenance = {"entries": [_entry("a", "pkg/__init__.py", "function", 1), _entry("pkg", "pkg/__init__.py", "package"),

@@ -134,10 +134,11 @@ def _export(name: str, file: str, line: int, **extra) -> dict:
             "confidence": "T1", "extraction_method": "ast-grep", **extra}
 
 
-def _diff(tmp_path: Path, entries: list, exports: list, *extra: str, **provenance) -> dict:
+def _diff(tmp_path: Path, entries: list, exports: list, *extra: str, snapshot: dict | None = None,
+          **provenance) -> dict:
     """What skf-structural-diff.py saves, as step 3 §1 runs it."""
     baseline = _write_json(tmp_path / "provenance-map.json", {"entries": entries, **provenance})
-    current = _write_json(tmp_path / "extraction-snapshot.json", {"exports": exports})
+    current = _write_json(tmp_path / "extraction-snapshot.json", {"exports": exports, **(snapshot or {})})
     out = tmp_path / "structural-diff.json"
     proc = subprocess.run([sys.executable, str(DIFF), str(baseline), str(current), "-o", str(out), *extra],
                           capture_output=True, text=True, encoding="utf-8", timeout=60, check=False)
@@ -368,6 +369,19 @@ def test_a_map_entry_with_no_source_file_is_named_as_the_maps_fault(tmp_path):
     two = render.render_structural(_diff(tmp_path, entries + [_entry("Other", "", None)], []))
     assert "`Nowhere`, `Other`. These entries name no source file" in two and "they are not reported" in two
     assert "entries to fix" not in render.render_structural(_diff(tmp_path, entries[:2], []))
+
+
+def test_variants_compared_as_their_base_are_a_note(tmp_path):
+    exports = [_export(f"f{i:02}", "src/a.ts", i + 1) for i in range(12)]
+    snapshot = {"variants": [{"name": f"f{i:02}_def", "base": f"f{i:02}", "file": "src/a.ts"} for i in range(12)]}
+    entries = [_entry(f"f{i:02}_def", "src/a.ts", i + 1) for i in range(12)]
+    diff = _diff(tmp_path, entries, exports, snapshot=snapshot)
+    out = render.render_structural(diff)
+    assert "| **Total Drift Items** | 0 |" in out
+    named = ", ".join(f"`f{i:02}_def` for `f{i:02}` (`src/a.ts`)" for i in range(10))
+    assert (f"**Compared under their own name:** {named} and 2 more. The map holds these exports under a second name "
+            "that no source declares, so each was compared as the export it stands for.") in out
+    assert "Compared under" not in render.render_structural(_diff(tmp_path, [], []))
 
 
 def test_a_removed_file_reads_as_one_row(tmp_path):

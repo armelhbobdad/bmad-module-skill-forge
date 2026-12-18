@@ -54,7 +54,7 @@ With `-o` the helper saves the diff to the file and prints one line, `{"status":
 - It starts `Cannot write output`: HALT with **exit 4**, `halt_reason: "write-failed"`, phase `structural-diff:diff`, `"path": "{auditDataFolder}/structural-diff.json"`.
 - Otherwise it names `{provenanceMap}`, which step 1 §4 read: HALT with **exit 3**, `halt_reason: "provenance-invalid"`, phase `structural-diff:diff`, `"path": "{provenanceMap}"`, showing the `error`.
 
-The saved diff holds every set §5 renders. One is no drift and reaches no finding of step 5: `no_source_file[]`, the map entries that name no source file (the map is at fault, not the source). This step reads three of its fields itself: §1b reads `summary.removed` and the `name` of each `removed[]` entry (an export in the provenance map but not in the snapshot), and §6 records `applied_transforms` (each transform the helper applied, with its count) in the drift report's frontmatter for step 6's Provenance table.
+The saved diff holds every set §5 renders. Two are no drift and reach no finding of step 5: `no_source_file[]`, the map entries that name no source file (the map is at fault, not the source), and `folded_variants[]`, the map entries compared as the export they are a second name of. This step reads three of its fields itself: §1b reads `summary.removed` and the `name` of each `removed[]` entry (an export in the provenance map but not in the snapshot), and §6 records `applied_transforms` (each transform the helper applied, with its count) in the drift report's frontmatter for step 6's Provenance table.
 
 ### 1b. Find Relocated Exports (Forge+ and Deep with ccc)
 
@@ -123,7 +123,7 @@ Render the section's tables from the saved files, never by hand: a hand copy of 
 uv run {renderDriftTablesScript} structural "{auditDataFolder}/structural-diff.json" --file-drift "{auditDataFolder}/file-drift.json"
 ```
 
-It prints the section's tables (`--help` lists them). Among them, a **Provenance label differences (not drift)** table comes only when `label_changes[]` is non-empty and two notes under the Summary each come only when their set is non-empty: **Off the public surface:** (`not_public[]`) and **Provenance map entries to fix:** (`no_source_file[]`). Neither is counted in Total Drift Items. A rollup changes no count: the headings and the summary come from the JSON.
+It prints the section's tables (`--help` lists them). Among them, a **Provenance label differences (not drift)** table comes only when `label_changes[]` is non-empty and three notes under the Summary each come only when their set is non-empty: **Off the public surface:** (`not_public[]`), **Provenance map entries to fix:** (`no_source_file[]`) and **Compared under their own name:** (`folded_variants[]`). None is counted in Total Drift Items. A rollup changes no count: the headings and the summary come from the JSON.
 
 Append to {outputFile}:
 

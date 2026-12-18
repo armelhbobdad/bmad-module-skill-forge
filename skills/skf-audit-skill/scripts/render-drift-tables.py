@@ -46,6 +46,11 @@ structural DIFF [--file-drift FILE]
                                 non-empty: every entry that names no
                                 source file, by name, which is the map's
                                 fault and no drift)
+    **Compared under their own name:** (only when folded_variants[] is
+                                non-empty: the entries kept under a variant
+                                of their export's name, the first ten as
+                                `name` for `base` (`file`), then `and N
+                                more`)
     ### By Library              a stack diff (--group-by source_library):
                                 each groups[] entry's counts
     ### Script/Asset Drift (added N, removed N, changed N)
@@ -215,8 +220,8 @@ import yaml
 ROLLUP_MIN = 10
 # Representative names a rollup row shows.
 REP_COUNT = 3
-# The exports the Off the public surface note names, as update-skill's not_public warning does.
-NOT_PUBLIC_NAMED = 10
+# The exports a note under the Summary names, as update-skill's not_public warning does.
+NAMED_IN_NOTE = 10
 SEVERITIES = ("CRITICAL", "HIGH", "MEDIUM", "LOW")
 NONE = "(none)"
 NA = "n/a"
@@ -649,7 +654,7 @@ def render_structural(diff, file_drift=None, file_drift_skipped=None) -> str:
     if not_public:
         one = not_public == 1
         named = [f"{export_cell(r)} ({where(r.get('file'))})"
-                 for r in _records(diff, "not_public")[:NOT_PUBLIC_NAMED]]
+                 for r in _records(diff, "not_public")[:NAMED_IN_NOTE]]
         more = f" and {not_public - len(named)} more" if named and not_public > len(named) else ""
         listed = f": {', '.join(named)}{more}" if named else ""
         block += (f"\n\n**Off the public surface:** {not_public} {'export' if one else 'exports'} the provenance "
@@ -665,6 +670,15 @@ def render_structural(diff, file_drift=None, file_drift_skipped=None) -> str:
                   f"{'it' if one else 'them'}. The fault is the map's: {'it is' if one else 'they are'} not reported "
                   f"as removed and {'is' if one else 'are'} excluded from Total Drift Items. Set each entry's "
                   "`source_file` and `source_line` to the line that declares it.")
+    variants = _records(diff, "folded_variants")
+    if variants:
+        named = ", ".join(f"{export_cell(v)} for {code(v.get('base'))} ({where(v.get('file'))})"
+                          for v in variants[:NAMED_IN_NOTE])
+        if len(variants) > NAMED_IN_NOTE:
+            named += f" and {len(variants) - NAMED_IN_NOTE} more"
+        block += (f"\n\n**Compared under their own name:** {named}. The map holds "
+                  f"{'this export' if len(variants) == 1 else 'these exports'} under a second name that no source "
+                  "declares, so each was compared as the export it stands for.")
     parts.append(block)
 
     groups = _records(diff, "groups")

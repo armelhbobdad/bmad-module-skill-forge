@@ -1204,6 +1204,67 @@ class TestNoSourceFile:
         assert res.returncode == 1, res.stdout + res.stderr
 
 
+class TestFoldedVariants:
+    """The snapshot lists the map entries it proves are a second name of an export (`mockChannel_def`): each is
+    compared as that export. Without the list, as in Update Skill's diff, nothing is folded."""
+
+    FILE = "src/mock.ts"
+    VARIANTS = {("mockChannel_def", "src/mock.ts"): "mockChannel"}
+
+    def _entry(self, name="mockChannel_def", **extra):
+        return _prov_entry(**{"export_name": name, "source_file": self.FILE, "source_line": 3, "params": [],
+                              "return_type": "Channel", **extra})
+
+    def _current(self, signature="export function mockChannel(): Channel {", **extra):
+        return _snap_export(**{"name": "mockChannel", "file": self.FILE, "line": 3, "signature": signature, **extra})
+
+    def test_a_variant_is_compared_as_its_base(self):
+        r = diff_inventories([self._entry()], [self._current()], variants=self.VARIANTS)
+        assert (r["removed"], r["added"], r["changed"]) == ([], [], []) and r["summary"]["unchanged"] == 1
+        assert r["folded_variants"] == [{"name": "mockChannel_def", "base": "mockChannel", "file": self.FILE}]
+        assert r["summary"]["folded_variants"] == 1
+
+    def test_without_the_list_it_is_removed_and_its_base_added(self):
+        r = diff_inventories([self._entry()], [self._current()])
+        assert ([e["name"] for e in r["removed"]], [e["name"] for e in r["added"]]) == (
+            ["mockChannel_def"], ["mockChannel"])
+        assert r["folded_variants"] == []
+
+    @pytest.mark.parametrize("signature, changed", [
+        ("export function mockChannel(name: string): Channel {", [("params", [], ["name: string"])]),
+        ("export function mockChannel(): Promise<Channel> {", [("return_type", "Channel", "Promise<Channel>")]),
+    ], ids=["a-parameter", "the-return-type"])
+    def test_a_real_signature_change_is_reported_under_the_base_name(self, signature, changed):
+        r = diff_inventories([self._entry()], [self._current(signature)], variants=self.VARIANTS)
+        assert [(c["field"], c["baseline_value"], c["current_value"]) for c in r["changed"]] == changed
+        assert {c["name"] for c in r["changed"]} == {"mockChannel"}
+
+    def test_a_removed_base_leaves_its_variant_removed(self):
+        """A list left over from an earlier snapshot never hides a removal: the base must be in this one."""
+        r = diff_inventories([self._entry()], [_snap_export(name="other", file=self.FILE)], variants=self.VARIANTS)
+        assert [e["name"] for e in r["removed"]] == ["mockChannel_def"] and r["folded_variants"] == []
+
+    def test_the_bases_own_entry_wins(self):
+        base = [self._entry(params=["old"]), self._entry("mockChannel")]
+        r = diff_inventories(base, [self._current()], variants=self.VARIANTS)
+        assert (r["removed"], r["added"], r["changed"], r["summary"]["unchanged"]) == ([], [], [], 1)
+        assert len(r["folded_variants"]) == 1
+
+    def test_the_cli_reads_the_list_from_the_snapshot_only(self, tmp_path):
+        variants = [{"name": "mockChannel_def", "base": "mockChannel", "file": self.FILE}]
+        plain = _write(tmp_path / "map.json", {"entries": [self._entry()]})
+        listed = _write(tmp_path / "map-with-a-list.json", {"entries": [self._entry()], "variants": variants})
+        snapshot = _write(tmp_path / "snapshot.json", {"exports": [self._current()], "variants": variants})
+        bare = _write(tmp_path / "bare.json", {"exports": [self._current()]})
+        assert _run([str(plain), str(snapshot)]).returncode == 0
+        assert _run([str(listed), str(bare)]).returncode == 1
+
+    @pytest.mark.parametrize("data", [None, [], {}, {"variants": "x"}, {"variants": [1, {"name": "a"}, {
+        "name": "a", "base": " ", "file": "a.ts"}, {"name": "a", "base": "b", "file": None}]}])
+    def test_a_malformed_list_folds_nothing(self, data):
+        assert mod.variants_from_data(data) == {}
+
+
 class TestPublicSurface:
     """skf-extraction-snapshot.py build --scope-type public-api marks each export `public`; after the pairing, an
     export marked false that pairs with no map entry goes to not_public[], never added[]. Fixtures hold no
