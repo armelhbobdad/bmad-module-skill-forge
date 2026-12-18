@@ -1,0 +1,5 @@
+type: fixed
+scope: skf-test-skill
+summary: |
+  Test Skill's signature rules now say how to read a signature copied word for word from the source when it writes a type alias private to its source file, and the skill documents or the package exports another type under the same name. It is compared as the type that name means to a reader, and is wrong when that type and the private one disagree. Storybook's `onMockCall(callback: Listener)` takes a private `Listener`, so a reader who looks up the public `Listener` the skill documents writes the wrong callback. The rules already made that row a Critical mismatch, but test runs of the same text disagreed on it: most passed the row and one failed it. The rules now name this case, so more runs should report it, and a skill with such a row that passed before can go from PASS to FAIL. To fix it, write the private type out in the signature. A parameter typed with a public union that names only some of the private one's members still matches.
+prs: [1406]

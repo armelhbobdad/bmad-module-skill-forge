@@ -114,6 +114,7 @@ build
       "ast_fallback_files": ["<file>", ...],
       "extraction_gaps": [{"name", "file", "line", "entry",
                            "export_type"?}, ...],
+      "unchecked": [{"name", "file", "export_type"}, ...],
       "truncated": bool,               # a recipe hit the runner's head cap
       "cap_hits": ["<recipe id>", ...],
       "outside_scope": [{"path": "<file>", "names": [...],
@@ -137,8 +138,8 @@ build
   ones an export of the snapshot now holds, then, with --provenance-map,
   the baseline gaps: each entry of the map the snapshot lacks whose file
   still declares it (the runner leaves out a Python or Rust underscore
-  name such as `__version__`, and a module), which would otherwise read as
-  removed. A baseline gap gives the line that declares the name, `entry`
+  name such as `__version__`, a module, and a class member such as
+  `App.update`), which would otherwise read as removed. A baseline gap gives the line that declares the name, `entry`
   null and, when the entry has one, its `export_type`. A baseline gap
   whose `export_type` is `module` or `package` (in any case), found at
   line 1 of the file that is that module or package (the verifier's
@@ -154,11 +155,13 @@ build
   marks it as it marks the rest. A gap of those types found anywhere
   else (a declaration on another line, or in another module's file)
   stays a gap. It is checked only
-  for an entry whose file is `extracted` or `read-by-eye`, whose name is
-  not dotted, and that the snapshot holds neither under its name nor under
-  its `reexported_as` target at that file. The selection and the
-  declaration are skf-verify-provenance-completeness.py's (`baseline_gaps`,
-  by `declared_line`), loaded from beside this script, the rule
+  for an entry whose file is `extracted` or `read-by-eye`, and that the
+  snapshot holds neither under its name nor under its `reexported_as`
+  target at that file, nor, for a module-level name the map writes with a
+  prefix (`ops.text.Splitter`), under its plain name there. The selection
+  and the declaration are skf-verify-provenance-completeness.py's
+  (`baseline_gaps`, by `declared_line`, and for a dotted name by the class
+  that declares the member), loaded from beside this script, the rule
   update-skill's Category B applies through skf-build-change-manifest.py
   baseline-gaps: a line at column 0 of a Python or TS/JS file that the
   definition-line rules match with imports left out (an alias that
@@ -166,9 +169,12 @@ build
   and for a `module` or `package` entry the module or package so named
   (at its line 1). An entry no rule can check (its file neither Python
   nor TS/JS, a file the lookup does not read, such as a test file or one
-  with a symlink on its path, or a dotted `module` or `package` name) is
-  named in one warning, as `name (file)`. Each name and file is listed
-  once, and each file is read once. Read them by eye.
+  with a symlink on its path, a dotted `module` or `package` name, or a
+  class member its file neither declares nor proves gone, as when its
+  class has a base from another file) is listed in `unchecked`, with no
+  line, and named in one warning, as `name (file)`. Each name and file is
+  listed once, and each file is read once. Read them by eye, and record an
+  `unchecked` entry only when it is still declared.
   `outside_scope` groups the runner's `entry_point_diff.outside_scope` by
   the file that defines each name: public API a package entry point exports
   from a file the skill does not cover, which the drift report lists under
@@ -176,7 +182,7 @@ build
 
   Prints {"status": "ok", "output", "runner_status", "complete",
   "to_read": [{"file", "status", "issue"}, ...] (the `parse-failed` and
-  `unread` files), "extraction_gaps", "ast_fallback_files",
+  `unread` files), "extraction_gaps", "unchecked", "ast_fallback_files",
   "files_by_status", "counts", "public_surface"} on stdout: what step 2
   acts on, so it never opens the runner's JSON.
 
@@ -620,6 +626,7 @@ def build(source_root: Path, tier: str, date: str, provenance: dict | None, runn
     else:
         fallback_files = [] if tier.strip().lower() == "quick" else [AST_GREP_UNAVAILABLE]
     gaps = _extraction_gaps(runner, ordered) if ran else []
+    unchecked: list[dict] = []
     if provenance is not None:
         baseline, unchecked = _baseline_gaps(provenance, source_root, {f["file"]: f["status"] for f in files},
                                              ordered, {(g["name"], g["file"]) for g in gaps})
@@ -637,7 +644,8 @@ def build(source_root: Path, tier: str, date: str, provenance: dict | None, runn
         if unchecked:
             warnings.append(f"{len(unchecked)} map entr{'y' if len(unchecked) == 1 else 'ies'} the snapshot "
                             f"lacks that no rule can check (in a file neither Python nor TS/JS, a file the "
-                            f"declaration lookup does not read, or a dotted module name), so step 3 may report "
+                            f"declaration lookup does not read, a dotted module name, or a class member its file "
+                            f"neither declares nor proves gone), so step 3 may report "
                             f"{'it' if len(unchecked) == 1 else 'them'} removed: "
                             + ", ".join(f"{u['name']} ({u['file']})" for u in unchecked))
     surface_state = _mark_public(ordered, runner, scope_type)
@@ -655,6 +663,7 @@ def build(source_root: Path, tier: str, date: str, provenance: dict | None, runn
         "files_by_status": {status: by_status[status] for status in STATUSES},
         "ast_fallback_files": fallback_files,
         "extraction_gaps": gaps,
+        "unchecked": unchecked,
         "truncated": bool(runner.get("truncated")) or bool(cap_hits),
         "cap_hits": cap_hits,
         "outside_scope": _outside_scope(runner) if ran else [],
@@ -829,7 +838,8 @@ def _cmd_build(args: argparse.Namespace) -> dict:
             "complete": snapshot["complete"],
             "to_read": [{"file": f["file"], "status": f["status"], "issue": f["issue"]}
                         for f in snapshot["files"] if f["status"] in TO_READ],
-            "extraction_gaps": snapshot["extraction_gaps"], "ast_fallback_files": snapshot["ast_fallback_files"],
+            "extraction_gaps": snapshot["extraction_gaps"], "unchecked": snapshot["unchecked"],
+            "ast_fallback_files": snapshot["ast_fallback_files"],
             "files_by_status": snapshot["files_by_status"], "counts": snapshot["counts"],
             "public_surface": snapshot["public_surface"]}
 

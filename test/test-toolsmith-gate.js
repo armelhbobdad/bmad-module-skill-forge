@@ -382,6 +382,28 @@ test("quality.yaml's python job checks out BMAD-METHOD at the baseline's release
   );
 });
 
+test('a failed BMAD-METHOD checkout is tried once more with the same pin, and a second failure fails the job', () => {
+  const workflow = yaml.parse(fs.readFileSync(path.join(REPO, '.github', 'workflows', 'quality.yaml'), 'utf8'));
+  const steps = workflow.jobs.python.steps;
+  const [first, again, ...more] = steps.filter((step) => step.with?.repository === 'bmad-code-org/BMAD-METHOD');
+  assert.ok(first && again, 'the BMAD-METHOD checkout has no second try');
+  assert.deepStrictEqual(more, [], 'more than two BMAD-METHOD checkouts');
+  assert.strictEqual(again.uses, first.uses);
+  assert.deepStrictEqual(again.with, first.with, 'the second try checks out something else');
+  assert.strictEqual(first['continue-on-error'], true, 'a failed first try fails the job');
+  const failed = `\${{ !cancelled() && steps.${first.id}.outcome == 'failure' }}`;
+  assert.strictEqual(again.if, failed, 'the second try does not run on, and only on, a failed first one');
+  assert.strictEqual(again['continue-on-error'], undefined, 'a failed second try does not fail the job');
+  const [pause, gate] = [/^sleep \d+$/, /npm run toolsmith:gate /].map((run) => steps.findIndex((step) => run.test(step.run ?? '')));
+  assert.strictEqual(steps[pause]?.if, failed, 'the pause runs without a failed first try');
+  const order = [steps.indexOf(first), pause, steps.indexOf(again), gate];
+  assert.deepStrictEqual(
+    order,
+    [...order].sort((a, b) => a - b),
+    'the two tries, the pause and the gate are out of order',
+  );
+});
+
 // --- the whole-table read scan_config_reads counts SKF's config keys through ---
 
 // scan_config_reads.py's READ_RE: `--key modules.<code>` with no key after it reads every key of that code.

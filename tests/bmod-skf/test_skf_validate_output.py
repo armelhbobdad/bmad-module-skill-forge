@@ -284,12 +284,13 @@ class TestSkfValidateOutput:
             *self.MISSING_DESCRIPTION]
 
     def test_the_helper_declares_pyyaml_and_loads_without_it(self, monkeypatch):
-        """Every caller runs the helper with `uv run`, which installs the header's dependencies, at 6.0.4 or later
-        (6.0.2 and 6.0.3 flatten `<<` merge chains exponentially). skf-scan-skill-md-structure.py, whose header
-        declares none, loads this file for its stack heading names, so the helper must load with PyYAML missing:
-        load it, and run the scan's own loader, with `import yaml` failing."""
+        """Every caller runs the helper with `uv run`, which installs the header's dependencies. The header sets no
+        minimum version: with an older PyYAML cached and no network, or behind a package cooldown, uv finds no
+        version that meets one, and the check never starts. skf-scan-skill-md-structure.py, whose header declares
+        none, loads this file for its stack heading names, so the helper must load with PyYAML missing: load it,
+        and run the scan's own loader, with `import yaml` failing."""
         text = SCRIPT.read_text(encoding="utf-8")
-        assert '# dependencies = ["pyyaml>=6.0.4"]' in text.split('"""', 1)[0]
+        assert '# dependencies = ["pyyaml"]' in text.split('"""', 1)[0]
         monkeypatch.setitem(sys.modules, "yaml", None)
         with pytest.raises(ImportError):
             import yaml  # noqa: F401

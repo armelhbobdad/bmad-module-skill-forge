@@ -551,16 +551,20 @@ def test_floor_nothing_else_heads_a_block(tmp_path, above, head):
 
 
 def test_floor_reads_a_long_comment_in_linear_time(tmp_path):
-    """A first-line comment with a long run of inner whitespace is read in one pass (a backtracking pattern took
-    seconds at 800 spaces)."""
-    spaces = " " * 5000
-    body = ("# Demo\n\nCited [AST:src/api.ts:L1].\n\n"
-            f"```ts\n//{spaces}src/api.ts:1{spaces}\nexport const Kept = 1;\n```\n\n"
-            f"```ts\n// a{spaces}b{spaces}*/\nexport const Dropped = 1;\n```\n")
-    started = time.perf_counter()
-    names = [n["name"] for n in mod.floor(str(_skill(tmp_path, body)))["names"]]
-    assert time.perf_counter() - started < 1.0
-    assert names == ["Kept"]
+    """A first-line comment with a long run of inner whitespace is read in one pass: 0.03 s at either length, so 5 s
+    leaves room for a slow runner. A pattern that backtracks over the run (cubic: 8 s at 1,600 spaces, minutes at
+    5,000) fails at the first length, before the second would take it hours; one that is only quadratic (0.8 s at
+    5,000, 14 s at 20,000) fails at the second."""
+    for length in (2500, 20000):
+        spaces = " " * length
+        body = ("# Demo\n\nCited [AST:src/api.ts:L1].\n\n"
+                f"```ts\n//{spaces}src/api.ts:1{spaces}\nexport const Kept = 1;\n```\n\n"
+                f"```ts\n// a{spaces}b{spaces}*/\nexport const Dropped = 1;\n```\n")
+        skill = str(_skill(tmp_path / str(length), body))
+        started = time.perf_counter()
+        names = [n["name"] for n in mod.floor(skill)["names"]]
+        assert time.perf_counter() - started < 5.0, f"{length} spaces"
+        assert names == ["Kept"]
 
 
 @pytest.mark.parametrize("language, code, names", [

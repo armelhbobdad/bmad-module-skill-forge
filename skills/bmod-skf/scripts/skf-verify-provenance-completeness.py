@@ -196,7 +196,10 @@ Indentation). The one exception is a Python `@overload` group: it lists
 the group's first line alone, unless the recorded line is such a dropped
 indented match, which still gives several lines. An empty list
 means the rules found no definition line, which may be a shape they do not
-cover: the entry is unverified, not gone, and no caller auto-fixes it.
+cover: the entry is unverified, not gone, and no caller auto-fixes it. A
+dotted name (`App.close`) whose one matching line its own class does not
+declare gives an empty list too, so it never moves onto another class's
+`close`.
 
 Citation check (`--skill-dir DIR`, which must hold a `SKILL.md`): scans
 `DIR/SKILL.md` and `DIR/references/**/*.md` for `[AST:path:Ln]` /
@@ -691,7 +694,8 @@ Subcommands:
     `baseline_gaps` applies it to the map's entries an extraction left
     out (skf-extraction-snapshot.py's baseline gaps and
     skf-build-change-manifest.py's `baseline-gaps`, which apply the module
-    rule only to a `module` or `package` entry).
+    rule only to a `module` or `package` entry, and look a class member's
+    dotted name up in its own class).
 
     The files: when a file the name's entries cite declares it,
     `defined_at` is that file's first declaration (the files in entry
@@ -909,6 +913,7 @@ Exit codes:
 from __future__ import annotations
 
 import argparse
+import ast
 import bisect
 import copy
 import importlib.util
@@ -923,6 +928,7 @@ import subprocess
 import sys
 import tempfile
 import tokenize
+import warnings
 from pathlib import Path
 from typing import Callable
 
@@ -1456,10 +1462,12 @@ class _SourceCache:
     """Source lines, Python statement starts, TS/JS comment-free lines and
     the names TS/JS destructuring patterns bind, read once per file, and
     TS/JS declarator lists, split once per line (neither depends on the
-    export looked up)."""
+    export looked up). `once` keeps what else a lookup makes of a file's
+    lines: `_word_lines`, `_py_module`, `_js_line_depths`."""
 
     def __init__(self) -> None:
         self._lines: dict[Path, list[str] | None] = {}
+        self._once: dict[tuple, object] = {}
         self._starts: dict[Path, set[int] | None] = {}
         self._js_code: dict[Path, list[str]] = {}
         self._js_quiet: dict[Path, list[bool]] = {}
@@ -1475,6 +1483,11 @@ class _SourceCache:
         if path not in self._starts:
             self._starts[path] = _py_statement_starts(lines)
         return self._starts[path]
+
+    def once(self, make: Callable, path: Path, lines: list[str]):
+        if (make, path) not in self._once:
+            self._once[make, path] = make(lines)
+        return self._once[make, path]
 
     def js_code_lines(self, path: Path, lines: list[str]) -> list[str]:
         if path not in self._js_code:
@@ -2543,6 +2556,7 @@ def _missed_definition_lines(
     line: int,
     defs: list[int],
     every: set[int],
+    own_class: bool = True,
 ) -> list[int]:
     """The `definition_lines` a finding lists for a recorded `line` that is
     not one of `defs` (`_definition_matches` over the same `cache`).
@@ -2551,21 +2565,25 @@ def _missed_definition_lines(
     joins them, so the finding carries several lines and nobody moves it.
     Otherwise a Python file's `@overload` group gives its first line alone
     (`_python_overload_start`), the line to move the entry to, and any
-    other answer gives `defs` as they are.
+    other answer gives `defs` as they are. One line is no answer for a
+    dotted name whose own class does not declare it there (`_dotted_line`):
+    the list is then empty, so nobody moves `App.close` onto the `close` of
+    another class. `own_class=False` asks without that
+    (`definition_lines_report` says who does).
     """
     if line in every:
         return sorted(set(defs) | {line})
     rel = source_file.strip().replace("\\", "/")
-    if Path(rel).suffix.lower() not in PYTHON_EXTENSIONS or len(defs) < 2:
-        return defs
     path = (source_root / rel).resolve()
     lines = cache.lines(path)
-    if lines is None:
-        return defs
-    first = _python_overload_start(
-        lines, definition_name(export_name), defs, cache.py_statement_starts(path, lines)
-    )
-    return defs if first is None else [first]
+    if Path(rel).suffix.lower() in PYTHON_EXTENSIONS and len(defs) > 1 and lines is not None:
+        first = _python_overload_start(
+            lines, definition_name(export_name), defs, cache.py_statement_starts(path, lines)
+        )
+        defs = defs if first is None else [first]
+    if own_class and "." in export_name and len(defs) == 1 and _dotted_line(rel, export_name, source_root, cache)[0] != defs[0]:
+        return []
+    return defs
 
 
 def definition_lines_report(
@@ -2575,6 +2593,7 @@ def definition_lines_report(
     line: int | None = None,
     export_type: str | None = None,
     fold: bool = True,
+    own_class: bool = True,
 ) -> dict:
     """What `verify` would say about one entry's line (the definition-lines
     subcommand). Raises ValueError when the file exists but cannot be read.
@@ -2592,6 +2611,12 @@ def definition_lines_report(
     and the report gains `folded_to`, the base, only when it folded.
     classify-stale passes `fold=False`: the fabricated-signature test judges
     the documented name as written.
+
+    With `own_class` (the default), a dotted name missed at `line` never gets
+    another class's line as its one answer. Two callers pass False:
+    classify-stale, which moves nothing (a line of another class still clears
+    a name), and gap-records for a name whose entry the map does not hold,
+    where there is no entry to move.
     """
     report: dict = {
         "source_file": source_file,
@@ -2625,7 +2650,7 @@ def definition_lines_report(
         report["line_is_definition"] = line in defs
         if line not in defs:
             defs = _missed_definition_lines(
-                source_file, judged, source_root, cache, line, defs, every
+                source_file, judged, source_root, cache, line, defs, every, own_class=own_class
             )
     report["definition_lines"] = defs
     return report
@@ -2691,6 +2716,7 @@ def _stale_line_check(
             line if isinstance(line, int) else None,
             export_type if isinstance(export_type, str) else None,
             fold=False,
+            own_class=False,
         )
     except ValueError:
         # the file exists but cannot be read: nothing proves it
@@ -3054,6 +3080,386 @@ def _declaration_refused(source_root: Path, file: str) -> bool:
     return os.path.lexists(path) and not _readable_below(source_root, parts)
 
 
+# --------------------------------------------------------------------------
+# Dotted names (baseline_gaps)
+# --------------------------------------------------------------------------
+
+# One answer about a dotted name: (the line that declares it, None without
+# one; True when the rule settled it, so no line means the file proves it
+# gone; the undotted name it stands for when it names a module-level
+# declaration, not a member).
+_DottedAnswer = tuple[int | None, bool, str | None]
+_GONE: _DottedAnswer = (None, True, None)
+_UNSETTLED: _DottedAnswer = (None, False, None)
+
+# The bases that give a class no public member, by where they come from: every
+# class's own, the one that only sets the metaclass, and the two that only take
+# type parameters. Another module's `Protocol` is none of them.
+_PY_BARE_BASES = frozenset({"object", "builtins.object", "abc.ABC", "typing.Generic", "typing.Protocol",
+                            "typing_extensions.Generic", "typing_extensions.Protocol"})
+_PY_TYPE_ALIAS = getattr(ast, "TypeAlias", ())  # Python 3.12 and above
+# A Python module's own statements: its classes, where each name it imports comes
+# from (`t.Protocol` is `typing.Protocol` after `import typing as t`), what it
+# assigns, by the last name of the target, and `_py_bound` of the module (None) and
+# of each class `_py_member` has read.
+_PyModule = tuple[
+    list[ast.ClassDef], dict[str, set[str]], dict[str | None, list[ast.expr]],
+    dict[ast.ClassDef | None, dict[str, int]],
+]
+# After one of these words a TS/JS `/` begins a regular expression.
+_JS_REGEX_AFTER_RE = re.compile(r"(?<![\w$.])(?:return|typeof|case|in|of|void|delete|throw|new|else|do|await|yield)\s*$")
+_JS_OWNER_KINDS = r"(?P<kind>class|interface|enum|const\s+enum|namespace|module|type|const|let|var)"
+# A star import or export: the file offers names its text does not hold.
+_STAR_RE = re.compile(r"^\s*(?:from\s+\S+\s+import\s*\*|export\s*(?:type\s*)?\*)")
+# One TS/JS declaration: its kind, the text of its header lines after its name,
+# and its bodies, each from the line index after its `{` to the closing one.
+_JsDeclaration = tuple[str, str, list[tuple[int, int]]]
+# A body line that brings in members it does not name: a spread or a `[key]`.
+_JS_OPEN_MEMBER_RE = re.compile(r"^\s*(?:[+-]?readonly\s+)?(?:\.\.\.|\[)")
+# A line that begins a statement, so the one above it is over.
+_JS_STATEMENT_RE = re.compile(
+    r"^\s*(?:@|(?:export|import|declare|abstract|async|function|class|interface|type|enum|namespace|module|let|var"
+    r"|const|if|for|while|switch|try|return)(?![\w$]))"
+)
+# The `{` that ends the line opens a function's body, not an object's.
+_JS_FUNCTION_BODY_RE = re.compile(r"(?:=>|\))\s*\{$")
+
+
+def _word_lines(lines: list[str]) -> dict[str, list[int]]:
+    """The lines that hold each identifier, in a comment or a string too,
+    and under `*` the star imports and exports."""
+    where: dict[str, list[int]] = {}
+    for number, text in enumerate(lines, start=1):
+        for word in {*re.findall(r"[\w$]+", text), *("*" if _STAR_RE.match(text) else "")}:
+            where.setdefault(word, []).append(number)
+    return where
+
+
+def _py_block(body: list[ast.stmt]):
+    """The statements of a module or class body, with the ones its `if`,
+    `try`, `with`, `for`, `while` and `match` statements hold, and none of a
+    function's or a nested class's."""
+    waiting = body[::-1]
+    while waiting:  # no recursion: each `elif` is one level deeper
+        node = waiting.pop()
+        yield node
+        if not isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+            held = [node, *(getattr(node, "handlers", None) or []), *(getattr(node, "cases", None) or [])]
+            fields = [getattr(part, field, None) or [] for part in held for field in ("body", "orelse", "finalbody")]
+            waiting += [inner for block in fields for inner in block][::-1]
+
+
+def _py_targets(node: ast.stmt) -> list[ast.expr]:
+    """What an assignment, an annotation or a `type` statement binds."""
+    if isinstance(node, ast.Assign):
+        return node.targets
+    if isinstance(node, ast.AnnAssign):
+        return [node.target]
+    return [node.name] if isinstance(node, _PY_TYPE_ALIAS) else []
+
+
+def _py_module(lines: list[str]) -> _PyModule | None:
+    """What `_py_member` reads of a whole Python file (`_PyModule`), None
+    when the file does not parse."""
+    try:
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore")
+            tree = ast.parse("\n".join(lines) + "\n")
+    except (SyntaxError, ValueError, RecursionError, MemoryError):
+        return None
+    classes, origins, targets = [], {}, {}
+    for node in _py_block(tree.body):
+        if isinstance(node, ast.ClassDef):
+            classes.append(node)
+        elif isinstance(node, (ast.Import, ast.ImportFrom)):
+            source = f"{'.' * node.level}{node.module or ''}." if isinstance(node, ast.ImportFrom) else ""
+            for item in node.names:
+                bound = item.asname or item.name.split(".")[0]  # `import a.b` binds `a`
+                origins.setdefault(bound, set()).add(source + (item.name if item.asname else bound))
+        for target in _py_targets(node):
+            targets.setdefault(getattr(target, "attr", getattr(target, "id", None)), []).append(target)
+    return classes, origins, targets, {None: _py_bound(tree.body)}
+
+
+def _py_bound(body: list[ast.stmt]) -> dict[str, int]:
+    """The first line on which the statements of a module or class body bind
+    each name: a `def` or a `class` (never its decorator), or a name one
+    assigns."""
+    bound: dict[str, int] = {}
+    for node in _py_block(body):
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+            names = [(node.name, node.lineno)]
+        else:
+            names = [(sub.id, sub.lineno) for target in _py_targets(node) for sub in ast.walk(target)
+                     if isinstance(sub, ast.Name) and isinstance(sub.ctx, ast.Store)]
+        for name, line in names:
+            bound[name] = min(line, bound.get(name, line))
+    return bound
+
+
+def _py_names(node: ast.expr, parts: list[str]) -> bool:
+    """True when an expression is the dotted name `parts` spell."""
+    for part in parts[:0:-1]:
+        if not isinstance(node, ast.Attribute) or node.attr != part:
+            return False
+        node = node.value
+    return isinstance(node, ast.Name) and node.id == parts[0]
+
+
+def _py_member(
+    lines: list[str], where: dict[str, list[int]], module: _PyModule, owners: list[str], member: str
+) -> _DottedAnswer | None:
+    """The answer for `member` of the class `owners` names (its enclosing
+    classes first), None when the module holds no such class. The class's
+    body declares it, else a class of the module it extends does, else a
+    module-level `Owner.member = value`. A member none of them declares is
+    gone only when the file does not import one of those classes too, none
+    has a base from elsewhere, their lines never hold its name and no line
+    quotes it (`setattr`)."""
+    (top, origins, targets, bound), held = module, where.get(member, [])
+    found = [cls for cls in top if cls.name == owners[0]]
+    for owner in owners[1:]:
+        found = [node for cls in found for node in _py_block(cls.body)
+                 if isinstance(node, ast.ClassDef) and node.name == owner]
+    if not found:
+        return None
+    proven, family = owners[0] not in origins, []
+    while found:
+        cls = found.pop(0)
+        if cls in family:
+            continue
+        family.append(cls)
+        if cls not in bound:
+            bound[cls] = _py_bound(cls.body)
+        if member in bound[cls]:
+            return bound[cls][member], True, None  # an overload or a getter comes first, as an entry cites it
+        for base in cls.bases:
+            base = base.value if isinstance(base, ast.Subscript) else base
+            name = root = getattr(base, "id", None)
+            here = [c for c in top if c.name == name and c is not cls]
+            found += here
+            sources = origins.get(name, {name} - targets.keys())  # a name bound nowhere is a builtin
+            if isinstance(base, ast.Attribute):
+                root = getattr(base.value, "id", None)
+                sources = {f"{source}.{base.attr}" for source in origins.get(root, ())}
+            # an import the module also binds another way (`else: Protocol = _Runtime`) is not the standard one
+            bare = root not in bound[None] and bool(sources) and sources <= _PY_BARE_BASES
+            proven = proven and (name not in origins if here else bare)
+    for target in targets.get(member, ()):
+        if isinstance(target, ast.Attribute) and _py_names(target.value, owners):
+            return target.lineno, True, None
+    proven = proven and not any(cls.lineno <= number <= cls.end_lineno for cls in family for number in held)
+    quoted = any(f"{quote}{member}{quote}" in lines[number - 1] for number in held for quote in "'\"")
+    return _GONE if proven and not quoted else _UNSETTLED
+
+
+def _js_line_depths(lines: list[str]) -> list[int] | None:
+    """How many brackets are open where each TS/JS line starts, then at the
+    end of the file: -1 for a line that starts inside a comment or a
+    template literal. Comments, strings, template literals and regular
+    expressions hold no bracket. None when the brackets do not balance."""
+    depths: list[int] = []
+    stack: list[str] = []  # "(", "[", "{", "`" for a template literal and "$" for its `${`
+    in_comment = False
+    last = ";"  # the last character that is no space, outside strings and comments
+    for text in lines:
+        depths.append(-1 if in_comment or stack[-1:] == ["`"] else len(stack))
+        i, n = 0, len(text)
+        while i < n:
+            ch = text[i]
+            if in_comment:
+                end = text.find("*/", i)
+                if end < 0:
+                    break
+                in_comment, i = False, end + 2
+                continue
+            if stack[-1:] == ["`"]:
+                if ch == "\\":
+                    i += 2
+                elif ch == "`":
+                    stack.pop()
+                    last, i = "a", i + 1
+                elif text.startswith("${", i):
+                    stack.append("$")
+                    last, i = "{", i + 2
+                else:
+                    i += 1
+                continue
+            if text.startswith("//", i):
+                break
+            if text.startswith("/*", i):
+                in_comment, i = True, i + 2
+                continue
+            if ch in "'\"":
+                i += 1
+                while i < n and text[i] != ch:
+                    i += 2 if text[i] == "\\" else 1
+                last, i = "a", i + 1
+                continue
+            if ch == "/" and (last in _JS_EXPRESSION_START or _JS_REGEX_AFTER_RE.search(text[max(0, i - 40) : i])):
+                end = _js_regex_end(text, i)
+                if end is not None:
+                    last, i = "a", end
+                    continue
+            if ch in "([{`":
+                stack.append(ch)
+            elif ch in ")]}":
+                if not stack or stack.pop() not in {")": "(", "]": "[", "}": "{$"}[ch]:
+                    return None
+            if not ch.isspace():
+                last = ch
+            i += 1
+    depths.append(len(stack))
+    return None if stack or in_comment else depths
+
+
+def _js_declaration(code: list[str], depths: list[int], first: int, kind: str, name_end: int) -> _JsDeclaration:
+    """The declaration whose name ends at `name_end` on the line at index
+    `first`, followed to its end, the next arm of a union or a conditional
+    included: past the braces its type parameters and type arguments hold
+    (`interface A<T extends {`), each further one that ends a line opens a
+    body, but for a function's in a `const`, `let` or `var`."""
+    base, at, angles = depths[first], first, 0
+    header, bodies, end = [], [], len(code) - 1
+    while True:
+        text = code[at]
+        header.append(text)
+        plain = text.replace("=>", "")
+        angles += plain.count("<") - plain.count(">")
+        after = next((depths[k] for k in range(at + 1, len(depths)) if depths[k] >= 0), base)
+        if after > base and at < end:
+            opened = at
+            at += 1
+            while at < end and not (
+                (depths[at] == after and code[at].lstrip()[:1] in (")", "]", "}")) or 0 <= depths[at + 1] < after
+            ):
+                at += 1
+            function = kind in _JS_VAR_KEYWORDS and _JS_FUNCTION_BODY_RE.search(text)
+            if text.endswith("{") and angles <= 0 and not function:
+                bodies.append((opened + 1, at))
+            continue
+        following = next((code[k].lstrip() for k in range(at + 1, len(code)) if code[k].strip()), "")
+        ends = text.endswith(";") or text.endswith("}") and following[:1] not in tuple("|&?:")
+        if at >= end or after < base or angles <= 0 and (ends or _JS_STATEMENT_RE.match(following)):
+            return kind, " ".join(header)[name_end:], bodies
+        at += 1  # a header over several lines
+
+
+def _js_declarations(
+    code: list[str], depths: list[int], where: dict[str, list[int]], owner: str
+) -> list[_JsDeclaration]:
+    """Each declaration of a class, interface, enum, namespace, type or
+    object named `owner`: the ones at column 0 only, when there is one."""
+    opens = re.compile(rf"^\s*{_JS_MODIFIERS}{_JS_OWNER_KINDS}\s+{re.escape(owner)}(?![\w$])")
+    starts = [(n - 1, m) for n in where.get(owner, ()) if depths[n - 1] >= 0 and (m := opens.match(code[n - 1]))]
+    starts = [s for s in starts if _is_column_0(code[s[0]])] or starts
+    return [_js_declaration(code, depths, at, m.group("kind"), m.end()) for at, m in starts]
+
+
+def _js_bases(kind: str, header: str) -> list[str] | None:
+    """What a class or an interface extends, as written but for its type
+    arguments. None for a `type` or a variable whose value names something
+    (`= Base & {`, `= make({`), whose members it may have, and for a header
+    whose angle brackets do not pair (`<T = { x: '<' }>`)."""
+    text = header.replace("=>", "")
+    while (shorter := re.sub(r"<[^<>]*>", "", text)) != text:
+        text = shorter
+    if kind == "type" or kind in _JS_VAR_KEYWORDS:
+        value = re.sub(r"\bas\s+const\b", "", text.partition("=")[2])
+        return None if not value.strip() or _JS_IDENT_RE.search(value) else []
+    text = text.partition("{")[0]
+    if "<" in text or ">" in text:
+        return None
+    clause = re.search(r"\bextends\b(.*?)(?:\bimplements\b|$)", text)
+    return [base.strip() for base in clause.group(1).split(",")] if clause else []
+
+
+def _js_member(
+    code: list[str], where: dict[str, list[int]], depths: list[int] | None, owner: str, member: str
+) -> _DottedAnswer | None:
+    """The answer for `member` of the class, interface, enum, namespace,
+    type or object `owner` (`_js_declarations`), None when the file declares
+    none. Its body declares it, on a line at the body's own depth, else one
+    of the file it extends does, or a column-0 `Owner.member = value` (or
+    `Owner.prototype.member = value`). A member none of them declares is
+    gone only when the file's text never holds its name and what the owner
+    extends, spreads or is made from is all in the file."""
+    esc, end = re.escape(member), r"(?![\w$])"
+    assigned = re.compile(rf"^{re.escape(owner)}\.(?:prototype\.)?{esc}{end}\s*=(?![=>])")
+    line = next((n for n in where.get(member, ()) if assigned.match(code[n - 1])), None)
+    if line is not None:
+        return line, True, None
+    if depths is None:
+        return _UNSETTLED
+    declares = re.compile(
+        rf"^\s*(?:(?:{_JS_DECORATOR}\s*)*{_JS_MEMBER_MODIFIERS}(?:accessor\s+)?(?:\*\s*)?"
+        rf"(?:{esc}{end}|(['\"]){esc}\1)\s*[?!]?\s*(?:[(:=;,<]|$)|{_JS_MODIFIERS}{_JS_KINDS}{esc}{end})"
+    )
+    family, waiting, proven = {owner}, _js_declarations(code, depths, where, owner), member not in where
+    if not waiting:
+        return None
+    while waiting:
+        kind, header, bodies = waiting.pop(0)
+        for at in (at for opened, closed in bodies for at in range(opened, closed) if depths[at] == depths[opened]):
+            if declares.match(code[at]):
+                return at + 1, True, None
+            proven = proven and not _JS_OPEN_MEMBER_RE.match(code[at])
+        bases = _js_bases(kind, header)
+        proven = proven and bases is not None
+        for base in [b for b in bases or () if b not in family]:
+            here = _js_declarations(code, depths, where, base)
+            proven, waiting = proven and bool(here), waiting + here
+            family.add(base)
+    return _GONE if proven else _UNSETTLED
+
+
+def _dotted_line(file: str, name: str, source_root: Path, cache: _SourceCache) -> _DottedAnswer:
+    """Where a Python or TS/JS file declares a dotted name (`_DottedAnswer`):
+    a member (`App.update`) inside its own class or one of the file that
+    class extends, never in another class, or, behind a prefix that names
+    folders or the module on the file's path in order (`ops.text.Splitter`
+    in `pkg/ops/text.py`), what the rest stands for: a member, or a
+    module-level declaration by `declared_line`'s rule. A name not found is
+    gone only on proof: no file, a file with no star import or export that
+    holds neither its last part nor the one before, or its class's own
+    declaration (`_py_member`, `_js_member`). Any other is read by eye."""
+    parts = _cited_parts(file) or ()
+    lines = cache.lines(source_root.joinpath(*parts))
+    if lines is None:
+        try:
+            os.lstat(source_root.joinpath(*parts))
+        except (FileNotFoundError, NotADirectoryError):
+            return _GONE
+        except OSError:  # a path the system will not look up proves nothing
+            pass
+        return _UNSETTLED
+    segments = name.split(".")
+    if not all(_JS_IDENT_RE.fullmatch(s) for s in segments):
+        return _UNSETTLED
+    path, member, python = Path(*parts), segments[-1], _rule_family(parts[-1]) == "python"
+    where = cache.once(_word_lines, path, lines)
+    if not where.keys() & {member, segments[-2]}:
+        return _UNSETTLED if "*" in where else _GONE
+    module = [*parts[:-1], parts[-1].split(".")[0]]
+    for skipped in range(len(segments)):
+        on_path = iter(module)
+        if not all(segment in on_path for segment in segments[:skipped]):
+            break
+        owners, answer = segments[skipped:-1], None
+        if not owners:
+            line = declared_line(parts, member, source_root, lines=lines, cache=cache, module_fallback=False)
+            answer = None if line is None else (line, True, member)
+        elif python:
+            parsed = cache.once(_py_module, path, lines)
+            answer = _UNSETTLED if parsed is None else _py_member(lines, where, parsed, owners, member)
+        elif len(owners) == 1:
+            depths = cache.once(_js_line_depths, path, lines)
+            answer = _js_member(cache.js_code_lines(path, lines), where, depths, owners[0], member)
+        if answer is not None:
+            return answer
+    return _UNSETTLED
+
+
 def baseline_gaps(
     provenance: dict,
     source_root: Path,
@@ -3066,28 +3472,34 @@ def baseline_gaps(
     """The provenance entries an extraction left out whose cited file still
     declares them: the recipe runner never reports a module, an alias that
     renames, a dunder such as `__version__` or another Python or Rust
-    underscore name, so a diff would read each as removed.
+    underscore name, nor a class member (`App.update`), which a map may hold
+    under its dotted name, so a diff would read each as removed.
 
     `held` holds the (name, file) of every export the extraction found,
     `files` the files whose entries are checked (the ones read), and
     `listed` the (name, file) of the gaps already listed elsewhere (the
     runner's own extraction gaps), each path with forward slashes. An
-    entry is left out when its name is dotted (a member) and it is no
-    `module` or `package` entry, when its file is not in `files`, when the
-    extraction holds the name or its re-export target (`reexport_map`,
-    else the entry's `reexported_as`) at that file, or when it is listed
-    already. Each name and file is taken once.
+    entry is left out when its file is not in `files`, when the extraction
+    holds the name or its re-export target (`reexport_map`, else the
+    entry's `reexported_as`) at that file, or when it is listed already. So
+    is a module-level name written with a prefix (`ops.text.Splitter`) that
+    the extraction holds under its plain name there: a gap too would put it
+    in the map twice. Each name and file is taken once.
 
     Returns (gaps, unchecked). A gap is {"name", "file", "line", "entry":
     null}, plus the entry's `export_type` when it has one, at the line
     `declared_line` gives (only a `module` or `package` entry takes the
-    module rule); an entry whose file declares it no more is no gap.
-    `unchecked` holds {"name", "file", "export_type"} for each entry no
-    rule can check, to read by eye: one whose file is neither Python nor
-    TS/JS, one whose file the lookup will not read (outside the source
-    root, a test file or a minified bundle, a symlink on its path), and a
-    dotted `module` or `package` entry (`api.v1`). The entries are read
-    file by file over one cache, so each file is read and parsed once."""
+    module rule), or `_dotted_line` for a dotted name: a member is declared
+    by its own class, or one of the file that class extends, never by
+    another class of the file. An undotted name its file declares no more
+    is no gap, nor is a dotted one the file proves gone. `unchecked` holds
+    {"name", "file", "export_type"} for each entry no rule can check, to
+    read by eye: one whose file is neither Python nor TS/JS, one whose file
+    the lookup will not read (outside the source root, a test file or a
+    minified bundle, a symlink on its path), a dotted `module` or `package`
+    entry (`api.v1`), and a dotted name `_dotted_line` neither finds nor
+    proves gone. The entries are read file by file over one cache, so each
+    file is read and parsed once."""
     checkable = PYTHON_EXTENSIONS | TSJS_EXTENSIONS
     renamed = extract_reexport_map(provenance)
     seen = set(listed)
@@ -3102,14 +3514,18 @@ def baseline_gaps(
             continue
         name, file, kind = name.strip(), _baseline_path(cited), entry.get("export_type")
         module = isinstance(kind, str) and kind.strip().lower() in NO_DEFINITION_EXPORT_TYPES
-        if not name or ("." in name and not module) or (name, file) in seen:
+        if not name or (name, file) in seen:
             continue
         if cited.replace("\\", "/") not in files and file not in files:
             continue
         if (name, file) in held or (renamed.get(name), file) in held:
             continue
         seen.add((name, file))
-        if "." in name or Path(file).suffix.lower() not in checkable or _declaration_refused(source_root, file):
+        if (
+            ("." in name and module)
+            or Path(file).suffix.lower() not in checkable
+            or _declaration_refused(source_root, file)
+        ):
             unchecked.append({"name": name, "file": file, "export_type": kind})
             continue
         by_file.setdefault(file, []).append((name, kind))
@@ -3117,8 +3533,15 @@ def baseline_gaps(
     gaps = []
     for file, named in by_file.items():
         for name, kind in named:
-            module = isinstance(kind, str) and kind.strip().lower() in NO_DEFINITION_EXPORT_TYPES
-            line = declared_line(file, name, source_root, cache=cache, module_fallback=module)
+            if "." in name:
+                line, settled, plain = _dotted_line(file, name, source_root, cache)
+                if plain is not None and (plain, file) in held:
+                    continue  # reported under its plain name: a gap too would put it in the map twice
+                if not settled:
+                    unchecked.append({"name": name, "file": file, "export_type": kind})
+            else:
+                module = isinstance(kind, str) and kind.strip().lower() in NO_DEFINITION_EXPORT_TYPES
+                line = declared_line(file, name, source_root, cache=cache, module_fallback=module)
             if line is None:
                 continue
             gap = {"name": name, "file": file, "line": line, "entry": None}

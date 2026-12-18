@@ -36,8 +36,10 @@ Covers:
     longer say the PR was left open, and that name version_bump=resume, not
     Re-run failed jobs, once the bot PR has merged (or say what to do either
     way when its state cannot be read), any conclusion but success, skipped
-    and neutral failing the wait as tools/release-state.js counts it, and a
-    step timeout that leaves the loop's own timeout room to come first
+    and neutral (cancelled included, with nothing started again) failing the
+    wait as tools/release-state.js counts it, an error that names the runbook
+    section when a failed check was cancelled, and a step timeout that leaves
+    the loop's own timeout room to come first
   - Cancel action_required pull_request runs: the run list read as one list,
     a failed list read again, then an error
   - Both steps: the head commit lookup retried, then an error
@@ -62,14 +64,20 @@ Covers:
     and the summary read dist_tag, no substring test on the version is left,
     and npm never runs without a dist_tag
   - Commit version bump: git commit --no-verify, with HUSKY "0" still at job
-    level, adding exactly the five version places of tools/stamp-bmod.js
-    and CHANGELOG.md
+    level, adding exactly the five version places of tools/stamp-bmod.js,
+    CHANGELOG.md and the files of tools/stamp-install-tag.js
   - Stamp the version into skills/bmod-skf/bmod.toml: every bump but a
     resume runs it right after the pinned.yaml step and before the notes;
     end to end on a throwaway checkout, it rewrites only the record's
     version line and passes when the five places agree, stops naming a
     place that lags, and refuses a version BMAD cannot order, leaving the
     record as it was
+  - Move the install commands to the new tag: every bump but a resume runs
+    it right after the record's stamp and before the notes; end to end on a
+    throwaway checkout, a stable version moves every command, a second run
+    (a re-run of the job) changes nothing, a prerelease leaves them on the
+    newest stable release, and a file that lost its command stops the step
+    with no file written
   - Refuse a bump past an unpublished release or not above npm latest: the
     tool it runs refuses only through `guard` (tested in
     test/test-release-state.js), which reads npm's latest for exactly the
@@ -154,6 +162,7 @@ CLEANUP = "Close the bot PR and delete its branch after a failed run"
 VERSION = "Get new version and previous tag"
 PINNED_YAML = "Update docs/_data/pinned.yaml skf_version"
 STAMP = "Stamp the version into skills/bmod-skf/bmod.toml"
+INSTALL_TAG = "Move the install commands to the new tag"
 DRY_RUN = "Pre-publish dry-run (catch package validation failures before tag push)"
 COMMIT = "Commit version bump"
 PUBLISH = "Publish to npm via OIDC trusted publishing"
@@ -559,13 +568,16 @@ def test_wait_reads_the_bot_pr_and_the_version_of_the_cut():
     loop = wait_timeout()
     assert wait["timeout-minutes"] * 60 >= loop + 600
     # python (windows-latest) runs the Python tests twice (3.11 and 3.15) and
-    # took up to 64.6 minutes (quality run 49086547462): the wait covers it,
-    # with room for the bot PR's run to start late.
+    # took up to 81.5 minutes in the 20 successful quality runs read on
+    # 2026-12-18: the wait covers it, with a little room for a late start.
     assert loop >= 90 * 60
 
 
 @needs_shell
-@pytest.mark.parametrize("conclusion", [pytest.param("stale", id="stale"), pytest.param("not_yet_known", id="unknown")])
+@pytest.mark.parametrize(
+    "conclusion",
+    [pytest.param("cancelled", id="cancelled"), pytest.param("stale", id="stale"), pytest.param("not_yet_known", id="unknown")],
+)
 def test_wait_fails_on_a_conclusion_that_is_not_green(tmp_path, conclusion):
     runs = pages(
         [
@@ -577,6 +589,44 @@ def test_wait_fails_on_a_conclusion_that_is_not_green(tmp_path, conclusion):
     assert result.code == 1, result.out
     assert f"Required context(s) failed: lint(conclusion={conclusion}" in result.out
     assert "All 2 required contexts green" not in result.out
+    # On the first read, and with nothing started again: a cancelled check
+    # included (RELEASING.md, "When GitHub has no macOS runner", says why).
+    assert not result.slept(20)
+    assert not result.called("gh", "rerun") and not result.called("gh", "workflow run")
+
+
+NO_RUNNER = "When GitHub has no macOS runner"
+
+
+@needs_shell
+@pytest.mark.parametrize("state", ["OPEN", "MERGED"])
+@pytest.mark.parametrize("conclusion", ["cancelled", "failure"])
+def test_the_wait_names_the_runbook_section_when_a_failed_check_was_cancelled(tmp_path, conclusion, state):
+    runs = pages(
+        [
+            check_run("lint", conclusion, "2026-09-22T19:45:00Z"),
+            check_run("validate (ubuntu-latest)", "success", "2026-09-22T19:41:00Z"),
+        ]
+    )
+    result = run_step(tmp_path, WAIT, WAIT_ENV, gh=wait_rules([ok(runs)], state=[ok(state + "\n")]))
+    assert result.code == 1, result.out
+    error = next(line for line in result.out.splitlines() if line.startswith("::error::"))
+    assert (f'docs/_internal/RELEASING.md, "{NO_RUNNER}"' in error) == (conclusion == "cancelled")
+    assert f"### {NO_RUNNER}\n" in RELEASING.read_text(encoding="utf-8")
+
+
+@needs_shell
+def test_the_wait_reads_the_checks_of_a_new_dispatch_over_a_cancelled_one(tmp_path):
+    # What RELEASING.md says of a new dispatch: the newest check of each name
+    # counts, so one that waits or runs hides the cancelled one, and so would
+    # it a failure of the first run.
+    first = [check_run("lint", "cancelled", "2026-09-22T19:40:00Z"), check_run("validate (ubuntu-latest)", "failure", "2026-09-22T19:40:00Z")]
+    names = ("lint", "validate (ubuntu-latest)")
+    queued = [check_run(name, None, "2026-09-22T19:55:00Z", status="queued") for name in names]
+    green = [check_run(name, "success", "2026-09-22T19:55:00Z") for name in names]
+    result = run_step(tmp_path, WAIT, WAIT_ENV, gh=wait_rules([ok(pages(first + queued)), ok(pages(first + queued)), ok(pages(first + green))]))
+    assert result.code == 0, result.out
+    assert "Waiting on: lint(queued)" in result.out
 
 
 @needs_node
@@ -1225,6 +1275,7 @@ def test_version_step_runs_before_every_file_it_feeds_is_written():
         "Update marketplace.json version",
         PINNED_YAML,
         STAMP,
+        INSTALL_TAG,
         "Write release notes and CHANGELOG.md",
     ]
     for writer in writers:
@@ -1327,14 +1378,16 @@ def test_husky_opt_out_stays_at_job_level():
 
 
 @needs_node
-def test_the_release_commit_adds_exactly_the_five_version_places_and_the_changelog():
+def test_the_release_commit_adds_exactly_the_files_the_bump_steps_write():
     places = list(dict.fromkeys(place["file"] for place in release_state("VERSION_PLACES", "stamp-bmod.js")))
     assert len(places) == 5, places
     adds = [line.split()[2:] for line in step(COMMIT)["run"].splitlines() if line.strip().startswith("git add ")]
-    assert adds == [[*places, "CHANGELOG.md"]]
+    install = [place["file"] for place in release_state("INSTALL_PLACES", "stamp-install-tag.js")]
+    assert len(install) == 6, install
+    assert adds == [[*places, "CHANGELOG.md"], install]
 
 
-def test_every_bump_but_resume_stamps_the_record_right_after_pinned_yaml():
+def test_every_bump_but_resume_stamps_the_record_then_the_install_commands_right_after_pinned_yaml():
     branch = {"version": {"new_version": "13.0.0-rc.1", "dist_tag": "rc"}}
     for ref, bump, outputs in [
         ("refs/heads/main", "major", CUT_OUTPUTS),
@@ -1342,9 +1395,11 @@ def test_every_bump_but_resume_stamps_the_record_right_after_pinned_yaml():
         ("refs/heads/next/v13", "rc", branch),
     ]:
         ran = steps_that_run(ref, bump, outputs)
-        assert ran[ran.index(PINNED_YAML) + 1] == STAMP, (ref, bump)
-        assert ran.index(STAMP) < ran.index(NOTES) < ran.index(COMMIT), (ref, bump)
-    assert step(STAMP)["env"] == {"VERSION": "${{ steps.version.outputs.new_version }}"}
+        at = ran.index(PINNED_YAML)
+        assert ran[at + 1 : at + 3] == [STAMP, INSTALL_TAG], (ref, bump)
+        assert ran.index(INSTALL_TAG) < ran.index(NOTES) < ran.index(COMMIT), (ref, bump)
+    for name in (STAMP, INSTALL_TAG):
+        assert step(name)["env"] == {"VERSION": "${{ steps.version.outputs.new_version }}"}
 
 
 def stamp_checkout(root: Path, version: str, lagging: dict[str, str] | None = None) -> Path:
@@ -1408,6 +1463,68 @@ def test_the_stamp_step_refuses_a_version_bmad_cannot_order_and_writes_nothing(t
     assert "ignores build metadata" in result.out
     assert "All 6 version fields" not in result.out
     assert record.read_text(encoding="utf-8") == before
+
+
+def docs_checkout(root: Path, version: str) -> dict[str, Path]:
+    """A checkout bumped to `version`, with the real docs and CHANGELOG.md of this repository's newest stable release."""
+    files = [place["file"] for place in release_state("INSTALL_PLACES", "stamp-install-tag.js")]
+    for name in (*files, "CHANGELOG.md", "tools/stamp-install-tag.js", "tools/stamp-bmod.js", "tools/layout.js"):
+        (root / name).parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy(REPO_ROOT / name, root / name)
+    (root / "package.json").write_text(json.dumps({"name": "toy", "version": version}), encoding="utf-8")
+    return {name: root / name for name in files}
+
+
+def newest_stable() -> str:
+    """The newest release CHANGELOG.md has a heading for, which the install commands name."""
+    changelog = (REPO_ROOT / "CHANGELOG.md").read_text(encoding="utf-8")
+    return re.search(r"(?m)^## \[(\d+\.\d+\.\d+)\]", changelog).group(1)
+
+
+@needs_shell
+@needs_node
+def test_the_install_tag_step_moves_every_command_of_the_docs_and_a_second_run_changes_nothing(tmp_path):
+    checkout = tmp_path / "checkout"
+    docs = docs_checkout(checkout, "99.0.0")
+    before = {name: path.read_text(encoding="utf-8") for name, path in docs.items()}
+    stable = newest_stable()
+    for run in ("first", "second"):
+        (tmp_path / run).mkdir()
+        result = run_step(tmp_path / run, INSTALL_TAG, {"VERSION": "99.0.0"}, cwd=checkout)
+        assert result.code == 0, result.out
+        assert "Every install command names v99.0.0, the newest stable release." in result.out
+        after = {name: path.read_text(encoding="utf-8") for name, path in docs.items()}
+        # Nothing but the tag of this repository's install commands moves.
+        assert after == {
+            name: re.sub(rf"(bmad-module-skill-forge(?:/skills)?#v){re.escape(stable)}\b", r"\g<1>99.0.0", text)
+            for name, text in before.items()
+        }
+        assert all(text != before[name] for name, text in after.items())
+
+
+@needs_shell
+@needs_node
+def test_the_install_tag_step_leaves_the_docs_on_the_newest_stable_release_for_a_prerelease(tmp_path):
+    checkout = tmp_path / "checkout"
+    docs = docs_checkout(checkout, "99.0.0-rc.1")
+    before = {name: path.read_bytes() for name, path in docs.items()}
+    result = run_step(tmp_path, INSTALL_TAG, {"VERSION": "99.0.0-rc.1"}, cwd=checkout)
+    assert result.code == 0, result.out
+    assert f"99.0.0-rc.1 is a prerelease: every install command stays on v{newest_stable()}" in result.out
+    assert {name: path.read_bytes() for name, path in docs.items()} == before
+
+
+@needs_shell
+@needs_node
+def test_the_install_tag_step_stops_before_it_writes_when_a_file_lost_its_command(tmp_path):
+    checkout = tmp_path / "checkout"
+    docs = docs_checkout(checkout, "99.0.0")
+    docs["docs/index.md"].write_text("No install command here.\n", encoding="utf-8")
+    before = {name: path.read_bytes() for name, path in docs.items()}
+    result = run_step(tmp_path, INSTALL_TAG, {"VERSION": "99.0.0"}, cwd=checkout)
+    assert result.code == 1, result.out
+    assert "docs/index.md: expected 1 install command(s) with a release tag (#vX.Y.Z), found 0" in result.out
+    assert {name: path.read_bytes() for name, path in docs.items()} == before
 
 
 @needs_node
@@ -1634,6 +1751,7 @@ def test_a_resumed_cut_never_bumps_tests_commits_or_opens_a_pr():
         "Update marketplace.json version",
         PINNED_YAML,
         STAMP,
+        INSTALL_TAG,
         "Write release notes and CHANGELOG.md",
         COMMIT,
         *PR_FLOW,

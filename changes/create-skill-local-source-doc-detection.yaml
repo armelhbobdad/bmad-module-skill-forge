@@ -1,0 +1,5 @@
+type: fixed
+scope: skf-create-skill
+summary: |
+  Create Skill no longer warns "Doc sources: detection partial" on every run over a local folder. The documentation detection reads only GitHub repositories, so it always failed on a local folder, or on a repository on another host, and the warning went into the run's result. Create Skill now skips it for those sources and says so in the evidence report; a local source's README is still recorded for later audits.
+prs: [1399]

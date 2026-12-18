@@ -57,7 +57,7 @@ Then ask your agent in that project to run `bmad setup skf`, which installs the 
 **Dogfooding a release in the checkout.** To forge skills with Skill Forge inside this repository, for example skills for the tools SKF itself uses, install a released version from its tag, never from the working tree:
 
 ```bash
-npx skills add armelhbobdad/bmad-module-skill-forge#v14.0.0 --skill '*' -a claude-code --copy -y
+npx skills add armelhbobdad/bmad-module-skill-forge#v14.1.2 --skill '*' -a claude-code --copy -y
 ```
 
 When `bmad setup skf` asks, set the skills folder to `{project-root}/_bmad-output/skf-skills` and the forge workspace to `{project-root}/_bmad-output/forge-data`. The default skills folder, `{project-root}/skills`, is SKF's own source tree, where `npm test` rejects any skill that is not SKF's. git and the linters ignore `_bmad-output/`, the installed skills under `.claude/`, the `CLAUDE.md` that Export Skill writes, and the `.cocoindex_code/` folder Setup Forge's `ccc init` creates, so a dogfood install leaves `git status` clean.
@@ -193,7 +193,7 @@ git fetch upstream
 npm run changes:pr -- --base upstream/main
 ```
 
-The released-fragment rule takes the last stable tag reachable from the base, as CI does, so a branch forked before the latest release is still checked against it. On a failure the check prints what is missing and a fragment to fill in, with the type and scope worked out from what the branch changes, and exits `1`; in CI the same text is in the job summary. The fragment it prints fails `npm run validate:changes` until you rewrite each sentence that starts with "Rewrite this paragraph". It exits `2` when it cannot run, for example when the base branch has not been fetched, or when a shallow clone does not hold the merge base (`git fetch --unshallow origin`). The release workflow's own pull request, from a `release/bot/*` branch of this repository, is exempt: its one commit bumps the version and renders the notes from fragments already merged. A `release/bot/*` branch from a fork, or from a repository the check cannot confirm, is checked like any other.
+The released-fragment rule takes the last stable tag reachable from the base, as CI does, so a branch forked before the latest release is still checked against it. On a failure the check prints what is missing and a fragment to fill in, with the type and scope worked out from what the branch changes, and exits `1`; in CI the same text is in the job summary. The fragment it prints fails `npm run validate:changes` until you rewrite each sentence that starts with "Rewrite this paragraph". It exits `2` when it cannot run, for example when the base branch has not been fetched, or when a shallow clone does not hold the merge base (`git fetch --unshallow origin`). The release workflow's own pull request, from a `release/bot/*` branch of this repository, is exempt: its one commit bumps the version, moves the docs' install commands to a stable release's tag and renders the notes from fragments already merged. A `release/bot/*` branch from a fork, or from a repository the check cannot confirm, is checked like any other.
 
 ## The Quality Gate
 

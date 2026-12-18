@@ -1168,8 +1168,19 @@ def test_the_split_body_cross_check_compares_what_both_forms_write():
               "(another owner, module or import path); a citation of a re-export (a package `__init__` or index file "
               "the skill shows passing the name on) names no declaration, and when unsure the forms are compared as "
               "before.")
-    for sentence in (homonyms, reader, each):
+    # L218: the source rule's JavaScript and declaration file pair, for the reader who sees only the two forms
+    # (1406r0-texts-2: with its limit: another order stays a contradiction, and a left-out parameter is read as before)
+    typed = ("A function's form that cites its JavaScript file and one that cites the declaration file typing "
+             "it (above) agree when they write the same number of parameters in the same order, whatever name "
+             "each gives a parameter and whatever types or optionality only one of them states, since an "
+             "untyped parameter list leaves those out: `uid(len)` from `src/index.js` agrees with "
+             "`uid(length?: number): string` from `src/index.d.ts`. A name both forms write at different "
+             "positions is another order, and still a mismatch (`pad(str, len)` against `pad(len: number, "
+             "text: string)`), and a parameter only one of the two writes is read as in any other pair of "
+             "forms.")
+    for sentence in (typed, homonyms, reader, each):
         assert sentence in paragraph, sentence
+    assert paragraph.index(typed) < paragraph.index(homonyms), "before the two declarations that are two exports"
     assert paragraph.index(homonyms) < paragraph.index(reader) < paragraph.index(each), "the reader's default sits between"
     assert paragraph.endswith(each), "the #927 rule ends the split-body paragraph"
     assert rules.count("attributed to different declarations") == 1, "one copy"
@@ -1595,7 +1606,18 @@ def test_two_spellings_of_one_type_are_no_mismatch():
     assert shared in spellings
     assert _flow(_read(RULES)).count(shared) == 1, "#1082: one copy"
     [alias] = [line for line in _read(RULES).splitlines() if line.startswith("- A type alias the source declares")]
-    assert alias.endswith("so the form the gap asks for matches the source. " + shared), "#1082: ends the alias bullet"
+    # oms-141 (storybook): `onMockCall(callback: Listener)`, copied from a file whose `Listener` is a private alias,
+    # passed some tests and failed another on the same text. It is a mismatch, whatever the texts look like, while a
+    # public union that names some of the private one's members is none, as Annotations says (1406r0-texts-3).
+    private = ("A signature copied word for word from the source that writes such an alias is compared as the "
+               "type its name means to a reader of the skill, and is a mismatch only when that type and the "
+               "private one disagree by the rules here and in Annotations: storybook's `onMockCall(callback: "
+               "Listener)` takes its file's private `type Listener = (mock: MockInstance, args: unknown[]) => "
+               "void`, so beside the public `Listener` the skill documents, `(...args: any[]) => void`, a "
+               "reader who follows the form writes the wrong callback, while a parameter typed with a public "
+               "union that names some of the members of the private one still agrees.")
+    assert alias.endswith("so the form the gap asks for matches the source. " + private + " " + shared), (
+        "#1082: ends the alias bullet")
     assert "the file of the declaration the form is compared with" not in _flow(_read(RULES)), "one anchor, the file"
     # the two cases the parenthetical names, where the signature is written in another file than the declaration's
     reading = _section("Reading a form")

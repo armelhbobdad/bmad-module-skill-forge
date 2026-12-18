@@ -765,6 +765,9 @@ Gap records (update-skill gap-spot-check.md §3b, §4 and §4a):
      not the recorded one: new_location), `missing` (no such file) or
      `unknown`, its unknown_reason `several-definitions` (several
      definition lines, none the recorded one) or `no-definition` (none).
+     A dotted name the map entry holds is moved only to a line its own
+     class, or one it extends in the file, is seen to declare: the one
+     line of another class gives `no-definition`.
      A file the rules cover no language of takes the answered
      `declaring_line`: the recorded line is verified, another is moved,
      null is unknown (`unchecked-language`). With no --source-root every
@@ -904,8 +907,9 @@ Gap records (update-skill gap-spot-check.md §3b, §4 and §4a):
 Baseline gaps (update-skill detect-changes Category B, step 1):
 
   The recipe runner never reports a module, an alias that renames, a
-  dunder such as `__version__` or another Python or Rust `_` name, so the
-  diff would read each such map entry as a deleted export. baseline-gaps
+  dunder such as `__version__`, another Python or Rust `_` name or a class
+  member (`App.update`), so the diff would read each such map entry as a
+  deleted export. baseline-gaps
   lists, for step 2 to read by eye, each entry of a file --files lists
   (the modified files, Category A's modified-files.json) whose name and file
   no export of --extraction (the runner's JSON, or {"exports": []} when
@@ -919,11 +923,15 @@ Baseline gaps (update-skill detect-changes Category B, step 1):
   has none to check. Writes {"gaps": [{name, file, line, entry: null,
   export_type?}], "unchecked": [{name, file, export_type}]}: a gap's line
   declares the name (line 1 of the module or package so named for a
-  `module` or `package` entry), and `unchecked` holds each entry no rule
-  can check, to read by eye: its file neither Python nor TS/JS, a file
-  the lookup will not read (outside the source root, a test file or a
-  minified bundle, a symlink on its path), or a dotted `module` or
-  `package` name.
+  `module` or `package` entry; for a member, its line in its own class or
+  in one of the file that class extends), and `unchecked` holds each entry
+  no rule can check, to read by eye: its file neither Python nor TS/JS, a
+  file the lookup will not read (outside the source root, a test file or a
+  minified bundle, a symlink on its path), a dotted `module` or `package`
+  name, or a dotted name the rule neither finds nor proves gone (its class
+  has a base from another file or is only imported there, say).
+  A module-level name the map writes with a prefix (`ops.text.Splitter`)
+  that --extraction holds under its plain name is in neither list.
 
 Exit codes:
   0  operation succeeded (for gap-records, whatever its `status`)
@@ -3261,11 +3269,14 @@ def _drift_reason(entry: dict) -> str | None:
 
 
 def _spot_check(root: Path | None, path: str | None, name: str, line: int | None, export_type: object,
-                answers: dict, fold: bool = False) -> tuple[str, int | None, bool, str | None, str | None]:
+                answers: dict, fold: bool = False,
+                held: bool = False) -> tuple[str, int | None, bool, str | None, str | None]:
     """(outcome, the line a `moved` export moves to, whether it waits on a `declaring_line` answer, why the
     check failed, why it is `unknown`: an UNKNOWN_REASONS key). `fold` (rule R5's MOVED_EXPORT only) checks a
     bookkeeping variant its file never names against its base; any other gap judges the name as written, so a
-    fabricated variant is never located at its base's line."""
+    fabricated variant is never located at its base's line. `held` (the line is the map entry's own) keeps a
+    dotted name with its own class: another class's line never moves the entry. A name the map does not hold there
+    has no entry to move, and takes the one line its file gives."""
     if root is None:
         return "unknown", None, False, None, "no-source-root"
     verifier = _verifier()
@@ -3275,7 +3286,7 @@ def _spot_check(root: Path | None, path: str | None, name: str, line: int | None
         return "unknown", None, False, None, "no-line"
     try:
         report = verifier.definition_lines_report(path, name, root, line,
-                                                  export_type if isinstance(export_type, str) else None, fold)
+                                                  export_type if isinstance(export_type, str) else None, fold, held)
     except Exception as exc:  # noqa: BLE001 - a file it cannot read, or any verifier failure: this entry only
         return "unknown", None, False, f"{type(exc).__name__}: {exc}", "spot-check-failed"
     check = report.get("line_check")
@@ -3395,7 +3406,7 @@ class _GapEntry:
         self.recorded = (_norm_path(path), _line_of(line))
         self.outcome, self.new_line, self.waits, self.failure, self.unknown_reason = _spot_check(
             root, self.recorded[0], self.declared, self.recorded[1], export_type, self.answers,
-            self.category == "MOVED_EXPORT")
+            self.category == "MOVED_EXPORT", self.map_entry is not None)
 
     def locate(self, root: Path | None) -> None:
         """Record where a check located the export (the checked file, at the recorded line or the one it moved
@@ -4434,8 +4445,9 @@ def _build_parser() -> argparse.ArgumentParser:
     p_gap.add_argument("-o", "--output", metavar="FILE", help="where to write the records (without --plan)")
     p_gap.set_defaults(func=_cmd_gap_records)
 
-    p_base = sub.add_parser("baseline-gaps", help="list the map entries the runner left out that their modified "
-                                                  "file still declares, for Category B's step 2 to read")
+    p_base = sub.add_parser("baseline-gaps", help="list the map entries the runner left out, class members "
+                                                  "included, that their modified file still declares, for "
+                                                  "Category B's step 2 to read")
     p_base.add_argument("--provenance-map", required=True, metavar="FILE", help="the map the update starts from")
     p_base.add_argument("--extraction", required=True, metavar="FILE",
                         help="the recipe runner's output ({\"exports\": []} when it could not run)")
