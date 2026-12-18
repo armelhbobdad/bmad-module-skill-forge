@@ -490,6 +490,27 @@ def test_update_skill_names_the_result_file_warning_it_can_carry():
     assert "result_dir_ignored" not in warnings
 
 
+def test_test_skill_indeterminate_surface_gives_the_contract_causes():
+    """The schema's indeterminate-surface causes are the invocation contract's row word for word (the row puts the
+    flag and the brief key in backticks). select() keeps the export surface when the static reader finds no command,
+    even on a run that asked for the command surface, and coverage-check.md halts a docs-only skill that documents
+    nothing the same way."""
+    halt = _load(SCHEMA_DIR / "skf-test-result-envelope.v1.json")["properties"]["halt_reason"]["description"]
+    [causes] = re.findall(r"indeterminate-surface \((.*?): no score can be attached\)", halt)
+    contract = (SRC / "skf-test-skill" / "references" / "invocation-contract.md").read_text(encoding="utf-8")
+    [row] = [line for line in contract.splitlines() if line.startswith("| `indeterminate-surface` |")]
+    assert row.replace("`", "") == f"| indeterminate-surface | coverage-check.md §2b: {causes}, so no score can be attached |"
+    for cause in (
+        "zero exports where the static reader finds no command, even on a run that asked for the command surface",
+        "zero exports where it finds commands only in a dispatch switch and the run did not ask for the command surface",
+        "zero exports on a run that asked for the export surface with --surface=export or scope.coverage_surface: "
+        "export in the brief",
+        "an empty stack surface",
+        "a docs-only skill that documents nothing",
+    ):
+        assert cause in causes, cause
+
+
 # ---------------------------------------------------------------------------
 # STABILITY.md names every envelope schema as covered surface
 # ---------------------------------------------------------------------------
