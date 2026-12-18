@@ -1169,9 +1169,14 @@ def test_the_split_body_cross_check_compares_what_both_forms_write():
               "the skill shows passing the name on) names no declaration, and when unsure the forms are compared as "
               "before.")
     # L218: the source rule's JavaScript and declaration file pair, for the reader who sees only the two forms
-    typed = ("A function's form that cites its `.js` file and one that cites the `.d.ts` file typing it are not a "
-             "contradiction, as against the source (above): `uid(len)` from `src/index.js` agrees with "
-             "`uid(length?: number): string` from `src/index.d.ts`.")
+    # (1406r0-texts-2: with its limit, so another order or a left-out parameter stays a contradiction)
+    typed = ("A function's form that cites its `.js` file and one that cites the `.d.ts` file typing it agree "
+             "when they write the same number of parameters in the same order, whatever name each gives a "
+             "parameter and whatever types or optionality only one of them states, since an untyped parameter "
+             "list leaves those out (above): `uid(len)` from `src/index.js` agrees with `uid(length?: number): "
+             "string` from `src/index.d.ts`. The same names in another order (`pad(str, len)` against "
+             "`pad(len: number, str: string)`) are still a mismatch, and a parameter only one of the two "
+             "writes is read as in any other pair of forms, so a required one left out is a mismatch.")
     for sentence in (typed, homonyms, reader, each):
         assert sentence in paragraph, sentence
     assert paragraph.index(typed) < paragraph.index(homonyms), "before the two declarations that are two exports"
