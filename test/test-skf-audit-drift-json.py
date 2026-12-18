@@ -1812,6 +1812,17 @@ def _code_mode_provenance() -> dict:
             "generated_at": "2026-01-01T00:00:00Z", "integrations": []}
 
 
+def test_a_single_skill_takes_its_source_root_from_metadata_when_the_map_records_none():
+    """create-skill's map holds no source_root, only metadata.json does, so step 1 §5 falls back to it, as it does for
+    the commit, before it checks that the folder exists."""
+    init = _read(INIT)
+    assert "- `source_root`: Resolved source code path" in _slice(init, "**Extract from metadata.json:**", "**Baseline facts.**")
+    source = _flow(_slice(init, "### 5. Resolve Source Path", "### 5b."))
+    fallback = "If `{source_root}` is null in the projection (a map create-skill wrote records none), fall back to `metadata.source_root`."
+    assert fallback in source
+    assert source.index("**Every other skill**") < source.index(fallback) < source.index("**Validate:**")
+
+
 def test_a_code_mode_stack_reaches_step_2_with_its_source_root(tmp_path):
     """normalize finds no single source root in a code-mode map, so step 1 §5
     binds the project root, where every file of the map resolves; step 2 then
