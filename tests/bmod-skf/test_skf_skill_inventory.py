@@ -2805,6 +2805,24 @@ class TestPurgeCheck:
         if reason == "skill-foreign" and name == "module":
             assert out["detail"] == "has no SKF marker in its `metadata.json`"
 
+    @pytest.mark.parametrize("name, accepted", [
+        ("claims-ledger-r1.json", True), ("signature-shadow-r1.json", True),
+        ("claims-ledger.json", False), ("signature-shadow-r1.md", False), ("my-claims-ledger-r1.json", False),
+    ])
+    @pytest.mark.parametrize("version", [None, "1.0.0"])
+    def test_files_a_later_test_skill_writes(self, tmp_path, name, accepted, version):
+        """A skill a newer 14.x SKF tested can still be dropped and renamed."""
+        skills, forge = _purge_fixture(tmp_path, links=False)
+        _write(forge / "clean" / "1.0.0" / name)
+        purge = mod.purge_check(skills, "clean", forge, version)
+        rename = mod.rename_check(skills, "clean", forge)
+        if accepted:
+            assert (purge["verdict"], purge["offending_entries"]) == ("ok", []), purge
+            assert (rename["verdict"], rename["offending_entries"]) == ("ok", []), rename
+        else:
+            assert purge["offending_entries"] == [f"1.0.0/{name}"], purge
+            assert rename["verdict"] == "not-skf-output", rename
+
     def test_the_folders_a_purge_deletes(self, tmp_path):
         skills, forge = _purge_fixture(tmp_path, links=False)
         whole = mod.purge_check(skills, "clean", forge)
