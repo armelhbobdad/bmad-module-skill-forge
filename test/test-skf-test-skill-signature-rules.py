@@ -1603,7 +1603,15 @@ def test_two_spellings_of_one_type_are_no_mismatch():
     assert shared in spellings
     assert _flow(_read(RULES)).count(shared) == 1, "#1082: one copy"
     [alias] = [line for line in _read(RULES).splitlines() if line.startswith("- A type alias the source declares")]
-    assert alias.endswith("so the form the gap asks for matches the source. " + shared), "#1082: ends the alias bullet"
+    # oms-141 (storybook 11.0.7): `onMockCall(callback: Listener)`, copied from a file whose `Listener` is a private
+    # alias, passed three tests of the same text and failed the fourth. It is a mismatch, whatever the texts look like.
+    private = ("A signature copied word for word from the source is therefore a mismatch when it writes such an alias "
+               "for another type than the one its name means to a reader of the skill: storybook's "
+               "`onMockCall(callback: Listener)` takes its file's private "
+               "`type Listener = (mock: MockInstance, args: unknown[]) => void`, so beside the public `Listener` the "
+               "skill documents, `(...args: any[]) => void`, a reader who follows the form writes the wrong callback.")
+    assert alias.endswith("so the form the gap asks for matches the source. " + private + " " + shared), (
+        "#1082: ends the alias bullet")
     assert "the file of the declaration the form is compared with" not in _flow(_read(RULES)), "one anchor, the file"
     # the two cases the parenthetical names, where the signature is written in another file than the declaration's
     reading = _section("Reading a form")
