@@ -2,3 +2,4 @@ type: fixed
 scope: skf-audit-skill
 summary: |
   Audit Skill now takes the source folder from the skill's `metadata.json` when its provenance map records none, as it already did for the commit. Create Skill writes `source_root` only into `metadata.json`, so the audit's instructions pointed at an empty value for every skill built from a single source.
+prs: [1399]

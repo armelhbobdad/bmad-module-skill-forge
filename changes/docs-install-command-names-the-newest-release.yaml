@@ -1,3 +1,4 @@
 type: docs
 summary: |
   The install command in the README, the docs home, Getting Started, the upgrade guide, the stability contract and CONTRIBUTING now names the newest release. It still named `v14.0.0` after 14.0.1, 14.0.2 and 14.1.0 were out, so a new user who copied it got 14.0.0. Each stable release now moves the command to its own tag. If you installed from the docs since 14.0.1, run `npx bmad-module-skill-forge@14 pin` from your project folder: it prints the command that moves you to the newest 14.x release.
+prs: [1399]
