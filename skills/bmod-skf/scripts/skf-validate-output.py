@@ -1,6 +1,6 @@
 # /// script
 # requires-python = ">=3.11"
-# dependencies = ["pyyaml>=6.0.4"]
+# dependencies = ["pyyaml"]
 # ///
 """SKF Validate Output: Validate skill package artifacts.
 
