@@ -1,0 +1,5 @@
+type: fixed
+scope: all workflows
+summary: |
+  The health check now says that `src/` is only how an issue names one of Skill Forge's files, such as `src/skf-test-skill/references/report.md`, and that no such folder exists. Skill Forge 13 moved its files, but issues kept the old names so that a defect keeps its fingerprint, and a run with a finding could spend several turns looking for a `src/` folder to quote from.
+prs: [1408]
