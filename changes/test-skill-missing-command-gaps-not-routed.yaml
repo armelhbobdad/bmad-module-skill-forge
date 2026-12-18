@@ -1,5 +1,0 @@
-type: fixed
-scope: skf-test-skill, skf-update-skill
-summary: |
-  A `Missing command` gap, which Test Skill records for each command a CLI skill's source declares and the skill does not document when the command surface decides the verdict, now has a category of its own, `missing-command`, in place of `missing-export`. Under `missing-export`, Update Skill's gap-driven repair (`--from-test-report`) asked a rescope question for each such gap and then routed it as a new export, writing the command path, such as `collection add`, into the provenance map and metadata `exports[]` as if it were an exported name. It now lists the gap under "Not repaired by this run", with a reason that says a person documents the command from the declaration the gap cites, and writes nothing for it. The gap stays Medium, so the score, the verdict and the hard gate do not change, and the report's Gap Report and Remediation Summary name the new category.
-prs: [1393]
