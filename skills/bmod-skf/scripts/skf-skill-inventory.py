@@ -411,6 +411,10 @@ FORGE_VERSION_FILES = FORGE_VERSION_ANCHORS | frozenset({
 FORGE_REPORT_RE = re.compile(r"^(test-report|drift-report)(-.+)?\.md$")
 # test-skill's gap ledger, one per run (skf-test-skill scripts/gap-ledger.py).
 TEST_FINDINGS_RE = re.compile(r"^test-findings-.+\.json$")
+# Names a later 14.x test-skill writes beside its gap ledger, one per run.
+# No workflow of this version writes or reads them: a project whose skills
+# a newer SKF tested must still let this one rename and drop them.
+LATER_TEST_FILES_RE = re.compile(r"^(claims-ledger|signature-shadow)-.+\.json$")
 
 
 # Keep identical to _has_forge_evidence in skf-merge-ccc-exclusions.py
@@ -455,8 +459,8 @@ def _has_forge_evidence(group_dir: Path, name: str) -> bool:
 def _is_forge_version_name(entry):
     """True for a name SKF writes into a forge version folder."""
     return (entry in FORGE_VERSION_FILES or bool(FORGE_REPORT_RE.match(entry))
-            or bool(TEST_FINDINGS_RE.match(entry)) or bool(RESULT_JSON_RE.match(entry))
-            or entry.endswith("-tmp"))
+            or bool(TEST_FINDINGS_RE.match(entry)) or bool(LATER_TEST_FILES_RE.match(entry))
+            or bool(RESULT_JSON_RE.match(entry)) or entry.endswith("-tmp"))
 
 
 def _is_flat_forge_artifact(entry):
