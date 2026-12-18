@@ -449,12 +449,9 @@ def test_a_call_an_ellipsis_and_bare_names_claim_no_complete_list():
     assert ("So `search(node_name=...)` matches `async def search(query_text: str, node_name: list[str] | None = "
             "None)`, though it does not show the required `query_text`, while `search(node_type=...)` against the "
             "same source is a mismatch: the source takes no `node_type`.") in ellipsis
-    # L417, L455: a definition with no types is a signature too, so its `...` default leaves out no other parameter
     assert ellipsis.endswith("Written as a parameter's default in a signature (`node_name: list[str] = ...`, as a "
                              "stub writes one), it is a default the form does not show: it marks the parameter "
-                             "optional, as any default does. A text that starts with `def`, `async def`, `function` "
-                             "or `fn` and a name is a signature, with or without types, so `def f(a, b=...)` "
-                             "against `def f(a, b, c)` is a mismatch.")
+                             "optional, as any default does.")
     assert ("A list of bare names, with no type, default or `?` (`connect(host, port)`, `({ themes, defaultTheme })`), "
             "names parameters without claiming the list is complete") in reading
     [bare] = [line for line in _read(RULES).splitlines() if line.startswith("- A list of bare names")]

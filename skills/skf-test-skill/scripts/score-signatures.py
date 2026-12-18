@@ -276,9 +276,7 @@ documentation errors a Deep-tier judge returns.
              writes no type (`search(node_name=...)`) included: a bare
              ellipsis is never a value, so that member is passed, the list
              leaves out no parameter, and no member's optionality is
-             compared (a call's `name=value` claims none); in a text that
-             starts with `def`, `async def`, `function` or `fn` and a name,
-             a signature with or without types, it is a default. A keyword or
+             compared (a call's `name=value` claims none). A keyword or
              name before the group, a default's value, a `*` or `/` marker,
              the names of `*args` and `**kwargs`, and a leading receiver the
              source writes (`self`, `cls`, `&self`, `&'a self`, `&mut self`,
@@ -621,8 +619,6 @@ PYTHON_BODY_RE = re.compile(r"\s*(?:->[^:]*)?:\s*return(?![\w$])")
 TYPE_DECLARATION_RE = re.compile(r"(?:export\s+)?(?:declare\s+)?type\s")
 # Where a signature's return type starts, with no parenthesized parameters.
 RETURN_ARROW_RE = re.compile(r"->|=>|→")
-# A text that opens a definition: a keyword, then a name (`def f(`), never a call of a function named `fn` (`fn(a)`).
-DEFINITION_RE = re.compile(r"\s*(?:(?:async\s+)?def|function|fn)\s+[\w$]")
 # A name, or a dotted receiver and name, before a signature's parameter group (`run_pipeline(`, `coco.default_env(`):
 # a mismatch's `documented_sig` may write it where the form writes only the parameters (_quotes).
 LEADING_NAME_RE = re.compile(r"^[A-Za-z_$][\w$]*(?:\s*\.\s*[A-Za-z_$][\w$]*)*\s*(?=\()")
@@ -2558,8 +2554,7 @@ def _parameter_difference(documented_sig: str, source_sig: str, extension: str =
     default or `?` for any member) or one holding an ellipsis need not write every parameter
     (_partial_difference), an ellipsis written as a member's value in a list with no type (`name=...`, a call's)
     included, which marks that member passed by name and compares no member's optionality, since a call's
-    `name=value` claims none (in a text that starts with `def`, `async def`, `function` or `fn` and a name,
-    DEFINITION_RE, it is a default, as in a typed list); any other list claims to be complete
+    `name=value` claims none; any other list claims to be complete
     (_complete_difference). A keyword or name
     before the group, a type only one side writes, a default's value, a `*` or `/` marker and the names of `*args`
     and `**kwargs` are never compared. The reason names the count, or the parameter (by position or by name) and
@@ -2582,10 +2577,8 @@ def _parameter_difference(documented_sig: str, source_sig: str, extension: str =
         source = [{**p, "type": _literal_type(p["default"])} if not p["type"] else p for p in source]
     # A bare ellipsis is never a value (signature-comparison-rules.md): in a list that writes no type, a call's,
     # `node_name=...` passes `node_name`, by name, and stands for the arguments the call does not show. A call's
-    # `name=value` passes a value and claims no optionality, so no member's optionality is compared there. A
-    # definition (`def f(a, b=...)`) is no call, with or without types: its `...` is a default it does not show.
-    elided = (not DEFINITION_RE.match(documented_sig) and not any(p["type"] for p in documented)
-              and any(p["default"] in ELLIPSES for p in documented))
+    # `name=value` passes a value and claims no optionality, so no member's optionality is compared there.
+    elided = not any(p["type"] for p in documented) and any(p["default"] in ELLIPSES for p in documented)
     if elided:
         documented = [{**p, "default": None, "optional": False, "by_name": True} if p["default"] in ELLIPSES else p
                       for p in documented]
