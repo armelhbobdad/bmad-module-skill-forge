@@ -41,7 +41,12 @@ Otherwise check that `{source_repo}` is available from the skill brief.
 - Add evidence note: `"Doc sources: detection skipped, no source_repo in brief"`
 - Skip to step 3, with no detected entries.
 
-**If `{source_repo}` is available:**
+**If `{source_repo}` is not a GitHub repository URL of the form skf-detect-docs.py reads (`https://github.com/<owner>/<repo>`, `http://` or a `www.` host too, optionally ending in `.git` or `/`)**, such as a local folder or a URL on another host:
+- Run no detection: the helper reads only GitHub repositories, and exits 2 with `INVALID_URL` on any other source
+- Add evidence note: `"Doc sources: detection skipped, {source_repo} is not a GitHub repository"`
+- Skip §2a and continue at §3, with no detected entries: it still records the README of a local source.
+
+**If `{source_repo}` is a GitHub repository URL:**
 
 Invoke the detect-docs script, saving what it prints:
 
