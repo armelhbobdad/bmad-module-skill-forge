@@ -4384,7 +4384,7 @@ def test_coverage_check_stays_under_its_budget_and_loads_each_carved_branch():
         "Inventory Failures": ["#### 1a. Parent-Side Schema Validation"],
         "States 2 to 4": ["### 2. Analyze Source Code", "### 2b."],
         "Command Surface": ["### 2b."],
-        "CommonJS Names": ["### 2b."],
+        "CommonJS Names": [],  # the Command Surface section sends a run on to it
         "Command Branch": ["### 2c."],
         "Scalar and Stack Branches": ["### 2c."],
         "Metadata Count Cross-Check": ["### 4b. Metadata Export-Count Coherence Cross-Check"],
@@ -4407,6 +4407,8 @@ def test_coverage_check_stays_under_its_budget_and_loads_each_carved_branch():
         at = [where for where, line in pointers if f"**{name}** section" in line]
         assert len(at) == len(sections) and all(h.startswith(s) for h, s in zip(at, sections)), (name, at)
         assert body.count(f"**{name}**") == len(sections), f"{name} is named only where its branch loads it"
+    assert ("**When `surface-choice.json` `readCommonjs` is true**, follow the **CommonJS Names** section below before "
+            "you continue in coverage-check.md.") in branches.split("\n## Command Surface\n", 1)[1].split("\n## ", 1)[0]
     assert "Load it once: when another sentence names one of its sections, read that section from the copy " \
         "already loaded" in opening
     assert "its run files, its per-file results and its §2 **Exits** apply here unchanged" in opening
