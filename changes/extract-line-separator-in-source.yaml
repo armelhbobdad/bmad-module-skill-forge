@@ -1,0 +1,5 @@
+type: fixed
+scope: all workflows
+summary: |
+  A source file that holds a Unicode line separator (U+2028, U+2029 or U+0085), for example inside a string, no longer makes the extraction lose exports. The recipe runner took the character for the end of a line of ast-grep's output, reported the whole run as `incomplete` and dropped exports of other files too, not always the same ones. The check that gives a provenance entry its node kind had the same fault. Such a repository now gives every export, so its counts, and a score that uses them, can change.
+prs: [1412]
