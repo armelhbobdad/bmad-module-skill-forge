@@ -1,0 +1,4 @@
+type: fixed
+scope: skf-audit-skill
+summary: |
+  The Tools Used row of a drift report now says that it lists the forge tier's tools and that the report does not record which of them ran. It listed qmd, for example, for an audit that never used it.

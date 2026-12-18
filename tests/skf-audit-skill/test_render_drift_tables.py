@@ -1136,7 +1136,7 @@ def test_provenance_reads_each_row_from_its_keys(tmp_path):
         "Audit Date": "2026-01-02",
         "Audited By": "Ferris (Audit mode)",
         "Forge Tier": "Forge+",
-        "Tools Used": "ast-grep, ccc",
+        "Tools Used": "ast-grep, ccc (the Forge+ tier's tools; this report does not record which of them ran)",
         "Source Path": "`/src/demo`",
         "Skill Path": "`skills/demo/1.0.0/demo`",
         "Audited Version": "`1.0.0` (active link)",
@@ -1170,8 +1170,7 @@ def test_provenance_adds_each_tail_when_its_value_is_set(tmp_path):
     assert rows["Audit Ref / Commit"] == "`v1.0.0` @ `(unknown)` (baseline)"
     assert rows["Stage Data"].startswith("`d/`: ")
     forge = _provenance_rows(render.render_provenance({**FRONT, "forge_tier": "Forge", "ast_fallback_files": []}, "d"))
-    assert (forge["Tools Used"], forge["AST fallback files"]) == ("ast-grep", "none")
-
+    assert forge["Tools Used"].startswith("ast-grep (the Forge tier's tools;") and forge["AST fallback files"] == "none"
 
 
 @pytest.mark.parametrize("source,date,cell", [

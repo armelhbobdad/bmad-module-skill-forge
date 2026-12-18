@@ -156,7 +156,8 @@ provenance REPORT --stage-data DIR [--project-root ROOT]
   true, false or null kept as written, so a ref such as 1.10 stays 1.10; a
   BOM and CRLF line ends are fine). Prints step 6 section 3's Field | Value table, a row each for
   Audit Date, Audited By, Forge Tier, Tools Used (the tier's tools, as
-  knowledge/progressive-capability.md lists them), Source Path (and the
+  knowledge/progressive-capability.md lists them, said to be those: the
+  report does not record which of them ran), Source Path (and the
   private tree, when source_tree is set), Skill Path, Audited Version (and
   the export manifest's version, when manifest_version is set),
   Provenance Map, Provenance Age (the days, and the date they count from:
@@ -245,7 +246,7 @@ SEMANTIC_CATEGORIES = (
     ("deprecated_pattern", "Deprecated Patterns",
      ("Pattern", "Documented In Skill", "Current Status", "Evidence", "Confidence")),
 )
-# The tools each forge tier runs: the Tier Definitions table of
+# The tools each forge tier can use: the Tier Definitions table of
 # knowledge/progressive-capability.md.
 TIER_TOOLS = {
     "Quick": (),
@@ -980,7 +981,7 @@ def short_commit(value):
 
 
 def tier_tools(tier) -> str:
-    """The tools a forge tier runs, `none` at Quick, `n/a` for no known tier."""
+    """The tools a forge tier can use, `none` at Quick, `n/a` for no known tier."""
     for name, tools in TIER_TOOLS.items():
         if isinstance(tier, str) and tier.strip().casefold() == name.casefold():
             return ", ".join(text(t) for t in tools) or "none"
@@ -1042,6 +1043,9 @@ def render_provenance(front: dict, stage_data: str, project_root: str | None = N
         version += f" ({text(front['audited_version_reason'])})"
     if _set(front.get("manifest_version")):
         version += f"; the export manifest names {code(front['manifest_version'])}"
+    tools = tier_tools(front.get("forge_tier"))
+    if tools not in ("none", NA):
+        tools += f" (the {text(front.get('forge_tier'))} tier's tools; this report does not record which of them ran)"
     age, since = front.get("provenance_age_days"), front.get("provenance_age_from")
     source_word = AGE_SOURCES.get(front.get("provenance_age_source"))
     if not _set(since) or source_word is None:  # a report written before either was recorded
@@ -1061,7 +1065,7 @@ def render_provenance(front: dict, stage_data: str, project_root: str | None = N
         ("Audit Date", text(front.get("date"))),
         ("Audited By", "Ferris (Audit mode)"),
         ("Forge Tier", text(front.get("forge_tier"))),
-        ("Tools Used", tier_tools(front.get("forge_tier"))),
+        ("Tools Used", tools),
         ("Source Path", source),
         ("Skill Path", _or_na(front.get("skill_path"))),
         ("Audited Version", version),
