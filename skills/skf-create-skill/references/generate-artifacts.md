@@ -103,7 +103,7 @@ uv run {upstreamLicenseHelper} ship --package "{skill_package}" --source-root "{
 For each script and asset `metadata.json` lists, it finds the nearest upstream license or notice file (in the copied file's folder, else the first folder above it, up to `{source_root}`, that holds one), copies it to the package root as `LICENSE-upstream` (`LICENSE-MIT-upstream`, `NOTICE-upstream` and so on), and records in `metadata.json`, as `upstream_files`, each copied file's upstream path and commit and the license files that go with it. Display each of its `warnings` and keep them for §4b, which writes them into the evidence report: a copied file with no upstream license ships without one, and the warning names it so the user can check the upstream's terms before publishing. Act on its exit code:
 
 - **0:** continue to §4.
-- **1** (the package's `metadata.json` cannot be read, or `{source_root}` is not a folder; nothing was written): keep the warning "upstream license not shipped: {the message the helper printed on stderr}" for §4b, display it, and continue to §4.
+- **1** (the package's `metadata.json` cannot be read, or `{source_root}` is not a folder; nothing was written): keep the warning "upstream-license-not-shipped: {the message the helper printed on stderr}" for §4b, display it, and continue to §4.
 - **2** (a write failed): **HARD HALT** (exit code 4, `write-failed`, phase `generate-artifacts`), with `"skill_package"` and `"outputs"`: "Cannot ship the upstream license: {the message the helper printed on stderr}. Check permissions and disk space."
 
 ### 4. Create Active Symlink (atomic flip)

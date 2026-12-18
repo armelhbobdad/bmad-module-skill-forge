@@ -256,7 +256,7 @@ def ship(package: Path, source_root: Path | None) -> dict:
     for row in rows:
         rel = _usable(row.get("source_file"))
         if rel is None:
-            warnings.append(f"upstream license: {row['file']} records no source_file inside the source tree, "
+            warnings.append(f"upstream-license: {row['file']} records no source_file inside the source tree, "
                             f"so no license was looked up for it")
             per_row.append([])
             unlicensed.append(row["file"])
@@ -297,7 +297,7 @@ def ship(package: Path, source_root: Path | None) -> dict:
                   "source_commit": commit, "licenses": licenses, "files": files}
     if unlicensed:
         shown = ", ".join(unlicensed[:5]) + (f" and {len(unlicensed) - 5} more" if len(unlicensed) > 5 else "")
-        warnings.append(f"upstream license: no license or notice file was found for {len(unlicensed)} copied "
+        warnings.append(f"upstream-license: no license or notice file was found for {len(unlicensed)} copied "
                         f"file(s) ({shown}), in its folder or any folder above it up to the source folder "
                         f"{source_root.as_posix()}, which is as far as the search goes (a license above it, such as "
                         f"a monorepo's root LICENSE, is not read); they ship without one. Check the upstream's "

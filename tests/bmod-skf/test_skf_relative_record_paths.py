@@ -2,7 +2,7 @@
 
 The OMS records held absolute paths of the machine that wrote them (`/home/<user>/...`) in the result files, the
 test report's `skillDir`, the drift report and its Provenance table, the gap ledger and the evidence report. The
-covered envelope key `report_path` keeps its absolute value and gains `report_path_relative`; every internal record
+covered envelope key `report_path` keeps its absolute value and gains `report_relative_path`; every internal record
 is written relative; a path outside the project stays absolute; and each reader takes both forms.
 """
 
@@ -136,8 +136,8 @@ class TestTheResultFiles:
         schema = json.loads(_read(SCHEMAS / "skf-verify-stack-result-envelope.v1.json"))
         jsonschema.validate(envelope, schema)
         assert envelope["report_path"] == payload["report_path"], "the covered key keeps the absolute path"
-        assert envelope["report_path_relative"] == f"forge/feasibility-report-app-{RUN_STAMP}.md"
-        assert list(envelope).index("report_path_relative") == list(envelope).index("report_path") + 1
+        assert envelope["report_relative_path"] == f"forge/feasibility-report-app-{RUN_STAMP}.md"
+        assert list(envelope).index("report_relative_path") == list(envelope).index("report_path") + 1
         latest = json.loads(_read(forge / "verify-stack-result-latest.json"))
         assert [o["path"] for o in latest["outputs"]] == [
             f"forge/feasibility-report-app-{RUN_STAMP}.md", "forge/feasibility-report-app-latest.md"]
@@ -163,8 +163,8 @@ class TestTheResultFiles:
         for saved in sorted(version.glob("skf-test-skill-result-*.json")):
             record = json.loads(_read(saved))
             assert record["report_path"] == report, "the covered key keeps the absolute path"
-            assert record["report_path_relative"] == relative
-            assert list(record).index("report_path_relative") == list(record).index("report_path") + 1
+            assert record["report_relative_path"] == relative
+            assert list(record).index("report_relative_path") == list(record).index("report_path") + 1
             assert record["outputs"] == [{"type": "report", "path": relative}]
         assert len(list(version.glob("skf-test-skill-result-*.json"))) == 2
 
@@ -267,7 +267,7 @@ class TestTheResultFiles:
         proc = _run(EMITTER, "emit", "--workflow", "skf-verify-stack", "--run-dir", run_dir, "--result-dir", forge,
                     stdin=json.dumps(payload))
         assert proc.returncode == 0, proc.stderr
-        assert "report_path_relative" not in _envelope(proc.stdout)
+        assert "report_relative_path" not in _envelope(proc.stdout)
         latest = json.loads(_read(forge / "verify-stack-result-latest.json"))
         assert latest["outputs"][0]["path"] == payload["report_path"]
 
@@ -285,11 +285,11 @@ class TestTheResultFiles:
                                       "skf-test-result-envelope.v1.json", "skf-verify-stack-result-envelope.v1.json"])
     def test_each_schema_with_report_path_declares_the_sibling(self, name):
         properties = json.loads(_read(SCHEMAS / name))["properties"]
-        assert properties["report_path_relative"]["type"] == ["string", "null"]
-        assert "relative to the project root" in properties["report_path_relative"]["description"]
-        assert "report_path_relative" not in json.loads(_read(SCHEMAS / name)).get("required", [])
+        assert properties["report_relative_path"]["type"] == ["string", "null"]
+        assert "relative to the project root" in properties["report_relative_path"]["description"]
+        assert "report_relative_path" not in json.loads(_read(SCHEMAS / name)).get("required", [])
         keys = list(properties)
-        assert keys.index("report_path_relative") == keys.index("report_path") + 1, "as the emitter's line has it"
+        assert keys.index("report_relative_path") == keys.index("report_path") + 1, "as the emitter's line has it"
 
 
 class TestTheTestReportReader:

@@ -86,7 +86,7 @@
       "default": null,
       "description": "The test report. A finished or blocked run names its published report, test-report-<skill>-<run_id>.md. A halt after the report was created names the in-progress copy, .skf-test-report-<skill>-<run_id>.md, which no consumer reads; null on a halt before it exists."
     },
-    "report_path_relative": {
+    "report_relative_path": {
       "type": ["string", "null"],
       "description": "report_path as a path relative to the project root, written with `/`; the absolute path when report_path is outside the project root, and null when report_path is null. The emitter adds it when the run folder sits under the project's _bmad-output/.skf-run/."
     },
@@ -124,7 +124,7 @@
         "health-check-missing",
         "hard-gate-blocked"
       ],
-      "description": "Null for a scored run. On a halt, the failure class: input-missing (headless with no skill name), input-invalid (a --tier value that names no tier, or a report template that is missing or lacks an anchor the stages write in), runtime-missing (python3 or uv is not on PATH), helper-missing (an SKF helper is not installed), helper-failed (a helper or scoring script exited with an error), write-failed (the run folder, the report or the result contract could not be written), target-inaccessible (no version of the skill to test), not-skf-output, frontmatter-invalid, forge-tier-missing, workspace-drift, another-run-active, inventory-invalid (the documented inventory failed its schema check, spot-check or floor check twice), indeterminate-surface (zero exports, or an empty stack surface: no score can be attached), step-completeness-violation, report-anchor-missing, health-check-missing; hard-gate-blocked for a run the hard gate blocked (verdict FAIL, exit 2)."
+      "description": "Null for a scored run. On a halt, the failure class: input-missing (headless with no skill name), input-invalid (a --tier value that names no tier, a --surface value that names no surface, or a report template that is missing or lacks an anchor the stages write in), runtime-missing (python3 or uv is not on PATH), helper-missing (an SKF helper is not installed), helper-failed (a helper or scoring script exited with an error), write-failed (the run folder, the report or the result contract could not be written), target-inaccessible (no version of the skill to test), not-skf-output, frontmatter-invalid, forge-tier-missing, workspace-drift, another-run-active, inventory-invalid (the documented inventory failed its schema check, spot-check or floor check twice), indeterminate-surface (zero exports where the static reader finds no command, even on a run that asked for the command surface; zero exports where it finds commands only in a dispatch switch and the run did not ask for the command surface; zero exports on a run that asked for the export surface with --surface=export or scope.coverage_surface: export in the brief; an empty stack surface; or a docs-only skill that documents nothing: no score can be attached), step-completeness-violation, report-anchor-missing, health-check-missing; hard-gate-blocked for a run the hard gate blocked (verdict FAIL, exit 2)."
     },
     "run_id": {
       "type": ["string", "null"],

@@ -14,6 +14,7 @@ SKF_ANALYZE_RESULT_JSON: {"status":"success|error|redirect|skipped","report_path
 - `halt_reason`: `null` unless the run halted, else one of `"input-missing"`, `"resolution-failure"`, `"pin-invalid"`, `"write-failed"`, `"user-cancelled"`. A brief the writer or the brief schema gate rejects halts with `"write-failed"`.
 - `exit_code`: the emitter derives it from `halt_reason`, per the table below.
 - `report_path`: absolute path to the analysis report, or `null` on a redirect, a skip and an early HALT.
+- `report_relative_path`: `report_path` relative to the project root, written with `/`; the absolute path when the report sits outside the project, and `null` when `report_path` is. The emitter adds it right after `report_path` when the run folder sits under the project's `_bmad-output/.skf-run/`.
 - `brief_paths`: absolute path of every `skill-brief.yaml` the run wrote (empty array if none). A brief is written only after it passed the brief writer and, outside the docs-only branch, the schema gate.
 - `unit_counts`: `confirmed` (units approved for briefs) and `skipped` (rejected in step 5, or the skipped target in coexistence §0c) counts; auto mode reports `confirmed:N, skipped:0`. `maybe` is a reserved slot, currently always `0`.
 - `mode`: `"auto"` when the invocation carries `[auto]`, from activation through step 1a and the docs-only branch; `"interactive"` otherwise, also in the step-by-step chain an `[auto]` run falls back to (step 1a §3, exit 1).

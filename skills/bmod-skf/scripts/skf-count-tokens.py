@@ -44,7 +44,7 @@ context_budget gives the token report's Context Budget Impact values, in tokens:
 snippet_budget measures, in UTF-8 bytes, what the snippet adds to every session, against
 SNIPPET_BUDGET_BYTES (600 bytes per skill, the 14.1 target: about 150 tokens), which
 export-skill's token report shows on every export. Nothing is trimmed for it; the token report
-warns (code `snippet_over_budget`) only about a snippet over SNIPPET_WARN_BYTES (1,024 bytes):
+warns (code `snippet_oversized`) only about a snippet over SNIPPET_WARN_BYTES (1,024 bytes):
   - budget_bytes:    the target per skill
   - warn_bytes:      the size above which a snippet is warned about
   - snippet:         the context-snippet row's file: `bytes`, `over` (bytes above the
@@ -116,7 +116,7 @@ MANAGED_ROW_RE = re.compile(r"^\|?\[(?P<name>[^\]]+?) v(?P<version>[^\]\s]+)\]",
 # not a warning.
 SNIPPET_BUDGET_BYTES = 600
 
-# A snippet above this many bytes is an outlier worth a warning (`snippet_over_budget`), naming
+# A snippet above this many bytes is an outlier worth a warning (`snippet_oversized`), naming
 # its longest line; nothing is trimmed for it. Of the 17 snippets above, it flags one,
 # oh-my-skills' storybook-react-vite at 1,154 bytes (an older oh-my-skills cognee ran 1,398).
 SNIPPET_WARN_BYTES = 1024

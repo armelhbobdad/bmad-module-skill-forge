@@ -151,14 +151,14 @@ as `sessions`:
            is TS, `step` reports the boundary `offer`: the session asks
            whether to go on in a fresh session (`handoff`) or here
 
-An invocation that carries `--split` runs `split` whatever --sessions
-names, at `start` and at every `reopen` (the journal keeps `split`); one
-that carries `--one-session` runs `single` the same way (the journal keeps
-`one_session`), and `--one-session` wins when both are given. So a chain
-runs `split` only when its invocation asked for it: the forger passes
-`single` for a headless session, and for an interactive one `advice`, or
-`offer` when the user opted in to the question (`offer_fresh_session: true`
-in preferences.yaml).
+An invocation that carries `--split-sessions` runs `split` whatever
+--sessions names, at `start` and at every `reopen` (the journal keeps
+`split`); one that carries `--one-session` runs `single` the same way
+(the journal keeps `one_session`), and `--one-session` wins when both are
+given. So a chain runs `split` only when its invocation asked for it: the
+forger passes `single` for a headless session, and for an interactive one
+`advice`, or `offer` when the user opted in to the question
+(`offer_fresh_session: true` in preferences.yaml).
 Each boundary a chain crossed is in the journal's `handoffs`: the step it
 parked at (`index`, `code`) and when (`at`). The `handoff` a parked chain
 prints holds the `prompt` that resumes it in a new session
@@ -817,7 +817,7 @@ def _policy(journal: dict) -> str:
 
 def _session_policy(requested: str | None, one_session: bool, split: bool = False) -> str:
     """The policy a session runs a chain under: `single` when the invocation carried --one-session, else
-    `split` when it carried --split, else the one the session asked for."""
+    `split` when it carried --split-sessions, else the one the session asked for."""
     if one_session:
         return "single"
     if split:

@@ -243,9 +243,9 @@ const TEMP_SCHEMA = JSON.stringify(
 
 /**
  * A repository tagged v1.0.0 with one released fragment, a schema and a
- * CHANGELOG.md, ready for the next release's changes on top.
+ * CHANGELOG.md (and `files` on top), ready for the next release's changes.
  */
-function makeRepo({ version = '1.0.0', tag = true } = {}) {
+function makeRepo({ version = '1.0.0', tag = true, files = {} } = {}) {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'skf-changes-'));
   tmpRoots.push(root);
   git(root, ['init', '-q', '-b', 'main']);
@@ -262,6 +262,7 @@ function makeRepo({ version = '1.0.0', tag = true } = {}) {
     'src/skf-tool/SKILL.md':
       '# Tool\n\n| Aspect | Detail |\n|---|---|\n| **Flags** | `--headless` / `-H` (skip prompts); `--dry-run` (write nothing) |\n',
   });
+  write(root, files);
   commitAll(root, 'base');
   if (tag) git(root, ['tag', '-a', 'v1.0.0', '-m', 'v1.0.0']);
   return root;
@@ -1725,6 +1726,291 @@ test('pr: an added fragment covers an addition; a fixed one does not', () => {
   assert.doesNotMatch(fixed.out, /adds no change fragment/);
   assert.match(fixed.out, /flag `--all` added, and no added or breaking fragment on this branch covers it/);
   assert.strictEqual(printedTemplate(fixed.out).data.type, 'added');
+});
+
+const SCHEMA_FILE = 'src/shared/scripts/schemas/skf-tool-result-envelope.v1.json';
+
+/** TEMP_SCHEMA with the status enum `values`. */
+function schemaWith(values) {
+  return JSON.stringify(
+    { type: 'object', properties: { tool_setup: { type: 'object', properties: { status: { enum: values } } } } },
+    null,
+    2,
+  );
+}
+
+/**
+ * makeRepo()'s repository, where main adds the status `timed_out` after
+ * v1.0.0 (and tags that commit `prerelease`, when given), with a branch off
+ * main and `files` committed on it with `message`: v1.0.0, the last stable
+ * tag, holds `write_failure` and not `timed_out`.
+ */
+function makeUnreleasedBranch(files, { message = 'change', prerelease = null } = {}) {
+  const root = makeRepo();
+  write(root, {
+    [SCHEMA_FILE]: schemaWith(['success', 'write_failure', 'blocked', 'timed_out']),
+    'changes/timed-out.yaml': 'type: added\nscope: skf-tool\nsummary: New `timed_out` status.\n',
+  });
+  commitAll(root, 'feat: add timed_out');
+  if (prerelease) git(root, ['tag', '-a', prerelease, '-m', prerelease]);
+  git(root, ['checkout', '-q', '-b', 'feat/topic']);
+  write(root, files);
+  commitAll(root, message);
+  return root;
+}
+
+const NONE_LINE = 'fix(skf-tool): drop a status\n\nChangelog: none (the status was never released)';
+
+test('pr: removing a covered item the last stable tag never held needs no breaking fragment, and is listed apart', () => {
+  const root = makeUnreleasedBranch({ [SCHEMA_FILE]: schemaWith(['success', 'write_failure', 'blocked']) }, { message: NONE_LINE });
+  const summaryFile = path.join(root, 'summary.md');
+  const { status, out } = runPr(root, { GITHUB_STEP_SUMMARY: summaryFile });
+  assert.strictEqual(status, 0, out);
+  assert.match(out, /\n {2}hard: 0\n/);
+  assert.match(
+    out,
+    /never released \(v1\.0\.0 does not hold them, so removing them needs no breaking fragment\): 1\n {4}- skf-tool: schema enum value `timed_out` removed /,
+  );
+  assert.match(out, /The branch has the change fragments it needs\./);
+  assert.match(
+    fs.readFileSync(summaryFile, 'utf8'),
+    /Never released \(`v1\.0\.0` does not hold them[^\n]*\n\n- skf-tool: schema enum value `timed_out` removed/,
+  );
+});
+
+test('pr: removing or renaming a covered item the last stable tag holds still needs a breaking fragment that names it', () => {
+  const both = makeUnreleasedBranch({ [SCHEMA_FILE]: schemaWith(['success', 'blocked']) }, { message: NONE_LINE });
+  const removed = runPr(both);
+  assert.strictEqual(removed.status, 1, removed.out);
+  assert.match(
+    removed.out,
+    /\n {2}hard: 1\n {4}- skf-tool: schema enum value `write_failure` removed .* {2}\[NOT NAMED in a breaking fragment/,
+  );
+  assert.match(removed.out, /never released [^\n]*: 1\n {4}- skf-tool: schema enum value `timed_out` removed/);
+  assert.match(removed.out, /no breaking fragment on this branch names `write_failure` in backticks/);
+  assert.doesNotMatch(removed.out, /names `timed_out` in backticks/);
+  const renamed = runPr(
+    makeUnreleasedBranch(
+      { [SCHEMA_FILE]: schemaWith(['success', 'write_failed', 'blocked', 'timed_out']), 'changes/write-failed.yaml': ALL_FLAG },
+      { message: 'fix(skf-tool): rename a status' },
+    ),
+  );
+  assert.strictEqual(renamed.status, 1, renamed.out);
+  assert.match(renamed.out, /no breaking fragment on this branch names `write_failure` in backticks/);
+  assert.doesNotMatch(renamed.out, /never released/);
+  const named = runPr(
+    makeUnreleasedBranch({
+      [SCHEMA_FILE]: schemaWith(['success', 'write_failed', 'blocked', 'timed_out']),
+      'changes/drop-status.yaml': DROP_STATUS.replace('is gone.', 'is now `write_failed`.'),
+    }),
+  );
+  assert.strictEqual(named.status, 0, named.out);
+});
+
+test('pr: renaming a never-released item still needs an added fragment for the new name', () => {
+  const values = ['success', 'write_failure', 'blocked', 'time_out'];
+  const bare = runPr(makeUnreleasedBranch({ [SCHEMA_FILE]: schemaWith(values) }, { message: NONE_LINE }));
+  assert.strictEqual(bare.status, 1, bare.out);
+  assert.match(bare.out, /schema enum value `time_out` added \([^)]*\), and no added or breaking fragment on this branch covers it/);
+  assert.match(bare.out, /never released [^\n]*: 1\n {4}- skf-tool: schema enum value `timed_out` removed/);
+  assert.doesNotMatch(bare.out, /names `timed_out` in backticks/);
+  const edited = runPr(
+    makeUnreleasedBranch({
+      [SCHEMA_FILE]: schemaWith(values),
+      'changes/timed-out.yaml': 'type: added\nscope: skf-tool\nsummary: New `time_out` status.\n',
+    }),
+  );
+  assert.strictEqual(edited.status, 0, edited.out);
+  assert.match(edited.out, /`time_out` added .* {2}\[covered by changes\/timed-out\.yaml]/);
+});
+
+test('pr: the stable tag is the last one without a prerelease suffix, so an item only a prerelease shipped counts as never released', () => {
+  const root = makeUnreleasedBranch(
+    { [SCHEMA_FILE]: schemaWith(['success', 'write_failure', 'blocked']) },
+    { message: NONE_LINE, prerelease: 'v1.1.0-rc.1' },
+  );
+  assert.strictEqual(git(root, ['describe', '--tags', '--abbrev=0', 'main']).trim(), 'v1.1.0-rc.1', 'the newest tag is the prerelease');
+  assert.strictEqual(surfaces.lastStableTag(root, 'main'), 'v1.0.0');
+  const { status, out } = runPr(root);
+  assert.strictEqual(status, 0, out);
+  assert.match(out, /never released \(v1\.0\.0 does not hold them[^\n]*: 1\n {4}- skf-tool: schema enum value `timed_out` removed/);
+  assert.doesNotMatch(out, /v1\.1\.0-rc\.1/);
+});
+
+/**
+ * makeRepo()'s repository with `base` in its v1.0.0 commit and `main`
+ * committed on main after the tag, with a branch off main and `files`
+ * committed on it with `message`.
+ */
+function makeHistory({ base = {}, main, files, message = NONE_LINE }) {
+  const root = makeRepo({ files: base });
+  write(root, main);
+  commitAll(root, 'feat: a change on main since v1.0.0');
+  git(root, ['checkout', '-q', '-b', 'feat/topic']);
+  write(root, files);
+  commitAll(root, message);
+  return root;
+}
+
+/** A schema object with these `properties`. */
+function schemaOf(properties) {
+  return JSON.stringify({ type: 'object', properties }, null, 2);
+}
+
+/** `properties`' `name`, an object with these properties. */
+function objectOf(properties) {
+  return { type: 'object', properties };
+}
+
+test('pr: a released item stays hard when main has added a same-named item of its kind elsewhere in its schema since the tag', () => {
+  // A diff from the tag pairs the released item, removed at one pointer, with the one main added at
+  // another, and reports a move: the tag's own surfaces decide instead, and they hold the released item.
+  const withOutcome = (status) =>
+    schemaOf({ tool_setup: objectOf({ status: { enum: status } }), result: objectOf({ outcome: { enum: ['ok', 'write_failure'] } }) });
+  const withReport = (setup) => schemaOf({ tool_setup: objectOf(setup), report: objectOf({ path: { type: 'string' } }) });
+  const cases = [
+    {
+      name: 'null dropped from a released nullable enum, after main added another nullable enum',
+      base: { [SCHEMA_FILE]: schemaOf({ drift_score: { enum: [null, 'low', 'high'] } }) },
+      main: {
+        [SCHEMA_FILE]: schemaOf({ drift_score: { enum: [null, 'low', 'high'] }, mode: { enum: [null, 'quick'] } }),
+        'changes/mode.yaml': 'type: added\nscope: skf-tool\nsummary: New `mode` field.\n',
+      },
+      files: { [SCHEMA_FILE]: schemaOf({ drift_score: { enum: ['low', 'high'] }, mode: { enum: [null, 'quick'] } }) },
+      removed: 'schema enum value `null` removed \\([^)]*drift_score\\)',
+    },
+    {
+      name: 'a released enum value removed, after main added the same value to another enum',
+      main: {
+        [SCHEMA_FILE]: withOutcome(['success', 'write_failure', 'blocked']),
+        'changes/outcome.yaml': 'type: added\nscope: skf-tool\nsummary: New `outcome` field.\n',
+      },
+      files: { [SCHEMA_FILE]: withOutcome(['success', 'blocked']) },
+      removed: 'schema enum value `write_failure` removed \\([^)]*tool_setup[^)]*\\)',
+    },
+    {
+      name: 'a released property removed, after main added a property of the same name elsewhere',
+      base: { [SCHEMA_FILE]: schemaOf({ tool_setup: objectOf({ path: { type: 'string' } }) }) },
+      main: {
+        [SCHEMA_FILE]: withReport({ path: { type: 'string' } }),
+        'changes/report.yaml': 'type: added\nscope: skf-tool\nsummary: New `report` field.\n',
+      },
+      files: { [SCHEMA_FILE]: withReport({}) },
+      removed: 'schema property `path` removed \\([^)]*tool_setup[^)]*\\)',
+    },
+  ];
+  for (const { name, base, main, files, removed } of cases) {
+    const { status, out } = runPr(makeHistory({ base, main, files }));
+    assert.strictEqual(status, 1, `${name}:\n${out}`);
+    assert.match(
+      out,
+      new RegExp(`\\n {2}hard: 1\\n {4}- skf-tool: ${removed}.* {2}\\[NOT NAMED in a breaking fragment`),
+      `${name}:\n${out}`,
+    );
+    assert.doesNotMatch(out, /never released \(v1\.0\.0/, `${name}:\n${out}`);
+  }
+});
+
+test('pr: a removal is keyed by kind and name, so a released item stays hard after its workflow, pointer or layout changed', () => {
+  const UP_SCHEMA = 'src/shared/scripts/schemas/skf-up-result-envelope.v1.json';
+  const cases = [
+    {
+      // The tag's skf-up schema belongs to skf-up-skill; with skf-up-stack-skill added it is shared.
+      name: 'the workflow left out',
+      base: { [UP_SCHEMA]: schemaWith(['success', 'partial']), 'src/skf-up-skill/SKILL.md': '# Up\n' },
+      main: {
+        'src/skf-up-stack-skill/SKILL.md': '# Up stack\n',
+        'changes/up-stack.yaml': 'type: added\nscope: skf-up-stack-skill\nsummary: New workflow.\n',
+      },
+      files: { [UP_SCHEMA]: schemaWith(['success']) },
+      removed: '- shared: schema enum value `partial` removed',
+    },
+    {
+      name: 'the pointer left out',
+      main: { [SCHEMA_FILE]: schemaOf({ setup: objectOf({ status: { enum: ['success', 'write_failure', 'blocked'] } }) }) },
+      files: { [SCHEMA_FILE]: schemaOf({ setup: objectOf({ status: { enum: ['success', 'blocked'] } }) }) },
+      removed: '- skf-tool: schema enum value `write_failure` removed \\([^)]*#/properties/setup/',
+    },
+    {
+      name: 'the path left out',
+      main: {
+        [SCHEMA_FILE]: null,
+        'src/skf-tool/SKILL.md': null,
+        'skills/bmod-skf/bmod.toml': '[bmod]\ncode = "skf"\nversion = "1.0.0"\nupdate_source = "github:example/tool"\n',
+        'skills/bmod-skf/scripts/schemas/skf-tool-result-envelope.v1.json': TEMP_SCHEMA,
+        'skills/skf-tool/SKILL.md': '# Tool\n',
+      },
+      files: { 'skills/bmod-skf/scripts/schemas/skf-tool-result-envelope.v1.json': SCHEMA_WITHOUT_WRITE_FAILURE },
+      removed: '- skf-tool: schema enum value `write_failure` removed',
+    },
+  ];
+  for (const { name, base, main, files, removed } of cases) {
+    const { status, out } = runPr(makeHistory({ base, main, files }));
+    assert.strictEqual(status, 1, `${name}:\n${out}`);
+    assert.match(out, new RegExp(`\\n {2}hard: 1\\n {4}${removed}.* {2}\\[NOT NAMED in a breaking fragment`), `${name}:\n${out}`);
+    assert.doesNotMatch(out, /never released \(v1\.0\.0/, `${name}:\n${out}`);
+  }
+});
+
+test('pr: the kind is in the key, so a never-released item is set aside when only a released item of another kind shares its name', () => {
+  const setup = (extra) => schemaOf({ tool_setup: objectOf({ status: { enum: ['success', 'mode_x'] }, ...extra }) });
+  const { status, out } = runPr(
+    makeHistory({
+      base: { [SCHEMA_FILE]: setup({}) },
+      main: {
+        [SCHEMA_FILE]: setup({ mode_x: { type: 'string' } }),
+        'changes/mode-x.yaml': 'type: added\nscope: skf-tool\nsummary: New `mode_x` field.\n',
+      },
+      files: { [SCHEMA_FILE]: setup({}) },
+    }),
+  );
+  assert.strictEqual(status, 0, out);
+  assert.match(out, /\n {2}hard: 0\n/);
+  assert.match(out, /never released [^\n]*: 1\n {4}- skf-tool: schema property `mode_x` removed/);
+});
+
+test('setAsideUnreleasedRemovals: v14.0.2 holds `report_path` but not `report_path_relative`, which 14.1 renamed before any stable release', () => {
+  if (!needRefs(['v14.0.2'])) return 'skip';
+  const finding = (token) => ({
+    group: 'hard',
+    kind: 'schema-property',
+    change: 'removed',
+    workflow: 'skf-test-skill',
+    token,
+    text: token,
+  });
+  const found = { hard: [finding('report_path_relative'), finding('report_path')], additive: [], review: [] };
+  const split = changes.setAsideUnreleasedRemovals(ROOT, 'v14.0.2', found);
+  assert.deepStrictEqual(tokens(split.unreleased), ['report_path_relative']);
+  assert.deepStrictEqual(tokens(split.surfaces.hard), ['report_path']);
+});
+
+test('setAsideUnreleasedRemovals: only removals are set aside, and only with a stable tag', () => {
+  // v1.0.0 holds `write_failure`: the tag's own surfaces decide, whatever HEAD holds.
+  const root = makeRepo();
+  const finding = (kind, change, token) => ({
+    group: 'hard',
+    kind,
+    change,
+    workflow: 'skf-tool',
+    token,
+    text: `${kind} ${token} ${change}`,
+  });
+  const hard = [
+    finding('schema-enum', 'removed', 'never_shipped'),
+    finding('tool-minimum', 'added', 'ast-grep'),
+    finding('tool-minimum', 'raised', 'uv'),
+    finding('flag', 'possible-rename', '--old'),
+    finding('workflow', 'renamed', 'skf-old'),
+  ];
+  const found = { hard, additive: [], review: [] };
+  const split = changes.setAsideUnreleasedRemovals(root, 'v1.0.0', found);
+  assert.deepStrictEqual(tokens(split.unreleased), ['never_shipped']);
+  assert.deepStrictEqual(tokens(split.surfaces.hard), ['--old', 'ast-grep', 'skf-old', 'uv'], 'every other hard change stays');
+  const held = changes.setAsideUnreleasedRemovals(root, 'v1.0.0', { ...found, hard: [finding('schema-enum', 'removed', 'write_failure')] });
+  assert.deepStrictEqual(held.unreleased, [], 'an item the tag holds is not set aside');
+  assert.deepStrictEqual(changes.setAsideUnreleasedRemovals(root, null, found), { surfaces: found, unreleased: [] }, 'no tag, no change');
+  assert.deepStrictEqual(changes.setAsideUnreleasedRemovals(root, 'v1.0.0', null), { surfaces: null, unreleased: [] });
 });
 
 test('pr: the release branch (release/bot/*) of this repository passes with a note; from a fork or an unknown repository it is checked', () => {

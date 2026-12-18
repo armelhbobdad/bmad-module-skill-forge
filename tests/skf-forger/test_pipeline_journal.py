@@ -2537,7 +2537,7 @@ JOURNAL_14_0_KEYS = {"journal_version", "run_id", "status", "started_at", "updat
 @pytest.mark.parametrize("written_by", ["14.1", "14.0.2"])
 def test_a_headless_resume_of_a_chain_started_without_split_runs_to_its_end_in_one_session(chain, written_by):
     """1381-split-journal-1: a headless resume binds what step 3 binds for a headless start, `single`, so a chain
-    started without `--split` and cut off, then resumed with `claude -p "/skf-forger resume --headless"`, reaches no
+    started without `--split-sessions` and cut off, then resumed with `claude -p "/skf-forger resume --headless"`, reaches no
     boundary and writes its pipeline result, as on 14.0.2. That holds for a journal 14.0.2's script wrote too."""
     assert (_resume_binding(headless=True), _resume_binding(headless=False)) == ("single", "advice")
     assert _resume_binding(headless=False, offer_fresh_session=True) == "offer"
@@ -2590,9 +2590,9 @@ def test_one_session_keeps_the_whole_chain_in_one_session_at_start_and_at_every_
 
 def test_split_runs_one_workflow_per_session_whatever_the_session_asks_and_one_session_wins(chain, tmp_path, cli,
                                                                                               clock):
-    """`--split` is the opt-in: the journal keeps it, so a headless session that binds `single` still splits, at
+    """`--split-sessions` is the opt-in: the journal keeps it, so a headless session that binds `single` still splits, at
     `start` and at every `reopen`; with `--one-session` too, the chain stays in one session."""
-    out = _start_split(chain, FORGE_AUTO + " --split", sessions="single")
+    out = _start_split(chain, FORGE_AUTO + " --split-sessions", sessions="single")
     assert out["sessions"] == "split"
     assert out["args"] == {"project_path": HONO, "pin": "v4.6.0"}
     assert (chain.data()["sessions"], chain.data()["split"], chain.data()["one_session"]) == ("split", True, False)
@@ -2600,7 +2600,7 @@ def test_split_runs_one_workflow_per_session_whatever_the_session_asks_and_one_s
     assert chain.resume()["kind"] == "handoff"
     assert _reopen(chain, sessions="single")["sessions"] == "split"
     both = Chain(tmp_path / "both", cli, clock)
-    assert _start_split(both, FORGE_AUTO + " --split --one-session", sessions="offer")["sessions"] == "single"
+    assert _start_split(both, FORGE_AUTO + " --split-sessions --one-session", sessions="offer")["sessions"] == "single"
     assert both.data()["split"] is True and both.ran("AN")["boundary"] is None
     plain = Chain(tmp_path / "plain", cli, clock)
     assert _start_split(plain, FORGE_AUTO, sessions="single")["sessions"] == "single"
@@ -2642,7 +2642,7 @@ LOOP_SHELLS = [
 
 def _documented_loop() -> str:
     text = _read(REPO / "docs" / "workflows.md")
-    [script] = re.findall(r"```bash\n(prompt='/skf-forger forge-auto [^\n]+--split'\n.*?)```", text, re.S)
+    [script] = re.findall(r"```bash\n(prompt='/skf-forger forge-auto [^\n]+--split-sessions'\n.*?)```", text, re.S)
     return script
 
 
@@ -2707,7 +2707,7 @@ def test_the_documented_split_loop_fails_unless_the_chain_succeeded(tmp_path, sh
     assert done.returncode == code, done.stdout + done.stderr
     assert message in done.stderr
     prompts = _read(tmp_path / "prompts.log").splitlines()
-    assert prompts == ["/skf-forger forge-auto https://github.com/honojs/hono --headless --split",
+    assert prompts == ["/skf-forger forge-auto https://github.com/honojs/hono --headless --split-sessions",
                        "/skf-forger resume --headless"][:len(plan)]
     assert done.stderr.count("session cost (USD): 0.25") == len(plan) - (plan[-1].get("exit", 0) != 0)
     # it makes no temporary file of its own (the stub uv makes none either; the real uv keeps its lock file there)
@@ -2748,14 +2748,18 @@ def test_the_documented_split_loop_stops_before_any_session_without_jq_or_the_si
 
 
 def test_a_parse_reads_split_as_a_switch_and_keeps_it_in_the_form_to_parse_again():
-    parsed = PARSER.parse_pipeline("QS TS EX --split --pin 1.2.0")
+    parsed = PARSER.parse_pipeline("QS TS EX --split-sessions --pin 1.2.0")
     assert (parsed["valid"], parsed["split"], parsed["one_session"]) == (True, True, False)
     assert parsed["args"] == {"pin": "1.2.0"}
-    assert parsed["first_input"]["form"] == "QS[<target>] TS EX --pin 1.2.0 --split"
+    assert parsed["first_input"]["form"] == "QS[<target>] TS EX --pin 1.2.0 --split-sessions"
     assert PARSER.parse_pipeline("forge-quick cognee")["split"] is False
-    both = PARSER.parse_pipeline("QS TS --one-session --split")
+    both = PARSER.parse_pipeline("QS TS --one-session --split-sessions")
     assert (both["one_session"], both["split"]) == (True, True)
-    assert both["first_input"]["form"] == "QS[<target>] TS --one-session --split"
+    assert both["first_input"]["form"] == "QS[<target>] TS --one-session --split-sessions"
+    # The switch was spelled `--split` before 14.1.0 shipped; that spelling was never released, so
+    # no alias keeps it: it is an unexpected flag, as any other the pipeline does not take.
+    bare = PARSER.parse_pipeline("QS TS EX --split")
+    assert (bare["valid"], bare["split"], bare["unexpected_args"]) == (False, False, ["--split"])
 
 
 def test_a_parse_reads_one_session_as_a_switch_and_keeps_it_in_the_form_to_parse_again():
@@ -2787,7 +2791,7 @@ def test_the_contracts_and_the_run_procedure_document_the_session_policies():
     assert '--sessions {pipeline_sessions} <<\'SKF_PIPELINE\'' in text
     assert 'reopen --journal "<journal>" --sessions {pipeline_sessions}' in text
     hand_off = text.split("7. **Hand off.**", 1)[1].split("\n## ", 1)[0]
-    for token in ("writes no pipeline result", "`prompt`", "`--split`",
+    for token in ("writes no pipeline result", "`prompt`", "`--split-sessions`",
                   "display the `handoff`'s `line` verbatim as the very last line"):
         assert token in hand_off, token
     assert "When the call's `boundary` is `handoff`" in _step_d()
@@ -2795,19 +2799,19 @@ def test_the_contracts_and_the_run_procedure_document_the_session_policies():
 
 def test_the_split_is_opt_in_and_a_headless_chain_runs_in_one_session_by_default():
     """D1: through 14.x a headless chain is one session, so one `claude -p` call still runs a whole chain; only
-    `--split` runs one workflow per session, and every page that says so names 15.0's planned flip."""
+    `--split-sessions` runs one workflow per session, and every page that says so names 15.0's planned flip."""
     step3 = _read(PIPELINE_MODE).split("3. **Force `{headless_mode}` = true**", 1)[1].split("\n4. ", 1)[0]
     assert "`single` when the `{headless_mode}` On Activation step 4 resolved is true" in step3
     assert (_start_binding(headless=True), _start_binding(headless=False)) == ("single", "advice")
     assert _start_binding(headless=False, offer_fresh_session=True) == "offer"
     assert "`split` when" not in step3
-    assert "An invocation that carries `--split` (the parse's `split`) runs one workflow per session" in step3
+    assert "An invocation that carries `--split-sessions` (the parse's `split`) runs one workflow per session" in step3
     rows = {re.findall(r"`([a-z]+)`", row[0])[0]: row[1] for row in _table(_section(_read(CONTRACTS), "## Sessions"))}
-    assert rows["split"] == "an invocation that carries `--split`"
+    assert rows["split"] == "an invocation that carries `--split-sessions`"
     assert rows["single"].startswith("a headless start")
     for page in (CONTRACTS, REPO / "docs" / "workflows.md", REPO / "docs" / "forge-auto.md"):
         assert "15.0 plans to make" in _read(page), page
-    assert "--headless --split'" in _read(REPO / "docs" / "workflows.md")
+    assert "--headless --split-sessions'" in _read(REPO / "docs" / "workflows.md")
 
 
 # --------------------------------------------------------------------------
@@ -2925,7 +2929,7 @@ def test_the_advice_asks_nothing_and_names_how_to_get_a_fresh_session():
     for token in ("say in two sentences why a fresh session helps and how to get one next time",
                   "Create Skill alone fills most of a context window",
                   "next time, set `offer_fresh_session: true` in `preferences.yaml`, which has Ferris offer one fresh "
-                  "session at this point, or, for a script, start the chain with `--split`",
+                  "session at this point, or, for a script, start the chain with `--split-sessions`",
                   "Name nothing to do now", "Ask nothing and do not wait",
                   "go on with the `next` entry in this session, so the chain never stops here"):
         assert token in advice, token
@@ -2959,26 +2963,26 @@ def test_the_docs_say_a_chain_asks_nothing_by_default_and_name_the_preference():
         assert "how to get one next time" in text, page
         for phrase in ("stop the session there", "stop there and run", "stop and run", "stop this session"):
             assert phrase not in text, (page, phrase)
-    # 1389 round 1: the preference leads the advice and `--split` is named for scripts; the pages that state the
+    # 1389 round 1: the preference leads the advice and `--split-sessions` is named for scripts; the pages that state the
     # advice give its condition; a `claude -p` chain must still pass `--headless`, since a chain started without it
     # can ask before it starts.
     for page in (REPO / "docs" / "workflows.md", CONTRACTS, fragment):
         text = _read(page)
         tail = text.split("how to get one next time", 1)[1]
-        split_at = tail.index("`--split`")
+        split_at = tail.index("`--split-sessions`")
         preference_at = min(tail.index(name) for name in ("offer_fresh_session", "the new preference") if name in tail)
         assert preference_at < split_at, page
         assert "for a script" in tail[:split_at] or "A script can instead" in tail[:split_at], page
-    # 1389 round 2: the condition also names the preference that makes a chain headless, and `--split` as the
-    # other case with no advice; the advice bullet points up to the `--split` bullet. 1390 round 1: worded so
+    # 1389 round 2: the condition also names the preference that makes a chain headless, and `--split-sessions` as the
+    # other case with no advice; the advice bullet points up to the `--split-sessions` bullet. 1390 round 1: worded so
     # it cannot read as a second case that gets the advice.
     for page in (REPO / "docs" / "agents.md", REPO / "docs" / "architecture.md"):
         text = _read(page)
         assert ("In a chain started neither with `--headless` nor with `headless_mode: true` in your preferences, "
                 "after Create Skill, with Test Skill next, Ferris says why a fresh session helps") in text, page
-        assert ("(`--one-session` skips this, and `--split` parks the chain after every workflow instead)"
+        assert ("(`--one-session` skips this, and `--split-sessions` parks the chain after every workflow instead)"
                 in text), page
-    assert "then goes on (`--one-session` skips this, and `--split` parks the chain after every workflow " \
+    assert "then goes on (`--one-session` skips this, and `--split-sessions` parks the chain after every workflow " \
            "instead). Set `offer_fresh_session: true` in your preferences" in _read(REPO / "docs" / "agents.md")
     workflows = _read(REPO / "docs" / "workflows.md")
     assert "A script that runs a chain with `claude -p` must pass `--headless`." in workflows
@@ -3051,19 +3055,19 @@ def test_the_run_procedure_offers_the_split_and_never_forces_it(chain):
 
 def test_the_hand_off_ends_by_what_parked_the_chain_not_by_the_session_binding(tmp_path, cli, clock):
     """1381-split-journal-2: a session binds `{pipeline_sessions}` only to `single`, `advice` or `offer`, so step 7 ends by
-    what parked the chain: a `handoff` boundary (a `--split` chain) ends on the `handoff`'s line, which the script
+    what parked the chain: a `handoff` boundary (a `--split-sessions` chain) ends on the `handoff`'s line, which the script
     reads, and the F answer to f ends on the `prompt` in a code block, a prompt that never carries `--headless`."""
     hand_off = _read(PIPELINE_MODE).split("7. **Hand off.**", 1)[1].split("\n## ", 1)[0]
     assert "{pipeline_sessions}" not in hand_off
     boundary, answer = hand_off.split("\n   - **A `handoff` boundary**", 1)[1].split("\n   - **The F answer to f**", 1)
     assert "display the `handoff`'s `line` verbatim as the very last line, and print nothing after it" in boundary
-    assert "Its `prompt` carries `--headless` because `--split`" in boundary and "code block" not in boundary
+    assert "Its `prompt` carries `--headless` because `--split-sessions`" in boundary and "code block" not in boundary
     assert "end instead on the `prompt` in a code block of its own" in answer
     assert "This `prompt` never carries `--headless`" in answer and "`line`" not in answer
-    # A `--split` chain started at the keyboard (bound `offer`) still parks at a `handoff` boundary, with the
+    # A `--split-sessions` chain started at the keyboard (bound `offer`) still parks at a `handoff` boundary, with the
     # `--headless` prompt the first branch explains, in the line it prints.
     split = Chain(tmp_path / "split", cli, clock)
-    _start_split(split, FORGE + " --split", sessions="offer")
+    _start_split(split, FORGE + " --split-sessions", sessions="offer")
     parked = split.ran("BS")
     assert (parked["boundary"], parked["handoff"]["prompt"]) == ("handoff", "/skf-forger resume --headless")
     assert _handoff_line(parked["handoff"])["prompt"] == "/skf-forger resume --headless"

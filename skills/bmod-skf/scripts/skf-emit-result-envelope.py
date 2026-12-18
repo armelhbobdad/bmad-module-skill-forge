@@ -271,7 +271,7 @@ With it, each `outputs[].path` that is an absolute path inside the project
 is written relative to the root with `/`; a path outside the project stays
 absolute, and an item with no `path` string is kept as it is. A
 `report_path` the record holds keeps its absolute value and gains
-`report_path_relative`, its relative form, right after it; the envelope
+`report_relative_path`, its relative form, right after it; the envelope
 line gains it too when the workflow's schema declares it. With no root,
 every path is written as given.
 
@@ -2434,18 +2434,18 @@ def project_relative(value, root: Path | None):
 
 
 def with_relative_report_path(record: dict, root: Path | None) -> dict:
-    """`record` with `report_path_relative`, project_relative's form of `report_path`, right after it (null
+    """`record` with `report_relative_path`, project_relative's form of `report_path`, right after it (null
     for a null report_path). Unchanged without `report_path` or with no project root."""
     if root is None or "report_path" not in record:
         return record
     value = record["report_path"]
     out = {}
     for key, item in record.items():
-        if key == "report_path_relative":
+        if key == "report_relative_path":
             continue
         out[key] = item
         if key == "report_path":
-            out["report_path_relative"] = project_relative(value, root) if isinstance(value, str) else None
+            out["report_relative_path"] = project_relative(value, root) if isinstance(value, str) else None
     return out
 
 
@@ -2468,7 +2468,7 @@ def _result_record(payload: dict, envelope: dict, timestamp, run_id, decisions: 
     """The result file's content: the stamped result contract, or the envelope.
 
     With the project root, each `outputs[].path` is written project-relative
-    and a `report_path` gains its `report_path_relative` sibling.
+    and a `report_path` gains its `report_relative_path` sibling.
     """
     contract = payload.get("result_contract")
     if contract is None:
@@ -2640,7 +2640,7 @@ def run_emit(workflow: str | None, *, halt: bool, label: str, run_dir: str | Non
                   "result_path": per_run.as_posix() if per_run else None, "cost": cost}
         envelope = build_envelope(schema, payload, halt=halt, stamps=stamps,
                                   decisions=decisions, warnings=warnings)
-        if "report_path_relative" in _inner_schema(schema).get("properties", {}):
+        if "report_relative_path" in _inner_schema(schema).get("properties", {}):
             envelope = with_relative_report_path(envelope, root)
         errors = contract_errors(schema, envelope)
         if errors:

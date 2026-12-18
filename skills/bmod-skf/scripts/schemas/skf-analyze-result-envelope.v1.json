@@ -38,7 +38,7 @@
       "default": null,
       "description": "Absolute path of the analysis report. Null on a redirect, a skip and a HALT before the report was written."
     },
-    "report_path_relative": {
+    "report_relative_path": {
       "type": ["string", "null"],
       "description": "report_path as a path relative to the project root, written with `/`; the absolute path when report_path is outside the project root, and null when report_path is null. The emitter adds it when the run folder sits under the project's _bmad-output/.skf-run/."
     },

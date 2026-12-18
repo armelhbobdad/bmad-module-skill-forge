@@ -3208,7 +3208,7 @@ def test_skill_model_says_what_export_writes_and_what_the_snippet_budget_checks(
     counter = _module("skf-count-tokens.py")
     assert f"against a target of {counter.SNIPPET_BUDGET_BYTES} bytes per skill" in text
     warn = f"{counter.SNIPPET_WARN_BYTES:,}"
-    assert f"Export warns (`snippet_over_budget`) only about a snippet over {warn} bytes" in text
+    assert f"Export warns (`snippet_oversized`) only about a snippet over {warn} bytes" in text
     assert "The warning trims nothing: what Export writes is the same with or without it." in text
     assert "Export trims a snippet only past 300 tokens" in text
 

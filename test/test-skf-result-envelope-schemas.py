@@ -517,6 +517,45 @@ def test_update_skill_names_the_result_file_warning_it_can_carry():
     assert "result_dir_ignored" not in warnings
 
 
+def test_update_skill_lists_the_upstream_license_codes_spelled_one_way():
+    """The license helper writes `upstream-license: ` warnings, and Create and Update keep a helper that could not
+    read the package or the source as `upstream-license-not-shipped: `: one spelling, which the Update envelope's
+    warnings description lists."""
+    refs = {
+        "create": SRC / "skf-create-skill" / "references" / "generate-artifacts.md",
+        "update": SRC / "skf-update-skill" / "references" / "write-metadata.md",
+    }
+    for name, path in refs.items():
+        text = path.read_text(encoding="utf-8")
+        assert "upstream-license-not-shipped: {the message" in text, name
+        assert "upstream license not shipped" not in text, name
+    schema = _load(SCHEMA_DIR / "skf-update-result-envelope.v1.json")
+    warnings = schema["properties"]["skf_update"]["properties"]["warnings"]["description"]
+    assert "upstream-license: entries (write-metadata.md §3b: the license helper's own warnings" in warnings
+    assert "upstream-license-not-shipped: entries (write-metadata.md §3b: the helper could not read" in warnings
+
+
+def test_test_skill_indeterminate_surface_gives_the_contract_causes():
+    """The schema's indeterminate-surface causes are the invocation contract's row word for word (the row puts the
+    flag and the brief key in backticks). select() keeps the export surface when the static reader finds no command,
+    even on a run that asked for the command surface, and coverage-check.md halts a docs-only skill that documents
+    nothing the same way."""
+    halt = _load(SCHEMA_DIR / "skf-test-result-envelope.v1.json")["properties"]["halt_reason"]["description"]
+    [causes] = re.findall(r"indeterminate-surface \((.*?): no score can be attached\)", halt)
+    contract = (SRC / "skf-test-skill" / "references" / "invocation-contract.md").read_text(encoding="utf-8")
+    [row] = [line for line in contract.splitlines() if line.startswith("| `indeterminate-surface` |")]
+    assert row.replace("`", "") == f"| indeterminate-surface | coverage-check.md §2b: {causes}, so no score can be attached |"
+    for cause in (
+        "zero exports where the static reader finds no command, even on a run that asked for the command surface",
+        "zero exports where it finds commands only in a dispatch switch and the run did not ask for the command surface",
+        "zero exports on a run that asked for the export surface with --surface=export or scope.coverage_surface: "
+        "export in the brief",
+        "an empty stack surface",
+        "a docs-only skill that documents nothing",
+    ):
+        assert cause in causes, cause
+
+
 # ---------------------------------------------------------------------------
 # STABILITY.md names every envelope schema as covered surface
 # ---------------------------------------------------------------------------
