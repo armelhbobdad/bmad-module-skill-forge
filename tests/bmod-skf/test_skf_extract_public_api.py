@@ -4505,6 +4505,15 @@ class TestCommonJs:
         assert [(e["file"], e["subpath"]) for e in out["entry_points"]["files"]] == [(entry, ".")]
         assert _public(out) == {posixpath.basename(entry)[:-3]: (entry, 1, "declaration")}
 
+    @pytest.mark.parametrize("manifest, warnings", [
+        ({}, 0),
+        ({"package.json": '{"name": "demo", "description": "caf\u00e9"}'.encode("latin-1")}, 1),
+    ], ids=["missing", "not-utf-8"])
+    def test_a_package_json_that_cannot_be_read_leaves_index_js(self, tmp_path, capsys, manifest, warnings):
+        code, out = _full(capsys, _tree(tmp_path, {**manifest, "index.js": "exports.a = 1;\n"}))
+        assert (code, out["status"], _public(out)) == (0, "ok", {"a": ("index.js", 1, "declaration")})
+        assert [w.split(":")[0] for w in out["warnings"]] == ["package.json"] * warnings
+
     def test_a_name_declared_out_of_scope_is_outside_scope(self, tmp_path, capsys):
         _, out = _full(capsys, _cjs_package(tmp_path, {
             "index.js": "exports.near = 1;\nexports.far = require('./lib/far');\n",
