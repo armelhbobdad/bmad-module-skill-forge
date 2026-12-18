@@ -1,0 +1,4 @@
+type: fixed
+scope: all workflows
+summary: |
+  On Windows, the health check's draft check (`skf-health-check-seen.py check-draft`) now finds your project's folder and your home folder in both forms Windows shells use: `D:\work\proj`, and `/d/work/proj` as Git Bash writes it. It knew only the form it was given, so a draft that named the folder in the other one passed, and could be filed as a public issue with that path in it. The check also gives the same answer on every Python now. A project path with neither a drive nor a network share, such as `/tmp/proj`, is refused on Python 3.11 and 3.12 too, as it already was on 3.13 and later: that draft is saved to the local queue and never filed.

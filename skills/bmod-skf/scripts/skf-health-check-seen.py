@@ -370,7 +370,12 @@ sentence, never as the start of a longer name (`.bak` included) or inside
 another path; a root folder (/ or C:\\) matches nothing. The home folder,
 and a project folder below it, also match as ~/, $HOME, ${HOME} or
 %USERPROFILE% writes them, but for SKF's own ~/.skf/ (the seen cache).
---project-dir must be absolute. A --body-file that cannot be read exits 1.
+On Windows Git Bash writes a folder on a drive its own way (D:\\work\\proj is
+/d/work/proj), so there each folder matches in both forms, whichever one
+--project-dir is in. --project-dir must be absolute, on Windows with a drive
+or a UNC share whatever the Python: 3.11 and 3.12 take a path with neither
+(/tmp/proj) as absolute, and Git Bash mounts such a one on a folder elsewhere.
+A --body-file that cannot be read exits 1.
 
   Output: {"clean": true}
 
@@ -1538,21 +1543,53 @@ _PATH_END = r"(?![\w\-]|\.[\w\-])"
 _NOT_SKF_HOME = r"(?![\\/]" + re.escape(SKF_HOME_FOLDER) + r"\b)"
 
 
+# A folder on a drive as Git Bash (MSYS) writes it, /d/work/proj for D:\work\proj: the drive's letter, then the rest.
+_MSYS_PATH_RE = re.compile(r"/([A-Za-z])((?:/.*)?)", re.DOTALL)
+# A folder with its drive, D:/work/proj: the same two parts.
+_DRIVE_PATH_RE = re.compile(r"([A-Za-z]):(/.*)", re.DOTALL)
+
+
+def _drive_form(folder: str) -> str:
+    """On Windows, the folder a Git Bash path names, /d/work/proj, with its drive, D:/work/proj; else folder as is."""
+    msys = _MSYS_PATH_RE.fullmatch(folder) if _IS_WINDOWS else None
+    return f"{msys[1].upper()}:{msys[2] or '/'}" if msys else folder
+
+
+def _is_absolute(folder: str) -> bool:
+    """os.path.isabs, as Python 3.13 and later read a Windows path: with a drive and a root, or a UNC share.
+
+    3.11 and 3.12 also take a path with a root and no drive. Git Bash mounts such a one (/tmp/proj) on a folder
+    elsewhere, whose name it does not tell.
+    """
+    if not _IS_WINDOWS:
+        return os.path.isabs(folder)
+    start = folder[:3].replace("/", "\\")
+    return start.startswith("\\\\") or start[1:] == ":\\"
+
+
+def _base_path(folder: str) -> str:
+    """folder with its drive, `/` as its separator and no trailing one; "" for a root (`/` or a bare drive, `C:`)."""
+    path = _drive_form(folder).rstrip("/\\").replace("\\", "/")
+    parts = [part for part in path.split("/") if part]
+    return "" if not parts or (len(parts) == 1 and parts[0].endswith(":")) else path
+
+
 def _path_forms(folder: str) -> list[str]:
-    """folder in either separator, its trailing separators dropped; [] for a root (`/` or a bare drive, `C:`)."""
-    path = folder.rstrip("/\\")
-    parts = [part for part in _PATH_SEP_RE.split(path) if part]
-    if not parts or (len(parts) == 1 and parts[0].endswith(":")):
+    """folder as given and in either separator, its trailing separators dropped, and one on a drive as Git Bash writes
+    it too; [] for a root."""
+    path = _base_path(folder)
+    if not path:
         return []
-    return sorted({path, path.replace("\\", "/"), path.replace("/", "\\")}, key=len, reverse=True)
+    drive = _DRIVE_PATH_RE.fullmatch(path)
+    msys = [f"/{drive[1].lower()}{drive[2]}"] if drive else []
+    return list(dict.fromkeys([folder.rstrip("/\\"), path, path.replace("/", "\\"), *msys]))
 
 
 def _under_home(folder: str, home: str | None) -> str | None:
     """folder's path below home, "" for home itself, or None when it is not there (letter case aside)."""
-    folders, homes = _path_forms(folder), _path_forms(home) if home else []
-    if not folders or not homes:
+    path, base = _base_path(folder), _base_path(home) if home else ""
+    if not path or not base:
         return None
-    path, base = folders[0].replace("\\", "/"), homes[0].replace("\\", "/")
     if path.lower() == base.lower():
         return ""
     if path.lower().startswith(base.lower() + "/"):
@@ -1581,8 +1618,10 @@ def _folder_re(*folders: str, home: str | None = None) -> re.Pattern | None:
 def check_draft(body_file: Path, project_dir: str, title: str | None = None) -> dict:
     """Refuse a draft, or its title, that names the project's folder or the home folder. Raises UsageError or
     WriteError."""
-    if not os.path.isabs(project_dir):
-        raise UsageError(f"--project-dir must be the project's absolute path, got {project_dir!r}")
+    folder = _drive_form(project_dir)
+    if not _is_absolute(folder):
+        raise UsageError(f"--project-dir must be the project's absolute path{', with its drive' if _IS_WINDOWS else ''}"
+                         f", got {project_dir!r}")
     try:
         text = body_file.read_bytes().decode("utf-8-sig", errors="replace")
     except OSError as exc:
@@ -1592,7 +1631,7 @@ def check_draft(body_file: Path, project_dir: str, title: str | None = None) -> 
     except (RuntimeError, KeyError):  # no home folder to name
         home = None
     # The project as given and as the file system resolves it: a project reached through a symlink has two paths.
-    project = _folder_re(project_dir, os.path.realpath(project_dir), home=home)
+    project = _folder_re(folder, os.path.realpath(folder), home=home)
     patterns = [("the project's folder", project_dir, project),
                 ("the home folder", home, _folder_re(home, home=home) if home else None)]
     lines = ([("the title", title)] if title is not None else []) + [

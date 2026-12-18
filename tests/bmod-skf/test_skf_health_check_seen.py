@@ -36,7 +36,9 @@ tests pin its behaviour instead of the prose:
   [modules.skf], read through skf-preflight.py and BMAD's resolver, each
   typed value a state, with no YAML library.
 - check-draft: a draft that names the project's or the home folder is
-  refused, naming each line, before anything is posted.
+  refused, naming each line, before anything is posted. On Windows, the
+  same answer on every Python, with the folder as Git Bash writes it
+  (/d/work/proj) and as Windows does (D:\\work\\proj).
 
 No test reads or writes the real $HOME/.skf: every call names its cache, or
 runs with HOME pointed at a temporary folder.
@@ -2794,6 +2796,76 @@ class TestCheckDraft:
     def test_a_relative_project_folder_exits_2(self, tmp_path, home):
         code, out, err = _check(_draft(tmp_path), "project", home)
         assert code == 2 and out == "" and "--project-dir" in json.loads(err)["message"]
+
+    # ------------------------------------------------ Windows, run on any system
+
+    @pytest.fixture(params=["3.11 and 3.12", "3.13 and later"])
+    def windows(self, request, monkeypatch, home):
+        """The helper as each Python runs it on Windows: 3.11 and 3.12 take a path with a root and no drive as
+        absolute, 3.13 and later do not."""
+        with_drive = re.compile(r"[A-Za-z]:[\\/]|[\\/]{2}").match
+        rooted = re.compile(r"(?:[A-Za-z]:)?[\\/]").match
+        isabs = rooted if request.param.startswith("3.11") else with_drive
+        module = _mod()
+        monkeypatch.setattr(module, "_IS_WINDOWS", True)
+        monkeypatch.setattr(module.os.path, "isabs", lambda path: bool(isabs(str(path))))
+        monkeypatch.setattr(module.os.path, "realpath", lambda path, **_: str(path))
+        monkeypatch.setattr(module.Path, "home", staticmethod(lambda: "C:\\Users\\someone"))
+        return module
+
+    def test_ntpath_tells_the_two_pythons_apart(self):
+        """What the fixture stands for, on the Python this runs on."""
+        import ntpath
+        assert ntpath.isabs("/d/work/proj") is (sys.version_info < (3, 13))
+        assert ntpath.isabs("D:/work/proj") and ntpath.isabs("\\\\server\\share\\proj")
+
+    @pytest.mark.parametrize("project", ["/d/work/proj", "/D/work/proj/", "D:\\work\\proj", "D:/work/proj"])
+    @pytest.mark.parametrize("text", ["D:\\work\\proj\\x.md", "D:/work/proj/x.md", "d:/Work/proj", "/d/work/proj/x.md",
+                                      "file:///D:/work/proj/x.md"])
+    def test_a_windows_project_is_found_in_every_form(self, tmp_path, windows, project, text):
+        """Git Bash hands over /d/work/proj for D:\\work\\proj, and prints it so in the output a draft may quote."""
+        body = _draft(tmp_path, rest=f"\n- `{text}`\n")
+        with pytest.raises(windows.UsageError, match="holds the project's folder"):
+            windows.check_draft(body, project)
+
+    @pytest.mark.parametrize("text", ["/c/Users/someone/notes.md", "C:\\Users\\someone\\notes.md", "~/notes.md"])
+    def test_a_windows_home_is_found_in_every_form(self, tmp_path, windows, text):
+        body = _draft(tmp_path, rest=f"\n- `{text}`\n")
+        with pytest.raises(windows.UsageError, match="holds the home folder"):
+            windows.check_draft(body, "/d/work/proj")
+
+    def test_a_git_bash_project_below_home_is_found_through_home(self, tmp_path, windows):
+        body = _draft(tmp_path, rest="\n- `~/proj/x.md`\n")
+        with pytest.raises(windows.UsageError, match="holds the project's folder"):
+            windows.check_draft(body, "/c/Users/someone/proj")
+
+    @pytest.mark.parametrize("text", ["/d/work/project/x.md", "D:/work/proj2", "/e/work/proj", "E:\\work\\proj",
+                                      "https://example.com/d/work/proj", "/d/work"])
+    def test_another_windows_folder_is_no_match(self, tmp_path, windows, text):
+        assert windows.check_draft(_draft(tmp_path, rest=f"\n- `{text}`\n"), "/d/work/proj") == {"clean": True}
+
+    @pytest.mark.parametrize("project", ["/work/proj", "\\work\\proj", "/tmp/proj", "D:work", "proj"])
+    def test_a_windows_project_with_no_drive_is_refused_on_every_python(self, tmp_path, windows, project):
+        """Git Bash mounts /tmp on a folder elsewhere, so the path does not tell which folder a draft may name: the
+        draft stays unchecked and is queued, never posted, as Python 3.13 and later already had it."""
+        with pytest.raises(windows.UsageError, match="--project-dir must be the project's absolute path, with its drive"):
+            windows.check_draft(_draft(tmp_path), project)
+
+    def test_a_windows_share_or_a_drives_root_is_taken(self, tmp_path, windows):
+        body = _draft(tmp_path, rest="\n- `//server/share/proj/x.md`\n")
+        with pytest.raises(windows.UsageError, match="holds the project's folder"):
+            windows.check_draft(body, "\\\\server\\share\\proj")
+        for root in ("/d", "/d/", "D:\\"):
+            assert windows.check_draft(_draft(tmp_path), root) == {"clean": True}
+
+    @pytest.mark.skipif(os.name == "nt", reason="on Windows /d/work/proj is a folder of drive D")
+    def test_a_posix_folder_of_one_letter_is_no_drive(self, tmp_path, home):
+        for text, code in (("/d/work/proj/x.md", 2), ("D:/work/proj/x.md", 0)):
+            assert _check(_draft(tmp_path, rest=f"\n- `{text}`\n"), "/d/work/proj", home)[0] == code, text
+
+    def test_a_folder_given_with_mixed_separators_still_matches_as_given(self):
+        pattern = _mod()._folder_re("C:\\work/proj")
+        assert all(pattern.search(text) for text in ("C:\\work/proj/x", "C:/work/proj/x", "C:\\work\\proj\\x"))
 
     def test_a_draft_that_cannot_be_read_exits_1(self, tmp_path, home):
         code, out, err = _check(tmp_path / "bodies" / "missing.md", PROJECT, home)
