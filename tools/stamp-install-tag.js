@@ -55,7 +55,7 @@ const INSTALL_PLACES = [
   { file: 'CONTRIBUTING.md', commands: 1 },
   { file: 'docs/index.md', commands: 1 },
   { file: 'docs/getting-started.md', commands: 2 },
-  { file: 'docs/upgrading-to-13.md', commands: 2 },
+  { file: 'docs/upgrading-to-13.md', commands: 1 },
   { file: 'docs/_internal/STABILITY.md', commands: 1 },
 ];
 

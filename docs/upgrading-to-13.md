@@ -174,13 +174,13 @@ The keys and their defaults are the seven in [Settings it restores](#settings-it
 
 ## Updating Skill Forge 13 later
 
-Step 2 pinned Skill Forge to a tag, which `npx skills update` keeps, so add it again at the newer tag: `npx skills add armelhbobdad/bmad-module-skill-forge#v14.x.y --skill "*"`. Then ask your agent to run `bmad setup` (in Claude Code, `/bmad setup`), which installs the new scripts and applies the new version's migrations. Installed from the default branch, not a tag? `npx skills update` updates it. `npx bmad-module-skill-forge@14 update` prints these steps, pinned to its own version. `npx bmad-module-skill-forge@14 pin` prints the re-add at the newest release of the major you have, which it reads from npm, and `pin --yes` runs it. From 13 to 14, see the next section.
+Step 2 pinned Skill Forge to a tag, which `npx skills update` keeps, so add it again at the newer tag: `npx skills add armelhbobdad/bmad-module-skill-forge#v14.x.y --skill "*"`. Then ask your agent to run `bmad setup` (in Claude Code, `/bmad setup`), which installs the new scripts and applies the new version's migrations. Installed from the default branch, not a tag? `npx skills update` updates it. `npx bmad-module-skill-forge@14 update` prints these steps, pinned to its own version. `npx bmad-module-skill-forge@latest pin` prints the re-add at the newest release of the major you have, which it reads from npm, and `pin --yes` runs it. From 13 to 14, see the next section.
 
 ## Upgrading from 13 to 14
 
 Skill Forge 14 is installed and set up as Skill Forge 13 is, and needs no migration: your settings, your skills, your forge workspace and Ferris's memory stay as they are. From the project folder:
 
-1. **Add Skill Forge again at a 14 tag**, since `npx skills update` keeps an install on the tag it was added at (take the newest `v14.x.y` from the [releases](https://github.com/armelhbobdad/bmad-module-skill-forge/releases)): `npx skills add armelhbobdad/bmad-module-skill-forge#v14.1.0 --skill "*"`, with `-g` for a global install. Installed from the default branch, not a tag? `npx skills update` updates it.
+1. **Add Skill Forge again at a 14 tag**, since `npx skills update` keeps an install on the tag it was added at (take the newest `v14.x.y` from the [releases](https://github.com/armelhbobdad/bmad-module-skill-forge/releases)): `npx skills add armelhbobdad/bmad-module-skill-forge#v14.x.y --skill "*"`, with `-g` for a global install. Installed from the default branch, not a tag? `npx skills update` updates it.
 2. **Apply it:** ask your agent to run `bmad setup` (in Claude Code, `/bmad setup`), which installs the new scripts.
 3. **Run Setup Forge again:** `@Ferris SF`, so SKF re-detects your tools.
 

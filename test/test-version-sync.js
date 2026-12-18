@@ -396,7 +396,7 @@ test('a stable version goes into every install command and nothing else, and a s
     const result = runInstall(root, '--version', version);
     assert.strictEqual(result.status, 0, result.out);
     assert.ok(result.out.includes(`docs/getting-started.md:6  v${was} -> v${version}`), result.out);
-    assert.ok(result.out.includes(`Stamped v${version} into 8 install commands in 6 files.`), result.out);
+    assert.ok(result.out.includes(`Stamped v${version} into 7 install commands in 6 files.`), result.out);
     const after = docsOf(root);
     assert.deepStrictEqual(after, docsOf(makeDocs(version, '14.1.0', version)), version);
     assert.strictEqual(runInstall(root, '--version', version).status, 0);
@@ -428,7 +428,7 @@ test('a prerelease leaves the install commands on the newest stable release', ()
 test('--check names each install command that another release left behind', () => {
   const result = runInstall(makeDocs('14.1.0', '14.1.0', '14.0.0'), '--check');
   assert.strictEqual(result.status, 1, result.out);
-  assert.strictEqual(result.out.match(/ installs v14\.0\.0, but the newest stable release is v14\.1\.0/g).length, 8, result.out);
+  assert.strictEqual(result.out.match(/ installs v14\.0\.0, but the newest stable release is v14\.1\.0/g).length, 7, result.out);
 });
 
 test('--version with --check writes no install command', () => {
@@ -436,7 +436,7 @@ test('--version with --check writes no install command', () => {
   const before = docsOf(root);
   const result = runInstall(root, '--version', '14.1.1', '--check');
   assert.strictEqual(result.status, 0, result.out);
-  assert.ok(result.out.includes('Would stamp v14.1.1 into 8 install commands in 6 files. Nothing was written.'), result.out);
+  assert.ok(result.out.includes('Would stamp v14.1.1 into 7 install commands in 6 files. Nothing was written.'), result.out);
   assert.deepStrictEqual(docsOf(root), before);
 });
 

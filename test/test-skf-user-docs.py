@@ -3055,6 +3055,17 @@ def test_the_docs_give_one_command_form_for_migrate():
     assert "path.resolve(options.projectRoot || process.cwd())" in _read(MIGRATE_COMMAND)
 
 
+def test_the_docs_give_the_pin_command_at_the_latest_helper():
+    """`pin` came with 14.1.0, and npm 10 answers `@14` with any 14.x helper its cache holds, such as a 14.0 one that has
+    no `pin`. `@latest` is looked up each time, and pin stays in the installed major whichever helper runs it."""
+    given = {path.name: re.findall(r"npx bmad-module-skill-forge(\S*) pin\b", _read(path))
+             for path in (README, REPO_ROOT / "ROADMAP.md", *sorted(DOCS.glob("*.md")))}
+    assert {name: forms for name, forms in given.items() if forms} == {
+        "ROADMAP.md": ["@latest"], "getting-started.md": ["@latest"] * 2, "upgrading-to-13.md": ["@latest"]}
+    pin = _read(REPO_ROOT / "tools" / "cli" / "commands" / "pin.js")
+    assert "const major = majorOf(installed);" in pin and "const newest = newestInMajor(result.versions, major);" in pin
+
+
 def test_the_docs_say_how_ides_lists_add_up_across_config_files(tmp_path):
     """BMAD's resolver adds a list to the list a lower config file sets and lets any other value replace it, so a
     list of IDEs can never drop one: Getting Started and the upgrade guide say so and give the comma-separated
