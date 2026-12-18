@@ -765,6 +765,9 @@ Gap records (update-skill gap-spot-check.md §3b, §4 and §4a):
      not the recorded one: new_location), `missing` (no such file) or
      `unknown`, its unknown_reason `several-definitions` (several
      definition lines, none the recorded one) or `no-definition` (none).
+     A dotted name the map entry holds is moved only to a line its own
+     class, or one it extends in the file, is seen to declare: the one
+     line of another class gives `no-definition`.
      A file the rules cover no language of takes the answered
      `declaring_line`: the recorded line is verified, another is moved,
      null is unknown (`unchecked-language`). With no --source-root every
