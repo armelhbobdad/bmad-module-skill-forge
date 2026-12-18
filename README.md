@@ -70,7 +70,7 @@ Skill Forge is a [BMAD](https://github.com/bmad-code-org/BMAD-METHOD) v7 module.
 
 ```bash
 npx skills add bmad-code-org/BMAD-METHOD/skills/core-tools#v7.2.1 --skill "*"
-npx skills add armelhbobdad/bmad-module-skill-forge#v14.1.0 --skill "*"
+npx skills add armelhbobdad/bmad-module-skill-forge#v14.1.1 --skill "*"
 ```
 
 Before it installs, the skills CLI shows a "Security Risk Assessments" table from third-party scanners, then asks "Proceed with installation?" with No as the default: answer Yes. Then ask your agent to run `bmad setup skf` (in Claude Code, `/bmad setup skf`): it asks where to save skills and workspace files. When setup completes, start Ferris, the SKF agent. Type `/skf-forger` in Claude Code, Cursor and most other IDEs, or `$skf-forger` in Codex. IDEs that load skills on their own, such as GitHub Copilot, start Ferris when you ask for him. Then give Ferris the menu code `SF`; this page writes that step as `@Ferris SF`. Ferris reports the tools it found and your capability tier, which is how much analysis those tools allow. `npx bmad-module-skill-forge@14 install` prints these steps for your project. See the [docs](https://armelhbobdad.github.io/bmad-module-skill-forge/getting-started/) for the details.
