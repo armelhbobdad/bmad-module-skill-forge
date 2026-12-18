@@ -2,3 +2,4 @@ type: changed
 scope: all workflows
 summary: |
   The health check that ends each workflow loads about 4,900 characters instead of 36,000 when the run has nothing to report. What it needs to draft, review, file or queue a finding is now in a second file, `shared/health-check-findings.md`, read in full before anything is written or sent: that file holds the rules that keep your paths, names and secrets out of a public issue. What a clean run prints, its last line included, is the same, and so are the review gate, the local queue and every fingerprint. If the second file cannot be read, the run shows each finding as one line and neither saves nor files it.
+prs: [1408]
