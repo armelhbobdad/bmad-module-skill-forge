@@ -2,3 +2,4 @@ type: fixed
 scope: skf-audit-skill
 summary: |
   When a skill's `metadata.json` records no `doc_sources`, Audit Skill says just that, and that Create Skill records them. It said the skill was compiled before documentation tracking existed, which was wrong for a skill updated days before.
+prs: [1410]

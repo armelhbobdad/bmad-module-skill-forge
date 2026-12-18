@@ -2,3 +2,4 @@ type: fixed
 scope: skf-audit-skill
 summary: |
   Audit Skill no longer reports a provenance map entry that names no source file as a removed export, a CRITICAL finding. No file is read for such an entry, so its absence says nothing about the source: the fault is the map's. The drift report names it in a **Provenance map entries to fix** note, the result envelope carries a `map_entries_without_source_file` warning, and it counts in no drift. An entry whose name the source declares once is still compared with that export, and one that names a file is still reported when the source drops it.
+prs: [1410]

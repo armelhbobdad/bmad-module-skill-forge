@@ -2,3 +2,4 @@ type: fixed
 scope: skf-audit-skill
 summary: |
   Audit Skill shows the warnings its extraction snapshot collects, such as the map entries no rule could check or an export left out because its file is outside the audit, and records each in the result envelope as `snapshot_warning`. Until now they stayed in `extraction-snapshot.json`. Two messages are corrected too: a name that a package entry point exports and no read found is reported as removed only when the provenance map holds it, and in a file that ast-grep could parse only in part, the exports a recipe had already matched keep their T1 label instead of the promised T1-low.
+prs: [1410]

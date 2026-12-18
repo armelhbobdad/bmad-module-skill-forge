@@ -2,3 +2,4 @@ type: fixed
 scope: skf-audit-skill, skf-update-skill
 summary: |
   Audit Skill and Update Skill no longer report a changed type for a TypeScript or JavaScript function that the provenance map records by its keyword or its role. An entry read by eye can say `const` for `export const add = (x: number) => x`, or `component` for a constant annotated `FC` or `FunctionComponent`, where the recipe runner says `function`. The two now count as one type when the source still declares the parameters, and the return type, that the entry lists. A constant recorded with no parameter keeps its finding, since a plain value may have become a function, and so does one whose parameters changed. `re-export` stays a type of its own: it can mean that the declaration left the file.
+prs: [1410]

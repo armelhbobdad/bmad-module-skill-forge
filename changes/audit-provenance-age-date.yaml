@@ -2,3 +2,4 @@ type: fixed
 scope: skf-audit-skill
 summary: |
   The Provenance Age row of a drift report shows the date its days are counted from, and says which one it is: the last update, the creation, or the last change of the file. It showed the creation date beside a count from the last update, so the two did not match after an Update Skill run. `skf-load-provenance.py normalize` gives the date as `age_from`.
+prs: [1410]
