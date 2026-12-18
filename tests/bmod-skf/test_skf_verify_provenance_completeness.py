@@ -6097,6 +6097,20 @@ class TestKindAtWithoutAstGrep:
         assert result["status"] == "incomplete"
         assert {e["reason"] for e in result["errors"]} == {mod.UNCHECKED_AST_GREP_ERROR}
 
+    @pytest.mark.parametrize("mark", ["\x85", "\u2028", "\u2029"], ids=["U+0085", "U+2028", "U+2029"])
+    def test_a_line_separator_in_the_source_does_not_cut_a_match(
+        self, mark: str, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        # ast-grep writes these characters raw in its JSON, and str.splitlines() ends a line at each
+        _which_ast_grep(monkeypatch)
+        source = f"def a(sep='x{mark}y'): pass"
+        line = json.dumps({"text": source, "metaVariables": {"single": {"NAME": {
+            "text": "a", "range": {"start": {"line": 0}}}}}}, ensure_ascii=False)
+        fake = FakeScan(SimpleNamespace(returncode=0, stdout=(line + "\n").encode("utf-8"), stderr=b""))
+        monkeypatch.setattr(mod.subprocess, "run", fake)
+        (result,) = mod.kinds_at((source + "\n").encode("utf-8"), "python", [(1, "a")], self.RECIPES[:1])
+        assert (result["status"], result["kind"], result["errors"]) == ("found", "function_definition", [])
+
     def test_a_backslash_path_resolves(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys
     ) -> None:
