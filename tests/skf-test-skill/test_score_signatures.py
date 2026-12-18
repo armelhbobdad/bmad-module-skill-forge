@@ -1609,6 +1609,36 @@ def test_an_elided_value_beside_a_real_one_compares_no_optionality(documented_si
 
 
 @pytest.mark.parametrize("documented_sig, source_sig, extension, reason", [
+    ("def f(a, b=...)", "def f(a, b, c)", ".py", "the documented list writes 2 parameters, the source 3 parameters"),
+    ("async def f(a, b=\u2026)", "async def f(a, b, c)", ".py",
+     "the documented list writes 2 parameters, the source 3 parameters"),
+    ("function f(a, b=...)", "function f(a, b, c)", ".js",
+     "the documented list writes 2 parameters, the source 3 parameters"),
+    ("fn f(a, b=...)", "fn f(a, b, c)", ".rs", "the documented list writes 2 parameters, the source 3 parameters"),
+    ("def run(a, b=1, name=...)", "def run(a, b, name=None)", ".py",
+     "parameter 2: `b` is optional in the documented list, required in the source"),
+    ("def run(a, b, name=...)", "def run(a, b=1, name=None)", ".py",
+     "parameter 2: `b` is required in the documented list, optional in the source"),
+    ("def run(a, name=...)", "def run(a, name)", ".py",
+     "parameter 2: `name` is optional in the documented list, required in the source"),
+    ("def run(a, b=1, name=...)", "def run(a, b=2, name=None)", ".py", None),
+    ("def run(a, name=..., ...)", "def run(a, name=None, *, c)", ".py", None),
+    ("f(a, name=...)", "def f(a, b, name=None)", ".py", None),
+    ("fn(a, name=...)", "def __call__(self, a, b, name=None)", ".py", None),
+    ("define(a, name=...)", "def define(a, b, name=None)", ".py", None),
+    ("await f(a, name=...)", "async def f(a, b, name=None)", ".py", None),
+], ids=["def", "async-def", "function", "fn", "a-real-default-beside-it", "a-required-member-beside-it",
+        "its-own-member-is-optional", "a-definition-that-agrees", "an-ellipsis-member-still-stands-for-the-rest",
+        "a-call", "a-call-of-a-function-named-fn", "a-call-of-a-name-that-starts-with-def", "an-awaited-call"])
+def test_an_ellipsis_default_in_a_definition_is_a_default(documented_sig, source_sig, extension, reason):
+    """L417 and L455 (14.1.0): a list with no type that held a `name=...` was read as a call, even in a text that
+    starts with `def`, `async def`, `function` or `fn`, so a parameter it leaves out, and each member's optional or
+    required mark, went unnoticed. Such a text is a signature: its `...` is a default it does not show, which marks
+    that member optional, and its list claims to be complete. A call, one of a function named `fn` too, stays one."""
+    assert mod._parameter_difference(documented_sig, source_sig, extension) == reason
+
+
+@pytest.mark.parametrize("documented_sig, source_sig, extension, reason", [
     ("(a) -> X", "(a, b=1) -> Y", ".py", None),
     ("(a) -> X", "(a, b) -> Y", ".py", "the required source parameter `b` is left out"),
     ("(a, b) -> X", "(a) -> Y", ".py", "`b` is not a source parameter"),
