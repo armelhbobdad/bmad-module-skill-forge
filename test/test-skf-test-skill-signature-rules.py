@@ -1171,8 +1171,13 @@ def test_the_split_body_cross_check_compares_what_both_forms_write():
               "(another owner, module or import path); a citation of a re-export (a package `__init__` or index file "
               "the skill shows passing the name on) names no declaration, and when unsure the forms are compared as "
               "before.")
-    for sentence in (homonyms, reader, each):
+    # L218: the source rule's JavaScript and declaration file pair, for the reader who sees only the two forms
+    typed = ("A function's form that cites its `.js` file and one that cites the `.d.ts` file typing it are not a "
+             "contradiction, as against the source (above): `uid(len)` from `src/index.js` agrees with "
+             "`uid(length?: number): string` from `src/index.d.ts`.")
+    for sentence in (typed, homonyms, reader, each):
         assert sentence in paragraph, sentence
+    assert paragraph.index(typed) < paragraph.index(homonyms), "before the two declarations that are two exports"
     assert paragraph.index(homonyms) < paragraph.index(reader) < paragraph.index(each), "the reader's default sits between"
     assert paragraph.endswith(each), "the #927 rule ends the split-body paragraph"
     assert rules.count("attributed to different declarations") == 1, "one copy"
