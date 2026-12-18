@@ -4917,6 +4917,39 @@ class TestBaselineGaps:
                    if e["change_type"] == "DELETED_EXPORT"]
         assert deleted == ["run_startup_migrations"] and manifest["counts"]["exports_deleted"] == 1
 
+    def test_a_member_the_source_still_declares_is_no_deleted_export(self, tmp_path: Path) -> None:
+        """An update read every class member of the map as a DELETED_EXPORT, so merge removed what the skill wrote for
+        it. The gaps hold `App.update` at its line, step 2 records it there, and only `App.stop`, which the file
+        declares in another class alone, is deleted."""
+        paths = _cognee_run(tmp_path, {"status": "ok", "exports": [
+            {"export_name": n, "export_type": "class", "source_file": "app.py", "source_line": line, "params": None,
+             "return_type": None} for n, line in (("Other", 1), ("App", 6))]})
+        (paths["root"] / "app.py").write_bytes(
+            b"class Other:\n    def stop(self):\n        pass\n\n\nclass App:\n    def update(self):\n        pass\n")
+        entries = [{"export_name": n, "export_type": kind, "source_file": "app.py", "source_line": line}
+                   for n, kind, line in (("Other", "class", 1), ("App", "class", 6), ("App.update", "method", 7),
+                                         ("App.stop", "method", 10))]
+        paths["map"].write_bytes(json.dumps({"entries": entries}).encode("utf-8"))
+        paths["files"].write_bytes(b'["app.py"]')
+        result = _baseline_gaps(paths)
+        assert result.returncode == 0, result.stderr
+        listed = json.loads(paths["out"].read_bytes())
+        assert listed == {"gaps": [{"name": "App.update", "file": "app.py", "line": 7, "entry": None,
+                                    "export_type": "method"}], "unchecked": []}
+        details, out = paths["run"] / "export-details.json", paths["run"] / "category-b-diff.json"
+        details.write_bytes(json.dumps({"exports": [
+            {"export_name": g["name"], "source_file": g["file"], "export_type": g["export_type"],
+             "source_line": g["line"], "params": None, "return_type": None, "confidence": "T1-low",
+             "extraction_method": "source-read"} for g in listed["gaps"]]}).encode("utf-8"))
+        proc = subprocess.run([sys.executable, str(STRUCTURAL_DIFF), str(paths["map"]), str(paths["extraction"]),
+                               "--current-extra", str(details), "--files", str(paths["files"]), "-o", str(out)],
+                              capture_output=True, text=True, check=False)
+        assert proc.returncode == 1, proc.stderr
+        manifest = mod.build_manifest({"category_a": {"modified": ["app.py"]},
+                                       "category_b": mod.category_b_from_diff(json.loads(out.read_bytes()))})
+        assert [e["name"] for f in manifest["per_file"] for e in f["exports_affected"]
+                if e["change_type"] == "DELETED_EXPORT"] == ["App.stop"]
+
     def test_a_held_or_listed_name_and_another_file_are_left_out(self, tmp_path: Path) -> None:
         runner = {**COGNEE_RUNNER, "exports": COGNEE_RUNNER["exports"] + [
             {"export_name": "__version__", "export_type": "variable", "source_file": "./cognee/__init__.py",

@@ -5353,7 +5353,7 @@ class TestBaselineGaps:
             {"export_name": "_x", "source_file": "pkg/a.py"},             # held under its name
             {"export_name": "_impl", "source_file": "pkg/a.py", "reexported_as": "_y"},  # held under its target
             {"export_name": "_z", "source_file": "pkg/a.py"},             # listed already
-            {"export_name": "C.m", "source_file": "pkg/a.py"},            # dotted
+            {"export_name": "C.gone", "source_file": "pkg/a.py"},         # a member its file names nowhere
             {"export_name": "_q", "source_file": "pkg/b.py"},             # a file not checked
             {"export_name": "_w", "source_file": ".\\pkg\\a.py"},         # the one gap, its path normalized
             {"export_name": "_w", "source_file": "pkg/a.py"},             # once per name and file
@@ -5380,7 +5380,7 @@ class TestBaselineGaps:
     def test_a_file_the_lookup_will_not_read_and_a_dotted_module_are_unchecked(self, tmp_path: Path) -> None:
         """declared_line refuses a test file, a symlinked path and one outside the root, and a dotted module name
         has no declaring line: each is listed to read by eye rather than read as deleted. A file that is gone is
-        neither (its entries are deleted), and a dotted member is left out as before."""
+        neither (its entries are deleted), and neither is a member its file names nowhere."""
         root = self._root(tmp_path / "src", {"pkg/test_util.py": "_helper = 1\n", "pkg/real.py": "_x = 1\n",
                                              "pkg/api/v1/__init__.py": "", "outside.py": ""})
         (tmp_path / "elsewhere.py").write_text("_out = 1\n", encoding="utf-8")
@@ -5403,6 +5403,158 @@ class TestBaselineGaps:
             {"name": "_out", "file": "../elsewhere.py", "export_type": None},
             {"name": "api.v1", "file": "pkg/api/v1/__init__.py", "export_type": "module"},
         ]
+
+    # (the file, its text, {a member it declares: its line}, the members it declares no more)
+    MEMBERS = {
+        "python": ("pkg/app.py", """\
+from typing import TYPE_CHECKING, overload
+
+
+class Base:
+    def close(self):
+        pass
+
+
+class Other:
+    def stop(self):
+        pass
+
+
+class App(Base):
+    name: str
+    LIMIT = 3
+
+    async def update(self, *, live=False):
+        pass
+
+    @classmethod
+    def from_env(cls):
+        pass
+
+    @overload
+    def split(self, text: str) -> list: ...
+
+    @overload
+    def split(self, text: bytes) -> list: ...
+
+    def split(self, text):
+        stop = len(text)
+        return [stop]
+
+    class Meta:
+        order = 1
+
+    if TYPE_CHECKING:
+        def typed(self): ...
+
+
+App.patched = App.update
+""", {"App.name": 15, "App.LIMIT": 16, "App.update": 18, "App.from_env": 22, "App.split": 26, "App.Meta.order": 36,
+      "App.typed": 39, "App.patched": 42, "App.close": 5, "Other.stop": 10},
+            ["App.stop", "Base.update", "App.gone", "Other.name", "Gone.stop"]),
+        "tsjs": ("src/client.ts", """\
+export class Pool {
+  drain(): void {}
+}
+
+/* class Client { drain() {} } */
+export abstract class Client<
+  T extends {
+    play?: () => void;
+  } = { play: () => void },
+> extends Base<T> {
+  static readonly LIMIT = 3;
+  url?: string;
+  private cb = () => { const depth = `}${[1].map((x) => `{${x}`)}`; };
+  constructor(url: string) { super(); }
+  get size(): number { return /[{]/.test('}') ? 1 : 0; }
+  @log() async send<B>(
+    body: B,
+  ): Promise<void> {
+    later(body);
+  }
+  abstract flush(): void;
+}
+
+export interface Options {
+  retry: number;
+  'max-age': number;
+  onDone(): void;
+}
+
+export enum Mode {
+  Fast = 'fast',
+  Slow,
+}
+
+export const tools = {
+  run() {},
+  walk: () => {},
+};
+
+export namespace Text {
+  export function trim(s: string) { return s; }
+}
+
+export const Menu = () => {
+  Item();
+};
+Menu.Item = Item;
+""", {"Pool.drain": 2, "Client.LIMIT": 11, "Client.url": 12, "Client.cb": 13, "Client.size": 15, "Client.send": 16,
+      "Client.flush": 21, "Options.retry": 25, "Options.onDone": 27, "Mode.Fast": 31, "Mode.Slow": 32,
+      "tools.run": 36, "tools.walk": 37, "Text.trim": 41, "Menu.Item": 47},
+                 ["Client.drain", "Pool.send", "Options.url", "Mode.run", "tools.trim", "Client.gone", "Gone.run"]),
+    }
+
+    @pytest.mark.parametrize("language", sorted(MEMBERS))
+    def test_a_member_is_a_gap_only_while_its_own_class_declares_it(self, tmp_path: Path, language: str) -> None:
+        """The runner reports no class member, so a diff read each dotted entry as removed and an update deleted what
+        the skill wrote for it. A member its class (or one of the file that class extends) declares is a gap at its
+        line, an overload at its first; one another class of the file has is gone all the same."""
+        file, text, declared, gone = self.MEMBERS[language]
+        root = self._root(tmp_path, {file: text})
+        entries = [{"export_name": n, "export_type": "method", "source_file": file} for n in [*declared, *gone]]
+        gaps, unchecked = mod.baseline_gaps({"entries": entries}, root, set(), {file})
+        assert {g["name"]: g["line"] for g in gaps} == declared
+        assert unchecked == []
+        assert all(g["export_type"] == "method" and g["entry"] is None and g["file"] == file for g in gaps)
+
+    @pytest.mark.parametrize("file, text, name", [
+        ("pkg/a.py", "class App:\n    def run(self):\n        self.stop()\n", "App.stop"),
+        ("pkg/a.py", "class App:\n    def __init__(self):\n        self.name = 1\n", "App.name"),
+        ("pkg/a.py", "class App:\n    pass\n\n\nsetattr(App, 'stop', None)\n", "App.stop"),
+        ("pkg/a.py", "class App:\n    def stop(self) print\n", "App.stop"),
+        ("pkg/a.py", "from .impl import App\n\nstop = App.stop\n", "App.stop"),
+        ("src/a.ts", "export class App {\n  constructor(readonly name: string) {}\n}\n", "App.name"),
+        ("src/a.ts", "class Base {\n  stop() {}\n}\nexport class App extends Base {\n  run() {}\n}\n", "App.stop"),
+        ("src/a.ts", "export class App {\n  stop() {}\n", "App.stop"),
+        ("src/a.ts", "export class App { stop() {} }\n", "App.stop"),
+        ("pkg/a.go", "package a\n\nfunc (a *App) Stop() {}\n", "App.Stop"),
+    ], ids=["py-called", "py-attribute", "py-setattr", "py-syntax-error", "py-imported", "ts-parameter", "ts-base",
+            "ts-unbalanced", "ts-one-line", "go"])
+    def test_a_member_the_rule_cannot_settle_is_unchecked(self, tmp_path: Path, file: str, text: str,
+                                                          name: str) -> None:
+        # never read as removed in silence: a by-eye read settles it
+        root = self._root(tmp_path, {file: text})
+        prov = {"entries": [{"export_name": name, "export_type": "method", "source_file": file}]}
+        assert mod.baseline_gaps(prov, root, set(), {file}) == (
+            [], [{"name": name, "file": file, "export_type": "method"}])
+
+    def test_a_prefixed_name_is_never_held_twice(self, tmp_path: Path) -> None:
+        """A map may write a module-level name with its module (`ops.text.Splitter`). When the extraction holds it
+        under its plain name, a gap would put it in the map twice, so it is left to the diff as before; a member
+        behind the prefix, and a name the extraction lacks, are gaps. A prefix that is not on the path is none."""
+        file = "pkg/ops/text.py"
+        root = self._root(tmp_path, {file: "class Splitter:\n    def split(self):\n        pass\n\n\n_LIMIT = 1\n"})
+        entries = [{"export_name": n, "source_file": file} for n in (
+            "ops.text.Splitter", "pkg.Splitter", "ops.text.Splitter.split", "ops.text._LIMIT", "ops.text.gone",
+            "other.Splitter", "other._LIMIT")]
+        gaps, unchecked = mod.baseline_gaps({"entries": entries}, root, {("Splitter", file)}, {file})
+        assert {g["name"]: g["line"] for g in gaps} == {"ops.text.Splitter.split": 2, "ops.text._LIMIT": 6}
+        assert [u["name"] for u in unchecked] == ["other._LIMIT"]
+        # no runner (Quick tier): the plain name is held nowhere, so the entry itself is the gap
+        gaps, _ = mod.baseline_gaps({"entries": entries[:1]}, root, set(), {file})
+        assert gaps == [{"name": "ops.text.Splitter", "file": file, "line": 1, "entry": None}]
 
     def test_no_entries(self, tmp_path: Path) -> None:
         assert mod.baseline_gaps({}, tmp_path, set(), {"x.py"}) == ([], [])

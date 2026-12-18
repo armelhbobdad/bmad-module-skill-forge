@@ -904,8 +904,9 @@ Gap records (update-skill gap-spot-check.md §3b, §4 and §4a):
 Baseline gaps (update-skill detect-changes Category B, step 1):
 
   The recipe runner never reports a module, an alias that renames, a
-  dunder such as `__version__` or another Python or Rust `_` name, so the
-  diff would read each such map entry as a deleted export. baseline-gaps
+  dunder such as `__version__`, another Python or Rust `_` name or a class
+  member (`App.update`), so the diff would read each such map entry as a
+  deleted export. baseline-gaps
   lists, for step 2 to read by eye, each entry of a file --files lists
   (the modified files, Category A's modified-files.json) whose name and file
   no export of --extraction (the runner's JSON, or {"exports": []} when
@@ -919,11 +920,14 @@ Baseline gaps (update-skill detect-changes Category B, step 1):
   has none to check. Writes {"gaps": [{name, file, line, entry: null,
   export_type?}], "unchecked": [{name, file, export_type}]}: a gap's line
   declares the name (line 1 of the module or package so named for a
-  `module` or `package` entry), and `unchecked` holds each entry no rule
-  can check, to read by eye: its file neither Python nor TS/JS, a file
-  the lookup will not read (outside the source root, a test file or a
-  minified bundle, a symlink on its path), or a dotted `module` or
-  `package` name.
+  `module` or `package` entry; for a member, its line in its own class or
+  in one of the file that class extends), and `unchecked` holds each entry
+  no rule can check, to read by eye: its file neither Python nor TS/JS, a
+  file the lookup will not read (outside the source root, a test file or a
+  minified bundle, a symlink on its path), a dotted `module` or `package`
+  name, or a dotted name the file still holds that the rule cannot settle.
+  A module-level name the map writes with a prefix (`ops.text.Splitter`)
+  that --extraction holds under its plain name is in neither list.
 
 Exit codes:
   0  operation succeeded (for gap-records, whatever its `status`)
@@ -4434,8 +4438,9 @@ def _build_parser() -> argparse.ArgumentParser:
     p_gap.add_argument("-o", "--output", metavar="FILE", help="where to write the records (without --plan)")
     p_gap.set_defaults(func=_cmd_gap_records)
 
-    p_base = sub.add_parser("baseline-gaps", help="list the map entries the runner left out that their modified "
-                                                  "file still declares, for Category B's step 2 to read")
+    p_base = sub.add_parser("baseline-gaps", help="list the map entries the runner left out, class members "
+                                                  "included, that their modified file still declares, for "
+                                                  "Category B's step 2 to read")
     p_base.add_argument("--provenance-map", required=True, metavar="FILE", help="the map the update starts from")
     p_base.add_argument("--extraction", required=True, metavar="FILE",
                         help="the recipe runner's output ({\"exports\": []} when it could not run)")

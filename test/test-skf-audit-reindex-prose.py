@@ -646,7 +646,14 @@ def test_a_baseline_gap_is_read_with_the_kind_its_declaration_has() -> None:
             "found by eye; step 3 reports it as removed.\" for each and go on to §4 without reading again") in build
     leaves = _flow(_slice(text, "**3. What the runner leaves.**", SNAPSHOT_WRITE))
     assert ("a gap whose `entry` is null is a provenance map entry the runner leaves out (a Python or Rust "
-            "underscore name such as `__version__`) that its file still declares") in leaves
+            "underscore name such as `__version__`) that its file still declares, a class member such as "
+            "`App.update` included") in leaves
+    # an entry no rule can check has no line: the read settles it, and not finding it is no warning
+    assert "- **`to_read`, `extraction_gaps` or `unchecked` is not empty**" in build
+    assert "An `unchecked` entry that read did not find is gone from its file: go on without a warning" in build
+    assert ("each name in `unchecked`, in its `file`: a provenance map entry no rule could check, so it has no line. "
+            "Record it as a gap whose `entry` is null, at the line that declares it, only when the file still declares "
+            "it (a member, only in its own class)") in leaves
     for rule in (
         "as `type`, its `export_type` when the declaration at that line still has that kind, else the kind it has "
         "now (a `variable` now declared by a `def` is a `function`, which step 3 reports as a changed kind)",
