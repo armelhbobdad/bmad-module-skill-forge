@@ -1942,10 +1942,15 @@ class TestOwnStage:
 
     def test_its_headings_are_the_shared_health_checks(self):
         """Both files': a section the split moved keeps the fingerprint it had in the one file."""
-        shared = _mod()._stage_headings(SHARED_HEALTH_CHECK) + _mod()._stage_headings(SHARED_FINDINGS)
-        assert OWN_HEADING.lstrip("# ") in shared
+        first, second = (_mod()._stage_headings(path) for path in (SHARED_HEALTH_CHECK, SHARED_FINDINGS))
+        assert OWN_HEADING.lstrip("# ") in first
+        # The two headings both files open with are the one file's of 14.1, so a defect that §3 puts under "the file's
+        # H1" keeps its fingerprint in either. No other section shares a slug.
+        assert second[:2] == ["Health Check: Workflow Self-Improvement", "MANDATORY SEQUENCE"]
+        assert [heading for heading in second if heading in first] == second[:2]
+        shared = first + second[2:]
         slugs = [_mod().section_slug(heading) for heading in shared]
-        assert all(slugs) and len(slugs) == len(set(slugs)), "two sections of the step share a slug"
+        assert all(slugs) and len(slugs) == len(set(slugs)) == 16, "two sections of the step share a slug"
         for heading in shared:
             code, _, err = _cli(*_own_args(), stdin=_names(heading, "queue hint"))
             assert code == 0, (heading, err)

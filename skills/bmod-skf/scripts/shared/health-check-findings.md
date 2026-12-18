@@ -6,11 +6,11 @@ seenCacheHelper: '{project-root}/_bmad/skf/scripts/skf-health-check-seen.py'
 liveSubmitSeverities: ['bug']  # what [Y] and an autosubmit headless run submit; [A] submits every severity
 ---
 
-# Health Check: Draft, Review and File Findings
+# Health Check: Workflow Self-Improvement
 
 > `health-check.md` holds §0 to §2. Read this file to its end before you write, queue or post anything: **Name nothing of the user's** (§3) governs every title, body and comment.
 
-## MANDATORY SEQUENCE, CONTINUED
+## MANDATORY SEQUENCE
 
 ### 3. Draft Each Finding (Only If Issues Exist)
 
@@ -128,7 +128,7 @@ uv run {seenCacheHelper} version
 
 **If interactive:** show every finding: for each one, its title (§3), the path of its draft and the draft's full text. Say that when the seen-cache finds the defect was fixed before, the draft gains a `## Regression` section above `## Finding`, and a confirmed regression the `REGRESSION: ` title (§5a sub-step 1). Say too that a finding about the health check itself is queued, never posted, whatever the user chooses but **\[N]**. When no finding can be submitted, because each one is about the health check itself or §3 sent it to the local queue, ask instead "**Queue these findings locally?**" with **\[Q]**, **\[N]** and **\[E]** only.
 
-Then ask, saying "public issues" for "issues" when §3's `settings` call printed `is_default` true, and for any other repository adding "(public if that repository is public)" after its name:
+Then ask, saying "public issues" for "issues" when §0's `settings` call printed `is_default` true, and for any other repository adding "(public if that repository is public)" after its name:
 
 "**Submit these findings as issues on {healthCheckRepo}, filed with your GitHub account?**
 
@@ -174,7 +174,7 @@ It prints `{"verdict", "record", "matched_on", "opening_line"}`. If the call fai
 - `regression`: file it under `{regression_title}` in place of `{title}` (§5a-ii, §5c), and add a `## Regression` section to the draft right above `## Finding`, holding the `opening_line` exactly as printed.
 - `possible-regression`: add the same section, and keep `{title}`: the fix it links may be another defect's.
 
-If adding the `## Regression` section fails, log its error and queue the finding (§5c) with the failed-submission reason.
+Every verdict but `handled` goes on to sub-step 2. If adding the `## Regression` section fails, log its error and queue the finding (§5c) with the failed-submission reason.
 
 **2. Check GitHub CLI availability** with `gh auth status {healthCheckHostFlag}`. If it runs and fails (no `gh`, or not logged in), fall through to step 5c with the gh-unavailable reason.
 

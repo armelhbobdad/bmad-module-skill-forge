@@ -44,7 +44,7 @@ When its `repo_state` is `off` (`health_check_repo` is the empty string), the he
 
 Workflow complete."
 
-Otherwise §3 reads the rest of what it printed. Without a helper, or when the call fails or prints no JSON, `{healthCheckRepo}` is `armelhbobdad/bmad-module-skill-forge` and §3 treats the helper as missing.
+Otherwise §3 reads the rest of what it printed. Without a helper, or when the call fails or prints no JSON, `{healthCheckRepo}` is `armelhbobdad/bmad-module-skill-forge` and §3 treats the helper as missing. A call the session refuses is not run again in any other form: go on with that default, and §3's rule for a refused call holds.
 
 **Display:**
 
@@ -56,7 +56,7 @@ Otherwise §3 reads the rest of what it printed. Without a helper, or when the c
 
 ### 1. Reflect on the Run
 
-Silently review this session, from the end of the last health check in it that was not off (its start when none did; for a check run on request, the start of the workflow it is run for), for each point where an SKF instruction you were following, this step's own included, was wrong or contradictory (`bug`), worked but left you guessing or going back and forth with the user (`friction`), or was silent on a case you hit (`gap`). If there is none, close the clean run (§2); otherwise go on to §3, in `{findingsFile}`.
+Silently review this session, from the end of the last health check in it that was not off (its start when none did; for a check run on request, the start of the workflow it is run for), for each point where an SKF instruction you were following, this step's own included, was wrong or contradictory (`bug`), worked but left you guessing or going back and forth with the user (`friction`), or was silent on a case you hit (`gap`). A helper that ran in §0 and broke (a traceback, or no JSON) is such a `bug` too, in the health check itself. If there is none, close the clean run (§2); otherwise go on to §3, in `{findingsFile}`.
 
 **With a finding**, load `{findingsFile}`, read it to its end, then execute it from its §3 on. Draft, queue and post nothing, and run no `gh` call, before you have read all of it: its writing rules keep the user's paths, names and secrets out of a public issue. If it cannot be read, write and post nothing: display one line for each finding, `Health check note: {what bit}, in {step file} "{section heading}".`, then "Workflow complete.", then, when `{result_envelope_line}` is bound, that line verbatim, as the last line, and STOP.
 

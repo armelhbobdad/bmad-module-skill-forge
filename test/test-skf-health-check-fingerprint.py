@@ -322,8 +322,8 @@ def test_the_step_maps_each_verdict_to_its_action():
         "- `regression`: file it under `{regression_title}` in place of `{title}` (§5a-ii, §5c), and add a "
         "`## Regression` section to the draft right above `## Finding`, holding the `opening_line` exactly as printed.",
         "- `possible-regression`: add the same section, and keep `{title}`: the fix it links may be another defect's.",
-        "If adding the `## Regression` section fails, log its error and queue the finding (§5c) with the "
-        "failed-submission reason.",
+        "Every verdict but `handled` goes on to sub-step 2. If adding the `## Regression` section fails, log its error "
+        "and queue the finding (§5c) with the failed-submission reason.",
     ):
         assert needle in step, needle
     # What the helper decides is no longer retold.

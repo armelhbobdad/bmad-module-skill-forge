@@ -449,6 +449,13 @@ def test_a_clean_or_switched_off_run_makes_only_the_settings_call():
     # A run with findings skips the clean-run close that sits between them.
     reflect = _flow(_section(text, "### 1. Reflect on the Run"))
     assert "If there is none, close the clean run (§2); otherwise go on to §3, in `{findingsFile}`." in reflect
+    # A run whose only trouble is that call has a finding, and reads the rules on it in the second file.
+    assert ("A helper that ran in §0 and broke (a traceback, or no JSON) is such a `bug` too, in the health check "
+            "itself. If there is none,") in reflect
+    # Nor does a clean run, which never loads §3's rule, try a refused call another way.
+    assert ("and §3 treats the helper as missing. A call the session refuses is not run again in any other form: go on "
+            "with that default, and §3's rule for a refused call holds.") in _flow(
+        _section(text, "### 0. Announce Arrival"))
     draft = text[text.index("### 3. Draft Each Finding"):]
     assert "settings" not in re.findall(r'^uv run "?\{seenCacheHelper\}"? ([\w-]+)', draft, re.MULTILINE)
     assert draft.index("**The helper.** `{seenCacheHelper}` is the helper §0 resolved.") < draft.index(
@@ -607,7 +614,7 @@ def test_the_gate_shows_each_draft_and_names_the_repository_before_it_halts():
     assert ("**If interactive:** show every finding: for each one, its title (§3), the path of its draft and the "
             "draft's full text.") in shown
     # The helper says whether the repository is the default, in any letter case (test-skf-health-check-seen.py).
-    assert ('Then ask, saying "public issues" for "issues" when §3\'s `settings` call printed `is_default` true, and '
+    assert ('Then ask, saying "public issues" for "issues" when §0\'s `settings` call printed `is_default` true, and '
             'for any other repository adding "(public if that repository is public)" after its name:') in shown
     assert '"**Submit these findings as issues on {healthCheckRepo}, filed with your GitHub account?**' in shown
     options = re.findall(r"^- \*\*\[(\w)\]\*\* (.+)$", gate[:halt], re.MULTILINE)
