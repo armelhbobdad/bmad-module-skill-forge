@@ -1,8 +1,8 @@
 # Roadmap
 
-Where Skill Forge is going after 14.0, and why. Last updated on 2026-12-16.
+Where Skill Forge is going after 14.0, and why. Last updated on 2026-12-19.
 
-Everything here is a plan, not a promise. Targets can move, and the order of the work can change once 14.1's new measurements are in. A "target" is the date we aim for. "No sooner than" is the earliest date something can happen, not the date it will.
+Everything here is a plan, not a promise. Targets can move, and the order of the work can change once the new baseline's measurements are in. A "target" is the date we aim for. "No sooner than" is the earliest date something can happen, not the date it will.
 
 **Where 14.0 leaves Skill Forge.** 14.0 brought validation and security inside Skill Forge: SKF Skill Check scores every skill, and built-in security checks that need no account or token replaced the external scanner. Most of the work since 13.0 made the existing workflows more robust. Our own test runs on real libraries and tools point to three problems that matter most now:
 
@@ -31,11 +31,11 @@ A project that pins a release tag still moves to a new tag for each 14.x release
 
 ## 14.1: trust and cost
 
-Target: mid-January 2027. Nothing in 14.1 is breaking.
+Released on 18 December 2026 as 14.1.0, ahead of its mid-January target. Nothing in 14.1 is breaking. This section is the plan for 14.1, and the [changelog](CHANGELOG.md) lists what changed for users. The cost and time numbers of the new baseline have not shipped yet (see [the dates below](#dates-and-events-we-will-revisit)).
 
 14.1 makes verdicts measure the right thing, says exactly what each verdict covers, and starts to bring the cost of a run down.
 
-- **A new baseline, with published cost and time numbers.** We will run the current 14.0 release on real libraries and tools again, with the model and the effort level pinned, and record the minutes, cost, peak context and verdict of each workflow. The numbers will be published with 14.1. They replace the time estimates in the docs, such as forge-auto's "3 to 5 minutes", which predate 14.0. Before each later 14.x minor, a smaller run on three skills (a library, a command-line tool and a docs-only skill) checks that nothing got worse.
+- **A new baseline, with published cost and time numbers.** We will run Skill Forge on real libraries and tools again, with the model and the effort level pinned, and record the minutes, cost, peak context and verdict of each workflow. The numbers are still to be published. They replace the time estimates in the docs, such as forge-auto's "3 to 5 minutes", which predate 14.0. Before each later 14.x minor, a smaller run on three skills (a library, a command-line tool and a docs-only skill) checks that nothing got worse.
 - **Command-surface scoring for CLI skills (opt-in).** A skill for a command-line tool documents commands, not a library's exports, so Test Skill can fail a correct CLI skill today. In 14.1 a command counts as documented when the skill cites the function that defines it. The command score is opt-in and shows beside the current score. Skill Forge reads commands from the source only: it never runs the tool's `--help`.
 - **Extraction fidelity.** The extractor will keep Python's positional-only (`/`) and keyword-only (`*`) markers and the `async` flag, stop reading a one-line function body as a return type, and read TypeScript `declare module` blocks. Quick Skill will warn when it finds no exports. Audit Skill will know the new markers, so it does not report them as upstream drift.
 - **Saying exactly what a verdict checked.** A PASS will say what it covers. The security result will list the files it counted but did not read. Export Skill will scan the exact package it writes again, as advice. Create Skill will warn when the ccc index uses a remote embedder, as Setup already does. Warnings that some workflows drop today will reach their result envelopes. Campaign gets an opt-in `--fail-on-skill-failure` flag, so CI can tell a campaign where a skill failed from one where every skill passed.
@@ -52,14 +52,14 @@ Stretch goal: a description helper that seeds a skill's description from a local
 
 No target date yet: 14.2 follows 14.1. Nothing in 14.2 is breaking either: every new check runs as advice or in shadow.
 
-14.2 moves Skill Forge from "every claim is cited" to "cited claims are checked". It also gathers the shadow data 15.0 needs.
+14.2 starts to move Skill Forge from "every claim is cited" to "cited claims are checked". It also gathers the shadow data 15.0 needs.
 
 **Must ship:**
 
-- **Claim Check, with advisory judges and a claims ledger.** Read-only judges read each sampled claim next to the source excerpt it cites, at the pinned commit. Riskier kinds of claims are sampled more. The cost is capped at a quarter of Test Skill's tokens. Each run writes a claims ledger: every claim it checked, its citation and the judge's reading. Claim Check stays advisory through 14.x; whether it may ever gate a verdict is a [15.0 question](#150-candidates).
-- **A repair loop that converges.** Update Skill will take its fixes from the claims ledger and stop when a round changes nothing, instead of repeating rounds that fix only gaps.
+- **Claim Check, with advisory judges and a claims ledger.** Read-only judges read each sampled claim next to the source excerpt it cites, at the pinned commit. Riskier kinds of claims are sampled more. The cost is capped at a quarter of Test Skill's tokens. The judges must first pass a trial on skills whose facts we have already labeled. If they pass, they ship in 14.2 as an opt-in: a run that asks for them writes a claims ledger, which lists every claim it checked, its citation and the judge's reading. If they do not, 14.2 ships without them. Claim Check stays advisory through 14.x; whether it may ever gate a verdict is a [15.0 question](#150-candidates).
+- **A repair loop that converges (opt-in).** A switch on a Ferris pipeline will have Update Skill repair what Test Skill found, then test again. It stops when nothing is left that it can repair, when a round changes nothing, or after a few rounds, and says what a person has to settle. It ships in two steps. The first repairs the gaps that fail a skill whatever its score, such as a wrong signature. It documents no missing export, so a skill that fails on its score alone still needs you. The second step also corrects the claims that Claim Check's judges found wrong, and follows only once those judges have passed their trial.
 - **A script-based signature comparator, in shadow.** Today judges compare signatures by following written rules, and each fix adds more rules. A script will compare them with the per-language parsers Skill Forge already has, and decide optional parameters, order, `*args` and call forms in code. In 14.2 it runs beside the judges and the report says how often they agree. The judges still decide the score.
-- **A faster Test Skill.** A scripted first pass counts the inventory of small skills, so judges see only the items that need judgment, and judges are packed by budget. The health check that ends each headless workflow gets measured, and trimmed if it costs too much.
+- **A faster Test Skill.** Test Skill will start reading a skill sooner. Two more changes follow only if trials show that they find the same names: writing its list of documented names once, and, as an opt-in, reading a large skill in parallel. We dropped two earlier ideas after measuring. A script that lists what a skill documents gave a different list from today's reader on all six skills we tried, and a lower export coverage on every skill we scored. And our saved runs show no time to gain from giving each judge more to check. The health check that ends each headless workflow gets measured, and trimmed if it costs too much.
 - **A model-free drift sentinel.** Skill Forge will tell you when a library has moved on: "pinned to X, upstream is Y with N new names". It lists the added, removed and changed names, cited at both versions, as JSON or SARIF. The line shows in Export Skill, Test Skill and the forge status. No model is involved.
 
 **Should ship:**
@@ -87,6 +87,8 @@ No target date yet: 14.2 follows 14.1. Nothing in 14.2 is breaking either: every
 9. **The context snippet's IMPORTANT line loses its em dash.** Reason: the rule against em dashes covers what users read, and rewriting every managed section once fits a major release.
 10. **A headless Ferris pipeline runs one workflow per session,** as `--split-sessions` does from 14.1, with `--one-session` to keep a whole chain in one session. Reason: Create Skill alone can fill a context window, and a CI job that runs a chain in one `claude -p` call has to change how it calls Ferris.
 11. **Test Skill's result files hold `report_path` relative to the project root.** From 14.1 they keep its absolute value and write the relative one beside it, as `report_relative_path`; 15.0 writes the relative value into `report_path` itself in those files, and the envelope line keeps the absolute path. They are the one result files that hold `report_path`: the others name their report in `outputs[].path`, written relative from 14.1. Reason: a committed record should not name a folder of the machine that wrote it, and a reader that takes `report_path` from a saved file as an absolute path needs a release to change.
+12. **The scripts that read YAML need PyYAML 6.0.4 or newer.** PyYAML is the library they use for it, and uv installs it for them. Reason: a crafted YAML file can keep an older version busy for a very long time. It waits for 15.0 because a machine that has only an older version, and cannot download a newer one, would stop at the start of most workflows.
+13. **CommonJS exports read by default in the full extraction.** Reason: Quick Skill already reads them, but above the Quick tier Create, Update, Audit and Test Skill read a JavaScript package's public names from its ES module exports only. In a package that has both styles, they miss the names that only the CommonJS entry point exports, and do not say so. 14.2 will have Test Skill read them in one more case: where it would otherwise stop because it found no export. Reading them everywhere changes the names a skill is scored on, so a skill that passes could fail. The score change will be measured first.
 
 The frontmatter `license` and `metadata` keys become a default only if users want them on; until then they stay an option from 14.2.
 
@@ -157,7 +159,7 @@ Skill Forge checks skills against the [Agent Skills spec](https://github.com/age
 
 | When | Event | What we will decide |
 | --- | --- | --- |
-| About mid-January 2027 | 14.1 target | Publish the full re-baseline's cost and time numbers with 14.1, then run the three-skill check before each later 14.x minor |
+| About mid-January 2027 | The new baseline | Publish its cost and time numbers, and run the three-skill check before each later 14.x minor |
 | 2027-01-27 | [NVIDIA SkillSpector](https://github.com/NVIDIA/SkillSpector) reaches six months of GitHub releases | Whether Skill Forge offers it as an opt-in scanner. Sooner if its open macOS and Windows issues close and its JSON report gains a top-level schema version |
 | 2027-02-05 | [NVIDIA SkillEvaluator](https://github.com/NVIDIA/SkillEvaluator) checkpoint | Check again the agent-harness facts the discovery pre-flight would rely on |
 | About March 2027, or later | Earliest 15.0 | Set the 15.0 date when 14.2 ships |
