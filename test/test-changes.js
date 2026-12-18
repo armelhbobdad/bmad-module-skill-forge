@@ -2025,6 +2025,7 @@ test('pr: the release branch (release/bot/*) of this repository passes with a no
   });
   assert.strictEqual(bot.status, 0, bot.out);
   assert.match(bot.out, /release\/bot\/v1\.0\.1-42 is the release branch of release\.yaml/);
+  assert.match(bot.out, /moves the docs' install commands to the new tag when it is a stable one/);
   assert.match(fs.readFileSync(summaryFile, 'utf8'), /### Change fragments for this pull request\n\n\*\*Passes\.\*\* /);
   const fork = runPr(root, { GITHUB_HEAD_REF: head, PR_HEAD_REPO: 'someone/tool', GITHUB_REPOSITORY: 'example/tool' });
   assert.strictEqual(fork.status, 1, fork.out);
