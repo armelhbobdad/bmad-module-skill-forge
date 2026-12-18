@@ -368,7 +368,9 @@ made yet holds none):
   js, ts       the files its package.json exports map, else its
                types/module/main/browser fields, name (a build output not
                committed mapped back to its source: dist/index.js ->
-               src/index.ts), else index.* or src/index.* (_js_entries)
+               src/index.ts), else index.* or src/index.*, else the
+               CommonJS module a main with no extension names
+               (_js_entries)
   python       the top __init__.py of each package among its .py files
                (_py_entries), less those under a top folder named test*,
                docs, examples or benchmarks, the one whose folder is the
@@ -513,7 +515,9 @@ package.json `exports` map (committed .d.ts/.d.mts targets outside src/
 included, a build output mapped back to its source when the target is not
 committed, a pattern subpath's `*` matched against the tree, one entry per
 file, less the subpaths a `null` target takes out), else its
-types/module/main fields, else index.* or src/index.*; a Python package's
+types/module/main fields, else index.* or src/index.*, else the CommonJS
+module a `main` with no extension names, as Node finds it (`lib/parse` is
+lib/parse.js or lib/parse/index.js); a Python package's
 top __init__.py (its __all__ when it has one and every part of it is a
 string literal, else the public names it defines or imports from the
 package, and those its star imports give; for `__all__ = _target.__all__
@@ -595,6 +599,42 @@ the statement's first declarator (`export const a = 1, { b } = o`), or
 one the reader cannot read (one that does not close, or a default
 holding a template literal over several lines), binds nothing here and
 no warning names it: read it by eye.
+
+CommonJS. An entry point with no ES module statement is read as a CommonJS
+module, by the rules quick mode reads one by (Quick mode above: one reader
+serves both, no recipe): each `exports.<name> =` and `module.exports.<name>
+=`, the keys of a `module.exports = { ... }` object, the one name of
+`module.exports = <name>` or of a named function or class, and a `.d.ts`
+file's `export = <name>`, at the top level of the file or of a `declare
+module` block that names the package. ast-grep then locates each name, so
+its `exports[]` record is T1 like a recipe's, with `ast_recipe`
+`skf-commonjs`, which is no recipe of `recipes[]`: at its declaration's
+line, kind and signature when the file declares it, else at the assignment,
+key or method that names it. A name the module gives another declaration
+(`exports.parse = read`, `{ parse: read }`) stays at the line that names it,
+as an item of an `export { read as parse }` list does, with the
+declaration's kind and signature, its `declaration_line` and its
+`declaration_signature_line`. The records are those of every CommonJS
+module the entry points reach, in scope; a file none reaches (a config
+file, a script) gives none. A top-level `module.exports = require('./x')`
+passes on x's names (`via` `star`), and a name whose value is
+`require('./x')`, `require('./x').y` or a name a column-0 `const`, `let`,
+`var` or `import x = require('./x')` takes from one is traced to the
+declaration x gives it (`re-export`). A `.d.ts` entry point's names come
+before its .js file's, so each name is public once, at its typed
+declaration, and a module's one value its `.d.ts` types as the default
+export is that `default`. A CommonJS entry point is left out when it is the
+build of an ES module: one of the same subpath that does not import it, or
+the one of its name or its source's in the tree. A statement at column 0
+that ast-grep finds inside a function or a block (a bundle wraps each
+module it inlines and indents none) gives no name, as an indented one gives
+none, with the same warning unless a `.d.ts` names the exports. `warnings`
+says what quick mode warns (a spread, an anonymous value with no `.d.ts` that names it, an
+expression, an assignment inside a block, a `require` of a module not
+followed, which is in `unresolved` too, named `*`), and, unless a `.d.ts`
+names the exports, a form neither mode reads: `Object.defineProperty(exports,
+...)`, a compiled `__exportStar(...)`, `Object.assign(exports, ...)`,
+`exports[...] =`, or a module that mentions `exports` and gives no name.
 
 Counts. `exports_public_api` counts the public names (the package's whole
 public API, `outside_scope` names included), each distinct name and file
@@ -681,8 +721,9 @@ Output JSON (stdout, or -o):
                  "ast_node_type", "export_type", "language",
                  "from": "<module>" | null, "from_file": "<file>" | null,
                  "confidence": "T1", "extraction_method": "ast-grep",
-                 # only on a local export list item whose binding is
-                 # declared in the file:
+                 # only on a local export list item, or a CommonJS name
+                 # given another declaration, whose binding is declared
+                 # in the file:
                  "declaration_line": N, "declaration_signature_line": "<line>"}, ...],
     "aggregates": {"exports": N, "by_type": {"function": N, ...},
                    "t1": N, "t1_low": 0},
@@ -747,7 +788,8 @@ Without ast-grep the JSON still has the files in scope, the entry points'
 `file_issues` lists the files to read by eye: a file ast-grep skips (not
 UTF-8), and a file where the parser met code it could not read (an ERROR
 node), where a recipe can miss an export. `t1_low` is 0: every export here
-comes from a recipe, and an export the caller then reads by eye (an
+comes from a recipe or, in a CommonJS module, an ast-grep match of a name
+the module exports, and an export the caller then reads by eye (an
 extraction gap, a Known Limitation #11 form) is T1-low.
 
 Time limit. The ast-grep runs stop once --timeout seconds (540 by default,
@@ -1130,21 +1172,22 @@ def _note(warnings: list[str] | None, message: str) -> None:
         warnings.append(message)
 
 
-def _unlisted(source_file: str, line: int, statement: str) -> str:
-    """The warning for a statement that exports names quick mode cannot list."""
-    return (f"{source_file} line {line}: {statement} passes on names from a module quick mode does not read: "
-            "pass that module as an entry too, or read it by eye")
+def _unlisted(source_file: str, line: int, statement: str, reader: str = "quick mode") -> str:
+    """The warning for a statement that exports names `reader` (quick mode,
+    or full mode, which takes no module as an entry) cannot list."""
+    return (f"{source_file} line {line}: {statement} passes on names from a module {reader} does not read: "
+            + ("pass that module as an entry too, or read it by eye" if reader == "quick mode" else "read it by eye"))
 
 
 def _note_unlisted(warnings: list[str] | None, unlisted: list[dict] | None, source_file: str, line: int,
                    statement: str, specifier: str | None = None, module: tuple | None = None,
-                   shown: str | None = None) -> None:
+                   shown: str | None = None, reader: str = "quick mode") -> None:
     """Note a statement whose names come from a module quick mode does not
     read: its warning (_unlisted, naming `shown`, else the statement in
     backticks) and, when `unlisted` collects them, its record. `module` says
     how extract() finds the module's file: ("js", specifier) or ("python",
     level, module); None when it cannot (a package import, a Rust glob)."""
-    message = _unlisted(source_file, line, shown or f"`{statement}`")
+    message = _unlisted(source_file, line, shown or f"`{statement}`", reader)
     _note(warnings, message)
     if unlisted is not None:
         unlisted.append({"file": source_file, "line": line, "statement": statement, "specifier": specifier,
@@ -1240,11 +1283,12 @@ def _js_value_type(code: str, pos: int, declared: dict[str, str]) -> str:
 
 
 def _js_object_members(content: str, code: str, start: int,
-                       declared: dict[str, str]) -> tuple[list[tuple[int, str, str]], list[str]]:
-    """((offset, key, type) of each member of the object literal whose `{`
-    is at `start` in `code`, the spread expressions it holds). A method is
-    a function, `key: value` takes the value's type, a shorthand key the
-    type of its local declaration; a computed key names nothing."""
+                       declared: dict[str, str]) -> tuple[list[tuple[int, str, str, int]], list[str]]:
+    """((offset, key, type, the offset its value starts at) of each member
+    of the object literal whose `{` is at `start` in `code`, the spread
+    expressions it holds). A method is a function, `key: value` takes the
+    value's type, a shorthand key the type of its local declaration (both
+    of these start at their key); a computed key names nothing."""
     spans: list[tuple[int, int]] = []
     depth, begin = 0, start + 1
     for i in range(start, len(code)):
@@ -1259,7 +1303,7 @@ def _js_object_members(content: str, code: str, start: int,
         elif ch == "," and depth == 1:
             spans.append((begin, i))
             begin = i + 1
-    members: list[tuple[int, str, str]] = []
+    members: list[tuple[int, str, str, int]] = []
     spreads: list[str] = []
     for b, e in spans:
         pos = b + len(code[b:e]) - len(code[b:e].lstrip())
@@ -1281,23 +1325,27 @@ def _js_object_members(content: str, code: str, start: int,
             if not ident:
                 continue
             key, after = ident.group(0), ident.end()
-        rest = code[after:e].lstrip()
+        rest, value = code[after:e].lstrip(), pos
         if rest.startswith("("):
             kind = "function"
         elif rest.startswith(":"):
-            kind = _js_value_type(code, code.index(":", after, e) + 1, declared)
+            value = code.index(":", after, e) + 1
+            kind = _js_value_type(code, value, declared)
         else:
             kind = declared.get(key, "variable")
         if key:
-            members.append((pos, key, kind))
+            members.append((pos, key, kind, value))
     return members, spreads
 
 
 def _js_module_exports(content: str, code: str, match: re.Match, source_file: str, declared: dict[str, str],
-                       found: list[tuple[int, str, str]], warnings: list[str] | None,
-                       target: str = "module.exports", unlisted: list[dict] | None = None) -> None:
+                       found: list[tuple[int, str, str, int]], warnings: list[str] | None,
+                       target: str = "module.exports", unlisted: list[dict] | None = None,
+                       reader: str = "quick mode", anonymous: bool = True) -> None:
     """Add the names one `module.exports = <value>` (or TypeScript's
-    `export = <value>`, the `target`) exports."""
+    `export = <value>`, the `target`) exports, each with the offset its
+    value starts at. Without `anonymous`, a value with no name is not
+    warned (a declaration file names it)."""
     pos, line = match.end(), _line_of(code, match.start())
     assign = target if target.endswith("=") else f"{target} ="
     if code.startswith("{", pos):
@@ -1305,26 +1353,28 @@ def _js_module_exports(content: str, code: str, match: re.Match, source_file: st
         found.extend(members)
         for spread in spreads:
             _note_unlisted(warnings, unlisted, source_file, line, spread,
-                           shown=f"the `{target}` object's `{spread}`")
+                           shown=f"the `{target}` object's `{spread}`", reader=reader)
         return
     require = _JS_REQUIRE_RE.match(code, pos)
     if require:
         spec = _js_string(content, code, require.end(1) - 1)
-        _note_unlisted(warnings, unlisted, source_file, line, f"{assign} require('{spec}')", spec, ("js", spec))
+        _note_unlisted(warnings, unlisted, source_file, line, f"{assign} require('{spec}')", spec, ("js", spec),
+                       reader=reader)
         return
     named = _JS_NAMED_VALUE_RE.match(code, pos)
     if named:
-        found.append((pos, named.group(1) or named.group(2), "function" if named.group(1) else "class"))
+        found.append((pos, named.group(1) or named.group(2), "function" if named.group(1) else "class", pos))
         return
     if _JS_ANONYMOUS_VALUE_RE.match(code, pos):
-        _note(warnings, f"{source_file} line {line}: `{target}` is an anonymous function or class: "
-                        "the package's one export has no name here")
+        if anonymous:
+            _note(warnings, f"{source_file} line {line}: `{target}` is an anonymous function or class: "
+                            "the package's one export has no name here")
         return
     name = _JS_NAME_VALUE_RE.match(code, pos)
     if name and name.group(1) not in _JS_NOT_NAMES:
-        found.append((pos, name.group(1), declared.get(name.group(1), "variable")))
+        found.append((pos, name.group(1), declared.get(name.group(1), "variable"), pos))
         return
-    _note(warnings, f"{source_file} line {line}: `{target}` is set to an expression quick mode does not "
+    _note(warnings, f"{source_file} line {line}: `{target}` is set to an expression {reader} does not "
                     "read: read the names it exports by eye")
 
 
@@ -1356,6 +1406,20 @@ def _js_more_declarators(code: str, pos: int) -> list[tuple[int, str]]:
             last = ch
         i += 1
     return names
+
+
+def _js_declarations(code: str) -> Iterator[tuple[re.Match, int, str, str]]:
+    """(its statement's _JS_DECL_RE match, offset, name, type) of each name
+    a column-0 declaration of `code` declares, every declarator of a
+    `const`, `let` or `var` statement included, in file order."""
+    for m in _JS_DECL_RE.finditer(code):
+        name, kind = m.group(3), _js_type(m.group(2))
+        if name in _JS_NOT_NAMES:
+            continue
+        yield m, m.start(3), name, kind
+        if kind in ("const", "let", "var"):
+            for offset, more in _js_more_declarators(code, m.end(3)):
+                yield m, offset, more, kind
 
 
 # A column-0 ambient module declaration, `declare module 'name'`: its
@@ -1431,22 +1495,15 @@ def _js_found(content: str, code: str, source_file: str, warnings: list[str] | N
     declared: dict[str, str] = {}
     found: list[tuple[int, str, str]] = []
     read_defaults: set[int] = set()  # the `export default` statements a name was read from
-    for m in _JS_DECL_RE.finditer(code):
-        name, kind = m.group(3), _js_type(m.group(2))
-        if name in _JS_NOT_NAMES:
-            continue
+    for m, offset, name, kind in _js_declarations(code):
         declared.setdefault(name, kind)
-        if m.group(1):
-            if "default" in m.group(1).split():
-                read_defaults.add(m.start())
-                if not defaults:
-                    continue
-            found.append((m.start(), name, kind))
-        if kind in ("const", "let", "var"):
-            for offset, more in _js_more_declarators(code, m.end(3)):
-                declared.setdefault(more, kind)
-                if m.group(1):
-                    found.append((offset, more, kind))
+        if not m.group(1):
+            continue
+        if "default" in m.group(1).split():
+            read_defaults.add(m.start())
+            if not defaults:
+                continue
+        found.append((m.start() if offset == m.start(3) else offset, name, kind))
     for m in _JS_DESTRUCTURE_RE.finditer(code):
         _note(warnings, f"{source_file} line {_line_of(code, m.start())}: `export {m.group(1)}` destructures, "
                         "and quick mode does not read the names it binds: read them by eye")
@@ -1477,13 +1534,29 @@ def _js_found(content: str, code: str, source_file: str, warnings: list[str] | N
         else:
             _note(warnings, f"{source_file} line {line}: `export default` is set to an expression quick mode "
                             "does not read: read the names it exports by eye")
+    found.extend(item[:3] for item in _cjs_found(content, code, source_file, declared, warnings, unlisted))
+    return found
+
+
+def _cjs_found(content: str, code: str, source_file: str, declared: dict[str, str], warnings: list[str] | None,
+               unlisted: list[dict] | None, reader: str = "quick mode",
+               anonymous: bool = True) -> list[tuple[int, str, str, int]]:
+    """(offset, name, type, the offset its value starts at) of each name the
+    CommonJS statements of `code` (`content` blanked) export, TypeScript's
+    `export = <value>` included: the one set of rules for them, quick mode's
+    (see "Quick mode" above), which full mode reads a CommonJS module by
+    too, as `reader`. `declared` gives the type of each column-0
+    declaration."""
+    found: list[tuple[int, str, str, int]] = []
     for m in _TS_EXPORT_ASSIGN_RE.finditer(code):
-        _js_module_exports(content, code, m, source_file, declared, found, warnings, "export =", unlisted)
+        _js_module_exports(content, code, m, source_file, declared, found, warnings, "export =", unlisted, reader,
+                           anonymous)
     for m in _CJS_NAMED_RE.finditer(code):
         if m.group(1) not in _JS_NOT_NAMES:
-            found.append((m.start(), m.group(1), _js_value_type(code, m.end(), declared)))
+            found.append((m.start(), m.group(1), _js_value_type(code, m.end(), declared), m.end()))
     for m in _CJS_MODULE_RE.finditer(code):
-        _js_module_exports(content, code, m, source_file, declared, found, warnings, unlisted=unlisted)
+        _js_module_exports(content, code, m, source_file, declared, found, warnings, unlisted=unlisted, reader=reader,
+                           anonymous=anonymous)
     nested_lines: set[int] = set()
     for m in _CJS_ANY_RE.finditer(code):
         line_start = code.rfind("\n", 0, m.start()) + 1
@@ -1491,7 +1564,7 @@ def _js_found(content: str, code: str, source_file: str, warnings: list[str] | N
             # A statement that opens its line, its first target read above;
             # a later `exports.<name>` of its chain is one more export.
             if m.start() > line_start and m.group(1) and m.group(1) not in _JS_NOT_NAMES:
-                found.append((m.start(), m.group(1), _js_value_type(code, m.end(), declared)))
+                found.append((m.start(), m.group(1), _js_value_type(code, m.end(), declared), m.end()))
             continue
         line = _line_of(code, m.start())
         if line in nested_lines:
@@ -1501,7 +1574,8 @@ def _js_found(content: str, code: str, source_file: str, warnings: list[str] | N
         require = _JS_REQUIRE_RE.match(code, _JS_SPACE_RE.match(code, m.end()).end())
         if require:
             spec = _js_string(content, code, require.end(1) - 1)
-            _note_unlisted(warnings, unlisted, source_file, line, f"{target} = require('{spec}')", spec, ("js", spec))
+            _note_unlisted(warnings, unlisted, source_file, line, f"{target} = require('{spec}')", spec, ("js", spec),
+                           reader=reader)
         else:
             _note(warnings, f"{source_file} line {line}: `{target}` is assigned inside a block or a condition: "
                             "read the names it exports by eye")
@@ -3668,6 +3742,19 @@ def _js_entries(root: Path, files: list[str], tree: list[str], tree_set: set[str
     return entries, maps, unresolved
 
 
+def _commonjs_main(root: Path, pkg: str, manifest: dict, tree: set[str]) -> str | None:
+    """The CommonJS module a package.json `main` with no extension names, as
+    Node finds it: `lib/parse` is lib/parse.js, then lib/parse/index.js.
+    None for an ES module, which Node cannot load that way."""
+    main = manifest.get("main")
+    if not isinstance(main, str) or main.endswith(JS_TARGET_SUFFIXES):
+        return None
+    base = posixpath.normpath(posixpath.join(pkg, _norm(main)))
+    found = next((c for c in (f"{base}.js", posixpath.join(base, "index.js")) if c in tree), None)
+    text = _read_text(root, found) if found else None
+    return found if text is not None and not _JS_ES_EXPORT_RE.search(_blank(text, "js")) else None
+
+
 def _js_package_entries(root: Path, pkg: str, tree_set: set[str],
                         warnings: list[str]) -> tuple[list[dict], list[dict], list[dict]]:
     """(entry points, exports-map facts, unresolved subpaths) of the one
@@ -3725,9 +3812,11 @@ def _js_package_entries(root: Path, pkg: str, tree_set: set[str],
             folder = f"{pkg}/" if pkg else ""
             conventional = next((f"{folder}{d}index{e}" for d in ("", "src/") for e in JS_SOURCE_EXTENSIONS
                                  if f"{folder}{d}index{e}" in tree_set), None)
-            if conventional:
-                entries.append({"language": _file_language(conventional), "file": conventional,
-                                "package": label, "subpath": ".", "resolution": "conventional"})
+            main = _commonjs_main(root, pkg, manifest, tree_set) if not conventional and not maps else None
+            if conventional or main:
+                entries.append({"language": _file_language(conventional or main), "file": conventional or main,
+                                "package": label, "subpath": ".",
+                                "resolution": "conventional" if conventional else "file"})
                 unresolved = [u for u in unresolved if u["subpath"] != "."]
     return entries, maps, unresolved
 
@@ -4075,6 +4164,499 @@ def _js_surface(root: Path, entries: list[dict], tree_set: set[str], forms: dict
                 for inner, _ in facts(module)["stars"]:
                     if target(inner, module) is None:
                         surface.unresolve(entry, "*", inner, module)
+
+
+# --------------------------------------------------------------------------
+# Entry points: CommonJS
+# --------------------------------------------------------------------------
+
+# The `ast_recipe` of an export a CommonJS module gives; the rules that locate
+# it are skf-commonjs-<form>-<kind>.
+CJS_RULE = "skf-commonjs"
+CJS_WHOLE = "module.exports"  # what a `require('./x')` takes: the module's whole value, not one name of it
+_JS_DECLARATION_FILE_RE = re.compile(r"\.d\.[cm]?ts$")
+# A statement only an ES module holds: an `export` at column 0, or after the
+# statement before it on a minified line; `export = <value>` and `export as
+# namespace X` are none.
+_JS_ES_EXPORT_RE = re.compile(r"(?:^|[;}])export\b(?!\s+as\s+namespace\b)(?=\s*[\w$*{])", re.M)
+_JS_SPECIFIER_RE = re.compile(r"(?<![\w$.])(?:from|import|import\s*\(|require\s*\()\s*(['\"])")
+_JS_ASSIGNED_RE = re.compile(r"\s*=(?![=>])\s*")
+# `require('./x')` or one member of it, `require('./x').name`, as a whole value
+_CJS_REQUIRED_RE = re.compile(r"\s*\)(?:\s*\.\s*([A-Za-z_$][\w$]*))?(?=\s*[;,})\]]|\s*$)", re.M)
+_CJS_DESTRUCTURE_RE = re.compile(r"^(?:const|let|var)\s*\{([^{}]*)\}\s*=\s*", re.M)
+_TS_IMPORT_REQUIRE_RE = re.compile(r"^import\s+([A-Za-z_$][\w$]*)\s*=\s*", re.M)
+# The exports a CommonJS module makes in a form _cjs_found does not read: a
+# property defined on the exports object, or the module's `exports` itself,
+# the star of a compiled `export *`, an assign, and a bracketed name.
+_CJS_UNREAD_RE = re.compile(
+    r"\b(Object\.defineProperty)\(\s*(?:(?:module\s*\.\s*)?exports|(module))\s*,\s*(?=['\"])"
+    r"|\b(__exportStar)\(\s*(?=require\b)|\b(Object\.assign)\(\s*(?:module\s*\.\s*)?exports\b"
+    r"|^(?:module\s*\.\s*)?(exports)\s*\[[^\]\n]*\]\s*=(?![=>])", re.M)
+_CJS_WORD_RE = re.compile(r"(?<![\w$])exports(?![\w$])")
+_CJS_PLACEHOLDER_RE = re.compile(r"void\s+0\b|undefined\b")  # tsc's `exports.a = void 0`, set again below it
+# The forms a top-level declaration takes, the one that says most first, as
+# BINDING_TYPES orders them; a namespace is no export type, so it gives a
+# line and no record, as an `export namespace` does.
+CJS_BINDING_TYPES = {**BINDING_TYPES, "namespace": None}
+
+
+def _cjs_required(content: str, code: str, pos: int) -> tuple[str, str] | None:
+    """(what it takes, the specifier) of the value at `pos` when it is a
+    `require('<specifier>')` (CJS_WHOLE) or one member of it, else None: a
+    call of what it gives, say."""
+    m = _JS_REQUIRE_RE.match(code, pos)
+    close = code.find(code[m.end(1) - 1], m.end(1)) if m else -1
+    end = _CJS_REQUIRED_RE.match(code, close + 1) if close >= 0 else None
+    return (end.group(1) or CJS_WHOLE, content[m.end(1):close]) if end else None
+
+
+def _cjs_requires(content: str, code: str) -> dict[str, tuple[str, str]]:
+    """{name: what its column-0 declaration requires, as _cjs_required gives
+    it}: `const x = require('./x')`, `const x = require('./x').y`, `const {
+    y: x } = require('./x')` and TypeScript's `import x = require('./x')`."""
+    found: dict[str, tuple[str, str]] = {}
+
+    def put(name: str, required: tuple[str, str] | None) -> None:
+        if required is not None:
+            found.setdefault(name, required)
+
+    for _, offset, name, _ in _js_declarations(code):
+        value = _JS_ASSIGNED_RE.match(code, offset + len(name))
+        put(name, _cjs_required(content, code, value.end()) if value else None)
+    for m in _CJS_DESTRUCTURE_RE.finditer(code):
+        required = _cjs_required(content, code, m.end())
+        if required is None or required[0] != CJS_WHOLE:
+            continue
+        for piece in m.group(1).split(","):
+            key, _, target = piece.partition("=")[0].partition(":")
+            key, target = key.strip(), target.strip() or key.strip()
+            if _JS_NAME_RE.fullmatch(key) and _JS_NAME_RE.fullmatch(target):
+                put(target, (key, required[1]))
+    for m in _TS_IMPORT_REQUIRE_RE.finditer(code):
+        put(m.group(1), _cjs_required(content, code, m.end()))
+    return found
+
+
+def _cjs_facts(content: str, code: str, file: str, anonymous: bool = True) -> dict:
+    """What one CommonJS module exports, by quick mode's rules (_cjs_found):
+    {"names": {name: fact}, "every": {name: its facts, one for each
+    assignment, that one first}, "whole": the name of the one value it is
+    (`module.exports = <name>`, a named function or class), or None,
+    "passes": the records of its column-0 `module.exports = require(...)`
+    statements, whose names a trace can follow, "hidden": the specifiers of
+    the other modules it passes names on from, "warnings": the rest of what
+    quick mode warns}. A fact is {"line", "type", "local", "source"}: the
+    line and quick-mode type of the assignment, the name of the value it
+    assigns when it is one, and what that value requires, if anything. Of a
+    name's assignments, one that names a declaration or a module beats a
+    function or class written in place, which beats any other value, which
+    beats tsc's `void 0`; then the first one wins."""
+    declared: dict[str, str] = {}
+    for _, _, name, kind in _js_declarations(code):
+        declared.setdefault(name, kind)
+    warnings: list[str] = []
+    unlisted: list[dict] = []
+    found = _cjs_found(content, code, file, declared, warnings, unlisted, "full mode", anonymous)
+    requires = _cjs_requires(content, code)
+    values = [m for rx in (_TS_EXPORT_ASSIGN_RE, _CJS_MODULE_RE) for m in rx.finditer(code)]
+    whole = None
+    ranked: dict[str, list[tuple[tuple[int, int], dict]]] = {}
+    for offset, name, kind, value in sorted(found, key=lambda item: item[0]):
+        if any(offset == m.end() for m in values):
+            whole = name
+        start = _CJS_CHAIN_RE.match(code, _JS_SPACE_RE.match(code, value).end()).end()
+        if value != offset:  # not a shorthand key, a method or the module's whole value, which start at their name
+            kind = _js_value_type(code, start, declared)
+        local = _JS_NAME_VALUE_RE.match(code, start)
+        local = local.group(1) if local and local.group(1) not in _JS_NOT_NAMES else None
+        source = _cjs_required(content, code, start) or (requires.get(local) if local else None)
+        if source is not None or local in declared:
+            rank = 0
+        elif kind in ("function", "class"):
+            rank = 1
+        else:
+            rank = 3 if _CJS_PLACEHOLDER_RE.match(code, start) else 2
+        ranked.setdefault(name, []).append(
+            ((rank, offset), {"line": _line_of(code, offset), "type": kind, "local": local, "source": source}))
+    passes, hidden = [], []
+    direct = {_line_of(code, m.start()) for m in values
+              if (_cjs_required(content, code, m.end()) or ("",))[0] == CJS_WHOLE}
+    for item in unlisted:
+        if item["line"] in direct:
+            passes.append(item)
+        elif item["specifier"]:
+            hidden.append(item["specifier"])
+    followed = {item["_warning"] for item in passes}
+    every = {name: [fact for _, fact in sorted(facts, key=lambda item: item[0])] for name, facts in ranked.items()}
+    return {"names": {name: facts[0] for name, facts in every.items()}, "every": every, "whole": whole,
+            "passes": passes, "hidden": hidden, "warnings": [w for w in warnings if w not in followed]}
+
+
+def _cjs_unread(content: str, code: str, file: str, empty: bool) -> str | None:
+    """The warning for a CommonJS module that exports names in a form
+    _cjs_found neither reads nor warns (_CJS_UNREAD_RE), at the first one;
+    for an `empty` module, one it found nothing in, any mention of
+    `exports` is such a form. None when there is none; tsc's `__esModule`
+    mark is no name."""
+    for m in _CJS_UNREAD_RE.finditer(code):
+        if m.group(1):
+            name = _js_string(content, code, m.end())
+            if name == "__esModule" or (m.group(2) and name != "exports"):
+                continue
+        form = "exports[...] =" if m.group(5) else f"{m.group(1) or m.group(3) or m.group(4)}(...)"
+        return (f"{file} line {_line_of(code, m.start())}: `{form}` exports names in a form full mode does not read: "
+                "read the names it exports by eye")
+    if empty and _CJS_WORD_RE.search(code):
+        return f"{file}: no export in a form full mode reads: read the names it exports by eye"
+    return None
+
+
+def _cjs_target(spec: str, from_file: str, tree: set[str]) -> str | None:
+    """The file a `require('<spec>')` in `from_file` loads: for a JavaScript
+    module the path itself, then with `.js`, then its index.js, as Node
+    resolves it (a declaration file beside it is not what runs), else as
+    resolve_js_module finds it. None for a package, or a file that is no
+    JavaScript or TypeScript (a .json)."""
+    found = None
+    if spec.startswith(".") and _file_language(from_file) == "javascript":
+        base = posixpath.normpath(posixpath.join(posixpath.dirname(from_file), spec))
+        base = "" if base == "." else base
+        found = next((c for c in (base, base + ".js", posixpath.join(base, "index.js")) if c in tree), None)
+    found = found or resolve_js_module(spec, from_file, tree)
+    return found if found is not None and _file_language(found) in RECIPE_LANGUAGES else None
+
+
+def _cjs_rules(language: str) -> list[dict]:
+    """The ast-grep rules that give a name a CommonJS module exports its
+    line, node kind and signature, one per kind (ast-grep never reports the
+    kind of a match), their ids skf-commonjs-<form>-<kind>: each top-level
+    declaration, by its CJS_BINDING_TYPES form, and (form `assigned`) each
+    statement or object member that names an export where it assigns it, or
+    (form `nested`) does so inside a function or a block, where `$NAME` is
+    the quoted specifier for a `module.exports = require('./x')`. They say
+    where a name is; _cjs_found says which names are exports."""
+    ts = language != "javascript"
+    block = {"kind": "statement_block"}
+    if ts:  # the body of a `declare module '<name>' { ... }` is a top level too
+        block["not"] = {"inside": {"kind": "module", "has": {"field": "name", "kind": "string"}}}
+    within = {"inside": {"any": [block, {"kind": "class_body"}], "stopBy": "end"}}
+    top = {"not": within}
+    named = {"has": {"field": "name", "pattern": "$NAME"}}
+    forms = {
+        "function": ["function_declaration", "generator_function_declaration"] + (["function_signature"] if ts else []),
+        "class": ["class_declaration"] + (["abstract_class_declaration"] if ts else []),
+        "enum": ["enum_declaration"] if ts else [],
+        "interface": ["interface_declaration"] if ts else [],
+        "type": ["type_alias_declaration"] if ts else [],
+        "namespace": ["internal_module", "module"] if ts else [],
+    }
+    rules = [(form, kind, {"kind": kind, **named, **top}) for form, kinds in forms.items() for kind in kinds]
+    declarator = {"kind": "variable_declarator",
+                  "has": {"field": "name", "kind": "identifier", "pattern": "$NAME"}, **top}
+    value = {"has": {"field": "value", "any": [{"kind": "arrow_function"}, {"kind": "function_expression"},
+                                               {"kind": "generator_function"}]}}
+    rules += [("arrow", "variable_declarator", dict(declarator, all=[value])),
+              ("const", "variable_declarator", declarator)]
+    exported = {"field": "left", "any": [{"kind": "identifier", "regex": "^exports$"},
+                                         {"kind": "member_expression", "regex": r"^module\s*\.\s*exports$"}]}
+    assigned = {"any": [{"kind": "assignment_expression", "has": exported}]
+                + ([{"kind": "export_statement"}] if ts else [])}
+    member = {"inside": {"kind": "object", "inside": assigned}}
+    key = {"any": [{"kind": "property_identifier", "pattern": "$NAME"},
+                   {"kind": "string", "has": {"kind": "string_fragment", "pattern": "$NAME"}}]}
+    located = [
+        ("assignment_expression", {"kind": "assignment_expression", "any": [
+            {"has": {"field": "left", "kind": "member_expression", "all": [
+                {"has": {"field": "object", "regex": r"^(module\s*\.\s*)?exports$"}},
+                {"has": {"field": "property", "pattern": "$NAME"}}]}},
+            {"all": [{"has": exported}, {"has": {"field": "right", "kind": "identifier", "pattern": "$NAME"}}]}]}),
+        *((kind, {"kind": kind, **named, "inside": assigned}) for kind in ("function_expression", "generator_function",
+                                                                           "class")),
+        ("pair", {"kind": "pair", "has": {"field": "key", **key}, **member}),
+        ("method_definition", {"kind": "method_definition", "has": {"field": "name", **key}, **member}),
+        ("shorthand_property_identifier", {"kind": "shorthand_property_identifier", "pattern": "$NAME", **member}),
+        *([("export_statement", {"kind": "export_statement", "has": {"kind": "identifier", "pattern": "$NAME"}})]
+          if ts else []),
+    ]
+    required = {"kind": "assignment_expression", "all": [{"has": exported}, {"has": {
+        "field": "right", "kind": "call_expression",
+        "has": {"field": "arguments", "has": {"kind": "string", "pattern": "$NAME"}}}}]}
+    rules += [("assigned", kind, {"all": [rule, top]}) for kind, rule in located]
+    rules += [("nested", kind, {"all": [rule, within]})
+              for kind, rule in [*located, ("assignment_expression", required)]]
+    return [{"id": f"{CJS_RULE}-{form}-{kind}", "language": language, "rule": dict(rule, kind=kind)}
+            for form, kind, rule in rules]
+
+
+def _cjs_signature(signature: str, name: str, language: str) -> str:
+    """`signature` as the declaration of the function `name` that
+    signature_parts and signature_async read: `exports.name = function (a) {`
+    and the members `name: function (a) {` and `async name(a) {` read as
+    `function name(a) {` does, and an arrow so assigned as a `const`."""
+    at = re.search(r"(?<![\w$])" + re.escape(name) + r"(?![\w$])", signature)
+    if at is None or language != "javascript":
+        return signature
+    assigned = re.match(r"\s*(?::|=(?![=>]))\s*", signature[at.end():])
+    if assigned is None:
+        method = re.match(r"\s*async\s*\*?\s*$", signature[:at.start()])
+        return f"async function {signature[at.start():]}" if method else signature
+    value = signature[at.end() + assigned.end():]
+    function = re.match(r"(async\s+)?function\s*\*?\s*(?:[A-Za-z_$][\w$]*\s*)?(?=\()", value)
+    if function:
+        return f"{function.group(1) or ''}function {name}{value[function.end():]}"
+    return f"const {name} = {value}"
+
+
+def _cjs_surface(root: Path, entries: list[dict], tree: set[str], surface: _Surface, in_scope: set[str],
+                 scan: Callable[[list[str]], list[dict]], warnings: list[str]) -> list[dict]:
+    """Add the names the CommonJS entry points among `entries` export to
+    `surface`, after every name _js_surface gave (so no row an ES module or
+    a typed declaration gives moves), a declaration file's before a .js
+    file's, and return the export records of the CommonJS modules read, for
+    the files of `in_scope`.
+
+    A module is read by quick mode's rules (_cjs_facts), a declaration file
+    that declares the package in a `declare module '<name>' { ... }` block
+    of its own name at the block's top level. Its column-0
+    `module.exports = require('./x')` is followed as an `export *` is (with
+    every name of x), and a name whose value is `require('./x')`, or a name
+    a column-0 statement requires, to the declaration x gives it; a module
+    whose one value has no name, or that is no CommonJS module here, ends
+    the trace at the statement that requires it. `scan` (ast-grep's matches
+    of _cjs_rules) then gives each name its line, kind and signature: the
+    declaration's, when the module declares it, and leaves out a name that
+    is assigned inside a function or a block, as quick mode does one that
+    does not open its line: a bundle indents none of the modules it wraps,
+    whose exports are not its own. What the reader warns, full
+    mode warns, and a module it passes names on from that was not followed
+    is `unresolved` too. A module that exports names in a form the reader
+    neither reads nor warns is warned (_cjs_unread), unless a declaration
+    file of the entry point's subpath gives its names.
+
+    Read are the entry points with no ES module statement, less a build: a
+    file beside an ES module entry point of the same subpath that does not
+    import it, or one whose source (_source_stems) the tree holds as an ES
+    module. No other file is read, unless an export leads to it, so a config
+    file or a script gives no name."""
+    texts: dict[str, tuple[str, str]] = {}
+    modules: dict[str, dict] = {}
+    unnamed: set[str] = set()  # the files whose whole value a declaration file names
+    from_parser = {entry for entry, _ in surface._added}
+
+    def text(file: str) -> tuple[str, str]:
+        if file not in texts:
+            content = _read_text(root, file) or ""
+            texts[file] = content, _blank(content, "js")
+        return texts[file]
+
+    def es(file: str) -> bool:
+        return (file in from_parser or file.endswith((".mjs", ".mts"))
+                or _JS_ES_EXPORT_RE.search(text(file)[1]) is not None)
+
+    def imports(file: str) -> set[str | None]:
+        content, code = text(file)
+        specs = [_js_string(content, code, m.end(1) - 1) for m in _JS_SPECIFIER_RE.finditer(code)]
+        return {found for spec in specs for found in (_cjs_target(spec, file, tree),
+                                                      resolve_js_module(spec, file, tree))}
+
+    def built(file: str, package: str) -> bool:
+        """Whether `file` is a build output whose source, or whose ES module twin, is in the tree."""
+        folder = "" if package == "." else package + "/"
+        sources = {f"{folder}{stem}{ext}" for stem in _source_stems(file.removeprefix(folder))
+                   for ext in JS_SOURCE_EXTENSIONS}
+        return any(source in tree and source != file and not _JS_DECLARATION_FILE_RE.search(source) and es(source)
+                   and file not in imports(source) for source in sorted(sources))
+
+    subpaths: dict[tuple[str, str | None], list[str]] = {}
+    owner: dict[str, str] = {}
+    for entry in entries:
+        if _file_language(entry["file"]) in RECIPE_LANGUAGES and _read_text(root, entry["file"]) is not None:
+            subpaths.setdefault((entry["package"], entry["subpath"]), []).append(entry["file"])
+            owner.setdefault(entry["file"], entry["package"])
+    left_out: set[str] = set()
+    for files in subpaths.values():
+        commonjs = {file for file in files if not es(file)}
+        modern = [file for file in files if file not in commonjs and not _JS_DECLARATION_FILE_RE.search(file)]
+        if modern and not any(commonjs & imports(file) for file in modern):
+            left_out |= commonjs
+    read = [file for file in owner if not es(file) and file not in left_out
+            and (_JS_DECLARATION_FILE_RE.search(file) or not built(file, owner[file]))]
+    read.sort(key=lambda file: (_JS_DECLARATION_FILE_RE.search(file) is None, file))
+
+    def facts(file: str) -> dict:
+        if file not in modules:
+            content, code = text(file)
+            modules[file] = _cjs_facts(content, code, file, file not in unnamed)
+            if not modules[file]["names"] and file in owner and _JS_DECLARATION_FILE_RE.search(file):
+                manifest = _read_text(root, posixpath.normpath(posixpath.join(owner[file], "package.json")))
+                package = parse_package_json(manifest or "{}").get("name")
+                for block, block_code in _ambient_module_blocks(content, code, package, file, None):
+                    if not modules[file]["names"] and not _JS_ES_EXPORT_RE.search(block_code):
+                        modules[file] = _cjs_facts(block, block_code, file)
+        return modules[file]
+
+    def follow(spec: str, file: str) -> str | None:
+        """The CommonJS module a require in `file` loads, None for one no trace reads."""
+        found = _cjs_target(spec, file, tree)
+        return None if found is None or _read_text(root, found) is None or es(found) else found
+
+    def exported(file: str, above: tuple[str, ...] = ()) -> dict[str, tuple[str, str | None]]:
+        """{name: (the module that assigns it, the specifier `file` passes it on from)} of what `file` exports."""
+        out: dict[str, tuple[str, str | None]] = {name: (file, None) for name in facts(file)["names"]}
+        for item in facts(file)["passes"]:
+            found = follow(item["specifier"], file)
+            if found is not None and found not in (*above, file):
+                for name, (module, _) in exported(found, (*above, file)).items():
+                    out.setdefault(name, (module, item["specifier"]))
+        return out
+
+    def value_of(file: str, seen: tuple[str, ...] = ()) -> tuple[str, str] | None:
+        """(module, name) of the one value module `file` is, None when it has no one name."""
+        if facts(file)["whole"] is not None:
+            return file, facts(file)["whole"]
+        for item in facts(file)["passes"]:
+            found = follow(item["specifier"], file)
+            if found is not None and found not in (*seen, file):
+                return value_of(found, (*seen, file))
+        return None
+
+    def origin(file: str, name: str) -> list[tuple[str, str]]:
+        """The (module, name there) steps from the export `name` of `file` to what gives it, that one last."""
+        steps = [(file, name)]
+        while True:
+            source = facts(file)["names"][name]["source"]
+            found = follow(source[1], file) if source is not None else None
+            if found is None:
+                return steps
+            if source[0] == CJS_WHOLE:
+                step = value_of(found)
+            else:
+                module = exported(found).get(source[0])
+                step = (module[0], source[0]) if module is not None else None
+            if step is None or step in steps:
+                return steps
+            steps.append(step)
+            file, name = step
+
+    typed: dict[str, list[str]] = {}  # a .js entry point -> the declaration files of its subpaths
+    for files in subpaths.values():
+        for file in files:
+            typed.setdefault(file, []).extend(f for f in files if _JS_DECLARATION_FILE_RE.search(f))
+    defaults = {entry for entry, name in surface._added if name == "default"}
+    unnamed.update(file for file in read if not _JS_DECLARATION_FILE_RE.search(file)
+                   and any(f in defaults or (f in read and facts(f)["whole"]) for f in typed[file]))
+
+    def passed(entry: str) -> list[str]:
+        """The modules whose names `entry` exports: itself, then each one it passes on."""
+        out = [entry]
+        for file in out:
+            out += [found for found in (follow(item["specifier"], file) for item in facts(file)["passes"])
+                    if found is not None and found not in out]
+        return out
+
+    modules_of = {entry: passed(entry) for entry in read}
+    reached = dict.fromkeys(step for files in modules_of.values() for file in files for name in facts(file)["names"]
+                            for step, _ in origin(file, name))
+    reached.update(dict.fromkeys(file for files in modules_of.values() for file in files if facts(file)["passes"]))
+    bindings: dict[tuple[str, str], tuple[tuple[int, int], dict]] = {}
+    assigned: dict[tuple[str, int, str], dict] = {}
+    nested: set[tuple[str, int, str]] = set()
+    rank = list(CJS_BINDING_TYPES)
+    for m in scan(sorted(reached)) if reached else ():
+        if not m["name"]:
+            continue
+        form, kind = m["rule"].removeprefix(f"{CJS_RULE}-").split("-", 1)
+        match = dict(m, form=form, kind=kind)
+        if form == "nested":
+            nested.add((m["file"], m["line"], "" if m["name"][0] in "'\"" else m["name"]))
+        elif form == "assigned":
+            assigned.setdefault((m["file"], m["line"], m["name"]), match)
+        else:
+            order = (rank.index(form), m["line"])
+            if (m["file"], m["name"]) not in bindings or order < bindings[(m["file"], m["name"])][0]:
+                bindings[(m["file"], m["name"])] = (order, match)
+
+    inner: dict[str, int] = {}  # a module that assigns an export inside a function or a block -> the first such line
+    for file in reached:
+        fact = facts(file)
+        for name, every in fact["every"].items():
+            kept = [f for f in every if (file, f["line"], name) not in nested]
+            if len(kept) < len(every):
+                inner[file] = min([f["line"] for f in every if f not in kept] + [inner.get(file, every[0]["line"])])
+            if kept:
+                fact["names"][name] = kept[0]
+            else:
+                del fact["names"][name]
+                fact["whole"] = None if fact["whole"] == name else fact["whole"]
+        for item in [p for p in fact["passes"] if (file, p["line"], "") in nested]:
+            fact["passes"].remove(item)
+            inner[file] = min(item["line"], inner.get(file, item["line"]))
+
+    public: list[tuple[str, str, str, str | None, list[tuple[str, str]]]] = []
+    for entry in read:
+        named = any(f in from_parser or (f in read and facts(f)["names"]) for f in typed[entry])
+        for file in passed(entry):
+            fact = facts(file)
+            warned = list(fact["warnings"])
+            if file in inner and not named:
+                warned.append(f"{file} line {inner[file]}: `exports` is assigned inside a block or a condition: "
+                              "read the names it exports by eye")
+            unread = None if named else _cjs_unread(*text(file), file, not (fact["names"] or fact["passes"] or warned))
+            warnings += [w for w in [*warned, *([unread] if unread else [])] if w not in warnings]
+            for spec in fact["hidden"]:
+                surface.unresolve(entry, "*", spec, file)
+            for item in fact["passes"]:
+                if follow(item["specifier"], file) is None:
+                    if item["_warning"] not in warnings:
+                        warnings.append(item["_warning"])
+                    surface.unresolve(entry, "*", item["specifier"], file)
+        for name, (module, source) in exported(entry).items():
+            steps = origin(module, name)
+            public.append((entry, name, "star" if module != entry else "re-export" if len(steps) > 1 else "declaration",
+                           source or (facts(module)["names"][name]["source"][1] if len(steps) > 1 else None), steps))
+
+    lines: dict[tuple[str, str], int] = {}
+    records: list[dict] = []
+    for file in reached:
+        for name, fact in facts(file)["names"].items():
+            binding = bindings.get((file, fact["local"] or name), (None, None))[1] if fact["local"] else None
+            here = assigned.get((file, fact["line"], name))
+            match = binding if binding is not None and (fact["local"] == name or here is None) else here
+            lines[(file, name)] = match["line"] if match is not None else fact["line"]
+            if match is None or file not in in_scope or (binding is not None and binding["form"] == "namespace"):
+                continue
+            source = fact["source"] if len(origin(file, name)) > 1 else None
+            if source is not None:
+                export_type = "re-export"
+            elif binding is not None:
+                export_type = CJS_BINDING_TYPES[binding["form"]]
+            else:
+                export_type = fact["type"] if fact["type"] in ("function", "class") else "const"
+            record = _export_record(dict(match, rule=CJS_RULE, name=name, source=source[1] if source else None),
+                                    {"metadata": {"export_type": export_type}, "rule": {"kind": match["kind"]}})
+            declaration = binding or match
+            if export_type == "function":
+                signature = _cjs_signature(declaration["signature"], declaration["name"], declaration["language"])
+                record["params"], record["return_type"] = signature_parts(signature, declaration["language"],
+                                                                          declaration["name"])
+                record.pop("async", None)
+                if signature_async(signature, declaration["language"], declaration["name"]):
+                    record["async"] = True
+            if declaration is not match and source is None:
+                record.update(signature=declaration["signature"], declaration_line=declaration["line"],
+                              declaration_signature_line=declaration["signature_line"])
+            records.append(record)
+
+    for entry, name, via, source, steps in public:
+        module, there = steps[-1]
+        local = there if module != entry else facts(module)["names"][there]["local"]
+        surface.reachable.update(n for file, step in steps for n in (step, facts(file)["names"][step]["local"]) if n)
+        if name == facts(entry)["whole"] and "default" not in exported(entry) \
+                and any(f in defaults for f in typed[entry]):
+            # `module.exports = <value>` is the default export its declaration file types: one name, not two
+            name, local = "default", local or there
+        surface.add(name, entry, via, module, lines[(module, there)], source, local)
+    return records
 
 
 # --------------------------------------------------------------------------
@@ -5344,6 +5926,16 @@ def run_full(args: argparse.Namespace) -> tuple[dict, int]:
 
         if js_entries:
             _js_surface(root, js_entries, tree_set, forms, barrel_ids, scan_barrels, surfaces["javascript"])
+
+            def scan_commonjs(files: list[str]) -> list[dict]:
+                langs = sorted({_file_language(f) for f in files})
+                return _scan(exe, root, folder, [r for lang in langs for r in _cjs_rules(lang)], files, errors, clock)
+
+            commonjs = _cjs_surface(root, js_entries, tree_set, surfaces["javascript"], set(readable), scan_commonjs,
+                                    warnings)
+            if commonjs:
+                exports = sorted(exports + commonjs,
+                                 key=lambda e: (e["source_file"], e["source_line"], e["export_name"]))
         _py_surface(root, py_entries, tree_set, surfaces["python"], warnings)
         _rust_surface(root, rust_entries, tree_set, surfaces["rust"])
 

@@ -3999,6 +3999,31 @@ def test_a_real_extraction_feeds_the_surface(tmp_path):
 
 
 @pytest.mark.skipif(AST_GREP_PIN.binary() is None, reason=AST_GREP_PIN.skip_reason())
+@pytest.mark.parametrize("source, names, warned", [
+    ("function eq(a, b) {}\nmodule.exports = { eq, MAX: 3 };\n", ["MAX", "eq"], False),
+    ("module.exports = (a) => a;\n", [], True),
+], ids=["named", "anonymous"])
+def test_a_commonjs_package_has_a_surface(tmp_path, source, names, warned):
+    """14.1.0's extraction of a CommonJS package held no export and no warning, so coverage-check.md's denominator
+    was 0 and the run halted on an indeterminate surface with nothing to say why."""
+    root = tmp_path / "src"
+    _write(root / "package.json", '{"name": "demo", "version": "1.0.0", "main": "index.js"}\n')
+    _write(root / "index.js", source)
+    extraction = tmp_path / "run" / "extract-full.json"
+    extraction.parent.mkdir()
+    proc = subprocess.run([sys.executable, str(EXTRACTOR), "--mode", "full", "--source-root", str(root),
+                           "--tier", "Forge", "--head-cap", "0", "--output", str(extraction)],
+                          capture_output=True, text=True)
+    assert proc.returncode == 0, proc.stderr
+    out = _surface(tmp_path, "--extraction", str(extraction))
+    assert (out["sets"]["all"], out["candidates"]["rootBarrel"]) == (names, len(names))
+    assert out["extraction"]["fallback"]["needed"] is False
+    assert bool([w for w in out["warnings"] if "index.js line 1: `module.exports` is an anonymous" in w]) is warned
+    if names:
+        assert {e["name"]: (e["kind"], e["line"]) for e in out["exports"]} == {"eq": ("function", 1), "MAX": ("const", 2)}
+
+
+@pytest.mark.skipif(AST_GREP_PIN.binary() is None, reason=AST_GREP_PIN.skip_reason())
 def test_a_real_local_list_item_feeds_its_declaration_line(tmp_path):
     """#836 end to end: the barrel re-exports NativeButton from a file that declares it at line 1 and lists it in
     `export { ... }` at line 4. The runner keeps the item at the list and records the declaration, and
