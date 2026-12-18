@@ -33,6 +33,7 @@ of both.
 
 from __future__ import annotations
 
+import ast
 import importlib.util
 import inspect
 import json
@@ -3279,6 +3280,30 @@ class TestGapRecords:
         assert summary["counts"] == {"verified": 2, "moved": 1, "missing": 1, "re-extracted": 0, "rescoped": 0,
                                      "unknown": 2, "reclassified": 0}
 
+    @pytest.mark.parametrize("severity", ["Critical", "Low"])
+    @pytest.mark.parametrize("path, text", [
+        ("pkg/app.py", "from .base import Base\n\n\nclass App(Base):\n    pass\n\n\nclass Pool:\n    def close(self): ...\n"),
+        ("src/app.ts", "import { Base } from './base';\n\n\nexport class App extends Base {\n}\n\n\n"
+                       "export class Pool {\n  close() {}\n}\n"),
+    ], ids=["py", "ts"])
+    def test_a_member_the_map_holds_stays_with_its_own_class(self, tmp_path: Path, path: str, text: str,
+                                                             severity: str) -> None:
+        # the map records an inherited member at the line that names its class, and another class has the only `close`
+        root = tmp_path / "src tree"
+        (root / path).parent.mkdir(parents=True)
+        (root / path).write_text(text, encoding="utf-8")
+
+        def check(**where) -> tuple:
+            entry = _gap_entry("GAP-001", "App.close", "MODIFIED_EXPORT", severity=severity, **where)
+            records, summary = _records([entry], source_root=root, remediation=_remediation((path, [])))
+            assert summary["status"] == "written", summary
+            [record] = records["verification"]
+            return record["verification"], record["new_location"], record["unknown_reason"]
+
+        assert check(match=_found(path, 4, "method")) == ("unknown", None, "no-definition")
+        # a name the map lacks has no entry to move: a blocking gap of it finishes, with the one line its file gives
+        assert check(citation={"file": path, "line": 4}) == ("moved", f"{path}:9", None)
+
     def test_a_file_no_rule_covers_waits_on_its_declaring_line(self, tmp_path: Path) -> None:
         entry = _gap_entry("GAP-001", "add", "MODIFIED_EXPORT", match=_found("lib.rs", 1))
         records, summary = _records([entry], tmp_path, plan=True)
@@ -4917,6 +4942,39 @@ class TestBaselineGaps:
                    if e["change_type"] == "DELETED_EXPORT"]
         assert deleted == ["run_startup_migrations"] and manifest["counts"]["exports_deleted"] == 1
 
+    def test_a_member_the_source_still_declares_is_no_deleted_export(self, tmp_path: Path) -> None:
+        """An update read every class member of the map as a DELETED_EXPORT, so merge removed what the skill wrote for
+        it. The gaps hold `App.update` at its line, step 2 records it there, and only `App.stop`, which the file
+        declares in another class alone, is deleted."""
+        paths = _cognee_run(tmp_path, {"status": "ok", "exports": [
+            {"export_name": n, "export_type": "class", "source_file": "app.py", "source_line": line, "params": None,
+             "return_type": None} for n, line in (("Other", 1), ("App", 6))]})
+        (paths["root"] / "app.py").write_bytes(
+            b"class Other:\n    def stop(self):\n        pass\n\n\nclass App:\n    def update(self):\n        pass\n")
+        entries = [{"export_name": n, "export_type": kind, "source_file": "app.py", "source_line": line}
+                   for n, kind, line in (("Other", "class", 1), ("App", "class", 6), ("App.update", "method", 7),
+                                         ("App.stop", "method", 10))]
+        paths["map"].write_bytes(json.dumps({"entries": entries}).encode("utf-8"))
+        paths["files"].write_bytes(b'["app.py"]')
+        result = _baseline_gaps(paths)
+        assert result.returncode == 0, result.stderr
+        listed = json.loads(paths["out"].read_bytes())
+        assert listed == {"gaps": [{"name": "App.update", "file": "app.py", "line": 7, "entry": None,
+                                    "export_type": "method"}], "unchecked": []}
+        details, out = paths["run"] / "export-details.json", paths["run"] / "category-b-diff.json"
+        details.write_bytes(json.dumps({"exports": [
+            {"export_name": g["name"], "source_file": g["file"], "export_type": g["export_type"],
+             "source_line": g["line"], "params": None, "return_type": None, "confidence": "T1-low",
+             "extraction_method": "source-read"} for g in listed["gaps"]]}).encode("utf-8"))
+        proc = subprocess.run([sys.executable, str(STRUCTURAL_DIFF), str(paths["map"]), str(paths["extraction"]),
+                               "--current-extra", str(details), "--files", str(paths["files"]), "-o", str(out)],
+                              capture_output=True, text=True, check=False)
+        assert proc.returncode == 1, proc.stderr
+        manifest = mod.build_manifest({"category_a": {"modified": ["app.py"]},
+                                       "category_b": mod.category_b_from_diff(json.loads(out.read_bytes()))})
+        assert [e["name"] for f in manifest["per_file"] for e in f["exports_affected"]
+                if e["change_type"] == "DELETED_EXPORT"] == ["App.stop"]
+
     def test_a_held_or_listed_name_and_another_file_are_left_out(self, tmp_path: Path) -> None:
         runner = {**COGNEE_RUNNER, "exports": COGNEE_RUNNER["exports"] + [
             {"export_name": "__version__", "export_type": "variable", "source_file": "./cognee/__init__.py",
@@ -4996,3 +5054,121 @@ class TestBaselineGaps:
         assert _baseline_gaps(paths).returncode == 0
         assert json.loads(paths["out"].read_bytes())["unchecked"] == [
             {"name": "_X", "file": "docs in rust/lib.rs", "export_type": "constant"}]
+
+
+class TestAnInheritedMemberKeepsItsLine:
+    """cocoindex 1.0.0 to 1.4.0: `DropHandle.stats` and `.watch` moved to a base in another file, and `UpdateHandle`
+    still declares a `watch` of its own. The by-eye read records both at the line that names `DropHandle`."""
+
+    OLD = ("class UpdateHandle:\n    def stats(self): ...\n\n    async def watch(self): ...\n\n\n"
+           "class DropHandle:\n    def stats(self): ...\n\n    async def watch(self): ...\n")
+    NEW = ("from .update_stats import _StatsView\n\n\nclass UpdateHandle(_StatsView):\n    def stats(self): ...\n\n"
+           "    async def watch(self): ...\n\n\nclass DropHandle(_StatsView):\n    pass\n")
+    BASE = "class _StatsView:\n    def stats(self): ...\n\n    async def watch(self): ...\n"
+    FILE = "pkg/app.py"
+
+    @staticmethod
+    def _run(script: str, *args: object) -> dict:
+        proc = subprocess.run([sys.executable, str(SCRIPT_PATH.parent / script), *map(str, args)],
+                              capture_output=True, text=True, encoding="utf-8", check=False)
+        assert proc.returncode in (0, 1) and "error:" not in proc.stderr.lower(), (script, args[0], proc.stderr)
+        return json.loads(proc.stdout) if proc.stdout.strip() else {}
+
+    def _lines(self, text: str) -> dict[str, int]:
+        """What the reader records: each member at its own line, else at the line that names its class."""
+        tree = {node.name: node for node in ast.parse(text).body if isinstance(node, ast.ClassDef)}
+        found = {name: node.lineno for name, node in tree.items()}
+        for name, node in tree.items():
+            own = {inner.name: inner.lineno for inner in node.body if hasattr(inner, "name")}
+            found |= {f"{name}.{member}": own.get(member, node.lineno) for member in ("stats", "watch")}
+        return found
+
+    def _update(self, run: Path, src: Path, text: str, provenance: dict) -> tuple[list, dict, dict]:
+        """One update of pkg/app.py to `text`: (the manifest's changes, the fixed map, the verify result)."""
+        def put(name: str, data: object) -> Path:
+            (run / name).write_text(json.dumps(data), encoding="utf-8")
+            return run / name
+
+        run.mkdir()
+        (src / self.FILE).write_text(text, encoding="utf-8")
+        lines, manifest = self._lines(text), "skf-build-change-manifest.py"
+        runner = [{"export_name": n, "export_type": "class", "source_file": self.FILE, "source_line": line, "params": None,
+                   "return_type": None, "extraction_method": "ast-grep", "confidence": "T1", "ast_node_type": "class_definition"}
+                  for n, line in lines.items() if "." not in n]
+        old, extraction = put("map.json", provenance), put("extraction.json", {"status": "ok", "exports": runner})
+        files = put("files.json", [self.FILE])
+        self._run(manifest, "baseline-gaps", "--provenance-map", old, "--extraction", extraction, "--files", files,
+                  "--source-root", src, "-o", run / "gaps.json")
+        gaps = json.loads((run / "gaps.json").read_bytes())
+        details = put("details.json", {"exports": [
+            {"export_name": g["name"], "source_file": g["file"], "export_type": g["export_type"], "params": [],
+             "return_type": None, "source_line": lines[g["name"]], "confidence": "T1-low",
+             "extraction_method": "source-read"} for g in [*gaps["gaps"], *gaps["unchecked"]]]})
+        self._run("skf-structural-diff.py", old, extraction, "--current-extra", details, "--files", files,
+                  "-o", run / "diff.json")
+        empty = put("category-c.json", {"category_c": {}})
+        built = self._run(manifest, "build", "--category-a", put("a.json", {"category_a": {"modified": [self.FILE]}}), "--category-b-diff",
+                          run / "diff.json", "--category-c", empty, "--input", put("in.json", {"update_mode": "normal"}))
+        self._run(manifest, "records", "--extraction", extraction, "--export-details", details, "--files-from", files,
+                  "-o", run / "records.json")
+        out, skill = run / "out.json", run / "skill"
+        self._run(manifest, "apply", "--update-type", "incremental", "--provenance-map", old, "--manifest",
+                  put("manifest.json", built), "--category-c", empty, "--extraction", extraction, "--export-details", details,
+                  "--reextract-records", run / "records.json", "--skill-name", "lib", "--generation-date", "t",
+                  "--confidence-tier", "Deep", "--manual-sections-preserved", "0", "--source-commit", "c", "--source-ref", "v",
+                  "-o", out)
+        skill.mkdir()
+        (skill / "SKILL.md").write_text("---\nname: lib\ndescription: d\n---\n", encoding="utf-8")
+        (skill / "metadata.json").write_text(json.dumps({"name": "lib", "exports": sorted(lines)}), encoding="utf-8")
+        verifier, report = "skf-verify-provenance-completeness.py", run / "verify.json"
+        self._run(verifier, "verify", "--metadata", skill / "metadata.json", "--provenance", out, "--source-root", src,
+                  "--skill-dir", skill, "-o", report)
+        self._run(verifier, "fix", "--verify", report, "--provenance", out, "--skill-dir", skill)
+        changes = [(e["change_type"], e["name"]) for f in built["per_file"] for e in f["exports_affected"]]
+        return changes, json.loads(out.read_bytes()), json.loads(report.read_bytes())
+
+    def _audit(self, run: Path, src: Path, provenance: dict) -> tuple[list, str]:
+        """An audit of the map against `src`: (its changed, removed and moved names, its drift score)."""
+        run.mkdir()
+        paths = {n: run / f"{n}.json" for n in ("map", "extraction", "details", "snapshot", "diff", "findings", "score")}
+        lines = self._lines((src / self.FILE).read_text(encoding="utf-8"))
+        paths["map"].write_text(json.dumps(provenance), encoding="utf-8")
+        paths["extraction"].write_text(json.dumps({"status": "ok", "exports": [
+            {"export_name": n, "export_type": "class", "source_file": self.FILE, "source_line": line, "params": None,
+             "return_type": None, "extraction_method": "ast-grep", "confidence": "T1"}
+            for n, line in lines.items() if "." not in n]}), encoding="utf-8")
+        build = ["build", "--source-root", src, "--tier", "Deep", "--date", "t", "--provenance-map", paths["map"],
+                 "--extraction", paths["extraction"], "-o", paths["snapshot"]]
+        listed = self._run("skf-extraction-snapshot.py", *build)
+        paths["details"].write_text(json.dumps({"files": [], "exports": [
+            {"name": g["name"], "file": g["file"], "line": lines[g["name"]], "type": g["export_type"], "signature": None,
+             "confidence": "T1-low", "extraction_method": "source-read", "ast_node_type": None}
+            for g in [*listed["extraction_gaps"], *listed["unchecked"]]]}), encoding="utf-8")
+        self._run("skf-extraction-snapshot.py", *build, "--details", paths["details"])
+        self._run("skf-structural-diff.py", paths["map"], paths["snapshot"], "-o", paths["diff"])
+        self._run("skf-severity-classify.py", "--from-diff", paths["diff"], "-o", paths["findings"])
+        score = self._run("skf-severity-classify.py", paths["findings"], "-o", paths["score"])
+        diff = json.loads(paths["diff"].read_bytes())
+        return [x["name"] for part in ("changed", "removed", "moved") for x in diff[part]], score["drift_score"]
+
+    def test_an_update_its_audit_and_the_next_update_agree(self, tmp_path: Path) -> None:
+        src = tmp_path / "src"
+        (src / "pkg").mkdir(parents=True)
+        (src / "pkg" / "update_stats.py").write_text(self.BASE, encoding="utf-8")
+        entries = [{"export_name": n, "export_type": "method" if "." in n else "class", "source_file": self.FILE,
+                    "source_line": line, "params": [], "return_type": None, "confidence": "T1-low" if "." in n else "T1",
+                    "extraction_method": "source-read" if "." in n else "ast-grep", "source_library": "lib"}
+                   for n, line in self._lines(self.OLD).items()]
+        provenance = {"provenance_version": "2.0", "skill_name": "lib", "source_commit": "b", "entries": entries}
+        changes, fixed, report = self._update(tmp_path / "u1", src, self.NEW, provenance)
+        assert not [name for kind, name in changes if kind == "DELETED_EXPORT"]
+        lines = self._lines(self.NEW)
+        assert lines["DropHandle.watch"] == lines["DropHandle"] == 10 and lines["UpdateHandle.watch"] == 7
+        # `fix` moved `DropHandle.watch` to 7, the `watch` of `UpdateHandle`
+        assert {e["export_name"]: e["source_line"] for e in fixed["entries"]} == lines
+        assert {s["export_name"]: s["definition_lines"] for s in report["stale"]}["DropHandle.watch"] == []
+        assert self._audit(tmp_path / "a1", src, fixed) == ([], "CLEAN")
+        changes, again, _ = self._update(tmp_path / "u2", src, self.NEW + "\n# a comment\n", fixed)
+        assert changes == []
+        assert {e["export_name"]: e["source_line"] for e in again["entries"]} == lines
+        assert self._audit(tmp_path / "a2", src, again) == ([], "CLEAN")
