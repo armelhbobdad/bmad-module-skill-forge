@@ -1652,8 +1652,8 @@ def check_draft(body_file: Path, project_dir: str, title: str | None = None) -> 
             found.append(f"{where} holds {hit[0]}, {hit[1]}")
     if found:
         raise UsageError(f"--body-file {body_file} names a folder of the user's, which an issue never does: "
-                         f"{'; '.join(found)}. Rewrite each such line or the title, citing SKF's files by their "
-                         f"module path (src/<workflow>/references/<file>.md, src/shared/...)")
+                         f"{'; '.join(found)}. Rewrite each such line or the title, citing SKF's files by the "
+                         f"name an issue gives them (src/<workflow>/references/<file>.md, src/shared/...)")
     return {"clean": True}
 
 

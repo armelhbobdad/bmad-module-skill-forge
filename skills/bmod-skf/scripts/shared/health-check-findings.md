@@ -46,7 +46,7 @@ With a helper, then check every draft, `N/A` included, and its title for the use
 uv run {seenCacheHelper} check-draft --body-file "{draft_path}" --title "{title}" --project-dir "{project-root}"
 ```
 
-When it exits 2 with a message that names lines or the title holding the project's folder or the home folder, rewrite them, citing SKF's files by their module path (`src/skf-test-skill/references/report.md:12`), and run the call once more. A draft refused twice, or one the call could not check (any other exit 2, a failure or no JSON), is queued (§5c) with the unchecked-draft reason and never posted.
+When it exits 2 with a message that names lines or the title holding the project's folder or the home folder, rewrite them, citing SKF's files by the `src/` name an issue gives them (`src/skf-test-skill/references/report.md:12`), and run the call once more. A draft refused twice, or one the call could not check (any other exit 2, a failure or no JSON), is queued (§5c) with the unchecked-draft reason and never posted.
 
 When no finding survives this step, display "**Health Check:** no finding could be drafted, so nothing was reviewed or sent." and then "Workflow complete.", then, when `{result_envelope_line}` is bound, that line verbatim, as the last line, and STOP.
 
@@ -54,7 +54,7 @@ When no finding survives this step, display "**Health Check:** no finding could 
 
 - **One issue per finding.** If you observed two independent problems, submit two issues.
 - **Respect the length budgets.** Finding, Expected, Actual and Impact are one sentence each, Evidence two to five bullets, and the Suggested Fix one to three sentences with one recommendation.
-- **Quote, don't paraphrase.** In Evidence, cite the exact `file:line` and put the quoted text in quotes.
+- **Quote, don't paraphrase.** In Evidence, cite the exact `file:line` and put the quoted text in quotes. `src/` is only how an issue names SKF's files: `src/{workflow}/references/{file}.md`, or `src/shared/...` for a file of the module root. SKF has no `src/` folder: read each file where this run loaded it.
 - **Name nothing of the user's.** The title, every section of the body and a **C** comment describe SKF's instruction, never the user's work: they name no project, library, skill, file or path of the user's and no secret, and Evidence quotes only SKF's own files (its step files, SKILL.md files, shared files and scripts), never the user's project code, the source a skill was built from or a brief's or a skill's content: an issue on the default repository is public.
 - **Write it in English.** The short description, the issue body and a **C** comment are in English whatever language the conversation is in (BMAD's `_bmad/custom/rules.toml` can set one); the gate and every other display stay in the conversation's language, and a title, a draft or a comment is shown exactly as written.
 - **Never narrate the session.** The reader wants the defect, not the story. If a sentence starts with "During my run..." or "I was trying to...", delete it.

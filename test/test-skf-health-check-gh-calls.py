@@ -563,6 +563,18 @@ def test_a_findings_file_that_cannot_be_read_writes_and_posts_nothing():
             "`{result_envelope_line}` is bound, that line verbatim, as the last line, and STOP.") in reflect
 
 
+def test_src_is_only_how_an_issue_names_a_file():
+    """A measured run spent four turns looking for the `src/` folder the step told it to cite. Fingerprints hash that
+    name, so issues keep it, and the step says no such folder is there to read."""
+    text = _step()
+    rules = _flow(_slice(text, WRITING_RULES, "**Issue body format:**"))
+    assert ("`src/` is only how an issue names SKF's files: `src/{workflow}/references/{file}.md`, or `src/shared/...` "
+            "for a file of the module root. SKF has no `src/` folder: read each file where this run loaded it.") in rules
+    assert "src" not in [path.name for path in REPO.iterdir()]
+    draft = _flow(_slice(text, WRITE_DRAFT, WRITING_RULES))
+    assert "citing SKF's files by the `src/` name an issue gives them (`src/skf-test-skill/references/report.md:12`)" in draft
+
+
 def test_a_value_that_is_no_repository_queues_every_finding_and_runs_no_gh_call():
     """A URL or a value with shell characters is never handed to `gh` or to the helper's `--repo`: the helper's
     `settings` checks it against REPO_RE, which test-skf-health-check-seen.py pins with every typed value."""
@@ -790,7 +802,7 @@ def test_a_draft_that_names_the_users_folders_is_never_posted():
             "public issue must never name:") in flow
     # Only a message that names lines is rewritten: a bad argument exits 2 too, and that draft is unchecked.
     assert ("When it exits 2 with a message that names lines or the title holding the project's folder or the home "
-            "folder, rewrite them, citing SKF's files by their module path "
+            "folder, rewrite them, citing SKF's files by the `src/` name an issue gives them "
             "(`src/skf-test-skill/references/report.md:12`), and run the call once more. A draft refused twice, or one "
             "the call could not check (any other exit 2, a failure or no JSON), is queued (§5c) with the "
             "unchecked-draft reason and never posted.") in flow
