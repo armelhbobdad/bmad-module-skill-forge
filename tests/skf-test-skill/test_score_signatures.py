@@ -6047,6 +6047,105 @@ def test_a_name_the_fold_drops_after_the_plan_keeps_its_comparison(tmp_path, ove
         assert out["gapRecords"][0]["severity"] == "Critical"
 
 
+# The two files of 1406r0-fold-1 and 1406r0-fold-3: create_app's body returns a dict at line 9 whatever its
+# annotation says, and `alpha` has two records in src/a.py and a form that cites a body in src/c.py (no alpha there).
+WIRE = ("def connect(url: str) -> int:\n    return 1\n\n\ndef create_app(name: str) -> None:\n    def health(x):\n"
+        "        return x\n    app = {'h': health}\n    return app\n\n\ndef teardown(app: dict) -> int:\n    return 0\n")
+CREATE_APP = {"name": "create_app", "kind": "function", "params": "name: str", "return_type": "dict",
+              "description": "app", "at": "SKILL.md:3"}
+CONTRADICTED_APP = {"name": "create_app", "line": 5, "source_sig": "(name: str) -> None",
+                    "documented_sig": "(name: str) -> dict", "issue": "annotated None",
+                    "difference": "annotation-contradicted", "evidence_line": 9}
+ALPHA_CITES_C = "# Demo\n\n- `alpha(x: int) -> int` [AST:src/c.py:L3]\n"
+WRONG_ALPHA = {"name": "alpha", "line": 10, "source_sig": "(x: str) -> int", "documented_sig": "(x: int) -> int",
+               "issue": "x is a str"}
+
+
+def _at(name: str, file: str, line: int) -> dict:
+    return {"name": name, "kind": "function", "file": file, "line": line, "signatureLine": None}
+
+
+APP_AT = [_at("create_app", "wire.py", 5), _at("teardown", "wire.py", 12)]
+ALPHA_AT = [_at("alpha", "src/a.py", 10), _at("alpha", "src/a.py", 20), _at("outer", "src/c.py", 1)]
+# {id: (the entry, its SKILL.md, the first surface, the rebuilt one, the mismatch, the gap's severity and source)}
+KEPT = {
+    "D-the-map-holds-a-nested-name": (CREATE_APP, None, APP_AT,
+                                      [_at("health", "wire.py", 6), _at("teardown", "wire.py", 12)],
+                                      CONTRADICTED_APP, ("Info", "wire.py:5")),
+    "G-the-map-line-of-another-name-drifted": (CREATE_APP, None, APP_AT, [_at("teardown", "wire.py", 8)],
+                                               CONTRADICTED_APP, ("Info", "wire.py:5")),
+    "C-the-judge-gives-the-return-line": (CREATE_APP, None, APP_AT, [_at("connect", "wire.py", 1)],
+                                          {**CONTRADICTED_APP, "line": 9}, ("Info", "wire.py:9")),
+    "23b-no-file-named": (FOLD_FORMS[0], ALPHA_CITES_C, ALPHA_AT, ALPHA_AT[2:], WRONG_ALPHA,
+                          ("Critical", "src/a.py:10")),
+    "23c-a-file-nothing-offered": (FOLD_FORMS[0], ALPHA_CITES_C, ALPHA_AT, ALPHA_AT[2:],
+                                   {**WRONG_ALPHA, "line": 7, "file": "src/zzz.py"}, ("Critical", "src/a.py:10")),
+    "21c-evidence-in-an-undocumented-neighbour": (CREATE_APP, None, APP_AT, [_at("connect", "wire.py", 1)],
+                                                  {**CONTRADICTED_APP, "evidence_line": 13},
+                                                  ("Critical", "wire.py:5")),
+    # A name's record stands before its internal declaration of the same name, as on the first surface.
+    "an-internal-namesake-above": (CREATE_APP, None, [*APP_AT, {**_at("create_app", "wire.py", 2), "internal": True}],
+                                   [_at("connect", "wire.py", 1)], {**CONTRADICTED_APP, "line": 4},
+                                   ("Info", "wire.py:4")),
+    "evidence-in-an-internal-namesake": (
+        CREATE_APP, None, [APP_AT[0], {**_at("create_app", "wire.py", 12), "internal": True}],
+        [_at("connect", "wire.py", 1)], {**CONTRADICTED_APP, "line": 12, "evidence_line": 13},
+        ("Critical", "wire.py:12")),
+}
+
+
+# No check holds the line of an undocumented neighbour or an internal namesake, so these two need a plan over a surface
+# marked for a rebuild.
+@pytest.mark.parametrize("case, marked", [(case, marked) for case in KEPT for marked in (True, False)
+                                          if marked or not case.startswith(("21c", "evidence-in-an-internal"))])
+def test_a_name_the_fold_drops_is_graded_where_its_judge_read_it(tmp_path, case, marked):
+    """1406r0-fold-1, 1406r0-fold-3: a name kept after the fold was graded against the rebuilt surface's lines, which
+    are the map's. A nested name or a drifted line inside the body turned a correct skill's Info into a Critical gap,
+    and other gaps cited the wrong file or line, or fell from Critical to Info. Its declaration and the next one are
+    the plan's: each check's line and its candidates', and, over a surface marked for a rebuild (`denominator.rebuild`),
+    each declaration that surface records (`declarations`), an undocumented neighbour's included, which no check
+    holds, its internal ones marked so. So both surfaces give one result."""
+    entry, skill, first, folded, mismatch, gap = KEPT[case]
+    (tmp_path / "src").mkdir()
+    (tmp_path / "src" / "wire.py").write_text(WIRE, encoding="utf-8")
+    inventory = _write(tmp_path / "inventory.json", {"exports": [entry], "cross_check_mismatches": []})
+    both = [{**_fold_surface([]), "exports": [r for r in records if "internal" not in r],
+             "internalDeclarations": [{k: v for k, v in r.items() if k != "internal"} for r in records
+                                      if "internal" in r],
+             "sets": {"all": sorted({r["name"] for r in records if "internal" not in r})},
+             **({"denominator": {"rebuild": rebuild}} if marked else {})}
+            for records, rebuild in ((first, "provenance-fold"), (folded, None))]
+    args = []
+    if skill:
+        (tmp_path / "skill").mkdir()
+        (tmp_path / "skill" / "SKILL.md").write_text(skill, encoding="utf-8")
+        args = ["--skill-dir", tmp_path / "skill"]
+    surfaces = [_write(tmp_path / f"surface-{n}.json", surface) for n, surface in enumerate(both)]
+    plan = json.loads(_run("plan", "--inventory", inventory, "--surface", surfaces[0], *args).stdout)
+    assert ("declarations" in plan) is marked
+    if marked:
+        assert plan.pop("declarations") == [{key: r[key] for key in ("name", "file", "line", "internal") if key in r}
+                                            for r in first]
+        bare = _write(tmp_path / "bare.json", {k: v for k, v in both[0].items() if k != "denominator"})
+        assert plan == json.loads(_run("plan", "--inventory", inventory, "--surface", bare, *args).stdout), "no more"
+        plan = json.loads(_run("plan", "--inventory", inventory, "--surface", surfaces[0], *args).stdout)
+    plan_path = _write(tmp_path / "plan.json", plan)
+    results = _write(tmp_path / "s.txt", json.dumps([
+        {"file": group["file"], "signature_mismatches": [mismatch] if group["checks"][0]["name"] == entry["name"] else []}
+        for group in plan["files"]]))
+    outs = []
+    for surface in surfaces:
+        proc = _run("score", "--inventory", inventory, "--surface", surface, "--plan", plan_path, "--source-root",
+                    tmp_path / "src", "--results", results)
+        assert proc.returncode == 0, proc.stdout + proc.stderr
+        outs.append(json.loads(proc.stdout))
+    for out in outs:
+        assert [(g["severity"], g["source"]) for g in out["gapRecords"]] == [gap]
+        assert out["signatureAccuracy"] == (0 if gap[0] == "Critical" else 100)
+    for key in ("gapRecords", "mismatches", "comparedNames", "warnings"):
+        assert outs[0][key] == outs[1][key], key
+
+
 def test_a_fallback_plan_is_over_no_surface(tmp_path):
     """provenance-fold: the fallback scan's plan has no surface, so its judges' exports_found names stay compared."""
     inventory = _write(tmp_path / "inventory.json", {"exports": FOLD_FORMS[:1], "cross_check_mismatches": []})
