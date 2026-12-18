@@ -3,9 +3,12 @@
 
 GitHub is at times short of macOS runners, and python (macos-latest) is a
 required check, so a new push to a pull request cancels the run of the commit
-it replaces. Runs that share a group never run together: the newest one waits,
-and with cancel-in-progress it ends the one that runs. These tests evaluate the
-workflow's own two expressions for each way a run starts, then apply that rule.
+it replaces. Runs that share a group never run together. By GitHub's documented
+rule, one run can wait for a group: a run that comes while another holds the
+group takes that place, which cancels the run that waited there, and with
+cancel-in-progress it also cancels the run that holds the group. These tests
+evaluate the workflow's own two expressions for each way a run starts, then
+apply that rule.
 
 Covers:
   - The events that start the workflow: pull_request with GitHub's default
@@ -15,8 +18,9 @@ Covers:
     request only, whatever the branches are called
   - A reopened pull request starts a second run on the same commit, which
     cancels the first and is left to finish
-  - A re-run cancels nothing, so one of a replaced commit cannot end the run
-    of the newest one, and a new push still cancels a re-run
+  - A re-run ends no run in progress, so one of a replaced commit waits for
+    the newest commit's run. It does replace a run that still waits for the
+    group, the newest commit's included. A new push cancels a re-run
   - A workflow_dispatch run has a group of its own, as any other event would
   - The release's bot pull request: its runs have groups of their own, so none
     of them, the dispatched run included, can cancel another, and no check on
@@ -24,6 +28,8 @@ Covers:
     the one release.yaml pushes
   - No other workflow uses a group of this one: a group is shared by the
     whole repository
+  - The block has no other key, and no job has a group of its own, which could
+    cancel a job of the dispatched run
 """
 
 from __future__ import annotations
@@ -108,15 +114,28 @@ def dispatch(run_id: int, branch: str = BOT_BRANCH) -> Run:
     return Run(run_id, "workflow_dispatch", branch=branch)
 
 
-def cancelled(*runs: Run) -> list[int]:
-    """The ids of the runs cancelled when these start in order, each while the ones before it still go."""
-    going: dict[str, Run] = {}
-    ended = []
+def cancelled(*runs: Run, winding_down: bool = False) -> list[int]:
+    """The ids of the runs GitHub cancels when these start in order, each before the ones ahead of it have finished.
+
+    A cancelled run takes a moment to end, and holds its group until then: with `winding_down`, the run that
+    cancelled it still waits when the next one starts.
+    """
+    holds: dict[str, Run] = {}
+    waits: dict[str, Run] = {}
+    ended: list[int] = []
     for run in runs:
-        if run.group in going and run.cancels:
-            ended.append(going[run.group].run_id)
-        if run.group not in going or run.cancels:
-            going[run.group] = run
+        if run.group not in holds:
+            holds[run.group] = run
+            continue
+        # One place to wait in, whatever cancel-in-progress says.
+        if run.group in waits:
+            ended.append(waits[run.group].run_id)
+        waits[run.group] = run
+        if run.cancels:
+            if holds[run.group].run_id not in ended:
+                ended.append(holds[run.group].run_id)
+            if not winding_down:
+                holds[run.group] = waits.pop(run.group)
     return ended
 
 
@@ -142,14 +161,25 @@ def test_a_reopened_pull_request_ends_with_one_full_run():
     assert cancelled(reopened) == []
 
 
-def test_a_re_run_of_a_replaced_commit_does_not_end_the_newest_run():
+def test_a_re_run_of_a_replaced_commit_waits_for_the_newest_run_in_progress():
     newest, old_again = pull_request(2), pull_request(1, attempt=2)
     assert old_again.group == newest.group
     assert cancelled(newest, old_again) == []
 
 
+def test_a_re_run_replaces_a_run_that_still_waits_even_the_newest_one():
+    # Run 3 waits for run 2, which it cancelled, to end. A re-run of run 1
+    # takes its place, and the newest commit is left without a full run:
+    # RELEASING.md, "When GitHub has no macOS runner", says how to start one.
+    assert cancelled(pull_request(2), pull_request(3), pull_request(1, attempt=2), winding_down=True) == [2, 3]
+    # The same between two re-runs that wait for the newest run.
+    assert cancelled(pull_request(3), pull_request(1, attempt=2), pull_request(2, attempt=2)) == [1]
+
+
 def test_a_new_push_cancels_a_re_run():
     assert cancelled(pull_request(1, attempt=2), pull_request(2)) == [1]
+    # One that waits too.
+    assert cancelled(pull_request(2), pull_request(1, attempt=2), pull_request(3)) == [1, 2]
 
 
 @pytest.mark.parametrize("event", ["workflow_dispatch", "push", "merge_group", "schedule"])
@@ -176,6 +206,15 @@ def test_no_run_on_the_release_commit_is_ever_cancelled():
     ]
     assert cancelled(*runs) == cancelled(*reversed(runs)) == []
     assert len({run.group for run in runs}) == len(runs)
+
+
+def test_the_group_of_the_workflow_is_the_only_one_and_has_no_other_key():
+    # A job's own group could cancel a job of the dispatched run, which the
+    # tests above would not see, and `queue: max` is refused beside
+    # cancel-in-progress.
+    workflow = load("quality.yaml")
+    assert set(workflow["concurrency"]) == {"group", "cancel-in-progress"}
+    assert [name for name, job in workflow["jobs"].items() if "concurrency" in job] == []
 
 
 def test_the_bot_branch_is_the_one_release_yaml_pushes():

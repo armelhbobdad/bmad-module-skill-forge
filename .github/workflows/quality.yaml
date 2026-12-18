@@ -41,8 +41,10 @@ name: Quality & Validation
 #   cancelled here (the pull request closed and reopened) could stop a release.
 # A reopened pull request starts a second run on the same commit: it cancels the
 # first, if that still runs, and reports every check again. A re-run
-# (run_attempt above 1) cancels nothing: one of a replaced commit waits for the
-# run of the newest commit instead of ending it.
+# (run_attempt above 1) ends no run in progress: one of a replaced commit waits
+# for the newest commit's run. But only one run can wait for a group, so a
+# re-run replaces a run that still waits, even the newest commit's: run only
+# the newest commit's run again.
 # test/test-quality-concurrency.py evaluates both expressions for each case.
 concurrency:
   group: >-
