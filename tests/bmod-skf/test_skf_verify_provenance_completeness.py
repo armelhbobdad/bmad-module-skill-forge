@@ -5771,8 +5771,11 @@ class TestAMemberStaysWithItsOwnClass:
         plan = mod.plan_fixes(result, prov, skill)
         assert [e["source_line"] for e in plan["provenance"]["entries"]] == [7, 10, 5]
         assert [(x["export_name"], x["why"]) for x in plan["left_as_warn"]] == [("DropHandle.watch", "no-definition-line")]
-        # the gap-driven update's spot check reads the same answer
-        assert mod.definition_lines_report(rel, "DropHandle.watch", src, 10)["definition_lines"] == []
+        # the gap-driven update's spot check of an entry the map holds reads the same answer, with the variant fold
+        # (a provenance-line gap) or without it (any other gap)
+        for fold in (True, False):
+            report = mod.definition_lines_report(rel, "DropHandle.watch", src, 10, None, fold)
+            assert report["definition_lines"] == [], fold
 
     @pytest.mark.parametrize("rel", sorted(FILES))
     def test_classify_stale_reads_no_class(self, tmp_path: Path, rel: str) -> None:

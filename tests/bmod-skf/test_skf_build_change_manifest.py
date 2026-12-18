@@ -3280,6 +3280,30 @@ class TestGapRecords:
         assert summary["counts"] == {"verified": 2, "moved": 1, "missing": 1, "re-extracted": 0, "rescoped": 0,
                                      "unknown": 2, "reclassified": 0}
 
+    @pytest.mark.parametrize("severity", ["Critical", "Low"])
+    @pytest.mark.parametrize("path, text", [
+        ("pkg/app.py", "from .base import Base\n\n\nclass App(Base):\n    pass\n\n\nclass Pool:\n    def close(self): ...\n"),
+        ("src/app.ts", "import { Base } from './base';\n\n\nexport class App extends Base {\n}\n\n\n"
+                       "export class Pool {\n  close() {}\n}\n"),
+    ], ids=["py", "ts"])
+    def test_a_member_the_map_holds_stays_with_its_own_class(self, tmp_path: Path, path: str, text: str,
+                                                             severity: str) -> None:
+        # the map records an inherited member at the line that names its class, and another class has the only `close`
+        root = tmp_path / "src tree"
+        (root / path).parent.mkdir(parents=True)
+        (root / path).write_text(text, encoding="utf-8")
+
+        def check(**where) -> tuple:
+            entry = _gap_entry("GAP-001", "App.close", "MODIFIED_EXPORT", severity=severity, **where)
+            records, summary = _records([entry], source_root=root, remediation=_remediation((path, [])))
+            assert summary["status"] == "written", summary
+            [record] = records["verification"]
+            return record["verification"], record["new_location"], record["unknown_reason"]
+
+        assert check(match=_found(path, 4, "method")) == ("unknown", None, "no-definition")
+        # a name the map lacks has no entry to move: a blocking gap of it finishes, with the one line its file gives
+        assert check(citation={"file": path, "line": 4}) == ("moved", f"{path}:9", None)
+
     def test_a_file_no_rule_covers_waits_on_its_declaring_line(self, tmp_path: Path) -> None:
         entry = _gap_entry("GAP-001", "add", "MODIFIED_EXPORT", match=_found("lib.rs", 1))
         records, summary = _records([entry], tmp_path, plan=True)

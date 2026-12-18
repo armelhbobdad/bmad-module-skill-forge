@@ -3266,11 +3266,14 @@ def _drift_reason(entry: dict) -> str | None:
 
 
 def _spot_check(root: Path | None, path: str | None, name: str, line: int | None, export_type: object,
-                answers: dict, fold: bool = False) -> tuple[str, int | None, bool, str | None, str | None]:
+                answers: dict, fold: bool = False,
+                held: bool = False) -> tuple[str, int | None, bool, str | None, str | None]:
     """(outcome, the line a `moved` export moves to, whether it waits on a `declaring_line` answer, why the
     check failed, why it is `unknown`: an UNKNOWN_REASONS key). `fold` (rule R5's MOVED_EXPORT only) checks a
     bookkeeping variant its file never names against its base; any other gap judges the name as written, so a
-    fabricated variant is never located at its base's line."""
+    fabricated variant is never located at its base's line. `held` (the line is the map entry's own) keeps a
+    dotted name with its own class: another class's line never moves the entry. A name the map does not hold there
+    has no entry to move, and takes the one line its file gives."""
     if root is None:
         return "unknown", None, False, None, "no-source-root"
     verifier = _verifier()
@@ -3280,7 +3283,7 @@ def _spot_check(root: Path | None, path: str | None, name: str, line: int | None
         return "unknown", None, False, None, "no-line"
     try:
         report = verifier.definition_lines_report(path, name, root, line,
-                                                  export_type if isinstance(export_type, str) else None, fold)
+                                                  export_type if isinstance(export_type, str) else None, fold, held)
     except Exception as exc:  # noqa: BLE001 - a file it cannot read, or any verifier failure: this entry only
         return "unknown", None, False, f"{type(exc).__name__}: {exc}", "spot-check-failed"
     check = report.get("line_check")
@@ -3400,7 +3403,7 @@ class _GapEntry:
         self.recorded = (_norm_path(path), _line_of(line))
         self.outcome, self.new_line, self.waits, self.failure, self.unknown_reason = _spot_check(
             root, self.recorded[0], self.declared, self.recorded[1], export_type, self.answers,
-            self.category == "MOVED_EXPORT")
+            self.category == "MOVED_EXPORT", self.map_entry is not None)
 
     def locate(self, root: Path | None) -> None:
         """Record where a check located the export (the checked file, at the recorded line or the one it moved

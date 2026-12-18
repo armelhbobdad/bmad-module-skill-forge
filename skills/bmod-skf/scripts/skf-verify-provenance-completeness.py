@@ -2568,8 +2568,8 @@ def _missed_definition_lines(
     other answer gives `defs` as they are. One line is no answer for a
     dotted name whose own class does not declare it there (`_dotted_line`):
     the list is then empty, so nobody moves `App.close` onto the `close` of
-    another class. classify-stale, which moves nothing, asks without that
-    (`own_class`): a line of another class still clears a name.
+    another class. `own_class=False` asks without that
+    (`definition_lines_report` says who does).
     """
     if line in every:
         return sorted(set(defs) | {line})
@@ -2593,6 +2593,7 @@ def definition_lines_report(
     line: int | None = None,
     export_type: str | None = None,
     fold: bool = True,
+    own_class: bool = True,
 ) -> dict:
     """What `verify` would say about one entry's line (the definition-lines
     subcommand). Raises ValueError when the file exists but cannot be read.
@@ -2610,6 +2611,12 @@ def definition_lines_report(
     and the report gains `folded_to`, the base, only when it folded.
     classify-stale passes `fold=False`: the fabricated-signature test judges
     the documented name as written.
+
+    With `own_class` (the default), a dotted name missed at `line` never gets
+    another class's line as its one answer. Two callers pass False:
+    classify-stale, which moves nothing (a line of another class still clears
+    a name), and gap-records for a name whose entry the map does not hold,
+    where there is no entry to move.
     """
     report: dict = {
         "source_file": source_file,
@@ -2643,7 +2650,7 @@ def definition_lines_report(
         report["line_is_definition"] = line in defs
         if line not in defs:
             defs = _missed_definition_lines(
-                source_file, judged, source_root, cache, line, defs, every, own_class=fold
+                source_file, judged, source_root, cache, line, defs, every, own_class=own_class
             )
     report["definition_lines"] = defs
     return report
@@ -2709,6 +2716,7 @@ def _stale_line_check(
             line if isinstance(line, int) else None,
             export_type if isinstance(export_type, str) else None,
             fold=False,
+            own_class=False,
         )
     except ValueError:
         # the file exists but cannot be read: nothing proves it
