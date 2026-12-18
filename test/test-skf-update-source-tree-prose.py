@@ -5068,10 +5068,13 @@ def test_category_b_reads_the_baseline_gaps(tmp_path, capsys):
                   "Record a baseline gap at its `file` and `line` (`source_line`), with, as `export_type`, its "
                   "`export_type` while the declaration there still has that kind, else the kind it has now",
                   "`params` and `return_type` as the declaration writes them, null when it has none",
-                  "leave out a member's receiver (`self`, `cls`, `this`) unless the map entry's `params` hold it",
+                  "leave out a member's receiver (`self`, `cls`, `this`) unless the entry's `params` in `{provenance_map_path}` hold it",
                   "A class member counts when its own class or one it extends declares it, here or in the file that "
-                  "class is imported from (open it), never when only an unrelated class does: record it at the entry's own "
-                  "recorded file, at the line that declares it or, when another file does, names its class",
+                  "class is imported from (open it; start from the file the map cites for the class when this one does "
+                  "not name it), never when only an unrelated class does: record it at the entry's own "
+                  "recorded file, at the line that declares it or, when another file does, names its class, with the kind, "
+                  "`params` and `return_type` of the member's own declaration, wherever it is: only `source_file` and "
+                  "`source_line` stay with the entry",
                   "For each `unchecked[]` entry, read its file by eye and record it the same way, at the line that "
                   "declares it, only when the file still declares it",
                   "Record each name and file once: when a file read by eye whole (at Quick tier, or when the runner "

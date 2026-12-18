@@ -196,7 +196,10 @@ Indentation). The one exception is a Python `@overload` group: it lists
 the group's first line alone, unless the recorded line is such a dropped
 indented match, which still gives several lines. An empty list
 means the rules found no definition line, which may be a shape they do not
-cover: the entry is unverified, not gone, and no caller auto-fixes it.
+cover: the entry is unverified, not gone, and no caller auto-fixes it. A
+dotted name (`App.close`) whose one matching line its own class does not
+declare gives an empty list too, so it never moves onto another class's
+`close`.
 
 Citation check (`--skill-dir DIR`, which must hold a `SKILL.md`): scans
 `DIR/SKILL.md` and `DIR/references/**/*.md` for `[AST:path:Ln]` /
@@ -626,7 +629,9 @@ Subcommands:
     chain that leaves the files the resolver reads, loops or ends at
     another declaration.
     Otherwise the reason is `defined` (a cited file defines the name),
-    `unchecked` (no rule could check a cited file, and none defines it) or
+    `unchecked` (no rule could check a cited file, and none defines it, or
+    the name is dotted and a cited file does not prove the member gone, by
+    `baseline_gaps`' rule: its class extends one of another file) or
     `no-entry` (the map has no entry for the name).
     An entry with no `source_file` (update-skill writes one for an
     `unknown` NEW_EXPORT) cites no file to check: its `line_check` is
@@ -1460,7 +1465,7 @@ class _SourceCache:
     the names TS/JS destructuring patterns bind, read once per file, and
     TS/JS declarator lists, split once per line (neither depends on the
     export looked up). `once` keeps what else a lookup makes of a file's
-    lines: `_py_tree`, `_js_line_depths`."""
+    lines: `_word_lines`, `_py_module`, `_js_line_depths`."""
 
     def __init__(self) -> None:
         self._lines: dict[Path, list[str] | None] = {}
@@ -2561,21 +2566,24 @@ def _missed_definition_lines(
     joins them, so the finding carries several lines and nobody moves it.
     Otherwise a Python file's `@overload` group gives its first line alone
     (`_python_overload_start`), the line to move the entry to, and any
-    other answer gives `defs` as they are.
+    other answer gives `defs` as they are. One line is no answer for a
+    dotted name whose own class does not declare it there (`_dotted_line`):
+    the list is then empty, so nobody moves `App.close` onto the `close` of
+    another class.
     """
     if line in every:
         return sorted(set(defs) | {line})
     rel = source_file.strip().replace("\\", "/")
-    if Path(rel).suffix.lower() not in PYTHON_EXTENSIONS or len(defs) < 2:
-        return defs
     path = (source_root / rel).resolve()
     lines = cache.lines(path)
-    if lines is None:
-        return defs
-    first = _python_overload_start(
-        lines, definition_name(export_name), defs, cache.py_statement_starts(path, lines)
-    )
-    return defs if first is None else [first]
+    if Path(rel).suffix.lower() in PYTHON_EXTENSIONS and len(defs) > 1 and lines is not None:
+        first = _python_overload_start(
+            lines, definition_name(export_name), defs, cache.py_statement_starts(path, lines)
+        )
+        defs = defs if first is None else [first]
+    if "." in export_name and len(defs) == 1 and _dotted_line(rel, export_name, source_root, cache)[0] != defs[0]:
+        return []
+    return defs
 
 
 def definition_lines_report(
@@ -2686,7 +2694,8 @@ def _stale_line_check(
     """(line_check, definition_lines) of one provenance entry of a stale name.
 
     The documented name is judged as written, with no bookkeeping-variant
-    fold: a variant the cited file never defines stays fabricated."""
+    fold: a variant the cited file never defines stays fabricated. A dotted
+    name keeps every match, so a line of another class still clears it."""
     source_file = _entry_file(entry)
     if source_file is None:
         # no file to check: it neither proves the name fabricated nor clears it
@@ -2698,7 +2707,7 @@ def _stale_line_check(
             source_file,
             name,
             source_root,
-            line if isinstance(line, int) else None,
+            line if isinstance(line, int) and "." not in name else None,
             export_type if isinstance(export_type, str) else None,
             fold=False,
         )
@@ -3076,15 +3085,21 @@ _DottedAnswer = tuple[int | None, bool, str | None]
 _GONE: _DottedAnswer = (None, True, None)
 _UNSETTLED: _DottedAnswer = (None, False, None)
 
-# The bases that give a class no public member: every class's own, the one
-# that only sets the metaclass, and the two that only take type parameters.
-_PY_BARE_BASES = frozenset({"object", "ABC", "Generic", "Protocol"})
+# The bases that give a class no public member, by where they come from: every
+# class's own, the one that only sets the metaclass, and the two that only take
+# type parameters. Another module's `Protocol` is none of them.
+_PY_BARE_BASES = frozenset({"object", "builtins.object", "abc.ABC", "typing.Generic", "typing.Protocol",
+                            "typing_extensions.Generic", "typing_extensions.Protocol"})
 _PY_TYPE_ALIAS = getattr(ast, "TypeAlias", ())  # Python 3.12 and above
+# A Python module's own statements: its classes, where each name it imports comes
+# from (`t.Protocol` is `typing.Protocol` after `import typing as t`), and what it
+# assigns, by the last name of the target.
+_PyModule = tuple[list[ast.ClassDef], dict[str, set[str]], dict[str | None, list[ast.expr]]]
 # After one of these words a TS/JS `/` begins a regular expression.
 _JS_REGEX_AFTER_RE = re.compile(r"(?<![\w$.])(?:return|typeof|case|in|of|void|delete|throw|new|else|do|await|yield)\s*$")
 _JS_OWNER_KINDS = r"(?P<kind>class|interface|enum|const\s+enum|namespace|module|type|const|let|var)"
 # A star import or export: the file offers names its text does not hold.
-_STAR_RE = re.compile(r"^\s*(?:from\s+\S+\s+import\s*\*|export\s*\*)")
+_STAR_RE = re.compile(r"^\s*(?:from\s+\S+\s+import\s*\*|export\s*(?:type\s*)?\*)")
 # One TS/JS declaration: its kind, the text of its header lines after its name,
 # and its bodies, each from the line index after its `{` to the closing one.
 _JsDeclaration = tuple[str, str, list[tuple[int, int]]]
@@ -3099,20 +3114,14 @@ _JS_STATEMENT_RE = re.compile(
 _JS_FUNCTION_BODY_RE = re.compile(r"(?:=>|\))\s*\{$")
 
 
-def _holds(lines: list[str], word: str) -> bool:
-    """True when the lines hold the identifier, in a comment or a string too."""
-    found = re.compile(rf"(?<![\w$]){re.escape(word)}(?![\w$])")
-    return any(word in text and found.search(text) for text in lines)
-
-
-def _py_tree(lines: list[str]) -> ast.Module | None:
-    """The syntax tree of a Python file's lines, None when they do not parse."""
-    try:
-        with warnings.catch_warnings():
-            warnings.simplefilter("ignore")
-            return ast.parse("\n".join(lines) + "\n")
-    except (SyntaxError, ValueError, RecursionError, MemoryError):
-        return None
+def _word_lines(lines: list[str]) -> dict[str, list[int]]:
+    """The lines that hold each identifier, in a comment or a string too,
+    and under `*` the star imports and exports."""
+    where: dict[str, list[int]] = {}
+    for number, text in enumerate(lines, start=1):
+        for word in {*re.findall(r"[\w$]+", text), *("*" if _STAR_RE.match(text) else "")}:
+            where.setdefault(word, []).append(number)
+    return where
 
 
 def _py_block(body: list[ast.stmt]):
@@ -3138,6 +3147,29 @@ def _py_targets(node: ast.stmt) -> list[ast.expr]:
     return [node.name] if isinstance(node, _PY_TYPE_ALIAS) else []
 
 
+def _py_module(lines: list[str]) -> _PyModule | None:
+    """What `_py_member` reads of a whole Python file (`_PyModule`), None
+    when the file does not parse."""
+    try:
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore")
+            tree = ast.parse("\n".join(lines) + "\n")
+    except (SyntaxError, ValueError, RecursionError, MemoryError):
+        return None
+    classes, origins, targets = [], {}, {}
+    for node in _py_block(tree.body):
+        if isinstance(node, ast.ClassDef):
+            classes.append(node)
+        elif isinstance(node, (ast.Import, ast.ImportFrom)):
+            source = f"{'.' * node.level}{node.module or ''}." if isinstance(node, ast.ImportFrom) else ""
+            for item in node.names:
+                bound = item.asname or item.name.split(".")[0]  # `import a.b` binds `a`
+                origins.setdefault(bound, set()).add(source + (item.name if item.asname else bound))
+        for target in _py_targets(node):
+            targets.setdefault(getattr(target, "attr", getattr(target, "id", None)), []).append(target)
+    return classes, origins, targets
+
+
 def _py_binding_line(node: ast.stmt, name: str) -> int | None:
     """The line on which a statement binds `name`, None when it does not: a
     `def` or a `class` (never its decorator), or a name it assigns."""
@@ -3150,7 +3182,9 @@ def _py_binding_line(node: ast.stmt, name: str) -> int | None:
     return None
 
 
-def _py_member(lines: list[str], tree: ast.Module, owners: list[str], member: str) -> _DottedAnswer | None:
+def _py_member(
+    lines: list[str], where: dict[str, list[int]], module: _PyModule, owners: list[str], member: str
+) -> _DottedAnswer | None:
     """The answer for `member` of the class `owners` names (its enclosing
     classes first), None when the module holds no such class. The class's
     body declares it, else a class of the module it extends does, else a
@@ -3158,21 +3192,20 @@ def _py_member(lines: list[str], tree: ast.Module, owners: list[str], member: st
     gone only when the file does not import one of those classes too, none
     has a base from elsewhere, their lines never hold its name and no line
     quotes it (`setattr`)."""
-    top = inside = [node for node in _py_block(tree.body) if isinstance(node, ast.ClassDef)]
+    (top, origins, targets), held = module, where.get(member, [])
+    inside = top
     for owner in owners:
         found = [cls for cls in inside if cls.name == owner]
         inside = [node for cls in found for node in _py_block(cls.body) if isinstance(node, ast.ClassDef)]
     if not found:
         return None
-    imported = {item.asname or item.name for node in _py_block(tree.body) if isinstance(node, ast.ImportFrom)
-                for item in node.names}
-    proven, family = owners[0] not in imported, []
+    proven, family = owners[0] not in origins, []
     while found:
         cls = found.pop(0)
         if cls in family:
             continue
         family.append(cls)
-        bound = [line for node in _py_block(cls.body) if (line := _py_binding_line(node, member)) is not None]
+        bound = [line for node in _py_block(cls.body) if held and (line := _py_binding_line(node, member)) is not None]
         if bound:
             return min(bound), True, None  # an overload or a getter comes first, as an entry cites it
         for base in cls.bases:
@@ -3180,14 +3213,16 @@ def _py_member(lines: list[str], tree: ast.Module, owners: list[str], member: st
             name = getattr(base, "id", None)
             here = [c for c in top if c.name == name and c is not cls]
             found += here
-            if getattr(base, "attr", name) not in _PY_BARE_BASES:
-                proven = proven and bool(here) and name not in imported
-    for target in (target for node in _py_block(tree.body) for target in _py_targets(node)):
-        if isinstance(target, ast.Attribute) and target.attr == member:
-            if ast.unparse(target.value) == ".".join(owners):
-                return target.lineno, True, None
-    proven = proven and not any(_holds(lines[cls.lineno - 1 : cls.end_lineno], member) for cls in family)
-    return _GONE if proven and not any(f"'{member}'" in s or f'"{member}"' in s for s in lines) else _UNSETTLED
+            sources = origins.get(name, {name} - targets.keys())  # a name bound nowhere is a builtin
+            if isinstance(base, ast.Attribute):
+                sources = {f"{source}.{base.attr}" for source in origins.get(getattr(base.value, "id", None), ())}
+            proven = proven and (name not in origins if here else bool(sources) and sources <= _PY_BARE_BASES)
+    for target in targets.get(member, ()):
+        if isinstance(target, ast.Attribute) and ast.unparse(target.value) == ".".join(owners):
+            return target.lineno, True, None
+    proven = proven and not any(cls.lineno <= number <= cls.end_lineno for cls in family for number in held)
+    quoted = any(f"{quote}{member}{quote}" in lines[number - 1] for number in held for quote in "'\"")
+    return _GONE if proven and not quoted else _UNSETTLED
 
 
 def _js_line_depths(lines: list[str]) -> list[int] | None:
@@ -3282,11 +3317,13 @@ def _js_declaration(code: list[str], depths: list[int], first: int, kind: str, n
         at += 1  # a header over several lines
 
 
-def _js_declarations(code: list[str], depths: list[int], owner: str) -> list[_JsDeclaration]:
+def _js_declarations(
+    code: list[str], depths: list[int], where: dict[str, list[int]], owner: str
+) -> list[_JsDeclaration]:
     """Each declaration of a class, interface, enum, namespace, type or
     object named `owner`: the ones at column 0 only, when there is one."""
     opens = re.compile(rf"^\s*{_JS_MODIFIERS}{_JS_OWNER_KINDS}\s+{re.escape(owner)}(?![\w$])")
-    starts = [(at, m) for at, text in enumerate(code) if owner in text and depths[at] >= 0 and (m := opens.match(text))]
+    starts = [(n - 1, m) for n in where.get(owner, ()) if depths[n - 1] >= 0 and (m := opens.match(code[n - 1]))]
     starts = [s for s in starts if _is_column_0(code[s[0]])] or starts
     return [_js_declaration(code, depths, at, m.group("kind"), m.end()) for at, m in starts]
 
@@ -3301,21 +3338,23 @@ def _js_bases(kind: str, header: str) -> list[str] | None:
     if kind == "type" or kind in _JS_VAR_KEYWORDS:
         value = re.sub(r"\bas\s+const\b", "", text.partition("=")[2])
         return None if not value.strip() or _JS_IDENT_RE.search(value) else []
-    clause = re.search(r"\bextends\b(.*?)(?:\bimplements\b|\{|$)", text)
+    clause = re.search(r"\bextends\b(.*?)(?:\bimplements\b|$)", text.partition("{")[0])
     return [base.strip() for base in clause.group(1).split(",")] if clause else []
 
 
-def _js_member(code: list[str], depths: list[int] | None, owner: str, member: str, held: bool) -> _DottedAnswer | None:
+def _js_member(
+    code: list[str], where: dict[str, list[int]], depths: list[int] | None, owner: str, member: str
+) -> _DottedAnswer | None:
     """The answer for `member` of the class, interface, enum, namespace,
     type or object `owner` (`_js_declarations`), None when the file declares
     none. Its body declares it, on a line at the body's own depth, else one
     of the file it extends does, or a column-0 `Owner.member = value` (or
     `Owner.prototype.member = value`). A member none of them declares is
-    gone only when the file's text never holds its name (`held`) and what
-    the owner extends, spreads or is made from is all in the file."""
+    gone only when the file's text never holds its name and what the owner
+    extends, spreads or is made from is all in the file."""
     esc, end = re.escape(member), r"(?![\w$])"
     assigned = re.compile(rf"^{re.escape(owner)}\.(?:prototype\.)?{esc}{end}\s*=(?![=>])")
-    line = next((n for n, text in enumerate(code, start=1) if assigned.match(text)), None)
+    line = next((n for n in where.get(member, ()) if assigned.match(code[n - 1])), None)
     if line is not None:
         return line, True, None
     if depths is None:
@@ -3324,7 +3363,7 @@ def _js_member(code: list[str], depths: list[int] | None, owner: str, member: st
         rf"^\s*(?:(?:{_JS_DECORATOR}\s*)*{_JS_MEMBER_MODIFIERS}(?:accessor\s+)?(?:\*\s*)?"
         rf"(?:{esc}{end}|(['\"]){esc}\1)\s*[?!]?\s*(?:[(:=;,<]|$)|{_JS_MODIFIERS}{_JS_KINDS}{esc}{end})"
     )
-    family, waiting, proven = {owner}, _js_declarations(code, depths, owner), not held
+    family, waiting, proven = {owner}, _js_declarations(code, depths, where, owner), member not in where
     if not waiting:
         return None
     while waiting:
@@ -3336,7 +3375,7 @@ def _js_member(code: list[str], depths: list[int] | None, owner: str, member: st
         bases = _js_bases(kind, header)
         proven = proven and bases is not None
         for base in [b for b in bases or () if b not in family]:
-            here = _js_declarations(code, depths, base)
+            here = _js_declarations(code, depths, where, base)
             proven, waiting = proven and bool(here), waiting + here
             family.add(base)
     return _GONE if proven else _UNSETTLED
@@ -3355,14 +3394,20 @@ def _dotted_line(file: str, name: str, source_root: Path, cache: _SourceCache) -
     parts = _cited_parts(file) or ()
     lines = cache.lines(source_root.joinpath(*parts))
     if lines is None:
-        return _UNSETTLED if source_root.joinpath(*parts).exists() else _GONE
+        try:
+            os.lstat(source_root.joinpath(*parts))
+        except (FileNotFoundError, NotADirectoryError):
+            return _GONE
+        except OSError:  # a path the system will not look up proves nothing
+            pass
+        return _UNSETTLED
     segments = name.split(".")
     if not all(_JS_IDENT_RE.fullmatch(s) for s in segments):
         return _UNSETTLED
     path, member, python = Path(*parts), segments[-1], _rule_family(parts[-1]) == "python"
-    held = _holds(lines, member)
-    if not held and not _holds(lines, segments[-2]):
-        return _UNSETTLED if any(_STAR_RE.match(text) for text in lines) else _GONE
+    where = cache.once(_word_lines, path, lines)
+    if not where.keys() & {member, segments[-2]}:
+        return _UNSETTLED if "*" in where else _GONE
     module = [*parts[:-1], parts[-1].split(".")[0]]
     for skipped in range(len(segments)):
         on_path = iter(module)
@@ -3373,11 +3418,11 @@ def _dotted_line(file: str, name: str, source_root: Path, cache: _SourceCache) -
             line = declared_line(parts, member, source_root, lines=lines, cache=cache, module_fallback=False)
             answer = None if line is None else (line, True, member)
         elif python:
-            tree = cache.once(_py_tree, path, lines)
-            answer = _UNSETTLED if tree is None else _py_member(lines, tree, owners, member)
+            parsed = cache.once(_py_module, path, lines)
+            answer = _UNSETTLED if parsed is None else _py_member(lines, where, parsed, owners, member)
         elif len(owners) == 1:
             depths = cache.once(_js_line_depths, path, lines)
-            answer = _js_member(cache.js_code_lines(path, lines), depths, owners[0], member, held)
+            answer = _js_member(cache.js_code_lines(path, lines), where, depths, owners[0], member)
         if answer is not None:
             return answer
     return _UNSETTLED
@@ -4739,6 +4784,7 @@ def classify_stale(
                     aliased[name] = alias
         except _LOOKUP_ERRORS:
             aliased, suspect_declared = {}, {}
+    cache = _SourceCache()
     for item in results:
         name = item["name"]
         if name in suspects:
@@ -4748,6 +4794,9 @@ def classify_stale(
                     fabricated=False, reason=STALE_ALIASED,
                     defined_at=defined_at, declared_in=suspect_declared.get(name), renames=local,
                 )
+            elif "." in name and not all(_dotted_line(f, name, source_root, cache)[1] for f in suspects[name]):
+                # a member its file does not prove gone (its class extends one of another file)
+                item.update(fabricated=False, reason=STALE_UNCHECKED)
             continue  # any other suspect stays fabricated, both null
         item["defined_at"] = found.get(name)
         item["declared_in"] = declared.get(name)
