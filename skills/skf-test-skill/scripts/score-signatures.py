@@ -514,8 +514,9 @@ score write their result to that file and print only its summary):
           "declarations": [{"name", "file", "line"}] (only over a surface
           whose `denominator.rebuild` says surface.json is written again:
           each export record and, with "internal": true, each internal
-          declaration, where score grades a name the rebuilt surface
-          lost),
+          declaration of a file a check names, its own, its candidates'
+          or its bound forms', where score grades a name the rebuilt
+          surface lost; one line each with --output),
           "documentedSignatures": {...}, "documentedAlternatives": {name:
           [{...}], for each name with alternatives}}
          or, with --output, the summary {"compared": N, "files": the
@@ -1783,7 +1784,8 @@ def plan(inventory: list[dict], names: list[str] | None, exports: list[dict], sk
     check of its own, which `compared` never counts (_add_doc_checks). With
     `rebuild` (the surface says it is written again before score reads it)
     the plan lists where each of its records and internal declarations is,
-    as `declarations`, the internal ones marked."""
+    as `declarations`, the internal ones marked: those in a file a check
+    names, where its judge reads."""
     forms = _forms_and_places(inventory)
     spots = _places_by_name(inventory)
     shared = _shared_places(inventory)
@@ -1846,6 +1848,10 @@ def plan(inventory: list[dict], names: list[str] | None, exports: list[dict], sk
     # The fallback scan's judges compare the names its files export: a method there would count as matching unjudged.
     named_forms = {name: [fields for fields, _ in fs] for name, fs in forms.items() if name not in methods}
     groups = [{"file": f, "checks": checks} for f, checks in sorted(files.items())]
+    # The files a check is graded at: its own, its candidates' and its bound forms' (a pair's two declarations).
+    places = [c for checks in files.values() for check in checks for c in (check.get("candidates") or [])
+              + [at for b in check.get("bound") or [] for at in (b, *(b.get("candidates") or []))]]
+    read = {_path(f) for f in files} | {_path(_record_file(at)) for at in places}
     return {
         "compared": compared,
         "files": groups,
@@ -1855,8 +1861,8 @@ def plan(inventory: list[dict], names: list[str] | None, exports: list[dict], sk
         "overSurface": names is not None,
         # Where score grades a name the rebuilt surface lost: no check holds an undocumented neighbour's line.
         **({"declarations": [{"name": r.get("name"), "file": _record_file(r), "line": r.get("line"), **mark}
-                             for found, mark in ((exports, {}), (internal or [], {"internal": True})) for r in found]}
-           if rebuild else {}),
+                             for found, mark in ((exports, {}), (internal or [], {"internal": True})) for r in found
+                             if _path(_record_file(r)) in read]} if rebuild else {}),
         "documentedSignatures": {name: fs[0] for name, fs in named_forms.items()},
         # The fallback scan's alternatives: a name's form n is its nth entry here, as in a check's `alternatives`.
         "documentedAlternatives": {name: fs[1:] for name, fs in named_forms.items() if len(fs) > 1},
@@ -3322,7 +3328,13 @@ def score(inventory: list[dict], names: list[str], exports: list[dict], results:
 def _write_json(path: str, payload) -> None:
     target = Path(path)
     target.parent.mkdir(parents=True, exist_ok=True)
-    target.write_bytes((json.dumps(payload, indent=2, ensure_ascii=False) + "\n").encode("utf-8"))
+    text = json.dumps(payload, indent=2, ensure_ascii=False)
+    if isinstance(payload, dict) and payload.get("declarations"):
+        # The step opens the plan, so each of its declarations takes one line. No string holds the raw newline.
+        rows = ",\n".join("    " + json.dumps(d, ensure_ascii=False) for d in payload["declarations"])
+        text = json.dumps({**payload, "declarations": None}, indent=2, ensure_ascii=False).replace(
+            '\n  "declarations": null', f'\n  "declarations": [\n{rows}\n  ]', 1)
+    target.write_bytes((text + "\n").encode("utf-8"))
 
 
 def _cmd_plan(args: argparse.Namespace) -> tuple[dict, int]:

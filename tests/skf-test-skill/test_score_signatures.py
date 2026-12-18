@@ -6091,6 +6091,10 @@ KEPT = {
         CREATE_APP, None, [APP_AT[0], {**_at("create_app", "wire.py", 12), "internal": True}],
         [_at("connect", "wire.py", 1)], {**CONTRADICTED_APP, "line": 12, "evidence_line": 13},
         ("Critical", "wire.py:12")),
+    # A documented extra, which only `internalDeclarations` holds: its line there corrects the judge's return line.
+    "an-extra-only-internal": (CREATE_APP, None, [{**APP_AT[0], "internal": True}, APP_AT[1]],
+                               [_at("connect", "wire.py", 1)], {**CONTRADICTED_APP, "line": 9},
+                               ("Info", "wire.py:9")),
 }
 
 
@@ -6113,7 +6117,7 @@ def test_a_name_the_fold_drops_is_graded_where_its_judge_read_it(tmp_path, case,
              "internalDeclarations": [{k: v for k, v in r.items() if k != "internal"} for r in records
                                       if "internal" in r],
              "sets": {"all": sorted({r["name"] for r in records if "internal" not in r})},
-             **({"denominator": {"rebuild": rebuild}} if marked else {})}
+             "denominator": {"rebuild": rebuild if marked else None}}
             for records, rebuild in ((first, "provenance-fold"), (folded, None))]
     args = []
     if skill:
@@ -6125,7 +6129,7 @@ def test_a_name_the_fold_drops_is_graded_where_its_judge_read_it(tmp_path, case,
     assert ("declarations" in plan) is marked
     if marked:
         assert plan.pop("declarations") == [{key: r[key] for key in ("name", "file", "line", "internal") if key in r}
-                                            for r in first]
+                                            for r in sorted(first, key=lambda r: "internal" in r)]
         bare = _write(tmp_path / "bare.json", {k: v for k, v in both[0].items() if k != "denominator"})
         assert plan == json.loads(_run("plan", "--inventory", inventory, "--surface", bare, *args).stdout), "no more"
         plan = json.loads(_run("plan", "--inventory", inventory, "--surface", surfaces[0], *args).stdout)
@@ -6144,6 +6148,52 @@ def test_a_name_the_fold_drops_is_graded_where_its_judge_read_it(tmp_path, case,
         assert out["signatureAccuracy"] == (0 if gap[0] == "Critical" else 100)
     for key in ("gapRecords", "mismatches", "comparedNames", "warnings"):
         assert outs[0][key] == outs[1][key], key
+
+
+def test_a_name_the_rebuilt_surface_still_holds_is_graded_at_its_lines(tmp_path):
+    """1406r1-graded-2, case F: only a name the rebuilt surface lacks takes the plan's lines. One it still holds, with
+    a name nested in its body, is graded at the rebuilt surface's, as before `declarations`."""
+    (tmp_path / "src").mkdir()
+    (tmp_path / "src" / "wire.py").write_text(WIRE, encoding="utf-8")
+    inventory = _write(tmp_path / "inventory.json", {"exports": [CREATE_APP], "cross_check_mismatches": []})
+    results = _write(tmp_path / "s.txt", json.dumps([{"file": "wire.py", "signature_mismatches": [CONTRADICTED_APP]}]))
+    plan, gaps = tmp_path / "plan.json", []
+    for records, rebuild in ((APP_AT, "provenance-fold"), ([APP_AT[0], _at("health", "wire.py", 6), APP_AT[1]], None)):
+        surface = _write(tmp_path / "surface.json", {**_fold_surface([]), "exports": records, "sets": {
+            "all": sorted(r["name"] for r in records)}, "denominator": {"rebuild": rebuild}})
+        if rebuild:
+            assert _run("plan", "--inventory", inventory, "--surface", surface, "--output", plan).returncode == 0
+        out = json.loads(_run("score", "--inventory", inventory, "--surface", surface, "--plan", plan, "--source-root",
+                              tmp_path / "src", "--results", results).stdout)
+        gaps.append([(g["severity"], g["source"]) for g in out["gapRecords"]])
+    assert gaps == [[("Info", "wire.py:5")], [("Critical", "wire.py:5")]]
+
+
+def test_a_plan_lists_the_declarations_of_the_files_its_checks_read(tmp_path):
+    """1406r1-graded-3: `declarations` holds each record and internal declaration of a check's file, its candidates'
+    and its bound forms', which are all score grades a kept name at, and no other file's. The written plan gives each
+    one line, since the step opens that file. A surface that is not rebuilt (`rebuild` null) gets no list."""
+    (tmp_path / "skill").mkdir()
+    (tmp_path / "skill" / "SKILL.md").write_text(ALPHA_CITES_C, encoding="utf-8")
+    read = [_at("alpha", "src/a.py", 10), _at("alpha", "./src/b.py", 20), _at("outer", "src/c.py", 1)]
+    inside = [_at("near", "src/b.py", 30)]
+    inventory = _write(tmp_path / "inventory.json", {"exports": [FOLD_FORMS[0]], "cross_check_mismatches": []})
+    texts = {}
+    for rebuild in ("provenance-fold", None):
+        surface = _write(tmp_path / "surface.json", {
+            **_fold_surface([]), "exports": [*read, _at("far", "src/far.py", 3)], "sets": {"all": ["alpha", "far", "outer"]},
+            "internalDeclarations": [*inside, _at("hidden", "src/far.py", 9)], "denominator": {"rebuild": rebuild}})
+        args = ("plan", "--inventory", inventory, "--surface", surface, "--skill-dir", tmp_path / "skill")
+        assert _run(*args, "--output", tmp_path / "plan.json").returncode == 0
+        texts[rebuild] = (tmp_path / "plan.json").read_text(encoding="utf-8")
+        assert json.loads(texts[rebuild]) == json.loads(_run(*args).stdout)
+    plan = json.loads(texts["provenance-fold"])
+    listed = plan.pop("declarations")
+    assert listed == [{"name": r["name"], "file": r["file"], "line": r["line"]} for r in read] + [
+        {"name": "near", "file": "src/b.py", "line": 30, "internal": True}]
+    rows = [line.strip().rstrip(",") for line in texts["provenance-fold"].splitlines() if line.startswith("    {\"name\"")]
+    assert [json.loads(row) for row in rows] == listed
+    assert json.loads(texts[None]) == plan
 
 
 def test_a_fallback_plan_is_over_no_surface(tmp_path):
