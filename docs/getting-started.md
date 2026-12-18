@@ -32,10 +32,10 @@ Skill Forge is a BMAD v7 module: the skills CLI installs it, and BMAD's `bmad` s
 2. **Install Skill Forge**, pinned to a release tag (take the newest `v14.x.y` from the [releases](https://github.com/armelhbobdad/bmad-module-skill-forge/releases)):
 
    ```bash
-   npx skills add armelhbobdad/bmad-module-skill-forge#v14.1.1 --skill "*"
+   npx skills add armelhbobdad/bmad-module-skill-forge#v14.1.2 --skill "*"
    ```
 
-   The skills CLI asks which agents to install it for, such as Claude Code, Cursor or Codex, and installs Ferris, the workflow skills and the module record, `bmod-skf/`, into `.agents/skills/`, which it always includes and which agents such as Cursor and Codex read, and into the skills folder of each other agent (for example `.claude/skills/`, as links to `.agents/skills/` with its recommended Symlink method), so your IDE loads them natively. Before it installs, it shows a "Security Risk Assessments" table from third-party scanners, then asks "Proceed with installation?" with No as the default: answer Yes to install. BMAD v7's installer can do this step instead: `npx bmad-method install -m armelhbobdad/bmad-module-skill-forge/skills#v14.1.1`.
+   The skills CLI asks which agents to install it for, such as Claude Code, Cursor or Codex, and installs Ferris, the workflow skills and the module record, `bmod-skf/`, into `.agents/skills/`, which it always includes and which agents such as Cursor and Codex read, and into the skills folder of each other agent (for example `.claude/skills/`, as links to `.agents/skills/` with its recommended Symlink method), so your IDE loads them natively. Before it installs, it shows a "Security Risk Assessments" table from third-party scanners, then asks "Proceed with installation?" with No as the default: answer Yes to install. BMAD v7's installer can do this step instead: `npx bmad-method install -m armelhbobdad/bmad-module-skill-forge/skills#v14.1.2`.
 
 3. **Set it up:** ask your agent to run `bmad setup skf` (in Claude Code, `/bmad setup skf`). Setup asks where to save the skills SKF compiles (`skills/` by default) and its working files (`forge-data/`), writes your answers under `[modules.skf]` in `_bmad/config.toml`, and installs SKF's scripts into `_bmad/skf/scripts/`.
 
