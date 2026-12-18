@@ -57,7 +57,7 @@ Then ask your agent in that project to run `bmad setup skf`, which installs the 
 **Dogfooding a release in the checkout.** To forge skills with Skill Forge inside this repository, for example skills for the tools SKF itself uses, install a released version from its tag, never from the working tree:
 
 ```bash
-npx skills add armelhbobdad/bmad-module-skill-forge#v14.0.0 --skill '*' -a claude-code --copy -y
+npx skills add armelhbobdad/bmad-module-skill-forge#v14.1.0 --skill '*' -a claude-code --copy -y
 ```
 
 When `bmad setup skf` asks, set the skills folder to `{project-root}/_bmad-output/skf-skills` and the forge workspace to `{project-root}/_bmad-output/forge-data`. The default skills folder, `{project-root}/skills`, is SKF's own source tree, where `npm test` rejects any skill that is not SKF's. git and the linters ignore `_bmad-output/`, the installed skills under `.claude/`, the `CLAUDE.md` that Export Skill writes, and the `.cocoindex_code/` folder Setup Forge's `ccc init` creates, so a dogfood install leaves `git status` clean.
