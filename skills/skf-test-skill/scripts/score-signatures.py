@@ -465,7 +465,8 @@ Inputs, all files in the run folder:
                Accuracy leave out each name of the --surface it holds no
                check for, one the surface gained after the plan (the
                provenance-fold rerun rebuilds surface.json), which no judge
-               compared
+               compared, and keep each name it holds a check of that the
+               rebuilt surface lost, which its judge did compare
   --source-root  score only: the local source tree the judges read (a
                drifted workspace included), where an annotation-contradicted
                mismatch's `evidence_line` is checked in its file
@@ -2965,8 +2966,11 @@ def score(inventory: list[dict], names: list[str], exports: list[dict], results:
     was built over a surface), a name that is no method's and that the plan
     holds no check for was not on that surface (the provenance-fold rerun
     rebuilt surface.json after it), so no judge read it: it is left out
-    too, named in a warning of its own. So is a name whose check is at no
-    file and whose bound forms are all unrecorded declarations, unless a
+    too, named in a warning of its own. One the plan holds a check of that the
+    rebuilt surface lacks stays compared, as a method's does: its judge
+    compared it, so its mismatch is a gap. Left out too is a name whose
+    check is at no file and whose bound forms are all unrecorded
+    declarations, unless a
     result reports a mismatch of it or lists it in `unrecorded` at a bound
     file (_found_unrecorded): its judge had nothing else to compare with, so
     without either it compared nothing. Each result's
@@ -2999,6 +3003,9 @@ def score(inventory: list[dict], names: list[str], exports: list[dict], results:
     compared = ((surface | signature_universe(names, exports, internal)) & (set(forms) - set(methods))
                 | {key for key, (owner, _) in methods.items()
                    if (key in held if held is not None else bool(records.get(owner)))})
+    # The fold can also rebuild the surface without a name the plan checked: its judge compared it, so it stays.
+    if over_surface and offered is not None:
+        compared |= set(offered) & set(forms) - set(methods)
     warnings = []
     for name in sorted(set(forms) & set(planned or {})):
         if planned[name] != forms[name]:

@@ -1,0 +1,4 @@
+type: fixed
+scope: skf-test-skill
+summary: |
+  Test Skill no longer loses a signature error it already found. For a skill that demonstrates an integration pattern, the coverage check can write `surface.json` again from the provenance map after the signatures were compared. A documented name the map lacks then dropped out of Signature Accuracy with its Critical gap, and only a warning was left: a skill with one wrong signature of two read 100% instead of 50%. Each name a judge compared now stays in the score, and its mismatch stays a gap. So such a skill can score lower than before and go from PASS to FAIL, but only when it documents a wrong signature for a name its provenance map lacks. When those names all match, Signature Accuracy stays the same or rises, since they now count as matching.

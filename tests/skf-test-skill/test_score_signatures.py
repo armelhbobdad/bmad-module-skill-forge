@@ -6010,6 +6010,43 @@ def test_a_name_the_surface_gained_after_the_plan_is_not_counted(tmp_path, over_
         assert unplanned[0].endswith(": `delta`, `gamma`")
 
 
+@pytest.mark.parametrize("over_surface, compared, accuracy, gaps", [
+    (True, ["alpha", "beta", "gamma"], 66.67, ["Signature mismatch: alpha"]),
+    (None, ["delta", "gamma"], 100.0, []),
+], ids=["a-plan-over-a-surface", "an-older-plan"])
+def test_a_name_the_fold_drops_after_the_plan_keeps_its_comparison(tmp_path, over_surface, compared, accuracy, gaps):
+    """L29 (14.1.0): the judges compared alpha, beta and gamma, then the fold rebuilt surface.json without alpha and
+    beta, which the provenance map lacks. alpha's Critical mismatch was dropped with a warning, and Signature Accuracy
+    read 100. A name the plan holds a check for stays compared, its mismatch a gap, whatever the rebuilt surface
+    holds, as a method's does; delta, which the fold added, is still left out. An older plan counts as before."""
+    inventory = _write(tmp_path / "inventory.json", {"exports": FOLD_FORMS, "cross_check_mismatches": []})
+    planned_over = _write(tmp_path / "surface-first.json", _fold_surface(["alpha", "beta", "gamma"]))
+    plan = json.loads(_run("plan", "--inventory", inventory, "--surface", planned_over).stdout)
+    if over_surface is None:
+        plan.pop("overSurface")
+    plan_path = _write(tmp_path / "signature-plan.json", plan)
+    wrong = {"name": "alpha", "line": 1, "source_sig": "(x: str) -> int", "documented_sig": "(x: int) -> int",
+             "issue": "x is a str"}
+    results = _write(tmp_path / "s.txt", json.dumps([{"file": "src/alpha.py", "signature_mismatches": [wrong]},
+                                                     {"file": "src/beta.py", "signature_mismatches": []},
+                                                     {"file": "src/gamma.py", "signature_mismatches": []}]))
+    outs = {}
+    for label, names in (("first", ["alpha", "beta", "gamma"]), ("folded", ["delta", "gamma"])):
+        surface = _write(tmp_path / f"surface-{label}.json", _fold_surface(names))
+        proc = _run("score", "--inventory", inventory, "--surface", surface, "--plan", plan_path, "--results", results)
+        assert proc.returncode == 0, proc.stdout + proc.stderr
+        outs[label] = json.loads(proc.stdout)
+    assert (outs["first"]["signatureAccuracy"], outs["first"]["totalDocumented"]) == (66.67, 3)
+    out = outs["folded"]
+    assert out["comparedNames"] == compared
+    assert (out["signatureAccuracy"], [g["title"] for g in out["gapRecords"]]) == (accuracy, gaps)
+    dropped = [w for w in out["warnings"] if "which is no documented signature on the source surface" in w]
+    assert bool(dropped) is (over_surface is None)
+    if over_surface:
+        assert out["gapRecords"] == outs["first"]["gapRecords"], "the gap is the one the first surface gives"
+        assert out["gapRecords"][0]["severity"] == "Critical"
+
+
 def test_a_fallback_plan_is_over_no_surface(tmp_path):
     """provenance-fold: the fallback scan's plan has no surface, so its judges' exports_found names stay compared."""
     inventory = _write(tmp_path / "inventory.json", {"exports": FOLD_FORMS[:1], "cross_check_mismatches": []})
