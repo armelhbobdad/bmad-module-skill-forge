@@ -2635,6 +2635,30 @@ async function testMigrateConfigLayers() {
         `${line} ${JSON.stringify(read)} ${JSON.stringify(run)} ${check.stderr}`,
       );
     }
+
+    // _bmad/custom/config.user.toml sets a key to the default outright, ides as the string the docs give: nothing
+    // migrate writes below it would read back, so the value is the user's and the rest of the migration goes on (#1315).
+    const personalDefaults = path.join(tmp, 'personal-defaults');
+    await makeV13Project(personalDefaults);
+    for (const name of ['resolve_config.py', 'config_utils.py'])
+      await fs.copy(path.join(__dirname, 'fixtures', 'bmad-v7', name), path.join(personalDefaults, '_bmad', 'scripts', name));
+    const personalToml = '[modules.skf]\nhealth_check_autosubmit = false\nides = "claude-code"\n';
+    const personalFile = path.join(personalDefaults, '_bmad', 'custom', 'config.user.toml');
+    await fs.outputFile(personalFile, personalToml);
+    const personalRun = migrateJson(runCli(preload, ['migrate', '--yes', '--json'], personalDefaults));
+    const personalNote = (key, value, old) =>
+      `modules.skf.${key} is ${value} in _bmad/custom/config.user.toml, which overrides the file migrate writes, so the Skill Forge 12 value ${old} is not restored.`;
+    assert(
+      personalRun?.status === 'migrated' &&
+        JSON.stringify(personalRun.restores.map((entry) => entry.key)) === '["skills_output_folder","health_check_repo"]' &&
+        personalRun.notes.includes(personalNote('health_check_autosubmit', 'false', 'true')) &&
+        personalRun.notes.includes(personalNote('ides', '"claude-code"', '["claude-code","cursor"]')) &&
+        personalRun.effective?.health_check_autosubmit === false &&
+        personalRun.effective.ides === 'claude-code' &&
+        (await fs.readFile(personalFile, 'utf8')) === personalToml,
+      'config.user.toml sets a key to the default: it is not restored, a note says why, and the migration goes on',
+      JSON.stringify(personalRun),
+    );
   } catch (error) {
     assert(false, 'migrate config layers complete without error', error.stack);
   } finally {

@@ -8,7 +8,8 @@
  *   1. makes the backup folder .skf-v12-backup-<YYYYMMDD-HHMM>/, holding a
  *      .gitignore of `*`, so it ignores itself;
  *   2. restores each SKF 12 config.yaml value whose key still has its SKF 13
- *      default (TEA's rule: a value the user changed is never overwritten),
+ *      default (TEA's rule: a value the user changed is never overwritten,
+ *      nor is the default when _bmad/custom/config.user.toml sets it),
  *      and replaces a value SKF 13 cannot use (an empty sidecar_path, or one
  *      holding a placeholder such as BMAD v6's unfilled "{project-root}/{value}",
  *      which bmad setup keeps) with the SKF 12 value or the default, each
@@ -489,6 +490,14 @@ function planRestores(projectDir, v12, effective, core, { inUserLayer = () => fa
     if (!atDefault) {
       notes.push(
         `modules.${MODULE_CODE}.${key} is ${JSON.stringify(current)}, not the default, so the Skill Forge 12 value ${JSON.stringify(v12[key])} is not restored.`,
+      );
+      continue;
+    }
+    // config.user.toml sits above the layer migrate writes: the default set there is the user's value, which nothing
+    // written below it changes, but for a list, which BMAD adds to the list below it.
+    if (inUserLayer(key) && !(LIST_KEYS.includes(key) && Array.isArray(current))) {
+      notes.push(
+        `modules.${MODULE_CODE}.${key} is ${JSON.stringify(current)} in _bmad/custom/config.user.toml, which overrides the file migrate writes, so the Skill Forge 12 value ${JSON.stringify(v12[key])} is not restored.`,
       );
       continue;
     }
