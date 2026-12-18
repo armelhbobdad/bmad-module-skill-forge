@@ -121,6 +121,39 @@ fi
 
 The GitHub ruleset API uses `PUT` (not `PATCH`) for updates, and the `rules` array is replaced wholesale: it is not merged server-side. To change a rule, apply the same filter to the live ruleset instead of the baseline, edit that copy and `PUT` the complete list. When the lookup finds no ruleset named `Default` because the ruleset was deleted, recreate it from the baseline with `POST` ([§ Baseline snapshots](#baseline-snapshots)).
 
+### When GitHub has no macOS runner
+
+GitHub is at times short of macOS runners (in December 2026, mostly between 13:00 and 17:00 UTC: dispatch a release outside those hours). `python (macos-latest)` then waits, at times for over an hour, or GitHub cancels it after 15 minutes. A cancelled check is not green.
+
+Take the newest `quality.yaml` run of the head commit, since the workflow's `concurrency` group can have cancelled an older one. For a release, the wait step's error links the job (`/runs/<run-id>/job/<job-id>`).
+
+```bash
+REPO=armelhbobdad/bmad-module-skill-forge
+gh run list -R "$REPO" --workflow quality.yaml --commit <head-sha> --limit 1
+# Its status and cancelled jobs, then why one was cancelled.
+gh run view <run-id> -R "$REPO" --json status,jobs \
+  --jq '.status, (.jobs[] | select(.conclusion=="cancelled") | "\(.databaseId) \(.name)")'
+gh api "repos/$REPO/check-runs/<job-id>/annotations" --jq '.[].message'
+```
+
+GitHub does not document these messages, each read on a run here in December 2026:
+
+- `not acquired by Runner of type hosted`: GitHub had no runner.
+- `canceled by @name`: a person, so ask them first (read only on jobs that had started).
+- `a higher priority waiting request`: the `concurrency` group, for a newer run.
+
+**On a pull request,** run the job again once its run has completed: `gh run rerun -R "$REPO" --job <job-id>`. In about the first 55 minutes of the run, closing and reopening the pull request is quicker. When the whole run was cancelled, use `gh run rerun -R "$REPO" <run-id>`, or push.
+
+**During a release,** the `Wait for required status checks` step fails at once on a cancelled check, and times out after 100 minutes when the job still waits or runs. It starts nothing again:
+
+- The job can run again only once `python (windows-latest)` has ended the run, after about 71 minutes, and then takes 55.
+- A new dispatch could fit once, but in the same shortage (on 2026-12-17 a second try found no runner either), and would hide a failure of the first run.
+
+Then:
+
+- **Bot PR not merged** ([what the run leaves](#the-bot-temp-branch-after-a-merge-or-a-failed-run)): once macOS jobs start again, dispatch `release.yaml`, which cuts from `main` as it is now. **Re-run failed jobs** cuts from the commit first dispatched.
+- **Bot PR merged:** let a waiting job finish, or run a cancelled one again. Early in the run, `gh workflow run quality.yaml --ref <bot-branch>` is quicker. Then [finish the cut](#finishing-a-cut-whose-bot-pr-merged).
+
 ## Release Environment
 
 The publish job is gated by a **GitHub [deployment environment](https://docs.github.com/en/actions/deployment/targeting-different-environments/using-environments-for-deployment) with a required-reviewer rule** (not by workflow logic). A job declaring `environment: release` pauses until a listed reviewer clicks "Approve and deploy" in the Actions UI.

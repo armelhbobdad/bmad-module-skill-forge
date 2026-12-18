@@ -29,6 +29,29 @@ name: Quality & Validation
     branches: ["**"]
   workflow_dispatch:
 
+# A new push to a pull request cancels the run of the commit it replaces, whose
+# result nobody reads any more: its jobs would hold runners the newest commit
+# waits for, and GitHub is at times short of macOS ones. The runs of one pull
+# request share a group. Every other run has a group of its own, named by its
+# run id, so nothing cancels it or makes it wait:
+# - a workflow_dispatch run: release.yaml starts one on its bot branch and waits
+#   for its checks.
+# - a run of the release's bot pull request (release/bot/*). Its checks land on
+#   the same commit, where that wait reads the newest check of each name, so one
+#   cancelled here (the pull request closed and reopened) could stop a release.
+# A reopened pull request starts a second run on the same commit: it cancels the
+# first, if that still runs, and reports every check again. A re-run
+# (run_attempt above 1) ends no run in progress: one of a replaced commit waits
+# for the newest commit's run. But only one run can wait for a group, so a
+# re-run replaces a run that still waits, even the newest commit's: run only
+# the newest commit's run again.
+# test/test-quality-concurrency.py evaluates both expressions for each case.
+concurrency:
+  group: >-
+    quality-${{ github.event_name == 'pull_request' && !startsWith(github.head_ref, 'release/bot/')
+    && format('pr-{0}', github.event.pull_request.number) || format('run-{0}', github.run_id) }}
+  cancel-in-progress: ${{ github.run_attempt == '1' }}
+
 jobs:
   prettier:
     runs-on: ubuntu-latest
