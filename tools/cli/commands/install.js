@@ -8,7 +8,7 @@
  * installed for the user, in the home folder). Once the skills CLI has
  * installed Skill Forge 13, they are the setup steps left, or, when it is set
  * up ([modules.skf] and the scripts bmad setup skf installs), the update steps.
- * When _bmad/skf/ or a path in it cannot be read, it prints what to fix first
+ * When _bmad/skf/ or its scripts/ cannot be read, it prints what to fix first
  * in place of any step.
  */
 
@@ -19,10 +19,10 @@ const { commands, installSteps, stayOn12Lines, updateSteps } = require('../lib/s
 
 /**
  * The lines install and update print, in place of any step, when _bmad/skf/ or
- * a path in it cannot be read: what it is, the fix, then the command to run
- * again (`again`). No step can be relied on until then: bmad setup skf, the
- * migration and Skill Forge 12's own installer all write in _bmad/skf/, and
- * what it holds decides which steps are left.
+ * the path to the preflight in it cannot be read: what it is, the fix, then
+ * the command to run again (`again`). A step can fail until then, as bmad
+ * setup skf, the migration and Skill Forge 12's own installer all write in
+ * _bmad/skf/, and what it holds decides which steps are left.
  */
 function unreadableLines(state, again) {
   return [

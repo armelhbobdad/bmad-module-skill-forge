@@ -5,9 +5,9 @@
  * version, the [modules.skf] config, the forge tier, the tools installed now
  * against the installed tool-requirements.yaml, and the files of Skill Forge
  * 12 or earlier that migrate would move (its own plan of the moves, which
- * only reads), with any detect signal of migration-1.toml that plan leaves. When _bmad/skf/ or a path
- * in it cannot be read, it names that path and gives the error's fix as the
- * next step, as neither setup nor migrate can go on. It changes nothing.
+ * only reads), with any detect signal of migration-1.toml that plan leaves. When _bmad/skf/ or its
+ * scripts/ cannot be read, it names the path and gives the error's fix as the
+ * next step, as migrate refuses and setup can fail until then. It changes nothing.
  */
 
 const path = require('node:path');

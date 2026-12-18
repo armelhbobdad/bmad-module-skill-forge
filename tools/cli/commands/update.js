@@ -5,7 +5,7 @@
  * bmad setup; one not set up yet gets the steps left, as install prints
  * them. A Skill Forge 12 install moves to 13 with the install steps and
  * migrate, or, in a BMAD v6 project, updates with the Skill Forge 12 package.
- * When _bmad/skf/ or a path in it cannot be read, it prints what to fix first
+ * When _bmad/skf/ or its scripts/ cannot be read, it prints what to fix first
  * in place of any step, as install does.
  */
 

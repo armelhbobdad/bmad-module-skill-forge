@@ -134,34 +134,35 @@ const ABSENT = new Set(['ENOENT', 'ENOTDIR']);
 /** The errors that say the user may not read a path. */
 const REFUSED = new Set(['EACCES', 'EPERM']);
 
-/** The code of the error a file operation fails with, or null when it succeeds. */
-async function failureCode(operation) {
-  try {
-    await operation;
-    return null;
-  } catch (error) {
-    return error.code ?? error.message;
-  }
-}
-
 /**
- * Where reading `rel` (a path in the project `root`) stopped with `error`:
+ * Where reading `rel` (a path in the project `root`) stopped with `cause`:
  * { path, code }, the path as shown to the user, a folder's with a slash
  * after it, and the error's code (EACCES, for one). The path is the first
- * part of `rel` that cannot be reached, such as a link that loops, or the
- * folder above it when that folder cannot be searched, else `rel` itself
- * (`folder` says whether that is a folder).
+ * part of `rel` that cannot be reached, or the folder above it when that
+ * folder cannot be searched, else `rel` itself (`folder` says whether that is
+ * a folder). A link that leads to nothing that can be reached is shown with
+ * no slash, as rm fails on one given with it, and the project folder in full,
+ * as a command given --project-root can run from another folder.
  */
-async function unreadableAt(root, rel, error, { folder = false } = {}) {
+async function unreadableAt(root, rel, cause, { folder = false } = {}) {
+  const code = cause.code ?? cause.message;
   const parts = rel.split(path.sep);
-  const shown = (count) => `${parts.slice(0, count).join('/') || '.'}${folder || count < parts.length ? '/' : ''}`;
-  const code = error.code ?? error.message;
+  const named = (count) => parts.slice(0, count).join('/');
+  const shown = (count) => (count === 0 ? root : `${named(count)}${folder || count < parts.length ? '/' : ''}`);
   for (let count = 1; count <= parts.length; count++) {
     const part = path.join(root, ...parts.slice(0, count));
-    if ((await failureCode(fs.stat(part))) === null) continue;
-    // A part that can be looked at without following it is itself what stops the read: a link.
-    const hidden = REFUSED.has(await failureCode(fs.lstat(part)));
-    return { path: shown(hidden ? count - 1 : count), code };
+    try {
+      await fs.stat(part);
+      continue;
+    } catch {
+      // Out of reach: this part, or the folder above it.
+    }
+    try {
+      const link = (await fs.lstat(part)).isSymbolicLink();
+      return { path: link ? named(count) : shown(count), code };
+    } catch (error) {
+      return { path: shown(REFUSED.has(error.code) ? count - 1 : count), code };
+    }
   }
   return { path: shown(parts.length), code };
 }
@@ -196,7 +197,7 @@ function unreadableModuleText({ path: at, code }, again) {
   if (REFUSED.has(code)) {
     fix = 'Fix its permissions, for example give it and what it holds back to your user if a sudo run left them owned by root';
   } else if (code === 'ELOOP') {
-    fix = 'It is a link caught in a loop, so it leads nowhere: delete it, or point it where it should lead';
+    fix = 'It is a link caught in a loop, so it leads nowhere: delete it';
   }
   return `${at} could not be read (${code}), so what it holds is not known. ${fix}, then run ${again} again.`;
 }
