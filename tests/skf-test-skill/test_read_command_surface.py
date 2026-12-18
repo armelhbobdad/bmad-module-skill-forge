@@ -831,12 +831,14 @@ def _extraction(**keys) -> dict:
 
 
 HALTS = {"verdict": "export", "exportDenominator": 0}
+READS = {"readCommonjs": True, "notes": ["the export surface counts no name yet: the runner reads the package's CommonJS "
+                                         "modules before the run goes on or halts"]}
 
 
 @pytest.mark.parametrize("choice, extraction, keys", [
     # the run would halt, and its JavaScript was read for ES module exports alone
-    (HALTS, _extraction(), {"readCommonjs": True}),
-    (HALTS, _extraction(files_by_language={"c": 3, "typescript": 1}), {"readCommonjs": True}),
+    (HALTS, _extraction(), READS),
+    (HALTS, _extraction(files_by_language={"c": 3, "typescript": 1}), READS),
     # a run that gets a verdict keeps it
     ({"verdict": "command", "exportDenominator": 0}, _extraction(), {}),
     ({"verdict": "export", "exportDenominator": 3}, _extraction(), {}),
@@ -855,6 +857,22 @@ HALTS = {"verdict": "export", "exportDenominator": 0}
         "incomplete", "still-halts", "scores", "not-read"])
 def test_an_extraction_says_whether_commonjs_is_read_before_the_halt(choice, extraction, keys):
     assert mod.commonjs_keys(choice, extraction) == keys
+
+
+@pytest.mark.parametrize("framework, flags", [("commander", ["--requested", "export"]), ("dispatch-switch", [])])
+def test_no_note_says_a_run_halts_that_goes_on_to_read_commonjs(tmp_path, framework, flags):
+    paths = {name: tmp_path / f"{name}.json" for name in ("commands", "surface", "extraction", "output")}
+
+    def notes(**keys) -> list[str]:
+        for name, data in (("commands", {"commands": [{"name": "go", "framework": framework}]}),
+                           ("surface", EMPTY_BARREL), ("extraction", _extraction(**keys))):
+            paths[name].write_text(json.dumps(data), encoding="utf-8")
+        proc = _run("select", *[word for name, path in paths.items() for word in (f"--{name}", str(path))], *flags)
+        assert proc.returncode == 0, proc.stderr
+        return json.loads(paths["output"].read_text(encoding="utf-8"))["notes"]
+    assert notes() == READS["notes"]
+    [halts] = notes(entry_points={"commonjs": True})
+    assert "the run halts `indeterminate-surface`" in halts
 
 
 def test_select_reads_the_extraction_of_a_run_that_is_no_stack(tmp_path):
@@ -935,6 +953,8 @@ def test_coverage_check_runs_the_reader_and_the_choice_with_flags_they_take():
     assert [c[0] for c in commands] == ["read", "select"]
     for argv in commands:
         mod._build_parser().parse_args(argv)
+    # without it no run would read CommonJS before it halts
+    assert mod._build_parser().parse_args(commands[1]).extraction.endswith("run_dir/extract-full.json")
     [branch] = _commands(text, "uv run {reconcileScript} --denominator-source command ")
     reconcile._build_parser().parse_args(["--denominator-source", "command", *branch])
     # the HALT the command surface replaces names the choice

@@ -140,7 +140,7 @@ writing one JSON object.
           would halt on an export denominator of 0 and a complete
           extraction that read JavaScript or TypeScript gave no export and
           was not asked for CommonJS, so the runner is run once more with
-          --commonjs before the halt; and `commonjsWarnings`, the
+          --commonjs before the halt, which `notes` then says; and `commonjsWarnings`, the
           warnings of an extraction that read CommonJS, which name what it
           could not read.
 
@@ -1603,7 +1603,9 @@ def commonjs_keys(choice: dict, extraction: dict) -> dict:
     halts = choice["verdict"] == "export" and choice["exportDenominator"] == 0
     javascript = isinstance(languages, dict) and not COMMONJS_LANGUAGES.isdisjoint(languages)
     reads = halts and javascript and extraction.get("status") == "ok" and not extraction.get("exports")
-    return {"readCommonjs": True} if reads else {}
+    # the note in place of select's own, which says that the run halts
+    return {"readCommonjs": True, "notes": ["the export surface counts no name yet: the runner reads the package's "
+                                            "CommonJS modules before the run goes on or halts"]} if reads else {}
 
 
 def select(commands: dict, surface: dict | None = None, coverage_inputs: dict | None = None,
