@@ -128,6 +128,24 @@ class TestPreflightHappyPath:
         assert config["ides"] == ["claude-code", "cursor"]
         assert config["snippet_skill_root_override"] == ""
 
+    @pytest.mark.parametrize("base, custom, user, reads", [
+        (["claude-code"], ["cursor"], None, ["claude-code", "cursor"]),
+        (["claude-code"], ["cursor"], ["codex"], ["claude-code", "cursor", "codex"]),
+        (["claude-code"], None, ["cursor"], ["claude-code", "cursor"]),
+        ("claude-code", ["cursor"], ["codex"], ["cursor", "codex"]),
+        (["claude-code"], ["cursor"], "codex, windsurf", ["codex", "windsurf"]),
+    ], ids=["team-over-base", "three-lists", "user-over-base", "list-over-the-seeded-string", "string-over-lists"])
+    def test_an_ides_list_adds_to_the_lists_below_it(self, tmp_path, base, custom, user, reads):
+        """BMAD's resolver appends a list to the list a lower config file sets, lowest first, and lets any other
+        value replace it; the preflight reads the joined list (#1315)."""
+        root = make_project(tmp_path, config={**v7.CORE, **v7.SKF, "ides": base})
+        folder = root / "_bmad" / "custom"
+        folder.mkdir(parents=True, exist_ok=True)
+        for name, value in (("config.toml", custom), ("config.user.toml", user)):
+            if value is not None:
+                (folder / name).write_text(v7.toml_table("modules.skf", {"ides": value}), encoding="utf-8")
+        assert run_preflight(str(root))["config"]["ides"] == reads
+
     @pytest.mark.parametrize("value, shown", [('["owner/repo"]', '["owner/repo"]'),
                                               ('{ owner = "o", repo = "r" }', '{"owner": "o", "repo": "r"}'),
                                               ("[]", "[]"), ("{}", "{}")],

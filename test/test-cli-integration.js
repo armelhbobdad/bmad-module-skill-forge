@@ -2566,6 +2566,75 @@ async function testMigrateConfigLayers() {
       'ides over several lines in the custom layer: the hand edit it asks for keeps the custom item',
       JSON.stringify(customLinesRun),
     );
+
+    // The same through BMAD 7.2.1's own resolver (test/fixtures/bmad-v7) in place of the stand-in, and what
+    // skf-preflight.py, and so every workflow, then reads. `layers`: ides in _bmad/config.toml, _bmad/custom/config.toml
+    // and _bmad/custom/config.user.toml; Skill Forge 12 had claude-code and cursor unless `old` says otherwise (#1315).
+    for (const { label, layers, old = null, wrote, reads, note = null } of [
+      { label: 'a list in _bmad/config.toml', layers: ['["claude-code"]'], wrote: '["cursor"]', reads: ['claude-code', 'cursor'] },
+      {
+        label: 'a list in _bmad/config.toml the Skill Forge 12 list lacks',
+        layers: ['["claude-code"]'],
+        old: ['cursor'],
+        wrote: '["cursor"]',
+        reads: ['claude-code', 'cursor'],
+        note: 'ides will read ["claude-code","cursor"], not the Skill Forge 12 list ["cursor"]',
+      },
+      {
+        label: 'a list in _bmad/config.toml the user chose',
+        layers: ['["windsurf"]'],
+        wrote: null,
+        reads: ['windsurf'],
+        note: 'modules.skf.ides is ["windsurf"], not the default',
+      },
+      {
+        label: 'a list in _bmad/custom/config.toml over the string bmad setup writes',
+        layers: ['"claude-code"', '["claude-code"]'],
+        wrote: '["claude-code", "cursor"]',
+        reads: ['claude-code', 'cursor'],
+      },
+      {
+        label: 'a list in _bmad/custom/config.user.toml',
+        layers: ['"claude-code"', null, '["claude-code"]'],
+        wrote: '["cursor"]',
+        reads: ['cursor', 'claude-code'],
+      },
+    ]) {
+      const dir = path.join(tmp, `real-${label.replaceAll(/\W+/g, '-')}`);
+      await makeV13Project(dir);
+      for (const name of ['resolve_config.py', 'config_utils.py'])
+        await fs.copy(path.join(__dirname, 'fixtures', 'bmad-v7', name), path.join(dir, '_bmad', 'scripts', name));
+      const [base, custom, personal] = layers;
+      await fs.appendFile(path.join(dir, '_bmad', 'config.toml'), `ides = ${base}\n`);
+      const customFile = path.join(dir, '_bmad', 'custom', 'config.toml');
+      if (custom) await fs.outputFile(customFile, `[modules.skf]\nides = ${custom}\n`);
+      if (personal) await fs.outputFile(path.join(dir, '_bmad', 'custom', 'config.user.toml'), `[modules.skf]\nides = ${personal}\n`);
+      if (old) {
+        const file = path.join(dir, '_bmad', 'skf', 'config.yaml');
+        const text = await fs.readFile(file, 'utf8');
+        await fs.writeFile(
+          file,
+          text.replace('ides:\n  - claude-code\n  - cursor\n', `ides:\n${old.map((ide) => `  - ${ide}\n`).join('')}`),
+        );
+      }
+      const run = migrateJson(runCli(preload, ['migrate', '--yes', '--json'], dir));
+      const line = /^ides = (.*)$/m.exec(await fs.readFile(customFile, 'utf8'))?.[1] ?? null;
+      const [python, ...lead] = PYTHON;
+      const check = spawnSync(
+        python,
+        [...lead, path.join(dir, '_bmad', 'skf', 'scripts', 'skf-preflight.py'), '--project-root', dir, '--config-only'],
+        { encoding: 'utf8' },
+      );
+      const read = migrateJson(check)?.config?.ides;
+      assert(
+        run?.status === 'migrated' &&
+          line === wrote &&
+          JSON.stringify(read) === JSON.stringify(reads) &&
+          (note ? run.notes.some((entry) => entry.startsWith(note)) : !run.notes.some((entry) => /\bides\b/.test(entry))),
+        `BMAD's own resolver, ${label}: migrate writes ${wrote ?? 'no ides'}, and SKF's preflight reads ${reads.join(' and ')}`,
+        `${line} ${JSON.stringify(read)} ${JSON.stringify(run)} ${check.stderr}`,
+      );
+    }
   } catch (error) {
     assert(false, 'migrate config layers complete without error', error.stack);
   } finally {
