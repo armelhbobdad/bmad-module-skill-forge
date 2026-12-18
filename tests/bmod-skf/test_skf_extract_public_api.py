@@ -3933,7 +3933,6 @@ CJS_UNREAD = {
 }
 
 
-@needs_ast_grep
 def _cjs_read(text: str, file: str = "index.js") -> tuple[dict, list[int], tuple]:
     """What the reader gives for one module: {name: (line, kind, the source a require gives)}, the line of each thing
     it left, and (kind, name, source) of what `module.exports` holds."""
@@ -4050,6 +4049,72 @@ CJS_READS = {
     "require-called": ("module.exports = require('./x')\n(function () {})\n", {}, [], ("const", None, None)),
     "require-or": ("module.exports = require('./x') || {};\n", {}, [], ("const", None, None)),
     "this": ("this.a = 1;\n", {"a": (1, "const")}, [], _OBJECT),
+    # round 2: what is no plain read of the exported value, under any of its names, is left and warned
+    "passed-to-a-call": (
+        "var ES = { a: 1 };\nassign(ES, ES5);\ndelete ES.Gone;\nmodule.exports = ES;\n", {"a": (1, "const")}, [2, 3],
+        ("object", "ES", None)),
+    "a-function-passed-to-a-call": (
+        "function shim() {}\ndefine(shim, { getPolyfill: 1 });\nmodule.exports = shim;\n", {}, [2],
+        ("function", "shim", None)),
+    "a-chain-passed-to-a-call": (
+        "var app = exports = module.exports = {};\napp.a = 1;\nmixin(app, { get() {} });\n", {"a": (2, "const")}, [3],
+        ("object", "app", None)),
+    "a-second-names-delete": ("const api = { b: 1 };\nif (x) { delete api.b; }\nmodule.exports = api;\n",
+                              {"b": (1, "const")}, [2], ("object", "api", None)),
+    "a-second-names-nested-key": ("const api = module.exports = {};\nf(() => { api[names[i]] = 1; });\nf(api[k]);\n",
+                                  {}, [2], ("object", "api", None)),
+    "handed-on": (
+        "const api = module.exports = {};\nfunction f() { return api; }\nfunction g() { const self = api; }\n"
+        "const all = [api];\nfunction h(a = api) {}\n", {}, [2, 3, 4, 5], ("object", "api", None)),
+    "define-getter": (
+        "exports.own = 1;\nexports.__defineGetter__('lazy', f);\nmodule.exports.__defineSetter__('lazy', f);\n",
+        {"own": (1, "const")}, [2, 3], _OBJECT),
+    "patterns": (
+        "exports.own = 1;\n({ a: exports.a, b: exports.b } = c);\n[exports.d] = c;\ncache[exports.own] = 1;\n"
+        "x = [exports.own, [exports.own]];\n"
+        "[g(1, exports.own).h] = c;\n",
+        {"own": (1, "const")}, [2, 2, 3], _OBJECT),
+    "another-name-of-module": (
+        "const m = module;\nm.exports.two = 2;\nconst { exports: e } = module;\nmodule['exports'].f = 1;\n", {},
+        [1, 3, 4], _OBJECT),
+    "this-passed-to-a-call": (
+        "exports.own = 1;\nObject.assign(this, c);\n(function () { this.x = 1; }).call(this);\n"
+        "if (x) { this.y = 1; }\nclass K { l = () => { this.m = 1; }; }\n{ x; }\n{ this.z = 1; }\n"
+        "switch (x) { case 1: this.n = 1; }\ntry {} catch (e) { this.o = 1; }\n",
+        {"own": (1, "const")}, [2, 3, 4, 7, 8, 9], _OBJECT),
+    "reads-in-place": (
+        "module.exports = Foo;\nfunction Foo(a) { if (!(this instanceof Foo)) return new Foo(a); this.b = a; }\n"
+        "Foo.prototype.c = function () { return Foo.d || Foo(1); };\nclass Bar extends Foo { e = () => { this.f = 1; }; }\n"
+        "if (Foo && Foo === x || x !== Foo || Foo?.g || typeof Foo) {}\nif (require.main === module) {}\n"
+        "if (typeof module !== 'undefined' && module && module.parent) {}\nx = { Foo: 1, module: 2 };\nx = module.exports[y];\n", {}, [],
+        ("function", "Foo", None)),
+    "a-guard-of-this": ("exports.own = 1;\nvar i = (this && this.__importDefault) || g;\n", {"own": (1, "const")}, [],
+                        _OBJECT),
+    "a-functions-own-variables": (
+        "const api = module.exports = {};\nfunction a(api) { api.x = 1; return api; }\nconst b = (c, { api }) => api;\n"
+        "const d = api => api.y = 1;\nfunction e() { var api = {}; api.z = 1; return api; }\n"
+        "(function (module, exports) { module.exports = 1; exports.q = 1; });\napi.own = 1;\n"
+        "function h(api) { const i = (api) => 1; api.j = 1; }\n", {"own": (7, "const")}, [], ("object", "api", None)),
+    "a-functions-own-list-and-pattern": (
+        "var a, $;\n$ = module.exports = { b: 1 };\nfunction c() { var d = () => { var m; }, $ = {}; $.e = 1; return $; }\n"
+        "function f() { const { $ } = a; $.g = 1; }\nconst h = `${$.b} ${a}`;\nclass I { j() { return this; } }\n"
+        "function k() { with ($) { l = 1; } }\nfunction n() { for (let $ of a) { $.o = 1; } }\n"
+        "function p() { function $() {} $.q = 1; }\n",
+        {"b": (2, "const")}, [7], ("object", "$", None)),
+    "exports-no-longer-exported": ("function run() {}\nmodule.exports = run;\nf(() => { exports.a = 1; });\n", {}, [],
+                                   ("function", "run", None)),
+    "a-getter-of-the-value": (
+        "function run() {}\nmodule.exports = run;\nObject.defineProperty(run, 'all', { get() { return run; } });\n",
+        {"all": (3, "function")}, [], ("function", "run", None)),
+    "a-literal-that-goes-on": (
+        "module.exports = { linux: { a: 1 }, darwin: { b: 1 } }[process.platform];\n", {}, [], ("const", None, None)),
+    "a-literal-and-another": ("const api = { a: 1 } && { b: 1 };\nmodule.exports = api;\n", {}, [],
+                              ("const", "api", None)),
+    "a-name-built-from-a-string": (
+        "exports.own = 1;\nObject.defineProperty(exports, 'is' + 'Map', { value: 1 });\n", {"own": (1, "const")}, [2],
+        _OBJECT),
+    "async-function": ("module.exports = async function go() {};\n", {}, [], ("function", "go", None)),
+    "class-that-extends": ("module.exports = class extends Base {};\n", {}, [], ("class", None, None)),
     "exports-let-go": ("exports.a = 1;\nexports = {};\nexports.b = 2;\n", {"a": (1, "const")}, [], _OBJECT),
     "es-module": ("a; export { x };\nexports.y = 2;\n", {}, [], _OBJECT),
     "a-key-called-export": ("let a = { export: 1 };\nexports.y = 2;\n", {"y": (2, "const")}, [], _OBJECT),
@@ -4064,6 +4129,10 @@ CJS_TYPED_READS = {
         "  export import z = foo.z;\n  export * from 'x';\n}\n",
         {"f": (3, "function"), "C": (4, "class"), "E": (5, "enum"), "F": (6, "enum"), "l": (7, "let"),
          "g": (11, "function")}, [10, 13, 14, 16, 17], ("namespace", None, None)),
+    "namespace-of-exports": ("declare namespace ns {\n  export function ms(): void;\n  export const MAX: 1;\n}\nexport = ns;\n",
+                             {"ms": (2, "function"), "MAX": (3, "const")}, [], ("namespace", None, None)),
+    "namespace-in-a-module-block": ("namespace ns {\n  function ms(): void;\n}\nexport = ns;\n", {"ms": (2, "function")},
+                                    [], ("namespace", None, None)),
     "dotted-namespace": ("declare namespace a.b { const x: 1; }\nexport = a;\n", {}, [], ("const", None, None)),
     "merged-after": ("declare class A { m(): void; }\ndeclare namespace A { const x: 1; export { y }; }\nexport = A;\n",
                      {"x": (2, "const")}, [2], ("class", "A", None)),
@@ -4105,6 +4174,75 @@ CJS_TYPED_READS = {
 }
 
 
+class TestCommonJsReader:
+    """The reader of one module, which runs no ast-grep."""
+
+    @pytest.mark.parametrize("form", CJS_READS)
+    def test_the_reader_alone(self, form):
+        text, names, left, whole = CJS_READS[form]
+        assert _cjs_read(text) == (names, left, whole)
+
+    @pytest.mark.parametrize("form", CJS_TYPED_READS)
+    def test_the_reader_alone_on_a_declaration_file(self, form):
+        text, names, left, whole = CJS_TYPED_READS[form]
+        assert _cjs_read(text, "index.d.ts") == (names, left, whole)
+
+    @pytest.mark.parametrize("operator", ["=", "+=", "-=", "*=", "/=", "%=", "&=", "|=", "^=", "**=", "||=", "&&=", "??=",
+                                          "<<=", ">>=", ">>>=", "++", "--"])
+    def test_every_assignment_is_a_use(self, operator):
+        assert _cjs_read(f"f(() => {{ exports.a {operator} 1; }});\nf(() => {{ exports[k] {operator} 1; }});\n"
+                         f"const api = module.exports;\nf(() => {{ api.a {operator} 1; }});\n")[1] == [1, 2, 4]
+
+    @pytest.mark.parametrize("mark", [",", "?", ":", "&&", "||", "=>"])
+    def test_a_line_no_statement_starts_on_is_a_use(self, mark):
+        assert _cjs_read(f"x {mark}\nexports.a = 1;\n")[:2] == ({}, [2])
+
+    @pytest.mark.parametrize("text", [
+        "'X\\'X('Y", '"X\\"X{"Y', "'X('Y\"X{\"Y", "// X('\nY", "/* X\n{ X*/Y", "x = 'X(\nY", 'x = "X(\nY', "x = /* X(", "`X(",
+        "`X\\`X(${Y(`X${Y}X`)}X$X{X`Y", "`X$`Y", "x = /X[/(]X\\/(/Y", "() => /X(/Y", "a + /X[\\](]X(/Y", "a - /X(/Y",
+        "a * /X(/Y", "a % /X(/Y", "a ^ /X(/Y", "~ /X(/Y", "a++ /Y/ Y", "a-- /Y/ Y", "Y / Y / Y", "f(Y)[Y]{Y}",
+        "'X\\\\'Y'X'Y", '"X\\\\"Y"X"Y', "`X\\n X(`Y", "a + /X\\/X(/Y", "a + / Y",
+    ])
+    def test_code_is_told_from_text(self, text):
+        """Every Y is code, every X and every bracket beside one is in a comment or a literal."""
+        code, close = mod._cjs_code(text)
+        assert (code.count("Y"), code.count("X"), len(code), close is not None) == (text.count("Y"), 0, len(text), True)
+        assert code.count("\n") == (0 if "`" in text else text.count("\n"))
+        assert sorted(close) == [at for at, ch in enumerate(code) if ch in "([{"]
+
+    @pytest.mark.parametrize("file, text", [
+        ("index.js", "{} module.exports = {{}};"), ("index.d.ts", "declare namespace ns {{ {} }} export = ns;")])
+    def test_the_declarations_of_one_line_are_each_read_once(self, file, text):
+        """Each scan stops at its signature's length, or 8,000 functions on one line take 88 s."""
+        module = mod._CjsModule(text.format(" ".join(f"function f{i}(a) {{ }}" for i in range(400))), file, None)
+        ends = ([v.stop - v.at for name, v in module.held.items() if v.at is not None]
+                + [p.stop - p.at for p in module.whole.value.names.values()])
+        assert len(ends) == 400 and max(ends) <= mod.CJS_SIGNATURE_MAX + 10
+
+    def test_the_members_of_a_member_are_not_read(self):
+        """They are no export, and reading them would cost a data file's whole depth."""
+        module = mod._CjsModule("module.exports = { a: { b: { c: 1 } } };\n", "index.js", None)
+        assert module.whole.value.names["a"].value.names == {}
+
+    @pytest.mark.parametrize("text", ["(", ")", "f(]", "{)", "f())", "`${a`"])
+    def test_brackets_that_do_not_pair(self, text):
+        assert mod._cjs_code(text)[1] is None
+
+    def test_an_es_module_by_its_name(self):
+        assert [mod._CjsModule("exports.a = 1;\n", file, None).es
+                for file in ("index.mjs", "index.d.mts", "index.cjs", "index.js")] == [True, True, False, False]
+
+    @pytest.mark.parametrize("text, names, left", [
+        ("namespace api {\n  const cache = 1;\n  export function run(a: 1) {}\n  namespace inner {}\n"
+         "  export namespace deep {}\n}\nexport = api;\n", {"run": (3, "function")}, [5]),
+        ("declare namespace api {\n  function run(): void;\n}\nexport = api;\n", {"run": (2, "function")}, []),
+    ], ids=["code", "declared"])
+    def test_a_namespace_of_a_source_file_gives_what_it_exports(self, text, names, left):
+        """truth-4: in code a member without `export` is private; a declared namespace exports each one."""
+        assert _cjs_read(text, "index.ts") == (names, left, ("namespace", None, None))
+
+
+@needs_ast_grep
 class TestCommonJs:
     """A run that found no export reads its CommonJS modules. On 14.1.0 such a run gave no export and no warning, so
     Test Skill counted 0 exports and halted on an indeterminate surface."""
@@ -4135,9 +4273,9 @@ class TestCommonJs:
                                    f"exports{more}: read any name it adds or takes away by eye"]
 
     @pytest.mark.parametrize("source, names, warning", [
-        ("module.exports = (a) => a;\n", [], "index.js line 1: `module.exports = (a) => a;` exports a function or class "
-                                             "that has no name"),
-        ("module.exports = function () {};\nmodule.exports.own = 1;\n", ["own"], "that has no name"),
+        ("module.exports = (a) => a;\n", [], "index.js line 1: `module.exports = (a) => a;` exports a function or class, "
+                                             "and this file gives no name for it: read it by eye"),
+        ("module.exports = function () {};\nmodule.exports.own = 1;\n", ["own"], "this file gives no name for it"),
         ("module.exports = function () { return {}; }();\n", [], "exports a value full mode does not read"),
         ("const store = make();\nmodule.exports = store;\n", [],
          "index.js line 2: `module.exports = store;` exports a value full mode does not read"),
@@ -4258,61 +4396,6 @@ class TestCommonJs:
         assert out["entry_points"]["unresolved"] == [
             {"entry": "index.js", "name": "z", "from": "zod", "file": "index.js"},
             {"entry": "index.js", "name": "gone", "from": "./index", "file": "index.js"}]
-
-    @pytest.mark.parametrize("form", CJS_READS)
-    def test_the_reader_alone(self, form):
-        text, names, left, whole = CJS_READS[form]
-        assert _cjs_read(text) == (names, left, whole)
-
-    @pytest.mark.parametrize("form", CJS_TYPED_READS)
-    def test_the_reader_alone_on_a_declaration_file(self, form):
-        text, names, left, whole = CJS_TYPED_READS[form]
-        assert _cjs_read(text, "index.d.ts") == (names, left, whole)
-
-    @pytest.mark.parametrize("operator", ["=", "+=", "-=", "*=", "/=", "%=", "&=", "|=", "^=", "**=", "||=", "&&=", "??=",
-                                          "<<=", ">>=", ">>>=", "++", "--"])
-    def test_every_assignment_is_a_use(self, operator):
-        assert _cjs_read(f"f(() => {{ exports.a {operator} 1; }});\nf(() => {{ exports[k] {operator} 1; }});\n"
-                         f"const api = module.exports;\nf(() => {{ api.a {operator} 1; }});\n")[1] == [1, 2, 4]
-
-    @pytest.mark.parametrize("mark", [",", "?", ":", "&&", "||", "=>"])
-    def test_a_line_no_statement_starts_on_is_a_use(self, mark):
-        assert _cjs_read(f"x {mark}\nexports.a = 1;\n")[:2] == ({}, [2])
-
-    @pytest.mark.parametrize("text", [
-        "'X\\'X('Y", '"X\\"X{"Y', "'X('Y\"X{\"Y", "// X('\nY", "/* X\n{ X*/Y", "x = 'X(\nY", 'x = "X(\nY', "x = /* X(", "`X(",
-        "`X\\`X(${Y(`X${Y}X`)}X$X{X`Y", "`X$`Y", "x = /X[/(]X\\/(/Y", "() => /X(/Y", "a + /X[\\](]X(/Y", "a - /X(/Y",
-        "a * /X(/Y", "a % /X(/Y", "a ^ /X(/Y", "~ /X(/Y", "a++ /Y/ Y", "a-- /Y/ Y", "Y / Y / Y", "f(Y)[Y]{Y}",
-        "'X\\\\'Y'X'Y", '"X\\\\"Y"X"Y', "`X\\n X(`Y", "a + /X\\/X(/Y", "a + / Y",
-    ])
-    def test_code_is_told_from_text(self, text):
-        """Every Y is code, every X and every bracket beside one is in a comment or a literal."""
-        code, close = mod._cjs_code(text)
-        assert (code.count("Y"), code.count("X"), len(code), close is not None) == (text.count("Y"), 0, len(text), True)
-        assert code.count("\n") == (0 if "`" in text else text.count("\n"))
-        assert sorted(close) == [at for at, ch in enumerate(code) if ch in "([{"]
-
-    @pytest.mark.parametrize("file, text", [
-        ("index.js", "{} module.exports = {{}};"), ("index.d.ts", "declare namespace ns {{ {} }} export = ns;")])
-    def test_the_declarations_of_one_line_are_each_read_once(self, file, text):
-        """Each scan stops at its signature's length, or 8,000 functions on one line take 88 s."""
-        module = mod._CjsModule(text.format(" ".join(f"function f{i}(a) {{ }}" for i in range(400))), file, None)
-        ends = ([v.stop - v.at for name, v in module.held.items() if v.at is not None]
-                + [p.stop - p.at for p in module.whole.value.names.values()])
-        assert len(ends) == 400 and max(ends) <= mod.CJS_SIGNATURE_MAX + 10
-
-    def test_the_members_of_a_member_are_not_read(self):
-        """They are no export, and reading them would cost a data file's whole depth."""
-        module = mod._CjsModule("module.exports = { a: { b: { c: 1 } } };\n", "index.js", None)
-        assert module.whole.value.names["a"].value.names == {}
-
-    @pytest.mark.parametrize("text", ["(", ")", "f(]", "{)", "f())", "`${a`"])
-    def test_brackets_that_do_not_pair(self, text):
-        assert mod._cjs_code(text)[1] is None
-
-    def test_an_es_module_by_its_name(self):
-        assert [mod._CjsModule("exports.a = 1;\n", file, None).es
-                for file in ("index.mjs", "index.d.mts", "index.cjs", "index.js")] == [True, True, False, False]
 
     @pytest.mark.parametrize("files, public", [
         ({"package.json": '{"private": true, "workspaces": ["packages/*"]}',
@@ -4612,6 +4695,25 @@ class TestCommonJs:
         code, out = _full(capsys, _cjs_package(tmp_path, "exports.a = 1;\nfoo(exports);\n", main="./index"))
         assert (code, out["status"], out["exports"], out["warnings"]) == (0, "ok", [], [])
         assert (out["entry_points"]["status"], "commonjs" in out["entry_points"]) == ("empty-barrel", False)
+
+    def test_a_use_beside_a_module_that_cannot_be_followed_is_warned_too(self, tmp_path, capsys):
+        """A whole value nobody can read is one warning; names passed on from a package leave the other use to tell."""
+        _, out = _cjs_full(capsys, _cjs_package(tmp_path, "module.exports = make();\nmixin(module.exports);\n"))
+        assert [w.split(":")[0] for w in out["warnings"]] == ["index.js line 1"]
+        _, out = _cjs_full(capsys, _cjs_package(tmp_path, "module.exports = require('other');\nmixin(module.exports);\n"))
+        assert [w.split(":")[0] for w in out["warnings"]] == ["index.js line 2", "index.js line 1"]
+
+    def test_a_declaration_file_beside_the_module_is_named(self, tmp_path, capsys):
+        """truth-3: slash's index.js exports an arrow function, which its index.d.ts names."""
+        files = {"index.js": "module.exports = (path) => path;\n",
+                 "index.d.ts": "declare function slash(path: string): string;\nexport = slash;\n"}
+        _, out = _cjs_full(capsys, _cjs_package(tmp_path, files))
+        said = ("index.js line 1: `module.exports = (path) => path;` exports a function or class, and this file gives no "
+                "name for it: ")
+        assert (_public(out), out["warnings"]) == ({}, [said + "index.d.ts has `export = slash`"])
+        files["index.d.ts"] = "declare function _exports(path: string): string;\nexport = _exports;\n"
+        _, out = _cjs_full(capsys, _cjs_package(tmp_path, files))
+        assert out["warnings"] == [said + "read it by eye"]
 
     def test_a_run_with_an_error_never_reads_commonjs(self, tmp_path, capsys, monkeypatch):
         """What the recipes missed may be an export, so the run stays the incomplete one it was."""

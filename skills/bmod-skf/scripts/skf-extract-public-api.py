@@ -637,9 +637,13 @@ kind, signature, `declaration_line` and `declaration_signature_line`),
 as is every record of a file with a line over 5,000 characters.
 `warnings` names, for each file, the first use of `exports`,
 `module.exports` or the exported value the reader did not read and how
-many there are (an assignment in a block, a function or a condition,
-`exports[...] =`, `Object.assign(exports, ...)`, `__exportStar(...)`, a
-spread, a computed key), a function or class with no name, a value it
+many there are. A use that only reads a member, calls the value,
+compares it or asks its type gives no name; every other one is named,
+since it may set a name or take one away: the value passed to a call,
+returned or held in something else, a member set in a function, a block
+or a condition, `delete`, `exports[...] =`, a pattern, a spread, a
+computed key. It also names a function or class the file gives no name
+for (with the `.d.ts` beside it whose `export =` does), a value it
 cannot read, a module it cannot follow (in `unresolved` too, named `*`),
 and an entry point that gives no name at all.
 
@@ -4182,18 +4186,21 @@ _CJS_GETTER_RE = re.compile(
 _CJS_MEMBER_RE = re.compile(
     r"(?:readonly\s+(?=[\w$'\"]))?(?:(?P<get>[gs]et)\s+(?=[\w$'\"]))?(?:async\s+(?=[\w$'\"*]))?\*?\s*"
     r"(?:(?P<key>[\w$]+)|(?P<quote>['\"])\s*(?P=quote))")
-# A use of the exported object: `exports`, `module.exports`, and `module` itself taken apart or passed on.
-_CJS_USE_RE = re.compile(r"(?<![\w$.])(?:(?:module\s*\.\s*)?exports(?![\w$])|module(?=\s*[\[,)]))"
-                         r"|\}\s*=\s*module(?![\w$])(?!\s*\.)")
-_CJS_NO_USE_RE = re.compile(r"(?:\btypeof\s*\(?|=)\s*$")
 # An assignment, a compound one included, that follows a name.
 _CJS_SETS = r"\s*(?:=(?![=>])|(?:[-+*/%&|^]|\*\*|\|\||&&|\?\?|<<|>>>?)=|\+\+|--)"
-_CJS_READ_RE = re.compile(rf"\s*\.\s*{_CJS_NAME}(?!{_CJS_SETS})(?![\w$])")
 _CJS_SET_RE = re.compile(_CJS_SETS)
+# What only reads a value where it stands, so that no name comes of it: a member that is not set and defines no other,
+# a call, a comparison or a guard after it; a comparison or a question of its type before it.
+_CJS_READ_RE = re.compile(
+    rf"\s*(?:\??\.\s*(?!__define[GS]etter__(?![\w$])){_CJS_NAME}(?!{_CJS_SETS})(?![\w$])|\(|&&|[=!]==?)")
+_CJS_ASKED_RE = re.compile(r"(?:(?<![\w$.])(?:typeof\s*\(?|instanceof|extends)|[=!]==?)\s*$")
+_CJS_CLASS_RE = re.compile(rf"(?<![\w$.])class(?:\s+(?!extends\b){_CJS_NAME})?(?:\s+extends\b[^{{;]*)?\s*\{{")
+_CJS_LIST_RE = re.compile(r"(?<![\w$.])(?:const|let|var)\s+(?=[\w$\[{])")
+_CJS_BINDS_RE = re.compile(r"(?<![\w$.])(?:class|function\s*\*?|namespace)\s*$")
 _CJS_ES_RE = re.compile(_CJS_LEAD + r"(?P<at>export\b(?!\s+as\s+namespace\b)(?=\s*[\w$*{]))", re.M)
 # A column-0 line these end the line before goes on its statement, as one after `if (x)` does.
 _CJS_GOES_ON_RE = re.compile(r"(?:[=,?:&|>]|(?<![\w$.])(?:else|do))$")
-_CJS_CONTROL_RE = re.compile(r"(?<![\w$.])(?:if|for|while|with)\s*$")
+_CJS_CONTROL_RE = re.compile(r"(?<![\w$.])(?:if|for|while|with|switch|catch)\s*$")
 # What a type goes on after, over a line end.
 _CJS_TYPE_GOES_ON_RE = re.compile(r"(?:[=,?:&|<]|=>|(?<![\w$.])(?:keyof|typeof|extends|is|readonly))[ \t]*\Z")
 _CJS_ENDED_RE = re.compile(_CJS_VALUE_END)
@@ -4307,7 +4314,8 @@ class _CjsModule:
         self.paired = close is not None
         self.unread: list[int] = []
         self.read_at: set[int] = set()
-        typed = _JS_DECLARATION_FILE_RE.search(file) is not None
+        self.around: dict[int, int] = {}  # {opening bracket: the one it stands in}, _outside's
+        self.typed = typed = _JS_DECLARATION_FILE_RE.search(file) is not None
         if self.paired:
             self._enter_ambient(package)
         self.top = self._children(0, len(self.code))
@@ -4393,7 +4401,8 @@ class _CjsModule:
         if kind in ("namespace", "module"):
             brace = self._skip(m.end())
             if self.code.startswith("{", brace):
-                self._namespace(self.held.setdefault(name, _CjsValue("namespace")), brace)
+                ambient = self.typed or "declare" in m.group("at").split()
+                self._namespace(self.held.setdefault(name, _CjsValue("namespace")), brace, ambient)
             return
         if kind in ("const", "let", "var"):
             typed = _CJS_ANNOTATED_RE.match(self.code, m.end())
@@ -4420,12 +4429,15 @@ class _CjsModule:
         arrow = code.startswith("(", pos) and code.startswith("=>", self._skip(self.close[pos] + 1))
         return _CjsValue("function" if arrow or code.startswith("<", pos) else "const")
 
-    def _namespace(self, value: _CjsValue, brace: int) -> None:
-        """Add the value members a declaration file's namespace holds; its types are no export of the module."""
+    def _namespace(self, value: _CjsValue, brace: int, ambient: bool) -> None:
+        """Add the value members a namespace exports, each one when it is `ambient` (declared, with no code); its
+        types are no export of the module."""
         end = self.close[brace]
         children = self._children(brace + 1, end)
 
         def member(m: re.Match, kind: str, name: str) -> None:
+            if not ambient and not m.group("at").startswith("export"):
+                return
             if kind in ("namespace", "module"):
                 if name not in value.names:
                     value.unread.append(m.start("at"))
@@ -4494,7 +4506,8 @@ class _CjsModule:
         name = _js_string(self.text, self.code, m.start("quote"))
         call = self.code.index("(", m.start("at"))
         brace = self.code.find("{", m.end(), self.close[call])
-        if rest or base not in self.held or brace < 0:
+        closing = self.code.find(m.group("quote"), m.end())
+        if rest or base not in self.held or brace < 0 or not self.code.startswith(",", self._skip(closing + 1)):
             return
         getter = _CJS_GETTER_RE.search(self.code, brace, self.close[brace] + 1)
         value = re.compile(r"(?<![\w$])value\s*:\s*").search(self.code, brace, self.close[brace])
@@ -4503,6 +4516,7 @@ class _CjsModule:
                 return
             place = _CjsPlace(self, name, m.start("at"), m.start("at"), self.close[call] + 1, _CjsValue("const"))
             if getter is not None:
+                self.read_at.add(getter.start(1))
                 late.append((self.held[base], place, getter.group(1)))
             else:
                 self.held[base].names[name] = place._replace(value=self._value(value.end(), False))
@@ -4533,6 +4547,8 @@ class _CjsModule:
             tail = _CJS_REQUIRED_RE.match(code, end + 1)
             return _CjsValue("const", source=(tail.group(1), self.text[required.end():end]) if tail else None)
         if code.startswith("{", pos):
+            if not _CJS_ENDED_RE.match(code, self.close[pos] + 1):
+                return _CjsValue("const")  # `{ ... }[key]`: what it gives
             value = _CjsValue("object")
             if deep:
                 self._members(value, pos)
@@ -4551,9 +4567,10 @@ class _CjsModule:
         if _CJS_VOID_RE.match(code, pos):
             return _CjsValue("void")
         path = _CJS_PATH_VALUE_RE.match(code, pos)
-        if path is not None:
+        held = self._look(path.group(1)) if path else None
+        if held is not None:
             self.read_at.add(pos)
-        return path and self._look(path.group(1)) or _CjsValue("const")
+        return held or _CjsValue("const")
 
     def _parts(self, brace: int, typed: bool) -> Iterator[tuple[int, int]]:
         """(start, end) of each member of the object literal, or the `typed` object type, at `brace`: they part at a
@@ -4564,7 +4581,7 @@ class _CjsModule:
             ch = code[stop]
             if stop == end or (not angles and (ch == "," or (typed and (ch == ";" or (
                     ch == "\n" and code[self._skip(stop)] not in "|&?:=.,;"
-                    and not _CJS_TYPE_GOES_ON_RE.search(code, pos, stop)))))):
+                    and not _CJS_TYPE_GOES_ON_RE.search(code, max(pos, stop - 20), stop)))))):
                 yield pos, stop
                 pos = stop = self._skip(stop + 1)
                 continue
@@ -4610,36 +4627,106 @@ class _CjsModule:
     def quote(self, line: int) -> str:
         return " ".join(self.text[self.lines[line - 1]:][:400].split("\n")[0].split())[:60]
 
+    def _outside(self, at: int) -> Iterator[int]:
+        """The opening brackets an offset stands in, the innermost first."""
+        if not self.around:
+            self.opened, outer = sorted(self.close), -1
+            for opened in self.opened:
+                while outer >= 0 and self.close[outer] < opened:
+                    outer = self.around[outer]
+                self.around[opened], outer = outer, opened
+        i = bisect.bisect_left(self.opened, at) - 1
+        inner = self.opened[i] if i >= 0 else -1
+        while inner >= 0:
+            if self.close[inner] > at:
+                yield inner
+            inner = self.around[inner]
+
+    def _hidden(self, found: list[tuple[int, int, str]]) -> tuple[set[int], dict[str, list[tuple[int, int]]]]:
+        """Of the (start, end, name) in `found`, the offsets that declare a name; and {name: the regions where it is
+        a function's own variable or parameter}, `this` hidden in each class and each function but an arrow."""
+        code, functions, hidden = self.code, {}, {"this": []}
+        for opened, closed in self.close.items():
+            body = self._skip(closed + 1) if code[opened] == "(" else -1
+            if code.startswith("=>", body):
+                functions[opened] = self._end(self._skip(body + 2))
+            elif code.startswith("{", body) and not _CJS_CONTROL_RE.search(code[max(0, opened - 12):opened]):
+                functions[opened] = self.close[body]
+                hidden["this"].append((opened, self.close[body]))
+        for m in _CJS_CLASS_RE.finditer(code):
+            hidden["this"].append((m.end(), self.close[m.end() - 1]))
+        listed = []  # the (start, end) of each name or pattern a `var a, { b } = c` declares
+        for m in _CJS_LIST_RE.finditer(code):
+            pos = m.end()
+            while True:
+                listed.append((pos, self.close.get(pos, pos)))
+                end = self._end(pos)
+                if not code.startswith(",", end):
+                    break
+                pos = self._skip(end + 1)
+        listed.sort()
+        patterns, declares = set(listed), set()
+        for at, end, name in found:
+            before = code[max(0, at - 16):at]
+            if _CJS_BINDS_RE.search(before) or not self._direct(listed, at):
+                inner = next((o for o in self._outside(at)
+                              if code[o] == "{" and (o, self.close[o]) not in patterns), None)
+                span = None if inner is None else (inner, self.close[inner])
+            elif code.startswith("=>", self._skip(end)):
+                span = (at, self._end(self._skip(self._skip(end) + 2)))
+            else:
+                inner = next((o for o in self._outside(at) if code[o] == "("), None)
+                if inner not in functions or before.rstrip().endswith("="):
+                    continue
+                span = (inner, functions[inner])
+            declares.add(at)
+            if span is not None:
+                hidden.setdefault(name, []).append(span)
+        for name, spans in hidden.items():
+            outermost: list[tuple[int, int]] = []
+            for span in sorted(spans):
+                if not outermost or span[1] > outermost[-1][1]:
+                    outermost.append(span)
+            hidden[name] = outermost
+        return declares, hidden
+
     def _uses(self) -> None:
-        """List each use of the exported value no statement above read and that may set a name on it, or take one
-        away. A read of one of its members (`exports.a(1)`), a `typeof`, `require.main === module` and an object
-        key called `exports` do neither."""
+        """List each use of the exported value that no statement above read and that does more than read a member of
+        it, call it, compare it or ask its type, so that it may set a name on it or take one away: the value passed
+        to a call, returned or held in something else, a member of it set or deleted. Its names are `module.exports`,
+        `exports`, the top level's `this` and each variable that holds it, and `module` counts as one; a function's
+        own variable or parameter of such a name is another value."""
         code, whole = self.code, self.whole.value
-        for m in _CJS_USE_RE.finditer(code):
-            before, after = code[max(0, m.start() - 12):m.start()].rstrip(), self._skip(m.end())
-            whole_module = not m.group(0).endswith("exports")
-            if m.start() in self.read_at or _CJS_NO_USE_RE.search(before) and (whole_module or before[-1] != "="):
+        names = ["module", *(re.escape(name) for name, value in self.held.items() if value is whole)]
+        found = [m for m in re.finditer(rf"(?<![\w$.])({'|'.join(names)})(?![\w$]|(?<=\$)\{{)"
+                                        r"((?<=module)\s*\.\s*exports(?![\w$]))?", code)]
+        declares, hidden = self._hidden([(m.start(), m.end(), m.group(1)) for m in found])
+        for m in found:
+            at, end = m.span()
+            if at in self.read_at or at in declares or not self._direct(hidden.get(m.group(1), []), at):
                 continue
-            if not whole_module and not before.endswith("delete") and (
-                    _CJS_READ_RE.match(code, m.end())
-                    or (code.startswith(":", after) and before[-1:] in ("{", ","))
-                    or (code.startswith("[", after) and not _CJS_SET_RE.match(code, self.close[after] + 1))):
-                continue
-            self.unread.append(m.start())
-            named = re.compile(rf"\s*\.\s*({_CJS_NAME})").match(code, m.end())
-            place = whole.names.get(named.group(1)) if named else None
-            if place is not None and place.value.kind == "void":  # an enum: `(E || (exports.E = E = {}))`
-                whole.names[place.name] = place._replace(at=m.start())
-        others = [re.escape(name) for name, value in self.held.items()
-                  if value is whole and name not in ("exports", "module.exports", "this")]
-        if others:
-            name = rf"(?<![\w$.])(?P<name>{'|'.join(others)})(?![\w$])"
-            for m in re.finditer(rf"Object\s*\.\s*(?:assign|definePropert(?:y|ies))\s*\(\s*{name}"
-                                 rf"|{name.replace('?P<name>', '?P<set>')}(?:\s*\.\s*{_CJS_NAME}|\s*\[[^\]\n]*\])?{_CJS_SETS}",
-                                 code):
-                at = m.start("name") if m.group("name") else m.start("set")
-                if at not in self.read_at and not re.search(r"\b(?:const|let|var)\s+$", code[max(0, at - 8):at]):
-                    self.unread.append(m.start())
+            before, after = code[max(0, at - 16):at].rstrip(), self._skip(end)
+            # `module["exports"]` is the value itself
+            member = (m.group(1) != "module" or m.group(2)) and code.startswith("[", after) and not _CJS_SET_RE.match(
+                code, self.close[after] + 1)
+            key = code.startswith(":", after) and before[-1:] in ("{", ",")
+            if not (member or key or _CJS_READ_RE.match(code, end) or _CJS_ASKED_RE.search(before)) or (
+                    before.endswith("delete") or self._pattern(at)):
+                self.unread.append(at)
+                named = re.compile(rf"\s*\.\s*({_CJS_NAME})").match(code, end)
+                place = whole.names.get(named.group(1)) if named else None
+                if place is not None and place.value.kind == "void":  # an enum: `(E || (exports.E = E = {}))`
+                    whole.names[place.name] = place._replace(at=at)
+
+    def _pattern(self, at: int) -> bool:
+        """Whether an offset is in a pattern that is assigned to: `[exports.a] = b`."""
+        for opened in self._outside(at):
+            if self.code[opened] == "(":
+                return False
+            index = re.search(r"[\w$)\]]\s*$", self.code[max(0, opened - 8):opened])
+            if not index and re.compile(r"\s*=(?![=>])").match(self.code, self.close[opened] + 1):
+                return True
+        return False
 
 
 def _cjs_file(base: str, tree: set[str]) -> str | None:
@@ -4844,7 +4931,8 @@ def _cjs_surface(root: Path, entries: list[dict], tree: set[str], surface: _Surf
             of, line = place.module, place.module.line(place.at)
             at = f"{of.file} line {line}: `{of.quote(line)}`"
             unread = {*of.unread, *place.value.unread}
-            if unread:
+            whole_unread = place.value.source is None and place.value.kind in ("const", "void")
+            if unread and not whole_unread:
                 line = of.line(min(unread))
                 more = f" (the first of {len(unread)} such places in the file)" if len(unread) > 1 else ""
                 warnings.append(f"{of.file} line {line}: full mode does not read what `{of.quote(line)}` does to the "
@@ -4852,11 +4940,16 @@ def _cjs_surface(root: Path, entries: list[dict], tree: set[str], surface: _Surf
             if place is last and place.value.source is not None:
                 spec = place.value.source[1]
                 surface.unresolve(file, "*", spec, of.file, "commonjs")
-                warnings.append(f"{at} passes on the names of '{spec}', a module full mode does not read: read it by eye")
+                warnings.append(f"{at} passes on the names of '{spec}', a module full mode does not read: read it by "
+                                "eye")
             elif place is last and one is not None and key not in given:
-                warnings.append(f"{at} exports a function or class that has no name: the one a reader of the package "
-                                "knows it by is not in the source")
-            elif place is last and place.value.kind in ("const", "void"):
+                beside = re.sub(r"(?<!\.d)\.([cm]?)[jt]s$", r".d.\1ts", of.file)
+                typed = module(beside) if beside in tree else None
+                given_name = re.search(rf"\bexport\s*=\s*({_CJS_NAME})", typed.code) if typed else None
+                where = (f"{beside} has `export = {given_name.group(1)}`"
+                         if given_name and given_name.group(1) not in _CJS_UNNAMED else "read it by eye")
+                warnings.append(f"{at} exports a function or class, and this file gives no name for it: {where}")
+            elif whole_unread:
                 warnings.append(f"{at} exports a value full mode does not read: read the names it holds by eye")
         if len(warnings) == before and one is None and not names(read):
             why = ("is an ES module whose exports no recipe reads" if read.es else
