@@ -4,8 +4,8 @@
 - ccc-discover.md §3 builds the discovery query from the brief's `scope` object
   (`scope.type` and the `scope.include` patterns), never from the object itself,
   and its worked example renders as the rule says.
-- step-doc-sources.md §2 skips a source that is not a GitHub repository, and
-  detects the docs of one that is at the ref step 3 resolved, as §3
+- step-doc-sources.md §2 skips a local folder and a repository on another host,
+  and detects the docs of every other source at the ref step 3 resolved, as §3
   records the README at it.
 - validate.md §7a records the entries whose source line the verifier did not
   check (`summary.line_check_skipped`), so a skipped check is never silent.
@@ -120,21 +120,33 @@ def test_doc_detection_reads_the_docs_folder_at_the_resolved_ref():
     assert '"code": "REF_FALLBACK"' in helper
 
 
-def test_a_source_that_is_not_a_github_repository_skips_doc_detection_and_still_records_its_readme():
-    """The detector reads only a GitHub repository URL and exits 2 (INVALID_URL) on a local folder, so every run on a
-    local source used to carry a "detection partial" warning. The skip is the one Brief Skill's auto route makes."""
+def test_only_a_local_folder_or_another_host_skips_doc_detection():
+    """The detector reads only `https://github.com/<owner>/<repo>` and exits 2 (INVALID_URL) on anything else, so every
+    run on a local folder used to carry a "detection partial" warning. A GitHub repository in another form keeps that
+    warning, since its docs were not detected: the skip would call it no GitHub repository."""
     text = _read(REFS / "step-doc-sources.md")
     detect = _slice(text, "### 2. Run Doc Detection", "### 2a.")
-    [skip] = [part for part in detect.split("\n\n") if part.startswith("**If `{source_repo}` is not a GitHub repository URL")]
-    form = ("is not a GitHub repository URL of the form skf-detect-docs.py reads (`https://github.com/<owner>/<repo>`, "
-            "`http://` or a `www.` host too, optionally ending in `.git` or `/`)")
-    assert form in skip and form in _read(REPO / "skills" / "skf-brief-skill" / "references" / "step-auto-brief.md")
+    [skip] = [part for part in detect.split("\n\n") if part.startswith("**If `{source_repo}` is a local folder")]
+    condition = skip.split("\n")[0]
+    assert "step 3 read it as a local source, so `{source_ref}` is `local`" in condition
+    assert "or a repository on another host than github.com (`https://gitlab.com/owner/repo`, " in condition
     assert "Run no detection" in skip and "continue at §3" in skip
     # The note is no warning: the Rules record only the notes that say detection went wrong.
     assert '`"Doc sources: detection skipped, {source_repo} is not a GitHub repository"`' in skip
-    assert "Doc sources: detection skipped" not in _slice(text, "## Rules", "## MANDATORY SEQUENCE")
-    # It comes before the branch that runs the detector, which is for a GitHub repository only.
-    assert detect.index(skip) < detect.index("**If `{source_repo}` is a GitHub repository URL:**") < detect.index("--repo-url {source_repo}")
+    rules = _slice(text, "## Rules", "## MANDATORY SEQUENCE")
+    assert "Doc sources: detection skipped" not in rules and "`Doc sources: detection partial`" in rules
+    # Every other source runs the detector, whose exit 2 the result envelope carries as a warning.
+    other = _slice(detect, "**For every other `{source_repo}`, a GitHub repository in whatever form the brief gives it:**",
+                   "**Handle exit codes:**")
+    assert detect.index(skip) < detect.index(other) and "--repo-url {source_repo}" in other
+    assert "exits 2 on another form (`owner/repo`, `github.com/owner/repo`, an SSH URL, a URL below the repository's root)" in other
+    assert "Do not turn `owner/repo` into a URL here: a folder such as `packages/lib` has the same shape." in other
+    # What the two branches say of the helper: it reads neither side's forms, and names the GitHub ones as GitHub's.
+    helper = REPO / "skills" / "bmod-skf" / "scripts" / "skf-detect-docs.py"
+    for source in ("https://gitlab.com/owner/repo", "owner/repo", "git@github.com:owner/repo.git"):
+        run = subprocess.run([sys.executable, str(helper), "--repo-url", source], capture_output=True, text=True,
+                             encoding="utf-8", timeout=60)
+        assert run.returncode == 2 and json.loads(run.stderr)["code"] == "INVALID_URL", (source, run.stderr)
     # §3 records the README of a local source without any detected entry.
     record = _slice(text, "### 3. Record the Doc Sources", "### 4.")
     assert "or adds the README entry `readme-entry` builds" in record and "(a `file://` URL for a local source)" in record
