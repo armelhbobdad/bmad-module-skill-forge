@@ -4583,11 +4583,12 @@ async function testUninstallWithSkillsCliInstall() {
  * then makes fs-extra fail on cue: `move` from a source path ending in
  * SKF_TEST_FAIL_MOVE (EBUSY, as an editor holding a file open on Windows
  * gives), `appendFile` to a path ending in SKF_TEST_FAIL_APPEND (EACCES),
- * `readdir` of one ending in SKF_TEST_FAIL_READDIR and `writeFile` to one
- * ending in SKF_TEST_FAIL_WRITE (EACCES), and `remove` of one whose last
- * name starts with SKF_TEST_FAIL_REMOVE (EBUSY, as a virus scanner holding
- * a file gives on Windows). The CLI loads the same fs-extra, so migrate
- * meets the failure in a real run.
+ * `readdir` of one ending in SKF_TEST_FAIL_READDIR (EACCES, or the code in
+ * SKF_TEST_FAIL_READDIR_CODE) and `writeFile` to one ending in
+ * SKF_TEST_FAIL_WRITE (EACCES), and `remove` of one whose last name starts
+ * with SKF_TEST_FAIL_REMOVE (EBUSY, as a virus scanner holding a file gives
+ * on Windows). The CLI loads the same fs-extra, so a command meets the
+ * failure in a real run.
  */
 async function writeFaultPreload(file, registry) {
   await fs.writeFile(
@@ -4609,7 +4610,7 @@ async function writeFaultPreload(file, registry) {
       '};',
       'const readdir = fs.readdir;',
       'fs.readdir = async (target, ...rest) => {',
-      "  if (ends(target, process.env.SKF_TEST_FAIL_READDIR)) throw fault('EACCES');",
+      "  if (ends(target, process.env.SKF_TEST_FAIL_READDIR)) throw fault(process.env.SKF_TEST_FAIL_READDIR_CODE || 'EACCES');",
       '  return readdir.call(fs, target, ...rest);',
       '};',
       'const writeFile = fs.writeFile;',
@@ -4824,20 +4825,33 @@ async function testMigrateFailures() {
     // leave them and a later run would find nothing to do. status exits 0, names the folder and the error, leaves
     // its entries out of the move list, and gives the folder's permissions as the next step, not setup or migrate,
     // which cannot go on until then (#1315).
-    const unreadableFix = (code) =>
-      `_bmad/skf/ could not be read (${code}), so what it holds is not known. Fix its permissions, for example give it and what it holds back to your user if a sudo run left them owned by root`;
-    const statusFix = `${unreadableFix('EACCES')}, then run npx bmad-module-skill-forge@${PACKAGE_VERSION} status again.`;
-    const migrateFix = `${unreadableFix('EACCES')}, then run migrate again.`;
+    const PERMISSION_FIX =
+      'Fix its permissions, for example give it and what it holds back to your user if a sudo run left them owned by root';
+    const LOOP_FIX = 'It is a link caught in a loop, so it leads nowhere: delete it, or point it where it should lead';
+    const OTHER_FIX = 'Fix the cause of that error';
+    // The whole text a command prints: the path out of reach, the error, its fix, and the command to run again.
+    const unreadableText = (command, { at = '_bmad/skf/', code = 'EACCES', fix = PERMISSION_FIX } = {}) => {
+      const again = command === 'migrate' ? 'migrate' : `npx bmad-module-skill-forge@${PACKAGE_VERSION} ${command}`;
+      return `${at} could not be read (${code}), so what it holds is not known. ${fix}, then run ${again} again.`;
+    };
+    const statusFix = unreadableText('status');
+    const migrateFix = unreadableText('migrate');
     const noTools = path.join(root, 'no-tools');
     await fs.ensureDir(noTools);
     // What status must not say for such a folder: the setup step, any migrate command, an entry of _bmad/skf/ to move.
     const wrongAdvice = (output) =>
       ['bmad setup skf', MIGRATE_CLI, 'Move them into a backup', 'could not be listed'].filter((text) => output.includes(text));
     const listsModule = (output) => output.split('\n').some((line) => /^\s+_bmad\/skf\/\S/.test(line.replaceAll(ANSI, '')));
-    const refusedUnreadable = (run) => {
+    const refusedUnreadable = (run, message = migrateFix) => {
       const json = migrateJson(run);
-      return run.status === 1 && json?.status === 'refused' && json.reason === 'module-unreadable' && json.message === migrateFix;
+      return run.status === 1 && json?.status === 'refused' && json.reason === 'module-unreadable' && json.message === message;
     };
+    // install and update: exit 0, the text alone, and no step, since each one writes in _bmad/skf/ or depends on what
+    // it holds.
+    const STEPS = ['bmad setup', 'bmad migrate', 'npx skills', 'npx bmad-method', '/skf-init-forge', 'skill-forge@12', 'not set up'];
+    const fixFirst = (run, command, options) =>
+      run.status === 0 && run.stdout.includes(unreadableText(command, options)) && !STEPS.some((text) => run.stdout.includes(text));
+    const noPreflight = (dir) => fs.remove(path.join(dir, '_bmad', 'skf', 'scripts', 'skf-preflight.py'));
 
     // Cannot be listed (fault injected, as a mode 0311 folder gives): the preflight is there, the entries are not seen.
     const unlisted = path.join(root, 'module-unlisted');
@@ -4875,6 +4889,88 @@ async function testMigrateFailures() {
       JSON.stringify(await projectSnapshot(unlisted)) === JSON.stringify(unlistedBefore),
       '_bmad/skf/ cannot be listed: migrate changes nothing',
     );
+
+    // install and update, whatever else the project holds: every state they tell apart gets the fix first (#1315).
+    for (const [label, build] of [
+      ['Skill Forge 13 set up', (dir) => makeV13Project(dir, { v12: false })],
+      ['Skill Forge 13 beside 12', (dir) => makeV13Project(dir)],
+      ['Skill Forge 13 not set up', (dir) => makeV13Project(dir, { v12: false }).then(() => noPreflight(dir))],
+      ['Skill Forge 12 alone', (dir) => fs.copy(FIXTURE, dir)],
+      ['no Skill Forge', (dir) => fs.outputFile(path.join(dir, '_bmad', 'skf', 'notes.md'), 'mine\n')],
+      [
+        'Skill Forge 12 in a BMAD v6 project',
+        async (dir) => {
+          await fs.copy(FIXTURE, dir);
+          await fs.outputFile(path.join(dir, '_bmad', '_config', 'manifest.yaml'), 'installation:\n  version: 6.12.4\n');
+        },
+      ],
+    ]) {
+      const dir = path.join(root, `steps-${label.replaceAll(/\W+/g, '-')}`);
+      await build(dir);
+      for (const command of ['install', 'update']) {
+        const run = runCli(preload, [command], dir, unlistedEnv);
+        assert(
+          fixFirst(run, command),
+          `_bmad/skf/ cannot be listed, ${label}: ${command} names the folder, the fix and ${command} again, and gives no step`,
+          run.output,
+        );
+      }
+    }
+
+    // An error that is neither a permission nor a link loop: no command blames the permissions.
+    const diskEnv = { ...envWithPath(noTools), SKF_TEST_FAIL_READDIR: '_bmad/skf', SKF_TEST_FAIL_READDIR_CODE: 'EIO' };
+    for (const command of ['status', 'install', 'update', 'migrate']) {
+      const run = runCli(preload, [command], unlisted, diskEnv);
+      assert(
+        run.status === (command === 'migrate' ? 1 : 0) &&
+          run.output.includes(unreadableText(command, { code: 'EIO', fix: OTHER_FIX })) &&
+          !/permission|sudo/i.test(run.output),
+        `_bmad/skf/ cannot be listed for another error (EIO): ${command} says to fix its cause, and names no permission`,
+        run.output,
+      );
+    }
+
+    // A link loop (ELOOP), at _bmad/skf or at a path in it: the fix is the link, not a permission (#1315).
+    if (IS_WINDOWS) {
+      console.log(`${colors.dim}  _bmad/skf as a link to itself: skipped on Windows${colors.reset}`);
+    } else {
+      for (const [at, shown] of [
+        ['_bmad/skf', '_bmad/skf/'],
+        ['_bmad/skf/scripts', '_bmad/skf/scripts/'],
+        ['_bmad/skf/scripts/skf-preflight.py', '_bmad/skf/scripts/skf-preflight.py'],
+      ]) {
+        const looped = path.join(root, `loop-${path.basename(at)}`);
+        await makeV13Project(looped, { v12: false });
+        const link = path.join(looped, ...at.split('/'));
+        await fs.remove(link);
+        await fs.symlink(path.basename(at), link);
+        for (const command of ['status', 'install', 'update', 'migrate']) {
+          const run = runCli(preload, [command], looped, envWithPath(noTools));
+          const text = { at: shown, code: 'ELOOP', fix: LOOP_FIX };
+          assert(
+            run.status === (command === 'migrate' ? 1 : 0) &&
+              run.output.includes(unreadableText(command, text)) &&
+              !/permission|sudo/i.test(run.output) &&
+              (['install', 'update'].includes(command) ? fixFirst(run, command, text) : true),
+            `${at} is a link to itself: ${command} names the link and its fix, and no permission`,
+            run.output,
+          );
+        }
+        const plan = runCli(preload, ['migrate', '--dry-run', '--json'], looped);
+        assert(
+          refusedUnreadable(plan, unreadableText('migrate', { at: shown, code: 'ELOOP', fix: LOOP_FIX })),
+          `${at} is a link to itself: migrate --json is refused, reason module-unreadable`,
+          plan.output,
+        );
+        await fs.unlink(link);
+        const after = runCli(preload, ['install'], looped);
+        assert(
+          after.stdout.includes('not set up yet') && after.stdout.includes('bmad setup skf'),
+          `${at} is a link to itself, then deleted as the text says: install prints the setup step`,
+          after.output,
+        );
+      }
+    }
 
     // The folder lists at first and then does not (planMoves's own guard): still refused, never a plan without it.
     {
@@ -4920,9 +5016,16 @@ async function testMigrateFailures() {
           runs.plan = runCli(preload, ['migrate', '--dry-run', '--json'], locked);
           runs.apply = runCli(preload, ['migrate', '--yes', '--json'], locked);
           runs.again = runCli(preload, ['migrate', '--yes'], locked);
+          runs.install = runCli(preload, ['install'], locked);
+          runs.update = runCli(preload, ['update'], locked);
         } finally {
           await fs.chmod(lockedDir, 0o755);
         }
+        assert(
+          fixFirst(runs.install, 'install') && fixFirst(runs.update, 'update'),
+          `_bmad/skf/ with mode ${shown}: install and update name the folder and the permission fix, and give no step`,
+          runs.install.output + runs.update.output,
+        );
         assert(
           runs.status.status === 0 &&
             !runs.status.output.includes('Failed to read status') &&
@@ -4957,6 +5060,71 @@ async function testMigrateFailures() {
           snapshotChanges(before, after),
         );
       }
+
+      // The path named is the one that cannot be read: the scripts folder alone, or _bmad/ above it (#1315).
+      for (const [folder, config] of [
+        [
+          '_bmad/skf/scripts',
+          'not known: _bmad/skf/scripts/skf-preflight.py could not be checked, as _bmad/skf/scripts/ could not be read (EACCES)',
+        ],
+        ['_bmad', 'missing: first fix _bmad/ (EACCES), as the files section below says'],
+      ]) {
+        const locked = path.join(root, `locked-${path.basename(folder)}`);
+        await makeV13Project(locked, { v12: false });
+        const lockedDir = path.join(locked, ...folder.split('/'));
+        const at = `${folder}/`;
+        const runs = {};
+        await fs.chmod(lockedDir, 0o000);
+        try {
+          for (const command of ['status', 'install', 'update'])
+            runs[command] = runCli(preload, [command], locked, command === 'status' ? envWithPath(noTools) : process.env);
+          runs.migrate = runCli(preload, ['migrate', '--dry-run', '--json'], locked);
+        } finally {
+          await fs.chmod(lockedDir, 0o755);
+        }
+        assert(
+          runs.status.status === 0 &&
+            runs.status.stdout.includes(unreadableText('status', { at })) &&
+            runs.status.stdout.includes(config) &&
+            !runs.status.stdout.includes('_bmad/skf/ could not be read') &&
+            wrongAdvice(runs.status.stdout).length === 0,
+          `${at} cannot be read: status names it, not _bmad/skf/`,
+          runs.status.output,
+        );
+        assert(
+          refusedUnreadable(runs.migrate, unreadableText('migrate', { at })),
+          `${at} cannot be read: migrate is refused, reason module-unreadable, and names it`,
+          runs.migrate.output,
+        );
+        assert(
+          fixFirst(runs.install, 'install', { at }) && fixFirst(runs.update, 'update', { at }),
+          `${at} cannot be read: install and update name it, and give no step`,
+          runs.install.output + runs.update.output,
+        );
+      }
+
+      // Mode 0311 again, with no skf-preflight.py: it was looked for and is missing, though the folder cannot be listed.
+      const searched = path.join(root, 'module-searched');
+      await makeV13Project(searched, { v12: false });
+      await noPreflight(searched);
+      const searchedDir = path.join(searched, '_bmad', 'skf');
+      await fs.chmod(searchedDir, 0o311);
+      let searchedStatus;
+      try {
+        searchedStatus = runCli(preload, ['status'], searched, envWithPath(noTools));
+      } finally {
+        await fs.chmod(searchedDir, 0o755);
+      }
+      assert(
+        searchedStatus.status === 0 &&
+          searchedStatus.stdout.includes('not set up: no _bmad/skf/scripts/skf-preflight.py') &&
+          searchedStatus.stdout.includes('first fix _bmad/skf/ (EACCES), as the files section below says') &&
+          !searchedStatus.stdout.includes('could not be checked') &&
+          searchedStatus.stdout.includes(statusFix) &&
+          wrongAdvice(searchedStatus.stdout).length === 0,
+        '_bmad/skf/ with mode 311 and no skf-preflight.py: status says it is missing, and that the folder could not be read',
+        searchedStatus.output,
+      );
     }
 
     // A plan with nothing to do still prints its warnings, such as a _bmad/skf/ that is a link.

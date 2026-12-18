@@ -60,6 +60,7 @@ const {
   posix,
   readProjectState,
   skillsFolders,
+  unreadableAt,
   unreadableModuleText,
 } = require('./project-state');
 const { findPython, preflightConfig, readTomlFiles, resolveConfig } = require('./python');
@@ -89,8 +90,8 @@ const NO_RESOLVER = `Skill Forge 13 or later is not set up in this project: BMAD
 const SETUP_KEYS = Object.keys(CONFIG_QUESTIONS);
 const NO_SETUP_KEYS = `Skill Forge 13 or later is not set up in this project: [modules.skf] holds none of the answers bmad setup skf writes (${SETUP_KEYS.join(', ')}). ${SETUP_REMEDY}`;
 const NO_SCRIPTS = `Skill Forge 13 or later is not set up in this project: ${posix(V13_PREFLIGHT)}, which bmad setup skf installs, is missing (a [modules.skf] table that BMAD v6 wrote for Skill Forge 12 is no setup). ${SETUP_REMEDY}`;
-/** The refusal for a _bmad/skf/ that is there but cannot be read, by the error's code. */
-const unreadableRefusal = (code) => new MigrateRefusal('module-unreadable', `${unreadableModuleText(code)}, then run migrate again.`);
+/** The refusal for a _bmad/skf/ that is there but cannot be read, by where reading it stopped ({ path, code }). */
+const unreadableRefusal = (unreadable) => new MigrateRefusal('module-unreadable', unreadableModuleText(unreadable, 'migrate'));
 // SKF 12's health check turned autosubmit on only for this key's plain, lowercase `true`.
 const AUTOSUBMIT_KEY = 'health_check_autosubmit';
 
@@ -290,7 +291,7 @@ function platformsByCode() {
  * The entries of _bmad/skf/ that move, the manifest and the learning folder,
  * and every IDE skills folder's SKF 12 entries, each as a move, plus the
  * entries kept in the shared/ and knowledge/ folders SKF files move out of. `unlisted` is
- * the code of the error that kept _bmad/skf/ from being listed (EACCES, for
+ * where listing _bmad/skf/ stopped ({ path, code }, the code EACCES, for
  * one), else null: then none of its entries is planned. `unreferenced` names
  * each shared/ or knowledge/ folder nothing moves from because there is no
  * copy of what Skill Forge installed in it to compare it with.
@@ -364,16 +365,18 @@ async function planMoves(projectDir, manifest) {
   } else if (moduleStat && moduleStat.isDirectory()) {
     // A folder that cannot be listed, or an entry that cannot be read, plans none of its entries: status says what
     // it can and names the cause, and migrate refuses.
+    let reading = V12_MODULE_DIR;
     try {
       const entries = [];
       for (const name of (await fs.readdir(moduleDir)).sort()) {
         if (name === V13_SCRIPTS) continue;
-        const stat = await fs.lstat(path.join(moduleDir, name));
+        reading = path.join(V12_MODULE_DIR, name);
+        const stat = await fs.lstat(path.join(projectDir, reading));
         entries.push({ path: posix(path.join(V12_MODULE_DIR, name)), kind: 'module', type: stat.isDirectory() ? 'folder' : 'file' });
       }
       moves.push(...entries);
     } catch (error) {
-      unlisted = error.code ?? error.message;
+      unlisted = await unreadableAt(projectDir, reading, error, { folder: reading === V12_MODULE_DIR });
     }
   }
   if (await fs.lstat(path.join(projectDir, V12_MANIFEST)).catch(() => null))

@@ -8,9 +8,9 @@
  * Skills folders are the target_dir of every platform in platform-codes.yaml,
  * in the project and in the home folder (the skills CLI installs there with
  * -g). Every check is a path test: a folder that cannot be read reads as
- * holding nothing, except _bmad/skf/, whose error is kept
- * (`moduleUnreadable`), since what it holds decides whether Skill Forge 13 is
- * set up and what migrate moves.
+ * holding nothing, except _bmad/skf/, whose error is kept with the path it
+ * stops at (`moduleUnreadable`), since what it holds decides whether Skill
+ * Forge 13 is set up and what migrate moves.
  */
 
 const os = require('node:os');
@@ -131,37 +131,74 @@ async function namesIn(dir) {
 /** The errors that say a path is not there, rather than there and out of reach. */
 const ABSENT = new Set(['ENOENT', 'ENOTDIR']);
 
-/**
- * The names in `dir`, sorted, and the code of the error that kept it from
- * being listed when it is there (EACCES, for one), else null.
- */
-async function listFolder(dir) {
-  try {
-    return { names: (await fs.readdir(dir)).sort(), error: null };
-  } catch (error) {
-    return { names: [], error: ABSENT.has(error.code) ? null : (error.code ?? error.message) };
-  }
-}
+/** The errors that say the user may not read a path. */
+const REFUSED = new Set(['EACCES', 'EPERM']);
 
-/** Whether `file` is a file, or the code of the error that kept it from being read when it may be there. */
-async function fileOrError(file) {
+/** The code of the error a file operation fails with, or null when it succeeds. */
+async function failureCode(operation) {
   try {
-    return (await fs.stat(file)).isFile();
+    await operation;
+    return null;
   } catch (error) {
-    return ABSENT.has(error.code) ? false : (error.code ?? error.message);
+    return error.code ?? error.message;
   }
 }
 
 /**
- * What to do about a _bmad/skf/ that is there but cannot be read (`code`, as
- * EACCES): the cause, then the fix, for a caller to end with the command to
- * run again.
+ * Where reading `rel` (a path in the project `root`) stopped with `error`:
+ * { path, code }, the path as shown to the user, a folder's with a slash
+ * after it, and the error's code (EACCES, for one). The path is the first
+ * part of `rel` that cannot be reached, such as a link that loops, or the
+ * folder above it when that folder cannot be searched, else `rel` itself
+ * (`folder` says whether that is a folder).
  */
-function unreadableModuleText(code) {
-  return (
-    `${posix(V12_MODULE_DIR)}/ could not be read (${code}), so what it holds is not known. Fix its permissions, ` +
-    'for example give it and what it holds back to your user if a sudo run left them owned by root'
-  );
+async function unreadableAt(root, rel, error, { folder = false } = {}) {
+  const parts = rel.split(path.sep);
+  const shown = (count) => `${parts.slice(0, count).join('/') || '.'}${folder || count < parts.length ? '/' : ''}`;
+  const code = error.code ?? error.message;
+  for (let count = 1; count <= parts.length; count++) {
+    const part = path.join(root, ...parts.slice(0, count));
+    if ((await failureCode(fs.stat(part))) === null) continue;
+    // A part that can be looked at without following it is itself what stops the read: a link.
+    const hidden = REFUSED.has(await failureCode(fs.lstat(part)));
+    return { path: shown(hidden ? count - 1 : count), code };
+  }
+  return { path: shown(parts.length), code };
+}
+
+/** The names in the folder `rel` of `root`, sorted, and where reading it stopped when it is there (unreadableAt), else null. */
+async function listFolder(root, rel) {
+  try {
+    return { names: (await fs.readdir(path.join(root, rel))).sort(), unreadable: null };
+  } catch (error) {
+    return { names: [], unreadable: ABSENT.has(error.code) ? null : await unreadableAt(root, rel, error, { folder: true }) };
+  }
+}
+
+/** Whether `rel` of `root` is a file, and where looking for it stopped when it may be there (unreadableAt), else null. */
+async function findFile(root, rel) {
+  try {
+    return { found: (await fs.stat(path.join(root, rel))).isFile(), unreadable: null };
+  } catch (error) {
+    return { found: false, unreadable: ABSENT.has(error.code) ? null : await unreadableAt(root, rel, error) };
+  }
+}
+
+/**
+ * What to do when _bmad/skf/ or a path in it is there but cannot be read
+ * (`unreadable`, from unreadableAt): the path and the error, the fix for that
+ * error, then the command to run again (`again`). The one text every command
+ * gives, so none can drift from it: only a permission error gets the advice
+ * on permissions.
+ */
+function unreadableModuleText({ path: at, code }, again) {
+  let fix = 'Fix the cause of that error';
+  if (REFUSED.has(code)) {
+    fix = 'Fix its permissions, for example give it and what it holds back to your user if a sudo run left them owned by root';
+  } else if (code === 'ELOOP') {
+    fix = 'It is a link caught in a loop, so it leads nowhere: delete it, or point it where it should lead';
+  }
+  return `${at} could not be read (${code}), so what it holds is not known. ${fix}, then run ${again} again.`;
 }
 
 /**
@@ -386,11 +423,10 @@ async function readProjectState(projectDir, { homeDir = os.homedir() } = {}) {
 
   // _bmad/skf/ there but out of reach (it cannot be listed, or searched for the preflight), as after a sudo run left
   // it owned by root: what it holds is then not known, rather than missing.
-  const moduleFolder = await listFolder(path.join(root, V12_MODULE_DIR));
+  const moduleFolder = await listFolder(root, V12_MODULE_DIR);
   const moduleEntries = moduleFolder.names.filter((name) => name !== V13_SCRIPTS);
-  const preflightProbe = await fileOrError(path.join(root, V13_PREFLIGHT));
-  const v13Preflight = preflightProbe === true;
-  const moduleError = moduleFolder.error ?? (typeof preflightProbe === 'string' ? preflightProbe : null);
+  const preflight = await findFile(root, V13_PREFLIGHT);
+  const v13Preflight = preflight.found;
 
   return {
     projectDir: root,
@@ -414,9 +450,11 @@ async function readProjectState(projectDir, { homeDir = os.homedir() } = {}) {
       (await fs.pathExists(path.join(root, V12_LEARNING))),
     v13Scripts: await isDirectory(path.join(root, V12_MODULE_DIR, V13_SCRIPTS)),
     v13Preflight,
-    // The code of the error that kept _bmad/skf/ from being read (EACCES, for one), or null: then v13Preflight,
-    // setUp and the signals under _bmad/skf/ say nothing.
-    moduleUnreadable: moduleError,
+    // Where looking for the preflight stopped ({ path, code }), or null: then v13Preflight and setUp say nothing.
+    preflightUnreadable: preflight.unreadable,
+    // Where reading _bmad/skf/ stopped ({ path, code }, the code EACCES, for one), its scripts/ included, or null: then
+    // the signals under _bmad/skf/ and v12Leftovers may miss some of what it holds.
+    moduleUnreadable: moduleFolder.unreadable ?? preflight.unreadable,
   };
 }
 
@@ -440,5 +478,6 @@ module.exports = {
   readProjectState,
   recordVersion,
   skillsFolders,
+  unreadableAt,
   unreadableModuleText,
 };

@@ -1,0 +1,5 @@
+type: fixed
+scope: helper-cli
+summary: |
+  When `_bmad/skf/` or a folder in it cannot be read, the helper CLI now names the path at fault and gives the fix for that error. `install` and `update` told you to run `bmad setup skf`, which cannot work until then: they now say what to fix, then to run the same command again. `status` and `migrate` named `_bmad/skf/` when only `_bmad/skf/scripts/` could not be read, and said to fix its permissions whatever the error, even for a link that leads back to itself. `status` also said `skf-preflight.py` could not be checked when it had looked and the file was missing: it now says so.
+issues: [1315]

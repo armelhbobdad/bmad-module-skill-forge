@@ -52,6 +52,7 @@ function commands(version = PACKAGE_VERSION) {
     // no bare migrate command is given, so none can drift from it.
     migrateByHand: `${migrateCli} --dry-run, then the same with --yes, from the project folder`,
     helperInstall: `npx bmad-module-skill-forge@${version} install`,
+    helperUpdate: `npx bmad-module-skill-forge@${version} update`,
     helperStatus: `npx bmad-module-skill-forge@${version} status`,
     initForge: '/skf-init-forge',
     stayOn12Install: 'npx bmad-module-skill-forge@12 install',

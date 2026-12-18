@@ -5,9 +5,9 @@
  * version, the [modules.skf] config, the forge tier, the tools installed now
  * against the installed tool-requirements.yaml, and the files of Skill Forge
  * 12 or earlier that migrate would move (its own plan of the moves, which
- * only reads), with any detect signal of migration-1.toml that plan leaves. When _bmad/skf/ cannot be
- * read, it says so and that the folder's permissions are the next step, as
- * neither setup nor migrate can go on. It changes nothing.
+ * only reads), with any detect signal of migration-1.toml that plan leaves. When _bmad/skf/ or a path
+ * in it cannot be read, it names that path and gives the error's fix as the
+ * next step, as neither setup nor migrate can go on. It changes nothing.
  */
 
 const path = require('node:path');
@@ -135,7 +135,7 @@ async function getStatus(projectDir, { resolve = true, homeDir } = {}) {
     leftovers,
     unreferenced,
     warnings: planned.warnings,
-    // The code of the error that kept _bmad/skf/ from being read (EACCES, for one), or null.
+    // Where reading _bmad/skf/ stopped ({ path, code }, the code EACCES, for one), or null.
     unreadable,
   };
 }
@@ -147,13 +147,13 @@ function label(text) {
 /**
  * The next step toward a Skill Forge 13 setup: "bmad setup skf" only once Skill
  * Forge 13 is installed in a BMAD v7 project, and _bmad/skf/, where it
- * installs its scripts, can be read (`unreadable` holds the error's code when
- * it cannot). A BMAD v6 project needs BMAD v7 first (or stays on Skill Forge
- * 12), and a project without Skill Forge 13 installs it first: install prints
- * the steps for both.
+ * installs its scripts, can be read (`unreadable` holds the path that cannot
+ * and the error's code). A BMAD v6 project needs BMAD v7 first (or stays on
+ * Skill Forge 12), and a project without Skill Forge 13 installs it first:
+ * install prints the steps for both.
  */
 function setupAdvice(state, unreadable) {
-  if (unreadable) return `first fix the permissions of ${posix(V12_MODULE_DIR)}/ (${unreadable}), as the files section below says`;
+  if (unreadable) return `first fix ${unreadable.path} (${unreadable.code}), as the files section below says`;
   if (state.v13 && !state.v6Only) return 'ask the bmad skill to run "bmad setup skf"';
   const install = commands().helperInstall;
   return state.v6Only
@@ -194,14 +194,16 @@ function statusLines(status) {
     );
   } else {
     lines.push(`${label('In:')}${state.moduleTableIn.join(', ')}`);
-    if (!state.setUp && status.unreadable) {
-      // The scripts may be there: the folder is what to fix, not the setup.
+    if (!state.setUp && state.preflightUnreadable) {
+      // The scripts may be there: the path out of reach is what to fix, not the setup.
+      const { path: at, code } = state.preflightUnreadable;
       lines.push(
-        `    ${chalk.yellow('not known')}${chalk.dim(`: ${posix(V13_PREFLIGHT)} could not be checked, as ${posix(V12_MODULE_DIR)}/ could not be read (${status.unreadable})`)}`,
+        `    ${chalk.yellow('not known')}${chalk.dim(`: ${posix(V13_PREFLIGHT)} could not be checked, as ${at} could not be read (${code})`)}`,
       );
     } else if (!state.setUp) {
+      // Looked for and missing, which a _bmad/skf/ that can be searched but not listed tells too: then it is the first fix.
       lines.push(
-        `    ${chalk.yellow('not set up')}${chalk.dim(`: no ${posix(V13_PREFLIGHT)} (BMAD v6 can write this table for Skill Forge 12); ${setupAdvice(state)}`)}`,
+        `    ${chalk.yellow('not set up')}${chalk.dim(`: no ${posix(V13_PREFLIGHT)} (BMAD v6 can write this table for Skill Forge 12); ${setupAdvice(state, status.unreadable)}`)}`,
       );
     }
     if (status.config) {
@@ -259,10 +261,10 @@ function leftoverLines(status) {
         `    migrate has no copy of the files Skill Forge installed in ${unreferenced.join(', ')} to compare with, so it leaves ${unreferenced.length > 1 ? 'those folders' : 'that folder'}: move or delete ${unreferenced.length > 1 ? 'each' : 'it'} yourself if it holds nothing of yours.`,
       ),
     );
-  // The next step: the folder's permissions when _bmad/skf/ cannot be read (setup and migrate cannot go on until then),
-  // else migrate when there is something listed to move.
+  // The next step: the error's fix when _bmad/skf/ cannot be read (setup and migrate cannot go on until then), else
+  // migrate when there is something listed to move.
   if (status.unreadable) {
-    lines.push(chalk.yellow(`    ${unreadableModuleText(status.unreadable)}, then run ${c.helperStatus} again.`));
+    lines.push(chalk.yellow(`    ${unreadableModuleText(status.unreadable, c.helperStatus)}`));
   } else if (status.leftovers.length > 0 && status.kind === 'both' && !status.state.v6Only) {
     if (status.leftovers.some((entry) => !unreferenced.includes(entry)))
       lines.push(
