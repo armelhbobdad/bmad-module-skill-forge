@@ -25,6 +25,7 @@ import importlib.util
 import io
 import json
 import os
+import posixpath
 import shutil
 import subprocess
 import sys
@@ -3823,276 +3824,770 @@ def _public(out: dict) -> dict[str, tuple[str, int, str]]:
     return {p["name"]: (p["file"], p["line"], p["via"]) for p in out["entry_point_diff"]["public"]}
 
 
-def _recorded(out: dict) -> list[tuple[str, str, int, str, str]]:
-    """(name, file, line, export_type, signature) of each export a CommonJS module gave."""
-    return [(e["export_name"], e["source_file"], e["source_line"], e["export_type"], e["signature"])
+def _others(out: dict) -> list[tuple[str, str, str, int]]:
+    return [(o["name"], o["local"], o["file"], o["line"]) for o in out["entry_point_diff"]["other_definitions"]]
+
+
+def _recorded(out: dict) -> list[tuple[str, int, str, str, str]]:
+    """(name, line, export_type, confidence, signature) of each export a CommonJS module gave."""
+    return [(e["export_name"], e["source_line"], e["export_type"], e["confidence"], e["signature"])
             for e in out["exports"] if e["ast_recipe"] == "skf-commonjs"]
 
 
-def _cjs_package(tmp_path: Path, files: dict[str, str], **manifest: object) -> Path:
+def _cjs_package(tmp_path: Path, files: dict[str, str] | str, **manifest: object) -> Path:
+    """The package `files` make, or the one whose index.js holds that text."""
+    files = {"index.js": files} if isinstance(files, str) else files
     return _tree(tmp_path, {"package.json": json.dumps({"name": "demo", "version": "1.0.0", **manifest}), **files})
 
 
-# One entry per form quick mode reads: the files, then each name's line, type and signature, its declaration's.
+# One entry per form: index.js, then each name's line, type, confidence (T1 where ast-grep found its declaration)
+# and signature.
 CJS_FORMS = {
-    "whole-name": ({"index.js": "'use strict';\n\nfunction eq(a, b) { return a === b; }\n\nmodule.exports = eq;\n"},
-                   [("eq", "index.js", 3, "function", "function eq(a, b) { return a === b; }")]),
-    "whole-name-twice": ({"index.js": "const run = async (opts) => opts;\nexports = module.exports = run;\n"},
-                         [("run", "index.js", 1, "function", "const run = async (opts) => opts;")]),
-    "named-function": ({"index.js": "module.exports = function eq(a, b) { return a === b; };\n"},
-                       [("eq", "index.js", 1, "function",
-                         "module.exports = function eq(a, b) { return a === b; };")]),
-    "named-class": ({"index.js": "module.exports = class Parser extends Object {};\n"},
-                    [("Parser", "index.js", 1, "class", "module.exports = class Parser extends Object {};")]),
-    "named": ({"index.js": "exports.run = run;\nmodule.exports.stop = function (code) {};\nexports.MAX = 3;\n"
-                           "function run(a) {}\n"},
-              [("run", "index.js", 4, "function", "function run(a) {}"),
-               ("stop", "index.js", 2, "function", "module.exports.stop = function (code) {};"),
-               ("MAX", "index.js", 3, "const", "exports.MAX = 3;")]),
-    "chain": ({"index.js": "exports.a = exports.b = void 0;\nconst a = (x) => x;\nexports.a = a;\nclass b {}\n"
-                           "exports.b = b;\n"},
-              [("a", "index.js", 2, "function", "const a = (x) => x;"), ("b", "index.js", 4, "class", "class b {}")]),
-    "object": ({"index.js": "function add(a, b) {}\nclass Box {}\nmodule.exports = {\n  add,\n  Crate: Box,\n"
-                            "  sub: (a, b) => a - b,\n  mul(a, b) {},\n  LIMIT: 3,\n  'kebab-key': 1,\n};\n"},
-               [("add", "index.js", 1, "function", "function add(a, b) {}"),
-                ("Crate", "index.js", 5, "class", "class Box {}"),
-                ("sub", "index.js", 6, "function", "sub: (a, b) => a - b,"),
-                ("mul", "index.js", 7, "function", "mul(a, b) {},"),
-                ("LIMIT", "index.js", 8, "const", "LIMIT: 3,"),
-                ("kebab-key", "index.js", 9, "const", "'kebab-key': 1,")]),
-    "export-equals": ({"index.d.ts": "declare function ms(value: string): number;\ndeclare namespace ms {}\n"
-                                     "export = ms;\n"},
-                      [("ms", "index.d.ts", 1, "function", "declare function ms(value: string): number;")]),
+    "function": ("'use strict';\n\nfunction eq(a, b) { return a === b; }\n\nmodule.exports = eq;\n",
+                 [("eq", 3, "function", "T1", "function eq(a, b) { return a === b; }")]),
+    "class": ("module.exports = Box;\nclass Box {}\n", [("Box", 2, "class", "T1", "class Box {}")]),
+    "arrow-const": ("const run = async (opts) => opts;\nexports = module.exports = run;\n",
+                    [("run", 1, "function", "T1", "const run = async (opts) => opts;")]),
+    "named-function": ("module.exports = function eq(a, b) { return a === b; };\n",
+                       [("eq", 1, "function", "T1-low", "module.exports = function eq(a, b) { return a === b; }")]),
+    "named-class": ("module.exports = class Parser extends Object {};\n",
+                    [("Parser", 1, "class", "T1-low", "module.exports = class Parser extends Object {}")]),
+    "named": ("exports.run = run;\nmodule.exports.stop = function (code) {};\nexports.MAX = 3;\nfunction run(a) {}\n",
+              [("MAX", 3, "const", "T1-low", "exports.MAX = 3"), ("run", 4, "function", "T1", "function run(a) {}"),
+               ("stop", 2, "function", "T1-low", "module.exports.stop = function (code) {}")]),
+    "placeholders": ("exports.a = exports.b = void 0;\nconst a = (x) => x;\nexports.a = a;\nclass b {}\nexports.b = b;\n",
+                     [("a", 2, "function", "T1", "const a = (x) => x;"), ("b", 4, "class", "T1", "class b {}")]),
+    "declared-chain": ("var run = exports.run = function (a) {};\n",
+                       [("run", 1, "function", "T1", "var run = exports.run = function (a) {};")]),
+    "comma-list": ("exports.a = 1, exports.b = 2;\nvar x = 1, y, z = (n) => n;\nexports.z = z\n",
+                   [("a", 1, "const", "T1-low", "exports.a = 1"), ("b", 1, "const", "T1-low", "exports.b = 2"),
+                    ("z", 2, "function", "T1", "var x = 1, y, z = (n) => n;")]),
+    "one-line": ('"use strict";function p(a){}exports.p=p;exports.stop=1;\n',
+                 [("p", 1, "function", "T1", '"use strict";function p(a){}exports.p=p;exports.stop=1;'),
+                  ("stop", 1, "const", "T1-low", "exports.stop=1")]),
+    "object": ("function add(a, b) {}\nclass Box {}\nmodule.exports = {\n  add,\n  Crate: Box,\n"
+               "  sub: (a, b) => a - b,\n  mul(a, b) {},\n  LIMIT: 3,\n  'kebab-key': 1,\n  get lazy() {},\n"
+               "  set lazy(v) {},\n  __esModule: true,\n};\n",
+               [("Crate", 5, "class", "T1-low", "class Box {}"), ("LIMIT", 8, "const", "T1-low", "LIMIT: 3"),
+                ("add", 1, "function", "T1", "function add(a, b) {}"),
+                ("kebab-key", 9, "const", "T1-low", "'kebab-key': 1"),
+                ("lazy", 10, "const", "T1-low", "get lazy() {}"), ("mul", 7, "function", "T1-low", "mul(a, b) {}"),
+                ("sub", 6, "function", "T1-low", "sub: (a, b) => a - b")]),
+    "object-variable": ("const api = { parse };\nfunction parse(a) {}\napi.stop = 1;\nmodule.exports = api;\n",
+                        [("parse", 2, "function", "T1", "function parse(a) {}"),
+                         ("stop", 3, "const", "T1-low", "api.stop = 1")]),
+    "alias-of-exports": ("const api = module.exports = {};\napi.parse = (a) => a;\nexports.lost = 1;\n",
+                         [("parse", 2, "function", "T1-low", "api.parse = (a) => a")]),
+    "static-members": ("function parse(a) {}\nparse.sync = function (b) {};\nparse.prototype.no = 1;\n"
+                       "module.exports = parse;\n",
+                       [("parse", 1, "function", "T1", "function parse(a) {}"),
+                        ("sync", 2, "function", "T1-low", "parse.sync = function (b) {}")]),
+    "getter": ("Object.defineProperty(exports, '__esModule', { value: true });\n"
+               "Object.defineProperty(exports, 'late', { enumerable: true, get: function () { return late; } });\n"
+               "Object.defineProperty(exports, 'max', { value: 3 });\nconst late = (a) => a;\n",
+               [("late", 4, "function", "T1", "const late = (a) => a;"),
+                ("max", 3, "const", "T1-low", "Object.defineProperty(exports, 'max', { value: 3 })")]),
+    "taken-away": ("exports.gone = 1;\nmodule.exports = { kept: 1, cut: 2 };\ndelete module.exports.cut;\n"
+                   "exports.lost = 3;\n", [("kept", 2, "const", "T1-low", "kept: 1")]),
+    "set-again": ("exports.run = 1;\nexports.run = function (a) {};\n",
+                  [("run", 2, "function", "T1-low", "exports.run = function (a) {}")]),
+    "reads": ("exports.a = 1;\nif (typeof module.exports === 'object') log(exports.a, { exports: 1 }, exports['a']);\n"
+              "if (require.main === module) exports.a();\n", [("a", 1, "const", "T1-low", "exports.a = 1")]),
+    "text": ("#!/usr/bin/env node\nconst s = `\nexport default {};\n${f(/\"/g, `\nexports.no = 2;`)}\n`;\n"
+             "/*\nexports.no = 3;\n*/\nconst f = (x) => /['{]/.test(x) + /[`(]/.source;\nexports.yes = 1;\n",
+             [("yes", 11, "const", "T1-low", "exports.yes = 1")]),
+    "odd-names": ("exports.$ = 1;\nexports.a$b = 2;\nexports.null = 3;\n",
+                  [("$", 1, "const", "T1-low", "exports.$ = 1"), ("a$b", 2, "const", "T1-low", "exports.a$b = 2"),
+                   ("null", 3, "const", "T1-low", "exports.null = 3")]),
+    "renamed-variable": ("const run = (a) => a;\nconst start = run;\nmodule.exports = start;\n",
+                         [("run", 1, "function", "T1", "const run = (a) => a;")]),
+}
+
+# One entry per form full mode does not read, or not whole: index.js, the names it does read, the line it warns of,
+# how many such places there are.
+CJS_UNREAD = {
+    "block": ("if (x) {\n  module.exports = require('./lib');\n} else {\n  module.exports = { b: 1 };\n}\n", [], 2, 2),
+    "condition": ("exports.own = 1;\nif (x)\nexports.late = 1;\n", ["own"], 3, 1),
+    "else": ("if (x) y();\nelse\nexports.late = 1;\n", [], 3, 1),
+    "and": ("x &&\nfoo(exports);\n", [], 2, 1),
+    "function": ("(function () {\n  exports.late = 1;\n}());\n", [], 2, 1),
+    "bracket": ("exports.own = 1;\nexports['late'] = 2;\n", ["own"], 2, 1),
+    "module-bracket": ("exports.own = 1;\nmodule['exports'] = make();\n", ["own"], 2, 1),
+    "module-passed": ("exports.own = 1;\nObject.defineProperty(module, 'exports', { get: make });\n", ["own"], 2, 1),
+    "module-taken-apart": ("const { exports: e } = module;\ne.late = 1;\nexports.own = 1;\n", ["own"], 1, 1),
+    "star-helper": ("__exportStar(require('./lib'), exports);\nexports.own = 1;\n", ["own"], 1, 1),
+    "assign": ("exports.own = 1;\nObject.assign(module.exports, make());\n", ["own"], 2, 1),
+    "assign-to-the-function": ("function run() {}\nmodule.exports = run;\nObject.assign(run, make());\n", ["run"], 3, 1),
+    "computed-member-of-the-function": ("function run() {}\nmodule.exports = run;\nrun[key] = 1;\n", ["run"], 3, 1),
+    "member-set-in-a-loop": ("const api = {};\nmodule.exports = api;\nlist.forEach((k) => {\n  api[k] = 1;\n"
+                             "  api.late = 1;\n});\napi.own = 1;\n", ["own"], 4, 2),
+    "getter-of-a-call": ("Object.defineProperty(exports, 'late', { get: function () { return make(); } });\n"
+                         "exports.own = 1;\n", ["own"], 1, 1),
+    "nested-delete": ("exports.own = 1;\nif (x) delete exports.own;\n", ["own"], 2, 1),
+    "spread": ("module.exports = {\n  ...require('./lib'),\n  own: 1,\n};\n", ["own"], 2, 1),
+    "computed-key": ("module.exports = {\n  own: 1,\n  [key]: 2,\n  get [key]() {},\n  1.5: 3,\n};\n", ["own"], 3, 3),
 }
 
 
 @needs_ast_grep
+def _cjs_read(text: str, file: str = "index.js") -> tuple[dict, list[int], tuple]:
+    """What the reader gives for one module: {name: (line, kind, the source a require gives)}, the line of each thing
+    it left, and (kind, name, source) of what `module.exports` holds."""
+    module = mod._CjsModule(text, file, "demo")
+    value = module.whole.value
+    return ({name: (place.line(), place.value.kind, *filter(None, [place.value.source]))
+             for name, place in value.names.items()},
+            [module.line(at) for at in sorted({*module.unread, *value.unread})], (value.kind, value.name, value.source))
+
+
+_OBJECT = ("object", None, None)
+# The reader alone, one entry per branch: index.js, the names, the lines left, what module.exports holds.
+CJS_READS = {
+    "exports-names-no-value": ("exports = module.exports = function parse(a) {};\n", {}, [], ("function", "parse", None)),
+    "deeper-or-other-paths": (
+        "exports.a = {};\nexports.a.b = 1;\nfoo.bar = 2;\ndelete foo.bar;\nexports.__esModule = true;\n",
+        {"a": (1, "object")}, [], _OBJECT),
+    "a-deep-delete": ("exports.a = {};\ndelete exports.a.b;\n", {"a": (1, "object")}, [2], _OBJECT),
+    "define-elsewhere": (
+        "Object.defineProperty(exports.a, 'b', { value: 1 });\nObject.defineProperty(foo, 'c', { value: 1 });\n"
+        "Object.defineProperty(exports, 'd', made);\n", {}, [3], _OBJECT),
+    "define": (
+        "Object.defineProperty(exports, 'a', { get: function () { return x.a; } });\n"
+        "Object.defineProperty(exports, 'b', { get: () => b });\n"
+        "Object.defineProperty(exports, \"c\", { get() { return c; } });\n"
+        "Object.defineProperty(exports, 'd', { get: function get() { return d; } });\n"
+        "Object.defineProperty(exports, 'e', { value: function (z) {} });\n"
+        "Object.defineProperty(exports, 'f', { get: function () { return g(); } });\n"
+        "function b() {}\nclass c {}\nconst x = require('./x');\n",
+        {"a": (1, "const", ("a", "./x")), "b": (7, "function"), "c": (8, "class"), "d": (4, "const"),
+         "e": (5, "function")}, [6], _OBJECT),
+    "paths": (
+        "exports.a = foo.bar;\nexports.b = exports.a;\nconst y = require('./x').y;\nexports.z = y.z;\nexports.w = y;\n",
+        {"a": (1, "const"), "b": (2, "const"), "z": (4, "const"), "w": (5, "const", ("y", "./x"))}, [], _OBJECT),
+    "interop": (
+        "var x = _interopRequireDefault(require('./x'));\nexports.a = x.default;\n"
+        "exports.b = __importDefault(require('./b')).default;\nexports.c = __toESM(require('./c'), 1);\n"
+        "exports.d = __importStar(require('./d'));\n",
+        {"a": (2, "const", ("default", "./x")), "b": (3, "const", ("default", "./b")), "c": (4, "const", (None, "./c")),
+         "d": (5, "const", (None, "./d"))}, [], _OBJECT),
+    "picked": (
+        "const { a, b: c, d = 1, ...rest } = require('./x');\nexports.a = a; exports.c = c; exports.d = d;\n"
+        "exports.r = rest;\n",
+        {"a": (2, "const", ("a", "./x")), "c": (2, "const", ("b", "./x")), "d": (2, "const", ("d", "./x")),
+         "r": (3, "const")}, [], _OBJECT),
+    "picked-by-let-and-var": ("let { a } = require('./x');\nvar { b } = require('./x');\nexports.a = a; exports.b = b;\n",
+                              {"a": (3, "const", ("a", "./x")), "b": (3, "const", ("b", "./x"))}, [], _OBJECT),
+    "a-name-at-the-end": ("exports.a = (x) => x;\nexports.b = exports.a;\nfunction c() {}\nexports.c = c",
+                          {"a": (1, "function"), "b": (2, "function"), "c": (3, "function")}, [], _OBJECT),
+    "another-values-members": ("exports.a = { ...b };\nconst c = { ...d, [k]: 1 };\n", {"a": (1, "object")}, [], _OBJECT),
+    "its-own-members": ("const api = { ...b,\n  x: 1 };\nmodule.exports = api;\n", {"x": (2, "const")}, [1],
+                        ("object", "api", None)),
+    "functions": (
+        "exports.a = x => x;\nexports.b = (1, 2);\nexports.c = async (a) => a;\nexports.d = async x => x;\n"
+        "exports.e = (a, b) => a;\nexports.f = class extends B {};\nexports.g = async function () {};\n"
+        "exports.h = function* () {};\nexports.i = classes;\n",
+        {"a": (1, "function"), "b": (2, "const"), "c": (3, "function"), "d": (4, "function"), "e": (5, "function"),
+         "f": (6, "class"), "g": (7, "function"), "h": (8, "function"), "i": (9, "const")}, [], _OBJECT),
+    "called-in-place": (
+        "exports.a = function () { return 1; }();\nexports.b = function () {}.bind(0);\nexports.c = function () {}[0];\n",
+        {"a": (1, "const"), "b": (2, "const"), "c": (3, "const")}, [], _OBJECT),
+    "an-alias-or-another": ("const api = exports || {};\napi.a = 1;\n", {}, [1], _OBJECT),
+    "cut-short": ("exports.a = function ()\n", {"a": (1, "function")}, [], _OBJECT),
+    "no-javascript": ("module.exports = function", {}, [], ("const", None, None)),
+    "members": (
+        "module.exports = {\n a, b: x < y, c: 1,\n new: 2, get d() { return 1; },\n set d(v) {}, async e() {}, *f() {},\n"
+        " 'g h': 3, \"i\"() {}, set j(v) {},\n get: 1, async: 2, set() {}, k, __proto__: p };\nfunction a() {}\n",
+        {"a": (7, "function"), "b": (2, "const"), "c": (2, "const"), "new": (3, "const"), "d": (3, "const"),
+         "e": (4, "function"), "f": (4, "function"), "g h": (5, "const"), "i": (5, "function"), "j": (5, "const"),
+         "get": (6, "const"), "async": (6, "const"), "set": (6, "function"), "k": (6, "const")}, [], _OBJECT),
+    "an-empty-key": ("module.exports = { '': 1, a: 2 };\n", {"a": (1, "const")}, [], _OBJECT),
+    "a-member-over-two-lines": ("module.exports = { a: 1 +\n 2, b: 3 };\n", {"a": (1, "const"), "b": (2, "const")}, [],
+                                _OBJECT),
+    "reads": (
+        "exports.a = 1;\nexports.a(2);\nif (exports.a === 1) {}\nfoo({ exports: 1 });\ntypeof exports;\ntypeof(exports);\n"
+        "require.main === module;\nconst v = exports.a;\nfunction f() { return exports[name]; }\nx = { a, exports: 1 };\n",
+        {"a": (1, "const")}, [], _OBJECT),
+    "uses": (
+        "function f() { const e = exports; e.a = 1; }\nmake(c ? exports : {});\nmake(module);\nmodule['exports'].a = 1;\n"
+        "const { exports: e } = module;\nexports[name] = 1;\nexports[name]++;\n{ delete exports.a; }\n", {},
+        [1, 2, 3, 4, 5, 6, 7, 8], _OBJECT),
+    "a-later-use": ("exports.a = 1;\nf(exports.a += 1);\n", {"a": (1, "const")}, [2], _OBJECT),
+    "a-compiled-enum": ("exports.E = void 0;\nvar E;\n(function (E) {})(E || (exports.E = E = {}));\n",
+                        {"E": (3, "void")}, [3], _OBJECT),
+    "another-object": ("const cfg = {};\nObject.assign(cfg, b);\nf(() => { cfg.x = 1; });\nexports.a = 1;\n",
+                       {"a": (4, "const")}, [], _OBJECT),
+    "a-second-name": (
+        "const api = module.exports = {};\nObject.defineProperty(api, 'x', { value: 1 });\n"
+        "function f() { const api = 2; }\napi.y = 1;\n", {"x": (2, "const"), "y": (4, "const")}, [],
+        ("object", "api", None)),
+    "a-second-names-uses": (
+        "const api = module.exports = {};\nObject.assign(api, b);\nObject.defineProperties(api, c);\napi[k] = 1;\n"
+        "f(() => { api.z = 1; });\n", {}, [2, 3, 4, 5], ("object", "api", None)),
+    "lists": (
+        "exports.a = 1\n  , exports.b = 2;\nlet p, q = exports.q = 1;\nvar r = exports.r = 3;\n"
+        "const s = 1, t = exports.t = 2;\n",
+        {"a": (1, "const"), "b": (2, "const"), "q": (3, "const"), "r": (4, "const"), "t": (5, "const")}, [], _OBJECT),
+    "unfinished-statements": (
+        "if (x)\nexports.a = 1;\nelse\nexports.b = 1;\ndo\nexports.c = 1;\nwhile (x)\nexports.d = 1;\nfor (;;)\n"
+        "exports.e = 1;\nwith (x)\nexports.f = 1;\nfoo()\nexports.g = 1;\n", {"g": (14, "const")},
+        [2, 4, 6, 8, 10, 12], _OBJECT),
+    "the-files-first-statement": ("exports.a = 1;\ndo { x() } while (x)", {"a": (1, "const")}, [], _OBJECT),
+    "a-line-ends-it": ("exports.a = 1\nif (x) foo(), exports.c = 3;\n", {"a": (1, "const")}, [2], _OBJECT),
+    "a-line-goes-on": (
+        "exports.a = x &&\n  y, exports.b = 2;\nexports.c = x\n  .y, exports.d = 2;\n",
+        {"a": (1, "const"), "b": (2, "const"), "c": (3, "const"), "d": (4, "const")}, [], _OBJECT),
+    "after-a-body": ("function f() {} exports.c = 3; exports.d = 4;\n", {"c": (1, "const"), "d": (1, "const")}, [],
+                     _OBJECT),
+    "byte-order-mark": ("\ufeff#!/usr/bin/env node '\nexports.a = 1;\n", {"a": (2, "const")}, [], _OBJECT),
+    "placeholders": ("exports.a = undefined;\nexports.b = void 0\nexports.c = undefinedThing;\nexports.d = void 0",
+                     {"a": (1, "void"), "b": (2, "void"), "c": (3, "const"), "d": (4, "void")}, [], _OBJECT),
+    "require-at-the-end": ("module.exports = require('./x')", {}, [], ("const", None, (None, "./x"))),
+    "require-on-its-line": ("module.exports = require('./x')\nfoo()\n", {}, [], ("const", None, (None, "./x"))),
+    "require-called": ("module.exports = require('./x')\n(function () {})\n", {}, [], ("const", None, None)),
+    "require-or": ("module.exports = require('./x') || {};\n", {}, [], ("const", None, None)),
+    "this": ("this.a = 1;\n", {"a": (1, "const")}, [], _OBJECT),
+    "exports-let-go": ("exports.a = 1;\nexports = {};\nexports.b = 2;\n", {"a": (1, "const")}, [], _OBJECT),
+    "es-module": ("a; export { x };\nexports.y = 2;\n", {}, [], _OBJECT),
+    "a-key-called-export": ("let a = { export: 1 };\nexports.y = 2;\n", {"y": (2, "const")}, [], _OBJECT),
+}
+
+# The same for a declaration file.
+CJS_TYPED_READS = {
+    "namespace": (
+        "export = ns;\ndeclare namespace ns {\n  function f(): void;\n  class C {}\n  enum E {}\n  const enum F {}\n"
+        "  let l: number;\n  interface I {}\n  type T = 1;\n  namespace inner { const x: 1; }\n  function g(): void;\n"
+        "  namespace g { const y: 1; }\n  module old { const x: 1; }\n  export { x };\n  import q = foo.q;\n"
+        "  export import z = foo.z;\n  export * from 'x';\n}\n",
+        {"f": (3, "function"), "C": (4, "class"), "E": (5, "enum"), "F": (6, "enum"), "l": (7, "let"),
+         "g": (11, "function")}, [10, 13, 14, 16, 17], ("namespace", None, None)),
+    "dotted-namespace": ("declare namespace a.b { const x: 1; }\nexport = a;\n", {}, [], ("const", None, None)),
+    "merged-after": ("declare class A { m(): void; }\ndeclare namespace A { const x: 1; export { y }; }\nexport = A;\n",
+                     {"x": (2, "const")}, [2], ("class", "A", None)),
+    "merged-before": ("declare namespace A { const x: 1; export { y }; }\ndeclare class A { m(): void; }\nexport = A;\n",
+                      {"x": (1, "const")}, [1], ("class", "A", None)),
+    "own-module-block": (
+        "declare module 'demo' { const no: 1; }\ndeclare module 'demo' {\n  function ms(): void;\n  export = ms;\n}\n"
+        "declare module 'late' { export = late; }\n", {}, [], ("function", "ms", None)),
+    "other-module-block": ("declare module 'other' { const o: { a: 1 }; export = o; }\ndeclare const p: { b: 1 };\nexport = p;\n",
+                           {"b": (2, "const")}, [], ("object", "p", None)),
+    "module-without-a-block": ("declare const p: { b: 1 };\nexport = p;\ndeclare module 'demo'", {"b": (1, "const")}, [],
+                               ("object", "p", None)),
+    "global-name": ("export as namespace Demo;\ndeclare const p: { b: 1 };\nexport = p;\n", {"b": (2, "const")}, [],
+                    ("object", "p", None)),
+    "var-and-let": ("declare var p: { b: 1 };\ndeclare let q: { c: 1 };\nexport = q;\n", {"c": (2, "const")}, [],
+                    ("object", "q", None)),
+    "var": ("declare var p: { b: 1 };\nexport = p;\n", {"b": (1, "const")}, [], ("object", "p", None)),
+    "a-type-at-the-end": ("export = a;\ndeclare const a: { b: 1 }", {"b": (2, "const")}, [], ("object", "a", None)),
+    "a-type-over-lines": ("declare const a: {\n  a:\n    | 1\n    | 2\n  b: 1\n};\nexport = a;\n",
+                          {"a": (2, "const"), "b": (5, "const")}, [], ("object", "a", None)),
+    "abstract-class": ("declare abstract class A {}\nexport = A;\n", {}, [], ("class", "A", None)),
+    **{f"type {given}": (f"declare class Foo {{}}\ndeclare const a: {given};\nexport = a;\n",
+                         {name: (2, member) for name, member in names.items()}, left, (kind, "a", None))
+       for given, kind, names, left in [
+           ("(x: 1) => void", "function", {}, []), ("(string | number)", "const", {}, []),
+           ("<T>(a: T) => T", "function", {}, []), ("Foo", "const", {}, []), ("{ a: 1 } & B", "const", {}, []),
+           ("{ <T>(a: T): T; b: 1 }", "function", {"b": "const"}, []),
+           ("{ (a: 1): 2; b: 1 }", "function", {"b": "const"}, []),
+           ("{ b: 1; <T>(a: T): T; c: 1 }", "function", {"b": "const", "c": "const"}, []),
+           ("{ new (a: 1): 2; b: 1 }", "object", {"b": "const"}, [2]),
+           ("{ [k: string]: 1; b: 1 }", "object", {"b": "const"}, [2]),
+           ("{ a: Foo; b: <T>(x: T) => T; c: { d: 1 }; e?: 1; f?(): void }", "object",
+            {"a": "const", "b": "function", "c": "object", "e": "const", "f": "function"}, []),
+           ("{ a: Map<A, B>, b: (x: 1) => Map<A, B>, c: 1 }", "object", {"a": "const", "b": "function", "c": "const"}, []),
+       ]},
+    **{f"over a line end {mark}": (f"declare const a: {{\n  a: X {mark}\n    Foo\n  b: 1\n}};\nexport = a;\n",
+                                   {"a": (2, "const"), "b": (4, "const")}, [], ("object", "a", None))
+       for mark in ("=", "|", "&", "?", "=>", "keyof", "typeof", "extends", "is", "readonly")},
+}
+
+
 class TestCommonJs:
-    """Full mode reads the CommonJS exports quick mode reads. On 14.1.0 it gave a CommonJS package no export and no
-    warning, so Test Skill counted 0 exports and halted on an indeterminate surface."""
+    """A run that found no export reads its CommonJS modules. On 14.1.0 such a run gave no export and no warning, so
+    Test Skill counted 0 exports and halted on an indeterminate surface."""
 
     @pytest.mark.parametrize("form", CJS_FORMS)
-    def test_each_form_gives_its_declaration(self, tmp_path, capsys, form):
-        files, expected = CJS_FORMS[form]
-        code, out = _full(capsys, _cjs_package(tmp_path, files, main=next(iter(files))))
+    def test_a_form_gives_its_names(self, tmp_path, capsys, form):
+        source, expected = CJS_FORMS[form]
+        code, out = _full(capsys, _cjs_package(tmp_path, source))
         assert (code, out["status"], out["entry_points"]["status"]) == (0, "ok", "barrel")
-        assert sorted(_recorded(out)) == sorted(expected)
-        assert _public(out) == {name: (file, line, "declaration") for name, file, line, _, _ in expected}
+        assert sorted(_recorded(out)) == expected
+        assert _public(out) == {name: ("index.js", line, "declaration") for name, line, *_ in expected}
         diff = out["entry_point_diff"]
-        assert (diff["extraction_gaps"], diff["internal"], diff["other_definitions"]) == ([], [], [])
+        assert (diff["extraction_gaps"], diff["internal"], diff["other_definitions"], out["warnings"]) == ([], [], [], [])
+        assert out["entry_points"]["commonjs"] is True
         assert out["counts"]["exports_public_api"] == len(expected)
-        assert out["warnings"] == []
+        low = sum(confidence == "T1-low" for _, _, _, confidence, _ in expected)
+        assert (out["aggregates"]["t1"], out["aggregates"]["t1_low"]) == (len(expected) - low, low)
+
+    @pytest.mark.parametrize("form", CJS_UNREAD)
+    def test_a_use_of_exports_no_rule_reads_is_warned(self, tmp_path, capsys, form):
+        """Beside the names read or alone: the first place and how many there are."""
+        source, names, line, count = CJS_UNREAD[form]
+        _, out = _full(capsys, _cjs_package(tmp_path, {"index.js": source, "lib.js": "exports.hidden = 1;\n"}))
+        assert sorted(_public(out)) == names
+        quoted = " ".join(source.split("\n")[line - 1].split())[:60]
+        more = f" (the first of {count} such places in the file)" if count > 1 else ""
+        assert out["warnings"] == [f"index.js line {line}: full mode does not read what `{quoted}` does to the module's "
+                                   f"exports{more}: read any name it adds or takes away by eye"]
+
+    @pytest.mark.parametrize("source, names, warning", [
+        ("module.exports = (a) => a;\n", [], "index.js line 1: `module.exports = (a) => a;` exports a function or class "
+                                             "that has no name"),
+        ("module.exports = function () {};\nmodule.exports.own = 1;\n", ["own"], "that has no name"),
+        ("module.exports = function () { return {}; }();\n", [], "exports a value full mode does not read"),
+        ("const store = make();\nmodule.exports = store;\n", [],
+         "index.js line 2: `module.exports = store;` exports a value full mode does not read"),
+        ("let run = function () {};\nrun = wrap(run);\nmodule.exports = run;\n", [], "a value full mode does not read"),
+        ("function a() {}\nmodule.exports = a || b;\n", [], "exports a value full mode does not read"),
+        ("module.exports = require('other');\n", [], "passes on the names of 'other', a module full mode does not read"),
+        ("module.exports = require('./data.json');\n", [], "passes on the names of './data.json'"),
+        ("module.exports = require('./lib')(1);\n", [], "exports a value full mode does not read"),
+        ("module.exports = require('./es');\n", [], "passes on the names of './es'"),
+        ("exports = { lost: 1 };\n", [], "index.js holds no export full mode reads"),
+        ("run();\n", [], "index.js holds no export full mode reads"),
+        ("exports.own = (1;\n", [], "index.js holds brackets full mode cannot pair"),
+        ("import './lib.js';\nexport default {};\n", [], "index.js is an ES module whose exports no recipe reads"),
+    ], ids=["anonymous", "anonymous-with-a-member", "called-in-place", "variable", "wrapped", "either", "package",
+            "json", "call-of-a-required", "es-module", "exports-set-alone", "nothing", "brackets", "es-entry"])
+    def test_a_value_with_no_name_to_give_is_warned(self, tmp_path, capsys, source, names, warning):
+        """truth-1: `module.exports = store` never gives `store`, a variable's name, as an export."""
+        files = {"index.js": source, "data.json": "{}", "lib.js": "module.exports = () => ({});\n", "es.js": "export {};\n"}
+        _, out = _full(capsys, _cjs_package(tmp_path, files))
+        assert sorted(_public(out)) == names
+        assert len(out["warnings"]) == 1 and warning in out["warnings"][0], out["warnings"]
 
     def test_a_record_holds_the_declarations_parameters(self, tmp_path, capsys):
-        _, out = _full(capsys, _cjs_package(tmp_path, {
-            "index.js": "async function load(path, opts = {}) {}\nmodule.exports = {\n  load,\n"
-                        "  save: async function (path, ...rest) {},\n  async drop(path) {},\n};\n"}))
-        got = {e["export_name"]: ([p["name"] for p in e["params"]], e.get("async"), e["ast_node_type"],
-                                  e["citation"], e["extraction_method"], e["confidence"]) for e in out["exports"]}
+        _, out = _full(capsys, _cjs_package(
+            tmp_path, "async function load(path, opts = {}) {}\nmodule.exports = {\n  load,\n  pull: load,\n"
+                      "  save: async function (path, ...rest) {},\n  async drop(path) {},\n};\n"
+                      "var go = module.exports.go = function (a) {};\nexports = module.exports;\n"
+                      "exports.map = async (list, by) => list;\nexports['two  spaces'] = 1;\n"
+                      "Object.defineProperty(exports, 'two  spaces', { value: function (b) {} });\n"))
+        got = {e["export_name"]: (e["params"] and [p["name"] for p in e["params"]], e.get("async"), e["ast_node_type"], e["citation"],
+                                  e["extraction_method"], e.get("declaration_line")) for e in out["exports"]}
         assert got == {
-            "load": (["path", "opts"], True, "function_declaration", "[AST:index.js:L1]", "ast-grep", "T1"),
-            "save": (["path", "...rest"], True, "pair", "[AST:index.js:L4]", "ast-grep", "T1"),
-            "drop": (["path"], True, "method_definition", "[AST:index.js:L5]", "ast-grep", "T1")}
+            "load": (["path", "opts"], True, "function_declaration", "[AST:index.js:L1]", "ast-grep", None),
+            "pull": (["path", "opts"], True, None, "[SRC:index.js:L4]", "source-read", 1),
+            "save": (["path", "...rest"], True, None, "[SRC:index.js:L5]", "source-read", None),
+            "drop": (["path"], True, None, "[SRC:index.js:L6]", "source-read", None),
+            "go": (["a"], None, "variable_declarator", "[AST:index.js:L8]", "ast-grep", None),
+            "map": (["list", "by"], True, None, "[SRC:index.js:L10]", "source-read", None),
+            "two  spaces": (None, None, None, "[SRC:index.js:L12]", "source-read", None)}
 
-    @pytest.mark.parametrize("source, warned", [
-        ("module.exports = (a) => a;\n", ["index.js line 1: `module.exports` is an anonymous function or class: "
-                                          "the package's one export has no name here"]),
-        ("module.exports = make();\n", ["index.js line 1: `module.exports` is set to an expression full mode does "
-                                        "not read: read the names it exports by eye"]),
-        ("module.exports = require('other');\n", [
-            "index.js line 1: `module.exports = require('other')` passes on names from a module full mode does not "
-            "read: read it by eye"]),
-        ("if (x) {\n  module.exports = require('./a');\n} else {\n  module.exports = { b: 1 };\n}\n", [
-            "index.js line 4: `module.exports` is assigned inside a block or a condition: read the names it exports "
-            "by eye",
-            "index.js line 2: `module.exports = require('./a')` passes on names from a module full mode does not "
-            "read: read it by eye"]),
-    ], ids=["anonymous", "expression", "another-package", "block"])
-    def test_what_quick_mode_warns_full_mode_warns(self, tmp_path, capsys, source, warned):
-        root = _cjs_package(tmp_path, {"index.js": source, "a.js": "exports.hidden = 1;\n"})
-        code, out = _full(capsys, root)
-        assert (code, out["status"], _public(out), _recorded(out)) == (0, "ok", {}, [])
-        assert sorted(out["warnings"]) == sorted(warned)
-        _, quick = _quick(capsys, "--language", "js", "--source-root", str(root), "--entry-file", "index.js",
-                          "--manifest-file", "package.json")
-        assert quick["exports"] == []
-        assert sorted(w.replace("quick mode", "full mode").replace("pass that module as an entry too, or ", "")
-                      for w in quick["warnings"]) == sorted(warned)
+    def test_a_class_or_a_value_has_no_parameters(self, tmp_path, capsys):
+        _, out = _full(capsys, _cjs_package(
+            tmp_path, "exports.Box = class { constructor(size) {} };\nexports.made = (function (a) { return 1; })(2);\n"))
+        assert {e["export_name"]: (e["export_type"], e["params"], e["return_type"]) for e in out["exports"]} == {
+            "Box": ("class", None, None), "made": ("const", None, None)}
 
-    def test_a_spread_is_warned_beside_the_names_read(self, tmp_path, capsys):
-        _, out = _full(capsys, _cjs_package(tmp_path, {
-            "index.js": "const rest = require('./rest');\nmodule.exports = { ...rest, own: 1 };\n",
-            "rest.js": "exports.hidden = 1;\n"}))
-        assert _public(out) == {"own": ("index.js", 2, "declaration")}
-        assert out["warnings"] == ["index.js line 2: the `module.exports` object's `...rest` passes on names from a "
-                                   "module full mode does not read: read it by eye"]
+    def test_a_placeholder_gives_no_record(self, tmp_path, capsys):
+        """truth-8: tsc's `exports.Color = void 0` holds the line a nested statement sets; the name has no record, so
+        it is a gap to read by eye."""
+        _, out = _full(capsys, _cjs_package(
+            tmp_path, "exports.Color = void 0;\nvar Color;\n(function (Color) {\n})(Color || (exports.Color = Color = {}));\n"))
+        assert (_public(out), _recorded(out)) == ({"Color": ("index.js", 4, "declaration")}, [])
+        assert [g["name"] for g in out["entry_point_diff"]["extraction_gaps"]] == ["Color"]
+        assert len(out["warnings"]) == 1 and "index.js line 4" in out["warnings"][0]
 
     def test_a_required_module_is_followed_to_its_declarations(self, tmp_path, capsys):
         """`module.exports = require('./lib')` gives lib's names as an `export *` does; a name whose value is
-        required, or bound by a column-0 require, is traced to the module that declares it."""
+        required, by itself, a destructuring or a compiler's helper, is traced to the module that declares it."""
         _, out = _full(capsys, _cjs_package(tmp_path, {
-            "index.js": "module.exports = require('./lib');\n",
+            "index.js": "const lib = require('./lib');\nmodule.exports = lib;\nmodule.exports.own = 1;\n",
             "lib/index.js": "const parse = require('./parse');\nconst { inc, dec: lower } = require('./step');\n"
-                            "module.exports = {\n  parse,\n  inc,\n  lower,\n  Range: require('./range'),\n};\n",
+                            "var range_1 = __importDefault(require('./range'));\nmodule.exports = {\n  parse,\n  inc,\n"
+                            "  lower,\n  Range: range_1.default,\n  Span: require('./range').Span,\n"
+                            "  step: require('./step'),\n};\n",
             "lib/parse.js": "const parse = (text) => text;\nmodule.exports = parse;\n",
             "lib/step.js": "exports.inc = function (n) {};\nexports.dec = function (n) {};\nexports.unused = 1;\n",
-            "lib/range.js": "class Range {}\nmodule.exports = Range;\n"}))
-        assert _public(out) == {"parse": ("lib/parse.js", 1, "star"), "inc": ("lib/step.js", 1, "star"),
-                                "lower": ("lib/step.js", 2, "star"), "Range": ("lib/range.js", 1, "star")}
+            "lib/range.js": "class Range {}\nmodule.exports = Range;\nRange.Span = class {};\n"}))
+        assert _public(out) == {
+            "own": ("index.js", 3, "declaration"), "parse": ("lib/parse.js", 1, "star"),
+            "inc": ("lib/step.js", 1, "star"), "lower": ("lib/step.js", 2, "star"),
+            "Range": ("lib/range.js", 1, "star"), "Span": ("lib/range.js", 3, "star"),
+            "step": ("lib/index.js", 10, "star")}
         assert (out["warnings"], out["entry_points"]["unresolved"], out["entry_point_diff"]["extraction_gaps"]) == (
             [], [], [])
+        assert {e["export_name"]: e["export_type"] for e in out["exports"]}["step"] == "re-export"
+
+    def test_the_required_file_is_the_one_node_loads(self, tmp_path, capsys):
+        """`require('./lib')` in a .js file never loads the lib.d.ts or lib.ts beside lib.js; a .d.ts reads the types."""
+        files = {"lib.js": "exports.real = 1;\n", "lib.d.ts": "declare function typed(): void;\nexport = typed;\n",
+                 "lib.ts": "const x = 1;\nexport = x;\n"}
+        _, out = _full(capsys, _cjs_package(tmp_path, {**files, "index.js": "module.exports = require('./lib');\n"}))
+        assert _public(out) == {"real": ("lib.js", 1, "star")}
+        _, out = _full(capsys, _cjs_package(tmp_path / "renamed", {**files, "index.js": "exports.r = require('./lib').real;\n"}))
+        assert [(e["export_name"], e["from_file"]) for e in out["exports"]] == [("r", "lib.js"), ("real", None)]
+        _, out = _full(capsys, _cjs_package(tmp_path / "typed", {
+            "lib.js": files["lib.js"], "lib.d.ts": files["lib.d.ts"],
+            "index.d.ts": "import lib = require('./lib');\nexport = lib;\n"}, types="index.d.ts"))
+        assert _public(out) == {"typed": ("lib.d.ts", 1, "star")}
+        _, out = _full(capsys, _cjs_package(tmp_path / "package", {
+            "lib.js": files["lib.js"], "sub/index.js": "exports.up = require('..').real;\nexports.other = require('lib');\n",
+            "index.js": "exports.real = 1;\n"}, main="sub"))
+        assert {p["name"]: (p["file"], p["from"]) for p in out["entry_point_diff"]["public"]} == {
+            "up": ("index.js", ".."), "other": ("sub/index.js", "lib")}
+
+    def test_a_module_two_entry_points_pass_on_is_warned_once(self, tmp_path, capsys):
+        _, out = _full(capsys, _cjs_package(tmp_path, {
+            "a.js": "module.exports = require('./lib');\n", "b.js": "module.exports = require('./lib');\n",
+            "lib.js": "exports.own = 1;\nmake(exports);\n"}, exports={"./a": "./a.js", "./b": "./b.js"}))
+        assert (list(_public(out)), len(out["warnings"])) == (["own"], 1)
+
+    def test_an_anonymous_function_a_module_passes_on_is_warned_where_it_is(self, tmp_path, capsys):
+        _, out = _full(capsys, _cjs_package(tmp_path, {"index.js": "module.exports = require('./f');\n",
+                                                       "f.js": "module.exports = function () {};\n"}))
+        assert (_public(out), [w.split(":")[0] for w in out["warnings"]]) == ({}, ["f.js line 1"])
+
+    def test_a_script_beside_the_types_is_warned(self, tmp_path, capsys):
+        _, out = _full(capsys, _cjs_package(tmp_path, {
+            "index.d.ts": "declare function api(): void;\nexport = api;\n", "index.js": "start();\n"}, types="index.d.ts"))
+        assert (list(_public(out)), out["warnings"]) == (["api"], [
+            "index.js holds no export full mode reads: read the names it exports, if any, by eye"])
+
+    def test_a_name_another_package_gives_is_a_re_export(self, tmp_path, capsys):
+        """As `export { z } from 'zod'` is: the name is public, its module unresolved."""
+        _, out = _full(capsys, _cjs_package(
+            tmp_path, "const { z } = require('zod');\nexports.z = z;\nexports.gone = require('./index').missing;\n"))
+        assert [(e["export_name"], e["export_type"], e["from"]) for e in out["exports"]] == [
+            ("z", "re-export", "zod"), ("gone", "re-export", "./index")]
+        assert out["entry_points"]["unresolved"] == [
+            {"entry": "index.js", "name": "z", "from": "zod", "file": "index.js"},
+            {"entry": "index.js", "name": "gone", "from": "./index", "file": "index.js"}]
+
+    @pytest.mark.parametrize("form", CJS_READS)
+    def test_the_reader_alone(self, form):
+        text, names, left, whole = CJS_READS[form]
+        assert _cjs_read(text) == (names, left, whole)
+
+    @pytest.mark.parametrize("form", CJS_TYPED_READS)
+    def test_the_reader_alone_on_a_declaration_file(self, form):
+        text, names, left, whole = CJS_TYPED_READS[form]
+        assert _cjs_read(text, "index.d.ts") == (names, left, whole)
+
+    @pytest.mark.parametrize("operator", ["=", "+=", "-=", "*=", "/=", "%=", "&=", "|=", "^=", "**=", "||=", "&&=", "??=",
+                                          "<<=", ">>=", ">>>=", "++", "--"])
+    def test_every_assignment_is_a_use(self, operator):
+        assert _cjs_read(f"f(() => {{ exports.a {operator} 1; }});\nf(() => {{ exports[k] {operator} 1; }});\n"
+                         f"const api = module.exports;\nf(() => {{ api.a {operator} 1; }});\n")[1] == [1, 2, 4]
+
+    @pytest.mark.parametrize("mark", [",", "?", ":", "&&", "||", "=>"])
+    def test_a_line_no_statement_starts_on_is_a_use(self, mark):
+        assert _cjs_read(f"x {mark}\nexports.a = 1;\n")[:2] == ({}, [2])
+
+    @pytest.mark.parametrize("text", [
+        "'X\\'X('Y", '"X\\"X{"Y', "'X('Y\"X{\"Y", "// X('\nY", "/* X\n{ X*/Y", "x = 'X(\nY", 'x = "X(\nY', "x = /* X(", "`X(",
+        "`X\\`X(${Y(`X${Y}X`)}X$X{X`Y", "`X$`Y", "x = /X[/(]X\\/(/Y", "() => /X(/Y", "a + /X[\\](]X(/Y", "a - /X(/Y",
+        "a * /X(/Y", "a % /X(/Y", "a ^ /X(/Y", "~ /X(/Y", "a++ /Y/ Y", "a-- /Y/ Y", "Y / Y / Y", "f(Y)[Y]{Y}",
+        "'X\\\\'Y'X'Y", '"X\\\\"Y"X"Y', "`X\\n X(`Y", "a + /X\\/X(/Y", "a + / Y",
+    ])
+    def test_code_is_told_from_text(self, text):
+        """Every Y is code, every X and every bracket beside one is in a comment or a literal."""
+        code, close = mod._cjs_code(text)
+        assert (code.count("Y"), code.count("X"), len(code), close is not None) == (text.count("Y"), 0, len(text), True)
+        assert code.count("\n") == (0 if "`" in text else text.count("\n"))
+        assert sorted(close) == [at for at, ch in enumerate(code) if ch in "([{"]
+
+    @pytest.mark.parametrize("file, text", [
+        ("index.js", "{} module.exports = {{}};"), ("index.d.ts", "declare namespace ns {{ {} }} export = ns;")])
+    def test_the_declarations_of_one_line_are_each_read_once(self, file, text):
+        """Each scan stops at its signature's length, or 8,000 functions on one line take 88 s."""
+        module = mod._CjsModule(text.format(" ".join(f"function f{i}(a) {{ }}" for i in range(400))), file, None)
+        ends = ([v.stop - v.at for name, v in module.held.items() if v.at is not None]
+                + [p.stop - p.at for p in module.whole.value.names.values()])
+        assert len(ends) == 400 and max(ends) <= mod.CJS_SIGNATURE_MAX + 10
+
+    def test_the_members_of_a_member_are_not_read(self):
+        """They are no export, and reading them would cost a data file's whole depth."""
+        module = mod._CjsModule("module.exports = { a: { b: { c: 1 } } };\n", "index.js", None)
+        assert module.whole.value.names["a"].value.names == {}
+
+    @pytest.mark.parametrize("text", ["(", ")", "f(]", "{)", "f())", "`${a`"])
+    def test_brackets_that_do_not_pair(self, text):
+        assert mod._cjs_code(text)[1] is None
+
+    def test_an_es_module_by_its_name(self):
+        assert [mod._CjsModule("exports.a = 1;\n", file, None).es
+                for file in ("index.mjs", "index.d.mts", "index.cjs", "index.js")] == [True, True, False, False]
+
+    @pytest.mark.parametrize("files, public", [
+        ({"package.json": '{"private": true, "workspaces": ["packages/*"]}',
+          "packages/a/package.json": '{"name": "a", "main": "lib/a"}', "packages/a/lib/a.js": "exports.one = 1;\n",
+          "packages/b/package.json": '{"name": "b"}', "packages/b/index.js": "exports.two = 2;\n"},
+         {"one": "packages/a/lib/a.js", "two": "packages/b/index.js"}),
+        ({"index.js": "exports.one = 1;\n"}, {"one": "index.js"}),
+        *[({"package.json": json.dumps({"name": "demo", "main": main}), "index.js": "exports.one = 1;\n"},
+           {"one": "index.js"}) for main in ("./", "", False, "gone.js")],
+        ({"package.json": '{"name": "demo", "exports": {".": "./index.js", "./v": "./v.vue", "./data": "./data.json"}}',
+          "index.js": "exports.one = 1;\n", "v.vue": "<script></script>\n", "data.json": "{}\n"}, {"one": "index.js"}),
+    ], ids=["monorepo", "no-manifest", "main-a-folder", "main-empty", "main-false", "main-gone", "no-javascript"])
+    def test_the_entries_of_other_packages(self, tmp_path, capsys, files, public):
+        code, out = _full(capsys, _tree(tmp_path, files))
+        assert (code, {name: file for name, (file, _, _) in _public(out).items()}) == (0, public)
+
+    def test_a_name_passed_on_is_recorded_once_and_a_rename_where_it_is_given(self, tmp_path, capsys):
+        """The surface points at the declaration, so a second row would be drift to a map that cites it (semver: 37
+        of them). A rename, and a name its module declares in no line, have their one record where they are given."""
+        _, out = _full(capsys, _cjs_package(tmp_path, {
+            "index.js": "module.exports = require('./lib');\n",
+            "lib/index.js": "exports.same = require('./eq').same;\nexports.loose = require('./eq').eq;\n"
+                            "exports.Box = require('./box');\nexports.Tin = require('./box');\n"
+                            "exports.E = require('./enum').E;\nexports.anon = require('./anon');\n",
+            "lib/anon.js": "module.exports = (x) => x;\n", "lib/eq.js": "function eq(a, b) {}\nexports.eq = eq;\nexports.same = function (a) {};\n",
+            "lib/box.js": "class Box {}\nmodule.exports = Box;\n",
+            "lib/enum.js": "exports.E = void 0;\nvar E;\n(function (E) {})(E || (exports.E = E = {}));\n"}))
+        assert {p["name"]: (p["file"], p["local"], p["line"]) for p in out["entry_point_diff"]["public"]} == {
+            "same": ("lib/eq.js", None, 3), "loose": ("lib/eq.js", "eq", 1), "Box": ("lib/box.js", None, 1),
+            "Tin": ("lib/box.js", "Box", 1), "E": ("lib/enum.js", None, 3), "anon": ("lib/anon.js", None, 1)}
+        assert sorted((e["export_name"], e["source_file"], e["source_line"], e["export_type"], e["from_file"])
+                      for e in out["exports"]) == [
+            ("Box", "lib/box.js", 1, "class", None), ("E", "lib/index.js", 5, "re-export", "lib/enum.js"),
+            ("Tin", "lib/index.js", 4, "re-export", "lib/box.js"), ("anon", "lib/anon.js", 1, "function", None), ("eq", "lib/eq.js", 1, "function", None),
+            ("loose", "lib/index.js", 2, "re-export", "lib/eq.js"), ("same", "lib/eq.js", 3, "function", None)]
+        assert (out["entry_point_diff"]["internal"], out["counts"]["exports_public_api"]) == ([], 6)
+
+    def test_a_run_of_another_languages_files_reads_no_javascript(self, tmp_path, capsys):
+        _, out = _full(capsys, _cjs_package(tmp_path, {"index.js": "exports.one = 1;\n", "src/a.py": "_x = 1\n"},
+                                            main="index.js"), "--include", "src/**")
+        assert (_public(out), out["entry_points"]["files"], out["warnings"]) == ({}, [], [])
+
+    def test_a_file_that_is_not_utf_8_stops_nothing(self, tmp_path, capsys):
+        root = _cjs_package(tmp_path, {"index.js": "", "lib.js": "exports.one = 1;\n"},
+                            exports={".": "./index.js", "./lib": "./lib.js"})
+        (root / "index.js").write_bytes(b'exports.no = "\xe9";\n')
+        code, out = _full(capsys, root)
+        assert (code, list(_public(out)), [i["file"] for i in out["file_issues"]]) == (0, ["one"], ["index.js"])
+
+    def test_a_second_name_of_the_one_value_is_not_internal(self, tmp_path, capsys):
+        _, out = _full(capsys, _cjs_package(tmp_path, {
+            "index.d.ts": "declare function api(v: string): void;\nexport = api;\n",
+            "index.js": "function run(v) {}\nmodule.exports = run;\n"}, types="index.d.ts"))
+        assert (_public(out), _others(out)) == ({"api": ("index.d.ts", 1, "declaration")}, [("api", "run", "index.js", 1)])
+        assert (out["entry_point_diff"]["internal"], out["counts"]["exports_internal"]) == ([], 0)
+        assert [(e["export_name"], e["confidence"], e["ast_node_type"]) for e in out["exports"]] == [
+            ("api", "T1", "function_signature"), ("run", "T1", "function_declaration")]
+
+    def test_where_a_name_comes_from(self, tmp_path, capsys):
+        """`from` names the module a require passes a name on from, and one no file here holds is `unresolved`."""
+        _, out = _full(capsys, _cjs_package(tmp_path, {
+            "index.js": "const x = require('dep');\nexports.x = x;\nexports.y = require('./l').y;\n"
+                        "exports.z = require('./l').default;\nexports.w = require('./m').default;\nexports.o = {};\n"
+                        "exports.r = x;\nexports.m = require('m');\n",
+            "l.js": "exports.y = function (a) {};\nexports.default = class Z {};\n",
+            "m.js": "module.exports = function w(b) {};\n",
+            "star.js": "module.exports = require('./l');\nmodule.exports.own = 1;\n",
+            "broken.js": "module.exports = require('./open');\n", "open.js": "exports.a = (1;\n",
+        }, exports={".": "./index.js", "./star": "./star.js", "./broken": "./broken.js"}))
+        assert {p["name"]: (p["file"], p["line"], p["via"], p["from"]) for p in out["entry_point_diff"]["public"]} == {
+            "x": ("index.js", 1, "re-export", "dep"), "y": ("l.js", 1, "re-export", "./l"),
+            "z": ("l.js", 2, "re-export", "./l"), "w": ("m.js", 1, "re-export", "./m"),
+            "o": ("index.js", 6, "declaration", None), "default": ("l.js", 2, "star", "./l"),
+            "r": ("index.js", 7, "re-export", "dep"), "m": ("index.js", 8, "re-export", "m"),
+            "own": ("star.js", 2, "declaration", None)}
+        assert out["entry_points"]["unresolved"] == [
+            *[{"entry": "index.js", "name": name, "from": spec, "file": "index.js"}
+              for name, spec in (("x", "dep"), ("r", "dep"), ("m", "m"))],
+            {"entry": "broken.js", "name": "*", "from": "./open", "file": "broken.js", "via": "commonjs"}]
+        assert {e["export_name"]: (e["export_type"], e["from"], [p["name"] for p in e["params"] or []])
+                for e in out["exports"]} == {
+            "x": ("re-export", "dep", []), "y": ("function", None, ["a"]), "default": ("class", None, []),
+            "w": ("function", None, ["b"]), "o": ("const", None, []), "own": ("const", None, []),
+            "r": ("re-export", "dep", []), "m": ("re-export", "m", []), "z": ("re-export", "./l", [])}
+        assert not any("declaration_line" in e for e in out["exports"])
+        assert [w.split(":")[0] for w in out["warnings"]] == ["broken.js line 1"]
 
     def test_a_require_cycle_ends(self, tmp_path, capsys):
         _, out = _full(capsys, _cjs_package(tmp_path, {
-            "index.js": "module.exports = require('./a');\nexports.own = 1;\n",
-            "a.js": "module.exports = require('./index');\nexports.back = require('./b').back;\n",
+            "index.js": "module.exports = require('./a');\nmodule.exports.own = 1;\n",
+            "a.js": "module.exports = require('./index');\nmodule.exports.back = require('./b').back;\n",
             "b.js": "exports.back = require('./a').back;\n"}))
         assert sorted(_public(out)) == ["back", "own"]
+        _, out = _full(capsys, _cjs_package(tmp_path / "members", {
+            "index.js": "module.exports = require('./b').x;\nmodule.exports.own = 1;\n",
+            "b.js": "module.exports = require('./index').y;\n"}))
+        assert (list(_public(out)), len(out["warnings"])) == (["own"], 1)
 
-    def test_the_typed_declaration_wins_over_the_js_file(self, tmp_path, capsys):
-        """Each name once, at its .d.ts, as for an ES module with one; the .js file adds what only it exports."""
-        _, out = _full(capsys, _cjs_package(tmp_path, {
-            "index.d.ts": "declare function eq(a: unknown, b: unknown): boolean;\nexport = eq;\n",
-            "index.js": "function eq(a, b) {}\nmodule.exports = eq;\nmodule.exports.loose = eq;\n"},
-            main="index.js", types="index.d.ts"))
-        assert _public(out) == {"eq": ("index.d.ts", 1, "declaration"), "loose": ("index.js", 3, "declaration")}
-        (loose,) = [e for e in out["exports"] if e["export_name"] == "loose"]  # a rename stays at the line naming it
-        assert (loose["signature"], loose["declaration_line"], loose["export_type"]) == (
-            "function eq(a, b) {}", 1, "function")
-        assert [(o["name"], o["file"]) for o in out["entry_point_diff"]["other_definitions"]] == [("eq", "index.js")]
-        assert out["counts"]["exports_public_api"] == 2
+    @pytest.mark.parametrize("source, name, others", [
+        ("function leven() {}\nmodule.exports = leven;\nmodule.exports.default = leven;\n", "leven", ["default"]),
+        ("class A {}\nA.A = A;\nA.B = A;\nmodule.exports = A;\n", "A", ["B"]),
+        ("module.exports = exports.default = (a) => a;\nmodule.exports.default = module.exports;\n", "default", []),
+    ], ids=["default", "own-name", "anonymous"])
+    def test_one_value_is_one_name(self, tmp_path, capsys, source, name, others):
+        """truth-6: the second name of the value a module exports is another definition of it, no second export."""
+        _, out = _full(capsys, _cjs_package(tmp_path, source))
+        assert (list(_public(out)), [o[:2] for o in _others(out)]) == ([name], [(name, other) for other in others])
+        assert (out["counts"]["exports_public_api"], out["warnings"]) == (1, [])
 
-    def test_a_default_export_types_the_modules_one_value(self, tmp_path, capsys):
-        """`module.exports = slug` beside a .d.ts that types it as the default export is one export, not two."""
-        _, out = _full(capsys, _cjs_package(tmp_path, {
-            "index.d.ts": "export default function slug(text: string): string;\n",
-            "index.js": "function slug(text) {}\nmodule.exports = slug;\n"}, main="index.js", types="index.d.ts"))
-        assert _public(out) == {"default": ("index.d.ts", 1, "declaration")}
-        assert out["counts"]["exports_public_api"] == 1
+    def test_two_names_for_one_function_are_two_names(self, tmp_path, capsys):
+        """`export { run, run as start }` counts two; only the value of the module itself is counted once."""
+        _, out = _full(capsys, _cjs_package(tmp_path, "function run() {}\nexports.run = run;\nexports.start = run;\n"))
+        assert (sorted(_public(out)), _others(out)) == (["run", "start"], [])
 
-    def test_an_anonymous_value_a_declaration_file_names_is_not_warned(self, tmp_path, capsys):
-        _, out = _full(capsys, _cjs_package(tmp_path, {
-            "index.d.ts": "declare function ms(value: string): number;\nexport = ms;\n",
-            "index.js": "module.exports = function (value) {};\n"}, main="index.js", types="index.d.ts"))
-        assert (_public(out), out["warnings"]) == ({"ms": ("index.d.ts", 1, "declaration")}, [])
-
-    @pytest.mark.parametrize("files, manifest", [
-        ({"dist/index.js": "exports.real = exports.buildOnly = 1;\n"}, {"main": "dist/index.js"}),
-        ({"dist/index.cjs": "exports.real = exports.buildOnly = 1;\n"},
-         {"exports": {".": {"import": "./src/index.js", "require": "./dist/index.cjs"}}}),
-        ({"node/legacy.cjs": "exports.real = exports.buildOnly = 1;\n"},
-         {"exports": {".": {"import": "./src/index.js", "require": "./node/legacy.cjs"}}}),
-        ({"babel.config.js": "module.exports = { presets: [] };\n", "scripts/build.js": "exports.buildOnly = 1;\n"},
-         {"main": "src/index.js"}),
-    ], ids=["build-of-the-source", "require-condition", "require-condition-of-another-name", "config-and-script"])
-    def test_an_es_module_package_gains_no_name_from_its_commonjs_files(self, tmp_path, capsys, files, manifest):
-        source = {"src/index.js": "export function real(a) {}\n"}
-        _, out = _full(capsys, _cjs_package(tmp_path, {**source, **files}, **manifest))
-        assert [(e["export_name"], e["source_file"]) for e in out["exports"]] == [("real", "src/index.js")]
-        assert _public(out) == {"real": ("src/index.js", 1, "declaration")}
-        assert (out["warnings"], out["counts"]["exports_public_api"]) == ([], 1)
-
-    def test_a_commonjs_module_an_es_wrapper_imports_is_read(self, tmp_path, capsys):
-        """index.mjs that re-exports a part of index.cjs is a wrapper, not the source index.cjs was built from."""
-        _, out = _full(capsys, _cjs_package(tmp_path, {
-            "index.mjs": "import all from './index.cjs';\nexport const parse = all.parse;\n",
-            "index.cjs": "exports.parse = (text) => text;\nexports.stringify = (value) => value;\n"},
-            exports={".": {"import": "./index.mjs", "require": "./index.cjs"}}))
-        assert _public(out) == {"parse": ("index.mjs", 2, "declaration"),
-                                "stringify": ("index.cjs", 2, "declaration")}
-
-    def test_a_config_file_gives_no_name_in_a_tree_with_no_entry_point(self, tmp_path, capsys):
-        _, out = _full(capsys, _tree(tmp_path, {
-            "pkg/__init__.py": "def run(): pass\n", "tailwind.config.js": "module.exports = { content: [] };\n"}))
-        assert [e["export_name"] for e in out["exports"]] == ["run"]
-        assert (out["entry_points"]["by_language"], out["warnings"]) == ({"python": "barrel"}, [])
-
-    @pytest.mark.parametrize("source, names, line, form", [
-        ("Object.defineProperty(exports, '__esModule', { value: true });\nexports.own = 1;\n"
-         "Object.defineProperty(exports, 'late', { get: function () { return 1; } });\n",
-         ["own"], 3, "Object.defineProperty(...)"),
-        ("Object.defineProperty(module, 'exports', { get: make });\n", [], 1, "Object.defineProperty(...)"),
-        ("exports.own = 1;\n__exportStar(require('./rest'), exports);\n", ["own"], 2, "__exportStar(...)"),
-        ("Object.assign(exports, make());\n", [], 1, "Object.assign(...)"),
-        ("exports['late'] = 1;\n", [], 1, "exports[...] ="),
-    ], ids=["property", "module-exports", "star", "assign", "bracket"])
-    def test_a_form_neither_mode_reads_is_warned(self, tmp_path, capsys, source, names, line, form):
-        _, out = _full(capsys, _cjs_package(tmp_path, {"index.js": source}))
-        assert sorted(_public(out)) == names
-        assert out["warnings"] == [f"index.js line {line}: `{form}` exports names in a form full mode does not read: "
-                                   "read the names it exports by eye"]
-
-    def test_a_bundles_inlined_modules_give_no_name(self, tmp_path, capsys):
-        """webpack wraps each module it inlines in a function and indents none, so a column-0 `exports.inner =` in
-        one is no export of the package; a name also assigned at the top level is, there."""
-        bundle = ("var __webpack_modules__ = ({\n\"./src/inner.ts\": ((module, exports) => {\nfunction inner(a) {}\n"
-                  "exports.inner = inner;\nexports.both = 1;\nmodule.exports = { key: 1 };\n}),\n"
-                  "\"events\": ((module) => {\nmodule.exports = require(\"events\");\n})\n});\n"
-                  "function outer(b) {}\nexports.outer = outer;\nexports.both = outer;\n")
-        _, out = _full(capsys, _cjs_package(tmp_path, {"index.js": bundle}))
-        assert _public(out) == {"outer": ("index.js", 12, "declaration"), "both": ("index.js", 14, "declaration")}
-        assert sorted(e["export_name"] for e in out["exports"]) == ["both", "outer"]
-        assert out["entry_points"]["unresolved"] == []
-        assert out["warnings"] == ["index.js line 4: `exports` is assigned inside a block or a condition: read the "
-                                   "names it exports by eye"]
-
-    def test_a_typed_bundle_gives_the_names_of_its_declaration_file(self, tmp_path, capsys):
-        """Such a package scored by its .d.ts on 14.1.0: the bundle beside it must add no name and no warning."""
-        _, out = _full(capsys, _cjs_package(tmp_path, {
-            "build/index.d.ts": "export declare function format(value: unknown): string;\n",
-            "build/index.js": "(() => {\nvar modules = { a: ((m, exports) => {\nexports.printChildren = 1;\n}) };\n"
-                              "module.exports = modules;\n})();\n"},
-            main="build/index.js", types="build/index.d.ts"))
-        assert (_public(out), out["warnings"]) == ({"format": ("build/index.d.ts", 1, "declaration")}, [])
-        assert [e["export_name"] for e in out["exports"]] == ["format"]
-
-    def test_a_module_that_gives_no_name_is_never_silent(self, tmp_path, capsys):
-        _, out = _full(capsys, _cjs_package(tmp_path, {
-            "index.js": ";(function (root) {\n  var free = typeof exports == 'object' && exports;\n}(this));\n"}))
-        assert (_public(out), out["warnings"]) == (
-            {}, ["index.js: no export in a form full mode reads: read the names it exports by eye"])
-
-    def test_a_form_a_declaration_file_types_is_not_warned(self, tmp_path, capsys):
-        _, out = _full(capsys, _cjs_package(tmp_path, {
-            "index.d.ts": "export declare function parse(text: string): string;\n",
-            "index.js": "Object.defineProperty(exports, 'parse', { get: function () { return p.parse; } });\n"},
-            main="index.js", types="index.d.ts"))
-        assert (_public(out), out["warnings"]) == ({"parse": ("index.d.ts", 1, "declaration")}, [])
+    @pytest.mark.parametrize("typed, source, public, others, warned", [
+        ("declare function eq(a: unknown): boolean;\nexport = eq;\n", "function eq(a) {}\nmodule.exports = eq;\neq.loose = 1;\n",
+         {"eq": ("index.d.ts", 1), "loose": ("index.js", 3)}, [("eq", None, "index.js", 1)], 0),
+        ("declare function ms(v: string): number;\nexport = ms;\n", "module.exports = function (v) {};\n",
+         {"ms": ("index.d.ts", 1)}, [], 0),
+        ("declare function ms(v: string): number;\nexport = ms;\n", "function parse(v) {}\nmodule.exports = parse;\n",
+         {"ms": ("index.d.ts", 1)}, [("ms", "parse", "index.js", 1)], 0),
+        ("declare const ms: (v: string) => number;\nexport = ms;\n", "module.exports = (v) => v;\n",
+         {"ms": ("index.d.ts", 1)}, [], 0),
+        ("declare const ms: { (v: string): number; };\nexport = ms;\n", "module.exports = (v) => v;\n",
+         {"ms": ("index.d.ts", 1)}, [], 0),
+        ("declare const api: Api;\nexport = api;\n", "exports.a = 1;\n", {"a": ("index.js", 1)}, [], 1),
+        ("declare namespace ms {\n  function all(): void;\n  const MAX: number;\n  interface Opts {}\n  class Box {}\n"
+         "  type T = 1;\n  namespace deep { const no: 1 }\n  export { x };\n}\nexport = ms;\n", "exports.all = all;\nfunction all() {}\n",
+         {"Box": ("index.d.ts", 5), "MAX": ("index.d.ts", 3), "all": ("index.d.ts", 2)}, [("all", None, "index.js", 2)], 1),
+        ("declare namespace ms { const MAX: number }\ndeclare function ms(): void;\nexport = ms;\n",
+         "module.exports = () => {};\n", {"MAX": ("index.d.ts", 1), "ms": ("index.d.ts", 2)}, [], 0),
+        ("declare function exports(v: string): number;\ndeclare namespace exports { const MAX: 1 }\nexport = exports;\n",
+         "function run(v) {}\nmodule.exports = run;\n", {"MAX": ("index.d.ts", 2), "run": ("index.js", 1)}, [], 1),
+        ("declare function _exports(v: string): number;\nexport = _exports;\n", "exports.a = 1;\n",
+         {"a": ("index.js", 1)}, [], 1),
+        ("export = _exports;\ndeclare const _exports: {\n    parse(text: string, o?: Map<string, number>): void;\n"
+         "    readonly MAX: number;\n    opt?: (a: string) => Map<A, B>, two: 2;\n    'kebab-key': {\n        no: 1;\n"
+         "    };\n    get lazy(): string;\n    set lazy(v);\n    each<T>(a: T): T;\n};\n", "exports.MAX = 1;\n",
+         {"parse": ("index.d.ts", 3), "MAX": ("index.d.ts", 4), "opt": ("index.d.ts", 5), "two": ("index.d.ts", 5),
+          "kebab-key": ("index.d.ts", 6), "lazy": ("index.d.ts", 9), "each": ("index.d.ts", 11)},
+         [("MAX", None, "index.js", 1)], 0),
+        ("declare const _exports: {\n  a: string\n  b:\n    | 'x'\n    | Foo<A,\n      B>\n  c: 1\n  [key: string]: any\n"
+         "  new (v: string): Foo\n}\nexport = _exports;\n", "exports.a = 1;\n",
+         {"a": ("index.d.ts", 2), "b": ("index.d.ts", 3), "c": ("index.d.ts", 7)}, [("a", None, "index.js", 1)], 1),
+        ("declare const _exports: { a: 1 } & More;\nexport = _exports;\n", "exports.a = 1;\n", {"a": ("index.js", 1)}, [], 1),
+        ("declare const _exports: typeof import('./more');\nexport = _exports;\n", "exports.a = 1;\n",
+         {"a": ("index.js", 1)}, [], 1),
+        ("declare const ms: {\n  MAX: number;\n  (v: string): number;\n};\ndeclare namespace ms { const MIN: 1 }\n"
+         "export = ms;\n", "module.exports = (v) => v;\n",
+         {"ms": ("index.d.ts", 1), "MAX": ("index.d.ts", 2), "MIN": ("index.d.ts", 5)}, [], 0),
+        ("declare function ms(v: string): number;\ndeclare function ms(v: string, o: {}): string;\nexport = ms;\n",
+         "module.exports = (v) => v;\n", {"ms": ("index.d.ts", 1)}, [], 0),
+        ("declare module 'demo' {\n  function ms(): void;\n  export = ms;\n", "exports.a = 1;\n", {"a": ("index.js", 1)}, [], 1),
+    ], ids=["function", "names-the-anonymous", "other-name", "function-type", "call-signature", "other-const",
+            "namespace", "merged", "called-exports", "tsc-function", "tsc-object", "unparted-members", "intersection",
+            "type-of-a-module", "callable-object", "overloads", "brackets"])
+    def test_export_equals_in_a_declaration_file(self, tmp_path, capsys, typed, source, public, others, warned):
+        """truth-4: the .d.ts names come first; a namespace's value members are public, the namespace itself is not."""
+        _, out = _full(capsys, _cjs_package(tmp_path, {"index.d.ts": typed, "index.js": source},
+                                            main="index.js", types="index.d.ts"))
+        assert {name: (file, line) for name, (file, line, _) in _public(out).items()} == public
+        assert (_others(out), len(out["warnings"])) == (others, warned), out["warnings"]
+        assert all(w.startswith("index.d.ts ") for w in out["warnings"])
 
     def test_export_equals_in_the_packages_own_module_block(self, tmp_path, capsys):
         """`declare module '<package>' { ... }` is where an older .d.ts declares it; a block that names another
         module augments that one."""
         _, out = _full(capsys, _cjs_package(tmp_path, {
-            "index.d.ts": "declare module 'other' {\n  const other: number;\n  export = other;\n}\n"
+            "index.d.ts": "declare module 'other' {\n  function other(): number;\n  export = other;\n}\n"
                           "declare module 'demo' {\n  function stringify(obj: any): string;\n"
                           "  export = stringify;\n}\n"}, types="index.d.ts"))
-        assert _recorded(out) == [("stringify", "index.d.ts", 6, "function", "function stringify(obj: any): string;")]
         assert _public(out) == {"stringify": ("index.d.ts", 6, "declaration")}
 
-    @pytest.mark.parametrize("main, file", [("lib/parse", "lib/parse.js"), ("./lib", "lib/index.js"),
-                                            ("./lib/", "lib/index.js")])
-    def test_a_main_with_no_extension_is_found_as_node_finds_it(self, tmp_path, capsys, main, file):
-        root = _cjs_package(tmp_path, {file: "exports.parse = function (text) {};\n"}, main=main)
-        _, out = _full(capsys, root)
-        assert [(e["file"], e["resolution"]) for e in out["entry_points"]["files"]] == [(file, "file")]
-        assert _public(out) == {"parse": (file, 1, "declaration")}
-
-    def test_a_main_with_no_extension_that_names_an_es_module_adds_no_entry(self, tmp_path, capsys):
-        """As before: such a package has no entry point, so every name the recipes found is public."""
+    def test_export_equals_of_an_import_is_followed(self, tmp_path, capsys):
         _, out = _full(capsys, _cjs_package(tmp_path, {
-            "lib/parse.js": "export function parse(text) {}\n", "lib/step.js": "export function step(n) {}\n"},
-            main="lib/parse"))
-        assert out["entry_points"]["files"] == []
-        assert sorted(_public(out)) == ["parse", "step"]
+            "index.d.ts": "import lib = require('./types/lib');\nexport = lib;\n",
+            "types/lib.d.ts": "declare function lib(a: string): void;\nexport = lib;\n"}, types="index.d.ts"))
+        assert _public(out) == {"lib": ("types/lib.d.ts", 1, "star")}
+
+    @pytest.mark.parametrize("manifest, files, entry", [
+        ({"main": "lib/parse"}, ["lib/parse.js"], "lib/parse.js"),
+        ({"main": "./lib/"}, ["lib/index.js"], "lib/index.js"),
+        ({"main": "./", "browser": "lib/web.js"}, ["index.js", "lib/web.js"], "index.js"),
+        ({"main": "lib/gone.js"}, ["index.js"], "index.js"),
+        ({"main": "lib/real.js"}, ["lib/real.js", "index.js"], "lib/real.js"),
+        ({"main": "lib/real.js", "browser": "lib/web.js"}, ["lib/real.js", "lib/web.js"], "lib/real.js"),
+        ({"main": "lib/real", "browser": "lib/web.js"}, ["lib/real.js", "lib/web.js"], "lib/real.js"),
+        ({"main": "lib/real.js", "exports": {".": "./lib/map.js"}}, ["lib/real.js", "lib/map.js"], "lib/map.js"),
+    ], ids=["no-extension", "folder", "root-folder", "missing", "beside-an-index", "beside-browser", "no-extension-beside-browser", "exports-map"])
+    def test_the_entry_is_the_file_node_loads(self, tmp_path, capsys, manifest, files, entry):
+        """truth-5: with no `exports` map, `main` as Node finds it, and neither a conventional index nor `browser`."""
+        _, out = _full(capsys, _cjs_package(
+            tmp_path, {f: f"exports.{posixpath.basename(f)[:-3]} = 1;\n" for f in files}, **manifest))
+        assert [(e["file"], e["subpath"]) for e in out["entry_points"]["files"]] == [(entry, ".")]
+        assert _public(out) == {posixpath.basename(entry)[:-3]: (entry, 1, "declaration")}
 
     def test_a_name_declared_out_of_scope_is_outside_scope(self, tmp_path, capsys):
         _, out = _full(capsys, _cjs_package(tmp_path, {
             "index.js": "exports.near = 1;\nexports.far = require('./lib/far');\n",
             "lib/far.js": "module.exports = function far(a) {};\n"}), "--exclude", "lib/**")
-        assert [e[:2] for e in _recorded(out)] == [("near", "index.js"), ("far", "index.js")]
+        assert [e[0] for e in _recorded(out)] == ["near"]
         assert [(o["name"], o["file"], o["line"]) for o in out["entry_point_diff"]["outside_scope"]] == [
             ("far", "lib/far.js", 1)]
         assert (out["counts"]["exports_public_api"], out["counts"]["effective_denominator"]) == (2, 1)
+
+    @pytest.mark.parametrize("files, manifest, flags", [(*case, ())[:3] for case in [
+        ({"src/index.js": "export function real(a) {}\n", "dist/index.js": "exports.build = 1;\n"},
+         {"main": "dist/index.js"}),
+        ({"src/index.js": "export function real(a) {}\n", "dist/index.cjs": "exports.build = 1;\n"},
+         {"exports": {".": {"import": "./src/index.js", "require": "./dist/index.cjs"}}}),
+        ({"index.mjs": "import all from './index.cjs';\nexport const parse = all.parse;\n",
+          "index.cjs": "exports.parse = (text) => text;\nexports.more = 1;\n"},
+         {"exports": {".": {"import": "./index.mjs", "require": "./index.cjs"}}}),
+        ({"index.d.ts": "export declare function format(value: unknown): string;\n", "index.js": "exports.more = 1;\n"},
+         {"main": "index.js", "types": "index.d.ts"}),
+        ({"index.js": "exports.run = 1;\n", "scripts/build.ts": "export const helper = 1;\n"}, {"main": "index.js"}),
+        ({"pkg/__init__.py": "def run(): pass\n", "index.js": "exports.more = 1;\n"}, {"main": "index.js"}),
+        ({"index.d.ts": "declare function parse(): void;\nexport default parse;\n", "index.js": "exports.more = 1;\n"},
+         {"main": "index.js", "types": "index.d.ts"}),
+        ({"src/main.ts": "export function run() {}\n", "lib/index.js": "exports.real = 1;\n"},
+         {"main": "lib/index.js"}, ("--include", "src/**")),
+        ({"index.d.ts": "export default function slug(text: string): string;\n",
+          "index.js": "function slug(text) {}\nmodule.exports = slug;\nmodule.exports.default = slug;\n"},
+         {"main": "index.js", "types": "index.d.ts"}),
+        ({"index.d.ts": "declare function format(v: unknown): string;\n\nexport { format };\n",
+          "index.js": '"use strict";exports.format=function(a){return a};exports._inner=2;\n'},
+         {"main": "index.js", "types": "index.d.ts"}),
+        ({"index.d.ts": "declare function format(v: unknown): string;\n\nexport { format };\n",
+          "index.js": "var index_exports = {};\n__export(index_exports, {\n  format: () => format\n});\n"
+                      "module.exports = __toCommonJS(index_exports);\n0 && (module.exports = {\n  format\n});\n"},
+         {"main": "index.js", "types": "index.d.ts"}),
+    ]], ids=["build", "require-condition", "es-wrapper", "typed", "a-record-elsewhere", "another-language",
+             "a-name-with-no-record", "main-out-of-scope", "default-typed", "typed-one-line-bundle",
+             "typed-tsup-bundle"])
+    def test_a_run_that_found_an_export_never_reads_commonjs(self, tmp_path, capsys, monkeypatch, files, manifest, flags):
+        """One name or record in any language: the run is the one 14.1.0 gave, whatever its CommonJS files hold."""
+        monkeypatch.setattr(mod, "_cjs_entries", lambda *_: pytest.fail("the run read CommonJS"))
+        code, out = _full(capsys, _cjs_package(tmp_path, files, **manifest), *flags)
+        assert (code, "commonjs" in out["entry_points"], out["aggregates"]["t1_low"]) == (0, False, 0)
+        assert _recorded(out) == [] and (_public(out) or out["exports"])
+        assert out["counts"]["effective_denominator"] > 0
+
+    def test_a_run_with_an_error_never_reads_commonjs(self, tmp_path, capsys, monkeypatch):
+        """What the recipes missed may be an export, so the run stays the incomplete one it was."""
+        monkeypatch.setattr(mod, "_cjs_entries", lambda *_: pytest.fail("the run read CommonJS"))
+        scan = mod._scan
+
+        def failing(exe, root, folder, rules, files, errors, clock):
+            found = scan(exe, root, folder, rules, files, errors, clock)
+            errors.append({"error": "timeout", "first_file": "index.js"})
+            return found
+        monkeypatch.setattr(mod, "_scan", failing)
+        _, out = _full(capsys, _cjs_package(tmp_path, "exports.a = 1;\n"))
+        assert (out["status"], out["exports"]) == ("incomplete", [])
+
+    def test_ast_grep_is_asked_for_declarations_alone(self, tmp_path, capsys, monkeypatch):
+        """Asked for each key of one object, it repeats the whole object for every key: 2,000 keys took 722 MB. It is
+        asked by name for the declared ones, each rule's names capped, and never for a file with a very long line."""
+        asked = []
+        scan = mod._scan
+
+        def spy(exe, root, folder, rules, files, errors, clock):
+            asked.extend((rule["rule"], files) for rule in rules if str(rule["id"]).startswith("skf-commonjs"))
+            return scan(exe, root, folder, rules, files, errors, clock)
+        monkeypatch.setattr(mod, "_scan", spy)
+        monkeypatch.setattr(mod, "CJS_RULE_NAMES", 2)
+        _, out = _full(capsys, _cjs_package(tmp_path, {
+            "index.js": "function a() {}\nconst b = 1, c = 2;\nmodule.exports = {\n  a, b, c,\n  key: 1,\n"
+                        "  ...rest,\n};\nexports.long = require('./long');\nmodule.exports.long = require('./long');\n",
+            "long.js": "function long() {} " + "x();" * 2000 + "\nmodule.exports = long;\n"}))
+        assert {name: e["confidence"] for e in out["exports"] for name in [e["export_name"]]} == {
+            "a": "T1", "b": "T1", "c": "T1", "key": "T1-low", "long": "T1-low"}
+        assert {files[0] for _, files in asked} == {"index.js"} and all(len(files) == 1 for _, files in asked)
+        assert {rule["has"]["regex"] for rule, _ in asked} == {"^(?:a|b)$", "^(?:c)$"}
+        assert all(set(rule) == {"kind", "has"} for rule, _ in asked)
+
+    def test_a_long_statement_gives_a_bounded_signature(self, tmp_path, capsys):
+        _, out = _full(capsys, _cjs_package(tmp_path, f"exports.a = [{'1, ' * 5000}];\n"))
+        assert len(out["exports"][0]["signature"]) <= mod.CJS_SIGNATURE_MAX
 
 
 def _seeded(out: dict) -> dict:
@@ -5635,6 +6130,28 @@ class TestEntries:
         assert (code, out["manifest"], out["entry_files"], out["unresolved"]) == (
             0, "package.json", ["src/index.ts"], [])
         assert (tmp_path / "entries.txt").read_bytes() == b"src/index.ts\n"
+
+    @pytest.mark.parametrize("manifest, source, entries, unresolved", [
+        ({"main": "lib/parse"}, "exports.a = 1;\n", ["lib/parse.js"], 0),
+        ({"main": "./lib"}, "exports.a = 1;\n", ["lib/index.js"], 0),
+        ({"main": "lib/parse"}, "export const a = 1;\n", [], 1),
+        ({"main": "lib/gone"}, "exports.a = 1;\n", [], 1),
+        ({"main": "lib/data"}, "exports.a = 1;\n", [], 1),
+        ({"main": "lib/parse", "exports": {".": "./dist/gone.js"}}, "exports.a = 1;\n", [], 1),
+        ({"main": "lib/parse", "types": "types.d.ts"}, "exports.a = 1;\n", ["types.d.ts"], 0),
+    ], ids=["file", "folder", "es-module", "no-file", "json", "exports-map", "types"])
+    def test_a_main_with_no_extension(self, capsys, tmp_path, manifest, source, entries, unresolved):
+        """Node finds lib/parse.js for `"main": "lib/parse"`; nothing else the entry rules find gives way to it."""
+        staged = {"package.json": json.dumps({"name": "demo", **manifest}), "lib/parse.js": source,
+                  "lib/index.js": source, "lib/data.json": "{}\n", "types.d.ts": "export declare const a: 1;\n"}
+        code, out = _entries(capsys, tmp_path, "js", list(staged), staged)
+        assert (code, out["entry_files"], len(out["unresolved"])) == (0, entries, unresolved)
+
+    def test_a_main_with_no_extension_that_was_not_fetched(self, capsys, tmp_path):
+        """The listing names the file; the folder may hold the manifest alone."""
+        _, out = _entries(capsys, tmp_path, "js", ["package.json", "lib/parse.js"],
+                          {"package.json": '{"name": "demo", "main": "lib/parse"}'})
+        assert (out["entry_files"], out["unresolved"]) == (["lib/parse.js"], [])
 
     def test_a_scoped_package_of_a_monorepo(self, tmp_path, capsys):
         paths = ["package.json", "packages/core/package.json", "packages/core/lib/main.js", "packages/web/index.js"]
