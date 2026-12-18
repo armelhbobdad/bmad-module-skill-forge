@@ -3,3 +3,4 @@ scope: helper-cli
 summary: |
   `migrate` no longer stops when `_bmad/custom/config.user.toml` sets a `[modules.skf]` key to its default, such as `ides = "claude-code"`, and Skill Forge 12 had another value. It failed with "the restored values did not read back" and moved nothing. It now keeps your value, names it in a note, and goes on with the rest of the migration. An `ides` list there is still added to, as BMAD adds lists across config files.
 issues: [1315]
+prs: [1398]
