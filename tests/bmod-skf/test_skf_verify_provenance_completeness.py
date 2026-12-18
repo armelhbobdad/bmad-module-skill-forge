@@ -212,6 +212,7 @@ import os
 import re
 import subprocess
 import sys
+import types
 import warnings
 from pathlib import Path
 from types import SimpleNamespace
@@ -5404,13 +5405,13 @@ class TestBaselineGaps:
             {"name": "api.v1", "file": "pkg/api/v1/__init__.py", "export_type": "module"},
         ]
 
-    # (the file, its text, {a member it declares: its line}, the members it declares no more)
+    # (the file, its text, {a member it declares: its line}, the members it proves gone, the ones it does not settle)
     MEMBERS = {
         "python": ("pkg/app.py", """\
-from typing import TYPE_CHECKING, overload
+from typing import TYPE_CHECKING, Generic, T, overload
 
 
-class Base:
+class Base(abc.ABC, Generic[T]):
     def close(self):
         pass
 
@@ -5438,8 +5439,8 @@ class App(Base):
     def split(self, text: bytes) -> list: ...
 
     def split(self, text):
-        stop = len(text)
-        return [stop]
+        size = len(text)
+        return [size]
 
     class Meta:
         order = 1
@@ -5451,7 +5452,7 @@ class App(Base):
 App.patched = App.update
 """, {"App.name": 15, "App.LIMIT": 16, "App.update": 18, "App.from_env": 22, "App.split": 26, "App.Meta.order": 36,
       "App.typed": 39, "App.patched": 42, "App.close": 5, "Other.stop": 10},
-            ["App.stop", "Base.update", "App.gone", "Other.name", "Gone.stop"]),
+            ["App.stop", "Base.update", "App.gone", "Other.name", "Gone.drop"], ["Gone.stop", "App.size"]),
         "tsjs": ("src/client.ts", """\
 export class Pool {
   drain(): void {}
@@ -5500,45 +5501,119 @@ export const Menu = () => {
   Item();
 };
 Menu.Item = Item;
+
+export interface Sub<T = {}> extends Pool, Spare {
+  own: 1;
+}
+
+export type Event =
+  | {
+      type: 'a';
+    }
+  | {
+      bar: string;
+    };
+
+export const docs = enabled
+  ? {}
+  : {
+      page: 1,
+    };
+
+interface Spare {
+  drain(): void;
+}
 """, {"Pool.drain": 2, "Client.LIMIT": 11, "Client.url": 12, "Client.cb": 13, "Client.size": 15, "Client.send": 16,
       "Client.flush": 21, "Options.retry": 25, "Options.onDone": 27, "Mode.Fast": 31, "Mode.Slow": 32,
-      "tools.run": 36, "tools.walk": 37, "Text.trim": 41, "Menu.Item": 47},
-                 ["Client.drain", "Pool.send", "Options.url", "Mode.run", "tools.trim", "Client.gone", "Gone.run"]),
+      "tools.run": 36, "tools.walk": 37, "Text.trim": 41, "Menu.Item": 47, "Sub.drain": 2, "Event.type": 55,
+      "Event.bar": 58, "docs.page": 64},
+                 ["Pool.gone", "Sub.gone", "Options.gone", "Mode.gone", "tools.gone", "Text.gone", "Event.gone",
+                  "Gone.drop"],
+                 # the file still holds the word, or the class has a base from elsewhere
+                 ["Client.drain", "Pool.send", "Options.url", "Mode.run", "tools.trim", "Gone.run", "Client.gone",
+                  "docs.gone"]),
     }
 
     @pytest.mark.parametrize("language", sorted(MEMBERS))
     def test_a_member_is_a_gap_only_while_its_own_class_declares_it(self, tmp_path: Path, language: str) -> None:
         """The runner reports no class member, so a diff read each dotted entry as removed and an update deleted what
         the skill wrote for it. A member its class (or one of the file that class extends) declares is a gap at its
-        line, an overload at its first; one another class of the file has is gone all the same."""
-        file, text, declared, gone = self.MEMBERS[language]
+        line, an overload at its first; one another class of the file has does not count, and one the file does not
+        prove gone is left to a by-eye read."""
+        file, text, declared, gone, unsettled = self.MEMBERS[language]
         root = self._root(tmp_path, {file: text})
-        entries = [{"export_name": n, "export_type": "method", "source_file": file} for n in [*declared, *gone]]
+        entries = [{"export_name": n, "export_type": "method", "source_file": file} for n in [*declared, *gone, *unsettled]]
         gaps, unchecked = mod.baseline_gaps({"entries": entries}, root, set(), {file})
         assert {g["name"]: g["line"] for g in gaps} == declared
-        assert unchecked == []
+        assert [u["name"] for u in unchecked] == unsettled
         assert all(g["export_type"] == "method" and g["entry"] is None and g["file"] == file for g in gaps)
 
     @pytest.mark.parametrize("file, text, name", [
+        ("pkg/a.py", "from .base import Base\n\n\nclass App(Base):\n    pass\n", "App.stop"),
+        ("pkg/a.py", "import base\n\n\nclass Near(base.Base):\n    pass\n\n\nclass App(Near):\n    pass\n", "App.stop"),
+        ("pkg/a.py", "from ._core import App\n", "App.stop"),
+        ("pkg/a.py", "from ._core import *\n", "App.stop"),
+        ("src/a.ts", "export * from './app';\n", "App.stop"),
+        ("pkg/a.py", "from .new import NewApp\n\nApp = NewApp\n", "App.stop"),
+        ("pkg/a.py", "try:\n    from ._fast import App\nexcept ImportError:\n    class App:\n        pass\n", "App.stop"),
+        ("pkg/a.py", "class _App:\n    def stop(self):\n        pass\n", "App.stop"),
+        ("pkg/a.py", "class App:\n    def run(self):\n        stop = 1\n        return stop\n", "App.stop"),
+        ("src/a.ts", "import { Base } from './base';\n\nexport class App extends Base {\n  run() {}\n}\n", "App.stop"),
+        ("src/a.ts", "import type { P } from './p';\nexport interface App extends P {\n  run: 1;\n}\n", "App.stop"),
+        ("src/a.ts", "import type { P } from './p';\nexport type App = Omit<P, 'x'>;\n", "App.stop"),
+        ("src/a.ts", "export type App =\n  | {\n      run: 1;\n    }\n  | Other;\n", "App.stop"),
+        ("src/a.ts", "export const App =\n  class extends Base {\n    run() {}\n  };\n", "App.stop"),
+        ("src/a.ts", "export const App = {\n  ...base,\n  run() {},\n};\n", "App.stop"),
+        ("src/a.ts", "export { App } from './app';\n", "App.stop"),
+        ("src/a.ts", "export type App =\n  | { ok: true; run: 1 }\n  | { ok: false; stop: 1 };\n", "App.stop"),
+        ("src/a.ts", "export class App {\n  a = () => `\n    x/*\n  `;\n  stop() {}\n  /** b */\n  b() {}\n}\n", "App.stop"),
+        ("src/a.ts", "export default class {\n  stop() {}\n}\n", "App.stop"),
+        ("src/a.ts", "export class App {\n  run() {}\n", "App.stop"),
         ("pkg/a.py", "class App:\n    def run(self):\n        self.stop()\n", "App.stop"),
         ("pkg/a.py", "class App:\n    def __init__(self):\n        self.name = 1\n", "App.name"),
         ("pkg/a.py", "class App:\n    pass\n\n\nsetattr(App, 'stop', None)\n", "App.stop"),
         ("pkg/a.py", "class App:\n    def stop(self) print\n", "App.stop"),
         ("pkg/a.py", "from .impl import App\n\nstop = App.stop\n", "App.stop"),
         ("src/a.ts", "export class App {\n  constructor(readonly name: string) {}\n}\n", "App.name"),
-        ("src/a.ts", "class Base {\n  stop() {}\n}\nexport class App extends Base {\n  run() {}\n}\n", "App.stop"),
         ("src/a.ts", "export class App {\n  stop() {}\n", "App.stop"),
         ("src/a.ts", "export class App { stop() {} }\n", "App.stop"),
         ("pkg/a.go", "package a\n\nfunc (a *App) Stop() {}\n", "App.Stop"),
-    ], ids=["py-called", "py-attribute", "py-setattr", "py-syntax-error", "py-imported", "ts-parameter", "ts-base",
-            "ts-unbalanced", "ts-one-line", "go"])
+    ], ids=["py-imported-base", "py-base-of-base", "py-moved", "py-star", "ts-star", "py-alias", "py-stub",
+            "py-unnamed-owner", "py-local", "ts-imported-base", "ts-interface-base", "ts-type-of-another", "ts-union-arm-elsewhere", "ts-class-value",
+            "ts-spread", "ts-barrel", "ts-one-line-arm", "ts-comment-in-template", "ts-unnamed-owner",
+            "ts-unbalanced-word-absent", "py-called", "py-attribute", "py-setattr", "py-syntax-error", "py-imported",
+            "ts-parameter", "ts-unbalanced", "ts-one-line", "go"])
     def test_a_member_the_rule_cannot_settle_is_unchecked(self, tmp_path: Path, file: str, text: str,
                                                           name: str) -> None:
-        # never read as removed in silence: a by-eye read settles it
+        # never read as removed in silence, also when the file exports a function of the member's name: a by-eye read
+        # settles it
         root = self._root(tmp_path, {file: text})
         prov = {"entries": [{"export_name": name, "export_type": "method", "source_file": file}]}
-        assert mod.baseline_gaps(prov, root, set(), {file}) == (
-            [], [{"name": name, "file": file, "export_type": "method"}])
+        for held in (set(), {(name.split(".")[1], file)}):
+            assert mod.baseline_gaps(prov, root, held, {file}) == (
+                [], [{"name": name, "file": file, "export_type": "method"}])
+
+    def test_a_file_that_is_there_but_cannot_be_read_proves_nothing(self, tmp_path: Path, monkeypatch) -> None:
+        root = self._root(tmp_path, {"pkg/a.py": "class App:\n    pass\n"})
+        monkeypatch.setattr(mod, "_read_lines", lambda path: None)
+        entries = [{"export_name": "App.stop", "source_file": f} for f in ("pkg/a.py", "pkg/deleted.py")]
+        _, unchecked = mod.baseline_gaps({"entries": entries}, root, set(), {"pkg/a.py", "pkg/deleted.py"})
+        assert [u["file"] for u in unchecked] == ["pkg/a.py"]
+
+    def test_a_long_elif_chain_does_not_halt_the_lookup(self, tmp_path: Path) -> None:
+        # each `elif` nests one level deeper in the syntax tree
+        chain = "if K == 0:\n    A = 0\n" + "".join(f"elif K == {i}:\n    A = {i}\n" for i in range(1, 1200))
+        root = self._root(tmp_path, {"pkg/a.py": chain + "class App:\n    def run(self):\n        pass\n"})
+        entries = [{"export_name": n, "source_file": "pkg/a.py"} for n in ("App.run", "App.stop")]
+        gaps, unchecked = mod.baseline_gaps({"entries": entries}, root, set(), {"pkg/a.py"})
+        assert ([(g["name"], g["line"]) for g in gaps], unchecked) == ([("App.run", 2402)], [])
+
+    def test_a_long_line_is_scanned_in_linear_time(self, monkeypatch) -> None:
+        # each `/` of a one-line bundle looked for a keyword from the start of the line
+        seen, rule = [], mod._JS_REGEX_AFTER_RE
+        monkeypatch.setattr(mod, "_JS_REGEX_AFTER_RE", types.SimpleNamespace(search=lambda s: seen.append(s) or rule.search(s)))
+        assert mod._js_line_depths(["a/b;" * 500 + "function f() { return /[{]/; }"]) == [0, 0]
+        assert len(seen) == 501 and max(map(len, seen)) <= 40
 
     def test_a_prefixed_name_is_never_held_twice(self, tmp_path: Path) -> None:
         """A map may write a module-level name with its module (`ops.text.Splitter`). When the extraction holds it
@@ -5551,7 +5626,7 @@ Menu.Item = Item;
             "other.Splitter", "other._LIMIT")]
         gaps, unchecked = mod.baseline_gaps({"entries": entries}, root, {("Splitter", file)}, {file})
         assert {g["name"]: g["line"] for g in gaps} == {"ops.text.Splitter.split": 2, "ops.text._LIMIT": 6}
-        assert [u["name"] for u in unchecked] == ["other._LIMIT"]
+        assert [u["name"] for u in unchecked] == ["other.Splitter", "other._LIMIT"]
         # no runner (Quick tier): the plain name is held nowhere, so the entry itself is the gap
         gaps, _ = mod.baseline_gaps({"entries": entries[:1]}, root, set(), {file})
         assert gaps == [{"name": "ops.text.Splitter", "file": file, "line": 1, "entry": None}]

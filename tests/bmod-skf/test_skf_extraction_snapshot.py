@@ -417,8 +417,8 @@ def test_a_gap_needs_a_read_file_that_declares_the_name(tmp_path):
     # no rule reads a Go file: the entry is named in one warning, never dropped in silence
     assert [w for w in snap["warnings"] if "neither Python nor TS/JS" in w] == [
         "1 map entry the snapshot lacks that no rule can check (in a file neither Python nor TS/JS, a file the "
-        "declaration lookup does not read, a dotted module name, or a member its file names but does not settle), "
-        "so step 3 may report it removed: "
+        "declaration lookup does not read, a dotted module name, or a class member its file neither declares nor "
+        "proves gone), so step 3 may report it removed: "
         "_hidden (pkg/x.go)"]
 
 
@@ -1193,7 +1193,7 @@ def test_the_runner_leaves_dunders_and_modules_to_the_baseline_gaps(tmp_path):
 def test_an_audit_reports_only_the_members_the_source_dropped(tmp_path):
     """The scan list, the real runner, the build and the diff over a Python and a TS class: the runner reports no
     member, so the audit called each one removed (CRITICAL). `App.stop` and `Client.drain` are gone, though another
-    class of their file has a member of that name."""
+    class of their file has a member of that name; TS/JS proves that only to a reader, who does not record it."""
     root = _tree(tmp_path / "src", {
         "pkg/app.py": ("class Other:\n    def stop(self) -> None:\n        pass\n\n\n"
                        "class App:\n    async def update(self, *, live: bool = False) -> None:\n        pass\n"),
@@ -1219,7 +1219,7 @@ def test_an_audit_reports_only_the_members_the_source_dropped(tmp_path):
              str(provenance), "--extraction", str(extraction), "-o", str(snapshot)]
     code, line = _run(*build)
     assert [(g["name"], g["line"]) for g in line["extraction_gaps"]] == [("App.update", 7), ("Client.send", 6)]
-    assert (code, line["unchecked"]) == (0, [])
+    assert (code, [u["name"] for u in line["unchecked"]]) == (0, ["Client.drain"])
     details = _write(data / "export-details-1.json", {"files": [], "exports": [
         {"name": g["name"], "file": g["file"], "line": g["line"], "type": g["export_type"], "signature": None,
          "ast_node_type": None, **by_eye} for g in line["extraction_gaps"]]})

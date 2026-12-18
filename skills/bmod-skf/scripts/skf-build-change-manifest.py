@@ -925,7 +925,8 @@ Baseline gaps (update-skill detect-changes Category B, step 1):
   no rule can check, to read by eye: its file neither Python nor TS/JS, a
   file the lookup will not read (outside the source root, a test file or a
   minified bundle, a symlink on its path), a dotted `module` or `package`
-  name, or a dotted name the file still holds that the rule cannot settle.
+  name, or a dotted name the rule neither finds nor proves gone (its class
+  has a base from another file or is only imported there, say).
   A module-level name the map writes with a prefix (`ops.text.Splitter`)
   that --extraction holds under its plain name is in neither list.
 

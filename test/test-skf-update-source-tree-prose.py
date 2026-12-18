@@ -5050,8 +5050,9 @@ def test_category_b_reads_the_baseline_gaps(tmp_path, capsys):
     for token in ("Then, at every tier (in degraded mode there is no map: skip it)",
                   "a dunder such as `__version__` or another Python or Rust underscore name",
                   "or a class member (`App.update`), and step 3's diff would read each as a deleted export",
-                  "a member counts only in its own class or one of the file that class extends",
-                  "A member in neither list is gone from its file",
+                  "a member by its own class or one of the file it extends",
+                  "or a member the file neither declares nor proves gone), which step 2 reads by eye. A member in neither "
+                  "list is gone.",
                   "a `skf-verify-provenance-completeness.py` beside it that cannot be loaded",
                   'phase: "detect-changes:category-b"', "Never add a gap or drop one by eye",
                   '"unchecked": [{name, file, export_type}]', "which step 2 reads by eye"):
@@ -5067,6 +5068,10 @@ def test_category_b_reads_the_baseline_gaps(tmp_path, capsys):
                   "Record a baseline gap at its `file` and `line` (`source_line`), with, as `export_type`, its "
                   "`export_type` while the declaration there still has that kind, else the kind it has now",
                   "`params` and `return_type` as the declaration writes them, null when it has none",
+                  "leave out a member's receiver (`self`, `cls`, `this`) unless the map entry's `params` hold it",
+                  "A class member counts when its own class or one it extends declares it, here or in the file that "
+                  "class is imported from (open it), never when only an unrelated class does: record it at the entry's own "
+                  "recorded file, at the line that declares it or, when another file does, names its class",
                   "For each `unchecked[]` entry, read its file by eye and record it the same way, at the line that "
                   "declares it, only when the file still declares it",
                   "Record each name and file once: when a file read by eye whole (at Quick tier, or when the runner "

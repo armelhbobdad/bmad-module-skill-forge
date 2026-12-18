@@ -170,11 +170,11 @@ build
   (at its line 1). An entry no rule can check (its file neither Python
   nor TS/JS, a file the lookup does not read, such as a test file or one
   with a symlink on its path, a dotted `module` or `package` name, or a
-  member its file names but does not settle) is listed in `unchecked`,
-  with no line, and named in one warning, as `name (file)`. Each name and
-  file is listed once, and each file is read once. Read them by eye: an
-  `unchecked` entry only its file can settle, so record it only when the
-  file still declares it.
+  class member its file neither declares nor proves gone, as when its
+  class has a base from another file) is listed in `unchecked`, with no
+  line, and named in one warning, as `name (file)`. Each name and file is
+  listed once, and each file is read once. Read them by eye, and record an
+  `unchecked` entry only when it is still declared.
   `outside_scope` groups the runner's `entry_point_diff.outside_scope` by
   the file that defines each name: public API a package entry point exports
   from a file the skill does not cover, which the drift report lists under
@@ -644,8 +644,8 @@ def build(source_root: Path, tier: str, date: str, provenance: dict | None, runn
         if unchecked:
             warnings.append(f"{len(unchecked)} map entr{'y' if len(unchecked) == 1 else 'ies'} the snapshot "
                             f"lacks that no rule can check (in a file neither Python nor TS/JS, a file the "
-                            f"declaration lookup does not read, a dotted module name, or a member its file names "
-                            f"but does not settle), so step 3 may report "
+                            f"declaration lookup does not read, a dotted module name, or a class member its file "
+                            f"neither declares nor proves gone), so step 3 may report "
                             f"{'it' if len(unchecked) == 1 else 'them'} removed: "
                             + ", ".join(f"{u['name']} ({u['file']})" for u in unchecked))
     surface_state = _mark_public(ordered, runner, scope_type)
