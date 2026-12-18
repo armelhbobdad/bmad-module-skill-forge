@@ -972,6 +972,16 @@ def _contradiction_run(tmp_path: Path, mismatch: dict, text: str | None = VIZ_TE
     return _run(*args), gaps
 
 
+@pytest.mark.parametrize("mark", ["\u2028", "\u2029", "\x85", "\x0c"], ids=["U+2028", "U+2029", "U+0085", "form-feed"])
+def test_the_evidence_line_counts_newlines_only(tmp_path, mark):
+    """str.splitlines() also ends a line at these characters, where the judge and the runner do not: one of them
+    above the function put the `return` a line off, and the Info observation became a Critical gap."""
+    proc, _ = _contradiction_run(tmp_path, CONTRADICTED, VIZ_TEXT.replace("# line 1\n", f"# line{mark}1\n", 1))
+    assert proc.returncode == 0, proc.stdout + proc.stderr
+    out = json.loads(proc.stdout)
+    assert [m["severity"] for m in out["mismatches"]] == ["Info"], out["warnings"]
+
+
 @pytest.mark.parametrize("source_root", [True, False], ids=["checked-in-the-source", "no-source-root"])
 def test_a_return_annotation_the_body_contradicts_is_an_info_observation(tmp_path, source_root):
     """#835 follow-up (cognee visualization_server): the skill documents what the body returns, and the source's

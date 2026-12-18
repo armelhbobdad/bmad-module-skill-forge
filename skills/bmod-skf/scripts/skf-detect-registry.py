@@ -422,7 +422,7 @@ def read_file_list(source: str) -> list[str]:
         if not isinstance(items, list) or not all(isinstance(item, str) for item in items):
             raise UsageError(f"file list {source} holds no `tree` list of paths")
     if not isinstance(items, list) or not all(isinstance(item, str) for item in items):
-        items = text.splitlines()
+        items = text.split("\n")  # a path may hold a U+2028, where splitlines() would cut it
     return list(dict.fromkeys(rel for rel in (_norm(item) for item in items) if rel))
 
 
