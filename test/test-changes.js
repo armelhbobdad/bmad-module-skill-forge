@@ -243,9 +243,9 @@ const TEMP_SCHEMA = JSON.stringify(
 
 /**
  * A repository tagged v1.0.0 with one released fragment, a schema and a
- * CHANGELOG.md, ready for the next release's changes on top.
+ * CHANGELOG.md (and `files` on top), ready for the next release's changes.
  */
-function makeRepo({ version = '1.0.0', tag = true } = {}) {
+function makeRepo({ version = '1.0.0', tag = true, files = {} } = {}) {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'skf-changes-'));
   tmpRoots.push(root);
   git(root, ['init', '-q', '-b', 'main']);
@@ -262,6 +262,7 @@ function makeRepo({ version = '1.0.0', tag = true } = {}) {
     'src/skf-tool/SKILL.md':
       '# Tool\n\n| Aspect | Detail |\n|---|---|\n| **Flags** | `--headless` / `-H` (skip prompts); `--dry-run` (write nothing) |\n',
   });
+  write(root, files);
   commitAll(root, 'base');
   if (tag) git(root, ['tag', '-a', 'v1.0.0', '-m', 'v1.0.0']);
   return root;
@@ -1836,9 +1837,157 @@ test('pr: the stable tag is the last one without a prerelease suffix, so an item
   assert.doesNotMatch(out, /v1\.1\.0-rc\.1/);
 });
 
+/**
+ * makeRepo()'s repository with `base` in its v1.0.0 commit and `main`
+ * committed on main after the tag, with a branch off main and `files`
+ * committed on it with `message`.
+ */
+function makeHistory({ base = {}, main, files, message = NONE_LINE }) {
+  const root = makeRepo({ files: base });
+  write(root, main);
+  commitAll(root, 'feat: a change on main since v1.0.0');
+  git(root, ['checkout', '-q', '-b', 'feat/topic']);
+  write(root, files);
+  commitAll(root, message);
+  return root;
+}
+
+/** A schema object with these `properties`. */
+function schemaOf(properties) {
+  return JSON.stringify({ type: 'object', properties }, null, 2);
+}
+
+/** `properties`' `name`, an object with these properties. */
+function objectOf(properties) {
+  return { type: 'object', properties };
+}
+
+test('pr: a released item stays hard when main has added a same-named item of its kind elsewhere in its schema since the tag', () => {
+  // A diff from the tag pairs the released item, removed at one pointer, with the one main added at
+  // another, and reports a move: the tag's own surfaces decide instead, and they hold the released item.
+  const withOutcome = (status) =>
+    schemaOf({ tool_setup: objectOf({ status: { enum: status } }), result: objectOf({ outcome: { enum: ['ok', 'write_failure'] } }) });
+  const withReport = (setup) => schemaOf({ tool_setup: objectOf(setup), report: objectOf({ path: { type: 'string' } }) });
+  const cases = [
+    {
+      name: 'null dropped from a released nullable enum, after main added another nullable enum',
+      base: { [SCHEMA_FILE]: schemaOf({ drift_score: { enum: [null, 'low', 'high'] } }) },
+      main: {
+        [SCHEMA_FILE]: schemaOf({ drift_score: { enum: [null, 'low', 'high'] }, mode: { enum: [null, 'quick'] } }),
+        'changes/mode.yaml': 'type: added\nscope: skf-tool\nsummary: New `mode` field.\n',
+      },
+      files: { [SCHEMA_FILE]: schemaOf({ drift_score: { enum: ['low', 'high'] }, mode: { enum: [null, 'quick'] } }) },
+      removed: 'schema enum value `null` removed \\([^)]*drift_score\\)',
+    },
+    {
+      name: 'a released enum value removed, after main added the same value to another enum',
+      main: {
+        [SCHEMA_FILE]: withOutcome(['success', 'write_failure', 'blocked']),
+        'changes/outcome.yaml': 'type: added\nscope: skf-tool\nsummary: New `outcome` field.\n',
+      },
+      files: { [SCHEMA_FILE]: withOutcome(['success', 'blocked']) },
+      removed: 'schema enum value `write_failure` removed \\([^)]*tool_setup[^)]*\\)',
+    },
+    {
+      name: 'a released property removed, after main added a property of the same name elsewhere',
+      base: { [SCHEMA_FILE]: schemaOf({ tool_setup: objectOf({ path: { type: 'string' } }) }) },
+      main: {
+        [SCHEMA_FILE]: withReport({ path: { type: 'string' } }),
+        'changes/report.yaml': 'type: added\nscope: skf-tool\nsummary: New `report` field.\n',
+      },
+      files: { [SCHEMA_FILE]: withReport({}) },
+      removed: 'schema property `path` removed \\([^)]*tool_setup[^)]*\\)',
+    },
+  ];
+  for (const { name, base, main, files, removed } of cases) {
+    const { status, out } = runPr(makeHistory({ base, main, files }));
+    assert.strictEqual(status, 1, `${name}:\n${out}`);
+    assert.match(
+      out,
+      new RegExp(`\\n {2}hard: 1\\n {4}- skf-tool: ${removed}.* {2}\\[NOT NAMED in a breaking fragment`),
+      `${name}:\n${out}`,
+    );
+    assert.doesNotMatch(out, /never released \(v1\.0\.0/, `${name}:\n${out}`);
+  }
+});
+
+test('pr: a removal is keyed by kind and name, so a released item stays hard after its workflow, pointer or layout changed', () => {
+  const UP_SCHEMA = 'src/shared/scripts/schemas/skf-up-result-envelope.v1.json';
+  const cases = [
+    {
+      // The tag's skf-up schema belongs to skf-up-skill; with skf-up-stack-skill added it is shared.
+      name: 'the workflow left out',
+      base: { [UP_SCHEMA]: schemaWith(['success', 'partial']), 'src/skf-up-skill/SKILL.md': '# Up\n' },
+      main: {
+        'src/skf-up-stack-skill/SKILL.md': '# Up stack\n',
+        'changes/up-stack.yaml': 'type: added\nscope: skf-up-stack-skill\nsummary: New workflow.\n',
+      },
+      files: { [UP_SCHEMA]: schemaWith(['success']) },
+      removed: '- shared: schema enum value `partial` removed',
+    },
+    {
+      name: 'the pointer left out',
+      main: { [SCHEMA_FILE]: schemaOf({ setup: objectOf({ status: { enum: ['success', 'write_failure', 'blocked'] } }) }) },
+      files: { [SCHEMA_FILE]: schemaOf({ setup: objectOf({ status: { enum: ['success', 'blocked'] } }) }) },
+      removed: '- skf-tool: schema enum value `write_failure` removed \\([^)]*#/properties/setup/',
+    },
+    {
+      name: 'the path left out',
+      main: {
+        [SCHEMA_FILE]: null,
+        'src/skf-tool/SKILL.md': null,
+        'skills/bmod-skf/bmod.toml': '[bmod]\ncode = "skf"\nversion = "1.0.0"\nupdate_source = "github:example/tool"\n',
+        'skills/bmod-skf/scripts/schemas/skf-tool-result-envelope.v1.json': TEMP_SCHEMA,
+        'skills/skf-tool/SKILL.md': '# Tool\n',
+      },
+      files: { 'skills/bmod-skf/scripts/schemas/skf-tool-result-envelope.v1.json': SCHEMA_WITHOUT_WRITE_FAILURE },
+      removed: '- skf-tool: schema enum value `write_failure` removed',
+    },
+  ];
+  for (const { name, base, main, files, removed } of cases) {
+    const { status, out } = runPr(makeHistory({ base, main, files }));
+    assert.strictEqual(status, 1, `${name}:\n${out}`);
+    assert.match(out, new RegExp(`\\n {2}hard: 1\\n {4}${removed}.* {2}\\[NOT NAMED in a breaking fragment`), `${name}:\n${out}`);
+    assert.doesNotMatch(out, /never released \(v1\.0\.0/, `${name}:\n${out}`);
+  }
+});
+
+test('pr: the kind is in the key, so a never-released item is set aside when only a released item of another kind shares its name', () => {
+  const setup = (extra) => schemaOf({ tool_setup: objectOf({ status: { enum: ['success', 'mode_x'] }, ...extra }) });
+  const { status, out } = runPr(
+    makeHistory({
+      base: { [SCHEMA_FILE]: setup({}) },
+      main: {
+        [SCHEMA_FILE]: setup({ mode_x: { type: 'string' } }),
+        'changes/mode-x.yaml': 'type: added\nscope: skf-tool\nsummary: New `mode_x` field.\n',
+      },
+      files: { [SCHEMA_FILE]: setup({}) },
+    }),
+  );
+  assert.strictEqual(status, 0, out);
+  assert.match(out, /\n {2}hard: 0\n/);
+  assert.match(out, /never released [^\n]*: 1\n {4}- skf-tool: schema property `mode_x` removed/);
+});
+
+test('setAsideUnreleasedRemovals: v14.0.2 holds `report_path` but not `report_path_relative`, which 14.1 renamed before any stable release', () => {
+  if (!needRefs(['v14.0.2'])) return 'skip';
+  const finding = (token) => ({
+    group: 'hard',
+    kind: 'schema-property',
+    change: 'removed',
+    workflow: 'skf-test-skill',
+    token,
+    text: token,
+  });
+  const found = { hard: [finding('report_path_relative'), finding('report_path')], additive: [], review: [] };
+  const split = changes.setAsideUnreleasedRemovals(ROOT, 'v14.0.2', found);
+  assert.deepStrictEqual(tokens(split.unreleased), ['report_path_relative']);
+  assert.deepStrictEqual(tokens(split.surfaces.hard), ['report_path']);
+});
+
 test('setAsideUnreleasedRemovals: only removals are set aside, and only with a stable tag', () => {
-  // v1.0.0 holds `write_failure`, and HEAD removes it.
-  const root = makeBranch({ [SCHEMA_FILE]: SCHEMA_WITHOUT_WRITE_FAILURE });
+  // v1.0.0 holds `write_failure`: the tag's own surfaces decide, whatever HEAD holds.
+  const root = makeRepo();
   const finding = (kind, change, token) => ({
     group: 'hard',
     kind,

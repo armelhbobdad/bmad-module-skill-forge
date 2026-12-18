@@ -62,9 +62,10 @@
  *              its own and no "Changelog: none (<reason>)" line in one of its
  *              commit messages, merge commits included; a covered item it
  *              removes is not named in backticks by a breaking fragment on
- *              the branch (an item the last stable tag does not hold was
- *              never released: removing it needs no breaking fragment, and the output
- *              lists it apart); a covered item it adds is not covered by an added
+ *              the branch (a removal needs none, and the output lists it
+ *              apart, when the last stable tag holds no covered item of the
+ *              same kind and name anywhere: it was never released; a flag's
+ *              possible rename stays hard); a covered item it adds is not covered by an added
  *              or breaking fragment on the branch; a fragment it adds or
  *              edits fails the checks of `check`, or edits, renames or copies
  *              a released fragment. The line covers the whole branch, but
@@ -81,8 +82,9 @@
  *              (GITHUB_HEAD_REF: the release commit of release.yaml) passes
  *              with a note only when PR_HEAD_REPO and GITHUB_REPOSITORY name
  *              the same repository; otherwise it is checked like any other
- *              branch. The released-fragment rule takes the last stable tag
- *              reachable from the base (--tag <ref> replaces it). Exit 2 when
+ *              branch. The released-fragment rule, and which removals were
+ *              never released, take the last stable tag reachable from the
+ *              base (--tag <ref> replaces it for both). Exit 2 when
  *              the base or, in CI, the stable tag is missing, or when a
  *              shallow clone hides the merge base.
  *   lint       Render the CHANGELOG.md a stable release would write, its
@@ -121,7 +123,7 @@ const path = require('node:path');
 // Dev-only tool: yaml and semver are devDependencies (release.yaml runs npm ci first).
 const semver = require('semver');
 const YAML = require('yaml');
-const { KINDS, compareRefs, lastStableTag, resolveCommit } = require('./covered-surfaces.js');
+const { KINDS, compareRefs, extractSurfaces, lastStableTag, refTree, resolveCommit } = require('./covered-surfaces.js');
 const { hasEmDash } = require('./validate-no-em-dash.js');
 
 const CHANGES_DIR = 'changes';
@@ -1721,30 +1723,31 @@ function surfaceMark(group, finding, typed) {
 /**
  * Split the branch's covered-surface findings (merge base to HEAD) into the
  * ones it must answer for and the removals no stable release ever shipped.
- * Removing an item that `tag`, the last stable tag, does not hold (one added
- * since, even in a prerelease, and removed or renamed again before the next
- * stable release) breaks no release's users, so it needs no breaking
- * fragment. Only removals are set aside: a raised tool minimum or a workflow
- * rename stays hard. An item counts as shipped when `tag` -> HEAD removes the
- * same kind of item with the same name; the workflow and the path are left
- * out, so an item a release in another layout holds stays hard. With no tag,
- * every finding stays.
+ * A removed item counts as released when `tag`, the last stable tag, holds
+ * an item of the same kind with the same name anywhere: the workflow and the
+ * path are left out of that key on purpose, so an item that moved to another
+ * pointer, schema owner, workflow or layout since the tag stays hard, and so
+ * does a never-released item that shares its kind and name with a released
+ * one. Only a removal of an item whose kind and name the tag holds nowhere
+ * (one added since, even in a prerelease) is set aside: it breaks no
+ * release's users, so it needs no breaking fragment. Only removals are set
+ * aside: a raised tool minimum, a flag's possible rename and a workflow
+ * rename stay hard. The tag's own extraction decides, not a diff from the
+ * tag: a diff pairs a released item removed at one pointer with a
+ * same-named item added at another as a move, and would hide it. With no
+ * tag, every finding stays.
  *
  * @param {string} root
- * @param {string|null} tag - The last stable tag reachable from the base branch (resolvePrTag)
+ * @param {string|null} tag - The last stable tag reachable from the base branch, or --tag (resolvePrTag)
  * @param {{hard: object[], additive: object[], review: object[]}|null} surfaces
  * @returns {{surfaces: object|null, unreleased: object[]}}
  */
 function setAsideUnreleasedRemovals(root, tag, surfaces) {
   const removals = surfaces ? surfaces.hard.filter((finding) => finding.change === 'removed') : [];
   if (!tag || removals.length === 0) return { surfaces, unreleased: [] };
-  const key = (finding) => `${finding.kind}\0${finding.token}`;
-  const shipped = new Set(
-    compareRefs(root, tag, 'HEAD')
-      .hard.filter((finding) => finding.change === 'removed')
-      .map((finding) => key(finding)),
-  );
-  const unreleased = removals.filter((finding) => !shipped.has(key(finding)));
+  const key = (entry) => `${entry.kind}\0${entry.token}`;
+  const released = new Set([...extractSurfaces(refTree(root, tag)).items.values()].map((item) => key(item)));
+  const unreleased = removals.filter((finding) => !released.has(key(finding)));
   if (unreleased.length === 0) return { surfaces, unreleased };
   return { surfaces: { ...surfaces, hard: surfaces.hard.filter((finding) => !unreleased.includes(finding)) }, unreleased };
 }
