@@ -163,7 +163,9 @@ build
   `_module_name` gives its name for the file: `pipelines` for
   `pkg/pipelines/__init__.py`, `utils` for `src/utils/index.ts`), is no
   gap: it joins the exports, with its name, its `export_type` as `type`,
-  its file, line 1 and its file's `source_library`, the signature
+  its file, the line the map records for it (a module has no line of its
+  own; line 1 when the map gives none, or one past the file's end) and its
+  file's `source_library`, the signature
   `module` and the file's path without its extension or a final
   `__init__` (Python) or `index` (TS/JS), dotted for Python (`module
   pkg.pipelines`) and with forward slashes for TS/JS (`module
@@ -521,14 +523,37 @@ def _module_signature(file: str) -> str:
     return "module " + (".".join(parts) if python else "/".join(parts))
 
 
-def _module_export(gap: dict) -> dict:
+def _module_lines(provenance: dict, source_root: Path, modules: list[dict]) -> dict[tuple[str, str], int]:
+    """(name, file) -> the line the map records for each of `modules`, less
+    one past its file's end. A module is its whole file, so whatever line
+    the map cites for it is as good as line 1."""
+    wanted = {(gap["name"], gap["file"]) for gap in modules}
+    lines: dict[tuple[str, str], int] = {}
+    entries = provenance.get("entries") if modules else None
+    for entry in entries if isinstance(entries, list) else []:
+        if not isinstance(entry, dict) or not isinstance(entry.get("export_name"), str):
+            continue
+        key = (entry["export_name"].strip(), _posix(str(entry.get("source_file") or "")))
+        line = entry.get("source_line")
+        if key not in wanted or key in lines or not isinstance(line, int) or isinstance(line, bool) or line < 1:
+            continue
+        try:
+            length = len((source_root / key[1]).read_bytes().splitlines())
+        except OSError:
+            continue
+        if line <= length:
+            lines[key] = line
+    return lines
+
+
+def _module_export(gap: dict, line: int) -> dict:
     """The snapshot export for a `module` or `package` baseline gap."""
     return {
         "name": gap["name"],
         "type": gap["export_type"],
         "signature": _module_signature(gap["file"]),
         "file": gap["file"],
-        "line": 1,
+        "line": line,
         "confidence": "T1-low",
         "extraction_method": "source-read",
         "ast_node_type": None,
@@ -727,7 +752,9 @@ def build(source_root: Path, tier: str, date: str, provenance: dict | None, runn
         variants, unproven = _variants(provenance, roots, statuses, ordered)
         listed = {(item["name"], item["file"]) for item in gaps + variants}
         baseline, unchecked = _baseline_gaps(provenance, source_root, statuses, ordered, listed)
-        modules = [_module_export(g) for g in baseline if _module_type(g)]
+        found = [g for g in baseline if _module_type(g)]
+        lines = _module_lines(provenance, source_root, found)
+        modules = [_module_export(g, lines.get((g["name"], g["file"]), 1)) for g in found]
         gaps += [g for g in baseline if not _module_type(g)]
         if unproven:
             one = len(unproven) == 1

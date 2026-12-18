@@ -1,0 +1,4 @@
+type: fixed
+scope: skf-audit-skill
+summary: |
+  Audit Skill no longer reports a changed line for a module or package entry. A module has no line of its own, and the snapshot always recorded line 1, so an entry the provenance map holds at another line (cognee's `start_visualization_server`, at line 6) read as moved in every audit. The snapshot now keeps the line the map records, as long as the file has it.

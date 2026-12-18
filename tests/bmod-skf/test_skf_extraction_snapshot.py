@@ -508,6 +508,23 @@ def test_a_module_or_package_gap_is_an_export(tmp_path, files, entry, signature)
     assert (result["removed"], result["added"], result["changed"]) == ([], [], [])
 
 
+@pytest.mark.parametrize("recorded,expected", [(6, 6), (7, 1), (0, 1), (None, 1), (True, 1), ("6", 1)],
+                         ids=["its-line", "past-the-end", "zero", "none", "a-bool", "a-string"])
+def test_a_module_keeps_the_line_the_map_records(tmp_path, recorded, expected):
+    """A module is its whole file and has no line of its own, so the line the map cites for it (cognee's
+    `start_visualization_server`, line 6) is kept while the file has that line: at line 1 it read as a changed
+    line. A module whose file is gone is still reported removed."""
+    root = _tree(tmp_path / "src", {"pkg/server.py": "import os\n\n\n\n\nx = 1\n"})
+    entry = _entry("server", "pkg/server.py", "module", recorded)
+    gone = _entry("client", "pkg/client.py", "module", 6)
+    snap = mod.build(root, "Forge", "t", {"entries": [entry, gone]}, {"status": "ok", "exports": []}, [], [])
+    assert [(e["name"], e["line"]) for e in snap["exports"]] == [("server", expected)]
+    result = diff_mod.diff_inventories([entry, gone], snap["exports"])
+    assert [e["name"] for e in result["removed"]] == ["client"]
+    if expected == recorded:
+        assert result["changed"] == []
+
+
 @pytest.mark.parametrize("date,recorded", [
     ("20261218-193145", "2026-12-18T19:31:45Z"), ("2026-12-18", "2026-12-18"), ("t", "t")])
 def test_the_run_stamp_is_recorded_as_utc(tmp_path, date, recorded):
