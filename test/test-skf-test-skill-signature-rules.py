@@ -1605,13 +1605,16 @@ def test_two_spellings_of_one_type_are_no_mismatch():
     assert shared in spellings
     assert _flow(_read(RULES)).count(shared) == 1, "#1082: one copy"
     [alias] = [line for line in _read(RULES).splitlines() if line.startswith("- A type alias the source declares")]
-    # oms-141 (storybook 11.0.7): `onMockCall(callback: Listener)`, copied from a file whose `Listener` is a private
-    # alias, passed three tests of the same text and failed the fourth. It is a mismatch, whatever the texts look like.
-    private = ("A signature copied word for word from the source is therefore a mismatch when it writes such an alias "
-               "for another type than the one its name means to a reader of the skill: storybook's "
-               "`onMockCall(callback: Listener)` takes its file's private "
-               "`type Listener = (mock: MockInstance, args: unknown[]) => void`, so beside the public `Listener` the "
-               "skill documents, `(...args: any[]) => void`, a reader who follows the form writes the wrong callback.")
+    # oms-141 (storybook): `onMockCall(callback: Listener)`, copied from a file whose `Listener` is a private alias,
+    # passed some tests and failed another on the same text. It is a mismatch, whatever the texts look like, while a
+    # public union that names some of the private one's members is none, as Annotations says (1406r0-texts-3).
+    private = ("A signature copied word for word from the source that writes such an alias is compared as the "
+               "type its name means to a reader of the skill, and is a mismatch only when that type and the "
+               "private one disagree by the rules here and in Annotations: storybook's `onMockCall(callback: "
+               "Listener)` takes its file's private `type Listener = (mock: MockInstance, args: unknown[]) => "
+               "void`, so beside the public `Listener` the skill documents, `(...args: any[]) => void`, a "
+               "reader who follows the form writes the wrong callback, while a parameter typed with a public "
+               "union that names some of the members of the private one still agrees.")
     assert alias.endswith("so the form the gap asks for matches the source. " + private + " " + shared), (
         "#1082: ends the alias bullet")
     assert "the file of the declaration the form is compared with" not in _flow(_read(RULES)), "one anchor, the file"
