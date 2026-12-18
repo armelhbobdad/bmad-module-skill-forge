@@ -3950,6 +3950,26 @@ CJS_READS = {
     "deeper-or-other-paths": (
         "exports.a = {};\nexports.a.b = 1;\nfoo.bar = 2;\ndelete foo.bar;\nexports.__esModule = true;\n",
         {"a": (1, "object")}, [], _OBJECT),
+    "a-member-that-holds-the-value": (
+        "exports.default = exports;\nexports.default.b = 2;\nconst st = { deep: {} };\nst.api = exports;\nst.api.c = 3;\n"
+        "st.other = 4;\nst.run(st.deep);\nfunction f() { st.other = 5; module.id = 6; }\n",
+        {"default": (1, "object"), "b": (2, "const"), "c": (5, "const")}, [], _OBJECT),
+    "a-use-of-such-a-member": (
+        "const ctx = { out: exports };\nadd(ctx);\nadd(ctx.out);\nctx.out.a = 1;\nfunction f() { ctx.out.b = 2; }\n"
+        "exports.default = exports;\nObject.assign(module.exports.default, x);\n",
+        {"a": (4, "const"), "default": (6, "object")}, [2, 3, 5, 7], _OBJECT),
+    "held-where-no-name-leads": (
+        "exports.own = 1;\nglobal.api = exports;\nglobal.all = { api: exports };\nglobal.x = y;\nBox.api = Box.b = this;\n",
+        {"own": (1, "const")}, [2, 3, 5], _OBJECT),
+    "a-prototype-holds-it": ("module.exports = Foo;\nfunction Foo() {}\nFoo.prototype.constructor = Foo;\nFoo.default = Foo;\n",
+                             {"default": (4, "function")}, [], ("function", "Foo", None)),
+    "a-bare-require": (
+        "module.exports = require('./core');\nrequire('./a');\nrequire(\"./b\")\nrequire('other');\nrequire('./c').d;\n"
+        "if (x) require('./e');\nfunction f() { require('./g'); }\nconst h =\n  require('./h');\nrequire('i'); require('./j')\n",
+        {}, [2, 3, 10], ("const", None, (None, "./core"))),
+    "bare-requires-with-no-semicolon": ("module.exports = require('./core')\nrequire('./a')\n", {}, [2],
+                                        ("const", None, (None, "./core"))),
+    "a-bare-require-beside-names": ("require('./a');\nexports.own = 1;\n", {"own": (2, "const")}, [], _OBJECT),
     "a-deep-delete": ("exports.a = {};\ndelete exports.a.b;\n", {"a": (1, "object")}, [2], _OBJECT),
     "define-elsewhere": (
         "Object.defineProperty(exports.a, 'b', { value: 1 });\nObject.defineProperty(foo, 'c', { value: 1 });\n"
@@ -4129,6 +4149,13 @@ CJS_TYPED_READS = {
         "  export import z = foo.z;\n  export * from 'x';\n}\n",
         {"f": (3, "function"), "C": (4, "class"), "E": (5, "enum"), "F": (6, "enum"), "l": (7, "let"),
          "g": (11, "function")}, [10, 13, 14, 16, 17], ("namespace", None, None)),
+    "namespace-lists": (
+        "declare namespace ns {\n  const MIN: number, MAX: number;\n  let a: string, b;\n  const m: Map<string, number>;\n"
+        "  const n: Map<string, A<B, C>>,\n    o: number;\n  const p: { q: 1, r: 2 };\n  export const { s }: T;\n  export let [t]: T;\n"
+        "  export var { u }: T;\n  let v: 1,\n    w\n  let y: 1, z }\nexport = ns;\n",
+        {"MIN": (2, "const"), "a": (3, "let"), "m": (4, "const"), "n": (5, "const"), "p": (7, "const"), "v": (11, "let"),
+         "y": (13, "let")}, [2, 3, 5, 8, 9, 10, 11, 13],
+        ("namespace", None, None)),
     "namespace-of-exports": ("declare namespace ns {\n  export function ms(): void;\n  export const MAX: 1;\n}\nexport = ns;\n",
                              {"ms": (2, "function"), "MAX": (3, "const")}, [], ("namespace", None, None)),
     "namespace-in-a-module-block": ("namespace ns {\n  function ms(): void;\n}\nexport = ns;\n", {"ms": (2, "function")},
@@ -4285,12 +4312,13 @@ class TestCommonJs:
         ("module.exports = require('./data.json');\n", [], "passes on the names of './data.json'"),
         ("module.exports = require('./lib')(1);\n", [], "exports a value full mode does not read"),
         ("module.exports = require('./es');\n", [], "passes on the names of './es'"),
+        ("module.exports = void 0;\n", [], "index.js line 1: `module.exports = void 0;` exports a value full mode does not read"),
         ("exports = { lost: 1 };\n", [], "index.js holds no export full mode reads"),
         ("run();\n", [], "index.js holds no export full mode reads"),
         ("exports.own = (1;\n", [], "index.js holds brackets full mode cannot pair"),
         ("import './lib.js';\nexport default {};\n", [], "index.js is an ES module whose exports no recipe reads"),
     ], ids=["anonymous", "anonymous-with-a-member", "called-in-place", "variable", "wrapped", "either", "package",
-            "json", "call-of-a-required", "es-module", "exports-set-alone", "nothing", "brackets", "es-entry"])
+            "json", "call-of-a-required", "es-module", "void", "exports-set-alone", "nothing", "brackets", "es-entry"])
     def test_a_value_with_no_name_to_give_is_warned(self, tmp_path, capsys, source, names, warning):
         """truth-1: `module.exports = store` never gives `store`, a variable's name, as an export."""
         files = {"index.js": source, "data.json": "{}", "lib.js": "module.exports = () => ({});\n", "es.js": "export {};\n"}
@@ -4714,6 +4742,100 @@ class TestCommonJs:
         files["index.d.ts"] = "declare function _exports(path: string): string;\nexport = _exports;\n"
         _, out = _cjs_full(capsys, _cjs_package(tmp_path, files))
         assert out["warnings"] == [said + "read it by eye"]
+
+    def test_an_index_cjs_has_its_types_in_index_d_cts(self, tmp_path, capsys):
+        _, out = _cjs_full(capsys, _cjs_package(
+            tmp_path, {"index.cjs": "module.exports = (path) => path;\n", "index.d.ts": "export = wrong;\n",
+                       "index.d.cts": "declare function slash(path: string): string;\nexport = slash;\n"},
+            main="index.cjs", exports="./index.cjs"))
+        assert [w.split(": ")[-1] for w in out["warnings"]] == ["index.d.cts has `export = slash`"]
+
+    @pytest.mark.parametrize("entry, member", [
+        ("module.exports = require('./x').default;\n", "exports.default = api;\n"),
+        ("const { api } = require('./x');\nmodule.exports = api;\n", "exports.api = api;\n"),
+    ], ids=["default", "picked"])
+    def test_the_uses_of_a_member_a_module_passes_on_are_warned(self, tmp_path, capsys, entry, member):
+        """index.js passes on one member of x.js, so x.js's other names of that member are its exports' too."""
+        files = {"index.js": entry, "x.js": "const api = {};\napi.a = 1;\nif (b) { api.b = 2; }\nmix(api);\n" + member}
+        _, out = _cjs_full(capsys, _cjs_package(tmp_path, files))
+        assert sorted(_public(out)) == ["a"]
+        assert out["warnings"] == ["x.js line 3: full mode does not read what `if (b) { api.b = 2; }` does to the module's "
+                                   "exports (the first of 2 such places in the file): read any name it adds or takes away "
+                                   "by eye"]
+
+    def test_the_modules_run_beside_the_one_value_an_entry_passes_on_are_warned(self, tmp_path, capsys):
+        """node-forge: lib/aes.js sets `forge.aes` on what lib/index.js passes on, so 36 of its 37 names were lost."""
+        files = {"index.js": "module.exports = require('./forge');\nrequire('./aes');\nrequire('./pki');\n",
+                 "forge.js": "module.exports = { options: {} };\n",
+                 "aes.js": "var forge = require('./forge');\nmodule.exports = forge.aes = {};\n", "pki.js": ""}
+        _, out = _cjs_full(capsys, _cjs_package(tmp_path, files))
+        assert sorted(_public(out)) == ["options"]
+        assert out["warnings"] == ["index.js line 2: full mode does not read what `require('./aes');` does to the module's "
+                                   "exports (the first of 2 such places in the file): read any name it adds or takes away "
+                                   "by eye"]
+
+    @pytest.mark.parametrize("dependencies", [["a"], "a", {"a": "1"}], ids=["list", "string", "object"])
+    def test_a_manifest_whose_dependencies_are_no_object(self, tmp_path, capsys, dependencies):
+        root = _cjs_package(tmp_path, {"lib/parse.js": "exports.a = 1;\n"}, main="lib/parse", dependencies=dependencies)
+        code, out = _cjs_full(capsys, root)
+        assert (code, sorted(_public(out))) == (0, ["a"])
+        listing = _listing(tmp_path, ["package.json", "lib/parse.js"])
+        assert mod.main(["--mode", "entries", "--language", "js", "--tree-file", str(listing), "--source-root",
+                         str(root)]) == 0
+        assert json.loads(capsys.readouterr().out)["entry_files"] == ["lib/parse.js"]
+
+    def test_a_manifest_that_is_no_object(self, tmp_path, capsys):
+        code, out = _cjs_full(capsys, _tree(tmp_path, {"package.json": "[]", "index.js": "exports.a = 1;\n"}))
+        assert (code, sorted(_public(out))) == (0, ["a"])
+
+    def test_a_name_the_reader_did_not_read_blocks_nothing(self, tmp_path, capsys):
+        """picomatch: index.js passes lib's names on through a call the reader does not read. The skill documents one,
+        cited at its line: from the choice to the hard gate, no gap says that the skill is wrong."""
+        tests = SCRIPT.parents[2] / "skf-test-skill" / "scripts"
+        root = _cjs_package(tmp_path / "src", {
+            "index.js": "const lib = require('./lib');\nfunction run(a) {}\nObject.assign(run, lib);\nmodule.exports = run;\n",
+            "lib.js": "const lib = () => {};\nlib.make = (a) => a;\nmodule.exports = lib;\n"})
+        skill = tmp_path / "skill"
+        files = {name: str(tmp_path / f"{name}.json") for name in (
+            "extraction", "surface", "inventory", "coverage", "map", "stale", "ledger")}
+        _tree(tmp_path, {
+            "skill/SKILL.md": "---\nname: demo\n---\n\n### `run(a)`\n\n### `make(a)`\n\nMakes. [SRC:lib.js:L2]\n",
+            "skill/metadata.json": '{"name": "demo", "exports": ["make", "run"]}',
+            "inventory.json": json.dumps({"exports": [{"name": name, "kind": "function", "description": "", "params": "a",
+                                                       "at": at} for name, at in (("run", "SKILL.md:5"),
+                                                                                  ("make", "SKILL.md:7"))]}),
+            "map.json": json.dumps({"entries": [{"export_name": name, "export_type": "function", "source_file": file,
+                                                 "source_line": 2} for name, file in (("run", "index.js"),
+                                                                                      ("make", "lib.js"))]})})
+        meta = str(skill / "metadata.json")
+
+        def run(script: Path, *args: str, code: int = 0) -> str:
+            done = subprocess.run([sys.executable, str(script), *args], capture_output=True, text=True)
+            assert done.returncode == code, done.stderr + done.stdout
+            return done.stdout
+        assert mod.main(["--mode", "full", "--source-root", str(root), "--commonjs", "-o", files["extraction"]]) == 0
+        run(tests / "load-coverage-inputs.py", "surface", "--extraction", files["extraction"], "--metadata", meta,
+            "--output", files["surface"])
+        run(tests / "reconcile-coverage.py", "--denominator-source", "barrel", "--inventory", files["inventory"],
+            "--surface", files["surface"], "--surface-set", "all", "--output", files["coverage"])
+        run(SCRIPT.parent / "skf-verify-provenance-completeness.py", "classify-stale", "--names", files["coverage"],
+            "--provenance", files["map"], "--source-root", str(root), "--inventory", files["inventory"], "-o",
+            files["stale"])
+        [stale] = json.loads(Path(files["stale"]).read_text(encoding="utf-8"))
+        assert (stale["name"], stale["fabricated"]) == ("make", True)  # what its cited line gives a script
+        run(tests / "gap-ledger.py", "append", "--ledger", files["ledger"], "--stage", "coverage-check", "--from",
+            "coverage", "--input", files["coverage"], "--surface", files["surface"], "--stale", files["stale"],
+            "--inventory", files["inventory"], "--skill-dir", str(skill), "--metadata", meta)
+        [gap] = json.loads(Path(files["ledger"]).read_text(encoding="utf-8"))["records"]
+        assert (gap["severity"], gap["category"], gap["title"], gap["source"]) == (
+            "Info", "observation", "Not checked by script: make (CommonJS export)", "SKILL.md:7")
+        gate = json.loads(run(tests / "hard-gate.py", "check", "--ledger", files["ledger"], "--skill-name", "demo",
+                              "--report-path", "report.md", "--require-stage", "coverage-check"))
+        assert gate["gate"] == "passed"
+        report = run(tests / "reconcile-coverage.py", "render", "--coverage", files["coverage"], "--surface",
+                     files["surface"])
+        assert "| Export Coverage | 100% |" in report and "index.js line 3: full mode does not read" in report
+        capsys.readouterr()
 
     def test_a_run_with_an_error_never_reads_commonjs(self, tmp_path, capsys, monkeypatch):
         """What the recipes missed may be an export, so the run stays the incomplete one it was."""
