@@ -163,10 +163,19 @@ Change detection:
   arrow or function (after `export`, `default`, `declare` or `pub`);
   `decorator` is `function` for a Python `def` or `async def`; `enum` is
   `class` for a Python class with a stdlib `Enum`, `IntEnum`, `StrEnum`,
-  `ReprEnum`, `Flag` or `IntFlag` base. Either side may hold the by-eye
+  `ReprEnum`, `Flag` or `IntFlag` base; `const` is `function` for a
+  `const`, `let` or `var` the base-kind side binds to a function, when the
+  `const` side lists at least one parameter, so it was a function too; and
+  `component` is `function` for a binding annotated as a React function
+  component (`FC`, `FunctionComponent`, `VFC` or `VoidFunctionComponent`,
+  after `React.` or not). These two also need the signature to declare the
+  parameters, and any return type, the by-eye side lists, so a changed
+  parameter keeps its row. Either side may hold the by-eye
   kind; with no signature on the base-kind side the types differ. Each
   export whose types it takes as one counts once as `export-type` in
-  applied_transforms.
+  applied_transforms. `re-export` is no such base kind: a kind read by eye
+  at a re-export and a declaration that has since left the file look the
+  same, so the difference is reported.
 
   A signature has two parts, the parameters and the return type. A side
   carries the parameters as params or in its signature, and the return
@@ -331,13 +340,9 @@ def _body_language(language: object, file: object) -> str | None:
     return None
 
 
-def _without_body(return_type: object, language: str) -> object:
-    """A return type less the one-line body an older extractor left in it
-    (`void {}` -> `void`), by skf-extract-public-api.py's rule (loaded once
-    from this folder); a type with no body as it is."""
+def _extractor():
+    """skf-extract-public-api.py, loaded once from this folder."""
     global _EXTRACTOR
-    if not isinstance(return_type, str):
-        return return_type
     if _EXTRACTOR is None:
         path = Path(__file__).resolve().parent / "skf-extract-public-api.py"
         spec = importlib.util.spec_from_file_location("skf_extract_public_api", path)
@@ -345,7 +350,16 @@ def _without_body(return_type: object, language: str) -> object:
             raise ImportError(f"cannot load {path}")
         _EXTRACTOR = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(_EXTRACTOR)
-    cut = _EXTRACTOR._return_without_body(return_type, language)
+    return _EXTRACTOR
+
+
+def _without_body(return_type: object, language: str) -> object:
+    """A return type less the one-line body an older extractor left in it
+    (`void {}` -> `void`), by skf-extract-public-api.py's rule; a type with
+    no body as it is."""
+    if not isinstance(return_type, str):
+        return return_type
+    cut = _extractor()._return_without_body(return_type, language)
     if cut is None:
         return return_type
     return cut or None
@@ -407,6 +421,8 @@ _STDLIB_PREFIX_RE = re.compile(
 # the recipe runner records for the same declaration, names one kind when
 # the base-kind side's canonical signature shows that form. Any other pair
 # of types, or a base-kind side with no signature, is compared as written.
+# `re-export` is left out on purpose: `function` against `re-export` is an
+# entry read by eye at a re-export, or a function that left the file.
 # An async form: `async def`, `async function`, `async fn` or `async unsafe
 # fn`, or a `const` / `let` / `var` bound to an `async` arrow or function
 # (`export const add = async (x) => x;`), after any `export`, `default`,
@@ -427,11 +443,86 @@ def _enum_class_form(signature: str) -> bool:
     return m is not None and any(base.strip() in _ENUM_BASES for base in m.group(1).split(","))
 
 
-# (by-eye kind, base kind) -> the test of the base-kind side's signature.
+# A binding: `const`, `let` or `var`, after any `export`, `default` or
+# `declare`. The recipe runner records one as `function` only when it is bound
+# to an arrow or a function expression.
+_BINDING_RE = re.compile(r"^\s*(?:(?:export|default|declare)\s+)*(?:const|let|var)\s+[\w$]+(?![\w$])")
+_COMPONENT_TYPE_RE = re.compile(r"\s*:\s*(?:React\s*\.\s*)?(?:FC|FunctionComponent|VFC|VoidFunctionComponent)(?![\w$])")
+
+
+_SPACING_RE = re.compile(r"('(?:[^'\\]|\\.)*'|`(?:[^`\\]|\\.)*`)|\s*([^\w\s$'`])\s*|\s+")
+
+
+def _squashed(value: object) -> str:
+    """Text whose spacing does not tell two declarations apart: none beside a
+    punctuation mark, one space elsewhere, a quoted literal as it is.
+
+    >>> _squashed("{ a, b }:  Props<'x , y'>"), _squashed("{a,b}: Props<'x , y'>")
+    ("{a,b}:Props<'x , y'>", "{a,b}:Props<'x , y'>")
+    """
+    return _SPACING_RE.sub(lambda m: m.group(1) or m.group(2) or " ", str(value)).strip()
+
+
+def _declared_parts(rec: dict) -> tuple[list[dict] | None, str | None]:
+    """(params, return_type) the runner's signature reader reads from a
+    record's signature, by its file's language: (None, None) when it has no
+    signature, or one that reader cannot parse."""
+    signature, file = rec.get("signature"), rec.get("file")
+    if not isinstance(signature, str) or not isinstance(file, str):
+        return None, None
+    language = _extractor()._file_language(file)
+    return _extractor().signature_parts(signature, language, rec["name"]) if language else (None, None)
+
+
+def _declares_the_same(by_eye: dict, base: dict) -> bool:
+    """True when the base-kind side's signature declares the parameters the
+    by-eye side lists, in order, and the return type it lists. A type either
+    side leaves out (a component's props are often typed by its annotation
+    alone) and a list the by-eye side does not have are not compared; a
+    signature that cannot be read is never the same."""
+    declared, returned = _declared_parts(base)
+    if declared is None:
+        return False
+    listed = by_eye.get("params")
+    if listed is not None:
+        if not isinstance(listed, list) or len(listed) != len(declared):
+            return False
+        for text, param in zip(listed, declared):
+            one = _extractor()._js_param(text) if isinstance(text, str) else None
+            if one is None:
+                return False
+            if any(_squashed(one[key]) != _squashed(param[key]) for key in ("name", "default", "optional")):
+                return False
+            if one["type"] and param["type"] and _squashed(one["type"]) != _squashed(param["type"]):
+                return False
+    stated = by_eye.get("return_type")
+    return not (stated and returned) or _squashed(stated) == _squashed(returned)
+
+
+def _const_function_form(by_eye: dict, base: dict) -> bool:
+    """True when a binding holds one function on both sides: the base-kind
+    side declares it with `const`, `let` or `var`, with the parameters the
+    `const` entry lists, at least one. Without one the entry may have been
+    a plain value, and a value that became a function is a change."""
+    return bool(_BINDING_RE.match(base["signature"]) and by_eye.get("params")) and _declares_the_same(by_eye, base)
+
+
+def _component_form(by_eye: dict, base: dict) -> bool:
+    """True when the base-kind side is a binding annotated as a React
+    function component, with the parameters the `component` entry lists."""
+    m = _BINDING_RE.match(base["signature"])
+    return m is not None and _COMPONENT_TYPE_RE.match(base["signature"], m.end()) is not None \
+        and _declares_the_same(by_eye, base)
+
+
+# (by-eye kind, base kind) -> the test of the two records: the by-eye side's,
+# and the base-kind side's, whose signature is a string.
 EXPORT_TYPE_FORMS = {
-    ("async_function", "function"): lambda signature: _ASYNC_FORM_RE.match(signature) is not None,
-    ("decorator", "function"): lambda signature: _DEF_FORM_RE.match(signature) is not None,
-    ("enum", "class"): _enum_class_form,
+    ("async_function", "function"): lambda by_eye, base: _ASYNC_FORM_RE.match(base["signature"]) is not None,
+    ("decorator", "function"): lambda by_eye, base: _DEF_FORM_RE.match(base["signature"]) is not None,
+    ("enum", "class"): lambda by_eye, base: _enum_class_form(base["signature"]),
+    ("const", "function"): _const_function_form,
+    ("component", "function"): _component_form,
 }
 
 
@@ -793,11 +884,10 @@ def _export_type_collapses(base_rec: dict, curr_rec: dict) -> bool:
     signature shows that form. Either side may hold the by-eye kind."""
     for by_eye, base in ((base_rec, curr_rec), (curr_rec, base_rec)):
         kinds = (by_eye.get("type"), base.get("type"))
-        signature = base.get("signature")
-        if not all(isinstance(kind, str) for kind in kinds) or not isinstance(signature, str):
+        if not all(isinstance(kind, str) for kind in kinds) or not isinstance(base.get("signature"), str):
             continue
         form = EXPORT_TYPE_FORMS.get(kinds)
-        if form is not None and form(signature):
+        if form is not None and form(by_eye, base):
             return True
     return False
 

@@ -1063,6 +1063,92 @@ class TestGroupBySourceLibrary:
 # --------------------------------------------------------------------------
 
 
+def _arrow(name="getCellKey", signature="export const getCellKey = (row: number, col: number): string => {",
+           file="src/grid.ts", **overrides):
+    """The recipe runner's snapshot export of a binding to a function."""
+    return _snap_export(**{"name": name, "type": "function", "file": file, "line": 101, "signature": signature,
+                           **overrides})
+
+
+def _bound(name="getCellKey", export_type="const", params=("row: number", "col: number"), file="src/grid.ts",
+           **overrides):
+    """The map entry of the same binding, read by eye: a kind, parameters, no signature."""
+    return _prov_entry(**{"export_name": name, "export_type": export_type, "source_file": file, "source_line": 101,
+                          "params": params if params is None else list(params), **overrides})
+
+
+class TestBoundFunctionKinds:
+    """A map entry read by eye records the keyword or the role of a binding (`const`, `component`) where the runner
+    records `function`. The two name one kind only when the runner's signature shows the binding and declares the
+    parameters the entry lists, so a value that became a function and a function whose parameters changed keep their
+    `type` row."""
+
+    @pytest.mark.parametrize("entry, export", [
+        (_bound(), _arrow()),
+        (_bound(return_type="string"), _arrow()),
+        (_bound(params=["row:number", "col : number"]), _arrow()),
+        (_bound(params=["value: string"]), _arrow(signature="export const getCellKey = async (value: string) =>")),
+        (_bound(params=["a: string", "b = ', '"]),
+         _arrow(signature="export let getCellKey = (a: string, b = ', ') => {")),
+        (_bound("Anchor", "component", ["{ storyId, children }: PropsWithChildren<AnchorProps>"], "src/Anchor.tsx"),
+         _arrow("Anchor", "export const Anchor: FC<PropsWithChildren<AnchorProps>> = ({ storyId, children }) => (",
+                "src/Anchor.tsx")),
+        (_bound("Wrap", "component", ["{ themes }: Props"], "src/Wrap.tsx"),
+         _arrow("Wrap", "export const Wrap: React.FunctionComponent<Props> = ({\tthemes }) => {", "src/Wrap.tsx")),
+        (_bound("Plain", "component", [], "src/Plain.tsx"),
+         _arrow("Plain", "export const Plain: FC = () => <p />;", "src/Plain.tsx")),
+    ], ids=["const-arrow", "const-with-its-return", "spacing", "async-arrow", "quoted-default", "fc",
+            "react-function-component", "fc-without-props"])
+    @pytest.mark.parametrize("swapped", [False, True], ids=["map-by-eye", "current-by-eye"])
+    def test_one_binding_is_one_kind(self, entry, export, swapped):
+        base, current = ([export], [entry]) if swapped else ([entry], [export])
+        r = diff_inventories(base, current)
+        assert [c for c in r["changed"] if c["field"] == "type"] == []
+        assert _transform_count(r, "export-type") == 1
+
+    @pytest.mark.parametrize("entry, export", [
+        (_bound(params=[]), _arrow(signature="export const getCellKey = () => 1;")),
+        (_bound(params=None), _arrow()),
+        (_bound(params=["row: number"]), _arrow()),
+        (_bound(params=["row: string", "col: number"]), _arrow()),
+        (_bound(params=["row: number", "column: number"]), _arrow()),
+        (_bound(params=["row: number", "col?: number"]), _arrow()),
+        (_bound(return_type="number"), _arrow()),
+        ({**_bound(), "params": "row: number, col: number"}, _arrow()),
+        (_bound(), _arrow(signature="export function getCellKey(row: number, col: number): string {")),
+        (_bound(), _arrow(signature="export const getCellKey = (row: number, col: number")),
+        (_bound(), _arrow(signature="export const getCellKey = function (row: number, col: number) {")),
+        (_bound(), _arrow(signature=None)),
+        (_bound(), _arrow(file="src/grid.unknown")),
+        (_bound("Docs", "component", ["{ context }: DocsProps"], "src/Docs.tsx"),
+         _arrow("Docs", "export function Docs({ context }: DocsProps) {", "src/Docs.tsx")),
+        (_bound("Docs", "component", ["{ context }"], "src/Docs.tsx"),
+         _arrow("Docs", "export const Docs = ({ context }) => {", "src/Docs.tsx")),
+        (_bound("Docs", "component", ["{ context }"], "src/Docs.tsx"),
+         _arrow("Docs", "export const Docs: FCD = ({ context }) => {", "src/Docs.tsx")),
+        (_bound("Docs", "component", ["{ context, children }"], "src/Docs.tsx"),
+         _arrow("Docs", "export const Docs: FC<DocsProps> = ({ context, theme, children }) => {", "src/Docs.tsx")),
+        (_bound("Docs", "component", ["props: Props"], "src/Docs.tsx"),
+         _arrow("Docs", "export const Docs = memo(DocsImpl);", "src/Docs.tsx", type="const")),
+        (_bound("Docs", "function", ["props: Props"], "src/Docs.tsx"),
+         _arrow("Docs", "export { Docs } from './Docs';", "src/Docs.tsx", type="re-export")),
+    ], ids=["a-value-may-have-become-a-function", "no-params-recorded", "a-parameter-added", "a-type-changed",
+            "a-parameter-renamed", "a-parameter-made-required", "a-return-type-changed", "params-not-a-list",
+            "a-declaration", "a-cut-signature", "an-expression-the-reader-does-not-parse", "no-signature", "no-language", "a-declared-component",
+            "no-annotation", "another-annotation", "a-prop-added", "component-vs-const", "function-vs-re-export"])
+    def test_a_real_change_keeps_its_row(self, entry, export):
+        if export["file"] == "src/grid.unknown":
+            entry = {**entry, "source_file": export["file"]}
+        r = diff_inventories([entry], [export])
+        assert [(c["field"], c["baseline_value"], c["current_value"]) for c in r["changed"] if c["field"] == "type"] \
+            == [("type", entry["export_type"], export["type"])]
+        assert _transform_count(r, "export-type") == 0
+
+    def test_a_removed_binding_is_still_removed(self):
+        r = diff_inventories([_bound(), _bound("gone")], [_arrow()])
+        assert ([e["name"] for e in r["removed"]], r["changed"]) == (["gone"], [])
+
+
 class TestPublicSurface:
     """skf-extraction-snapshot.py build --scope-type public-api marks each export `public`; after the pairing, an
     export marked false that pairs with no map entry goes to not_public[], never added[]. Fixtures hold no
