@@ -64,7 +64,7 @@
  *              removes is not named in backticks by a breaking fragment on
  *              the branch (a removal needs none, and the output lists it
  *              apart, when the last stable tag holds no covered item of the
- *              same kind and name anywhere: it was never released; a flag's
+ *              same kind and name anywhere; a flag's
  *              possible rename stays hard); a covered item it adds is not covered by an added
  *              or breaking fragment on the branch; a fragment it adds or
  *              edits fails the checks of `check`, or edits, renames or copies
@@ -82,8 +82,8 @@
  *              (GITHUB_HEAD_REF: the release commit of release.yaml) passes
  *              with a note only when PR_HEAD_REPO and GITHUB_REPOSITORY name
  *              the same repository; otherwise it is checked like any other
- *              branch. The released-fragment rule, and which removals were
- *              never released, take the last stable tag reachable from the
+ *              branch. The released-fragment rule, and which removals need no
+ *              breaking fragment, take the last stable tag reachable from the
  *              base (--tag <ref> replaces it for both). Exit 2 when
  *              the base or, in CI, the stable tag is missing, or when a
  *              shallow clone hides the merge base.
@@ -1722,7 +1722,8 @@ function surfaceMark(group, finding, typed) {
 
 /**
  * Split the branch's covered-surface findings (merge base to HEAD) into the
- * ones it must answer for and the removals no stable release ever shipped.
+ * ones it must answer for and the removals of items the last stable release
+ * does not hold.
  * A removed item counts as released when `tag`, the last stable tag, holds
  * an item of the same kind with the same name anywhere: the workflow and the
  * path are left out of that key on purpose, so an item that moved to another
@@ -1730,7 +1731,7 @@ function surfaceMark(group, finding, typed) {
  * does a never-released item that shares its kind and name with a released
  * one. Only a removal of an item whose kind and name the tag holds nowhere
  * (one added since, even in a prerelease) is set aside: it breaks no
- * release's users, so it needs no breaking fragment. Only removals are set
+ * user of that release, so it needs no breaking fragment. Only removals are set
  * aside: a raised tool minimum, a flag's possible rename and a workflow
  * rename stay hard. The tag's own extraction decides, not a diff from the
  * tag: a diff pairs a released item removed at one pointer with a
