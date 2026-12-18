@@ -4211,6 +4211,7 @@ CARVED_TO_BRANCHES = {
     )],
     # N07: new text written in the branch file, so no block of the step's moved with it
     "Command Surface": [],
+    "CommonJS Names": [],
     "Command Branch": [],
     "Scalar and Stack Branches": [(
         "Run the command of the branch §2b picked; §2c's exits apply to it:\n"
@@ -4383,6 +4384,7 @@ def test_coverage_check_stays_under_its_budget_and_loads_each_carved_branch():
         "Inventory Failures": ["#### 1a. Parent-Side Schema Validation"],
         "States 2 to 4": ["### 2. Analyze Source Code", "### 2b."],
         "Command Surface": ["### 2b."],
+        "CommonJS Names": ["### 2b."],
         "Command Branch": ["### 2c."],
         "Scalar and Stack Branches": ["### 2c."],
         "Metadata Count Cross-Check": ["### 4b. Metadata Export-Count Coherence Cross-Check"],

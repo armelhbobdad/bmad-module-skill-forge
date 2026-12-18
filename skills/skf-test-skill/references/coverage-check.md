@@ -112,7 +112,7 @@ Identify the public API surface from the package entry points (0b), as deep as t
 
 **Forge Tier (ast-grep available):**
 
-At State 1, run the recipe runner once over the source. Use `{extractPublicApiHelper}` (SKF's `skf-extract-public-api.py` helper under the module root) and run it (leave `--brief` out when the skill has no brief; `--head-cap 0` keeps every match, so no export is cut and read as missing):
+At State 1, run the recipe runner, `{extractPublicApiHelper}` (SKF's `skf-extract-public-api.py` helper under the module root), over the source (leave `--brief` out when the skill has no brief; `--head-cap 0` keeps every match, so no export is cut and read as missing):
 
 ```bash
 uv run {extractPublicApiHelper} --mode full --source-root "{source_path}" --brief "{forge_data_folder}/{skill_name}/skill-brief.yaml" --tier {detected_tier} --head-cap 0 --output "{run_dir}/extract-full.json"
@@ -159,13 +159,13 @@ A check with `member` is a `method`'s, named `{owner}.{member}`: its `file`, `li
 
 Save each batch's response to `{run_dir}/signatures-<n>.txt` with the Write tool, `<n>` counting the batches from 1, once its judge's completion result or notification arrives, never a launch acknowledgement; none within an hour HALTs (`halt_reason: "helper-failed"`, phase `coverage-check:surface`): "coverage-check: the signature judge of batch <n> did not finish." Without subagents, load `{signatureRulesFile}`, compare in the main thread by its rules and save the same JSON, one array per batch in its own `signatures-<n>.txt`.
 
-**Deep Tier (ast-grep + gh + QMD):** the Forge tier checks: init.md §5b's drift guard checks the local tree against the pinned commit, at any tier, when both exist; the recipe runner traces each re-export to the file that defines it when it runs (the fallback per-file scan does not); and the Forge tier's signature check compares each documented signature with its declaration. Run its plan with `--doc-errors`: each check also carries the skill's import lines of its name (`imports`) and its documented members (`members`), and a located documented name with no form but with either gets a check with no `documented`. Its judge compares them with the source by `{signatureRulesFile}` and adds each that differs to the JSON above as `doc_errors`, which `score` records as an Info `Not checked by script: {name}` observation at the documenting line.
+**Deep Tier (ast-grep + gh + QMD):** the Forge tier checks: init.md §5b's drift guard checks the local tree against the pinned commit, at any tier, when both exist; the recipe runner traces each re-export to the file that defines it when it runs (the fallback per-file scan does not); and the signature check compares each documented signature with its declaration. Run its plan with `--doc-errors`: each check also carries the skill's import lines of its name (`imports`) and its documented members (`members`), and a located documented name with no form but with either gets a check with no `documented`. Its judge compares them with the source by `{signatureRulesFile}` and adds each that differs to the JSON above as `doc_errors`, which `score` records as an Info `Not checked by script: {name}` observation at the documenting line.
 
 **States 2 to 4 (no local source):** the surface is what the skill recorded, so there is no signature to score: load `{coverageBranchesFile}` and follow its **States 2 to 4** section.
 
 ### 2b. Resolve the Denominator and Guard Zero Exports
 
-Load the metadata and provenance-map counts once (pass `--provenance` when init.md §2 bound `{forge_provenance_map}`):
+Load the metadata and provenance-map counts (pass `--provenance` when init.md §2 bound `{forge_provenance_map}`):
 
 ```bash
 uv run {coverageInputsScript} metadata --metadata "{resolved_skill_package}/metadata.json" [--provenance "{forge_provenance_map}"] --output "{run_dir}/coverage-inputs.json"
@@ -173,7 +173,7 @@ uv run {coverageInputsScript} metadata --metadata "{resolved_skill_package}/meta
 
 **Pick the denominator.** `surface.json` `denominator` holds the Source API Surface Definition clause (§0b) `surface` picked: its §2c `branch` (`barrel`, `scalar` or `stack`), `surfaceSet` (the set the barrel branch counts, as the scalar one does when `setCounted` is true, and the signature score reads) and `ladderStep`. When `absentSet` names a set the surface lacks, `surfaceSet` is `all`, and §5's render says so on the `Denominator:` line. When `rebuild` is `provenance-fold`, load `{coverageBranchesFile}` and rerun State 2's command from its **States 2 to 4** section without `--metadata` and with `--fold` and `--pattern-reference-intent`, running nothing else from that section, and read the `denominator` it writes.
 
-- **A stack skill** (`branch` `stack`): `coverage-inputs.json` `stack.denominator`. Its own barrel is empty by design, and its `[from skill: …]` citations never make it docs-only. **If `stack.denominator` is 0**: HALT (`halt_reason: "indeterminate-surface"`, phase `coverage-check:denominator`) with `Error: stack composition surface empty: {skill_name} cites no contracts, libraries, or integration pairs, so Export Coverage is undefined. Verify the stack was compiled from at least one constituent skill.` Do not write the Coverage Analysis section; this is an indeterminate state, not a FAIL.
+- **A stack skill** (`branch` `stack`): `coverage-inputs.json` `stack.denominator`. Its own barrel is empty by design, and its `[from skill: …]` citations never make it docs-only. **If `stack.denominator` is 0**: HALT (`halt_reason: "indeterminate-surface"`, phase `coverage-check:denominator`) with `Error: stack composition surface empty: {skill_name} cites no contracts, libraries, or integration pairs, so Export Coverage is undefined. Verify the stack was compiled from at least one constituent skill.` Write no Coverage Analysis section: this is an indeterminate state, not a FAIL.
 - **A docs-only skill**: the `docsOnly` branch, over the inventory.
 
 **Numerator ground truth.** A declared count equal to the denominator (`stats.exports_documented == stats.effective_denominator`, the inflation signature) may be padded to a tautological 100%. A declared name is `verified` only when the validated inventory gives it an entry and the skill's text writes it: one the skill writes only where the inventory contract gives it none (such as a mention in running text, a bullet list or a description cell, a type position in another name's signature, a sentence saying the skill does not cover it, a local import alias, a name it says the source does not export, a form marked removed or from an earlier version) is `absent`. A name a module path qualifies has the entry of its last segment (`cognee.add` that of `add`), and one the provenance map types `module` or `package`, which the inventory has no kind for, is `verified` when the text writes it. Run it on every source-based skill (without the signature it reports `skipped`):
@@ -185,6 +185,8 @@ uv run {numeratorVerifyScript} --inputs "{run_dir}/coverage-inputs.json" --skill
 Unless §2c's scalar branch counts its set, it takes the `verified` count as the numerator when `inflated` is true; §4b records the gap. Exit 1 or 2: HALT with its message (`halt_reason: "helper-failed"`, phase `coverage-check:numerator`).
 
 **At State 1**, unless the skill is docs-only or a stack, load `{coverageBranchesFile}` and follow its **Command Surface** section.
+
+**If `surface-choice.json` `readCommonjs` is true:** load `{coverageBranchesFile}` and follow its **CommonJS Names** section.
 
 **If the chosen denominator is 0 AND `docs_only_mode == false` AND `metadata.json.skill_type != "stack"` AND the surface choice is not `command`:** HALT (`halt_reason: "indeterminate-surface"`, phase `coverage-check:denominator`) with:
 

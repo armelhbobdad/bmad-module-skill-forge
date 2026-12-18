@@ -3999,45 +3999,6 @@ def test_a_real_extraction_feeds_the_surface(tmp_path):
 
 
 @pytest.mark.skipif(AST_GREP_PIN.binary() is None, reason=AST_GREP_PIN.skip_reason())
-@pytest.mark.parametrize("source, names, warned, choice", [
-    ("function eq(a, b) {}\nmodule.exports = { eq, MAX: 3 };\n", ["MAX", "eq"], None, ("export", "default", None)),
-    ("function leven(a) {}\nmodule.exports = leven;\nmodule.exports.default = leven;\n", ["leven"], None,
-     ("export", "default", None)),
-    ("module.exports = (a) => a;\n", [], "has no name", ("export", "default", None)),
-    ("const { program } = require('commander');\nprogram.command('build').action(() => {});\nexports.run = 1;\n",
-     ["run"], None, ("command", "commonjs-exports", "export")),
-    ("export const a = 1;\nimport { program } from 'commander';\nprogram.command('build').action(() => {});\n",
-     ["a"], None, ("export", "default", "command")),
-], ids=["named", "one-value-two-names", "anonymous", "program", "es-program"])
-def test_a_commonjs_package_has_a_surface(tmp_path, source, names, warned, choice):
-    """14.1.0's extraction of a CommonJS package held no export and no warning, so coverage-check.md's denominator
-    was 0 and the run halted on an indeterminate surface with nothing to say why; one that declares commands was
-    scored on them, and still is."""
-    root = tmp_path / "src"
-    _write(root / "package.json", '{"name": "demo", "version": "1.0.0", "main": "index.js"}\n')
-    _write(root / "index.js", source)
-    extraction, surface = tmp_path / "run" / "extract-full.json", tmp_path / "run" / "surface.json"
-    extraction.parent.mkdir()
-    commands, chosen = tmp_path / "run" / "commands.json", tmp_path / "run" / "surface-choice.json"
-
-    def run(script: Path, *args: object) -> None:
-        proc = subprocess.run([sys.executable, str(script), *map(str, args)], capture_output=True, text=True)
-        assert proc.returncode == 0, proc.stderr
-    run(EXTRACTOR, "--mode", "full", "--source-root", root, "--tier", "Forge", "--head-cap", "0", "--output", extraction)
-    out = _surface(tmp_path, "--extraction", str(extraction))
-    assert (out["sets"]["all"], out["candidates"]["rootBarrel"]) == (names, len(names))
-    assert out["extraction"]["fallback"]["needed"] is False
-    assert out["denominator"].get("commonjs") is (True if names and not source.startswith("export") else None)
-    assert [w for w in out["warnings"] if "index.js line 1: `module.exports" in w and (warned or "-") in w] or not warned
-    surface.write_text(json.dumps(out), encoding="utf-8")
-    reader = REPO_ROOT / "skills" / "skf-test-skill" / "scripts" / "read-command-surface.py"
-    run(reader, "read", "--source-root", root, "--output", commands)
-    run(reader, "select", "--commands", commands, "--surface", surface, "--output", chosen)
-    got = json.loads(chosen.read_text(encoding="utf-8"))
-    assert (got["verdict"], got["why"], got["shadow"]) == choice
-
-
-@pytest.mark.skipif(AST_GREP_PIN.binary() is None, reason=AST_GREP_PIN.skip_reason())
 def test_a_real_local_list_item_feeds_its_declaration_line(tmp_path):
     """#836 end to end: the barrel re-exports NativeButton from a file that declares it at line 1 and lists it in
     `export { ... }` at line 4. The runner keeps the item at the list and records the declaration, and

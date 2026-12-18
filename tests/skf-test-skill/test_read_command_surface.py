@@ -778,7 +778,6 @@ SWITCH_ONLY = {"commands": [{"name": "editor.format", "file": "src/server.ts", "
                              "framework": "dispatch-switch"}]}
 BARREL = {"denominator": {"branch": "barrel", "surfaceSet": "all"}, "sets": {"all": ["a", "b"]}}
 EMPTY_BARREL = {"denominator": {"branch": "barrel", "surfaceSet": "all"}, "sets": {"all": []}}
-COMMONJS = {"denominator": {"branch": "barrel", "surfaceSet": "all", "commonjs": True}, "sets": {"all": ["a", "b"]}}
 
 
 @pytest.mark.parametrize("case, kwargs, verdict, why, shadow", [
@@ -793,10 +792,6 @@ COMMONJS = {"denominator": {"branch": "barrel", "surfaceSet": "all", "commonjs":
     ("brief", {"surface": BARREL, "brief_value": "command"}, "command", "requested", "export"),
     ("flag-over-brief", {"surface": BARREL, "requested": "export", "brief_value": "command"},
      "export", "default", "command"),
-    # the only names come from CommonJS, which counted none up to 14.1.0: the commands still decide
-    ("commonjs", {"surface": COMMONJS}, "command", "commonjs-exports", "export"),
-    ("commonjs-asked", {"surface": COMMONJS, "requested": "command"}, "command", "commonjs-exports", "export"),
-    ("commonjs-export-asked", {"surface": COMMONJS, "brief_value": "export"}, "export", "default", "command"),
     # an export surface asked for keeps the halt it had
     ("export-keeps-halt", {"surface": EMPTY_BARREL, "requested": "export"}, "export", "default", None),
     # rules 1 and 2: no command surface to show
@@ -824,19 +819,56 @@ def test_a_dispatch_switch_alone_keeps_the_halt_unless_the_command_surface_is_as
     assert "Signature Accuracy and Type Coverage are skipped" in framework["notes"][0]
 
 
-def test_commonjs_names_beside_a_dispatch_switch_score_on_the_export_surface():
-    """A run that halted: no framework declares a command, so the names it now has decide, the switch their shadow."""
-    out = mod.select(SWITCH_ONLY, COMMONJS)
-    assert (out["verdict"], out["why"], out["shadow"], out["notes"]) == ("export", "default", "command", [])
-    asked = mod.select(SWITCH_ONLY, COMMONJS, requested="command")
-    assert (asked["verdict"], asked["why"], asked["shadow"]) == ("command", "commonjs-exports", "export")
-    assert "`scope.coverage_surface: export`" in asked["notes"][0]
-
-
 def test_select_without_commands_keeps_the_export_surface_and_says_why():
     out = mod.select({"commands": []}, EMPTY_BARREL, requested="command")
     assert (out["verdict"], out["shadow"], out["commandCount"]) == ("export", None, 0)
     assert "found no command declaration" in out["notes"][0]
+
+
+def _extraction(**keys) -> dict:
+    return {"status": "ok", "exports": [], "files_by_language": {"javascript": 2}, "warnings": [],
+            "entry_points": {"status": "empty-barrel"}, **keys}
+
+
+HALTS = {"verdict": "export", "exportDenominator": 0}
+
+
+@pytest.mark.parametrize("choice, extraction, keys", [
+    # the run would halt, and its JavaScript was read for ES module exports alone
+    (HALTS, _extraction(), {"readCommonjs": True}),
+    (HALTS, _extraction(files_by_language={"c": 3, "typescript": 1}), {"readCommonjs": True}),
+    # a run that gets a verdict keeps it
+    ({"verdict": "command", "exportDenominator": 0}, _extraction(), {}),
+    ({"verdict": "export", "exportDenominator": 3}, _extraction(), {}),
+    ({"verdict": "export", "exportDenominator": None}, _extraction(), {}),
+    # reading CommonJS could add nothing
+    (HALTS, _extraction(files_by_language={"python": 3}), {}),
+    (HALTS, _extraction(exports=[{"export_name": "a"}]), {}),
+    (HALTS, _extraction(status="no-ast-grep"), {}),
+    (HALTS, _extraction(status="incomplete"), {}),
+    # read once: what the second pass could not read is for the report, or the halt's message
+    (HALTS, _extraction(entry_points={"commonjs": True}, warnings=["left"]), {"commonjsWarnings": ["left"]}),
+    ({"verdict": "export", "exportDenominator": 3}, _extraction(entry_points={"commonjs": True}, warnings=["left"]),
+     {"commonjsWarnings": ["left"]}),
+    (HALTS, _extraction(entry_points={"commonjs": False}, warnings=["a star"]), {}),
+], ids=["halts", "a-second-language", "command", "names", "no-denominator", "no-javascript", "exports", "no-ast-grep",
+        "incomplete", "still-halts", "scores", "not-read"])
+def test_an_extraction_says_whether_commonjs_is_read_before_the_halt(choice, extraction, keys):
+    assert mod.commonjs_keys(choice, extraction) == keys
+
+
+def test_select_reads_the_extraction_of_a_run_that_is_no_stack(tmp_path):
+    paths = {name: tmp_path / f"{name}.json" for name in ("commands", "surface", "extraction", "output")}
+    for name, data in (("commands", {"commands": []}), ("surface", EMPTY_BARREL), ("extraction", _extraction())):
+        paths[name].write_text(json.dumps(data), encoding="utf-8")
+    flags = [word for name, path in paths.items() for word in (f"--{name}", str(path))]
+
+    def choice(*more: str) -> dict:
+        proc = _run("select", *flags, *more)
+        assert proc.returncode == 0, proc.stderr
+        return json.loads(paths["output"].read_text(encoding="utf-8"))
+    assert choice()["readCommonjs"] is True
+    assert "readCommonjs" not in choice("--stack") and "readCommonjs" not in choice("--docs-only")
 
 
 def _run(*args: str) -> subprocess.CompletedProcess:

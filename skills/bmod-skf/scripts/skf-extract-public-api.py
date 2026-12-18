@@ -417,7 +417,7 @@ Full mode
       [--tier-a-include GLOB]... [--scope-type TYPE] [--language LANG]...
       [--files-from <file>] [--recipe-set standard|component-library]
       [--tier Quick|Forge|Forge+|Deep] [--head-cap N] [--recipes <file>]
-      [--timeout <seconds>] [-o <out.json>
+      [--commonjs] [--timeout <seconds>] [-o <out.json>
       [--print tier-a-candidates|public-files]]
 
 --print, with -o, prints one file set on stdout once the JSON is written,
@@ -597,47 +597,51 @@ one the reader cannot read (one that does not close, or a default
 holding a template literal over several lines), binds nothing here and
 no warning names it: read it by eye.
 
-CommonJS. Only a run that found no export at all (no entry point's name
-and no record, in any language, and no `errors` item) reads the CommonJS
-modules of its JS/TS entry points; every other run is the same with or
-without them, and nothing in it lists a name only a CommonJS entry point
-exports. `entry_points.commonjs` is true when that gave a name. In a
-package with no `exports` map the .js entry point is then the file Node
-loads: `main`, with no extension or as a folder too, else index.js, before
-a conventional index file and `browser`. The reader runs the module's
-top-level statements in order, without running the code: `exports.<name>
-=`, `module.exports.<name> =`, `module.exports = <value>`, `delete`, an
-`Object.defineProperty(exports, '<name>', ...)` with a value or a getter
-that returns a name, and the same on any name of the exported value
-(`const api = module.exports = {}`, then `api.<name> =`), so a later
-statement takes away what an earlier one gave. The value of
-`module.exports` gives the keys of an object literal, or of a variable that
-holds one; the name of a function or a class, and the members set on it;
-and, for a top-level `require('./x')`, x's names (`via` `star`). A name
-whose value a `require` gives is traced to the declaration x gives it
-(`re-export`). `export = <name>` in a `.d.ts` (or in the `declare module`
-block that names the package) gives a function or a class, the value
-members of a namespace and those of an object type, never a variable's own
-name, nor the `_exports` tsc writes. A `.d.ts` entry point's names come
-before its .js file's. The one function or class a module exports is one
-public name: its second name (`module.exports.default = f`, or its name in
-the .js file beside a `.d.ts`) is an `other_definitions` row. A name a
+CommonJS. The runner reads ES module exports. With --commonjs, a run
+that found no export at all (no entry point's name and no record, in any
+language, and no `errors` item) also reads the CommonJS modules of its
+JS/TS entry points, and `entry_points.commonjs` says whether it did; any
+other run with the flag, and every run without it, is the one the
+recipes and the entry points give, and nothing in it lists a name only a
+CommonJS module exports. Only Test Skill passes the flag, for a run it
+would stop with no export. In a package with no `exports` map the .js
+entry point is then the file Node loads: `main`, with no extension or as
+a folder too, else index.js, before a conventional index file and
+`browser`. The reader runs the module's top-level statements in order,
+without running the code: `exports.<name> =`, `module.exports.<name> =`,
+`module.exports = <value>`, `delete`, an `Object.defineProperty(exports,
+'<name>', ...)` with a value or a getter that returns a name, and the
+same on any name of the exported value (`const api = module.exports =
+{}`, then `api.<name> =`), so a later statement takes away what an
+earlier one gave. The value of `module.exports` gives the keys of an
+object literal, or of a variable that holds one; the name of a function
+or a class, and the members set on it; and, for a top-level
+`require('./x')`, x's names (`via` `star`). A name whose value a
+`require` gives is traced to the declaration x gives it (`re-export`).
+`export = <name>` in a `.d.ts` (or in the `declare module` block that
+names the package) gives a function or a class, the value members of a
+namespace and those of an object type, never a variable's own name, nor
+the `_exports` tsc writes. A `.d.ts` entry point's names come before its
+.js file's. The one function or class a module exports is one public
+name: its second name (`module.exports.default = f`, or its name in the
+.js file beside a `.d.ts`) is an `other_definitions` row. A name a
 `require` passes on has one record, at its declaration; the module that
-renames it (`exports.loose = require('./eq').eq`), or passes on a name with
-no declaration to record, has the `re-export` record of it. A record's
-`ast_recipe` is `skf-commonjs`, which is no recipe of `recipes[]`. It is T1
-when ast-grep found the function, class or variable of that name at its
-line; a key, a member or a name given another declaration is read from the
-text, so it is T1-low, cited `[SRC:]`, with a null `ast_node_type` (the
-last has that declaration's kind, signature, `declaration_line` and
-`declaration_signature_line`), as is every record of a file with a line
-over 5,000 characters. `warnings` names, for each file, the first use of
-`exports`, `module.exports` or the exported value the reader did not read
-and how many there are (an assignment in a block, a function or a
-condition, `exports[...] =`, `Object.assign(exports, ...)`,
-`__exportStar(...)`, a spread, a computed key), a function or class with no
-name, a value it cannot read, a module it cannot follow (in `unresolved`
-too, named `*`), and an entry point that gives no name at all.
+renames it (`exports.loose = require('./eq').eq`), or passes on a name
+with no declaration to record, has the `re-export` record of it. A
+record's `ast_recipe` is `skf-commonjs`, which is no recipe of
+`recipes[]`. It is T1 when ast-grep found the function, class or
+variable of that name at its line; a key, a member or a name given
+another declaration is read from the text, so it is T1-low, cited
+`[SRC:]`, with a null `ast_node_type` (the last has that declaration's
+kind, signature, `declaration_line` and `declaration_signature_line`),
+as is every record of a file with a line over 5,000 characters.
+`warnings` names, for each file, the first use of `exports`,
+`module.exports` or the exported value the reader did not read and how
+many there are (an assignment in a block, a function or a condition,
+`exports[...] =`, `Object.assign(exports, ...)`, `__exportStar(...)`, a
+spread, a computed key), a function or class with no name, a value it
+cannot read, a module it cannot follow (in `unresolved` too, named `*`),
+and an entry point that gives no name at all.
 
 Counts. `exports_public_api` counts the public names (the package's whole
 public API, `outside_scope` names included), each distinct name and file
@@ -742,7 +746,7 @@ Output JSON (stdout, or -o):
                      "unresolved": [{"package", "subpath", "targets"}
                                     | {"entry", "name", "from", "file",
                                        "via"}, ...],  # via: namespace or commonjs only
-                     "commonjs": true},             # only when the names come from CommonJS modules
+                     "commonjs": true | false},     # only with --commonjs: whether it read CommonJS modules
     "entry_point_diff": {
         "public": [{"name", "language", "entry", "via", "from", "local",
                     "file", "line",
@@ -6144,7 +6148,7 @@ def run_full(args: argparse.Namespace) -> tuple[dict, int]:
 
         # CommonJS fills a gap, it never changes a surface: it is read only when nothing else gave an export.
         commonjs: list[dict] = []
-        if not (exports or errors or any(s.names for s in surfaces.values())):
+        if args.commonjs and not (exports or errors or any(s.names for s in surfaces.values())):
             commonjs = _cjs_entries(root, facts)
 
             def scan_commonjs(files: list[str], names: list[str]) -> list[dict]:
@@ -6185,7 +6189,7 @@ def run_full(args: argparse.Namespace) -> tuple[dict, int]:
                        "t1_low": sum(e["confidence"] == "T1-low" for e in exports)},
         "entry_points": {"status": status, "by_language": statuses, "files": entries, "exports_maps": maps,
                          "unresolved": unresolved_subpaths + [u for s in surfaces.values() for u in s.unresolved],
-                         **({"commonjs": True} if commonjs and surfaces["javascript"].names else {})},
+                         **({"commonjs": bool(commonjs)} if args.commonjs else {})},
         "entry_point_diff": {
             "public": [dict(info, language=family) for (family, _), info in ordered],
             "other_definitions": [dict(info, language=family) for family, info in
@@ -6797,6 +6801,8 @@ def _build_parser() -> argparse.ArgumentParser:
     full.add_argument("--tier", choices=TIERS, help="the forge tier, for the default head cap")
     full.add_argument("--head-cap", type=int, metavar="N",
                       help="the most matches kept per recipe (0: no cap; default: by tier and scope type)")
+    full.add_argument("--commonjs", action="store_true", default=None,
+                      help="when nothing else gives an export, read the CommonJS modules of the JS/TS entry points")
     full.add_argument("--timeout", type=float, metavar="SECONDS",
                       help=f"stop the ast-grep runs after this many seconds and still write the JSON, "
                            f"status incomplete (default {DEFAULT_TIMEOUT_SEC})")
@@ -6821,7 +6827,8 @@ def _build_parser() -> argparse.ArgumentParser:
 
 
 FULL_MODE_FLAGS = ("source_root", "brief", "include", "exclude", "tier_a_include", "scope_type", "language",
-                   "files_from", "recipe_set", "recipes", "tier", "head_cap", "timeout", "output", "print")
+                   "files_from", "recipe_set", "recipes", "tier", "head_cap", "commonjs", "timeout", "output",
+                   "print")
 # The full mode flags quick mode takes with its file inputs, and entries mode always.
 QUICK_FILE_FLAGS = ("source_root", "language")
 # The full mode flags denominator mode takes, and its own.

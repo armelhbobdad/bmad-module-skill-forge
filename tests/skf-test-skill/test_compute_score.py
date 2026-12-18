@@ -726,10 +726,8 @@ def _command_run(tmp_path, choice, signatures=None, coverage_source="command"):
     return _run_files(tmp_path, flags, {"mode": "naive", "tier": "Deep", "toolingStatus": "ok", "threshold": 80})
 
 
-@pytest.mark.parametrize("why, shadow", [("no-export-surface", None), ("commonjs-exports", "export")])
-def test_a_command_verdict_for_want_of_exports_skips_signatures_and_types(tmp_path, why, shadow):
-    """CommonJS names, which counted none up to 14.1.0, leave such a run the score it had."""
-    proc = _command_run(tmp_path, {"verdict": "command", "why": why, "shadow": shadow}, signatures=100.0)
+def test_a_command_verdict_for_want_of_exports_skips_signatures_and_types(tmp_path):
+    proc = _command_run(tmp_path, {"verdict": "command", "why": "no-export-surface", "shadow": None}, signatures=100.0)
     assert proc.returncode == 0, proc.stdout + proc.stderr
     out = json.loads(proc.stdout)
     assert set(out["skippedCategories"]) == {"signatureAccuracy", "typeCoverage", "coherence"}  # naive: no coherence

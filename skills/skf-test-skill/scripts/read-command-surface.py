@@ -125,20 +125,24 @@ writing one JSON object.
                was asked for, or the only commands sit in a dispatch
                switch, which a program that is no CLI may hold too, and
                the command surface was not asked for: the run then halts
-               as it did. With `denominator.commonjs` (the only export
-               names come from CommonJS modules, which counted none up to
-               14.1.0) the command surface decides in the same cases
-               (`why` `commonjs-exports`, the same two categories
-               skipped), the export surface its shadow;
+               as it did;
             4. the command surface asked for: it decides (`why`
                `requested`), the export surface its shadow;
             5. else the export surface decides, and the command surface is
                its shadow.
           {"verdict": "export" | "command", "why": "default" |
-          "no-export-surface" | "commonjs-exports" | "requested",
-          "shadow": "command" | "export" | null, "requested": "command" | "export" | null, "requestedBy":
+          "no-export-surface" | "requested", "shadow": "command" | "export"
+          | null, "requested": "command" | "export" | null, "requestedBy":
           "flag" | "brief" | null, "exportDenominator": <int | null>,
           "commandCount": <int>, "notes": [str]}
+          With --extraction (the recipe runner's full mode JSON), two more
+          keys, each only when it applies: `readCommonjs` true when the run
+          would halt on an export denominator of 0 and a complete
+          extraction that read JavaScript or TypeScript gave no export and
+          was not asked for CommonJS, so the runner is run once more with
+          --commonjs before the halt; and `commonjsWarnings`, the
+          warnings of an extraction that read CommonJS, which name what it
+          could not read.
 
 CLI usage:
   uv run read-command-surface.py read --source-root <dir> [--brief <skill-brief.yaml>] --output <file>
@@ -185,6 +189,8 @@ SUBCOMMAND_SWITCH_NAMES = frozenset({"subcommand", "subCommand", "sub", "action"
 POSITIONAL_RE = re.compile(r"(?:\w+\.)*(?:argv|args)(?:\._)?\[\s*\d+\s*\]|(?:\w+\.)*argv\._\[\s*\d+\s*\]")
 LAST_NAME_RE = re.compile(r"([A-Za-z_$][\w$]*)\s*!?\s*$")
 VERDICTS = ("export", "command")
+# The runner's `files_by_language` keys whose files can hold a CommonJS module.
+COMMONJS_LANGUAGES = frozenset({"javascript", "typescript", "tsx"})
 
 
 class InputError(Exception):
@@ -1586,6 +1592,20 @@ def export_denominator(surface: dict | None, coverage_inputs: dict | None) -> in
     return None
 
 
+def commonjs_keys(choice: dict, extraction: dict) -> dict:
+    """What --extraction adds to a run's choice: whether the runner is to read CommonJS before the run halts, or, once
+    it did, its warnings. A run reads it once: the runner marks each extraction it was asked to read CommonJS in."""
+    points = extraction.get("entry_points") if isinstance(extraction.get("entry_points"), dict) else {}
+    if "commonjs" in points:
+        warnings = extraction.get("warnings") if points["commonjs"] else None
+        return {"commonjsWarnings": warnings} if isinstance(warnings, list) else {}
+    languages = extraction.get("files_by_language")
+    halts = choice["verdict"] == "export" and choice["exportDenominator"] == 0
+    javascript = isinstance(languages, dict) and not COMMONJS_LANGUAGES.isdisjoint(languages)
+    reads = halts and javascript and extraction.get("status") == "ok" and not extraction.get("exports")
+    return {"readCommonjs": True} if reads else {}
+
+
 def select(commands: dict, surface: dict | None = None, coverage_inputs: dict | None = None,
            requested: str | None = None, brief_value: str | None = None, docs_only: bool = False,
            stack: bool = False) -> dict:
@@ -1605,20 +1625,13 @@ def select(commands: dict, surface: dict | None = None, coverage_inputs: dict | 
             out["notes"].append(f"the command surface was asked for ({asked_by}), but the static reader found no "
                                 "command declaration in the scoped source files: the export surface decides")
         return out
-    frameworks = {c.get("framework") for c in commands.get("commands") or [] if isinstance(c, dict)}
-    switch_only = asked != "command" and not frameworks - {"dispatch-switch"}
-    if exported and surface["denominator"].get("commonjs") is True and asked != "export" and not switch_only:
-        out.update({"verdict": "command", "why": "commonjs-exports", "shadow": "export"})
-        out["notes"].append(f"the only export names come from CommonJS modules, so the {count} commands the source "
-                            "declares still decide the verdict. If the skill documents a library, pass "
-                            "`--surface=export` or set `scope.coverage_surface: export` in the brief")
-        return out
     if exported == 0:
         if asked == "export":
             out["notes"].append(f"the export surface was asked for ({asked_by}) and counts no name: the run halts "
                                 "`indeterminate-surface` as it did before the command surface")
             return out
-        if switch_only:
+        frameworks = {c.get("framework") for c in commands.get("commands") or [] if isinstance(c, dict)}
+        if asked != "command" and not frameworks - {"dispatch-switch"}:
             # A `switch` on a command name is no sign of a CLI by itself (a webview's `switch (message.command)`):
             # without a framework's declaration or a request, the run halts as it did, its scope advice intact.
             out["notes"].append(f"the export surface counts no name, and the {count} commands the static reader "
@@ -1656,6 +1669,7 @@ def _build_parser() -> argparse.ArgumentParser:
     s.add_argument("--commands", required=True)
     s.add_argument("--surface")
     s.add_argument("--coverage-inputs")
+    s.add_argument("--extraction", help="the recipe runner's full mode JSON")
     s.add_argument("--requested", choices=VERDICTS)
     s.add_argument("--brief")
     s.add_argument("--docs-only", action="store_true")
@@ -1685,6 +1699,8 @@ def main(argv: list[str] | None = None) -> int:
                             _read_json(args.coverage_inputs, "--coverage-inputs") if args.coverage_inputs else None,
                             args.requested, brief_surface(args.brief) if args.brief else None,
                             args.docs_only, args.stack)
+            if args.extraction and not (args.docs_only or args.stack):
+                result.update(commonjs_keys(result, _read_json(args.extraction, "--extraction")))
             summary = {k: result[k] for k in ("verdict", "why", "shadow", "commandCount", "exportDenominator")}
         _write(args.output, result)
     except InputError as exc:

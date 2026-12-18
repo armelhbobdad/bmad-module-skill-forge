@@ -3834,6 +3834,10 @@ def _recorded(out: dict) -> list[tuple[str, int, str, str, str]]:
             for e in out["exports"] if e["ast_recipe"] == "skf-commonjs"]
 
 
+def _cjs_full(capsys, root: Path, *flags: str) -> tuple[int, dict | None]:
+    return _full(capsys, root, "--commonjs", *flags)
+
+
 def _cjs_package(tmp_path: Path, files: dict[str, str] | str, **manifest: object) -> Path:
     """The package `files` make, or the one whose index.js holds that text."""
     files = {"index.js": files} if isinstance(files, str) else files
@@ -4108,7 +4112,7 @@ class TestCommonJs:
     @pytest.mark.parametrize("form", CJS_FORMS)
     def test_a_form_gives_its_names(self, tmp_path, capsys, form):
         source, expected = CJS_FORMS[form]
-        code, out = _full(capsys, _cjs_package(tmp_path, source))
+        code, out = _cjs_full(capsys, _cjs_package(tmp_path, source))
         assert (code, out["status"], out["entry_points"]["status"]) == (0, "ok", "barrel")
         assert sorted(_recorded(out)) == expected
         assert _public(out) == {name: ("index.js", line, "declaration") for name, line, *_ in expected}
@@ -4123,7 +4127,7 @@ class TestCommonJs:
     def test_a_use_of_exports_no_rule_reads_is_warned(self, tmp_path, capsys, form):
         """Beside the names read or alone: the first place and how many there are."""
         source, names, line, count = CJS_UNREAD[form]
-        _, out = _full(capsys, _cjs_package(tmp_path, {"index.js": source, "lib.js": "exports.hidden = 1;\n"}))
+        _, out = _cjs_full(capsys, _cjs_package(tmp_path, {"index.js": source, "lib.js": "exports.hidden = 1;\n"}))
         assert sorted(_public(out)) == names
         quoted = " ".join(source.split("\n")[line - 1].split())[:60]
         more = f" (the first of {count} such places in the file)" if count > 1 else ""
@@ -4152,12 +4156,12 @@ class TestCommonJs:
     def test_a_value_with_no_name_to_give_is_warned(self, tmp_path, capsys, source, names, warning):
         """truth-1: `module.exports = store` never gives `store`, a variable's name, as an export."""
         files = {"index.js": source, "data.json": "{}", "lib.js": "module.exports = () => ({});\n", "es.js": "export {};\n"}
-        _, out = _full(capsys, _cjs_package(tmp_path, files))
+        _, out = _cjs_full(capsys, _cjs_package(tmp_path, files))
         assert sorted(_public(out)) == names
         assert len(out["warnings"]) == 1 and warning in out["warnings"][0], out["warnings"]
 
     def test_a_record_holds_the_declarations_parameters(self, tmp_path, capsys):
-        _, out = _full(capsys, _cjs_package(
+        _, out = _cjs_full(capsys, _cjs_package(
             tmp_path, "async function load(path, opts = {}) {}\nmodule.exports = {\n  load,\n  pull: load,\n"
                       "  save: async function (path, ...rest) {},\n  async drop(path) {},\n};\n"
                       "var go = module.exports.go = function (a) {};\nexports = module.exports;\n"
@@ -4175,7 +4179,7 @@ class TestCommonJs:
             "two  spaces": (None, None, None, "[SRC:index.js:L12]", "source-read", None)}
 
     def test_a_class_or_a_value_has_no_parameters(self, tmp_path, capsys):
-        _, out = _full(capsys, _cjs_package(
+        _, out = _cjs_full(capsys, _cjs_package(
             tmp_path, "exports.Box = class { constructor(size) {} };\nexports.made = (function (a) { return 1; })(2);\n"))
         assert {e["export_name"]: (e["export_type"], e["params"], e["return_type"]) for e in out["exports"]} == {
             "Box": ("class", None, None), "made": ("const", None, None)}
@@ -4183,7 +4187,7 @@ class TestCommonJs:
     def test_a_placeholder_gives_no_record(self, tmp_path, capsys):
         """truth-8: tsc's `exports.Color = void 0` holds the line a nested statement sets; the name has no record, so
         it is a gap to read by eye."""
-        _, out = _full(capsys, _cjs_package(
+        _, out = _cjs_full(capsys, _cjs_package(
             tmp_path, "exports.Color = void 0;\nvar Color;\n(function (Color) {\n})(Color || (exports.Color = Color = {}));\n"))
         assert (_public(out), _recorded(out)) == ({"Color": ("index.js", 4, "declaration")}, [])
         assert [g["name"] for g in out["entry_point_diff"]["extraction_gaps"]] == ["Color"]
@@ -4192,7 +4196,7 @@ class TestCommonJs:
     def test_a_required_module_is_followed_to_its_declarations(self, tmp_path, capsys):
         """`module.exports = require('./lib')` gives lib's names as an `export *` does; a name whose value is
         required, by itself, a destructuring or a compiler's helper, is traced to the module that declares it."""
-        _, out = _full(capsys, _cjs_package(tmp_path, {
+        _, out = _cjs_full(capsys, _cjs_package(tmp_path, {
             "index.js": "const lib = require('./lib');\nmodule.exports = lib;\nmodule.exports.own = 1;\n",
             "lib/index.js": "const parse = require('./parse');\nconst { inc, dec: lower } = require('./step');\n"
                             "var range_1 = __importDefault(require('./range'));\nmodule.exports = {\n  parse,\n  inc,\n"
@@ -4214,40 +4218,40 @@ class TestCommonJs:
         """`require('./lib')` in a .js file never loads the lib.d.ts or lib.ts beside lib.js; a .d.ts reads the types."""
         files = {"lib.js": "exports.real = 1;\n", "lib.d.ts": "declare function typed(): void;\nexport = typed;\n",
                  "lib.ts": "const x = 1;\nexport = x;\n"}
-        _, out = _full(capsys, _cjs_package(tmp_path, {**files, "index.js": "module.exports = require('./lib');\n"}))
+        _, out = _cjs_full(capsys, _cjs_package(tmp_path, {**files, "index.js": "module.exports = require('./lib');\n"}))
         assert _public(out) == {"real": ("lib.js", 1, "star")}
-        _, out = _full(capsys, _cjs_package(tmp_path / "renamed", {**files, "index.js": "exports.r = require('./lib').real;\n"}))
+        _, out = _cjs_full(capsys, _cjs_package(tmp_path / "renamed", {**files, "index.js": "exports.r = require('./lib').real;\n"}))
         assert [(e["export_name"], e["from_file"]) for e in out["exports"]] == [("r", "lib.js"), ("real", None)]
-        _, out = _full(capsys, _cjs_package(tmp_path / "typed", {
+        _, out = _cjs_full(capsys, _cjs_package(tmp_path / "typed", {
             "lib.js": files["lib.js"], "lib.d.ts": files["lib.d.ts"],
             "index.d.ts": "import lib = require('./lib');\nexport = lib;\n"}, types="index.d.ts"))
         assert _public(out) == {"typed": ("lib.d.ts", 1, "star")}
-        _, out = _full(capsys, _cjs_package(tmp_path / "package", {
+        _, out = _cjs_full(capsys, _cjs_package(tmp_path / "package", {
             "lib.js": files["lib.js"], "sub/index.js": "exports.up = require('..').real;\nexports.other = require('lib');\n",
             "index.js": "exports.real = 1;\n"}, main="sub"))
         assert {p["name"]: (p["file"], p["from"]) for p in out["entry_point_diff"]["public"]} == {
             "up": ("index.js", ".."), "other": ("sub/index.js", "lib")}
 
     def test_a_module_two_entry_points_pass_on_is_warned_once(self, tmp_path, capsys):
-        _, out = _full(capsys, _cjs_package(tmp_path, {
+        _, out = _cjs_full(capsys, _cjs_package(tmp_path, {
             "a.js": "module.exports = require('./lib');\n", "b.js": "module.exports = require('./lib');\n",
             "lib.js": "exports.own = 1;\nmake(exports);\n"}, exports={"./a": "./a.js", "./b": "./b.js"}))
         assert (list(_public(out)), len(out["warnings"])) == (["own"], 1)
 
     def test_an_anonymous_function_a_module_passes_on_is_warned_where_it_is(self, tmp_path, capsys):
-        _, out = _full(capsys, _cjs_package(tmp_path, {"index.js": "module.exports = require('./f');\n",
+        _, out = _cjs_full(capsys, _cjs_package(tmp_path, {"index.js": "module.exports = require('./f');\n",
                                                        "f.js": "module.exports = function () {};\n"}))
         assert (_public(out), [w.split(":")[0] for w in out["warnings"]]) == ({}, ["f.js line 1"])
 
     def test_a_script_beside_the_types_is_warned(self, tmp_path, capsys):
-        _, out = _full(capsys, _cjs_package(tmp_path, {
+        _, out = _cjs_full(capsys, _cjs_package(tmp_path, {
             "index.d.ts": "declare function api(): void;\nexport = api;\n", "index.js": "start();\n"}, types="index.d.ts"))
         assert (list(_public(out)), out["warnings"]) == (["api"], [
             "index.js holds no export full mode reads: read the names it exports, if any, by eye"])
 
     def test_a_name_another_package_gives_is_a_re_export(self, tmp_path, capsys):
         """As `export { z } from 'zod'` is: the name is public, its module unresolved."""
-        _, out = _full(capsys, _cjs_package(
+        _, out = _cjs_full(capsys, _cjs_package(
             tmp_path, "const { z } = require('zod');\nexports.z = z;\nexports.gone = require('./index').missing;\n"))
         assert [(e["export_name"], e["export_type"], e["from"]) for e in out["exports"]] == [
             ("z", "re-export", "zod"), ("gone", "re-export", "./index")]
@@ -4322,13 +4326,13 @@ class TestCommonJs:
           "index.js": "exports.one = 1;\n", "v.vue": "<script></script>\n", "data.json": "{}\n"}, {"one": "index.js"}),
     ], ids=["monorepo", "no-manifest", "main-a-folder", "main-empty", "main-false", "main-gone", "no-javascript"])
     def test_the_entries_of_other_packages(self, tmp_path, capsys, files, public):
-        code, out = _full(capsys, _tree(tmp_path, files))
+        code, out = _cjs_full(capsys, _tree(tmp_path, files))
         assert (code, {name: file for name, (file, _, _) in _public(out).items()}) == (0, public)
 
     def test_a_name_passed_on_is_recorded_once_and_a_rename_where_it_is_given(self, tmp_path, capsys):
         """The surface points at the declaration, so a second row would be drift to a map that cites it (semver: 37
         of them). A rename, and a name its module declares in no line, have their one record where they are given."""
-        _, out = _full(capsys, _cjs_package(tmp_path, {
+        _, out = _cjs_full(capsys, _cjs_package(tmp_path, {
             "index.js": "module.exports = require('./lib');\n",
             "lib/index.js": "exports.same = require('./eq').same;\nexports.loose = require('./eq').eq;\n"
                             "exports.Box = require('./box');\nexports.Tin = require('./box');\n"
@@ -4347,7 +4351,7 @@ class TestCommonJs:
         assert (out["entry_point_diff"]["internal"], out["counts"]["exports_public_api"]) == ([], 6)
 
     def test_a_run_of_another_languages_files_reads_no_javascript(self, tmp_path, capsys):
-        _, out = _full(capsys, _cjs_package(tmp_path, {"index.js": "exports.one = 1;\n", "src/a.py": "_x = 1\n"},
+        _, out = _cjs_full(capsys, _cjs_package(tmp_path, {"index.js": "exports.one = 1;\n", "src/a.py": "_x = 1\n"},
                                             main="index.js"), "--include", "src/**")
         assert (_public(out), out["entry_points"]["files"], out["warnings"]) == ({}, [], [])
 
@@ -4355,11 +4359,11 @@ class TestCommonJs:
         root = _cjs_package(tmp_path, {"index.js": "", "lib.js": "exports.one = 1;\n"},
                             exports={".": "./index.js", "./lib": "./lib.js"})
         (root / "index.js").write_bytes(b'exports.no = "\xe9";\n')
-        code, out = _full(capsys, root)
+        code, out = _cjs_full(capsys, root)
         assert (code, list(_public(out)), [i["file"] for i in out["file_issues"]]) == (0, ["one"], ["index.js"])
 
     def test_a_second_name_of_the_one_value_is_not_internal(self, tmp_path, capsys):
-        _, out = _full(capsys, _cjs_package(tmp_path, {
+        _, out = _cjs_full(capsys, _cjs_package(tmp_path, {
             "index.d.ts": "declare function api(v: string): void;\nexport = api;\n",
             "index.js": "function run(v) {}\nmodule.exports = run;\n"}, types="index.d.ts"))
         assert (_public(out), _others(out)) == ({"api": ("index.d.ts", 1, "declaration")}, [("api", "run", "index.js", 1)])
@@ -4369,7 +4373,7 @@ class TestCommonJs:
 
     def test_where_a_name_comes_from(self, tmp_path, capsys):
         """`from` names the module a require passes a name on from, and one no file here holds is `unresolved`."""
-        _, out = _full(capsys, _cjs_package(tmp_path, {
+        _, out = _cjs_full(capsys, _cjs_package(tmp_path, {
             "index.js": "const x = require('dep');\nexports.x = x;\nexports.y = require('./l').y;\n"
                         "exports.z = require('./l').default;\nexports.w = require('./m').default;\nexports.o = {};\n"
                         "exports.r = x;\nexports.m = require('m');\n",
@@ -4397,12 +4401,12 @@ class TestCommonJs:
         assert [w.split(":")[0] for w in out["warnings"]] == ["broken.js line 1"]
 
     def test_a_require_cycle_ends(self, tmp_path, capsys):
-        _, out = _full(capsys, _cjs_package(tmp_path, {
+        _, out = _cjs_full(capsys, _cjs_package(tmp_path, {
             "index.js": "module.exports = require('./a');\nmodule.exports.own = 1;\n",
             "a.js": "module.exports = require('./index');\nmodule.exports.back = require('./b').back;\n",
             "b.js": "exports.back = require('./a').back;\n"}))
         assert sorted(_public(out)) == ["back", "own"]
-        _, out = _full(capsys, _cjs_package(tmp_path / "members", {
+        _, out = _cjs_full(capsys, _cjs_package(tmp_path / "members", {
             "index.js": "module.exports = require('./b').x;\nmodule.exports.own = 1;\n",
             "b.js": "module.exports = require('./index').y;\n"}))
         assert (list(_public(out)), len(out["warnings"])) == (["own"], 1)
@@ -4414,13 +4418,13 @@ class TestCommonJs:
     ], ids=["default", "own-name", "anonymous"])
     def test_one_value_is_one_name(self, tmp_path, capsys, source, name, others):
         """truth-6: the second name of the value a module exports is another definition of it, no second export."""
-        _, out = _full(capsys, _cjs_package(tmp_path, source))
+        _, out = _cjs_full(capsys, _cjs_package(tmp_path, source))
         assert (list(_public(out)), [o[:2] for o in _others(out)]) == ([name], [(name, other) for other in others])
         assert (out["counts"]["exports_public_api"], out["warnings"]) == (1, [])
 
     def test_two_names_for_one_function_are_two_names(self, tmp_path, capsys):
         """`export { run, run as start }` counts two; only the value of the module itself is counted once."""
-        _, out = _full(capsys, _cjs_package(tmp_path, "function run() {}\nexports.run = run;\nexports.start = run;\n"))
+        _, out = _cjs_full(capsys, _cjs_package(tmp_path, "function run() {}\nexports.run = run;\nexports.start = run;\n"))
         assert (sorted(_public(out)), _others(out)) == (["run", "start"], [])
 
     @pytest.mark.parametrize("typed, source, public, others, warned", [
@@ -4467,7 +4471,7 @@ class TestCommonJs:
             "type-of-a-module", "callable-object", "overloads", "brackets"])
     def test_export_equals_in_a_declaration_file(self, tmp_path, capsys, typed, source, public, others, warned):
         """truth-4: the .d.ts names come first; a namespace's value members are public, the namespace itself is not."""
-        _, out = _full(capsys, _cjs_package(tmp_path, {"index.d.ts": typed, "index.js": source},
+        _, out = _cjs_full(capsys, _cjs_package(tmp_path, {"index.d.ts": typed, "index.js": source},
                                             main="index.js", types="index.d.ts"))
         assert {name: (file, line) for name, (file, line, _) in _public(out).items()} == public
         assert (_others(out), len(out["warnings"])) == (others, warned), out["warnings"]
@@ -4476,14 +4480,14 @@ class TestCommonJs:
     def test_export_equals_in_the_packages_own_module_block(self, tmp_path, capsys):
         """`declare module '<package>' { ... }` is where an older .d.ts declares it; a block that names another
         module augments that one."""
-        _, out = _full(capsys, _cjs_package(tmp_path, {
+        _, out = _cjs_full(capsys, _cjs_package(tmp_path, {
             "index.d.ts": "declare module 'other' {\n  function other(): number;\n  export = other;\n}\n"
                           "declare module 'demo' {\n  function stringify(obj: any): string;\n"
                           "  export = stringify;\n}\n"}, types="index.d.ts"))
         assert _public(out) == {"stringify": ("index.d.ts", 6, "declaration")}
 
     def test_export_equals_of_an_import_is_followed(self, tmp_path, capsys):
-        _, out = _full(capsys, _cjs_package(tmp_path, {
+        _, out = _cjs_full(capsys, _cjs_package(tmp_path, {
             "index.d.ts": "import lib = require('./types/lib');\nexport = lib;\n",
             "types/lib.d.ts": "declare function lib(a: string): void;\nexport = lib;\n"}, types="index.d.ts"))
         assert _public(out) == {"lib": ("types/lib.d.ts", 1, "star")}
@@ -4500,7 +4504,7 @@ class TestCommonJs:
     ], ids=["no-extension", "folder", "root-folder", "missing", "beside-an-index", "beside-browser", "no-extension-beside-browser", "exports-map"])
     def test_the_entry_is_the_file_node_loads(self, tmp_path, capsys, manifest, files, entry):
         """truth-5: with no `exports` map, `main` as Node finds it, and neither a conventional index nor `browser`."""
-        _, out = _full(capsys, _cjs_package(
+        _, out = _cjs_full(capsys, _cjs_package(
             tmp_path, {f: f"exports.{posixpath.basename(f)[:-3]} = 1;\n" for f in files}, **manifest))
         assert [(e["file"], e["subpath"]) for e in out["entry_points"]["files"]] == [(entry, ".")]
         assert _public(out) == {posixpath.basename(entry)[:-3]: (entry, 1, "declaration")}
@@ -4510,12 +4514,12 @@ class TestCommonJs:
         ({"package.json": '{"name": "demo", "description": "caf\u00e9"}'.encode("latin-1")}, 1),
     ], ids=["missing", "not-utf-8"])
     def test_a_package_json_that_cannot_be_read_leaves_index_js(self, tmp_path, capsys, manifest, warnings):
-        code, out = _full(capsys, _tree(tmp_path, {**manifest, "index.js": "exports.a = 1;\n"}))
+        code, out = _cjs_full(capsys, _tree(tmp_path, {**manifest, "index.js": "exports.a = 1;\n"}))
         assert (code, out["status"], _public(out)) == (0, "ok", {"a": ("index.js", 1, "declaration")})
         assert [w.split(":")[0] for w in out["warnings"]] == ["package.json"] * warnings
 
     def test_a_name_declared_out_of_scope_is_outside_scope(self, tmp_path, capsys):
-        _, out = _full(capsys, _cjs_package(tmp_path, {
+        _, out = _cjs_full(capsys, _cjs_package(tmp_path, {
             "index.js": "exports.near = 1;\nexports.far = require('./lib/far');\n",
             "lib/far.js": "module.exports = function far(a) {};\n"}), "--exclude", "lib/**")
         assert [e[0] for e in _recorded(out)] == ["near"]
@@ -4555,10 +4559,59 @@ class TestCommonJs:
     def test_a_run_that_found_an_export_never_reads_commonjs(self, tmp_path, capsys, monkeypatch, files, manifest, flags):
         """One name or record in any language: the run is the one 14.1.0 gave, whatever its CommonJS files hold."""
         monkeypatch.setattr(mod, "_cjs_entries", lambda *_: pytest.fail("the run read CommonJS"))
-        code, out = _full(capsys, _cjs_package(tmp_path, files, **manifest), *flags)
-        assert (code, "commonjs" in out["entry_points"], out["aggregates"]["t1_low"]) == (0, False, 0)
+        root = _cjs_package(tmp_path, files, **manifest)
+        code, out = _cjs_full(capsys, root, *flags)
+        assert (code, out["entry_points"].pop("commonjs"), out["aggregates"]["t1_low"]) == (0, False, 0)
+        assert _full(capsys, root, *flags) == (0, out)
         assert _recorded(out) == [] and (_public(out) or out["exports"])
         assert out["counts"]["effective_denominator"] > 0
+
+    @pytest.mark.parametrize("source, commands, flags, choice, names, warned", [
+        ("exports.run = function (argv) {};\n", "", (), "export", ["run"], 0),
+        ("exports.run = function (argv) {};\nmixin(exports);\n", "", (), "export", ["run"], 1),
+        ("module.exports = (argv) => argv;\n", "", (), "export", [], 1),
+        ("exports.run = 1;\n", "program.command('build');\n", (), "command", None, None),
+        ("exports.run = 1;\n", "program.command('build');\n", ("--requested", "export"), "export", ["run"], 0),
+    ], ids=["scores", "scores-with-a-warning", "still-halts", "commands-decide", "the-export-surface-asked-for"])
+    def test_test_skill_reads_commonjs_where_it_would_halt(self, tmp_path, capsys, source, commands, flags, choice,
+                                                           names, warned):
+        """coverage-check-branches.md CommonJS Names: the runner, the surface and the choice, then once more each with
+        --commonjs when the choice asks for it. `names` is None for a run that never reads CommonJS."""
+        scripts = SCRIPT.parents[2] / "skf-test-skill" / "scripts"
+        root = _cjs_package(tmp_path / "src", {"index.js": source, "cli.js": commands})
+        (tmp_path / "metadata.json").write_text('{"name": "demo", "exports": ["run"]}', encoding="utf-8")
+        files = {name: str(tmp_path / f"{name}.json") for name in ("metadata", "extraction", "surface", "commands",
+                                                                  "choice")}
+
+        def run(script: str, *args: str) -> None:
+            done = subprocess.run([sys.executable, str(scripts / script), *args], capture_output=True, text=True)
+            assert done.returncode == 0, done.stderr
+
+        def select(*flag: str) -> dict:
+            assert mod.main(["--mode", "full", "--source-root", str(root), "-o", files["extraction"], *flag]) == 0
+            run("load-coverage-inputs.py", "surface", "--extraction", files["extraction"], "--metadata",
+                files["metadata"], "--output", files["surface"])
+            run("read-command-surface.py", "read", "--source-root", str(root), "--output", files["commands"])
+            run("read-command-surface.py", "select", "--commands", files["commands"], "--surface", files["surface"],
+                "--extraction", files["extraction"], *flags, "--output", files["choice"])
+            return json.loads(Path(files["choice"]).read_text(encoding="utf-8"))
+        first = select()
+        assert (first["exportDenominator"], first.get("readCommonjs", False)) == (0, names is not None)
+        if names is None:
+            assert first["verdict"] == choice
+            return
+        second = select("--commonjs")
+        assert (second["verdict"], second["exportDenominator"], "readCommonjs" in second) == (choice, len(names), False)
+        assert json.loads(Path(files["surface"]).read_text(encoding="utf-8"))["sets"]["all"] == names
+        assert len(second["commonjsWarnings"]) == warned
+        capsys.readouterr()
+
+    def test_a_run_without_the_flag_never_reads_commonjs(self, tmp_path, capsys, monkeypatch):
+        """The run 14.1.0 gave: no name, no warning and no word of CommonJS."""
+        monkeypatch.setattr(mod, "_cjs_entries", lambda *_: pytest.fail("the run read CommonJS"))
+        code, out = _full(capsys, _cjs_package(tmp_path, "exports.a = 1;\nfoo(exports);\n", main="./index"))
+        assert (code, out["status"], out["exports"], out["warnings"]) == (0, "ok", [], [])
+        assert (out["entry_points"]["status"], "commonjs" in out["entry_points"]) == ("empty-barrel", False)
 
     def test_a_run_with_an_error_never_reads_commonjs(self, tmp_path, capsys, monkeypatch):
         """What the recipes missed may be an export, so the run stays the incomplete one it was."""
@@ -4570,7 +4623,7 @@ class TestCommonJs:
             errors.append({"error": "timeout", "first_file": "index.js"})
             return found
         monkeypatch.setattr(mod, "_scan", failing)
-        _, out = _full(capsys, _cjs_package(tmp_path, "exports.a = 1;\n"))
+        _, out = _cjs_full(capsys, _cjs_package(tmp_path, "exports.a = 1;\n"))
         assert (out["status"], out["exports"]) == ("incomplete", [])
 
     def test_ast_grep_is_asked_for_declarations_alone(self, tmp_path, capsys, monkeypatch):
@@ -4584,7 +4637,7 @@ class TestCommonJs:
             return scan(exe, root, folder, rules, files, errors, clock)
         monkeypatch.setattr(mod, "_scan", spy)
         monkeypatch.setattr(mod, "CJS_RULE_NAMES", 2)
-        _, out = _full(capsys, _cjs_package(tmp_path, {
+        _, out = _cjs_full(capsys, _cjs_package(tmp_path, {
             "index.js": "function a() {}\nconst b = 1, c = 2;\nmodule.exports = {\n  a, b, c,\n  key: 1,\n"
                         "  ...rest,\n};\nexports.long = require('./long');\nmodule.exports.long = require('./long');\n",
             "long.js": "function long() {} " + "x();" * 2000 + "\nmodule.exports = long;\n"}))
@@ -4595,7 +4648,7 @@ class TestCommonJs:
         assert all(set(rule) == {"kind", "has"} for rule, _ in asked)
 
     def test_a_long_statement_gives_a_bounded_signature(self, tmp_path, capsys):
-        _, out = _full(capsys, _cjs_package(tmp_path, f"exports.a = [{'1, ' * 5000}];\n"))
+        _, out = _cjs_full(capsys, _cjs_package(tmp_path, f"exports.a = [{'1, ' * 5000}];\n"))
         assert len(out["exports"][0]["signature"]) <= mod.CJS_SIGNATURE_MAX
 
 
