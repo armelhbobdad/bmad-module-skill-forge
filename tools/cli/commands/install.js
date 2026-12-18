@@ -8,15 +8,32 @@
  * installed for the user, in the home folder). Once the skills CLI has
  * installed Skill Forge 13, they are the setup steps left, or, when it is set
  * up ([modules.skf] and the scripts bmad setup skf installs), the update steps.
+ * When _bmad/skf/ or its scripts/ cannot be read, it prints what to fix first
+ * in place of any step.
  */
 
 const chalk = require('chalk');
 const { bannerLines, brand } = require('../lib/banner');
-const { readProjectState } = require('../lib/project-state');
+const { readProjectState, unreadableModuleText } = require('../lib/project-state');
 const { commands, installSteps, stayOn12Lines, updateSteps } = require('../lib/steps');
+
+/**
+ * The lines install and update print, in place of any step, when _bmad/skf/ or
+ * the path to the preflight in it cannot be read: what it is, the fix, then
+ * the command to run again (`again`). A step can fail until then, as bmad
+ * setup skf, the migration and Skill Forge 12's own installer all write in
+ * _bmad/skf/, and what it holds decides which steps are left.
+ */
+function unreadableLines(state, again) {
+  return [
+    chalk.yellow(unreadableModuleText(state.moduleUnreadable, again)),
+    chalk.dim('It prints the steps then: which ones are left depends on what it finds there.'),
+  ];
+}
 
 /** The lines install prints for a project's state, after the banner. */
 function installLines(state, version) {
+  if (state.moduleUnreadable) return unreadableLines(state, commands(version).helperInstall);
   if (state.v6Only) return stayOn12Lines({ command: 'install', version, v6Install: state.v6Install });
   if (state.v13) {
     const record = state.records[0];
@@ -48,6 +65,7 @@ module.exports = {
   description: 'Print the steps that install Skill Forge 13 or later (skills CLI and bmad setup); changes nothing',
   options: [],
   installLines,
+  unreadableLines,
   // Returns rather than exiting, so skf-cli.js prints the update notice after it.
   action: async () => {
     const version = require('../../../package.json').version;

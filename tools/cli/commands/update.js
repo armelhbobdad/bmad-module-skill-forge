@@ -5,16 +5,19 @@
  * bmad setup; one not set up yet gets the steps left, as install prints
  * them. A Skill Forge 12 install moves to 13 with the install steps and
  * migrate, or, in a BMAD v6 project, updates with the Skill Forge 12 package.
+ * When _bmad/skf/ or its scripts/ cannot be read, it prints what to fix first
+ * in place of any step, as install does.
  */
 
 const chalk = require('chalk');
-const { installLines } = require('./install');
+const { installLines, unreadableLines } = require('./install');
 const { readProjectState } = require('../lib/project-state');
-const { installSteps, stayOn12Lines, updateSteps } = require('../lib/steps');
+const { commands, installSteps, stayOn12Lines, updateSteps } = require('../lib/steps');
 
 /** The lines update prints for a project's state. */
 function updateLines(state, version) {
-  // First: a BMAD v6 project stays on 12, even when Skill Forge 13 is installed for the user, in the home folder.
+  if (state.moduleUnreadable) return unreadableLines(state, commands(version).helperUpdate);
+  // Before the rest: a BMAD v6 project stays on 12, even when Skill Forge 13 is installed for the user, in the home folder.
   if (state.v6Only) return stayOn12Lines({ command: state.v12 ? 'update' : 'install', version, v6Install: state.v6Install });
   // Installed by the skills CLI and not set up yet: bmad setup skf comes before any update, and migrate refuses until then.
   if (state.v13 && !state.setUp) return installLines(state, version);

@@ -2566,6 +2566,99 @@ async function testMigrateConfigLayers() {
       'ides over several lines in the custom layer: the hand edit it asks for keeps the custom item',
       JSON.stringify(customLinesRun),
     );
+
+    // The same through BMAD 7.2.1's own resolver (test/fixtures/bmad-v7) in place of the stand-in, and what
+    // skf-preflight.py, and so every workflow, then reads. `layers`: ides in _bmad/config.toml, _bmad/custom/config.toml
+    // and _bmad/custom/config.user.toml; Skill Forge 12 had claude-code and cursor unless `old` says otherwise (#1315).
+    for (const { label, layers, old = null, wrote, reads, note = null } of [
+      { label: 'a list in _bmad/config.toml', layers: ['["claude-code"]'], wrote: '["cursor"]', reads: ['claude-code', 'cursor'] },
+      {
+        label: 'a list in _bmad/config.toml the Skill Forge 12 list lacks',
+        layers: ['["claude-code"]'],
+        old: ['cursor'],
+        wrote: '["cursor"]',
+        reads: ['claude-code', 'cursor'],
+        note: 'ides will read ["claude-code","cursor"], not the Skill Forge 12 list ["cursor"]',
+      },
+      {
+        label: 'a list in _bmad/config.toml the user chose',
+        layers: ['["windsurf"]'],
+        wrote: null,
+        reads: ['windsurf'],
+        note: 'modules.skf.ides is ["windsurf"], not the default',
+      },
+      {
+        label: 'a list in _bmad/custom/config.toml over the string bmad setup writes',
+        layers: ['"claude-code"', '["claude-code"]'],
+        wrote: '["claude-code", "cursor"]',
+        reads: ['claude-code', 'cursor'],
+      },
+      {
+        label: 'a list in _bmad/custom/config.user.toml',
+        layers: ['"claude-code"', null, '["claude-code"]'],
+        wrote: '["cursor"]',
+        reads: ['cursor', 'claude-code'],
+      },
+    ]) {
+      const dir = path.join(tmp, `real-${label.replaceAll(/\W+/g, '-')}`);
+      await makeV13Project(dir);
+      for (const name of ['resolve_config.py', 'config_utils.py'])
+        await fs.copy(path.join(__dirname, 'fixtures', 'bmad-v7', name), path.join(dir, '_bmad', 'scripts', name));
+      const [base, custom, personal] = layers;
+      await fs.appendFile(path.join(dir, '_bmad', 'config.toml'), `ides = ${base}\n`);
+      const customFile = path.join(dir, '_bmad', 'custom', 'config.toml');
+      if (custom) await fs.outputFile(customFile, `[modules.skf]\nides = ${custom}\n`);
+      if (personal) await fs.outputFile(path.join(dir, '_bmad', 'custom', 'config.user.toml'), `[modules.skf]\nides = ${personal}\n`);
+      if (old) {
+        const file = path.join(dir, '_bmad', 'skf', 'config.yaml');
+        const text = await fs.readFile(file, 'utf8');
+        await fs.writeFile(
+          file,
+          text.replace('ides:\n  - claude-code\n  - cursor\n', `ides:\n${old.map((ide) => `  - ${ide}\n`).join('')}`),
+        );
+      }
+      const run = migrateJson(runCli(preload, ['migrate', '--yes', '--json'], dir));
+      const line = /^ides = (.*)$/m.exec(await fs.readFile(customFile, 'utf8'))?.[1] ?? null;
+      const [python, ...lead] = PYTHON;
+      const check = spawnSync(
+        python,
+        [...lead, path.join(dir, '_bmad', 'skf', 'scripts', 'skf-preflight.py'), '--project-root', dir, '--config-only'],
+        { encoding: 'utf8' },
+      );
+      const read = migrateJson(check)?.config?.ides;
+      assert(
+        run?.status === 'migrated' &&
+          line === wrote &&
+          JSON.stringify(read) === JSON.stringify(reads) &&
+          (note ? run.notes.some((entry) => entry.startsWith(note)) : !run.notes.some((entry) => /\bides\b/.test(entry))),
+        `BMAD's own resolver, ${label}: migrate writes ${wrote ?? 'no ides'}, and SKF's preflight reads ${reads.join(' and ')}`,
+        `${line} ${JSON.stringify(read)} ${JSON.stringify(run)} ${check.stderr}`,
+      );
+    }
+
+    // _bmad/custom/config.user.toml sets a key to the default outright, ides as the string the docs give: nothing
+    // migrate writes below it would read back, so the value is the user's and the rest of the migration goes on (#1315).
+    const personalDefaults = path.join(tmp, 'personal-defaults');
+    await makeV13Project(personalDefaults);
+    for (const name of ['resolve_config.py', 'config_utils.py'])
+      await fs.copy(path.join(__dirname, 'fixtures', 'bmad-v7', name), path.join(personalDefaults, '_bmad', 'scripts', name));
+    const personalToml = '[modules.skf]\nhealth_check_autosubmit = false\nides = "claude-code"\n';
+    const personalFile = path.join(personalDefaults, '_bmad', 'custom', 'config.user.toml');
+    await fs.outputFile(personalFile, personalToml);
+    const personalRun = migrateJson(runCli(preload, ['migrate', '--yes', '--json'], personalDefaults));
+    const personalNote = (key, value, old) =>
+      `modules.skf.${key} is ${value} in _bmad/custom/config.user.toml, which overrides the file migrate writes, so the Skill Forge 12 value ${old} is not restored.`;
+    assert(
+      personalRun?.status === 'migrated' &&
+        JSON.stringify(personalRun.restores.map((entry) => entry.key)) === '["skills_output_folder","health_check_repo"]' &&
+        personalRun.notes.includes(personalNote('health_check_autosubmit', 'false', 'true')) &&
+        personalRun.notes.includes(personalNote('ides', '"claude-code"', '["claude-code","cursor"]')) &&
+        personalRun.effective?.health_check_autosubmit === false &&
+        personalRun.effective.ides === 'claude-code' &&
+        (await fs.readFile(personalFile, 'utf8')) === personalToml,
+      'config.user.toml sets a key to the default: it is not restored, a note says why, and the migration goes on',
+      JSON.stringify(personalRun),
+    );
   } catch (error) {
     assert(false, 'migrate config layers complete without error', error.stack);
   } finally {
@@ -4583,11 +4676,12 @@ async function testUninstallWithSkillsCliInstall() {
  * then makes fs-extra fail on cue: `move` from a source path ending in
  * SKF_TEST_FAIL_MOVE (EBUSY, as an editor holding a file open on Windows
  * gives), `appendFile` to a path ending in SKF_TEST_FAIL_APPEND (EACCES),
- * `readdir` of one ending in SKF_TEST_FAIL_READDIR and `writeFile` to one
- * ending in SKF_TEST_FAIL_WRITE (EACCES), and `remove` of one whose last
- * name starts with SKF_TEST_FAIL_REMOVE (EBUSY, as a virus scanner holding
- * a file gives on Windows). The CLI loads the same fs-extra, so migrate
- * meets the failure in a real run.
+ * `readdir` of one ending in SKF_TEST_FAIL_READDIR (EACCES, or the code in
+ * SKF_TEST_FAIL_READDIR_CODE) and `writeFile` to one ending in
+ * SKF_TEST_FAIL_WRITE (EACCES), and `remove` of one whose last name starts
+ * with SKF_TEST_FAIL_REMOVE (EBUSY, as a virus scanner holding a file gives
+ * on Windows). The CLI loads the same fs-extra, so a command meets the
+ * failure in a real run.
  */
 async function writeFaultPreload(file, registry) {
   await fs.writeFile(
@@ -4609,7 +4703,7 @@ async function writeFaultPreload(file, registry) {
       '};',
       'const readdir = fs.readdir;',
       'fs.readdir = async (target, ...rest) => {',
-      "  if (ends(target, process.env.SKF_TEST_FAIL_READDIR)) throw fault('EACCES');",
+      "  if (ends(target, process.env.SKF_TEST_FAIL_READDIR)) throw fault(process.env.SKF_TEST_FAIL_READDIR_CODE || 'EACCES');",
       '  return readdir.call(fs, target, ...rest);',
       '};',
       'const writeFile = fs.writeFile;',
@@ -4824,20 +4918,33 @@ async function testMigrateFailures() {
     // leave them and a later run would find nothing to do. status exits 0, names the folder and the error, leaves
     // its entries out of the move list, and gives the folder's permissions as the next step, not setup or migrate,
     // which cannot go on until then (#1315).
-    const unreadableFix = (code) =>
-      `_bmad/skf/ could not be read (${code}), so what it holds is not known. Fix its permissions, for example give it and what it holds back to your user if a sudo run left them owned by root`;
-    const statusFix = `${unreadableFix('EACCES')}, then run npx bmad-module-skill-forge@${PACKAGE_VERSION} status again.`;
-    const migrateFix = `${unreadableFix('EACCES')}, then run migrate again.`;
+    const PERMISSION_FIX =
+      'Fix its permissions, for example give it and what it holds back to your user if a sudo run left them owned by root';
+    const LOOP_FIX = 'It is a link caught in a loop, so it leads nowhere: delete it';
+    const OTHER_FIX = 'Fix the cause of that error';
+    // The whole text a command prints: the path out of reach, the error, its fix, and the command to run again.
+    const unreadableText = (command, { at = '_bmad/skf/', code = 'EACCES', fix = PERMISSION_FIX } = {}) => {
+      const again = command === 'migrate' ? 'migrate' : `npx bmad-module-skill-forge@${PACKAGE_VERSION} ${command}`;
+      return `${at} could not be read (${code}), so what it holds is not known. ${fix}, then run ${again} again.`;
+    };
+    const statusFix = unreadableText('status');
+    const migrateFix = unreadableText('migrate');
     const noTools = path.join(root, 'no-tools');
     await fs.ensureDir(noTools);
     // What status must not say for such a folder: the setup step, any migrate command, an entry of _bmad/skf/ to move.
     const wrongAdvice = (output) =>
       ['bmad setup skf', MIGRATE_CLI, 'Move them into a backup', 'could not be listed'].filter((text) => output.includes(text));
     const listsModule = (output) => output.split('\n').some((line) => /^\s+_bmad\/skf\/\S/.test(line.replaceAll(ANSI, '')));
-    const refusedUnreadable = (run) => {
+    const refusedUnreadable = (run, message = migrateFix) => {
       const json = migrateJson(run);
-      return run.status === 1 && json?.status === 'refused' && json.reason === 'module-unreadable' && json.message === migrateFix;
+      return run.status === 1 && json?.status === 'refused' && json.reason === 'module-unreadable' && json.message === message;
     };
+    // install and update: exit 0, the text alone, and no step, since each one writes in _bmad/skf/ or depends on what
+    // it holds.
+    const STEPS = ['bmad setup', 'bmad migrate', 'npx skills', 'npx bmad-method', '/skf-init-forge', 'skill-forge@12', 'not set up'];
+    const fixFirst = (run, command, options) =>
+      run.status === 0 && run.stdout.includes(unreadableText(command, options)) && !STEPS.some((text) => run.stdout.includes(text));
+    const noPreflight = (dir) => fs.remove(path.join(dir, '_bmad', 'skf', 'scripts', 'skf-preflight.py'));
 
     // Cannot be listed (fault injected, as a mode 0311 folder gives): the preflight is there, the entries are not seen.
     const unlisted = path.join(root, 'module-unlisted');
@@ -4876,6 +4983,104 @@ async function testMigrateFailures() {
       '_bmad/skf/ cannot be listed: migrate changes nothing',
     );
 
+    // install and update, whatever else the project holds: every state they tell apart gets the fix first (#1315).
+    for (const [label, build] of [
+      ['Skill Forge 13 set up', (dir) => makeV13Project(dir, { v12: false })],
+      ['Skill Forge 13 beside 12', (dir) => makeV13Project(dir)],
+      ['Skill Forge 13 not set up', (dir) => makeV13Project(dir, { v12: false }).then(() => noPreflight(dir))],
+      ['Skill Forge 12 alone', (dir) => fs.copy(FIXTURE, dir)],
+      ['no Skill Forge', (dir) => fs.outputFile(path.join(dir, '_bmad', 'skf', 'notes.md'), 'mine\n')],
+      [
+        'Skill Forge 12 in a BMAD v6 project',
+        async (dir) => {
+          await fs.copy(FIXTURE, dir);
+          await fs.outputFile(path.join(dir, '_bmad', '_config', 'manifest.yaml'), 'installation:\n  version: 6.12.4\n');
+        },
+      ],
+    ]) {
+      const dir = path.join(root, `steps-${label.replaceAll(/\W+/g, '-')}`);
+      await build(dir);
+      for (const command of ['install', 'update']) {
+        const run = runCli(preload, [command], dir, unlistedEnv);
+        assert(
+          fixFirst(run, command),
+          `_bmad/skf/ cannot be listed, ${label}: ${command} names the folder, the fix and ${command} again, and gives no step`,
+          run.output,
+        );
+      }
+    }
+
+    // Not listed, and no skf-preflight.py: it was looked for and is missing, which status says beside the folder's fix.
+    const missing = path.join(root, 'module-unlisted-no-preflight');
+    await makeV13Project(missing, { v12: false });
+    await noPreflight(missing);
+    const saysMissing = (run) =>
+      run.status === 0 &&
+      run.stdout.includes('not set up: no _bmad/skf/scripts/skf-preflight.py') &&
+      run.stdout.includes('first fix _bmad/skf/ (EACCES), as the files section below says') &&
+      !run.stdout.includes('could not be checked') &&
+      run.stdout.includes(statusFix) &&
+      wrongAdvice(run.stdout).length === 0;
+    const missingStatus = runCli(preload, ['status'], missing, { ...envWithPath(noTools), SKF_TEST_FAIL_READDIR: '_bmad/skf' });
+    assert(
+      saysMissing(missingStatus),
+      '_bmad/skf/ cannot be listed and holds no skf-preflight.py: status says it is missing, and that the folder could not be read',
+      missingStatus.output,
+    );
+
+    // An error that is neither a permission nor a link loop: no command blames the permissions.
+    const diskEnv = { ...envWithPath(noTools), SKF_TEST_FAIL_READDIR: '_bmad/skf', SKF_TEST_FAIL_READDIR_CODE: 'EIO' };
+    for (const command of ['status', 'install', 'update', 'migrate']) {
+      const run = runCli(preload, [command], unlisted, diskEnv);
+      assert(
+        run.status === (command === 'migrate' ? 1 : 0) &&
+          run.output.includes(unreadableText(command, { code: 'EIO', fix: OTHER_FIX })) &&
+          !/permission|sudo/i.test(run.output),
+        `_bmad/skf/ cannot be listed for another error (EIO): ${command} says to fix its cause, and names no permission`,
+        run.output,
+      );
+    }
+
+    // A link loop (ELOOP), at _bmad/skf or at a path in it: the fix is the link, not a permission (#1315).
+    if (IS_WINDOWS) {
+      console.log(`${colors.dim}  _bmad/skf, its scripts/ and its skf-preflight.py as a link to itself: skipped on Windows${colors.reset}`);
+    } else {
+      for (const at of ['_bmad/skf', '_bmad/skf/scripts', '_bmad/skf/scripts/skf-preflight.py']) {
+        const looped = path.join(root, `loop-${path.basename(at)}`);
+        await makeV13Project(looped, { v12: false });
+        const link = path.join(looped, ...at.split('/'));
+        await fs.remove(link);
+        await fs.symlink(path.basename(at), link);
+        for (const command of ['status', 'install', 'update', 'migrate']) {
+          const run = runCli(preload, [command], looped, envWithPath(noTools));
+          const text = { at, code: 'ELOOP', fix: LOOP_FIX };
+          assert(
+            run.status === (command === 'migrate' ? 1 : 0) &&
+              run.output.includes(unreadableText(command, text)) &&
+              !/permission|sudo/i.test(run.output) &&
+              (['install', 'update'].includes(command) ? fixFirst(run, command, text) : true),
+            `${at} is a link to itself: ${command} names the link and its fix, and no permission`,
+            run.output,
+          );
+        }
+        const plan = runCli(preload, ['migrate', '--dry-run', '--json'], looped);
+        assert(
+          refusedUnreadable(plan, unreadableText('migrate', { at, code: 'ELOOP', fix: LOOP_FIX })),
+          `${at} is a link to itself: migrate --json is refused, reason module-unreadable`,
+          plan.output,
+        );
+        // Followed as a user would: rm with the path the text prints, which fails on a link given with a slash after it.
+        const printed = /^(\S+) could not be read \(ELOOP\)/m.exec(runCli(preload, ['install'], looped).stdout)?.[1] ?? 'none printed';
+        const removal = spawnSync('rm', [printed], { cwd: looped, encoding: 'utf8' });
+        const after = runCli(preload, ['install'], looped);
+        assert(
+          removal.status === 0 && after.stdout.includes('not set up yet') && after.stdout.includes('bmad setup skf'),
+          `${at} is a link to itself, then deleted by the path the text prints: install prints the setup step`,
+          `rm ${printed}: ${removal.stderr}${after.output}`,
+        );
+      }
+    }
+
     // The folder lists at first and then does not (planMoves's own guard): still refused, never a plan without it.
     {
       const fsExtra = require('fs-extra');
@@ -4905,7 +5110,9 @@ async function testMigrateFailures() {
     // The same with real permissions, on POSIX as a user other than root: mode 000 (as a root-owned 700 folder left by a
     // sudo run is to its user), where the preflight cannot be found either, and mode 0311, searchable but not listable.
     if (IS_WINDOWS || (typeof process.getuid === 'function' && process.getuid() === 0)) {
-      console.log(`${colors.dim}  _bmad/skf/ with modes 000 and 0311: skipped on Windows and as root${colors.reset}`);
+      console.log(
+        `${colors.dim}  _bmad/skf/ with modes 000 and 0311 (with and without skf-preflight.py), and _bmad/skf/scripts/, _bmad/ and the project folder locked: skipped on Windows and as root${colors.reset}`,
+      );
     } else {
       for (const mode of [0o000, 0o311]) {
         const shown = mode.toString(8).padStart(3, '0');
@@ -4920,9 +5127,16 @@ async function testMigrateFailures() {
           runs.plan = runCli(preload, ['migrate', '--dry-run', '--json'], locked);
           runs.apply = runCli(preload, ['migrate', '--yes', '--json'], locked);
           runs.again = runCli(preload, ['migrate', '--yes'], locked);
+          runs.install = runCli(preload, ['install'], locked);
+          runs.update = runCli(preload, ['update'], locked);
         } finally {
           await fs.chmod(lockedDir, 0o755);
         }
+        assert(
+          fixFirst(runs.install, 'install') && fixFirst(runs.update, 'update'),
+          `_bmad/skf/ with mode ${shown}: install and update name the folder and the permission fix, and give no step`,
+          runs.install.output + runs.update.output,
+        );
         assert(
           runs.status.status === 0 &&
             !runs.status.output.includes('Failed to read status') &&
@@ -4957,6 +5171,85 @@ async function testMigrateFailures() {
           snapshotChanges(before, after),
         );
       }
+
+      // The path named is the one that cannot be read: the scripts folder alone, or _bmad/ above it (#1315).
+      for (const [folder, config] of [
+        [
+          '_bmad/skf/scripts',
+          'not known: _bmad/skf/scripts/skf-preflight.py could not be checked, as _bmad/skf/scripts/ could not be read (EACCES)',
+        ],
+        ['_bmad', 'missing: first fix _bmad/ (EACCES), as the files section below says'],
+      ]) {
+        const locked = path.join(root, `locked-${path.basename(folder)}`);
+        await makeV13Project(locked, { v12: false });
+        const lockedDir = path.join(locked, ...folder.split('/'));
+        const at = `${folder}/`;
+        const runs = {};
+        await fs.chmod(lockedDir, 0o000);
+        try {
+          for (const command of ['status', 'install', 'update'])
+            runs[command] = runCli(preload, [command], locked, command === 'status' ? envWithPath(noTools) : process.env);
+          runs.migrate = runCli(preload, ['migrate', '--dry-run', '--json'], locked);
+        } finally {
+          await fs.chmod(lockedDir, 0o755);
+        }
+        assert(
+          runs.status.status === 0 &&
+            runs.status.stdout.includes(unreadableText('status', { at })) &&
+            runs.status.stdout.includes(config) &&
+            !runs.status.stdout.includes('_bmad/skf/ could not be read') &&
+            wrongAdvice(runs.status.stdout).length === 0,
+          `${at} cannot be read: status names it, not _bmad/skf/`,
+          runs.status.output,
+        );
+        assert(
+          refusedUnreadable(runs.migrate, unreadableText('migrate', { at })),
+          `${at} cannot be read: migrate is refused, reason module-unreadable, and names it`,
+          runs.migrate.output,
+        );
+        assert(
+          fixFirst(runs.install, 'install', { at }) && fixFirst(runs.update, 'update', { at }),
+          `${at} cannot be read: install and update name it, and give no step`,
+          runs.install.output + runs.update.output,
+        );
+      }
+
+      // The project folder itself, which migrate can be given from another folder: named in full, as ./ would be the
+      // folder the user is in.
+      for (const mode of [0o000, 0o444]) {
+        const closed = path.join(root, `project-mode-${mode.toString(8).padStart(3, '0')}`);
+        await makeV13Project(closed, { v12: false });
+        await fs.chmod(closed, mode);
+        let run;
+        try {
+          run = runCli(preload, ['migrate', '--dry-run', '--json', '--project-root', closed], root);
+        } finally {
+          await fs.chmod(closed, 0o755);
+        }
+        assert(
+          refusedUnreadable(run, unreadableText('migrate', { at: closed })),
+          `the project folder cannot be searched (${path.basename(closed)}), migrate run from another folder: it names the project folder in full`,
+          run.output,
+        );
+      }
+
+      // Mode 0311 again, with no skf-preflight.py: it was looked for and is missing, though the folder cannot be listed.
+      const searched = path.join(root, 'module-searched');
+      await makeV13Project(searched, { v12: false });
+      await noPreflight(searched);
+      const searchedDir = path.join(searched, '_bmad', 'skf');
+      await fs.chmod(searchedDir, 0o311);
+      let searchedStatus;
+      try {
+        searchedStatus = runCli(preload, ['status'], searched, envWithPath(noTools));
+      } finally {
+        await fs.chmod(searchedDir, 0o755);
+      }
+      assert(
+        saysMissing(searchedStatus),
+        '_bmad/skf/ with mode 311 and no skf-preflight.py: status says it is missing, and that the folder could not be read',
+        searchedStatus.output,
+      );
     }
 
     // A plan with nothing to do still prints its warnings, such as a _bmad/skf/ that is a link.
