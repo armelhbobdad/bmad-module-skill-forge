@@ -36,9 +36,10 @@ Covers:
     longer say the PR was left open, and that name version_bump=resume, not
     Re-run failed jobs, once the bot PR has merged (or say what to do either
     way when its state cannot be read), any conclusion but success, skipped
-    and neutral (cancelled included, with no job run again) failing the wait
-    as tools/release-state.js counts it, and a step timeout that leaves the
-    loop's own timeout room to come first
+    and neutral (cancelled included, with nothing started again) failing the
+    wait as tools/release-state.js counts it, an error that names the runbook
+    section when a failed check was cancelled, and a step timeout that leaves
+    the loop's own timeout room to come first
   - Cancel action_required pull_request runs: the run list read as one list,
     a failed list read again, then an error
   - Both steps: the head commit lookup retried, then an error
@@ -588,16 +589,44 @@ def test_wait_fails_on_a_conclusion_that_is_not_green(tmp_path, conclusion):
     assert result.code == 1, result.out
     assert f"Required context(s) failed: lint(conclusion={conclusion}" in result.out
     assert "All 2 required contexts green" not in result.out
-    # On the first read, and with no job run again: a cancelled check included
-    # (RELEASING.md, "When GitHub has no macOS runner", says why).
+    # On the first read, and with nothing started again: a cancelled check
+    # included (RELEASING.md, "When GitHub has no macOS runner", says why).
     assert not result.slept(20)
     assert not result.called("gh", "rerun") and not result.called("gh", "workflow run")
 
 
-def test_the_wait_step_names_the_runbook_section_on_a_cancelled_check():
-    section = "When GitHub has no macOS runner"
-    assert f'"{section}"' in step(WAIT)["run"]
-    assert f"### {section}\n" in RELEASING.read_text(encoding="utf-8")
+NO_RUNNER = "When GitHub has no macOS runner"
+
+
+@needs_shell
+@pytest.mark.parametrize("state", ["OPEN", "MERGED"])
+@pytest.mark.parametrize("conclusion", ["cancelled", "failure"])
+def test_the_wait_names_the_runbook_section_when_a_failed_check_was_cancelled(tmp_path, conclusion, state):
+    runs = pages(
+        [
+            check_run("lint", conclusion, "2026-09-22T19:45:00Z"),
+            check_run("validate (ubuntu-latest)", "success", "2026-09-22T19:41:00Z"),
+        ]
+    )
+    result = run_step(tmp_path, WAIT, WAIT_ENV, gh=wait_rules([ok(runs)], state=[ok(state + "\n")]))
+    assert result.code == 1, result.out
+    error = next(line for line in result.out.splitlines() if line.startswith("::error::"))
+    assert (f'docs/_internal/RELEASING.md, "{NO_RUNNER}"' in error) == (conclusion == "cancelled")
+    assert f"### {NO_RUNNER}\n" in RELEASING.read_text(encoding="utf-8")
+
+
+@needs_shell
+def test_the_wait_reads_the_checks_of_a_new_dispatch_over_a_cancelled_one(tmp_path):
+    # What RELEASING.md says of a new dispatch: the newest check of each name
+    # counts, so one that waits or runs hides the cancelled one, and so would
+    # it a failure of the first run.
+    first = [check_run("lint", "cancelled", "2026-09-22T19:40:00Z"), check_run("validate (ubuntu-latest)", "failure", "2026-09-22T19:40:00Z")]
+    names = ("lint", "validate (ubuntu-latest)")
+    queued = [check_run(name, None, "2026-09-22T19:55:00Z", status="queued") for name in names]
+    green = [check_run(name, "success", "2026-09-22T19:55:00Z") for name in names]
+    result = run_step(tmp_path, WAIT, WAIT_ENV, gh=wait_rules([ok(pages(first + queued)), ok(pages(first + queued)), ok(pages(first + green))]))
+    assert result.code == 0, result.out
+    assert "Waiting on: lint(queued)" in result.out
 
 
 @needs_node

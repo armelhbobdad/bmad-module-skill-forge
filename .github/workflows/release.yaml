@@ -874,9 +874,9 @@ jobs:
               # and one this step does not know. tools/release-state.js
               # (GREEN_CONCLUSIONS) reads the checks of a resumed cut the same
               # way; keep the two in step. A check GitHub cancelled because it
-              # had no runner for the job fails the wait too, and the step does
-              # not run it again: RELEASING.md, "When GitHub has no macOS runner",
-              # says why, and what to do.
+              # had no runner for the job fails the wait too, and the step
+              # starts nothing again: RELEASING.md, "When GitHub has no macOS
+              # runner", says why, and what to do.
               case "$CONCL" in
                 success|skipped|neutral)
                   : # green
@@ -889,14 +889,18 @@ jobs:
               esac
             done < <(echo "$REQUIRED_JSON" | jq -r '.[]')
             if [ ${#FAILED[@]} -gt 0 ]; then
+              NO_RUNNER=""
+              if [[ "${FAILED[*]}" == *"(conclusion=cancelled,"* ]]; then
+                NO_RUNNER=' GitHub also cancels a job it finds no runner for: before you start a cancelled check again, read docs/_internal/RELEASING.md, "When GitHub has no macOS runner".'
+              fi
               STATE=$(pr_state)
               if [ "$STATE" = "MERGED" ]; then
-                echo "::error::Required context(s) failed: ${FAILED[*]}. $MERGED_NOTE Re-run a flaky check from its run page; once every required check on $HEAD_SHA is green, $RESUME. For a defect, fix it on main by pull request and dispatch version_bump=patch instead."
+                echo "::error::Required context(s) failed: ${FAILED[*]}. $MERGED_NOTE Re-run a flaky check from its run page; once every required check on $HEAD_SHA is green, $RESUME. For a defect, fix it on main by pull request and dispatch version_bump=patch instead.$NO_RUNNER"
                 exit 1
               fi
               UNKNOWN=""
               if [ -z "$STATE" ]; then UNKNOWN=" $IF_MERGED"; fi
-              echo "::error::Required context(s) failed: ${FAILED[*]}. The last step of this run closes the bot PR, unless it has merged, and deletes its branch. For a flaky check, use Re-run failed jobs on this run; for a defect, fix it on main by pull request, then dispatch release.yaml again.$UNKNOWN"
+              echo "::error::Required context(s) failed: ${FAILED[*]}. The last step of this run closes the bot PR, unless it has merged, and deletes its branch. For a flaky check, use Re-run failed jobs on this run; for a defect, fix it on main by pull request, then dispatch release.yaml again.$NO_RUNNER$UNKNOWN"
               exit 1
             fi
             if [ "$ALL_GREEN" = "true" ]; then

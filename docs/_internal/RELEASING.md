@@ -123,30 +123,36 @@ The GitHub ruleset API uses `PUT` (not `PATCH`) for updates, and the `rules` arr
 
 ### When GitHub has no macOS runner
 
-`python (macos-latest)` is a required check, and GitHub is at times short of macOS runners (in December 2026, mostly between 13:00 and 17:00 UTC). The job then waits for an hour or more, or GitHub cancels it before it starts. A cancelled check is not green, so it holds a pull request and fails a release: when you can, dispatch a release outside those hours.
+GitHub is at times short of macOS runners (in December 2026, mostly between 13:00 and 17:00 UTC: dispatch a release outside those hours). `python (macos-latest)` then waits, at times for over an hour, or GitHub cancels it after 15 minutes. A cancelled check is not green.
 
-**On a pull request.** A new push cancels the run of the commit it replaces (the `concurrency` group of `quality.yaml`), so only the run of the newest commit matters. When its macOS job was cancelled, run that job again:
+Take the newest `quality.yaml` run of the head commit, since the workflow's `concurrency` group can have cancelled an older one. For a release, the wait step's error links the job (`/runs/<run-id>/job/<job-id>`).
 
 ```bash
 REPO=armelhbobdad/bmad-module-skill-forge
-# The run's status, then each cancelled job: its id, name and number of steps.
+gh run list -R "$REPO" --workflow quality.yaml --commit <head-sha> --limit 1
+# Its status and cancelled jobs, then why one was cancelled.
 gh run view <run-id> -R "$REPO" --json status,jobs \
-  --jq '.status, (.jobs[] | select(.conclusion=="cancelled") | "\(.databaseId) \(.name) steps=\(.steps | length)")'
-# Once the status is completed:
-gh run rerun -R "$REPO" --job <job-id>
+  --jq '.status, (.jobs[] | select(.conclusion=="cancelled") | "\(.databaseId) \(.name)")'
+gh api "repos/$REPO/check-runs/<job-id>/annotations" --jq '.[].message'
 ```
 
-`steps=0` means that no runner took the job. A run a person cancelled while the job waited reads the same, and GitHub does not record who cancelled it, so make sure nobody stopped it on purpose. With any other number the job had started: read its log first. GitHub runs a job again only once its whole run has completed, so the other checks finish first.
+GitHub does not document these messages, each read on a run here in December 2026:
 
-**During a release.** The `Wait for required status checks` step fails on a cancelled check, and does not run the job again itself, for two reasons:
+- `not acquired by Runner of type hosted`: GitHub had no runner.
+- `canceled by @name`: a person, so ask them first (read only on jobs that had started).
+- `a higher priority waiting request`: the `concurrency` group, for a newer run.
 
-- It would not finish in time. The job can only run again once `python (windows-latest)` has completed the run, after about 71 minutes, and then takes about 55 itself: 126 minutes, when the step waits for 100 (medians of 20 successful runs read on 2026-12-18, without any wait for a runner).
-- It cannot tell a job GitHub cancelled from one a maintainer cancelled to stop the release.
+**On a pull request,** run the job again once its run has completed: `gh run rerun -R "$REPO" --job <job-id>`. In about the first 55 minutes of the run, closing and reopening the pull request is quicker. When the whole run was cancelled, use `gh run rerun -R "$REPO" <run-id>`, or push.
 
-What to do depends on the bot PR:
+**During a release,** the `Wait for required status checks` step fails at once on a cancelled check, and times out after 100 minutes when the job still waits or runs. It starts nothing again:
 
-- **Not merged:** the run's last step has closed it and deleted its branch. Use **Re-run failed jobs** on the release run, or dispatch `release.yaml` again. Both make the cut again from the start, gate 1 included, so wait until macOS jobs start again.
-- **Merged before its checks finished:** run the cancelled job again as on a pull request, then finish the cut with `version_bump=resume` ([§ Finishing a cut whose bot PR merged](#finishing-a-cut-whose-bot-pr-merged)).
+- The job can run again only once `python (windows-latest)` has ended the run, after about 71 minutes, and then takes 55.
+- A new dispatch could fit once, but in the same shortage (on 2026-12-17 a second try found no runner either), and would hide a failure of the first run.
+
+Then:
+
+- **Bot PR not merged** ([what the run leaves](#the-bot-temp-branch-after-a-merge-or-a-failed-run)): once macOS jobs start again, dispatch `release.yaml`, which cuts from `main` as it is now. **Re-run failed jobs** cuts from the commit first dispatched.
+- **Bot PR merged:** let a waiting job finish, or run a cancelled one again. Early in the run, `gh workflow run quality.yaml --ref <bot-branch>` is quicker. Then [finish the cut](#finishing-a-cut-whose-bot-pr-merged).
 
 ## Release Environment
 
