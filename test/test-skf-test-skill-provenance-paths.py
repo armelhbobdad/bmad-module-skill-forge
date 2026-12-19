@@ -2128,7 +2128,8 @@ def test_an_entry_with_no_form_gives_one_place_as_its_at(tmp_path):
     entry, so only a heading that opens with the name, an export table's first cell or a fenced declaration of it
     gives the entry, the first of them alone."""
     contract = _flow(_read(INVENTORY_CONTRACT))
-    formless_at = ("That line writes the entry's `name`, or, in a fenced block, the block does. An entry with no "
+    formless_at = ("That line writes the entry's `name` (for a `command`, its last word or its `usage_signature` is "
+                   "enough), or, in a fenced block, the block does. An entry with no "
                    "compared form gives its place as `at` too, a form that writes only a `return_type` (below) aside, "
                    "so a gap about its name, such as a stale name's, cites that line.")
     one_place = ("such as a stale name's, cites that line. A place that writes a name but no form of it, and no "

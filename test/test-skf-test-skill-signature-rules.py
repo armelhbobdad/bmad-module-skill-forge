@@ -1792,14 +1792,24 @@ def test_a_command_written_with_a_flag_is_a_form_with_an_entry_of_its_own():
     commands = _paragraph(contract, "A command written with a flag, an argument or a value is a form")
     for sentence in (
             "wherever a place writes it, a sentence, a bullet, a table's first cell and a version-history line included",
-            "the form written whole in `usage_signature`, even where another place gives the command one.",
-            "Only the bare name is none, and a form the skill marks as removed gives no entry, as above.",
+            "the form whole in `usage_signature`, even where another place gives the command one.",
+            "The bare name is none, a command line in a fenced example follows the rule above for a call there",
+            "a form the skill marks as removed, or says only prints help or an error (`tessl review <target>`), gives no "
+            "entry.",
+            "another program's (a package manager, `git`, `curl`, a shell builtin) is a mention, whatever it carries.",
             "A command's name is its words alone, never a flag, an argument or a value: `tessl --help` is a form of "
             "`tessl`",
-            "A subcommand the skill writes without its parent is named with the parent its table gives (the caption, the "
-            "text that introduces it or the heading it stands under), else with the program whose commands they are",
-            "is `qmd collection add`", "is `skill-check check`"):
+            # the nearest source first: qmd-cli's row under "Pattern Surface" has no caption, so the program made
+            # `qmd show`, `qmd remove` and `qmd rename` of the siblings
+            "A subcommand the skill writes without its parent takes it from the nearest source: the command written "
+            "before it in the same cell, list or sentence (`show NAME` after `qmd collection list` is `qmd collection "
+            "show`), then its table's caption, introducing text or heading",
+            "is `qmd collection add`), then the program (", "is `skill-check check`)"):
         assert sentence in commands, sentence
+    # the entry's rules above name a command the same way, and its line needs no more than the last word
+    for sentence in ("named with its parents (`ccc search`, as below)",
+                     "(for a `command`, its last word or its `usage_signature` is enough)"):
+        assert sentence in _flow(contract), sentence
     # the sentence it extends stays: a bare name is no synopsis
     assert "A bare command name in a table or a sentence is no synopsis" in _flow(contract)
 
@@ -1809,8 +1819,9 @@ def test_an_unlisted_kind_label_names_one_of_the_listed_kinds():
     said which kind that is. Each saved reader chose the kinds the contract now states, so no count moves."""
     labels = _paragraph(_read(REFS / "inventory-contract.md"), "A kind label the skill writes that is none of these kinds")
     for sentence in ("what a reader calls, a decorator or a context manager included, is a `function`",
-                     "a model or a dataclass is a `class`", "a name that holds a value is a `constant`",
-                     "An environment variable (`env`, `TESSL_TOKEN`) is such a name: a data `constant`, with no "
+                     "a model, a dataclass, a protocol, a named tuple or a typed dict is a `class`",
+                     "a name that holds a value, a module or a namespace object is a `constant`",
+                     "An environment variable (`env`, `TESSL_TOKEN`) is a data `constant`, with no "
                      "`usage_signature`, `params` or `return_type`."):
         assert sentence in labels, sentence
 
@@ -1820,20 +1831,26 @@ def test_a_command_form_about_one_flag_is_no_split_body_mismatch():
     `tessl eval cancel --wait` to say what that flag prints, and references/evals.md gives the synopsis
     `tessl eval cancel [--json] [--wait] <id>`. Read as a call it "leaves out" the required `<id>`. A form with no
     part marked optional now claims only what it writes, outside a fenced example a reader runs; the synopses and
-    those examples still claim every required argument."""
+    those examples still claim every required argument. A flag written bare names the flag: the same skill writes
+    `tessl review list --created-by` in SKILL.md and `[--created-by CREATOR]` in references/review.md, and qmd-cli
+    `[--name]` and `[--name NAME]`, all correct."""
     rules = _read(RULES)
     commands = _paragraph(rules, "In that cross-check this paragraph decides for two forms of one command")
     for sentence in (
             "A form that marks a part optional in brackets (`tessl eval cancel [--json] [--wait] <id>`) is the command's "
-            "synopsis and claims every argument the command requires, and so does an example in a fenced block",
-            "one that leaves out an argument the other form requires is a mismatch.",
+            "synopsis and claims every argument the command requires, and so does a fenced example that has an entry",
+            "one that leaves out an argument the other form requires is a mismatch, unless it passes a flag that takes "
+            "its place",
             "(`tessl eval cancel --wait` in a sentence, a bullet, a table cell, a heading or a version-history line) is "
             "written for the part it names and claims nothing about the rest, so an argument it leaves out, a required "
             "one included, is no mismatch.",
-            "A flag only one of the two forms lists is no mismatch in any of them",
-            "What both write is compared: the command's words, the order of its arguments, and whether a flag takes a "
-            "value."):
+            "Nor is a flag only one of the two forms lists",
+            "A flag written without a value names the flag and says nothing of its value, in a synopsis too: `tessl "
+            "review list --created-by` agrees with `[--created-by CREATOR]`, and `[--name]` with `[--name NAME]`.",
+            "Its value is compared only when one text passes a value and the other says that the flag takes none.",
+            "The command's words and the order of its arguments are compared where both write them."):
         assert sentence in commands, sentence
+    assert "whether a flag takes a value" not in commands
     # right after the paragraph whose list rule it replaces for commands
     blocks = [_flow(block).strip() for block in re.split(r"\n[ \t]*\n", rules)]
     assert blocks[blocks.index(commands.strip()) - 1].startswith("In the split-body cross-check both forms are documented")
