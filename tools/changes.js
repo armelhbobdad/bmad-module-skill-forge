@@ -64,8 +64,10 @@
  *              removes is not named in backticks by a breaking fragment on
  *              the branch (a removal needs none, and the output lists it
  *              apart, when the last stable tag holds no covered item of the
- *              same kind and name anywhere; a flag's
- *              possible rename stays hard); a covered item it adds is not covered by an added
+ *              same kind and name anywhere; a flag that tag's Markdown names
+ *              only outside the flag rows is listed under its own heading, to
+ *              decide whether it needs a note; a flag's possible rename stays
+ *              hard); a covered item it adds is not covered by an added
  *              or breaking fragment on the branch; a fragment it adds or
  *              edits fails the checks of `check`, or edits, renames or copies
  *              a released fragment. The line covers the whole branch, but
@@ -123,7 +125,7 @@ const path = require('node:path');
 // Dev-only tool: yaml and semver are devDependencies (release.yaml runs npm ci first).
 const semver = require('semver');
 const YAML = require('yaml');
-const { KINDS, compareRefs, extractSurfaces, lastStableTag, refTree, resolveCommit } = require('./covered-surfaces.js');
+const { KINDS, compareRefs, extractSurfaces, flagKey, lastStableTag, refTree, resolveCommit } = require('./covered-surfaces.js');
 const { hasEmDash } = require('./validate-no-em-dash.js');
 
 const CHANGES_DIR = 'changes';
@@ -1732,7 +1734,11 @@ function surfaceMark(group, finding, typed) {
  * does a never-released item that shares its kind and name with a released
  * one. Only a removal of an item whose kind and name the tag holds nowhere
  * (one added since, even in a prerelease) is set aside: it breaks no
- * user of that release, so it needs no breaking fragment. Only removals are set
+ * user of that release, so it needs no breaking fragment. A flag among them
+ * that the tag's Markdown of its workflow, under the name it had then, names
+ * outside the flag rows goes to `uncovered`: the contract
+ * (docs/_internal/STABILITY.md) does not cover it, but a user of that release
+ * could read it there, so a person decides whether it needs a note. Only removals are set
  * aside: a raised tool minimum, a flag's possible rename and a workflow
  * rename stay hard. The tag's own extraction decides, not a diff from the
  * tag: a diff pairs a released item removed at one pointer with a
@@ -1742,16 +1748,31 @@ function surfaceMark(group, finding, typed) {
  * @param {string} root
  * @param {string|null} tag - The last stable tag reachable from the base branch, or --tag (resolvePrTag)
  * @param {{hard: object[], additive: object[], review: object[]}|null} surfaces
- * @returns {{surfaces: object|null, unreleased: object[]}}
+ * @returns {{surfaces: object|null, unreleased: object[], uncovered: object[]}}
  */
 function setAsideUnreleasedRemovals(root, tag, surfaces) {
   const removals = surfaces ? surfaces.hard.filter((finding) => finding.change === 'removed') : [];
-  if (!tag || removals.length === 0) return { surfaces, unreleased: [] };
+  if (!tag || removals.length === 0) return { surfaces, unreleased: [], uncovered: [] };
   const key = (entry) => `${entry.kind}\0${entry.token}`;
-  const released = new Set([...extractSurfaces(refTree(root, tag)).items.values()].map((item) => key(item)));
-  const unreleased = removals.filter((finding) => !released.has(key(finding)));
-  if (unreleased.length === 0) return { surfaces, unreleased };
-  return { surfaces: { ...surfaces, hard: surfaces.hard.filter((finding) => !unreleased.includes(finding)) }, unreleased };
+  const tagged = extractSurfaces(refTree(root, tag));
+  const released = new Set([...tagged.items.values()].map((item) => key(item)));
+  const namesOf = (workflow) => [
+    workflow,
+    ...(surfaces.head?.renames || []).filter((rename) => rename.to === workflow).map((rename) => rename.from),
+  ];
+  const mentioned = (finding) =>
+    finding.kind === 'flag' && namesOf(finding.workflow).some((workflow) => tagged.flagMentions.has(flagKey(workflow, finding.token)));
+  const setAside = removals.filter((finding) => !released.has(key(finding)));
+  return {
+    surfaces: { ...surfaces, hard: surfaces.hard.filter((finding) => !setAside.includes(finding)) },
+    unreleased: setAside.filter((finding) => !mentioned(finding)),
+    uncovered: setAside.filter((finding) => mentioned(finding)),
+  };
+}
+
+/** What the check says of `uncovered` flags: `tag` as it is to be printed. */
+function uncoveredTitle(tag) {
+  return `${tag} names them only outside the flag rows, which the contract does not cover: decide whether each one needs a note`;
 }
 
 const PR_GROUP_TITLES = {
@@ -1780,7 +1801,7 @@ function runPr(root, argv, env) {
   const changed = branchChanges(root, base.mergeBase);
   const touched = changed.map((entry) => entry.file).filter((file) => isShipped(file));
   const { fragments, problems, deleted } = branchFragments(root, changed, tag);
-  const { surfaces, unreleased } = setAsideUnreleasedRemovals(
+  const { surfaces, unreleased, uncovered } = setAsideUnreleasedRemovals(
     root,
     tag,
     changed.some((entry) => SURFACE_ROOTS.test(entry.file)) ? compareRefs(root, base.mergeBase, 'HEAD') : null,
@@ -1816,6 +1837,10 @@ function runPr(root, argv, env) {
     if (unreleased.length > 0) {
       out.push(`  never released (${tag} does not hold them, so removing them needs no breaking fragment): ${unreleased.length}`);
       for (const finding of unreleased) out.push(`    - ${finding.text}`);
+    }
+    if (uncovered.length > 0) {
+      out.push(`  not covered (${uncoveredTitle(tag)}): ${uncovered.length}`);
+      for (const finding of uncovered) out.push(`    - ${finding.text}`);
     }
   } else {
     out.push('Covered surfaces: not compared (the branch changes nothing under src/ or skills/).');
@@ -1865,6 +1890,9 @@ function runPr(root, argv, env) {
         ...unreleased.map((finding) => `- ${finding.text}`),
         '',
       );
+    }
+    if (uncovered.length > 0) {
+      summary.push(`Not covered (${uncoveredTitle(`\`${tag}\``)}):`, '', ...uncovered.map((finding) => `- ${finding.text}`), '');
     }
   } else {
     summary.push('Covered surfaces: not compared (the branch changes nothing under `src/` or `skills/`).', '');

@@ -55,6 +55,9 @@
  * - a schema value or property that left its place is hard even when the same
  *   name entered the schema elsewhere; one written at another pointer that
  *   describes the same place ($ref, allOf, anyOf, oneOf) is a move to review;
+ * - pr lists the removal of a flag the last stable tag names only outside
+ *   the flag rows of its own workflow apart, and never fails on it; a flag
+ *   the tag holds in a row stays hard;
  * - tool minimums in src/shared/tool-requirements.yaml: a raised or new one
  *   is hard and needs a breaking fragment that names the tool, a lowered or
  *   removed one is additive and needs an added or breaking fragment (a
@@ -2010,6 +2013,89 @@ test('setAsideUnreleasedRemovals: v14.0.2 holds `report_path` but not `report_pa
   assert.deepStrictEqual(tokens(split.surfaces.hard), ['report_path']);
 });
 
+const toolSkill = (row, prose = '') => `# Tool\n\n| Aspect | Detail |\n|---|---|\n| **Flags** | ${row} |\n\n${prose}\n`;
+const ROW = '`--headless` / `-H` (skip prompts); `--dry-run` (write nothing)';
+
+test('pr: a removed flag the last stable tag names only outside the flag rows is listed apart and fails nothing', () => {
+  const init = 'src/skf-tool/references/init.md';
+  const cases = [
+    { name: 'named in a step file of the same workflow', where: init, text: 'Pass `--all` to do it.\n', uncovered: true },
+    { name: 'named by another workflow only', where: 'src/skf-other/references/init.md', text: 'Pass `--all` to do it.\n' },
+    { name: "named only in another program's command", where: init, text: '```bash\ngit fetch --all\n```\n' },
+  ];
+  for (const { name, where, text, uncovered = false } of cases) {
+    const root = makeHistory({
+      base: { 'src/skf-tool/SKILL.md': toolSkill(ROW), [where]: text },
+      main: { 'src/skf-tool/SKILL.md': toolSkill(`${ROW}; \`--all\` (every skill)`), 'changes/all-flag.yaml': ALL_FLAG },
+      files: { 'src/skf-tool/SKILL.md': toolSkill(ROW), [where]: null },
+    });
+    const summaryFile = path.join(root, 'summary.md');
+    const { status, out } = runPr(root, { GITHUB_STEP_SUMMARY: summaryFile });
+    assert.strictEqual(status, 0, `${name}:\n${out}`);
+    assert.match(out, /\n {2}hard: 0\n/, name);
+    if (uncovered) {
+      assert.match(
+        out,
+        /\n {2}not covered \(v1\.0\.0 names them only outside the flag rows, which the contract does not cover: decide whether each one needs a note\): 1\n {4}- skf-tool: flag `--all` removed\n/,
+        name,
+      );
+      assert.doesNotMatch(out, /\n {2}never released/, name);
+      assert.match(
+        fs.readFileSync(summaryFile, 'utf8'),
+        /\nNot covered \(`v1\.0\.0` names them only outside the flag rows[^\n]*\):\n\n- skf-tool: flag `--all` removed\n/,
+      );
+    } else {
+      assert.match(out, /never released [^\n]*: 1\n {4}- skf-tool: flag `--all` removed\n/, name);
+      assert.doesNotMatch(out, /\n {2}not covered/, name);
+    }
+  }
+});
+
+test('pr: a removed flag the last stable tag holds in a flag row stays hard, named outside the rows too or not', () => {
+  const init = 'src/skf-tool/references/init.md';
+  for (const base of [{}, { [init]: 'Pass `--dry-run` to write nothing.\n' }]) {
+    const { status, out } = runPr(
+      makeHistory({
+        base,
+        main: { 'README.md': '# Tool\n' },
+        files: { 'src/skf-tool/SKILL.md': toolSkill('`--headless` / `-H` (skip prompts)'), [init]: null },
+      }),
+    );
+    assert.strictEqual(status, 1, out);
+    assert.match(out, /\n {2}hard: 1\n {4}- skf-tool: flag `--dry-run` removed {2}\[NOT NAMED in a breaking fragment/);
+    assert.doesNotMatch(out, /\n {2}(?:not covered|never released)/);
+  }
+});
+
+test('setAsideUnreleasedRemovals: a flag the tag names under the old name of its workflow is uncovered, not unreleased', () => {
+  const root = makeRepo({ files: { 'src/skf-tool/references/init.md': 'Pass `--all` to do it.\n' } });
+  const flag = { group: 'hard', kind: 'flag', change: 'removed', workflow: 'skf-new', token: '--all', text: '--all' };
+  const found = { hard: [flag], additive: [], review: [] };
+  const renamed = { ...found, head: { renames: [{ from: 'skf-tool', to: 'skf-new' }] } };
+  const split = (surfaceFindings) => {
+    const { surfaces: kept, unreleased, uncovered } = changes.setAsideUnreleasedRemovals(root, 'v1.0.0', surfaceFindings);
+    return { hard: tokens(kept.hard), unreleased: tokens(unreleased), uncovered: tokens(uncovered) };
+  };
+  assert.deepStrictEqual(split(renamed), { hard: [], unreleased: [], uncovered: ['--all'] });
+  assert.deepStrictEqual(split(found), { hard: [], unreleased: ['--all'], uncovered: [] });
+});
+
+test('a flag named only outside the flag rows is no surface: it changes between two releases with nothing asked', () => {
+  const init = 'src/skf-tool/references/init.md';
+  const base = { 'src/skf-tool/SKILL.md': toolSkill(ROW), [init]: 'Pass `--judge-claims` to run the judge.\n' };
+  for (const text of ['Nothing to pass.\n', 'Pass `--claims-judge` to run the judge.\n']) {
+    const root = makeRepo({ files: base });
+    git(root, ['checkout', '-q', '-b', 'feat/topic']);
+    write(root, { [init]: text, 'changes/judge.yaml': 'type: fixed\nscope: skf-tool\nsummary: A fix.\n' });
+    commitAll(root, 'fix: the judge flag');
+    const pr = runPr(root);
+    assert.strictEqual(pr.status, 0, pr.out);
+    assert.match(pr.out, /\n {2}hard: 0\n {2}additive: 0\n {2}review: 0\n/);
+    const gate = runTool(CHANGES_TOOL, ['gate', '--bump', 'patch', '--root', root]);
+    assert.strictEqual(gate.status, 0, gate.out);
+  }
+});
+
 test('setAsideUnreleasedRemovals: only removals are set aside, and only with a stable tag', () => {
   // v1.0.0 holds `write_failure`: the tag's own surfaces decide, whatever HEAD holds.
   const root = makeRepo();
@@ -2034,8 +2120,9 @@ test('setAsideUnreleasedRemovals: only removals are set aside, and only with a s
   assert.deepStrictEqual(tokens(split.surfaces.hard), ['--old', 'ast-grep', 'skf-old', 'uv'], 'every other hard change stays');
   const held = changes.setAsideUnreleasedRemovals(root, 'v1.0.0', { ...found, hard: [finding('schema-enum', 'removed', 'write_failure')] });
   assert.deepStrictEqual(held.unreleased, [], 'an item the tag holds is not set aside');
-  assert.deepStrictEqual(changes.setAsideUnreleasedRemovals(root, null, found), { surfaces: found, unreleased: [] }, 'no tag, no change');
-  assert.deepStrictEqual(changes.setAsideUnreleasedRemovals(root, 'v1.0.0', null), { surfaces: null, unreleased: [] });
+  const untouched = { surfaces: found, unreleased: [], uncovered: [] };
+  assert.deepStrictEqual(changes.setAsideUnreleasedRemovals(root, null, found), untouched, 'no tag, no change');
+  assert.deepStrictEqual(changes.setAsideUnreleasedRemovals(root, 'v1.0.0', null), { ...untouched, surfaces: null });
 });
 
 test('pr: the release branch (release/bot/*) of this repository passes with a note; from a fork or an unknown repository it is checked', () => {

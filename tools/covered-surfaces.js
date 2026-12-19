@@ -1162,6 +1162,7 @@ module.exports = {
   compareRefs,
   diffSurfaces,
   extractSurfaces,
+  flagKey,
   flagsInRow,
   formatReport,
   isSurfaceFile,
