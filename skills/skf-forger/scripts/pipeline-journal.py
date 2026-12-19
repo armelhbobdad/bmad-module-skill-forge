@@ -110,14 +110,16 @@ Subcommands:
            stopped before its journal started (at its parse, or a `start`
            that failed): --halt-reason and no step.
   resume   The offer a new activation makes, from the newest journal under
-           --run-root. No offer when no journal is left, when a later chain
-           recorded a result with a step in it (any record in --result-dir,
-           the per-run ones included), when the journal's skill was tested
+           --run-root, and from every parked chain (Which chain, below). No
+           offer when no journal is left, when a later chain recorded a
+           result with a step in it (any record in --result-dir, the per-run
+           ones included), when the journal's skill was tested
            (--forge-data-folder) or exported (--skills-output-folder) after
            the journal's last write, or when its halt has nothing to resume.
-           An offer also prints the journal's `started_at` and `updated_at`
-           (its last write): a chain the journal still records `running`
-           (an `interrupted` offer) may still run in another session.
+           --run-id offers the chain of that run alone. An offer also prints
+           the journal's `started_at` and `updated_at` (its last write): a
+           chain the journal still records `running` (an `interrupted`
+           offer) may still run in another session.
   reopen   Apply the offer the user accepted: the halted step is pending
            again (after AS CRITICAL the audit counts as done), a repair that
            is a workflow of its own joins the plan right before the step it
@@ -161,20 +163,43 @@ forger passes `single` for a headless session, and for an interactive one
 (`offer_fresh_session: true` in preferences.yaml).
 Each boundary a chain crossed is in the journal's `handoffs`: the step it
 parked at (`index`, `code`) and when (`at`). The `handoff` a parked chain
-prints holds the `prompt` that resumes it in a new session
-(`/skf-forger resume --headless` under `split`, `/skf-forger resume`
-otherwise), where it resumes (`resume_at`), the codes still to run
-(`remaining`), and `line`: one `SKF_PIPELINE_HANDOFF_JSON: {...}` line, the
-last line a parked session displays, for a caller to run the `prompt` in a
-new session.
+prints holds the `prompt` that resumes it in a new session, which names its
+run (`/skf-forger resume <run_id> --headless` under `split`,
+`/skf-forger resume <run_id>` otherwise), where it resumes (`resume_at`),
+the codes still to run (`remaining`), and `line`: one
+`SKF_PIPELINE_HANDOFF_JSON: {...}` line, the last line a parked session
+displays, for a caller to run the `prompt` in a new session.
 
 Two words. A step *hands on* a value to the next workflow (HANDED_ON, the
 journal's `data`), and a chain *parks* at a session boundary until a new
 session reopens it. Skill Forge 14.1.0 released both under the name
 `handoff`, and each released name stays: for the value, the gate's `handoff`
 and the halt reason `handoff-missing`; for the parked chain, the journal's
-status `handoff` and its `handoffs`, the `handoff` boundary, kind,
+status `handoff` (PARKED) and its `handoffs`, the `handoff` boundary, kind,
 subcommand and object, and the line. A new name uses one of the two words.
+
+Which chain. Any number of chains can wait parked at once, so `resume`
+reads them all, not the newest journal alone:
+
+  --run-id <id>       the chain of that run, whatever it stopped on and
+                      whatever ran since: the caller named it
+  one chain offered   the newest journal's chain, else the newest parked
+                      one: an `offer`, whose `parked` lists each other chain
+                      that waits parked (empty when none does)
+  several parked      `choose`: no chain is picked. `chains` lists each one
+                      a run id resumes, newest first (the newest journal's
+                      own offer included, parked or not), and `user_action`
+                      asks for the run id of one
+
+Another chain's result never drops a parked chain's offer. Once a new
+session reopened it, only a result recorded after its journal's last write
+does. A later test or export of the parked chain's own skill still drops its
+offer, but an export the day it parked counts for nothing, since the
+manifest's time moves with any skill's export; --run-id resumes it all the
+same. Each entry of `parked` and `chains` holds the chain's `run_id`,
+`journal`, `invocation`, `skill_name`, `offer`, `kind`, `route`,
+`user_action`, `halted_on`, `resume_at`, `updated_at` and the `prompt` that
+resumes it.
 
 The next entry. `start`, `step` and `reopen` print the plan entry to run
 next as `next`: its `index`, the step's fields, its code's `skill` and
@@ -274,16 +299,16 @@ CLI usage (from the skf-forger skill root):
   SKF_REASON
   uv run scripts/pipeline-journal.py finish --result-dir <dir> --halt-reason <reason>
   uv run scripts/pipeline-journal.py resume --run-root <dir> --result-dir <dir> \\
-      [--forge-data-folder <dir>] [--skills-output-folder <dir>]
+      [--forge-data-folder <dir>] [--skills-output-folder <dir>] [--run-id <run_id>]
   uv run scripts/pipeline-journal.py reopen --journal <file> [--sessions single|split|offer|advice]
   uv run scripts/pipeline-journal.py handoff --journal <file>
   uv run scripts/pipeline-journal.py discard --journal <file>
 
 Output (stdout): one JSON object. `status` is `ok` (start, step, finish,
-reopen, handoff, discard), `offer` or `none` (resume), or `error`, with `error`
-naming the problem, `message` saying it in one line, and `retry` true when
-the call itself lacked what the message names (a value to hand on, a reason,
-the gate's decision): the same call with it goes through.
+reopen, handoff, discard), `offer`, `choose` or `none` (resume), or `error`,
+with `error` naming the problem, `message` saying it in one line, and
+`retry` true when the call itself lacked what the message names (a value to
+hand on, a reason, the gate's decision): the same call with it goes through.
 
 Exit codes:
   0  done: read `status`
@@ -322,6 +347,7 @@ EXPORT_MANIFEST = ".export-manifest.json"
 JOURNAL_VERSION = 1
 
 STEP_STATUSES = ("pending", "completed", "skipped", "halted")
+PARKED = "handoff"  # the journal status, and the offer's kind, of a chain parked at a session boundary
 # How a chain spreads over sessions (SESSION_POLICIES below); `start` and `reopen` take one with --sessions.
 SESSION_POLICIES = ("single", "split", "offer", "advice")
 STATUS_CHOICES = ("completed", "halted")  # what `step --status` records; a skip comes from a gate
@@ -653,6 +679,11 @@ def _repair_rule(step: dict) -> tuple[str, str | None] | None:
     return REPAIRS.get((step["code"].upper(), _reason_key(step.get("reason"))))
 
 
+def is_parked(journal: dict) -> bool:
+    """Whether the chain waits at a session boundary for a new session to reopen it."""
+    return journal.get("status") == PARKED
+
+
 def offer_for(journal: dict) -> dict | None:
     """What a stopped chain offers, from its journal alone; None: nothing to resume.
 
@@ -668,7 +699,7 @@ def offer_for(journal: dict) -> dict | None:
         pending = _first(steps, "pending")
         if pending is None:
             return None
-        kind = "handoff" if journal.get("status") == "handoff" else "interrupted"
+        kind = PARKED if is_parked(journal) else "interrupted"
         return {"offer": "resume", "kind": kind, "repair": None, "halted_on": pending, "resume_at": pending}
     rule = _repair_rule(steps[halted])
     if rule is None:
@@ -814,14 +845,20 @@ def next_action(journal: dict) -> dict:
 # --------------------------------------------------------------------------
 
 HANDOFF_PREFIX = "SKF_PIPELINE_HANDOFF_JSON"
-# The prompt that resumes a parked chain in a new session, by the policy that parked it.
-RESUME_PROMPTS = {"split": "/skf-forger resume --headless", "offer": "/skf-forger resume"}
 
 
 def _policy(journal: dict) -> str:
     """The session policy the journal runs under; `single` for a journal that names none (SKF 14.0)."""
     value = journal.get("sessions")
     return value if value in SESSION_POLICIES else "single"
+
+
+def resume_prompt(journal: dict) -> str:
+    """The prompt that resumes the journal's chain in a new session, and no other: it names its run.
+
+    Under `split` a script runs it, so it carries --headless.
+    """
+    return f"/skf-forger resume {journal['run_id']}" + (" --headless" if _policy(journal) == "split" else "")
 
 
 def _session_policy(requested: str | None, one_session: bool, split: bool = False) -> str:
@@ -861,12 +898,12 @@ def park(journal: dict, now: datetime) -> dict:
     """
     steps = journal["steps"]
     at = _first(steps, "pending")
-    journal["status"] = "handoff"
+    journal["status"] = PARKED
     journal["updated_at"] = _stamp(now)
     handoffs = journal.get("handoffs")
     journal["handoffs"] = [*(handoffs if isinstance(handoffs, list) else []),
                            {"index": at, "code": steps[at]["code"], "at": _stamp(now)}]
-    prompt = RESUME_PROMPTS.get(_policy(journal), RESUME_PROMPTS["offer"])
+    prompt = resume_prompt(journal)
     remaining = [s["code"] for s in steps[at:] if s["status"] == "pending"]
     line = {"status": "handoff", "run_id": journal["run_id"], "resume_at": steps[at]["code"],
             "remaining": remaining, "prompt": prompt}
@@ -897,12 +934,14 @@ def tested_after(forge_data_folder: Path, skill: str, since: datetime) -> bool:
     return any(path.is_file() and (when := _record_time(path)) is not None and when > since for path in records)
 
 
-def exported_after(skills_output_folder: Path, skill: str, since: datetime) -> bool:
+def exported_after(skills_output_folder: Path, skill: str, since: datetime, *, same_day: bool = True) -> bool:
     """An export of `skill` later than `since`: a later day, or that day with a later manifest write.
 
     `last_exported` holds a day only; the manifest's `updated_at` tells the
     time of its last write, whichever skill it was for, so a same-day export
-    of another skill after `since` counts too.
+    of another skill after `since` counts too. With `same_day` False only a
+    later day counts: a parked chain stands when another chain's export
+    moves the manifest's time.
     """
     manifest = _read_json(skills_output_folder / EXPORT_MANIFEST)
     if not isinstance(manifest, dict) or not isinstance(manifest.get("exports"), dict):
@@ -921,7 +960,7 @@ def exported_after(skills_output_folder: Path, skill: str, since: datetime) -> b
         if not isinstance(day, str) or len(day) < 10:
             continue
         day = day[:10]
-        if day > since_day or (day == since_day and written is not None and written > since):
+        if day > since_day or (same_day and day == since_day and written is not None and written > since):
             return True
     return False
 
@@ -945,14 +984,23 @@ def _records(result_dir: Path, since: str = ""):
             yield path, record
 
 
-def _later_result(result_dir: Path, run_id: str) -> str | None:
-    """The run id of a later chain's pipeline result that recorded a step, else None.
+def _later_result(result_dir: Path, journal: dict) -> str | None:
+    """The run id of a later chain's pipeline result that supersedes the journal's chain, else None.
 
     A record with no step, such as a parse halt's, supersedes no journal,
     but its copy replaces `pipeline-result-latest.json`: the per-run records
     are read too. One named before the journal's chain started is older.
+    No record supersedes a parked chain, which only waits for its session;
+    once it was reopened, one recorded before its last write does not either.
     """
+    if is_parked(journal):
+        return None
+    run_id = journal["run_id"]
+    since = parse_time(journal.get("updated_at")) if journal.get("handoffs") else None
     for _, record in _records(result_dir, _file_stamp(run_id)):
+        written = parse_time(record.get("timestamp"))
+        if since and written and written < since:
+            continue
         later = record.get("run_id")
         summary = record.get("summary") if isinstance(record.get("summary"), dict) else {}
         steps = summary.get("steps")
@@ -967,19 +1015,20 @@ def _recorded(result_dir: Path, run_id: str) -> dict | None:
                  if record.get("run_id") == run_id), None)
 
 
-def _newest_journal(run_root: Path, warnings: list) -> tuple[Path, dict] | None:
-    """The newest readable journal under `run_root`; an unreadable one is named in `warnings`."""
+def _journals(run_root: Path, warnings: list) -> list[tuple[Path, dict]]:
+    """Each readable journal under `run_root`, newest first; an unreadable one is named in `warnings`."""
     try:
         folders = sorted((p for p in run_root.glob(f"{RUN_PREFIX}*") if p.is_dir()), key=lambda p: p.name, reverse=True)
     except OSError:
-        return None
+        return []
+    found = []
     for folder in folders:
         path = folder / JOURNAL
         try:
-            return path, load_journal(path)
+            found.append((path, load_journal(path)))
         except JournalError:
             warnings.append(f"journal_unreadable: {path.as_posix()}")
-    return None
+    return found
 
 
 # --------------------------------------------------------------------------
@@ -1453,26 +1502,39 @@ def _no_offer(why: str, message: str, warnings: list, journal: Path | None = Non
     return result
 
 
-def cmd_resume(args) -> dict:
-    warnings: list = []
-    found = _newest_journal(Path(args.run_root), warnings)
-    if found is None:
-        return _no_offer("no-journal", "No stopped pipeline left a journal.", warnings)
-    path, journal = found
-    later = _later_result(Path(args.result_dir), journal["run_id"])
+def _moved_on(journal: dict, args) -> tuple[str, str] | None:
+    """Why the journal's chain gets no offer, as (why, message), or None when it gets one."""
+    later = _later_result(Path(args.result_dir), journal)
     if later:
-        return _no_offer("later-pipeline", f"A later pipeline ({later}) recorded its result.", warnings, path)
-    action = next_action(journal)
-    if action["offer"] is None:
-        return _no_offer("nothing-to-resume", "The journal's chain has nothing left to resume.", warnings, path)
+        return "later-pipeline", f"A later pipeline ({later}) recorded its result."
+    if next_action(journal)["offer"] is None:
+        return "nothing-to-resume", "The journal's chain has nothing left to resume."
     skill = _skill_name(journal)
     since = parse_time(journal.get("updated_at"))
-    if skill and since:
-        ran_ex = any(s["code"] == "EX" and s["status"] == "completed" for s in journal["steps"])
-        if args.forge_data_folder and tested_after(Path(args.forge_data_folder), skill, since):
-            return _no_offer("tested-after", f"{skill} was tested after the journal's last write.", warnings, path)
-        if args.skills_output_folder and not ran_ex and exported_after(Path(args.skills_output_folder), skill, since):
-            return _no_offer("exported-after", f"{skill} was exported after the journal's last write.", warnings, path)
+    if not (skill and since):
+        return None
+    parked = is_parked(journal)
+    still = f" `{resume_prompt(journal)}` still resumes its parked chain." if parked else ""
+    ran_ex = any(s["code"] == "EX" and s["status"] == "completed" for s in journal["steps"])
+    if args.forge_data_folder and tested_after(Path(args.forge_data_folder), skill, since):
+        return "tested-after", f"{skill} was tested after the journal's last write.{still}"
+    if args.skills_output_folder and not ran_ex and exported_after(Path(args.skills_output_folder), skill, since,
+                                                                   same_day=not parked):
+        return "exported-after", f"{skill} was exported after the journal's last write.{still}"
+    return None
+
+
+def _chain(path: Path, journal: dict) -> dict:
+    """A chain as `parked` and `chains` list it: what it is, its next action, and the prompt that resumes it."""
+    action = next_action(journal)
+    return {"run_id": journal["run_id"], "journal": str(path), "invocation": journal.get("invocation"),
+            "skill_name": _skill_name(journal),
+            **{key: action[key] for key in ("offer", "kind", "route", "user_action", "halted_on", "resume_at")},
+            "updated_at": journal.get("updated_at"), "prompt": resume_prompt(journal)}
+
+
+def _offer(path: Path, journal: dict, parked: list, warnings: list) -> dict:
+    action = next_action(journal)
     steps = journal["steps"]
     at = action["resume_at"]["index"]
     result = {
@@ -1485,14 +1547,71 @@ def cmd_resume(args) -> dict:
         "updated_at": journal.get("updated_at"),
         "invocation": journal.get("invocation"),
         "alias": journal.get("alias"),
-        "skill_name": skill,
+        "skill_name": _skill_name(journal),
         "remaining": [_indexed(steps, i) for i in range(at, len(steps))],
         "args": journal["args"],
         "data": journal["data"],
+        "parked": parked,
     }
     if warnings:
         result["warnings"] = warnings
     return result
+
+
+def _choose(chains: list, warnings: list) -> dict:
+    """Several parked chains and no run id: which one to resume is the caller's to say."""
+    each = ", ".join(f"{c['run_id']} ({c['skill_name'] or ' '.join(str(c['invocation']).split())}, {c['route']})"
+                     for c in chains)
+    result = {"status": "choose",
+              "message": f"{sum(c['kind'] == PARKED for c in chains)} parked chains wait to be resumed.",
+              "user_action": f"name the chain to resume by its run id, as in `/skf-forger resume {chains[0]['run_id']}` "
+                             f"(a script adds --headless): {each}",
+              "chains": chains}
+    if warnings:
+        result["warnings"] = warnings
+    return result
+
+
+def _resume_run(run_id: str, args) -> dict:
+    """The offer of the one chain the caller named, whatever ran since it stopped."""
+    if not _RUN_ID_RE.fullmatch(run_id):
+        return _no_offer("no-journal", f"{run_id!r} is not a run id, such as 20261001T120000Z-3f9a1c2e.", [])
+    path = Path(args.run_root) / f"{RUN_PREFIX}{run_id}" / JOURNAL
+    try:
+        journal = load_journal(path)
+    except JournalError:
+        if path.exists():
+            return _no_offer("no-journal", f"The journal of run {run_id} cannot be read.",
+                             [f"journal_unreadable: {path.as_posix()}"])
+        record = _recorded(Path(args.result_dir), run_id)
+        return _no_offer("no-journal", f"Run {run_id} left no journal." if record is None else
+                         f"Run {run_id} ended with the pipeline result {record.get('status')} and left no journal.", [])
+    if next_action(journal)["offer"] is None:
+        return _no_offer("nothing-to-resume", "The journal's chain has nothing left to resume.", [], path)
+    return _offer(path, journal, [], [])
+
+
+def cmd_resume(args) -> dict:
+    if getattr(args, "run_id", None) is not None:  # forge-status.py passes no run id
+        return _resume_run(args.run_id, args)
+    warnings: list = []
+    found = _journals(Path(args.run_root), warnings)
+    if not found:
+        return _no_offer("no-journal", "No stopped pipeline left a journal.", warnings)
+    # The newest journal's chain, as one chain alone is offered, and every parked one behind it.
+    why = None
+    offered = []
+    for path, journal in [found[0], *(f for f in found[1:] if is_parked(f[1]))]:
+        moved_on = _moved_on(journal, args)
+        if moved_on is None:
+            offered.append((path, journal))
+        elif why is None:
+            why = (*moved_on, path)
+    if not offered:
+        return _no_offer(why[0], why[1], warnings, why[2])
+    if sum(is_parked(journal) for _, journal in offered) > 1:
+        return _choose([_chain(*chain) for chain in offered], warnings)
+    return _offer(*offered[0], [_chain(*chain) for chain in offered[1:]], warnings)
 
 
 def cmd_reopen(args) -> dict:
@@ -1619,11 +1738,13 @@ def _build_parser() -> argparse.ArgumentParser:
                                               "stdin, where an empty text is no reason.")
     finish.set_defaults(func=cmd_finish)
 
-    resume = sub.add_parser("resume", help="The resume or repair offer the newest journal leaves.")
+    resume = sub.add_parser("resume", help="The resume or repair offer a stopped chain leaves: the newest journal's, "
+                                           "or, with several parked chains, the list to choose from.")
     resume.add_argument("--run-root", required=True, help="The folder that holds the runs' folders.")
     resume.add_argument("--result-dir", required=True, help="The folder of the pipeline result files (the sidecar).")
     resume.add_argument("--forge-data-folder", help="Where test results live: a later test drops the offer.")
     resume.add_argument("--skills-output-folder", help="Where the export manifest lives: a later export drops the offer.")
+    resume.add_argument("--run-id", help="Offer the chain of this run alone, whatever ran since it stopped.")
     resume.set_defaults(func=cmd_resume)
 
     reopen = sub.add_parser("reopen", help="Apply the accepted offer and print the steps still to run.")

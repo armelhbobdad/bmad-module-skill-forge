@@ -267,6 +267,52 @@ def test_an_offer_that_names_no_skill_comes_last(forge_tree):
     assert result["recommended"][-1] == result["pipeline"]["route"] == "resume at QS: QS TS EX"
 
 
+def _park_chain(tmp_path: Path, skill: str) -> str:
+    """A chain for `skill` a script started with --split-sessions, parked after its audit; returns its run id."""
+    started = _start_chain(tmp_path, f"maintain {skill} --split-sessions")
+    gate = {"code": "AS", "decision": "continue", "reason": None, "skip": None, "message": "AS drift severity MINOR."}
+    p = subprocess.run([sys.executable, str(JOURNAL), "step", "--journal", started["journal"], "--code", "AS", "--gate"],
+                       input=json.dumps(gate), capture_output=True, text=True, encoding="utf-8", timeout=60)
+    assert p.returncode == 0 and json.loads(p.stdout)["boundary"] == "handoff", p.stdout + p.stderr
+    return started["run_id"]
+
+
+def test_each_parked_chain_shows_on_the_skill_it_names_with_its_run_id(forge_tree):
+    """L414: with several chains waiting, each route names the run id `resume` needs, and none hides another."""
+    runs = {skill: _park_chain(forge_tree, skill) for skill in ("gamma", "zeta")}
+    result = run(forge_tree)
+    for skill, run_id in runs.items():
+        assert by_name(result)[skill]["next"] == f"resume at US: US TS EX (resume {run_id})"
+        assert by_name(result)[skill]["next"] in result["recommended"]
+    assert result["pipeline"]["skill_name"] in runs and result["warnings"] == []
+    # One chain alone keeps the plain route, as before.
+    shutil.rmtree(forge_tree / "runs" / f"skf-forger-{runs['zeta']}")
+    result = run(forge_tree)
+    assert by_name(result)["gamma"]["next"] == result["pipeline"]["route"] == "resume at US: US TS EX"
+
+
+def test_two_chains_of_one_skill_both_stay_listed(forge_tree):
+    runs = {_park_chain(forge_tree, "gamma"), _park_chain(forge_tree, "gamma")}
+    result = run(forge_tree)
+    routes = {f"resume at US: US TS EX (resume {run_id})" for run_id in runs}
+    assert by_name(result)["gamma"]["next"] in routes
+    assert routes <= set(result["recommended"])
+
+
+def test_a_chain_parked_behind_a_newer_stopped_one_stays_listed(forge_tree):
+    parked = _park_chain(forge_tree, "gamma")
+    journal = forge_tree / "runs" / f"skf-forger-{parked}" / "pipeline-journal.json"
+    # Started years before the next chain, whichever random suffix the run ids of one second get.
+    old = journal.parent.with_name("skf-forger-20200101T000000Z-0000beef")
+    journal.parent.rename(old)
+    text = _read(old / journal.name).replace(parked, "20200101T000000Z-0000beef")
+    (old / journal.name).write_text(text, encoding="utf-8")
+    newer = _start_chain(forge_tree, "maintain zeta")["run_id"]
+    result = run(forge_tree)
+    assert result["pipeline"]["route"] == f"resume at AS: AS US TS EX (resume {newer})"
+    assert by_name(result)["gamma"]["next"] == "resume at US: US TS EX (resume 20200101T000000Z-0000beef)"
+
+
 def test_a_later_test_drops_the_offer(forge_tree):
     _start_chain(forge_tree, "maintain gamma")
     _write_json(forge_tree / "forge" / "gamma" / "1.0.0" / mod.TEST_RESULT,

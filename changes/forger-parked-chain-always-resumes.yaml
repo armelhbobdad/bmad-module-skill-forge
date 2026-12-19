@@ -1,0 +1,4 @@
+type: fixed
+scope: skf-forger
+summary: |
+  A pipeline parked between sessions (`--split-sessions`, or a yes to the fresh-session question) can always be resumed. The prompt it ends on now names its run, `/skf-forger resume <run-id> --headless`, and resumes that chain and no other; before, every parked chain printed the same prompt, which took the newest chain, and once another chain finished, an older parked one could never be resumed. A parked chain now stays on offer when another chain finishes. `resume` with no run id works as before while one chain is parked, for a chain or a prompt of 14.1.0 to 14.1.3 too. With two or more parked it no longer takes the newest: Ferris lists them and asks which one, and a headless `resume` stops with `user-action-required`, naming each run id you can pass. `@Ferris resume <run-id>` also resumes a chain that halted or was cut off, and `WS` shows every chain that waits, each with its run id.
