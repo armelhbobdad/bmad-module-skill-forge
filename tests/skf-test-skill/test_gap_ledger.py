@@ -2307,6 +2307,8 @@ class TestCoverageAdapter:
         assert records[4]["issue"].startswith("the skill documents `run.c`, which the names read from the package's "
                                               "CommonJS modules lack. None ")
         assert records[5]["remediation"].endswith("check by hand that the package exports `run.on` or that an instance has it.")
+        assert records[5]["issue"].endswith("by another module is not read, nor one an instance inherits or gets in a way the "
+                                            "class does not show")
         assert not any("abricated" in json.dumps(record) for record in records)
 
     @pytest.mark.parametrize("searched", [["x"], {"files": 1}, {"files": 1, "absent": {}}], ids=["list", "no-names", "no-list"])
@@ -2331,6 +2333,33 @@ class TestCoverageAdapter:
                                      inventory={"exports": [{"name": "a", "kind": "function", "at": "references/api.md:4"}]})
         assert brief([record]) == [("Info", "observation", "Not checked by script: a (CommonJS export)",
                                     "references/api.md:4", "a")]
+
+    @pytest.mark.parametrize("value, documented, gap, defines", [
+        ("run", ["myRun"], ("myRun", "SKILL.md:4"), "defines as `run`, a file"),
+        ("default", ["myRun"], ("myRun", "SKILL.md:4"), "defines, the module's `default`, a file"),
+        ("run", ["myRun", "run"], ("run", "SKILL.md:5"), "defines, a file"),
+        ("run", ["theTool", "myRun"], ("theTool", "SKILL.md:4"), "defines as `run`, a file"),
+        ("run", ["run"], ("run", "SKILL.md:4"), "defines, a file"),
+    ], ids=["another-name", "a-default", "both-names", "two-other-names", "the-source-s-name"])
+    @pytest.mark.parametrize("scoped", [True, False], ids=["scoped-out", "not-scoped-out"])
+    def test_the_gap_of_the_one_value_has_the_name_the_skill_writes(self, value, documented, gap, defines, scoped):
+        """severity-and-members-2: the reader was told to remove `run` at `SKILL.md`, which never writes `run`."""
+        surface = dict(self.EXCLUDED_SURFACE)
+        surface["extraction"] = {**surface["extraction"], "commonjs": [], "otherNames": {value: ["myRun", "theTool"]}}
+        surface["excluded"] = {"outsideScope": [{"name": value, "file": "lib/run.js", "line": 1, "entry": "index.js",
+                                                 "excludeGlob": None, "outsideInclude": scoped}], "nestedEntries": []}
+        inventory = {"exports": [{"name": n, "kind": "function", "at": f"SKILL.md:{line}"} for line, n in enumerate(documented, 4)]
+                     + [{"name": "start", "kind": "method", "owner": "myRun", "at": "SKILL.md:9"}]}
+        [record] = mod.from_coverage({"branch": "enumerated", "missing": [], "stale": [value]}, surface=surface,
+                                     inventory=inventory)
+        name, at = gap
+        assert (record["export"], record["source"]) == gap
+        assert record["issue"].startswith(f"`{at}` documents `{name}`, which ")
+        if scoped:
+            assert (record["title"], defines in record["issue"]) == (f"Stale documentation: {name}", True)
+            assert record["remediation"].endswith(f"else remove the documentation of `{name}` at {at}.")
+        else:
+            assert record["title"] == f"Not checked by script: {name} (CommonJS export)"
 
     # #1005: oms-storybook documents @vitest/spy's `Mock`, cited at spy.ts's `export type * from '@vitest/spy'`,
     # which no script resolves, so the enumerated surface never holds the names it passes on.

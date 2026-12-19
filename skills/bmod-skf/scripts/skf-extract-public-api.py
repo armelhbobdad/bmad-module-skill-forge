@@ -634,11 +634,13 @@ user). Its `members` are the module's names as a skill may write them,
 instances too: a method or field of its class, a name set on `this`,
 `X.prototype.<name> =` or a key of `X.prototype = {...}`. A member they
 inherit or get in any other way (`Object.assign`, `Object.defineProperty`,
-another name for the prototype, a quoted key) is not seen, so it stays. A
-module with a `default` and no such value carries `default` as its
-`one_export`, since whoever imports it names it too, and the package's own
-name alone gives it `members`, unless `module.exports` is that value too:
-`exports.default = F` puts none of the module's names on F. The package's own name tells them apart (`semver.inc`
+another name for the prototype, a quoted key) is not seen, so it stays. Its
+`class_members` are the ones that file shows there, and the static ones of
+the class body, written the same way. A module with a `default` and no such
+value carries `default` as its `one_export`, since whoever imports it names it
+too, and the package's own name alone gives it `members`, unless
+`module.exports` is that value too: `exports.default = F` puts none of the
+module's names on F. The package's own name tells them apart (`semver.inc`
 from `SemVer.inc`), so it keeps them all, unless the source gives the value
 that name too. A name a
 `require` passes on has one record, at its declaration; the module that
@@ -763,8 +765,10 @@ Output JSON (stdout, or -o):
                                   | "conventional" | "package",
                                 "in_scope": bool,
                                 # only with --commonjs, when the module exports one function or class: its name,
-                                # what else it goes by, and the module's other names as `<a name of that value>.<name>`
-                                "one_export": "<name>", "other_names": [...], "members": [...]}, ...],
+                                # what else it goes by, and, each as `<a name of that value>.<name>`, the module's
+                                # other names and the members the file that declares the value shows on the class
+                                "one_export": "<name>", "other_names": [...], "members": [...],
+                                "class_members": [...]}, ...],
                      "exports_maps": [{"package", "subpaths": [...],
                                        "non_root_subpaths": N,
                                        "wildcard_subpaths": N}, ...],
@@ -4672,12 +4676,13 @@ class _CjsModule:
                 value.names.setdefault(key, _CjsPlace(self, key, m.start("key") if m.group("key") else m.start("quote"),
                                                       pos, stop, given))
 
-    def instance_names(self, value: _CjsValue) -> set[str]:
+    def class_names(self, value: _CjsValue) -> tuple[set[str], set[str]]:
         """The members this file shows on the instances of the class or constructor function `value`: the ones of its
         class body that are not static, the ones set on `this` in its body, and the ones its prototype is given. One
-        they inherit, or get any other way, is not seen."""
-        code = self.code
-        own = "|".join(re.escape(n) for n in {value.name, *(n for n, held in self.held.items() if held is value)} if n)
+        they inherit, or get any other way, is not seen. Then the static ones of its class body."""
+        code, static = self.code, set()
+        own = ("|".join(re.escape(n) for n in {value.name, *(n for n, held in self.held.items() if held is value)} if n)
+               or r"(?:module\s*\.\s*)?exports\s*\.\s*default")  # `exports.default = class {}` has no name
         proto = rf"(?<![\w$.])(?:{own})\s*\.\s*prototype(?![\w$])"
         found = set(re.findall(rf"{proto}\s*\.\s*({_CJS_NAME})\s*=(?![=>])", code))
         for m in re.finditer(rf"{proto}\s*=\s*\{{|(?<![\w$.])(?:(?:class|function)\s+(?:{own})|(?:{own})\s*=\s*"
@@ -4686,8 +4691,9 @@ class _CjsModule:
             found.update(re.findall(rf"(?<![\w$.])this\s*\.\s*({_CJS_NAME})\s*=(?![=>])", code[m.end():inner[-1][0]]))
             if not re.search(r"(?<![\w$.])function(?![\w$])", m.group(0)):
                 flat = "".join(code[a[1]:b[0] + 1] for a, b in zip(inner, inner[1:]))
-                found.update(n for words, n in _CJS_INSTANCE_RE.findall(flat) if "static" not in words.split())
-        return found
+                for words, n in _CJS_INSTANCE_RE.findall(flat):
+                    (static if "static" in words.split() else found).add(n)
+        return found, static
 
     # -- what it leaves ----------------------------------------------------
 
@@ -4946,9 +4952,10 @@ def _cjs_surface(root: Path, entries: list[dict], tree: set[str], surface: _Surf
     others being `others` rows of it, the package's own name in camel case
     among them, since whoever requires the module names its value. Its entry
     points carry that public name as `one_export`, the names it goes by as
-    `other_names`, and the module's names as `members` of it. A module with
-    no such value has its `default` there. Each entry point gives its names,
-    a warning for what the reader left, or both."""
+    `other_names`, the module's names as `members` of it, and what its class
+    shows as `class_members`. A module with no such value has its `default`
+    there. Each entry point gives its names, a warning for what the reader
+    left, or both."""
     modules: dict[str, _CjsModule | None] = {}
     merged: dict[str, dict[str, tuple[_CjsPlace, str | None]]] = {}
     given: dict[tuple[str, str | None], str] = {}  # a subpath -> the public name of its one value
@@ -5074,7 +5081,8 @@ def _cjs_surface(root: Path, entries: list[dict], tree: set[str], surface: _Surf
             ends = [steps(names(r)["default"][0] if name == "default" and name in names(r) else r.whole)[-1]
                     for r in reads]
             called = {name, *(end.value.name for end in ends)} - {*_CJS_UNNAMED, "_default"}
-            instance = {n for end in ends for n in end.module.instance_names(end.value)}
+            shown = [end.module.class_names(end.value) for end in ends]
+            instance = set().union(*(on_instances for on_instances, _ in shown))
             entry["other_names"] = sorted((package_s | called) - {name})
             # a name its instances have is the module's under the package's own name alone, unless the source gives the
             # value that name too; what `exports.default = F` gives has none of the module's names on it, unless the
@@ -5083,6 +5091,8 @@ def _cjs_surface(root: Path, entries: list[dict], tree: set[str], surface: _Surf
             owners = {own, *called} if name != "default" or called & whole else {own} - called
             entry["members"] = sorted({f"{by}.{n}" for r in reads for n in names(r) for by in owners
                                        if by and (by not in called or n not in instance)})
+            entry["class_members"] = sorted({f"{by}.{n}" for both in shown for n in set().union(*both)
+                                             for by in (own, *called) if by})
 
     declared = [p for p in places.values() if p.value.at is not None]
     files = {p.module.file: p.module for p in declared}

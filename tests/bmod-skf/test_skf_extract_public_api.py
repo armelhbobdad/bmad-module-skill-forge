@@ -4783,13 +4783,62 @@ class TestCommonJs:
         assert [(e["one_export"], e.get("other_names"), e["members"]) for e in out["entry_points"]["files"]] == [
             ("default", ["traverse"], [])]
 
-    def test_a_default_that_is_the_whole_module_owns_its_names(self, tmp_path, capsys):
+    @pytest.mark.parametrize("through", [False, True], ids=["itself", "through-a-require"])
+    def test_a_default_that_is_the_whole_module_owns_its_names(self, tmp_path, capsys, through):
         """`delay`: the module is the value its `default` gives, though nothing shows that it is a function."""
-        _, out = _cjs_full(capsys, _cjs_package(
-            tmp_path, "const delay = make();\ndelay.range = 1;\nmodule.exports = delay;\nmodule.exports.default = delay;\n",
-            name="delay"))
+        held = "const delay = make();\ndelay.range = 1;\nmodule.exports = delay;\nmodule.exports.default = delay;\n"
+        files = {"index.js": "module.exports = require('./lib/delay');\n", "lib/delay.js": held} if through else held
+        _, out = _cjs_full(capsys, _cjs_package(tmp_path, files, name="delay"))
         assert [(e["one_export"], e["members"]) for e in out["entry_points"]["files"]] == [
             ("default", ["default.default", "default.range", "delay.default", "delay.range"])]
+
+    def test_a_function_that_only_its_own_member_names_owns_its_names(self, tmp_path, capsys):
+        """`module.exports.run = module.exports`: `run.a` is the module's export `a`."""
+        _, out = _cjs_full(capsys, _cjs_package(
+            tmp_path, "module.exports = function () {};\nmodule.exports.run = module.exports;\nmodule.exports.a = 1;\n",
+            name="the-tool"))
+        assert [(e["one_export"], e["members"]) for e in out["entry_points"]["files"]] == [
+            ("run", ["run.a", "run.run", "theTool.a", "theTool.run"])]
+
+    _OTHERS = ("\nconst Other = class { x() {} };\nconst more = function () { this.y = 1; };\nclass Third { z() {} }\n"
+               "Other.prototype.w = 1;\n")
+
+    @pytest.mark.parametrize("source, shown", [
+        ("class Run { a() { const b = 1; } async c() {} get d() { return 1; } e = 1; constructor() { this.f = 1; }\n"
+         "static g() {} static async h() {} }\nmodule.exports = Run;", "a c constructor d e f g h"),
+        ("function Run() { this.a = 1; }\nRun.prototype.b = Run.prototype.c = function () {};\nRun.d = 1;\n"
+         "module.exports = Run;", "a b c"),
+        ("class Run extends Base { a() {} }\nObject.assign(Run.prototype, mixin);\nmodule.exports = Run;", "a"),
+        ({"index.js": "module.exports = require('./lib/run');\n",
+          "lib/run.js": "class Run { a() {} }\nmodule.exports = Run;" + _OTHERS}, "a"),
+        ("function Run(a) {}\nRun.b = 1;\nmodule.exports = Run;", ""),
+    ], ids=["a-class", "a-constructor-function", "a-parent-and-a-mixin", "a-class-of-another-file", "a-plain-function"])
+    def test_the_class_members_are_the_ones_its_file_shows(self, tmp_path, capsys, source, shown):
+        """severity-and-members-3: a correct skill of `lru-cache` had a gap for each method it documents. One the class
+        inherits, or is given in another way, is not shown, nor is one of another class of the file."""
+        _, out = _cjs_full(capsys, _cjs_package(
+            tmp_path, source + self._OTHERS if isinstance(source, str) else source, name="the-tool"))
+        assert [e["class_members"] for e in out["entry_points"]["files"]] == [
+            [f"{by}.{name}" for by in ("Run", "theTool") for name in shown.split()]]
+
+    def test_a_class_the_typings_alone_name_shows_its_own_members_alone(self, tmp_path, capsys):
+        files = {"index.js": "module.exports = class { a() {} };" + self._OTHERS,
+                 "index.d.ts": "declare class Run {\n  b(): void;\n}\nexport = Run;\n"}
+        _, out = _cjs_full(capsys, _cjs_package(tmp_path, files, name=None, exports={
+            ".": {"types": "./index.d.ts", "default": "./index.js"}}))
+        assert [e["class_members"] for e in out["entry_points"]["files"]] == [["Run.a", "Run.b"]] * 2
+
+    @pytest.mark.parametrize("by, name", [("exports", ""), ("module.exports", ""), ("exports", " Run")],
+                             ids=["no-name", "no-name-on-the-module", "a-name"])
+    def test_the_class_a_default_gives_shows_its_own_members_alone(self, tmp_path, capsys, by, name):
+        """With no name to look for, each class the file gives a variable was read as the `default`."""
+        _, out = _cjs_full(capsys, _cjs_package(
+            tmp_path, f"{by}.default = class{name} {{ a() {{}} }};\nexports.open = 1;{self._OTHERS}", name="the-tool"))
+        assert [e["class_members"] for e in out["entry_points"]["files"]] == [
+            [*(["Run.a"] if name else []), "default.a", "theTool.a"]]
+        # a module with no such value has none, as it has no `members`
+        _, out = _cjs_full(capsys, _cjs_package(tmp_path / "none", "exports.Run = class Run { a() {} };\n"))
+        assert ["class_members" in e for e in out["entry_points"]["files"]] == [False]
 
     def test_a_scoped_out_single_value_is_said_to_be_out_of_scope(self, tmp_path, capsys):
         """members-and-text-4, from the runner to the stop: a package whose one function the brief leaves out, documented

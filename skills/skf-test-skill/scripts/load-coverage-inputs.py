@@ -582,9 +582,12 @@ its file shows on its instances too: a method or field of the class body, a
 name set on `this`, `X.prototype.<name> =` or a key of `X.prototype = {...}`.
 A member the instances inherit or get in any other way (`Object.assign`,
 `Object.defineProperty`, another name for the prototype, a quoted key) is not
-seen and counts. `extraction.sourceRoot`, `packages` and `unresolved` (each
-module or subpath the runner could not follow) are what reconcile-coverage.py
-needs to look for a documented name in the whole source tree.
+seen and counts. `extraction.classMembers` lists the ones the file does show
+there, and the static ones of the class body: none counts as an export, and one
+the skill documents as a method needs no gap. `extraction.sourceRoot`,
+`packages` and `unresolved` (each module or subpath the runner could not
+follow) are what reconcile-coverage.py needs to look for a documented name in
+the whole source tree.
 reconcile-coverage.py and score-signatures.py count another name
 as the name the source gives the value, and a documented `method` as the
 export only when `members` has it; read-command-surface.py select stops a
@@ -1853,8 +1856,9 @@ def _extraction_summary(data: dict, language: str | None) -> dict:
         "fallback": {"needed": reason is not None, "reason": reason},
         **({"commonjs": [w for w in data.get("warnings") or [] if isinstance(w, str)],
             "otherNames": _other_names(data, entry_points),
-            "members": sorted({m for e in entry_points.get("files") or [] if isinstance(e, dict)
-                               for m in e.get("members") or []}),
+            **{key: sorted({m for e in entry_points.get("files") or [] if isinstance(e, dict)
+                            for m in e.get(listed) or []})
+               for key, listed in (("members", "members"), ("classMembers", "class_members"))},
             "unresolved": sorted({str(u.get("subpath") or u.get("from")) for u in entry_points.get("unresolved") or []
                                   if isinstance(u, dict)}),
             "packages": sorted({str(e.get("package") or "") for e in entry_points.get("files") or []
