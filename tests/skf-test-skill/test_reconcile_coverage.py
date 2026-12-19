@@ -1383,6 +1383,18 @@ def test_a_file_the_search_cannot_read_is_named(tmp_path, monkeypatch):
         2, ["big.js", "dead.js", "mod.js", "out", "out.js", "utf16.ts"], {"gone": None})
 
 
+def test_a_folder_the_search_cannot_list_is_named(tmp_path, monkeypatch):
+    root = _package(tmp_path, {"index.js": "a\n", "locked/b.js": "gone\n"})
+    scandir = mod.os.scandir
+
+    def denied(path):
+        if Path(path).name == "locked":
+            raise PermissionError(13, "Permission denied", str(path))
+        return scandir(path)
+    monkeypatch.setattr(mod.os, "scandir", denied)
+    assert mod.search_source(root, ["gone"]) == (1, ["locked"], {"gone": None})
+
+
 def _commonjs(root: object, others: dict | None = None, names: tuple[str, ...] = ("run",), **keys) -> dict:
     """The surface of a CommonJS reading of `root`; `keys` change its `extraction`, or a key of the surface itself."""
     top = {key: keys.pop(key) for key in ("unresolvedStars", "inputs", "guards", "denominator") if key in keys}
