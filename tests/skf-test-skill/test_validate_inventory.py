@@ -1056,10 +1056,11 @@ def test_a_command_named_with_its_parent_is_written_where_its_last_word_is(tmp_p
 
 @pytest.mark.parametrize("name, usage, at, absent", [
     ("skill-check frobnicate", None, "SKILL.md:9", True),      # an invented command
+    ("skill-check frobnicate", " ", "SKILL.md:9", True),
     ("skill-check linter check-all", None, "SKILL.md:9", True),
     ("skill-check check", None, "SKILL.md:3", False),          # the program's own hyphenated name is no `check`
     ("skill-check watch", "watch --debounce 5", "SKILL.md:9", False),
-], ids=["invented", "longer-word", "hyphenated", "another-row"])
+], ids=["invented", "blank-usage", "longer-word", "hyphenated", "another-row"])
 def test_a_command_its_place_does_not_write_is_still_caught(tmp_path, name, usage, at, absent):
     pkg = _package(tmp_path, COMMAND_TABLE)
     r = mod.validate_inventory(_commands((name, usage, at)), pkg)
@@ -1074,6 +1075,19 @@ def test_a_command_s_usage_writes_it_and_another_kind_still_needs_its_name(tmp_p
     entry = {"name": "demo check", "kind": "tool", "usage_signature": "check it", "at": "SKILL.md:3"}
     r = mod.validate_inventory(json.dumps({"exports": [entry], "cross_check_mismatches": []}), pkg)
     assert r["valid"] is False and r["spotCheck"]["absent"] == ["demo check"]
+    # nor does a usage inside a longer word
+    pkg = _package(tmp_path / "models", "# Demo\n\nLists the models with lsof.\n")
+    r = mod.validate_inventory(_commands(("demo ls", "ls", "SKILL.md:3")), pkg)
+    assert r["valid"] is False and r["spotCheck"]["absent"] == ["demo ls"]
+
+
+def test_an_uncounted_mismatch_on_a_command_names_only_the_file_without_its_last_word(tmp_path):
+    pkg = _package(tmp_path, "# Demo\n\nA linter.\n", {"cli.md": "Run `check --json` in CI.\n"})
+    data = json.loads(_commands(("demo check", "check --json", "references/cli.md:1"), references=["references/cli.md"]))
+    data["cross_check_mismatches"] = [{"export": "demo check", "skill_md_line": 3, "reference_file": "references/cli.md",
+                                       "reference_line": 1, "issue": "they differ"}]
+    r = mod.validate_inventory(json.dumps(data), pkg)
+    assert [u["why"] for u in r["inventory"]["crossChecked"]["uncounted"]] == ["`SKILL.md` does not write it"]
 
 
 def test_cli_spot_check_failure_exits_2_and_removes_the_inventory(tmp_path):
@@ -1457,6 +1471,74 @@ def test_any_entry_keeps_a_floor_name_whatever_its_kind(tmp_path):
     r = mod.validate_inventory(_entries(("get", "method")), pkg, mod.read_floor(floor))
     assert r["valid"] is True, r["violations"]
     assert r["floor"] == {"names": 1, "checked": 1, "absent": []}
+
+
+def _floor_of(pkg, path):
+    proc = subprocess.run([sys.executable, str(FLOOR_SCRIPT), "floor", "--skill-dir", str(pkg), "--output", str(path)],
+                          capture_output=True, text=True, encoding="utf-8")
+    assert proc.returncode == 0, proc.stderr
+    return mod.read_floor(path)
+
+
+def test_a_command_named_with_its_parents_keeps_the_bare_name_the_floor_lists(tmp_path):
+    """The contract asks for `lint check` where an export table or a heading writes `check`, and the floor lists that
+    bare name: it refused the full one, and a second refusal halts a run that 14.1 finished."""
+    pkg = _package(tmp_path, "# Lint\n\n| Export | Kind |\n| --- | --- |\n| `check` | command |\n| `watch` | command |\n"
+                             "\n### `deploy`\n\nRun `lint deploy` after a check.\n",
+                   {"cli.md": "# CLI\n\n## `watch`\n\nRun it after a check.\n"})
+    floor = _floor_of(pkg, tmp_path / "inventory-floor.json")
+
+    def absent(*given, kind="command", package=pkg):
+        inventory = json.loads(_commands(*given, references=["references/cli.md"]))
+        for entry in inventory["exports"]:
+            entry["kind"] = kind
+        r = mod.validate_inventory(json.dumps(inventory), package, floor)
+        # this floor pins no signature, so nothing but an absent name makes it invalid
+        assert r["floor"]["checked"] == 3 and r["valid"] is (not r["floor"]["absent"]), r["violations"]
+        return r["floor"]["absent"]
+    rows = [("check", None, "SKILL.md:5"), ("watch", None, "SKILL.md:6"), ("deploy", None, "SKILL.md:8")]
+    full = [(f"lint {name}", usage, at) for name, usage, at in rows]
+    assert (absent(*full), absent(*rows)) == ([], [])
+    assert absent(full[0], ("lint watch", None, "references/cli.md:3"), full[2]) == []  # the name's second place
+    assert absent(*full[1:]) == ["check"]                                               # no entry at all
+    for at in ("SKILL.md:10", "references/cli.md:5"):                                   # other places that write it
+        assert absent(("lint check", None, at), *full[1:]) == ["check"]
+    # with no package no `at` is dropped, so the name and the kind alone decide
+    assert absent(*full, package=None) == []
+    for name in ("lint check all", "lint recheck", "lint check-all", "  "):
+        assert absent((name, None, "SKILL.md:5"), *full[1:], package=None) == ["check"], name
+    assert absent(*full, kind="tool", package=None) == ["check", "deploy", "watch"]
+
+
+def test_a_command_named_with_its_parents_carries_the_signature_its_row_pins(tmp_path):
+    """The other half: the floor kept `check` for `lint check`, then refused the same inventory where the row gives
+    its parameters, since no entry was named exactly `check`."""
+    pkg = _package(tmp_path, "# Lint\n\n| Export | Kind | Parameters |\n| --- | --- | --- |\n"
+                             "| `check` | command | `[target] [--json]` |\n| `watch` | command | `--debounce MS` |\n"
+                             "| `fix` | command | `target, ...` |\n\nA check runs first.\n")
+    floor = _floor_of(pkg, tmp_path / "inventory-floor.json")
+    assert all("signature" in origin for name in floor["names"] for origin in name["origins"])
+
+    def refused(*given, **fields):
+        inventory = json.loads(_commands(*((name, None, at) for name, _, at in given)))
+        for entry, (_, params, _) in zip(inventory["exports"], given):
+            entry["params"] = params
+        inventory["exports"][0].update(fields)
+        r = mod.validate_inventory(json.dumps(inventory), pkg, floor)
+        assert r["valid"] is (not r["violations"])
+        return [v.split("`")[1] for v in r["violations"]]
+    rows = [("check", "[target] [--json]", "SKILL.md:5"), ("watch", "--debounce MS", "SKILL.md:6")]
+    full = [(f"lint {name}", params, at) for name, params, at in rows]
+    fix = ("lint fix", "target, ...", "SKILL.md:7")  # a partial form, which its entry labels
+    partial = {"signature_form": "partial"}
+    assert (refused(fix, *full, **partial), refused(("fix", *fix[1:]), *rows, **partial)) == ([], [])
+    assert refused(fix, *full) == ["fix"]
+    for name in ("check", "lint check"):     # not the row's parameters
+        assert refused(fix, (name, "[target]", "SKILL.md:5"), full[1], **partial) == ["check"]
+    for at in ("SKILL.md:6", "SKILL.md:9"):  # another row, and another line that writes it: no name, no signature
+        assert refused(fix, ("lint check", "[target] [--json]", at), full[1], **partial) == ["check", "check"]
+    # with no `fix` entry, and a label on `check` that its row does not give
+    assert refused(*full, **partial) == ["fix", "check", "fix"]
 
 
 FORM_TABLE = ("# Demo\n\n| Export | Kind | Signature |\n| --- | --- | --- |\n"

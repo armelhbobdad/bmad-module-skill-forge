@@ -1794,16 +1794,17 @@ def test_a_command_written_with_a_flag_is_a_form_with_an_entry_of_its_own():
             "wherever a place writes it, a sentence, a bullet, a table's first cell and a version-history line included",
             "the form whole in `usage_signature`, even where another place gives the command one.",
             "The bare name is none, a command line in a fenced example follows the rule above for a call there",
-            "a form the skill marks as removed, or says only prints help or an error (`tessl review <target>`), gives no "
-            "entry.",
+            # `qmd --help` prints help and is a form of `qmd`: only a command that lost its job gives no entry
+            "a form the skill marks as removed, or says no longer does its job and only prints help or an error (`tessl "
+            "review <target>`), gives no entry.",
             "another program's (a package manager, `git`, `curl`, a shell builtin) is a mention, whatever it carries.",
-            "A command's name is its words alone, never a flag, an argument or a value: `tessl --help` is a form of "
-            "`tessl`",
+            "A command's name is its words alone, never a flag, an argument, a value or a runner before the program "
+            "(`npx`, `uvx`, `pnpm dlx`): `tessl --help` is a form of `tessl`",
             # the nearest source first: qmd-cli's row under "Pattern Surface" has no caption, so the program made
             # `qmd show`, `qmd remove` and `qmd rename` of the siblings
             "A subcommand the skill writes without its parent takes it from the nearest source: the command written "
             "before it in the same cell, list or sentence (`show NAME` after `qmd collection list` is `qmd collection "
-            "show`), then its table's caption, introducing text or heading",
+            "show`), then the caption, introducing text or heading above it (",
             "is `qmd collection add`), then the program (", "is `skill-check check`)"):
         assert sentence in commands, sentence
     # the entry's rules above name a command the same way, and its line needs no more than the last word

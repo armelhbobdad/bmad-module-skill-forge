@@ -256,9 +256,10 @@ reading files and writing one JSON object:
             with the declared names verify-declared-numerator.py looks up
             (the `exports[]` names, else the provenance named exports); the
             entry names the map types `module` or `package` (`moduleNames`),
-            which the inventory has no kind for, so that helper and the
-            stack branch look them up in the skill's text alone; and,
-            for a stack, its composition surface: the distinct provenance
+            which the inventory may list only as a `constant`, or not at
+            all, so that helper and the stack branch look them up in the
+            skill's text alone; and, for a stack, its composition surface:
+            the distinct provenance
             named exports when the map has entries, else each library and
             each integration pair (`{a} + {b}`, as the stack's Library Pair
             Integrations heading writes it), as reconcile-coverage.py's
@@ -1468,8 +1469,8 @@ def _library_name(lib) -> str | None:
     return None
 
 
-# The export_types a provenance map gives a module or a package, read case-insensitively: the inventory has no kind
-# for either (#1068), as skf-verify-provenance-completeness.py's NO_DEFINITION_EXPORT_TYPES finds no definition.
+# The export_types a provenance map gives a module or a package, read case-insensitively: the inventory may list
+# either only as a `constant`, or not at all (#1068), as skf-verify-provenance-completeness.py's NO_DEFINITION_EXPORT_TYPES finds no definition.
 MODULE_EXPORT_TYPES = ("module", "package")
 
 
