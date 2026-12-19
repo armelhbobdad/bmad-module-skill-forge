@@ -38,7 +38,8 @@ It covers the four branches §2c enumerates:
     denominator. Otherwise (`all`, a set read by eye or from an incomplete
     extraction, no surface, or an empty S, which warns): look each
     documented name up in SKILL.md ∪ references/*.md, Documented = count
-    present, or `verifiedNumerator`; `missing` lists no name.
+    present, or `verifiedNumerator`; `missing` lists no name. On a surface
+    read from CommonJS modules both count only the names the surface holds.
     Stale: on a surface read from the source (`sourceRead`, its
     `guards.deflation.applicable`, or a counted set), documented_set − (S ∪
     `allSet`, the whole public surface, as on the barrel branch), so a
@@ -150,6 +151,7 @@ Input schema (one object):
     "moduleNames": ["connectors.localfs", ...],            # stack: names the map types module or package
     "skillPackagePath": "/path/to/skill",                  # scalar/stack: SKILL.md ∪ references
     "verifiedNumerator": <int>,                            # scalar: overrides the lookup count
+    "verifiedNames": ["a", ...],                           # scalar: the names it counts (read on a CommonJS surface)
     "undecided": [ {"export", "at", "rule", "reading", "other_gap"} ]  # any branch: the inventory's open readings
   }
 
@@ -933,6 +935,9 @@ def _reconcile(inp, doc_text=None):
 
     numerator_source = "lookup"
     surface = _scalar_surface(inp, denominator) if source == "scalar" and _reads_surface(inp) else None
+    counts_as = surface["names"] if surface is not None else {}
+    # a name a CommonJS reading lacks is no export the stored count can hold, so it stands for none of them
+    held = _whole(inp, set(inp["barrelSet"])) if surface is not None and "commonjs" in inp else None
     if surface is not None and surface["counted"]:
         # The named set the surface counts: the numerator counts only its documented names, so a documented
         # extra never offsets an undocumented export. Neither the doc-text lookup nor §2b's verified count is
@@ -944,10 +949,11 @@ def _reconcile(inp, doc_text=None):
         # verified count is authoritative and replaces the lookup.
         documented = inp["verifiedNumerator"]
         numerator_source = "verified"
+        if held is not None and inp.get("verifiedNames") is not None:
+            documented = len({counts_as.get(name, name) for name in inp["verifiedNames"]} & held)
     else:
         if doc_text is None:
             doc_text = load_doc_text(inp["skillPackagePath"])
-        counts_as = surface["names"] if surface is not None else {}
         if source == "scalar":
             candidates = sorted(build_documented_set(inp.get("exports")) | set(counts_as))
         else:  # stack
@@ -957,7 +963,8 @@ def _reconcile(inp, doc_text=None):
                 # numerator check counts. Library and pair names (`composition`) name no export, so the
                 # inventory never lists them and the text alone decides.
                 candidates = _inventory().listed_names(candidates, inp["exports"], inp.get("moduleNames"))
-        documented = len({counts_as.get(name, name) for name in names_present(candidates, doc_text)})
+        present = {counts_as.get(name, name) for name in names_present(candidates, doc_text)}
+        documented = len(present if held is None else present & held)
 
     # The numerator and the resolved denominator can measure different sets,
     # so `documented` can legitimately exceed `denominator`: a looked-up
@@ -1616,7 +1623,7 @@ def apply_file_inputs(inp, args):
         if not isinstance(data, dict):
             raise InputFileError(f"--verified {args.verified} is not a verify-declared-numerator.py result")
         if data.get("inflated") is True:
-            inp["verifiedNumerator"] = data.get("verified")
+            inp["verifiedNumerator"], inp["verifiedNames"] = data.get("verified"), data.get("present")
     return inp
 
 

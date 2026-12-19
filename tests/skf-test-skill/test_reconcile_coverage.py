@@ -1465,6 +1465,29 @@ def test_only_a_commonjs_surface_with_a_source_to_search_is_searched(tmp_path):
     assert out["sourceSearch"]["absent"] == [{"name": "bogus", "why": None}]
 
 
+def _scalar_commonjs(root: object, **keys) -> dict:
+    return _commonjs(root, {"split": ["split2"]}, ("split", "on", "end", "pipe"), guards={"deflation": {"applicable": True}},
+                     denominator={"branch": "scalar", "surfaceSet": "all", "setCounted": False}, **keys)
+
+
+@pytest.mark.parametrize("verified", [False, True], ids=["looked-up", "verified"])
+def test_an_invented_name_stands_for_no_export_of_a_stored_count(tmp_path, verified):
+    """rule-4: 2 real and 2 invented names of 4 exports gave `4 (100%)`."""
+    documented = ["split2", "on", "bogus", "outOfScope"]
+    skill = _package(tmp_path / "skill", {"SKILL.md": " ".join(f"`{n}(a)`" for n in documented)})
+    more = ["--denominator-value", "4", "--skill-dir", str(skill)]
+    if verified:
+        more += ["--verified", _write(tmp_path / "numerator.json", {"inflated": True, "verified": 4, "present": documented})]
+    surface = _scalar_commonjs(str(_package(tmp_path / "src", SEARCHED)))
+    out = _count(tmp_path, surface, *documented, source="scalar", more=tuple(more))
+    assert (out["numeratorSource"], out["documented"], out["missingCount"], out["stale"]) == (
+        "verified" if verified else "lookup", 2, 2, ["bogus", "outOfScope"])
+    assert out["sourceSearch"]["absent"] == [{"name": "bogus", "why": None}]
+    # on any other surface the count stays as it was
+    del surface["extraction"]["otherNames"]
+    assert _count(tmp_path, surface, *documented, source="scalar", more=tuple(more))["documented"] == 4
+
+
 def test_the_report_names_each_documented_name_that_stands_nowhere():
     coverage = {"branch": "enumerated", "denominator": 1, "documented": 1, "missingCount": 0, "exportCoverage": 100.0,
                 "documentedNames": ["run"], "missing": [], "stale": ["bogus", "typed"], "staleCount": 2, "staleApplicable": True,
