@@ -2,3 +2,4 @@ type: fixed
 scope: skf-test-skill
 summary: |
   A stale documentation gap in a Test Skill report now points at the line the run's inventory records for the name. It pointed at the first line that mentions the name, which could be a correct sentence that lists several names.
+prs: [1416]

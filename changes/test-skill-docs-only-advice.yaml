@@ -2,3 +2,4 @@ type: fixed
 scope: skf-test-skill
 summary: |
   When two files of a docs-only skill document one export differently, Test Skill now asks you to edit the file that the cited page contradicts, or the one that says less when no page decides. It always asked to rewrite the reference file, even when that file was right. The gap itself and its severity are unchanged.
+prs: [1416]

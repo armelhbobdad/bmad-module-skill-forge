@@ -2,3 +2,4 @@ type: fixed
 scope: skf-test-skill
 summary: |
   Test Skill now has one definition of the tables whose rows count as documented exports, so two tests of one skill read the same rows. A table headed `Declaration` is one of them: two of four tests of one skill left its 153 rows out and compared about 70 fewer signatures. A table of props, settings, imports, flags or old forms is not. A score can move, and a wrong signature in such a table is now always a Critical gap, where a test that skipped the table passed. In the saved tests of the skills published with SKF, no verdict changes.
+prs: [1416]
