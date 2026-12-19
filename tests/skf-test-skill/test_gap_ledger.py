@@ -4290,6 +4290,8 @@ class TestRenderStructuralFindings:
         formats = (REFS.parent / "assets" / "output-section-formats.md").read_text(encoding="utf-8")
         start = formats.index("**Mode:** Naive")
         naive = formats[start:formats.index("\n## Coherence Analysis", start)]
+        # The whole row: §2.5's advice is an Info `observation`, so a High row would contradict the Gap Report (#1315).
         assert ("\n{the render output}\n{one row per coherence-naive.md §2.5 finding, numbered on from the render's "
-                "last row") in naive
+                "last row, `structural` and `High`, or `observation` and `Info` for its advice: | {N} | {category} | "
+                "{severity} | {its naive-coherence: text} | {its call's line} |}\n") in naive
         assert "**Structural Issues:** {the number of rows}" in naive

@@ -10,7 +10,7 @@
 **Migration Section:** {the note migration-section-rules.md Case 4 records; leave this line out when it records none}
 
 {the render output}
-{one row per coherence-naive.md §2.5 finding, numbered on from the render's last row: | {N} | structural | High | {its naive-coherence: text} | {its call's line} |}
+{one row per coherence-naive.md §2.5 finding, numbered on from the render's last row, `structural` and `High`, or `observation` and `Info` for its advice: | {N} | {category} | {severity} | {its naive-coherence: text} | {its call's line} |}
 
 **Structural Issues:** {the number of rows}
 ```

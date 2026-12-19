@@ -795,6 +795,8 @@ def test_a_call_on_an_imported_class_is_never_the_function_s(tmp_path):
         assert _function(tmp_path / folder, code, owners=("Client", "Store"), methods=methods) == (
             ["store"], [], ["Client"])
     assert _function(tmp_path / "d", code, methods=(("acme.Client", "connect"),)) == (["store"], [], ["Client"])
+    assert _function(tmp_path / "f", code, owners=("Client<T>",), classes=("Client<T>",)) == (
+        ["store"], [], ["Client"]), "a generic class"
     assert _function(tmp_path / "e", code, methods=(("Client", "close"), ("store", "close"))) == (
         ["Client", "store"], [], [])
 
@@ -1290,9 +1292,9 @@ def test_async_check_reads_class_methods_tied_to_their_owner():
     assert ("A `function` counts the calls with no receiver, on a name the skill imports or on the skill's own package "
             "(`coco.update(...)`), not one on an object with a method of that name") in intro
     assert ("Its other calls in a Python or JavaScript example are listed the same way, one on a documented class or a "
-            "variable bound to one (`receiverMatch` `other`) included. In another language, or an untagged block, the "
-            "script reads no import, so there it lists only a call on a documented owner or on a variable of the block "
-            "and counts the rest.") in intro
+            "variable bound to one (`receiverMatch` `other`) included. In another language, or an untagged block, a "
+            "receiver no import explains may still be the package, so there it lists only a call on a documented owner "
+            "or on a variable of the block and counts the rest.") in intro
     assert ("Skip this check when the inventory has no `function` or `method` entry and no class, interface, struct, "
             "trait or type entry with `methods`") in intro
     no_claim = section[section.index("- **no claim**"):section.index("Then, for each export:")]
