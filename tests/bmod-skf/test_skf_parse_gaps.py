@@ -1411,6 +1411,72 @@ def test_translate_cli_refuses_unusable_input(tmp_path: Path, parsed, args, mess
     assert not path.exists()
 
 
+def _mixed_gaps() -> list[dict]:
+    """A gap to repair, one no category routes, one that asks a question and another to repair."""
+    return [_gap("GAP-001", "signature-mismatch", export="search"), _gap("GAP-002", "observation", export=None),
+            _gap("GAP-003", None, export="search"), _gap("GAP-004", "structural", export=None)]
+
+
+def test_translate_only_drops_the_other_gaps_before_it_routes_or_asks():
+    manifest, summary = _translate(*_mixed_gaps(), only="GAP-001")
+    alone, _ = _translate(_mixed_gaps()[0])
+    assert manifest == alone and [e["gap_id"] for e in manifest["entries"]] == ["GAP-001"]
+    assert summary == {"status": "written", "gap_count": 1, "left_out": 3, "not_routed": [], "warnings": [
+        "test-report: --only left 3 other gaps of the report out of this repair"]}
+    # a named gap still asks, or is listed as not routed, as without the flag
+    manifest, summary = _translate(*_mixed_gaps(), only=" GAP-003 , GAP-002,GAP-003")
+    assert manifest is None and [n["gap_id"] for n in summary["needs_judgment"]] == ["GAP-003"]
+    _, summary = _translate(*_mixed_gaps()[:2], only="GAP-002")
+    assert [n["id"] for n in summary["not_routed"]] == ["GAP-002"]
+    assert (summary["gap_count"], summary["left_out"]) == (0, 1)
+    assert summary["warnings"][0] == "test-report: --only left 1 other gap of the report out of this repair"
+    # every gap named: the count is there, and nothing to warn about
+    _, summary = _translate(*_mixed_gaps()[:1], only="GAP-001")
+    assert (summary["left_out"], summary["warnings"]) == (0, [])
+
+
+@pytest.mark.parametrize("only, message", [
+    ("GAP-001,GAP-099,c1-2", "--only names GAP-099, c1-2, which the report does not hold"),
+    ("gap-001", "--only names gap-001, which the report does not hold"),
+    (" , ", "--only takes the ids of the gaps to repair, separated by commas"),
+    ("", "--only takes the ids of the gaps to repair, separated by commas"),
+], ids=["unknown", "another-case", "commas", "empty"])
+def test_translate_only_refuses_an_id_the_report_does_not_hold(tmp_path: Path, only, message):
+    code, out, path = _translate_cli(tmp_path, _parsed(*_mixed_gaps()), f"--only={only}")
+    assert (code, out) == (1, {"status": "error", "code": "INVALID_INPUT", "error": message})
+    assert not path.exists()
+
+
+def test_translate_without_only_prints_and_writes_what_it_did(tmp_path: Path):
+    """The exact keys of a run without the flag: `left_out` comes with `--only` alone."""
+    parsed = _parsed(*_mixed_gaps()[:2], _mixed_gaps()[3])
+    code, out, path = _translate_cli(tmp_path, parsed)
+    assert code == 0 and list(out) == ["status", "output", "gap_count", "not_routed", "warnings"], out
+    assert out["gap_count"] == 2 and len(out["warnings"]) == 1
+    everything = path.read_bytes()
+    code, out, path = _translate_cli(tmp_path, parsed, "--only=GAP-001,GAP-002,GAP-004")
+    assert code == 0 and list(out) == ["status", "output", "gap_count", "left_out", "not_routed", "warnings"], out
+    assert path.read_bytes() == everything and out["left_out"] == 0
+
+
+def test_update_skill_takes_only_with_a_test_report_and_hands_it_to_translate():
+    """init.md refuses `--only` without a report, gap-driven.md passes it on, and no flag row promises it yet."""
+    skill = REPO / "skills" / "skf-update-skill"
+    init = (skill / "references" / "init.md").read_text(encoding="utf-8")
+    rule = init[init.index("**If `--only` was provided**"):].split("\n", 1)[0]
+    for clause in ("`--only=GAP-003,GAP-007`", "set `{only_gaps}` to its value",
+                   "when `update_mode` is not `gap-driven` after the lookup above", "HALT",
+                   "input-invalid: --only needs --from-test-report and a finished test report"):
+        assert clause in rule, clause
+    assert init.index("**If `--from-test-report` was provided") < init.index(rule)
+    gap_driven = (skill / "references" / "gap-driven.md").read_text(encoding="utf-8")
+    call = gap_driven[gap_driven.index("uv run {parseGapsHelper} translate"):].split("```", 1)[0]
+    assert '[--only "{only_gaps}"]' in call
+    assert "Pass `--only` in every call when init.md §1 bound `{only_gaps}`" in gap_driven
+    for name in ("SKILL.md", "references/invocation-contract.md"):
+        assert "--only" not in (skill / name).read_text(encoding="utf-8"), name
+
+
 def test_translate_cli_reads_the_parse_output_it_follows(tmp_path: Path):
     """The two documented calls chained: parse's stdout in a file, translate's manifest from it."""
     ledger = write_ledger(tmp_path / "findings.json", "coverage-check", LEDGER_RECORDS)
