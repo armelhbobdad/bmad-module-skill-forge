@@ -2908,7 +2908,7 @@ def update_metadata(metadata: object, lists: object, stats: object, *, version: 
         # a document of the brief (`brief_doc_urls`) keeps the URL the skill cites and the next comparison reads
         out["doc_sources"] = [
             {**entry, "url": _source_root().record(
-                _source_root().moved(entry.get("url"), old_root, source_root, project_root), project_root)}
+                _source_root().moved(entry.get("url"), old_root, source_root, project_root, files=True), project_root)}
             if isinstance(entry, dict) and entry.get("detected_via") == "readme_always" else entry
             for entry in out["doc_sources"]]
         paths += [("doc_sources[].url", entry.get("url")) for entry in out["doc_sources"] if isinstance(entry, dict)]
@@ -4058,7 +4058,7 @@ def _record_source_paths(doc: dict, project_root: str | Path | None, old=None, n
     so does the source_root beside it: a local source that moved. A repository names no folder, so it stays."""
     try:
         if new and "source_repo" in doc:
-            there = _source_root().moved(doc["source_repo"], old, str(new), project_root)
+            there = _source_root().moved(doc["source_repo"], old, new, project_root)
             if there != doc["source_repo"]:
                 doc.update({"source_repo": there, **({"source_root": str(new)} if "source_root" in doc else {})})
         for key, write in (("source_root", _source_root().record), ("source_repo", _source_root().record_repo)):

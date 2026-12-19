@@ -16,7 +16,7 @@ import posixpath
 import re
 import subprocess
 import sys
-from pathlib import Path
+from pathlib import Path, PureWindowsPath
 
 import pytest
 
@@ -204,16 +204,69 @@ class TestASourceRepo:
 
     def test_what_named_the_old_folder_of_a_moved_source_names_the_new_one(self, project):
         old, new = "/homes/jane/demo", "/srv/demo"
-        for value, after in ((old, new), (f"{old}/", new), (f"file://{old}", f"file://{new}"),
-                             (f"file://{old}/README.md", f"file://{new}/README.md")):
-            assert mod.moved(value, old, new, project) == mod.moved(value, f"{old}/", new, project) == after
-        for value in (f"{old}-2", f"file://{old}-2/README.md", f"{old}/pkg", "/homes/jane", URL, "acme/demo", None, [old]):
+        for value, after in ((old, new), (f"{old}/", new), (f" {old} ", new), ("/homes/jane//demo/.", new),
+                             (f"file://{old}", f"file://{new}"), (f"file:{old}", f"file://{new}"),
+                             (f"FILE://{old}/", f"file://{new}"), (f"file://localhost{old}", f"file://{new}")):
+            for files in (False, True):
+                assert mod.moved(value, old, new, project, files) == after
+                assert mod.moved(value, f"{old}/", f"{new}/", project, files) == after
+        for value in (f"{old}-2", f"file://{old}-2", f"{old}/pkg", f"file://{old}/pkg", "/homes/jane", URL, "acme/demo",
+                      "https://docs.example.com", None, "", [old]):
             assert mod.moved(value, old, new, project) == value
-        for root in (None, "", URL):
-            assert mod.moved(old, root, new, project) == old and mod.moved(URL, root, new, project) == URL
+        for root in (None, "", URL, "https://docs.example.com"):
+            for value in (old, URL, "https://docs.example.com"):
+                assert mod.moved(value, root, new, project) == value
+        assert mod.moved(old, old, None, project) == old, "no --source-root"
+        assert mod.moved(old, old, "/", project) == "/"
+
+    def test_a_document_in_the_moved_folder_follows_it(self, project):
+        old, new = "/homes/jane b/demo", "/srv/demo"
+        for value, after in ((f"file://{old}/README.md", "README.md"), ("file:///homes/jane%20b/demo/a%20b.md", "a b.md"),
+                             (f"file://{old}/a%20b.md", "a%20b.md")):
+            assert mod.moved(value, old, new, project, files=True) == f"file://{new}/{after}"
+        for value in (f"file://{old}-2/README.md", f"{URL}/README.md"):
+            assert mod.moved(value, old, new, project, files=True) == value
+
+    def test_a_moved_folder_is_found_by_the_folder_not_by_its_spelling(self, project, monkeypatch):
+        assert mod.moved("file:///homes/jane%20b/demo", "/homes/jane b/demo", "/srv/demo", project) == "file:///srv/demo"
+        assert mod.moved("/homes/jane%20b/demo", "/homes/jane b/demo", "/srv/demo", project) == "/homes/jane%20b/demo"
+        beside = project.parent / "gone"
+        assert mod.moved("../gone", str(beside), "/srv/demo", project) == "/srv/demo"
+        for recorded in ("acme/demo", str(project / "acme" / "demo")):
+            assert mod.moved("./acme/demo", recorded, "/srv/demo", project) == "/srv/demo"
+            assert mod.moved("acme/demo", recorded, "/srv/demo", project) == "acme/demo", "the GitHub repository"
+        for home in ("/", ""):
+            monkeypatch.setenv("HOME", home)
+            monkeypatch.setenv("USERPROFILE", home)
+            assert mod.moved("~/src/demo", "~/src/demo", "/srv/demo", project) == "/srv/demo"
+            assert mod.moved("file://~/src/demo", "~/src/demo", "/srv/demo", project) == "file:///srv/demo"
+
+    @pytest.mark.parametrize("value", [
+        "C:/Users/alice/src/demo", "c:\\users\\ALICE\\src\\demo\\", "file://C:/Users/alice/src/demo",
+        "file:///C:/Users/alice/src/demo", "file:///c:/users/alice/src/demo/", "file://localhost/C:/Users/alice/src/demo",
+        "file:/C:/Users/alice/src/demo"])
+    def test_a_moved_folder_on_windows(self, monkeypatch, value):
+        monkeypatch.setenv("USERPROFILE", "C:\\Users\\bob")
+        old, start = "C:/Users/alice/src/demo", "file://" if value.startswith("file") else ""
+        for new in ("D:/src/demo", "D:\\src\\demo", PureWindowsPath("D:/src/demo")):
+            there = mod.moved(value, old, new, "C:/work", pathmod=ntpath)
+            assert there == mod.record_repo(there, "C:/work", ntpath) == f"{start}D:/src/demo"
+        assert mod.moved(value, old, "D:/", "C:/work", pathmod=ntpath) == f"{start}D:/"
+        for other in ("C:/Users/alice/src/demo2", "file:///C:/Users/alice/src/demo2", "C:/Users/alice/src/demo/pkg"):
+            assert mod.moved(other, old, "D:/src/demo", "C:/work", pathmod=ntpath) == other
+        url = "file:///C:/USERS/alice/src/demo/docs/Read%20Me.md"
+        assert mod.moved(url, old, "D:\\src", "C:/work", True, ntpath) == "file://D:/src/docs/Read%20Me.md"
+
+    def test_a_moved_folder_of_a_windows_server(self):
+        for value in ("//srv/alice/demo", "\\\\SRV\\alice\\demo", "file://srv/alice/demo"):
+            there = mod.moved(value, "//srv/alice/demo", "D:/demo", "C:/work", pathmod=ntpath)
+            assert there == ("file://D:/demo" if value.startswith("file") else "D:/demo")
+        there = mod.moved("file://C:/demo", "C:/demo", "//srv/bob/demo", "C:/work", pathmod=ntpath)
+        assert mod._file_path(there, ntpath) == "//srv/bob/demo"
 
     def test_which_recorded_value_holds_an_absolute_path(self):
-        for value in ("/srv/x", "C:/x", "//srv/x", "file:///srv/x", "file://C:/x", "file:/srv/x", "FILE://LOCALHOST/srv/x"):
+        for value in ("/srv/x", "C:/x", "//srv/x", "file:///srv/x", "file://C:/x", "file:/srv/x", "FILE://LOCALHOST/srv/x",
+                      "file://srv/alice/x"):
             assert mod.is_absolute(value), value
         for value in ("vendor/x", ".", "./x", "~", "~/x", "file://~/x", "file://./x", URL, "git@host:x", "acme/x", None):
             assert not mod.is_absolute(value), value
@@ -521,7 +574,28 @@ class TestNoWriterRecordsTheHomeFolder:
         written = forge.update(*old)
         self._check_files(forge)
         assert len(forge.warnings) == (2 if forge.kind == "outside" else 0), "one a call, where a path stays absolute"
+        readme = [entry["url"] for entry in metadata.get("doc_sources", [])]
+        assert len(readme) == (forge.kind != "remote")
+        assert [entry["url"] for entry in written[0].get("doc_sources", [])] == readme, "as Create Skill recorded it"
         assert written == forge.update(metadata, {**provenance, "source_root": forge.expected()})
+
+    def test_a_source_that_moved_is_followed_from_every_form_of_its_path(self, forge):
+        """The form this release records, and the URL a browser or a file manager gives for the folder
+        (`file:///C:/Users/jane%20doe/src/demo`), which the folder's own name does not hold."""
+        if forge.kind == "remote":
+            return  # it takes no --source-root
+        forge.create()
+        metadata, provenance = (json.loads(p.read_bytes()) for p in (forge.metadata, forge.map))
+        there = forge.home / "new" / "demo"
+        there.mkdir(parents=True)
+        plain = forge.kind != "file-url"
+        for repo, start in ((metadata["source_repo"], "" if plain else "file://"), (forge.source.as_uri(), "file://")):
+            old = {**metadata, "source_repo": repo, "upstream_files": {**metadata["upstream_files"], "source_repo": repo}}
+            moved, moved_map = forge.update(old, {**provenance, "source_repo": repo}, there)
+            assert (moved["source_root"], moved["source_repo"], moved["upstream_files"]["source_repo"], moved_map[
+                "source_repo"]) == ("~/new/demo", *(f"{start}~/new/demo",) * 3)
+            assert [entry["url"] for entry in moved["doc_sources"]] == ["file://~/new/demo/README.md"]
+            assert forge.warnings == []
 
     def test_an_update_under_another_home_folder(self, forge):
         """Only the home folder of whoever runs the update is known. Named as --source-root, the folder the source
