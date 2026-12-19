@@ -74,8 +74,12 @@ documentation errors a Deep-tier judge returns.
          block, on
          the comment lines just above it; and, when the block holds no other
          place the inventory gives the name, on the block's first non-blank
-         line when it is a comment and on the first non-blank line after its
-         closing fence unless that line writes the name. A place where the
+         line when it is a comment, on the first non-blank line after its
+         closing fence unless that line writes the name (a method's form
+         still reads what stands before the name there, where its class is
+         cited) and on the last non-blank line before its opening fence when
+         that line writes the name or the method's owner (form_citations
+         says when it does not count). A place where the
          inventory gives the name two forms that differ (a table row that
          documents one declaration's form and quotes another's as a
          contrast) gives none of them a citation: each is bound only by its
@@ -101,7 +105,10 @@ documentation errors a Deep-tier judge returns.
          compares it with that declaration alone, whatever the check's
          location and candidates; a form whose citations name none or two,
          and a form that writes only a `return_type` (it gives no `at`), is
-         compared as before, except a form (of a name that is no method's
+         compared as before (the plan's `unsettled` lists each place whose
+         own citations name two or more, such as a line before its block and
+         one after it that cite two classes of one name, with the
+         declarations cited, and score names it in `warnings`), except a form (of a name that is no method's
          `{owner}.{name}`) of a name with other than one surface record that
          names a file (none, or two or more, which the check's candidates
          leave to the judge; its `otherDeclarations` do not count) whose
@@ -966,6 +973,17 @@ def load_plan_not_compared(path: str) -> set[str]:
     return {name for name in names if isinstance(name, str)} if isinstance(names, list) else set()
 
 
+def unsettled_warnings(path: str) -> list[str]:
+    """One warning for each place the plan's `unsettled` lists: its form was bound to none of the declarations its own
+    citations name."""
+    data = _read_json(path, "--plan")
+    items = data.get("unsettled") if isinstance(data, dict) else None
+    return [f"{item['at']}: the citations of the documented form of `{item['name']}` there (its line and, for a fenced "
+            f"block, the lines beside it) name more than one declaration, {', '.join(f'`{c}`' for c in item['cited'])}: "
+            "no one settles which it documents, so it was compared as a form that cites none"
+            for item in items or []]
+
+
 def load_plan_doc_places(path: str) -> dict[str, set[tuple[str, int]]]:
     """{name: each place (parse_at's (path, line)) an `imports` or `members`
     item of its check gives} from a Deep-tier plan's checks (#1084): the
@@ -1590,8 +1608,15 @@ def _typing_pairs(declarations: list[dict]) -> dict[tuple[str, object], list[dic
 def _bindings(name: str, records: list[dict], others: list[dict], places: list[list[tuple[str, int]]],
               every: set[tuple[str, int]], texts: dict[str, list[str]], shared: set[tuple[str, int]],
               located: list[dict], unrecorded: bool = False,
-              documented_at: dict[tuple[str, int], set[str]] | None = None) -> list[dict]:
-    """The forms of `name` bound to a declaration (#918): {"form": its index
+              documented_at: dict[tuple[str, int], set[str]] | None = None,
+              owner: str | None = None) -> tuple[list[dict], list[dict]]:
+    """(The forms of `name` bound to a declaration, its unsettled places.) An
+    unsettled place is one whose own citations name two or more declarations,
+    so it settles none: {"form", "at", "cited": each one's file and line}. A
+    form written at several places that each cite one of them is bound to
+    nothing too, but no place of it is unsettled. `owner` is the class or
+    object of a method, whose declarations are its owner's. A bound form
+    (#918) is {"form": its index
     (0 `documented`, n the nth alternative), "file", "line",
     "signatureLine"} for each form whose own citations name exactly one of
     the name's declarations, its surface `records` with a file (less a
@@ -1654,24 +1679,36 @@ def _bindings(name: str, records: list[dict], others: list[dict], places: list[l
     # its shared places still bind
     homonyms = (len({_path(_record_file(d)) for d in declarations}) > 1
                 or sum(_is_line(d.get("line")) for d in declarations) > 1)
-    bound = []
+
+    def names(citations: set) -> tuple[list[dict], list[dict] | None]:
+        """The declarations `citations` name, and the typing pair they name: citations of the JavaScript declaration
+        of a pair, alone or with its declaration file, name both; of the declaration file alone, no pair, so its types
+        are checked against the file cited."""
+        named = [d for d, end in zip(declarations, ends)
+                 if inventory.cites_declaration(citations, _record_file(d), d.get("line"), end)]
+        pair = pairs.get((_path(_record_file(named[0])), named[0].get("line"))) if named else None
+        typed = (pair is not None and any(d is pair[0] for d in named)
+                 and all(any(d is m for m in pair) for d in named))
+        return named, pair if typed else None
+
+    bound, unsettled = [], []
     for index, at in enumerate(places):
         citations = set()
         for path, line in at:
             if homonyms and (path, line) in shared:
                 continue
             others_there = {other for where, other in every if where == path and other != line}
-            citations |= inventory.form_citations(texts.get(path) or [], line, name, others_there)
-        named = [d for d, end in zip(declarations, ends)
-                 if inventory.cites_declaration(citations, _record_file(d), d.get("line"), end)]
-        pair = pairs.get((_path(_record_file(named[0])), named[0].get("line"))) if named else None
-        # citations of the JavaScript declaration of a pair, alone or with its declaration file: bound to both; of
-        # the declaration file alone: bound to it alone, so its types are checked against the file cited
-        typed = (pair is not None and any(d is pair[0] for d in named)
-                 and all(any(d is m for m in pair) for d in named))
-        if len(named) == 1 or typed:
-            item = {"form": index, **_candidate(pair[0] if typed else named[0])}
-            if typed:
+            own = inventory.form_citations(texts.get(path) or [], line, name, others_there, owner)
+            named, pair = names(own)
+            if len(named) > 1 and pair is None:
+                unsettled.append({"form": index, "at": f"{path}:{line}", "cited": [
+                    f"{_path(_record_file(d))}:{d['line']}" if _is_line(d.get("line")) else _path(_record_file(d))
+                    for d in named]})
+            citations |= own
+        named, pair = names(citations)
+        if len(named) == 1 or pair is not None:
+            item = {"form": index, **_candidate(pair[0] if pair is not None else named[0])}
+            if pair is not None:
                 item["candidates"] = [_candidate(m) for m in pair]
             bound.append(item)
         elif unrecorded and not named and len(recorded) != 1:
@@ -1679,7 +1716,7 @@ def _bindings(name: str, records: list[dict], others: list[dict], places: list[l
             place = _unrecorded_place(citations, declared, located, here)
             if place is not None:
                 bound.append({"form": index, **place})
-    return bound
+    return bound, unsettled
 
 
 def _enclosing(located: list[dict], file: str, first: int, last: int) -> list[dict] | None:
@@ -1786,7 +1823,9 @@ def plan(inventory: list[dict], names: list[str] | None, exports: list[dict], sk
     records names a file (a not-located extraction gap, a record whose file
     is blank, or no record at all), a method's when none of its owner's
     does, and none of whose forms is bound gets no check, since no judge has
-    a file to read: `notCompared` lists it, sorted (#1061). With
+    a file to read: `notCompared` lists it, sorted (#1061). `unsettled`,
+    there when it holds one, lists each place of a form whose own citations
+    name two or more declarations (_bindings). With
     `doc_errors` (a Deep-tier plan, #1084) each check also carries the
     skill's import lines of its name and its entries' documented members,
     and a documented name with no compared form but with either gets a
@@ -1809,6 +1848,7 @@ def plan(inventory: list[dict], names: list[str] | None, exports: list[dict], sk
                 n for n in (entry.get("name"), _entry_key(entry), entry.get("owner")) if isinstance(n, str) and n)
     files: dict[str, list[dict]] = {}
     not_compared: list[str] = []
+    unsettled: list[dict] = []
     compared = 0
     if names is not None:
         # A documented extra has no surface record: its declarations stand in for them.
@@ -1836,11 +1876,13 @@ def plan(inventory: list[dict], names: list[str] | None, exports: list[dict], sk
                 check["alternatives"] = [fields for fields, _ in forms[name][1:]]
             if candidates:
                 check["candidates"] = candidates
-            bound = (_bindings(member, by_name.get(owner) or [], others_by_name.get(owner) or [],
-                               [at for _, at in forms[name]], spots.get(name, set()), texts,
-                               shared.get(name, set()), exports + (others or []) + (internal or []),
-                               unrecorded=name not in methods, documented_at=documented_at)
-                     if texts is not None else [])
+            bound, open_forms = (_bindings(member, by_name.get(owner) or [], others_by_name.get(owner) or [],
+                                           [at for _, at in forms[name]], spots.get(name, set()), texts,
+                                           shared.get(name, set()), exports + (others or []) + (internal or []),
+                                           unrecorded=name not in methods, documented_at=documented_at,
+                                           owner=owner if name in methods else None)
+                                 if texts is not None else ([], []))
+            unsettled += [{"name": name, **form} for form in open_forms]
             if bound:
                 check["bound"] = bound
             # No surface record of the name names a file and no form of it is bound: no judge has a file to read, so
@@ -1866,6 +1908,8 @@ def plan(inventory: list[dict], names: list[str] | None, exports: list[dict], sk
         "files": groups,
         "batches": batches(groups),
         "notCompared": not_compared,
+        # The places whose own citations name two or more declarations: they bind their form to none, never by a guess.
+        **({"unsettled": unsettled} if unsettled else {}),
         # Built over a surface: each name it could compare has a check or a `notCompared` entry (score's unplanned).
         "overSurface": names is not None,
         # Where score grades a name the rebuilt surface lost: no check holds an undocumented neighbour's line.
@@ -3404,6 +3448,8 @@ def _cmd_score(args: argparse.Namespace) -> tuple[dict, int]:
     out = score(inventory, names, exports, results, None if args.surface_set == "all" else chosen, offered,
                 args.source_root, planned, bound, not_compared, load_internal_declarations(args.surface), doc_places,
                 over_surface, declarations, load_other_names(args.surface))
+    if args.plan is not None:
+        out["warnings"] += unsettled_warnings(args.plan)
     if args.output:
         _write_json(args.output, out)
     if args.gaps_output:
