@@ -2700,7 +2700,9 @@ def _scan(exe: str, root: Path, folder: Path, rules: list[dict], files: list[str
                 stderr = res.stderr.decode("utf-8", errors="replace")
                 detail = next((ln.strip() for ln in stderr.splitlines() if ln.strip()), "")
                 failure = ("ast-grep-error", f"exit {res.returncode}: {detail}")
-            for raw in stdout.splitlines():
+            # A line ends at a newline only: str.splitlines() would also cut a
+            # match at a raw U+0085, U+2028 or U+2029 in the source it quotes.
+            for raw in stdout.split("\n"):
                 if not raw.strip():
                     continue
                 try:
