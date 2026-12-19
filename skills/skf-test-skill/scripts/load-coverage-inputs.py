@@ -1861,14 +1861,17 @@ def _extraction_summary(data: dict, language: str | None) -> dict:
 
 
 def _other_names(data: dict, entry_points: dict) -> dict[str, list[str]]:
-    """{name: the other names it goes by} of each function or class that is all a CommonJS module exports. The code that
-    requires the module names that value, so a skill may document it under any of them, less one another export has."""
+    """{name: the other names it goes by} of each function or class that is all a CommonJS module exports, and of a
+    module's `default`. The code that requires the module names that value, so a skill may document it under any of
+    them, less one another export has."""
     diff = data.get("entry_point_diff") if isinstance(data.get("entry_point_diff"), dict) else {}
     public = [row for row in diff.get("public") or [] if isinstance(row, dict)]
     rows, taken = [*public, *(diff.get("other_definitions") or [])], {row.get("name") for row in public}
-    one = {entry.get("one_export") for entry in entry_points.get("files") or [] if isinstance(entry, dict)} & taken
-    return {name: sorted({row["local"] for row in rows if row.get("name") == name and row.get("local")} - taken)
-            for name in sorted(one)}
+    files = [entry for entry in entry_points.get("files") or [] if isinstance(entry, dict)]
+    # a value declared out of the brief's scope has no row for its other names, only its members (`myRun.extra`)
+    return {name: sorted({row["local"] for row in rows if row.get("name") == name and row.get("local")}.union(
+                *({m.rpartition(".")[0] for m in e.get("members") or []} for e in files if e.get("one_export") == name))
+                - taken) for name in sorted({entry.get("one_export") for entry in files} & taken)}
 
 
 NO_UMBRELLA = {"entries": [], "names": 0, "reexported": 0, "ratio": None, "umbrella": False}

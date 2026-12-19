@@ -1434,6 +1434,17 @@ def test_a_surface_gives_the_other_names_of_the_one_value_a_module_exports(tmp_p
         assert out["extraction"].get("members") == (["run.a", "run.b", "theTool.a"] if read else None)
 
 
+def test_a_value_out_of_the_brief_s_scope_keeps_the_names_of_its_members(tmp_path):
+    """members-and-text-4: no other definition of a file out of scope is listed, so `myRun` was called unreadable."""
+    data = json.loads(json.dumps(EXTRACTION))
+    data["entry_points"]["commonjs"] = True
+    data["entry_point_diff"]["public"].append({"name": "run", "local": None, "file": "lib/run.js"})
+    data["entry_points"]["files"] = [{"file": "index.js", "one_export": "run", "members": ["myRun.a", "run.a", "helper.a"]},
+                                     {"file": "b.js", "one_export": "other", "members": ["its.b"]}]
+    out = _surface(tmp_path, "--extraction", _write(tmp_path / "extract-full.json", data))
+    assert out["extraction"]["otherNames"] == {"run": ["myRun"]}  # `helper` is another export
+
+
 def test_a_commonjs_surface_says_what_a_search_of_its_source_needs(tmp_path):
     data = json.loads(json.dumps(EXTRACTION))
     data["source_root"] = "/src/tool"

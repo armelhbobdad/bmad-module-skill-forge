@@ -965,6 +965,11 @@ NOTHING = "no change to the skill helps: "
 OUTNUMBER = " A run goes on only when the names the reading lacks do not outnumber the names it holds."
 GOES_BY = ("The only export the run counts is a function or class the source calls `run`, and the code that requires it "
            "picks its name: it goes by `run`, `theTool`. Document it under one of these names, then test again.")
+SCOPE = ("The brief's `scope` leaves out {}: change its `include` or `exclude` to bring in what the skill documents, document "
+         "the names the run counts, then test again. ")
+# members-and-text-3: the member may be the export, or a method the instances have
+MEMBER = ", and the skill writes only "
+OWN_NAME = (": if it means the export, and not a method of an instance, document it under its own name, then test again. ")
 
 
 @pytest.mark.parametrize("surface, documented, text", [
@@ -1001,19 +1006,32 @@ GOES_BY = ("The only export the run counts is a function or class the source cal
      "`scope.type` in the brief to `specific-modules` and `scope.include` to the files that export them, then test again."),
     # the brief scopes the names out: `run` is another function, not theirs under another name
     (dict(counted=["run"], others=ONE, excluded=OUT), ["x", "y"],
-     "The skill documents `x`, `y`. The brief's `scope` leaves out `x`, `y`: change its `include` or `exclude` to bring in "
-     "what the skill documents, then test again. " + COUNTS + "`run`."),
+     "The skill documents `x`, `y`. " + SCOPE.format("`x`, `y`") + COUNTS + "`run`."),
     (dict(counted=["a"], excluded=OUT), ["x", "ghost"],
-     "The skill documents `ghost`, `x`, and the reading lacks `ghost`. The brief's `scope` leaves out `x`: change its "
-     "`include` or `exclude` to bring in what the skill documents, then test again. " + COUNTS + "`a`." + LACKS + CANNOT),
+     "The skill documents `ghost`, `x`, and the reading lacks `ghost`. " + SCOPE.format("`x`") + COUNTS + "`a`." + LACKS
+     + CANNOT),
+    # members-and-text-5: a change of the brief may help, so the text does not say that nothing does
+    (dict(counted=["a"], excluded=OUT), ["x", "g1", "g2"],
+     "The skill documents `g1`, `g2`, `x`, and the reading lacks `g1`, `g2`. " + SCOPE.format("`x`") + COUNTS + "`a`." + LACKS
+     + CANNOT + OUTNUMBER),
+    # members-and-text-4: the run read `run` in a file out of scope, whatever the skill calls it
+    (dict(counted=["a"], others={"x": ["theTool"]}, excluded=OUT), ["theTool"],
+     "The skill documents `theTool`. " + SCOPE.format("`theTool`") + COUNTS + "`a`."),
+    (dict(counted=[], excluded=OUT), ["x"],
+     "The skill documents `x`. " + SCOPE.format("`x`").replace(", document the names the run counts", "").strip()),
     # rule-3: path-exists, whose arrow function has no name, and whose `sync` has one
     (dict(counted=["sync"]), ["pathExists", ("sync", "pathExists")],
-     "The skill documents `pathExists`, and the reading lacks `pathExists`. The run counts `sync`, which the skill "
-     "documents only as `pathExists.sync`: document each such export under its own name, then test again. " + COUNTS
-     + "`sync`." + LACKS + CANNOT),
+     "The skill documents `pathExists`, and the reading lacks `pathExists`. The run counts `sync` as an export" + MEMBER
+     + "`pathExists.sync`" + OWN_NAME + COUNTS + "`sync`." + LACKS + CANNOT),
     (dict(counted=["run", "on"], others=ONE), [("on", "run")],
-     "The skill documents `run.on`, but no name as an export. The run counts `on`, which the skill documents only as "
-     "`run.on`: document each such export under its own name, then test again. " + COUNTS + "`on`, `run`."),
+     "The skill documents `run.on`, but no name as an export. The run counts `on` as an export" + MEMBER + "`run.on`"
+     + OWN_NAME + COUNTS + "`on`, `run`."),
+    (dict(counted=["on", "off"]), [("on", "run"), ("off", "run")],
+     "The skill documents `run.off`, `run.on`, but no name as an export. The run counts `off`, `on` as exports" + MEMBER
+     + "`run.off`, `run.on`" + OWN_NAME + COUNTS + "`off`, `on`."),
+    (dict(counted=["default"], others={"default": ["theTool"]}), ["wrapped"],
+     "The skill documents `wrapped`, and the reading lacks `wrapped`. " + GOES_BY.replace(
+         "a function or class the source calls `run`", "the module's `default`").replace("by `run`", "by `default`")),
     (dict(counted=["sync"]), ["sync", "x", "y", ("sync", "x")],
      "The skill documents `sync`, `x`, `y`, and the reading lacks `x`, `y`. " + COUNTS + "`sync`." + LACKS + NOTHING + CANNOT
      + OUTNUMBER),
@@ -1028,7 +1046,8 @@ GOES_BY = ("The only export the run counts is a function or class the source cal
      "The skill documents no export. " + COUNTS + ", ".join(f"`n{i:02}`" for i in range(10)) + " and 2 more." + DOCUMENT),
 ], ids=["one-value", "no-entry", "one-value-and-others", "one-value-held", "several", "several-none-left", "not-counted",
         "not-counted-one-value", "not-counted-and-lacking", "none-counted", "scoped-out", "scoped-out-and-lacking",
-        "a-member", "a-member-of-a-name-read", "a-member-counted-already", "members-and-commands", "one-of-two", "ten", "twelve"])
+        "scoped-out-and-more-lacking", "scoped-out-by-another-name", "all-scoped-out",
+        "a-member", "a-member-of-a-name-read", "two-members", "a-default", "a-member-counted-already", "members-and-commands", "one-of-two", "ten", "twelve"])
 def test_the_text_of_such_a_stop_says_what_was_found_and_what_helps(choose, surface, documented, text):
     """code-texts-1: it told the has-proto skill that SKF cannot read `hasProto`, which it had read."""
     stopped = choose(_read_names(**surface), documented, warnings=["left"])
