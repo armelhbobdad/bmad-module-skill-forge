@@ -1473,31 +1473,40 @@ def test_any_entry_keeps_a_floor_name_whatever_its_kind(tmp_path):
     assert r["floor"] == {"names": 1, "checked": 1, "absent": []}
 
 
+def _floor_of(pkg, path):
+    proc = subprocess.run([sys.executable, str(FLOOR_SCRIPT), "floor", "--skill-dir", str(pkg), "--output", str(path)],
+                          capture_output=True, text=True, encoding="utf-8")
+    assert proc.returncode == 0, proc.stderr
+    return mod.read_floor(path)
+
+
 def test_a_command_named_with_its_parents_keeps_the_bare_name_the_floor_lists(tmp_path):
     """The contract asks for `lint check` where an export table or a heading writes `check`, and the floor lists that
     bare name: it refused the full one, and a second refusal halts a run that 14.1 finished."""
     pkg = _package(tmp_path, "# Lint\n\n| Export | Kind |\n| --- | --- |\n| `check` | command |\n| `watch` | command |\n"
-                             "\n### `deploy`\n\nRun `lint deploy` after a check.\n")
-    floor = tmp_path / "inventory-floor.json"
-    proc = subprocess.run([sys.executable, str(FLOOR_SCRIPT), "floor", "--skill-dir", str(pkg), "--output",
-                           str(floor)], capture_output=True, text=True, encoding="utf-8")
-    assert proc.returncode == 0, proc.stderr
+                             "\n### `deploy`\n\nRun `lint deploy` after a check.\n",
+                   {"cli.md": "# CLI\n\n## `watch`\n\nRun it after a check.\n"})
+    floor = _floor_of(pkg, tmp_path / "inventory-floor.json")
 
     def absent(*given, kind="command", package=pkg):
-        inventory = json.loads(_commands(*given))
+        inventory = json.loads(_commands(*given, references=["references/cli.md"]))
         for entry in inventory["exports"]:
             entry["kind"] = kind
-        r = mod.validate_inventory(json.dumps(inventory), package, mod.read_floor(floor))
-        assert r["floor"]["checked"] == 3 and r["valid"] is (not r["violations"])
+        r = mod.validate_inventory(json.dumps(inventory), package, floor)
+        # this floor pins no signature, so nothing but an absent name makes it invalid
+        assert r["floor"]["checked"] == 3 and r["valid"] is (not r["floor"]["absent"]), r["violations"]
         return r["floor"]["absent"]
     rows = [("check", None, "SKILL.md:5"), ("watch", None, "SKILL.md:6"), ("deploy", None, "SKILL.md:8")]
     full = [(f"lint {name}", usage, at) for name, usage, at in rows]
     assert (absent(*full), absent(*rows)) == ([], [])
-    assert absent(*full[1:]) == ["check"]                                        # no entry at all
-    assert absent(("lint check", None, "SKILL.md:10"), *full[1:]) == ["check"]   # another place that writes it
-    assert absent(("lint check-all", None, "SKILL.md:5"), *full[1:]) == ["check"]
-    # a command alone, where no package is given to drop the place of another kind's name
+    assert absent(full[0], ("lint watch", None, "references/cli.md:3"), full[2]) == []  # the name's second place
+    assert absent(*full[1:]) == ["check"]                                               # no entry at all
+    for at in ("SKILL.md:10", "references/cli.md:5"):                                   # other places that write it
+        assert absent(("lint check", None, at), *full[1:]) == ["check"]
+    # with no package no `at` is dropped, so the name and the kind alone decide
     assert absent(*full, package=None) == []
+    for name in ("lint check all", "lint recheck", "lint check-all", "  "):
+        assert absent((name, None, "SKILL.md:5"), *full[1:], package=None) == ["check"], name
     assert absent(*full, kind="tool", package=None) == ["check", "deploy", "watch"]
 
 
