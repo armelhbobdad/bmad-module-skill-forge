@@ -138,7 +138,7 @@ Input schema (one object):
     "perFileResults": [ {"exports_found": ["a", ...]} ],   # barrel: union'd if no barrelSet
     "surfaceSet": "tier_a_include",                        # scalar: barrelSet's name (null or "" is "all")
     "allSet": ["a", "b", "c", ...],                        # barrel, scalar: the whole public surface (stale)
-    "otherNames": {"a": ["a2", ...]},                      # barrel: the other names of a CommonJS module's one value
+    "otherNames": {"a": ["a2", ...]},                      # the other names of a CommonJS module's one value
     "sourceRead": <bool>,                                  # scalar: the surface was read from the source
     "setCounted": <bool>,                                  # scalar: count barrelSet (a trusted scope set)
     "denominatorValue": <int>,                             # scalar/stack: resolved denominator
@@ -157,7 +157,7 @@ Output (stdout, one object):
     "denominator": <int>,
     "documented": <int>,
     "documentedNames": [names],  # enumerated, scalar counting its set: the documented names the numerator counts
-    "countedAs": {name: name},   # enumerated, when not empty: a documented name -> the CommonJS name it counts as
+    "countedAs": {name: name},   # when not empty: a documented name -> the CommonJS name it counts as
     "missing": [names],          # enumerated, scalar counting its set: source names not documented; others: []
     "missingCount": <int>,       # always present; never negative
     "stale": [names],            # enumerated, scalar on a source-read surface: documented names not in source
@@ -370,17 +370,13 @@ def build_stale_candidates(exports):
     return build_documented_set(exports) - interface_names(exports)
 
 
-def _counted_exports(inp):
-    """The inventory's entries, one under another name of the only value a CommonJS module exports (`otherNames`,
-    {name: [other names]}) given the name the surface counts; and {other name: that name} of each one changed.
-
-    >>> _counted_exports({"exports": [{"name": "split2"}, {"name": "x"}], "otherNames": {"split": ["split2"]}})
-    ([{'name': 'split'}, {'name': 'x'}], {'split2': 'split'})
-    """
-    counted = {other: name for name, others in (inp.get("otherNames") or {}).items() for other in others}
-    changed = {name: counted[name] for name in sorted(build_documented_set(inp.get("exports"))) if name in counted}
-    return [{**entry, "name": changed[entry["name"]]} if isinstance(entry, dict) and isinstance(entry.get("name"), str)
-            and entry["name"] in changed else entry for entry in inp.get("exports") or []], changed
+def _counted_names(inp, whole, counted):
+    """(validate-inventory.py's counted_names over the surface `whole`, the stale candidates among them as the surface
+    names them, and {name: the source's name} of each one the set `counted` counts under another, as `countedAs`)."""
+    names = _inventory().counted_names(inp.get("exports"), inp.get("otherNames"), whole)
+    candidates = {names[name] for name in build_stale_candidates(inp.get("exports"))}
+    other = {name: source for name, source in sorted(names.items()) if source != name and source in counted}
+    return names, candidates, {"countedAs": other} if other else {}
 
 
 def build_barrel_set(inp):
@@ -507,18 +503,19 @@ def _scalar_surface(inp, denominator):
     the whole surface (`_whole`: S and `allSet`) lacks, and, when it counts its named set S (`setCounted`, a
     non-empty scope set), the documented names S holds, the names of S the skill does not document and the
     set's size, with the warnings. The denominator stays the stored count."""
-    documented_set = build_documented_set(inp.get("exports"))
     named = {n for n in inp["barrelSet"] if isinstance(n, str) and n}
     set_name = _surface_set_name(inp)
     whole = _whole(inp, named)
+    names, candidates, counted_as = _counted_names(inp, whole, named)
+    documented_set = set(names.values())
     warnings = []
     counted = inp.get("setCounted") is True and set_name != "all"
     if counted and not named:
         # An empty set would read 0% by construction: the lookup counts instead.
         warnings.append(f"the `{set_name}` set names no export: the numerator is looked up in the skill instead")
         counted = False
-    stale = build_stale_candidates(inp.get("exports")) - whole
-    out = {"counted": counted, "stale": sorted(stale), "warnings": warnings}
+    out = {"counted": counted, "stale": sorted(candidates - whole), "warnings": warnings, "names": names,
+           "countedAs": counted_as}
     if counted:
         if len(named) != denominator:
             warnings.append(
@@ -731,20 +728,20 @@ def _reconcile(inp, doc_text=None):
         return _command_surface(inp, doc_text)
 
     if source == "barrel":
-        exports, changed = _counted_exports(inp)
-        documented_set = build_documented_set(exports)
         barrel_set = build_barrel_set(inp)
-        counted_as = {other: name for other, name in changed.items() if name in barrel_set}
         if not barrel_set:
             return make_error(
                 "barrel branch: barrel_set is empty (denominator 0). "
                 "Export Coverage is undefined; upstream §2b zero-exports guard should HALT"
             )
+        whole = _whole(inp, barrel_set)
+        names, candidates, counted_as = _counted_names(inp, whole, barrel_set)
+        documented_set = set(names.values())
         documented_names = documented_set & barrel_set
         missing = sorted(barrel_set - documented_set)
         # A documented name the counted set leaves out but the whole surface holds is neither counted nor stale,
         # and neither is a documented command or tool, which declares no export (build_stale_candidates).
-        stale = sorted(build_stale_candidates(exports) - _whole(inp, barrel_set))
+        stale = sorted(candidates - whole)
         denominator = len(barrel_set)
         documented = len(documented_names)
         return {
@@ -759,7 +756,7 @@ def _reconcile(inp, doc_text=None):
             "staleCount": len(stale),
             "staleApplicable": True,
             "exportCoverage": round2(documented / denominator * 100),
-            **({"countedAs": counted_as} if counted_as else {}),
+            **counted_as,
         }
 
     # scalar / stack: looked-up numerator against SKILL.md ∪ references
@@ -786,8 +783,9 @@ def _reconcile(inp, doc_text=None):
     else:
         if doc_text is None:
             doc_text = load_doc_text(inp["skillPackagePath"])
+        counts_as = surface["names"] if surface is not None else {}
         if source == "scalar":
-            candidates = sorted(build_documented_set(inp.get("exports")))
+            candidates = sorted(build_documented_set(inp.get("exports")) | set(counts_as))
         else:  # stack
             candidates = [n for n in inp["compositionNames"] if isinstance(n, str) and n]
             if inp.get("compositionBasis") == "provenance" and isinstance(inp.get("exports"), list):
@@ -795,7 +793,7 @@ def _reconcile(inp, doc_text=None):
                 # numerator check counts. Library and pair names (`composition`) name no export, so the
                 # inventory never lists them and the text alone decides.
                 candidates = _inventory().listed_names(candidates, inp["exports"], inp.get("moduleNames"))
-        documented = len(names_present(candidates, doc_text))
+        documented = len({counts_as.get(name, name) for name in names_present(candidates, doc_text)})
 
     # The numerator and the resolved denominator can measure different sets,
     # so `documented` can legitimately exceed `denominator`: a looked-up
@@ -835,7 +833,7 @@ def _reconcile(inp, doc_text=None):
         if surface["counted"]:
             result.update({key: surface[key] for key in ("documentedNames", "missing", "surfaceSet",
                                                          "surfaceSetSize")})
-        result["warnings"] = surface["warnings"]
+        result.update(warnings=surface["warnings"], **surface["countedAs"])
     return result
 
 
@@ -1219,7 +1217,10 @@ def render(coverage, surface=None, signatures=None, inputs=None):
     commonjs = extraction.get("commonjs") if isinstance(extraction, dict) else None
     if isinstance(commonjs, list):
         # the runner ran none of the code, so a documented name the reading lacks may well be an export
-        unchecked = coverage.get("staleCount") if coverage.get("staleApplicable") else 0
+        # one the brief scopes out was read, and has its own gap
+        outside = _gap_ledger()._outside_scope(surface) or {}
+        unchecked = sum(1 for n in coverage.get("stale") or []
+                        if n not in outside or not _gap_ledger()._scoped_out_by(outside[n]))
         lines.append("- **Stale Documentation:** N/A: the CommonJS names may be incomplete"
                      + (f", so {unchecked} documented {'name' if unchecked == 1 else 'names'} they lack "
                         f"{'was' if unchecked == 1 else 'were'} not checked by script" if unchecked else ""))

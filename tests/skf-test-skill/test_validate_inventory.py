@@ -20,6 +20,7 @@ refusal: the bad one is dropped, so plan leaves that form unbound.
 
 from __future__ import annotations
 
+import doctest
 import importlib.util
 import json
 import pathlib
@@ -2917,6 +2918,12 @@ def test_a_citation_of_a_declaration_s_body_names_it(citations, line, end, named
     at L37): a citation names a declaration when its line or range holds a line of the declaration's span, from
     its line to `end`; with no `end`, its line alone."""
     assert mod.cites_declaration(citations, "run_pipeline.py", line, end) is named
+
+
+def test_the_embedded_doctests_pass():
+    """`counted_names` and the other shared readers show what they return."""
+    assert "counted_names" in {test.name.rpartition(".")[2] for test in doctest.DocTestFinder().find(mod) if test.examples}
+    assert doctest.testmod(mod).failed == 0
 
 
 def test_a_form_s_comment_marker_is_the_floor_s():

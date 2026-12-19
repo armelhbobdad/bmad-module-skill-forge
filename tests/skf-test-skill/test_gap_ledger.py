@@ -2254,6 +2254,12 @@ class TestCoverageAdapter:
                                      stale=[{"name": "a", "fabricated": True, "source": "lib/index.js:1"}])
         assert (record["severity"], record["category"]) == ("Medium", "stale-documentation")
         assert "scopes out `lib/index.js" in record["remediation"]
+        # a file the brief keeps: the gap goes where the skill documents the name
+        surface["excluded"]["outsideScope"][0]["outsideInclude"] = False
+        [record] = mod.from_coverage({"branch": "enumerated", "missing": [], "stale": ["a"]}, surface=surface,
+                                     inventory={"exports": [{"name": "a", "kind": "function", "at": "references/api.md:4"}]})
+        assert brief([record]) == [("Info", "observation", "Not checked by script: a (CommonJS export)",
+                                    "references/api.md:4", "a")]
 
     # #1005: oms-storybook documents @vitest/spy's `Mock`, cited at spy.ts's `export type * from '@vitest/spy'`,
     # which no script resolves, so the enumerated surface never holds the names it passes on.
