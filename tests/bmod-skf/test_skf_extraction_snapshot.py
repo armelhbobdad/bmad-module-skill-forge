@@ -261,7 +261,9 @@ def test_degraded_mode_keeps_what_an_incomplete_run_left_unread(tmp_path):
     assert snap["complete"] is False
 
 
-def test_the_cli_writes_the_snapshot_and_reports_errors(tmp_path):
+def test_the_cli_writes_the_snapshot_and_reports_errors(tmp_path, monkeypatch):
+    for name in ("HOME", "USERPROFILE"):  # the temp folder may sit under the real one, as on Windows
+        monkeypatch.setenv(name, str(tmp_path / "home"))
     root = _tree(tmp_path / "src", {"lib-a/a.py": ""})
     provenance = _write(tmp_path / "provenance-map.json", {"entries": [{"export_name": "a",
                                                                         "source_file": "lib-a/a.py"}]})
@@ -273,7 +275,7 @@ def test_the_cli_writes_the_snapshot_and_reports_errors(tmp_path):
     assert (line["to_read"], line["extraction_gaps"], line["ast_fallback_files"]) == ([], [], [])
     snap = json.loads(out.read_text(encoding="utf-8"))
     assert (snap["extraction_date"], snap["confidence_tier"], snap["files_scanned"]) == ("2026-01-01T00:00:00Z", "Forge", 1)
-    assert snap["source_root"] == str(root)
+    assert snap["source_root"] == root.as_posix()
     bad = _write(tmp_path / "details.json", {"files": "lib-a/a.py"})
     code, line = _run("build", "--source-root", str(root), "--tier", "Forge", "--date", "t",
                       "--details", str(bad), "-o", str(out))

@@ -417,7 +417,9 @@ class TestTheGapLedger:
 
 class TestTheSnapshot:
     @pytest.mark.parametrize("inside, expected", [(True, "vendor/zod"), (False, None)])
-    def test_the_recorded_source_root_is_relative_inside_the_project(self, tmp_path, inside, expected):
+    def test_the_recorded_source_root_is_relative_inside_the_project(self, tmp_path, monkeypatch, inside, expected):
+        for name in ("HOME", "USERPROFILE"):  # the temp folder may sit under the real one, as on Windows
+            monkeypatch.setenv(name, str(tmp_path / "home"))
         root = tmp_path / "project"
         source = (root / "vendor" / "zod") if inside else (tmp_path / "workspace" / "zod")
         (source / "src").mkdir(parents=True)
