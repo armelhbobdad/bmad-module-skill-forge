@@ -59,8 +59,8 @@ Subcommands:
            `dry-run`: `dry-run`), and any other status halts with the
            envelope's `halt_reason`, else the status and `: <error.reason>`
            when the envelope names one (no status: `no-status`). Whatever
-           the step's status it records the value HANDOFF_FIELDS finds for
-           the code's HANDOFFS name, which wins over a --set one, and the
+           the step's status it records the value HANDED_ON_FIELDS finds for
+           the code's HANDED_ON name, which wins over a --set one, and the
            line's `result_path` and `report_path` as outputs; a completed
            step whose line names no such value halts `handoff-missing`.
            --gate reads the JSON pipeline-gate.py printed on stdin:
@@ -123,7 +123,7 @@ Subcommands:
            is a workflow of its own joins the plan right before the step it
            repairs, and the first step to run takes the journal's skill as
            its target when it takes a skill and names none (not after a
-           session boundary, whose handoff values stand). The journal runs
+           session boundary, whose handed-on values stand). The journal runs
            again, under the session policy --sessions names for this session.
            Prints the steps still to `run`, each with its `skill` and
            `description`, the `sessions` policy, and the `next` entry, the
@@ -167,6 +167,14 @@ otherwise), where it resumes (`resume_at`), the codes still to run
 (`remaining`), and `line`: one `SKF_PIPELINE_HANDOFF_JSON: {...}` line, the
 last line a parked session displays, for a caller to run the `prompt` in a
 new session.
+
+Two words. A step *hands on* a value to the next workflow (HANDED_ON, the
+journal's `data`), and a chain *parks* at a session boundary until a new
+session reopens it. Skill Forge 14.1.0 released both under the name
+`handoff`, and each released name stays: for the value, the gate's `handoff`
+and the halt reason `handoff-missing`; for the parked chain, the journal's
+status `handoff` and its `handoffs`, the `handoff` boundary, kind,
+subcommand and object, and the line. A new name uses one of the two words.
 
 The next entry. `start`, `step` and `reopen` print the plan entry to run
 next as `next`: its `index`, the step's fields, its code's `skill` and
@@ -223,7 +231,7 @@ then TS EX at the recorded threshold of 90`), `halted_on`, `resume_at` and
 null for a chain that nothing stopped. `resume` adds the journal's
 `started_at` and `updated_at` beside these keys; `finish` does not.
 
-The journal's skill is the handoff `skill_name`, else the alias argument of
+The journal's skill is the `skill_name` a step handed on, else the alias argument of
 that name (`forge`, `maintain`), else the bracket name of a TS, EX, US or AS
 step. It counts as tested after the journal when one of its
 `skf-test-skill-result-latest.json` records (flat, or in a version folder)
@@ -274,7 +282,7 @@ CLI usage (from the skf-forger skill root):
 Output (stdout): one JSON object. `status` is `ok` (start, step, finish,
 reopen, handoff, discard), `offer` or `none` (resume), or `error`, with `error`
 naming the problem, `message` saying it in one line, and `retry` true when
-the call itself lacked what the message names (a handoff value, a reason,
+the call itself lacked what the message names (a value to hand on, a reason,
 the gate's decision): the same call with it goes through.
 
 Exit codes:
@@ -334,12 +342,12 @@ GATED = frozenset({"AN", "TS", "AS", "VS"})
 # The value a completed step hands the next workflow, by its Data Flow name
 # in pipeline-contracts.md. A resumed chain passes it on, and the offer's
 # later-test and later-export checks look the skill up by it.
-HANDOFFS = {"AN": "brief_path", "BS": "brief_path", "CS": "skill_name", "QS": "skill_name", "US": "skill_name",
+HANDED_ON = {"AN": "brief_path", "BS": "brief_path", "CS": "skill_name", "QS": "skill_name", "US": "skill_name",
             "SS": "skill_name", "RA": "architecture_doc_path"}
-# Where each code's envelope holds the value HANDOFFS names, as keys from the
+# Where each code's envelope holds the value HANDED_ON names, as keys from the
 # envelope's top: the code's schema in skills/bmod-skf/scripts/schemas/. AN's list
 # records one brief as a string and several as a list, as --set records them.
-HANDOFF_FIELDS = {
+HANDED_ON_FIELDS = {
     "AN": ("brief_paths",),
     "BS": ("brief_path",),
     "CS": ("summary", "skill_name"),
@@ -434,7 +442,7 @@ REPAIRS = {
     ("AN", "skipped"): ("new-target", None),
     ("AN", "redirect"): ("update-existing-skill", None),
     # A step that completed but named no value to hand on: running it again names none either.
-    **{(code, "handoff-missing"): ("start-rest-by-hand", None) for code in HANDOFFS},
+    **{(code, "handoff-missing"): ("start-rest-by-hand", None) for code in HANDED_ON},
 }
 # A repair that is a workflow of its own: it joins the plan right before the
 # step it repairs, with the journal's skill as its target.
@@ -1109,12 +1117,12 @@ def _checked_decision(value, code: str) -> dict:
     return value
 
 
-def _gate_handoff(decision: dict) -> dict:
+def _gate_values(decision: dict) -> dict:
     """The values the gate's `handoff` names (AS's `target_ref`), each a lower-case name and a non-empty string."""
-    handoff = decision.get("handoff")
-    if not isinstance(handoff, dict):
+    named = decision.get("handoff")
+    if not isinstance(named, dict):
         return {}
-    return {name: value.strip() for name, value in handoff.items()
+    return {name: value.strip() for name, value in named.items()
             if isinstance(name, str) and _NAME_RE.match(name) and isinstance(value, str) and value.strip()}
 
 
@@ -1183,19 +1191,19 @@ def envelopes_outcome(code: str, results: list[dict]) -> tuple[str, str | None]:
 
 
 def envelope_values(code: str, results: list[dict]) -> tuple[dict, list[str]]:
-    """The handoff value the envelope lines name, by its HANDOFFS name, and their output paths.
+    """The value the envelope lines hand on, by its HANDED_ON name, and their output paths.
 
     One value is a string and several a list, each once: AN's briefs, or the skill of each brief of a CS batch.
     """
     items: list[str] = []
     outputs: list[str] = []
     for result in results:
-        value = _at(result, HANDOFF_FIELDS[code]) if code in HANDOFF_FIELDS else None
+        value = _at(result, HANDED_ON_FIELDS[code]) if code in HANDED_ON_FIELDS else None
         for item in value if isinstance(value, list) else [value]:
             if _text(item) and _text(item) not in items:
                 items.append(_text(item))
         outputs += [p for p in (_text(result.get(name)) for name in OUTPUT_FIELDS) if p]
-    values = {HANDOFFS[code]: items[0] if len(items) == 1 else items} if items else {}
+    values = {HANDED_ON[code]: items[0] if len(items) == 1 else items} if items else {}
     return values, outputs
 
 
@@ -1278,13 +1286,13 @@ def cmd_step(args) -> dict:
                                                 "envelope line it printed on stdin.")
         if status == "halted" and reason is None:
             raise JournalError("reason-missing", "A halted step needs --reason: the workflow's halt reason.")
-    gate_handoff: dict = {}
+    gate_values: dict = {}
     if decision is not None:
         status, reason, skipped, skip_reason = _decided(decision, steps, index, args.code, skill)
-        gate_handoff = _gate_handoff(decision)
+        gate_values = _gate_values(decision)
     # The envelope is the step's own record, so its values win over one typed with --set.
-    values = {**_set_values(args.set or []), **found, **gate_handoff}
-    need = HANDOFFS.get(args.code)
+    values = {**_set_values(args.set or []), **found, **gate_values}
+    need = HANDED_ON.get(args.code)
     if status == "completed" and need and need not in values:
         if not args.envelope:
             raise JournalError("handoff-missing", f"A completed {args.code} hands `{need}` to the next workflow: "
@@ -1509,7 +1517,7 @@ def cmd_reopen(args) -> dict:
         code, flags = REPAIR_STEPS[offer["repair"]]
         steps.insert(at, _step_entry(code, target=skill, flags=flags))
     first = steps[at]
-    # A chain parked at a session boundary keeps its handoff values, so its steps stay as one session left them.
+    # A parked chain keeps the values its steps handed on, so its steps stay as one session left them.
     if first["code"] in SKILL_TARGET_CODES and first["target"] is None and skill and offer["kind"] != "handoff":
         first["target"] = skill  # no step before it hands the skill on in this run
     journal["status"] = "running"

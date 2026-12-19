@@ -1437,8 +1437,8 @@ def test_the_status_table_is_each_schemas():
 
 
 def test_the_handoff_fields_are_the_handoffs_and_each_schemas():
-    assert set(mod.HANDOFF_FIELDS) == set(mod.HANDOFFS)
-    for code, keys in mod.HANDOFF_FIELDS.items():
+    assert set(mod.HANDED_ON_FIELDS) == set(mod.HANDED_ON)
+    for code, keys in mod.HANDED_ON_FIELDS.items():
         node = _schema(code)
         for key in keys:
             node = node["properties"][key]
@@ -1859,7 +1859,7 @@ def test_every_quality_reason_is_one_a_halt_gives():
         elif code == "AS":
             assert reason.upper() in gate_mod.AS_SEVERITIES
         elif reason == "handoff-missing":
-            assert code in mod.HANDOFFS, code  # `step --envelope`'s own halt
+            assert code in mod.HANDED_ON, code  # `step --envelope`'s own halt
         elif (code, reason) == ("CS", "zero-exports"):
             assert mod.HALT_REASONS[("CS", "partial")] == reason
         else:
@@ -1901,7 +1901,7 @@ def _step_d() -> str:
 def test_the_handoffs_are_data_flow_values_step_d_names():
     rows = _table(_section(_read(CONTRACTS), "## Data Flow"))
     rule = next(sentence for sentence in _step_d().split(". ") if "hands on" in sentence)
-    for code, name in mod.HANDOFFS.items():
+    for code, name in mod.HANDED_ON.items():
         assert any(row[0] == code for row in rows), code
         assert re.search(rf"\b{code}\b", rule) and f"`{name}=<" in rule, (code, name)
 
@@ -1914,12 +1914,12 @@ def test_the_data_flow_map_is_the_data_flow_table():
     pairs = [(row[0], row[1]) for row in rows]
     assert list(mod.DATA_FLOW) == pairs and len(pairs) == 14
     assert pairs[-4:] == [("VS", "RA"), ("RA", "SS"), ("SS", "TS"), ("SS", "EX")]
-    assert {"SS", "RA"} <= set(mod.HANDOFFS) and {"SS", "RA"} <= {source for source, _ in pairs}
+    assert {"SS", "RA"} <= set(mod.HANDED_ON) and {"SS", "RA"} <= {source for source, _ in pairs}
     for row in rows:
         text = " ".join(row[2:])
         for name in mod.DATA_FLOW[(row[0], row[1])]:
             assert name in text or name.replace("_", " ") in text, (row[:2], name)
-    for code, name in mod.HANDOFFS.items():
+    for code, name in mod.HANDED_ON.items():
         taken = [names for (source, _), names in mod.DATA_FLOW.items() if source == code]
         assert taken and all(name in names for names in taken), (code, name)
 
@@ -2790,7 +2790,7 @@ def test_the_contracts_and_the_run_procedure_document_the_session_policies():
     text = _read(PIPELINE_MODE)
     assert '--sessions {pipeline_sessions} <<\'SKF_PIPELINE\'' in text
     assert 'reopen --journal "<journal>" --sessions {pipeline_sessions}' in text
-    hand_off = text.split("7. **Hand off.**", 1)[1].split("\n## ", 1)[0]
+    hand_off = text.split("7. **End a parked session.**", 1)[1].split("\n## ", 1)[0]
     for token in ("writes no pipeline result", "`prompt`", "`--split-sessions`",
                   "display the `handoff`'s `line` verbatim as the very last line"):
         assert token in hand_off, token
@@ -3048,7 +3048,7 @@ def test_the_run_procedure_offers_the_split_and_never_forces_it(chain):
     chain.ran("CS")
     out = chain.cli(*_argv(call, {"<journal>": str(chain.journal)}))
     assert out["handoff"]["prompt"] == "/skf-forger resume"
-    hand_off = text.split("7. **Hand off.**", 1)[1].split("\n## ", 1)[0]
+    hand_off = text.split("7. **End a parked session.**", 1)[1].split("\n## ", 1)[0]
     assert "or the F answer to f" in hand_off
     assert "end instead on the `prompt` in a code block of its own" in hand_off
 
@@ -3057,7 +3057,7 @@ def test_the_hand_off_ends_by_what_parked_the_chain_not_by_the_session_binding(t
     """1381-split-journal-2: a session binds `{pipeline_sessions}` only to `single`, `advice` or `offer`, so step 7 ends by
     what parked the chain: a `handoff` boundary (a `--split-sessions` chain) ends on the `handoff`'s line, which the script
     reads, and the F answer to f ends on the `prompt` in a code block, a prompt that never carries `--headless`."""
-    hand_off = _read(PIPELINE_MODE).split("7. **Hand off.**", 1)[1].split("\n## ", 1)[0]
+    hand_off = _read(PIPELINE_MODE).split("7. **End a parked session.**", 1)[1].split("\n## ", 1)[0]
     assert "{pipeline_sessions}" not in hand_off
     boundary, answer = hand_off.split("\n   - **A `handoff` boundary**", 1)[1].split("\n   - **The F answer to f**", 1)
     assert "display the `handoff`'s `line` verbatim as the very last line, and print nothing after it" in boundary
