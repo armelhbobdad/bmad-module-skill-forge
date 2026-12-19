@@ -5647,7 +5647,7 @@ TWO_CONNECTS = [*ONE_CONNECT, ("def connect", "url: str", "Pool", None, 1)]
     (f"Unlike `connect` [AST:{B}:L9], this one opens a single socket.\n\n{SOCKET}", ONE_CONNECT, CONNECTS,
      "connect", {}),
     (f"`search` [AST:{A}:L12] as an MCP tool:\n\n{_py('async def search(query: str) -> str')}\n[SRC:{MCP}:L60]",
-     [("def search", "query: str", "str")], SEARCHES, "search", {0: [(A, 12)]}),
+     [("def search", "query: str", "str")], SEARCHES, "search", {}),
     (f"The MCP tool wraps `search` [AST:{A}:L12]:\n\n{_py('async def search(query: str) -> str')}\n[SRC:{MCP}:L60]",
      [("def search", "query: str", "str")], SEARCHES, "search", {}),
     (f"`search` [SRC:{MCP}:L60]\n\n{_py('async def search(query: str) -> str')}",
@@ -5700,7 +5700,7 @@ TWO_CONNECTS = [*ONE_CONNECT, ("def connect", "url: str", "Pool", None, 1)]
     (f"`search` [AST:{A}:L12]\n\n{_py('def search(q: str) -> Hits')}\n\n`query` [SRC:{MCP}:L60]\n\n"
      f"{_py('def query(q: str) -> str')}\n\n## Other\n\n`search` [AST:{B}:L9]\n\n{_py('def search(q: str) -> Hits')}",
      [("def search", "q: str", "Hits"), ("def search", "q: str", "Hits", None, 1), ("def query", "q: str", "str")],
-     SEARCHES, "search", {0: [(A, 12), (B, 9)]}),
+     SEARCHES, "search", {}),
     (f"`fetch` [AST:{A}:L10]\n\n{_py('def fetch(u: str) -> str')}\n[AST:{A}:L18]", [("def fetch", "u: str", "str")],
      ([_record("fetch", B, 9, "def fetch(q: Q) -> R:")],
       [_record("fetch", A, n, "def fetch(u)") for n in (10, 14, 18)]), "fetch", {0: [(A, 10)]}),
@@ -5892,14 +5892,12 @@ UID = [{"name": "uid", "kind": "function", "file": file, "line": 3, "signatureLi
      (CONNECTS[0], [_record("connect", A, 5, "def connect(url: str) -> Pool:")]), [(A, 5), (A, 12)], (A, 12)),
     (f"`Conn` [AST:{A}:L12]\n\n{CLOSE_BLOCK}\n[AST:{A}:L60]", TWO_CLOSES[:1],
      ([CONNS[0][0], _record("Conn", A, 60, "class Conn:")], []), [(A, 20), (A, 70)], (A, 70)),
-    (f"`search` [AST:{A}:L12]\n\n{_py('async def search(query: str) -> str')}\n[SRC:{MCP}:L60]",
-     [("def search", "query: str", "str")], SEARCHES, [(A, 12), (MCP, 61)], (MCP, 61)),
     ("`uid` [AST:src/a.js:L3]\n\n```js\nuid(length)\n```\n[AST:src/index.js:L3]", [("uid(", "length", "string")],
      (UID, []), [("src/index.js", 3), ("src/index.d.ts", 3), ("src/a.js", 3)], ("src/index.d.ts", 3)),
     (f"`connect` [AST:{A}]\n\n{SOCKET}\n[AST:{B}:L9]", ONE_CONNECT,
      (CONNECTS[1], [{**CONNECTS[0][0], "line": None}]), [(A, 12), (B, 9)], (B, 9)),
 ], ids=["r1-a-function-under-the-citation-of-the-block-before", "r2-a-method-of-blocks-cited-below-themselves",
-        "two-functions-of-one-file", "two-classes-of-one-file", "in-a-body", "a-typed-pair", "a-record-with-no-line"])
+        "two-functions-of-one-file", "two-classes-of-one-file", "a-typed-pair", "a-record-with-no-line"])
 def test_a_tie_names_the_declaration_the_form_was_compared_with_before(tmp_path, text, forms, surface, judged, kept):
     """Review round 3 of PR #1424. A form that matches none of its declarations is one gap, whose remediation asks for
     the signature of the one it names. The line above a block can be the citation of the block before it, so when a
@@ -5923,18 +5921,19 @@ def test_a_tie_names_the_declaration_the_form_was_compared_with_before(tmp_path,
     assert gap["source"] == f"{kept[0]}:{kept[1]}" and f"{name}(of {kept[0]}:{kept[1]})" in gap["remediation"]
 
 
-@pytest.mark.parametrize("lines", [(12, 55), (13, 56), (40, 70), (11, 55)],
-                         ids=["exact", "one-past", "in-the-bodies", "before-both"])
-def test_a_line_near_one_of_two_candidates_in_a_file_is_the_closest_one_s(tmp_path, lines):
+@pytest.mark.parametrize("above, below, lines, kept", [
+    (55, "", (12, 55), 12), (55, "", (13, 56), 12), (55, "", (40, 70), 12), (55, "", (11, 55), 12),
+], ids=["exact", "one-past", "in-the-bodies", "before-both"])
+def test_a_line_near_one_of_two_candidates_in_a_file_is_the_closest_one_s(tmp_path, above, below, lines, kept):
     """L1 of the same review: the check's `load` and the one the caption cites are in one file, so a mismatch is told by
     its line which of the two it is at. One with the line of a parameter or of the body is taken at the closest one
-    at or before it, as for a surface record, and one before both at the first."""
-    go, text = "pkg/a.go", "# Demo\n\n`load` [AST:pkg/a.go:L55]\n\n```go\nfunc load(path) A\n```\n"
+    at or before it, as for a surface record, and one before both at the one the form was compared with before."""
+    go, text = "pkg/a.go", f"# Demo\n\n`load` [AST:pkg/a.go:L{above}]\n\n```go\nfunc load(path) A\n```\n{below}\n"
     surface = ([_record("load", go, 12, "func load(p) A"), _record("load", go, 55, "func load(x, y) B")], [])
-    near = [{"file": go, "signature_mismatches": [_differs("load", go, lines[0], "parameter-name"),
-                                                  _differs("load", go, lines[1])]}]
+    near = [{"file": go, "signature_mismatches": [
+        _differs("load", go, line, difference) for line, difference in zip(lines, ("parameter-name", None))]}]
     out = _score_captioned(tmp_path, text, [_form(text, "func load", "path", "A")], surface, near)
-    assert [(m["file"], m["line"], m["severity"]) for m in out["mismatches"]] == [(go, 12, "Low")]
+    assert [(m["file"], m["line"], m["severity"]) for m in out["mismatches"]] == [(go, kept, "Low")]
     assert out["signatureAccuracy"] == 100.0
 
 
@@ -5948,22 +5947,46 @@ def test_score_names_no_other_class_for_a_method_at_the_class_its_caption_cites(
     assert not [w for w in out["warnings"] if "a signature mismatch for" in w]
 
 
-@pytest.mark.parametrize("mismatch, at, warned", [
-    (_differs("search", A, 12), (A, 12), False),
-    (_differs("search", MCP, 61), (MCP, 61), False),
-    (_differs("search", None, 61), (MCP, 61), True),
-], ids=["at-the-one-the-caption-cites", "at-the-one-in-the-cited-body", "at-no-file"])
-def test_a_form_bound_in_a_body_is_compared_with_the_declaration_its_caption_cites_too(tmp_path, mismatch, at, warned):
-    """The citation below the block is in the body of a function that defines a `search` of its own, the caption is of
-    the recorded `search`: both are offered, and a mismatch is taken at the one the judge names. One with no file is
-    taken in that body, as before."""
-    text = f"# Demo\n\n`search` [AST:{A}:L12]\n\n{_py('async def search(query: str) -> str')}\n[SRC:{MCP}:L60]\n"
-    forms = [_form(text, "def search", "query: str", "str")]
-    plan = _plan_in(tmp_path, {"SKILL.md": text}, forms, *SEARCHES)
-    assert _compared(plan, "search") == {0: [(MCP, 40), (A, 12)]}
-    out = _score_captioned(tmp_path, text, forms, SEARCHES, [{"file": A, "signature_mismatches": [mismatch]}])
-    assert [(m["file"], m["line"], m["severity"]) for m in out["mismatches"]] == [(*at, "Critical")]
+HTTP, TCP, IMPL, APP = "src/http.ts", "src/tcp.ts", "src/impl.ts", "src/app.ts"
+IN_A_BODY = (f"`search` [AST:{A}:L12]\n\n{_py('async def search(query: str) -> str')}\n[SRC:{MCP}:L60]",
+             ("def search", "query: str", "str"), SEARCHES)
+
+
+@pytest.mark.parametrize("text, form, surface, judged, kept, warned", [
+    (*IN_A_BODY, [(MCP, 61, None)], [(MCP, 61, "Critical")], False),
+    (*IN_A_BODY, [(None, 61, None)], [(MCP, 61, "Critical")], True),
+    (*IN_A_BODY, [(A, 12, None)], [(A, 12, "Critical")], True),
+    (f"`connect` [AST:{HTTP}:L3]\n\n```ts\nconnect(url: string, tls: boolean): Pool\n```\n[SRC:{APP}:L3]\n\n"
+     f"`connect` [AST:{TCP}:L3] opens a socket.", ("connect(", "url: string, tls: boolean", "Pool"),
+     ([_record("connect", HTTP, 3, "connect(url: string): Pool"), _record("buildApp", APP, 2, "buildApp(): App"),
+       _record("connect", TCP, 3, "connect(host: string, port: number): Socket")], []),
+     [(HTTP, 3, None), (TCP, 3, None)], [(HTTP, 3, "Critical"), (TCP, 3, "Critical")], True),
+    (f"`createClient` [AST:{IMPL}:L7]\n\n```ts\ncreateClient(uri: string, cookies: object): Client\n```\n"
+     f"[SRC:{APP}:L3]", ("createClient(", "uri: string, cookies: object", "Client"),
+     ([_record("createClient", IMPL, 3, "createServerClient(url: string, cookies: object): Client"),
+       _record("createClient", IMPL, 7, "createBrowserClient(url: string): Client"),
+       _record("buildApp", APP, 2, "buildApp(): App")], []),
+     [(IMPL, 3, "parameter-name")], [(IMPL, 3, "Low")], True),
+], ids=["judged-in-the-body", "judged-at-no-file", "judged-at-the-one-the-caption-cites",
+        "e2e3-the-caption-cites-the-check-s-own", "e2e2-the-caption-cites-another-of-the-file"])
+def test_a_form_cited_in_another_declaration_s_body_gets_nothing_from_its_caption(
+        tmp_path, monkeypatch, text, form, surface, judged, kept, warned):
+    """Such a form is compared with the name's declaration in that body or, when the body declares none, with the
+    check's own, and only the judge reads which. A caption's declaration beside either took the place of one of the
+    check's (review round 4 of PR #1424): the gap named the other module's `connect`, and a renamed parameter of
+    `createClient` was graded at the other function of the file. So it is planned and scored as without a caption."""
+    text = f"# Demo\n\n{text}\n"
+    entries = [{**_form(text, *form), "name": form[0].split()[-1].rstrip("(")}]
+    name = entries[0]["name"]
+    plan = _plan_in(tmp_path, {"SKILL.md": text}, entries, *surface)
+    [(file, check)] = [(g["file"], c) for g in plan["files"] for c in g["checks"]]
+    assert [(item["unrecorded"], "candidates" in item) for item in check["bound"]] == [(True, False)]
+    out = _score_captioned(tmp_path, text, entries, surface, [
+        {"file": file, "signature_mismatches": [_differs(name, *place) for place in judged]}])
+    assert [(m["file"], m["line"], m["severity"]) for m in out["mismatches"]] == kept
     assert bool([w for w in out["warnings"] if "a signature mismatch for" in w]) == warned
+    _without_captions(monkeypatch)
+    assert json.dumps(_plan_in(tmp_path, {"SKILL.md": text}, entries, *surface)) == json.dumps(plan)
 
 
 # The next surface record in PREVIEW after `ReactMeta`: it ends the owner's span, as any declaration's.

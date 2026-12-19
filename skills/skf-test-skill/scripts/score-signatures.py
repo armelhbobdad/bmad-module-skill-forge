@@ -151,7 +151,8 @@ documentation errors a Deep-tier judge returns.
          of the name that the caption of a form's code block cites
          (validate-inventory.py's form_captions) is added to what the form
          is compared with, as the `candidates` of its `bound` item, marked
-         `caption`, never in place of it (_offer_captioned, #1315). A `method` entry that
+         `caption`, never in place of it (_offer_captioned, #1315); a form
+         bound to an unrecorded declaration gets none. A `method` entry that
          gives an `owner` (a non-empty string) is a form of
          `{owner}.{name}` (#1088), never merged with a function of its bare
          name, and is checked under that name, with its bare name as
@@ -1704,17 +1705,15 @@ def _offer_captioned(check: dict, file: str, places: list[list[tuple[str, int]]]
     one read wrongly fails no form that matches without it. A form bound to
     nothing gets an item at the check's location in `file`, its
     `candidates` the check's or that location, then the ones added, each
-    marked `caption`, so score names one of the others on a tie. In a check
-    with no file, a form bound to nothing and one bound to an unrecorded
-    declaration get none: the first is compared with nothing, and so is the
-    second when the body it cites declares no such name. Elsewhere an item
-    bound to an unrecorded declaration lists only the ones added: its line
-    is the enclosing declaration's."""
+    marked `caption`, so score names one of the others on a tie. One in a
+    check with no file, compared with nothing, gets none, and neither does
+    a form bound to an unrecorded declaration: what it is compared with
+    depends on whether the body it cites declares the name."""
     bound = {item["form"]: item for item in check.get("bound") or []}
     offered = check.get("candidates") or [_candidate({**check, "file": file})]
     for form, at in enumerate(places):
         item = bound.get(form)
-        if not file and (item is None or item.get("unrecorded")):
+        if (not file) if item is None else item.get("unrecorded"):
             continue
         compared = offered if item is None else item.get("candidates") or [_candidate(item)]
         seen = {(_path(_record_file(c)), c.get("line")) for c in compared}
@@ -1728,7 +1727,7 @@ def _offer_captioned(check: dict, file: str, places: list[list[tuple[str, int]]]
                      cited, _record_file(d), d.get("line"), _span_end(located, _record_file(d), d.get("line")))}
         if added:
             item = item or {"form": form, **offered[0]}
-            bound[form] = {**item, "candidates": [*([] if item.get("unrecorded") else compared), *added.values()]}
+            bound[form] = {**item, "candidates": [*compared, *added.values()]}
     if bound:
         check["bound"] = [bound[form] for form in sorted(bound)]
 
@@ -3213,11 +3212,7 @@ def score(inventory: list[dict], names: list[str], exports: list[dict], results:
             at = bound.get(name, {}).get(index)
             judged_at = named if named is not None else result["file"]
             taken = False
-            # The declarations in the file the judge names that the form is compared with beside its own (`candidates`):
-            # a JavaScript one or the declaration file that types it (#1354), or one a caption cites (#1315).
-            beside = [c for c in (at or {}).get("candidates") or [] if _path(c["file"]) == _path(judged_at)
-                      and not (at.get("unrecorded") and named is None)]
-            if (at is not None and at.get("unrecorded") and not elsewhere and not beside
+            if (at is not None and at.get("unrecorded") and not elsewhere
                     and _path(judged_at) != _path(at["file"])):
                 # The lines of the name's surface records in the file the judge reports at: a file-less mismatch at
                 # one of them is the check's location's or a candidate's.
@@ -3244,7 +3239,9 @@ def score(inventory: list[dict], names: list[str], exports: list[dict], results:
                     at, taken = None, True
             if at is not None and not elsewhere:
                 judged = _path(named if named is not None else result["file"])
-                # A mismatch the judge reports at one of the bound item's candidates is taken there, at its line.
+                # A mismatch the judge reports at one of the bound item's candidates (a JavaScript declaration or the
+                # declaration file that types it, #1354, or one a caption cites, #1315) is taken there, at its line.
+                beside = [c for c in at.get("candidates") or [] if _path(c["file"]) == judged]
                 among = [] if name in methods else beside
                 if among:
                     pick = _closest_candidate(among, line)
