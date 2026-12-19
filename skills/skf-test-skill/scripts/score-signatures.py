@@ -2141,14 +2141,20 @@ def _next_declaration(exports: list[dict], file: str, line: int) -> int | None:
 
 def _source_lines(source_root: str, file: str) -> list[str] | None:
     """The lines of `file` under `source_root`, None when it is no readable
-    file there (a path that leaves the root included)."""
+    file there (a path that leaves the root included). A line ends at a
+    newline, as for the runner: str.splitlines() also ends one at a form
+    feed or a U+2028. Only a file with no newline at all ends its lines at
+    `\\r`."""
     root = Path(source_root).resolve()
     path = (root / file).resolve()
     try:
         path.relative_to(root)
-        return path.read_bytes().decode("utf-8-sig", errors="replace").splitlines()
+        text = path.read_bytes().decode("utf-8-sig", errors="replace")
     except (ValueError, OSError):
         return None
+    text = text.replace("\r\n", "\n")
+    lines = text.split("\n" if "\n" in text else "\r")
+    return lines if lines[-1] else lines[:-1]
 
 
 def _after_parens(text: str, start: int) -> int:

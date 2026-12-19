@@ -607,7 +607,8 @@ def _command_surface(inp, doc_text=None):
     def doc_lines(path):
         if path not in texts:
             try:
-                texts[path] = (Path(root) / path).read_text(encoding="utf-8").splitlines() if root else []
+                # on newlines only, as validate-inventory.py counts the lines of an `at`
+                texts[path] = (Path(root) / path).read_bytes().decode("utf-8").split("\n") if root else []
             except (OSError, UnicodeDecodeError):
                 texts[path] = []
         return texts[path]
