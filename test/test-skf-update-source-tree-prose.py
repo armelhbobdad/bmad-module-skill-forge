@@ -6783,7 +6783,7 @@ def test_the_run_context_lives_in_the_run_folder():
     assert list(doc) == [
         "skill_name", "baseline_version", "forge_tier", "update_mode", "headless_mode", "degraded_mode",
         "detect_only_mode", "dry_run_mode", "allow_workspace_drift", "allow_degraded", "test_report_path",
-        "test_report_run_id", "test_report_cap", "target_ref_override", "source_root_override", "lock_owner",
+        "test_report_run_id", "test_report_cap", "only_gaps", "target_ref_override", "source_root_override", "lock_owner",
         "skill_package",
         "forge_version",
         "provenance_map_path", "manual_inventory", "source_root", "source_repo", "source_ref", "source_commit",

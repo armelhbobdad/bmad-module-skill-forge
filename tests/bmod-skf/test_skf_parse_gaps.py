@@ -1430,6 +1430,8 @@ def test_translate_only_drops_the_other_gaps_before_it_routes_or_asks():
     assert [n["id"] for n in summary["not_routed"]] == ["GAP-002"]
     assert (summary["gap_count"], summary["left_out"]) == (0, 1)
     assert summary["warnings"][0] == "test-report: --only left 1 other gap of the report out of this repair"
+    # a repeated id is one gap
+    assert _translate(*_mixed_gaps(), only="GAP-001,GAP-001")[1]["left_out"] == 3
     # every gap named: the count is there, and nothing to warn about
     _, summary = _translate(*_mixed_gaps()[:1], only="GAP-001")
     assert (summary["left_out"], summary["warnings"]) == (0, [])
@@ -1465,14 +1467,16 @@ def test_update_skill_takes_only_with_a_test_report_and_hands_it_to_translate():
     init = (skill / "references" / "init.md").read_text(encoding="utf-8")
     rule = init[init.index("**If `--only` was provided**"):].split("\n", 1)[0]
     for clause in ("`--only=GAP-003,GAP-007`", "set `{only_gaps}` to its value",
-                   "when `update_mode` is not `gap-driven` after the lookup above", "HALT",
+                   "when `update_mode` is not `gap-driven` after the lookup above",
+                   'HALT (halt procedure: `status: "blocked"`, `phase: "init:only"`',
                    "input-invalid: --only needs --from-test-report and a finished test report"):
         assert clause in rule, clause
     assert init.index("**If `--from-test-report` was provided") < init.index(rule)
     gap_driven = (skill / "references" / "gap-driven.md").read_text(encoding="utf-8")
     call = gap_driven[gap_driven.index("uv run {parseGapsHelper} translate"):].split("```", 1)[0]
     assert '[--only "{only_gaps}"]' in call
-    assert "Pass `--only` in every call when init.md §1 bound `{only_gaps}`" in gap_driven
+    assert ("Pass `--only` in every call when init.md §1 bound `{only_gaps}`, which `only_gaps` in "
+            "`{run_dir}/run-context.json` gives when the context lost it") in gap_driven
     for name in ("SKILL.md", "references/invocation-contract.md"):
         assert "--only" not in (skill / name).read_text(encoding="utf-8"), name
 
