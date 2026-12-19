@@ -699,19 +699,22 @@ def test_a_name_without_an_owner_matches_any_receiver(tmp_path):
 
 
 def _function(tmp_path: Path, body: str, name: str = "connect", owners: tuple[str, ...] = (),
-              methods: tuple[tuple[str, str], ...] = ()) -> tuple[list, list, int]:
-    """(the receivers of the function's calls, those of its unverified calls, its other-receiver count), where the
-    skill also imports the package and calls the function once with no receiver, so the function is always called."""
+              methods: tuple[tuple[str, str], ...] = (), classes: tuple[str, ...] | None = None) -> tuple[list, ...]:
+    """(the receivers of the function's calls, those of its unverified calls on an unknown receiver, those of them on
+    a documented owner's), where the skill also imports the package and calls the function once with no receiver, so
+    the function is always called. `classes` are the owners."""
     anchor = _block("python", f"import acme.store as store\n{name}()")
     tmp_path.mkdir(exist_ok=True)
     out = locate({"names": [name], "functions": [name], "owners": list(owners),
+                  "classes": list(owners if classes is None else classes),
                   "methods": [{"name": n, "owner": o} for o, n in methods],
                   "skillPackagePath": str(_skill(tmp_path, anchor + "\n" + body))})
     [export] = [e for e in out["exports"] if e["owner"] is None]
     assert export["calls"][0]["receiver"] is None and {c["receiverMatch"] for c in export["calls"]} == {None}
-    assert {c["receiverMatch"] for c in export["unverifiedCalls"]} <= {"unknown"}
-    return ([c["receiver"] for c in export["calls"][1:]], [c["receiver"] for c in export["unverifiedCalls"]],
-            export["otherReceiverCount"])
+    unknown, other = ([c["receiver"] for c in export["unverifiedCalls"] if c["receiverMatch"] == match]
+                      for match in ("unknown", "other"))
+    assert len(unknown) + len(other) == len(export["unverifiedCalls"]) and len(other) == export["otherReceiverCount"]
+    return [c["receiver"] for c in export["calls"][1:]], unknown, other
 
 
 @pytest.mark.parametrize("language, code, receiver", [
@@ -724,18 +727,25 @@ def _function(tmp_path: Path, body: str, name: str = "connect", owners: tuple[st
     ("python", ">>> from acme import db\n>>> db.connect()", "db"),
     ("python", ">>> import acme as db\n>>> db.connect()", "db"),
     ("python", "import acme as db\nawait db.connect()\ndb = None", "db"),
+    ("python", "import acme; await acme.connect()", "acme"),
+    ("python", "store = await store.connect()", "store"),
     ("ts", "import * as acme from 'acme';\nawait acme.connect();", "acme"),
     ("ts", "import acme, { type Options, db as base } from \"@acme/core\";\nbase?.connect();", "base"),
     ("ts", "import {\n  db,\n} from 'acme'\ndb.connect()", "db"),
     ("js", "import 'acme/register'\nimport { db } from 'acme'\ndb.connect()", "db"),
+    ("ts", "import * as acme from 'acme';\nacme?.db.connect();", "acme?.db"),
     ("js", "const acme = require('acme');\nacme.connect();", "acme"),
+    ("js", "let acme = require('acme');\nacme.connect();", "acme"),
+    ("js", "var acme = require('acme');\nacme.connect();", "acme"),
+    ("ts", "import acme = require('acme');\nacme.connect();", "acme"),
     ("js", "const { db: base } = await import('acme');\nbase.connect();", "base"),
     ("", "from acme import db\ndb.connect()", "db"),
 ], ids=["another-block-s-import", "import", "import-list", "a-submodule", "from-a-list", "a-continued-line", "a-doctest",
-        "a-doctest-s-import", "assigned-after-the-call", "namespace", "default-and-renamed", "over-lines", "after-a-bare-import", "require", "dynamic-import",
-        "untagged"])
+        "a-doctest-s-import", "assigned-after-the-call", "on-the-call-s-line", "assigned-on-the-call-s-line",
+        "namespace", "default-and-renamed", "over-lines", "after-a-bare-import", "an-optional-member", "require",
+        "let-require", "var-require", "import-require", "dynamic-import", "untagged"])
 def test_a_call_on_an_imported_name_is_the_functions(tmp_path, language, code, receiver):
-    assert _function(tmp_path, _block(language, code)) == ([receiver], [], 0)
+    assert _function(tmp_path, _block(language, code)) == ([receiver], [], [])
 
 
 @pytest.mark.parametrize("language, code, receiver", [
@@ -751,37 +761,88 @@ def test_a_call_on_an_imported_name_is_the_functions(tmp_path, language, code, r
     ("ts", "import client from './client';\nawait client.connect();", "client"),
     ("ts", "import client from '/src/client';\nawait client.connect();", "client"),
     ("ts", "await this.connect();", "this"),
+    ("ts", "const dev = import.meta.env;\nexport { client } from 'acme';\nawait client.connect();", "client"),
+    ("ts", "const page = import(path)\nexport { client } from 'acme'\nawait client.connect()", "client"),
     ("go", "client := NewClient()\nclient.connect()", "client"),
 ], ids=["a-variable", "a-parameter", "an-attribute", "a-call-s-result", "a-variable-named-as-an-import",
         "a-member-of-one", "a-relative-import", "an-import-in-a-comment", "a-relative-module", "a-relative-default",
-        "a-module-of-the-project", "this",
+        "a-module-of-the-project", "this", "an-export-from", "an-export-from-after-a-dynamic-import",
         "a-variable-of-another-language"])
 def test_a_call_on_an_object_the_skill_does_not_import_is_listed_not_checked(tmp_path, language, code, receiver):
     """oms-cocoindex 1.4.0's `await client.connect()`, on an Iggy client, read as an awaited call of the synchronous
     function `connect`: a false High."""
-    assert _function(tmp_path, _block(language, code)) == ([], [receiver], 0)
+    assert _function(tmp_path, _block(language, code)) == ([], [receiver], [])
 
 
-@pytest.mark.parametrize("language, code", [
-    ("python", "await app.connect()"),
-    ("python", "await store.App(name='x').connect()"),
-    ("python", "out = App()\nawait out.connect()"),
-    ("python", "async def main(out: App):\n    await out.connect()"),
-    ("rust", "App::connect().await"),
+@pytest.mark.parametrize("language, code, receiver", [
+    ("python", "await app.connect()", "app"),
+    ("python", "await store.App(name=7).connect()", "store.App(name=7)"),
+    ("python", "out = App()\nawait out.connect()", "out"),
+    ("python", "async def main(out: App):\n    await out.connect()", "out"),
+    ("rust", "App::connect().await", "App"),
 ], ids=["named-as-the-class", "constructed", "bound", "annotated", "another-language"])
-def test_a_call_on_a_documented_owner_is_only_counted(tmp_path, language, code):
-    assert _function(tmp_path, _block(language, code), owners=("App",)) == ([], [], 1)
+def test_a_call_on_a_documented_owner_is_listed_as_the_owner_s(tmp_path, language, code, receiver):
+    """It is listed too, so an awaited one is seen before §2.5 raises that no example awaits the function."""
+    assert _function(tmp_path, _block(language, code), owners=("App",)) == ([], [], [receiver])
 
 
-def test_an_imported_owner_is_one_only_for_a_method_the_skill_documents_on_it(tmp_path):
-    """`Client.connect(` on an imported class is the documented method's call. With no such method, and for a package
-    whose class has its name in another case (`store` and `Store`), the call stays the function's."""
+def test_a_call_on_an_imported_class_is_never_the_function_s(tmp_path):
+    """`await Client.connect(` on a class the skill documents read as an awaited call of the function `connect`, whether
+    or not the skill lists that method of it. A package whose class has its name in another case (`store` and `Store`)
+    keeps its calls, and so does a module the skill documents other methods on: it is no class."""
     code = _block("python", "from acme import Client\nawait Client.connect()\nstore.connect()")
-    assert _function(tmp_path / "a", code, owners=("Client", "Store"), methods=(("Client", "connect"),)) == (
-        ["store"], [], 1)
-    assert _function(tmp_path / "b", code, owners=("Client", "Store"), methods=(("Store", "connect"),)) == (
-        ["Client", "store"], [], 0)
-    assert _function(tmp_path / "c", code, methods=(("acme.Client", "connect"),)) == (["store"], [], 1)
+    for folder, methods in (("a", (("Client", "connect"),)), ("b", (("Store", "connect"),)), ("c", ())):
+        assert _function(tmp_path / folder, code, owners=("Client", "Store"), methods=methods) == (
+            ["store"], [], ["Client"])
+    assert _function(tmp_path / "d", code, methods=(("acme.Client", "connect"),)) == (["store"], [], ["Client"])
+    assert _function(tmp_path / "e", code, methods=(("Client", "close"), ("store", "close"))) == (
+        ["Client", "store"], [], [])
+
+
+PACKAGE_TEXT = ("Install with `pip install acme`.\n\n{example}\n\n## API\n\n`fetch_user(user_id)` is a coroutine: await "
+                "it.\n\n{api}\n")
+
+
+@pytest.mark.parametrize("metadata, called", [
+    ({"name": "acme"}, True),
+    ({"name": "oms-acme", "source_repo": "https://github.com/example/acme.git"}, True),
+    ({"name": "oms-acme", "source_repo": "C:\\src\\acme\\"}, True),
+    ({"name": 7, "source_repo": None, "source_package": "@example/acme"}, True),
+    ({"name": "oms-acme", "source_repo": "https://github.com/example/acme-client"}, False),
+    (["acme"], False),
+    ("{", False),
+    (None, False),
+], ids=["the-skill-s-name", "its-repository", "a-local-repository", "its-package", "another-package", "a-list",
+        "not-json", "no-file"])
+def test_the_package_itself_needs_no_import(tmp_path, metadata, called):
+    """A skill that never shows `import acme` calls the package all the same: its awaited call was lost, so a right
+    skill got a High, and a missing await on `acme.fetch_user(42)` raised none. metadata.json names the package; with
+    no such name the call is listed as before."""
+    awaited = PACKAGE_TEXT.format(example=_block("python", "user = await acme.fetch_user(42)"),
+                                  api=_block("python", "fetch_user(user_id)"))
+    root = _skill(tmp_path, awaited, {"unawaited.md": _block("python", "user = acme.fetch_user(42)")})
+    if metadata is not None:
+        (root / "metadata.json").write_text(metadata if metadata == "{" else json.dumps(metadata), encoding="utf-8")
+    [export] = locate({"names": ["fetch_user"], "functions": ["fetch_user"], "skillPackagePath": str(root)})["exports"]
+    on_package = [(c["file"], c["awaited"]) for c in export["calls"] if c["receiver"] == "acme"]
+    listed = [(c["file"], c["awaited"]) for c in export["unverifiedCalls"]]
+    both = [("SKILL.md", True), ("references/unawaited.md", False)]
+    assert (on_package, listed) == ((both, []) if called else ([], both))
+
+
+def test_a_package_name_with_a_dash_or_a_dot_is_imported_with_an_underscore(tmp_path):
+    root = _skill(tmp_path, "")
+    (root / "metadata.json").write_text(json.dumps({"name": "ast-grep.cli", "source_package": "pkg"}), encoding="utf-8")
+    assert mod._package_names(root) == {"ast_grep_cli", "pkg"}
+
+
+def test_an_import_after_a_fence_in_the_frontmatter_is_read(tmp_path):
+    """The fences of the body are read from the body's first line, as the calls are."""
+    root = _skill(tmp_path, "")
+    (root / "SKILL.md").write_text("---\nname: demo\ndescription: |\n  ```\n---\n" + _block(
+        "", "from acme import pool") + "\n" + _block("python", "await pool.connect()"), encoding="utf-8")
+    [export] = locate({"names": ["connect"], "functions": ["connect"], "skillPackagePath": str(root)})["exports"]
+    assert [c["receiver"] for c in export["calls"]] == ["pool"]
 
 
 @pytest.mark.parametrize("language, code, receiver", [
@@ -790,15 +851,16 @@ def test_an_imported_owner_is_one_only_for_a_method_the_skill_documents_on_it(tm
     ("", "pool.connect()", "pool"),
 ], ids=["go", "a-rust-module-named-as-a-type", "untagged"])
 def test_a_language_whose_imports_are_not_read_keeps_a_call_nothing_ties(tmp_path, language, code, receiver):
-    assert _function(tmp_path, _block(language, code), owners=("App",)) == ([receiver], [], 0)
+    assert _function(tmp_path, _block(language, code), owners=("App",)) == ([receiver], [], [])
 
 
 def test_an_import_another_example_shows_holds_for_the_whole_skill(tmp_path):
     """In a tagged block, an untagged one, or a sentence's inline code."""
     call = _block("python", "await pool.connect()")
-    assert _function(tmp_path / "c", _block("", "from acme import pool") + "\n" + call) == (["pool"], [], 0)
-    assert _function(tmp_path / "a", f"Start with `from acme import pool`.\n\n{call}") == (["pool"], [], 0)
-    assert _function(tmp_path / "b", f"Start with the pool you import from acme.\n\n{call}") == ([], ["pool"], 0)
+    assert _function(tmp_path / "c", _block("", "from acme import pool") + "\n" + call) == (["pool"], [], [])
+    assert _function(tmp_path / "a", f"Start with `from acme import pool`.\n\n{call}") == (["pool"], [], [])
+    assert _function(tmp_path / "d", f"Start with `import acme.pool as pool`.\n\n{call}") == (["pool"], [], [])
+    assert _function(tmp_path / "b", f"Start with the pool you import from acme.\n\n{call}") == ([], ["pool"], [])
 
 
 def test_a_function_called_only_on_other_objects_is_not_called(tmp_path):
@@ -813,8 +875,8 @@ def test_a_function_called_only_on_other_objects_is_not_called(tmp_path):
 
 
 def test_a_missing_await_on_the_real_function_is_still_seen(tmp_path):
-    """§2.5 raises a High on an async function with no awaited call: an awaited method of another object no longer
-    hides it, and an awaited synchronous function keeps its directly awaited call."""
+    """§2.5 reads an async function with no awaited call: an awaited method of another object no longer counts as one,
+    and is listed, so it makes the finding advice. An awaited synchronous function keeps its directly awaited call."""
     root = _skill(tmp_path, _block("python", "import acme\nclient = make()\nawait client.fetch()\nrow = acme.fetch()\n"
                                              "await acme.close()"))
     data = {"names": ["fetch", "close"], "skillPackagePath": str(root)}
@@ -823,6 +885,8 @@ def test_a_missing_await_on_the_real_function_is_still_seen(tmp_path):
               for out in (before, after)]
     assert counts == [[(2, 1, 1), (1, 1, 1)], [(1, 0, 0), (1, 1, 1)]]
     assert after["exports"][0]["calls"][0]["text"] == "row = acme.fetch()"
+    assert [(c["awaited"], c["text"]) for c in after["exports"][0]["unverifiedCalls"]] == [
+        (True, "await client.fetch()")]
 
 
 def test_only_a_plain_function_needs_its_package(tmp_path):
@@ -855,8 +919,9 @@ def test_methods_items_need_a_name_and_an_owner(tmp_path):
 
 
 @pytest.mark.parametrize("extra", [{"methods": "get"}, {"methods": {"name": "get", "owner": "a"}}, {"owners": "a"},
-                                   {"functions": "get"}],
-                         ids=["methods-string", "methods-object", "owners-string", "functions-string"])
+                                   {"functions": "get"}, {"classes": "A"}],
+                         ids=["methods-string", "methods-object", "owners-string", "functions-string",
+                              "classes-string"])
 def test_methods_and_owners_must_be_lists(tmp_path, extra):
     out = locate({"names": [], "skillPackagePath": str(tmp_path), **extra})
     assert out["code"] == "INVALID_INPUT" and next(iter(extra)) in out["error"]
@@ -914,6 +979,8 @@ def test_inventory_input_ties_methods_to_their_owner(tmp_path):
     assert data["methods"] == [{"name": "get", "owner": "cognee.agents"}, {"name": "apply", "owner": "TargetHandler"},
                                {"name": "norm", "owner": "Point"}, {"name": "area", "owner": "Shape"}]
     assert data["owners"] == ["cognee.agents", "TargetHandler", "Point", "Shape", "Color", "Http"]
+    # An owner a method alone gives may be a module.
+    assert data["classes"] == ["TargetHandler", "Point", "Shape", "Color", "Http"]
 
 
 def test_inventory_reads_class_methods(tmp_path):
@@ -1220,15 +1287,18 @@ def test_async_check_reads_class_methods_tied_to_their_owner():
     assert "only the calls on that owner or on a variable the same example binds to it" in intro
     assert ("a call with no receiver or on one it cannot tie to the owner is listed in `unverifiedCalls[]` (for a "
             "method with no tied call, in `notCalledUnverified[]`)") in intro
-    assert ("A `function` counts only the calls with no receiver or on a name the skill imports (`coco.update(...)`), "
-            "not one on an object with a method of that name") in intro
-    assert ("a call on a documented class or a variable bound to one is left out, and one on a receiver the script "
-            "cannot tie to anything is listed the same way") in intro
+    assert ("A `function` counts the calls with no receiver, on a name the skill imports or on the skill's own package "
+            "(`coco.update(...)`), not one on an object with a method of that name") in intro
+    assert ("Its other calls in a Python or JavaScript example are listed the same way, one on a documented class or a "
+            "variable bound to one (`receiverMatch` `other`) included. In another language, or an untagged block, the "
+            "script reads no import, so there it lists only a call on a documented owner or on a variable of the block "
+            "and counts the rest.") in intro
     assert ("Skip this check when the inventory has no `function` or `method` entry and no class, interface, struct, "
             "trait or type entry with `methods`") in intro
     no_claim = section[section.index("- **no claim**"):section.index("Then, for each export:")]
     assert "a same-named method of another owner" in no_claim
-    assert "A call in `unverifiedCalls[]` or `notCalledUnverified[]` raises none either" in section
+    assert ("A call in `unverifiedCalls[]` or `notCalledUnverified[]` raises none either, beyond the advice above."
+            ) in section
     # An owned method's finding and ledger record name it as `owner.name`.
     assert ("For an export with an `owner`, its finding's title writes `{owner}.{name}` for `{name}`, and so does "
             "its ledger record's `export`.") in section
@@ -1249,6 +1319,15 @@ def test_async_check_findings():
     assert ("**async**, no call is awaited (`awaitedCount` is 0) and no unawaited call hands its result on "
             "→ **High severity** finding: `naive-coherence: \\`{name}\\` described as async but example lacks "
             "\\`await\\``") in section
+    # #1315: a call that may be another object's counts for no function, so an awaited one is advice, never a High.
+    assert ("For a function (its `owner` is null), read its `unverifiedCalls[]` too: when one of them is awaited or hands "
+            "its result on, that call may be the function's, so there is no High finding but advice, an **Info "
+            "severity** finding: `naive-coherence: \\`{name}\\` described as async but its awaited call may be on "
+            "another object` (cite that call's `file` and `line`).") in section
+    check = _flow((COHERENCE.parent / "coherence-check.md").read_text(encoding="utf-8"))
+    assert "and §2.5's advice an Info `observation` gap" in check
+    assert "an async function whose awaited call may be on another object (coherence-naive.md §2.5)," in _flow(
+        (COHERENCE.parent / "scoring-rules.md").read_text(encoding="utf-8"))
     # #783: a direct await of a sync export is a High finding, and so is an argument of a call that needs
     # awaitables, its own bullet so it fires when no call is directly awaited; JS's combinators raise nothing.
     assert ("- **sync** and `directlyAwaitedCount` is above 0 → **High severity** finding: `naive-coherence: "
