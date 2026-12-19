@@ -449,9 +449,10 @@ def test_a_clean_or_switched_off_run_makes_only_the_settings_call():
     # A run with findings skips the clean-run close that sits between them.
     reflect = _flow(_section(text, "### 1. Reflect on the Run"))
     assert "If there is none, close the clean run (§2); otherwise go on to §3, in `{findingsFile}`." in reflect
-    # A run whose only trouble is that call has a finding, and reads the rules on it in the second file.
-    assert ("A helper that ran in §0 and broke (a traceback, or no JSON) is such a `bug` too, in the health check "
-            "itself. If there is none,") in reflect
+    # A run whose only trouble is a crash of that call has a finding, and reads the rules on it in the second file. With
+    # no uv, or a cache uv cannot write, the helper never started: the run stays clean, and blames SKF for nothing.
+    assert ("A helper that crashed in §0 (it printed a traceback) is such a `bug` too, in the health check itself; one "
+            "that never started (no `uv`, say) is not. If there is none,") in reflect
     # Nor does a clean run, which never loads §3's rule, try a refused call another way.
     assert ("and §3 treats the helper as missing. A call the session refuses is not run again in any other form: go on "
             "with that default, and §3's rule for a refused call holds.") in _flow(

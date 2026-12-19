@@ -1,0 +1,5 @@
+type: fixed
+scope: all workflows
+summary: |
+  The health check's draft check (`skf-health-check-seen.py check-draft`) now finds your project's folder and your home folder where a draft quotes them from a program's output: in a quoted error message, right after a line break or a tab written as `\n` or `\t`, with a terminal's colour codes before or inside the path, with escaped slashes (`\/home\/me`), and with letters written as codes, such as `/home/ren\u00e9` for `/home/rené`. An accented letter is also found whether it is stored as one character or as a letter and its accent, as macOS may do. Before, such a draft passed, and could be filed as a public issue with that path in it. Now it is refused: Ferris rewrites the line, and a finding that still names the folder is saved to the local queue and never filed. On rare occasions a draft that names another folder is refused too, for example when a folder named `n` comes just before the path (`C:\x\n/d/work/proj`).
+prs: [1414]
