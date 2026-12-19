@@ -821,7 +821,7 @@ def test_a_helper_the_proof_needs_that_is_missing_proves_nothing(tmp_path, gone)
     alone = tmp_path / "scripts"
     alone.mkdir()
     for name in ("skf-extraction-snapshot.py", "skf-load-provenance.py", "skf-verify-provenance-completeness.py",
-                 "skf-extract-public-api.py", "skf-severity-classify.py", "skf-source-tree.py"):
+                 "skf-extract-public-api.py", "skf-severity-classify.py", "skf-source-tree.py", "skf-source-root.py"):
         if name != gone:
             shutil.copy2(SCRIPTS / name, alone / name)
     sha = _committed(tmp_path / CLONE, {"src/Card.tsx": CARD})

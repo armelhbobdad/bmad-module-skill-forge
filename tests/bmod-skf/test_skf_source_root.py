@@ -619,6 +619,21 @@ class TestEveryReaderTakesBothForms:
             assert verifier.resolve_source_root({"source_root": recorded}, None) == tmp_path / "src" / "demo"
         assert verifier.resolve_source_root({"source_root": "~/gone"}, None) is None
 
+    def test_the_snapshot_looks_for_the_pinned_commit_in_the_recorded_folder(self, tmp_path, monkeypatch):
+        """Beside the tree it reads, the snapshot reads the folder --source-path names, whatever its form."""
+        _home(monkeypatch, tmp_path)
+        monkeypatch.chdir(tmp_path)
+        source = tmp_path / "src" / "demo"
+        source.mkdir(parents=True)
+        snapshot, seen = _load("skf-extraction-snapshot"), []
+        build = snapshot.build
+        monkeypatch.setattr(snapshot, "build", lambda *a, **k: seen.append(k["recorded_root"]) or build(*a, **k))
+        for recorded in (source.as_posix(), "~/src/demo", "demo", None):
+            args = ["build", "--source-root", str(source), "--tier", "Quick", "--date", DATE, "-o", str(tmp_path / "s.json"),
+                    "--project-root", str(tmp_path / "src"), *(("--source-path", recorded) if recorded else ())]
+            assert snapshot.main(args) == 0
+        assert seen == [source, source, source, None]
+
     def test_the_drift_checks_take_a_typed_tilde(self, tmp_path):
         forge = Forge(tmp_path, "under-home")
         subprocess.run(["git", "init", "-q", str(forge.source)], check=True, timeout=60)
