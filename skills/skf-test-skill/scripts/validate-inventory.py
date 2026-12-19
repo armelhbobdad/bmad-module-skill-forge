@@ -902,8 +902,8 @@ def form_captions(lines: list[str], line: int, name: str,
     code, citations, separators and heading, list or bold marks may stand
     before the name, and only the citations right after it count. It is
 
-    - the last non-blank line before the block, when it starts its
-      paragraph, for `name` or `owner`;
+    - the last non-blank line before the block, with a blank line or a
+      heading above it, for `name` or `owner`;
     - for a method, the first non-blank line after the block when it writes
       `name`, up to that name: the citation of `owner`, or one with no name
       that opens the line (`[AST:a.py:L12] · `resolve` [SRC:a.py:L55]`

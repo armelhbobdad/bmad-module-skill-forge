@@ -744,9 +744,9 @@ def test_a_bound_form_is_compared_with_its_own_declaration_alone():
             "is compared with each of those too, such as the declaration file beside a JavaScript declaration (above) "
             "or a declaration the caption of its code block cites: it matches when it matches any, and when it matches "
             "none its mismatch is reported at each, as with a check's `candidates`. A candidate such a caption added is "
-            "marked `caption` and does not tie the form to a declaration. Neither do the item's own `file` and `line` "
-            "when the form's own citations name none: they are the check's location, and the split-body cross-check (above) "
-            "reads the form as one attributed to neither.") in reading
+            "marked `caption` and does not tie the form to a declaration. When a caption made the item (the "
+            "form's own citations name no single declaration), neither do its own `file` and `line`: they are the "
+            "check's location, and the split-body cross-check (above) reads the form as one attributed to neither.") in reading
     coverage = _read(COVERAGE)
     bound = _paragraph(coverage, "A check's `bound` lists each form")
     assert "of its `surface.json` `otherDeclarations`" in bound
