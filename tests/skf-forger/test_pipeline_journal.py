@@ -40,8 +40,10 @@ killed session or a compacted context loses nothing:
   - any number of chains can wait parked at once (L414): each one's prompt
     names its run, which `resume --run-id` offers alone; no other chain's
     result drops a parked chain's offer; with several parked and no run id,
-    `resume` picks none and lists them; a journal 14.1.0 parked, and its
-    prompt with no id, still resume when one chain is parked
+    `resume` lists them for the user, and a headless pick takes the newest
+    and goes on, with one warning, in the pipeline result too, that names
+    the others; a journal 14.1.0 parked, and its prompt with no id, still
+    resume
   - reopen applies the offer: US --from-test-report joins the plan before a
     failed TS, an AS CRITICAL review picks the chain up after AS with the
     skill as US's target; discard drops a stopped chain
@@ -2535,7 +2537,7 @@ def test_a_split_chain_ends_with_the_pipeline_result_a_single_session_writes(cha
 
 
 # The keys a journal written by Skill Forge 14.0.2's pipeline-journal.py holds: none of `sessions`, `one_session`,
-# `split` or `handoffs`, which a 14.1 journal adds.
+# `split` or `handoffs`, which a 14.1 journal adds, nor `warnings`, which 14.1.4 adds.
 JOURNAL_14_0_KEYS = {"journal_version", "run_id", "status", "started_at", "updated_at", "invocation", "alias", "args",
                      "steps", "data", "outputs", "history"}
 
@@ -2551,7 +2553,7 @@ def test_a_headless_resume_of_a_chain_started_without_split_runs_to_its_end_in_o
     chain.ran("AN")
     if written_by == "14.0.2":
         data = chain.data()
-        for key in ("sessions", "one_session", "split", "handoffs"):
+        for key in ("sessions", "one_session", "split", "handoffs", "warnings"):
             del data[key]
         assert set(data) == JOURNAL_14_0_KEYS
         chain.journal.write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")
@@ -3125,6 +3127,44 @@ def _pick(chain: Chain, prompt: str) -> dict:
     return chain.cli(*_argv(call, values))
 
 
+def _headless_offer(out: dict) -> dict:
+    """The offer a headless `resume` pick takes, as the Resume paragraph says: with several parked, the first chain."""
+    assert ("In `{headless_mode}`, ask nothing: the first of its `chains`, the newest, is the offer, and the others "
+            "stay parked for the next `resume`") in _resume_section()
+    return out["chains"][0] if out["status"] == "choose" else out
+
+
+def _headless_reopen(chain: Chain, offer: dict, prompt: str) -> dict:
+    """The documented `reopen` call of a headless session, with the flag it adds when the pick named no run id."""
+    call = _pipeline_mode_calls()["reopen"]
+    [extra] = re.findall(r"In `\{headless_mode\}`, when the pick named no run id, add `([^`]+)` to the call", _resume_section())
+    chain.clock.tick()
+    chain.journal = Path(offer["journal"])
+    argv = _argv(call, {"<journal>": offer["journal"], "{pipeline_sessions}": _resume_binding(headless=True)})
+    return chain.cli(*argv, *([extra] if prompt.split()[2:] == ["--headless"] else []))
+
+
+def _run_headless(chain: Chain, prompt: str) -> tuple[dict, dict]:
+    """The `claude -p` sessions a script runs from `prompt`, each next one from the line the last one ended on, until
+    one ends without a line: the first session's `reopen` output and the pipeline result file."""
+    first = None
+    while True:
+        offer = _headless_offer(_pick(chain, prompt))
+        assert offer["user_action"] is None
+        reopened = _headless_reopen(chain, offer, prompt)
+        first = first or reopened
+        following = reopened["next"]
+        while following is not None:
+            step = chain.ran(following["code"])
+            if step["boundary"] == "handoff":
+                break
+            following = step["next"]
+        if following is None:
+            assert chain.finish()["pipeline_status"] == "success"
+            return first, _latest(chain)
+        prompt = _handoff_line(step["handoff"])["prompt"]
+
+
 def _run_to_the_end(chain: Chain, offer: dict) -> dict:
     """The sessions a script runs for a parked chain, each from the prompt the last one printed."""
     while True:
@@ -3195,10 +3235,9 @@ def test_a_journal_14_1_0_parked_resumes_from_the_prompt_14_1_0_printed(chain):
 
 
 def test_several_parked_chains_and_no_run_id_are_listed_not_picked(chain):
-    """`choose` names every chain, newest first, and the prompt that resumes each; a headless pick writes the failed
-    result the Resume paragraph documents, which names each run id, and leaves both chains parked."""
+    """`choose` names every chain, newest first, and the prompt that resumes each: Ferris lists them and asks."""
     a, b = _parked(chain, "alpha"), _parked(chain, "beta", split=False)
-    out = _pick(chain, "/skf-forger resume --headless")
+    out = _pick(chain, "/skf-forger resume")
     assert (out["status"], out["message"]) == ("choose", "2 parked chains wait to be resumed.")
     assert "run_id" not in out and "journal" not in out
     assert [(c["run_id"], c["skill_name"], c["prompt"]) for c in out["chains"]] == [
@@ -3212,14 +3251,53 @@ def test_several_parked_chains_and_no_run_id_are_listed_not_picked(chain):
     assert all(run_id in out["user_action"] for run_id in (a["run_id"], b["run_id"]))
     section = _resume_section()
     assert "When On Activation step 5 printed `choose` and the user has not named a chain" in section
-    assert ("the call's own `user_action`, which names each run id to pass, halts the run as an offer's `user_action` "
-            "does below") in section
-    assert "with the halt reason `user-action-required: <user_action>`, then HALT with that reason" in section
-    reason = f"user-action-required: {out['user_action']}"
-    failed = chain.cli(*_argv(_pipeline_mode_calls()["parse-halt"], {"{sidecar_path}": str(chain.sidecar)}),
-                       stdin=reason + "\n")
-    assert (failed["pipeline_status"], failed["halt_reason"]) == ("failed", reason)
-    assert _pick(chain, "/skf-forger resume")["chains"] == out["chains"]
+    assert "and ask which to resume; the one they name is the offer, with its own `journal` and `user_action`" in section
+
+
+@pytest.mark.parametrize("split", [True, False], ids=["split-sessions", "parked-by-hand"])
+def test_a_headless_resume_with_no_run_id_takes_the_newest_then_the_other(chain, split):
+    """Release policy D1: a headless `resume` that went on in 14.1.2 goes on. With A and B parked it takes B, says in
+    one warning which chain it took and how to resume the other, there and in the pipeline result's `warnings`, and
+    the next one finds A; both finish."""
+    a, b = _parked(chain, "alpha", split=split), _parked(chain, "beta", split=split)
+    for taken, warnings in ((b, [f"resume_took_newest: no run id was given, so `resume` took the newest chain on offer, "
+                                 f"{b['run_id']} (beta); still parked: alpha: `{a['prompt']}`"]),
+                            (a, [])):
+        first, result = _run_headless(chain, "/skf-forger resume --headless")
+        assert Path(first["journal"]) == taken["journal"]
+        assert first.get("warnings", []) == warnings
+        assert (result["run_id"], result["status"], result["warnings"]) == (taken["run_id"], "success", warnings)
+        assert list(result) == _schema_keys()
+    assert chain.resume()["why"] == "no-journal"
+
+
+def test_a_prompt_14_1_0_printed_goes_on_with_two_chains_it_parked(chain):
+    """Both prompts 14.1.0 printed are `/skf-forger resume --headless`: run one after the other, as its callers run
+    them, each takes a chain, the newest first, and both finish."""
+    a, b = _parked(chain, "cognee"), _parked(chain, "cognee")
+    for parked in (a, b):
+        assert "warnings" not in _as_14_1_0(parked["journal"])
+    results = [_run_headless(chain, "/skf-forger resume --headless")[1] for _ in range(2)]
+    assert [(r["run_id"], r["status"], len(r["warnings"])) for r in results] == [
+        (b["run_id"], "success", 1), (a["run_id"], "success", 0)]
+
+
+def test_only_a_headless_pick_with_no_run_id_warns_of_the_chains_it_leaves(chain):
+    """A caller that named its chain, and a user who picked one, left the others on purpose. A chain parked behind a
+    newer one that was cut off is named too, and a warning that is there when the chain halts again reaches the result
+    beside what `finish` could not do."""
+    a, b = _parked(chain, "alpha"), _parked(chain, "beta")
+    named = _headless_reopen(chain, _pick(chain, b["prompt"]), b["prompt"])
+    assert "warnings" not in named and chain.data()["warnings"] == []
+    # B was cut off in this session: it is the newest, and A alone is parked.
+    offer = _pick(chain, "/skf-forger resume --headless")
+    assert (offer["status"], offer["run_id"], offer["kind"]) == ("offer", b["run_id"], "interrupted")
+    [warning] = _headless_reopen(chain, offer, "/skf-forger resume --headless")["warnings"]
+    assert b["run_id"] in warning and warning.endswith(f"still parked: alpha: `{a['prompt']}`")
+    chain.halt("TS", "FAIL")
+    finished = chain.finish()
+    assert finished["warnings"] == [warning] == _latest(chain)["warnings"]
+    assert _pick(chain, a["prompt"])["run_id"] == a["run_id"]
 
 
 def test_the_newest_chain_is_offered_as_before_and_names_the_one_parked_behind_it(chain):

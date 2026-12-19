@@ -129,7 +129,8 @@ Subcommands:
            again, under the session policy --sessions names for this session.
            Prints the steps still to `run`, each with its `skill` and
            `description`, the `sessions` policy, and the `next` entry, the
-           first of them.
+           first of them. --newest warns of the chains left parked (Which
+           chain, below).
   handoff  Park a running chain at a session boundary the user accepted
            (an `offer` boundary): the journal is `handoff` until a new
            session reopens it. Prints the `handoff` (Sessions, below).
@@ -189,7 +190,8 @@ reads them all, not the newest journal alone:
   several parked      `choose`: no chain is picked. `chains` lists each one
                       a run id resumes, newest first (the newest journal's
                       own offer included, parked or not), and `user_action`
-                      asks for the run id of one
+                      asks for the run id of one. A headless pick, with no
+                      one to ask, takes the first, the newest, as 14.1.0 did
 
 Another chain's result never drops a parked chain's offer. Once a new
 session reopened it, only a result recorded after its journal's last write
@@ -200,6 +202,12 @@ same. Each entry of `parked` and `chains` holds the chain's `run_id`,
 `journal`, `invocation`, `skill_name`, `offer`, `kind`, `route`,
 `user_action`, `halted_on`, `resume_at`, `updated_at` and the `prompt` that
 resumes it.
+
+A headless pick that named no run id passes --newest to `reopen`. When other
+chains wait parked, the call then leaves one warning, `resume_took_newest`,
+that names the chain taken and each other parked chain with its `prompt`. It
+prints the warning in its `warnings` and keeps it in the journal's, which
+`finish` copies into the pipeline result's `warnings`.
 
 The next entry. `start`, `step` and `reopen` print the plan entry to run
 next as `next`: its `index`, the step's fields, its code's `skill` and
@@ -300,7 +308,7 @@ CLI usage (from the skf-forger skill root):
   uv run scripts/pipeline-journal.py finish --result-dir <dir> --halt-reason <reason>
   uv run scripts/pipeline-journal.py resume --run-root <dir> --result-dir <dir> \\
       [--forge-data-folder <dir>] [--skills-output-folder <dir>] [--run-id <run_id>]
-  uv run scripts/pipeline-journal.py reopen --journal <file> [--sessions single|split|offer|advice]
+  uv run scripts/pipeline-journal.py reopen --journal <file> [--sessions single|split|offer|advice] [--newest]
   uv run scripts/pipeline-journal.py handoff --journal <file>
   uv run scripts/pipeline-journal.py discard --journal <file>
 
@@ -604,7 +612,7 @@ def load_journal(path: Path) -> dict:
     journal = _read_json(path)
     if not _is_journal(journal):
         raise JournalError("journal-unreadable", f"{path} is missing, not JSON, or not a pipeline journal.")
-    for key, empty in (("args", {}), ("outputs", []), ("history", [])):
+    for key, empty in (("args", {}), ("outputs", []), ("history", []), ("warnings", [])):
         if not isinstance(journal.get(key), type(empty)):
             journal[key] = empty
     return journal
@@ -1113,6 +1121,7 @@ def cmd_start(args) -> dict:
         "one_session": one_session,
         "split": split,
         "handoffs": [],
+        "warnings": [],
     }
     path = run_dir / JOURNAL
     _save(path, journal)
@@ -1401,7 +1410,7 @@ def result_record(*, run_id: str, now: datetime, alias, steps: list, outputs: li
 
     `halt` is the reason of a chain recorded with no step: one that stopped
     before its journal started, or whose journal is lost. Its status is
-    `failed`. `warnings` are what `finish` could not do.
+    `failed`. `warnings` are the journal's, then what `finish` could not do.
     """
     halted = _first(steps, "halted")
     if halt is not None:
@@ -1463,7 +1472,7 @@ def cmd_finish(args) -> dict:
         kept = run_id is not None and path.parent.is_dir()
         return _finish_with_no_step(result_dir, run_id or new_run_id(now), now, halt_reason or "journal-unreadable",
                                     lost, kept)
-    warnings: list = []
+    warnings: list = list(journal["warnings"])
     steps = journal["steps"]
     if _first(steps, "halted") is None and (pending := _first(steps, "pending")) is not None:
         if halt_reason is None:
@@ -1558,10 +1567,15 @@ def _offer(path: Path, journal: dict, parked: list, warnings: list) -> dict:
     return result
 
 
-def _choose(chains: list, warnings: list) -> dict:
-    """Several parked chains and no run id: which one to resume is the caller's to say."""
-    each = ", ".join(f"{c['run_id']} ({c['skill_name'] or ' '.join(str(c['invocation']).split())}, {c['route']})"
-                     for c in chains)
+def _label(journal: dict) -> str:
+    """The chain in a few words: its skill, or its invocation while no step has named one."""
+    return _skill_name(journal) or " ".join(str(journal.get("invocation")).split())
+
+
+def _choose(found: list, warnings: list) -> dict:
+    """Several parked chains and no run id: which one to resume is the user's to say."""
+    chains = [_chain(*chain) for chain in found]
+    each = ", ".join(f"{c['run_id']} ({_label(journal)}, {c['route']})" for c, (_, journal) in zip(chains, found))
     result = {"status": "choose",
               "message": f"{sum(c['kind'] == PARKED for c in chains)} parked chains wait to be resumed.",
               "user_action": f"name the chain to resume by its run id, as in `/skf-forger resume {chains[0]['run_id']}` "
@@ -1610,8 +1624,21 @@ def cmd_resume(args) -> dict:
     if not offered:
         return _no_offer(why[0], why[1], warnings, why[2])
     if sum(is_parked(journal) for _, journal in offered) > 1:
-        return _choose([_chain(*chain) for chain in offered], warnings)
+        return _choose(offered, warnings)
     return _offer(*offered[0], [_chain(*chain) for chain in offered[1:]], warnings)
+
+
+def _left_parked(path: Path, journal: dict) -> str | None:
+    """The warning of a headless pick that named no run: the chain it took, the newest, and each other one that waits
+    parked with the prompt that resumes it; None when no other chain does."""
+    others = [other for other_path, other in _journals(path.parent.parent, [])
+              if is_parked(other) and other_path.parent.name != path.parent.name]
+    if not others:
+        return None
+    waiting = ", ".join(f"{_label(other)}: `{resume_prompt(other)}`" for other in others)
+    return (f"resume_took_newest: no run id was given, so `resume` took the newest chain on offer, "
+            f"{journal['run_id']} "
+            f"({_label(journal)}); still parked: {waiting}")
 
 
 def cmd_reopen(args) -> dict:
@@ -1643,13 +1670,19 @@ def cmd_reopen(args) -> dict:
     journal["updated_at"] = now
     journal["sessions"] = _session_policy(args.sessions, journal.get("one_session") is True,
                                           journal.get("split") is True)
+    warning = _left_parked(path, journal) if args.newest else None
+    if warning:
+        journal["warnings"] = [warning]  # the last one alone: it names every chain that waits now
     _save(path, journal)
     run = [i for i in range(at, len(steps)) if steps[i]["status"] == "pending"]
-    return {"status": "ok", "journal": str(path), "offer": offer["offer"], "repair": offer["repair"],
-            "alias": journal.get("alias"), "skill_name": skill, "sessions": journal["sessions"],
-            "run": [_entry(journal, i, skills=skills) for i in run],
-            "next": _entry(journal, run[0], skills=skills, inputs=True) if run else None,
-            "args": journal["args"], "data": journal["data"]}
+    result = {"status": "ok", "journal": str(path), "offer": offer["offer"], "repair": offer["repair"],
+              "alias": journal.get("alias"), "skill_name": skill, "sessions": journal["sessions"],
+              "run": [_entry(journal, i, skills=skills) for i in run],
+              "next": _entry(journal, run[0], skills=skills, inputs=True) if run else None,
+              "args": journal["args"], "data": journal["data"]}
+    if warning:
+        result["warnings"] = [warning]
+    return result
 
 
 def cmd_handoff(args) -> dict:
@@ -1751,6 +1784,9 @@ def _build_parser() -> argparse.ArgumentParser:
     reopen.add_argument("--journal", required=True, help="The journal `resume` named.")
     reopen.add_argument("--sessions", choices=SESSION_POLICIES, default="single",
                         help="How this session runs the rest of the chain (Sessions in the module docstring).")
+    reopen.add_argument("--newest", action="store_true",
+                        help="The headless pick named no run id and took the newest chain: warn of each other chain "
+                             "that waits parked, here and in the pipeline result.")
     reopen.set_defaults(func=cmd_reopen)
 
     handoff = sub.add_parser("handoff", help="Park a running chain at a session boundary the user accepted.")
