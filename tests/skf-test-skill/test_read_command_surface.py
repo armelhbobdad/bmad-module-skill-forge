@@ -1085,6 +1085,20 @@ def test_select_stops_such_a_run_each_way_it_comes_to_commonjs(choose, commands,
     assert choose(surface, ["theTool"], *flags, commands=commands)["exportDenominator"] == 2
 
 
+@pytest.mark.parametrize("surface", [dict(counted=[], excluded=OUT), dict(counted=[], found=["b"])],
+                         ids=["all-scoped-out", "none-counted"])
+def test_a_stop_that_counts_no_name_still_names_the_commands_found(choose, surface):
+    """The halt names them when no name is read at all, and the text of a CommonJS stop says nothing of commands."""
+    commander, switch = ({"name": "go", "framework": name} for name in ("commander", "dispatch-switch"))
+    for commands, flags in (([commander], ["--requested", "export"]), ([switch], [])):
+        stopped = choose(_read_names(**surface), ["x"], *flags, commands=commands)
+        assert (stopped["verdict"], stopped["notes"]) == (
+            "export", mod.select({"commands": commands}, EMPTY_BARREL, requested=(flags or [None])[-1])["notes"])
+        assert "commonjsStop" in stopped and "`go`" in stopped["notes"][0]
+    # the surface choice of a run that never halts keeps its own reason out of the text
+    assert choose(_read_names(**surface), ["x"], commands=[commander])["notes"] == []
+
+
 def test_select_reads_the_extraction_of_a_run_that_is_no_stack(tmp_path):
     paths = {name: tmp_path / f"{name}.json" for name in ("commands", "surface", "extraction", "output")}
     for name, data in (("commands", {"commands": []}), ("surface", EMPTY_BARREL), ("extraction", _extraction())):

@@ -1706,8 +1706,11 @@ def select(commands: dict, surface: dict | None = None, coverage_inputs: dict | 
     out = {"verdict": "export", "why": "default", "shadow": None, "requested": asked, "requestedBy": asked_by,
            "exportDenominator": exported, "commandCount": count, "notes": []}
     if stop:
-        # only a run that was to halt reads CommonJS, so no command surface decides this one either
-        return {**out, "commonjsStop": stop}
+        # only a run that was to halt reads CommonJS, so no command surface decides this one either. Where the
+        # surface counts no name, the notes of the halt are as true beside this text: they name the commands found
+        kept = select(commands, surface, coverage_inputs, requested, brief_value)
+        counts_none = kept["verdict"] == "export" and kept["exportDenominator"] == 0
+        return {**out, "commonjsStop": stop, "notes": kept["notes"] if counts_none else []}
     if docs_only or stack:
         if asked == "command":
             out["notes"].append(f"the command surface was asked for ({asked_by}), but a "
