@@ -2,3 +2,4 @@ type: added
 scope: skf-update-skill
 summary: |
   Update Skill can repair the gaps you choose: `--from-test-report --only=GAP-003,GAP-007` repairs those gaps of the test report and leaves its others as they are. One warning counts the gaps left out, in place of one for each gap the repair does not route. An id the report does not hold stops the run before it changes the skill, and so does `--only` without a finished test report (`blocked`, `init:only`). A run without `--only` repairs what it did before.
+prs: [1423]
