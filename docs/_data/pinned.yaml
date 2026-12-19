@@ -8,8 +8,8 @@
 # entry here and then run `npm run docs:validate-drift` from the SKF repo
 # root. The script will:
 #
-#   1. Verify every skill below exists at the claimed version in
-#      $OMS/skills/<name>/<version>/<name>/metadata.json, and that its
+#   1. Verify every skill below exists at the claimed version on origin/main
+#      of $OMS, in skills/<name>/<version>/<name>/metadata.json, and that its
 #      version, source_commit, confidence_tier and source_authority match.
 #      The other fields (source_repo, source_ref, upstream_commit_date,
 #      test_score, test_mode, language) are not checked.
@@ -41,7 +41,8 @@
 # and test/test-bmod-record.js checks marketplace.json.
 skf_version: "14.1.3"
 
-# Path to the oh-my-skills repo, resolved relative to this repo's root.
+# Path to the oh-my-skills repo, resolved relative to this repo's root. The
+# check reads that checkout's origin/main, whatever branch it has checked out.
 # Override at runtime with the OMS environment variable if oh-my-skills
 # lives elsewhere on your machine.
 oh_my_skills_path: "../oh-my-skills"

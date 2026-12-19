@@ -292,7 +292,9 @@ jobs:
         run: npm run test:docs-links-tool
 
       # validate:refs runs with --strict in this job, so its rules get their
-      # own tests against fixture trees, like the docs link guard above.
+      # own tests against fixture trees, like the docs link guard above. The
+      # same script runs the tests of the docs drift check, which CI itself
+      # does not run.
       - name: Test the file reference validator
         run: npm run test:file-refs-tool
 
