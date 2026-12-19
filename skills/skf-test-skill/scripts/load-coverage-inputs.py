@@ -577,8 +577,8 @@ that reading runs no code, so it may lack a name. `extraction.otherNames`,
 beside it, gives each function or class that is all a module exports, by the
 name the surface counts, with the other names it goes by: the code that
 requires the module names it. `extraction.members` lists the names of that
-module as members of it (`micromatch.isMatch`), less each one its instances
-have too or may have. reconcile-coverage.py and score-signatures.py count another name
+module as members of it (`micromatch.isMatch`), less each one its file shows
+on its instances too. reconcile-coverage.py and score-signatures.py count another name
 as the name the source gives the value, and a documented `method` as the
 export only when `members` has it; read-command-surface.py select stops a
 run whose names, counted so, and the skill's disagree.

@@ -630,11 +630,11 @@ name, which its entry point carries as `one_export`: its second name
 in camel case, without its scope, for the module the package's name loads
 (split2's `module.exports = function split() {}` is `split2` to its
 user). Its `members` are the module's names as a skill may write them,
-`split2.<name>`, less each one the value's instances have too (a method of
-its class, `X.prototype.<name> =`) and all of them when those may have more
-(a parent class, a mixin). The package's own name tells them apart
-(`semver.inc` from `SemVer.inc`), so it keeps them all, less those the
-source shows on the instances when it gives the value that name too. A name a
+`split2.<name>`, less each one the file that declares the value shows on its
+instances too (a method of its class, `X.prototype.<name> =`): a member they
+inherit is not seen. The package's own name tells them apart (`semver.inc`
+from `SemVer.inc`), so it keeps them all, unless the source gives the value
+that name too. A name a
 `require` passes on has one record, at its declaration; the module that
 renames it (`exports.loose = require('./eq').eq`), or passes on a name
 with no declaration to record, has the `re-export` record of it. A
@@ -4218,9 +4218,9 @@ _CJS_ASKED_RE = re.compile(r"(?:(?<![\w$.])(?:typeof\s*\(?|instanceof|extends)|[
 _CJS_STEP_RE = re.compile(rf"\s*\.\s*({_CJS_NAME})")
 _CJS_CLASS_RE = re.compile(rf"(?<![\w$.])class(?:\s+(?!extends\b){_CJS_NAME})?(?:\s+extends\b[^{{;]*)?\s*\{{")
 _CJS_LIST_RE = re.compile(r"(?<![\w$.])(?:const|let|var)\s+(?=[\w$\[{])")
-# The words before a member's name, and it (or what opens another key or a spread), outside the brackets in its body.
+# The words before a member's name, and it, outside the brackets in its body.
 _CJS_INSTANCE_RE = re.compile(
-    rf"(?:\A|(?<=[;,}}\n]))\s*((?:\w+[ \t]+)*)\*?\s*({_CJS_NAME}(?=\s*[(<?:=;,}}\n])|\.\.\.|[\['\"])")
+    rf"(?:\A|(?<=[;,}}\n]))\s*((?:\w+[ \t]+)*)\*?\s*({_CJS_NAME})(?=\s*[(<?:=;,}}\n])")
 _CJS_BINDS_RE = re.compile(r"(?<![\w$.])(?:class|function\s*\*?|namespace)\s*$")
 _CJS_ES_RE = re.compile(_CJS_LEAD + r"(?P<at>export\b(?!\s+as\s+namespace\b)(?=\s*[\w$*{]))", re.M)
 # A column-0 line these end the line before goes on its statement, as one after `if (x)` does.
@@ -4667,23 +4667,20 @@ class _CjsModule:
                                                       pos, stop, given))
 
     def instance_names(self, value: _CjsValue) -> set[str]:
-        """The members the class or constructor function `value` gives its instances: the ones of its class body that
-        are not static, the ones set on `this` in its body, and the ones its prototype is given; `*` among them when
-        they may have more, by a parent class, a mixin, a computed key or any other use of the prototype."""
+        """The members this file shows on the instances of the class or constructor function `value`: the ones of its
+        class body that are not static, the ones set on `this` in its body, and the ones its prototype is given. One
+        they inherit, or get any other way, is not seen."""
         code = self.code
         own = "|".join(re.escape(n) for n in {value.name, *(n for n, held in self.held.items() if held is value)} if n)
         proto = rf"(?<![\w$.])(?:{own})\s*\.\s*prototype(?![\w$])"
-        more = re.search(rf"{proto}(?!\s*(?:\.|=\s*\{{))"
-                         rf"|(?:inherits|extends|setPrototypeOf)\s*\(\s*(?:{own})(?![\w$])", code)
-        found = {"*" if more else "", *re.findall(rf"{proto}\s*\.\s*({_CJS_NAME})\s*=(?![=>])", code)}
+        found = set(re.findall(rf"{proto}\s*\.\s*({_CJS_NAME})\s*=(?![=>])", code))
         for m in re.finditer(rf"{proto}\s*=\s*\{{|(?<![\w$.])(?:(?:class|function)\s+(?:{own})|(?:{own})\s*=\s*"
                              r"(?:class|function))(?![\w$])(?:[^{;(]|\((?:[^()]|\([^()]*\))*\))*\{", code):
             inner = [(0, m.end()), *self._children(m.end(), self.close[m.end() - 1]), (self.close[m.end() - 1], 0)]
-            given = re.findall(rf"(?<![\w$.])this\s*(?:\.\s*({_CJS_NAME})\s*=(?![=>])|\[)", code[m.end():inner[-1][0]])
+            found.update(re.findall(rf"(?<![\w$.])this\s*\.\s*({_CJS_NAME})\s*=(?![=>])", code[m.end():inner[-1][0]]))
             if not re.search(r"(?<![\w$.])function(?![\w$])", m.group(0)):
                 flat = "".join(code[a[1]:b[0] + 1] for a, b in zip(inner, inner[1:]))
-                given += [n for words, n in _CJS_INSTANCE_RE.findall(flat) if "static" not in words.split()]
-            found.update(n if re.match(r"[\w$]", n) else "*" for n in given + ["*"] * ("extends" in m.group(0)))
+                found.update(n for words, n in _CJS_INSTANCE_RE.findall(flat) if "static" not in words.split())
         return found
 
     # -- what it leaves ----------------------------------------------------
@@ -5063,10 +5060,10 @@ def _cjs_surface(root: Path, entries: list[dict], tree: set[str], surface: _Surf
             ends = [steps(r.whole)[-1] for r in reads]
             called = {name, *(end.value.name for end in ends)}
             instance = {n for end in ends for n in end.module.instance_names(end.value)}
-            # what its instances may have is the module's under the package's own name alone, and so is what they have,
-            # unless the source gives the value that name too
+            # a name its instances have is the module's under the package's own name alone, unless the source gives the
+            # value that name too
             entry["members"] = sorted({f"{by}.{n}" for r in reads for n in names(r) for by in {own, *called}
-                                       if by not in called or not instance & ({n} if by == own else {n, "*"})})
+                                       if by and (by not in called or n not in instance)})
 
     declared = [p for p in places.values() if p.value.at is not None]
     files = {p.module.file: p.module for p in declared}

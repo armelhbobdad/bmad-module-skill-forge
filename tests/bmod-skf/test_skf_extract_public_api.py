@@ -4779,30 +4779,33 @@ class TestCommonJs:
          "run.b run.c run.d theTool.a theTool.b theTool.c theTool.d theTool.e"),
         ("class run{z(){}a(){this.b=1}}module.exports=run;run.a=1;run.b=1;run.c=1;", "run.c theTool.a theTool.b theTool.c"),
         ("module.exports = run;\nfunction run(a) {}\nclass Other { a() {} }\nfunction More() { this.a = 1; }\nMore.prototype.a = 1;\nrun.a = 1;\n", "run.a theTool.a"),
+        ({"index.js": "module.exports = require('./lib/run');\n",
+          "lib/run.js": "const run = class { a() {} };\nrun.a = 1;\nrun.b = 1;\nmodule.exports = run;\n"}, "run.b theTool.a theTool.b"),
         ("exports.run = run;\nfunction run(a) {}\n", None),
     ], ids=["none", "on-this", "on-the-prototype", "a-prototype-literal", "a-variable", "a-class-held-by-a-name", "a-class",
-            "a-class-on-one-line", "another-class", "no-one-value"])
+            "a-class-on-one-line", "another-class", "a-class-of-another-file", "no-one-value"])
     def test_the_members_of_the_one_value_are_none_its_instances_have(self, tmp_path, capsys, source, members):
         """rule-1: `EventEmitter.once` is a method of each emitter in an `events` skill, and a function of the module in
         its source. Only the package's own name tells the two apart (`semver.inc`)."""
         _, out = _cjs_full(capsys, _cjs_package(tmp_path, source, name="the-tool"))
         assert [e.get("members") for e in out["entry_points"]["files"]] == [members and members.split()]
 
-    @pytest.mark.parametrize("source", [
-        "class run extends Base {}\n", "run = class extends Base {};\n", "class run { [key]() {} }\n", "class run { 'b'() {} }\n",
-        "function run() { this[key] = 1; }\n", "function run() {}\ninherits(run, Base);\n", "function run() {}\nrun.prototype[key] = 1;\n",
-        "function run() {}\n__extends(run, Base);\n", "function run() {}\nObject.setPrototypeOf(run, Base);\n", "function run() {}\nrun.prototype = new Base();\n",
-        "function run() {}\nObject.assign(run.prototype, mixin);\n", "function run() {}\nrun.prototype = { ...mixin };\n",
-        "function run() {}\nvar proto = run.prototype;\nproto.a = 1;\n",
-    ], ids=["a-parent", "a-parent-of-a-value", "a-computed-key", "a-quoted-key", "a-computed-key-of-this", "inherits",
-            "a-computed-key-of-the-prototype", "a-compiled-parent", "set-prototype-of", "another-prototype", "a-mixin", "a-spread", "a-name-for-it"])
-    def test_a_value_whose_instances_may_have_more_members_has_none_under_the_source_s_name(self, tmp_path, capsys, source):
-        """The package's own name is the module's, as sharp's and error-ex's are, whatever the source calls the value;
-        what the source shows on the instances is left out under that name too, when the value has it."""
-        source += "module.exports = run;\nrun.a = 1;\nrun.c = 1;\nrun.prototype.c = 1;\n"
-        for name, members in (("the-tool", ["theTool.a", "theTool.c"]), ("run", ["run.a"])):
-            _, out = _cjs_full(capsys, _cjs_package(tmp_path, source, name=name))
-            assert [e["members"] for e in out["entry_points"]["files"]] == [members]
+    @pytest.mark.parametrize("name, members", [("the-tool", "run.a theTool.a theTool.c"), ("run", "run.a")],
+                             ids=["another-name", "the-source-s-name"])
+    def test_a_class_with_a_parent_has_its_static_members_under_its_own_name(self, tmp_path, capsys, name, members):
+        """members-and-text-1: a correct cli-table3 skill failed on `Table.reset`, since `Table` has a parent class. What
+        the source shows on the instances is left out under the package's name too, when the source calls the value that."""
+        source = "class run extends Base { c() {} }\nmodule.exports = run;\nrun.a = 1;\nrun.c = 1;\n"
+        _, out = _cjs_full(capsys, _cjs_package(tmp_path, source, name=name))
+        assert [e["members"] for e in out["entry_points"]["files"]] == [members.split()]
+
+    def test_a_value_with_no_name_owns_no_member(self, tmp_path, capsys):
+        """members-and-text-7: the .js file gives the function no name, and the manifest gives the package none."""
+        files = {"index.js": "module.exports = (a) => a;\nmodule.exports.b = 1;\n",
+                 "index.d.ts": "declare function run(a: 1): void;\nexport = run;\n"}
+        _, out = _cjs_full(capsys, _cjs_package(tmp_path, files, name=None, exports={
+            ".": {"types": "./index.d.ts", "default": "./index.js"}}))
+        assert [e["members"] for e in out["entry_points"]["files"]] == [["run.b"], ["run.b"]]
 
     def test_the_members_are_the_names_of_their_own_module(self, tmp_path, capsys):
         """The typings and the code of one module are read together, under the name each gives the value, and no other

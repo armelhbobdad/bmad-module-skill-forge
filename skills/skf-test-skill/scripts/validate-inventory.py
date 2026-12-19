@@ -560,8 +560,8 @@ def counted_names(exports, other_names=None, members=(), held=()):
     a member of a class or type, which declares no export of its own. On a surface read from CommonJS modules,
     `other_names` ({name: [other names]}, its `extraction.otherNames`) gives each function or class that is all a
     module exports: every name it goes by counts as the name the source gives it, and a `method` whose `owner` is one
-    of them is that module's export when `members`, its `extraction.members`, has it (`micromatch.isMatch`), so no
-    member of its instances, and `held`, the surface's names, holds it.
+    of them is that module's export when `members`, its `extraction.members`, has it (`micromatch.isMatch`), so none
+    its file shows on its instances, and `held`, the surface's names, holds it.
 
     >>> counted_names([{"name": "split2"}, {"name": "on", "kind": "method", "owner": "split2"}, {"name": ["x"]}, "y",
     ...                {"name": "end", "kind": "method", "owner": "split2"}], {"split": ["split2"]}, ["split2.on"],
