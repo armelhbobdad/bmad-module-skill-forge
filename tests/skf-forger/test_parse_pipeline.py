@@ -941,8 +941,8 @@ def test_each_entry_runs_with_the_skill_and_inputs_the_journal_prints():
     resolve = next(line for line in text.splitlines() if "**Resolve inputs**" in line)
     for token in ("from the entry's `inputs`, which the journal already resolved",
                   # A bracket target is the entry's input, the one step 1's ask writes (`args` stays {} for a chain).
-                  "the entry's bracket `target` (`QS[cocoindex]` hands QS `cocoindex`), else the handoff values "
-                  "earlier steps recorded, else, for the plan's first workflow, the parse's `args`",
+                  "the entry's bracket `target` (`QS[cocoindex]` hands QS `cocoindex`), else the values earlier "
+                  "steps handed on, else, for the plan's first workflow, the parse's `args`",
                   "Work out no input by hand.",
                   "a `batch` list names several briefs, which go to CS as one `--batch` run",
                   "a `target_ref` (AS hands it on when upstream moved) goes to US as `--target-ref <target_ref>`",
