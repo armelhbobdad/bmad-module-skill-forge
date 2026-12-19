@@ -3361,6 +3361,20 @@ def test_the_skill_takes_a_run_id_wherever_it_takes_resume():
     assert "with the `journal` of the offer, or of the chain the user names among `chains` or `parked`" in dispatch
 
 
+def test_the_docs_name_the_keys_a_script_can_rely_on(chain):
+    """L501: the workflows guide promises the line's prefix and its `prompt`, all the documented loop reads, and says
+    the other keys are for a person to read; between them they are every key of the line."""
+    text = _read(REPO / "docs" / "workflows.md")
+    m = re.search(r"A script can rely on two things in that line: the prefix `(\w+): `, .+? and that object's `(\w+)`.+?"
+                  r"The other keys \(([^)]+)\) are there for a person", text)
+    assert m and m.group(1) == mod.HANDOFF_PREFIX
+    line = _handoff_line({"line": chain.cli("step", "--journal", _start_split(chain, "forge-quick cognee")["journal"],
+                                            "--code", "QS", "--status", "completed", "--set",
+                                            "skill_name=cognee")["handoff"]["line"]})
+    assert {m.group(2), *re.findall(r"`(\w+)`", m.group(3))} == set(line)
+    assert re.findall(r"jq -r '\.(\w+) // empty'", _documented_loop()) == [m.group(2)]
+
+
 def test_the_contracts_say_the_history_holds_a_session_boundary_too(chain):
     """L415: a resume from a session boundary adds an entry with no reason and no repair, and the Pipeline State table
     says so; a chain cut off mid-step adds none."""
