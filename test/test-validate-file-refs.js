@@ -699,6 +699,46 @@ test('v13 tier-words: a lead that names tiers its tools.* condition does not run
   );
 });
 
+/** A folder with one helper, and the ctx of checkHelperFlags for a page that runs it. */
+function helperFlagsCtx(python) {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'vfr-helper-'));
+  tmpRoots.push(root);
+  const script = path.join(root, 'skf-demo-é.py');
+  fs.writeFileSync(script, DEMO_CLI);
+  return { root, files: [{ file: path.join(root, 'run.md'), content: '`uv run {h} emit --zz`' }], python, resolveHelper: () => script };
+}
+
+test('readHelperSurfaces: the helper paths go through stdin, so the command line keeps its length', () => {
+  const { root } = helperFlagsCtx(null);
+  const echo = path.join(root, 'echo.js');
+  fs.writeFileSync(
+    echo,
+    "const chunks = [];\nprocess.stdin.on('data', (c) => chunks.push(c)).on('end', () => {\n" +
+      "  process.stdout.write(JSON.stringify({ argv: process.argv.slice(2), stdin: Buffer.concat(chunks).toString('utf8') }));\n});\n",
+  );
+  const scripts = Array.from({ length: 1000 }, (_, i) => path.join(root, `skf-helper-${i}.py`));
+  const seen = prose.readHelperSurfaces([process.execPath, echo], scripts);
+  assert.deepStrictEqual(seen.get('argv'), ['-I', '-c', prose.HELPER_SURFACE_PY]);
+  assert.deepStrictEqual(JSON.parse(seen.get('stdin')), scripts);
+});
+
+test('checkHelperFlags: a helper whose path is not ASCII is read; a Python that does not start, or fails, says why', () => {
+  const python = require(path.join(__dirname, '..', 'tools', 'cli', 'lib', 'python.js')).findPython();
+  const read = prose.checkHelperFlags(helperFlagsCtx(python));
+  assert.deepStrictEqual(
+    read.issues.map((issue) => issue.reason),
+    ['skf-demo-é.py emit does not accept --zz'],
+  );
+  const { root, ...ctx } = helperFlagsCtx(null);
+  const missing = prose.checkHelperFlags({ ...ctx, python: [path.join(root, 'no-such-python')] });
+  assert.deepStrictEqual(missing.issues, []);
+  assert.match(missing.skipped, /^the helper reader did not run: .*ENOENT/);
+  const failing = path.join(root, 'fail.js');
+  fs.writeFileSync(failing, "console.error('first line');\nconsole.error('no module named ast');\nprocess.exitCode = 1;\n");
+  const failed = prose.checkHelperFlags({ ...ctx, python: [process.execPath, failing] });
+  assert.deepStrictEqual(failed, { issues: [], skipped: 'the helper reader failed: no module named ast' });
+});
+
 if (process.platform !== 'win32') {
   test('v13 helper-flag: with no Python to read the helpers, the rule says it could not run and --strict fails', () => {
     const { status, out } = runV13(

@@ -300,7 +300,7 @@ def surface(src):
 
 
 out = {}
-for name in sys.argv[1:]:
+for name in json.loads(sys.stdin.buffer.read()):
     try:
         with open(name, encoding="utf-8") as handle:
             out[name] = surface(handle.read())
@@ -311,20 +311,25 @@ sys.stdout.write(json.dumps(out))
 
 /**
  * The command lines of `scripts`, read by HELPER_SURFACE_PY with `python`
- * (from tools/cli/lib/python.js). Returns Map<path, surface>, or throws.
+ * (from tools/cli/lib/python.js). The paths go through stdin as JSON: on the
+ * command line, they and the script above would near the 32,767 characters
+ * Windows allows. Returns Map<path, surface>, or throws.
  */
 function readHelperSurfaces(python, scripts) {
   const { spawnSync } = require('node:child_process');
   if (scripts.length === 0) return new Map();
   const [command, ...lead] = python;
-  const result = spawnSync(command, [...lead, '-I', '-c', HELPER_SURFACE_PY, ...scripts], {
+  const result = spawnSync(command, [...lead, '-I', '-c', HELPER_SURFACE_PY], {
+    input: JSON.stringify(scripts),
     encoding: 'utf8',
     maxBuffer: 64 * 1024 * 1024,
     timeout: 120_000,
     windowsHide: true,
   });
-  if (result.error) throw result.error;
-  if (result.status !== 0) throw new Error(`the helper reader failed: ${(result.stderr || '').trim().split('\n').pop()}`);
+  // A Python that stops before it reads stdin can give both an exit status and a pipe error: the status says more.
+  if (result.status) throw new Error(`the helper reader failed: ${(result.stderr || '').trim().split('\n').pop()}`);
+  if (result.error) throw new Error(`the helper reader did not run: ${result.error.message}`);
+  if (result.status !== 0) throw new Error(`the helper reader was stopped by ${result.signal}`);
   return new Map(Object.entries(JSON.parse(result.stdout)));
 }
 
@@ -683,7 +688,12 @@ function checkHelperFlags(ctx) {
   }
   if (runs.length === 0) return { issues: [] };
   if (!ctx.python) return { issues: [], skipped: 'no Python 3.11 or later was found to read the helpers' };
-  const surfaces = readHelperSurfaces(ctx.python, [...new Set(runs.map((r) => r.script))]);
+  let surfaces;
+  try {
+    surfaces = readHelperSurfaces(ctx.python, [...new Set(runs.map((r) => r.script))]);
+  } catch (error) {
+    return { issues: [], skipped: error.message };
+  }
   const issues = [];
   const seen = new Set();
   for (const run of runs) {
