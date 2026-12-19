@@ -278,7 +278,8 @@ def _extract_json(text: str):
         return json.loads(stripped)
     except ValueError:
         pass
-    lines = stripped.splitlines()
+    # JSON allows no raw `\r` in a string but does allow a U+2028, where splitlines() would cut it
+    lines = stripped.replace("\r\n", "\n").replace("\r", "\n").split("\n")
     for i, line in enumerate(lines):
         if line.startswith("{"):
             try:
