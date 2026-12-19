@@ -141,7 +141,10 @@ build
   Python package is the repository's own when a folder that is not itself a
   package holds it, and that folder stands above the importing file or is
   the first such one above a file the map names; one that has the name of a
-  standard library module never is. Each line is read by itself, so
+  standard library module never is. The file that holds the import never
+  counts as that package, and for `from X import *`, though not for
+  `from X.sub import *`, neither does the folder whose own `__init__.py`
+  holds it. Each line is read by itself, so
   `module.exports = require('x')` split over several is not seen.
 
   Details file: {"files": [paths read by eye], "exports": [export objects]}
@@ -697,10 +700,10 @@ class _Pinned:
         if rows is None or manifests is None:
             return "", 0
         packages = set(re.findall(r'"name"\s*:\s*"([^"]+)"', "\n".join(manifests)))
-        own = self._own_packages(mapped)
+        own = lru_cache(lambda: self._own_packages(mapped))  # only a Python star import needs the list of files
         for file, at, line in (row.split("\0", 2) for row in rows if row.count("\0") > 1):
             star = PACKAGE_STAR_RE.search(line)
-            if star and (star["js"] not in packages if star["js"] else not own(file, star["python"], star["below"])):
+            if star and (star["js"] not in packages if star["js"] else not own()(file, star["python"], star["below"])):
                 return file, int(at)
             if any(not made[0].endswith("*") for made in UNSEEN_NAMES_RE.finditer(line)) and (
                     PACKAGE_FILE_RE.search(file) or any(f"/{file}".endswith(f"/{own}") for own in mapped)):
@@ -711,7 +714,8 @@ class _Pinned:
         """Whether the package `name` a Python `file` star imports (or the module `below` it) is the repository's
         own at that commit: a `.py` file, or a folder with one below it, in a folder that is not itself a package and
         stands above `file` or is the first such one above a `mapped` file. A name of the standard library never is.
-        The folder whose `__init__.py` `file` is holds none, for a package does not import itself."""
+        `file` itself is none, and for `from X import *`, though not for `from X.sub import *`, neither is the folder
+        whose `__init__.py` it is: a package does not take its names from itself."""
         files: set[Path] = set()
         for root in self.roots:
             code, out, _ = self._git(root, "ls-tree", "-r", "-z", "--name-only", "--full-tree", self.commit)
@@ -725,10 +729,11 @@ class _Pinned:
         sources = {tops[file][0] for file in map(Path, mapped) if tops.get(file)}
 
         def own(file: str, name: str, below: str) -> bool:
-            itself = Path(file).parent if Path(file).name == "__init__.py" and not below else None
+            here = Path(file)
+            itself = here.parent if here.name == "__init__.py" and not below else None
             return name not in sys.stdlib_module_names and any(
-                top / f"{name}.py" in files or top / name in folders and top / name != itself
-                for top in sources.union(tops.get(Path(file), [])))
+                top / f"{name}.py" in files and top / f"{name}.py" != here or top / name in folders and top / name != itself
+                for top in sources.union(tops.get(here, [])))
         return own
 
     def _grep(self, end: str, *args: str, paths: list[str] | None = None) -> list[str] | None:

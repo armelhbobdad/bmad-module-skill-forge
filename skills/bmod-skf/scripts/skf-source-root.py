@@ -265,20 +265,39 @@ def record_repo(value, project_root=None, pathmod=os.path):
     return _dotted(record(text, project_root, pathmod))
 
 
-def moved(value, old, new, project_root=None):
-    """`value`, a source_repo or a README's file URL, after the source moved from the folder `old` to `new`: what
-    named `old` (or a file in it, as a URL) names `new`, as an absolute path; any other value is returned as it is."""
-    form, old = record_repo(value, project_root), resolve(old, project_root)
-    for start in ("", _FILE) if new and is_absolute(old) and isinstance(form, str) else ():
-        was = record_repo(f"{start}{old}", project_root).rstrip("/")
-        if form.rstrip("/") == was or start and form.startswith(f"{was}/"):
-            return f"{start}{new}{form.rstrip('/')[len(was):]}"
+def _folder(value, project_root, pathmod) -> str | None:
+    """The folder a recorded path or file URL names, or None for a value that names none here."""
+    named = resolve(record(value, project_root, pathmod), project_root, pathmod)
+    if not isinstance(named, str) or not named.strip():
+        return None
+    if named.startswith(f"{_FILE}~/"):  # no home folder to turn it back with: compared as a `~/` path is
+        named = named[len(_FILE):]
+    path = _file_path(named, pathmod)
+    return path if path is not None or is_url(named) else named
+
+
+def moved(value, old, new, project_root=None, files=False, pathmod=os.path):
+    """`value`, a source_repo or (with `files`) the file URL of a document, after the source moved from the folder
+    `old` to `new`: one that names `old`, however it is written, or with `files` a file in it, names `new` by its
+    absolute path, as a `file://` URL when it was a file URL. Any other value is returned as it is."""
+    was = _folder(old, project_root, pathmod)
+    if not new or was is None or not isinstance(value, str) or _remote(value.strip()):
+        return value
+    path, url = _folder(value, project_root, pathmod), _FILE_URL_RE.match(value.strip())
+    for named in (path, unquote(path)) if url else (path,) if path else ():
+        below = _below(named, was, pathmod)
+        if below == "." or files and below is not None:
+            there = pathmod.normpath(pathmod.join(resolve(str(new), project_root, pathmod), below))
+            return f"{_FILE if url else ''}{_slashes(there, pathmod)}"
     return value
 
 
 def is_absolute(value) -> bool:
-    """Whether a recorded path, or the path of a file URL, is absolute: a folder of one machine."""
-    return isinstance(value, str) and _absolute(re.sub(r"^file:(//(localhost)?)?", "", value, flags=re.IGNORECASE))
+    """Whether a recorded path, or the path of a file URL, is absolute: a folder of one machine, or of one server."""
+    if not isinstance(value, str) or value.startswith((f"{_FILE}.", f"{_FILE}~")):
+        return False
+    path = _file_path(value, os.path)
+    return _absolute(value if path is None else path)
 
 
 def _read_metadata(path: Path) -> dict:
