@@ -47,7 +47,10 @@ earlier one, placed after `assets` (or `scripts`) when it is new:
 `license_status` is `shipped` when every copied file has a license,
 `none-found` when none has, `partial` otherwise; a file with none is
 listed with `"licenses": []` and named in a warning, so it is never
-silent. A package that copies nothing keeps no `upstream_files`: the
+silent. The warning names the source by metadata.json's source_repo (a
+local path in the form skf-source-root.py records) and source_commit,
+never by --source-root: a remote source is read from a folder the run
+removes. A package that copies nothing keeps no `upstream_files`: the
 helper removes an earlier record and the license files it names (only
 names of the `<name>-upstream` form at the package root, never another
 file). A license file an earlier run shipped that this run does not is
@@ -73,14 +76,16 @@ Output (stdout, exit 0):
 Exit codes:
   0  done (warnings may name a copied file with no license)
   1  input error, nothing written: the package has no readable metadata.json
-     object, or a scripts[] or assets[] row is listed and --source-root is
-     missing or not a folder
+     object, a scripts[] or assets[] row is listed and --source-root is
+     missing or not a folder, or skf-source-root.py beside this script
+     cannot be loaded for the warning
   2  write failed (one line on stderr names it)
 """
 
 from __future__ import annotations
 
 import argparse
+import importlib.util
 import json
 import os
 import re
@@ -88,7 +93,11 @@ import subprocess
 import sys
 from pathlib import Path, PurePosixPath
 
+# Shipped scripts are consumer files, not a place for interpreter caches.
+sys.dont_write_bytecode = True
+
 ATOMIC_WRITE = Path(__file__).resolve().parent / "skf-atomic-write.py"
+SOURCE_ROOT_HELPER = Path(__file__).resolve().parent / "skf-source-root.py"
 ATOMIC_TIMEOUT_SEC = 120
 METADATA = "metadata.json"
 RECORD_KEY = "upstream_files"
@@ -230,6 +239,20 @@ def _dump(metadata: dict) -> bytes:
     return (json.dumps(metadata, indent=2, ensure_ascii=False) + "\n").encode("utf-8")
 
 
+def _source_name(metadata: dict) -> str:
+    """The source as a reader can find it again: its repository and commit (see the module docstring)."""
+    repo, commit = (metadata.get(key).strip() if isinstance(metadata.get(key), str) else ""
+                    for key in ("source_repo", "source_commit"))
+    try:
+        spec = importlib.util.spec_from_file_location("skf_source_root", SOURCE_ROOT_HELPER)
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        name = module.record_repo(repo, os.getcwd()) or "metadata.json names no source_repo"
+    except (ImportError, SyntaxError, OSError) as exc:
+        raise InputError(f"cannot load {SOURCE_ROOT_HELPER.name} beside {Path(__file__).name}: {exc}") from exc
+    return f"{name} at commit {commit}" if commit else name
+
+
 def ship(package: Path, source_root: Path | None) -> dict:
     """Ship the upstream license (see the module docstring); raises InputError or WriteError."""
     meta_path = package / METADATA
@@ -298,9 +321,9 @@ def ship(package: Path, source_root: Path | None) -> dict:
     if unlicensed:
         shown = ", ".join(unlicensed[:5]) + (f" and {len(unlicensed) - 5} more" if len(unlicensed) > 5 else "")
         warnings.append(f"upstream-license: no license or notice file was found for {len(unlicensed)} copied "
-                        f"file(s) ({shown}), in its folder or any folder above it up to the source folder "
-                        f"{source_root.as_posix()}, which is as far as the search goes (a license above it, such as "
-                        f"a monorepo's root LICENSE, is not read); they ship without one. Check the upstream's "
+                        f"file(s) ({shown}), in its folder or any folder above it up to the top of the source "
+                        f"({_source_name(metadata)}), which is as far as the search goes (a license above it, such "
+                        f"as a monorepo's root LICENSE, is not read); they ship without one. Check the upstream's "
                         f"license terms before you publish this skill.")
 
     written: list[str] = []
