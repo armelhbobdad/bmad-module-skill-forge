@@ -52,6 +52,9 @@
  *   hard, and so is one named only in a helper call, another program's
  *   command or a note that it was renamed; a flag that leaves the rows as a
  *   new name enters them is a possible rename, also hard;
+ * - a schema value or property that left its place is hard even when the same
+ *   name entered the schema elsewhere; one written at another pointer that
+ *   describes the same place ($ref, allOf, anyOf, oneOf) is a move to review;
  * - tool minimums in src/shared/tool-requirements.yaml: a raised or new one
  *   is hard and needs a breaking fragment that names the tool, a lowered or
  *   removed one is additive and needs an added or breaking fragment (a
@@ -232,6 +235,7 @@ const TEMP_CHANGELOG = [
   '',
 ].join('\n');
 
+const SCHEMA_FILE = 'src/shared/scripts/schemas/skf-tool-result-envelope.v1.json';
 const TEMP_SCHEMA = JSON.stringify(
   {
     type: 'object',
@@ -258,7 +262,7 @@ function makeRepo({ version = '1.0.0', tag = true, files = {} } = {}) {
     'CHANGELOG.md': TEMP_CHANGELOG,
     'changes/README.md': '# Change fragments\n',
     'changes/released-before.yaml': 'type: breaking\nscope: old\nsummary: Released at v1.0.0.\nmigration: Nothing now.\n',
-    'src/shared/scripts/schemas/skf-tool-result-envelope.v1.json': TEMP_SCHEMA,
+    [SCHEMA_FILE]: TEMP_SCHEMA,
     'src/skf-tool/SKILL.md':
       '# Tool\n\n| Aspect | Detail |\n|---|---|\n| **Flags** | `--headless` / `-H` (skip prompts); `--dry-run` (write nothing) |\n',
   });
@@ -1076,6 +1080,29 @@ test('gate: a removed schema enum value needs major and a breaking fragment that
   assert.match(major.out, /The release gate passes/);
 });
 
+test('gate: a released schema value added at another place is still a removal, and a breaking fragment says where it went', () => {
+  const at = (status, mode) => schemaOf({ tool_setup: objectOf({ status: { enum: status } }), ...(mode ? { mode: { enum: mode } } : {}) });
+  const root = makeRepo();
+  write(root, {
+    [SCHEMA_FILE]: at(['success', 'blocked'], ['quick', 'write_failure']),
+    'changes/mode.yaml': 'type: added\nscope: skf-tool\nsummary: New `mode` field.\n',
+  });
+  const minor = runTool(CHANGES_TOOL, ['gate', '--bump', 'minor', '--root', root]);
+  assert.strictEqual(minor.status, 1, minor.out);
+  assert.match(minor.out, /below the minimum major/);
+  assert.match(
+    minor.out,
+    /schema enum value `write_failure` removed \([^)]*tool_setup[^)]*\); the same name entered the schema at #\/properties\/mode: /,
+  );
+  assert.match(minor.out, /no breaking fragment names `write_failure` in backticks/);
+  write(root, {
+    'changes/move-status.yaml':
+      'type: breaking\nscope: skf-tool\nsummary: The `write_failure` status moved to `mode`.\nmigration: Read `mode`.\n',
+  });
+  const major = runTool(CHANGES_TOOL, ['gate', '--bump', 'major', '--root', root]);
+  assert.strictEqual(major.status, 0, major.out);
+});
+
 test('gate: annotations and a step summary in GitHub Actions', () => {
   const root = makeRepo();
   const summaryFile = path.join(root, 'summary.md');
@@ -1727,8 +1754,6 @@ test('pr: an added fragment covers an addition; a fixed one does not', () => {
   assert.match(fixed.out, /flag `--all` added, and no added or breaking fragment on this branch covers it/);
   assert.strictEqual(printedTemplate(fixed.out).data.type, 'added');
 });
-
-const SCHEMA_FILE = 'src/shared/scripts/schemas/skf-tool-result-envelope.v1.json';
 
 /** TEMP_SCHEMA with the status enum `values`. */
 function schemaWith(values) {
@@ -2490,6 +2515,77 @@ test('diffSurfaces: an enum moved into $defs behind a $ref, or properties wrappe
       `skf-setup: schema property \`status\` moved from ${file}#/properties/status to #/allOf/0/properties/status`,
     ],
   );
+});
+
+/** Each finding of two schemas (one file) as "<group> <change> <token>", in report order. */
+function schemaFindings(base, head) {
+  const file = 'src/shared/scripts/schemas/skf-setup-result-envelope.v1.json';
+  const result = diffTrees({ [file]: JSON.stringify(base) }, { [file]: JSON.stringify(head) });
+  return ['hard', 'additive', 'review'].flatMap((group) =>
+    result[group].map((finding) => `${group} ${finding.change} ${finding.token} ${finding.where.split('#')[1]}`),
+  );
+}
+
+test('diffSurfaces: a schema value or property that left its place is hard, whatever entered elsewhere', () => {
+  const status = (values, more = {}) => ({ properties: { status: { enum: values } }, ...more });
+  assert.deepStrictEqual(
+    schemaFindings(
+      { properties: { status: { enum: ['a', 'b'] }, mode: { enum: ['c'] } } },
+      { properties: { status: { enum: ['b'] }, mode: { enum: ['c', 'a'] } } },
+    ),
+    ['hard removed a /properties/status', 'additive added a /properties/mode'],
+  );
+  assert.deepStrictEqual(schemaFindings(schemaObject({ setup: ['path'], report: [] }), schemaObject({ setup: [], report: ['path'] })), [
+    'hard removed path /properties/setup/properties/path',
+    'additive added path /properties/report/properties/path',
+  ]);
+  // The enum stays at its pointer without the value: one in an allOf beside it cannot let the value back in.
+  assert.deepStrictEqual(schemaFindings(status(['a', 'b']), status(['b'], { allOf: [status(['a', 'b'])] })), [
+    'hard removed a /properties/status',
+    'additive added a /allOf/0/properties/status',
+    'additive added b /allOf/0/properties/status',
+    'additive added status /allOf/0/properties/status',
+  ]);
+  // A condition or a negation does not describe what the place holds.
+  for (const keyword of ['if', 'not']) {
+    const found = schemaFindings(status(['a']), { properties: { status: {} }, [keyword]: status(['a']) });
+    assert.ok(found.includes('hard removed a /properties/status'), `${keyword}: ${found.join('; ')}`);
+  }
+  // One of two places that share a definition stops using it: the definition is unchanged, the place is not.
+  const shared = (mode) => ({ $defs: { s: { enum: ['a', 'b'] } }, properties: { status: { $ref: '#/$defs/s' }, mode } });
+  assert.deepStrictEqual(schemaFindings(shared({ $ref: '#/$defs/s' }), shared({ enum: ['a'] })), [
+    'hard removed b /$defs/s',
+    'review moved a /properties/mode',
+  ]);
+});
+
+/** A schema with one object per key, which has the properties listed. */
+function schemaObject(objects) {
+  const properties = (names) => Object.fromEntries(names.map((name) => [name, { type: 'string' }]));
+  return { properties: Object.fromEntries(Object.entries(objects).map(([name, names]) => [name, { properties: properties(names) }])) };
+}
+
+test('diffSurfaces: a schema rewritten so that each place keeps its values has nothing hard', () => {
+  const inline = { properties: { status: { enum: ['a'] }, mode: { enum: ['a'] } } };
+  const viaDefs = { $defs: { s: { enum: ['a'] } }, properties: { status: { $ref: '#/$defs/s' }, mode: { $ref: '#/$defs/s' } } };
+  assert.deepStrictEqual(schemaFindings(inline, viaDefs), ['review moved a /$defs/s', 'review moved a /$defs/s']);
+  assert.deepStrictEqual(schemaFindings(viaDefs, inline), ['review moved a /properties/mode', 'review moved a /properties/status']);
+  // Made nullable: the object is now one of two branches.
+  assert.deepStrictEqual(
+    schemaFindings(
+      { properties: { setup: { properties: { path: {} } } } },
+      { properties: { setup: { oneOf: [{ type: 'null' }, { properties: { path: {} } }] } } },
+    ),
+    ['review moved path /properties/setup/oneOf/1/properties/path'],
+  );
+  // A definition's first $ref, and its last one, add and remove nothing by themselves.
+  const unused = { $defs: { s: { enum: ['a'] } }, properties: { status: { type: 'string' } } };
+  const used = { $defs: { s: { enum: ['a'] } }, properties: { status: { $ref: '#/$defs/s' } } };
+  assert.deepStrictEqual(schemaFindings(unused, used), ['additive added a /$defs/s']);
+  assert.deepStrictEqual(schemaFindings(used, unused), ['hard removed a /$defs/s']);
+  // A definition that holds itself is read once per place.
+  const tree = { $defs: { node: { properties: { kind: { enum: ['a'] }, child: { $ref: '#/$defs/node' } } } }, $ref: '#/$defs/node' };
+  assert.deepStrictEqual(schemaFindings(tree, tree), []);
 });
 
 test('diffSurfaces: a value dropped from one place while it stays at another it already had is still hard', () => {
