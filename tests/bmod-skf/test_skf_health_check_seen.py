@@ -39,7 +39,8 @@ tests pin its behaviour instead of the prose:
 - check-draft: a draft that names the project's or the home folder is
   refused, naming each line, before anything is posted. On Windows, the
   same answer on every Python, with the folder as Git Bash writes it
-  (/d/work/proj) and as Windows does (D:\\work\\proj).
+  (/d/work/proj) and as Windows does (D:\\work\\proj). In quoted output
+  too: JSON's escapes, letters written as codes, colour codes.
 
 No test reads or writes the real $HOME/.skf: every call names its cache, or
 runs with HOME pointed at a temporary folder.
@@ -57,6 +58,7 @@ import subprocess
 import sys
 import time
 import tomllib
+import unicodedata
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
@@ -2720,6 +2722,51 @@ def _windows_realpath(links: dict[str, str]):
     return realpath
 
 
+def _nested(text: str, times: int) -> str:
+    """text as a JSON string, quoted as one again: times in all."""
+    for _ in range(times):
+        text = json.dumps(text)
+    return text
+
+
+# A folder as the output a draft quotes may write it: each turns a path into the text of a line.
+QUOTED = {
+    "json": lambda path: json.dumps({"path": f"{path}/x.md"}),
+    "upper-case-hex": lambda path: re.sub(r"(?<=\\u)[0-9a-f]{4}", lambda code: code[0].upper(), json.dumps(path)),
+    "json-in-json": lambda path: _nested(path, 2),
+    "json-four-deep": lambda path: _nested(path, 4),
+    "upper-case-letters-in-json": lambda path: json.dumps(path.upper()),
+    "decomposed": lambda path: unicodedata.normalize("NFD", path),
+    "decomposed-in-json": lambda path: json.dumps(unicodedata.normalize("NFD", path)),
+    "composed": lambda path: unicodedata.normalize("NFC", path),
+    "where-a-console-cannot-show-a-letter": lambda path: path.encode("ascii", "backslashreplace").decode("ascii"),
+    "where-a-console-cannot-show-a-letter-in-json": lambda path: json.dumps(
+        path.encode("ascii", "backslashreplace").decode("ascii")),
+    "python-bytes": lambda path: ascii(path.encode("utf-8")),
+    "after-a-line-break": lambda path: json.dumps(f"failed\n{path}/x.py"),
+    "after-a-tab": lambda path: json.dumps(f"failed\t{path}/x.py"),
+    "after-a-line-break-code": lambda path: json.dumps(f"failed\n{path}").replace("\\n", "\\u000a", 1),
+    "after-a-line-break-in-nested-json": lambda path: _nested(f"failed\r\n{path}", 2),
+    "after-a-line-break-written-by-hand": lambda path: f"failed\\n{path}",
+    "escaped-slashes": lambda path: json.dumps(path).replace("/", "\\/"),
+    "escaped-slashes-four-deep": lambda path: _nested(json.dumps(path).replace("/", "\\/"), 3),
+    "colour": lambda path: f"failed \x1b[31m{path}/x.py\x1b[0m",
+    "colour-in-json": lambda path: json.dumps(f"failed \x1b[1;31m{path}\x1b[0m"),
+    "colour-in-nested-json": lambda path: _nested(f"failed \x1b[31m{path}", 2),
+    "colour-as-python-writes-it": lambda path: f"failed \\x1b[31m{path}",
+    "colour-without-its-escape": lambda path: f"failed [31m{path}[0m",
+    "colour-right-after-a-word": lambda path: f"failed\x1b[31m{path}",
+    "colour-inside-the-path": lambda path: f"{path[:-2]}\x1b[01;31m\x1b[K{path[-2:]}\x1b[m\x1b[K",
+    "colour-inside-the-path-in-json": lambda path: json.dumps(f"{path[:-2]}\x1b[1m{path[-2:]}\x1b[0m"),
+    "colour-inside-the-path-without-its-escape": lambda path: f"{path[:-2]}[01;31m[K{path[-2:]}[m[K",
+    "a-terminals-full-reset": lambda path: f"failed\x1b[m\x1b(B{path}",
+    "a-terminals-cursor": lambda path: f"\x1b[?25h{path}",
+}
+
+# One Windows folder in its two forms.
+WINDOWS_ACCENTS = {"drive": "D:\\new\\\u00e9t\u00e9\\ren\u00e9", "git-bash": "/d/new/\u00e9t\u00e9/ren\u00e9"}
+
+
 class TestCheckDraft:
     @pytest.fixture
     def home(self, tmp_path):
@@ -2848,6 +2895,101 @@ class TestCheckDraft:
         code, out, err = _check(_draft(tmp_path), "project", home)
         assert code == 2 and out == "" and "--project-dir" in json.loads(err)["message"]
 
+    @pytest.mark.parametrize("text", ["~/.skf/foo2/x.md", "$HOME/.skf/foo-old", "${HOME}/.skf/foo.bak",
+                                      "%USERPROFILE%\\.skf\\foo2"])
+    def test_a_folder_written_through_home_ends_at_a_whole_name(self, tmp_path, home, text):
+        """Seen below ~/.skf alone: any other path through ~ names the home folder."""
+        project = str(home / ".skf" / "foo")
+        code, _, err = _check(_draft(tmp_path, rest=f"\n- `{text}`\n"), project, home)
+        assert code == 0, err
+        named = re.sub(r"foo(2|-old|\.bak)", "foo", text)
+        code, _, err = _check(_draft(tmp_path, rest=f"\n- `{named}`\n"), project, home)
+        assert code == 2 and "the project's folder" in json.loads(err)["message"]
+
+    # ------------------------------------------------ a folder in quoted output
+
+    @pytest.fixture
+    def posix(self, monkeypatch):
+        """The helper as it runs on Linux and macOS, with the home folder /home/someone."""
+        import posixpath
+        module = _mod()
+        monkeypatch.setattr(module, "_IS_WINDOWS", False)
+        monkeypatch.setattr(module.os.path, "isabs", posixpath.isabs)
+        monkeypatch.setattr(module.os.path, "realpath", lambda path, **_: posixpath.normpath(str(path)))
+        monkeypatch.setattr(module.Path, "home", staticmethod(lambda: "/home/someone"))
+        return module
+
+    @pytest.mark.parametrize("quoted", QUOTED.values(), ids=QUOTED)
+    @pytest.mark.parametrize("project", ["/work/project", "/srv/ren\u00e9/\u00e9t\u00e9 \U0001f642",
+                                         "/srv/rene\u0301/e\u0301te\u0301", "/srv/\uac01/proj", "/srv/it's/\"mine\""],
+                             ids=["ascii", "accents-and-emoji", "given-decomposed", "hangul", "quotes"])
+    def test_a_folder_in_quoted_output_is_found(self, tmp_path, posix, project, quoted):
+        """Most of SKF's helpers print JSON with each letter beyond ASCII as \\uXXXX, a quoted error message holds its
+        line breaks as \\n, and copied terminal output holds colour codes."""
+        with pytest.raises(posix.UsageError, match="line .* holds the project's folder"):
+            posix.check_draft(_draft(tmp_path, rest=f"\n- {quoted(project)}\n"), project)
+        with pytest.raises(posix.UsageError, match="the title holds the project's folder"):
+            posix.check_draft(_draft(tmp_path), project, quoted(project))
+
+    @pytest.mark.parametrize("which", ["project", "home"])
+    def test_a_helpers_own_error_is_refused_in_a_draft(self, tmp_path, home, which):
+        """End to end: the error a helper prints for a folder with an accent, quoted in a draft."""
+        folder = tmp_path / "ren\u00e9" / "work"
+        _, _, printed = _check(folder / "missing.md", PROJECT, home)
+        assert "ren\\u00e9" in printed and "ren\u00e9" not in printed
+        body = _draft(tmp_path, rest=f"\n{printed}")
+        assert _check(body, PROJECT, home)[0] == 0
+        code, _, err = _check(body, str(folder), home) if which == "project" else _check(body, PROJECT, folder)
+        label = "the project's folder" if which == "project" else "the home folder"
+        assert code == 2 and f"holds {label}" in json.loads(err)["message"]
+
+    @pytest.mark.parametrize("text", ["/srv/ren\\xe9/x", "'/srv/ren\\xE9'", "/srv/ren\\u00e9/x",
+                                      "'it\\'s\\b/srv/ren\\xe9'", "x\\f/srv/ren\u00e9", "\\r/srv/ren\u00e9"],
+                             ids=["python-code", "python-string", "some-letters", "quote", "form-feed", "return"])
+    def test_a_folder_with_single_codes_is_found(self, tmp_path, posix, text):
+        """A code for one letter only, and the escapes Python writes."""
+        with pytest.raises(posix.UsageError, match="holds the project's folder"):
+            posix.check_draft(_draft(tmp_path, rest=f"\n- {text}\n"), "/srv/ren\u00e9")
+
+    @pytest.mark.parametrize("code", ["\\U0001f642", "\\U0001F642", "\\ud83d\\ude42", "\\uD83D\\uDE42", "\\xf0\\x9f\\x99\\x82"])
+    def test_an_emoji_is_found_as_each_of_its_codes(self, tmp_path, posix, code):
+        with pytest.raises(posix.UsageError, match="holds the project's folder"):
+            posix.check_draft(_draft(tmp_path, rest=f"\n- /srv/{code}/x\n"), "/srv/\U0001f642")
+
+    @pytest.mark.parametrize("text", [json.dumps("/srv/ren\u00e92/x"), json.dumps("/srv/ren\u00e8/x"), "/srv/rene/x",
+                                      json.dumps("/mnt/srv/ren\u00e9/x"), "\\/mnt\\/srv\\/ren\\u00e9", "failed\\nren\\u00e9",
+                                      json.dumps("$HOME/.skf/health-check-seen.json"), "\\ud83d /srv", "[31m/srv[0m"],
+                             ids=["longer-name", "another-letter", "no-accent", "inside-another-path", "escaped-slashes",
+                                  "a-name-alone", "seen-cache", "half-a-pair", "above"])
+    def test_another_folder_in_quoted_output_is_no_match(self, tmp_path, posix, text):
+        assert posix.check_draft(_draft(tmp_path, rest=f"\n- {text}\n"), "/srv/ren\u00e9") == {"clean": True}
+
+    @pytest.mark.parametrize("project, text", [("/work/cafe", "/work/cafe\u0301/x"), ("/work/[1m", "/work/[1m/x"),
+                                               ("/work/a\\nb", "/work/a\\nb/x"), ("/work/\u212b", "/work/\u212b/x"),
+                                               ("/work/cafe\u0301", "/work/cafe\u0301\u0323/x")],
+                             ids=["mark-after-the-name", "colour-code", "line-break", "two-ways-to-one-letter",
+                                  "second-mark-after-the-name"])
+    def test_a_line_is_also_read_as_it_is_written(self, tmp_path, posix, project, text):
+        """What the check found before it undid any escape, it still finds."""
+        with pytest.raises(posix.UsageError, match="holds the project's folder"):
+            posix.check_draft(_draft(tmp_path, rest=f"\n- {text}\n"), project)
+
+    @pytest.mark.parametrize("form", ["NFC", "NFD"])
+    def test_a_project_and_a_home_in_two_forms_of_one_name_meet(self, posix, form):
+        """macOS may hand over one path in one piece and the other as letters and marks."""
+        home, project = "/home/ren\u00e9", "/home/ren\u00e9/.skf/\u00e9t\u00e9"
+        other = "NFD" if form == "NFC" else "NFC"
+        pattern = posix._folder_re(unicodedata.normalize(form, project), home=unicodedata.normalize(other, home))
+        assert any(map(pattern.search, posix._readings("`~/.skf/e\u0301t\\u00e9/x`")))
+
+    def test_a_long_line_of_escapes_is_read_in_linear_time(self, posix):
+        pattern = posix._folder_re("/srv/\u00e9t\u00e9", home="/home/someone")
+        start = time.monotonic()
+        for piece in ("\\", "\\u", "\\u00e9", "\\\\u00e9", "\x1b", "\x1b[", "\x1b[1", "[1;", "\\x1b[31m", "/srv/\\u00e9t",
+                      "a\u0301\u0316", "\\/srv"):
+            assert not any(map(pattern.search, posix._readings(piece * (200_000 // len(piece))))), piece
+        assert time.monotonic() - start < 30
+
     # ------------------------------------------------ Windows, run on any system
 
     @pytest.fixture(params=["3.11 and 3.12", "3.13 and later"])
@@ -2876,7 +3018,8 @@ class TestCheckDraft:
                                       "file:///D:/work/proj/x.md", "\\d\\work\\proj\\x.md",
                                       "D:\\d\\work\\proj\\x.md", "D:/d/work/proj",
                                       '{"path": "D:\\\\work\\\\proj\\\\x.md"}', "\\\\d\\\\work\\\\proj", "D:\\work/proj",
-                                      "D:/work\\proj", "D://work//proj"])
+                                      "D:/work\\proj", "D://work//proj", "D:///work///proj",
+                                      "D:\\\\\\\\work\\\\\\\\proj"])
     def test_a_windows_project_is_found_in_every_form(self, tmp_path, windows, project, text):
         """Git Bash hands over /d/work/proj for D:\\work\\proj, and prints it so in the output a draft may quote. SKF's
         other helpers take that path as it is, so Python prints it as \\d\\work\\proj or, resolved, D:\\d\\work\\proj;
@@ -2884,6 +3027,19 @@ class TestCheckDraft:
         body = _draft(tmp_path, rest=f"\n- `{text}`\n")
         with pytest.raises(windows.UsageError, match="holds the project's folder"):
             windows.check_draft(body, project)
+
+    @pytest.mark.parametrize("escape", "bfnrt")
+    def test_a_windows_folder_after_a_written_break_is_found_with_its_own_backslashes(self, tmp_path, windows, escape):
+        """Written by hand, not by JSON: the path's \\n and \\t are no escapes, the one before it is."""
+        with pytest.raises(windows.UsageError, match="holds the project's folder"):
+            windows.check_draft(_draft(tmp_path, rest=f"\n- failed\\{escape}D:\\new\\temp\\x.md\n"), "D:\\new\\temp")
+
+    @pytest.mark.parametrize("quoted", [json.dumps, lambda path: f"failed\x1b[31m{path}\x1b[0m"], ids=["json", "colour"])
+    def test_a_windows_folder_named_like_a_code_is_found(self, tmp_path, windows, quoted):
+        """D:\\xad holds a code of Python's, and is a folder: undoing it would lose the path."""
+        project = "D:\\xad\\\u00e9t\u00e9"
+        with pytest.raises(windows.UsageError, match="holds the project's folder"):
+            windows.check_draft(_draft(tmp_path, rest=f"\n- {quoted(project)}\n"), project)
 
     @pytest.mark.parametrize("project", ["/d/ln/proj", "D:\\ln\\proj"])
     @pytest.mark.parametrize("text", ["D:\\real\\proj\\x.md", "/d/real/proj", "D:\\ln\\proj", "/d/ln/proj"])
@@ -2904,22 +3060,18 @@ class TestCheckDraft:
         with pytest.raises(windows.UsageError, match="holds the home folder"):
             windows.check_draft(body, "/d/work/proj")
 
-    @pytest.mark.parametrize("text", ["/c/Users/someone/notes.md", "C:\\Users\\someone\\notes.md"])
-    def test_a_home_folder_set_as_git_bash_writes_it_is_found_in_both_forms(self, tmp_path, windows, monkeypatch, text):
-        monkeypatch.setattr(windows.Path, "home", staticmethod(lambda: "/c/Users/someone"))
-        with pytest.raises(windows.UsageError, match="holds the home folder"):
-            windows.check_draft(_draft(tmp_path, rest=f"\n- `{text}`\n"), "/d/work/proj")
-        monkeypatch.setattr(windows.Path, "home", staticmethod(lambda: "/c"))
-        with pytest.raises(windows.UsageError, match="holds the home folder"):
-            windows.check_draft(_draft(tmp_path, rest="\n- `/c/x.md`\n"), "/d/work/proj")
+    @pytest.mark.parametrize("quoted", QUOTED.values(), ids=QUOTED)
+    @pytest.mark.parametrize("project", WINDOWS_ACCENTS.values(), ids=WINDOWS_ACCENTS)
+    @pytest.mark.parametrize("written", WINDOWS_ACCENTS.values(), ids=[f"as-{form}" for form in WINDOWS_ACCENTS])
+    def test_a_windows_folder_in_quoted_output_is_found(self, tmp_path, windows, project, written, quoted):
+        """A separator and a letter's code both start with a backslash, and \\new with a line break's escape."""
+        with pytest.raises(windows.UsageError, match="holds the project's folder"):
+            windows.check_draft(_draft(tmp_path, rest=f"\n- {quoted(written)}\n"), project)
 
-    @pytest.mark.parametrize("home_folder", ["C:\\Users\\someone", "/c/Users/someone"])
     @pytest.mark.parametrize("text", ["~/code/proj/x.md", "%USERPROFILE%\\code\\proj", "$HOME\\\\code\\\\proj",
                                       "\\c\\Users\\someone\\code\\proj\\x.md"])
     @pytest.mark.parametrize("project", ["/c/Users/someone/code/proj", "C:\\Users\\someone\\code\\proj"])
-    def test_a_windows_project_below_home_is_found_through_home(self, tmp_path, windows, monkeypatch, home_folder, text,
-                                                                project):
-        monkeypatch.setattr(windows.Path, "home", staticmethod(lambda: home_folder))
+    def test_a_windows_project_below_home_is_found_through_home(self, tmp_path, windows, text, project):
         with pytest.raises(windows.UsageError, match="holds the project's folder"):
             windows.check_draft(_draft(tmp_path, rest=f"\n- `{text}`\n"), project)
 

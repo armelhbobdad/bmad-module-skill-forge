@@ -373,6 +373,11 @@ sentence, never as the start of a longer name (`.bak` included) or inside
 another path; a root folder (/ or C:\\) matches nothing. The home folder,
 and a project folder below it, also match as ~/, $HOME, ${HOME} or
 %USERPROFILE% writes them, but for SKF's own ~/.skf/ (the seen cache).
+Each line is read as it is written, and again as quoted output reads: with
+terminal colour codes taken out and the escapes of JSON undone (\\u00e9, \\\\,
+\\/, \\xe9), also in JSON quoted inside JSON. One reading that names a folder is
+enough. A folder also matches right after a written \\n or \\t, and an accented
+letter in one piece or as a letter and its mark.
 On Windows Git Bash writes a folder on a drive its own way (D:\\work\\proj is
 /d/work/proj), so there each folder matches in both forms, whichever one
 --project-dir is in, with its separators mixed or doubled too, as JSON writes
@@ -1547,8 +1552,9 @@ HOME_VARIABLES = ("$HOME", "${HOME}", "%USERPROFILE%")
 # SKF's own folder under the home folder, where the step keeps its seen cache ($HOME/.skf/health-check-seen.json):
 # written through the tilde or a variable it names nothing of the user's.
 SKF_HOME_FOLDER = ".skf"
-# Where a folder's path starts: not inside a longer name or another path, but right after a file:// scheme.
-_PATH_START = r"(?:(?<![\w.\-/\\])|(?<=file://)|(?<=file:///))"
+# Where a folder's path starts: not inside a longer name or another path, but right after a file:// scheme, or after a
+# line break or tab written as an escape (\n), which _readings leaves: undoing it would undo the \n of D:\new too.
+_PATH_START = r"(?:(?<![\w.\-/\\])|(?<=file://)|(?<=file:///)|(?<=\\[bfnrt]))"
 # Where it ends: not in a longer name, and a period only when it ends the sentence (`/work/project.`, not `.bak`).
 _PATH_END = r"(?![\w\-]|\.[\w\-])"
 _NOT_SKF_HOME = r"(?![\\/]" + re.escape(SKF_HOME_FOLDER) + r"\b)"
@@ -1610,7 +1616,7 @@ def _path_patterns(folder: str) -> list[str]:
 
 def _under_home(folder: str, home: str | None) -> str | None:
     """folder's path below home, "" for home itself, or None when it is not there (letter case aside)."""
-    path, base = _base_path(folder), _base_path(_drive_form(home)) if home else ""
+    path, base = _base_path(folder), _base_path(home) if home else ""
     if not path or not base:
         return None
     if path.lower() == base.lower():
@@ -1621,10 +1627,13 @@ def _under_home(folder: str, home: str | None) -> str | None:
 
 
 def _folder_re(*folders: str, home: str | None = None) -> re.Pattern | None:
-    """Each folder's path (_path_patterns) in any letter case, as a whole path; with home, a folder that is home or
-    below it also as `~`, `$HOME`, `${HOME}` or `%USERPROFILE%` writes it. None when every folder is a root."""
+    """Each folder's path (_path_patterns), as given and composed (NFC) as _readings gives a line, in any letter case,
+    as a whole path; with home, a folder that is home or below it also as `~`, `$HOME`, `${HOME}` or `%USERPROFILE%`
+    writes it. None when every folder is a root."""
     forms = []
-    for folder in folders:
+    composed = [unicodedata.normalize("NFC", folder) for folder in folders]
+    for folder, home in dict.fromkeys([(folder, home) for folder in folders]
+                                      + [(folder, home and unicodedata.normalize("NFC", home)) for folder in composed]):
         forms += [form + _PATH_END for form in _path_patterns(folder)]
         below = _under_home(folder, home)
         if below == "":
@@ -1635,6 +1644,52 @@ def _folder_re(*folders: str, home: str | None = None) -> re.Pattern | None:
     if not forms:
         return None
     return re.compile(_PATH_START + "(?:" + "|".join(forms) + ")", re.IGNORECASE)
+
+
+# A terminal's codes for colour and the cursor: ESC[31m, the ESC(B of some resets, and each half alone: the [31m that is
+# left where the ESC was lost, and the ESC that is left where its escape (\u001b, \x1b) was undone after that.
+_COLOUR_RE = re.compile(r"\x1b(?:\[[0-?]*[@-~]|[()][0-9A-Z])?|\[[0-9;]*[mK]")
+# A letter written as its code, by JSON (\u00e9, two of them for an emoji) or Python (\xe9, the bytes \xc3\xa9,
+# \U0001f642): each run of \u or \x as one.
+_LETTER_CODES = r"((?:\\u[0-9a-fA-F]{4})+)|((?:\\x[0-9a-fA-F]{2})+)|\\U(000[0-9a-fA-F]{5})"
+_LETTER_CODE_RE = re.compile(_LETTER_CODES)
+# The escapes a path may hold in a JSON string, and Python's \'.
+_ESCAPE_RE = re.compile(_LETTER_CODES + r"""|\\([\\/"'])""")
+# How many times JSON quoted inside JSON is undone.
+_JSON_DEPTH = 4
+
+
+def _unescaped(match: re.Match) -> str:
+    """The text a match of _LETTER_CODE_RE or _ESCAPE_RE stands for."""
+    kind, code = match.lastindex, match[match.lastindex]
+    if kind == 1:
+        return bytes.fromhex(code.replace("\\u", "")).decode("utf-16-be", "surrogatepass")
+    if kind == 2:
+        octets = bytes.fromhex(code.replace("\\x", ""))
+        try:
+            return octets.decode("utf-8")
+        except UnicodeDecodeError:  # no bytes of a text, but one code for each letter
+            return octets.decode("latin-1")
+    return chr(int(code, 16)) if kind == 3 else code
+
+
+def _readings(line: str) -> list[str]:
+    """line as it is written, then as quoted output reads, each time composed (NFC): without its terminal codes, with
+    its escapes undone, until nothing changes or _JSON_DEPTH times over.
+
+    A colour code is taken out, for one inside a path, and in a second pass left as a blank, for one between a word and
+    a path. Letter codes are also undone alone: where a console cannot show a letter, Python prints D:\\work\\ren\u00e9
+    as D:\\work\\ren\\xe9, whose separators are no escapes."""
+    readings = []
+    for gap in ("", " "):
+        text = _COLOUR_RE.sub(gap, line)
+        for _ in range(_JSON_DEPTH + 1):
+            readings += [text, _LETTER_CODE_RE.sub(_unescaped, text)]
+            undone = _COLOUR_RE.sub(gap, _ESCAPE_RE.sub(_unescaped, text))
+            if undone == text:
+                break
+            text = undone
+    return list(dict.fromkeys([line, *(unicodedata.normalize("NFC", reading) for reading in readings)]))
 
 
 def check_draft(body_file: Path, project_dir: str, title: str | None = None) -> dict:
@@ -1657,13 +1712,15 @@ def check_draft(body_file: Path, project_dir: str, title: str | None = None) -> 
     # \d\work\proj on the current drive, and they print it so.
     project = _folder_re(project_dir, folder, os.path.realpath(project_dir), os.path.realpath(folder), home=home)
     patterns = [("the project's folder", project_dir, project),
-                ("the home folder", home, _folder_re(home, _drive_form(home), home=home) if home else None)]
+                ("the home folder", home, _folder_re(home, home=home) if home else None)]
     lines = ([("the title", title)] if title is not None else []) + [
         (f"line {n}", line) for n, line in enumerate(text.splitlines(), 1)]
     found = []
     for where, line in lines:
+        readings = _readings(line)
         # The first that matches: the project's folder, more specific than a home folder it sits in.
-        hit = next(((label, folder) for label, folder, pattern in patterns if pattern and pattern.search(line)), None)
+        hit = next(((label, folder) for label, folder, pattern in patterns
+                    if pattern and any(map(pattern.search, readings))), None)
         if hit:
             found.append(f"{where} holds {hit[0]}, {hit[1]}")
     if found:
