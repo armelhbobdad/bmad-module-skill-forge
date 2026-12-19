@@ -111,10 +111,11 @@ cites (never read; default `metadata.json`):
             script: {name} (CommonJS export)` at the line that documents
             the name, else `SKILL.md`, whatever the --stale result says of
             it, unless the brief scopes out the file that defines it
-            (below): its issue says where the source declares it
-            (`defined_at`) or its provenance cites it (`source`), and its
-            remediation asks no change unless the package lacks the name.
-            One that the --input result's `sourceSearch` lists stands in no
+            (below; a module's one value is named as the skill writes it):
+            its issue says where the source declares it (`defined_at`) or its
+            provenance cites it (`source`), and its remediation asks no
+            change unless the package lacks the name. One that the
+            --input result's `sourceSearch` lists stands in no
             JavaScript or TypeScript file of the source tree: it is `Not
             found in the source: {name} (CommonJS export)` in its place, a
             Medium `stale-documentation` gap with a null `why`, else an Info
@@ -1693,12 +1694,15 @@ def _scoped_out_gap(name: str, row: dict, doc: str | None, brief: str) -> dict:
         [f"narrow `{glob}` so it no longer matches that file (to remove the glob instead, record a `demoted-exclude` "
          "scope-expansion amendment in the brief)"] if glob else [])
     who = f"the entry point `{entry}`" if isinstance(entry, str) and entry else "an entry point"
+    # the one value of a CommonJS module goes by the name the skill writes
+    called = "" if row["name"] == name else (
+        ", the module's `default`" if row["name"] == "default" else f" as `{row['name']}`")
     return _gap(
         "Medium", "stale-documentation", f"Stale documentation: {name}", doc or "SKILL.md",
         f"Decide whether `{name}` belongs on the surface: `{brief}` scopes out `{at}`, where it is defined, since "
         f"{' and '.join(causes)}. To keep its documentation, {' and '.join(fixes)}; else remove the documentation "
         f"of `{name}` at {doc or 'SKILL.md'}.",
-        issue=f"{_documents(doc, name)}, which {who} exports and `{at}` defines, a file `{brief}` scopes out "
+        issue=f"{_documents(doc, name)}, which {who} exports and `{at}` defines{called}, a file `{brief}` scopes out "
               "(`excluded.outsideScope`)",
         export=name)
 
@@ -1804,17 +1808,18 @@ COMMONJS_TITLE = " (CommonJS export)"
 def _unchecked_commonjs_gap(name: str, item: dict, doc: str | None, member: bool = False) -> dict:
     """The Info `observation` of a documented name a CommonJS reading lacks: the runner runs no code, so it cannot
     tell a name set at run time or by another module from one the package does not export, nor a `member` of the
-    module's one value that its instances have from one nothing has."""
+    module's one value that its instances inherit from one nothing has."""
     declared, cited = item.get("defined_at"), item.get("source")
     where = (f"; the source declares it at `{declared}`" if isinstance(declared, str) and declared else
              f"; its provenance cites `{cited}`" if isinstance(cited, str) and cited else "")
+    inherited = ", nor one an instance inherits or gets in a way the class does not show"
     return _gap(
         "Info", "observation", f"Not checked by script: {name}{COMMONJS_TITLE}", doc or "SKILL.md",
         f"No change unless the package does not export `{name}`{' and no instance has it' if member else ''}: the names "
         "come from its CommonJS modules, read without running them, so check by hand that the package exports "
         f"`{name}`{' or that an instance has it' if member else ''}.",
         issue=f"{_documents(doc, name)}, which the names read from the package's CommonJS modules lack{where}. A "
-              f"name set at run time or by another module is not read{', nor one an instance has' if member else ''}",
+              f"name set at run time or by another module is not read{inherited if member else ''}",
         export=name)
 
 
@@ -1902,17 +1907,21 @@ def _stale_gaps(cov: dict, surface: dict | None, stale: object, scored: set[str]
     # them when it has any (#1006)
     forms = _inventory_forms(inventory)
     placed = _inventory_places(forms)
+    # the surface names a CommonJS module's one value as the source does: {that name: the first one the skill writes}
+    counted = _sibling("validate-inventory.py").counted_names(
+        (inventory or {}).get("exports"), extraction.get("otherNames")) if commonjs else {}
+    written = {source: name for name, source in reversed(counted.items()) if source not in counted}
     for name in names:
-        item = classified.get(name) or {}
+        item, said = classified.get(name) or {}, written.get(name, name)
         cited = item.get("source")
-        doc = _stale_place(name, documenting, placed, forms)
+        doc = _stale_place(said, documenting, placed, forms)
         if commonjs:
             if not outside_read:
                 outside, outside_read = _outside_scope(surface, classified, skill_dir, forms), True
             row = (outside or {}).get(name)
-            records.append(_scoped_out_gap(name, row, doc, _brief_of(surface)) if row and _scoped_out_by(row)
+            records.append(_scoped_out_gap(said, row, doc, _brief_of(surface)) if row and _scoped_out_by(row)
                            else _absent_commonjs_gap(absent[name], searched, doc, cited) if name in absent
-                           else _unchecked_commonjs_gap(name, item, doc))
+                           else _unchecked_commonjs_gap(said, item, doc))
             continue
         # the stars whose own line a map entry of the name cites (#1070), read like those stars
         starred = _star_entries(item)

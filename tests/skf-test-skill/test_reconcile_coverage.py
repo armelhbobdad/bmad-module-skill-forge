@@ -1469,6 +1469,7 @@ def test_only_a_commonjs_surface_with_a_source_to_search_is_searched(tmp_path):
         "files": 4, "unread": [], "unchecked": [], "absent": []}
     alone = _count(tmp_path, stands[1], "run", {"name": "bogus", "kind": "method", "owner": "run"})
     assert (alone["stale"], [found["name"] for found in alone["sourceSearch"]["absent"]]) == ([], ["run.bogus"])
+    assert alone["sourceSearch"]["unchecked"] == []  # one gap, not two
     # a member the source holds is recorded too, as a plain name is: it was in no list
     held = _count(tmp_path, stands[1], "run", {"name": "typed", "kind": "method", "owner": "theTool", "at": "SKILL.md:3"})
     assert (held["stale"], held["sourceSearch"]["absent"], held["sourceSearch"]["unchecked"]) == (
@@ -1484,6 +1485,49 @@ def test_only_a_commonjs_surface_with_a_source_to_search_is_searched(tmp_path):
     (root / "run").mkdir()
     out = _count(root / "run", _commonjs(str(root), inputs={"brief": str(brief)}), "bogus")
     assert out["sourceSearch"]["absent"] == [{"name": "bogus", "why": None}]
+
+
+def _method(name: str, owner: str = "run") -> dict:
+    return {"name": name, "kind": "method", "owner": owner}
+
+
+def test_a_method_its_class_shows_needs_no_check(tmp_path):
+    """severity-and-members-3: each method of a correct skill was an unchecked name, and an invented one hid among them.
+    A surface written before the list was there reads as it did."""
+    root = str(_package(tmp_path / "src", SEARCHED))
+    surface = _commonjs(root, ONE_VALUE, classMembers=["run.typed", "theTool.typed"])
+    assert "sourceSearch" not in _count(tmp_path, surface, "run", _method("typed"), _method("typed", "theTool"))
+    found = _count(tmp_path, surface, "run", _method("typed"), _method("bogus"), _method("outOfScope"))
+    assert [item["name"] for item in found["sourceSearch"]["absent"]] == ["run.bogus"]
+    assert [item["name"] for item in found["sourceSearch"]["unchecked"]] == ["run.outOfScope"]
+    assert (found["documented"], found["stale"]) == (1, [])
+    for old in ({}, {"classMembers": None}):
+        found = _count(tmp_path, _commonjs(root, ONE_VALUE, **old), "run", _method("typed"))
+        assert [item["name"] for item in found["sourceSearch"]["unchecked"]] == ["run.typed"]
+
+
+@pytest.mark.parametrize("others, shown, gaps", [
+    ({"default": ["Alpha", "Beta"]}, ["Alpha.typed", "default.typed", "Beta.outOfScope", "default.outOfScope"],
+     ["Alpha.outOfScope", "Beta.typed"]),
+    ({"Alpha": ["t"], "Beta": ["t"]}, ["Alpha.typed", "t.typed", "Beta.outOfScope", "t.outOfScope"],
+     ["Alpha.outOfScope", "Beta.typed"]),
+    ({"default": ["Alpha", "Beta"]}, ["Alpha.typed", "default.typed"],
+     ["Alpha.outOfScope", "Beta.outOfScope", "Beta.typed"]),
+], ids=["two-defaults", "a-min", "a-value-with-no-members"])
+def test_a_method_of_another_class_of_the_package_is_unchecked(tmp_path, others, shown, gaps):
+    """1425r1-own-this-1: each class had the members of every other one that is the `default` of its own subpath."""
+    surface = _commonjs(str(_package(tmp_path / "src", SEARCHED)), others, tuple(others), classMembers=shown)
+    found = _count(tmp_path, surface, *others, *(_method(m, by) for by in ("Alpha", "Beta") for m in ("typed", "outOfScope")))
+    assert [item["name"] for item in found["sourceSearch"]["unchecked"]] == gaps
+
+
+@pytest.mark.parametrize("name, listed", [("typed", []), ("bogus", ["run.bogus"])], ids=["in-a-file", "in-no-file"])
+def test_a_name_listed_as_a_function_and_as_a_method_is_one_name(tmp_path, name, listed):
+    """severity-and-members-4: it stood in `stale` and in `unchecked`, so it had two gaps of one title."""
+    surface = _commonjs(str(_package(tmp_path / "src", SEARCHED)), ONE_VALUE)
+    found = _count(tmp_path, surface, "run", f"run.{name}", _method(name))
+    assert (found["stale"], found["sourceSearch"]["unchecked"]) == ([f"run.{name}"], [])
+    assert [item["name"] for item in found["sourceSearch"]["absent"]] == listed
 
 
 def _scalar_commonjs(root: object, **keys) -> dict:

@@ -1446,13 +1446,14 @@ def test_a_surface_gives_the_other_names_of_the_one_value_a_module_exports(tmp_p
     data["entry_points"]["files"][0]["one_export"] = "run"
     data["entry_points"]["files"].append({**data["entry_points"]["files"][0], "one_export": "scopedOut"})
     for entry, members in zip(data["entry_points"]["files"], (["run.b", "run.a"], ["run.b", "theTool.a"])):
-        entry.update(members=members, other_names=["theTool"])
+        entry.update(members=members, other_names=["theTool"], class_members=[f"{m}2" for m in members])
     data["entry_points"]["files"] += [{"file": "no-members.js"}, "no entry"]
     for read, names in ((True, {"run": ["default", "start", "theTool"]}), (False, None)):
         data["entry_points"]["commonjs"] = read
         out = _surface(tmp_path, "--extraction", _write(tmp_path / "extract-full.json", data))
         assert out["extraction"].get("otherNames") == names
         assert out["extraction"].get("members") == (["run.a", "run.b", "theTool.a"] if read else None)
+        assert out["extraction"].get("classMembers") == (["run.a2", "run.b2", "theTool.a2"] if read else None)
 
 
 def test_the_provenance_surface_is_the_same_with_the_runners_own_reading_beside_a_signature(tmp_path):
