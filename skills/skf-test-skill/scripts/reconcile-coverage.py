@@ -38,7 +38,8 @@ It covers the four branches §2c enumerates:
     denominator. Otherwise (`all`, a set read by eye or from an incomplete
     extraction, no surface, or an empty S, which warns): look each
     documented name up in SKILL.md ∪ references/*.md, Documented = count
-    present, or `verifiedNumerator`; `missing` lists no name.
+    present, or `verifiedNumerator`; `missing` lists no name. On a surface
+    read from CommonJS modules both count only the names the surface holds.
     Stale: on a surface read from the source (`sourceRead`, its
     `guards.deflation.applicable`, or a counted set), documented_set − (S ∪
     `allSet`, the whole public surface, as on the barrel branch), so a
@@ -110,7 +111,7 @@ each sets the input field it names and wins over the same field in the JSON:
                         allSet, the whole surface both branches find a
                         stale name against (its `all` set and every name on
                         its `exports` records, a nested entry's included);
-                        otherNames and members, its `extraction`'s;
+                        otherNames, members and commonjs, its `extraction`'s;
                         and what the scalar branch reads: surfaceSet (that
                         name), sourceRead (its
                         `guards.deflation.applicable`) and setCounted (its
@@ -140,6 +141,8 @@ Input schema (one object):
     "allSet": ["a", "b", "c", ...],                        # barrel, scalar: the whole public surface (stale)
     "otherNames": {"a": ["a2", ...]},                      # the other names of a CommonJS module's one value
     "members": ["a2.b", ...],                              # that module's names, as members of the value
+    "commonjs": {"sourceRoot", "commonjs", "unresolved", "packages", "stars"},  # a CommonJS reading: sourceSearch
+    "runFolders": ["/path/to/run", ...],                   # folders of the source tree sourceSearch leaves out
     "sourceRead": <bool>,                                  # scalar: the surface was read from the source
     "setCounted": <bool>,                                  # scalar: count barrelSet (a trusted scope set)
     "denominatorValue": <int>,                             # scalar/stack: resolved denominator
@@ -148,6 +151,7 @@ Input schema (one object):
     "moduleNames": ["connectors.localfs", ...],            # stack: names the map types module or package
     "skillPackagePath": "/path/to/skill",                  # scalar/stack: SKILL.md ∪ references
     "verifiedNumerator": <int>,                            # scalar: overrides the lookup count
+    "verifiedNames": ["a", ...],                           # scalar: the names it counts (read on a CommonJS surface)
     "undecided": [ {"export", "at", "rule", "reading", "other_gap"} ]  # any branch: the inventory's open readings
   }
 
@@ -159,6 +163,12 @@ Output (stdout, one object):
     "documented": <int>,
     "documentedNames": [names],  # enumerated, scalar counting its set: the documented names the numerator counts
     "countedAs": {name: name},   # when not empty: a documented name -> the CommonJS name it counts as
+    "sourceSearch": {"files": <int>, "unread": [paths], "absent": [{"name", "why", "at"}],
+                     "unchecked": [{"name", "at"}]},  # when a CommonJS surface lacks a documented name: how many
+                                 # JavaScript and TypeScript files of the source tree were searched for it, those
+                                 # that could not be, each name none of them holds (`why`: the sign that the package
+                                 # may export it all the same, else null; `at`: a member's place), and each member
+                                 # of the module's one value that one of them holds
     "missing": [names],          # enumerated, scalar counting its set: source names not documented; others: []
     "missingCount": <int>,       # always present; never negative
     "stale": [names],            # enumerated, scalar on a source-read surface: documented names not in source
@@ -253,7 +263,8 @@ header lines, from the run files:
                        was capped, for names read from CommonJS modules
                        (`extraction.commonjs`) that this reading may lack
                        one, with the runner's warnings, in place of the
-                       stale count, and each documented name that
+                       stale count, the names no file of the source holds
+                       (`sourceSearch`) and each documented name that
                        counts under the source's (`countedAs`), and the
                        names the --surface leaves out
                        or puts back: `excluded.outsideScope` (scoped out
@@ -281,6 +292,7 @@ import argparse
 import importlib.util
 import json
 import math
+import os
 import re
 import sys
 from pathlib import Path
@@ -297,6 +309,13 @@ COMMAND_WORD_RE = re.compile(r"[A-Za-z0-9][\w.:-]*")
 STACK_BASES = ("provenance", "composition")
 # validate-inventory.py's INTERFACE_KINDS: the inventory kinds that document a command or a tool, not an export.
 INTERFACE_KINDS = ("command", "tool")
+# What search_source reads for a documented name a CommonJS reading lacks: these files up to this size, never in
+# these folders.
+SCRIPT_SUFFIXES = {".js", ".jsx", ".mjs", ".cjs", ".ts", ".tsx", ".mts", ".cts"}
+MAX_SEARCHED_BYTES = 32 * 1024 * 1024
+UNSEARCHED_DIRS = {"node_modules", ".git"}
+# The package.json keys that name the files a package's user loads.
+ENTRY_KEYS = ("main", "types", "typings", "exports")
 # The grades score-signatures.py gives a caller-invisible signature difference, most severe first.
 NON_BLOCKING_MISMATCH = ("Low", "Info")
 
@@ -378,6 +397,156 @@ def _counted_names(inp, whole, counted):
     candidates = {names[name] for name in build_stale_candidates(inp.get("exports"))}
     other = {name: source for name, source in sorted(names.items()) if source != name and source in counted}
     return names, candidates, {"countedAs": other} if other else {}
+
+
+def _plain(name):
+    """A name without case or separators, so that `js-tokens`, `jsTokens` and `JSTokens` are one.
+
+    >>> _plain("@scope/js-tokens"), _plain("JSTokens")
+    ('scopejstokens', 'jstokens')
+    """
+    return re.sub(r"[\W_]", "", name).lower()
+
+
+def _package_json(path):
+    """A package.json's object, {} for one that cannot be read or holds none."""
+    try:
+        data = json.loads(path.read_text(encoding="utf-8-sig"))
+    except (OSError, ValueError):
+        return {}
+    return data if isinstance(data, dict) else {}
+
+
+def _last_word(name):
+    """The last identifier of a name: the name itself, but for one its module or its owner qualifies.
+
+    >>> [_last_word(name) for name in ("$merge", "format.json", "semver/functions/inc", "*")]
+    ['$merge', 'json', 'inc', '*']
+    """
+    return (re.findall(r"[\w$]+", name) or [name])[-1]
+
+
+def search_source(root, names, skip=()):
+    """(how many JavaScript and TypeScript files of the source tree `root` were searched, the ones that could not be,
+    {each of `names` none of them holds as a whole word: the first other file that holds it, else None}).
+
+    Every such file is searched, in or out of the brief's scope, but for UNSEARCHED_DIRS. A name a module or an owner
+    qualifies is searched by its last word, and the package's own name, however it is written, counts as held: whoever
+    requires a module names its value. The other files (a README, a source of another language) are read only for a
+    name left over, less those of a hidden folder, of a folder that holds a skill and of `skip`, the folders the run
+    writes to."""
+    base, scripts, others, unread = Path(root).resolve(), [], [], []
+    skip = {Path(folder).resolve() for folder in skip}
+
+    def inside(path):
+        target = path.resolve()
+        return target.exists() and target.is_relative_to(base) and UNSEARCHED_DIRS.isdisjoint(
+            target.relative_to(base).parts)
+
+    def read(path):
+        try:
+            data = path.read_bytes() if path.stat().st_size <= MAX_SEARCHED_BYTES else None
+        except OSError:
+            return None
+        return None if data is None or b"\0" in data else data  # UTF-16, or no text at all
+
+    def take(data):
+        """Take each name `data` holds out of `left`, the cheap test first."""
+        held = [name for name, word in left.items() if word.encode("utf-8", "replace") in data
+                and _inventory().name_pattern(word).search(data.decode("utf-8", "replace"))]
+        for name in held:
+            del left[name]
+        return held
+
+    for folder, dirs, files in os.walk(base, onerror=lambda error: unread.append(Path(error.filename))):
+        dirs[:] = sorted(set(dirs) - UNSEARCHED_DIRS)
+        # what a link inside the searched tree leads to is read there
+        unread += [path for name in dirs if (path := Path(folder, name)).is_symlink() and not inside(path)]
+        below = [p for p in (Path(folder), *Path(folder).parents) if p != base and p.is_relative_to(base)]
+        aside = any(p in skip or p.name.startswith(".") or (p / "SKILL.md").exists() for p in below)
+        for path in (Path(folder, name) for name in sorted(files)):
+            if path.suffix.lower() in SCRIPT_SUFFIXES:
+                if not path.is_symlink():
+                    scripts.append(path)
+                elif not inside(path):
+                    unread.append(path)
+            elif not aside and not path.is_symlink():
+                others.append(path)
+    left, searched = {name: _last_word(name) for name in names}, 0
+    for path in scripts:
+        data = read(path)
+        if data is None:
+            unread.append(path)
+            continue
+        searched += 1
+        take(data)
+    absent, packages = dict.fromkeys(left), set()
+    for path in others if left else []:
+        data = read(path) or b""
+        if path.name == "package.json":
+            own = str(_package_json(path).get("name") or "")
+            packages |= {_plain(own), _plain(own.rpartition("/")[2])}
+        absent.update({name: path.relative_to(base).as_posix() for name in take(data)})
+    return searched, [path.relative_to(base).as_posix() for path in unread], {
+        name: where for name, where in absent.items() if _plain(name) not in packages}
+
+
+def _missing_entry(root, packages):
+    """The first file a package.json of `packages` (folders of `root`) names as an entry point that the tree lacks,
+    such as one a build writes, as (package.json, the file); None when it holds them all."""
+    def files(value):
+        if isinstance(value, (dict, list)):
+            for item in value.values() if isinstance(value, dict) else value:
+                yield from files(item)
+        elif isinstance(value, str) and "*" not in value:
+            yield value
+
+    for package in packages:
+        manifest = Path(root, package, "package.json")
+        data = _package_json(manifest)
+        for file in files([data.get(key) for key in ENTRY_KEYS]):
+            if not any(Path(f"{manifest.parent / file}{end}").exists() for end in ("", *SCRIPT_SUFFIXES, ".json",
+                                                                                   ".node")):
+                return manifest.relative_to(root).as_posix(), file
+    return None
+
+
+def _source_search(inp, stale, documented):
+    """{"sourceSearch": {"files", "unread", "absent": [{"name", "why", "at"}], "unchecked": [{"name", "at"}]}}: the
+    documented names a CommonJS reading lacks that stand in no JavaScript or TypeScript file of the source tree
+    (search_source), with the number of files searched and the ones that could not be; {} on any other surface, when
+    the reading lacks no name or with no source tree to search.
+
+    `why` names the first sign that the package may export the name all the same, None with none. That proves nothing:
+    the runner judges only the modules an entry point leads to. A documented member of the one function or class a
+    module exports (`micromatch.bogus`) is no stale name, so it has an `at`, its place in the inventory, and one that
+    stands in a file is `unchecked`."""
+    read = inp.get("commonjs") if isinstance(inp.get("commonjs"), dict) else {}
+    root, values = read.get("sourceRoot"), inp.get("otherNames") or {}
+    called = {name for source, others in values.items() for name in (source, *others)}
+    entries = [e for e in inp.get("exports") or [] if isinstance(e, dict) and isinstance(e.get("name"), str)]
+    members = {full: e.get("at") for e in entries if e.get("kind") == "method" and isinstance(e.get("owner"), str)
+               and e["owner"] in called and (full := f"{e['owner']}.{e['name']}") not in (inp.get("members") or ())}
+    if not (stale or members) or not isinstance(root, str) or not Path(root).is_dir():
+        return {}
+    files, unread, absent = search_source(root, [*stale, *members], inp.get("runFolders") or ())
+    stars = [s["file"] for s in read.get("stars") or [] if isinstance(s, dict) and s.get("file")]
+    entry, unnamed = _missing_entry(root, read.get("packages") or ()), sorted(set(values) - documented)
+    open_to = ("the runner did not read all that sets the package's exports, as the report's CommonJS Names line says"
+               if read.get("commonjs") else
+               f"the runner could not follow `{read['unresolved'][0]}`" if read.get("unresolved") else
+               f"`{stars[0]}` passes on another package's names" if stars else
+               "a file that could not be searched may hold it" if unread else
+               f"`{entry[0]}` names `{entry[1]}`, which the source tree lacks" if entry else
+               f"the code that requires a module names its one value, and the skill documents `{unnamed[0]}` under no "
+               "name SKF knows" if unnamed else None)
+    types = {e["name"] for e in entries if e.get("kind") in ("type", "interface")}
+    unchecked = [{"name": name, "at": at} for name, at in sorted(members.items()) if name not in absent]
+    return {"sourceSearch": {"files": files, "unread": unread, "unchecked": unchecked, "absent": [
+        {"name": name, "why": f"`{where}` holds it" if where else
+         "what it is a member of may get it from another package" if name != _last_word(name) else
+         "another package may declare the type" if name in types else open_to,
+         **({"at": members[name]} if name in members else {})} for name, where in sorted(absent.items())]}}
 
 
 def build_barrel_set(inp):
@@ -516,7 +685,7 @@ def _scalar_surface(inp, denominator):
         warnings.append(f"the `{set_name}` set names no export: the numerator is looked up in the skill instead")
         counted = False
     out = {"counted": counted, "stale": sorted(candidates - whole), "warnings": warnings, "names": names,
-           "countedAs": counted_as}
+           "countedAs": {**counted_as, **_source_search(inp, sorted(candidates - whole), documented_set)}}
     if counted:
         if len(named) != denominator:
             warnings.append(
@@ -758,6 +927,7 @@ def _reconcile(inp, doc_text=None):
             "staleApplicable": True,
             "exportCoverage": round2(documented / denominator * 100),
             **counted_as,
+            **_source_search(inp, stale, documented_set),
         }
 
     # scalar / stack: looked-up numerator against SKILL.md ∪ references
@@ -770,6 +940,9 @@ def _reconcile(inp, doc_text=None):
 
     numerator_source = "lookup"
     surface = _scalar_surface(inp, denominator) if source == "scalar" and _reads_surface(inp) else None
+    counts_as = surface["names"] if surface is not None else {}
+    # a name a CommonJS reading lacks is no export the stored count can hold, so it stands for none of them
+    held = _whole(inp, set(inp["barrelSet"])) if surface is not None and "commonjs" in inp else None
     if surface is not None and surface["counted"]:
         # The named set the surface counts: the numerator counts only its documented names, so a documented
         # extra never offsets an undocumented export. Neither the doc-text lookup nor §2b's verified count is
@@ -781,10 +954,11 @@ def _reconcile(inp, doc_text=None):
         # verified count is authoritative and replaces the lookup.
         documented = inp["verifiedNumerator"]
         numerator_source = "verified"
+        if held is not None and inp.get("verifiedNames") is not None:
+            documented = len({counts_as.get(name, name) for name in inp["verifiedNames"]} & held)
     else:
         if doc_text is None:
             doc_text = load_doc_text(inp["skillPackagePath"])
-        counts_as = surface["names"] if surface is not None else {}
         if source == "scalar":
             candidates = sorted(build_documented_set(inp.get("exports")) | set(counts_as))
         else:  # stack
@@ -794,7 +968,8 @@ def _reconcile(inp, doc_text=None):
                 # numerator check counts. Library and pair names (`composition`) name no export, so the
                 # inventory never lists them and the text alone decides.
                 candidates = _inventory().listed_names(candidates, inp["exports"], inp.get("moduleNames"))
-        documented = len({counts_as.get(name, name) for name in names_present(candidates, doc_text)})
+        present = {counts_as.get(name, name) for name in names_present(candidates, doc_text)}
+        documented = len(present if held is None else present & held)
 
     # The numerator and the resolved denominator can measure different sets,
     # so `documented` can legitimately exceed `denominator`: a looked-up
@@ -1220,19 +1395,29 @@ def render(coverage, surface=None, signatures=None, inputs=None):
         # the runner ran none of the code, so a documented name the reading lacks may well be an export
         # one the brief scopes out was read, and has its own gap
         outside = _gap_ledger()._outside_scope(surface) or {}
+        searched = coverage.get("sourceSearch") or {}
+        gone = [item["name"] for item in searched.get("absent") or []]
         unchecked = sum(1 for n in coverage.get("stale") or []
-                        if n not in outside or not _gap_ledger()._scoped_out_by(outside[n]))
+                        if n not in gone and (n not in outside or not _gap_ledger()._scoped_out_by(outside[n])))
+        unchecked += len(searched.get("unchecked") or [])
         lines.append("- **Stale Documentation:** N/A: the CommonJS names may be incomplete"
                      + (f", so {unchecked} documented {'name' if unchecked == 1 else 'names'} they lack "
                         f"{'was' if unchecked == 1 else 'were'} not checked by script" if unchecked else ""))
+        if gone:
+            lines.append(f"- **Not Found in the Source:** {', '.join(f'`{n}`' for n in gone)}: none of the "
+                         f"{searched['files']} JavaScript and TypeScript files searched holds the word"
+                         f"{'' if len(gone) == 1 else 's'}{_gap_ledger()._unsearched(searched)}; the gap of each says "
+                         "what to check")
         lines.append("- **CommonJS Names:** read from the source without running it, so a name set at run time or by "
                      "another module may be missing from the exports counted here"
                      + (". The runner did not read:" if commonjs else ""))
         lines += [f"  - {w}" for w in commonjs if isinstance(w, str)]
         compared = _string_list(signatures, "comparedNames", "--signatures") if signatures is not None else []
         as_member = {n.rpartition(".")[2] for n in compared if "." in n}  # a method's check names its owner
-        lines += [f"- **Counted Under Another Name:** `{other}` as `{name}`, the source's name for the one value that "
-                  f"module exports{'' if other in as_member else '; its signature was not compared'}"
+        lines += [f"- **Counted Under Another Name:** `{other}` as "
+                  + ("the module's `default`" if name == "default" else
+                     f"`{name}`, the source's name for the one value that module exports")
+                  + ("" if other in as_member else "; its signature was not compared")
                   for other, name in (coverage.get("countedAs") or {}).items()]
     elif coverage.get("staleApplicable"):
         lines.append(f"- **Stale Documentation:** {coverage.get('staleCount')}, documented extras included")
@@ -1407,6 +1592,9 @@ def apply_file_inputs(inp, args):
         extraction = data.get("extraction")
         if isinstance(extraction, dict) and isinstance(extraction.get("otherNames"), dict):
             inp["otherNames"], inp["members"] = extraction["otherNames"], extraction.get("members")
+            inp["commonjs"] = {**extraction, "stars": data.get("unresolvedStars")}
+            brief = (data.get("inputs") or {}).get("brief")
+            inp["runFolders"] = [os.path.dirname(path) or "." for path in (args.inventory, brief) if path]
         guards = data.get("guards")
         deflation = guards.get("deflation") if isinstance(guards, dict) else None
         inp["sourceRead"] = isinstance(deflation, dict) and deflation.get("applicable") is True
@@ -1444,7 +1632,7 @@ def apply_file_inputs(inp, args):
         if not isinstance(data, dict):
             raise InputFileError(f"--verified {args.verified} is not a verify-declared-numerator.py result")
         if data.get("inflated") is True:
-            inp["verifiedNumerator"] = data.get("verified")
+            inp["verifiedNumerator"], inp["verifiedNames"] = data.get("verified"), data.get("present")
     return inp
 
 
