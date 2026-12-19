@@ -1,0 +1,5 @@
+type: fixed
+scope: skf-test-skill
+summary: |
+  Test Skill now blocks a skill of a CommonJS package that documents a name the package's source does not hold. When the names read from the CommonJS modules lack a documented name, the run looks for it as a whole word in every JavaScript and TypeScript file of the source tree, `node_modules` left out. A name that stands in none is a High `Not found in the source` gap, or an Info one that says why when something else could still give the package that export. Correct the name, or remove it from the skill. Every release so far stops on these packages with `indeterminate-surface`, so no skill that passes today fails because of this. The run's `warnings` count the documented names it could not check (`commonjs-names-unchecked`).
+prs: [1421]
