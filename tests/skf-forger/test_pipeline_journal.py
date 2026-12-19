@@ -3129,8 +3129,8 @@ def _pick(chain: Chain, prompt: str) -> dict:
 
 def _headless_offer(out: dict) -> dict:
     """The offer a headless `resume` pick takes, as the Resume paragraph says: with several parked, the first chain."""
-    assert ("In `{headless_mode}`, ask nothing: the first of its `chains`, the newest, is the offer, and the others "
-            "stay parked for the next `resume`") in _resume_section()
+    assert ("In `{headless_mode}`, ask nothing: the first of its `chains`, the one that started last, is the offer, and "
+            "the others stay parked for the next `resume`") in _resume_section()
     return out["chains"][0] if out["status"] == "choose" else out
 
 
@@ -3144,6 +3144,22 @@ def _headless_reopen(chain: Chain, offer: dict, prompt: str) -> dict:
     return chain.cli(*argv, *([extra] if prompt.split()[2:] == ["--headless"] else []))
 
 
+def _ran_for_real(chain: Chain, code: str) -> dict:
+    """`chain.ran`, and what a real TS or EX leaves on disk: the skill's test record, its export manifest entry."""
+    skill, started = chain.data()["data"]["skill_name"], chain.clock.now
+    step = chain.ran(code)
+    if code == "TS":
+        _test_record(chain.forge, skill, "1.0.0", runId=mod.new_run_id(started))
+    if code == "EX":
+        path = chain.skills / mod.EXPORT_MANIFEST
+        exports = json.loads(_read(path))["exports"] if path.is_file() else {}
+        exports[skill] = {"versions": {"1.0.0": {"last_exported": f"{started:%Y-%m-%d}"}}}
+        chain.skills.mkdir(parents=True, exist_ok=True)
+        path.write_text(json.dumps({"schema_version": "2", "updated_at": f"{started:%Y-%m-%dT%H:%M:%SZ}",
+                                    "exports": exports}), encoding="utf-8")
+    return step
+
+
 def _run_headless(chain: Chain, prompt: str) -> tuple[dict, dict]:
     """The `claude -p` sessions a script runs from `prompt`, each next one from the line the last one ended on, until
     one ends without a line: the first session's `reopen` output and the pipeline result file."""
@@ -3155,7 +3171,7 @@ def _run_headless(chain: Chain, prompt: str) -> tuple[dict, dict]:
         first = first or reopened
         following = reopened["next"]
         while following is not None:
-            step = chain.ran(following["code"])
+            step = _ran_for_real(chain, following["code"])
             if step["boundary"] == "handoff":
                 break
             following = step["next"]
@@ -3170,24 +3186,25 @@ def _run_to_the_end(chain: Chain, offer: dict) -> dict:
     while True:
         chain.journal = Path(offer["journal"])
         reopened = _reopen(chain, sessions="single")
-        step = chain.ran(reopened["next"]["code"])
+        step = _ran_for_real(chain, reopened["next"]["code"])
         if step["boundary"] is None:
             return chain.finish()
         offer = _pick(chain, step["handoff"]["prompt"])
 
 
-def _as_14_1_0(journal: Path) -> dict:
-    """The journal 14.1.0's script parks for `forge-quick cognee --split-sessions`, under the run id of `journal`."""
-    run_id = json.loads(_read(journal))["run_id"]
+def _as_14_1_0(journal: Path, skill: str = "cognee") -> dict:
+    """The journal 14.1.0's script parks for `forge-quick <skill> --split-sessions`, under the run id of `journal`."""
+    now = json.loads(_read(journal))
+    run_id = now["run_id"]
     step = {"min": None, "mode": None, "target": None, "flags": [], "reason": None}
     parked = {
-        "journal_version": 1, "run_id": run_id, "status": "handoff", "started_at": "2026-10-01T13:00:00Z",
-        "updated_at": "2026-10-01T13:01:00Z", "invocation": "forge-quick cognee --split-sessions",
-        "alias": "forge-quick", "args": {"target": "cognee"},
+        "journal_version": 1, "run_id": run_id, "status": "handoff", "started_at": now["started_at"],
+        "updated_at": now["updated_at"], "invocation": f"forge-quick {skill} --split-sessions",
+        "alias": "forge-quick", "args": {"target": skill},
         "steps": [{"code": code, **step, "status": status}
                   for code, status in (("QS", "completed"), ("TS", "pending"), ("EX", "pending"))],
-        "data": {"skill_name": "cognee"}, "outputs": [], "history": [], "sessions": "split", "one_session": False,
-        "split": True, "handoffs": [{"index": 1, "code": "TS", "at": "2026-10-01T13:01:00Z"}]}
+        "data": {"skill_name": skill}, "outputs": [], "history": [], "sessions": "split", "one_session": False,
+        "split": True, "handoffs": [{"index": 1, "code": "TS", "at": now["updated_at"]}]}
     journal.write_text(json.dumps(parked, indent=2) + "\n", encoding="utf-8")
     return parked
 
@@ -3260,8 +3277,10 @@ def test_a_headless_resume_with_no_run_id_takes_the_newest_then_the_other(chain,
     one warning which chain it took and how to resume the other, there and in the pipeline result's `warnings`, and
     the next one finds A; both finish."""
     a, b = _parked(chain, "alpha", split=split), _parked(chain, "beta", split=split)
-    for taken, warnings in ((b, [f"resume_took_newest: no run id was given, so `resume` took the newest chain on offer, "
-                                 f"{b['run_id']} (beta); still parked: alpha: `{a['prompt']}`"]),
+    at = mod._stamp(chain.clock.now + timedelta(seconds=60))  # _headless_reopen's tick
+    for taken, warnings in ((b, ["resume_took_newest: no run id was given, so `resume` took the chain on offer that "
+                                 f"started last, {b['run_id']} (beta); parked at that time, {at}: "
+                                 f"alpha: `{a['prompt']}`"]),
                             (a, [])):
         first, result = _run_headless(chain, "/skf-forger resume --headless")
         assert Path(first["journal"]) == taken["journal"]
@@ -3274,12 +3293,29 @@ def test_a_headless_resume_with_no_run_id_takes_the_newest_then_the_other(chain,
 def test_a_prompt_14_1_0_printed_goes_on_with_two_chains_it_parked(chain):
     """Both prompts 14.1.0 printed are `/skf-forger resume --headless`: run one after the other, as its callers run
     them, each takes a chain, the newest first, and both finish."""
-    a, b = _parked(chain, "cognee"), _parked(chain, "cognee")
-    for parked in (a, b):
-        assert "warnings" not in _as_14_1_0(parked["journal"])
+    a, b = _parked(chain, "cognee"), _parked(chain, "beta")
+    for parked, skill in ((a, "cognee"), (b, "beta")):
+        assert "warnings" not in _as_14_1_0(parked["journal"], skill)
     results = [_run_headless(chain, "/skf-forger resume --headless")[1] for _ in range(2)]
     assert [(r["run_id"], r["status"], len(r["warnings"])) for r in results] == [
         (b["run_id"], "success", 1), (a["run_id"], "success", 0)]
+
+
+def test_of_two_parked_chains_of_one_skill_the_second_needs_its_run_id(chain):
+    """The first chain's TS tests the skill after the second one parked, so `resume` with no id offers nothing, as
+    before; the second chain's own prompt still resumes it, and the warning of the first names that prompt."""
+    a, b = _parked(chain, "cognee"), _parked(chain, "cognee")
+    _, result = _run_headless(chain, "/skf-forger resume --headless")
+    assert (result["run_id"], result["status"]) == (b["run_id"], "success")
+    assert f"`{a['prompt']}`" in result["warnings"][0]
+    out = _pick(chain, "/skf-forger resume --headless")
+    assert (out["status"], out["why"]) == ("none", "tested-after")
+    assert f"`{a['prompt']}` still resumes its parked chain" in out["message"]
+    _, result = _run_headless(chain, a["prompt"])
+    assert (result["run_id"], result["status"]) == (a["run_id"], "success")
+    assert ("A test of a parked chain's own skill after it parked, such as the one another chain of that skill runs, "
+            "takes the chain off offer, and so does an export of that skill on a later day: then only its run id "
+            "resumes it.") in _resume_bullet()
 
 
 def test_only_a_headless_pick_with_no_run_id_warns_of_the_chains_it_leaves(chain):
@@ -3293,7 +3329,7 @@ def test_only_a_headless_pick_with_no_run_id_warns_of_the_chains_it_leaves(chain
     offer = _pick(chain, "/skf-forger resume --headless")
     assert (offer["status"], offer["run_id"], offer["kind"]) == ("offer", b["run_id"], "interrupted")
     [warning] = _headless_reopen(chain, offer, "/skf-forger resume --headless")["warnings"]
-    assert b["run_id"] in warning and warning.endswith(f"still parked: alpha: `{a['prompt']}`")
+    assert b["run_id"] in warning and warning.endswith(f": alpha: `{a['prompt']}`")
     chain.halt("TS", "FAIL")
     finished = chain.finish()
     assert finished["warnings"] == [warning] == _latest(chain)["warnings"]
@@ -3363,6 +3399,9 @@ def test_another_chains_export_the_same_day_keeps_a_parked_chain(chain):
     skills.mkdir(parents=True)
     (skills / mod.EXPORT_MANIFEST).write_text(json.dumps(manifest), encoding="utf-8")
     assert (chain.resume()["status"], chain.resume()["run_id"]) == ("offer", a["run_id"])
+    # Its own export that day reads the same, so the guide says the chain stays on offer, and what to do.
+    assert ("An export of its skill on the day it parked does not, so Ferris still offers the chain: drop the offer if "
+            "that export was all it had left to do.") in _resume_bullet()
     manifest["exports"]["alpha"]["versions"]["1.0.0"]["last_exported"] = "2026-10-02"
     (skills / mod.EXPORT_MANIFEST).write_text(json.dumps(manifest), encoding="utf-8")
     out = chain.resume()
@@ -3396,7 +3435,8 @@ def test_a_run_id_offers_its_chain_whatever_it_stopped_on(chain):
     assert (offer["route"], offer["parked"]) == ("US alpha --from-test-report, then TS EX", [])
 
 
-@pytest.mark.parametrize("run_id", ["..", "hono", "20261001T120000Z", "20261001T120000Z-3f9a1c2e/../x", ""])
+@pytest.mark.parametrize("run_id", ["..", "hono", "20261001T120000Z", "20261001T120000Z-3f9a1c2e/../x", "",
+                                    "20261001T120000Z-3f9a1c2e\n", "$(id)", "\uff12\uff10261001T120000Z-3f9a1c2e"])
 def test_a_run_id_of_another_shape_reads_nothing(chain, run_id):
     _parked(chain, "alpha")
     out = chain.cli("resume", "--run-root", chain.run_root, "--result-dir", chain.sidecar, "--run-id", run_id)
@@ -3432,11 +3472,274 @@ def test_the_skill_takes_a_run_id_wherever_it_takes_resume():
         assert token in step, token
     greeting = text.split("6. **Greet, then dispatch or wait.**", 1)[1].split("\n", 1)[0]
     assert "does, with or without the `<run_id>` of one chain after it, while" in greeting
-    assert "On `choose`, list each of its `chains`" in greeting and "ask which one to resume" in greeting
+    assert ("On `choose`, list each of its `chains` by its `kind`, as a single offer is (its `run_id`, `skill_name` and "
+            "`route`; for an `interrupted` one, say too that it may still be running in another session, with its last "
+            "write `updated_at`), and ask which one to resume.") in greeting
+    assert "each of its `chains` by `run_id`, `kind` and `route`" in greeting
     assert 'on `choose`, it reads "For the menu, start me without `--headless`, or <user_action>."' in greeting
     dispatch = text.split("**Dispatch**", 1)[1].split("## Inline Actions", 1)[0]
-    assert "or the pick `resume` (`campaign resume` is CA's), with or without a run id" in dispatch
+    assert ("or the pick `resume` (`campaign resume` is CA's), with or without a run id → run the Resume procedure of "
+            "**Pipeline Mode** below, which runs step 5's call again for a run id that call was not given.") in dispatch
     assert "with the `journal` of the offer, or of the chain the user names among `chains` or `parked`" in dispatch
+
+
+def _resume_bullet() -> str:
+    """The workflows guide's Resume point."""
+    [bullet] = [line for line in _read(REPO / "docs" / "workflows.md").splitlines() if line.startswith("- **Resume:**")]
+    return bullet
+
+
+def test_resume_alone_takes_the_chain_that_started_last_not_the_one_that_stopped_last(chain):
+    """A starts, B starts and parks, then A halts: `resume` takes B, as 14.1.2 did, and names A nowhere; A resumes by
+    its run id. The texts say started last, and that any other stopped chain needs its run id."""
+    a, b = _parked(chain, "alpha", split=False), _parked(chain, "beta", split=False)
+    chain.journal = a["journal"]
+    _reopen(chain, sessions="single")
+    chain.halt("TS", "FAIL")
+    chain.finish()
+    offer = chain.resume()
+    assert (offer["status"], offer["run_id"], offer["kind"], offer["parked"]) == ("offer", b["run_id"], "handoff", [])
+    assert _pick(chain, f"/skf-forger resume {a['run_id']}")["route"] == "US alpha --from-test-report, then TS EX"
+    # The same with two chains that halted, the older one last.
+    chain.journal = b["journal"]
+    _reopen(chain, sessions="single")
+    chain.halt("TS", "INCONCLUSIVE")
+    chain.journal = a["journal"]
+    chain.reopen()
+    chain.ran("US", "--set", "skill_name=alpha")
+    chain.halt("TS", "FAIL")
+    offer = chain.resume()
+    assert (offer["run_id"], offer["kind"], offer["parked"]) == (b["run_id"], "quality", [])
+    assert ("`resume` alone takes the chain that started last when it has an offer, else the parked one that started "
+            "last; any other stopped chain needs its run id.") in _resume_bullet()
+    contracts = _section(_read(CONTRACTS), "## Resume and Repair")
+    assert "newest here means the chain that started last, whichever stopped last" in contracts
+    assert "An older chain that halted or was cut off is in no list: only its run id resumes it." in contracts
+
+
+def test_an_interrupted_chain_in_the_list_says_it_may_still_run(chain):
+    """With two chains parked and a third one running, the third is first in the list: `choose` says how each stopped,
+    with the last write of the one that may run in another session, and its example names a parked chain. The texts ask
+    once before resuming that one, as docs/agents.md promises."""
+    a, b = _parked(chain, "alpha"), _parked(chain, "beta", split=False)
+    chain.clock.tick(3600)
+    running = chain.start("forge-quick gamma")
+    written = chain.data()["updated_at"]
+    out = chain.resume()
+    assert [(c["run_id"], c["kind"], c["updated_at"]) for c in out["chains"]][0] == (running["run_id"], "interrupted",
+                                                                                   written)
+    assert out["user_action"] == (
+        f"name the chain to resume by its run id, as in `/skf-forger resume {b['run_id']}` (a script adds --headless): "
+        f"{running['run_id']} (forge-quick gamma, cut off mid-step or still running in another session, last write "
+        f"{written}: resume at QS: QS TS EX); {b['run_id']} (beta, parked: resume at TS: TS EX); "
+        f"{a['run_id']} (alpha, parked: resume at TS: TS EX)")
+    chain.halt("QS", "no-result")
+    assert f"{running['run_id']} (forge-quick gamma, halted: resume at QS: QS TS EX)" in chain.resume()["user_action"]
+    section = _resume_section()
+    assert "show its `chains` (each one's `kind`, `run_id`, `skill_name`, `route` and `updated_at`)" in section
+    assert ("When the chain the user names, in that list or by a run id typed at the menu, is `interrupted`, it may "
+            "still be running in another session: name its `updated_at` and confirm once before resuming it.") in section
+    assert ("asks once more before he resumes one that was cut off mid-step, since it may still be running in another "
+            "session") in _resume_bullet()
+    assert ("and once more before it resumes an `interrupted` one, which may still run in another session"
+            in _section(_read(CONTRACTS), "## Resume and Repair"))
+
+
+def test_a_run_id_typed_at_the_menu_runs_the_resume_call_again():
+    """Step 5's call had no run id, so its answer can hold another chain or none: the procedure asks for that one."""
+    section = _resume_section()
+    assert ("When the pick names a run id that On Activation step 5's call was not given, as one typed at the menu does, "
+            "run that call again with `--run-id \"<run_id>\"`, under that step's rule for the id's shape: what it prints "
+            "replaces step 5's answer.") in section
+    assert 'With no offer from that call, HALT with "**Nothing to resume.**"' in section
+
+
+def test_only_text_of_a_run_ids_shape_reaches_a_command_line(chain):
+    """SKILL.md makes no call for another shape, and a journal that holds one does not read, so no prompt prints it."""
+    step = _journal_step_of_activation()
+    example, shape = re.search(r"such as `([^`]+)`\).+?Only an id of that shape \(([^)]+)\) goes on a command line\. When "
+                               r"`resume` is followed by a word of any other shape that is not a flag \(`--headless` and "
+                               r"`-H` are flags: `resume --headless` names no run id and runs the call as it stands\), make "
+                               r"no call, and read the answer as `status` `none`", step, re.S).groups()
+    assert mod._RUN_ID_RE.fullmatch(example) and shape == "8 digits, `T`, 6 digits, `Z`, a dash, 8 lowercase hex digits"
+    parked = _parked(chain, "alpha")
+    for run_id in ('x"; touch pwn; "', f"{parked['run_id']}\n", ""):
+        parked["journal"].write_text(json.dumps({**chain.data(), "run_id": run_id}), encoding="utf-8")
+        out = chain.resume()
+        assert (out["status"], out["warnings"]) == ("none", [f"journal_unreadable: {parked['journal'].as_posix()}"])
+        assert "touch" not in json.dumps(out)
+
+
+def test_each_headless_pick_with_no_run_id_names_the_chains_parked_then(chain):
+    """The warning is read when the chain ends, so it says when it was true, and a later pick of the same chain with no
+    run id replaces it, with nothing when no other chain waits any more."""
+    a, b, c = (_parked(chain, skill) for skill in ("alpha", "beta", "gamma"))
+
+    def take_c() -> tuple[str, list]:
+        """A headless session with no run id takes C: when, and the warnings it printed, which the journal keeps."""
+        out = _headless_reopen(chain, _headless_offer(_pick(chain, "/skf-forger resume --headless")),
+                               "/skf-forger resume --headless")
+        assert chain.journal == c["journal"] and chain.data()["warnings"] == out.get("warnings", [])
+        return mod._stamp(chain.clock.now), chain.data()["warnings"]
+
+    at, [warning] = take_c()
+    assert warning.endswith(f"; parked at that time, {at}: beta: `{b['prompt']}`, alpha: `{a['prompt']}`")
+    _ran_for_real(chain, "TS")  # C parks again, at EX
+    _run_headless(chain, a["prompt"])
+    at, [warning] = take_c()  # and is cut off there
+    assert warning.endswith(f"; parked at that time, {at}: beta: `{b['prompt']}`")
+    _run_headless(chain, b["prompt"])
+    assert take_c()[1] == []
+    _ran_for_real(chain, "EX")
+    chain.finish()
+    assert (_latest(chain)["run_id"], _latest(chain)["warnings"]) == (c["run_id"], [])
+    assert "Say it in one line, and again in step 6's summary." in _resume_section()
+
+
+def test_the_headless_warning_names_parked_chains_alone(chain):
+    """A chain cut off behind the one taken resumes by its run id, but no list has it, nor does the warning."""
+    a, b = _parked(chain, "alpha"), _parked(chain, "beta")
+    c = _parked(chain, "gamma")
+    chain.journal = b["journal"]
+    _reopen(chain)  # cut off in TS
+    out = _headless_reopen(chain, _headless_offer(_pick(chain, "/skf-forger resume --headless")),
+                           "/skf-forger resume --headless")
+    assert Path(out["journal"]) == c["journal"]
+    assert a["run_id"] in out["warnings"][0] and b["run_id"] not in out["warnings"][0]
+
+
+def test_an_old_run_folder_with_no_journal_adds_no_warning(chain):
+    """As before, an unreadable journal is named only when it is newer than every one that reads; `choose` names it
+    too."""
+    old = chain.run_root / "skf-forger-20200101T000000Z-00000000"
+    old.mkdir(parents=True)
+    _parked(chain, "alpha")
+    assert "warnings" not in chain.resume()
+    newer = chain.run_root / "skf-forger-20991231T000000Z-00000000"
+    newer.mkdir()
+    named = [f"journal_unreadable: {(newer / mod.JOURNAL).as_posix()}"]
+    assert (chain.resume()["status"], chain.resume()["warnings"]) == ("offer", named)
+    _parked(chain, "beta")
+    assert (chain.resume()["status"], chain.resume()["warnings"]) == ("choose", named)
+
+
+def test_the_newest_chain_that_needs_the_user_stays_first(chain):
+    """A headless `resume` with no run id stops on it each time; the chain parked behind it runs by its prompt."""
+    a, b = _parked(chain, "alpha"), _parked(chain, "beta")
+    _headless_reopen(chain, _headless_offer(_pick(chain, "/skf-forger resume --headless")), "/skf-forger resume --headless")
+    chain.halt("TS", "INCONCLUSIVE")
+    assert a["prompt"] in chain.finish()["warnings"][0]
+    for _ in range(2):
+        offer = _headless_offer(_pick(chain, "/skf-forger resume --headless"))
+        assert (offer["run_id"], offer["user_action"]) == (b["run_id"], mod.USER_ACTIONS["add-evidence"])
+        assert [c["prompt"] for c in offer["parked"]] == [a["prompt"]]
+    assert _run_headless(chain, a["prompt"])[1]["status"] == "success"
+    assert ("If the chain it takes needs you to act first, each later headless `resume` with no run id stops on that "
+            "chain again, so run the other chains by their own prompts.") in _resume_bullet()
+
+
+def test_a_parked_chain_whose_pipeline_ran_again_stays_on_offer_until_dropped(chain):
+    """A chain parked before any step named a skill: a full rerun cannot show its work is done, so the guide says how
+    it goes."""
+    _start_split(chain, f"{FORGE_AUTO} --split-sessions")
+    parked, journal = chain.ran("AN")["handoff"]["prompt"].split()[2], chain.journal
+    chain.clock.tick(3600)
+    _succeed_forge_quick(chain)
+    chain.finish()
+    assert chain.resume()["run_id"] == parked
+    assert ("A parked chain you no longer need, such as one whose pipeline you ran again from the start, also stays on "
+            "offer until you tell Ferris to drop it.") in _resume_bullet()
+    chain.cli("discard", "--journal", journal)
+    assert chain.resume()["why"] == "no-journal"
+
+
+def test_a_listed_chain_holds_its_last_write_alone(chain):
+    """The contracts: only an offer prints `started_at`."""
+    _parked(chain, "alpha")
+    _parked(chain, "beta")
+    listed = chain.resume()["chains"]
+    chain.clock.tick(3600)
+    chain.start("forge-quick gamma")
+    _run_headless(chain, listed[0]["prompt"])
+    offer = chain.resume()
+    assert {"started_at", "updated_at"} <= set(offer)
+    for entry in (*listed, *offer["parked"]):
+        assert entry["updated_at"] and "started_at" not in entry
+    assert "an entry of `chains` or `parked` has its `updated_at` only" in _section(_read(CONTRACTS),
+                                                                                    "## Resume and Repair")
+
+
+def test_a_chain_that_never_parked_is_superseded_by_any_later_result(chain):
+    """Only a chain a session boundary parked is judged by its last write, as a result of the same second shows."""
+    chain.start("forge-quick alpha")
+    older = chain.journal
+    chain.ran("QS", "--set", "skill_name=alpha")
+    chain.clock.tick(3600)
+    _succeed_forge_quick(chain)
+    chain.finish()
+    chain.clock.tick(3600)
+    chain.journal = older
+    chain.halt("TS", "FAIL")  # its last write is after the other chain's result
+    assert chain.resume()["why"] == "later-pipeline"
+
+
+def test_a_result_of_the_second_a_chain_was_reopened_in_does_not_supersede_it(chain):
+    """Recorded after its last write, the texts say: one of the same second is not."""
+    a, b = _parked(chain, "alpha"), _parked(chain, "beta")
+    _run_to_the_end(chain, _pick(chain, b["prompt"]))
+    chain.cli("reopen", "--journal", a["journal"], "--sessions", "single")
+    assert json.loads(_read(a["journal"]))["updated_at"] == _latest(chain)["timestamp"]
+    assert chain.resume()["run_id"] == a["run_id"]
+
+
+def test_with_no_chain_on_offer_the_newest_says_why(chain):
+    """The reason is the newest chain's, and only a parked chain is said to resume by its prompt."""
+    _parked(chain, "alpha")
+    chain.clock.tick(3600)
+    chain.start("forge-quick beta")
+    chain.ran("QS", "--set", "skill_name=beta")
+    chain.halt("TS", "FAIL")
+    newest = chain.journal
+    for skill in ("alpha", "beta"):
+        _test_record(chain.forge, skill, "1.0.0", runId="20261002T000000Z-0000cafe")
+    out = chain.resume()
+    assert (out["status"], out["why"], Path(out["journal"])) == ("none", "tested-after", newest)
+    assert out["message"] == "beta was tested after the journal's last write."
+
+
+def test_the_texts_spell_the_prompt_the_script_prints():
+    """The prompt a parked chain ends on, wherever a text quotes it, for both ways of parking."""
+    def prompt(run_id: str, sessions: str) -> str:
+        return mod.resume_prompt({"run_id": run_id, "sessions": sessions})
+
+    guide, auto = _read(REPO / "docs" / "workflows.md"), _read(REPO / "docs" / "forge-auto.md")
+    assert f"whose `prompt`, `{prompt('<run-id>', 'split')}`, resumes that chain" in guide
+    assert (f"gives you the line to paste into a new session, `{prompt('<run-id>', 'offer')}` "
+            "(`@Ferris resume <run-id>` works too)") in guide
+    assert f"names the prompt for the next one, `{prompt('<run-id>', 'split')}`" in auto
+    assert f"(`{prompt('<run_id>', 'offer')}`; `@Ferris resume <run_id>` works too)" in _read(PIPELINE_MODE)
+    [line] = re.findall(rf"^{mod.HANDOFF_PREFIX}: (.+)$", _read(CONTRACTS), re.M)
+    line = json.loads(line)
+    assert line["prompt"] == prompt(line["run_id"], "split")
+
+
+def test_the_guides_say_what_happens_with_several_chains_parked():
+    """docs/workflows.md, docs/agents.md and the contracts: listed and asked, the one that started last when headless,
+    and one copy of the documented script at a time, since every chain writes the same latest result."""
+    for token in ("With two or more parked, Ferris lists the chains on offer and asks which one",
+                  "A headless `resume` with no run id asks nothing: it takes one by the same rule and goes on, the others "
+                  "stay parked for the next `resume`, and one entry in the pipeline result's `warnings` names the chain "
+                  "it took and the prompt that resumes each chain parked at that time."):
+        assert token in _resume_bullet(), token
+    assert ("When several chains wait parked between sessions, he lists them and asks which one to resume, and a "
+            "headless `resume` takes the one that started last; `@Ferris resume <run-id>` names one."
+            ) in _read(REPO / "docs" / "agents.md")
+    contracts = _section(_read(CONTRACTS), "## Resume and Repair")
+    for token in ("When two or more parked chains stand, `resume` offers none: its `status` is `choose`",
+                  "A headless `resume` with no run id asks nothing: it takes the newest and goes on"):
+        assert token in contracts, token
+    assert ("Run one copy of this script at a time in a project, though: every chain writes its result to the same "
+            "`pipeline-result-latest.json`") in _read(REPO / "docs" / "workflows.md")
 
 
 def test_the_docs_name_the_keys_a_script_can_rely_on(chain):

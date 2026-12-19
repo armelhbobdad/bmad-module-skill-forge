@@ -180,17 +180,22 @@ status `handoff` (PARKED) and its `handoffs`, the `handoff` boundary, kind,
 subcommand and object, and the line. A new name uses one of the two words.
 
 Which chain. Any number of chains can wait parked at once, so `resume`
-reads them all, not the newest journal alone:
+reads them all, not the newest journal alone. Newest means started last, as
+its run id says, whichever chain stopped last:
 
   --run-id <id>       the chain of that run, whatever it stopped on and
                       whatever ran since: the caller named it
   one chain offered   the newest journal's chain, else the newest parked
                       one: an `offer`, whose `parked` lists each other chain
-                      that waits parked (empty when none does)
+                      that waits parked (empty when none does). An older
+                      chain that halted or was cut off is in no list: only
+                      its run id resumes it
   several parked      `choose`: no chain is picked. `chains` lists each one
                       a run id resumes, newest first (the newest journal's
                       own offer included, parked or not), and `user_action`
-                      asks for the run id of one. A headless pick, with no
+                      asks for the run id of one, saying how each stopped
+                      (an `interrupted` one may still run in another
+                      session: its last write). A headless pick, with no
                       one to ask, takes the first, the newest, as 14.1.0 did
 
 Another chain's result never drops a parked chain's offer. Once a new
@@ -205,9 +210,14 @@ resumes it.
 
 A headless pick that named no run id passes --newest to `reopen`. When other
 chains wait parked, the call then leaves one warning, `resume_took_newest`,
-that names the chain taken and each other parked chain with its `prompt`. It
-prints the warning in its `warnings` and keeps it in the journal's, which
-`finish` copies into the pipeline result's `warnings`.
+that names the chain taken and each chain parked at that time with its
+`prompt`. It prints the warning in its `warnings` and keeps it in the
+journal's, which `finish` copies into the pipeline result's `warnings`; each
+--newest call sets the journal's anew.
+
+Only text of a run id's shape is read as one: --run-id refuses any other, and
+a journal whose `run_id` has another shape does not read, so no printed
+`prompt` carries other text.
 
 The next entry. `start`, `step` and `reopen` print the plan entry to run
 next as `next`: its `index`, the step's fields, its code's `skill` and
@@ -364,7 +374,7 @@ DECISIONS = ("continue", "skip", "halt")  # pipeline-gate.py's `decision`
 RUN_ID_FORMAT = "%Y%m%dT%H%M%SZ"
 TIME_FORMAT = "%Y-%m-%dT%H:%M:%SZ"
 FILE_STAMP_FORMAT = "%Y%m%d-%H%M%S"
-_RUN_ID_RE = re.compile(r"^\d{8}T\d{6}Z-[0-9a-f]{8}$")
+_RUN_ID_RE = re.compile(r"^\d{8}T\d{6}Z-[0-9a-f]{8}$", re.ASCII)
 _RUN_TIME_RE = re.compile(r"^(\d{8}T\d{6}Z)")
 _FILE_STAMP_RE = re.compile(r"^\d{8}-\d{6}$")
 _NAME_RE = re.compile(r"^[a-z][a-z0-9_]*$")
@@ -599,6 +609,7 @@ def _is_journal(value) -> bool:
     return (
         isinstance(value, dict)
         and isinstance(value.get("run_id"), str)
+        and _RUN_ID_RE.fullmatch(value["run_id"]) is not None  # it goes into the prompt that resumes the chain
         and isinstance(value.get("data"), dict)
         and isinstance(value.get("steps"), list)
         and all(
@@ -1007,7 +1018,7 @@ def _later_result(result_dir: Path, journal: dict) -> str | None:
     since = parse_time(journal.get("updated_at")) if journal.get("handoffs") else None
     for _, record in _records(result_dir, _file_stamp(run_id)):
         written = parse_time(record.get("timestamp"))
-        if since and written and written < since:
+        if since and written and written <= since:
             continue
         later = record.get("run_id")
         summary = record.get("summary") if isinstance(record.get("summary"), dict) else {}
@@ -1024,7 +1035,8 @@ def _recorded(result_dir: Path, run_id: str) -> dict | None:
 
 
 def _journals(run_root: Path, warnings: list) -> list[tuple[Path, dict]]:
-    """Each readable journal under `run_root`, newest first; an unreadable one is named in `warnings`."""
+    """Each readable journal under `run_root`, newest (started last) first. `warnings` names each unreadable one newer
+    than them all: an old folder with no journal hides no chain that waits."""
     try:
         folders = sorted((p for p in run_root.glob(f"{RUN_PREFIX}*") if p.is_dir()), key=lambda p: p.name, reverse=True)
     except OSError:
@@ -1035,7 +1047,8 @@ def _journals(run_root: Path, warnings: list) -> list[tuple[Path, dict]]:
         try:
             found.append((path, load_journal(path)))
         except JournalError:
-            warnings.append(f"journal_unreadable: {path.as_posix()}")
+            if not found:
+                warnings.append(f"journal_unreadable: {path.as_posix()}")
     return found
 
 
@@ -1572,13 +1585,22 @@ def _label(journal: dict) -> str:
     return _skill_name(journal) or " ".join(str(journal.get("invocation")).split())
 
 
+def _stopped(chain: dict) -> str:
+    """How a listed chain stopped, in words."""
+    if chain["kind"] == "interrupted":
+        return f"cut off mid-step or still running in another session, last write {chain['updated_at']}"
+    return "parked" if chain["kind"] == PARKED else "halted"
+
+
 def _choose(found: list, warnings: list) -> dict:
     """Several parked chains and no run id: which one to resume is the user's to say."""
     chains = [_chain(*chain) for chain in found]
-    each = ", ".join(f"{c['run_id']} ({_label(journal)}, {c['route']})" for c, (_, journal) in zip(chains, found))
+    parked = [c["run_id"] for c in chains if c["kind"] == PARKED]
+    each = "; ".join(f"{c['run_id']} ({_label(journal)}, {_stopped(c)}: {c['route']})"
+                     for c, (_, journal) in zip(chains, found))
     result = {"status": "choose",
-              "message": f"{sum(c['kind'] == PARKED for c in chains)} parked chains wait to be resumed.",
-              "user_action": f"name the chain to resume by its run id, as in `/skf-forger resume {chains[0]['run_id']}` "
+              "message": f"{len(parked)} parked chains wait to be resumed.",
+              "user_action": f"name the chain to resume by its run id, as in `/skf-forger resume {parked[0]}` "
                              f"(a script adds --headless): {each}",
               "chains": chains}
     if warnings:
@@ -1628,17 +1650,16 @@ def cmd_resume(args) -> dict:
     return _offer(*offered[0], [_chain(*chain) for chain in offered[1:]], warnings)
 
 
-def _left_parked(path: Path, journal: dict) -> str | None:
-    """The warning of a headless pick that named no run: the chain it took, the newest, and each other one that waits
-    parked with the prompt that resumes it; None when no other chain does."""
+def _left_parked(path: Path, journal: dict, now: str) -> str | None:
+    """The warning of a headless pick that named no run: the chain it took, and each other one parked at `now` with the
+    prompt that resumes it; None when no other chain is. It is read when the chain ends, so it says when it was true."""
     others = [other for other_path, other in _journals(path.parent.parent, [])
               if is_parked(other) and other_path.parent.name != path.parent.name]
     if not others:
         return None
     waiting = ", ".join(f"{_label(other)}: `{resume_prompt(other)}`" for other in others)
-    return (f"resume_took_newest: no run id was given, so `resume` took the newest chain on offer, "
-            f"{journal['run_id']} "
-            f"({_label(journal)}); still parked: {waiting}")
+    return (f"resume_took_newest: no run id was given, so `resume` took the chain on offer that started last, "
+            f"{journal['run_id']} ({_label(journal)}); parked at that time, {now}: {waiting}")
 
 
 def cmd_reopen(args) -> dict:
@@ -1670,9 +1691,9 @@ def cmd_reopen(args) -> dict:
     journal["updated_at"] = now
     journal["sessions"] = _session_policy(args.sessions, journal.get("one_session") is True,
                                           journal.get("split") is True)
-    warning = _left_parked(path, journal) if args.newest else None
-    if warning:
-        journal["warnings"] = [warning]  # the last one alone: it names every chain that waits now
+    warning = _left_parked(path, journal, now) if args.newest else None
+    if args.newest:
+        journal["warnings"] = [warning] if warning else []  # what an earlier pick left parked may have ended since
     _save(path, journal)
     run = [i for i in range(at, len(steps)) if steps[i]["status"] == "pending"]
     result = {"status": "ok", "journal": str(path), "offer": offer["offer"], "repair": offer["repair"],
