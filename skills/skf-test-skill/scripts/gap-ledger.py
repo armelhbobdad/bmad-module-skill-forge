@@ -160,7 +160,9 @@ cites (never read; default `metadata.json`):
             entry's star lifts included) needs it, and a
             malformed one is then INVALID_INPUT. Any other is a Medium `stale-documentation` gap
             `Stale documentation: {name}` at the line that documents the
-            name (with --skill-dir), else `SKILL.md`. That line is the
+            name, else `SKILL.md`. That line is one the --inventory result
+            records for the name when it records any (below). With
+            --skill-dir, the text gives a line too: the
             first that writes it as an export, the first tier that holds
             the name winning: (1) its first origin in the documented
             inventory's floor (load-coverage-inputs.py floor); (2) a
@@ -203,13 +205,15 @@ cites (never read; default `metadata.json`):
             `!` or `?` before whitespace, or at a table row's
             unescaped `|`, never inside a code span, and runs across a
             block's lines, so the line's other sentences and the row's other
-            cells still document a name (#1080). With no
-            such line, or without --skill-dir, the line that documents it
-            is the first `at` the --inventory result (validate-inventory.py,
+            cells still document a name (#1080). The text's line is the
+            one cited when the --inventory result (validate-inventory.py,
             which keeps an `at` only on a line that writes the name) gives
-            an entry of the name that is no `method`: SKILL.md's, then the
-            first file in path order, then its lowest line (#1006). With
-            none, the Source is `SKILL.md`. Each such `at` of the name is
+            it as an `at` of an entry of the name that is no `method`, or
+            gives the name no `at`. Any other time the line cited is the
+            first of those: SKILL.md's, then the
+            first file in path order, then its lowest line (#1006), so a
+            sentence that lists the name is not cited for its row. With
+            neither, the Source is `SKILL.md`. Each such `at` of the name is
             also one of a homonym's forms, whose own citations pick its
             declaring file first (#1077).
             An --inventory that is no object
@@ -1395,6 +1399,17 @@ def _inventory_places(forms: dict[str, list[tuple[str, int]]]) -> dict[str, str]
     return {name: f"{path}:{line}" for name, [(path, line), *_] in forms.items()}
 
 
+def _stale_place(name: str, documenting: dict[str, str], placed: dict[str, str],
+                 forms: dict[str, list[tuple[str, int]]]) -> str | None:
+    """The `file:line` a stale name's gap cites: the line the text gives (`_documenting_lines`) when the validated
+    inventory records it for the name too, or records none; else the first the inventory records
+    (`_inventory_places`). The text alone takes a sentence that lists a name for the place that documents it."""
+    line = documenting.get(name)
+    if name not in placed or line in {f"{path}:{number}" for path, number in forms[name]}:
+        return line
+    return placed[name]
+
+
 def _documents(doc: str | None, name: str) -> str:
     """The subject of a stale name's Issue: the line that documents it, else the skill."""
     return f"{f'`{doc}`' if doc else 'the skill'} documents `{name}`"
@@ -1795,8 +1810,8 @@ def _stale_gaps(cov: dict, surface: dict | None, stale: object, scored: set[str]
     """One gap per `stale` name: fabricated, a documented extra, not checked by script (cited at a file whose
     `export *` from another package no script resolves, #1005, or whose provenance map entry cites such a star's
     own line, `_entry_stars`, which a fabricated name then is not, #1070), or stale documentation (with its own
-    wording for a name defined in a file the brief scopes out, #796). A name no line documents (`_documenting_lines`)
-    is documented at its first inventory place (`_inventory_places`, #1006), else by the skill. Each of its
+    wording for a name defined in a file the brief scopes out, #796). The line that documents a name is one the
+    validated inventory records for it, when it records any (`_stale_place`, #1006). Each of its
     inventory places is a form whose own citations pick a homonym's declaring file first (`_documented_extra_at`,
     #1077)."""
     records: list[dict] = []
@@ -1814,14 +1829,14 @@ def _stale_gaps(cov: dict, surface: dict | None, stale: object, scored: set[str]
     names = _names(cov, "stale", "--input")
     # the lines that document each name, read once for every stale name
     documenting = _documenting_lines(Path(skill_dir)) if skill_dir and names else {}
-    # the validated inventory's places of each name's forms (#1077), the first that of a name no line documents
-    # as an export (#1006)
+    # the validated inventory's places of each name's forms (#1077): the line a stale name's gap cites is one of
+    # them when it has any (#1006)
     forms = _inventory_forms(inventory)
     placed = _inventory_places(forms)
     for name in names:
         item = classified.get(name) or {}
         cited = item.get("source")
-        doc = documenting.get(name) or placed.get(name)
+        doc = _stale_place(name, documenting, placed, forms)
         # the stars whose own line a map entry of the name cites (#1070), read like those stars
         starred = _star_entries(item)
         if starred and stars is None:
