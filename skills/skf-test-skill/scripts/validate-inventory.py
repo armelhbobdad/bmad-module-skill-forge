@@ -246,9 +246,13 @@ block, whose own citations are in its cells (the next row documents
 another export); for a line
 inside a fenced block, on the comment lines just above it in the block;
 and, when the block holds no other place the inventory gives the name, on
-the block's first non-blank line when it is a comment and on the first
-non-blank line after its closing fence unless that line writes the name.
-Each comes with the lines it covers (a citation with no `:L<n>` covers its
+the block's first non-blank line when it is a comment, on the first
+non-blank line after its closing fence unless that line writes the name
+(for a method, the part of that line before the name is read, where its
+class is cited), and on the last non-blank line before its opening fence
+when that line writes the name or the method's owner, unless it is a table
+row, another place of the name or the line after another block that holds
+one. Each comes with the lines it covers (a citation with no `:L<n>` covers its
 whole file), and `cites_declaration` says whether they name a declaration:
 its file, at a line or in a range that holds a line of its span, from its
 line to its last one (a citation of a function's body names it as one of
@@ -802,17 +806,30 @@ def _first_filled(lines: list[str], start: int) -> str:
     return next((ln for ln in lines[start:] if ln.strip()), "")
 
 
+def _last_filled(lines: list[str], end: int) -> int | None:
+    """The index of the last non-blank line before line `end` (from 0), None when there is none."""
+    return next((i for i in range(end - 1, -1, -1) if lines[i].strip()), None)
+
+
 def _writes(pattern, line):
     """Whether `line` writes the name `pattern` matches outside its citations (the documented-name match)."""
     return bool(pattern.search(_ANY_CITATION_RE.sub(" ", line)))
 
 
-def form_citations(lines: list[str], line: int, name: str,
-                   others: Iterable[int] = ()) -> set[tuple[str, int | None, int | None]]:
+def _before_name(pattern, line):
+    """The part of `line` before it first writes the name `pattern` matches outside its citations, all of it when it
+    does not."""
+    m = pattern.search(_ANY_CITATION_RE.sub(lambda c: " " * len(c.group()), line))
+    return line[:m.start()] if m else line
+
+
+def form_citations(lines: list[str], line: int, name: str, others: Iterable[int] = (),
+                   owner: str | None = None) -> set[tuple[str, int | None, int | None]]:
     """The own citations of the form of `name` a skill file writes at `line`
     (from 1, its `at`), from that file's `lines`; `others` are the lines of
-    the other places the inventory gives `name` in that file. They are the
-    `[AST:]` and `[SRC:]` citations:
+    the other places the inventory gives `name` in that file, and `owner` a
+    method's class or object, whose declarations its citations name. They
+    are the `[AST:]` and `[SRC:]` citations:
 
     - on that line;
     - on the next non-blank line, unless that line writes `name` outside
@@ -826,9 +843,15 @@ def form_citations(lines: list[str], line: int, name: str,
       lines just above it in the block, its own heading;
     - and, when no line of `others` is in that block's body (a block that
       holds two places of the name gives neither its block-wide
-      citations), on the block's first non-blank line when it is a comment,
-      and on the first non-blank line after its closing fence unless that
-      line writes `name`.
+      citations), on the block's first non-blank line when it is a comment;
+      on the first non-blank line after its closing fence unless that line
+      writes `name`, where an `owner`'s method still reads what stands
+      before its name (`[AST:a.py:L12] · `resolve` [SRC:a.py:L55]` cites the
+      class, then the method); and on the last non-blank line before its
+      opening fence when that line writes `name` or `owner` (it introduces
+      the block), unless it is a table row, whose citations are its cells',
+      a line of `others`, or the line after another block that holds one,
+      whose citation it may be.
 
     Each is (its file, _cited_path; the first line it covers; the last):
     `:L12` covers line 12, `:L12-34` and `:L12-L34` lines 12 to 34, and a
@@ -837,6 +860,7 @@ def form_citations(lines: list[str], line: int, name: str,
     index = line - 1
     if not 0 <= index < len(lines):
         return set()
+    others = set(others)
     pattern = name_pattern(name)
     fence = _fence_holding(lines, index)
     places = [lines[index]]
@@ -855,8 +879,12 @@ def form_citations(lines: list[str], line: int, name: str,
             if _COMMENT_MARKER_RE.match(heading):
                 places.append(heading)
             after = _first_filled(lines, closing + 1)
-            if not _writes(pattern, after):
-                places.append(after)
+            if owner or not _writes(pattern, after):
+                places.append(_before_name(pattern, after))
+            before = _last_filled(lines, opening)
+            names = [pattern, name_pattern(owner)] if owner else [pattern]
+            if before is not None and _introduces(lines, before, names, others):
+                places.append(lines[before])
     cited: set[tuple[str, int | None, int | None]] = set()
     for text in places:
         for m in _FORM_CITATION_RE.finditer(text):
@@ -866,6 +894,18 @@ def form_citations(lines: list[str], line: int, name: str,
                 first, last = int(m.group(3)), int(m.group(5) or m.group(3))
                 cited.add((_cited_path(m.group(2)), min(first, last), max(first, last)))
     return cited
+
+
+def _introduces(lines: list[str], index: int, patterns: list, others: Iterable[int]) -> bool:
+    """Whether line `index` (from 0), the last one before a fenced block, introduces it: it writes a name of
+    `patterns` outside its citations, and is no table row, no line of `others` (from 1) and not the line after another
+    block that holds one of them."""
+    if _segments().TABLE_ROW_RE.match(lines[index]) or index + 1 in others or not any(
+            _writes(p, lines[index]) for p in patterns):
+        return False
+    closing = _last_filled(lines, index)
+    above = _fence_holding(lines, closing - 1) if closing else None
+    return above is None or not any(above[0] < other - 1 < closing for other in others)
 
 
 def cites_declaration(citations: set[tuple[str, int | None, int | None]], file: str, line: object,
