@@ -793,6 +793,18 @@ def test_a_command_coverage_beside_a_compared_export_surface_keeps_its_points(tm
     assert out["skippedCategories"] == ["coherence"] and "scoringNotes" not in out
 
 
+@pytest.mark.parametrize("choice", [{"error": "refused", "code": "INVALID_INPUT"}, {"why": "default"}, None],
+                         ids=["error-envelope", "no-verdict", "not-json"])
+def test_an_unreadable_choice_beside_the_coverage_leaves_it_to_the_signature_scores(tmp_path, choice):
+    (tmp_path / "surface-choice.json").write_text("{" if choice is None else json.dumps(choice), encoding="utf-8")
+    proc = _command_run_without_the_flag(tmp_path, {"totalDocumented": 0, "totalTypes": 0})
+    assert proc.returncode == 0, proc.stdout + proc.stderr
+    out = json.loads(proc.stdout)
+    assert (out["totalScore"], out["result"]) == (63.64, "FAIL") and "compared no export" in out["scoringNotes"][0]
+    proc = _command_run_without_the_flag(tmp_path, {})
+    assert proc.returncode == 2 and "with --surface-choice" in json.loads(proc.stdout)["error"], proc.stdout
+
+
 def test_a_command_coverage_nothing_explains_is_refused_only_where_the_points_count(tmp_path):
     proc = _command_run_without_the_flag(tmp_path, {})
     assert proc.returncode == 2 and "with --surface-choice" in json.loads(proc.stdout)["error"], proc.stdout

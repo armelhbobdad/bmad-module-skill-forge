@@ -42,7 +42,7 @@ Cap 2 or the State 2 deduction (exit 2 otherwise):
 A command coverage file without --surface-choice is scored right, not
 refused: the choice is read from the surface-choice.json beside it and a note
 in `scoringNotes` says so (an `export` verdict there makes it the shadow
-score, which takes no choice). With no such file, --signatures decides: a
+score, which takes no choice). With none to read there, --signatures decides: a
 `totalDocumented` and `totalTypes` of 0 mean no export was compared, so both
 categories are skipped, with a note. Only when neither says it, and the
 points would count, is the input refused (exit 2).
@@ -723,9 +723,13 @@ def _supply_surface_choice(inp, args):
     if _read_score_file(args.coverage, "coverage").get("denominatorSource") != "command":
         return None
     beside = Path(args.coverage).with_name("surface-choice.json")
-    if beside.is_file():
-        if _read_score_file(beside, "surface-choice").get("verdict") == "export":
-            return None
+    try:
+        verdict = _read_score_file(beside, "surface-choice").get("verdict")
+    except ScoreFileError:
+        verdict = None  # no choice to read there: the signature scores may still tell
+    if verdict == "export":
+        return None
+    if verdict == "command":
         args.surface_choice = str(beside)
         _apply_surface_choice(inp, args)
         return f"--surface-choice was not passed for a command coverage file: the choice was read from {beside}"
