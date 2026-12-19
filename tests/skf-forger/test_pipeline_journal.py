@@ -3721,6 +3721,7 @@ def test_the_texts_spell_the_prompt_the_script_prints():
     [line] = re.findall(rf"^{mod.HANDOFF_PREFIX}: (.+)$", _read(CONTRACTS), re.M)
     line = json.loads(line)
     assert line["prompt"] == prompt(line["run_id"], "split")
+    assert f'for example `claude -p "{line["prompt"]}"' in _read(CONTRACTS)
 
 
 def test_the_guides_say_what_happens_with_several_chains_parked():
