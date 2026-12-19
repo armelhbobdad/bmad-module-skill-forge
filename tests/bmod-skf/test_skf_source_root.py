@@ -653,6 +653,12 @@ class TestTheSteps:
                           and "--add-entries" not in line]
                 assert '--project-root "{project-root}"' in call, (rel, needle)
 
+    def test_the_overview_of_a_skill_gives_no_local_path(self):
+        """SKILL.md is the one shipped file a model writes the source into, from the brief's own words."""
+        text = (SCRIPTS / "shared" / "references" / "compile-assembly-rules.md").read_text(encoding="utf-8")
+        [line] = [row for row in text.splitlines() if row.startswith("- Source repo, version, branch")]
+        assert "built from a local folder" in line and "never its path" in line
+
     def test_no_step_reads_source_root_from_metadata_json_by_hand(self):
         """A shell never expands a quoted `~`, so each step takes the absolute path a helper printed."""
         by_hand = re.compile(r"`?metadata\.source_root|`\{source_(?:root|path)\}` \u2190 `source_root`")
