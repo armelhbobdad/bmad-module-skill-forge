@@ -609,9 +609,9 @@ def listed_names(names, exports, module_names=None):
     module or Rust path qualifies (`cognee.add`, `ops.text.RecursiveSplitter`, `pkg.Widget.render`) is listed
     too when its last segment is the `name` of an entry that is no `method`, or its last two segments are a
     `method` entry's `{owner}.{name}` or `{owner}::{name}`. A name `module_names` holds (one the provenance map
-    types `module` or `package`) is kept whatever the inventory holds: the inventory has no kind for either, so
-    the text alone decides it. verify-declared-numerator.py and reconcile-coverage.py's stack branch count a name
-    only when it is one of these and names_present finds it in the text.
+    types `module` or `package`) is kept whatever the inventory holds: it may list either only as a
+    `constant`, or not at all, so the text alone decides it. verify-declared-numerator.py and reconcile-coverage.py's
+    stack branch count a name only when it is one of these and names_present finds it in the text.
 
     >>> exports = [{"name": "add", "kind": "function"}, {"name": "render", "kind": "method", "owner": "Widget"}]
     >>> listed_names(["add", "cognee.add", "pkg.Widget.render", "Other.render", "cognee.gone",

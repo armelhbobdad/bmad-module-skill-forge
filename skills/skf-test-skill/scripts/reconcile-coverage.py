@@ -62,8 +62,8 @@ It covers the four branches §2c enumerates:
     only as a local import alias or a name it says the source does not export,
     or only in a form marked removed or from an earlier version is missing. A
     name `moduleNames` holds (the provenance map types it `module` or
-    `package`, which the inventory has no kind for) counts when the text
-    writes it. On a `composition` basis the names are
+    `package`, which the inventory may list only as a `constant`, or not at
+    all) counts when the text writes it. On a `composition` basis the names are
     libraries and `a + b` integration pairs, which name no export, so no
     inventory entry lists them: they are looked up in the text alone.
 
