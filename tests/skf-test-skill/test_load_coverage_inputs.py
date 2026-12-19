@@ -1434,6 +1434,22 @@ def test_a_surface_gives_the_other_names_of_the_one_value_a_module_exports(tmp_p
         assert out["extraction"].get("members") == (["run.a", "run.b", "theTool.a"] if read else None)
 
 
+def test_a_commonjs_surface_says_what_a_search_of_its_source_needs(tmp_path):
+    data = json.loads(json.dumps(EXTRACTION))
+    data["source_root"] = "/src/tool"
+    data["entry_points"]["files"] = [{"file": "p/index.js", "package": "p"}, {"file": "index.js", "package": "."},
+                                     {"file": "lib.js", "package": "."}, {"file": "x.js"}, "no entry"]
+    data["entry_points"]["unresolved"] = [{"entry": "a.js", "name": "*", "from": "other"}, "no row",
+                                          {"entry": "a.js", "name": "b", "from": "./data.json"},
+                                          {"package": ".", "subpath": "./sub", "targets": ["./dist/sub.js"]}]
+    keys = ("sourceRoot", "packages", "unresolved")
+    for read, said in ((True, ["/src/tool", ["", ".", "p"], ["./data.json", "./sub", "other"]]), (False, [None] * 3)):
+        data["entry_points"]["commonjs"] = read
+        out = _surface(tmp_path, "--extraction", _write(tmp_path / "extract-full.json", data))
+        assert [out["extraction"].get(key) for key in keys] == said
+        assert read or not set(keys) & set(out["extraction"])
+
+
 def test_the_surface_with_output_prints_only_its_summary(tmp_path):
     """#1040: with --output the surface goes to the file alone, which the later commands and the step read by path,
     and stdout gives what the step decides on: the record count, the denominator, the extraction's by-eye, unread

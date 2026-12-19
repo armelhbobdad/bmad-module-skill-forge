@@ -4902,6 +4902,35 @@ class TestCommonJs:
             assert (counted, scored["totalScore"], scored["result"]) == score
         capsys.readouterr()
 
+    @pytest.mark.parametrize("source, severity, why", [
+        ("", "High", ""), ("\nexports['is' + type] = 1;\n", "Info", ". That does not settle it: the runner did not read all"),
+    ], ids=["a-whole-reading", "a-name-built-from-pieces"])
+    def test_a_name_no_file_holds_blocks_a_run_whose_reading_is_whole(self, tmp_path, capsys, source, severity, why):
+        """From the runner to the hard gate: an invented name passed at full score, as an Info among any other."""
+        scripts = SCRIPT.parents[2] / "skf-test-skill" / "scripts"
+        root = _cjs_package(tmp_path / "src", "exports.run = function run(a) {};\n" + source)
+        files = {name: str(tmp_path / f"{name}.json") for name in ("extraction", "surface", "coverage", "inventory", "ledger")}
+        _tree(tmp_path, {"inventory.json": json.dumps({"exports": [{"name": "run", "kind": "function", "at": "SKILL.md:1"},
+                                                                   {"name": "runAll", "kind": "function", "at": "SKILL.md:2"}]}),
+                         "skill/SKILL.md": "`run(a)`\n`runAll(a)`\n"})
+
+        def run(script: str, *args: str) -> None:
+            done = subprocess.run([sys.executable, str(scripts / script), *args], capture_output=True, text=True)
+            assert done.returncode == 0, done.stderr + done.stdout
+        assert mod.main(["--mode", "full", "--source-root", str(root), "--commonjs", "-o", files["extraction"]]) == 0
+        run("load-coverage-inputs.py", "surface", "--extraction", files["extraction"], "--output", files["surface"])
+        run("reconcile-coverage.py", "--denominator-source", "barrel", "--inventory", files["inventory"], "--surface",
+            files["surface"], "--output", files["coverage"])
+        run("gap-ledger.py", "append", "--ledger", files["ledger"], "--stage", "coverage-check", "--from", "coverage", "--input",
+            files["coverage"], "--surface", files["surface"], "--inventory", files["inventory"], "--skill-dir",
+            str(tmp_path / "skill"))
+        [record] = json.loads(Path(files["ledger"]).read_text(encoding="utf-8"))["records"]
+        assert (record["severity"], record["title"], record["source"]) == (
+            severity, "Not found in the source: runAll (CommonJS export)", "SKILL.md:2")
+        assert "No JavaScript or TypeScript file of the source tree holds the word (1 searched, " in record["issue"]
+        assert record["issue"].split("left out)", 1)[1].startswith(why)
+        capsys.readouterr()
+
     def test_a_run_without_the_flag_never_reads_commonjs(self, tmp_path, capsys, monkeypatch):
         """The run 14.1.0 gave: no name, no warning and no word of CommonJS."""
         monkeypatch.setattr(mod, "_cjs_entries", lambda *_: pytest.fail("the run read CommonJS"))

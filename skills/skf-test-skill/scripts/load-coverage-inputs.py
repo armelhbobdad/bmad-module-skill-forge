@@ -574,11 +574,18 @@ at any status: each file the runner could not parse or decode (a
 file a failed call names. `extraction.commonjs`, there only when the runner
 read the names from CommonJS modules (its `--commonjs`), lists its warnings:
 that reading runs no code, so it may lack a name. `extraction.otherNames`,
-beside it, gives each function or class that is all a module exports, by the
-name the surface counts, with the other names it goes by: the code that
-requires the module names it. `extraction.members` lists the names of that
-module as members of it (`micromatch.isMatch`), less each one its file shows
-on its instances too. reconcile-coverage.py and score-signatures.py count another name
+beside it, gives each function or class that is all a module exports, and each
+module's `default`, by the name the surface counts, with the other names it
+goes by: the code that requires the module names it. `extraction.members` lists
+the names of that module as members of it (`micromatch.isMatch`), less each one
+its file shows on its instances too: a method or field of the class body, a
+name set on `this`, `X.prototype.<name> =` or a key of `X.prototype = {...}`.
+A member the instances inherit or get in any other way (`Object.assign`,
+`Object.defineProperty`, another name for the prototype, a quoted key) is not
+seen and counts. `extraction.sourceRoot`, `packages` and `unresolved` (each
+module or subpath the runner could not follow) are what reconcile-coverage.py
+needs to look for a documented name in the whole source tree.
+reconcile-coverage.py and score-signatures.py count another name
 as the name the source gives the value, and a documented `method` as the
 export only when `members` has it; read-command-surface.py select stops a
 run whose names, counted so, and the skill's disagree.
@@ -1800,7 +1807,8 @@ def _extraction_summary(data: dict, language: str | None) -> dict:
     """The surface's `extraction` object: the runner's status and counts,
     the files to read by eye, the files no one can read, the fallback
     verdict and, when the runner read the names from CommonJS modules, its
-    warnings (`commonjs`): such a reading may lack a name."""
+    warnings (`commonjs`), since such a reading may lack a name, and what a
+    search of the source tree for that name needs."""
     counts = data.get("counts") if isinstance(data.get("counts"), dict) else {}
     arms = data.get("arms") if isinstance(data.get("arms"), dict) else {}
     entry_points = data.get("entry_points") if isinstance(data.get("entry_points"), dict) else {}
@@ -1843,7 +1851,12 @@ def _extraction_summary(data: dict, language: str | None) -> dict:
         **({"commonjs": [w for w in data.get("warnings") or [] if isinstance(w, str)],
             "otherNames": _other_names(data, entry_points),
             "members": sorted({m for e in entry_points.get("files") or [] if isinstance(e, dict)
-                               for m in e.get("members") or []})} if entry_points.get("commonjs") is True else {}),
+                               for m in e.get("members") or []}),
+            "unresolved": sorted({str(u.get("subpath") or u.get("from")) for u in entry_points.get("unresolved") or []
+                                  if isinstance(u, dict)}),
+            "packages": sorted({str(e.get("package") or "") for e in entry_points.get("files") or []
+                                if isinstance(e, dict)}),
+            "sourceRoot": data.get("source_root")} if entry_points.get("commonjs") is True else {}),
     }
 
 
