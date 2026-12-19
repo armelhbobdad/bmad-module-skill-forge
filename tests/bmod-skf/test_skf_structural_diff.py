@@ -1233,6 +1233,21 @@ class TestFoldedVariants:
         assert [(c["field"], c["baseline_value"], c["current_value"]) for c in r["changed"]] == changed
         assert {c["name"] for c in r["changed"]} == {"mockChannel"}
 
+    def test_an_entry_a_repair_signed_by_eye_is_compared_by_what_the_runner_read(self):
+        """`extracted_signature`: the one audit path that compares params, which a snapshot holds in its signature."""
+        entry = self._entry(params=["on: (mock: Mock) => void"],
+                            extracted_signature={"params": ["on: Listener"], "return_type": "Channel"})
+        same, changed = ("export function mockChannel(on: Listener): Channel {",
+                         "export function mockChannel(on: Listener, once: boolean): Channel {")
+        r = diff_inventories([entry], [self._current(same)], variants=self.VARIANTS)
+        assert r["changed"] == [] and r["summary"]["unchanged"] == 1
+        r = diff_inventories([entry], [self._current(changed)], variants=self.VARIANTS)
+        assert [(c["field"], c["baseline_value"], c["current_value"]) for c in r["changed"]] == [
+            ("params", ["on: Listener"], ["on: Listener", "once: boolean"])]
+        # without the key, as a map repaired by hand holds it, the by-eye text reads as a change
+        del entry["extracted_signature"]
+        assert len(diff_inventories([entry], [self._current(same)], variants=self.VARIANTS)["changed"]) == 1
+
     def test_a_removed_base_leaves_its_variant_removed(self):
         """A list left over from an earlier snapshot never hides a removal: the base must be in this one."""
         r = diff_inventories([self._entry()], [_snap_export(name="other", file=self.FILE)], variants=self.VARIANTS)
