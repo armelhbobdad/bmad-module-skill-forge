@@ -2000,6 +2000,17 @@ test('pr: a never-released item is set aside when a released item of another kin
   assert.strictEqual(status, 0, out);
   assert.match(out, /\n {2}hard: 0\n/);
   assert.match(out, /never released [^\n]*: 1\n {4}- skf-tool: schema property `mode_x` removed/);
+  // Also when the branch removes the released namesake: that one is hard, and the new one is not.
+  const both = runPr(
+    makeHistory({
+      base: { [SCHEMA_FILE]: setup({}) },
+      main: { [SCHEMA_FILE]: setup({ mode_x: { type: 'string' } }), 'README.md': 'x\n' },
+      files: { [SCHEMA_FILE]: schemaOf({ tool_setup: objectOf({ status: { enum: ['success'] } }) }) },
+    }),
+  );
+  assert.strictEqual(both.status, 1, both.out);
+  assert.match(both.out, /\n {2}hard: 1\n {4}- skf-tool: schema enum value `mode_x` removed/);
+  assert.match(both.out, /never released [^\n]*: 1\n {4}- skf-tool: schema property `mode_x` removed/);
 });
 
 /** The names pr calls hard on `root`, by the kind of change, and whether the release gate passes a minor. */
@@ -2805,6 +2816,19 @@ test('diffSurfaces: a name its place no longer accepts is hard, even where it is
       ['`other`'],
     ],
     ['a property whose schema is false', object({ code: {} }), object({ code: false }), ['`code`']],
+    [
+      'a property an allOf makes false',
+      object({ code: {} }),
+      { ...object({ code: {} }), allOf: [{ properties: { code: false } }] },
+      ['`code`'],
+    ],
+    [
+      // The second branch speaks of the keys other than `code`, so `code` could hold `y`.
+      'a value of any other key, beside a narrower branch that leaves one key out',
+      { allOf: [{ additionalProperties: XY }, { properties: { code: {} }, additionalProperties: { enum: ['x'] } }] },
+      { allOf: [{ additionalProperties: { enum: ['x'] } }, { properties: { code: {} }, additionalProperties: { enum: ['x'] } }] },
+      ['`y`'],
+    ],
     ['a narrower allOf under a condition', when('then', XY), when('then', { ...XY, allOf: [{ enum: ['x'] }] }), ['`y`']],
     [
       'a value only a branch that says nothing lets through, under a condition',
@@ -2823,6 +2847,10 @@ test('diffSurfaces: a name its place no longer accepts is hard, even where it is
       `${name}: ${hard.join('; ')}`,
     );
   }
+  // Two branches listed it at the place it left: one removal.
+  assert.deepStrictEqual(fieldFindings({ anyOf: [XY, { enum: ['y', 'z'] }] }, { enum: ['x', 'z'] }).hard, [
+    '`y` removed (/properties/field/anyOf/0)',
+  ]);
   assert.deepStrictEqual(fieldFindings(XY, { ...XY, not: { const: 'y' } }).hard, [
     '`y` removed (/properties/field); still written at #/properties/field, but the schema no longer accepts it at that place',
   ]);
@@ -2853,6 +2881,9 @@ test('diffSurfaces: a name its place still accepts is never hard, whichever sche
     '`x` moved from /properties/field/anyOf/0 to #/properties/field/anyOf/1',
     '`y` moved from /properties/field/anyOf/0 to #/properties/field/anyOf/1',
   ]);
+  // A definition whose $ref leads back to it adds nothing to itself.
+  const loop = { loop: { ...XY, anyOf: [{ $ref: '#/$defs/loop' }, { enum: ['x'] }] } };
+  assert.deepStrictEqual(fieldFindings({ $ref: '#/$defs/loop' }, { $ref: '#/$defs/loop', title: 'x' }, loop), { hard: [], review: [] });
   // A schema that holds itself: the place is followed as far as the base wrote it.
   const node = (child) => ({ properties: { kind: XY, child } });
   const viaDefs = { $ref: '#/$defs/node', $defs: { node: node({ $ref: '#/$defs/node' }) } };
@@ -2896,6 +2927,14 @@ test('diffSurfaces: a name that left its pointer under a keyword the tool cannot
   }
 });
 
+test('diffSurfaces: a property that patternProperties may still allow is hard, and the finding says so', () => {
+  const closed = (fields, more) => ({ properties: fields, additionalProperties: false, ...more });
+  assert.deepStrictEqual(fieldFindings(closed({ code: {}, old: {} }), closed({ code: {} }, { patternProperties: { '^o': {} } })).hard, [
+    '`old` removed (/properties/field/properties/old); this check cannot read `patternProperties` at that place, so it counts as removed: ' +
+      'write that part another way, or name it in a breaking fragment',
+  ]);
+});
+
 test('diffSurfaces: a keyword the tool cannot read does not hide that a name which stayed written is no longer listed at its place', () => {
   const ref = { $ref: '#/$defs/xy' };
   const other = { $ref: 'other.json' };
@@ -2904,6 +2943,7 @@ test('diffSurfaces: a keyword the tool cannot read does not hide that a name whi
   // `y` stays in $defs, and the branch that used it no longer accepts it.
   assert.deepStrictEqual(hard(ref, { anyOf: [narrowed, other] }), ['`y`'], 'beside an unread branch');
   assert.deepStrictEqual(hard(ref, { allOf: [{ anyOf: [narrowed, {}] }, other] }), ['`y`'], 'beside a branch that says nothing');
+  assert.deepStrictEqual(hard(when('then', ref), when('then', { anyOf: [narrowed, other] })), ['`y`'], 'under a condition');
   assert.deepStrictEqual(hard({ anyOf: [narrowed, other] }, narrowed), ['`y`'], 'the unread branch may have accepted it');
   assert.deepStrictEqual(hard({ anyOf: [narrowed, other] }, { anyOf: [narrowed, other], title: 'x' }), [], 'nothing changed');
   assert.deepStrictEqual(hard(ref, { allOf: [ref, other] }), [], 'still listed beside it');
