@@ -819,6 +819,20 @@ def test_a_dispatch_switch_alone_keeps_the_halt_unless_the_command_surface_is_as
     assert "Signature Accuracy and Type Coverage are skipped" in framework["notes"][0]
 
 
+def test_a_halt_s_note_names_the_commands_found_and_the_flag_that_scores_them():
+    """L402: the run halted with fixed text, so a user never learned that commands were found. The halt message ends
+    with the notes, so each note of a run that found commands names them, ten at most, and the flag."""
+    switch = [{"name": f"do-{n}", "framework": "dispatch-switch"} for n in range(12)]
+    [note] = mod.select({"commands": switch}, EMPTY_BARREL)["notes"]
+    assert "`do-0`, `do-1`," in note and "`do-9` and 2 more" in note and "`do-10`" not in note
+    assert "`--surface=command`" in note
+    for kwargs in ({"requested": "export"}, {"brief_value": "export"}):
+        out = mod.select(COMMANDS, EMPTY_BARREL, **kwargs)
+        assert (out["verdict"], out["exportDenominator"]) == ("export", 0)
+        [note] = out["notes"]
+        assert all(f"`{c['name']}`" in note for c in COMMANDS["commands"]) and "`--surface=command`" in note
+
+
 def test_select_without_commands_keeps_the_export_surface_and_says_why():
     out = mod.select({"commands": []}, EMPTY_BARREL, requested="command")
     assert (out["verdict"], out["shadow"], out["commandCount"]) == ("export", None, 0)

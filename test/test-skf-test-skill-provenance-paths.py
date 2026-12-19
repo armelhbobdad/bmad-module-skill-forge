@@ -4687,6 +4687,14 @@ def test_the_scoring_flags_are_read_from_the_report():
             "contradicts what coverage-check found: build it again from the `{outputFile}` frontmatter") in refused
 
 
+def test_the_no_export_halt_ends_with_the_surface_choice_s_notes():
+    """The message was fixed text, so a run that found commands never said so (L402)."""
+    halt = _read(COVERAGE).split("Error: indeterminate API surface: 0 exports discovered", 1)[1].split("```", 1)[0]
+    assert halt.rstrip().endswith("{each `surface-choice.json` `notes` entry}"), halt
+    surface = _flow(_slice(_read(COVERAGE_BRANCHES), "## Command Surface", "## Command Branch"))
+    assert "ends its message with each `notes` entry of `surface-choice.json`, word for word" in surface
+
+
 def test_a_docs_only_split_body_pair_asks_to_edit_the_side_the_page_does_not_state(tmp_path):
     """tessl-cli 0.129.0: references/auth-and-install.md said the `--region` flag is not shown in `tessl --help`,
     SKILL.md that the help shows every flag. No rule settles a docs-only pair, so the advice named the reference,

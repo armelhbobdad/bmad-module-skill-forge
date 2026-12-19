@@ -1582,10 +1582,17 @@ def export_denominator(surface: dict | None, coverage_inputs: dict | None) -> in
     return None
 
 
+def _named(commands: list) -> str:
+    """The commands a halt's note lists by name, ten at most, then how many more."""
+    names = [f"`{c['name']}`" for c in commands if isinstance(c.get("name"), str)]
+    return ", ".join(names[:10]) + (f" and {len(names) - 10} more" if len(names) > 10 else "")
+
+
 def select(commands: dict, surface: dict | None = None, coverage_inputs: dict | None = None,
            requested: str | None = None, brief_value: str | None = None, docs_only: bool = False,
            stack: bool = False) -> dict:
-    count = len([c for c in commands.get("commands") or [] if isinstance(c, dict)])
+    found = [c for c in commands.get("commands") or [] if isinstance(c, dict)]
+    count = len(found)
     asked, asked_by = (requested, "flag") if requested else (brief_value, "brief") if brief_value else (None, None)
     exported = export_denominator(surface, coverage_inputs)
     out = {"verdict": "export", "why": "default", "shadow": None, "requested": asked, "requestedBy": asked_by,
@@ -1604,14 +1611,17 @@ def select(commands: dict, surface: dict | None = None, coverage_inputs: dict | 
     if exported == 0:
         if asked == "export":
             out["notes"].append(f"the export surface was asked for ({asked_by}) and counts no name: the run halts "
-                                "`indeterminate-surface` as it did before the command surface")
+                                "`indeterminate-surface` as it did before the command surface. The source declares "
+                                f"{count} commands ({_named(found)}): to score the skill on them, pass "
+                                "`--surface=command`, which wins over the brief's `scope.coverage_surface`")
             return out
         frameworks = {c.get("framework") for c in commands.get("commands") or [] if isinstance(c, dict)}
         if asked != "command" and not frameworks - {"dispatch-switch"}:
             # A `switch` on a command name is no sign of a CLI by itself (a webview's `switch (message.command)`):
             # without a framework's declaration or a request, the run halts as it did, its scope advice intact.
             out["notes"].append(f"the export surface counts no name, and the {count} commands the static reader "
-                                "found sit in a dispatch switch only, which a program that is no CLI may hold too: "
+                                f"found ({_named(found)}) sit in a dispatch switch only, which a program that is no "
+                                "CLI may hold too: "
                                 "the run halts `indeterminate-surface` as it did. If the skill documents a CLI, "
                                 "pass `--surface=command` or set `scope.coverage_surface: command` in the brief")
             return out
