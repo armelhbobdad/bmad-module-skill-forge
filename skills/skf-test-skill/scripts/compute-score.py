@@ -39,6 +39,13 @@ Cap 2 or the State 2 deduction (exit 2 otherwise):
   --surface-choice  with --coverage, a `command` verdict needs a coverage
                 file whose `denominatorSource` is `command`, and an `export`
                 verdict one whose is not
+A command coverage file without --surface-choice is scored right, not
+refused: the choice is read from the surface-choice.json beside it and a note
+in `scoringNotes` says so (an `export` verdict there makes it the shadow
+score, which takes no choice). With no such file, --signatures decides: a
+`totalDocumented` and `totalTypes` of 0 mean no export was compared, so both
+categories are skipped, with a note. Only when neither says it, and the
+points would count, is the input refused (exit 2).
 
 Input schema (one object):
   {
@@ -304,6 +311,19 @@ def validate_input(inp):
 # --- Core Scoring Function ---
 
 
+def _signature_skip_reasons(inp):
+    """Why Signature Accuracy and Type Coverage are skipped, one reason per condition that holds; [] when they count."""
+    return [reason for holds, reason in (
+        (inp.get("tier") == "Quick", "Quick tier"),
+        (inp.get("docsOnly") is True, "docs-only mode"),
+        (inp.get("state2") is True, "State 2 (provenance-map)"),
+        (inp.get("stackSkill") is True, "stack skill (external type surface)"),
+        (inp.get("referenceApp") is True, "reference-app (no library export signatures)"),
+        (inp.get("analysisConfidence") in NO_LOCAL_SOURCE, "no local source (State 3/4)"),
+        (inp.get("noExportSurface") is True, "command surface (no export signature or type to compare)"),
+    ) if holds]
+
+
 def compute_score(inp):
     # 1. Validate
     validation_error = validate_input(inp)
@@ -315,9 +335,6 @@ def compute_score(inp):
     docs_only = inp.get("docsOnly") is True
     state2 = inp.get("state2") is True
     stack_skill = inp.get("stackSkill") is True
-    reference_app = inp.get("referenceApp") is True
-    no_export_surface = inp.get("noExportSurface") is True
-    no_local_source = inp.get("analysisConfidence") in NO_LOCAL_SOURCE
     threshold = inp.get("threshold") if inp.get("threshold") is not None else DEFAULT_THRESHOLD
     scores = inp["scores"]
 
@@ -326,25 +343,8 @@ def compute_score(inp):
 
     # 3. Determine skip set
     skip_reasons = {}
-    skip_sig_type = (tier == "Quick" or docs_only or state2 or stack_skill or reference_app or no_local_source
-                     or no_export_surface)
-
-    if skip_sig_type:
-        reasons = []
-        if tier == "Quick":
-            reasons.append("Quick tier")
-        if docs_only:
-            reasons.append("docs-only mode")
-        if state2:
-            reasons.append("State 2 (provenance-map)")
-        if stack_skill:
-            reasons.append("stack skill (external type surface)")
-        if reference_app:
-            reasons.append("reference-app (no library export signatures)")
-        if no_local_source:
-            reasons.append("no local source (State 3/4)")
-        if no_export_surface:
-            reasons.append("command surface (no export signature or type to compare)")
+    reasons = _signature_skip_reasons(inp)
+    if reasons:
         reason = " + ".join(reasons)
         skip_reasons["signatureAccuracy"] = reason
         skip_reasons["typeCoverage"] = reason
@@ -714,6 +714,38 @@ def _apply_surface_choice(inp, args):
     inp["noExportSurface"] = verdict == "command" and data.get("why") == "no-export-surface"
 
 
+def _supply_surface_choice(inp, args):
+    """A note saying how a command coverage file passed without --surface-choice was scored, None when nothing was
+    left out. A run that lost the flag used to score Signature Accuracy and Type Coverage although no export was
+    compared. The shadow score passes none on purpose: the choice beside its coverage then says `export`."""
+    if args.coverage is None or args.surface_choice is not None or "noExportSurface" in inp:
+        return None
+    if _read_score_file(args.coverage, "coverage").get("denominatorSource") != "command":
+        return None
+    beside = Path(args.coverage).with_name("surface-choice.json")
+    if beside.is_file():
+        if _read_score_file(beside, "surface-choice").get("verdict") == "export":
+            return None
+        args.surface_choice = str(beside)
+        _apply_surface_choice(inp, args)
+        return f"--surface-choice was not passed for a command coverage file: the choice was read from {beside}"
+    counts = []
+    if args.signatures is not None:
+        data = _read_score_file(args.signatures, "signatures")
+        counts = [data.get("totalDocumented"), data.get("totalTypes")]
+    if counts == [0, 0]:
+        inp["noExportSurface"] = True
+        return ("--surface-choice was not passed for a command coverage file: Signature Accuracy and Type Coverage are "
+                f"skipped, as {args.signatures} compared no export")
+    scores = inp.get("scores") or {}
+    given = any(scores.get(category) is not None for category in ("signatureAccuracy", "typeCoverage"))
+    if given and None in (counts or [None]) and not _signature_skip_reasons(inp):
+        raise ScoreFileError(
+            f"--coverage {args.coverage} is the command surface's, and nothing says whether an export signature or "
+            "type was compared: pass read-command-surface.py select's result with --surface-choice")
+    return None
+
+
 def _resolve_input(args: argparse.Namespace) -> str:
     if args.stdin:
         return sys.stdin.read()
@@ -739,14 +771,18 @@ def main(argv: list[str] | None = None) -> int:
         print(json.dumps(make_error(f"Invalid JSON: {exc.msg}"), indent=2))
         return 1
 
+    note = None
     if isinstance(data, dict):
         try:
             data = apply_score_files(data, args)
+            note = _supply_surface_choice(data, args)
         except ScoreFileError as exc:
             print(json.dumps(make_error(str(exc)), indent=2))
             return 2
 
     result = compute_score(data)
+    if note and "error" not in result:
+        result["scoringNotes"] = [*result.get("scoringNotes", []), note]
     print(json.dumps(result, indent=2))
     # A rejected input exits 2, matching reconcile-coverage.py. Exiting 0 here
     # made a malformed scoring input indistinguishable from a scored run, so the
