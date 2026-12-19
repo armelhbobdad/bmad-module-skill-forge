@@ -875,49 +875,126 @@ def test_no_note_says_a_run_halts_that_goes_on_to_read_commonjs(tmp_path, framew
     assert "the run halts `indeterminate-surface`" in halts
 
 
-def _one_value(counted: list[str], branch: str = "barrel", others: dict | None = None) -> dict:
-    return {"denominator": {"branch": branch, "surfaceSet": "root"}, "sets": {"all": ["x", "y"], "root": counted},
-            "extraction": {"commonjs": [], "otherNames": {"run": ["theTool"]} if others is None else others}}
+def _read_names(counted: list[str], found: list[str] = (), others: dict | None = None, branch: str = "barrel",
+                **keys) -> dict:
+    """A surface read from CommonJS modules, whose set `root` the run counts."""
+    return {"denominator": {"branch": branch, "surfaceSet": "root"}, "sets": {"all": [*counted, *found], "root": counted},
+            "extraction": {"commonjs": [], "otherNames": others or {}}, **keys}
 
 
-@pytest.mark.parametrize("surface, documented, names", [
-    (_one_value(["run"]), ["wrapped"], ["run", "theTool"]),
-    (_one_value(["run"]), [], ["run", "theTool"]),
-    (_one_value(["run"]), [("run", "method")], ["run", "theTool"]),
-    (_one_value(["run"]), ["wrapped", "run"], []),
-    (_one_value(["run"]), ["theTool"], []),
-    # another name, or the name of another export: the source gives it, so a skill without it lacks it
-    (_one_value(["run", "b"]), ["wrapped"], []),
-    (_one_value(["b"]), ["wrapped"], []),
-    (_one_value([]), ["wrapped"], []),
-    (_one_value(["run"], others={}), ["wrapped"], []),
-    (_one_value(["run"], "scalar"), ["wrapped"], []),
-    ({**_one_value(["run"]), "extraction": None}, ["wrapped"], []),
-    (None, ["wrapped"], []),
-], ids=["another-name", "no-name", "a-method", "the-source-s", "the-package-s", "two-exports", "a-named-export", "no-export",
-        "no-one-value", "scalar", "no-extraction", "no-surface"])
-def test_the_one_commonjs_value_a_skill_names_otherwise_halts_the_run(surface, documented, names):
-    """halt-2: whoever requires the package names that value, so 0 of 1 would blame a correct skill."""
-    entries = [{"name": name, "kind": kind} for name, kind in (
-        item if isinstance(item, tuple) else (item, "function") for item in documented)]
-    assert mod.unnamed_export(surface, {"exports": entries}) == names
-    assert mod.unnamed_export(surface, None) == []  # a run that gives no inventory keeps its count
+def _entry(item: object) -> object:
+    """A documented name, or a member with its owner, as the inventory gives it."""
+    if isinstance(item, tuple):
+        return {"name": item[0], "kind": "method", "owner": item[1]}
+    return {"name": item, "kind": "function"} if isinstance(item, str) else item
 
 
-def test_select_says_what_the_source_calls_the_value_the_skill_names_otherwise(tmp_path):
-    read = _extraction(entry_points={"commonjs": True}, warnings=["left"])
-    paths = {name: tmp_path / f"{name}.json" for name in ("commands", "surface", "extraction", "inventory", "output")}
-    for name, data in (("commands", {"commands": []}), ("surface", _one_value(["run"])), ("extraction", read),
-                       ("inventory", {"exports": [{"name": "wrapped", "kind": "function"}]})):
-        paths[name].write_text(json.dumps(data), encoding="utf-8")
-    proc = _run("select", *[word for name, path in paths.items() for word in (f"--{name}", str(path))])
-    assert proc.returncode == 0, proc.stderr
-    choice = json.loads(paths["output"].read_text(encoding="utf-8"))
-    assert (choice["exportDenominator"], "readCommonjs" in choice) == (0, False)
-    assert choice["commonjsWarnings"] == ["left", (
-        "the only export the run counts is the one function or class a module exports: the source calls it `run`, and "
-        "whoever requires the module picks its name. The skill documents none of `run`, `theTool`, so the run cannot "
-        "tell whether it covers it")]
+@pytest.fixture
+def choose(tmp_path):
+    """What `select` chooses for a run that read CommonJS, or None for one that passes no inventory."""
+    def choice(surface: dict, documented: list | None, *flags: str, commands: list[dict] = (), **read) -> dict:
+        files = {"commands": {"commands": list(commands)}, "surface": surface,
+                 "extraction": _extraction(entry_points={"commonjs": True}, **read),
+                 "coverage-inputs": {"effectiveDenominator": len(surface["sets"]["root"])}}  # the scalar branch's count
+        if documented is not None:
+            files["inventory"] = {"exports": [*map(_entry, documented), "no entry"]}
+        argv = ["select", *flags, "--output", str(tmp_path / "choice.json")]
+        for name, data in files.items():
+            (tmp_path / f"{name}.json").write_text(json.dumps(data), encoding="utf-8")
+            argv += [f"--{name}", str(tmp_path / f"{name}.json")]
+        assert mod.main(argv) == 0
+        return json.loads((tmp_path / "choice.json").read_text(encoding="utf-8"))
+    return choice
+
+
+ONE = {"run": ["theTool"]}
+OUT = {"outsideScope": [{"name": "x"}, {"name": "y"}, "z"]}
+
+
+# The names a surface counts and others it found, then the skills that stop the run and the ones that do not.
+@pytest.mark.parametrize("branch", ["barrel", "scalar"])
+@pytest.mark.parametrize("surface, stop, go_on", [
+    (dict(counted=["run"], others=ONE), [["wrapped"], [], ["run", "theTool", "x", "y"]], [["run"], ["theTool"], ["theTool", "x"]]),
+    (dict(counted=["a", "b", "c"]), [["x"], ["a", "x", "y"]], [["a", "x"], ["a", "b", "x", "y"], ["a", {"name": ["x"]}]]),
+    (dict(counted=["a"], found=["b", "c"]), [["b", "c"]], [["a", "b", "x", "y"]]),
+    (dict(counted=[], found=["b"]), [["b"]], []),
+    (dict(counted=["a"], exports=[{"name": "b"}, {"name": None}, "x"]), [["b"]], [["a", "b", "x", "y"]]),
+    (dict(counted=["a"], excluded=OUT), [["x"], ["a", "x", "v", "w"]], [["a", "x", "y"], ["a", "x", "y", "v"]]),
+    (dict(counted=["x"], excluded=OUT), [["y"]], [["x"], ["x", "y", "v"]]),
+    (dict(counted=["run", "on"], others=ONE), [[("on", "other")], [("on", None), ("on", ["run"])], [("off", "run")]],
+     [[("on", "theTool"), ("off", "theTool"), ("end", "run")], [("on", "run")]]),
+    (dict(counted=["a"]), [[{"name": "a", "kind": "command"}], [{"name": "a", "kind": "tool"}]],
+     [["a", {"name": "go", "kind": "command"}, {"name": "ask", "kind": "tool"}]]),
+], ids=["one-value", "several", "found-and-not-counted", "none-counted", "no-set-holds-it", "scoped-out",
+        "scoped-out-and-counted", "members", "commands"])
+def test_a_run_stops_when_the_names_read_and_the_skill_s_disagree(choose, branch, surface, stop, go_on):
+    """verdicts-1, verdicts-2: readable-stream ended at 0 of 1 and enhanced-resolve at 1 of 3, where the reading had
+    found side names only, and split2 at 0 of 1 on the scalar branch. 14.1.0 stopped."""
+    surface = _read_names(branch=branch, **surface)
+    for documented in go_on:
+        goes = choose(surface, documented)
+        assert (goes["exportDenominator"], "commonjsStop" in goes) == (len(surface["sets"]["root"]), False), documented
+    for documented in stop:
+        stopped = choose(surface, documented)
+        assert (stopped["exportDenominator"], "commonjsStop" in stopped) == (0, True), documented
+
+
+def test_only_a_run_that_read_commonjs_stops_so(choose):
+    """Names ast-grep or a fallback scan found are what the source exports, and a skill that names none of them fails."""
+    surface = _read_names(["a"])
+    assert choose(surface, ["x"])["exportDenominator"] == 0
+    for extraction in ({"status": "ok"}, None):
+        goes = choose({**surface, "extraction": extraction}, ["x"])
+        assert (goes["exportDenominator"], "commonjsStop" in goes) == (1, False)
+    for documented, flags in ((None, []), (["x"], ["--stack"]), (["x"], ["--docs-only"])):
+        assert "commonjsStop" not in choose(surface, documented, *flags)
+    # no name read at all: the halt 14.1.0 gave, with the runner's warnings
+    none = choose(_read_names([]), ["x"], warnings=["left"])
+    assert (none["exportDenominator"], "commonjsStop" in none, none["commonjsWarnings"]) == (0, False, ["left"])
+
+
+SEVERAL = (" Document the names the package exports, then test again. If it does export the names the skill documents, no "
+           "change to the skill helps: SKF cannot read them without running the code.")
+
+
+@pytest.mark.parametrize("surface, documented, text", [
+    (dict(counted=["run"], found=["b"], others={"run": ["default", "theTool"]}), ["wrapped"],
+     "The skill documents `wrapped`. The only export the run counts is a function or class the source calls `run`, and "
+     "the code that requires it picks its name: it goes by `run`, `default`, `theTool`. Document it under one of these "
+     "names, then test again."),
+    (dict(counted=["run"], others=ONE), [],
+     "The skill documents no export. The only export the run counts is a function or class the source calls `run`, and "
+     "the code that requires it picks its name: it goes by `run`, `theTool`. Document it under one of these names, then "
+     "test again."),
+    (dict(counted=["run"], others=ONE), ["theTool", "y", "x"],
+     "The skill documents `run`, `x`, `y`, and the reading lacks `x`, `y`. The exports the run counts, read from the "
+     "package's CommonJS modules, are `run`." + SEVERAL),
+    (dict(counted=["b", "a"], others=ONE), ["a", "y", "x"],
+     "The skill documents `a`, `x`, `y`, and the reading lacks `x`, `y`. The exports the run counts, read from the "
+     "package's CommonJS modules, are `a`, `b`." + SEVERAL),
+    (dict(counted=[], found=["b"]), ["b"],
+     "The skill documents `b`. The exports the run counts, read from the package's CommonJS modules, are `b`." + SEVERAL),
+    (dict(counted=[f"n{i:02}" for i in range(12)]), ["x"],
+     "The skill documents `x`, and the reading lacks `x`. The exports the run counts, read from the package's CommonJS "
+     f"modules, are {', '.join(f'`n{i:02}`' for i in range(10))} and 2 more." + SEVERAL),
+], ids=["one-value", "no-name", "one-value-held", "several", "not-counted", "many"])
+def test_the_text_of_such_a_stop_names_what_was_found(choose, surface, documented, text):
+    """verdicts-4: the message said `0 exports discovered` and then named one, and not what helps."""
+    stopped = choose(_read_names(**surface), documented, warnings=["left"])
+    assert (stopped.get("commonjsStop"), stopped["commonjsWarnings"], stopped["notes"]) == (text, ["left"], [])
+
+
+@pytest.mark.parametrize("commands, flags", [
+    ([], []), ([], ["--requested", "command"]), ([{"name": "go", "framework": "commander"}], ["--requested", "export"]),
+    ([{"name": "go", "framework": "dispatch-switch"}], []),
+], ids=["no-command", "command-asked", "export-asked", "a-dispatch-switch"])
+def test_select_stops_such_a_run_each_way_it_comes_to_commonjs(choose, commands, flags):
+    """The four ways a run comes to read CommonJS: each one stopped before it did."""
+    surface = _read_names(["run", "on"], others=ONE)
+    stopped = choose(surface, ["wrapped"], *flags, commands=commands)
+    assert (stopped["verdict"], stopped["exportDenominator"], stopped["shadow"], stopped["notes"]) == ("export", 0, None, [])
+    assert "readCommonjs" not in stopped and "commonjsStop" in stopped
+    assert choose(surface, ["theTool"], *flags, commands=commands)["exportDenominator"] == 2
 
 
 def test_select_reads_the_extraction_of_a_run_that_is_no_stack(tmp_path):
@@ -1003,6 +1080,13 @@ def test_coverage_check_runs_the_reader_and_the_choice_with_flags_they_take():
     assert mod._build_parser().parse_args(commands[1]).inventory.endswith("run_dir/inventory.json")
     [branch] = _commands(text, "uv run {reconcileScript} --denominator-source command ")
     reconcile._build_parser().parse_args(["--denominator-source", "command", *branch])
+    # a run whose names disagree with the skill's stops with its own message, not with `0 exports discovered`
+    section = branches[branches.index("## CommonJS Names\n"):branches.index("## Command Branch\n")]
+    assert "\n   {commonjsStop}\n" in section and "write this one in its place" in section
+    assert "0 exports discovered" not in section
+    contract = COVERAGE_CHECK.with_name("invocation-contract.md").read_text(encoding="utf-8")
+    [row] = [line for line in contract.splitlines() if line.startswith("| `indeterminate-surface` |")]
+    assert "CommonJS modules that disagree with the names the skill documents" in row
     # the HALT the command surface replaces names the choice
     assert "AND the surface choice is not `command`:** HALT" in COVERAGE_CHECK.read_text(encoding="utf-8")
     assert "`surface-choice.json` `verdict` is the surface choice" in branches
