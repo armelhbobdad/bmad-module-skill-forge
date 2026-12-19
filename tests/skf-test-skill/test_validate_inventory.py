@@ -1510,6 +1510,37 @@ def test_a_command_named_with_its_parents_keeps_the_bare_name_the_floor_lists(tm
     assert absent(*full, kind="tool", package=None) == ["check", "deploy", "watch"]
 
 
+def test_a_command_named_with_its_parents_carries_the_signature_its_row_pins(tmp_path):
+    """The other half: the floor kept `check` for `lint check`, then refused the same inventory where the row gives
+    its parameters, since no entry was named exactly `check`."""
+    pkg = _package(tmp_path, "# Lint\n\n| Export | Kind | Parameters |\n| --- | --- | --- |\n"
+                             "| `check` | command | `[target] [--json]` |\n| `watch` | command | `--debounce MS` |\n"
+                             "| `fix` | command | `target, ...` |\n\nA check runs first.\n")
+    floor = _floor_of(pkg, tmp_path / "inventory-floor.json")
+    assert all("signature" in origin for name in floor["names"] for origin in name["origins"])
+
+    def refused(*given, **fields):
+        inventory = json.loads(_commands(*((name, None, at) for name, _, at in given)))
+        for entry, (_, params, _) in zip(inventory["exports"], given):
+            entry["params"] = params
+        inventory["exports"][0].update(fields)
+        r = mod.validate_inventory(json.dumps(inventory), pkg, floor)
+        assert r["valid"] is (not r["violations"])
+        return [v.split("`")[1] for v in r["violations"]]
+    rows = [("check", "[target] [--json]", "SKILL.md:5"), ("watch", "--debounce MS", "SKILL.md:6")]
+    full = [(f"lint {name}", params, at) for name, params, at in rows]
+    fix = ("lint fix", "target, ...", "SKILL.md:7")  # a partial form, which its entry labels
+    partial = {"signature_form": "partial"}
+    assert (refused(fix, *full, **partial), refused(("fix", *fix[1:]), *rows, **partial)) == ([], [])
+    assert refused(fix, *full) == ["fix"]
+    for name in ("check", "lint check"):     # not the row's parameters
+        assert refused(fix, (name, "[target]", "SKILL.md:5"), full[1], **partial) == ["check"]
+    for at in ("SKILL.md:6", "SKILL.md:9"):  # another row, and another line that writes it: no name, no signature
+        assert refused(fix, ("lint check", "[target] [--json]", at), full[1], **partial) == ["check", "check"]
+    # with no `fix` entry, and a label on `check` that its row does not give
+    assert refused(*full, **partial) == ["fix", "check", "fix"]
+
+
 FORM_TABLE = ("# Demo\n\n| Export | Kind | Signature |\n| --- | --- | --- |\n"
               "| `fetchData` | function | `(url: string, retries?: number) => Promise<Data>` |\n")
 FORM = {"params": "url: string, retries?: number", "return_type": "Promise<Data>"}

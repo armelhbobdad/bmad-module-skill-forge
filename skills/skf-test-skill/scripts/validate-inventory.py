@@ -1301,6 +1301,13 @@ def _origin_signature(origin):
             if f in origin["signature"]}
 
 
+def _gives_floor_name(entry, name, places):
+    """Whether an entry gives the floor's `name`: it has that name, or it is a `command` named with its parents whose
+    last word it is and whose `at` is one of `places` (`lint check` at the row that writes `check`)."""
+    return entry.get("name") == name or (entry.get("kind") == COMMAND_KIND and entry["name"].split()[-1:] == [name]
+                                         and parse_at(entry.get("at")) in places)
+
+
 def floor_check(inventory, floor, skill_package_path=None):
     """The floor names and signatures the inventory leaves out: (the `floor` result, its violations, its warnings).
 
@@ -1308,8 +1315,8 @@ def floor_check(inventory, floor, skill_package_path=None):
     the inventory's `references` lists (the spot-check's files, an absolute
     path inside `skill_package_path` matched by its path relative to it),
     and kept when any inventory entry has that name, whatever its kind, or
-    when a `command` whose last word it is has its `at` at one of those
-    origins (`lint check` at the row that writes `check`). A
+    is a `command` that gives it at one of those origins
+    (_gives_floor_name; below, at the origin in question). A
     name left out is a violation naming its first checked origin. Then each
     checked origin with a `signature` is carried when an entry of that name,
     whatever its kind, gives the same field_text to each field the
@@ -1348,7 +1355,6 @@ def floor_check(inventory, floor, skill_package_path=None):
                             for ref in (listed if isinstance(listed, list) else [])
                             if isinstance(ref, str) and ref.strip()}
     entries = [(idx, e) for idx, e in enumerate(inventory.get("exports") or []) if isinstance(e, dict)]
-    kept = {e.get("name") for _, e in entries}
     names = floor.get("names") or []
     checked, absent, violations, warnings, signed = 0, [], [], [], []
     for item in names:
@@ -1359,8 +1365,7 @@ def floor_check(inventory, floor, skill_package_path=None):
         name = item["name"]
         signed += [(name, o) for o in origins if "signature" in o]
         places = {(_cited_path(o["file"]), o["line"]) for o in origins}
-        if name in kept or any(e.get("kind") == COMMAND_KIND and e["name"].split()[-1:] == [name]
-                               and parse_at(e.get("at")) in places for _, e in entries):
+        if any(_gives_floor_name(e, name, places) for _, e in entries):
             continue
         absent.append(name)
         where = f"{origins[0]['file']}:{origins[0]['line']} ({origins[0]['form']})"
@@ -1383,7 +1388,7 @@ def floor_check(inventory, floor, skill_package_path=None):
             # label, so no unlabelled twin, nor a copy that shows no place, is the form score-signatures.py keeps. A
             # copy whose `at` is another place is compared there.
             form = {f: signature[f] for f in FLOOR_SIGNATURE_FIELDS if f in signature}
-            copies = [e for _, e in entries if e.get("name") == name and _carries(e, form, place)]
+            copies = [e for _, e in entries if _gives_floor_name(e, name, {place}) and _carries(e, form, place)]
             here = [e for e in copies if parse_at(e.get("at")) == place]
             if not here or not all(_carries(e, signature, place) for e in copies
                                    if e.get("at") is None or parse_at(e["at"]) == place):
@@ -1394,8 +1399,8 @@ def floor_check(inventory, floor, skill_package_path=None):
         # A second overload the pinned place writes, labelled by its own `...`, is another form (#1043): it neither
         # carries the pin nor has its label refused, while an unlabelled list a `...` makes longer is still the pin's
         # copy, the shared members spelled out (#1028).
-        carriers = [(idx, e) for idx, e in entries if e.get("name") == name and _carries(e, signature, place)
-                    and not _another_form(e, signature, place)]
+        carriers = [(idx, e) for idx, e in entries if _gives_floor_name(e, name, {place})
+                    and _carries(e, signature, place) and not _another_form(e, signature, place)]
         if any(e.get(FLOOR_LABEL_FIELD) == FLOOR_LABEL and (e.get("at") is None or parse_at(e["at"]) == place)
                for _, e in carriers):
             # An unlabelled pin's label is the floor's too (#1029): an entry that gives its form there or with no
