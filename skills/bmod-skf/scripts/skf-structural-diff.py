@@ -44,6 +44,14 @@ Input:
   describes the tool's match, not the export, and a relabel changes it along
   with confidence.
 
+  A provenance map entry with an `extracted_signature` ({params,
+  return_type}: what the recipe runner read at its line, where a repair
+  wrote the signature it read from the source by eye) is compared by each
+  part that holds and by its own for one it holds as null, so the by-eye
+  text is no drift while the runner reads what it read then. A null part
+  the current side gives in no field of its own either is not unverified
+  (signature_unverified, below): neither side ever read it.
+
 Matching:
   An export is identified by its name and its file together, so two exports
   that share a name (a `GET` handler in each of two route files, two `parse`
@@ -688,6 +696,18 @@ def same_from_data(data: object) -> set[tuple]:
 # --------------------------------------------------------------------------
 
 
+def _with_extracted(entry: dict) -> dict:
+    """The entry with the params and return_type the recipe runner read in
+    place of the ones a repair read by eye (extracted_signature). A part it
+    holds as null stays the entry's own: a null is never compared, so it
+    would hide a type the source has gained since. `unread` names it."""
+    read = entry.get("extracted_signature")
+    if not isinstance(read, dict):
+        return entry
+    held = {part: read[part] for part in ("params", "return_type") if read.get(part) is not None}
+    return {**entry, **held, "unread": [part for part in ("params", "return_type") if part not in held]}
+
+
 def extract_reexport_map(data: object) -> dict[str, str]:
     """Derive the {internal -> public} re-export map from a provenance map.
 
@@ -813,6 +833,7 @@ def _normalize_entries(
     for entry in entries:
         if not isinstance(entry, dict):
             continue
+        entry = _with_extracted(entry)
         raw_name = _first(entry, "name", "export_name")
         if not isinstance(raw_name, str) or not raw_name.strip():
             continue
@@ -845,6 +866,8 @@ def _normalize_entries(
         # unmarked inventory's records are as before.
         if isinstance(entry.get("public"), bool):
             record["public"] = entry["public"]
+        if entry.get("unread"):
+            record["unread"] = entry["unread"]
         key = (name, _file_key(record["file"]))
         kept = result.get(key)
         if kept is not None and not (
@@ -961,8 +984,11 @@ def _signature_fields(rec: dict) -> list[str]:
 
 def _unverified_signature(base_rec: dict, curr_rec: dict) -> dict | None:
     """The signature_unverified[] item for one matched export, or None when
-    every signature part both sides carry sits in a field both sides have."""
+    every signature part both sides carry sits in a field both sides have, or
+    is one the runner never read (_with_extracted's `unread`)."""
     for fields in SIGNATURE_PARTS:
+        if fields[0] in base_rec.get("unread", ()):
+            continue
         base_has = {field for field in fields if base_rec.get(field) is not None}
         curr_has = {field for field in fields if curr_rec.get(field) is not None}
         if base_has and curr_has and not (base_has & curr_has):
@@ -1086,7 +1112,8 @@ def _diff_records(
             not_public.append(rec)
         else:
             added.append(rec)
-    removed = [baseline[k] for k in removed_keys if k not in paired_base]
+    removed = [{field: value for field, value in baseline[k].items() if field != "unread"}
+               for k in removed_keys if k not in paired_base]
 
     changed: list[dict] = []
     moved: list[dict] = []
