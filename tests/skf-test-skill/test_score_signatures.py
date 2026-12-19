@@ -5560,8 +5560,8 @@ def test_two_classes_of_one_name_each_keep_their_own_method(tmp_path):
     plan = _plan_in(tmp_path, PATH_SKILL, RESOLVE, [LOCAL_RECORD], [BASE_DECLARATION], names=["FilePath"])
     [(file, check)] = _checks(plan).values()
     assert (file, check["line"], check["bound"]) == (LOCAL_PATH, 12, [BASE_BOUND])
-    assert plan["unsettled"] == [{"name": "FilePath.resolve", "form": 0, "at": "references/files.md:7",
-                                  "cited": [f"{LOCAL_PATH}:12", f"{BASE_PATH}:319"]}]
+    assert plan["unsettled"] == [{"name": "FilePath.resolve", "form": 0, "places": [
+        {"at": "references/files.md:7", "cited": [f"{LOCAL_PATH}:12", f"{BASE_PATH}:319"]}]}]
 
 
 @pytest.mark.parametrize("after, bound", [
@@ -5579,23 +5579,136 @@ def test_the_place_that_cites_a_declaration_of_the_name_binds_the_form(tmp_path,
     assert _bound(plan, "FilePath.resolve") == [bound] and "unsettled" not in plan
 
 
-@pytest.mark.parametrize("between, unsettled", [
-    ("The base class is next.\n\n", None),
-    ("", [{"name": "FilePath.close", "form": 0, "at": "SKILL.md:7", "cited": [f"{LOCAL_PATH}:12", f"{BASE_PATH}:319"]}]),
-], ids=["prose-between", "back-to-back"])
-def test_a_form_written_under_two_classes_is_bound_to_neither(tmp_path, between, unsettled):
-    """One form (`close()`) written under two classes, each block cited by the line before it: the form documents
-    both, so it is bound to neither, as before. With prose between the blocks each place cites one class and none is
-    unsettled; back to back, the second block's lead is also the line after the first, so the first place cites both
-    and is listed, where it was bound to the second block's class."""
-    block = "\n\n```python\nclass FilePath:\n    def close(self) -> None\n```\n\n"
-    first = f"# Demo\n\n`FilePath` [AST:{LOCAL_PATH}:L12]{block}{between}"
-    tree = {"SKILL.md": f"{first}`FilePath` [AST:{BASE_PATH}:L319]{block}"}
-    entry = {**RESOLVE[0], "name": "close", "return_type": "None"}
-    second = f"SKILL.md:{first.count(chr(10)) + 5}"
-    plan = _plan_in(tmp_path, tree, [{**entry, "at": "SKILL.md:7"}, {**entry, "at": second}], [LOCAL_RECORD],
-                    [BASE_DECLARATION], names=["FilePath"])
-    assert (_bound(plan, "FilePath.close"), plan.get("unsettled")) == ([], unsettled)
+def _py(*lines: str) -> str:
+    return "```python\n" + "\n".join(lines) + "\n```"
+
+
+A, B, MCP = "pkg/a.py", "pkg/b.py", "pkg/mcp.py"
+
+
+def _form(text: str, needle: str, params: str, returned: str, owner: str | None = None, nth: int = 0) -> dict:
+    """The entry of the form whose line is the `nth` one of `text` that holds `needle`."""
+    line = [n for n, row in enumerate(text.split("\n"), 1) if needle in row][nth]
+    return {"name": needle.split()[-1], "kind": "method" if owner else "function", "params": params,
+            "return_type": returned, "description": "", "at": f"SKILL.md:{line}", **({"owner": owner} if owner else {})}
+
+
+def _record(name: str, file: str, line: int, signature: str) -> dict:
+    return {"name": name, "kind": "class" if signature.startswith("class") else "function", "file": file,
+            "line": line, "signatureLine": signature, "origin": "extraction"}
+
+
+PATHS = ([_record("FilePath", A, 12, "class FilePath:")], [_record("FilePath", B, 319, "class FilePath:")])
+CONNECTS = ([_record("connect", A, 12, "def connect(host: str, port: int) -> Socket:"),
+             _record("close", A, 40, "def close(sock: Socket) -> None:")],
+            [_record("connect", B, 9, "def connect(url: str) -> Pool:")])
+CONNS = ([_record("Conn", A, 12, "class Conn:"), _record("Conn", B, 319, "class Conn:")], [])
+SEARCHES = ([_record("search", A, 12, "def search(q: str, limit: int) -> list:"),
+             _record("search", B, 9, "def search(q: str) -> Hits:"),
+             _record("build_server", MCP, 40, "def build_server() -> Server:")], [])
+READ_BLOCK = _py("class FilePath:", "    def read(self) -> bytes")
+LOCAL_RESOLVE = _py("class FilePath:", "    def resolve(self) -> pathlib.Path")
+BASE_RESOLVE = _py("class FilePath:", "    def resolve(self) -> ResolvedPathT")
+CLOSE_BLOCK = _py("class Conn:", "    def close(self) -> None")
+SOCKET = _py("def connect(host: str, port: int) -> Socket")
+POOL = _py("def connect(url: str) -> Pool")
+ONE_RESOLVE = [("def resolve", "", "pathlib.Path", "FilePath")]
+TWO_RESOLVES = [*ONE_RESOLVE, ("def resolve", "", "ResolvedPathT", "FilePath", 1)]
+TWO_CLOSES = [("def close", "", "None", "Conn"), ("def close", "", "None", "Conn", 1)]
+ONE_CONNECT = [("def connect", "host: str, port: int", "Socket")]
+TWO_CONNECTS = [*ONE_CONNECT, ("def connect", "url: str", "Pool", None, 1)]
+
+
+@pytest.mark.parametrize("text, forms, surface, name, bound, cited", [
+    (f"{READ_BLOCK}\n`FilePath` [AST:{A}:L12]\n\n{BASE_RESOLVE}\n`FilePath` [AST:{B}:L319]",
+     [("def read", "", "bytes", "FilePath"), ("def resolve", "", "ResolvedPathT", "FilePath")], PATHS,
+     "FilePath.resolve", [(0, B, 319)], None),
+    (f"{_py('def close(sock: Socket) -> None')}\n`close` [AST:{A}:L40] closes what `connect` [AST:{A}:L12] opened.\n\n"
+     f"{POOL}\n[AST:{B}:L9]", [("def close", "sock: Socket", "None"), ("def connect", "url: str", "Pool")], CONNECTS,
+     "connect", [(0, B, 9)], None),
+    (f"`Conn` [AST:{A}:L12]\n\n{CLOSE_BLOCK}\n\n## Other\n\n{CLOSE_BLOCK}\n`Conn` [AST:{B}:L319]", TWO_CLOSES, CONNS,
+     "Conn.close", [(0, B, 319)], None),
+    (f"{CLOSE_BLOCK}\n`Conn` [AST:{A}:L12]\n\n## Other\n\n{CLOSE_BLOCK}\n`Conn` [AST:{B}:L319]", TWO_CLOSES, CONNS,
+     "Conn.close", [], [[f"{A}:12"], [f"{B}:319"]]),
+    (f"`Conn` [AST:{A}:L12]\n\n{CLOSE_BLOCK}\n\n## Other\n\n`Conn` [AST:{B}:L319]\n\n{CLOSE_BLOCK}", TWO_CLOSES, CONNS,
+     "Conn.close", [], [[f"{A}:12"], [f"{B}:319"]]),
+    (f"`FilePath` here extends the base `FilePath` [SRC:{B}:L319] for local files.\n\n{LOCAL_RESOLVE}", ONE_RESOLVE,
+     PATHS, "FilePath.resolve", [], None),
+    (f"{LOCAL_RESOLVE}\n\nOverrides the base `FilePath` [AST:{B}:L319], whose `resolve` returns the backend's path.",
+     ONE_RESOLVE, PATHS, "FilePath.resolve", [], None),
+    (f"Unlike `connect` [AST:{B}:L9], this one opens a single socket.\n\n{SOCKET}", ONE_CONNECT, CONNECTS,
+     "connect", [], None),
+    (f"`search` [AST:{A}:L12] as an MCP tool:\n\n{_py('async def search(query: str) -> str')}\n[SRC:{MCP}:L60]",
+     [("def search", "query: str", "str")], SEARCHES, "search", [(0, MCP, 40)], None),
+    (f"The MCP tool wraps `search` [AST:{A}:L12]:\n\n{_py('async def search(query: str) -> str')}\n[SRC:{MCP}:L60]",
+     [("def search", "query: str", "str")], SEARCHES, "search", [(0, MCP, 40)], None),
+    (f"`search` [SRC:{MCP}:L60]\n\n{_py('async def search(query: str) -> str')}",
+     [("def search", "query: str", "str")], SEARCHES, "search", [(0, MCP, 40)], None),
+    (f"`FilePath` [AST:{A}:L12]\n\n{LOCAL_RESOLVE}\n\n`FilePath` [AST:{B}:L319]\n\n{BASE_RESOLVE}", TWO_RESOLVES, PATHS,
+     "FilePath.resolve", [(0, A, 12), (1, B, 319)], None),
+    (f"`FilePath` [AST:{A}:L12]\n\n{LOCAL_RESOLVE}\n\n`FilePath`, the base class [AST:{B}:L319]\n\n{BASE_RESOLVE}",
+     TWO_RESOLVES, PATHS, "FilePath.resolve", [], [[f"{A}:12", f"{B}:319"]]),
+    (f"{READ_BLOCK}\n\n`FilePath` [AST:{B}:L319]\n\n{BASE_RESOLVE}",
+     [("def read", "", "bytes", "FilePath"), ("def resolve", "", "ResolvedPathT", "FilePath")], PATHS,
+     "FilePath.read", [(0, B, 319)], None),
+    (f"`connect` [AST:{A}:L12]\n\n{SOCKET}\n\n`connect` [AST:{B}:L9]\n\n{POOL}", TWO_CONNECTS, CONNECTS,
+     "connect", [(0, A, 12), (1, B, 9)], None),
+    (f"## A\n`connect` [AST:{A}:L12]\n\n{SOCKET}\n\n## B\n`connect` [AST:{B}:L9]\n\n{POOL}", TWO_CONNECTS, CONNECTS,
+     "connect", [(0, A, 12), (1, B, 9)], None),
+    (f"`Conn` [AST:{A}:L12]\n\n{CLOSE_BLOCK}\n[AST:{B}:L319]\n\n## Other\n\n{CLOSE_BLOCK}\n`Conn` [AST:{B}:L319]",
+     TWO_CLOSES, CONNS, "Conn.close", [(0, B, 319)], None),
+    (f"`Conn` [AST:{A}:L12]\n\n{CLOSE_BLOCK}\n[AST:{B}:L319]\n\n## Other\n\n`Conn` [AST:{B}:L319]\n\n{CLOSE_BLOCK}",
+     TWO_CLOSES, CONNS, "Conn.close", [], [[f"{A}:12", f"{B}:319"], [f"{B}:319"]]),
+    (f"`FilePath` [AST:pkg/c.py:L5]\n\n{READ_BLOCK}\n\n`FilePath` [AST:{B}:L319]\n\n{BASE_RESOLVE}",
+     [("def read", "", "bytes", "FilePath"), ("def resolve", "", "ResolvedPathT", "FilePath")], PATHS,
+     "FilePath.read", [(0, B, 319)], None),
+    (f"`Conn` [AST:{A}:L12]\n\n{CLOSE_BLOCK}\n[AST:{A}:L12] [AST:{B}:L319]", TWO_CLOSES[:1], CONNS,
+     "Conn.close", [], [[f"{A}:12", f"{B}:319"]]),
+    (f"`search` [SRC:{MCP}:L60]\n\n{_py('async def search(query: str) -> str')}\nExample: [SRC:examples/demo.py]",
+     [("def search", "query: str", "str")], SEARCHES, "search", [(0, MCP, 40)], None),
+    (f"{CLOSE_BLOCK}\n`Conn` [AST:{A}:L12]\n\n## Other\n\n{CLOSE_BLOCK}\n\n## Third\n\n{CLOSE_BLOCK}\n"
+     f"`Conn` [AST:{B}:L319]", [*TWO_CLOSES, ("def close", "", "None", "Conn", 2)], CONNS,
+     "Conn.close", [], [[f"{A}:12"], [f"{B}:319"]]),
+    (f"{CLOSE_BLOCK}\n[SRC:{MCP}:L60]", TWO_CLOSES[:1], ([*CONNS[0], SEARCHES[0][2]], []), "Conn.close", [], None),
+], ids=["1a-the-citation-of-the-block-above", "1c-a-sentence-of-the-block-above", "2a-another-place-keeps-its-binding",
+        "2b-both-cited-below", "2c-both-cited-above", "3a-a-sentence-above", "3b-a-sentence-below",
+        "3c-a-sentence-about-the-other-function", "4-a-caption-beside-an-unrecorded-one", "4-a-sentence-beside-one",
+        "4-a-caption-of-an-unrecorded-one", "5a-two-classes-in-a-row", "5a-words-between-the-name-and-its-citation",
+        "one-caption-between-two-blocks-of-a-class",
+        "5b-two-functions-in-a-row", "5c-headings-between", "a-place-apart-and-one-that-binds",
+        "a-place-apart-and-a-caption", "a-caption-that-names-no-declaration", "a-caption-beside-both",
+        "a-caption-beside-a-file-that-declares-nothing", "a-place-that-cites-nothing",
+        "a-method-cited-in-another-declaration"])
+def test_a_caption_binds_only_what_nothing_else_settles(tmp_path, text, forms, surface, name, bound, cited):
+    """The cases of #1424's first review, where the new citations took in too much: a correct skill lost the binding
+    it had, or got one to another declaration, and failed. What the citations beside a form settle stays: a caption
+    binds a form they leave open, and unbinds one only where both stand at one place and disagree. A form left
+    unbound because what it cites differs is listed with its places."""
+    text = f"# Demo\n\n{text}\n"
+    plan = _plan_in(tmp_path, {"SKILL.md": text}, [_form(text, *form) for form in forms], surface[0], surface[1])
+    assert _bound(plan, name) == bound
+    unsettled = [item for item in plan.get("unsettled", []) if item["name"] == name]
+    assert [[place["cited"] for place in item["places"]] for item in unsettled] == ([cited] if cited else [])
+    assert all(place["at"].startswith("SKILL.md:") for item in unsettled for place in item["places"])
+
+
+def test_an_unsettled_declaration_with_no_line_is_listed_by_its_file(tmp_path):
+    text = f"# Demo\n\n`connect` [AST:{A}:L12]\n\n{SOCKET}\n[SRC:pkg/gen.py]\n"
+    records = [CONNECTS[0][0], {**_record("connect", "pkg/gen.py", 1, "def connect"), "line": None}]
+    plan = _plan_in(tmp_path, {"SKILL.md": text}, [_form(text, *ONE_CONNECT[0])], records)
+    assert plan["unsettled"] == [{"name": "connect", "form": 0, "places": [
+        {"at": "SKILL.md:6", "cited": [f"{A}:12", "pkg/gen.py"]}]}]
+
+
+def test_a_form_whose_places_each_cite_one_declaration_is_no_warning(tmp_path):
+    """Two classes of one name that share a form, each cited where it is documented, are no mistake of the skill: the
+    plan lists the form, and score warns only of a place that cites both."""
+    apart = [{"at": "SKILL.md:6", "cited": [f"{A}:12"]}, {"at": "SKILL.md:14", "cited": [f"{B}:319"]}]
+    both = {"at": "SKILL.md:20", "cited": [f"{A}:12", f"{B}:319"]}
+    plan = _write(tmp_path / "plan.json", {"unsettled": [{"name": "Conn.close", "form": 0, "places": apart},
+                                                         {"name": "Conn.open", "form": 0, "places": [*apart, both]}]})
+    [warning] = mod.unsettled_warnings(plan)
+    assert warning.startswith("SKILL.md:20: the citations of the documented form of `Conn.open` there")
 
 
 @pytest.mark.parametrize("note", [
@@ -5610,18 +5723,24 @@ def test_a_note_after_a_function_s_block_that_writes_its_name_binds_nothing(tmp_
     assert _bound(plan, "run_pipeline") == [] and "unsettled" not in plan
 
 
-def test_a_typed_pair_cited_on_both_sides_of_a_block_is_not_unsettled(tmp_path):
-    """The line before the block cites `src/index.js`, the one after it the `src/index.d.ts` beside it, which types it
-    (#1354): one declaration and its types, so the form is bound to the pair, as when one place cites both."""
+@pytest.mark.parametrize("after, files", [
+    ("", ["src/index.js", "src/index.d.ts"]),
+    ("[AST:src/index.d.ts:L3]\n", None),
+], ids=["the-caption-alone", "with-the-declaration-file-after-the-block"])
+def test_a_caption_of_a_typed_pair_settles_nothing_else(tmp_path, after, files):
+    """The caption cites `src/index.js`, which the `src/index.d.ts` beside it types (#1354): alone it binds the form to
+    the pair. With that declaration file cited after the block, the form keeps the binding that citation gives, to
+    the declaration file alone, and the two are one declaration, so nothing is unsettled."""
     records = [{"name": "uid", "kind": "function", "file": f"src/index{ext}", "line": 3, "signatureLine": "uid",
                 "origin": "extraction"} for ext in (".js", ".d.ts")]
     tree = {"SKILL.md": "# Demo\n\n`uid` [AST:src/index.js:L3]\n\n```js\nuid(length)\n```\n\n"
-                        "[AST:src/index.d.ts:L3]\n"}
+                        f"{after}"}
     entry = {"name": "uid", "kind": "function", "params": "length", "description": "", "at": "SKILL.md:6"}
     plan = _plan_in(tmp_path, tree, [entry], records)
     [check] = plan["files"][0]["checks"]
-    assert [c["file"] for c in check["bound"][0]["candidates"]] == ["src/index.js", "src/index.d.ts"]
-    assert "unsettled" not in plan
+    [item] = check["bound"]
+    assert ([c["file"] for c in item["candidates"]] if files else item["file"]) == (files or "src/index.d.ts")
+    assert "unsettled" not in plan and ("candidates" in item) == bool(files)
 
 
 @pytest.mark.parametrize("reported", [False, True], ids=["right-signature", "wrong-signature"])

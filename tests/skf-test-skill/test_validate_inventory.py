@@ -2917,15 +2917,7 @@ def test_a_labelled_usage_form_on_the_floor_is_carried_with_its_label(tmp_path):
 ], ids=["same-line", "next-line-another-place", "declaration-in-a-block", "last-line-of-the-block",
         "the-citation-line", "line-0", "past-the-end"])
 def test_a_form_s_own_citations(line, citations):
-    others = {3} - {line}  # the prose form of line 3, which the inventory gives as another place of the name
-    assert mod.form_citations(PLACES_SKILL.split("\n"), line, "run_pipeline", others) == citations
-
-
-def test_a_place_the_inventory_leaves_out_is_read_as_the_block_s_lead():
-    """The prose form of line 3 writes the name just above the block: with no entry that gives it as a place, its
-    citation is read beside the one after the block, so the two name two declarations and bind the form to neither."""
-    assert mod.form_citations(PLACES_SKILL.split("\n"), 6, "run_pipeline") == {
-        ("pipeline.py", 53, 53), ("run_pipeline.py", 37, 37)}
+    assert mod.form_citations(PLACES_SKILL.split("\n"), line, "run_pipeline") == citations
 
 
 def test_a_form_s_own_citations_on_the_next_line_or_a_heading_comment():
@@ -2972,58 +2964,126 @@ def test_a_neighbouring_line_that_is_another_place_of_the_name_is_not_read():
     assert mod.form_citations(note, 5, "Mode") == {("other/types.ts", 1, 1)}
 
 
-def test_the_line_before_a_block_that_writes_the_name_is_its_own():
-    """cocoindex 1.4.0: `list_objects` [AST:...] just above its block was never read, so 69 right citations were lost.
-    The last non-blank line before the opening fence is read when it writes the name or a method's owner, beside the
-    line after the block, whichever declaration each names."""
-    lines = ["`connect` [AST:a.py:L12]", "", "```py", "def connect(x): ...", "```", "", "See [SRC:b.py:L9]."]
-    assert mod.form_citations(lines, 4, "connect") == {("a.py", 12, 12), ("b.py", 9, 9)}
-    owned = ["### `Client` [AST:a.py:L12]", "```py", "class Client:", "    def close(self): ...", "```"]
-    assert mod.form_citations(owned, 4, "close", owner="Client") == {("a.py", 12, 12)}
-    assert mod.form_citations(owned, 4, "close") == set(), "the line writes the owner, not the name"
-    written = ["`close` [AST:a.py:L12]", *owned[1:]]
-    assert mod.form_citations(written, 4, "close", owner="Client") == {("a.py", 12, 12)}
-    # only the last non-blank line, and only for a form in a block
-    assert mod.form_citations(["`connect` [AST:a.py:L12]", "Prose.", *lines[2:]], 4, "connect") == {("b.py", 9, 9)}
-    assert mod.form_citations(["`connect` [AST:a.py:L12]", "", "`connect(x)`"], 3, "connect") == set()
+def _captions(before: list[str], after: list[str] = (), others=(), name="connect", owner=None, documented=None):
+    """form_captions of `name` in a block of one line, between `before` and `after`."""
+    lines = [*before, "```py", f"def {name}(x): ...", "```", *after]
+    return mod.form_captions(lines, len(before) + 2, name, others, documented or {}, owner)
+
+
+A12, B9 = ("a.py", 12, 12), ("b.py", 9, 9)
+
+
+@pytest.mark.parametrize("line, read", [
+    ("`connect` [AST:a.py:L12]", {A12}),
+    ("### **`connect(url)`**: [AST:a.py:L12] opens `connect` [AST:b.py:L9] no more.", {A12}),
+    ("2. `close` [AST:b.py:L9] \u00b7 `def connect(url)` [AST:a.py:L12]", {A12}),
+    ("- `close`, `net::connect`  `[SRC:a.py:L12]`, [SRC:b.py:L9]", {A12, B9}),
+    ("`connect` [AST:a.py:L12], `connect` [AST:b.py:L9]", {A12, B9}),
+    ("`connect` [AST:a.py]", {("a.py", None, None)}),
+    ("`connect (url)` `[AST:a.py:L12]`", {A12}),
+], ids=["the-name-and-its-citation", "a-heading-with-its-call", "after-another-name", "two-citations-of-one-name",
+        "the-name-twice", "a-file-alone", "a-space-before-its-parameters"])
+def test_a_caption_opens_with_the_name_and_its_citation(line, read):
+    """cocoindex 1.4.0 cites 80 forms this way, on the line above their block, and none of them was read. Only the
+    citations right after the name count, and only names in code, citations, separators and marks may stand before it."""
+    assert _captions([line, ""]) == _captions(["Prose.", "", line]) == _captions(["## Net", line]) == read
+
+
+@pytest.mark.parametrize("line", [
+    "Unlike `connect` [AST:a.py:L12], this one opens a single socket.",
+    "`close` [AST:b.py:L9] closes what `connect` [AST:a.py:L12] opened.",
+    "`connect` here extends the base `connect` [SRC:a.py:L12] for local files.",
+    "`connect`, the pooled one [AST:a.py:L12]",
+    "[AST:a.py:L12]",
+    "Both open a socket [AST:connect.py:L12].",
+    "| `connect` | opens one [AST:a.py:L12] |",
+    "`open(via: connect)` [AST:a.py:L4]",
+    "`connect.retry` [AST:a.py:L90]",
+    "`reconnect` [AST:a.py:L90]",
+    "`connect` [EXT:docs.example.com]",
+    "`connect` [EXT:docs.example.com] [AST:a.py:L12]",
+    "connect [AST:a.py:L12]",
+], ids=["after-a-word", "after-another-sentence", "a-sentence-about-its-base", "words-before-the-citation", "no-name",
+        "the-name-in-a-cited-path", "a-table-row", "a-parameter", "a-member-of-it", "a-longer-name", "no-source-citation",
+        "another-citation-between", "not-in-code"])
+def test_a_line_that_only_mentions_the_name_is_no_caption(line):
+    assert _captions([line, ""]) == set()
 
 
 @pytest.mark.parametrize("before, others", [
-    (["[AST:a.py:L12]"], ()),
-    (["Both open a socket [AST:a.py:L12]."], ()),
-    (["Both open a socket [AST:connect.py:L12]."], ()),
-    (["| `connect` | opens one [AST:a.py:L12] |"], ()),
-    (["`connect(y, z)` [AST:a.py:L12]"], {1}),
-    (["```py", "connect(1)", "```", "`connect` [AST:a.py:L12]"], {2}),
-], ids=["no-name", "prose-about-something-else", "the-name-in-a-cited-path-alone", "a-table-row",
-        "another-place-of-the-name", "after-a-block-with-another-place"])
-def test_a_line_before_a_block_that_is_not_its_own_is_not_read(before, others):
-    """A bare citation or prose that does not write the name, a table row (its citations are its cells'), a line the
-    inventory gives the name as another place, and the line after another block of the name, whose citation it may be,
-    leave the form the citation after its own block alone."""
-    lines = [*before, "", "```py", "def connect(x): ...", "```", "[AST:b.py:L9]"]
-    assert mod.form_citations(lines, len(before) + 3, "connect", iter(others)) == {("b.py", 9, 9)}
+    (["```py", "close()", "```", "`connect` [AST:a.py:L12]", ""], ()),
+    (["This one replaces", "`connect` [AST:a.py:L12]", ""], ()),
+    (["`connect` [AST:a.py:L12]", "Prose.", ""], ()),
+    (["`connect(y, z)` [AST:a.py:L12]", ""], {1}),
+], ids=["under-the-block-above", "in-the-middle-of-a-paragraph", "prose-after-it", "another-place-of-the-name"])
+def test_a_caption_stands_at_its_block(before, others):
+    """A line right under a closing fence is that block's, one under other text goes on with it, and only the last
+    line before the block is its caption. One that the inventory gives as another place of the name has its own form."""
+    assert _captions(before, others=others) == set()
 
 
-def test_a_line_after_another_block_is_read_when_that_block_holds_no_place_of_the_name():
-    """Two blocks in a row, each introduced by the line before it: the second one's line follows the first block, which
-    documents another name, so it is read; an empty block before it holds no place either."""
-    for block in (["```py", "def other(): ...", "```"], ["```py", "```"]):
-        lines = [*block, "`connect` [AST:a.py:L12]", "```py", "def connect(x): ...", "```"]
-        assert mod.form_citations(lines, len(lines) - 1, "connect", {40}) == {("a.py", 12, 12)}
+def test_a_block_with_two_places_and_a_form_in_no_block_have_no_caption():
+    lines = ["`connect` [AST:a.py:L12]", "", "```py", "connect(1)", "connect(1, 2)", "```"]
+    assert mod.form_captions(lines, 4, "connect", {5}, {}) == set()
+    assert mod.form_captions(lines, 4, "connect", {4, 40}, {}) == {A12}
+    assert mod.form_captions(["`connect` [AST:a.py:L12]", "", "`connect(x)`"], 3, "connect", (), {}) == set()
+    assert mod.form_captions(lines, 99, "connect", (), {}) == set()
 
 
-def test_a_method_reads_its_class_s_citation_before_its_own_name_after_the_block():
-    """cocoindex 1.4.0's `FilePath.resolve`: `[AST:class] · `resolve` [SRC:line]` after the block gave no citation, as
-    the line writes the member. A method reads what stands before its name there; a function reads nothing of a line
-    that writes it, since the note may be about another declaration of the name."""
-    after = "[AST:file.py:L319] · `path` [SRC:file.py:L367] · `resolve` [SRC:other.py:L359] [SRC:other.py:L1]"
-    lines = ["```py", "class FilePath:", "    def resolve(self): ...", "```", after]
-    assert mod.form_citations(lines, 3, "resolve", owner="FilePath") == {("file.py", 319, 319), ("file.py", 367, 367)}
-    assert mod.form_citations(lines, 3, "resolve") == set()
-    # a name inside a citation's path is no writing of it: the part before the name runs past that citation
-    lines[-1] = "[AST:pkg/resolve.py:L4] · `resolve` [SRC:pkg/b.py:L9]"
-    assert mod.form_citations(lines, 3, "resolve", owner="FilePath") == {("pkg/resolve.py", 4, 4)}
+def test_a_method_s_caption_names_it_or_its_class():
+    for line in ("### `Client` [AST:a.py:L12]", "`Client.close` [AST:a.py:L12]", "`close` [AST:a.py:L12]"):
+        assert _captions([line, ""], name="close", owner="Client") == {A12}
+    assert _captions(["`Client` [AST:a.py:L12]", ""], name="close") == set(), "with no owner, the class is another name"
+    assert _captions(["`Client.read` [AST:a.py:L12]", ""], name="close", owner="Client") == set()
+
+
+@pytest.mark.parametrize("after, read", [
+    ("[AST:a.py:L12] \u00b7 `path` [SRC:a.py:L30] \u00b7 `close` [SRC:b.py:L9]", {A12}),
+    ("`[AST:a.py:L12]` \u00b7 `close` `[SRC:b.py:L9]`", {A12}),
+    ("`Client` [AST:a.py:L12] \u00b7 `close` [SRC:b.py:L9]", {A12}),
+    ("`Client` [AST:a.py:L12], whose `close` waits.", {A12}),
+    ("[AST:a.py:L12] is the base, whose `close` waits.", set()),
+    ("Overrides the base `Client` [AST:a.py:L12], whose `close` waits.", set()),
+    ("`close` [SRC:b.py:L9] \u00b7 `Client` [AST:a.py:L12]", set()),
+    ("`path`, [AST:a.py:L12] \u00b7 `close` [SRC:b.py:L9]", set()),
+    ("[AST:a.py:L12] \u00b7 `path` [SRC:a.py:L30]", set()),
+    ("`Client` [AST:a.py:L12] \u00b7 `path` [SRC:a.py:L30]", set()),
+], ids=["cited-with-no-name", "cited-in-code-with-no-name", "the-class-and-the-method", "the-class-then-words", "a-sentence-that-opens-with-one",
+        "a-sentence-about-the-base", "the-method-first", "cited-after-another-name",
+        "read-whole-by-form_citations", "the-class-read-whole-by-form_citations"])
+def test_a_method_reads_its_class_s_citation_before_its_own_name_after_the_block(after, read):
+    """cocoindex 1.4.0's `FilePath.resolve`: `[AST:class] \u00b7 `resolve` [SRC:line]` after the block gave no
+    citation, as the line writes the method. A function reads nothing of a line that writes it: the note may be about
+    another declaration of the name."""
+    assert _captions([], ["", after], name="close", owner="Client") == read
+    assert _captions([], ["", after], name="close") == set()
+    assert _captions([], ["", after], {5}, name="close", owner="Client") == set(), "another place of the method"
+
+
+def test_the_caption_of_the_next_block_is_no_line_of_the_one_before_it():
+    """Two classes in a row, each with its caption: the second caption was read as the line after the first block. It
+    is the next block's when a blank line is above it and the inventory documents a form of its name in that block;
+    a list of the first block's names above a usage example stays the first block's."""
+    block = ["```py", "class Client:", "    def close(self): ...", "```"]
+    lines = [*block, "", "`Client` [AST:b.py:L9]", "", *block]
+    documented = {3: {"close", "Client"}, 10: {"close", "Client"}}
+    assert mod.form_citations(lines, 3, "close", {10}, documented) == set()
+    assert mod.form_captions(lines, 10, "close", {3}, documented, "Client") == {B9}
+    for same in (documented | {10: {"Pool"}}, {3: {"Client"}}, {}):
+        assert mod.form_citations(lines, 3, "close", {10}, same) == {B9}
+    touching = [*block, "`Client` [AST:b.py:L9]", "", *block]
+    assert mod.form_citations(touching, 3, "close", {9}, {9: {"Client"}}) == {B9}
+    prose = [*lines[:5], "`Client` here [AST:b.py:L9]", "", *block]
+    assert mod.form_citations(prose, 3, "close", {10}, documented) == {B9}
+    apart = [*lines[:6], "", "Prose.", "", *block]
+    assert mod.form_citations(apart, 3, "close", {12}, {12: {"Client"}}) == {B9}
+
+
+def test_form_citations_reads_no_caption():
+    """gap-ledger.py and reconcile-coverage.py read it too, so what it gives them stays as it was."""
+    lines = ["`connect` [AST:a.py:L12]", "", "```py", "def connect(x): ...", "```", "", "`connect` [SRC:b.py:L9]", "",
+             "```py", "connect(1)", "```"]
+    assert mod.form_citations(lines, 4, "connect", {10}) == mod.form_citations(lines, 10, "connect", {4}) == set()
 
 
 def test_a_table_row_s_own_citations_are_in_its_cells():

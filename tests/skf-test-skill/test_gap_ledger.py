@@ -2062,6 +2062,18 @@ class TestCoverageAdapter:
             f"the source still declares; of the {among} files that declare it, the skill cites only the package "
             f"`{package}` and its same-named module `{module}`, so the gap is at the package")
 
+    @pytest.mark.parametrize("above", ["The kafka `Feed` [AST:kafka/_source.py:L444] has the same shape.",
+                                       "`Feed` [AST:kafka/_source.py:L444]"], ids=["a-sentence", "a-caption"])
+    def test_a_citation_above_a_form_s_block_does_not_settle_its_declaration(self, tmp_path: Path, above: str):
+        """The caption of a block binds a signature's form alone (#1315): the block's own citation still makes the name
+        a documented extra, not stale documentation."""
+        (tmp_path / "SKILL.md").write_text(
+            f"# X\n\n{above}\n\n```python\nclass Feed:\n    def watch(self) -> None\n```\n"
+            "[AST:iggy/_source.py:L473]\n", encoding="utf-8")
+        declared = {"declared_in": ["kafka/_source.py:444", "iggy/_source.py:473"]}
+        assert mod._documented_extra_at("Feed", declared, {}, str(tmp_path), [("SKILL.md", 6)]) == (
+            "iggy/_source.py:473", 2, [], ["SKILL.md:6"])
+
     def test_a_nested_references_file_counts(self, tmp_path: Path):
         (tmp_path / "skill" / "references" / "api").mkdir(parents=True)
         (tmp_path / "skill" / "references" / "api" / "tasks.md").write_bytes(

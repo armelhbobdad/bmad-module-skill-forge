@@ -75,12 +75,14 @@ documentation errors a Deep-tier judge returns.
          the comment lines just above it; and, when the block holds no other
          place the inventory gives the name, on the block's first non-blank
          line when it is a comment, on the first non-blank line after its
-         closing fence unless that line writes the name (a method's form
-         still reads what stands before the name there, where its class is
-         cited) and on the last non-blank line before its opening fence when
-         that line writes the name or the method's owner (form_citations
-         says when it does not count). A place where the
-         inventory gives the name two forms that differ (a table row that
+         closing fence unless that line writes the name or, for a block that
+         has one of its own, is the caption of the next block. A caption is a
+         line that opens with the name, or a method's class, and its citation
+         (form_captions, which also says how a line after the block cites the
+         class): the one before its opening fence binds a form that nothing
+         above binds, and takes a binding away only when both stand at one
+         place and name different declarations. A place where the inventory
+         gives the name two forms that differ (a table row that
          documents one declaration's form and quotes another's as a
          contrast) gives none of them a citation: each is bound only by its
          other places, and a form written only there is compared as one with
@@ -105,10 +107,7 @@ documentation errors a Deep-tier judge returns.
          compares it with that declaration alone, whatever the check's
          location and candidates; a form whose citations name none or two,
          and a form that writes only a `return_type` (it gives no `at`), is
-         compared as before (the plan's `unsettled` lists each place whose
-         own citations name two or more, such as a line before its block and
-         one after it that cite two classes of one name, with the
-         declarations cited, and score names it in `warnings`), except a form (of a name that is no method's
+         compared as before, except a form (of a name that is no method's
          `{owner}.{name}`) of a name with other than one surface record that
          names a file (none, or two or more, which the check's candidates
          leave to the judge; its `otherDeclarations` do not count) whose
@@ -476,7 +475,9 @@ Inputs, all files in the run folder:
                provenance-fold rerun rebuilds surface.json), which no judge
                compared, and keep each name it holds a check of that the
                rebuilt surface lost, which its judge did compare, graded at
-               the lines the plan gives, never the rebuilt surface's
+               the lines the plan gives, never the rebuilt surface's; each
+               place its `unsettled` lists with two or more declarations
+               gives one of the `warnings`
   --source-root  score only: the local source tree the judges read (a
                drifted workspace included), where an annotation-contradicted
                mismatch's `evidence_line` is checked in its file
@@ -517,6 +518,11 @@ score write their result to that file and print only its summary):
           [] with no files[]),
           "notCompared": [the names with a documented signature given no
           check, sorted],
+          "unsettled": [{"name", "form", "places": [{"at", "cited":
+          ["<file>:<line>" of each declaration cited there, "<file>" for
+          one with no line]}]}] (only when a form is bound to none because
+          its places, or the citations of one of them, name different
+          declarations of the name),
           "overSurface": true when --surface was given, so each name
           with a documented signature in its universe has a check or a
           `notCompared` entry (false for the fallback scan's maps),
@@ -974,14 +980,16 @@ def load_plan_not_compared(path: str) -> set[str]:
 
 
 def unsettled_warnings(path: str) -> list[str]:
-    """One warning for each place the plan's `unsettled` lists: its form was bound to none of the declarations its own
-    citations name."""
+    """One warning for each place the plan's `unsettled` lists that cites two or more declarations by itself: the
+    citations on both sides of a block, say, disagree. A form whose places each cite one is in the plan alone: two
+    classes of one name that share a form are no mistake of the skill."""
     data = _read_json(path, "--plan")
     items = data.get("unsettled") if isinstance(data, dict) else None
-    return [f"{item['at']}: the citations of the documented form of `{item['name']}` there (its line and, for a fenced "
-            f"block, the lines beside it) name more than one declaration, {', '.join(f'`{c}`' for c in item['cited'])}: "
-            "no one settles which it documents, so it was compared as a form that cites none"
-            for item in items or []]
+    return [f"{place['at']}: the citations of the documented form of `{item['name']}` there (its line and, for a "
+            f"fenced block, the lines beside it) name more than one declaration, "
+            f"{', '.join(f'`{c}`' for c in place['cited'])}: no one settles which it documents, so it was compared as "
+            "a form that cites none"
+            for item in items or [] for place in item["places"] if len(place["cited"]) > 1]
 
 
 def load_plan_doc_places(path: str) -> dict[str, set[tuple[str, int]]]:
@@ -1608,58 +1616,65 @@ def _typing_pairs(declarations: list[dict]) -> dict[tuple[str, object], list[dic
 def _bindings(name: str, records: list[dict], others: list[dict], places: list[list[tuple[str, int]]],
               every: set[tuple[str, int]], texts: dict[str, list[str]], shared: set[tuple[str, int]],
               located: list[dict], unrecorded: bool = False,
-              documented_at: dict[tuple[str, int], set[str]] | None = None,
+              documented: dict[str, dict[int, set[str]]] | None = None,
               owner: str | None = None) -> tuple[list[dict], list[dict]]:
-    """(The forms of `name` bound to a declaration, its unsettled places.) An
-    unsettled place is one whose own citations name two or more declarations,
-    so it settles none: {"form", "at", "cited": each one's file and line}. A
-    form written at several places that each cite one of them is bound to
-    nothing too, but no place of it is unsettled. `owner` is the class or
-    object of a method, whose declarations are its owner's. A bound form
-    (#918) is {"form": its index
-    (0 `documented`, n the nth alternative), "file", "line",
-    "signatureLine"} for each form whose own citations name exactly one of
-    the name's declarations, its surface `records` with a file (less a
-    line-less one of a file another of them gives a line, _lined_records)
-    and its `others` (the surface's `otherDeclarations`), each once per file
-    and line. A form's own citations are those of the places its entries write
-    it (`places`, from their `at`), in the skill's Markdown `texts` by path,
-    as validate-inventory.py's form_citations reads them, with the name's
-    other places in that file (of `every` place the inventory gives it,
+    """(The forms of `name` bound to a declaration, its unsettled forms.) A
+    bound form (#918) is {"form": its index (0 `documented`, n the nth
+    alternative), "file", "line", "signatureLine"} for each form whose own
+    citations name exactly one of the name's declarations, its surface
+    `records` with a file (less a line-less one of a file another of them
+    gives a line, _lined_records) and its `others` (the surface's
+    `otherDeclarations`), each once per file and line. A form's own
+    citations are those of the places its entries write it (`places`, from
+    their `at`), in the skill's Markdown `texts` by path, as
+    validate-inventory.py's form_citations reads them, with the name's other
+    places in that file (of `every` place the inventory gives it,
     _places_by_name) as those a fenced block's own citations must not be
-    shared with; a place in `shared` (_shared_places: one that writes two
-    forms of the name that differ) gives none when the name is declared more
-    than once (in two files, or at two lines of one), so a form written only
-    there is compared as one with no own citation. A name declared once
-    keeps them: they can bind a form to no other declaration, and give the
-    judge the line of the one there is. One names a declaration as
-    cites_declaration says: its file, with no line, or at a line or in a
-    range that holds a line of its span, from its line to the line before
-    the next declaration `located` records in that file (_span_end). A form
-    whose citations name none, or two, is bound to nothing, except that a
-    form whose citations name a JavaScript declaration, alone or with the
-    declaration file beside it that types it (_typing_pairs, #1354), is
-    bound to the JavaScript one with the pair as its `candidates`, so the
-    judge compares it with both, as a bound overload set is the whole set;
-    one whose citations name that declaration file alone is bound to it
-    alone, its types checked against the file it cites. Another
-    form whose citations name none is bound to nothing, except, with
-    `unrecorded` (a name that is no method's `{owner}.{name}`) for a name
-    with other than one surface record that names a file (none, or two or
-    more, so the form could mean none of them; its `others` are never a
-    check's location, and a candidate only as a declaration file that types
-    a JavaScript record, so they do not count), a form whose
-    citations name none and cite, inside the span of one declaration of a
-    name no entry documents at the form's own places (`documented_at`: the
-    names each place of the inventory documents), one file that holds none
-    of the name's declarations: a declaration the extraction does not
-    record, such as a function nested in another (the recipes record
-    top-level declarations alone). That form is bound to the declaration
-    whose span it cites as an unrecorded declaration (_unrecorded_place),
-    so it is never compared with a same-named declaration in a file it
-    does not cite while that body declares the name. A name with one such
-    record keeps it: a form that cites a call or a re-export of it in
-    another file means that declaration."""
+    shared with, and, for a block whose own caption names a declaration,
+    without the caption of the next block (`documented` tells one: the names
+    the inventory documents at each line of each file);
+    a place in `shared` (_shared_places: one that writes two forms of the
+    name that differ) gives none when the name is declared more than once
+    (in two files, or at two lines of one), so a form written only there is
+    compared as one with no own citation. A name declared once keeps them:
+    they can bind a form to no other declaration, and give the judge the
+    line of the one there is. One names a declaration as cites_declaration
+    says: its file, with no line, or at a line or in a range that holds a
+    line of its span, from its line to the line before the next declaration
+    `located` records in that file (_span_end). A form whose citations name
+    none, or two, is bound to nothing, except that a form whose citations
+    name a JavaScript declaration, alone or with the declaration file beside
+    it that types it (_typing_pairs, #1354), is bound to the JavaScript one
+    with the pair as its `candidates`, so the judge compares it with both,
+    as a bound overload set is the whole set; one whose citations name that
+    declaration file alone is bound to it alone, its types checked against
+    the file it cites. Another form whose citations name none is bound to
+    nothing, except, with `unrecorded` (a name that is no method's
+    `{owner}.{name}`) for a name with other than one surface record that
+    names a file (none, or two or more, so the form could mean none of them;
+    its `others` are never a check's location, and a candidate only as a
+    declaration file that types a JavaScript record, so they do not count),
+    a form whose citations name none and cite, inside the span of one
+    declaration of a name no entry documents at the form's own places, one
+    file that holds none of the name's declarations: a declaration the
+    extraction does not record, such as a function nested in another (the
+    recipes record top-level declarations alone). That form is bound to the
+    declaration whose span it cites as an unrecorded declaration
+    (_unrecorded_place), so it is never compared with a same-named
+    declaration in a file it does not cite while that body declares the
+    name. A name with one such record keeps it: a form that cites a call or
+    a re-export of it in another file means that declaration.
+
+    The captions of a form's blocks (form_captions, with `owner` a method's
+    class or object) come after all of these. They bind a form, as its own
+    citations would, only when those bind it to nothing and name none of its
+    declarations, so they never bind it to another one. They take a binding
+    away only when at each place that cites the declaration the caption
+    names another one: no guess settles which of the two the form documents.
+    An unsettled form is bound to nothing because its citations and captions
+    name two or more declarations, at one place or at several: {"form",
+    "places": [{"at", "cited": the file and line of each one named
+    there}]}."""
     inventory = _inventory()
     declarations, seen = [], set()
     for declaration in [r for r in _lined_records(records) if _record_file(r)] + others:
@@ -1668,7 +1683,7 @@ def _bindings(name: str, records: list[dict], others: list[dict], places: list[l
             seen.add(key)
             declarations.append(declaration)
     declared = {_path(_record_file(d)) for d in declarations}
-    documented_at = documented_at or {}
+    documented = documented or {}
     # The check's location and candidates come from the surface records alone: an other declaration never counts.
     recorded = {(_path(_record_file(r)), r.get("line")) for r in _lined_records(records) if _record_file(r)}
     ends = [_span_end(located, _record_file(d), d.get("line")) for d in declarations]
@@ -1691,31 +1706,52 @@ def _bindings(name: str, records: list[dict], others: list[dict], places: list[l
                  and all(any(d is m for m in pair) for d in named))
         return named, pair if typed else None
 
+    def apart(cited: set, caption: set) -> bool:
+        """Whether `caption` names another declaration than the one `cited` names."""
+        both, pair = names(cited | caption)
+        return len(both) > 1 and pair is None
+
     bound, unsettled = [], []
     for index, at in enumerate(places):
-        citations = set()
+        # each place with its own citations and its block's caption
+        read = []
         for path, line in at:
             if homonyms and (path, line) in shared:
                 continue
             others_there = {other for where, other in every if where == path and other != line}
-            own = inventory.form_citations(texts.get(path) or [], line, name, others_there, owner)
-            named, pair = names(own)
-            if len(named) > 1 and pair is None:
-                unsettled.append({"form": index, "at": f"{path}:{line}", "cited": [
-                    f"{_path(_record_file(d))}:{d['line']}" if _is_line(d.get("line")) else _path(_record_file(d))
-                    for d in named]})
-            citations |= own
-        named, pair = names(citations)
-        if len(named) == 1 or pair is not None:
-            item = {"form": index, **_candidate(pair[0] if pair is not None else named[0])}
+            documented_there = documented.get(path, {})
+            text = texts.get(path) or []
+            caption = inventory.form_captions(text, line, name, others_there, documented_there, owner)
+            # A block with a caption of its own does not read the next block's caption as the line after it.
+            own = inventory.form_citations(text, line, name, others_there,
+                                           documented_there if names(caption)[0] else None)
+            read.append((f"{path}:{line}", own, caption))
+        here = set().union(*(documented.get(path, {}).get(line, set()) for path, line in at))
+
+        def settle(cited: set) -> tuple[dict | None, list[dict]]:
+            """(What `cited` binds the form to, None for nothing; the declarations it names.)"""
+            named, pair = names(cited)
             if pair is not None:
-                item["candidates"] = [_candidate(m) for m in pair]
-            bound.append(item)
-        elif unrecorded and not named and len(recorded) != 1:
-            here = set().union(*(documented_at.get(place, set()) for place in at))
-            place = _unrecorded_place(citations, declared, located, here)
-            if place is not None:
-                bound.append({"form": index, **place})
+                return {**_candidate(pair[0]), "candidates": [_candidate(m) for m in pair]}, named
+            if not named and unrecorded and len(recorded) != 1:
+                return _unrecorded_place(cited, declared, located, here), named
+            return (_candidate(named[0]) if len(named) == 1 else None), named
+
+        citations = set().union(*(own for _, own, _ in read))
+        captions = set().union(*(caption for _, _, caption in read))
+        item, named = settle(citations)
+        if item is None and not named:
+            item, _ = settle(captions)
+        elif named and not any(names(own)[0] and not apart(own, caption) for _, own, caption in read):
+            item = None  # each place that cites the declaration has a caption that names another one
+        if item is not None:
+            bound.append({"form": index, **item})
+            continue
+        if len(names(citations | captions)[0]) > 1:
+            cited = [(where, names(own | caption)[0]) for where, own, caption in read]
+            unsettled.append({"form": index, "places": [{"at": where, "cited": [
+                f"{_path(_record_file(d))}:{d['line']}" if _is_line(d.get("line")) else _path(_record_file(d))
+                for d in there]} for where, there in cited if there]})
     return bound, unsettled
 
 
@@ -1824,8 +1860,8 @@ def plan(inventory: list[dict], names: list[str] | None, exports: list[dict], sk
     is blank, or no record at all), a method's when none of its owner's
     does, and none of whose forms is bound gets no check, since no judge has
     a file to read: `notCompared` lists it, sorted (#1061). `unsettled`,
-    there when it holds one, lists each place of a form whose own citations
-    name two or more declarations (_bindings). With
+    there when it holds one, lists each form bound to nothing because what
+    it cites names two or more declarations (_bindings). With
     `doc_errors` (a Deep-tier plan, #1084) each check also carries the
     skill's import lines of its name and its entries' documented members,
     and a documented name with no compared form but with either gets a
@@ -1840,11 +1876,11 @@ def plan(inventory: list[dict], names: list[str] | None, exports: list[dict], sk
     methods = method_keys(inventory)
     # The names each place documents, a method's bare name and owner too: a form's citation in the body of one of
     # its own places' names is that name's (_unrecorded_place).
-    documented_at: dict[tuple[str, int], set[str]] = {}
+    documented: dict[str, dict[int, set[str]]] = {}
     for entry in inventory:
         place = _inventory().parse_at(entry.get("at"))
         if place is not None:
-            documented_at.setdefault(place, set()).update(
+            documented.setdefault(place[0], {}).setdefault(place[1], set()).update(
                 n for n in (entry.get("name"), _entry_key(entry), entry.get("owner")) if isinstance(n, str) and n)
     files: dict[str, list[dict]] = {}
     not_compared: list[str] = []
@@ -1879,7 +1915,7 @@ def plan(inventory: list[dict], names: list[str] | None, exports: list[dict], sk
             bound, open_forms = (_bindings(member, by_name.get(owner) or [], others_by_name.get(owner) or [],
                                            [at for _, at in forms[name]], spots.get(name, set()), texts,
                                            shared.get(name, set()), exports + (others or []) + (internal or []),
-                                           unrecorded=name not in methods, documented_at=documented_at,
+                                           unrecorded=name not in methods, documented=documented,
                                            owner=owner if name in methods else None)
                                  if texts is not None else ([], []))
             unsettled += [{"name": name, **form} for form in open_forms]
@@ -1908,7 +1944,7 @@ def plan(inventory: list[dict], names: list[str] | None, exports: list[dict], sk
         "files": groups,
         "batches": batches(groups),
         "notCompared": not_compared,
-        # The places whose own citations name two or more declarations: they bind their form to none, never by a guess.
+        # The forms whose citations name two or more declarations: bound to none, never by a guess.
         **({"unsettled": unsettled} if unsettled else {}),
         # Built over a surface: each name it could compare has a check or a `notCompared` entry (score's unplanned).
         "overSurface": names is not None,
@@ -3490,8 +3526,9 @@ def _build_parser() -> argparse.ArgumentParser:
     p.add_argument("--surface-set", default="all",
                    help="the surface name set Type Coverage counts (default: all)")
     p.add_argument("--plan", help="the plan's output: the files each check offered a mismatch at, the "
-                                  "declaration each bound form's mismatch is taken at, and the names it gave no "
-                                  "check, which Signature Accuracy leaves out")
+                                  "declaration each bound form's mismatch is taken at, the names it gave no "
+                                  "check, which Signature Accuracy leaves out, and the `unsettled` places the "
+                                  "warnings name")
     p.add_argument("--source-root", help="the local source tree the judges read: an annotation-contradicted "
                                          "mismatch's evidence_line must start with `return` there, or be the "
                                          "declaration line with its expression body")

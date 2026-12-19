@@ -246,13 +246,9 @@ block, whose own citations are in its cells (the next row documents
 another export); for a line
 inside a fenced block, on the comment lines just above it in the block;
 and, when the block holds no other place the inventory gives the name, on
-the block's first non-blank line when it is a comment, on the first
-non-blank line after its closing fence unless that line writes the name
-(for a method, the part of that line before the name is read, where its
-class is cited), and on the last non-blank line before its opening fence
-when that line writes the name or the method's owner, unless it is a table
-row, another place of the name or the line after another block that holds
-one. Each comes with the lines it covers (a citation with no `:L<n>` covers its
+the block's first non-blank line when it is a comment and on the first
+non-blank line after its closing fence unless that line writes the name.
+Each comes with the lines it covers (a citation with no `:L<n>` covers its
 whole file), and `cites_declaration` says whether they name a declaration:
 its file, at a line or in a range that holds a line of its span, from its
 line to its last one (a citation of a function's body names it as one of
@@ -265,7 +261,12 @@ inventory gives the name two forms that differ (a row that quotes another
 declaration's form as a contrast): there each form is bound only by its
 other places, if any. gap-ledger.py reads them, with the same other
 places, to pick a stale homonym's declaring file from every form of the
-name before the lines that name it (#1077).
+name before the lines that name it (#1077). `form_captions` gives what
+score-signatures.py plan alone reads after them (#1315): the citation of a
+fenced block's caption, the line before it that opens with the name, or a
+method's class, in code and right after it its citation, and the class's
+citation before the method's name on the line after the block. There a block
+with a caption does not read the next block's as the line after it.
 
 CLI usage (mirrors reconcile-coverage.py):
   uv run validate-inventory.py --input <response file> [--output <inventory file>]
@@ -723,6 +724,16 @@ _FORM_CITATION_RE = re.compile(r"\[(AST|SRC):([^\[\]\n]+?)(?::L(\d+)(?:-(L?)(\d+
 # A comment's opening marker: `//`, `#`, `/*`, `--`, `<!--` or `;`. Keep identical to COMMENT_MARKER_RE in
 # load-coverage-inputs.py, which reads a fenced block the same way (the floor's `declaration` form).
 _COMMENT_MARKER_RE = re.compile(r"[ \t]*(?://+|#+|/\*+|--|<!--|;+)")
+# A caption (#1315) opens with names in code, each with its own citations right after it: the heading or list mark a
+# line may start with, then one such part after another, with only separators and bold marks between them. Groups of
+# a part: the code, the citations after it, or the citations that stand there with no name.
+_LINE_MARK_RE = re.compile(r"\s*(?:#{1,6}\s+|[-*+]\s+|\d+[.)]\s+)?")
+_CITE = r"`?\[(?:AST|SRC):[^\[\]\n]+\]`?"
+_CAPTION_PART_RE = re.compile(
+    rf"[\s*_:;,·/\u2013\u2014-]*(?:`(?!\[[A-Z]+:)([^`]+)`(?:[\s*_:·\u2013\u2014-]*({_CITE}(?:[\s,]*{_CITE})*))?|({_CITE}(?:[\s,]*{_CITE})*))")
+# What the code of a caption names ends here: before its parameters, type arguments or value.
+_CODE_HEAD_RE = re.compile(r"(?:[\w$@#.\s]|::)*")
+_HEADING_RE = re.compile(r"\s*#{1,6}\s")
 
 _SEGMENTS_MODULE = None
 
@@ -806,30 +817,108 @@ def _first_filled(lines: list[str], start: int) -> str:
     return next((ln for ln in lines[start:] if ln.strip()), "")
 
 
-def _last_filled(lines: list[str], end: int) -> int | None:
-    """The index of the last non-blank line before line `end` (from 0), None when there is none."""
-    return next((i for i in range(end - 1, -1, -1) if lines[i].strip()), None)
-
-
 def _writes(pattern, line):
     """Whether `line` writes the name `pattern` matches outside its citations (the documented-name match)."""
     return bool(pattern.search(_ANY_CITATION_RE.sub(" ", line)))
 
 
-def _before_name(pattern, line):
-    """The part of `line` before it first writes the name `pattern` matches outside its citations, all of it when it
-    does not."""
-    m = pattern.search(_ANY_CITATION_RE.sub(lambda c: " " * len(c.group()), line))
-    return line[:m.start()] if m else line
+def _filled_index(lines: list[str], order: Iterable[int]) -> int | None:
+    """The first index of `order` whose line is not blank, None when there is none."""
+    return next((i for i in order if lines[i].strip()), None)
+
+
+def _cites(text: str) -> set[tuple[str, int | None, int | None]]:
+    """The citations of `text`, each as form_citations gives it."""
+    cited: set[tuple[str, int | None, int | None]] = set()
+    for m in _FORM_CITATION_RE.finditer(text):
+        if m.group(3) is None:
+            cited.add((_cited_path(m.group(2)), None, None))
+        else:
+            first, last = int(m.group(3)), int(m.group(5) or m.group(3))
+            cited.add((_cited_path(m.group(2)), min(first, last), max(first, last)))
+    return cited
+
+
+def _caption_parts(line: str) -> list[tuple[str, str]]:
+    """(The name in code, the citations right after it) of each part `line` opens with, up to its first other text:
+    `` `read` [AST:a.py:L4] · `close` `` gives two, the second with no citation, and a citation that stands there
+    with no name comes with "" for its name. The name is what the code declares or calls, its path included: `def
+    connect` for `def connect(url)`."""
+    parts, at = [], _LINE_MARK_RE.match(line).end()
+    while m := _CAPTION_PART_RE.match(line, at):
+        parts.append((_CODE_HEAD_RE.match(m.group(1)).group().rstrip() if m.group(1) else "",
+                      m.group(2) or m.group(3) or ""))
+        at = m.end()
+    return parts
+
+
+def _is_named(code: str, names: Iterable[str]) -> bool:
+    """Whether `code`, a name _caption_parts gives, ends in one of `names`, so `FilePath.read` names `read`."""
+    return any(m.end() == len(code) for n in names for m in name_pattern(n).finditer(code))
+
+
+def _captions_next(lines: list[str], closing: int, index: int, documented: dict[int, set[str]]) -> bool:
+    """Whether line `index`, the first non-blank one after the fence at `closing`, is the caption of the next block,
+    not a line of the one before it: a blank line is above it, the next block comes after it, and it opens with the
+    name of a form that block writes, and its citation. `documented` gives the names the inventory documents at a
+    line of the file (from 1), a method's owner included."""
+    opening = _filled_index(lines, range(index + 1, len(lines))) if index > closing + 1 else None
+    fence = _fence_holding(lines, opening + 1) if opening is not None else None
+    if fence is None:
+        return False
+    there = {n for line, names in documented.items() if opening < line - 1 < fence[1] for n in names}
+    return any(cited and _is_named(code, there) for code, cited in _caption_parts(lines[index]))
+
+
+def form_captions(lines: list[str], line: int, name: str, others: Iterable[int], documented: dict[int, set[str]],
+                  owner: str | None = None) -> set[tuple[str, int | None, int | None]]:
+    """The citations of the caption of the fenced block that writes the form
+    of `name` at `line`, each as form_citations gives it, which reads none of
+    them; `lines` and `others` as it takes them, and `owner` a method's class
+    or object. score-signatures.py alone reads them. A caption opens with the
+    name in code and its citation, as `` `connect` [AST:a.py:L12] `` does: only
+    other names in code, citations, separators and heading, list or bold
+    marks may stand before the name, and only the citations right after it
+    count. A sentence that writes the name further on is no caption. It is
+
+    - the last non-blank line before the block's opening fence, when it
+      starts its paragraph (a line right under the closing fence of the block
+      above is that block's, one under other text goes on with it), for
+      `name` or `owner`;
+    - for a method, the first non-blank line after its closing fence when it
+      writes `name`, up to that name: the citation of `owner`, or one with no
+      name that opens the line (`[AST:a.py:L12] · `resolve` [SRC:a.py:L55]`
+      cites the class, then the method), unless the line is the caption of
+      the next block (_captions_next).
+
+    A line of `others` is another place of the name, and a block that holds
+    one has no caption of its own."""
+    fence = _fence_holding(lines, line - 1)
+    others = {other - 1 for other in others if other != line}
+    if fence is None or any(fence[0] < other < fence[1] for other in others):
+        return set()
+    opening, closing = fence
+    cited = []
+    above = _filled_index(lines, range(opening - 1, -1, -1))
+    if above is not None and above not in others and (
+            above == 0 or not lines[above - 1].strip() or _HEADING_RE.match(lines[above - 1])):
+        cited += [c for code, c in _caption_parts(lines[above]) if _is_named(code, [name, owner] if owner else [name])]
+    after = _filled_index(lines, range(closing + 1, len(lines))) if owner else None
+    if after is not None and after not in others and not _captions_next(lines, closing, after, documented):
+        parts = _caption_parts(lines[after])
+        end = next((i for i, (code, _) in enumerate(parts) if _is_named(code, [name])), None)
+        if _writes(name_pattern(name), lines[after]):
+            cited += [c for i, (code, c) in enumerate(parts[:end]) if _is_named(code, [owner])
+                      or (end is not None and i == 0 and not code)]
+    return _cites(" ".join(cited))
 
 
 def form_citations(lines: list[str], line: int, name: str, others: Iterable[int] = (),
-                   owner: str | None = None) -> set[tuple[str, int | None, int | None]]:
+                   documented: dict[int, set[str]] | None = None) -> set[tuple[str, int | None, int | None]]:
     """The own citations of the form of `name` a skill file writes at `line`
     (from 1, its `at`), from that file's `lines`; `others` are the lines of
-    the other places the inventory gives `name` in that file, and `owner` a
-    method's class or object, whose declarations its citations name. They
-    are the `[AST:]` and `[SRC:]` citations:
+    the other places the inventory gives `name` in that file. They are the
+    `[AST:]` and `[SRC:]` citations:
 
     - on that line;
     - on the next non-blank line, unless that line writes `name` outside
@@ -843,15 +932,11 @@ def form_citations(lines: list[str], line: int, name: str, others: Iterable[int]
       lines just above it in the block, its own heading;
     - and, when no line of `others` is in that block's body (a block that
       holds two places of the name gives neither its block-wide
-      citations), on the block's first non-blank line when it is a comment;
-      on the first non-blank line after its closing fence unless that line
-      writes `name`, where an `owner`'s method still reads what stands
-      before its name (`[AST:a.py:L12] · `resolve` [SRC:a.py:L55]` cites the
-      class, then the method); and on the last non-blank line before its
-      opening fence when that line writes `name` or `owner` (it introduces
-      the block), unless it is a table row, whose citations are its cells',
-      a line of `others`, or the line after another block that holds one,
-      whose citation it may be.
+      citations), on the block's first non-blank line when it is a comment,
+      and on the first non-blank line after its closing fence unless that
+      line writes `name` or, with `documented` (score-signatures.py, for a
+      block whose caption form_captions gives), is the caption of the next
+      block (_captions_next).
 
     Each is (its file, _cited_path; the first line it covers; the last):
     `:L12` covers line 12, `:L12-34` and `:L12-L34` lines 12 to 34, and a
@@ -860,7 +945,6 @@ def form_citations(lines: list[str], line: int, name: str, others: Iterable[int]
     index = line - 1
     if not 0 <= index < len(lines):
         return set()
-    others = set(others)
     pattern = name_pattern(name)
     fence = _fence_holding(lines, index)
     places = [lines[index]]
@@ -878,34 +962,11 @@ def form_citations(lines: list[str], line: int, name: str, others: Iterable[int]
             heading = _first_filled(lines[opening + 1:closing], 0)
             if _COMMENT_MARKER_RE.match(heading):
                 places.append(heading)
-            after = _first_filled(lines, closing + 1)
-            if owner or not _writes(pattern, after):
-                places.append(_before_name(pattern, after))
-            before = _last_filled(lines, opening)
-            names = [pattern, name_pattern(owner)] if owner else [pattern]
-            if before is not None and _introduces(lines, before, names, others):
-                places.append(lines[before])
-    cited: set[tuple[str, int | None, int | None]] = set()
-    for text in places:
-        for m in _FORM_CITATION_RE.finditer(text):
-            if m.group(3) is None:
-                cited.add((_cited_path(m.group(2)), None, None))
-            else:
-                first, last = int(m.group(3)), int(m.group(5) or m.group(3))
-                cited.add((_cited_path(m.group(2)), min(first, last), max(first, last)))
-    return cited
-
-
-def _introduces(lines: list[str], index: int, patterns: list, others: Iterable[int]) -> bool:
-    """Whether line `index` (from 0), the last one before a fenced block, introduces it: it writes a name of
-    `patterns` outside its citations, and is no table row, no line of `others` (from 1) and not the line after another
-    block that holds one of them."""
-    if _segments().TABLE_ROW_RE.match(lines[index]) or index + 1 in others or not any(
-            _writes(p, lines[index]) for p in patterns):
-        return False
-    closing = _last_filled(lines, index)
-    above = _fence_holding(lines, closing - 1) if closing else None
-    return above is None or not any(above[0] < other - 1 < closing for other in others)
+            after = _filled_index(lines, range(closing + 1, len(lines)))
+            if after is not None and not _writes(pattern, lines[after]) and not (
+                    documented and _captions_next(lines, closing, after, documented)):
+                places.append(lines[after])
+    return set().union(*map(_cites, places))
 
 
 def cites_declaration(citations: set[tuple[str, int | None, int | None]], file: str, line: object,
