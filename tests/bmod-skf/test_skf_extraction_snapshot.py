@@ -947,7 +947,7 @@ def test_a_verifier_that_cannot_load_is_a_build_error(tmp_path, verifier):
     no baseline gap."""
     alone = tmp_path / "scripts"
     alone.mkdir()
-    for name in ("skf-extraction-snapshot.py", "skf-load-provenance.py"):
+    for name in ("skf-extraction-snapshot.py", "skf-load-provenance.py", "skf-source-root.py"):
         shutil.copy2(SCRIPTS / name, alone / name)
     if verifier is not None:
         _write(alone / "skf-verify-provenance-completeness.py", verifier)
@@ -1134,7 +1134,8 @@ def test_only_public_api_loads_the_inventory_helper(tmp_path):
     before; a public-api build cannot mark without the rule, so it stops with exit 2 and the error JSON."""
     alone = tmp_path / "scripts"
     alone.mkdir()
-    for name in ("skf-extraction-snapshot.py", "skf-load-provenance.py", "skf-verify-provenance-completeness.py"):
+    for name in ("skf-extraction-snapshot.py", "skf-load-provenance.py", "skf-source-root.py",
+                 "skf-verify-provenance-completeness.py"):
         shutil.copy2(SCRIPTS / name, alone / name)
     root = _tree(tmp_path / "src", SURFACE_TREE)
     provenance = _write(tmp_path / "provenance-map.json", SURFACE_MAP)

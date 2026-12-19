@@ -65,6 +65,7 @@ Subcommands:
   metadata --metadata <metadata.json> --lists <file> --stats <file>
            --skill-md <SKILL.md> --version <version> --generation-date <iso>
            [--source-commit <sha>] [--source-ref <ref>] [--source-root <path>]
+           [--project-root <dir>]
            [--skf-root <dir>] [--extraction <file>] [--qmd-version <version>]
       The skill's metadata.json an update leaves (see "Metadata" below),
       written over --metadata through a temporary file and a rename.
@@ -487,7 +488,9 @@ Apply (update-skill write.md §3):
   (docs/authoritative/<path>, promoted-authoritative). A row whose
   source_file the map already holds is never added twice.
 
-  Last it sets the top-level source_commit and source_ref (when given)
+  Last it sets the top-level source_commit and source_ref (when given),
+  puts the source_repo, and the source_root of an older map, in the form
+  skf-source-root.py gives a recorded one (see "Metadata")
   and the update block, replacing an earlier update's values in place:
   last_update (--generation-date), update_type, test_report_run_id,
   files_changed (the manifest's files, in gap-driven mode the files of the
@@ -534,7 +537,12 @@ Metadata (update-skill write.md §3b):
   source_commit, source_ref and source_root when --source-commit,
   --source-ref or --source-root is given (an empty one sets null), else as
   they stand (--source-root: the local folder a run's --source-root
-  override read, load-baseline.md §6); exports, scripts and
+  override read, load-baseline.md §6), source_root, a local
+  source_repo and the `file://` README of a local source (doc_sources)
+  always in the form skf-source-root.py gives a recorded one (relative
+  to --project-root inside it, else `~/...` under the home folder), so
+  the version an update writes drops the absolute paths an older one
+  recorded; exports, scripts and
   assets from --lists (apply's --lists-out), scripts or assets left out
   when its list is empty; confidence_distribution from --stats (the JSON
   skf-render-metadata-stats.py writes with -o), and stats: the stats
@@ -576,8 +584,8 @@ Metadata (update-skill write.md §3b):
   --lists' scripts or assets, a --generation-date of another form, an
   --extraction that is not a JSON object, a file it cannot read, a
   --skill-md with no frontmatter description or a blank one, and a
-  skf-render-quick-metadata.py or skf-description-guard.py beside it that
-  cannot be loaded.
+  skf-render-quick-metadata.py, skf-description-guard.py or
+  skf-source-root.py beside it that cannot be loaded.
 
   Summary on stdout: {"status": "written", "map": <-o>, "entries":
   {"added", "updated", "removed"}, "not_public": [{name, file}],
@@ -2664,7 +2672,7 @@ def apply_update(*, update_type: str, provenance: dict | None, skill_name: str, 
                  generation_date: str, test_report_run_id: str | None, confidence_tier: str,
                  manual_sections_preserved: int, source_commit: str | None = None,
                  source_ref: str | None = None, drift: tuple | None = None,
-                 metadata: dict | None = None) -> tuple[dict, dict]:
+                 metadata: dict | None = None, project_root: str | Path | None = None) -> tuple[dict, dict]:
     """(new map, summary) of one update (see "Apply" in the module docstring). With `metadata` (the skill's
     metadata.json), the summary's `lists` holds the exports[], scripts[] and assets[] it takes after the update.
 
@@ -2729,6 +2737,7 @@ def apply_update(*, update_type: str, provenance: dict | None, skill_name: str, 
     for key, value in (("source_commit", source_commit), ("source_ref", source_ref)):
         if value is not None:
             doc[key] = value or None
+    _record_source_paths(doc, project_root)
     block = {
         "last_update": generation_date,
         "update_type": update_type,
@@ -2851,7 +2860,7 @@ def update_metadata(metadata: object, lists: object, stats: object, *, version: 
                     source_root: str | None = None,
                     skf_version: str | None = None, skf_root: str | Path | None = None,
                     ast_grep_version: str | None = None, qmd_version: str | None = None,
-                    description: str | None = None) -> tuple[dict, dict]:
+                    description: str | None = None, project_root: str | Path | None = None) -> tuple[dict, dict]:
     """(the metadata.json an update leaves, {"dropped_stats": [...], "warnings": [...]}) (see "Metadata" in the
     module docstring). `description` is the merged SKILL.md's, as _skill_description reads it; None keeps the one
     metadata.json holds. Raises ValueError."""
@@ -2882,6 +2891,16 @@ def update_metadata(metadata: object, lists: object, stats: object, *, version: 
     for key, value in (("source_commit", source_commit), ("source_ref", source_ref), ("source_root", source_root)):
         if value is not None:
             out[key] = value or None
+    _record_source_paths(out, project_root)
+    if isinstance(out.get("upstream_files"), dict):  # the license step, which writes it, does not run under an override
+        out["upstream_files"] = dict(out["upstream_files"])
+        _record_source_paths(out["upstream_files"], project_root)
+    if isinstance(out.get("doc_sources"), list):
+        # a document of the brief (`brief_doc_urls`) keeps the URL the skill cites and the next comparison reads
+        out["doc_sources"] = [
+            {**entry, "url": _source_root().record_file_url(entry.get("url"), project_root)}
+            if isinstance(entry, dict) and entry.get("detected_via") == "readme_always" else entry
+            for entry in out["doc_sources"]]
     out["exports"] = lists["exports"]
     for kind in ("scripts", "assets"):
         if lists[kind]:
@@ -3981,60 +4000,55 @@ def _metadata_in(path: str | None) -> dict | None:
     return metadata
 
 
-_QUICK_METADATA = None
+_BESIDE: dict = {}
+
+
+def _beside(filename: str, need: str):
+    """A helper of this folder, loaded once as skf-extraction-inventory.py loads it, so create-skill and update-skill
+    write a field one way. Raises ValueError, one line, when it cannot be loaded or has no `need`."""
+    if filename not in _BESIDE:
+        path = Path(__file__).resolve().parent / filename
+        cannot = f"cannot load {path.name} beside {Path(__file__).name}"
+        if not path.is_file():
+            raise ValueError(f"{cannot}: it is missing; {SETUP_REMEDY}")
+        spec = importlib.util.spec_from_file_location(path.stem.replace("-", "_"), path)
+        if spec is None or spec.loader is None:
+            raise ValueError(f"{cannot}: {SETUP_REMEDY}")
+        module = importlib.util.module_from_spec(spec)
+        try:
+            spec.loader.exec_module(module)
+        except (ImportError, SyntaxError, OSError) as exc:
+            raise ValueError(f"{cannot} ({type(exc).__name__}: {' '.join(str(exc).split())}): "
+                             f"{SETUP_REMEDY}") from exc
+        if not callable(getattr(module, need, None)):
+            raise ValueError(f"{cannot}: it has no {need}; {SETUP_REMEDY}")
+        _BESIDE[filename] = module
+    return _BESIDE[filename]
 
 
 def _quick_metadata():
-    """skf-render-quick-metadata.py, loaded once from this folder as skf-extraction-inventory.py loads it: its
-    probe_skf_version reads the installed SKF's version, so create-skill and update-skill read it one way. Raises
-    ValueError, one line, when it cannot be loaded."""
-    global _QUICK_METADATA
-    if _QUICK_METADATA is None:
-        path = Path(__file__).resolve().parent / "skf-render-quick-metadata.py"
-        cannot = f"cannot load {path.name} beside {Path(__file__).name}"
-        if not path.is_file():
-            raise ValueError(f"{cannot}: it is missing; {SETUP_REMEDY}")
-        spec = importlib.util.spec_from_file_location("skf_render_quick_metadata", path)
-        if spec is None or spec.loader is None:
-            raise ValueError(f"{cannot}: {SETUP_REMEDY}")
-        module = importlib.util.module_from_spec(spec)
-        try:
-            spec.loader.exec_module(module)
-        except (ImportError, SyntaxError, OSError) as exc:
-            raise ValueError(f"{cannot} ({type(exc).__name__}: {' '.join(str(exc).split())}): "
-                             f"{SETUP_REMEDY}") from exc
-        if not callable(getattr(module, "probe_skf_version", None)):
-            raise ValueError(f"{cannot}: it has no probe_skf_version; {SETUP_REMEDY}")
-        _QUICK_METADATA = module
-    return _QUICK_METADATA
-
-
-_DESCRIPTION_GUARD = None
+    """skf-render-quick-metadata.py: its probe_skf_version reads the installed SKF's version."""
+    return _beside("skf-render-quick-metadata.py", "probe_skf_version")
 
 
 def _description_guard():
-    """skf-description-guard.py, loaded once from this folder as skf-extraction-inventory.py loads it: its
-    read_description reads a SKILL.md's frontmatter description, so create-skill and update-skill read it one way.
-    Raises ValueError, one line, when it cannot be loaded."""
-    global _DESCRIPTION_GUARD
-    if _DESCRIPTION_GUARD is None:
-        path = Path(__file__).resolve().parent / "skf-description-guard.py"
-        cannot = f"cannot load {path.name} beside {Path(__file__).name}"
-        if not path.is_file():
-            raise ValueError(f"{cannot}: it is missing; {SETUP_REMEDY}")
-        spec = importlib.util.spec_from_file_location("skf_description_guard", path)
-        if spec is None or spec.loader is None:
-            raise ValueError(f"{cannot}: {SETUP_REMEDY}")
-        module = importlib.util.module_from_spec(spec)
-        try:
-            spec.loader.exec_module(module)
-        except (ImportError, SyntaxError, OSError) as exc:
-            raise ValueError(f"{cannot} ({type(exc).__name__}: {' '.join(str(exc).split())}): "
-                             f"{SETUP_REMEDY}") from exc
-        if not callable(getattr(module, "read_description", None)):
-            raise ValueError(f"{cannot}: it has no read_description; {SETUP_REMEDY}")
-        _DESCRIPTION_GUARD = module
-    return _DESCRIPTION_GUARD
+    """skf-description-guard.py: its read_description reads a SKILL.md's frontmatter description."""
+    return _beside("skf-description-guard.py", "read_description")
+
+
+def _source_root():
+    """skf-source-root.py: its record* functions write the form of a recorded source path."""
+    return _beside("skf-source-root.py", "record_repo")
+
+
+def _record_source_paths(doc: dict, project_root: str | Path | None) -> None:
+    """Put the source_root and source_repo `doc` holds (metadata.json or the provenance map) in the recorded form."""
+    try:
+        for key, write in (("source_root", _source_root().record), ("source_repo", _source_root().record_repo)):
+            if key in doc:
+                doc[key] = write(doc[key], project_root)
+    except ImportError as exc:
+        raise ValueError(f"{exc}; {SETUP_REMEDY}") from exc
 
 
 def _skill_description(path: str) -> str:
@@ -4082,7 +4096,7 @@ def _cmd_metadata(args: argparse.Namespace) -> int:
             generation_date=args.generation_date, source_commit=args.source_commit, source_ref=args.source_ref,
             source_root=args.source_root, skf_version=skf_version, skf_root=args.skf_root,
             ast_grep_version=_runner_ast_grep(args.extraction), qmd_version=args.qmd_version,
-            description=_skill_description(args.skill_md))
+            description=_skill_description(args.skill_md), project_root=args.project_root)
         _write_json_atomic(target, metadata)
     except ValueError as exc:
         print(f"error: {exc}", file=sys.stderr)
@@ -4130,6 +4144,7 @@ def _cmd_apply(args: argparse.Namespace) -> int:
             source_ref=args.source_ref,
             drift=(args.drift_head, args.drift_pinned) if args.drift_head else None,
             metadata=_metadata_in(args.metadata_in),
+            project_root=args.project_root,
         )
     except ValueError as exc:
         print(f"error: {exc}", file=sys.stderr)
@@ -4405,6 +4420,10 @@ def _build_parser() -> argparse.ArgumentParser:
     p_meta.add_argument("--source-root", default=None,
                         help="the local source folder a --source-root override named, which later runs read (an "
                              "empty one: null)")
+    for writer in (p_apply, p_meta):
+        writer.add_argument("--project-root", metavar="DIR", default=".",
+                            help="the project root: a source path inside it is recorded relative to it "
+                                 "(default: the current folder)")
     p_meta.add_argument("--skf-root", metavar="DIR",
                         help="the installed SKF ({project-root}/_bmad/skf): tool_versions.skf, from its package.json "
                              "or VERSION file")

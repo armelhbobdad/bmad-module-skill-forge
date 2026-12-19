@@ -113,6 +113,7 @@ uv run {buildChangeManifestHelper} apply \
     [--new-files "{run_dir}/new-files.json"] \
     [--promoted-docs "{run_dir}/promoted-docs.json"] \
     [--source-root "{source_root}"] \
+    --project-root "{project-root}" \
     --skill-name "{skill_name}" \
     --generation-date "{generation_date}" \
     [--test-report-run-id "{test_report_run_id}"] \

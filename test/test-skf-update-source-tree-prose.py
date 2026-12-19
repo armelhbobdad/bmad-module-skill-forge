@@ -394,8 +394,10 @@ def test_init_6_reads_metadata():
     text = _read(LOAD_BASELINE)
     six = _slice(text, "### 6. Resolve the Source", "### 6b.")
     assert "from the `metadata.json` loaded in init.md §2" in six
-    for field in ("source_root", "source_repo", "source_ref", "source_commit"):
+    for field in ("source_repo", "source_ref", "source_commit"):
         assert f"`{{{field}}}` ← `{field}`" in six, field
+    assert ('run `uv run {sourceRootHelper} resolve --metadata "{resolved_skill_package}/metadata.json" '
+            '--project-root "{project-root}"`. Bind `{source_root}` ← its `source_root`, the absolute path') in six
     assert "**Docs-only skill**" in six and "**Gap-driven mode**" in six and "run §6b" in six
     assert "From provenance map" not in text + _read(INIT)
     assert "Source path from provenance map" not in text + _read(INIT)
@@ -2737,10 +2739,10 @@ def _apply_call() -> str:
 
 def _argv_with(call: str, helper: str, values: dict, keep: tuple = ()) -> list[str]:
     """A documented call's arguments, cut at its first redirection, with only the `[--flag ...]` groups `keep`
-    names, filled in."""
+    names, filled in; `{project-root}`, when the case gives none, is a folder that holds none of its files."""
     call = re.split(r"\s>\s", call.replace("\\\n", " "), maxsplit=1)[0]
     kept = re.sub(r"\[(--[^\]]*)\]", lambda m: m.group(1) if m.group(1).split()[0] in keep else "", call)
-    return _argv(kept, helper, values)
+    return _argv(kept, helper, {"project-root": "/a/project", **values})
 
 
 def test_write_adds_the_cited_export_entry_and_names_the_drift(tmp_path, capsys):
@@ -7307,7 +7309,7 @@ def test_a_moved_local_source_is_named_with_source_root(tmp_path):
         < init.index("**If `--detect-only` was provided:**")
     baseline = _read(LOAD_BASELINE)
     six = _slice(baseline, "### 6. Resolve the Source", "### 6b.")
-    assert "`{source_root}` ← `source_root`" in six
+    assert "`{source_root}` ← its `source_root`, the absolute path" in six
     for token in ("`{source_tree_reason}` = `source-root-needs-local-source`",
                   "\"`--source-root` applies only to a skill read from a local folder\"",
                   "first bind `{source_root}` ← `{source_root_override}`",
@@ -7316,9 +7318,9 @@ def test_a_moved_local_source_is_named_with_source_root(tmp_path):
                   "Bind `{source_root}` to the path the user gives",
                   "When `{source_remote}` is false, bind `{source_root_override}` to it too",
                   "ask again until it names a folder", "re-run with --source-root <path>",
-                  "Whenever `{source_root}` takes `{source_root_override}` and that folder is not the `source_root` "
-                  "metadata.json records, add `source-root-overridden: {the source_root metadata.json records, or "
-                  "none} -> {source_root_override}`"):
+                  "Whenever `{source_root}` takes `{source_root_override}` and that folder is not the one the "
+                  "`resolve` call above gave, add `source-root-overridden: {the source_root metadata.json records, "
+                  "or none} -> {source_root_override}`"):
         assert token in six, token
     assert ('"target_ref_override": "{target_ref_override}", "source_root_override": "{source_root_override}"'
             in baseline)
@@ -7348,7 +7350,7 @@ def test_a_moved_local_source_is_named_with_source_root(tmp_path):
     code, out = _run_script(BUILD_MANIFEST, _argv_with(call, "buildChangeManifestHelper", values,
                                                        keep=("--source-root",)))
     assert code == 0, out
-    assert json.loads((package / "metadata.json").read_bytes())["source_root"] == moved
+    assert json.loads((package / "metadata.json").read_bytes())["source_root"] == "moved source"
 
 
 def test_scope_decisions_reach_the_brief_through_amend(tmp_path):

@@ -237,10 +237,13 @@ Input:
                  folder (a local source, or the tree create-skill read a
                  remote one into); the README is picked from its files
 
-A local source (`--ref local`) records `file://` and the absolute path of
-its README, with `/` separators and no percent-encoding, as
+A local source (`--ref local`) records `file://` and the path of its
+README, with `/` separators and no percent-encoding, as
 `_fetch_and_hash` reads it back; its folder is --local-root, else
---source-repo.  A GitHub source (an https, ssh or git URL, the scp-like
+--source-repo.  The path takes the form skf-source-root.py records, so it
+never names the home folder: `file://./vendor/zod/README.md` inside the
+current folder (the project root), else `file://~/src/lib/README.md`
+under the home folder, else absolute.  A GitHub source (an https, ssh or git URL, the scp-like
 `git@github.com:owner/repo`, or the `owner/repo` shorthand; a trailing
 `.git` is dropped) records the raw file at --ref:
 `https://raw.githubusercontent.com/<owner>/<repo>/<ref>/<README>`.  The
@@ -452,6 +455,7 @@ import argparse
 import base64
 import gzip
 import hashlib
+import importlib.util
 import ipaddress
 import json
 import os
@@ -466,6 +470,9 @@ import zlib
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
+
+# Shipped scripts are consumer files, not a place for interpreter caches.
+sys.dont_write_bytecode = True
 
 _GITHUB_URL_RE = re.compile(
     r"https?://(?:www\.)?github\.com/([^/\s]+)/([^/\s.]+?)(?:\.git)?/?$",
@@ -665,10 +672,25 @@ def _check_gh_available() -> bool:
 # Content hashing
 # ---------------------------------------------------------------------------
 
+_SOURCE_ROOT = None
+
+
+def _source_root_helper():
+    """skf-source-root.py beside this script: the form the path of a recorded file:// URL takes, and back."""
+    global _SOURCE_ROOT
+    if _SOURCE_ROOT is None:
+        path = Path(__file__).resolve().parent / "skf-source-root.py"
+        spec = importlib.util.spec_from_file_location("skf_source_root", path)
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        _SOURCE_ROOT = module
+    return _SOURCE_ROOT
+
+
 def _fetch_and_hash(url: str) -> Optional[str]:
     if url.startswith("file://"):
         try:
-            local_path = url[7:]
+            local_path = _source_root_helper().resolve(url[7:], os.getcwd())
             with open(local_path, "rb") as fh:
                 content = fh.read()
             return "sha256:" + hashlib.sha256(content).hexdigest()
@@ -711,7 +733,7 @@ def _fetch_and_hash_reason(url: str) -> Tuple[Optional[str], Optional[str]]:
     Never raises: the doc-drift audit must never abort on a bad URL.
     """
     if url.startswith("file://"):
-        local_path = url[7:]
+        local_path = _source_root_helper().resolve(url[7:], os.getcwd())
         try:
             with open(local_path, "rb") as fh:
                 content = fh.read()
@@ -1624,9 +1646,11 @@ def readme_url(source_repo: str, ref: str, local_root: Optional[str] = None) -> 
         ref = "HEAD"
     root = Path(local_root.strip()) if local_root and local_root.strip() else None
     if ref.lower() == "local":
-        # Written as _fetch_and_hash reads it back: `file://` and the path, never percent-encoded.
+        # Written as _fetch_and_hash reads it back: `file://` and the path, never percent-encoded, in the form
+        # that leaves the home folder's name out of the metadata.json it ships in.
         folder = Path(os.path.abspath(root if root is not None else (source_repo or "").strip()))
-        return "file://" + (folder / (pick_readme(_local_files(folder)) or "README.md")).as_posix()
+        readme = folder / (pick_readme(_local_files(folder)) or "README.md")
+        return _source_root_helper().record_file_url("file://" + readme.as_posix(), os.getcwd())
     parsed = parse_github_repo(source_repo)
     if parsed is None:
         return None

@@ -97,7 +97,7 @@ class TestProjectRelative:
         ledger = _load("skf_gap_ledger_root", GAP_LEDGER)
         assert ledger.project_root_of(target / "coverage.json") == tmp_path
 
-    @pytest.mark.parametrize("path", [SNAPSHOT, DRIFT_TABLES, GAP_LEDGER])
+    @pytest.mark.parametrize("path", [DRIFT_TABLES, GAP_LEDGER])
     def test_every_copy_of_project_relative_is_the_emitter_s(self, path):
         def source(file: Path) -> str:
             tree = ast.parse(_read(file))
