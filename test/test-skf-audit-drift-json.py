@@ -423,15 +423,20 @@ def test_the_helpers_report_what_the_branches_read(tmp_path):
 
 
 def test_step_3_names_only_the_diff_fields_it_reads_itself(tmp_path):
-    """§5's renderer prints every set, so the step names only the fields §1b
-    and §6 read, and each is one the helper saves (BMad Builder leanness)."""
+    """§5's renderer prints every set, so the step names only the sets that
+    are no drift and the fields §1b, §5 and §6 read, and each is one the
+    helper saves (BMad Builder leanness)."""
     section = _flow(_slice(_read(STRUCTURAL), "The saved diff holds every set §5 renders.", "### 1b."))
-    assert ("§1b reads `summary.removed` and the `name` of each `removed[]` entry (an export in the provenance map "
-            "but not in the snapshot), and §6 records `applied_transforms`") in section
+    assert ("§1b the names in `removed[]` (an export in the provenance map but not in the snapshot) and in "
+            "`no_source_file[]`, with both counts in `summary`; §5 the names in `no_source_file[]`; and §6 records "
+            "`applied_transforms`") in section
     audit = Audit(tmp_path, [_entry("a", "a.py", 1)], [_export("b", "b.py", 2)])
     saved = audit.diff()
     assert saved["summary"]["removed"] == 1 and saved["removed"][0]["name"] == "a"
     assert isinstance(saved["applied_transforms"], list)
+    quiet = re.findall(r"`(\w+)\[\]`", section.split(" are no drift")[0])
+    assert quiet == ["label_changes", "signature_unverified", "not_public", "no_source_file", "folded_variants"]
+    assert all(saved[field] == [] and saved["summary"][field] == 0 for field in quiet)
     structural = _read(STRUCTURAL)
     for gone in ("Read the saved diff from the file:", "An `<entry>` in `added[]` or `removed[]` holds",
                  "### 3. Read Changed Exports from the Diff", "### 3b. Read Provenance Label Differences"):

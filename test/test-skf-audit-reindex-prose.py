@@ -243,9 +243,9 @@ def test_sections_run_one_to_five_and_the_ccc_pointer_resolves() -> None:
     forge_plus = _slice(text, "- **Forge+:**", "\n")
     assert "as Forge; ccc rename detection runs in step 3 (`structural-diff.md` §1b)." in forge_plus
     assert "4b" not in text
-    # The pass it points at exists, and starts from the saved diff's removed[].
+    # The pass it points at exists, and starts from the saved diff's removed[] and no_source_file[].
     ccc = _slice(_read(STRUCTURAL_DIFF), "### 1b. Find Relocated Exports (Forge+ and Deep with ccc)", "### 4b.")
-    assert "each `removed[]` entry of `{auditDataFolder}/structural-diff.json`" in ccc
+    assert "Look for each entry of both lists of `{auditDataFolder}/structural-diff.json`" in ccc
 
 
 # --------------------------------------------------------------------------
@@ -688,6 +688,20 @@ def test_the_step_shows_the_snapshots_warnings() -> None:
     schema = json.loads((SRC / "bmod-skf" / "scripts" / "schemas" / "skf-audit-result-envelope.v1.json")
                         .read_text(encoding="utf-8"))["properties"]["warnings"]["description"]
     assert "snapshot_warning (with the warning)" in schema and "map_entries_without_source_file" in schema
+
+
+def test_the_diff_step_looks_for_the_entries_that_name_no_file_and_records_them() -> None:
+    """An entry that names no file left the relocation search, so a change of its export was lost at Forge+ and Deep.
+    Its name reaches the envelope through a file: the shell dropped `$state` from a quoted argument."""
+    text = _flow(_read(STRUCTURAL_DIFF))
+    search = _slice(text, "### 1b. Find Relocated Exports", "### 4b.")
+    for token in ("the saved diff's `summary.removed` or `summary.no_source_file` is above 0",
+                  "an entry that names no file stays in `no_source_file[]`"):
+        assert token in search, token
+    tables = _slice(text, "When `summary.no_source_file` is above 0", "When §4b skipped its check")
+    assert "write `map_entries_without_source_file: {their names, comma-separated}` to `{run_dir}/warning.txt` with a " \
+        "file write" in tables
+    assert '--warning "$(cat "{run_dir}/warning.txt")"' in tables and '--warning "map_entries' not in text
 
 
 def test_the_ast_fallback_message_gives_the_labels_the_snapshot_writes() -> None:

@@ -1362,6 +1362,24 @@ def test_removed_names_are_each_name_once_and_never_a_line_break():
     assert mod.removed_names(diff) == ["gone", "parse"]
 
 
+def test_an_entry_that_names_no_file_is_searched_for_like_a_removed_one(tmp_path):
+    """The file such an entry should name is one the scan list lacks: main's search found it, so its changed kind is
+    still reported, and one found nowhere stays the map's fault."""
+    root = _tree(tmp_path / "src", {"pkg/api.py": "def run():\n    pass\n"})
+    entries = [_entry("run", "pkg/api.py", "function"), {"export_name": "Chunk", "export_type": "class"},
+               {"export_name": "Nowhere", "export_type": "class"}]
+    snap = mod.build(root, "Forge+", "t", {"entries": entries},
+                     {"status": "ok", "exports": [_export("run", "pkg/api.py", 1)]}, [], [])
+    diff = diff_mod.diff_inventories(entries, snap["exports"])
+    assert ([e["name"] for e in diff["removed"]], mod.removed_names(diff)) == ([], ["Chunk", "Nowhere"])
+    found = {"status": "ok", "exports": [_export("Chunk", "pkg/types.py", 4), _export("other", "pkg/types.py", 9)]}
+    assert [e["name"] for e in mod.relocate(snap, diff, found)] == ["Chunk"]
+    diff = diff_mod.diff_inventories(entries, snap["exports"])
+    assert [(c["name"], c["field"], c["baseline_value"], c["current_value"]) for c in diff["changed"]] == [
+        ("Chunk", "type", "class", "function")]
+    assert ([e["name"] for e in diff["no_source_file"]], diff["added"], diff["removed"]) == (["Nowhere"], [], [])
+
+
 def test_ccc_at_the_index_root_and_its_failures(tmp_path, monkeypatch):
     root = _tree(tmp_path / "src", {"a.py": "", ".cocoindex_code/settings.yml": ""})
     monkeypatch.setattr(mod, "_ccc_search", lambda name, where: [{"file_path": f"lib/{name}.py"}])

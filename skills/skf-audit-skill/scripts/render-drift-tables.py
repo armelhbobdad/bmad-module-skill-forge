@@ -685,11 +685,13 @@ def render_structural(diff, file_drift=None, file_drift_skipped=None) -> str:
     if unlocated:
         one = len(unlocated) == 1
         block += (f"\n\n**Provenance map entries to fix:** {', '.join(export_cell(r) for r in unlocated)}. "
-                  f"{'This entry names' if one else 'These entries name'} no source file, so no file was read for "
-                  f"{'it' if one else 'them'} and this audit cannot say whether the source still declares "
-                  f"{'it' if one else 'them'}. The fault is the map's: {'it is' if one else 'they are'} not reported "
-                  f"as removed and {'is' if one else 'are'} excluded from Total Drift Items. Set each entry's "
-                  "`source_file` and `source_line` to the line that declares it.")
+                  f"{'This entry names' if one else 'These entries name'} no source file, and the audit found no "
+                  f"single export of {'its name' if one else 'each name'} to compare {'it' if one else 'them'} with, "
+                  f"so it cannot say whether the source still declares {'it' if one else 'them'}. The fault is the "
+                  f"map's: {'it is' if one else 'they are'} not reported as removed and {'is' if one else 'are'} "
+                  "excluded from Total Drift Items. When the source declares an entry, set its `source_file` and "
+                  "`source_line` to that line; when nothing in the source does, remove the entry and what the skill "
+                  "says of it.")
     variants = _records(diff, "folded_variants")
     if variants:
         named = ", ".join(f"{export_cell(v)} for {code(v.get('base'))} ({where(v.get('file'))})"

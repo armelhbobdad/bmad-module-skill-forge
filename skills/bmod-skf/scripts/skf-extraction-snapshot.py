@@ -223,7 +223,8 @@ build
 relocation-candidates
 
   Step 3's relocation search: the files under --source-root that may hold
-  a name of the diff's `removed[]` (each `name` string, once, sorted).
+  a name of the diff's `removed[]` or `no_source_file[]` (each `name`
+  string, once, sorted).
   Without --ccc, one `git -C <source-root> grep --no-full-name -z -l -w
   -F -f -` with the names on stdin lists the files of the work tree that
   hold one as a word (git's exit 1 is no match). With --ccc, one `ccc
@@ -235,7 +236,7 @@ relocation-candidates
   The paths, relative to --source-root with forward slashes, once each
   and sorted, less the files --scan-list names (step 2 extracted those),
   are written to -o as a JSON list, the runner's --files-from. With no
-  removed name it writes [] and searches nothing. Prints {"status": "ok",
+  such name it writes [] and searches nothing. Prints {"status": "ok",
   "output", "names": N, "candidates": N, "searched_with": "git grep" |
   "ccc"}. Errors: an input it cannot read, no `git` or `ccc` to run (an
   error that starts `cannot run git` or `cannot run ccc`), a search that
@@ -246,13 +247,14 @@ relocation-candidates
 relocate
 
   Step 3's relocation check: --extraction is the runner's JSON over the
-  files that hold a name the diff reports removed, outside the bounded scan
-  list. Each export the runner found there under a name of the diff's
-  `removed[]`, in a file outside the snapshot's files in scope, joins the
-  snapshot's exports (T1, with the removed entry's `source_library` when it
-  has one) and `relocations`; the counts are recounted and the snapshot is
-  written back in place. Prints {"status": "ok", "output", "added": N,
-  "names": [...]}; added 0 changes nothing.
+  files that hold a name the diff reports removed, or names no file for,
+  outside the bounded scan list. Each export the runner found there under a
+  name of the diff's `removed[]` or `no_source_file[]`, in a file outside
+  the snapshot's files in scope, joins the snapshot's exports (T1, with the
+  entry's `source_library` when it has one) and `relocations`; the counts
+  are recounted and the snapshot is written back in place. Prints
+  {"status": "ok", "output", "added": N, "names": [...]}; added 0 changes
+  nothing.
 
 Exit codes: 0 the file was written (or relocate found nothing to add); 2
 an input that cannot be read or parsed, a helper beside this script that
@@ -945,12 +947,18 @@ def build(source_root: Path, tier: str, date: str, provenance: dict | None, runn
 # --------------------------------------------------------------------------
 
 
+def _unfound(diff: dict) -> list[dict]:
+    """The diff's entries a search may find elsewhere: `removed[]`, and
+    `no_source_file[]`, whose file no entry says."""
+    return [item for field in ("removed", "no_source_file") for item in diff.get(field) or []
+            if isinstance(item, dict) and isinstance(item.get("name"), str)]
+
+
 def removed_names(diff: dict) -> list[str]:
-    """The diff's `removed[]` names, once each and sorted (a name with a
-    line break, which no export has, would be two search patterns)."""
-    return sorted({item["name"] for item in diff.get("removed") or []
-                   if isinstance(item, dict) and isinstance(item.get("name"), str) and item["name"].strip()
-                   and not any(brk in item["name"] for brk in "\r\n")})
+    """The names of `_unfound`, once each and sorted (a name with a line
+    break, which no export has, would be two search patterns)."""
+    return sorted({item["name"] for item in _unfound(diff)
+                   if item["name"].strip() and not any(brk in item["name"] for brk in "\r\n")})
 
 
 def _git_grep(names: list[str], root: Path) -> list[str]:
@@ -1017,8 +1025,9 @@ def _rebased(path: str, prefix: tuple[str, ...]) -> str | None:
 
 
 def relocation_candidates(diff: dict, root: Path, scan_list: list[str], ccc: bool) -> tuple[list[str], int]:
-    """(candidates, names): the files under `root` that may hold a removed
-    name of `diff`, outside `scan_list`, and how many names were searched."""
+    """(candidates, names): the files under `root` that may hold one of
+    `removed_names` of `diff`, outside `scan_list`, and how many names were
+    searched."""
     names = removed_names(diff)
     if not names:
         return [], 0
@@ -1039,12 +1048,12 @@ def relocation_candidates(diff: dict, root: Path, scan_list: list[str], ccc: boo
 
 
 def relocate(snapshot: dict, diff: dict, runner: dict) -> list[dict]:
-    """Add to `snapshot` each export `runner` found under a removed name of
-    `diff` in a file outside the snapshot's scope; the exports added."""
+    """Add to `snapshot` each export `runner` found under one of the
+    `removed_names` of `diff` in a file outside the snapshot's scope; the
+    exports added."""
     removed: dict[str, dict] = {}
-    for item in diff.get("removed") or []:
-        if isinstance(item, dict) and isinstance(item.get("name"), str):
-            removed.setdefault(item["name"], item)
+    for item in _unfound(diff):
+        removed.setdefault(item["name"], item)
     exports = snapshot.get("exports")
     if not isinstance(exports, list) or not all(isinstance(e, dict) for e in exports):
         raise SnapshotError("the snapshot's `exports` must be a list of objects")
@@ -1167,8 +1176,9 @@ def _build_parser() -> argparse.ArgumentParser:
     snap.add_argument("-o", "--output", required=True, help="the snapshot to write")
     snap.set_defaults(func=_cmd_build)
     find = sub.add_parser("relocation-candidates",
-                          help="list the files outside the scan list that may hold a removed name")
-    find.add_argument("--diff", required=True, help="the structural diff whose removed[] names to search for")
+                          help="list the files outside the scan list that may hold a name the diff did not find")
+    find.add_argument("--diff", required=True, help="the structural diff whose removed[] and no_source_file[] names to "
+                                                     "search for")
     find.add_argument("--source-root", required=True, help="the source tree to search")
     find.add_argument("--scan-list", required=True, help="the scan list step 2 wrote: its files are left out")
     find.add_argument("--ccc", action="store_true",
@@ -1177,7 +1187,8 @@ def _build_parser() -> argparse.ArgumentParser:
     find.set_defaults(func=_cmd_relocation_candidates)
     move = sub.add_parser("relocate", help="add the exports the runner found under removed names elsewhere")
     move.add_argument("snapshot", help="extraction-snapshot.json, rewritten in place")
-    move.add_argument("--diff", required=True, help="the structural diff whose removed[] names to look for")
+    move.add_argument("--diff", required=True, help="the structural diff whose removed[] and no_source_file[] names to "
+                                                     "look for")
     move.add_argument("--extraction", required=True, help="the runner's JSON over the candidate files")
     move.set_defaults(func=_cmd_relocate)
     return parser
