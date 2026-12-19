@@ -256,9 +256,10 @@ reading files and writing one JSON object:
             with the declared names verify-declared-numerator.py looks up
             (the `exports[]` names, else the provenance named exports); the
             entry names the map types `module` or `package` (`moduleNames`),
-            which the inventory has no kind for, so that helper and the
-            stack branch look them up in the skill's text alone; and,
-            for a stack, its composition surface: the distinct provenance
+            which the inventory may list only as a `constant`, or not at
+            all, so that helper and the stack branch look them up in the
+            skill's text alone; and, for a stack, its composition surface:
+            the distinct provenance
             named exports when the map has entries, else each library and
             each integration pair (`{a} + {b}`, as the stack's Library Pair
             Integrations heading writes it), as reconcile-coverage.py's
@@ -574,11 +575,18 @@ at any status: each file the runner could not parse or decode (a
 file a failed call names. `extraction.commonjs`, there only when the runner
 read the names from CommonJS modules (its `--commonjs`), lists its warnings:
 that reading runs no code, so it may lack a name. `extraction.otherNames`,
-beside it, gives each function or class that is all a module exports, by the
-name the surface counts, with the other names it goes by: the code that
-requires the module names it. `extraction.members` lists the names of that
-module as members of it (`micromatch.isMatch`), less each one its file shows
-on its instances too. reconcile-coverage.py and score-signatures.py count another name
+beside it, gives each function or class that is all a module exports, and each
+module's `default`, by the name the surface counts, with the other names it
+goes by: the code that requires the module names it. `extraction.members` lists
+the names of that module as members of it (`micromatch.isMatch`), less each one
+its file shows on its instances too: a method or field of the class body, a
+name set on `this`, `X.prototype.<name> =` or a key of `X.prototype = {...}`.
+A member the instances inherit or get in any other way (`Object.assign`,
+`Object.defineProperty`, another name for the prototype, a quoted key) is not
+seen and counts. `extraction.sourceRoot`, `packages` and `unresolved` (each
+module or subpath the runner could not follow) are what reconcile-coverage.py
+needs to look for a documented name in the whole source tree.
+reconcile-coverage.py and score-signatures.py count another name
 as the name the source gives the value, and a documented `method` as the
 export only when `members` has it; read-command-surface.py select stops a
 run whose names, counted so, and the skill's disagree.
@@ -1468,8 +1476,8 @@ def _library_name(lib) -> str | None:
     return None
 
 
-# The export_types a provenance map gives a module or a package, read case-insensitively: the inventory has no kind
-# for either (#1068), as skf-verify-provenance-completeness.py's NO_DEFINITION_EXPORT_TYPES finds no definition.
+# The export_types a provenance map gives a module or a package, read case-insensitively: the inventory may list
+# either only as a `constant`, or not at all (#1068), as skf-verify-provenance-completeness.py's NO_DEFINITION_EXPORT_TYPES finds no definition.
 MODULE_EXPORT_TYPES = ("module", "package")
 
 
@@ -1803,7 +1811,8 @@ def _extraction_summary(data: dict, language: str | None) -> dict:
     """The surface's `extraction` object: the runner's status and counts,
     the files to read by eye, the files no one can read, the fallback
     verdict and, when the runner read the names from CommonJS modules, its
-    warnings (`commonjs`): such a reading may lack a name."""
+    warnings (`commonjs`), since such a reading may lack a name, and what a
+    search of the source tree for that name needs."""
     counts = data.get("counts") if isinstance(data.get("counts"), dict) else {}
     arms = data.get("arms") if isinstance(data.get("arms"), dict) else {}
     entry_points = data.get("entry_points") if isinstance(data.get("entry_points"), dict) else {}
@@ -1846,19 +1855,27 @@ def _extraction_summary(data: dict, language: str | None) -> dict:
         **({"commonjs": [w for w in data.get("warnings") or [] if isinstance(w, str)],
             "otherNames": _other_names(data, entry_points),
             "members": sorted({m for e in entry_points.get("files") or [] if isinstance(e, dict)
-                               for m in e.get("members") or []})} if entry_points.get("commonjs") is True else {}),
+                               for m in e.get("members") or []}),
+            "unresolved": sorted({str(u.get("subpath") or u.get("from")) for u in entry_points.get("unresolved") or []
+                                  if isinstance(u, dict)}),
+            "packages": sorted({str(e.get("package") or "") for e in entry_points.get("files") or []
+                                if isinstance(e, dict)}),
+            "sourceRoot": data.get("source_root")} if entry_points.get("commonjs") is True else {}),
     }
 
 
 def _other_names(data: dict, entry_points: dict) -> dict[str, list[str]]:
-    """{name: the other names it goes by} of each function or class that is all a CommonJS module exports. The code that
-    requires the module names that value, so a skill may document it under any of them, less one another export has."""
+    """{name: the other names it goes by} of each function or class that is all a CommonJS module exports, and of a
+    module's `default`. The code that requires the module names that value, so a skill may document it under any of
+    them, less one another export has."""
     diff = data.get("entry_point_diff") if isinstance(data.get("entry_point_diff"), dict) else {}
     public = [row for row in diff.get("public") or [] if isinstance(row, dict)]
     rows, taken = [*public, *(diff.get("other_definitions") or [])], {row.get("name") for row in public}
-    one = {entry.get("one_export") for entry in entry_points.get("files") or [] if isinstance(entry, dict)} & taken
-    return {name: sorted({row["local"] for row in rows if row.get("name") == name and row.get("local")} - taken)
-            for name in sorted(one)}
+    files = [entry for entry in entry_points.get("files") or [] if isinstance(entry, dict)]
+    # a value declared out of the brief's scope has no row for its other names, only its entry point's `other_names`
+    return {name: sorted({row["local"] for row in rows if row.get("name") == name and row.get("local")}.union(
+                *(e.get("other_names") or [] for e in files if e.get("one_export") == name))
+                - taken) for name in sorted({entry.get("one_export") for entry in files} & taken)}
 
 
 NO_UMBRELLA = {"entries": [], "names": 0, "reexported": 0, "ratio": None, "umbrella": False}

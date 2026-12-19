@@ -55,7 +55,9 @@ Payload (written to --output, UTF-8 JSON):
   {<the envelope fields: status, skill_name, verdict, score, threshold,
     report_path, next_workflow, exit_code, halt_reason, and
     threshold_fallback and original_threshold when the fallback fired>,
-   "warnings": [<each --warning, in order>] (only when one is given),
+   "warnings": [<each --warning, in order>, then `commonjs-names-unchecked`
+     with the count of the ledger's gaps for documented names that the
+     exports read from CommonJS modules lack] (only when there is one),
    "result_contract": {"skill": "skf-test-skill", <the envelope fields>,
      "outputs": [{"type": "report", "path": <report>}],
      "summary": {"score", "threshold", "result", "testMode",
@@ -333,7 +335,8 @@ def build(report: str, ledger: str, score: str | None = None, health_check: bool
         raise ContextError(f"--report {report} has no frontmatter")
     gl = _sibling("gap-ledger.py", "skf_gap_ledger")
     try:
-        counts = gl.summarize(Path(ledger), gl.load_ledger(Path(ledger)))["counts"]
+        ledger_data = gl.load_ledger(Path(ledger))
+        counts = gl.summarize(Path(ledger), ledger_data)["counts"]
     except gl.LedgerError as exc:
         raise ContextError(f"--ledger {ledger}: {exc}") from exc
 
@@ -418,6 +421,10 @@ def build(report: str, ledger: str, score: str | None = None, health_check: bool
                 "healthCheckDispatched": health_check}
     payload = {**envelope, "result_contract": contract}
     kept = [w.strip() for w in warnings or [] if w and w.strip()]
+    unchecked = sum(str(r.get("title")).endswith(gl.COMMONJS_TITLE) for r in ledger_data["records"])
+    if unchecked:
+        kept.append(f"commonjs-names-unchecked: {unchecked} documented name(s) are missing from the exports read from "
+                    "CommonJS modules without running them; the report lists a gap for each")
     if kept:
         payload["warnings"] = kept
     return payload

@@ -27,8 +27,8 @@ type position, only in a sentence saying it does not cover it, only as a local
 import alias or a name it says the source does not export, or only in a form
 marked removed or from an earlier version) is absent however often the text
 writes it. A name `moduleNames` holds (the provenance map types it `module` or
-`package`, which the inventory has no kind for) counts when the text writes
-it. Without an inventory (no --inventory and no `exports`) the text alone
+`package`, which the inventory may list only as a `constant`, or not at all)
+counts when the text writes it. Without an inventory (no --inventory and no `exports`) the text alone
 decides, as it did before.
 
 Distinct from reconcile-coverage.py (whose stack branch, and scalar branch

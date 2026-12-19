@@ -57,7 +57,8 @@ or a file the inventory's `references` lists (the spot-check's files; a
 listed absolute path inside the --skill-package folder counts as its path
 relative to it); a name only an unlisted reference writes is not. It is
 kept when any inventory entry has that name, whatever its kind: kinds stay
-the reader's. Each checked name not
+the reader's. A `command` named with its parents keeps the name its last word
+is, when its `at` is one of the name's origins. Each checked name not
 kept is a violation naming its first checked origin, and the inventory is
 invalid, as for a fabricated name, so the prompt re-dispatches the subagent
 with the names it left out. A checked origin that carries a `signature`
@@ -510,16 +511,16 @@ def name_pattern(name):
 
 def entry_pattern(entry):
     """Regex for a text that writes the entry's `name` (name_pattern). A `command` is named with its parents wherever
-    the skill writes it, so its last word (never one of a flag or of a hyphenated word) or its `usage_signature`
-    writes it too: `show NAME` in a cell after `qmd collection list` writes `qmd collection show`."""
+    the skill writes it, so its last word or its `usage_signature` (neither inside a flag or a longer
+    word) writes it too: `show NAME` in a cell after `qmd collection list` writes `qmd collection show`."""
     pattern = name_pattern(entry["name"])
     words, usage = entry["name"].split(), entry.get("usage_signature")
     if entry.get("kind") != COMMAND_KIND or not words:
         return pattern
-    forms = [pattern.pattern, f"(?<![{IDENT_CHARS}-]){re.escape(words[-1])}(?![{IDENT_CHARS}-])"]
+    forms = [re.escape(words[-1])]
     if isinstance(usage, str) and usage.strip():
         forms.append(r"\s+".join(map(re.escape, usage.split())))
-    return re.compile("|".join(forms))
+    return re.compile(f"{pattern.pattern}|(?<![{IDENT_CHARS}-])(?:{'|'.join(forms)})(?![{IDENT_CHARS}-])")
 
 
 def load_doc_text(skill_package_path):
@@ -574,9 +575,10 @@ def counted_names(exports, other_names=None, members=(), held=()):
     """{each name the inventory documents as an export: the name the surface counts it as}, a `method` left out: it is
     a member of a class or type, which declares no export of its own. On a surface read from CommonJS modules,
     `other_names` ({name: [other names]}, its `extraction.otherNames`) gives each function or class that is all a
-    module exports: every name it goes by counts as the name the source gives it, and a `method` whose `owner` is one
-    of them is that module's export when `members`, its `extraction.members`, has it (`micromatch.isMatch`), so none
-    its file shows on its instances, and `held`, the surface's names, holds it.
+    module exports, or its `default`: every name it goes by counts as the name the source gives it, and a `method`
+    whose `owner` is one of them is that module's export when `members`, its `extraction.members`, has it
+    (`micromatch.isMatch`), so none its file shows on its instances in a form the runner reads, and `held`, the
+    surface's names, holds it. A member the instances inherit or get in another way is not seen and counts.
 
     >>> counted_names([{"name": "split2"}, {"name": "on", "kind": "method", "owner": "split2"}, {"name": ["x"]}, "y",
     ...                {"name": "end", "kind": "method", "owner": "split2"}], {"split": ["split2"]}, ["split2.on"],
@@ -608,9 +610,9 @@ def listed_names(names, exports, module_names=None):
     module or Rust path qualifies (`cognee.add`, `ops.text.RecursiveSplitter`, `pkg.Widget.render`) is listed
     too when its last segment is the `name` of an entry that is no `method`, or its last two segments are a
     `method` entry's `{owner}.{name}` or `{owner}::{name}`. A name `module_names` holds (one the provenance map
-    types `module` or `package`) is kept whatever the inventory holds: the inventory has no kind for either, so
-    the text alone decides it. verify-declared-numerator.py and reconcile-coverage.py's stack branch count a name
-    only when it is one of these and names_present finds it in the text.
+    types `module` or `package`) is kept whatever the inventory holds: it may list either only as a
+    `constant`, or not at all, so the text alone decides it. verify-declared-numerator.py and reconcile-coverage.py's
+    stack branch count a name only when it is one of these and names_present finds it in the text.
 
     >>> exports = [{"name": "add", "kind": "function"}, {"name": "render", "kind": "method", "owner": "Widget"}]
     >>> listed_names(["add", "cognee.add", "pkg.Widget.render", "Other.render", "cognee.gone",
@@ -1300,13 +1302,22 @@ def _origin_signature(origin):
             if f in origin["signature"]}
 
 
+def _gives_floor_name(entry, name, places):
+    """Whether an entry gives the floor's `name`: it has that name, or it is a `command` named with its parents whose
+    last word it is and whose `at` is one of `places` (`lint check` at the row that writes `check`)."""
+    return entry.get("name") == name or (entry.get("kind") == COMMAND_KIND and entry["name"].split()[-1:] == [name]
+                                         and parse_at(entry.get("at")) in places)
+
+
 def floor_check(inventory, floor, skill_package_path=None):
     """The floor names and signatures the inventory leaves out: (the `floor` result, its violations, its warnings).
 
     A floor name is checked when one of its origins is SKILL.md or a file
     the inventory's `references` lists (the spot-check's files, an absolute
     path inside `skill_package_path` matched by its path relative to it),
-    and kept when any inventory entry has that name, whatever its kind. A
+    and kept when any inventory entry has that name, whatever its kind, or
+    is a `command` that gives it at one of those origins
+    (_gives_floor_name; below, at the origin in question). A
     name left out is a violation naming its first checked origin. Then each
     checked origin with a `signature` is carried when an entry of that name,
     whatever its kind, gives the same field_text to each field the
@@ -1345,7 +1356,6 @@ def floor_check(inventory, floor, skill_package_path=None):
                             for ref in (listed if isinstance(listed, list) else [])
                             if isinstance(ref, str) and ref.strip()}
     entries = [(idx, e) for idx, e in enumerate(inventory.get("exports") or []) if isinstance(e, dict)]
-    kept = {e.get("name") for _, e in entries}
     names = floor.get("names") or []
     checked, absent, violations, warnings, signed = 0, [], [], [], []
     for item in names:
@@ -1355,7 +1365,8 @@ def floor_check(inventory, floor, skill_package_path=None):
         checked += 1
         name = item["name"]
         signed += [(name, o) for o in origins if "signature" in o]
-        if name in kept:
+        places = {(_cited_path(o["file"]), o["line"]) for o in origins}
+        if any(_gives_floor_name(e, name, places) for _, e in entries):
             continue
         absent.append(name)
         where = f"{origins[0]['file']}:{origins[0]['line']} ({origins[0]['form']})"
@@ -1378,7 +1389,7 @@ def floor_check(inventory, floor, skill_package_path=None):
             # label, so no unlabelled twin, nor a copy that shows no place, is the form score-signatures.py keeps. A
             # copy whose `at` is another place is compared there.
             form = {f: signature[f] for f in FLOOR_SIGNATURE_FIELDS if f in signature}
-            copies = [e for _, e in entries if e.get("name") == name and _carries(e, form, place)]
+            copies = [e for _, e in entries if _gives_floor_name(e, name, {place}) and _carries(e, form, place)]
             here = [e for e in copies if parse_at(e.get("at")) == place]
             if not here or not all(_carries(e, signature, place) for e in copies
                                    if e.get("at") is None or parse_at(e["at"]) == place):
@@ -1389,8 +1400,8 @@ def floor_check(inventory, floor, skill_package_path=None):
         # A second overload the pinned place writes, labelled by its own `...`, is another form (#1043): it neither
         # carries the pin nor has its label refused, while an unlabelled list a `...` makes longer is still the pin's
         # copy, the shared members spelled out (#1028).
-        carriers = [(idx, e) for idx, e in entries if e.get("name") == name and _carries(e, signature, place)
-                    and not _another_form(e, signature, place)]
+        carriers = [(idx, e) for idx, e in entries if _gives_floor_name(e, name, {place})
+                    and _carries(e, signature, place) and not _another_form(e, signature, place)]
         if any(e.get(FLOOR_LABEL_FIELD) == FLOOR_LABEL and (e.get("at") is None or parse_at(e["at"]) == place)
                for _, e in carriers):
             # An unlabelled pin's label is the floor's too (#1029): an entry that gives its form there or with no
