@@ -131,7 +131,7 @@ The forger keeps a chain's state on disk, never only in the conversation, so a c
 | `steps` | one entry per workflow, in plan order |
 | `data` | each value a workflow handed the next, by its Data Flow name (`skill_name`, `brief_path` ...); a name one call gave twice holds a list |
 | `outputs` | each result or report path a workflow's envelope named, with its code |
-| `history` | each halt a resume or repair picked up again: its code, reason, repair and time |
+| `history` | each stop a resume or repair picked up again, but a chain cut off mid-step: a halt with its code, reason, repair and time, and a session boundary with the code of the step the chain parked at, a null reason and repair, and the time |
 | `sessions` | the session policy (Sessions) the current session runs the chain under: `split`, `advice`, `offer` or `single` |
 | `one_session` | true when the invocation carried `--one-session`, which keeps `single` at every resume |
 | `split` | true when the invocation carried `--split-sessions`, which keeps `split` at every resume unless `one_session` is true |

@@ -3359,3 +3359,18 @@ def test_the_skill_takes_a_run_id_wherever_it_takes_resume():
     dispatch = text.split("**Dispatch**", 1)[1].split("## Inline Actions", 1)[0]
     assert "or the pick `resume` (`campaign resume` is CA's), with or without a run id" in dispatch
     assert "with the `journal` of the offer, or of the chain the user names among `chains` or `parked`" in dispatch
+
+
+def test_the_contracts_say_the_history_holds_a_session_boundary_too(chain):
+    """L415: a resume from a session boundary adds an entry with no reason and no repair, and the Pipeline State table
+    says so; a chain cut off mid-step adds none."""
+    _parked(chain, "cognee")
+    _reopen(chain)
+    assert [{key: entry[key] for key in ("code", "reason", "repair")} for entry in chain.data()["history"]] == [
+        {"code": "TS", "reason": None, "repair": None}]
+    _reopen(chain)  # cut off in TS
+    assert len(chain.data()["history"]) == 1
+    [row] = [row for row in _table(_section(_read(CONTRACTS), "## Pipeline State")) if row[0] == "`history`"]
+    for token in ("but a chain cut off mid-step", "a session boundary with the code of the step the chain parked at",
+                  "a null reason and repair"):
+        assert token in row[1], token
