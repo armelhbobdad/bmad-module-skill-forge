@@ -31,8 +31,8 @@ const path = require('node:path');
 // --- Helper command lines, read statically ----------------------------------
 
 /**
- * Reads each helper named on the command line and prints, as one JSON object
- * keyed by path, the command line its argparse calls declare. It never
+ * Reads each helper whose path the JSON list on stdin holds and prints, as one
+ * JSON object keyed by path, the command line its argparse calls declare. It never
  * imports or runs a helper: it parses the source with ast and follows the
  * parser objects through assignments, loops over literal tuples, wrapper
  * functions (`common(p)`, `command("get")`) and nested definitions.
