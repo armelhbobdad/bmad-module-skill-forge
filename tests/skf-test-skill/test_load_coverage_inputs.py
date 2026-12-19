@@ -4633,3 +4633,122 @@ def test_both_guards_on_an_umbrella_barrel_keep_the_scope_include_denominator(tm
     assert deflation["remediation"] == inflation["remediation"]
     assert inflation["remediation"].startswith("Add `scope.tier_a_include`")
     assert "Set `stats.effective_denominator`" not in inflation["remediation"]
+
+
+# The extraction lists the packages it left out (`entry_points.left_out`): a count stored by a version that counted
+# them is larger than the surface, and the surface is counted.
+
+def _left_out(scope_type: str = "specific-modules", folders: tuple[str, ...] = ("examples/demo", "node_modules"),
+              **arms) -> dict:
+    extraction = _extraction(scope_type, **arms)
+    if folders:
+        extraction["entry_points"]["left_out"] = list(folders)
+    return extraction
+
+
+def _guarded(tmp_path: Path, extraction: dict, stored: int, *flags: str) -> dict:
+    meta = _write(tmp_path / "metadata.json", {**METADATA, "stats": {**STORED, "effective_denominator": stored}})
+    return _surface(tmp_path, "--extraction", _write(tmp_path / "extract-full.json", extraction), "--metadata", meta,
+                    *flags)
+
+
+@pytest.mark.parametrize("stored", [8, 10, 70])
+@pytest.mark.parametrize(("scope_type", "flags"), [
+    ("specific-modules", []), ("public-api", ["--monorepo", "--curated-subset"])])
+def test_a_count_that_holds_packages_now_left_out_gives_way_to_the_surface(tmp_path, scope_type, flags, stored):
+    """The stored count names 7 exports of the project and some of a package a version before counted: the surface
+    is the denominator, however small the share, and one Medium gap names the packages."""
+    out = _guarded(tmp_path, _left_out(scope_type), stored, *flags)
+    assert out["guards"]["deflation"] == {
+        "applicable": True, "basis": "scope.include", "effectiveDenominator": stored, "rederived": 7,
+        "pct": round((7 - stored) / stored * 100, 2), "fires": True, "leftOut": ["examples/demo", "node_modules"]}
+    assert (out["denominator"]["branch"], out["denominator"]["surfaceSet"]) == ("barrel", "scope.include")
+    gap, = gap_ledger.from_guards(out)
+    assert (gap["severity"], gap["category"], gap["title"]) == (
+        "Medium", "metadata-drift", "denominator drift: effective_denominator is larger than the project's own API")
+    assert gap["issue"] == (
+        f"`stats.effective_denominator` is {stored} and the re-derived surface counts 7 exports: Skill Forge does not "
+        "take `examples/demo`, `node_modules` for the project's own API, and a count stored by a version that did "
+        "includes the names found there")
+    # what to do, and nothing that says the source changed or asks for a tier A list
+    assert "Re-run Create Skill to recount" in gap["remediation"]
+    assert "`scope.include`" in gap["remediation"] and "`scope.include` set as the denominator" in gap["remediation"]
+    assert "tier_a_include" not in gap["remediation"]
+
+
+@pytest.mark.parametrize("stored", [1, 4, 6, 7])
+def test_a_count_no_larger_than_the_surface_reads_no_package_left_out(tmp_path, stored):
+    """A count at or under the surface holds none of those names in excess: the guard says what it says today."""
+    listed = _guarded(tmp_path / "a", _left_out(), stored)
+    none = _guarded(tmp_path / "b", _left_out(folders=()), stored)
+    assert listed["guards"] == none["guards"] and listed["denominator"] == none["denominator"]
+
+
+@pytest.mark.parametrize("stored", [1, 4, 7, 8, 10, 70])
+def test_with_no_package_left_out_a_larger_count_stays(tmp_path, stored):
+    """A stale count for any other reason stays the denominator and gives no new gap, as before."""
+    out = _guarded(tmp_path, _left_out(folders=()), stored)
+    assert "leftOut" not in out["guards"]["deflation"]
+    assert out["denominator"]["branch"] == ("scalar" if stored > 5 else "barrel")
+    assert bool(gap_ledger.from_guards(out)) is (stored <= 5)
+
+
+@pytest.mark.parametrize("change", ["incomplete", "truncated", "standard-barrel", "no-name-in-scope"])
+def test_a_larger_count_stays_when_the_surface_cannot_replace_it(tmp_path, change):
+    """An extraction that can miss names, or one with no name in scope, replaces no count, and the standard barrel
+    counts none."""
+    extraction = _left_out("full-library" if change == "standard-barrel" else "specific-modules")
+    if change == "incomplete":
+        extraction.update(status="incomplete", errors=[{"stage": "recipes", "detail": "x"}])
+    elif change == "truncated":
+        extraction["truncated"] = True
+    elif change == "no-name-in-scope":
+        extraction["scope"]["include"] = ["src/none/**"]
+    out = _guarded(tmp_path, extraction, 10)
+    assert (out["guards"]["deflation"]["fires"], "leftOut" in out["guards"]["deflation"]) == (False, False)
+    assert out["denominator"]["branch"] == ("barrel" if change == "standard-barrel" else "scalar")
+
+
+@pytest.mark.parametrize("stored", [4, 20])
+def test_a_tier_a_count_that_holds_packages_left_out_names_them(tmp_path, stored):
+    """The tier A basis: the same gap, not the one that says the brief's list disagrees with the count."""
+    extraction = _left_out("public-api")
+    extraction["scope"]["tier_a_include"] = ["src/index.ts"]
+    out = _guarded(tmp_path, extraction, stored, "--monorepo", "--curated-subset")
+    deflation = out["guards"]["deflation"]
+    assert (deflation["basis"], deflation["rederived"], deflation["fires"]) == ("tier_a_include", 3, True)
+    assert out["denominator"]["surfaceSet"] == "tier_a_include"
+    gap, = gap_ledger.from_guards(out)
+    assert gap["title"] == "denominator drift: effective_denominator is larger than the project's own API"
+    assert "`tier_a_include` set as the denominator" in gap["remediation"]
+
+
+def test_a_count_above_the_surface_beside_a_coarse_union_keeps_the_inflation_fix_apart(tmp_path):
+    """The joint fix of the two guards says the stored count is the smaller one, so it is not given here."""
+    prov = _write(tmp_path / "provenance.json", {"entries": PROVENANCE["entries"][:2]})
+    out = _guarded(tmp_path, _left_out(), 10, "--provenance", prov)
+    drift, inflation = gap_ledger.from_guards(out)
+    assert (drift["category"], inflation["category"]) == ("metadata-drift", "denominator-inflation")
+    assert "smaller stored count" not in drift["remediation"] + inflation["remediation"]
+
+
+@pytest.mark.skipif(AST_GREP_PIN.binary() is None, reason=AST_GREP_PIN.skip_reason())
+@pytest.mark.parametrize("folder", ["examples/demo", "core/tests/fixtures/app"])
+def test_the_packages_the_runner_leaves_out_reach_the_gap(tmp_path, folder):
+    """End to end: the runner lists the package it left out, and the gap names it."""
+    source = tmp_path / "src"
+    for rel, text in {"lib/__init__.py": "def a():\n    pass\n\n\ndef b():\n    pass\n",
+                      f"{folder}/shown/__init__.py": "def c():\n    pass\n"}.items():
+        _write(source / rel, text)
+    extraction = tmp_path / "extract-full.json"
+    proc = subprocess.run([sys.executable, str(EXTRACTOR), "--mode", "full", "--source-root", str(source),
+                           "--include", "**/*.py", "--scope-type", "specific-modules", "--head-cap", "0",
+                           "--output", str(extraction)], capture_output=True, text=True, timeout=600)
+    if proc.returncode == 3:
+        pytest.skip("the extractor found no ast-grep it can run")
+    assert proc.returncode == 0, proc.stderr
+    meta = _write(tmp_path / "metadata.json", {**METADATA, "stats": {**STORED, "effective_denominator": 3}})
+    out = _surface(tmp_path, "--extraction", str(extraction), "--metadata", meta)
+    assert out["guards"]["deflation"]["rederived"] == 2
+    gap, = gap_ledger.from_guards(out)
+    assert f"`{folder}/shown`" in gap["issue"]

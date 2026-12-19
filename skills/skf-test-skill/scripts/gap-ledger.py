@@ -312,7 +312,10 @@ cites (never read; default `metadata.json`):
             `effective_denominator_decision.store` holds and `scope.notes`
             documents the stratification, and otherwise drops the stored
             count) and naming what `denominator` counts until then (its
-            `surfaceSet`, or the stored count on the scalar branch); else
+            `surfaceSet`, or the stored count on the scalar branch); when
+            `guards.deflation.leftOut` lists packages, on either basis,
+            `denominator drift: ...` naming those packages, which a count
+            stored by a version that counted them includes; else
             `denominator deflation: ...`. `guards.inflation.fires` is a
             Medium `denominator-inflation` gap at the result's
             `inputs.brief` (else `skill-brief.yaml`), whose remediation adds
@@ -2176,8 +2179,9 @@ def from_guards(surface: object, metadata: str | None = None) -> list[dict]:
     stored = _count(deflation.get("effectiveDenominator")) or 0
     # No remediation sets `stats.effective_denominator` by hand: Update Skill's recount drops such a value (#803).
     # Both guards on the scope.include union name one fix, the brief's tier A list (#788).
+    left_out = _names(deflation, "leftOut", "--input (load-coverage-inputs.py surface): guards.deflation")
     both = (deflation.get("fires") is True and inflation.get("fires") is True
-            and deflation.get("basis") != "tier_a_include")
+            and deflation.get("basis") != "tier_a_include" and not left_out)
     # On an umbrella barrel the names are re-exports, each counted at the file that defines it, never the barrel.
     umbrella = (" rather than the root barrel, an umbrella of re-exports"
                 if (guards.get("umbrella") or {}).get("umbrella") is True else "")
@@ -2190,7 +2194,22 @@ def from_guards(surface: object, metadata: str | None = None) -> list[dict]:
              "inflated, so neither it nor the smaller stored count measures the authored surface. Then re-run "
              f"Create Skill to recount `stats.effective_denominator` in `{meta}` from the tier A set: it stores "
              f"that count {stores}.")
-    if deflation.get("fires") is True and deflation.get("basis") == "tier_a_include":
+    # The set the denominator counts until the count is stored again.
+    denominator = surface.get("denominator") if isinstance(surface.get("denominator"), dict) else {}
+    counts_set = (f" Until then Test Skill counts the `{denominator['surfaceSet']}` set as the denominator."
+                  if isinstance(denominator.get("surfaceSet"), str) else "")
+    if deflation.get("fires") is True and left_out:
+        # A stored count above the set because it counts packages the extraction now leaves out.
+        records.append(_gap(
+            "Medium", "metadata-drift",
+            "denominator drift: effective_denominator is larger than the project's own API", meta,
+            f"Re-run Create Skill to recount `stats.effective_denominator` in `{meta}`: it stores the runner's count "
+            f"{stores}. Update Skill recounts it too, the next time it writes the skill. When one of these folders "
+            f"is API the skill covers, name it in `scope.include` of `{brief}` first.{counts_set}",
+            issue=f"`stats.effective_denominator` is {stored} and the re-derived surface counts "
+                  f"{deflation.get('rederived')} exports: Skill Forge does not take {_code(left_out)} for the "
+                  "project's own API, and a count stored by a version that did includes the names found there"))
+    elif deflation.get("fires") is True and deflation.get("basis") == "tier_a_include":
         # A stored count the brief's tier A set disagrees with, either way: stale, so count it again (#813).
         pct = deflation.get("pct")
         if pct is None:  # a stored 0: no percentage against it
@@ -2201,16 +2220,13 @@ def from_guards(surface: object, metadata: str | None = None) -> list[dict]:
                        f"({deflation.get('effectiveDenominator')})")
         # Until then: the set the denominator actually counts (a ladder with no tier A rung counts scope.include),
         # or, on an incomplete extraction's tier A set below the stored count, the stored count.
-        denominator = surface.get("denominator") if isinstance(surface.get("denominator"), dict) else {}
         extraction = surface.get("extraction") if isinstance(surface.get("extraction"), dict) else {}
         if denominator.get("branch") == "scalar":
             until = " Until then the stored count stays the denominator" + (
                 ": the extraction is incomplete, so the tier A set can miss names." if extraction.get("status")
                 == "incomplete" else ".")
-        elif isinstance(denominator.get("surfaceSet"), str):
-            until = f" Until then Test Skill counts the `{denominator['surfaceSet']}` set as the denominator."
         else:
-            until = ""
+            until = counts_set
         records.append(_gap(
             "Medium", "metadata-drift",
             "denominator drift: effective_denominator disagrees with the brief's tier_a_include set", meta,
