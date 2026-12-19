@@ -490,7 +490,9 @@ Apply (update-skill write.md §3):
 
   Last it sets the top-level source_commit and source_ref (when given),
   puts the source_repo, and the source_root of an older map, in the form
-  skf-source-root.py gives a recorded one (see "Metadata")
+  skf-source-root.py gives a recorded one (see "Metadata"; a source_repo
+  that named the folder --metadata-in records as source_root names
+  --source-root instead, when a local source moved there)
   and the update block, replacing an earlier update's values in place:
   last_update (--generation-date), update_type, test_report_run_id,
   files_changed (the manifest's files, in gap-driven mode the files of the
@@ -538,11 +540,14 @@ Metadata (update-skill write.md §3b):
   --source-ref or --source-root is given (an empty one sets null), else as
   they stand (--source-root: the local folder a run's --source-root
   override read, load-baseline.md §6), source_root, a local
-  source_repo and the `file://` README of a local source (doc_sources)
-  always in the form skf-source-root.py gives a recorded one (relative
-  to --project-root inside it, else `~/...` under the home folder), so
-  the version an update writes drops the absolute paths an older one
-  recorded; exports, scripts and
+  source_repo (the one of upstream_files too) and the `file://` README of
+  a local source (doc_sources) always in the form skf-source-root.py gives
+  a recorded one (relative to --project-root inside it, else `~/...` under
+  the home folder of whoever runs the update); with --source-root, a
+  source_repo and a README URL that named the old folder name the new one.
+  Any other path stays absolute, such as one under another user's home
+  folder, and so does a document the brief lists: one warning names each
+  field that still holds one; exports, scripts and
   assets from --lists (apply's --lists-out), scripts or assets left out
   when its list is empty; confidence_distribution from --stats (the JSON
   skf-render-metadata-stats.py writes with -o), and stats: the stats
@@ -2737,7 +2742,8 @@ def apply_update(*, update_type: str, provenance: dict | None, skill_name: str, 
     for key, value in (("source_commit", source_commit), ("source_ref", source_ref)):
         if value is not None:
             doc[key] = value or None
-    _record_source_paths(doc, project_root)
+    _record_source_paths(doc, project_root, (metadata or {}).get("source_root"), source_root)
+    warnings += _absolute_path_warning("provenance", [(key, doc.get(key)) for key in ("source_root", "source_repo")])
     block = {
         "last_update": generation_date,
         "update_type": update_type,
@@ -2891,16 +2897,21 @@ def update_metadata(metadata: object, lists: object, stats: object, *, version: 
     for key, value in (("source_commit", source_commit), ("source_ref", source_ref), ("source_root", source_root)):
         if value is not None:
             out[key] = value or None
-    _record_source_paths(out, project_root)
+    old_root = metadata.get("source_root")
+    _record_source_paths(out, project_root, old_root, source_root)
+    paths = [(key, out.get(key)) for key in ("source_root", "source_repo")]
     if isinstance(out.get("upstream_files"), dict):  # the license step, which writes it, does not run under an override
         out["upstream_files"] = dict(out["upstream_files"])
-        _record_source_paths(out["upstream_files"], project_root)
+        _record_source_paths(out["upstream_files"], project_root, old_root, source_root)
+        paths.append(("upstream_files.source_repo", out["upstream_files"].get("source_repo")))
     if isinstance(out.get("doc_sources"), list):
         # a document of the brief (`brief_doc_urls`) keeps the URL the skill cites and the next comparison reads
         out["doc_sources"] = [
-            {**entry, "url": _source_root().record(entry.get("url"), project_root)}
+            {**entry, "url": _source_root().record(
+                _source_root().moved(entry.get("url"), old_root, source_root, project_root), project_root)}
             if isinstance(entry, dict) and entry.get("detected_via") == "readme_always" else entry
             for entry in out["doc_sources"]]
+        paths += [("doc_sources[].url", entry.get("url")) for entry in out["doc_sources"] if isinstance(entry, dict)]
     out["exports"] = lists["exports"]
     for kind in ("scripts", "assets"):
         if lists[kind]:
@@ -2912,7 +2923,7 @@ def update_metadata(metadata: object, lists: object, stats: object, *, version: 
         ast_grep_version=ast_grep_version, qmd_version=qmd_version)
     old_stats = metadata.get("stats") if isinstance(metadata.get("stats"), dict) else {}
     out["stats"], dropped, stats_warnings = stats_after(old_stats, stats["stats"], metadata.get("scope_type"))
-    warnings += stats_warnings
+    warnings += stats_warnings + _absolute_path_warning("metadata", paths)
     out["confidence_distribution"] = stats["confidence_distribution"]
     return out, {"dropped_stats": dropped, "warnings": warnings}
 
@@ -4041,14 +4052,29 @@ def _source_root():
     return _beside("skf-source-root.py", "record_repo")
 
 
-def _record_source_paths(doc: dict, project_root: str | Path | None) -> None:
-    """Put the source_root and source_repo `doc` holds (metadata.json or the provenance map) in the recorded form."""
+def _record_source_paths(doc: dict, project_root: str | Path | None, old=None, new=None) -> None:
+    """Put the source_root and source_repo `doc` holds (metadata.json or the provenance map) in the recorded form.
+    With `new`, the folder this run read, a source_repo that named `old` (metadata.json's source_root) names it, and
+    so does the source_root beside it: a local source that moved. A repository names no folder, so it stays."""
     try:
+        if new and "source_repo" in doc:
+            there = _source_root().moved(doc["source_repo"], old, str(new), project_root)
+            if there != doc["source_repo"]:
+                doc.update({"source_repo": there, **({"source_root": str(new)} if "source_root" in doc else {})})
         for key, write in (("source_root", _source_root().record), ("source_repo", _source_root().record_repo)):
             if key in doc:
                 doc[key] = write(doc[key], project_root)
     except ImportError as exc:
         raise ValueError(f"{exc}; {SETUP_REMEDY}") from exc
+
+
+def _absolute_path_warning(written: str, paths: list[tuple]) -> list[str]:
+    """The one warning that names each field of `paths`, (name, value) pairs, that still holds an absolute path."""
+    held = list(dict.fromkeys(name for name, value in paths for item in (value if isinstance(value, list) else [value])
+                              if _source_root().is_absolute(item)))
+    return [f"{written}: {', '.join(held)} still hold{'s' if len(held) == 1 else ''} an absolute path, which names a "
+            f"folder of one machine: SKF shortens only a path inside the project or under the home folder of whoever "
+            f"runs the update, and a document the brief lists keeps its URL"] if held else []
 
 
 def _skill_description(path: str) -> str:
@@ -4368,7 +4394,9 @@ def _build_parser() -> argparse.ArgumentParser:
     p_apply.add_argument("--file-compare", metavar="FILE", help="skf-hash-content.py compare output")
     p_apply.add_argument("--new-files", metavar="FILE", help="skf-new-file-diff.py output")
     p_apply.add_argument("--promoted-docs", metavar="FILE", help="the documents step 2 promoted, with their hashes")
-    p_apply.add_argument("--source-root", metavar="DIR", help="the source tree: the new files' hashes")
+    p_apply.add_argument("--source-root", metavar="DIR",
+                         help="the source tree: the new files' hashes, and the folder the map's source_repo names "
+                              "after a local source moved")
     p_apply.add_argument("--skill-name", required=True, help="the skill name: source_library of a new entry")
     p_apply.add_argument("--generation-date", required=True, help="last_update: the generation_date written")
     p_apply.add_argument("--test-report-run-id", default=None, help="the run id of the test report applied")

@@ -109,6 +109,16 @@ class TestTheForm:
         shared = (tmp_path / "shared" / "lib").as_posix()
         assert mod.record(shared, tmp_path / "project") == shared
         assert mod.resolve("~/lib", tmp_path) == ("~/lib" if home == "jane" else "/lib")
+        for recorded in ("~/lib", "~", "file://~/lib"):  # the author's own run still needs it
+            assert mod.record(recorded, tmp_path / "project") == recorded
+            assert mod.record_repo(recorded, tmp_path / "project") == recorded
+
+    def test_blanks_around_a_path_hide_no_home_folder(self, tmp_path, monkeypatch):
+        _home(monkeypatch, tmp_path)
+        lib = (tmp_path / "src" / "lib").as_posix()
+        for value, form in ((f" {lib}", "~/src/lib"), (f"\t{lib}\n", "~/src/lib"), (f" file://{lib} ", "file://~/src/lib")):
+            assert mod.record(value, tmp_path / "project") == form
+        assert mod.record(" ", tmp_path) == " "
 
     @pytest.mark.skipif(os.name == "nt", reason="the account entry is POSIX's")
     def test_without_home_the_account_s_home_folder_is_used(self, monkeypatch):
@@ -151,8 +161,7 @@ class TestTheForm:
         monkeypatch.setenv("USERPROFILE", "C:\\Users\\Zo\u00eb K")
         assert mod.record(value, r"D:\work\app", ntpath) == recorded
         assert mod.resolve(recorded, r"D:\work\app", ntpath) == resolved
-        typed = mod.resolve(recorded.replace("/", "\\"), r"D:\work\app", ntpath)
-        assert typed.replace("\\", "/") == resolved
+        assert mod.resolve(recorded.replace("/", "\\"), r"D:\work\app", ntpath) == resolved
         assert mod.record("file://" + value.replace("\\", "/"), r"D:\work\app", ntpath) == (
             "file://" + (f"./{recorded}" if recorded == "vendor/z" else recorded))
         if value[1] == ":" and recorded[0] in "~v":  # as a user writes it, with a third slash
@@ -179,7 +188,8 @@ class TestASourceRepo:
     def test_a_file_url_never_names_the_home_folder(self, project, tmp_path, write):
         """Analyze Source takes one as a project path, so a brief, and then metadata.json, can hold it."""
         home = (tmp_path / "home").as_posix()
-        for start in ("file://", "FILE://", "file://localhost", "file:"):
+        top = "" if home.startswith("/") else "/"  # a URL names a drive as `/C:/`
+        for start in (f"file://{top}", f"FILE://{top}", f"file://localhost{top}", f"file:{top}"):
             assert write(f"{start}{home}/src/lib", project) == "file://~/src/lib"
             assert write(f"{start}{project.as_posix()}/vendor/zod", project) == "file://./vendor/zod"
         assert mod.record_repo(f" file://{home}/src ", project) == "file://~/src"
@@ -188,9 +198,25 @@ class TestASourceRepo:
                                ("file://.", project.as_posix())):
             assert write(recorded, project) == recorded and mod.resolve(recorded, project) == f"file://{path}"
             assert write(f"file://{path}", project) == recorded
-        for url in ("file://host/share/lib", f"file:{tmp_path.as_posix()}/shared", f"file://{tmp_path.as_posix()}/shared",
-                    f"file://localhost{tmp_path.as_posix()}/shared"):
+        shared = f"{top}{tmp_path.as_posix()}/shared"
+        for url in ("file://host/share/lib", f"file:{shared}", f"file://{shared}", f"file://localhost{shared}"):
             assert write(url, project) == url == mod.resolve(url, project)
+
+    def test_what_named_the_old_folder_of_a_moved_source_names_the_new_one(self, project):
+        old, new = "/homes/jane/demo", "/srv/demo"
+        for value, after in ((old, new), (f"{old}/", new), (f"file://{old}", f"file://{new}"),
+                             (f"file://{old}/README.md", f"file://{new}/README.md")):
+            assert mod.moved(value, old, new, project) == mod.moved(value, f"{old}/", new, project) == after
+        for value in (f"{old}-2", f"file://{old}-2/README.md", f"{old}/pkg", "/homes/jane", URL, "acme/demo", None, [old]):
+            assert mod.moved(value, old, new, project) == value
+        for root in (None, "", URL):
+            assert mod.moved(old, root, new, project) == old and mod.moved(URL, root, new, project) == URL
+
+    def test_which_recorded_value_holds_an_absolute_path(self):
+        for value in ("/srv/x", "C:/x", "//srv/x", "file:///srv/x", "file://C:/x", "file:/srv/x", "FILE://LOCALHOST/srv/x"):
+            assert mod.is_absolute(value), value
+        for value in ("vendor/x", ".", "./x", "~", "~/x", "file://~/x", "file://./x", URL, "git@host:x", "acme/x", None):
+            assert not mod.is_absolute(value), value
 
     def test_a_percent_encoded_file_url_is_the_folder_it_names(self, project, tmp_path, monkeypatch):
         home = tmp_path / "zo\u00eb k"
@@ -382,25 +408,27 @@ class Forge:
     def ship(self) -> dict:
         return self.ok("skf-upstream-license.py", "ship", "--package", self.package, "--source-root", self.source)
 
-    def update(self, package: dict, provenance: dict) -> tuple[dict, dict]:
-        """(metadata.json, map) an update without a change writes over the ones given. The license step comes after
-        it, and not at all under a drift override."""
+    def update(self, package: dict, provenance: dict, moved: Path | None = None) -> tuple[dict, dict]:
+        """(metadata.json, map) an update without a change writes over the ones given, with `moved` as its
+        --source-root; `warnings` holds what the two calls warn of a path. The license step comes after it, and not
+        at all under a drift override."""
         run = self.project / "run"
         old, lists, stats = run / "old-map.json", run / "lists.json", run / "update-stats.json"
         old.write_text(json.dumps(provenance), encoding="utf-8")
         self.metadata.write_text(json.dumps(package), encoding="utf-8")
-        root = ("--project-root", self.project)
-        self.ok("skf-build-change-manifest.py", "apply", "--update-type", "full", "--provenance-map", old,
-                "--skill-name", "demo", "--generation-date", DATE, "--confidence-tier", "Quick",
-                "--manual-sections-preserved", 0, "--metadata-in", self.metadata, "--lists-out", lists, *root,
-                "-o", self.map)
+        root = ("--project-root", self.project, *(("--source-root", moved) if moved else ()))
+        applied = self.ok("skf-build-change-manifest.py", "apply", "--update-type", "full", "--provenance-map", old,
+                          "--skill-name", "demo", "--generation-date", DATE, "--confidence-tier", "Quick",
+                          "--manual-sections-preserved", 0, "--metadata-in", self.metadata, "--lists-out", lists,
+                          *root, "-o", self.map)
         rows = json.loads(lists.read_bytes())
         proc = self.run("skf-render-metadata-stats.py", self.map, "-o", stats, stdin=json.dumps(
             {"exports_public_api": 1, "exports_internal": 0, "scripts": rows["scripts"], "assets": rows["assets"]}))
         assert proc.returncode == 0, proc.stderr
-        self.ok("skf-build-change-manifest.py", "metadata", "--metadata", self.metadata, "--lists", lists, "--stats",
-                stats, "--skill-md", self.package / "SKILL.md", "--version", "1.0.0", "--generation-date", DATE,
-                "--skf-root", self.project / "_bmad" / "skf", *root)
+        written = self.ok("skf-build-change-manifest.py", "metadata", "--metadata", self.metadata, "--lists", lists,
+                          "--stats", stats, "--skill-md", self.package / "SKILL.md", "--version", "1.0.0",
+                          "--generation-date", DATE, "--skf-root", self.project / "_bmad" / "skf", *root)
+        self.warnings = [w for out in (applied, written) for w in out["warnings"] if "absolute path" in w]
         return json.loads(self.metadata.read_bytes()), json.loads(self.map.read_bytes())
 
     def snapshot(self) -> dict:
@@ -492,7 +520,54 @@ class TestNoWriterRecordsTheHomeFolder:
         assert bool(_names_home(forge, old)) is (forge.kind in ("remote", "under-home", "file-url")), "the case names the folder"
         written = forge.update(*old)
         self._check_files(forge)
+        assert len(forge.warnings) == (2 if forge.kind == "outside" else 0), "one a call, where a path stays absolute"
         assert written == forge.update(metadata, {**provenance, "source_root": forge.expected()})
+
+    def test_an_update_under_another_home_folder(self, forge):
+        """Only the home folder of whoever runs the update is known. Named as --source-root, the folder the source
+        moved to replaces the old one in every field; what stays absolute is named in one warning a call."""
+        forge.create()
+        metadata, provenance = (json.loads(p.read_bytes()) for p in (forge.metadata, forge.map))
+        document = {"url": "file:///srv/notes.md", "detected_via": "brief_doc_urls"}
+        old = forge.as_14_1(metadata)
+        old = {**old, "doc_sources": [*old.get("doc_sources", []), document]}, {
+            **forge.as_14_1(provenance), "source_root": forge.source.as_posix()}
+        author, forge.home = forge.home, forge.home.parent / "joe"
+        there = forge.home / "src" / "demo"
+        there.mkdir(parents=True)
+        kept, kept_map = forge.update(*old)
+        inside = forge.kind == "inside"
+        assert (kept["source_root"], kept_map["source_root"]) == (
+            (forge.expected(),) * 2 if inside else (forge.source.as_posix(),) * 2)
+        fields = ["source_root"] * (not inside) + ["source_repo", "upstream_files.source_repo"] * (
+            forge.kind not in ("inside", "remote")) + ["doc_sources[].url"]
+        assert forge.warnings[-1].startswith(f"metadata: {', '.join(fields)} still hold")
+        assert len(forge.warnings) == (1 if inside else 2)
+        if forge.kind == "remote":  # Update Skill takes no --source-root for one; `apply` gets the tree of the run
+            for root in (forge.source.as_posix(), URL):  # a clone, or the URL a Quick tier skill records
+                assert forge.update({**old[0], "source_root": root}, {**provenance, "source_root": root}, there)[1] == {
+                    **kept_map, "source_root": root}
+            return
+        moved, moved_map = forge.update(*old, there)
+        repo = "file://~/src/demo" if forge.kind == "file-url" else "~/src/demo"
+        assert (moved["source_root"], moved["source_repo"], moved["upstream_files"]["source_repo"],
+                moved_map["source_root"], moved_map["source_repo"]) == ("~/src/demo", repo, repo, "~/src/demo", repo)
+        assert [e["url"] for e in moved["doc_sources"]] == ["file://~/src/demo/README.md", document["url"]]
+        assert author.as_posix() not in json.dumps([moved, moved_map])
+        [warning] = forge.warnings
+        assert warning.startswith("metadata: doc_sources[].url still holds an absolute path")
+        no_root = {k: v for k, v in old[1].items() if k != "source_root"}
+        assert "source_root" not in forge.update(old[0], no_root, there)[1], "a map of this release has none"
+        forge.update(old[0], {**no_root, "source_repo": [URL, old[0]["source_repo"]]}, there)
+        assert forge.warnings[0].startswith("provenance: source_repo still holds") is not inside, "one of a list"
+
+    def test_an_update_with_no_home_folder_keeps_the_recorded_one(self, tmp_path):
+        """A container whose user has no account entry runs with HOME=/: `/.skf/...` would name no folder anywhere."""
+        forge = Forge(tmp_path, "remote")
+        forge.create()
+        package = tuple(json.loads(p.read_bytes()) for p in (forge.metadata, forge.map))
+        forge.home = "/"
+        assert forge.update(*package)[0]["source_root"] == forge.expected() == package[0]["source_root"]
 
     def test_the_license_warning_names_the_source_not_a_folder_of_the_run(self, forge):
         forge.create()
@@ -552,16 +627,16 @@ class TestEveryReaderTakesBothForms:
         forge = Forge(tmp_path, kind, home, workspace)
         forge.create()
         # the top level of a map an older version wrote holds the source root too
-        provenance = json.loads(forge.map.read_bytes())
-        forge.map.write_text(json.dumps({**provenance, "source_root": mod.record(forge.source.as_posix())}),
-                             encoding="utf-8")
-        metadata = json.loads(forge.metadata.read_bytes())
-        new = self._read(forge)
+        metadata, provenance = (json.loads(p.read_bytes()) for p in (forge.metadata, forge.map))
+        forge.map.write_text(json.dumps({**provenance, "source_root": metadata["source_root"]}), encoding="utf-8")
         before = [p.read_bytes() for p in (forge.metadata, forge.map)]
+        new = self._read(forge)
         assert [p.read_bytes() for p in (forge.metadata, forge.map)] == before, "a reader writes nothing"
         for path in (forge.metadata, forge.map):
             path.write_text(json.dumps(forge.as_14_1(json.loads(path.read_bytes()))), encoding="utf-8")
+        before = [p.read_bytes() for p in (forge.metadata, forge.map)]
         old = self._read(forge)
+        assert [p.read_bytes() for p in (forge.metadata, forge.map)] == before, "nor over a package of 14.1"
         new.setdefault("match recorded", "both")
         old.setdefault("match recorded", "both")
         assert new == old
@@ -581,7 +656,7 @@ class TestEveryReaderTakesBothForms:
         assert out["source_root"] == (theirs / ".skf/workspace/repos/github.com/acme/demo").as_posix()
         found = _ok(_cli(theirs, forge.project, "skf-source-tree.py", "classify", "--source-repo", URL,
                          "--source-root", out["source_root"]))
-        assert (found["remote"], found["clone"], found["usable"]) == (True, out["source_root"], False), (
+        assert (found["remote"], Path(found["clone"]), found["usable"]) == (True, Path(out["source_root"]), False), (
             "Update Skill reads a fresh copy, as it does for a clone of its own that is gone")
 
     def test_a_match_of_14_1_is_still_a_match(self, tmp_path, monkeypatch):

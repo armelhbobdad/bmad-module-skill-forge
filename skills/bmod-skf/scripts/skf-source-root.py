@@ -54,8 +54,13 @@ expands a `~` in one.
 Reading back, `~/` is the home folder of whoever runs SKF now, so a package
 moved to another machine names that user's own workspace. Skills built
 before this form (SKF 14.1 and older) record an absolute path, which comes
-back unchanged. Nothing here checks that the folder exists: the caller acts
-on a missing one as it always did.
+back as it is (with `/` on Windows). Nothing here checks that the folder
+exists: the caller acts on a missing one as it always did.
+
+Only the home folder of whoever runs SKF is known here, so a path under
+another user's stays absolute. When an update names the folder a local
+source moved to, `moved` gives a value that named the old folder the new
+one; `is_absolute` says what still holds an absolute path after a write.
 
 Subcommand:
   resolve --metadata <metadata.json> [--project-root <dir>]
@@ -169,8 +174,9 @@ def resolve(value, project_root=None, pathmod=os.path):
     """The absolute path (with `/` on Windows) a recorded source root or source_repo names; a `file://` URL with it
     for one recorded so, and any other URL as it is.
 
-    Unchanged: a value that is no string or is blank, an absolute path, a
-    relative one with no `project_root`, and a `~/` one with no home folder.
+    Unchanged: a value that is no string or is blank, an absolute path (but
+    for the `/` on Windows), a relative one with no `project_root`, and a
+    `~/` one with no home folder.
     """
     if not isinstance(value, str) or not value.strip():
         return value
@@ -180,8 +186,10 @@ def resolve(value, project_root=None, pathmod=os.path):
         return value
     if value == "~" or value.startswith("~/") or (pathmod is ntpath and value.startswith("~\\")):
         base, rest = home_folder(pathmod), _slashes(value[2:], pathmod).lstrip("/")
-    elif _absolute(value) or project_root is None:
-        base, rest = None, value
+    elif _absolute(value):
+        return _slashes(value, pathmod)
+    elif project_root is None:
+        return value
     else:
         base, rest = pathmod.abspath(str(project_root)), value
     return value if base is None else _slashes(pathmod.normpath(pathmod.join(base, rest)), pathmod)
@@ -189,10 +197,15 @@ def resolve(value, project_root=None, pathmod=os.path):
 
 def record(value, project_root=None, pathmod=os.path):
     """The form metadata.json and the snapshot record for a source root, and for a file URL (see the module
-    docstring)."""
-    path = resolve(value, project_root, pathmod)
-    if not isinstance(path, str):
+    docstring). Blanks around it go, and a `~/` one stays as it is where no home folder can turn it back."""
+    if not isinstance(value, str) or not value.strip():
         return value
+    value, home = value.strip(), home_folder(pathmod)
+    if home is not None and pathmod.dirname(home) == home:
+        home = None
+    if home is None and value.split("/", 1)[0] == "~":
+        return value
+    path = resolve(value, project_root, pathmod)
     named = _file_path(path, pathmod)
     if named is not None:
         form = _dotted(record(named, project_root, pathmod))
@@ -204,8 +217,7 @@ def record(value, project_root=None, pathmod=os.path):
         if inside is not None:
             first = inside.split("/", 1)[0]
             return f"./{inside}" if first == "~" or is_url(inside) or _absolute(inside) else inside
-    home = home_folder(pathmod)
-    if home is not None and pathmod.dirname(home) != home:
+    if home is not None:
         inside = _inside(path, home, pathmod)
         if inside is not None:
             return "~" if inside == "." else f"~/{inside}"
@@ -251,6 +263,22 @@ def record_repo(value, project_root=None, pathmod=os.path):
             _remote(text) or project_root is None or not os.path.exists(resolve(text, project_root, pathmod))):
         return value
     return _dotted(record(text, project_root, pathmod))
+
+
+def moved(value, old, new, project_root=None):
+    """`value`, a source_repo or a README's file URL, after the source moved from the folder `old` to `new`: what
+    named `old` (or a file in it, as a URL) names `new`, as an absolute path; any other value is returned as it is."""
+    form, old = record_repo(value, project_root), resolve(old, project_root)
+    for start in ("", _FILE) if new and is_absolute(old) and isinstance(form, str) else ():
+        was = record_repo(f"{start}{old}", project_root).rstrip("/")
+        if form.rstrip("/") == was or start and form.startswith(f"{was}/"):
+            return f"{start}{new}{form.rstrip('/')[len(was):]}"
+    return value
+
+
+def is_absolute(value) -> bool:
+    """Whether a recorded path, or the path of a file URL, is absolute: a folder of one machine."""
+    return isinstance(value, str) and _absolute(re.sub(r"^file:(//(localhost)?)?", "", value, flags=re.IGNORECASE))
 
 
 def _read_metadata(path: Path) -> dict:

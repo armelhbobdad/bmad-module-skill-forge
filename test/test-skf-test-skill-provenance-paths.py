@@ -1274,7 +1274,7 @@ def test_the_contract_names_the_new_halt_sites():
     assert "§4 (`skf-forge-tier-rw.py`, unless `--tier` was passed)" in rows["helper-missing"]
     assert rows["helper-failed"].startswith("a helper or a script that exits with an error the step cannot correct: "
                                             "SKILL.md On Activation step 1 (a config `skf-preflight.py` cannot load")
-    assert "init.md §2, §4 and §6b" in rows["helper-failed"]
+    assert "was passed), §5, §5b and §6a" in rows["helper-missing"] and "§2, §4, §5 and §6b" in rows["helper-failed"]
     assert rows["forge-tier-missing"].startswith("init.md §4: forge-tier.yaml is not there, or `skf-forge-tier-rw.py` "
                                                  "cannot read a tier from it")
 

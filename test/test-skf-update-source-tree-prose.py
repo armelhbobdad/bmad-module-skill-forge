@@ -7327,6 +7327,7 @@ def test_a_moved_local_source_is_named_with_source_root(tmp_path):
     write = _read(WRITE)
     two = _slice(write, "- **Record the source commit**", "\n")
     assert "also pass `--source-root \"{source_root_override}\"`, gap-driven mode included" in two
+    assert "and whenever `{source_root_override}` is set: the map's `source_repo` then follows" in write, "`apply`"
     call = _fence(_read(WRITE_META), "uv run {buildChangeManifestHelper} metadata")
     assert '[--source-root "{source_root_override}"]' in call
     for path in (CONTRACT, REPO_ROOT / "docs" / "workflows.md"):
