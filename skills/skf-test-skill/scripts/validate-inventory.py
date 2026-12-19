@@ -511,16 +511,16 @@ def name_pattern(name):
 
 def entry_pattern(entry):
     """Regex for a text that writes the entry's `name` (name_pattern). A `command` is named with its parents wherever
-    the skill writes it, so its last word (never one of a flag or of a hyphenated word) or its `usage_signature`
-    writes it too: `show NAME` in a cell after `qmd collection list` writes `qmd collection show`."""
+    the skill writes it, so its last word or its `usage_signature` (neither inside a flag or a longer
+    word) writes it too: `show NAME` in a cell after `qmd collection list` writes `qmd collection show`."""
     pattern = name_pattern(entry["name"])
     words, usage = entry["name"].split(), entry.get("usage_signature")
     if entry.get("kind") != COMMAND_KIND or not words:
         return pattern
-    forms = [pattern.pattern, f"(?<![{IDENT_CHARS}-]){re.escape(words[-1])}(?![{IDENT_CHARS}-])"]
+    forms = [re.escape(words[-1])]
     if isinstance(usage, str) and usage.strip():
         forms.append(r"\s+".join(map(re.escape, usage.split())))
-    return re.compile("|".join(forms))
+    return re.compile(f"{pattern.pattern}|(?<![{IDENT_CHARS}-])(?:{'|'.join(forms)})(?![{IDENT_CHARS}-])")
 
 
 def load_doc_text(skill_package_path):

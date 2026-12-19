@@ -1074,6 +1074,19 @@ def test_a_command_s_usage_writes_it_and_another_kind_still_needs_its_name(tmp_p
     entry = {"name": "demo check", "kind": "tool", "usage_signature": "check it", "at": "SKILL.md:3"}
     r = mod.validate_inventory(json.dumps({"exports": [entry], "cross_check_mismatches": []}), pkg)
     assert r["valid"] is False and r["spotCheck"]["absent"] == ["demo check"]
+    # nor does a usage inside a longer word
+    pkg = _package(tmp_path / "models", "# Demo\n\nLists the models with lsof.\n")
+    r = mod.validate_inventory(_commands(("demo ls", "ls", "SKILL.md:3")), pkg)
+    assert r["valid"] is False and r["spotCheck"]["absent"] == ["demo ls"]
+
+
+def test_an_uncounted_mismatch_on_a_command_names_only_the_file_without_its_last_word(tmp_path):
+    pkg = _package(tmp_path, "# Demo\n\nA linter.\n", {"cli.md": "Run `check --json` in CI.\n"})
+    data = json.loads(_commands(("demo check", "check --json", "references/cli.md:1"), references=["references/cli.md"]))
+    data["cross_check_mismatches"] = [{"export": "demo check", "skill_md_line": 3, "reference_file": "references/cli.md",
+                                       "reference_line": 1, "issue": "they differ"}]
+    r = mod.validate_inventory(json.dumps(data), pkg)
+    assert [u["why"] for u in r["inventory"]["crossChecked"]["uncounted"]] == ["`SKILL.md` does not write it"]
 
 
 def test_cli_spot_check_failure_exits_2_and_removes_the_inventory(tmp_path):
