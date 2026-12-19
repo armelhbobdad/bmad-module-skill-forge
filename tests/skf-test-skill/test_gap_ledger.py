@@ -114,12 +114,13 @@ counts and the Gap Report is rendered from:
     `.`, `!` or `?` before whitespace or at a table row's unescaped `|`,
     never inside a code span, so the line's other sentences and the row's
     other cells still document theirs
-  - a name no line documents (#1006): the first `at` the --inventory
-    result gives an entry of the name that is no `method` (SKILL.md's,
-    then by path, then the lowest line) is its Source, its Issue's line
-    and the line its remediation names, a scoped-out name's too, and a
-    fabricated name's Issue line; a line a tier finds still wins, and an
-    inventory that is no object with an `exports` list is refused
+  - a stale name's line from the inventory (#1006): the first `at` the
+    --inventory result gives an entry of the name that is no `method`
+    (SKILL.md's, then by path, then the lowest line) is its Source, its
+    Issue's line and the line its remediation names, a scoped-out name's
+    too, and a fabricated name's Issue line; a line a tier finds wins only
+    when the inventory records it too, or records none, and an inventory
+    that is no object with an `exports` list is refused
   - an aliased name's provenance line (#911): with --stale, an unverified
     line of a name classify-stale marks `aliased` names the alias and asks
     to record the rename if no other entry already has its `export_name`,
@@ -1382,8 +1383,9 @@ class TestCoverageAdapter:
         record, _ = self._collision(self.COLLISION, defined_at=None, skill_dir=str(skill), inventory=inventory,
                                     declared_in=[self.MODULE_AT, "pkg/shared/utils.py:1"])
         if scoped_out:
+            # the form's own line, not the other export's row, which only mentions the name
             assert brief([record]) == [("Medium", "stale-documentation", "Stale documentation: start_server",
-                                        "SKILL.md:3", "start_server")]
+                                        "references/api.md:4", "start_server")]
             assert "scopes out `pkg/shared/utils.py:1`, where it is defined" in record["remediation"]
         else:
             assert brief([record]) == [("Info", "observation", "Documented extra: start_server", self.MODULE_AT,
@@ -1865,9 +1867,14 @@ class TestCoverageAdapter:
         assert record["issue"].startswith("`SKILL.md:9` documents `ghost`, which ")
 
     @pytest.mark.parametrize("files, entries, expected", [
-        # a line a tier finds keeps it, whatever the inventory says
+        # the line the inventory records wins over one a tier reads from the text
         ({"SKILL.md": "# demo\n\n`get` reads a key.\n"}, [{"name": "get", "kind": "function", "at": "SKILL.md:9"}],
-         "SKILL.md:3"),
+         "SKILL.md:9"),
+        # a line both give stays, even when the inventory's first is another: the tiers know the export's own line
+        ({"SKILL.md": "# demo\n\nCall `get(key)`.\n\n## get\n"},
+         [{"name": "get", "kind": "function", "at": a} for a in ("SKILL.md:3", "SKILL.md:5")], "SKILL.md:5"),
+        # the inventory gives the name no place: the tier's line
+        ({"SKILL.md": "# demo\n\n`get` reads a key.\n"}, [{"name": "get", "kind": "function"}], "SKILL.md:3"),
         # SKILL.md's `at` first, then the first file in path order, then its lowest line
         ({}, [{"name": "get", "kind": "function", "at": a} for a in ("references/b.md:3", "SKILL.md:20",
                                                                      "references/a.md:7")], "SKILL.md:20"),
@@ -1879,13 +1886,32 @@ class TestCoverageAdapter:
          "SKILL.md"),
         ({}, [{"name": "get", "kind": "method", "owner": "Client", "at": "SKILL.md:5"}], "SKILL.md"),
         ({}, [{"name": "put", "kind": "function", "at": "SKILL.md:5"}, "get"], "SKILL.md"),
-    ], ids=["tier-first", "skill-md-first", "path-then-line", "no-at", "malformed-at", "method", "other-name"])
+    ], ids=["inventory-first", "both-agree", "tier-without-a-place", "skill-md-first", "path-then-line", "no-at", "malformed-at", "method", "other-name"])
     def test_the_inventory_place_is_the_first_at_of_the_name(self, tmp_path: Path, files: dict, entries: list,
                                                              expected: str):
+        """A stale name's gap cites a line the validated inventory records for it, the one a tier reads from the text
+        only when the inventory records that line too, or gives the name none."""
         skill = self._skill_package(tmp_path / "skill", {"SKILL.md": self.SEE} | files)
         [record] = mod.from_coverage({"branch": "enumerated", "missing": [], "stale": ["get"]}, skill_dir=str(skill),
                                      inventory={"exports": entries, "references": []})
         assert record["source"] == expected, record
+
+    def test_a_stale_name_cites_its_row_not_a_sentence_that_lists_it(self, tmp_path: Path):
+        """oms-storybook-react-vite: 12 stale names were cited at source-declarations.md:5, a true sentence that lists
+        names another entry does export, and the gap asked to remove it. The inventory had recorded each name's own
+        row. The table's header names no exports here, as `Declaration` did not then."""
+        skill = self._skill_package(tmp_path / "skill", {
+            "SKILL.md": self.SEE,
+            "references/sub/names.md": ("# Names\n\nAn entry does export something under these names: `Listener`.\n\n"
+                                        "| Name | Use |\n| --- | --- |\n| `Listener` | a type |\n")})
+        assert mod._documenting_line(skill, "Listener") == "references/sub/names.md:3"
+        [record] = mod.from_coverage(
+            {"branch": "enumerated", "missing": [], "stale": ["Listener"]}, skill_dir=str(skill),
+            inventory={"exports": [{"name": "Listener", "kind": "type", "at": "references/sub/names.md:7"}]})
+        assert (record["source"], record["issue"]) == (
+            "references/sub/names.md:7",
+            "`references/sub/names.md:7` documents `Listener`, which the enumerated source API surface lacks")
+        assert "documentation at references/sub/names.md:7:" in record["remediation"]
 
     def test_the_append_cli_reads_the_inventory(self, ledger: Path, tmp_path: Path):
         """#1006 through `append --from coverage --inventory`; an inventory that is no object with an `exports`

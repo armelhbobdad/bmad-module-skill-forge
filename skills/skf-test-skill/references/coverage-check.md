@@ -100,7 +100,7 @@ uv run {validateInventoryScript} --input "{run_dir}/inventory-response.txt" --sk
 
 ### 1b. Cross-Check Split-Body Consistency
 
-Only when the validated inventory's `references` is non-empty. Each `cross_check_mismatches` entry is a High `split-body-mismatch` gap. §5b records it titled `Split-body mismatch: {export} ({reference_file})`, with its `export` and its Source at the side the source contradicts (`{reference_file}` when no source settles it): update-skill makes the edits its remediation names, reading no source. An entry for two references the body does not settle is titled `Split-body mismatch: {export} ({other_file}, {reference_file})`.
+Only when the validated inventory's `references` is non-empty. Each `cross_check_mismatches` entry is a High `split-body-mismatch` gap. §5b records it titled `Split-body mismatch: {export} ({reference_file})`, with its `export` and its Source at the side the source contradicts (else `{reference_file}`, docs-only runs aside): update-skill makes the edits its remediation names, reading no source. An entry for two references the body does not settle is titled `Split-body mismatch: {export} ({other_file}, {reference_file})`.
 
 ### 2. Analyze Source Code (Tier-Dependent)
 
@@ -195,9 +195,10 @@ Export Coverage is undefined, and scoring would yield a vacuous PASS. Fix one of
   - Set `scope.include` in the brief to point at the package's entry point(s)
   - Add `[EXT:]` citations if this is actually a docs-only skill
   - Verify the skill's source_root / source_ref resolve to the intended tree
+{each `surface-choice.json` `notes` entry}
 ```
 
-Do not write the Coverage Analysis section or attach a score: this is an indeterminate state, not a FAIL. **If `docs_only_mode == true` and the validated inventory documents no item:** HALT the same way with "docs-only skill declares zero items: no API surface to test. Document at least one item in SKILL.md, or build the skill from source."
+Write no Coverage Analysis section and no score: this is an indeterminate state, not a FAIL. **If `docs_only_mode == true` and the validated inventory documents no item:** HALT the same way with "docs-only skill declares zero items: no API surface to test. Document at least one item in SKILL.md, or build the skill from source."
 
 **Score the signatures** (Forge, Forge+ and Deep tier at State 1, once §2 compared them; never for a stack or a reference app, whose signatures §2 does not compare, so no `signatures.json` or `signature-gaps.json` is written for one). Give `{scoreSignaturesScript}` `denominator.surfaceSet` as `--surface-set`. Give it one `--results` per batch, in batch order (the fallback scan's `per-file-<n>.txt`, else the `signatures-<n>.txt`), and `--source-root` whenever the source is local (State 1, Forge tier or above), under a drift override too, since the judges read that tree:
 

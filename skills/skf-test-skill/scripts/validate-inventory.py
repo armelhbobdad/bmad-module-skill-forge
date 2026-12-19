@@ -43,7 +43,8 @@ With --skill-package it also runs the ground-truth spot-check (coverage-check.md
 middle and the last (`min(3, exportsCount)` names, indices
 `[0, len//2, len-1]`), and looks each sampled name up in the package's
 SKILL.md and in every file the inventory's `references` list names, with
-the documented-name match below. A sampled name none of them writes is a
+the documented-name match below (a `command` is written where its last word
+or its `usage_signature` is, entry_pattern). A sampled name none of them writes is a
 fabricated export: the inventory is then invalid, each absent name is a
 violation, and the prompt re-dispatches the subagent with them, as it does
 for a schema violation. No grep runs in the prompt, so an export named
@@ -507,6 +508,20 @@ def name_pattern(name):
     return re.compile(body)
 
 
+def entry_pattern(entry):
+    """Regex for a text that writes the entry's `name` (name_pattern). A `command` is named with its parents wherever
+    the skill writes it, so its last word (never one of a flag or of a hyphenated word) or its `usage_signature`
+    writes it too: `show NAME` in a cell after `qmd collection list` writes `qmd collection show`."""
+    pattern = name_pattern(entry["name"])
+    words, usage = entry["name"].split(), entry.get("usage_signature")
+    if entry.get("kind") != COMMAND_KIND or not words:
+        return pattern
+    forms = [pattern.pattern, f"(?<![{IDENT_CHARS}-]){re.escape(words[-1])}(?![{IDENT_CHARS}-])"]
+    if isinstance(usage, str) and usage.strip():
+        forms.append(r"\s+".join(map(re.escape, usage.split())))
+    return re.compile("|".join(forms))
+
+
 def load_doc_text(skill_package_path):
     """Concatenate SKILL.md ∪ references/*.md text for name lookups.
 
@@ -942,7 +957,7 @@ def spot_check(inventory, skill_package_path, texts=None):
     read, unread = texts if texts is not None else _package_texts(inventory, skill_package_path)
     doc_text = "\n".join(text for _, _, text in read)
     sampled = sample_names(inventory.get("exports"))
-    found = set(names_present(sampled, doc_text))
+    found = _entries_written(inventory.get("exports"), doc_text)
     return {
         "sampled": sampled,
         "absent": [name for name in sampled if name not in found],
@@ -957,26 +972,32 @@ def cross_checked(exports, texts):
     `texts` is _package_texts's `read`, the spot-check's files. A file
     counts once, by its resolved path, so a reference listed under two
     spellings (`references/a.md`, `./references/a.md`), or SKILL.md listed
-    again, is one file. A file writes a name when names_present finds it
+    again, is one file. A file writes a name when _entries_written finds it
     outside its citations, so a mention in prose counts, and a name counts
     once however many entries give it (a homonym). Returns `{"count": <int>,
     "names": [<name>, ...]}`, the names sorted; coherence-check reports the
     count as Exports Cross-Checked.
     """
-    names = {entry["name"] for entry in exports
-             if isinstance(entry, dict) and isinstance(entry.get("name"), str) and entry["name"]}
-    found = _names_written(names, texts).values()
-    crossed = sorted(name for name in names if sum(name in written for written in found) >= 2)
+    found = list(_names_written(exports, texts).values())
+    crossed = sorted(name for name in set().union(*found) if sum(name in written for written in found) >= 2)
     return {"count": len(crossed), "names": crossed}
 
 
-def _names_written(names, texts):
-    """The `names` each file of `texts` (_package_texts's `read`) writes outside its citations (names_present), the
-    match cross_checked counts by: a dict of each file once, by its resolved path (os.path.normcase), to a set."""
+def _entries_written(exports, text):
+    """The names of the entries `text` writes (entry_pattern): the one test of the spot-check, cross_checked and
+    place_warnings."""
+    patterns = {(entry["name"], entry_pattern(entry)) for entry in exports or [] if _spellings(entry)}
+    return {name for name, pattern in patterns if pattern.search(text)}
+
+
+def _names_written(exports, texts):
+    """The entries' names each file of `texts` (_package_texts's `read`) writes outside its citations
+    (_entries_written), the match cross_checked counts by: a dict of each file once, by its resolved path
+    (os.path.normcase), to a set."""
     by_path = {}
     for _, path, text in texts:
         by_path.setdefault(os.path.normcase(path), text)
-    return {path: set(names_present(names, _ANY_CITATION_RE.sub(" ", text))) for path, text in by_path.items()}
+    return {path: _entries_written(exports, _ANY_CITATION_RE.sub(" ", text)) for path, text in by_path.items()}
 
 
 def _joined(paths):
@@ -1004,7 +1025,7 @@ def uncounted_mismatches(cross, exports, texts, names, skill_package_path):
     "reference_file", "why"}`.
     """
     root = Path(skill_package_path)
-    written = _names_written({e["name"] for e in exports if _spellings(e)}, texts)
+    written = _names_written(exports, texts)
     uncounted = []
     for idx, entry in enumerate(cross):
         export = entry["export"]
@@ -1702,7 +1723,7 @@ def place_warnings(inventory, skill_package_path):
         if line > len(lines):
             warnings.append(_drop(entry, f"{where} is past the end of {path} ({len(lines)} lines)"))
             continue
-        pattern = name_pattern(name)
+        pattern = entry_pattern(entry)
         if _writes(pattern, lines[line - 1]):
             continue
         fence = _fence_holding(lines, line - 1)

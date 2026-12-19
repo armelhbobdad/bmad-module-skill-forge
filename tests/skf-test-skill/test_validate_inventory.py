@@ -1028,6 +1028,54 @@ def test_no_spot_check_without_the_package_or_for_an_invalid_schema(tmp_path):
     assert "spotCheck" not in mod.validate_inventory(bad, pkg)
 
 
+COMMAND_TABLE = ("# Checker\n\nThe skill-check linter.\n\n## Commands\n\n| Command | Purpose |\n|---|---|\n"
+                 "| `check [target]` | lint one skill |\n| `watch` | lint on change |\n"
+                 "| `group list` / `show NAME` | read a group |\n")
+
+
+def _commands(*given, references=None):
+    """An inventory of `command` entries, each (name, usage_signature or None, at)."""
+    return json.dumps({"references": references or [], "cross_check_mismatches": [], "exports": [
+        {"name": name, "kind": "command", "description": "d", "at": at, **({"usage_signature": usage} if usage else {})}
+        for name, usage, at in given]})
+
+
+def test_a_command_named_with_its_parent_is_written_where_its_last_word_is(tmp_path):
+    """The contract names a subcommand with the parent its place leaves out. The spot-check then refused
+    `skill-check check` on skill-check's own command table, and a second refusal halts the run, while every `at`
+    in it was dropped."""
+    pkg = _package(tmp_path, COMMAND_TABLE, {"cli.md": "Run `check --json` in CI.\n"})
+    given = [("skill-check check", "check [target]", "SKILL.md:9"), ("skill-check watch", None, "SKILL.md:10"),
+             ("skill-check group show", "show NAME", "SKILL.md:11")]
+    r = mod.validate_inventory(_commands(*given, references=["references/cli.md"]), pkg)
+    assert (r["valid"], r["violations"], r["warnings"]) == (True, [], [])
+    assert r["spotCheck"]["absent"] == [] and len(r["spotCheck"]["sampled"]) == 3
+    assert [e["at"] for e in r["inventory"]["exports"]] == [at for _, _, at in given]
+    assert r["inventory"]["crossChecked"] == {"count": 1, "names": ["skill-check check"]}
+
+
+@pytest.mark.parametrize("name, usage, at, absent", [
+    ("skill-check frobnicate", None, "SKILL.md:9", True),      # an invented command
+    ("skill-check linter check-all", None, "SKILL.md:9", True),
+    ("skill-check check", None, "SKILL.md:3", False),          # the program's own hyphenated name is no `check`
+    ("skill-check watch", "watch --debounce 5", "SKILL.md:9", False),
+], ids=["invented", "longer-word", "hyphenated", "another-row"])
+def test_a_command_its_place_does_not_write_is_still_caught(tmp_path, name, usage, at, absent):
+    pkg = _package(tmp_path, COMMAND_TABLE)
+    r = mod.validate_inventory(_commands((name, usage, at)), pkg)
+    assert r["valid"] is not absent and r["spotCheck"]["absent"] == ([name] if absent else [])
+    assert any(f"is a line that does not write `{name}`" in w for w in r["warnings"])
+
+
+def test_a_command_s_usage_writes_it_and_another_kind_still_needs_its_name(tmp_path):
+    pkg = _package(tmp_path, "# Demo\n\nRun `demo  [target]` first, then check it.\n")
+    r = mod.validate_inventory(_commands(("demo run", "demo [target]", "SKILL.md:3")), pkg)
+    assert (r["valid"], r["warnings"]) == (True, [])
+    entry = {"name": "demo check", "kind": "tool", "usage_signature": "check it", "at": "SKILL.md:3"}
+    r = mod.validate_inventory(json.dumps({"exports": [entry], "cross_check_mismatches": []}), pkg)
+    assert r["valid"] is False and r["spotCheck"]["absent"] == ["demo check"]
+
+
 def test_cli_spot_check_failure_exits_2_and_removes_the_inventory(tmp_path):
     pkg = _package(tmp_path, "# Demo\n`real()`\n")
     response = tmp_path / "inventory-response.txt"

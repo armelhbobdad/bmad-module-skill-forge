@@ -903,7 +903,7 @@ class TestStagesRecordTheirGaps:
         assert "The SKILL.md body is authoritative" not in section
         assert "High `split-body-mismatch` gap" in section
         assert ("§5b records it titled `Split-body mismatch: {export} ({reference_file})`, with its `export` and its "
-                "Source at the side the source contradicts (`{reference_file}` when no source settles it): "
+                "Source at the side the source contradicts (else `{reference_file}`, docs-only runs aside): "
                 "update-skill makes the edits its remediation names, reading no source") in section
         # #1027: a remediation may ask for citations instead of a copy, so §1b no longer says it always copies
         assert "to match the other without reading the source" not in section
@@ -998,7 +998,7 @@ class TestStagesRecordTheirGaps:
                     "list only as a `method`, set each form against each declaration of the name, its `surface.json` "
                     "records and its `otherDeclarations` entries, read at their `file` and `line`, or found by its "
                     "name in its `file` when its `line` is `null` (a per-file record): when each form agrees with a "
-                    "different one, the remediation names no form to take.")
+                    "different one, the remediation says no source settled it and names no form to take.")
         # it asks for the citation each form's own citations are read from, and a module or owner the reader reads;
         # a declaration with no line is cited by its file, which names every declaration there (form_citations)
         cite = ("For each side it gives the form's file and line and the declaration that form agrees with, and asks "
@@ -1042,8 +1042,8 @@ class TestStagesRecordTheirGaps:
                 "`Split-body mismatch: {export} ({other_file}, {reference_file})` for two references, cites the side "
                 "the pinned source contradicts: the other side, `SKILL.md:{skill_md_line}` or "
                 "`{other_file}:{other_line}`, when `{reference_file}` agrees with the source declaration and the other "
-                "side does not, else `{reference_file}:{reference_line}`, also when no source settled it. Its "
-                "remediation names the file to edit and the file and line whose form it takes") in formats
+                "side does not, else `{reference_file}:{reference_line}`, also when no source settled it, except on a "
+                "docs-only run, which cites the side its remediation asks to edit. Its remediation names the file to edit and the file and line whose form it takes") in formats
         # #1027: or, for forms of two declarations, the citation to add beside each
         assert ("whose form it takes, or, when each form agrees with a different declaration of the name, the "
                 "citation to add beside each, and update-skill changes only what it names as contradicting.") in formats
