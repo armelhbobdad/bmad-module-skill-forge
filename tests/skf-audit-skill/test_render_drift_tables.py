@@ -390,6 +390,17 @@ def test_an_unproven_entry_found_in_several_places_stays_removed_and_is_named(tm
             "names its `source_file`.") in out
 
 
+def test_an_entry_whose_name_no_file_need_hold_stays_removed_and_the_note_says_why(tmp_path):
+    entries = [_entry("keep", "pkg/a.py", 1), _entry("ZodType", None, None)]
+    out = render.render_structural(_diff(tmp_path, entries, [_export("keep", "pkg/a.py", 1)], snapshot={
+        "unseen_names": [{"name": "ZodType", "file": "src/index.ts"}]}))
+    assert "| **Total Drift Items** | 1 |" in out and "`ZodType`" in _rows(_section(out, "### Removed Exports (1)"))[0]
+    assert ("**Provenance map entries to fix:** `ZodType` names no source file, and `src/index.ts` at the map's commit "
+            "passes on a package's exports or makes names at run time, so the source can have given the name without "
+            "holding it. Nothing proves that the source did not drop it, so it stays in Removed Exports until its "
+            "entry names its `source_file`.") in out
+
+
 def test_variants_compared_as_their_base_are_a_note(tmp_path):
     exports = [_export(f"f{i:02}", "src/a.ts", i + 1) for i in range(12)]
     snapshot = {"variants": [{"name": f"f{i:02}_def", "base": f"f{i:02}", "file": "src/a.ts"} for i in range(12)]}

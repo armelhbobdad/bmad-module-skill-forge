@@ -118,7 +118,7 @@ build
   nothing). That signature holds what the declaration's line holds of the
   body, so a change there keeps the entry off the list too. A body that
   opens with no brace has to be the same to its end: the whole statement as
-  it is written, up to the next one. TS/JS only. Any other entry is compared
+  it is written, up to the comments before the next one. TS/JS only. Any other entry is compared
   as written, and no warning says so.
 
   Entries with no source file (with --provenance-map, when another entry
@@ -132,7 +132,12 @@ build
   removed. Both are read with git from --source-root or --source-path, as
   above, with nothing fetched. A name a file that changed held, one that is
   not a single word (`App.run`) and a commit git cannot read whole prove
-  nothing: the entry stays removed.
+  nothing: the entry stays removed. So does one whose name the source can
+  have given without holding it, which `unseen_names` lists with the first
+  `file` at that commit that does so: a Python or TS/JS file with a star
+  import or export of a package that is not the repository's own, or a file
+  the map names, an `__init__.py` or an `index.*` that makes names at run
+  time or passes on a CommonJS module whole.
 
   Details file: {"files": [paths read by eye], "exports": [export objects]}
   (either key may be absent). Give --details once per file: one per worker.
@@ -163,6 +168,7 @@ build
       "variants": [{"name", "base", "file"}, ...],
       "same_declarations": [{"name", "file"}, ...],
       "unsourced": [{"name", "held_at_commit": bool}, ...],
+      "unseen_names": [{"name", "file"}, ...],
       "found_in_several": [{"name", "files": [...]}, ...],   # relocate's
       "truncated": bool,               # a recipe hit the runner's head cap
       "cap_hits": ["<recipe id>", ...],
@@ -328,14 +334,23 @@ COMMIT_RE = re.compile(r"[0-9a-fA-F]{7,64}")
 UNSEEN_NAMES_RE = re.compile(
     r"(?:^|[;}])[ \t]*(?:from\s+\S+\s+import\s*\*|export\s*(?:type\s*)?\*)"
     r"|^(?=.*\bexports\b).*\brequire\s*\("
-    r"|(?<![.\w$])(?:globals|locals|vars|exec|eval)\s*\(|\bsetattr\s*\(|__getattr__|__dict__|\bsys\.modules\b"
+    r"|(?<![.\w$])(?:(?:builtins|__builtins__|window|globalThis)\s*\.\s*)*(?:globals|locals|vars|exec|eval)\s*\(|\bsetattr\s*\(|__getattr__|__dict__|\bsys\.modules\b"
     r"|\bexports\s*\[|\bObject\s*\.\s*(?:assign|definePropert(?:y|ies))\s*\(\s*(?:module\s*\.\s*)?exports\b", re.M)
+# The package whose names a star import or export passes on (no relative path and no path alias), and the lines git
+# finds for it and for the names above.
+PACKAGE_STAR_RE = re.compile(
+    r"(?:^|[;}])[ \t]*(?:from[ \t]+(?P<python>\w+)(?:\.\w+)*[ \t]+import[ \t]*\*"
+    r"|export\s*(?:type\s*)?\*\s*from\s*['\"](?![./~#]|@/)(?P<js>(?:@[^/'\"]+/)?[^/'\"]+))")
+UNSEEN_LINES = (r"import[[:space:]]*\*|export[[:space:]]*(type[[:space:]]*)?\*"
+                r"|globals|locals|vars|exec|eval|setattr|__getattr__|__dict__|modules|exports")
+# The file a package's own exports pass through.
+PACKAGE_FILE_RE = re.compile(r"(?:^|/)(?:__init__\.py|index\.[cm]?[jt]sx?)$")
 # A name git can look for as a word, which a dotted or a path-like one is not.
 PLAIN_NAME_RE = re.compile(r"[\w$]+")
 # The start of a TS/JS statement no expression goes on with, and the end of a line one goes on from.
 NEXT_STATEMENT_RE = re.compile(r"(?:export|import|const|let|var|function|class|interface|type|enum|namespace|module"
                                r"|declare|abstract|async\s+function)\s+[\w$*{'\"]")
-GOES_ON_RE = re.compile(r"(?:=>|[=?:,&|+\-%<!~^.(\[{])$")
+GOES_ON_RE = re.compile(r"(?:=>|[=?:,&|+\-%<!~^.(\[{]|\b(?:new|await|typeof|void))$")
 # The kinds a map entry read by eye may give what the runner calls a function.
 DECLARED_KINDS = ("const", "component")
 JS_LANGUAGES = ("typescript", "tsx", "javascript")
@@ -654,12 +669,36 @@ class _Pinned:
         """The files of the whole repository that hold one of `words` as a
         word at that commit, None when git cannot read them all: it then
         says so and exits as for no match."""
-        named = [arg for word in sorted(words) for arg in ("-e", word)]
+        return self._grep("\0", "-l", "-w", "-F", *(arg for word in sorted(words) for arg in ("-e", word)))
+
+    def unseen_in(self, mapped: set[str]) -> str | None:
+        """The first file at that commit that gives names no file need hold:
+        one with a star import or export of a package the repository does
+        not hold, or one of the `mapped` files or a package's own index that
+        makes or passes on names otherwise. None when there is none, "" when
+        git cannot read them all."""
+        rows = self._grep("\n", "-n", "-E", UNSEEN_LINES, paths=[f"*{s}" for s in PYTHON_SUFFIXES + TSJS_SUFFIXES])
+        manifests = self._grep("\n", "-h", "-E", '"name"[[:space:]]*:', paths=["*package.json"])
+        if rows is None or manifests is None:
+            return ""
+        packages = set(re.findall(r'"name"\s*:\s*"([^"]+)"', "\n".join(manifests)))
+        folders = {part for file in mapped for part in file.split("/")}
+        for file, _, line in (row.split("\0", 2) for row in rows if row.count("\0") > 1):
+            star = PACKAGE_STAR_RE.search(line)
+            if star and (star["js"] not in packages if star["js"] else star["python"] not in folders):
+                return file
+            if any(not made[0].endswith("*") for made in UNSEEN_NAMES_RE.finditer(line)) and (
+                    PACKAGE_FILE_RE.search(file) or any(f"/{file}".endswith(f"/{own}") for own in mapped)):
+                return file
+        return None
+
+    def _grep(self, end: str, *args: str, paths: list[str] | None = None) -> list[str] | None:
+        """The rows, each with its `end`, git finds at that commit in `paths` of the whole repository."""
         for root in self.roots if self.commit is not None else []:
-            code, out, said = self._git(root, "grep", "--full-name", "--no-color", "-z", "-l", "-w", "-F", *named,
-                                        self.commit, "--", ":/")
+            code, out, said = self._git(root, "grep", "--full-name", "--no-color", "-z", *args, self.commit, "--",
+                                        *(f":/{path}" for path in paths or [""]))
             if code in (0, 1) and not said:
-                return [path.removeprefix(f"{self.commit}:") for path in out.split("\0") if path]
+                return [row.removeprefix(f"{self.commit}:") for row in out.split(end) if row]
         return None
 
     def unchanged(self, files: list[str]) -> bool:
@@ -730,12 +769,14 @@ def _variants(provenance: dict, pinned: _Pinned, statuses: dict[str, str],
     return list(variants.values()), list(unproven.values())
 
 
-def _unsourced(provenance: dict, pinned: _Pinned) -> list[dict]:
-    """{name, held_at_commit} of each map entry that names no source file
-    and that the source proves it did not drop: no file at the map's commit
-    holds its name, or the base a bookkeeping variant stands for, or each
-    one that does is the same today."""
-    proven: dict[str, dict] = {}
+def _unsourced(provenance: dict, pinned: _Pinned) -> tuple[list[dict], list[dict]]:
+    """(proven, unseen): {name, held_at_commit} of each map entry that names
+    no source file and that the source proves it did not drop: no file at
+    the map's commit holds its name, or the base a bookkeeping variant
+    stands for, or each one that does is the same today. When a file there
+    gives names that no file need hold, that proves nothing, and each is a
+    {name, file} of `unseen` instead."""
+    proven: dict[str, bool] = {}
     entries = provenance.get("entries")
     for entry in entries if isinstance(entries, list) else []:
         name = entry.get("export_name") if isinstance(entry, dict) else None
@@ -745,8 +786,27 @@ def _unsourced(provenance: dict, pinned: _Pinned) -> list[dict]:
         name = name.strip()
         files = None if name in proven else pinned.holders({name, _verifier().fold_base(name) or name})
         if files is not None and (not files or pinned.unchanged(files)):
-            proven[name] = {"name": name, "held_at_commit": bool(files)}
-    return list(proven.values())
+            proven[name] = bool(files)
+    file = pinned.unseen_in({file for _, file, _ in _map_entries(provenance)}) if proven else None
+    return ([{"name": name, "held_at_commit": held} for name, held in proven.items()] if file is None else [],
+            [{"name": name, "file": file} for name in proven] if file else [])
+
+
+def _less_comments(rows: list[str]) -> str:
+    """The rows of a statement, as written, less the blank ones and the comments after its last row of code."""
+    end = len(rows)
+    while end > 1:
+        row = rows[end - 1].strip()
+        if row.endswith("*/"):
+            start = next((at for at in range(end - 1, 0, -1) if rows[at].lstrip().startswith("/*")), end)
+            if "\n".join(rows[start:end]).count("*/") != 1:
+                break
+            end = start
+        elif row and not row.startswith("//"):
+            break
+        else:
+            end -= 1
+    return "\n".join(rows[:end]).rstrip()
 
 
 @lru_cache(maxsize=4)
@@ -763,11 +823,11 @@ def _declaration(text: str | None, name: str, language: str) -> tuple[str, str] 
     """(the signature, less its spacing, of the one declaration of `name` at
     the top level of a TS/JS text, written as the runner writes one; the
     whole statement, as it is written, when it is an arrow whose body opens
-    with no brace, up to the next statement or the text's end). None when
-    the text declares the name more than once there (overloads, a type or a
-    namespace beside the value) or not at all, when the signature stops
-    before the function's body, so that more of the declaration follows it,
-    and when the statement's end is not found."""
+    with no brace, up to the comments before the next statement or the
+    text's end). None when the text declares the name more than once there
+    (overloads, a type or a namespace beside the value) or not at all, when
+    the signature stops before the function's body, so that more of the
+    declaration follows it, and when the statement's end is not found."""
     runner, squash = _runner_rules(), _sibling("skf-severity-classify.py", "_squash")._squash
     rows, top = _top_rows(text or "")
     opens = re.compile(r"(?:(?:export|default|declare|async|abstract)\s+)*(?:function\s*\*\s*|(?:function|const|let|var"
@@ -777,25 +837,28 @@ def _declaration(text: str | None, name: str, language: str) -> tuple[str, str] 
         return None
     signature = runner._declaration_signature(rows, found[0], language)
     params, returned = runner.signature_parts(signature, language, name)
-    if params is None:
+    if params is None or any(comment.count("(") != comment.count(")")  # which may close the list too early
+                             for comment in re.findall(r"/\*.*?\*/", signature, re.S)):
         return None
     squashed, returned = squash(signature), squash(returned or "")
-    if re.match(r"(?:\w+\s+)*function\b", signature):
-        rest = signature[opens.match(signature).end():].lstrip()
-        if rest.startswith("<"):
-            rest = rest[runner._close(rest, 0) + 1:].lstrip()
-        after = squash(rest[runner._close(rest, 0) + 1:])
-        # else a `)` in a comment or a regular expression closed the list, or the type goes on
-        return (squashed, "") if after.startswith((f":{returned}" if returned else "") + "{") else None
-    value = signature[len(runner._split_top(signature, "=")[0]) + 1:]
+    function = re.match(r"(?:\w+\s+)*function\b", signature) is not None
+    value = signature[opens.match(signature).end() if function else len(runner._split_top(signature, "=")[0]) + 1:]
+    rest = re.sub(r"\A\s*(?:async\b\s*)?", "", value)
+    if rest.startswith("<"):
+        rest = rest[runner._close(rest, 0) + 1:].lstrip()
+    if (function or rest.startswith("(")) and not squash(rest[runner._close(rest, 0) + 1:]).startswith(
+            (f":{returned}" if returned else "") + ("{" if function else "=>")):
+        return None  # a `)` in a comment or a regular expression closed the list, or the type goes on
+    if function:
+        return squashed, ""
     body = runner._split_top(value, "=>")[1:2]
     if not body or returned.endswith(")"):  # a type that ends in `)` may be a function type cut at its own `=>`
         return None
     if body[0].lstrip().startswith("{"):
         return squashed, ""
     end = next((at for at in top if at > found[0] and NEXT_STATEMENT_RE.match(rows[at])), len(rows))
-    statement = "\n".join(rows[found[0]:end]).rstrip()
-    return None if GOES_ON_RE.search(statement) else (squashed, statement)
+    statement = _less_comments(rows[found[0]:end])
+    return None if GOES_ON_RE.search(re.sub(r"\s+//.*\Z", "", statement)) else (squashed, statement)
 
 
 def _same_declarations(provenance: dict, pinned: _Pinned, source_root: Path, variants: list[dict],
@@ -960,6 +1023,7 @@ def build(source_root: Path, tier: str, date: str, provenance: dict | None, runn
     variants: list[dict] = []
     same: list[dict] = []
     unsourced: list[dict] = []
+    unseen: list[dict] = []
     if provenance is not None:
         statuses = {f["file"]: f["status"] for f in files}
         pinned = _Pinned(provenance, [source_root] + ([recorded_root] if recorded_root not in (None, source_root)
@@ -967,7 +1031,7 @@ def build(source_root: Path, tier: str, date: str, provenance: dict | None, runn
         variants, unproven = _variants(provenance, pinned, statuses, ordered)
         same = _same_declarations(provenance, pinned, source_root, variants, {
             (e["name"], e["file"]): e["signature"] for e in runner_exports if e["type"] == "function"})
-        unsourced = _unsourced(provenance, pinned) if code_files else []
+        unsourced, unseen = _unsourced(provenance, pinned) if code_files else ([], [])
         listed = {(item["name"], item["file"]) for item in gaps + variants}
         baseline, unchecked = _baseline_gaps(provenance, source_root, statuses, ordered, listed)
         found = [g for g in baseline if _module_type(g)]
@@ -1017,6 +1081,7 @@ def build(source_root: Path, tier: str, date: str, provenance: dict | None, runn
         "variants": variants,
         "same_declarations": same,
         "unsourced": unsourced,
+        "unseen_names": unseen,
         "found_in_several": [],
         "truncated": bool(runner.get("truncated")) or bool(cap_hits),
         "cap_hits": cap_hits,
