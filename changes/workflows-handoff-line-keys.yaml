@@ -2,3 +2,4 @@ type: docs
 scope: skf-forger
 summary: |
   The workflows guide now says what a script can rely on in the `SKF_PIPELINE_HANDOFF_JSON` line of a `--split-sessions` chain: the prefix and the `prompt` key, run as it is. The other keys are there for a person who reads the log. The comment on `offer_fresh_session` in a new `preferences.yaml` now says that `--one-session` and `--split-sessions` skip that question.
+prs: [1426]
