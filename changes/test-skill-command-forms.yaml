@@ -1,0 +1,4 @@
+type: fixed
+scope: skf-test-skill
+summary: |
+  Test Skill now has one rule for the commands a skill writes. A command with a flag, an argument or a value is a documented form wherever it stands, and a flag is never part of a command's name. A sentence about one flag no longer contradicts the command's full synopsis: `tessl eval cancel --wait` beside `tessl eval cancel [id]` was a High gap that blocked two tests. The number of documented commands can change, and with it the score of a skill tested on its commands.

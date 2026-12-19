@@ -1,0 +1,4 @@
+type: fixed
+scope: skf-test-skill
+summary: |
+  Test Skill no longer gives a CLI skill points for signatures and types that nothing compared when the scoring command misses `--surface-choice`. The scorer reads the choice the run saved and adds a scoring note. In that case the score is lower than before, and a run that passed on those points now fails, as it already did with the flag.

@@ -1,0 +1,4 @@
+type: fixed
+scope: skf-test-skill
+summary: |
+  When Test Skill stops with `indeterminate-surface` because the source exports nothing, its message now names the commands it found and says that `--surface=command` scores the skill on them. The message never mentioned them.
