@@ -972,7 +972,8 @@ def _contradiction_run(tmp_path: Path, mismatch: dict, text: str | None = VIZ_TE
     return _run(*args), gaps
 
 
-@pytest.mark.parametrize("mark", ["\u2028", "\u2029", "\x85", "\x0c"], ids=["U+2028", "U+2029", "U+0085", "form-feed"])
+@pytest.mark.parametrize("mark", ["\u2028", "\u2029", "\x85", "\x0c", "\x0b", "\r"],
+                         ids=["U+2028", "U+2029", "U+0085", "form-feed", "vertical-tab", "lone-cr"])
 def test_the_evidence_line_counts_newlines_only(tmp_path, mark):
     """str.splitlines() also ends a line at these characters, where the judge and the runner do not: one of them
     above the function put the `return` a line off, and the Info observation became a Critical gap."""

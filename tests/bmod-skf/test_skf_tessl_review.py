@@ -196,7 +196,7 @@ class TestReviewInProgress:
 def test_json_after_a_notice_line_keeps_a_raw_line_separator(mark):
     """str.splitlines() ended a line at the character, and the rejoined JSON held a newline inside its string."""
     data = {"status": "done", "note": f"a{mark}b"}
-    for end in ("\n", "\r\n"):
+    for end in ("\n", "\r\n", "\r"):
         assert mod._extract_json(f"npm notice{end}{json.dumps(data, ensure_ascii=False, indent=1)}") == data
 
 
