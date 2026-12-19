@@ -130,7 +130,7 @@ Append to {outputFile}, with `{provenance_age_from}` from its own frontmatter (i
 ```markdown
 ## Structural Drift
 
-**Comparison:** Provenance map ({provenance_date}) vs Current scan ({scan_date})
+**Comparison:** Provenance map ({provenance_age_from}) vs Current scan ({scan_date})
 **Method:** {Quick: text-diff / Forge, Forge+ or Deep: AST structural}. Labels follow the tool that ran: T1 for an ast-grep match, T1-low for an export read by eye{; AST fallback files: {ast_fallback_files}, when any}{; ccc relocation check skipped: {reason}, when §1b skipped it}
 
 {what the command printed, unchanged}

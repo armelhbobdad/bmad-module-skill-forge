@@ -59,7 +59,7 @@ Scan only the files the provenance map lists, never new ones: a file the brief e
    It writes the same list as a JSON list of paths, the form the runner's `--files-from` reads: never retype it. If the folder or the file cannot be written (`status: "error"`), HALT with **exit 4**, `halt_reason: "write-failed"`, phase `re-index:scan-list`, `"path": "{auditDataFolder}"`.
 2. Report:
 
-   "**Bounded scan:** {count} files from provenance map ({provenance_date})."
+   "**Bounded scan:** {count} files from provenance map ({provenance_age_from})."
 
 ### 3. Extract Current Exports
 

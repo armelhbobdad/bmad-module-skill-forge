@@ -704,6 +704,17 @@ def test_the_diff_step_looks_for_the_entries_that_name_no_file_and_records_them(
     assert '--warning "$(cat "{run_dir}/warning.txt")"' in tables and '--warning "map_entries' not in text
 
 
+def test_the_comparison_line_binds_both_dates(tmp_path: Path) -> None:
+    """Neither `{provenance_date}` nor `{scan_date}` was bound anywhere, so reports gave the map's creation date and
+    the run's stamp with no zone."""
+    text = _read(STRUCTURAL_DIFF)
+    assert "**Comparison:** Provenance map ({provenance_age_from}) vs Current scan ({scan_date})" in text
+    assert "`{scan_date}` \u2190 the `extraction_date` that `head -n 2 \"{extractionSnapshot}\"` shows" in text
+    assert "{provenance_date}" not in text + _read(RE_INDEX)
+    snapshot = SNAPSHOT_MOD.build(tmp_path, "Forge", "20261218-193145", None, None, [], [])
+    assert json.dumps(snapshot, indent=2).splitlines()[1] == '  "extraction_date": "2026-12-18T19:31:45Z",'
+
+
 def test_the_ast_fallback_message_gives_the_labels_the_snapshot_writes() -> None:
     """A file ast-grep read in part keeps the exports a recipe matched at T1, whatever the details say of the file:
     the message promised T1-low for all of them."""
