@@ -2898,7 +2898,7 @@ def update_metadata(metadata: object, lists: object, stats: object, *, version: 
     if isinstance(out.get("doc_sources"), list):
         # a document of the brief (`brief_doc_urls`) keeps the URL the skill cites and the next comparison reads
         out["doc_sources"] = [
-            {**entry, "url": _source_root().record_file_url(entry.get("url"), project_root)}
+            {**entry, "url": _source_root().record(entry.get("url"), project_root)}
             if isinstance(entry, dict) and entry.get("detected_via") == "readme_always" else entry
             for entry in out["doc_sources"]]
     out["exports"] = lists["exports"]

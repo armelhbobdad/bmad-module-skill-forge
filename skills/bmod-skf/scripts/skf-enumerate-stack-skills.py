@@ -747,7 +747,7 @@ def source_repo_basename(source_repo: str | None) -> str | None:
     is absent, holds no separator (so it is no URL, pair or path), or
     leaves no name.
     """
-    if source_repo in (".", "~"):
+    if source_repo in (".", "~", "file://.", "file://~"):
         source_repo = _source_root_helper().resolve(source_repo, os.getcwd())
     if source_repo is None or not _PATH_SEPARATOR_RE.search(source_repo):
         return None

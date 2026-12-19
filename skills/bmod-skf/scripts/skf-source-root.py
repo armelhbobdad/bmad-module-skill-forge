@@ -8,10 +8,10 @@ A skill's metadata.json, its provenance map and the audit's extraction
 snapshot record where the source was read from. All are committed and
 published, so the path must not name the home folder of the person who
 built the skill, and it must still lead a later run to the folder. This
-file is the one place that writes the form (`record`, `record_repo`,
-`record_file_url`) and reads it back (`resolve`): the writers and the
-helpers that read metadata.json load it, and a step that needs the path
-runs the command below instead of reading the field itself.
+file is the one place that writes the form (`record`, `record_repo`) and
+reads it back (`resolve`): the writers and the helpers that read
+metadata.json load it, and a step that needs the path runs the command
+below instead of reading the field itself.
 
 The recorded form, the first that applies:
 
@@ -42,9 +42,14 @@ Two values that name one folder, an absolute path an older version
 recorded among them, have one recorded form, so a reader that compares a
 `source_repo` compares what `record_repo` gives for both.
 
-The README of a local source is recorded in `doc_sources` as `file://` and
-its path (`record_file_url`), in the form `source_repo` takes:
-`file://~/src/lib/README.md`, `file://./vendor/zod/README.md`.
+A `file:` URL keeps `file://` and takes that same form after it, as a
+source a user named so (`file:///home/jane/src/lib`, `file:/...` and
+`file://localhost/...` too) and as the README of a local source in
+`doc_sources`: `file://~/src/lib/README.md`, `file://./vendor/zod/README.md`.
+Its path is written as the folder's name is, never percent-encoded. Outside
+the project and the home folder the URL stays as written. Read back, it is
+a `file://` URL with the absolute path: no other program, git included,
+expands a `~` in one.
 
 Reading back, `~/` is the home folder of whoever runs SKF now, so a package
 moved to another machine names that user's own workspace. Skills built
@@ -87,12 +92,17 @@ import os
 import re
 import sys
 from pathlib import Path, PurePosixPath, PureWindowsPath
+from urllib.parse import unquote
 
 # Shipped scripts are consumer files, not a place for interpreter caches.
 sys.dont_write_bytecode = True
 
 # `https://...`, `ssh://...`, `file://...` and the scp form `git@host:org/repo`. A drive (`C:\`) is neither.
 _URL_RE = re.compile(r"^(?:[A-Za-z][A-Za-z0-9+.-]+://|[^/\\:\s]+@[^/\\:\s]+:)")
+# What stands before the absolute path of a file URL of this machine: `file:///p`, `file://localhost/p`, `file:/p`, and
+# the `file://C:/p` SKF writes on Windows. `file://server/share` gives `//server/share`, a shared folder on Windows.
+_FILE_URL_RE = re.compile(r"file:(?://(?:localhost(?=/))?(?=/|[A-Za-z]:[/\\])|(?=/))", re.IGNORECASE)
+_FILE = "file://"
 
 
 def is_url(value: str) -> bool:
@@ -114,6 +124,18 @@ def home_folder(pathmod=os.path) -> str | None:
     absolute path)."""
     home = pathmod.expanduser("~")
     return pathmod.normpath(home) if pathmod.isabs(home) else None
+
+
+def _file_path(url: str, pathmod) -> str | None:
+    """The absolute path a file URL names on this machine, or None for any other value."""
+    match = _FILE_URL_RE.match(url)
+    if match is None:
+        return None
+    path = url[match.end():]
+    if pathmod is ntpath:
+        path = re.sub(r"^/(?=[A-Za-z]:)", "", path)
+    decoded = unquote(path)  # a user's URL may hold `%20`; SKF's own never does, and a `%` may be part of a name
+    return decoded if not os.path.exists(path) and os.path.exists(decoded) else path
 
 
 def _below(path: str, base: str, pathmod) -> str | None:
@@ -144,12 +166,17 @@ def _inside(path: str, base: str, pathmod) -> str | None:
 
 
 def resolve(value, project_root=None, pathmod=os.path):
-    """The absolute path (with `/` on Windows) a recorded source root names; a URL as it is.
+    """The absolute path (with `/` on Windows) a recorded source root or source_repo names; a `file://` URL with it
+    for one recorded so, and any other URL as it is.
 
     Unchanged: a value that is no string or is blank, an absolute path, a
     relative one with no `project_root`, and a `~/` one with no home folder.
     """
-    if not isinstance(value, str) or not value.strip() or is_url(value):
+    if not isinstance(value, str) or not value.strip():
+        return value
+    if value.startswith(_FILE) and value[len(_FILE):].split("/", 1)[0] in (".", "~"):
+        return _FILE + resolve(value[len(_FILE):], project_root, pathmod)
+    if is_url(value) or _file_path(value, pathmod) is not None:
         return value
     if value == "~" or value.startswith("~/") or (pathmod is ntpath and value.startswith("~\\")):
         base, rest = home_folder(pathmod), _slashes(value[2:], pathmod).lstrip("/")
@@ -161,9 +188,16 @@ def resolve(value, project_root=None, pathmod=os.path):
 
 
 def record(value, project_root=None, pathmod=os.path):
-    """The form metadata.json and the snapshot record for a source root (see the module docstring)."""
+    """The form metadata.json and the snapshot record for a source root, and for a file URL (see the module
+    docstring)."""
     path = resolve(value, project_root, pathmod)
-    if not isinstance(path, str) or not pathmod.isabs(path):
+    if not isinstance(path, str):
+        return value
+    named = _file_path(path, pathmod)
+    if named is not None:
+        form = _dotted(record(named, project_root, pathmod))
+        return value if _absolute(form) else _FILE + form
+    if not pathmod.isabs(path):
         return value
     if project_root is not None:
         inside = _inside(path, pathmod.abspath(str(project_root)), pathmod)
@@ -199,7 +233,7 @@ def _remote(value: str) -> bool:
 
 def _dotted(form: str) -> str:
     """A recorded path with `./` before one inside the project."""
-    return form if form.split("/", 1)[0] in (".", "..", "~") or _absolute(form) else f"./{form}"
+    return form if form.split("/", 1)[0] in (".", "~") or _absolute(form) else f"./{form}"
 
 
 def record_repo(value, project_root=None, pathmod=os.path):
@@ -207,20 +241,16 @@ def record_repo(value, project_root=None, pathmod=os.path):
     (a stack's repositories) item by item. Raises ImportError when skf-source-tree.py cannot be loaded."""
     if isinstance(value, list):
         return [record_repo(item, project_root, pathmod) for item in value]
-    if not isinstance(value, str) or not value.strip() or is_url(value.strip()):
+    if not isinstance(value, str) or not value.strip():
         return value
     text = value.strip()
+    if is_url(text) or _file_path(text, pathmod) is not None:
+        recorded = record(text, project_root, pathmod)
+        return value if recorded == text else recorded
     if not _absolute(text) and (
             _remote(text) or project_root is None or not os.path.exists(resolve(text, project_root, pathmod))):
         return value
     return _dotted(record(text, project_root, pathmod))
-
-
-def record_file_url(url, project_root=None, pathmod=os.path):
-    """A `file://` URL SKF wrote (the path follows, never percent-encoded) with its path in the recorded form."""
-    if not isinstance(url, str) or not url.startswith("file://") or not _absolute(url[len("file://"):]):
-        return url
-    return "file://" + _dotted(record(url[len("file://"):], project_root, pathmod))
 
 
 def _read_metadata(path: Path) -> dict:

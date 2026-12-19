@@ -25,7 +25,7 @@ SCRIPTS = REPO / "skills" / "bmod-skf" / "scripts"
 DATE = "2026-10-01T00:00:00Z"
 COMMIT = "0123456789abcdef0123456789abcdef01234567"
 URL = "https://github.com/acme/demo"
-KINDS = ("remote", "inside", "under-home", "outside")
+KINDS = ("remote", "inside", "under-home", "outside", "file-url")  # the last: under home, named as `file:///...`
 HOMES = ("jane", "jane doe", "zo\u00eb", "a~b", "~")
 
 
@@ -82,6 +82,7 @@ class TestTheForm:
     def test_a_relative_path_names_no_folder_without_the_project_root(self, tmp_path, monkeypatch):
         _home(monkeypatch, tmp_path)
         monkeypatch.chdir(tmp_path)
+        (tmp_path / "vendor" / "zod").mkdir(parents=True)
         assert mod.resolve("vendor/zod") == mod.record("vendor/zod") == mod.record_repo("vendor/zod") == "vendor/zod"
         assert mod.record_repo("../zod") == "../zod"
 
@@ -107,6 +108,7 @@ class TestTheForm:
         monkeypatch.setenv("HOME", home)
         shared = (tmp_path / "shared" / "lib").as_posix()
         assert mod.record(shared, tmp_path / "project") == shared
+        assert mod.resolve("~/lib", tmp_path) == ("~/lib" if home == "jane" else "/lib")
 
     @pytest.mark.skipif(os.name == "nt", reason="the account entry is POSIX's")
     def test_without_home_the_account_s_home_folder_is_used(self, monkeypatch):
@@ -151,8 +153,10 @@ class TestTheForm:
         assert mod.resolve(recorded, r"D:\work\app", ntpath) == resolved
         typed = mod.resolve(recorded.replace("/", "\\"), r"D:\work\app", ntpath)
         assert typed.replace("\\", "/") == resolved
-        assert mod.record_file_url("file://" + value.replace("\\", "/"), r"D:\work\app", ntpath) == (
+        assert mod.record("file://" + value.replace("\\", "/"), r"D:\work\app", ntpath) == (
             "file://" + (f"./{recorded}" if recorded == "vendor/z" else recorded))
+        if value[1] == ":" and recorded[0] in "~v":  # as a user writes it, with a third slash
+            assert mod.record("file:///" + value.replace("\\", "/"), r"D:\work\app", ntpath).endswith(recorded)
 
 
 class TestASourceRepo:
@@ -167,14 +171,48 @@ class TestASourceRepo:
 
     @pytest.mark.parametrize("value", [URL, "acme/demo", "git@github.com:acme/demo.git", "github.com:acme/demo",
                                        "git@host:demo", "https://docs.acme.dev", "docs.acme.dev",
-                                       "github.com/acme/demo", "file:///srv/demo", "", None, 7])
+                                       "github.com/acme/demo", "file:///srv/demo", f" {URL} ", "", None, 7])
     def test_a_repository_or_a_site_stays_exactly_as_it_is(self, project, value):
         assert mod.record_repo(value, project) == value
 
-    def test_a_file_url_of_another_host_stays_as_it_is(self, project):
-        for url in ("file://host/share/README.md", "file://~/src/README.md", "https://acme.dev/a", None):
-            assert mod.record_file_url(url, project) == url
-        assert mod.record_file_url(f"file://{project.as_posix()}/README.md", project) == "file://./README.md"
+    @pytest.mark.parametrize("write", [mod.record, mod.record_repo], ids=["source_root", "source_repo"])
+    def test_a_file_url_never_names_the_home_folder(self, project, tmp_path, write):
+        """Analyze Source takes one as a project path, so a brief, and then metadata.json, can hold it."""
+        home = (tmp_path / "home").as_posix()
+        for start in ("file://", "FILE://", "file://localhost", "file:"):
+            assert write(f"{start}{home}/src/lib", project) == "file://~/src/lib"
+            assert write(f"{start}{project.as_posix()}/vendor/zod", project) == "file://./vendor/zod"
+        assert mod.record_repo(f" file://{home}/src ", project) == "file://~/src"
+        for recorded, path in (("file://~/src/lib", f"{home}/src/lib"), ("file://~", home),
+                               ("file://./vendor/zod", f"{project.as_posix()}/vendor/zod"),
+                               ("file://.", project.as_posix())):
+            assert write(recorded, project) == recorded and mod.resolve(recorded, project) == f"file://{path}"
+            assert write(f"file://{path}", project) == recorded
+        for url in ("file://host/share/lib", f"file:{tmp_path.as_posix()}/shared", f"file://{tmp_path.as_posix()}/shared",
+                    f"file://localhost{tmp_path.as_posix()}/shared"):
+            assert write(url, project) == url == mod.resolve(url, project)
+
+    def test_a_percent_encoded_file_url_is_the_folder_it_names(self, project, tmp_path, monkeypatch):
+        home = tmp_path / "zo\u00eb k"
+        for name in ("my lib", "100%25", "100%"):
+            (home / name).mkdir(parents=True)
+        _home(monkeypatch, home)
+        encoded = f"file://{tmp_path.as_posix()}/zo%C3%AB%20k/my%20lib"
+        assert mod.record_repo(encoded, project) == "file://~/my lib"
+        assert mod.record_repo(f"file://{home.as_posix()}/100%25", project) == "file://~/100%25", "a name on disk"
+        assert mod.record_repo(f"file://{home.as_posix()}/gone%20x", project) == "file://~/gone%20x"
+
+    def test_a_windows_share_is_a_home_folder_too(self, monkeypatch):
+        monkeypatch.setenv("USERPROFILE", r"\\srv\homes\jane")
+        for url in ("file://srv/homes/jane/lib", "file:////srv/homes/jane/lib"):
+            assert mod.record_repo(url, r"D:\work\app", ntpath) == "file://~/lib"
+        assert mod.resolve("file://~/lib", r"D:\work\app", ntpath) == "file:////srv/homes/jane/lib"
+
+    def test_git_is_never_given_a_recorded_file_url(self, project):
+        """skf-source-tree.py, which every step that fetches a source_repo runs, reads each form as a local source."""
+        tree = _load("skf-source-tree")
+        for url in ("file:///home/jane/src", "file://~/src", "file://./vendor/zod", "file://."):
+            assert tree.parse_remote(url) is None
 
     def test_every_spelling_of_one_folder_has_one_form(self, project, tmp_path):
         """Two spellings of one folder are one source: an older skill's absolute path, the recorded form and what
@@ -245,6 +283,8 @@ class TestTheResolveCommand:
             out = _ok(self._resolve(tmp_path, {"source_root": recorded}, *args))
             assert out == {"status": "ok", "source_root": resolved, "recorded": recorded}
             assert json.loads((tmp_path / "metadata.json").read_bytes()) == {"source_root": recorded}
+        # the step copies the path into its next command, so a letter is printed as it is, never as an escape
+        assert "zo\u00eb" in self._resolve(tmp_path, {"source_root": "~/a"}).stdout
 
     @pytest.mark.parametrize("data", [{}, {"source_root": None}, {"source_root": " "}, {"source_root": {"a": 1}}])
     def test_no_source_root_is_null(self, tmp_path, data):
@@ -272,12 +312,12 @@ class Forge:
         shared = Path(self.env.get("SKF_WORKSPACE") or self.home / ".skf" / "workspace")
         self.source = {"remote": shared / "repos" / "github.com" / "acme" / "demo",
                        "inside": self.project / "vendor" / "demo", "under-home": self.home / "src" / "demo",
-                       "outside": root / "shared" / "demo"}[kind]
+                       "outside": root / "shared" / "demo", "file-url": self.home / "src" / "demo"}[kind]
         for rel, data in {"pkg/api.py": "def parse(text):\n    return text\n", "README.md": "# demo\n",
                           "bin/run.sh": "#!/bin/sh\necho run\n"}.items():
             (self.source / rel).parent.mkdir(parents=True, exist_ok=True)
             (self.source / rel).write_bytes(data.encode("utf-8"))
-        self.repo = URL if kind == "remote" else self.source.as_posix()
+        self.repo = {"remote": URL, "file-url": f"file://{self.source.as_posix()}"}.get(kind, self.source.as_posix())
         self.ref = "v1.0.0" if kind == "remote" else "local"
         self.package = self.project / "skills" / "demo" / "1.0.0" / "demo"
         self.forge = self.project / "forge-data" / "demo" / "1.0.0"
@@ -343,7 +383,8 @@ class Forge:
         return self.ok("skf-upstream-license.py", "ship", "--package", self.package, "--source-root", self.source)
 
     def update(self, package: dict, provenance: dict) -> tuple[dict, dict]:
-        """(metadata.json, map) an update without a change writes over the ones given."""
+        """(metadata.json, map) an update without a change writes over the ones given. The license step comes after
+        it, and not at all under a drift override."""
         run = self.project / "run"
         old, lists, stats = run / "old-map.json", run / "lists.json", run / "update-stats.json"
         old.write_text(json.dumps(provenance), encoding="utf-8")
@@ -360,7 +401,6 @@ class Forge:
         self.ok("skf-build-change-manifest.py", "metadata", "--metadata", self.metadata, "--lists", lists, "--stats",
                 stats, "--skill-md", self.package / "SKILL.md", "--version", "1.0.0", "--generation-date", DATE,
                 "--skf-root", self.project / "_bmad" / "skf", *root)
-        self.ship()
         return json.loads(self.metadata.read_bytes()), json.loads(self.map.read_bytes())
 
     def snapshot(self) -> dict:
@@ -373,9 +413,12 @@ class Forge:
         return self.ok("skf-render-quick-metadata.py", "--project-root", self.project, stdin=json.dumps(
             {"name": "demo", "language": "python", "source_repo": self.repo, "source_root": self.source.as_posix()}))
 
-    def expected(self, dotted: bool = False) -> str:
-        return {"remote": "~/.skf/workspace/repos/github.com/acme/demo", "inside": ("./" if dotted else "") + "vendor/demo",
-                "under-home": "~/src/demo", "outside": self.source.as_posix()}[self.kind]
+    def expected(self) -> str:
+        return {"remote": "~/.skf/workspace/repos/github.com/acme/demo", "inside": "vendor/demo",
+                "outside": self.source.as_posix()}.get(self.kind, "~/src/demo")
+
+    def expected_repo(self) -> str:
+        return {"remote": URL, "inside": "./vendor/demo", "file-url": "file://~/src/demo"}.get(self.kind, self.expected())
 
     def as_14_1(self, data: dict) -> dict:
         """`data` with the absolute paths SKF 14.1 recorded."""
@@ -424,12 +467,13 @@ class TestNoWriterRecordsTheHomeFolder:
         forge.create()
         self._check_files(forge)
         metadata, provenance = (json.loads(p.read_bytes()) for p in (forge.metadata, forge.map))
-        repo = URL if forge.kind == "remote" else forge.expected(dotted=True)
+        repo = forge.expected_repo()
         assert metadata["source_root"] == forge.expected()
         assert metadata["source_repo"] == provenance["source_repo"] == metadata["upstream_files"]["source_repo"] == repo
         if forge.kind != "remote":
             [readme] = metadata["doc_sources"]
-            assert (readme["url"], readme["detected_via"]) == (f"file://{repo}/README.md", "readme_always")
+            assert (readme["url"], readme["detected_via"]) == (
+                f"file://{repo.removeprefix('file://')}/README.md", "readme_always")
             assert readme["content_hash"], "the recorded URL was read back and hashed"
 
     def test_quick_skill_and_the_audit_snapshot(self, forge):
@@ -445,7 +489,7 @@ class TestNoWriterRecordsTheHomeFolder:
         metadata, provenance = (json.loads(p.read_bytes()) for p in (forge.metadata, forge.map))
         assert metadata["upstream_files"]["source_repo"] == metadata["source_repo"]
         old = (forge.as_14_1(metadata), {**forge.as_14_1(provenance), "source_root": forge.source.as_posix()})
-        assert bool(_names_home(forge, old)) is (forge.kind in ("remote", "under-home")), "the case names the folder"
+        assert bool(_names_home(forge, old)) is (forge.kind in ("remote", "under-home", "file-url")), "the case names the folder"
         written = forge.update(*old)
         self._check_files(forge)
         assert written == forge.update(metadata, {**provenance, "source_root": forge.expected()})
@@ -453,8 +497,7 @@ class TestNoWriterRecordsTheHomeFolder:
     def test_the_license_warning_names_the_source_not_a_folder_of_the_run(self, forge):
         forge.create()
         [warning] = forge.ship()["warnings"]
-        named = URL if forge.kind == "remote" else forge.expected(dotted=True)
-        assert f"up to the top of the source ({named} at commit {COMMIT})" in warning
+        assert f"up to the top of the source ({forge.expected_repo()} at commit {COMMIT})" in warning
         assert not _names_home(forge, warning)
 
 
@@ -541,6 +584,21 @@ class TestEveryReaderTakesBothForms:
         assert (found["remote"], found["clone"], found["usable"]) == (True, out["source_root"], False), (
             "Update Skill reads a fresh copy, as it does for a clone of its own that is gone")
 
+    def test_a_match_of_14_1_is_still_a_match(self, tmp_path, monkeypatch):
+        """Two spellings of one repository match whatever folders the project holds."""
+        (tmp_path / "acme" / "demo").mkdir(parents=True)
+        monkeypatch.chdir(tmp_path)
+        entry = {"name": "other", "metadata": {"source_repo": "acme/DEMO"}}
+        [match] = _load("skf-skill-inventory").compute_matches([entry], "acme/demo")
+        assert match["match_reason"] == "url"
+
+    def test_the_two_fetches_of_a_document_read_one_file(self, tmp_path, monkeypatch):
+        _home(monkeypatch, tmp_path)
+        (tmp_path / "doc.md").write_text("x")
+        docs = _load("skf-detect-docs")
+        digest, reason = docs._fetch_and_hash_reason("file://~/doc.md")
+        assert digest == docs._fetch_and_hash("file://~/doc.md") is not None and reason is None
+
     def test_a_source_at_the_project_root_keeps_its_name(self, tmp_path, monkeypatch):
         """Recorded as `.`, it is still the repository Verify Stack and Refine Architecture look for."""
         monkeypatch.chdir(tmp_path)
@@ -548,20 +606,28 @@ class TestEveryReaderTakesBothForms:
         fields = enumerate_skills.metadata_fields({"source_repo": ".", "source_root": "."})
         name = tmp_path.name.lower()
         assert (fields["source_repo_basename"], fields["source_root_basename"]) == (name, name)
+        url = f"file://{tmp_path.as_posix()}"
+        fields = enumerate_skills.metadata_fields({"source_repo": url, "source_root": url})
+        assert (fields["source_repo"], fields["source_root"]) == ("file://.", url)
+        assert (fields["source_repo_basename"], fields["source_root_basename"]) == (name, name)
 
     def test_the_completeness_check_reads_the_source_a_map_records(self, tmp_path, monkeypatch):
         verifier = _load("skf-verify-provenance-completeness")
         (tmp_path / "src" / "demo").mkdir(parents=True)
         _home(monkeypatch, tmp_path)
-        for recorded in ("~/src/demo", (tmp_path / "src/demo").as_posix()):
+        for recorded in ("~/src/demo", (tmp_path / "src" / "demo").as_posix()):
             assert verifier.resolve_source_root({"source_root": recorded}, None) == tmp_path / "src" / "demo"
         assert verifier.resolve_source_root({"source_root": "~/gone"}, None) is None
 
-    def test_the_drift_check_and_the_snapshot_take_a_typed_tilde(self, tmp_path):
+    def test_the_drift_checks_take_a_typed_tilde(self, tmp_path):
         forge = Forge(tmp_path, "under-home")
-        out = json.loads(forge.run("skf-check-workspace-drift.py", "~/src/demo", "--pinned-commit", COMMIT, "--workflow",
-                                   "test-skill").stdout)
-        assert out["status"] == "skipped" and "not a directory" not in json.dumps(out)
+        subprocess.run(["git", "init", "-q", str(forge.source)], check=True, timeout=60)
+        for args in (("{}", "--pinned-commit", COMMIT, "--workflow", "test-skill"),
+                     ("upstream", "--source-root", "{}", "--baseline-commit", COMMIT, "--baseline-ref", "main")):
+            typed, absolute = (forge.run("skf-check-workspace-drift.py", *(a.format(source) for a in args))
+                               for source in ("~/src/demo", forge.source.as_posix()))
+            assert (typed.returncode, typed.stderr) == (absolute.returncode, absolute.stderr) == (0, "")
+            assert typed.stdout == absolute.stdout
 
 
 # --------------------------------------------------------------------------

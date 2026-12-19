@@ -1650,7 +1650,7 @@ def readme_url(source_repo: str, ref: str, local_root: Optional[str] = None) -> 
         # that leaves the home folder's name out of the metadata.json it ships in.
         folder = Path(os.path.abspath(root if root is not None else (source_repo or "").strip()))
         readme = folder / (pick_readme(_local_files(folder)) or "README.md")
-        return _source_root_helper().record_file_url("file://" + readme.as_posix(), os.getcwd())
+        return _source_root_helper().record("file://" + readme.as_posix(), os.getcwd())
     parsed = parse_github_repo(source_repo)
     if parsed is None:
         return None
