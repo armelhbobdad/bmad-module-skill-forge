@@ -90,8 +90,9 @@ Output (JSON on stdout):
   clone) cannot be checked out: the message then says so, and in place of
   the checkout names `git fetch origin <commit>`, which works while the
   remote has that commit under a branch, a tag or a pull request, and, for
-  a local folder, the update that records the folder's current commit. A
-  pin that is not 7 to 40 hex digits keeps the checkout line.
+  a local folder, the update that records the folder's current commit. The
+  fetch is named for a full 40-digit pin and a remote called `origin` only.
+  A pin that is not 7 to 40 hex digits keeps the checkout line.
 
 Exit codes:
   0:   caller may continue (status is ok, skipped, or overridden)

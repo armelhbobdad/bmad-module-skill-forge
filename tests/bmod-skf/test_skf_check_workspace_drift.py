@@ -558,7 +558,10 @@ class TestAPinTheRepositoryDoesNotHold:
         assert f"re-run {workflow} with `--allow-workspace-drift`" in message and "{" not in message
         assert ("Or run update-skill" in message) is (workflow == "test-skill"), "Update Skill does not name itself"
         assert ("Or leave out `--from-test-report`" in message) is (workflow == "update-skill")
-        assert max(len(line) for line in message.splitlines() if "/" not in line) <= 76 and "\u2014" not in message
+        told = " ".join(message.split())
+        assert f"then re-run {workflow}:" in told and "finds no change keeps this pin" in told
+        assert max(len(line) for line in message.splitlines() if not set("/\\") & set(line)) <= 76, "but for paths"
+        assert "\u2014" not in message
         # the folder has not changed since the pin, so once the commit is there the workflow goes on
         assert self._run(message) == [0]
         assert self._check(folder, pin, workflow=workflow)["match_kind"] == "tree-unchanged"
