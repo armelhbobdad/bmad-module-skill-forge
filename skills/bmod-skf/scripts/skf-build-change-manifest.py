@@ -319,6 +319,11 @@ Apply (update-skill write.md §3):
   T1-low when the entry has none it recognizes: the signature it keeps
   was not the runner's), never its export_type, params or return_type;
   one read by eye moves the line and file only.
+  An entry with an `extracted_signature` (see "gap-driven") compares by
+  it, in rename-candidates too. A MOVED_EXPORT keeps it with the by-eye
+  signature and its signature_source, and so does a MOVED file whose fresh
+  record still reads it. Any other rewrite writes the record's signature,
+  a null part removed, and drops the key.
 
   Public-api skills (incremental only): a NEW_EXPORT or MODIFIED_EXPORT
   the map does not hold, an ADDED file's record and a MOVED file's record
@@ -473,7 +478,13 @@ Apply (update-skill write.md §3):
   the record's, as a source-read record's do (T1-low, below), while its
   export_type stays the record's. One that says what the record says
   changes nothing, and one no such export takes is not written, with a
-  warning. An entry the
+  warning. The entry then holds, as `extracted_signature`, the {params,
+  return_type} the recipe runner read (no key when the record was read by
+  eye): what skf-structural-diff.py compares, so a later update finds
+  no change while the declaration reads the same. Every other
+  signature a record writes drops that key; a MODIFIED_EXPORT whose record
+  only repeats it, with no new reading, changes no signature, as merge
+  kept the documentation. An entry the
   map holds keeps its confidence and
   extraction_method; when its own extraction_method is ast-grep or
   ast_bridge, it takes the signature_source of its record's labels (T1
@@ -1482,10 +1493,21 @@ def _params(value) -> tuple | None:
     return tuple(out)
 
 
+def _as_extracted(entry: dict) -> dict:
+    """The entry as the recipe runner's record wrote it: its extracted_signature's params and return_type (a null one
+    removed) in place of the ones merge read by eye, and without that key. The entry itself when it has none."""
+    read = entry.get(EXTRACTED)
+    if not isinstance(read, dict):
+        return entry
+    parts = {part: read.get(part) for part in ("params", "return_type")}
+    return {k: v for k, v in {**entry, **parts}.items() if k != EXTRACTED and (k not in parts or v is not None)}
+
+
 def _signature(record: dict, legacy: bool = False) -> tuple:
     """(export_type, params, return_type) of an export record, the parts a signature compares. With legacy (a map
     older than skf-structural-diff.py's SIGNATURE_FORMAT), both in the older shape its legacy_shape gives, so an
     export the map holds compares with today's runner record of it."""
+    record = _as_extracted(record)
     kind = record.get("export_type", record.get("type"))
     params = _params(record.get("params", record.get("parameters")))
     ret = record.get("return_type")
@@ -1762,6 +1784,9 @@ UPDATE_BLOCK_KEYS = ("last_update", "update_type", "test_report_run_id", "files_
                      "confidence_tier", "manual_sections_preserved")
 # The parts of a signature a gap-driven repair writes from a verification record, else from merge's records.
 SIGNATURE_PARTS = ("export_type", "params", "return_type")
+# An entry's key for the {params, return_type} the recipe runner read at its line, beside the ones a gap-driven repair
+# took from merge's reading of the source; skf-structural-diff.py compares that. Gone once a record signs the entry.
+EXTRACTED = "extracted_signature"
 
 
 def _labels(method: object, node: object) -> dict:
@@ -1894,8 +1919,8 @@ def _without_none(fields: dict, keep: tuple = ()) -> dict:
 
 
 # a provenance entry's keys, in create-skill's order
-_ENTRY_KEYS = ("export_name", "reexported_as", "export_type", "source_library", "params", "return_type", "async",
-               "source_file", "source_line", "confidence", "extraction_method", "ast_node_type", "signature_source")
+_ENTRY_KEYS = ("export_name", "reexported_as", "export_type", "source_library", "params", "return_type", EXTRACTED,
+               "async", "source_file", "source_line", "confidence", "extraction_method", "ast_node_type", "signature_source")
 # the keys of a docs-only record that apply reads or sets: every other key the record gives goes onto its entry
 _DOCS_RECORD_KEYS = frozenset(("name", "export_name", "type", "export_type", "params", "parameters", "return_type",
                                "url", "source_file", "source_library", "confidence", "signature_source"))
@@ -2033,9 +2058,10 @@ class _Map:
         if entry.get("source_file"):
             self.touched_files.add(_norm_path(entry["source_file"]))
 
-    def update(self, index: int, fields: dict, drop: tuple = ()) -> None:
+    def update(self, index: int, fields: dict, drop: tuple = (), signed: bool = False) -> None:
+        """Rewrite an entry; `signed` when `fields` gives its signature from a record, which ends a by-eye one."""
         before = self.doc["entries"][index]
-        after = _rewrite(before, fields, drop)
+        after = _rewrite(_as_extracted(before) if signed else before, fields, drop)
         if after != before:
             self.doc["entries"][index] = after
             self.updated.append(_name_of(after))
@@ -2088,7 +2114,8 @@ def _apply_normal(pmap: _Map, manifest: dict | None, categories: dict | None, fr
             if add and not off_surface(name, path):
                 pmap.add(_new_entry(record, pmap.library_for(path, name, old=old)))
             return
-        pmap.update(index, _without_none(record, keep=("ast_node_type",)), drop=fresh.async_drop(name, path))
+        pmap.update(index, _without_none(record, keep=("ast_node_type",)), drop=fresh.async_drop(name, path),
+                    signed=True)
 
     for item in per_file:
         status, path = item.get("status"), _norm_path(item.get("file_path"))
@@ -2107,6 +2134,11 @@ def _apply_normal(pmap: _Map, manifest: dict | None, categories: dict | None, fr
                 carried = old_entries.get(name)
                 if carried is None and off_surface(name, key_path):
                     continue
+                if carried and EXTRACTED in carried and _signature(record)[1:] == _signature(carried)[1:]:
+                    # the runner reads what it read beside the by-eye signature: that one stays, as SKILL.md's does
+                    record = {**record, **{k: carried.get(k) for k in ("params", "return_type", "signature_source")}}
+                elif carried:
+                    carried = _as_extracted(carried)
                 entry = _rewrite(carried, _without_none(record, keep=("ast_node_type",)),
                                  fresh.async_drop(name, key_path)) if carried \
                     else _new_entry(record, pmap.library_for(key_path, name, old=old))
@@ -2139,8 +2171,10 @@ def _apply_normal(pmap: _Map, manifest: dict | None, categories: dict | None, fr
                             fields["ast_node_type"] = record["ast_node_type"]
                         entry = pmap.doc["entries"][index]
                         # its signature_source only when the record holds each signature part the entry does
-                        if all(record.get(part) is not None for part in ("params", "return_type")
-                               if entry.get(part) is not None):
+                        if EXTRACTED in entry:
+                            pass  # the signature it keeps is merge's, so is its signature_source
+                        elif all(record.get(part) is not None for part in ("params", "return_type")
+                                 if entry.get(part) is not None):
                             fields["signature_source"] = record["signature_source"]
                         elif _tier(entry.get("signature_source")) is None:
                             # the signature it keeps was read by eye: set that, or the backfill would derive T1
@@ -2164,7 +2198,7 @@ def _apply_normal(pmap: _Map, manifest: dict | None, categories: dict | None, fr
         fields = {"export_name": new_name, "source_file": path}
         if record is not None:
             fields.update(_without_none(record, keep=("ast_node_type",)))
-        pmap.update(index, fields)
+        pmap.update(index, fields, signed=record is not None)
     files = len(per_file)
     total = manifest.get("total_export_changes") if isinstance(manifest, dict) else None
     return files, total if isinstance(total, int) else 0
@@ -2270,10 +2304,12 @@ def _apply_gap_driven(pmap: _Map, records: dict, merge_records: dict | None, dri
         entry = pmap.doc["entries"][index]
         drop: tuple = ()
         method = r.get("extraction_method")
-        if r.get("gap_category") in ("NEW_EXPORT", "MODIFIED_EXPORT") and method is not None \
-                and r.get("reachability") != "internal-unreachable":
+        signed = r.get("gap_category") in ("NEW_EXPORT", "MODIFIED_EXPORT") and method is not None \
+            and r.get("reachability") != "internal-unreachable"
+        if signed:
+            entry = _as_extracted(entry)
             parts, gone = signature(r, held=True)
-            fields = {**fields, **parts}
+            fields = {**fields, **parts, **({EXTRACTED: r[EXTRACTED]} if r.get(EXTRACTED) else {})}
             drop = tuple(part for part in gone if entry.get(part) is not None)
             # the signature the entry keeps is partly its own: so is its signature_source
             own = any(part not in parts and part not in gone and entry.get(part) is not None
@@ -2299,7 +2335,7 @@ def _apply_gap_driven(pmap: _Map, records: dict, merge_records: dict | None, dri
                     relabeled.append({"name": _name_of(entry), "file": path, "from": old, "to": new})
                     warnings.append(f"provenance: {_name_of(entry)} in {path}: signature_source {old} relabeled "
                                     f"{new}, from the {method} record of its signature")
-        pmap.update(index, fields, drop)
+        pmap.update(index, fields, drop, signed)
 
     note = _drift_note(drift)
 
@@ -2406,7 +2442,9 @@ def _apply_gap_driven(pmap: _Map, records: dict, merge_records: dict | None, dri
     def by_eye(r: dict) -> dict:
         """The record with the signature merge read at its line (`read_from_source`), for a MODIFIED_EXPORT whose
         record repeats the text the gap rejected: that params and return_type (null for none; one merge leaves out
-        stays the record's), as a source-read record's. The record itself for any other, or when both say the same."""
+        stays the record's), as a source-read record's, with the recipe runner's own under `extracted_signature`. The
+        record itself for any other, or when both say the same. With no reading, one that repeats what its map entry
+        holds under that key signs nothing: an earlier repair put it aside, and merge kept the documentation."""
         outcome = r.get("verification")
         fresh = r if r.get("extraction_method") is not None else None
         where = r.get("new_location") if outcome in ("moved", "re-extracted") \
@@ -2415,8 +2453,14 @@ def _apply_gap_driven(pmap: _Map, records: dict, merge_records: dict | None, dri
         if outcome == "re-extracted":
             fresh = reextracted.record(_name_of(r), path) if path else None
         key = (_name_of(r), path, line)
-        if r.get("gap_category") != "MODIFIED_EXPORT" or fresh is None or key not in readings:
+        if r.get("gap_category") != "MODIFIED_EXPORT" or fresh is None:
             return r
+        if key not in readings:
+            held = r.get("map_entry")
+            index = pmap.find(_name_of(r), *_location(held), reexport=True) if held else None
+            entry = pmap.doc["entries"][index] if index is not None else {}
+            aside = EXTRACTED in entry and _signature(entry)[1:] == _signature(fresh)[1:]
+            return {**r, "extraction_method": None} if aside else r
         read = readings[key]
         taken.add(key)
         parts = {part: read.get(part, fresh.get(part)) for part in ("params", "return_type")}
@@ -2424,7 +2468,9 @@ def _apply_gap_driven(pmap: _Map, records: dict, merge_records: dict | None, dri
             return r  # the source says what the record says: its labels stand
         # a list item's parts are read now: none is left for signature() to keep as unread
         unread = None if all(part in read for part in parts) else r.get("declaration_line")
-        return {**r, **parts, "extraction_method": "source-read", "declaration_line": unread}
+        ran = _labels(fresh["extraction_method"], None)["signature_source"] == "T1"  # a by-eye record: no runner's
+        return {**r, **parts, "extraction_method": "source-read", "declaration_line": unread,
+                EXTRACTED: {part: fresh.get(part) for part in parts} if ran else None}
 
     verification = [by_eye(r) for r in verification]
     for name, path, line in (key for key in readings if key not in taken):
@@ -2465,6 +2511,7 @@ def _apply_gap_driven(pmap: _Map, records: dict, merge_records: dict | None, dri
                 continue
             if r.get("extraction_method") is not None:  # by_eye: the declaration's labels stay, its signature's go
                 record = {**record, "params": r.get("params"), "return_type": r.get("return_type"),
+                          EXTRACTED: r.get(EXTRACTED),
                           "signature_source": _labels(r["extraction_method"], None)["signature_source"]}
             local = (reextracted.worker.get((name, path)) or {}).get("local")
             if isinstance(local, str) and local and local != name:
@@ -2474,7 +2521,7 @@ def _apply_gap_driven(pmap: _Map, records: dict, merge_records: dict | None, dri
             if existing is None:
                 pmap.add(_new_entry(record, pmap.library_for(path, name)))
             else:
-                pmap.update(existing, _without_none(record, keep=("ast_node_type",)))
+                pmap.update(existing, _without_none(record, keep=("ast_node_type",)), signed=True)
         elif outcome in ("verified", "moved") and not in_map(r) and category in ("NEW_EXPORT", "MODIFIED_EXPORT"):
             if r.get("reachability") == "internal-unreachable":
                 continue
@@ -2486,7 +2533,7 @@ def _apply_gap_driven(pmap: _Map, records: dict, merge_records: dict | None, dri
             pinned_keys.add((name, path))
             # the signature its record gives, else merge's; the source-read labels whatever the record's tool
             pmap.add(_new_entry(_without_none({
-                "export_name": name, **signature(r)[0],
+                "export_name": name, **signature(r)[0], EXTRACTED: r.get(EXTRACTED),
                 "source_file": path, "source_line": line, **_labels("source-read", None)},
                 keep=("ast_node_type",)), pmap.library_for(path, name)))
         elif outcome == "unknown" and not in_map(r) and category in ("NEW_EXPORT", "MODIFIED_EXPORT") \
@@ -2758,7 +2805,7 @@ def apply_update(*, update_type: str, provenance: dict | None, skill_name: str, 
                 if index is None:
                     pmap.add(_new_entry(record, pmap.library_for(path, name)))
                 else:
-                    pmap.update(index, _without_none(record, keep=("ast_node_type",)))
+                    pmap.update(index, _without_none(record, keep=("ast_node_type",)), signed=True)
             files = len({path for _name, path in fresh.all_keys()})
             exports = len(fresh.all_keys())
         else:

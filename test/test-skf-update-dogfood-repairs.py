@@ -294,7 +294,8 @@ def test_priority_4_reads_the_source_when_the_record_repeats_the_documentation()
     p4 = _slice(merge, "**Priority 4", "**Priority 5")
     bullet = _slice(p4, REPEATS, "\n")
     for clause in ("its record's signature, parameters and return type are the ones the documentation already gives",
-                   "the record cannot repair the gap",
+                   "or its parameters and return type are the ones its map entry holds under `extracted_signature`, which "
+                   "an earlier repair put aside): the record cannot repair the gap",
                    "Read the declaration at the line the spot-check located",
                    "and the types it names in that same file, and write what they declare: a component by its props "
                    "type, a parameter by the file's own type",

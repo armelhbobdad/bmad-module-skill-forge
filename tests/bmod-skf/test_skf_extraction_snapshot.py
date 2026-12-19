@@ -2024,3 +2024,24 @@ def test_a_typescript_barrel_off_the_scan_list_still_marks_the_surface(tmp_path)
                           text=True, encoding="utf-8", timeout=120, check=False)
     result = json.loads(diff.stdout)
     assert (diff.returncode, result["added"], [n["name"] for n in result["not_public"]]) == (0, [], ["helper"])
+
+
+def test_an_audit_reads_a_signature_a_repair_read_by_eye_as_any_other(tmp_path):
+    """Update Skill keeps the runner's own reading of such an entry as `extracted_signature`. A snapshot gives a
+    signature as one string, so the audit lists the entry as not compared, with the key and without it, before the
+    repair and after it."""
+    file, line = "src/spy.ts", "export function onMockCall(callback: Listener): () => void {"
+    root = _tree(tmp_path / "src", {file: f"type Listener = (mock: Mock) => void;\n{line}\n  return () => {{}};\n}}\n"})
+    runner = {"status": "ok", "exports": [_export("onMockCall", file, 2, signature=line, signature_line=line,
+                                                  ast_node_type="export_statement")]}
+    read = {"params": ["callback: Listener"], "return_type": "() => void"}
+    entry = {"export_name": "onMockCall", "export_type": "function", "source_file": file, "source_line": 2,
+             "confidence": "T1", "extraction_method": "ast-grep", **read}
+    by_eye = {**entry, "params": ["callback: (mock: Mock) => void"], "signature_source": "T1-low"}
+    diffs = []
+    for held in (entry, by_eye, {**by_eye, "extracted_signature": read}):
+        snap = mod.build(root, "Forge", "t", {"skill_type": "single", "signature_format": 2, "entries": [held]}, runner,
+                         [], [])
+        diffs.append(diff_mod.diff_inventories([held], snap["exports"], signature_format=2))
+    assert diffs[0] == diffs[1] == diffs[2]
+    assert (diffs[0]["changed"], diffs[0]["summary"]["signature_unverified"]) == ([], 1)

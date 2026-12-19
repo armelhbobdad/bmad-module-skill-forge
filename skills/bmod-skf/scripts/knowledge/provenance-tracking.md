@@ -83,6 +83,7 @@ With provenance tracking:
 - Confidence tier is recorded per-entry, not per-file
 - `params` is an array of typed strings (e.g., `"userId: string"`), which enables param-by-param diffing. A Python def's `/` and bare `*` markers are items of their own, where the def writes them (`["a", "/", "b", "*", "c"]` for `def f(a, /, b, *, c)`), so a keyword-only parameter never reads as positional
 - An async function's entry carries `"async": true` after `return_type`, so SKILL.md writes its signature async; any other entry has no `async` key
+- An entry whose `params` and `return_type` a gap-driven update read from the source by eye, because the recipe runner's record repeated the signature Test Skill had rejected, also holds `extracted_signature`: the `{params, return_type}` the runner reads at that line, null for a part it reads none of. `params` and `return_type` stay the signature SKILL.md writes; `extracted_signature` is only what `skf-structural-diff.py` compares with a later extraction, so an unchanged declaration is no drift and a changed one still is. The key goes as soon as an update writes the entry's signature from a record again, and any other entry has none
 
 ### Example 2: Evidence Report
 

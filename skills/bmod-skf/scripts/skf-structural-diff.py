@@ -44,6 +44,12 @@ Input:
   describes the tool's match, not the export, and a relabel changes it along
   with confidence.
 
+  A provenance map entry with an `extracted_signature` ({params,
+  return_type}: what the recipe runner read at its line, where a repair
+  wrote the signature it read from the source by eye) is compared by each
+  part that holds and by its own for one it holds as null, so the by-eye
+  text is no drift while the runner reads what it read then.
+
 Matching:
   An export is identified by its name and its file together, so two exports
   that share a name (a `GET` handler in each of two route files, two `parse`
@@ -688,6 +694,17 @@ def same_from_data(data: object) -> set[tuple]:
 # --------------------------------------------------------------------------
 
 
+def _with_extracted(entry: dict) -> dict:
+    """The entry with the params and return_type the recipe runner read in
+    place of the ones a repair read by eye (extracted_signature). A part it
+    holds as null stays the entry's own: a null is never compared, so it
+    would hide a type the source has gained since."""
+    read = entry.get("extracted_signature")
+    if not isinstance(read, dict):
+        return entry
+    return {**entry, **{part: read[part] for part in ("params", "return_type") if read.get(part) is not None}}
+
+
 def extract_reexport_map(data: object) -> dict[str, str]:
     """Derive the {internal -> public} re-export map from a provenance map.
 
@@ -813,6 +830,7 @@ def _normalize_entries(
     for entry in entries:
         if not isinstance(entry, dict):
             continue
+        entry = _with_extracted(entry)
         raw_name = _first(entry, "name", "export_name")
         if not isinstance(raw_name, str) or not raw_name.strip():
             continue
