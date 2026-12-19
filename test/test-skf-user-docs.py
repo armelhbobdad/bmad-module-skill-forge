@@ -531,6 +531,8 @@ DOC_GAP_EXAMPLES = (
     ("a missing required section, an unbalanced code fence", "structural", "a missing required section"),
     ("A missing export", "missing-export", "Missing export"),
     ("stale documentation", "stale-documentation", "not a fabricated signature"),
+    ("documented for a CommonJS package that no JavaScript or TypeScript file of its source holds",
+     "stale-documentation", "stands in no file of the source tree"),
     ("an incomplete integration pattern in a stack skill", "integration-pattern", "Incomplete integration pattern"),
     ("a code fence with no language tag", "structural", "without a language tag"),
     ("a provenance line that is not the definition line", "provenance-line", "not the definition of an export"),
