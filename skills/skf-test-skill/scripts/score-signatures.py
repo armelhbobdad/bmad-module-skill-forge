@@ -1699,15 +1699,17 @@ def _offer_captioned(check: dict, file: str, places: list[list[tuple[str, int]]]
     item (#1315). A caption never narrows what a form is compared with, so
     one read wrongly fails no form that matches without it. A form bound to
     nothing gets an item at the check's location in `file`, its
-    `candidates` the check's or that location, then the ones added; one in
-    a check with no file, compared with nothing, gets none. An item bound to
-    an unrecorded declaration lists only the ones added: its line is the
-    enclosing declaration's."""
+    `candidates` the check's or that location, then the ones added. In a check
+    with no file, a form bound to nothing and one bound to an unrecorded
+    declaration get none: the first is compared with nothing, and so is the
+    second when the body it cites declares no such name. Elsewhere an item
+    bound to an unrecorded declaration lists only the ones added: its line
+    is the enclosing declaration's."""
     bound = {item["form"]: item for item in check.get("bound") or []}
     offered = check.get("candidates") or [_candidate({**check, "file": file})]
     for form, at in enumerate(places):
         item = bound.get(form)
-        if item is None and not file:
+        if not file and (item is None or item.get("unrecorded")):
             continue
         compared = offered if item is None else item.get("candidates") or [_candidate(item)]
         seen = {(_path(_record_file(c)), c.get("line")) for c in compared}

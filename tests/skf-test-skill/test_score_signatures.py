@@ -5763,14 +5763,24 @@ def test_known_limit_a_form_right_for_the_declaration_its_caption_cites_has_no_g
     assert _compared(_plan_in(tmp_path, {"SKILL.md": text}, forms, *CONNECTS), "connect") == {0: [(A, 12)]}
 
 
-def test_a_form_compared_with_nothing_gets_nothing_from_its_caption(tmp_path):
-    """No surface record of `connect` names a file, so its check is the entry "" whose judge reads bound forms alone.
-    The second form, bound to nothing, is compared with nothing and cannot fail; its caption must not change that."""
-    text = f"# Demo\n\n{POOL}\n[AST:{B}:L9]\n\n## Other\n\n`connect` [AST:{B}:L9]\n\n{SOCKET}\n"
-    forms = [_form(text, "def connect", "url: str", "Pool"), _form(text, "def connect", "host: str, port: int", "Socket",
-                                                                   None, 1)]
-    plan = _plan_in(tmp_path, {"SKILL.md": text}, forms, [{"name": "connect"}], CONNECTS[1])
-    assert _compared(plan, "connect") == {0: [(B, 9)], 1: []}
+@pytest.mark.parametrize("text, forms, compared", [
+    (f"{POOL}\n[AST:{B}:L9]\n\n## Other\n\n`connect` [AST:{B}:L9]\n\n{SOCKET}",
+     [("def connect", "url: str", "Pool"), ("def connect", "host: str, port: int", "Socket", None, 1)],
+     {0: [(B, 9)], 1: []}),
+    (f"{_py('pool = connect(url)')}\n\n`connect` [AST:{B}:L9]\n\n{SOCKET}\n[SRC:{MCP}:L60]", ONE_CONNECT,
+     {0: [(MCP, 40)]}),
+    (f"`connect` [AST:{A}:L5]\n\n{POOL}\n[AST:{B}:L9]", [("def connect", "url: str", "Pool")], {0: [(B, 9), (A, 5)]}),
+], ids=["bound-to-nothing", "u1-cited-in-a-body-that-declares-no-such-name", "bound-to-a-declaration"])
+def test_a_form_compared_with_nothing_gets_nothing_from_its_caption(tmp_path, text, forms, compared):
+    """No surface record of `connect` names a file, so its check is the entry "" whose judge reads bound forms alone. A
+    form bound to nothing is compared with nothing there and cannot fail, and neither can one whose citation is in the
+    body of `build_server` when that body declares no `connect`; a caption must not change that. One bound to a
+    declaration is compared with it, so its caption adds to that as elsewhere."""
+    text = f"# Demo\n\n{text}\n"
+    plan = _plan_in(tmp_path, {"SKILL.md": text}, [_form(text, *form) for form in forms],
+                    [{"name": "connect"}, SEARCHES[0][2]],
+                    [*CONNECTS[1], _record("connect", A, 5, "def connect() -> None:")])
+    assert _compared(plan, "connect") == compared
 
 
 @pytest.mark.parametrize("caption, files", [
