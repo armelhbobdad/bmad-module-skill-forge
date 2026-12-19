@@ -373,7 +373,8 @@ made yet holds none):
                file that is not there yet is named whatever it holds)
   python       the top __init__.py of each package among its .py files
                (_py_entries), less those under a top folder named test*,
-               docs, examples or benchmarks, the one whose folder is the
+               docs, examples or benchmarks and, when there is another,
+               those in a test fixture folder, the one whose folder is the
                manifest name as Python imports it preferred; with no
                package, <name>.py or src/<name>.py (a single-module
                package such as six). The name is the first one the
@@ -410,6 +411,11 @@ quick mode does not parse; 2 for an input error (a --tree-file that cannot
 be read, a --source-root that is a file, a --fetch-list that cannot be
 written, a flag of another mode).
 
+The folders left out are those of full mode ("Which packages" below). Full
+mode's rule for a package under a folder with no __init__.py is not applied
+here: it reads the docs and examples, and a listing holds no text, so such
+a package stays an entry point.
+
 Full mode
 ---------
 
@@ -428,25 +434,28 @@ the JSON by hand.
 Which files. The files under --source-root are those git lists there
 (tracked, and untracked but not ignored), or every file when it is not in
 a git work tree, leaving out hidden entries and symbolic links: the files
-ast-grep itself would walk. With --files-from (paths relative to
---source-root: a JSON list when the whole file is one, else one path per
-line, so a first path such as `[slug]/page.tsx` is read as a path) only
-the files it names are read, and a named file that is missing, or whose
-language has no recipe, is listed in `file_issues`. A file is in scope when an include glob matches it (every
-file when there is none) and no exclude glob does, and when its language
-is one the recipes read (python, typescript, tsx, javascript, rust, go and
-.vue files) and --language allows it. Globs follow
-skf-resolve-authoritative-files.py's rules: `**` spans any number of path
-segments, none included, and `*` and `?` stay inside one, so `src/**/*.ts`
-matches `src/index.ts` and `**/test_*` matches a top-level `test_x.py`. An
-include glob that matches no file (a brief written for an older layout,
-say) is named in `warnings` and listed in `scope.unmatched_include`. A
-scope.tier_a_include glob is matched against the whole tree under
---source-root, regardless of --files-from and before the excludes: one
-that matches no file is named in `warnings` too and listed in
-`scope.unmatched_tier_a_include`, and, when scope.include has a glob, one
-that matches only files no scope.include glob matches is named in
-`warnings`.
+ast-grep itself would walk. Outside a git work tree the folders installed
+dependencies and caches lie in are left out too (node_modules,
+bower_components, jspm_packages, Pods, site-packages, __pycache__), at any
+depth, but one a glob of the brief names. With --files-from (paths
+relative to --source-root: a JSON list when the whole file is one, else
+one path per line, so a first path such as `[slug]/page.tsx` is read as a
+path) only the files it names are read, and a named file that is missing,
+or whose language has no recipe, is listed in `file_issues`. A file is in
+scope when an include glob matches it (every file when there is none) and
+no exclude glob does, and when its language is one the recipes read
+(python, typescript, tsx, javascript, rust, go and .vue files) and
+--language allows it. Globs follow skf-resolve-authoritative-files.py's
+rules: `**` spans any number of path segments, none included, and `*` and
+`?` stay inside one, so `src/**/*.ts` matches `src/index.ts` and
+`**/test_*` matches a top-level `test_x.py`. An include glob that matches
+no file (a brief written for an older layout, say) is named in `warnings`
+and listed in `scope.unmatched_include`. A scope.tier_a_include glob is
+matched against the whole tree under --source-root, regardless of
+--files-from and before the excludes: one that matches no file is named in
+`warnings` too and listed in `scope.unmatched_tier_a_include`, and, when
+scope.include has a glob, one that matches only files no scope.include
+glob matches is named in `warnings`.
 
 --brief supplies scope.include, scope.exclude, scope.tier_a_include,
 scope.type and language; --include, --exclude, --tier-a-include,
@@ -454,6 +463,51 @@ scope.type and language; --include, --exclude, --tier-a-include,
 --language takes a language family (`typescript`, `javascript`, `ts`,
 `js`, `tsx` and `vue` all select .ts, .tsx, .js and .vue files; `python`,
 `rust`, `go`).
+
+Which packages. A package that owns a file in scope gives its entry
+points ("Entry points" below), less three kinds that are none of the
+project's own API. Their files stay in scope and their exports recorded,
+as `internal` ones unless an entry point of another package gives them.
+  - A package in a test fixture folder, at any depth: `fixtures`,
+    `fixture`, `testfixtures`, `test-fixtures`, `testdata`, `test-data`,
+    with `_` for `-` too, and `__fixtures__`, `__testfixtures__` and the
+    like. A package whose own folder is named `fixtures`, such as
+    packages/fixtures/, is one of the project's unless it lies in a test
+    folder.
+  - A package in a docs, examples or benchmarks folder at the root.
+    Deeper, such a folder can be a published package (storybook's
+    code/addons/docs/).
+  - A Python package under a folder with no __init__.py inside another
+    package (cognee/api/v1/cloud/routers/, where cloud/ has none): it is
+    part of the package that holds it, as a subpackage is. It keeps its
+    own entry point when one of these holds:
+      - The project's docs, examples or README import that folder or a
+        name below it: `from cocoindex.connectors import localfs` keeps
+        each connector of cocoindex/connectors/.
+      - Those outside the package that holds it import nothing of it, so
+        they cannot tell. An installed package ships none.
+      - The package that holds it gives no name itself.
+      - A pyproject.toml, setup.py or setup.cfg in it or between the two
+        makes it a distribution of its own.
+      - Only an __init__.py at the root holds it.
+The docs, examples and README are read as text, with no parser and no
+network: each README file, and each .md, .mdx, .markdown, .rst, .txt,
+.adoc, .py and .ipynb file in a folder named doc, docs, documentation,
+example, examples, tutorial, tutorials, notebooks, demo, demos or samples.
+An import is a `from a.b import c` or an `import a.b.c`, in a code block,
+a notebook or a module alike, or an API page's directive (Sphinx's `..
+automodule:: a.b`, mkdocstrings' `::: a.b`); a name the text only mentions
+is none.
+A glob of scope.include or scope.tier_a_include that names the folder
+keeps the package: the folder with no __init__.py or one below it, the
+fixture folder or one below it, or a folder below docs, examples or
+benchmarks. `pkg/connectors/**` names pkg/connectors; `pkg/**` only
+matches its files, and `examples/**` puts the examples in scope and makes
+none of them the project's API. The first two kinds are left out of a
+language family only while another package of it, outside the test
+folders, has an entry point, and only while those that are left give a
+public name: otherwise its packages are all read, since a family with no
+public name has every name found in it public.
 
 Which recipes. --recipe-set picks the recipes whose metadata.sets lists it:
 `component-library` when the scope type is component-library, else
@@ -775,7 +829,11 @@ Output JSON (stdout, or -o):
                      "unresolved": [{"package", "subpath", "targets"}
                                     | {"entry", "name", "from", "file",
                                        "via"}, ...],  # via: namespace or commonjs only
-                     "commonjs": true | false},     # only with --commonjs: whether it read CommonJS modules
+                     "commonjs": true | false,      # only with --commonjs: whether it read CommonJS modules
+                     "left_out": ["<folder>", ...]},  # only when there is one: each folder whose files
+                                                    # effective_denominator would count, left out because it
+                                                    # is not the project's own API ("Which packages") or
+                                                    # holds dependencies ("Which files")
     "entry_point_diff": {
         "public": [{"name", "language", "entry", "via", "from", "local",
                     "file", "line",
@@ -2451,26 +2509,47 @@ def _git_files(root: Path) -> list[str] | None:
     return files
 
 
-def _walked_files(root: Path) -> list[str]:
+# Folders a walk outside a git work tree leaves out: installed dependencies
+# and caches. They are the ones skf-disqualify-candidates.py's walk
+# (WALK_SKIPPED_FOLDERS) and stage-helper-payload.py's (SKIPPED_DIRS) leave
+# out, less three of the latter's that hold a package's own code too:
+# `vendor` (chalk passes names on from source/vendor/), `target`, and `venv`
+# (pdm/cli/commands/venv/; a virtualenv's packages sit in `site-packages`).
+DEPENDENCY_FOLDERS = frozenset({
+    "node_modules", "bower_components", "jspm_packages", "Pods", "site-packages", "__pycache__",
+})
+
+
+def _walked_files(root: Path, named: Callable[[str], bool] = lambda folder: False,
+                  skipped: list[str] | None = None) -> list[str]:
+    """Every file under `root` but the hidden ones, the symbolic links and
+    those of a dependency folder, unless the brief names that folder.
+    `skipped` takes each dependency folder left out."""
     files = []
     for dirpath, dirnames, filenames in os.walk(root):
         rel_dir = os.path.relpath(dirpath, root).replace(os.sep, "/")
         rel_dir = "" if rel_dir == "." else rel_dir
-        dirnames[:] = sorted(d for d in dirnames
-                             if not d.startswith(".") and not os.path.islink(os.path.join(dirpath, d)))
+        folders = {d: f"{rel_dir}/{d}" if rel_dir else d for d in sorted(dirnames)
+                   if not d.startswith(".") and not os.path.islink(os.path.join(dirpath, d))}
+        dirnames[:] = [d for d, rel in folders.items() if d not in DEPENDENCY_FOLDERS or named(rel)]
+        if skipped is not None:
+            skipped += [rel for d, rel in folders.items() if d not in dirnames]
         for name in filenames:
             if not name.startswith(".") and not os.path.islink(os.path.join(dirpath, name)):
                 files.append(f"{rel_dir}/{name}" if rel_dir else name)
     return files
 
 
-def list_tree(root: Path) -> list[str]:
+def list_tree(root: Path, named: Callable[[str], bool] = lambda folder: False,
+              skipped: list[str] | None = None) -> list[str]:
     """The files under `root` a scan may read, as sorted POSIX paths
     relative to it: those git lists when `root` is in a git work tree (so
-    .gitignore holds, as in ast-grep's own walk), else every file, as when
-    git lists none (a folder the work tree ignores). Hidden entries and
-    symbolic links are left out either way."""
-    listed = _git_files(root) or _walked_files(root)
+    .gitignore holds, as in ast-grep's own walk), else every file outside
+    the dependency folders (but one the brief names, `named`), as when git
+    lists none (a folder the work tree ignores). Hidden entries and
+    symbolic links are left out either way. `skipped` takes each dependency
+    folder the walk left out."""
+    listed = _git_files(root) or _walked_files(root, named, skipped)
     return sorted(p for p in listed if not _hidden(p))
 
 
@@ -2543,6 +2622,125 @@ def _read_brief(path: Path) -> dict:
         "exclude": strings(scope.get("exclude")),
         "tier_a_include": strings(scope.get("tier_a_include")),
     }
+
+
+# --------------------------------------------------------------------------
+# The project's own packages
+# --------------------------------------------------------------------------
+
+# Top folders that hold no package code: their packages show or measure the
+# project's. Full mode reads it for every language family and, as entries
+# mode does, only for the first folder: deeper, such a folder can be a
+# published package (storybook's code/addons/docs/ is @storybook/addon-docs).
+PY_NON_CORE_TOPS = frozenset({"docs", "examples", "benchmarks"})
+# A test fixture folder, at any depth: what lies below it is input of a test.
+_FIXTURE_FOLDER_RE = re.compile(r"__.*fixtures?__|(?:test[-_]?)?fixtures?|test[-_]?data", re.I)
+# One that is never itself a package of the project, as a folder named
+# `fixtures` can be (PyPI's fixtures, a monorepo's packages/fixtures/).
+_ONLY_FIXTURE_RE = re.compile(r"__.*fixtures?__|test[-_]?data", re.I)
+# Keep identical to TEST_FOLDERS in skf-disqualify-candidates.py.
+TEST_FOLDERS = frozenset({"test", "tests", "__tests__", "spec", "specs"})
+
+
+def _names_folder(glob: str, folder: str, glob_match: Callable[[str, str], bool]) -> bool:
+    """Whether a brief's glob names `folder` or a path below it, rather than
+    only matching files there: its part up to one of its own segments with
+    no wildcard is `folder` (`pkg/connectors/**/*.py` and
+    `**/connectors/*.py` name pkg/connectors, `pkg/**` does not)."""
+    parts = glob.split("/")
+    return any(glob_match(folder, "/".join(parts[:n])) for n, part in enumerate(parts, 1)
+               if "*" not in part and "?" not in part)
+
+
+def _test_package(folder: str) -> bool:
+    parts = folder.lower().split("/")
+    return parts[0].startswith("test") or any(part in TEST_FOLDERS for part in parts)
+
+
+def _left_out_at(folder: str) -> str | None:
+    """The folder that makes the package in `folder` none of the project's
+    own: a top folder of PY_NON_CORE_TOPS, or the fixture folder it lies in
+    or is; None for a package of the project."""
+    parts = folder.split("/")
+    if parts[0].lower() in PY_NON_CORE_TOPS:
+        return parts[0]
+    for n, part in enumerate(parts, 1):
+        if _FIXTURE_FOLDER_RE.fullmatch(part) and (
+                n < len(parts) or _ONLY_FIXTURE_RE.fullmatch(part)
+                or any(above.lower() in TEST_FOLDERS for above in parts[: n - 1])):
+            return "/".join(parts[:n])
+    return None
+
+
+class _Package(NamedTuple):
+    """One package that owns files in scope, with what its manifest gives."""
+    folder: str  # "" for the root
+    entries: list[dict]
+    maps: list[dict] = []
+    unresolved: list[dict] = []
+    warnings: list[str] = []
+
+
+def _own_packages(found: list[_Package], named: Callable[[str, str], bool]) -> tuple[list[_Package], bool]:
+    """(the packages of one language family whose entry points are read,
+    whether any was left out). A package of a fixture folder, or of a top
+    docs, examples or benchmarks folder, is left out, but never one the
+    brief names (`named`: a folder below that top folder, or the fixture
+    folder or one below it), nor any while the family has no core package:
+    one that is kept, is no test package and has an entry point."""
+
+    def left_out(folder: str) -> bool:
+        at = _left_out_at(folder)
+        if at is None:
+            return False
+        return not named(folder, at if at.lower() in PY_NON_CORE_TOPS else posixpath.dirname(at))
+
+    kept = [p for p in found if not left_out(p.folder)]
+    if len(kept) == len(found) or not any(p.entries and not _test_package(p.folder) for p in kept):
+        return found, False
+    return kept, True
+
+
+# The folders whose files show how a project is used (README files do too,
+# wherever they lie), and the text files read there.
+_USAGE_FOLDERS = PY_NON_CORE_TOPS - {"benchmarks"} | {
+    "doc", "documentation", "example", "tutorial", "tutorials", "notebooks", "demo", "demos", "samples"}
+_USAGE_EXTENSIONS = frozenset({".md", ".mdx", ".markdown", ".rst", ".txt", ".adoc", ".py", ".ipynb"})
+_USAGE_FROM_RE = re.compile(r"\bfrom\s+([A-Za-z_][\w.]*)\s+import\s+(\([^)]*\)?|[^\n;#]*)")
+_USAGE_IMPORT_RE = re.compile(
+    r"\bimport\s+([A-Za-z_][\w.]*(?:\s+as\s+\w+)?(?:\s*,\s*[A-Za-z_][\w.]*(?:\s+as\s+\w+)?)*)")
+# An API page's directive: Sphinx's `.. automodule:: a.b`, mkdocstrings' `::: a.b`.
+_USAGE_DIRECTIVE_RE = re.compile(r"::\s+([A-Za-z_]\w*(?:\.\w+)+)")
+
+
+def _usage_imports(root: Path, tree: list[str]) -> dict[str, set[str]]:
+    """The dotted Python names each of the project's own docs, examples and
+    README files imports (`from a.b import c` gives a.b.c) or whose API page
+    a directive names, by file, read from its text, not parsed: a code block
+    of a Markdown page, a notebook's cell and an example module read alike,
+    and a name the text only mentions is none."""
+    usage: dict[str, set[str]] = {}
+    for rel in tree:
+        *folders, base = rel.lower().split("/")
+        if not (base.startswith("readme") or (posixpath.splitext(base)[1] in _USAGE_EXTENSIONS
+                                              and not _USAGE_FOLDERS.isdisjoint(folders))):
+            continue
+        text = _read_text(root, rel)
+        if text is None:
+            continue
+        text = text.replace("\\\n", " ")
+        names: set[str] = set()
+        for module, imported in _USAGE_FROM_RE.findall(text):
+            names.update(f"{module}.{name}" for name in re.findall(r"\w+", imported))
+            if "*" in imported:
+                names.add(module)
+        # the `import c` of `from a.b import c` and of `from .b import c` names no module
+        for listed in _USAGE_IMPORT_RE.findall(re.sub(r"\bfrom\s+[\w.]+\s+import\b", " ", text)):
+            names.update(item.split()[0] for item in listed.split(",") if item.strip())
+        names.update(_USAGE_DIRECTIVE_RE.findall(text))
+        if names:
+            usage[rel] = names
+    return usage
 
 
 # --------------------------------------------------------------------------
@@ -3729,24 +3927,19 @@ def _owners(files: list[str], manifest: str, tree: list[str]) -> list[str]:
     return sorted(owners)
 
 
-def _js_entries(root: Path, files: list[str], tree: list[str], tree_set: set[str],
-                warnings: list[str]) -> tuple[list[dict], list[dict], list[dict]]:
-    """(entry points, exports-map facts, unresolved subpaths) of the
-    packages that own the in-scope JS/TS files: the files each subpath of
-    an `exports` map names (a pattern subpath, one with `*`, one entry per
-    file its target matches, less those a `null` target takes out), else
-    the package's types/module/main/browser fields, else its index file."""
+def _js_entries(root: Path, files: list[str], tree: list[str], tree_set: set[str]) -> list[_Package]:
+    """The packages that own the in-scope JS/TS files, each with its entry
+    points, exports-map facts and unresolved subpaths: the files each
+    subpath of an `exports` map names (a pattern subpath, one with `*`, one
+    entry per file its target matches, less those a `null` target takes
+    out), else the package's types/module/main/browser fields, else its
+    index file."""
     js_files = [f for f in files if _file_language(f) in JS_FAMILY]
-    packages = _owners(js_files, "package.json", tree) or ([""] if js_files else [])
-    entries: list[dict] = []
-    maps: list[dict] = []
-    unresolved: list[dict] = []
-    for pkg in packages:
-        found, facts, missing = _js_package_entries(root, pkg, tree_set, warnings)
-        entries += found
-        maps += facts
-        unresolved += missing
-    return entries, maps, unresolved
+    found = []
+    for pkg in _owners(js_files, "package.json", tree) or ([""] if js_files else []):
+        warnings: list[str] = []
+        found.append(_Package(pkg, *_js_package_entries(root, pkg, tree_set, warnings), warnings))
+    return found
 
 
 def _js_package_entries(root: Path, pkg: str, tree_set: set[str],
@@ -4882,7 +5075,8 @@ def _cjs_entries(root: Path, facts: dict) -> list[dict]:
     declaration files."""
     entries = list(facts["js_entries"])
     files = [f for f in facts["in_scope"] if _file_language(f) in JS_FAMILY]
-    for pkg in _owners(files, "package.json", facts["tree"]):
+    owners = _owners(files, "package.json", facts["tree"])
+    for pkg in [p for p in facts["js_packages"] if p in owners]:
         label = pkg or "."
         main = None if any(m["package"] == label for m in facts["maps"]) else _node_main(root, pkg, facts["tree_set"])
         if main is not None and not any(e["file"] == main for e in entries):
@@ -5306,21 +5500,92 @@ def _py_submodule(folder: str, name: str, tree: set[str]) -> str | None:
     return next((c for c in (f"{base}.py", f"{base}/__init__.py") if c in tree), None)
 
 
-def _py_entries(files: list[str], tree_set: set[str]) -> list[dict]:
-    """The top __init__.py of each package that holds an in-scope file."""
-    tops = set()
-    for rel in files:
-        if _file_language(rel) != "python":
-            continue
-        folder = posixpath.dirname(rel)
-        if (f"{folder}/__init__.py" if folder else "__init__.py") not in tree_set:
-            continue
-        while folder and (f"{posixpath.dirname(folder)}/__init__.py" if posixpath.dirname(folder)
-                          else "__init__.py") in tree_set:
-            folder = posixpath.dirname(folder)
-        tops.add(f"{folder}/__init__.py" if folder else "__init__.py")
+def _py_top(folder: str, tree_set: set[str]) -> str:
+    """The top folder of the package in `folder`: up while the folder above holds an __init__.py too."""
+    while folder and posixpath.join(posixpath.dirname(folder), "__init__.py") in tree_set:
+        folder = posixpath.dirname(folder)
+    return folder
+
+
+def _py_holder(folder: str, tree_set: set[str]) -> str | None:
+    """The package folder nearest above the package `folder`, reached
+    through one or more folders with no __init__.py. None when there is
+    none, when a manifest in `folder` or between the two makes it a
+    distribution of its own, and when only the root's own __init__.py holds
+    it, whose folder gives no import name."""
+    while folder:
+        if any(f"{folder}/{name}" in tree_set for name in ENTRY_MANIFESTS["python"]):
+            return None
+        folder = posixpath.dirname(folder)
+        if folder and f"{folder}/__init__.py" in tree_set:
+            return folder if _py_top(folder, tree_set) else None
+    return None
+
+
+def _py_entries(files: list[str], tree_set: set[str],
+                inner: Callable[[str, str], bool] = lambda folder, holder: False) -> list[dict]:
+    """The top __init__.py of each package that holds an in-scope file. A
+    package `inner` says is part of the one that holds it (_py_holder) has
+    none of its own: the files in it belong to that package."""
+    tops: dict[str, str] = {}  # a package folder -> the top folder of its package
+
+    def top_of(folder: str) -> str:
+        if folder not in tops:
+            top = _py_top(folder, tree_set)
+            holder = _py_holder(top, tree_set)
+            tops[folder] = top_of(holder) if holder is not None and inner(top, holder) else top
+        return tops[folder]
+
+    found = {top_of(folder) for folder in {posixpath.dirname(f) for f in files if _file_language(f) == "python"}
+             if posixpath.join(folder, "__init__.py") in tree_set}
     return [{"language": "python", "file": f, "package": posixpath.dirname(f) or ".", "subpath": None,
-             "resolution": "file"} for f in sorted(tops)]
+             "resolution": "file"} for f in sorted(posixpath.join(top, "__init__.py") for top in found)]
+
+
+def _py_inner(root: Path, tree: list[str], tree_set: set[str],
+              named: Callable[[str, str], bool]) -> Callable[[str, str], bool]:
+    """Full mode's test of a package under a folder with no __init__.py
+    (cognee/api/v1/cloud/routers/): it is part of the package that holds it,
+    no public entry point, but when a user is meant to import it. That is
+    when the brief names that folder or the package, when the project's own
+    docs, examples or README import that folder or a name below it (`from
+    cocoindex.connectors import localfs` keeps each connector), when they
+    import nothing of the package that holds it, so say nothing of its use
+    (an installed package ships none; a README in the package documents one
+    part of it, so it can keep a folder but not say this), or when that
+    package gives no name itself."""
+    usage: dict[str, set[str]] | None = None
+    bare: dict[str, bool] = {}
+
+    def gives_no_name(top: str) -> bool:
+        if top not in bare:
+            surface = _Surface("python")
+            _py_surface(root, [{"file": f"{top}/__init__.py"}], tree_set, surface, [])
+            bare[top] = not surface.names
+        return bare[top]
+
+    def imports(folder: str, outermost: str, outside: bool = False) -> bool:
+        """Whether the docs (`outside`: those outside the package `outermost`) import `folder`, or a name below it,
+        by a dotted name that starts at or above that package: only the import itself says which folders above it
+        are a namespace (google/cloud/) and which are none (src/)."""
+        steps = folder.split("/")
+        dotted = tuple(".".join(steps[n:]) + "." for n in range(outermost.count("/") + 1))
+        return any(f"{name}.".startswith(dotted) for rel, names in (usage or {}).items()
+                   if not (outside and rel.startswith(outermost + "/")) for name in names)
+
+    def shown(folder: str, holder: str) -> bool:
+        nonlocal usage
+        if usage is None:
+            usage = _usage_imports(root, tree)
+        outermost = _py_top(holder, tree_set)
+        while (above := _py_holder(outermost, tree_set)) is not None:
+            outermost = _py_top(above, tree_set)
+        return imports(posixpath.dirname(folder), outermost) or not imports(outermost, outermost, outside=True)
+
+    def inner(folder: str, holder: str) -> bool:
+        return not (named(folder, holder) or gives_no_name(_py_top(holder, tree_set)) or shown(folder, holder))
+
+    return inner
 
 
 def _py_surface(root: Path, entries: list[dict], tree_set: set[str], surface: _Surface,
@@ -5877,10 +6142,12 @@ def _go_names(code: str) -> list[tuple[str, int]]:
     return sorted((n, ln) for n, ln in found if n[0].isupper())
 
 
-def _go_surface(root: Path, files: list[str], surface: _Surface, entries: list[dict]) -> None:
-    """Add the capitalized top-level names of the in-scope Go files outside
-    _test.go files, package main and internal/ folders."""
+def _go_packages(root: Path, files: list[str]) -> tuple[list[_Package], list[tuple[str, str, int]]]:
+    """(the Go packages in scope, the capitalized top-level names of their
+    files as (name, file, line), in file order), outside _test.go files,
+    package main and internal/ folders."""
     packages: set[str] = set()
+    names = []
     for rel in files:
         if (_file_language(rel) != "go" or rel.endswith("_test.go")
                 or "internal" in rel.split("/")[:-1]):
@@ -5888,11 +6155,10 @@ def _go_surface(root: Path, files: list[str], surface: _Surface, entries: list[d
         code = _blank(_read_text(root, rel) or "", "go")
         if _GO_MAIN_RE.search(code):
             continue
-        packages.add(posixpath.dirname(rel) or ".")
-        for name, line in _go_names(code):
-            surface.add(name, rel, "declaration", rel, line)
-    entries.extend({"language": "go", "file": p, "package": p, "subpath": None, "resolution": "package"}
-                   for p in sorted(packages))
+        packages.add(posixpath.dirname(rel))
+        names += [(name, rel, line) for name, line in _go_names(code)]
+    return [_Package(p, [{"language": "go", "file": p or ".", "package": p or ".", "subpath": None,
+                          "resolution": "package"}]) for p in sorted(packages, key=lambda p: p or ".")], names
 
 
 # --------------------------------------------------------------------------
@@ -6218,7 +6484,9 @@ def _scope_facts(args: argparse.Namespace, root: Path) -> dict:
     scope_type, wanted, glob_match = scope["scope_type"], scope["wanted"], scope["glob_match"]
     warnings: list[str] = scope["warnings"]
     issues: list[dict] = []
-    tree = list_tree(root)
+    globs = includes + tier_a
+    skipped: list[str] = []
+    tree = list_tree(root, lambda folder: any(_names_folder(g, folder, glob_match) for g in globs), skipped)
     tree_set = set(tree)
     files_from = getattr(args, "files_from", None)
     listed = _read_file_list(Path(files_from)) if files_from else None
@@ -6230,38 +6498,114 @@ def _scope_facts(args: argparse.Namespace, root: Path) -> dict:
     unmatched_tier_a = _unmatched_tier_a(tier_a, includes, tree, glob_match, warnings)
 
     # The entry points and the arms need no ast-grep.
-    in_scope_set = set(in_scope)
-    surfaces = {family: _Surface(family, in_scope_set) for family in FAMILIES}
-    js_entries, maps, unresolved_subpaths = _js_entries(root, in_scope, tree, tree_set, warnings)
-    py_entries = _py_entries(in_scope, tree_set)
-    rust_entries = _rust_entries(root, in_scope, tree, tree_set)
-    go_entries: list[dict] = []
-    _go_surface(root, in_scope, surfaces["go"], go_entries)
-    entries = js_entries + py_entries + rust_entries + go_entries
-    for entry in entries:
+    def named(folder: str, above: str) -> bool:
+        """Whether a glob of the brief that matches a file of the package in
+        `folder` names that folder, or one between `above` and it."""
+        steps = folder.split("/")
+        between = ["/".join(steps[:n]) for n in range(len(above.split("/")) + 1 if above else 1, len(steps) + 1)]
+        return any(any(_names_folder(g, step, glob_match) for step in between)
+                   and any(f.startswith(folder + "/") and glob_match(f, g) for f in in_scope) for g in globs)
+
+    def packages(entries: list[dict]) -> list[_Package]:
+        return [_Package("" if e["package"] == "." else e["package"], [e]) for e in entries]
+
+    go_found, go_names = _go_packages(root, in_scope)
+    found = {
+        "javascript": _js_entries(root, in_scope, tree, tree_set),
+        "python": packages(_py_entries(in_scope, tree_set, _py_inner(root, tree, tree_set, named))),
+        "rust": packages(_rust_entries(root, in_scope, tree, tree_set)),
+        "go": go_found,
+    }
+    monorepo, monorepo_kind = _monorepo(root, tree, excludes, glob_match)
+    facts = {
+        "includes": includes, "excludes": excludes, "tier_a": tier_a, "scope_type": scope_type, "wanted": wanted,
+        "glob_match": glob_match, "warnings": warnings, "issues": issues, "tree": tree, "tree_set": tree_set,
+        "in_scope": in_scope, "without_recipes": without_recipes, "unmatched_include": unmatched_include,
+        "unmatched_tier_a": unmatched_tier_a, "found": found, "go_names": go_names, "named": named,
+        "scope_warnings": list(warnings), "dependency_folders": skipped if listed is None else [],
+        # the Python packages that lie in another one and are none of their own (_py_inner)
+        "inner": ({e["package"] for e in _py_entries(in_scope, tree_set)}
+                  - {p.folder or "." for p in found["python"]}),
+        "arms": {"monorepo": monorepo, "monorepo_kind": monorepo_kind,
+                 "specific_modules": scope_type == "specific-modules" and not monorepo},
+        "workspace_sources": _workspace_sources(_workspaces(root, tree, tree_set), tree, wanted),
+    }
+    _read_packages(facts)
+    return facts
+
+
+def _read_packages(facts: dict, whole: set[str] | frozenset[str] = frozenset()) -> None:
+    """Set the facts the packages give: the entry points, the exports maps,
+    the unresolved subpaths, an empty surface per language family (Go's
+    holds its names) and arm (c), from each family's own packages
+    (_own_packages), or from every package it has for a family of `whole`.
+    `left_out` holds the families a package was left out of, and
+    `folders_left_out` the folder of each such package that has an entry
+    point."""
+    in_scope = set(facts["in_scope"])
+    read: dict[str, list[_Package]] = {}
+    left_out = set()
+    for family, found in facts["found"].items():
+        read[family], left = (found, False) if family in whole else _own_packages(found, facts["named"])
+        if left:
+            left_out.add(family)
+    entries = {family: [e for p in packages for e in p.entries] for family, packages in read.items()}
+    maps = [m for p in read["javascript"] for m in p.maps]
+    warnings = facts["warnings"]
+    warnings[:] = facts["scope_warnings"] + [w for p in read["javascript"] for w in p.warnings]
+    every = [e for family in ("javascript", "python", "rust", "go") for e in entries[family]]
+    for entry in every:
         # a Go entry is a package folder, which the files in scope give
-        entry["in_scope"] = entry["language"] == "go" or entry["file"] in in_scope_set
+        entry["in_scope"] = entry["language"] == "go" or entry["file"] in in_scope
         if not entry["in_scope"] and entry["subpath"] is not None:
             warnings.append(f"public entry point {entry['file']} (subpath '{entry['subpath']}' of package "
                             f"{entry['package']}) is outside the files in scope: widen scope.include to document "
                             "the names it exports (entry_point_diff.outside_scope), which effective_denominator "
                             "leaves out")
-    monorepo, monorepo_kind = _monorepo(root, tree, excludes, glob_match)
-    arms = {
-        "monorepo": monorepo,
-        "monorepo_kind": monorepo_kind,
-        "specific_modules": scope_type == "specific-modules" and not monorepo,
-        "multi_subpath_exports": not monorepo and any(m["non_root_subpaths"] > 1 for m in maps),
-    }
-    return {
-        "includes": includes, "excludes": excludes, "tier_a": tier_a, "scope_type": scope_type, "wanted": wanted,
-        "glob_match": glob_match, "warnings": warnings, "issues": issues, "tree": tree, "tree_set": tree_set,
-        "in_scope": in_scope, "without_recipes": without_recipes, "unmatched_include": unmatched_include,
-        "unmatched_tier_a": unmatched_tier_a, "surfaces": surfaces, "js_entries": js_entries, "maps": maps,
-        "unresolved_subpaths": unresolved_subpaths, "py_entries": py_entries, "rust_entries": rust_entries,
-        "entries": entries, "arms": arms,
-        "workspace_sources": _workspace_sources(_workspaces(root, tree, tree_set), tree, wanted),
-    }
+    surfaces = {family: _Surface(family, in_scope) for family in FAMILIES}
+    go_folders = {p.folder for p in read["go"]}
+    for name, rel, line in facts["go_names"]:
+        if posixpath.dirname(rel) in go_folders:
+            surfaces["go"].add(name, rel, "declaration", rel, line)
+    facts["arms"]["multi_subpath_exports"] = (not facts["arms"]["monorepo"]
+                                              and any(m["non_root_subpaths"] > 1 for m in maps))
+    facts.update(entries=every, js_entries=entries["javascript"], py_entries=entries["python"],
+                 rust_entries=entries["rust"], js_packages=[p.folder for p in read["javascript"]], maps=maps,
+                 unresolved_subpaths=[u for p in read["javascript"] for u in p.unresolved], surfaces=surfaces,
+                 left_out=left_out,
+                 folders_left_out=facts["inner"].union(*(
+                     {p.folder for p in found if p.entries} - {p.folder for p in read[family]}
+                     for family, found in facts["found"].items())))
+
+
+def _packages_left_out(root: Path, facts: dict, basis: str) -> list[str]:
+    """`entry_points.left_out`: the folders whose files effective_denominator,
+    on its `basis`, would count were they the project's own API, sorted:
+    those of the packages left out (_read_packages) and the dependency
+    folders the walk skipped."""
+    if not facts["folders_left_out"] and not facts["dependency_folders"]:
+        return []
+    includes, excludes, tier_a, glob_match = (facts[k] for k in ("includes", "excludes", "tier_a", "glob_match"))
+    globs = [includes, tier_a] if basis == "tier_a_include" else [includes]
+
+    def counts(rel: str) -> bool:
+        return (_file_language(rel) in facts["wanted"] and not _hidden(rel)
+                and all(not some or any(glob_match(rel, g) for g in some) for some in globs)
+                and not any(glob_match(rel, g) for g in excludes))
+
+    # The part of each glob before its first wildcard: a glob that can match below a folder it does not name
+    # (_names_folder) starts with a part of that folder's path.
+    starts = [[re.split(r"[*?\[]", g, maxsplit=1)[0] for g in some] for some in globs]
+
+    def holds(folder: str) -> bool:
+        if not all(not some or any(f"{folder}/".startswith(s) for s in some) for some in starts):
+            return False
+        return any(counts(f"{Path(where).relative_to(root).as_posix()}/{name}")
+                   for where, _, names in os.walk(root / folder) for name in names)
+
+    scoped = [f for f in facts["in_scope"] if counts(f)]
+    return sorted({f for f in facts["folders_left_out"] if any(s.startswith(f + "/") for s in scoped)}
+                  | {f for f in facts["dependency_folders"] if holds(f)})
 
 
 def _scope_record(args: argparse.Namespace, facts: dict) -> dict:
@@ -6308,9 +6652,6 @@ def run_full(args: argparse.Namespace) -> tuple[dict, int]:
     scope_type, warnings, issues = facts["scope_type"], facts["warnings"], facts["issues"]
     tree_set, in_scope = facts["tree_set"], facts["in_scope"]
     in_scope_set = set(in_scope)
-    surfaces, js_entries, maps = facts["surfaces"], facts["js_entries"], facts["maps"]
-    py_entries, rust_entries, entries = facts["py_entries"], facts["rust_entries"], facts["entries"]
-    unresolved_subpaths, arms = facts["unresolved_subpaths"], facts["arms"]
     recipe_set = args.recipe_set or ("component-library" if scope_type == "component-library" else "standard")
     head_cap = _head_cap(args.head_cap, args.tier, scope_type)
     errors: list[dict] = []
@@ -6344,12 +6685,12 @@ def run_full(args: argparse.Namespace) -> tuple[dict, int]:
         "recipes": [],
         "exports": [],
         "aggregates": {"exports": 0, "by_type": {}, "t1": 0, "t1_low": 0},
-        "entry_points": {"status": None, "by_language": {}, "files": entries, "exports_maps": maps,
-                         "unresolved": unresolved_subpaths},
+        "entry_points": {"status": None, "by_language": {}, "files": facts["entries"],
+                         "exports_maps": facts["maps"], "unresolved": facts["unresolved_subpaths"]},
         "entry_point_diff": None,
         "reexport_targets": [],
         "counts": None,
-        "arms": arms,
+        "arms": facts["arms"],
         "errors": errors,
         "warnings": warnings,
         # Last: only a run without the recipes reads them, and a large tree lists thousands.
@@ -6396,24 +6737,52 @@ def run_full(args: argparse.Namespace) -> tuple[dict, int]:
                 scanned.setdefault(m["file"], []).append(m)
             return {f: scanned.get(f, []) for f in files}
 
-        if js_entries:
-            _js_surface(root, js_entries, tree_set, forms, barrel_ids, scan_barrels, surfaces["javascript"])
-        _py_surface(root, py_entries, tree_set, surfaces["python"], warnings)
-        _rust_surface(root, rust_entries, tree_set, surfaces["rust"])
+        left_out = facts["left_out"]
+
+        def read_surfaces(whole: set[str] | None = None) -> None:
+            """Read the entry points' names; `whole`: those of every package of these families (_read_packages)."""
+            if whole is not None:
+                _read_packages(facts, whole)
+            if facts["js_entries"]:
+                _js_surface(root, facts["js_entries"], tree_set, forms, barrel_ids, scan_barrels,
+                            facts["surfaces"]["javascript"])
+            _py_surface(root, facts["py_entries"], tree_set, facts["surfaces"]["python"], warnings)
+            _rust_surface(root, facts["rust_entries"], tree_set, facts["surfaces"]["rust"])
+
+        def nameless(families: set[str]) -> set[str]:
+            return {family for family in families if not facts["surfaces"][family].names}
+
+        # A family whose own packages give no name would make every name found in it public: the packages left out
+        # of it are then read after all, when they give one.
+        read_surfaces()
+        whole = nameless(left_out)
+        if whole:
+            read_surfaces(whole)
+            if nameless(whole):
+                whole -= nameless(whole)
+                read_surfaces(whole)
 
         # CommonJS fills a gap, it never changes a surface: it is read only when nothing else gave an export.
         commonjs: list[dict] = []
-        if args.commonjs and not (exports or errors or any(s.names for s in surfaces.values())):
-            commonjs = _cjs_entries(root, facts)
+        if args.commonjs and not (exports or errors or any(s.names for s in facts["surfaces"].values())):
 
             def scan_commonjs(files: list[str], names: list[str]) -> list[dict]:
                 langs = sorted({_file_language(f) for f in files})
                 return _scan(exe, root, folder, [r for lang in langs for r in _cjs_rules(lang, names)], files,
                              errors, clock)
 
-            exports = _cjs_surface(root, commonjs, tree_set, surfaces["javascript"], in_scope_set, scan_commonjs,
-                                   warnings)
-            entries = commonjs + [e for e in entries if e not in js_entries]
+            def read_commonjs() -> tuple[list[dict], list[dict]]:
+                modules = _cjs_entries(root, facts)
+                return modules, _cjs_surface(root, modules, tree_set, facts["surfaces"]["javascript"], in_scope_set,
+                                             scan_commonjs, warnings)
+
+            commonjs, exports = read_commonjs()
+            if "javascript" in nameless(left_out):
+                read_surfaces({"javascript"})
+                commonjs, exports = read_commonjs()
+        surfaces, maps, unresolved_subpaths = facts["surfaces"], facts["maps"], facts["unresolved_subpaths"]
+        entries = commonjs + [e for e in facts["entries"] if e not in facts["js_entries"]] if commonjs else (
+            facts["entries"])
 
     for record in exports:
         if record["from"] and not record["from_file"] and record["language"] in JS_FAMILY:
@@ -6432,6 +6801,7 @@ def run_full(args: argparse.Namespace) -> tuple[dict, int]:
     public_keys = _public_keys(public)
     counted = public_keys | _other_keys(others)
     counts = _denominator_counts(facts, counted, len(public_keys), len(internal), bool(errors), warnings)
+    packages_left_out = _packages_left_out(root, facts, counts["effective_denominator_basis"])
 
     by_type: Counter = Counter(e["export_type"] for e in exports)
     ordered = sorted(public.items(), key=lambda item: (item[0][1], item[0][0]))
@@ -6444,7 +6814,8 @@ def run_full(args: argparse.Namespace) -> tuple[dict, int]:
                        "t1_low": sum(e["confidence"] == "T1-low" for e in exports)},
         "entry_points": {"status": status, "by_language": statuses, "files": entries, "exports_maps": maps,
                          "unresolved": unresolved_subpaths + [u for s in surfaces.values() for u in s.unresolved],
-                         **({"commonjs": bool(commonjs)} if args.commonjs else {})},
+                         **({"commonjs": bool(commonjs)} if args.commonjs else {}),
+                         **({"left_out": packages_left_out} if packages_left_out else {})},
         "entry_point_diff": {
             "public": [dict(info, language=family) for (family, _), info in ordered],
             "other_definitions": [dict(info, language=family) for family, info in
@@ -6794,8 +7165,6 @@ ENTRY_MANIFESTS = {"javascript": ("package.json",), "python": ("pyproject.toml",
 # the fetch's `--limit 5` did; no family reads more than ENTRY_FILE_LIMIT.
 ENTRY_GLOB_LIMIT = 5
 ENTRY_FILE_LIMIT = 25
-# Top folders of a Python tree that hold no package code (test* folders too).
-PY_NON_CORE_TOPS = frozenset({"docs", "examples", "benchmarks"})
 
 
 def _scope_folder(scope: str | None) -> str:
@@ -6815,7 +7184,8 @@ def _py_quick_entries(folder: str, tree: list[str], tree_set: set[str],
     """(entry files, the paths tried when there is none) of the Python
     package in `folder`: the top __init__.py of each package full mode finds
     (_py_entries) among its .py files, less those under a top folder named
-    test*, docs, examples or benchmarks, the one whose folder is the
+    test*, docs, examples or benchmarks and, when there is another, those in
+    a test fixture folder (_left_out_at), the one whose folder is the
     manifest's import name preferred (Pillow's src/PIL/ is kept, as no
     folder is named pillow); with no package at all, the single module
     `<name>.py` or `src/<name>.py` (six.py)."""
@@ -6830,6 +7200,7 @@ def _py_quick_entries(folder: str, tree: list[str], tree_set: set[str],
             continue
         files.append(path)
     tops = [entry["file"] for entry in _py_entries(files, tree_set)]
+    tops = [top for top in tops if _left_out_at(posixpath.dirname(top)[len(prefix):]) is None] or tops
     wanted = _import_name(name)
     if tops:
         named = [top for top in tops if posixpath.basename(posixpath.dirname(top)).lower() == wanted]

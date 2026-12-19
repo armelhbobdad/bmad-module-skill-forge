@@ -1996,10 +1996,35 @@ class TestFileSelection:
         _, out = _full(capsys, repo / "vendor" / "lib")
         assert out["files_in_scope"] == 2
 
-    def test_elsewhere_every_file_but_hidden_ones(self, tmp_path, capsys, no_ast_grep) -> None:
-        root = _tree(tmp_path, {"a.ts": "", ".hidden/b.ts": "", ".c.ts": "", "node_modules/x/y.ts": ""})
+    def test_elsewhere_every_file_but_hidden_ones_and_dependencies(self, tmp_path, capsys, no_ast_grep) -> None:
+        root = _tree(tmp_path, {"a.ts": "", ".hidden/b.ts": "", ".c.ts": "", "src/vendor/d.ts": "",
+                                **{f"{folder}/x/y.ts": "" for folder in mod.DEPENDENCY_FOLDERS},
+                                **{f"packages/p/{folder}/x/y.ts": "" for folder in mod.DEPENDENCY_FOLDERS}})
         _, out = _full(capsys, root)
-        assert out["files_in_scope"] == 2
+        # `vendor` can hold a package's own code: chalk passes names on from source/vendor/
+        assert out["files_in_scope_list"] == ["a.ts", "src/vendor/d.ts"]
+
+    def test_a_dependency_folder_the_brief_names_is_walked(self, tmp_path, capsys, no_ast_grep) -> None:
+        root = _tree(tmp_path, {"a.ts": "", "node_modules/x/y.ts": "", "node_modules/z/y.ts": "",
+                                "p/node_modules/x/y.ts": ""})
+        _, out = _full(capsys, root, "--include", "*.ts", "--include", "node_modules/x/**")
+        assert out["files_in_scope_list"] == ["a.ts", "node_modules/x/y.ts"]
+        assert out["scope"]["unmatched_include"] == []
+        _, out = _full(capsys, root, "--include", "**/*.ts")
+        assert out["files_in_scope_list"] == ["a.ts"]
+
+    def test_the_dependency_folders_are_the_sibling_walks(self) -> None:
+        def source(path: Path):
+            pin = importlib.util.spec_from_file_location("skf_pin_" + path.stem.replace("-", "_"), path)
+            module = importlib.util.module_from_spec(pin)
+            pin.loader.exec_module(module)
+            return module
+
+        walk = source(SCRIPTS / "skf-disqualify-candidates.py")
+        staged = source(REPO / "skills" / "skf-test-skill" / "scripts" / "stage-helper-payload.py")
+        assert walk.WALK_SKIPPED_FOLDERS <= mod.DEPENDENCY_FOLDERS
+        assert mod.DEPENDENCY_FOLDERS == staged.SKIPPED_DIRS - {"vendor", "target", "venv"}
+        assert mod.TEST_FOLDERS == walk.TEST_FOLDERS
 
     def test_symbolic_links_are_left_out(self, tmp_path, capsys, no_ast_grep) -> None:
         root = _tree(tmp_path / "root", {"a.ts": ""})
@@ -5255,6 +5280,409 @@ def _seeded(out: dict) -> dict:
     return inventory.init("pkg", "source", "Forge", extraction=out)
 
 
+def _pkg(name: str, **manifest: object) -> str:
+    return json.dumps({"name": name, "main": "index.js", **manifest})
+
+
+def _packages(out: dict) -> list[str]:
+    return sorted({e["package"] for e in out["entry_points"]["files"]})
+
+
+def _names_public(out: dict) -> set[str]:
+    return {row["name"] for row in out["entry_point_diff"]["public"]}
+
+
+def _names_internal(out: dict) -> set[str]:
+    return {row["name"] for row in out["entry_point_diff"]["internal"]}
+
+
+# One package of each language family at {folder}, exporting {name}.
+FAMILY_PACKAGE = {
+    "javascript": lambda folder, name: {f"{folder}/package.json": _pkg(name),
+                                        f"{folder}/index.js": f"export const {name} = 1;\n"},
+    "python": lambda folder, name: {f"{folder}/{name.lower()}/__init__.py": f"def {name}():\n    pass\n"},
+    "rust": lambda folder, name: {f"{folder}/Cargo.toml": f'[package]\nname = "{name.lower()}"\n',
+                                  f"{folder}/src/lib.rs": f"pub fn {name}() {{}}\n"},
+    "go": lambda folder, name: {f"{folder}/a.go": f"package {name.lower()}\n\nfunc {name}() {{}}\n"},
+}
+# cocoindex's layout: connectors/ holds no __init__.py, and each connector is a package.
+CONNECTORS = {
+    "README.md": "```python\nimport coco\n```\n",
+    "src/coco/__init__.py": "def mount():\n    pass\n",
+    "src/coco/connectors/localfs/__init__.py": "def walk_dir():\n    pass\n",
+    "src/coco/connectors/kafka/__init__.py": "def topic():\n    pass\n",
+}
+
+
+class TestOwnPackageFolders:
+    """Which folder makes a package none of the project's own."""
+
+    @pytest.mark.parametrize(("folder", "at"), [
+        ("", None), ("packages/core", None), ("docs", "docs"), ("Examples/demo", "Examples"),
+        ("benchmarks/a/b", "benchmarks"), ("code/addons/docs", None), ("packages/examples/a", None),
+        ("example/a", None), ("a/__testfixtures__/b", "a/__testfixtures__"), ("a/__fixtures__", "a/__fixtures__"),
+        ("a/__tsx-testfixtures__/b", "a/__tsx-testfixtures__"), ("a/testdata", "a/testdata"),
+        ("a/test_data/b/c", "a/test_data"), ("a/fixtures/b/c", "a/fixtures"), ("a/test-fixtures/b", "a/test-fixtures"),
+        # a folder named fixtures that is a package itself: the project's own, but in a test folder
+        ("packages/fixtures", None), ("fixtures", None), ("src/testfixtures", None),
+        ("a/test/fixtures", "a/test/fixtures"), ("a/__tests__/x/fixtures", "a/__tests__/x/fixtures"),
+        ("libs/pytest-fixtures/src/pytest_fixtures", None), ("a/fixtures-of-mine/b", None),
+    ])
+    def test_the_folder(self, folder: str, at: str | None) -> None:
+        assert mod._left_out_at(folder) == at
+
+    @pytest.mark.parametrize(("glob", "folder", "named"), [
+        ("pkg/connectors/**/*.py", "pkg/connectors", True), ("**/connectors/*.py", "pkg/connectors", True),
+        ("*/connectors/**", "pkg/connectors", True), ("pkg/connectors/kafka/__init__.py", "pkg/connectors", True),
+        ("pkg/**", "pkg/connectors", False), ("pkg/conn*/**", "pkg/connectors", False),
+        ("pkg/**/*.py", "pkg/connectors", False), ("**", "pkg/connectors", False),
+    ])
+    def test_the_globs_that_name_a_folder(self, glob: str, folder: str, named: bool) -> None:
+        glob_match = mod._sibling("skf-resolve-authoritative-files.py").glob_match
+        assert mod._names_folder(glob, folder, glob_match) is named
+
+    @pytest.mark.parametrize(("path", "text", "found"), [
+        ("README.md", "```python\nfrom a.b import c\n```\n", {"a.b.c"}),
+        ("pkg/readme.rst", ">>> import a.b as x, d.e\n", {"a.b", "d.e"}),
+        ("docs/guide/x.mdx", "from a.b import (\n    c,\n    d as e,\n)\n", {"a.b.c", "a.b.d"}),
+        ("docs/x.md", "from a.b import \\\n    c\n", {"a.b.c"}),
+        ("examples/x/main.py", "    from a.b.c import *\n", {"a.b.c"}),
+        ("examples/x.ipynb", json.dumps({"cells": [{"source": ["from a.b import (\n", "    c,\n", ")\n"]}]}),
+         {"a.b.c"}),
+        ("docs/api.rst", ".. automodule:: a.b.c\n", {"a.b.c"}),
+        ("docs/api.md", "::: a.b.c\n", {"a.b.c"}),
+        ("docs/x.md", "The module a.b.c holds it, as a/b/c.py says.\n", set()),
+        ("docs/x.md", "from .b import a\n", set()),
+        ("docs/x.md", "from x.y import a\n", set()),
+        ("tests/test_x.py", "from a.b import c\n", set()),
+        ("CHANGELOG.md", "from a.b import c\n", set()),
+        ("src/pkg/x.py", "from a.b import c\n", set()),
+        ("docs/x.png", "from a.b import c\n", set()),
+    ])
+    def test_the_imports_the_docs_show(self, path: str, text: str, found: set[str], tmp_path) -> None:
+        names = {name for of in mod._usage_imports(_tree(tmp_path, {path: text}), [path]).values() for name in of}
+        dotted = {name for name in names if name.split(".")[0] in {"a", "d"}}
+        assert found <= dotted and bool(dotted) is bool(found)
+
+
+@needs_ast_grep
+class TestOwnPackages:
+    """A package that shows, measures or tests the project gives no public name, and a Python package under a folder
+    with no __init__.py is part of the package that holds it, unless its user is meant to import it."""
+
+    @pytest.mark.parametrize("family", sorted(FAMILY_PACKAGE))
+    @pytest.mark.parametrize("folder", ["examples/demo", "docs/site", "benchmarks/speed", "core/__testfixtures__/a",
+                                        "core/test/fixtures/a", "core/testdata/a"])
+    def test_a_package_beside_the_core_one_is_internal(self, family: str, folder: str, tmp_path, capsys) -> None:
+        package = FAMILY_PACKAGE[family]
+        root = _tree(tmp_path, {**package("lib", "Core"), **package(folder, "Shown")})
+        code, out = _full(capsys, root)
+        assert (code, _names_public(out), _names_internal(out)) == (0, {"Core"}, {"Shown"})
+        assert all(p.startswith("lib") for p in _packages(out))
+        assert out["counts"]["exports_public_api"] == 1
+        # its files stay in scope and its exports recorded
+        assert any(f.startswith(folder) for f in out["files_in_scope_list"])
+        assert {e["export_name"] for e in out["exports"]} == {"Core", "Shown"}
+
+    @pytest.mark.parametrize("family", sorted(FAMILY_PACKAGE))
+    @pytest.mark.parametrize("folder", ["code/addons/docs", "packages/examples/a", "packages/fixtures"])
+    def test_a_published_package_of_such_a_name_stays(self, family: str, folder: str, tmp_path, capsys) -> None:
+        # storybook publishes @storybook/addon-docs from code/addons/docs/
+        if (family, folder) == ("python", "packages/fixtures"):
+            folder = "packages"  # the package itself is the folder named fixtures
+        package = FAMILY_PACKAGE[family]
+        name = "Fixtures" if folder == "packages" else "Shown"
+        root = _tree(tmp_path, {**package("lib", "Core"), **package(folder, name)})
+        _, out = _full(capsys, root)
+        assert (_names_public(out), _names_internal(out)) == ({"Core", name}, set())
+
+    @pytest.mark.parametrize("family", sorted(FAMILY_PACKAGE))
+    @pytest.mark.parametrize("others", [(), ("test/unit",), ("tests/fixtures/x",)])
+    def test_with_no_core_package_the_examples_stay(self, family: str, others: tuple, tmp_path, capsys) -> None:
+        # else the family would have no entry point, and every name in it would be public
+        package = FAMILY_PACKAGE[family]
+        files = {**package("examples/demo", "Shown"), "examples/demo/more.py": "def hidden():\n    pass\n"}
+        for folder in others:
+            files.update(package(folder, "Tested"))
+        _, out = _full(capsys, _tree(tmp_path, files))
+        assert "Shown" in _names_public(out)
+
+    def test_a_core_package_that_gives_no_name_leaves_the_run_as_it_was(self, tmp_path, capsys) -> None:
+        # a CommonJS core gives the runner no name: without the example's own, each name found would be public
+        root = _tree(tmp_path, {"package.json": _pkg("core"), "index.js": "module.exports = function core() {};\n",
+                                "examples/demo/package.json": _pkg("demo"),
+                                "examples/demo/index.js": "export { Shown } from './shown.js';\n",
+                                "examples/demo/shown.js": "export const Shown = 1;\nexport const Hidden = 1;\n"})
+        _, out = _full(capsys, root)
+        assert (_names_public(out), _names_internal(out)) == ({"Shown"}, {"Hidden"})
+        assert _packages(out) == [".", "examples/demo"]
+
+    def test_a_commonjs_run_reads_no_fixture_package(self, tmp_path, capsys) -> None:
+        files = {"package.json": _pkg("core"), "index.js": "exports.core = 1;\n",
+                 "test/fixtures/a/package.json": _pkg("a"), "test/fixtures/a/index.js": "exports.planted = 1;\n"}
+        _, out = _full(capsys, _tree(tmp_path / "a", files), "--commonjs")
+        assert (_names_public(out), out["entry_points"]["commonjs"]) == ({"core"}, True)
+        assert _packages(out) == ["."]
+        # and reads it after all when the core package gives none
+        files["index.js"] = "run();\n"
+        _, out = _full(capsys, _tree(tmp_path / "b", files), "--commonjs")
+        assert _names_public(out) == {"planted"}
+
+    def test_the_brief_keeps_the_package_it_names(self, tmp_path, capsys) -> None:
+        package = FAMILY_PACKAGE["javascript"]
+        root = _tree(tmp_path, {**package("lib", "Core"), **package("examples/demo", "Shown"),
+                                **package("lib/__fixtures__/a", "Fixed")})
+        # cocoindex's brief: `examples/**` puts the examples in scope, as patterns to show
+        _, out = _full(capsys, root, "--include", "lib/**", "--include", "examples/**")
+        assert (_names_public(out), _names_internal(out)) == ({"Core"}, {"Shown", "Fixed"})
+        _, out = _full(capsys, root, "--include", "lib/**", "--include", "examples/demo/**")
+        assert (_names_public(out), _names_internal(out)) == ({"Core", "Shown"}, {"Fixed"})
+        _, out = _full(capsys, root, "--include", "**", "--tier-a-include", "**/__fixtures__/**")
+        assert (_names_public(out), _names_internal(out)) == ({"Core", "Fixed"}, {"Shown"})
+
+    def test_a_left_out_packages_manifest_warns_of_nothing(self, tmp_path, capsys) -> None:
+        root = _tree(tmp_path, {**FAMILY_PACKAGE["javascript"]("lib", "Core"), "a/__fixtures__/b/package.json": "{",
+                                "a/__fixtures__/b/index.js": "export const Broken = 1;\n"})
+        _, out = _full(capsys, root)
+        assert (out["warnings"], _names_public(out)) == ([], {"Core"})
+
+    def test_a_left_out_packages_exports_map_is_none_of_the_projects(self, tmp_path, capsys) -> None:
+        # storybook's addon-with-exports-map/ under __testfixtures__/
+        exports = {"./a": "./a.js", "./b": "./b.js", "./gone": "./gone.js"}
+        root = _tree(tmp_path, {**FAMILY_PACKAGE["javascript"]("lib", "Core"),
+                                "lib/__testfixtures__/x/package.json": json.dumps({"name": "x", "exports": exports}),
+                                "lib/__testfixtures__/x/a.js": "export const A = 1;\n",
+                                "lib/__testfixtures__/x/b.js": "export const B = 1;\n"})
+        _, out = _full(capsys, root)
+        entry_points = out["entry_points"]
+        assert (entry_points["exports_maps"], entry_points["unresolved"]) == ([], [])
+        assert (out["arms"]["multi_subpath_exports"], _names_public(out)) == (False, {"Core"})
+
+    def test_a_package_under_a_folder_with_no_init_is_internal(self, tmp_path, capsys) -> None:
+        # cognee/api/v1/cloud/routers/: a FastAPI router factory no document imports
+        root = _tree(tmp_path, {
+            "cog/__init__.py": "from .api.v1.add import add\n", "cog/api/__init__.py": "",
+            "cog/api/v1/__init__.py": "", "cog/api/v1/add/__init__.py": "from .add import add\n",
+            "cog/api/v1/add/add.py": "def add():\n    pass\n",
+            "cog/api/v1/cloud/routers/__init__.py": "from .get_router import get_router\n",
+            "cog/api/v1/cloud/routers/get_router.py": "def get_router():\n    pass\n",
+            "README.md": "```python\nfrom cog import add\n```\nSee cog.api.v1.cloud.routers.\n"})
+        for flags in ([], ["--include", "cog/api/v1/**"], ["--include", "cog/**"]):
+            _, out = _full(capsys, root, *flags)
+            assert (_packages(out), _names_public(out)) == (["cog"], {"add"}), flags
+            assert _names_internal(out) == {"get_router"}, flags
+
+    def test_a_name_its_holder_passes_on_stays_public(self, tmp_path, capsys) -> None:
+        root = _tree(tmp_path, {**CONNECTORS, "src/coco/__init__.py": "from .connectors.kafka import topic\n"})
+        _, out = _full(capsys, root)
+        assert (_names_public(out), _names_internal(out)) == ({"topic"}, {"walk_dir"})
+
+    @pytest.mark.parametrize(("path", "text"), [
+        ("README.md", "```python\nfrom coco.connectors import localfs\n```\n"),
+        ("docs/guide.mdx", "from coco.connectors.localfs import walk_dir\n"),
+        ("examples/demo/main.py", "import coco.connectors.kafka as k\n"),
+        ("docs/api.rst", ".. automodule:: coco.connectors.kafka\n"),
+        ("docs/guide.md", "from coco import connectors\n"),
+        ("docs/guide.md", "from coco.connectors.util import helper\n"),  # a module beside them
+    ])
+    def test_the_docs_keep_the_folder_they_import_from(self, path: str, text: str, tmp_path, capsys) -> None:
+        # one connector imported keeps the others: the folder is one the project's users import from
+        _, out = _full(capsys, _tree(tmp_path, {**CONNECTORS, path: text}), "--include", "src/**")
+        assert (_names_public(out), _names_internal(out)) == ({"mount", "walk_dir", "topic"}, set())
+
+    @pytest.mark.parametrize(("path", "text"), [
+        ("docs/guide.md", "The connectors live in `coco.connectors.localfs`.\n"),
+        ("tests/test_fs.py", "from coco.connectors.localfs import walk_dir\n"),
+        ("src/coco/app.py", "from coco.connectors.localfs import walk_dir\n"),
+        ("docs/guide.md", "from connectors.localfs import walk_dir\n"),  # another project's package
+        ("docs/guide.md", "from coco.connectors_old.localfs import walk_dir\n"),
+    ])
+    def test_another_mention_keeps_nothing(self, path: str, text: str, tmp_path, capsys) -> None:
+        _, out = _full(capsys, _tree(tmp_path, {**CONNECTORS, path: text}), "--include", "src/**")
+        assert (_names_public(out), _names_internal(out) & {"walk_dir", "topic"}) == ({"mount"}, {"walk_dir", "topic"})
+
+    @pytest.mark.parametrize("readme", [None, "Run `pip install coco`.\n", "```python\nimport cocoa\n```\n"])
+    def test_docs_that_show_no_import_of_the_holder_drop_nothing(self, readme: str | None, tmp_path, capsys) -> None:
+        # an installed cocoindex ships no docs: its connectors are no less public for it
+        files = {**CONNECTORS, "README.md": readme}
+        _, out = _full(capsys, _tree(tmp_path, {k: v for k, v in files.items() if v is not None}))
+        assert (_names_public(out), _names_internal(out)) == ({"mount", "walk_dir", "topic"}, set())
+
+    def test_a_readme_in_the_package_drops_nothing_and_keeps_what_it_imports(self, tmp_path, capsys) -> None:
+        # litellm ships READMEs of its parts, such as litellm/proxy/client/README.md
+        readme = {"README.md": "", "src/coco/flows/README.md": "import coco\n"}
+        _, out = _full(capsys, _tree(tmp_path / "a", {**CONNECTORS, **readme}))
+        assert _names_public(out) == {"mount", "walk_dir", "topic"}
+        readme = {"src/coco/connectors/kafka/README.md": "from coco.connectors import kafka\n"}
+        _, out = _full(capsys, _tree(tmp_path / "b", {**CONNECTORS, **readme}))
+        assert _names_public(out) == {"mount", "walk_dir", "topic"}
+
+    @pytest.mark.parametrize(("text", "kept"), [
+        ("from acme.cloud.store import Client\n", False), ("from acme.cloud.store.plugins import s3\n", True),
+        ("from cloud.store.plugins import s3\n", True)])
+    def test_a_namespace_package_is_imported_by_its_full_name(self, text: str, kept: bool, tmp_path, capsys) -> None:
+        # acme/ and acme/cloud/ hold no __init__.py: the import says where the dotted name starts
+        root = _tree(tmp_path, {"src/acme/cloud/store/__init__.py": "class Client:\n    pass\n",
+                                "src/acme/cloud/store/plugins/s3/__init__.py": "def s3():\n    pass\n",
+                                "README.md": text})
+        _, out = _full(capsys, root)
+        assert _names_public(out) == ({"Client", "s3"} if kept else {"Client"})
+
+    @pytest.mark.parametrize(("glob", "kept"), [
+        ("src/coco/connectors/**", {"walk_dir", "topic"}), ("**/connectors/**/*.py", {"walk_dir", "topic"}),
+        ("src/coco/connectors/kafka/__init__.py", {"topic"}), ("src/coco/**", set())])
+    def test_the_brief_keeps_the_folder_it_names(self, glob: str, kept: set[str], tmp_path, capsys) -> None:
+        _, out = _full(capsys, _tree(tmp_path, CONNECTORS), "--include", "src/coco/__init__.py", "--include", glob)
+        assert _names_public(out) == {"mount"} | kept
+
+    def test_a_glob_that_matches_no_file_of_a_package_names_it_not(self, tmp_path, capsys) -> None:
+        root = _tree(tmp_path, {**CONNECTORS, "src/coco/connectors/base.py": "def base():\n    pass\n"})
+        _, out = _full(capsys, root, "--include", "src/**", "--tier-a-include", "src/coco/connectors/*.py")
+        assert _names_public(out) == {"mount"}
+
+    @pytest.mark.parametrize("manifest", ["src/coco/connectors/pyproject.toml", "src/coco/connectors/kafka/setup.py"])
+    def test_a_distribution_of_its_own_stays(self, manifest: str, tmp_path, capsys) -> None:
+        _, out = _full(capsys, _tree(tmp_path, {**CONNECTORS, manifest: ""}))
+        assert "topic" in _names_public(out)
+        assert ("walk_dir" in _names_public(out)) is manifest.endswith("pyproject.toml")
+
+    def test_a_holder_that_gives_no_name_keeps_them(self, tmp_path, capsys) -> None:
+        # an empty top __init__.py: its users can only import from the packages below
+        root = _tree(tmp_path, {**CONNECTORS, "src/coco/__init__.py": '__version__ = "1"\n',
+                                "src/coco/impl.py": "def hidden():\n    pass\n"})
+        _, out = _full(capsys, root)
+        assert (_names_public(out), _names_internal(out)) == ({"walk_dir", "topic"}, {"hidden"})
+
+    def test_an_init_at_the_root_holds_no_package(self, tmp_path, capsys) -> None:
+        root = _tree(tmp_path, {"__init__.py": "def plugin():\n    pass\n",
+                                "src/lib/__init__.py": "def api():\n    pass\n",
+                                "nodes/__init__.py": "", "nodes/extra/more/__init__.py": "def extra():\n    pass\n"})
+        _, out = _full(capsys, root)
+        assert _names_public(out) == {"plugin", "api", "extra"}
+
+    def test_a_folder_with_no_init_twice_over(self, tmp_path, capsys) -> None:
+        files = {**CONNECTORS, "src/coco/connectors/kafka/plugins/avro/__init__.py": "def avro():\n    pass\n"}
+        _, out = _full(capsys, _tree(tmp_path / "a", files))
+        assert (_packages(out), _names_public(out)) == (["src/coco"], {"mount"})
+        files["README.md"] = "from coco.connectors.kafka.plugins import avro\n"
+        _, out = _full(capsys, _tree(tmp_path / "b", files))
+        assert "avro" in _names_public(out)
+
+
+@needs_ast_grep
+class TestPackagesLeftOut:
+    """`entry_points.left_out`: the folders a count from a version that read every package held names of."""
+
+    @staticmethod
+    def _left_out(out: dict) -> list[str] | None:
+        return out["entry_points"].get("left_out")
+
+    @pytest.mark.parametrize("family", sorted(FAMILY_PACKAGE))
+    def test_a_package_left_out_is_listed(self, family: str, tmp_path, capsys) -> None:
+        package = FAMILY_PACKAGE[family]
+        root = _tree(tmp_path, {**package("lib", "Core"), **package("examples/demo", "Shown"),
+                                **package("core/test/fixtures/a", "Fixed")})
+        _, out = _full(capsys, root)
+        below = {"python": ("examples/demo/shown", "core/test/fixtures/a/fixed")}
+        assert self._left_out(out) == sorted(below.get(family, ("examples/demo", "core/test/fixtures/a")))
+        # entry points come before it, so a reader of the older keys sees what it saw
+        assert list(out["entry_points"])[-1] == "left_out"
+
+    def test_a_package_inside_another_is_listed(self, tmp_path, capsys) -> None:
+        _, out = _full(capsys, _tree(tmp_path, CONNECTORS))
+        assert self._left_out(out) == ["src/coco/connectors/kafka", "src/coco/connectors/localfs"]
+
+    def test_a_dependency_folder_is_listed(self, tmp_path, capsys) -> None:
+        root = _tree(tmp_path, {"package.json": _pkg("core"), "index.js": "export const core = 1;\n",
+                                "web/node_modules/dep/package.json": _pkg("dep"),
+                                "web/node_modules/dep/index.js": "export const dep = 1;\n",
+                                "site-packages/data.json": "{}"})
+        _, out = _full(capsys, root)
+        assert self._left_out(out) == ["web/node_modules"]
+
+    @pytest.mark.parametrize("files", [
+        {}, {"examples/demo.py": "def Demo():\n    pass\n"},
+        {"tests/__init__.py": "def check():\n    pass\n"},
+    ], ids=["one-package", "no-package", "test-package"])
+    def test_the_key_is_absent_with_none(self, files: dict[str, str], tmp_path, capsys) -> None:
+        _, out = _full(capsys, _tree(tmp_path, {**FAMILY_PACKAGE["python"]("lib", "Core"), **files}))
+        assert "left_out" not in out["entry_points"]
+
+    def test_a_package_with_no_entry_point_gave_no_name(self, tmp_path, capsys) -> None:
+        # an example app whose build output is not there: no version counted its exports
+        root = _tree(tmp_path, {**FAMILY_PACKAGE["javascript"]("core", "Core"),
+                                "examples/app/package.json": _pkg("app", main="dist/index.js"),
+                                "examples/app/lib/a.js": "export const Shown = 1;\n"})
+        _, out = _full(capsys, root)
+        assert (_names_public(out), self._left_out(out)) == ({"Core"}, None)
+
+    def test_a_package_the_fallback_reads_again_is_not_listed(self, tmp_path, capsys) -> None:
+        root = _tree(tmp_path, {"package.json": _pkg("core", main="dist/index.js"), "lib/a.js": "",
+                                **FAMILY_PACKAGE["javascript"]("examples/demo", "Shown")})
+        _, out = _full(capsys, root)
+        assert (_names_public(out), self._left_out(out)) == ({"Shown"}, None)
+
+    @pytest.mark.parametrize(("flags", "listed"), [
+        (["--include", "src/**"], ["src/coco/connectors/kafka", "src/coco/connectors/localfs"]),
+        (["--include", "src/**", "--exclude", "src/coco/connectors/kafka/**"], ["src/coco/connectors/localfs"]),
+        (["--include", "src/coco/*.py"], None),
+        (["--include", "src/coco/connectors/**", "--include", "src/coco/*.py"], None),
+        # a tier A list that counts a name: the stored count holds only names of its files
+        (["--include", "src/**", "--tier-a-include", "src/coco/*.py"], None),
+        (["--include", "src/**", "--tier-a-include", "src/**"],
+         ["src/coco/connectors/kafka", "src/coco/connectors/localfs"]),
+        # one that counts none: scope.include is counted
+        (["--include", "src/**", "--tier-a-include", "src/none/**"],
+         ["src/coco/connectors/kafka", "src/coco/connectors/localfs"]),
+    ])
+    def test_only_a_folder_the_stored_count_could_hold_is_listed(self, flags: list[str], listed: list[str] | None,
+                                                                 tmp_path, capsys) -> None:
+        _, out = _full(capsys, _tree(tmp_path, CONNECTORS), *flags)
+        assert self._left_out(out) == listed
+
+    @pytest.mark.parametrize(("flags", "listed"), [
+        (["--include", "src/**"], None), (["--include", "**/*.py"], None), (["--include", "**/*.js"], True),
+        (["--include", "node*/**/*.js", "--include", "src/**"], True), (["--exclude", "**/node_modules/**"], None),
+        (["--include", "src/**", "--include", "node_modules/dep/**"], None),
+    ])
+    def test_a_dependency_folder_outside_the_scope_is_not_listed(self, flags: list[str], listed: bool | None,
+                                                                 tmp_path, capsys) -> None:
+        root = _tree(tmp_path, {"package.json": _pkg("core", main="src/index.js"),
+                                "src/index.js": "export const core = 1;\n", "src/a.py": "",
+                                "node_modules/dep/package.json": _pkg("dep"),
+                                "node_modules/dep/index.js": "export const dep = 1;\n"})
+        _, out = _full(capsys, root, *flags)
+        assert self._left_out(out) == (["node_modules"] if listed else None)
+
+    def test_a_run_over_listed_files_lists_no_dependency_folder(self, tmp_path, capsys) -> None:
+        root = _tree(tmp_path / "src", {"package.json": _pkg("core"), "index.js": "export const core = 1;\n",
+                                        "node_modules/dep/index.js": "export const dep = 1;\n"})
+        listing = tmp_path / "files.json"
+        listing.write_bytes(b'["index.js"]')
+        _, out = _full(capsys, root, "--files-from", str(listing))
+        assert (_names_public(out), self._left_out(out)) == ({"core"}, None)
+        _, out = _full(capsys, root)
+        assert self._left_out(out) == ["node_modules"]
+
+
+class TestOwnPackagesByHand:
+    def test_the_entry_points_listed_for_a_read_by_eye_are_the_same(self, tmp_path, capsys, monkeypatch,
+                                                                    no_ast_grep) -> None:
+        # without ast-grep the agent reads `entry_points.files` itself, from either mode's JSON
+        root = _tree(tmp_path, {**CONNECTORS, **FAMILY_PACKAGE["python"]("examples/demo", "Shown"),
+                                **FAMILY_PACKAGE["python"]("tests/fixtures/app", "Fixed")})
+        _, full = _full(capsys, root)
+        code, by_hand = _denominator(capsys, monkeypatch, root, {})
+        assert code == 0
+        assert _packages(full) == _packages(by_hand) == ["src/coco"]
+
+    def test_a_core_package_with_no_entry_point_leaves_the_examples(self, tmp_path, capsys, monkeypatch) -> None:
+        root = _tree(tmp_path, {"package.json": _pkg("core", main="dist/index.js"), "lib/a.js": "",
+                                **FAMILY_PACKAGE["javascript"]("examples/demo", "Shown")})
+        _, by_hand = _denominator(capsys, monkeypatch, root, {})
+        assert _packages(by_hand) == ["examples/demo"]
+
+
 @needs_ast_grep
 class TestSkillSeekersShapes:
     def test_same_basename_modules_in_two_packages_are_both_kept(self, tmp_path, capsys) -> None:
@@ -6173,7 +6601,7 @@ sys.exit(1)
     def test_an_unforeseen_failure_exits_2_with_one_line(self, tmp_path, capsys, monkeypatch) -> None:
         """A crash would exit 1, which callers read as `incomplete` and run
         again; it exits 2, an input error, with one stderr line instead."""
-        def boom(root):
+        def boom(*_args):
             raise KeyError("tree")
 
         monkeypatch.setattr(mod, "list_tree", boom)
@@ -6758,6 +7186,15 @@ class TestEntries:
                  "benchmarks/__init__.py", "testing/__init__.py"]
         code, out = _entries(capsys, tmp_path, "python", paths, {"pyproject.toml": '[project]\nname = "acme-tools"\n'})
         assert (code, out["entry_files"]) == (0, ["acme_tools/__init__.py"])
+
+    def test_a_fixture_package_is_no_entry_and_a_folder_with_no_init_stays_one(self, tmp_path, capsys):
+        """The listing holds no text of the docs, so full mode's rule for coco/connectors/ is not read."""
+        paths = ["pyproject.toml", "coco/__init__.py", "coco/connectors/kafka/__init__.py",
+                 "tools/fixtures/app/__init__.py"]
+        code, out = _entries(capsys, tmp_path, "python", paths, {"pyproject.toml": '[project]\nname = "other"\n'})
+        assert (code, out["entry_files"]) == (0, ["coco/__init__.py", "coco/connectors/kafka/__init__.py"])
+        code, out = _entries(capsys, tmp_path, "python", paths[:1] + paths[3:], {"pyproject.toml": ""})
+        assert (code, out["entry_files"]) == (0, ["tools/fixtures/app/__init__.py"])
 
     def test_a_single_module_package(self, tmp_path, capsys):
         """six ships six.py and no package folder: setup.py names it."""
