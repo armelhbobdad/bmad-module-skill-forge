@@ -2023,6 +2023,12 @@ class TestFileSelection:
         assert out["file_issues"] == [{"file": "gone.ts", "issue": "missing"},
                                       {"file": "notes.md", "issue": "no-recipes"}]
 
+    @pytest.mark.parametrize("mark", ["\u2028", "\u2029", "\x85"], ids=["U+2028", "U+2029", "U+0085"])
+    def test_a_path_in_a_text_list_ends_at_a_newline_only(self, mark, tmp_path) -> None:
+        list_file = tmp_path / "list.txt"
+        list_file.write_bytes(f"src/a{mark}b.ts\r\nc.ts\n".encode("utf-8"))
+        assert mod._read_file_list(list_file) == [f"src/a{mark}b.ts", "c.ts"]
+
     @pytest.mark.parametrize(
         ("text", "issues"),
         [("[slug]/page.tsx\nb.ts\n", []),

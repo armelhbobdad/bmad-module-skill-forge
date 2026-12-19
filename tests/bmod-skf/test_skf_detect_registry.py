@@ -91,6 +91,12 @@ class TestFileList:
         listed = _write(tmp_path, "files.json", json.dumps(["a.ts", "src/b.ts", "a.ts"]))
         assert _mod().read_file_list(str(listed)) == ["a.ts", "src/b.ts"]
 
+    @pytest.mark.parametrize("mark", ["\u2028", "\u2029", "\x85"], ids=["U+2028", "U+2029", "U+0085"])
+    def test_a_path_ends_at_a_newline_only(self, tmp_path, mark):
+        listed = tmp_path / "files.txt"
+        listed.write_bytes(f"src/a{mark}b.ts\r\nc.ts\n".encode("utf-8"))
+        assert _mod().read_file_list(str(listed)) == [f"src/a{mark}b.ts", "c.ts"]
+
     def test_a_route_folder_first_is_read_line_by_line(self, tmp_path):
         """A Next.js route such as `[slug]/page.tsx` opens with `[` and is not JSON."""
         listed = _write(tmp_path, "files.txt", "[slug]/page.tsx\nregistry/index.ts\n")

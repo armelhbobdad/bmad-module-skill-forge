@@ -1981,6 +1981,17 @@ def test_the_commands_read_left_out_are_listed_and_rendered_never_counted(tmp_pa
     assert "- **Declared, Not Counted:** `run-daemon` (hidden), `gh` (the program itself)" in mod.render(out)
 
 
+@pytest.mark.parametrize("mark", ["\u2028", "\u2029", "\x85", "\x0c", "\x0b", "\r"],
+                         ids=["U+2028", "U+2029", "U+0085", "form-feed", "vertical-tab", "lone-cr"])
+def test_command_branch_counts_the_lines_of_a_citation_by_newline(tmp_path, mark):
+    """validate-inventory.py counts newlines for an `at`; str.splitlines() also ends a line at these characters, so
+    the citation was read from the line above and the command went missing."""
+    skill = _command_skill(tmp_path, f"# tool\n\nSome{mark}prose.\n\n- `tool ship`: deploys [AST:src/cli.py:L12]\n")
+    out = reconcile({"denominatorSource": "command", "commands": DECLARED[:3], "skillPackagePath": skill,
+                     "exports": [{"name": "tool ship", "kind": "command", "at": "SKILL.md:5"}]})
+    assert [(b["command"], b["by"]) for b in out["bindings"]] == [("deploy", ["citation"])]
+
+
 def test_command_branch_reads_no_citation_of_a_whole_file(tmp_path):
     skill = _command_skill(tmp_path, "# tool\n\n- `tool ship`: deploys [SRC:src/cli.py]\n")
     out = reconcile({"denominatorSource": "command", "commands": DECLARED[:3], "skillPackagePath": skill,
