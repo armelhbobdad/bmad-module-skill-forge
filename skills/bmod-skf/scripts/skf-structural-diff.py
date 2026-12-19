@@ -78,11 +78,12 @@ Bookkeeping variants:
   the map's own commit: a baseline entry of that name and file is compared
   as its base, under the base's name, and listed in folded_variants[]. The
   entry is no longer reported removed, so its params and return_type are
-  compared too, with the ones the base's current signature declares. When
-  the map also holds the base at that file the variant is left out, since
-  the base's own entry is compared. A name that only looks like a variant is
-  never folded: a real `flow_def` the source dropped, or renamed to `flow`,
-  stays removed.
+  compared too, with the ones the base's current signature declares (in the
+  older shape, for a map older than signature_format 2). So is each variant
+  of a base the map also holds at that file, beside the base's own entry; a
+  difference two of them share is one row. A name that only looks like a
+  variant is never folded: a real `flow_def` the source dropped, or renamed
+  to `flow`, stays removed.
 
 Public surface:
   A current entry may carry `public`, true or false: the mark
@@ -184,19 +185,19 @@ Change detection:
   arrow or function (after `export`, `default`, `declare` or `pub`);
   `decorator` is `function` for a Python `def` or `async def`; `enum` is
   `class` for a Python class with a stdlib `Enum`, `IntEnum`, `StrEnum`,
-  `ReprEnum`, `Flag` or `IntFlag` base; `const` is `function` for a
-  `const`, `let` or `var` the base-kind side binds to a function, when the
-  `const` side lists at least one parameter, so it was a function too; and
-  `component` is `function` for a binding annotated as a React function
-  component (`FC`, `FunctionComponent`, `VFC` or `VoidFunctionComponent`,
-  after `React.` or not). These two also need the signature to declare the
-  parameters, and any return type, the by-eye side lists, so a changed
-  parameter keeps its row. Either side may hold the by-eye
+  `ReprEnum`, `Flag` or `IntFlag` base. Either side may hold the by-eye
   kind; with no signature on the base-kind side the types differ. Each
   export whose types it takes as one counts once as `export-type` in
-  applied_transforms. `re-export` is no such base kind: a kind read by eye
-  at a re-export and a declaration that has since left the file look the
-  same, so the difference is reported.
+  applied_transforms.
+
+  A baseline `const` or `component` is one type with a current `function`
+  only on proof, since today's signature cannot show what the map's entry
+  was: the current inventory may carry `same_declarations`, the list of
+  {name, file} skf-extraction-snapshot.py build proves declared, at the
+  map's own commit, as the runner reads them today. It counts as
+  `export-type` too. Any other such pair is reported, and so is every pair
+  with `re-export`: an entry read by eye at a re-export and a declaration
+  that has since left the file look the same.
 
   A signature has two parts, the parameters and the return type. A side
   carries the parameters as params or in its signature, and the return
@@ -255,7 +256,7 @@ Output:
                         is at fault. Not drift, never in the exit code
     folded_variants:    list of { name, base, file }: the baseline entries
                         compared as their base (see Bookkeeping variants).
-                        Informational
+                        Not drift, never in the exit code
     unchanged_count:    number of entries that matched with no field change
                         (a label change or an unverified signature alone
                         leaves an entry unchanged)
@@ -268,8 +269,7 @@ Output:
                         which differences the diff collapsed.
 
   added[], removed[], not_public[] and no_source_file[] hold normalized
-  records: name, type,
-  signature, params, return_type, file, line, confidence and
+  records: name, type, signature, params, return_type, file, line, confidence and
   extraction_method, and `public` when the entry carries a true or false
   mark (see Public surface).
 
@@ -451,8 +451,6 @@ _STDLIB_PREFIX_RE = re.compile(
 # the recipe runner records for the same declaration, names one kind when
 # the base-kind side's canonical signature shows that form. Any other pair
 # of types, or a base-kind side with no signature, is compared as written.
-# `re-export` is left out on purpose: `function` against `re-export` is an
-# entry read by eye at a re-export, or a function that left the file.
 # An async form: `async def`, `async function`, `async fn` or `async unsafe
 # fn`, or a `const` / `let` / `var` bound to an `async` arrow or function
 # (`export const add = async (x) => x;`), after any `export`, `default`,
@@ -473,87 +471,15 @@ def _enum_class_form(signature: str) -> bool:
     return m is not None and any(base.strip() in _ENUM_BASES for base in m.group(1).split(","))
 
 
-# A binding: `const`, `let` or `var`, after any `export`, `default` or
-# `declare`. The recipe runner records one as `function` only when it is bound
-# to an arrow or a function expression.
-_BINDING_RE = re.compile(r"^\s*(?:(?:export|default|declare)\s+)*(?:const|let|var)\s+[\w$]+(?![\w$])")
-_COMPONENT_TYPE_RE = re.compile(r"\s*:\s*(?:React\s*\.\s*)?(?:FC|FunctionComponent|VFC|VoidFunctionComponent)(?![\w$])")
-
-
-_SPACING_RE = re.compile(r"('(?:[^'\\]|\\.)*'|`(?:[^`\\]|\\.)*`)|\s*([^\w\s$'`])\s*|\s+")
-
-
-def _squashed(value: object) -> str:
-    """Text whose spacing does not tell two declarations apart: none beside a
-    punctuation mark, one space elsewhere, a quoted literal as it is.
-
-    >>> _squashed("{ a, b }:  Props<'x , y'>"), _squashed("{a,b}: Props<'x , y'>")
-    ("{a,b}:Props<'x , y'>", "{a,b}:Props<'x , y'>")
-    """
-    return _SPACING_RE.sub(lambda m: m.group(1) or m.group(2) or " ", str(value)).strip()
-
-
-def _declared_parts(rec: dict) -> tuple[list[dict] | None, str | None]:
-    """(params, return_type) the runner's signature reader reads from a
-    record's signature, by its file's language: (None, None) when it has no
-    signature, or one that reader cannot parse."""
-    signature, file = rec.get("signature"), rec.get("file")
-    if not isinstance(signature, str) or not isinstance(file, str):
-        return None, None
-    language = _extractor()._file_language(file)
-    return _extractor().signature_parts(signature, language, rec["name"]) if language else (None, None)
-
-
-def _declares_the_same(by_eye: dict, base: dict) -> bool:
-    """True when the base-kind side's signature declares the parameters the
-    by-eye side lists, in order, and the return type it lists. A type either
-    side leaves out (a component's props are often typed by its annotation
-    alone) and a list the by-eye side does not have are not compared; a
-    signature that cannot be read is never the same."""
-    declared, returned = _declared_parts(base)
-    if declared is None:
-        return False
-    listed = by_eye.get("params")
-    if listed is not None:
-        if not isinstance(listed, list) or len(listed) != len(declared):
-            return False
-        for text, param in zip(listed, declared):
-            one = _extractor()._js_param(text) if isinstance(text, str) else None
-            if one is None:
-                return False
-            if any(_squashed(one[key]) != _squashed(param[key]) for key in ("name", "default", "optional")):
-                return False
-            if one["type"] and param["type"] and _squashed(one["type"]) != _squashed(param["type"]):
-                return False
-    stated = by_eye.get("return_type")
-    return not (stated and returned) or _squashed(stated) == _squashed(returned)
-
-
-def _const_function_form(by_eye: dict, base: dict) -> bool:
-    """True when a binding holds one function on both sides: the base-kind
-    side declares it with `const`, `let` or `var`, with the parameters the
-    `const` entry lists, at least one. Without one the entry may have been
-    a plain value, and a value that became a function is a change."""
-    return bool(_BINDING_RE.match(base["signature"]) and by_eye.get("params")) and _declares_the_same(by_eye, base)
-
-
-def _component_form(by_eye: dict, base: dict) -> bool:
-    """True when the base-kind side is a binding annotated as a React
-    function component, with the parameters the `component` entry lists."""
-    m = _BINDING_RE.match(base["signature"])
-    return m is not None and _COMPONENT_TYPE_RE.match(base["signature"], m.end()) is not None \
-        and _declares_the_same(by_eye, base)
-
-
-# (by-eye kind, base kind) -> the test of the two records: the by-eye side's,
-# and the base-kind side's, whose signature is a string.
+# (by-eye kind, base kind) -> the test of the base-kind side's signature.
 EXPORT_TYPE_FORMS = {
-    ("async_function", "function"): lambda by_eye, base: _ASYNC_FORM_RE.match(base["signature"]) is not None,
-    ("decorator", "function"): lambda by_eye, base: _DEF_FORM_RE.match(base["signature"]) is not None,
-    ("enum", "class"): lambda by_eye, base: _enum_class_form(base["signature"]),
-    ("const", "function"): _const_function_form,
-    ("component", "function"): _component_form,
+    ("async_function", "function"): lambda signature: _ASYNC_FORM_RE.match(signature) is not None,
+    ("decorator", "function"): lambda signature: _DEF_FORM_RE.match(signature) is not None,
+    ("enum", "class"): _enum_class_form,
 }
+# The kinds a map gives a declaration the runner reads as a function when its signature cannot tell that nothing
+# changed: one kind only for an export the snapshot proves declared as it was (same_from_data).
+DECLARED_KINDS = ("const", "component")
 
 
 # --------------------------------------------------------------------------
@@ -710,6 +636,19 @@ def variants_from_data(data: object) -> dict[tuple, str]:
     return out
 
 
+def same_from_data(data: object) -> set[tuple]:
+    """The (name, file key) of each export an extraction snapshot proves
+    declared today as at the map's commit; empty for an inventory that
+    lists none. An item that is not {name, file} is skipped.
+
+    >>> same_from_data({"exports": [], "same_declarations": [{"name": "Card", "file": "./a.tsx"}, 1]})
+    {('Card', 'a.tsx')}
+    """
+    listed = data.get("same_declarations") if isinstance(data, dict) else None
+    return {(item["name"].strip(), _file_key(item.get("file"))) for item in (listed if isinstance(listed, list) else [])
+            if isinstance(item, dict) and isinstance(item.get("name"), str) and _file_key(item.get("file"))}
+
+
 # --------------------------------------------------------------------------
 # Re-export map
 # --------------------------------------------------------------------------
@@ -824,8 +763,6 @@ def _normalize_entries(
     reexport_map: dict[str, str],
     transform_counts: collections.Counter,
     legacy: bool = False,
-    variants: dict[tuple, str] | None = None,
-    folded_variants: list[dict] | None = None,
 ) -> dict[tuple, dict]:
     """Build a dict of canonicalized records keyed by (name, file).
 
@@ -837,13 +774,8 @@ def _normalize_entries(
     the record keeps it as written. When one (name, file) repeats, the entry
     on the first line wins, whatever order the inventory lists them in (an
     entry with no line only wins when no other has one).
-
-    An entry `variants` names ({(name, file key): base}) is keyed and named
-    as its base, unless the inventory holds that base at the same file: its
-    own entry is the one compared. Each is added to folded_variants.
     """
     result: dict[tuple, dict] = {}
-    folded: list[tuple[tuple, dict]] = []
     for entry in entries:
         if not isinstance(entry, dict):
             continue
@@ -880,20 +812,12 @@ def _normalize_entries(
         if isinstance(entry.get("public"), bool):
             record["public"] = entry["public"]
         key = (name, _file_key(record["file"]))
-        base = (variants or {}).get(key)
-        if base is not None:
-            folded.append(((base, key[1]), {**record, "name": base}))
-            if folded_variants is not None:
-                folded_variants.append({"name": name, "base": base, "file": file})
-            continue
         kept = result.get(key)
         if kept is not None and not (
             _is_line(record["line"]) and (not _is_line(kept["line"]) or record["line"] < kept["line"])
         ):
             continue
         result[key] = record
-    for key, record in folded:
-        result.setdefault(key, {**record, "folded": True})
     return result
 
 
@@ -948,24 +872,53 @@ def _export_type_collapses(base_rec: dict, curr_rec: dict) -> bool:
     signature shows that form. Either side may hold the by-eye kind."""
     for by_eye, base in ((base_rec, curr_rec), (curr_rec, base_rec)):
         kinds = (by_eye.get("type"), base.get("type"))
-        if not all(isinstance(kind, str) for kind in kinds) or not isinstance(base.get("signature"), str):
+        signature = base.get("signature")
+        if not all(isinstance(kind, str) for kind in kinds) or not isinstance(signature, str):
             continue
         form = EXPORT_TYPE_FORMS.get(kinds)
-        if form is not None and form(by_eye, base):
+        if form is not None and form(signature):
             return True
     return False
 
 
-def _with_declared_parts(rec: dict) -> dict:
+def _with_declared_parts(rec: dict, legacy: bool, transform_counts: collections.Counter) -> dict:
     """A record with the params and return_type its signature declares, in
-    the provenance map's form, for each of the two it lacks."""
-    params, return_type = _declared_parts(rec)
+    the provenance map's form (legacy_shape's with legacy), for each of the
+    two it lacks; as it is when the runner's signature reader cannot read
+    its signature."""
+    signature, file = rec.get("signature"), rec.get("file")
+    language = _extractor()._file_language(file) if isinstance(file, str) else None
+    if not isinstance(signature, str) or not language:
+        return rec
+    params, return_type = _extractor().signature_parts(signature, language, rec["name"])
     if params is None:
         return rec
-    language = _extractor()._file_language(rec["file"])
-    return {**rec,
-            "params": _typed_params(params, language) if rec.get("params") is None else rec["params"],
+    params = _typed_params(params, language)
+    if legacy:
+        params, return_type = legacy_shape(params, return_type, language, file, transform_counts)
+    return {**rec, "params": params if rec.get("params") is None else rec["params"],
             "return_type": return_type if rec.get("return_type") is None else rec["return_type"]}
+
+
+def _fold_variants(baseline: dict[tuple, dict], variants: dict[tuple, str]) \
+        -> tuple[dict[tuple, dict], dict[tuple, list[dict]], list[dict]]:
+    """(baseline less the entries `variants` names, those entries' records
+    by the key of the base they stand for and under its name, the
+    folded_variants[] list). A base the baseline does not hold itself takes
+    its first variant's record, so it is no addition."""
+    kept: dict[tuple, dict] = {}
+    seconds: dict[tuple, list[dict]] = collections.defaultdict(list)
+    listed: list[dict] = []
+    for key, record in baseline.items():
+        base = variants.get(key)
+        if base is None:
+            kept[key] = record
+            continue
+        listed.append({"name": key[0], "base": base, "file": record["file"]})
+        seconds[(base, key[1])].append({**record, "name": base})
+    for key, records in seconds.items():
+        kept.setdefault(key, records[0])
+    return kept, seconds, listed
 
 
 def _signature_fields(rec: dict) -> list[str]:
@@ -1011,6 +964,9 @@ def _diff_records(
     unchanged_names: collections.Counter | None = None,
     transform_counts: collections.Counter | None = None,
     files_recorded: bool = False,
+    legacy: bool = False,
+    variants: dict[tuple, str] | None = None,
+    same: set[tuple] | frozenset = frozenset(),
 ) -> dict:
     """Diff two (name, file)-keyed record sets: the LISTS, plus the counts
     unchanged_count and changed_exports (exports with a changed field).
@@ -1021,10 +977,14 @@ def _diff_records(
     matched export whose types name one kind (_export_type_collapses).
     files_recorded says the baseline records its exports' files, so a
     leftover baseline entry that names none goes to no_source_file[].
-    folded_variants is the caller's to fill.
+    variants is variants_from_data's, same same_from_data's, and legacy says
+    both sides' signatures take the older shape.
     """
     if transform_counts is None:
         transform_counts = collections.Counter()
+    # A variant is compared as its base only where the current inventory holds that base.
+    baseline, seconds, folded_variants = _fold_variants(
+        baseline, {key: base for key, base in (variants or {}).items() if (base, key[1]) in current})
     removed_keys = sorted((k for k in baseline if k not in current), key=_key_order)
     added_keys = sorted((k for k in current if k not in baseline), key=_key_order)
 
@@ -1095,8 +1055,6 @@ def _diff_records(
     for base_key, curr_key in sorted(pairs, key=lambda pair: _key_order(pair[1])):
         base_rec = baseline[base_key]
         curr_rec = current[curr_key]
-        if base_rec.get("folded"):
-            curr_rec = _with_declared_parts(curr_rec)
 
         # File moves are tracked separately from field changes, and a moved
         # export's line is not compared: the move changes it.
@@ -1111,22 +1069,33 @@ def _diff_records(
                 "confidence": curr_rec["confidence"],
             })
 
-        entry_changed = False
+        # The map's own entry of the export, when it has one, then each second
+        # name it holds it under, with what the source declares today.
+        second = seconds.get(base_key, [])
+        compared = [] if base_rec in second else [(base_rec, curr_rec)]
+        if second:
+            declared = _with_declared_parts(curr_rec, legacy, transform_counts)
+            compared += [(record, declared) for record in second]
+        rows: list[tuple] = []
         for field in DIFF_FIELDS:
             if is_move and field == "line":
                 continue
-            base_val = base_rec.get(field)
-            curr_val = curr_rec.get(field)
-            # Compare only when data is present on both sides; a missing value
-            # on either side is insufficient evidence to assert a change.
-            if base_val is None or curr_val is None:
-                continue
-            if base_val != curr_val:
+            for held, now in compared:
+                base_val, curr_val = held.get(field), now.get(field)
+                # Compare only when data is present on both sides; a missing value
+                # on either side is insufficient evidence to assert a change.
+                if base_val is None or curr_val is None or base_val == curr_val:
+                    continue
                 # A by-eye kind and the runner's base kind of one declaration
                 # are one type: compared pairwise, never rewritten.
-                if field == "type" and _export_type_collapses(base_rec, curr_rec):
+                if field == "type" and (_export_type_collapses(held, now) or (
+                        base_val in DECLARED_KINDS and curr_val == "function" and base_key == curr_key
+                        and curr_key in same)):
                     transform_counts["export-type"] += 1
                     continue
+                if (field, base_val) in rows:  # two entries of one export that differ from it alike
+                    continue
+                rows.append((field, base_val))
                 changed.append({
                     "name": curr_rec["name"],
                     "field": field,
@@ -1136,9 +1105,8 @@ def _diff_records(
                     "line": curr_rec["line"],
                     "confidence": curr_rec["confidence"],
                 })
-                entry_changed = True
 
-        if entry_changed:
+        if rows:
             changed_exports += 1
         else:
             unchanged_count += 1
@@ -1150,7 +1118,7 @@ def _diff_records(
 
         # A signature part the two sides hold in different fields was never
         # compared: reported, so an empty diff does not read as verified.
-        unverified = _unverified_signature(base_rec, curr_rec)
+        unverified = _unverified_signature(*compared[0])
         if unverified is not None:
             signature_unverified.append(unverified)
 
@@ -1164,7 +1132,7 @@ def _diff_records(
         "signature_unverified": signature_unverified,
         "not_public": not_public,
         "no_source_file": no_source_file,
-        "folded_variants": [],
+        "folded_variants": folded_variants,
         "unchanged_count": unchanged_count,
         "changed_exports": changed_exports,
     }
@@ -1208,19 +1176,20 @@ def diff_inventories(
     files: list[str] | None = None,
     signature_format: object = None,
     variants: dict[tuple, str] | None = None,
+    same: set[tuple] | frozenset = frozenset(),
 ) -> dict:
     """Compute the structural diff between two export inventories.
 
     Returns a dict with keys: summary, added, removed, changed, moved,
     ambiguous_names, label_changes, signature_unverified, not_public,
     no_source_file, folded_variants, unchanged_count, applied_transforms;
-    with group_by, group_by and
-    groups; and with files, file_scope (see the module docstring). files
-    limits the diff to the exports of those files, and every other export
-    is taken as unchanged. signature_format is the baseline map's (the
-    CLI reads it from the baseline's header): below SIGNATURE_FORMAT, or
-    None, both sides' signatures take the older shape (see the module
-    docstring). variants is variants_from_data of the current inventory.
+    with group_by, group_by and groups; and with files, file_scope (see the
+    module docstring). files limits the diff to the exports of those files,
+    and every other export is taken as unchanged. signature_format is the
+    baseline map's (the CLI reads it from the baseline's header): below
+    SIGNATURE_FORMAT, or None, both sides' signatures take the older shape
+    (see the module docstring). variants is variants_from_data of the current inventory, and
+    same is its same_from_data.
 
     Raises ValueError when group_by is set and one side has entries but
     none with a group_by value while the other side has some; the message
@@ -1272,18 +1241,16 @@ def diff_inventories(
                 left_out[side] += len(records)
             base_part = [e for e in base_part if _in_scope(e, scope)]
             curr_part = [e for e in curr_part if _in_scope(e, scope)]
-        current = _normalize_entries(curr_part, reexport_map, transform_counts, legacy)
-        # A variant is compared as its base only where the current inventory holds that base.
-        held = {key: base for key, base in (variants or {}).items() if (base, key[1]) in current}
-        folded_variants: list[dict] = []
         part = _diff_records(
-            _normalize_entries(base_part, reexport_map, transform_counts, legacy, held, folded_variants),
-            current,
+            _normalize_entries(base_part, reexport_map, transform_counts, legacy),
+            _normalize_entries(curr_part, reexport_map, transform_counts, legacy),
             unchanged_names,
             transform_counts,
             files_recorded,
+            legacy,
+            variants,
+            same,
         )
-        part["folded_variants"] = folded_variants
         if group_by:
             for name in LISTS:
                 part[name] = [{group_by: value, **item} for item in part[name]]
@@ -1440,6 +1407,7 @@ def main(argv: list[str] | None = None) -> int:
             files=files,
             signature_format=baseline_data.get("signature_format") if isinstance(baseline_data, dict) else None,
             variants=variants_from_data(current_data),
+            same=same_from_data(current_data),
         )
     except ValueError as exc:
         return _fail(str(exc))

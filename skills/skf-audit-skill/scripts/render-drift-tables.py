@@ -46,7 +46,7 @@ structural DIFF [--file-drift FILE]
                                 non-empty: every entry that names no
                                 source file, by name, which is the map's
                                 fault and no drift)
-    **Compared under their own name:** (only when folded_variants[] is
+    **Second names in the map:** (only when folded_variants[] is
                                 non-empty: the entries kept under a variant
                                 of their export's name, the first ten as
                                 `name` for `base` (`file`), then `and N
@@ -696,9 +696,9 @@ def render_structural(diff, file_drift=None, file_drift_skipped=None) -> str:
                           for v in variants[:NAMED_IN_NOTE])
         if len(variants) > NAMED_IN_NOTE:
             named += f" and {len(variants) - NAMED_IN_NOTE} more"
-        block += (f"\n\n**Compared under their own name:** {named}. The map holds "
-                  f"{'this export' if len(variants) == 1 else 'these exports'} under a second name that no source "
-                  "declares, so each was compared as the export it stands for.")
+        block += (f"\n\n**Second names in the map:** {named}. The map holds "
+                  f"{'this export' if len(variants) == 1 else 'these exports'} under a second name that its file did "
+                  "not hold at the map's commit, so each was compared under the name the source declares.")
     parts.append(block)
 
     groups = _records(diff, "groups")

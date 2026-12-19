@@ -123,9 +123,9 @@ Render the section's tables from the saved files, never by hand: a hand copy of 
 uv run {renderDriftTablesScript} structural "{auditDataFolder}/structural-diff.json" --file-drift "{auditDataFolder}/file-drift.json"
 ```
 
-It prints the section's tables (`--help` lists them). Among them, a **Provenance label differences (not drift)** table comes only when `label_changes[]` is non-empty and three notes under the Summary each come only when their set is non-empty: **Off the public surface:** (`not_public[]`), **Provenance map entries to fix:** (`no_source_file[]`) and **Compared under their own name:** (`folded_variants[]`). None is counted in Total Drift Items. A rollup changes no count: the headings and the summary come from the JSON.
+It prints the section's tables (`--help` lists them). Among them, a **Provenance label differences (not drift)** table comes only when `label_changes[]` is non-empty and three notes under the Summary each come only when their set is non-empty: **Off the public surface:** (`not_public[]`), **Provenance map entries to fix:** (`no_source_file[]`) and **Second names in the map:** (`folded_variants[]`). None is counted in Total Drift Items. A rollup changes no count: the headings and the summary come from the JSON.
 
-Append to {outputFile}:
+Append to {outputFile}, with `{provenance_age_from}` from its own frontmatter (its `provenance_generated_at` when that is null) and `{scan_date}` ← the `extraction_date` that `head -n 2 "{extractionSnapshot}"` shows:
 
 ```markdown
 ## Structural Drift

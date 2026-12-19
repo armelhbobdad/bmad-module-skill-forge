@@ -34,6 +34,7 @@ import os
 import shutil
 import subprocess
 import sys
+import time
 from pathlib import Path
 
 import pytest
@@ -50,6 +51,9 @@ spec.loader.exec_module(mod)
 _diff_spec = importlib.util.spec_from_file_location("skf_structural_diff_for_snapshot", DIFF)
 diff_mod = importlib.util.module_from_spec(_diff_spec)
 _diff_spec.loader.exec_module(diff_mod)
+_runner_spec = importlib.util.spec_from_file_location("skf_extract_public_api_for_snapshot", RUNNER)
+runner_mod = importlib.util.module_from_spec(_runner_spec)
+_runner_spec.loader.exec_module(runner_mod)
 
 
 def _write(path: Path, data) -> Path:
@@ -550,14 +554,19 @@ def _committed(root: Path, files: dict[str, str]) -> str:
     return done.stdout.strip()
 
 
+SOURCE_REPO = "https://example.com/acme/ui"
+CLONE = "repos/example.com/acme/ui"  # where SKF keeps its clone of it
+
+
 def _variant_build(tmp_path, pinned: str, current: str, held: str, name="mockChannel_def", file="src/mock.ts",
-                   commit: str | None = None, recorded: bool = True):
+                   commit: str | None = None, recorded: bool = True, clone: str = CLONE, **header):
     """A build over a tree with no git of its own, the map's commit in the recorded source root."""
-    clone = tmp_path / "clone"
+    clone = tmp_path / clone
     sha = _committed(clone, {file: pinned})
     tree = _tree(tmp_path / "tree", {file: current})
     entry = _entry(name, file, "function", 1, params=[], return_type="Channel")
-    provenance = {"source_commit": sha if commit is None else commit, "entries": [entry]}
+    provenance = {"source_repo": SOURCE_REPO, "source_commit": sha if commit is None else commit, "entries": [entry],
+                  **header}
     runner = {"status": "ok", "exports": [_export(held, file, 1, signature=current.splitlines()[0])]}
     snap = mod.build(tree, "Forge", "t", provenance, runner, [], [], recorded_root=clone if recorded else None)
     diff = diff_mod.diff_inventories(provenance["entries"], snap["exports"], variants=diff_mod.variants_from_data(snap))
@@ -579,7 +588,9 @@ def test_a_second_name_no_source_ever_declared_is_a_variant(tmp_path):
     ("export const a11y_flow = 1;\nexport const flow = 1;\n", "export const flow = 1;\n", "flow", "a11y_flow"),
     ("export const flow_exact = 1, flow = 2;\n", "export const flow = 2;\n", "flow", "flow_exact"),
     ("export const other = 1;\n", "export function flow() {}\n", "flow", "flow_def"),
-], ids=["dropped-beside-its-base", "renamed-to-its-base", "a-prefix", "a-suffix", "a-base-the-commit-never-had"])
+    ("export const workflow = 1;\n", "export function flow() {}\n", "flow", "flow_def"),
+], ids=["dropped-beside-its-base", "renamed-to-its-base", "a-prefix", "a-suffix", "a-base-the-commit-never-had",
+        "a-base-inside-a-longer-word"])
 def test_a_real_removal_shaped_like_a_variant_is_reported(tmp_path, pinned, current, held, name):
     """cocoindex 0.3.37 exports a real `flow_def`: a name the source declared at the map's commit is no variant,
     whatever its shape, so dropping it or renaming it to its base is a removal."""
@@ -601,29 +612,203 @@ def test_a_changed_base_is_reported_under_its_own_name(tmp_path):
         ("mockChannel", "params", ["name: string"])]
 
 
-@pytest.mark.parametrize("case", ["no-commit", "not-a-hash", "an-option", "unknown-commit", "no-repository",
-                                  "a-star-export"])
+def _unproven(snap, diff, name="mockChannel_def", base="mockChannel", file="src/mock.ts"):
+    """The entry stays removed, and one warning names it."""
+    assert snap["variants"] == [] and [e["name"] for e in diff["removed"]] == [name]
+    (warning,) = snap["warnings"]
+    assert f"step 3 reports it removed: {name} for {base} ({file})" in warning
+
+
+@pytest.mark.parametrize("case", ["no-commit", "not-a-hash", "an-option", "unknown-commit", "no-repository"])
 def test_a_variant_the_commit_cannot_prove_stays_removed_and_is_named(tmp_path, case):
     commit = {"no-commit": "", "not-a-hash": "HEAD", "an-option": "--batch", "unknown-commit": "0" * 40}.get(case)
-    pinned = MOCK + ("export * from './more';\n" if case == "a-star-export" else "")
-    snap, diff = _variant_build(tmp_path, pinned, MOCK, "mockChannel", commit=commit, recorded=case != "no-repository")
-    assert snap["variants"] == [] and [e["name"] for e in diff["removed"]] == ["mockChannel_def"]
-    (warning,) = snap["warnings"]
-    assert "step 3 reports it removed: mockChannel_def for mockChannel (src/mock.ts)" in warning
+    _unproven(*_variant_build(tmp_path, MOCK, MOCK, "mockChannel", commit=commit, recorded=case != "no-repository"))
+
+
+@pytest.mark.parametrize("header, clone", [
+    ({"source_repo": "/home/dev/ui"}, "ui"), ({"source_repo": "./ui"}, CLONE), ({"source_repo": None}, CLONE),
+    ({"source_ref": "local"}, CLONE), ({}, "work/ui"), ({}, "repos/example.com/other/ui"),
+], ids=["a-folder", "a-relative-folder", "no-repository-named", "read-as-local", "a-remote-read-from-another-folder",
+        "another-repositorys-clone"])
+def test_a_map_of_a_local_folder_proves_nothing(tmp_path, header, clone):
+    """Update Skill reads a local folder as it stands and records its HEAD: a `flow_def` that was never committed is
+    in the map and not in the commit, so its absence there says nothing."""
+    _unproven(*_variant_build(tmp_path, MOCK, MOCK, "mockChannel", clone=clone, **header))
+
+
+@pytest.mark.parametrize("file, more", [
+    ("src/mock.ts", "export * from './more';"), ("src/mock.ts", "const a = 1; export * from './more';"),
+    ("src/mock.js", "module.exports = require('./more');"), ("src/mock.js", "exports[`${n}_def`] = f;"),
+    ("src/mock.js", "Object.assign(module.exports, made);"), ("src/mock.js", "Object.defineProperty(exports, n, {});"),
+], ids=["star-export", "star-export-after-a-statement", "commonjs-whole-module", "computed-key", "assigned",
+        "defined"])
+def test_a_js_file_that_gives_names_it_does_not_hold_proves_nothing(tmp_path, file, more):
+    _unproven(*_variant_build(tmp_path, f"{MOCK}{more}\n", MOCK, "mockChannel", file=file), file=file)
+
+
+@pytest.mark.parametrize("more", [
+    "from .more import *", "globals()[f'{n}_def'] = flow", "setattr(module, n + '_def', flow)",
+    "def __getattr__(name):\n    return flow", "sys.modules[__name__].__dict__.update(made)",
+], ids=["star-import", "globals", "setattr", "module-getattr", "module-dict"])
+def test_a_python_file_that_gives_names_it_does_not_hold_proves_nothing(tmp_path, more):
+    flow = "def flow() -> Channel:\n    pass\n"
+    _unproven(*_variant_build(tmp_path, f"{flow}\n\n{more}\n", flow, "flow", "flow_def", "lib/flow.py"),
+              "flow_def", "flow", "lib/flow.py")
+
+
+def test_a_dotted_name_is_no_variant(tmp_path):
+    """The class declared `run_def` at the map's commit, where the text names `App.run` and never `App.run_def`: a
+    member the source dropped is a removal."""
+    pinned = "export class App {\n  run() {}\n  run_def() {}\n}\nApp.run(1);\n"
+    snap, diff = _variant_build(tmp_path, pinned, pinned.replace("  run_def() {}\n", ""), "App.run", "App.run_def")
+    assert snap["variants"] == [] and [e["name"] for e in diff["removed"]] == ["App.run_def"]
+
+
+# --------------------------------------------------------------------------
+# same declarations: a `const` or `component` entry the runner reads as a function
+# --------------------------------------------------------------------------
+
+CARD = "export const Card: FC<Props> = (props) => {\n  return null;\n};\n"
+
+
+def _same(tmp_path, then: str, now: str, name="Card", file="src/Card.tsx", kind="component", clone=CLONE, held=None,
+          signature=None, runner_type="function", **header):
+    """(the snapshot's same_declarations, the type rows of step 3's diff) for a map entry of `kind` whose file was
+    `then` at the map's commit and is `now` today, with the signature the runner writes for `name`."""
+    root = tmp_path / clone
+    sha = _committed(root, {file: then})
+    tree = _tree(tmp_path / "tree", {file: now})
+    rows = now.split("\n")
+    line = next((n for n, row in enumerate(rows) if f" {name}" in row), 0)
+    if signature is None:
+        signature = runner_mod._declaration_signature(rows, line, "tsx")
+    provenance = {"source_repo": SOURCE_REPO, "source_commit": sha, "entries": [
+        _entry(held or name, file, kind, line + 1, params=["props: Props"])], **header}
+    runner = {"status": "ok", "exports": [_export(name, file, line + 1, export_type=runner_type,
+                                                  signature=signature)]}
+    snap = mod.build(tree, "Forge", "t", provenance, runner, [], [], recorded_root=root)
+    diff = diff_mod.diff_inventories(provenance["entries"], snap["exports"], variants=diff_mod.variants_from_data(snap),
+                                     same=diff_mod.same_from_data(snap))
+    return snap["same_declarations"], [c["baseline_value"] for c in diff["changed"] if c["field"] == "type"]
+
+
+@pytest.mark.parametrize("kind", ["const", "component"])
+@pytest.mark.parametrize("then, now", [
+    (CARD, "import x from 'y';\n\n" + CARD),
+    (CARD, CARD.replace("return null", "return <p />")),
+    ("export function Card({ a, b }: Props) {\n}\n", "export function Card({\n  a,\n  b,\n}:  Props) {\n}\n"),
+    ("export const Card = () => {\n};\n", "export const Card = () => {\n};\n"),
+    ("export const Card = async (a: string): Promise<void> => {\n};\n",
+     "export const Card = async (a: string): Promise<void> => {\n};\n"),
+    ("export const Card = (a: string) =>\n  a.trim();\n", "export const Card = (a: string) =>\n  a.trim();\n"),
+    ("export function Card(a: string): string { return a; }\n", "export function Card(a: string): string { return a; }\n"),
+], ids=["moved-down", "another-body", "a-declaration-split-over-lines", "no-parameter", "async", "body-on-the-next-line",
+        "one-line-body"])
+def test_an_unchanged_declaration_is_listed_and_drops_the_row(tmp_path, then, now, kind):
+    assert _same(tmp_path, then, now, kind=kind) == ([{"name": "Card", "file": "src/Card.tsx"}], [])
+
+
+@pytest.mark.parametrize("then, now", [
+    (CARD, CARD.replace("FC<Props>", "FC<Other>")),
+    (CARD, CARD.replace("(props)", "(props, ref)")),
+    ("export const Card = (a: number): number => {\n};\n", "export const Card = (a: number) => {\n};\n"),
+    ("export const Card = (a: number) => {\n};\n", "export const Card = async (a: number) => {\n};\n"),
+    ("export class Card extends React.Component<Props> {\n}\n", CARD),
+    ("export const Card = forwardRef<HTMLElement, Props>((props, ref) => {\n});\n", CARD),
+    ("export const Card = 1;\n", "export const Card = () => {\n};\n"),
+    ("// " + CARD + "export const Card: FC<Other> = (props) => {\n};\n", CARD),
+    ("/*\n" + CARD + "*/\nexport const Card: FC<Other> = (props) => {\n};\n", CARD),
+    ("function made() {\n" + CARD + "}\n", CARD),
+    ("export const other = 1;\n", CARD),
+    (CARD, CARD + "export namespace Card {\n  export const x = 1;\n}\n"),
+    ("export function Card(a: string): string;\nexport function Card(a: number): string;\n",
+     "export function Card(a: string): string;\nexport function Card(a: boolean): string;\n"),
+    ("export const Card = (a: string)\n  : string => {\n};\n", "export const Card = (a: string)\n  : number => {\n};\n"),
+    ("export function Card(a: string)\n  : string {\n}\n", "export function Card(a: string)\n  : number {\n}\n"),
+    ("export function Card(a: string): A |\n  B {\n}\n", "export function Card(a: string): A |\n  C {\n}\n"),
+    ("export function Card(): {\n  a: string;\n} {\n}\n", "export function Card(): {\n  a: number;\n} {\n}\n"),
+    ("export const Card = (): () =>\n  string => {\n};\n", "export const Card = (): () =>\n  number => {\n};\n"),
+    ("export const Card: FC<Props> =\n  (props) => {\n};\n", "export const Card: FC<Props> =\n  async (props) => {\n};\n"),
+    ("export const Card = (a: string) =>\n  (b: string) => {\n};\n",
+     "export const Card = (a: string) =>\n  (b: number) => {\n};\n"),
+    ("export const Card = (a: string) => a.trim();\n", "export const Card = (a: string) => Number(a);\n"),
+], ids=["props-type", "a-parameter", "a-dropped-return-type", "became-async", "was-a-class", "was-a-forwarded-ref",
+        "was-a-value", "a-line-comment", "a-block-comment", "a-nested-one", "not-there", "a-namespace-added",
+        "an-overload", "return-type-on-the-next-line", "a-declarations-return-type-on-the-next-line", "a-cut-union",
+        "a-cut-object-type", "a-cut-function-type", "an-arrow-on-the-next-line", "a-returned-function",
+        "a-body-with-no-braces"])
+def test_what_the_commit_does_not_prove_keeps_its_row(tmp_path, then, now):
+    """Each is a CRITICAL `component` against `function` row without the list: a missed change is worse than a false
+    row, so only the same whole declaration drops it."""
+    assert _same(tmp_path, then, now) == ([], ["component"])
+
+
+@pytest.mark.parametrize("case", [
+    {"source_commit": "0" * 40}, {"source_repo": "/home/dev/ui"}, {"source_ref": "local"}, {"clone": "work/ui"},
+    {"signature": "export const Card: FC<Props> = (props) => <p />"},
+], ids=["no-commit", "a-folder", "read-as-local", "another-folder", "not-the-runners-signature"])
+def test_an_unchanged_declaration_with_no_proof_keeps_its_row_and_warns_of_nothing(tmp_path, case):
+    assert _same(tmp_path, CARD, CARD, **case) == ([], ["component"])
+
+
+def test_a_proven_second_name_is_listed_under_its_base(tmp_path):
+    assert _same(tmp_path, CARD, CARD, held="Card_def") == ([{"name": "Card", "file": "src/Card.tsx"}], [])
+
+
+def test_only_ts_and_js_kinds_the_runner_calls_a_function_are_listed(tmp_path):
+    flow = "def flow():\n    pass\n"
+    assert _same(tmp_path / "py", flow, flow, "flow", "lib/flow.py", "const")[0] == []
+    assert _same(tmp_path / "kind", CARD, CARD, kind="function")[0] == []
+    assert _same(tmp_path / "runner", CARD, CARD, runner_type="const")[0] == []
+
+
+@pytest.mark.parametrize("gone", ["skf-extract-public-api.py", "skf-severity-classify.py", "skf-source-tree.py"])
+def test_a_helper_the_proof_needs_that_is_missing_proves_nothing(tmp_path, gone):
+    """A build that used to finish without the helper still does, and step 3 keeps the row."""
+    alone = tmp_path / "scripts"
+    alone.mkdir()
+    for name in ("skf-extraction-snapshot.py", "skf-load-provenance.py", "skf-verify-provenance-completeness.py",
+                 "skf-extract-public-api.py", "skf-severity-classify.py", "skf-source-tree.py"):
+        if name != gone:
+            shutil.copy2(SCRIPTS / name, alone / name)
+    sha = _committed(tmp_path / CLONE, {"src/Card.tsx": CARD})
+    provenance = _write(tmp_path / "map.json", {"source_repo": SOURCE_REPO, "source_commit": sha, "entries": [
+        _entry("Card", "src/Card.tsx", "component")]})
+    runner = _write(tmp_path / "run.json", {"status": "ok", "exports": [
+        _export("Card", "src/Card.tsx", 1, signature=CARD.splitlines()[0])]})
+    out = tmp_path / "snapshot.json"
+    result = subprocess.run([sys.executable, str(alone / "skf-extraction-snapshot.py"), "build", "--source-root",
+                             str(tmp_path / CLONE), "--tier", "Forge", "--date", "t", "--provenance-map",
+                             str(provenance), "--extraction", str(runner), "-o", str(out)],
+                            capture_output=True, text=True, encoding="utf-8", timeout=120, check=False)
+    assert result.returncode == 0, result.stdout + result.stderr
+    snap = json.loads(out.read_text(encoding="utf-8"))
+    assert (snap["same_declarations"], snap["warnings"], snap["counts"]["exports"]) == ([], [], 1)
+
+
+def test_a_function_the_runner_gave_no_signature_is_not_proven(tmp_path):
+    snap_same, rows = _same(tmp_path, CARD, CARD, signature="")
+    assert (snap_same, rows) == ([], ["component"])
+
+
+def test_the_search_for_passed_on_names_is_linear():
+    started = time.monotonic()
+    assert mod.UNSEEN_NAMES_RE.search("\n" * 200_000 + "x") is None
+    assert time.monotonic() - started < 5
 
 
 def test_the_cli_finds_the_commit_in_the_recorded_source_root(tmp_path):
     """--source-root is audit-skill's private tree, which holds only the audited commit; --source-path is the clone
     the map was compiled from, relative to --project-root or not. The printed line carries the warnings."""
-    sha = _committed(tmp_path / "project" / "clone", {"src/mock.ts": MOCK})
+    sha = _committed(tmp_path / "project" / CLONE, {"src/mock.ts": MOCK})
     tree = _tree(tmp_path / "tree", {"src/mock.ts": MOCK})
-    provenance = _write(tmp_path / "map.json", {"source_commit": sha, "entries": [
+    provenance = _write(tmp_path / "map.json", {"source_repo": SOURCE_REPO, "source_commit": sha, "entries": [
         _entry("mockChannel_def", "src/mock.ts", "function")]})
     extraction = _write(tmp_path / "extraction.json", {"status": "ok", "exports": [
         _export("mockChannel", "src/mock.ts", 1, signature=MOCK.splitlines()[0])]})
     build = ["build", "--source-root", str(tree), "--tier", "Forge", "--date", "t", "--provenance-map",
              str(provenance), "--extraction", str(extraction), "-o", str(tmp_path / "snapshot.json")]
-    code, line = _run(*build, "--source-path", "clone", "--project-root", str(tmp_path / "project"))
+    code, line = _run(*build, "--source-path", CLONE, "--project-root", str(tmp_path / "project"))
     snap = json.loads((tmp_path / "snapshot.json").read_text(encoding="utf-8"))
     assert (code, line["warnings"], [v["base"] for v in snap["variants"]]) == (0, [], ["mockChannel"])
     code, line = _run(*build)

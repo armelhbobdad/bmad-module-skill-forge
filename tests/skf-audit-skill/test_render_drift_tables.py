@@ -379,9 +379,10 @@ def test_variants_compared_as_their_base_are_a_note(tmp_path):
     out = render.render_structural(diff)
     assert "| **Total Drift Items** | 0 |" in out
     named = ", ".join(f"`f{i:02}_def` for `f{i:02}` (`src/a.ts`)" for i in range(10))
-    assert (f"**Compared under their own name:** {named} and 2 more. The map holds these exports under a second name "
-            "that no source declares, so each was compared as the export it stands for.") in out
-    assert "Compared under" not in render.render_structural(_diff(tmp_path, [], []))
+    assert (f"**Second names in the map:** {named} and 2 more. The map holds these exports under a second name that "
+            "its file did not hold at the map's commit, so each was compared under the name the source declares.") \
+        in out
+    assert "Second names" not in render.render_structural(_diff(tmp_path, [], []))
 
 
 def test_a_removed_file_reads_as_one_row(tmp_path):

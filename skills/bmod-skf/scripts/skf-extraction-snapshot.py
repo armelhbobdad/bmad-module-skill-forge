@@ -100,10 +100,24 @@ build
   same file at the map's `source_commit`, read with `git cat-file` from
   --source-root or --source-path, names the base and never the entry's own
   name. So a real `flow_def` that the source dropped or renamed to `flow`
-  is no variant. When that commit cannot be read, or the file passes names
-  on that its text does not hold (a star import or export, or a CommonJS
-  module exported whole), one warning names the entries that may be
+  is no variant. A source not read from a clone SKF keeps of the
+  remote repository the map names (a local folder, whose map may hold
+  uncommitted edits) proves nothing, nor does a file whose text does not
+  hold every name it gives: a star import or export, a CommonJS module
+  exported whole, or a name made at run time (`globals()`, `setattr`,
+  `exports[name]`). One warning then names the entries that may be
   variants, and they stay removed. A dotted name is never one.
+
+  Same declarations (with --provenance-map). A `const` or `component` map
+  entry the runner reads as a `function` may be the same declaration read
+  by eye, or one that changed. `same_declarations` lists the ones step 3's
+  diff may take as one kind: the file at the map's `source_commit`, read as
+  above, declares the name once at its top level, and so does the file
+  today, with the signature the runner gives, spacing aside, which reaches
+  the function's body (a return type or a type annotation cut short proves
+  nothing). That signature holds a body with no braces or on its own line,
+  so a change there keeps the entry off the list too. TS/JS only. Any
+  other entry is compared as written, and no warning says so.
 
   Details file: {"files": [paths read by eye], "exports": [export objects]}
   (either key may be absent). Give --details once per file: one per worker.
@@ -132,6 +146,7 @@ build
                            "export_type"?}, ...],
       "unchecked": [{"name", "file", "export_type"}, ...],
       "variants": [{"name", "base", "file"}, ...],
+      "same_declarations": [{"name", "file"}, ...],
       "truncated": bool,               # a recipe hit the runner's head cap
       "cap_hits": ["<recipe id>", ...],
       "outside_scope": [{"path": "<file>", "names": [...],
@@ -241,7 +256,8 @@ relocate
 
 Exit codes: 0 the file was written (or relocate found nothing to add); 2
 an input that cannot be read or parsed, a helper beside this script that
-cannot be loaded, a relocation search that cannot run or fails, or an
+cannot be loaded (one that only `variants` or `same_declarations` needs
+proves nothing instead), a relocation search that cannot run or fails, or an
 output that cannot be written ({"status": "error", "error"} on stdout),
 or a usage error (argparse, on stderr).
 """
@@ -257,6 +273,7 @@ import shutil
 import subprocess
 import sys
 from collections import Counter
+from functools import lru_cache
 from pathlib import Path
 
 # Shipped scripts are consumer files, not a place for interpreter caches.
@@ -283,10 +300,16 @@ SEARCH_TIMEOUT = 600
 # Seconds git may take to print one file of the map's commit.
 BLOB_TIMEOUT = 60
 COMMIT_RE = re.compile(r"[0-9a-fA-F]{7,64}")
-# A star import or export, or a CommonJS module passed on whole: the file
-# gives names its text does not hold.
-STAR_RE = re.compile(r"(?:^|[;}])\s*(?:from\s+\S+\s+import\s*\*|export\s*(?:type\s*)?\*)"
-                     r"|^(?=.*\bexports\b).*\brequire\s*\(", re.M)
+# A star import or export, a CommonJS module passed on whole, or a name made at
+# run time: the file gives names its text does not hold.
+UNSEEN_NAMES_RE = re.compile(
+    r"(?:^|[;}])[ \t]*(?:from\s+\S+\s+import\s*\*|export\s*(?:type\s*)?\*)"
+    r"|^(?=.*\bexports\b).*\brequire\s*\("
+    r"|\b(?:globals|locals|vars|setattr|exec|eval)\s*\(|__getattr__|__dict__|\bsys\.modules\b"
+    r"|\bexports\s*\[|\bObject\s*\.\s*(?:assign|definePropert(?:y|ies))\s*\(\s*(?:module\s*\.\s*)?exports\b", re.M)
+# The kinds a map entry read by eye may give what the runner calls a function.
+DECLARED_KINDS = ("const", "component")
+JS_LANGUAGES = ("typescript", "tsx", "javascript")
 # The run's timestamp, which audit-skill stamps in UTC.
 RUN_STAMP_RE = re.compile(r"(\d{4})(\d{2})(\d{2})-(\d{2})(\d{2})(\d{2})")
 EXIT_ERROR = 2
@@ -330,10 +353,17 @@ def _provenance():
 def _verifier():
     """skf-verify-provenance-completeness.py, for its baseline gaps
     (`baseline_gaps`, by its declaration rule `declared_line`), the module
-    a file is (`_module_name`) and the base of a variant name
-    (`fold_base`)."""
+    a file is (`_module_name`), the base of a variant name (`fold_base`) and
+    the lines of a TS/JS file outside every bracket (`_js_line_depths`)."""
     return _sibling("skf-verify-provenance-completeness.py", "baseline_gaps", "declared_line", "_module_name",
-                    "fold_base")
+                    "fold_base", "_js_line_depths")
+
+
+def _runner_rules():
+    """skf-extract-public-api.py, for the rules it writes and reads a
+    declaration's signature by."""
+    return _sibling("skf-extract-public-api.py", "_declaration_signature", "_file_language", "_read_text",
+                    "_split_top", "signature_parts")
 
 
 def _public_api(scope_type: str | None) -> bool:
@@ -529,16 +559,12 @@ def _module_lines(provenance: dict, source_root: Path, modules: list[dict]) -> d
     the map cites for it is as good as line 1."""
     wanted = {(gap["name"], gap["file"]) for gap in modules}
     lines: dict[tuple[str, str], int] = {}
-    entries = provenance.get("entries") if modules else None
-    for entry in entries if isinstance(entries, list) else []:
-        if not isinstance(entry, dict) or not isinstance(entry.get("export_name"), str):
-            continue
-        key = (entry["export_name"].strip(), _posix(str(entry.get("source_file") or "")))
-        line = entry.get("source_line")
+    for name, file, entry in _map_entries(provenance) if modules else ():
+        key, line = (name, file), entry.get("source_line")
         if key not in wanted or key in lines or not isinstance(line, int) or isinstance(line, bool) or line < 1:
             continue
         try:
-            length = len((source_root / key[1]).read_bytes().splitlines())
+            length = len((source_root / file).read_bytes().splitlines())
         except OSError:
             continue
         if line <= length:
@@ -560,20 +586,49 @@ def _module_export(gap: dict, line: int) -> dict:
     }
 
 
-def _pinned_text(file: str, commit: str, roots: list[Path]) -> str | None:
-    """`file` (relative to a root) as it is at `commit`, read by git from the
-    first of `roots` whose repository holds that commit; None when none does.
-    Nothing is fetched: a clone without the commit's blobs proves nothing."""
-    for root in roots:
+def _cloned(provenance: dict, recorded_root: Path) -> bool:
+    """True when the map's source was read from a clone SKF keeps of the
+    remote repository it names (`repos/<host>/<owner>/<repo>`): a local
+    folder's map may hold uncommitted edits that no commit shows. False
+    too when the helper that reads a remote cannot load."""
+    repo = provenance.get("source_repo")
+    try:
+        parsed = _sibling("skf-source-tree.py", "parse_remote").parse_remote(repo) if isinstance(repo, str) else None
+    except SnapshotError:
+        return False
+    if parsed is None or str(provenance.get("source_ref") or "").strip().lower() == "local":
+        return False
+    tail = [part.casefold() for part in ("repos", parsed[0], *parsed[1], parsed[2])]
+    return [part.casefold() for part in Path(os.path.normpath(recorded_root)).parts][-len(tail):] == tail
+
+
+class _Pinned:
+    """The files of the map's source at the commit the map records, each
+    read once by git from the first of `roots` (the last is the one the map
+    records) whose repository holds it. Nothing is fetched: a clone without
+    the commit's blobs proves nothing, and neither does a local folder."""
+
+    def __init__(self, provenance: dict, roots: list[Path]) -> None:
+        commit = provenance.get("source_commit")
+        self.commit = commit.strip() if isinstance(commit, str) and COMMIT_RE.fullmatch(commit.strip()) \
+            and _cloned(provenance, roots[-1]) else None
+        self.roots = roots
+        self.texts: dict[str, str | None] = {}
+
+    def text(self, file: str) -> str | None:
+        """`file` (relative to a root) at that commit, None when it cannot be read there."""
+        if self.commit is not None and file not in self.texts:
+            self.texts[file] = next((text for root in self.roots if (text := self._blob(root, file)) is not None), None)
+        return self.texts.get(file)
+
+    def _blob(self, root: Path, file: str) -> str | None:
         try:
-            result = subprocess.run(["git", "-C", str(root), "cat-file", "blob", f"{commit}:./{file}"],
+            result = subprocess.run(["git", "-C", str(root), "cat-file", "blob", f"{self.commit}:./{file}"],
                                     stdin=subprocess.DEVNULL, capture_output=True, check=False, timeout=BLOB_TIMEOUT,
                                     env={**os.environ, "GIT_NO_LAZY_FETCH": "1", "GIT_TERMINAL_PROMPT": "0"})
         except (OSError, subprocess.TimeoutExpired):
-            continue
-        if result.returncode == 0:
-            return result.stdout.decode("utf-8", "replace")
-    return None
+            return None
+        return result.stdout.decode("utf-8", "replace") if result.returncode == 0 else None
 
 
 def _names(text: str, name: str) -> bool:
@@ -581,37 +636,109 @@ def _names(text: str, name: str) -> bool:
     return re.search(rf"(?<![\w$]){re.escape(name)}(?![\w$])", text) is not None
 
 
-def _variants(provenance: dict, roots: list[Path], statuses: dict[str, str],
+def _map_entries(provenance: dict):
+    """(name, file, entry) of each map entry that names an export and its file."""
+    entries = provenance.get("entries")
+    for entry in entries if isinstance(entries, list) else []:
+        if isinstance(entry, dict) and isinstance(entry.get("export_name"), str) \
+                and isinstance(entry.get("source_file"), str):
+            yield entry["export_name"].strip(), _posix(entry["source_file"]), entry
+
+
+def _variants(provenance: dict, pinned: _Pinned, statuses: dict[str, str],
               exports: list[dict]) -> tuple[list[dict], list[dict]]:
     """(variants, unproven): the map entries that stand for an export of the
     snapshot under a bookkeeping variant of its name, each {name, base,
     file}, and those that may, when the file at the map's commit does not
     settle it (see the module docstring)."""
     held = {(e["name"], e["file"]) for e in exports}
-    commit = provenance.get("source_commit")
-    readable = isinstance(commit, str) and COMMIT_RE.fullmatch(commit.strip()) is not None
-    texts: dict[str, str | None] = {}
     variants: dict[tuple[str, str], dict] = {}
     unproven: dict[tuple[str, str], dict] = {}
-    entries = provenance.get("entries")
-    for entry in entries if isinstance(entries, list) else []:
-        if not isinstance(entry, dict) or not isinstance(entry.get("export_name"), str) \
-                or not isinstance(entry.get("source_file"), str):
-            continue
-        name, file = entry["export_name"].strip(), _posix(entry["source_file"])
+    for name, file, _ in _map_entries(provenance):
         base = None if "." in name else _verifier().fold_base(name)
         if base is None or (name, file) in held or (base, file) not in held \
                 or statuses.get(file) not in BASELINE_GAP_STATUSES \
                 or Path(file).suffix.lower() not in PYTHON_SUFFIXES + TSJS_SUFFIXES:
             continue
-        if file not in texts:
-            texts[file] = _pinned_text(file, commit.strip(), roots) if readable else None
-        text, item = texts[file], {"name": name, "base": base, "file": file}
-        if text is None or (not _names(text, name) and STAR_RE.search(text)):
+        text, item = pinned.text(file), {"name": name, "base": base, "file": file}
+        if text is None or (not _names(text, name) and UNSEEN_NAMES_RE.search(text)):
             unproven.setdefault((name, file), item)
         elif _names(text, base) and not _names(text, name):
             variants.setdefault((name, file), item)
     return list(variants.values()), list(unproven.values())
+
+
+@lru_cache(maxsize=4)
+def _top_rows(text: str) -> tuple[list[str], list[int]]:
+    """(the lines of a TS/JS text, the index of each one that starts outside
+    every bracket, string and comment; none when the text cannot be read so).
+    Kept for the few texts read last: one file can hold many entries."""
+    rows = text.replace("\r\n", "\n").split("\n")
+    depths = _verifier()._js_line_depths(rows)
+    return rows, [at for at, (_, depth) in enumerate(zip(rows, depths or [])) if depth == 0]
+
+
+def _declaration(text: str | None, name: str, language: str) -> tuple[str, str] | None:
+    """(the signature, less its spacing, of the one declaration of `name` at
+    the top level of a TS/JS text, written as the runner writes one; the
+    line an arrow with nothing after its `=>` goes on with, as a function
+    that returns one does). None when the text declares the name more than
+    once there (overloads, a type or a namespace beside the value) or not
+    at all, and when the signature stops before the function's body, so
+    that more of the declaration follows it."""
+    runner, squash = _runner_rules(), _sibling("skf-severity-classify.py", "_squash")._squash
+    rows, top = _top_rows(text or "")
+    opens = re.compile(r"(?:(?:export|default|declare|async|abstract)\s+)*(?:function\s*\*\s*|(?:function|const|let|var"
+                       rf"|class|interface|type|enum|namespace|module)\s+){re.escape(name)}(?![\w$])")
+    found = [at for at in top if opens.match(rows[at])]
+    if len(found) != 1:
+        return None
+    signature = runner._declaration_signature(rows, found[0], language)
+    params, returned = runner.signature_parts(signature, language, name)
+    if params is None:
+        return None
+    squashed, returned = squash(signature), squash(returned or "")
+    if re.match(r"(?:\w+\s+)*function\b", signature):
+        whole = not squashed.endswith(returned or ")")
+    else:  # an arrow: a type that ends in `)` may be a function type cut at its own `=>`
+        whole = len(runner._split_top(signature, "=>")) > 1 and not returned.endswith(")")
+    if not whole:
+        return None
+    goes_on, at = "", found[0]
+    while (goes_on or squashed).endswith("=>"):
+        at = next((n for n in top if n > at and rows[n].strip()), None)
+        if at is None:
+            break
+        goes_on += squash(runner._declaration_signature(rows, at, language))
+    return squashed, goes_on
+
+
+def _same_declarations(provenance: dict, pinned: _Pinned, source_root: Path, variants: list[dict],
+                       functions: dict[tuple[str, str], object]) -> list[dict]:
+    """The {name, file} of each export a `const` or `component` map entry,
+    or a proven second name of it, stands for, whose declaration at the
+    map's commit is the one the runner reads today as a function
+    (`functions`: (name, file) -> its signature). None when a helper that
+    reads a declaration cannot load: it proves nothing then, and the build
+    goes on."""
+    try:
+        runner, squash = _runner_rules(), _sibling("skf-severity-classify.py", "_squash")._squash
+    except SnapshotError:
+        return []
+    bases = {(item["name"], item["file"]): item["base"] for item in variants}
+    same: dict[tuple[str, str], bool] = {}
+    today: dict[str, str | None] = {}
+    for name, file, entry in _map_entries(provenance):
+        key, language = (bases.get((name, file), name), file), runner._file_language(file)
+        if _first(entry, "type", "export_type") not in DECLARED_KINDS or key in same or key not in functions \
+                or language not in JS_LANGUAGES:
+            continue
+        then = _declaration(pinned.text(file), key[0], language)
+        if then is not None and file not in today:
+            today[file] = runner._read_text(source_root, file)
+        same[key] = then is not None and then[0] == squash(functions[key]) \
+            and then == _declaration(today[file], key[0], language)
+    return [{"name": name, "file": file} for (name, file), proven in same.items() if proven]
 
 
 def _run_date(date: str) -> str:
@@ -661,7 +788,7 @@ def build(source_root: Path, tier: str, date: str, provenance: dict | None, runn
           scope_type: str | None = None, recorded_root: Path | None = None) -> dict:
     """The snapshot (see the module docstring). recorded_root is the source
     root the map records, when it is not `source_root`: the two places the
-    map's commit is looked for."""
+    map's commit is looked for, and whether it is a clone SKF keeps."""
     warnings: list[str] = []
     runner = runner or {}
     runner_status = runner.get("status") if runner else None
@@ -746,10 +873,14 @@ def build(source_root: Path, tier: str, date: str, provenance: dict | None, runn
     gaps = _extraction_gaps(runner, ordered) if ran else []
     unchecked: list[dict] = []
     variants: list[dict] = []
+    same: list[dict] = []
     if provenance is not None:
         statuses = {f["file"]: f["status"] for f in files}
-        roots = [source_root] + ([recorded_root] if recorded_root not in (None, source_root) else [])
-        variants, unproven = _variants(provenance, roots, statuses, ordered)
+        pinned = _Pinned(provenance, [source_root] + ([recorded_root] if recorded_root not in (None, source_root)
+                                                      else []))
+        variants, unproven = _variants(provenance, pinned, statuses, ordered)
+        same = _same_declarations(provenance, pinned, source_root, variants, {
+            (e["name"], e["file"]): e["signature"] for e in runner_exports if e["type"] == "function"})
         listed = {(item["name"], item["file"]) for item in gaps + variants}
         baseline, unchecked = _baseline_gaps(provenance, source_root, statuses, ordered, listed)
         found = [g for g in baseline if _module_type(g)]
@@ -760,7 +891,8 @@ def build(source_root: Path, tier: str, date: str, provenance: dict | None, runn
             one = len(unproven) == 1
             warnings.append(f"{len(unproven)} map entr{'y' if one else 'ies'} may be another name of an export the "
                             f"snapshot holds, but the source at the map's commit does not prove it (the commit "
-                            f"cannot be read, or the file passes on names it does not hold), so step 3 reports "
+                            f"cannot be read, the skill was built from a local folder, or the file makes or passes "
+                            f"on names it does not hold), so step 3 reports "
                             f"{'it' if one else 'them'} removed: "
                             + ", ".join(f"{u['name']} for {u['base']} ({u['file']})" for u in unproven))
         if modules:
@@ -796,6 +928,7 @@ def build(source_root: Path, tier: str, date: str, provenance: dict | None, runn
         "extraction_gaps": gaps,
         "unchecked": unchecked,
         "variants": variants,
+        "same_declarations": same,
         "truncated": bool(runner.get("truncated")) or bool(cap_hits),
         "cap_hits": cap_hits,
         "outside_scope": _outside_scope(runner) if ran else [],

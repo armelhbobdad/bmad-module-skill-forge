@@ -1063,90 +1063,62 @@ class TestGroupBySourceLibrary:
 # --------------------------------------------------------------------------
 
 
-def _arrow(name="getCellKey", signature="export const getCellKey = (row: number, col: number): string => {",
-           file="src/grid.ts", **overrides):
-    """The recipe runner's snapshot export of a binding to a function."""
-    return _snap_export(**{"name": name, "type": "function", "file": file, "line": 101, "signature": signature,
-                           **overrides})
+class TestDeclaredKinds:
+    """A map entry read by eye records a keyword or a role (`const`, `component`) where the runner records `function`.
+    Today's signature cannot show what the entry was, so the two are one kind only for an export the snapshot's
+    `same_declarations` lists. Without the list, as in Update Skill's diff, the row stays."""
 
+    FILE = "src/Card.tsx"
+    SAME = {("Card", "src/Card.tsx")}
+    FC = "export const Card: FC<Props> = (props) => {"
 
-def _bound(name="getCellKey", export_type="const", params=("row: number", "col: number"), file="src/grid.ts",
-           **overrides):
-    """The map entry of the same binding, read by eye: a kind, parameters, no signature."""
-    return _prov_entry(**{"export_name": name, "export_type": export_type, "source_file": file, "source_line": 101,
-                          "params": params if params is None else list(params), **overrides})
+    def _pair(self, kind="component", now="function", file=FILE, **entry):
+        base = _prov_entry(**{"export_name": "Card", "export_type": kind, "source_file": file, "source_line": 3,
+                              "params": ["props: Props"], "return_type": None, **entry})
+        return [base], [_snap_export(name="Card", type=now, file=self.FILE, line=3, signature=self.FC)]
 
+    @pytest.mark.parametrize("kind", ["const", "component"])
+    def test_a_proven_declaration_is_one_kind(self, kind):
+        r = diff_inventories(*self._pair(kind), same=self.SAME)
+        assert (r["changed"], r["summary"]["unchanged"], _transform_count(r, "export-type")) == ([], 1, 1)
 
-class TestBoundFunctionKinds:
-    """A map entry read by eye records the keyword or the role of a binding (`const`, `component`) where the runner
-    records `function`. The two name one kind only when the runner's signature shows the binding and declares the
-    parameters the entry lists, so a value that became a function and a function whose parameters changed keep their
-    `type` row."""
-
-    @pytest.mark.parametrize("entry, export", [
-        (_bound(), _arrow()),
-        (_bound(return_type="string"), _arrow()),
-        (_bound(params=["row:number", "col : number"]), _arrow()),
-        (_bound(params=["value: string"]), _arrow(signature="export const getCellKey = async (value: string) =>")),
-        (_bound(params=["a: string", "b = ', '"]),
-         _arrow(signature="export let getCellKey = (a: string, b = ', ') => {")),
-        (_bound("Anchor", "component", ["{ storyId, children }: PropsWithChildren<AnchorProps>"], "src/Anchor.tsx"),
-         _arrow("Anchor", "export const Anchor: FC<PropsWithChildren<AnchorProps>> = ({ storyId, children }) => (",
-                "src/Anchor.tsx")),
-        (_bound("Wrap", "component", ["{ themes }: Props"], "src/Wrap.tsx"),
-         _arrow("Wrap", "export const Wrap: React.FunctionComponent<Props> = ({\tthemes }) => {", "src/Wrap.tsx")),
-        (_bound("Plain", "component", [], "src/Plain.tsx"),
-         _arrow("Plain", "export const Plain: FC = () => <p />;", "src/Plain.tsx")),
-    ], ids=["const-arrow", "const-with-its-return", "spacing", "async-arrow", "quoted-default", "fc",
-            "react-function-component", "fc-without-props"])
-    @pytest.mark.parametrize("swapped", [False, True], ids=["map-by-eye", "current-by-eye"])
-    def test_one_binding_is_one_kind(self, entry, export, swapped):
-        base, current = ([export], [entry]) if swapped else ([entry], [export])
-        r = diff_inventories(base, current)
-        assert [c for c in r["changed"] if c["field"] == "type"] == []
-        assert _transform_count(r, "export-type") == 1
-
-    @pytest.mark.parametrize("entry, export", [
-        (_bound(params=[]), _arrow(signature="export const getCellKey = () => 1;")),
-        (_bound(params=None), _arrow()),
-        (_bound(params=["row: number"]), _arrow()),
-        (_bound(params=["row: string", "col: number"]), _arrow()),
-        (_bound(params=["row: number", "column: number"]), _arrow()),
-        (_bound(params=["row: number", "col?: number"]), _arrow()),
-        (_bound(return_type="number"), _arrow()),
-        ({**_bound(), "params": "row: number, col: number"}, _arrow()),
-        (_bound(), _arrow(signature="export function getCellKey(row: number, col: number): string {")),
-        (_bound(), _arrow(signature="export const getCellKey = (row: number, col: number")),
-        (_bound(), _arrow(signature="export const getCellKey = function (row: number, col: number) {")),
-        (_bound(), _arrow(signature=None)),
-        (_bound(), _arrow(file="src/grid.unknown")),
-        (_bound("Docs", "component", ["{ context }: DocsProps"], "src/Docs.tsx"),
-         _arrow("Docs", "export function Docs({ context }: DocsProps) {", "src/Docs.tsx")),
-        (_bound("Docs", "component", ["{ context }"], "src/Docs.tsx"),
-         _arrow("Docs", "export const Docs = ({ context }) => {", "src/Docs.tsx")),
-        (_bound("Docs", "component", ["{ context }"], "src/Docs.tsx"),
-         _arrow("Docs", "export const Docs: FCD = ({ context }) => {", "src/Docs.tsx")),
-        (_bound("Docs", "component", ["{ context, children }"], "src/Docs.tsx"),
-         _arrow("Docs", "export const Docs: FC<DocsProps> = ({ context, theme, children }) => {", "src/Docs.tsx")),
-        (_bound("Docs", "component", ["props: Props"], "src/Docs.tsx"),
-         _arrow("Docs", "export const Docs = memo(DocsImpl);", "src/Docs.tsx", type="const")),
-        (_bound("Docs", "function", ["props: Props"], "src/Docs.tsx"),
-         _arrow("Docs", "export { Docs } from './Docs';", "src/Docs.tsx", type="re-export")),
-    ], ids=["a-value-may-have-become-a-function", "no-params-recorded", "a-parameter-added", "a-type-changed",
-            "a-parameter-renamed", "a-parameter-made-required", "a-return-type-changed", "params-not-a-list",
-            "a-declaration", "a-cut-signature", "an-expression-the-reader-does-not-parse", "no-signature", "no-language", "a-declared-component",
-            "no-annotation", "another-annotation", "a-prop-added", "component-vs-const", "function-vs-re-export"])
-    def test_a_real_change_keeps_its_row(self, entry, export):
-        if export["file"] == "src/grid.unknown":
-            entry = {**entry, "source_file": export["file"]}
-        r = diff_inventories([entry], [export])
-        assert [(c["field"], c["baseline_value"], c["current_value"]) for c in r["changed"] if c["field"] == "type"] \
-            == [("type", entry["export_type"], export["type"])]
+    @pytest.mark.parametrize("kind", ["const", "component"])
+    def test_without_proof_the_row_stays(self, kind):
+        r = diff_inventories(*self._pair(kind), same={("Card", "src/other.tsx"), ("Other", self.FILE)})
+        assert [(c["field"], c["baseline_value"], c["current_value"]) for c in r["changed"]] == [
+            ("type", kind, "function")]
         assert _transform_count(r, "export-type") == 0
 
-    def test_a_removed_binding_is_still_removed(self):
-        r = diff_inventories([_bound(), _bound("gone")], [_arrow()])
-        assert ([e["name"] for e in r["removed"]], r["changed"]) == (["gone"], [])
+    @pytest.mark.parametrize("kind, now", [
+        ("re-export", "function"), ("dataclass", "class"), ("component", "const"), ("class", "function"),
+        ("function", "const"), ("function", "component"), ("const", "class"),
+    ])
+    def test_the_list_settles_no_other_pair(self, kind, now):
+        r = diff_inventories(*self._pair(kind, now), same=self.SAME)
+        assert [(c["baseline_value"], c["current_value"]) for c in r["changed"]] == [(kind, now)]
+
+    @pytest.mark.parametrize("file", [None, "src/old.tsx"], ids=["no-file", "moved"])
+    def test_an_entry_of_another_place_is_not_proven(self, file):
+        base, current = self._pair(file=file)
+        r = diff_inventories([*base, _prov_entry()], [*current, _snap_export()], same=self.SAME)
+        assert [c["field"] for c in r["changed"]] == ["type"]
+
+    def test_a_removed_one_is_still_removed(self):
+        r = diff_inventories(self._pair()[0], [], same=self.SAME)
+        assert [e["name"] for e in r["removed"]] == ["Card"]
+
+    def test_the_cli_reads_the_list_from_the_snapshot_only(self, tmp_path):
+        base, current = self._pair()
+        same = [{"name": "Card", "file": "./src/Card.tsx"}]
+        listed = _write(tmp_path / "map.json", {"entries": base, "same_declarations": same})
+        assert _run([str(listed), str(_write(tmp_path / "s.json", {"exports": current, "same_declarations": same}))]
+                    ).returncode == 0
+        assert _run([str(listed), str(_write(tmp_path / "bare.json", {"exports": current}))]).returncode == 1
+
+    @pytest.mark.parametrize("data", [None, [], {}, {"same_declarations": "x"}, {"same_declarations": [
+        1, {"name": "a"}, {"name": 1, "file": "a.ts"}, {"name": "a", "file": " "}]}])
+    def test_a_malformed_list_proves_nothing(self, data):
+        assert mod.same_from_data(data) == set()
 
 
 class TestNoSourceFile:
@@ -1244,11 +1216,60 @@ class TestFoldedVariants:
         r = diff_inventories([self._entry()], [_snap_export(name="other", file=self.FILE)], variants=self.VARIANTS)
         assert [e["name"] for e in r["removed"]] == ["mockChannel_def"] and r["folded_variants"] == []
 
-    def test_the_bases_own_entry_wins(self):
-        base = [self._entry(params=["old"]), self._entry("mockChannel")]
-        r = diff_inventories(base, [self._current()], variants=self.VARIANTS)
+    @pytest.mark.parametrize("own", [[], None], ids=["its-own-entry-agrees", "its-own-entry-lists-none"])
+    def test_one_beside_its_base_is_compared_too(self, own):
+        """storybook 10.3.5 holds `withThemeByClassName` and `withThemeByClassName_exact`: a parameter the source
+        gained shows in the second name's entry, whatever the base's own entry lists."""
+        base = [self._entry(), self._entry("mockChannel", params=own)]
+        r = diff_inventories(base, [self._current("export function mockChannel(name: string): Channel {")],
+                             variants=self.VARIANTS)
+        assert [(c["name"], c["field"], c["baseline_value"], c["current_value"]) for c in r["changed"]] == [
+            ("mockChannel", "params", [], ["name: string"])]
+        assert (r["removed"], r["added"], r["summary"]["changed"], len(r["folded_variants"])) == ([], [], 1, 1)
+
+    def test_one_that_agrees_beside_its_base_changes_nothing(self):
+        r = diff_inventories([self._entry(), self._entry("mockChannel")], [self._current()], variants=self.VARIANTS)
         assert (r["removed"], r["added"], r["changed"], r["summary"]["unchanged"]) == ([], [], [], 1)
-        assert len(r["folded_variants"]) == 1
+
+    def test_every_second_name_is_compared_and_a_shared_row_comes_once(self):
+        base = [self._entry(params=None), self._entry("mockChannel_exact"), self._entry("a11y_mockChannel")]
+        variants = {(name, self.FILE): "mockChannel" for name in ("mockChannel_def", "mockChannel_exact",
+                                                                  "a11y_mockChannel")}
+        r = diff_inventories(base, [self._current("export function mockChannel(name: string): Channel {", line=9)],
+                             variants=variants)
+        assert [(c["field"], c["baseline_value"]) for c in r["changed"]] == [("params", []), ("line", 3)]
+        assert (r["summary"]["changed"], len(r["folded_variants"])) == (1, 3)
+
+    @pytest.mark.parametrize("names", [["go_def", "go_exact"], ["go_exact", "go_def"]], ids="-then-".join)
+    def test_the_maps_order_hides_no_change(self, names):
+        """`go_def` lists no parameters and `go_exact` lists the ones the source changed: whichever the map holds
+        first, the change is reported, once."""
+        listed = {"go_def": None, "go_exact": ["a: string"]}
+        base = [self._entry(name, params=listed[name]) for name in names]
+        r = diff_inventories(base, [self._current("export function go(a: number): Channel {", name="go")],
+                             variants={(name, self.FILE): "go" for name in names})
+        assert [(c["name"], c["field"], c["baseline_value"], c["current_value"]) for c in r["changed"]] == [
+            ("go", "params", ["a: string"], ["a: number"])]
+        assert (r["removed"], r["added"], len(r["folded_variants"])) == ([], [], 2)
+
+    @pytest.mark.parametrize("beside", [False, True], ids=["alone", "beside-its-base"])
+    def test_a_map_of_the_older_signature_format_is_compared_in_its_shape(self, beside):
+        """A map with no signature_format lists no bare `*`, so an unchanged Python function reads as unchanged."""
+        entry = {"source_file": "lib/s.py", "source_line": 3, "params": ["query: str", "limit: int = 10"],
+                 "return_type": "list"}
+        base = [_prov_entry(export_name=name, **entry) for name in ["search_def"] + ["search"] * beside]
+        current = [_snap_export(name="search", file="lib/s.py", line=3,
+                                signature="def search(query: str, *, limit: int = 10) -> list:")]
+        variants = {("search_def", "lib/s.py"): "search"}
+        r = diff_inventories(base, current, variants=variants)
+        assert r["changed"] == [] and len(r["folded_variants"]) == 1
+        # a map that keeps the marker and lists none did change
+        r = diff_inventories(base, current, variants=variants, signature_format=2)
+        assert [c["field"] for c in r["changed"]] == ["params"]
+
+    def test_one_compared_by_its_parameters_is_no_unverified_signature(self):
+        r = diff_inventories([self._entry()], [self._current()], variants=self.VARIANTS)
+        assert r["signature_unverified"] == []
 
     def test_the_cli_reads_the_list_from_the_snapshot_only(self, tmp_path):
         variants = [{"name": "mockChannel_def", "base": "mockChannel", "file": self.FILE}]
