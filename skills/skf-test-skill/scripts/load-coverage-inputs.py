@@ -57,10 +57,10 @@ reading files and writing one JSON object:
                            singular or plural and bare or wrapped in `**`
                            or `__`, Export, Symbol, Function, Class,
                            Interface, Type, Hook, Component, Helper,
-                           Constant, Enum, API or Query, or is parts split
-                           at `/`, each read the same way, whose first is
-                           one of those words and each other one of them
-                           or Props, Params or Parameters
+                           Constant, Enum, API, Query or Declaration, or is
+                           parts split at `/`, each read the same way, whose
+                           first is one of those words and each other one of
+                           them or Props, Params or Parameters
                            (`Component / Props`, `Function/Type`; #1004).
                            A Name, Method, Prop, Param, Import or Subpath
                            table gives none, and so does a `Prop / Type`
@@ -650,10 +650,13 @@ FLOOR_FORMS = ("table-row", "heading", "declaration")
 # The header words (lower case, singular or plural) of a table whose first column names exports: its first header
 # cell is one, or parts split at `/` whose first is one and each other one or a FLOOR_PROPS_HEADERS word, as
 # `Component / Props` is and `Prop / Type` and `Symbol / keyword` are not (_floor_table_header, #1004).
+# inventory-contract.md's definition of an export table lists the same words (a test holds the two lists together),
+# and adds two kinds of table a reader takes and the floor leaves out: Name beside a column that says what each
+# name is, and Command or Tool.
 FLOOR_TABLE_HEADERS = frozenset({
     "export", "exports", "symbol", "symbols", "function", "functions", "class", "classes", "interface", "interfaces",
     "type", "types", "hook", "hooks", "component", "components", "helper", "helpers", "constant", "constants",
-    "enum", "enums", "api", "apis", "query", "queries"})
+    "enum", "enums", "api", "apis", "query", "queries", "declaration", "declarations"})
 # The header words (as _header_label reads them, a partial label cut) of a floor table's column that writes the row's
 # signature (#888): its header is one, or has a part split at `/` that is one, as `Signature / Purpose` and
 # `Props / Signature` do (_signature_column, #1030); a header with any other text after the word, such as

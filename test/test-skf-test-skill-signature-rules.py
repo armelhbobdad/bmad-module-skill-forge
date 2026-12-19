@@ -1757,6 +1757,31 @@ def test_a_partial_label_in_a_table_header_labels_each_row():
             "(simplified)`, labels each of its rows, every form their cells write included") in contract
 
 
+def test_the_contract_s_export_table_is_the_one_the_floor_reads():
+    """The contract gave a name an entry from "an export table's first cell" and never said which tables those are;
+    only the scripts did. On oms-storybook-react-vite's `Declaration` tables (153 rows) two of four readers took the
+    rows and two left them. One definition now lists the header words, and this test reads them from the prose and
+    from load-coverage-inputs.py, so neither can move alone."""
+    contract = _paragraph(_read(REFS / "inventory-contract.md"), "An export table, here and in")
+    spec = importlib.util.spec_from_file_location("skf_floor_headers", TEST_SKILL / "scripts" / "load-coverage-inputs.py")
+    coverage = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(coverage)
+    words = re.search(r"bare or wrapped in `\*\*` or `__`, is (.+?), or parts split at `/`", contract).group(1)
+    listed = {word.lower() for word in re.split(r", | or ", words)}
+    plural = {"class": "classes", "query": "queries"}
+    assert listed | {plural.get(word, f"{word}s") for word in listed} == coverage.FLOOR_TABLE_HEADERS
+    # what the floor leaves to the reader, and what is no export table at all
+    for left in ("Name", "Command", "Subcommand", "Tool", "Method", "Prop", "Param", "Import", "Subpath", "Flag", "Variable"):
+        assert not coverage._floor_table_header(left), left
+        assert re.search(rf"\b{left}\b", contract), left
+    # ast-grep-cli's crate-api.md (48 rows under `Name | Kind`) and gh-cli's error types: every reader counted them
+    for sentence in ("The header alone decides, never what the skill says of the names",
+                     "Two more are export tables whose names the floor leaves to the reader: one whose first header cell "
+                     "is Name and another is Kind, Signature, Definition, Key params or Key parameters, and, for commands "
+                     "and tools, one whose first header cell opens with Command, Subcommand or Tool."):
+        assert sentence in contract, sentence
+
+
 def test_an_empty_parenthesized_mention_is_no_form():
     """#887: oms-storybook's Purpose cell reads `instrument()` wraps functions. A reader that took the mention for an
     empty call recorded `params: ""`, and `instrument`, which takes a required parameter, got a Critical

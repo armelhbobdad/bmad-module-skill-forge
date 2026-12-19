@@ -307,7 +307,7 @@ def test_floor_lists_export_table_first_column_names(tmp_path):
 
 
 @pytest.mark.parametrize("header", ["Functions", "**Hooks**", "__Types__", "CLASSES", "Components", "**Export**",
-                                    "APIs", "Symbols"])
+                                    "APIs", "Symbols", "Declaration", "Declarations"])
 def test_floor_reads_plural_and_emphasized_header_words(tmp_path, header):
     body = f"| {header} | **Kind** |\n| --- | --- |\n| `useThing` | hook |\n"
     assert mod.floor(str(_skill(tmp_path, body)))["names"] == [
@@ -356,6 +356,27 @@ def test_floor_reads_storybook_s_queries_and_component_props_tables(tmp_path):
          "origins": [_origin("references/core-api.md", 3, "table-row")]},
     ]
     assert json.dumps(out) == json.dumps(mod.floor(str(root)))
+
+
+def test_floor_reads_a_declaration_table_whatever_its_page_says(tmp_path):
+    """oms-storybook-react-vite's source-declarations.md: 70 tables headed `Declaration`, 153 rows, under a page that
+    says no package entry exports the names. Two of four readers took each row for an export the skill documents and
+    two took none, so the same skill got 278 compared signatures or 209. `Declaration` heads an export table, so the
+    floor gives each row to every reader; what the page says of the names changes nothing."""
+    root = _skill(tmp_path, "# Demo\n", {
+        "source-declarations.md": ("# Source Declarations Not Exported by Any Package Entry\n\n"
+                                   "These names are declared with `export`, but **you cannot import them**.\n\n"
+                                   "| Declaration | Kind | Signature | Source |\n"
+                                   "|---|---|---|---|\n"
+                                   "| `SectionRow` | function | `const SectionRow: FC<SectionRowProps> = (props) => …` "
+                                   "| `[AST:code/SectionRow.tsx:L112]` |\n"
+                                   "| `storyBlockIdFromId` | const | `(storyId) => string` | `[AST:code/Story.tsx:L35]` "
+                                   "|\n")})
+    out = mod.floor(str(root))
+    assert [(n["name"], n["kindLabel"], [(o["file"], o["line"], o["form"]) for o in n["origins"]])
+            for n in out["names"]] == [
+        ("SectionRow", "function", [("references/source-declarations.md", 7, "table-row")]),
+        ("storyBlockIdFromId", "const", [("references/source-declarations.md", 8, "table-row")])]
 
 
 def test_floor_keeps_the_first_kind_label_in_origin_order(tmp_path):
