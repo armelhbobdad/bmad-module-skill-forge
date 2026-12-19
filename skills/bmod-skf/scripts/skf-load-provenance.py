@@ -32,19 +32,20 @@ no comparisons. `normalize` reads one JSON, emits one JSON; `baseline` reads
 the skill's metadata.json, its brief and its map.
 
 The module's top level imports only the standard library, since
-skf-extraction-snapshot.py loads it beside itself; `baseline` loads
+skf-extraction-snapshot.py loads it beside itself; both commands load
+skf-source-root.py for a source root that is recorded, and `baseline` loads
 skf-resolve-authoritative-files.py (and with it PyYAML, which the PEP 723
 header above declares) only to read a brief that exists.
 
 Subcommand:
-  normalize <map.json> [--now <ISO-8601>] [--age-from-last-update]
+  normalize <map.json> [--now <ISO-8601>] [--age-from-last-update] [--project-root <dir>]
       Emit JSON:
         {
           "bounded_scan_files": ["<rel-path, forward-slash>", ...],
           "is_stack_skill": <bool>,
           "legacy_stack_provenance": <bool>,
           "compose_mode_stack": <bool>,
-          "source_root": "<path or null>",
+          "source_root": "<absolute path, URL or null>",
           "baseline_commit": "<sha or null>",
           "baseline_ref": "<ref or null>",
           "reexport_map": {"<from-internal>": "<to-public>"},
@@ -55,6 +56,12 @@ Subcommand:
           "age_source": "last_update" | "generated_at" | "mtime" | null,
           "age_from": "<YYYY-MM-DDTHH:MM:SSZ or null>"
         }
+
+      `source_root` is the folder the map's own `source_root` names, as
+      skf-source-root.py reads a recorded one back (`~/...` under the home
+      folder, a relative one under --project-root, default the current
+      folder, an absolute one as written); null when the map records none,
+      as a map Create Skill writes: `baseline` then gives metadata.json's.
 
       Bounded scan = union of `entries[].source_file` and
       `file_entries[].source_file`, deduplicated, sorted, normalized to
@@ -105,10 +112,11 @@ Subcommand:
           `age_days` counts from.
 
   baseline --metadata <metadata.json> --current-tier <tier> [--brief <skill-brief.yaml>]
-           [--provenance-map <map.json>] [--now <ISO-8601>]
+           [--provenance-map <map.json>] [--now <ISO-8601>] [--project-root <dir>]
       The facts audit-skill init.md §3 and §7 route on (#1132). Emit JSON:
         {
           "original_tier": "<Quick|Forge|Forge+|Deep or null>",
+          "source_root": "<absolute path, URL or null>",
           "scope_type": "<scope type or null>",
           "scope_type_source": "metadata" | "brief" | null,
           "brief_error": "<why an existing brief could not be read, or null>",
@@ -124,6 +132,8 @@ Subcommand:
         `forge_tier` when it is one of Quick, Forge, Forge+, Deep (a stack
         records it there), else its `confidence_tier` when it is one (a
         single skill records it there), else null.
+      - `source_root`: the folder metadata.json's `source_root` names, read
+        back as `normalize` reads a map's; null when it records none.
       - `scope_type`: metadata.json's `scope_type` (source "metadata"), else,
         only then, the `scope.type` of the --brief file when it exists and
         names one (source "brief"), else null. A brief that exists but
@@ -166,6 +176,7 @@ from __future__ import annotations
 import argparse
 import importlib.util
 import json
+import os
 import re
 import sys
 from datetime import datetime, timedelta, timezone
@@ -173,6 +184,42 @@ from pathlib import Path
 
 # Shipped scripts are consumer files, not a place for interpreter caches.
 sys.dont_write_bytecode = True
+
+
+_SIBLINGS: dict = {}
+
+
+def _sibling(filename: str):
+    """A helper of this folder, loaded once. Raises ValueError when it cannot
+    be loaded (PyYAML missing, for one)."""
+    if filename not in _SIBLINGS:
+        path = Path(__file__).resolve().parent / filename
+        spec = importlib.util.spec_from_file_location(path.stem.replace("-", "_"), path)
+        if spec is None or spec.loader is None:
+            raise ValueError(f"cannot load {path.name} beside {Path(__file__).name}")
+        module = importlib.util.module_from_spec(spec)
+        try:
+            spec.loader.exec_module(module)
+        except (OSError, ImportError, SyntaxError) as exc:
+            raise ValueError(f"cannot load {path.name} beside {Path(__file__).name}: {exc}") from exc
+        _SIBLINGS[filename] = module
+    return _SIBLINGS[filename]
+
+
+def _resolver():
+    """skf-resolve-authoritative-files.py: its parse_brief_yaml reads a
+    brief's YAML, an SKF 1.x brief's trailing `---` included."""
+    return _sibling("skf-resolve-authoritative-files.py")
+
+
+def source_root_of(data: dict, project_root: str | None = None) -> str | None:
+    """The folder the `source_root` of a map or a metadata.json names, as
+    skf-source-root.py reads it back; null when it records none. Raises
+    ValueError when that helper cannot be loaded."""
+    recorded = data.get("source_root")
+    if not isinstance(recorded, str) or not recorded.strip():
+        return None
+    return _sibling("skf-source-root.py").resolve(recorded, project_root)
 
 
 # --------------------------------------------------------------------------
@@ -418,11 +465,10 @@ def provenance_age(
 
 def normalize(
     data: dict, mtime: datetime | None = None, now: datetime | None = None,
-    from_last_update: bool = False,
+    from_last_update: bool = False, project_root: str | None = None,
 ) -> dict:
     """Build the full normalized projection record."""
     is_stack, legacy = detect_stack_flags(data)
-    source_root = data.get("source_root") if isinstance(data.get("source_root"), str) else None
     baseline_commit = (
         data.get("source_commit") if isinstance(data.get("source_commit"), str) else None
     )
@@ -434,7 +480,7 @@ def normalize(
         "is_stack_skill": is_stack,
         "legacy_stack_provenance": legacy,
         "compose_mode_stack": is_stack and isinstance(data.get("constituents"), list),
-        "source_root": source_root,
+        "source_root": source_root_of(data, project_root),
         "baseline_commit": baseline_commit,
         "baseline_ref": baseline_ref,
         "reexport_map": extract_reexport_map(data),
@@ -453,29 +499,6 @@ VALID_TIERS = ("Quick", "Forge", "Forge+", "Deep")
 # A provenance map older than this many days is a doubt init.md §7 stops on.
 BASELINE_MAX_AGE_DAYS = 90
 DOCS_ONLY = "docs-only"
-
-_RESOLVER = None
-
-
-def _resolver():
-    """skf-resolve-authoritative-files.py from this folder, loaded once: its
-    parse_brief_yaml reads a brief's YAML, an SKF 1.x brief's trailing `---`
-    included. Raises ValueError when it cannot be loaded (PyYAML missing,
-    for one)."""
-    global _RESOLVER
-    if _RESOLVER is None:
-        path = Path(__file__).resolve().parent / "skf-resolve-authoritative-files.py"
-        spec = importlib.util.spec_from_file_location("skf_resolve_authoritative_files", path)
-        if spec is None or spec.loader is None:
-            raise ValueError(f"cannot load {path.name} beside {Path(__file__).name}")
-        module = importlib.util.module_from_spec(spec)
-        try:
-            spec.loader.exec_module(module)
-        except (OSError, ImportError, SyntaxError) as exc:
-            raise ValueError(f"cannot load {path.name} beside {Path(__file__).name}: {exc}") from exc
-        _RESOLVER = module
-    return _RESOLVER
-
 
 def _load_json_object(path: Path, label: str) -> dict:
     """The JSON object at `path`. Raises ValueError when it is missing, cannot
@@ -543,6 +566,7 @@ def baseline(
     brief_path: Path | None = None,
     provenance_path: Path | None = None,
     now: datetime | None = None,
+    project_root: str | None = None,
 ) -> dict:
     """The baseline facts audit-skill init.md §3 and §7 route on.
 
@@ -575,6 +599,7 @@ def baseline(
                     and VALID_TIERS.index(current_tier) < VALID_TIERS.index(compiled))
     return {
         "original_tier": compiled,
+        "source_root": source_root_of(metadata, project_root),
         "scope_type": scope_type,
         "scope_type_source": source,
         "brief_error": brief_error,
@@ -592,6 +617,12 @@ def baseline(
 # --------------------------------------------------------------------------
 
 
+def _print(result: dict) -> None:
+    """The JSON as text: a source root's folder name can hold an accent, and the step reads it here."""
+    json.dump(result, sys.stdout, indent=2, ensure_ascii=False)
+    sys.stdout.write("\n")
+
+
 def _cmd_normalize(args: argparse.Namespace) -> int:
     path = Path(args.provenance_map)
     if not path.is_file():
@@ -606,12 +637,12 @@ def _cmd_normalize(args: argparse.Namespace) -> int:
     try:
         data = load_provenance(path)
         mtime = datetime.fromtimestamp(path.stat().st_mtime, timezone.utc)
+        result = normalize(data, mtime=mtime, now=now, from_last_update=args.age_from_last_update,
+                           project_root=args.project_root or os.getcwd())
     except (ValueError, OSError) as exc:
         print(f"error: {exc}", file=sys.stderr)
         return 1
-    result = normalize(data, mtime=mtime, now=now, from_last_update=args.age_from_last_update)
-    json.dump(result, sys.stdout, indent=2)
-    sys.stdout.write("\n")
+    _print(result)
     return 0
 
 
@@ -630,12 +661,12 @@ def _cmd_baseline(args: argparse.Namespace) -> int:
             Path(args.brief) if args.brief else None,
             Path(args.provenance_map) if args.provenance_map else None,
             now,
+            args.project_root or os.getcwd(),
         )
     except ValueError as exc:
         print(f"error: {exc}", file=sys.stderr)
         return 1
-    json.dump(result, sys.stdout, indent=2)
-    sys.stdout.write("\n")
+    _print(result)
     return 0
 
 
@@ -650,6 +681,7 @@ def _build_parser() -> argparse.ArgumentParser:
         ),
     )
     sub = parser.add_subparsers(dest="cmd", required=True)
+    project_root_help = "the folder a relative source_root is joined to (default: the current folder)"
     p_norm = sub.add_parser(
         "normalize", help="emit normalized projection JSON from a provenance map"
     )
@@ -663,6 +695,7 @@ def _build_parser() -> argparse.ArgumentParser:
         action="store_true",
         help="count age_days from the map's last_update when it is ISO-8601, before generated_at",
     )
+    p_norm.add_argument("--project-root", help=project_root_help)
     p_norm.set_defaults(func=_cmd_normalize)
     p_base = sub.add_parser(
         "baseline",
@@ -687,6 +720,7 @@ def _build_parser() -> argparse.ArgumentParser:
         "--now",
         help="ISO-8601 date-time that the map's age counts to (default: the current time)",
     )
+    p_base.add_argument("--project-root", help=project_root_help)
     p_base.set_defaults(func=_cmd_baseline)
     return parser
 
@@ -698,4 +732,8 @@ def main(argv: list[str] | None = None) -> int:
 
 
 if __name__ == "__main__":
+    # A Windows console pipes stdout as cp1252, which cannot print every folder name.
+    for _stream in (sys.stdout, sys.stderr):
+        if hasattr(_stream, "reconfigure"):
+            _stream.reconfigure(encoding="utf-8", errors=_stream.errors)
     raise SystemExit(main())

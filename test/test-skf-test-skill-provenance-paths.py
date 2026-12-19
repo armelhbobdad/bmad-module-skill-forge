@@ -157,6 +157,7 @@ SCRIPTS = SRC / "bmod-skf" / "scripts"
 PROSE_SCRIPTS = {
     "{runLockHelper}": SCRIPTS / "skf-run-lock.py",
     "{checkWorkspaceDriftHelper}": SCRIPTS / "skf-check-workspace-drift.py",
+    "{sourceRootHelper}": SCRIPTS / "skf-source-root.py",
     "{extractPublicApiHelper}": SCRIPTS / "skf-extract-public-api.py",
     "{detectWorkspacesHelper}": SCRIPTS / "skf-detect-workspaces.py",
     "{stageHelperPayloadScript}": TEST_SKILL / "scripts" / "stage-helper-payload.py",
@@ -1350,7 +1351,7 @@ def test_the_prose_drift_command_runs(tmp_path, pin, allow, status, code):
 # --------------------------------------------------------------------------
 
 
-SOURCE_TREE_BINDING_RE = re.compile(r"bind `\{source_path\}` ← `([a-z_]+)`")
+SOURCE_TREE_BINDING_RE = re.compile(r"Bind `\{source_path\}` ← its `([a-z_]+)`, the absolute path")
 NO_SOURCE_ROOT_LOG = "`workspace_drift_check: skipped (metadata.json records no source_root)`"
 QUICK_TEMPLATE = SRC / "skf-quick-skill" / "assets" / "skill-template.md"
 QUICK_METADATA = SCRIPTS / "skf-render-quick-metadata.py"
@@ -1402,14 +1403,15 @@ def _producer_metadata(producer: str, tmp_path: Path, repo: Path, pinned: str) -
             "source_root": repo.as_posix(), "source_commit": pinned, "exports": ["parse"], "skf_version": "4.0.0",
         }).encode("utf-8"))
         output = tmp_path / "metadata.json"
-        proc = subprocess.run([sys.executable, str(QUICK_METADATA), "--input", str(payload), "--output", str(output)],
-                              capture_output=True, text=True, check=False)
+        proc = subprocess.run([sys.executable, str(QUICK_METADATA), "--input", str(payload), "--output", str(output),
+                               "--project-root", str(tmp_path)], capture_output=True, text=True, check=False)
         assert proc.returncode == 0, proc.stderr
         return json.loads(output.read_text(encoding="utf-8"))
     # Create Skill's metadata.json (shared/references/skill-sections.md) for a Forge run on a local tree.
-    return {
+    metadata = {
         "name": "demo", "version": "1.0.0", "skill_type": "single", "scope_type": "full-library",
-        "source_authority": "official", "source_repo": "https://github.com/o/demo", "source_root": repo.as_posix(),
+        "source_authority": "official", "source_repo": "https://github.com/o/demo",
+        "source_root": repo.relative_to(tmp_path).as_posix(),
         "source_commit": pinned, "source_ref": "v1.0.0", "confidence_tier": "Forge", "spec_version": "1.3",
         "generation_date": "2026-10-14T00:00:00Z", "description": "Demo.", "language": "python",
         "ast_node_count": 1, "exports": ["parse"],
@@ -1419,6 +1421,8 @@ def _producer_metadata(producer: str, tmp_path: Path, repo: Path, pinned: str) -
                   "public_api_coverage": 1.0, "total_coverage": 1.0, "scripts_count": 0, "assets_count": 0},
         "generated_by": "create-skill", "dependencies": [], "compatibility": "",
     }
+    (tmp_path / "metadata.json").write_bytes(json.dumps(metadata).encode("utf-8"))
+    return metadata
 
 
 @pytest.mark.skipif(shutil.which("git") is None, reason="git is not installed")
@@ -1433,7 +1437,11 @@ def test_the_drift_guard_checks_the_tree_the_producer_records(tmp_path, producer
     metadata = _producer_metadata(producer, tmp_path, tmp_path / "src", pinned)
     key = SOURCE_TREE_BINDING_RE.search(_init_5())
     assert key, "init.md §5 binds `{source_path}` from no metadata.json key"
-    tree = metadata.get(key.group(1))
+    assert metadata[key.group(1)] == "src", "the recorded path names the folder above the project"
+    resolved = _run(_command(INIT, "uv run {sourceRootHelper}"),
+                    {"{resolved_skill_package}": tmp_path.as_posix(), "{project-root}": tmp_path.as_posix()}, tmp_path)
+    assert resolved.returncode == 0, resolved.stderr
+    tree = json.loads(resolved.stdout)[key.group(1)]
     assert tree and Path(tree).is_dir(), (f"metadata.json holds no tree under `{key.group(1)}`, so §5b makes no call "
                                           "and records `workspaceDrift: not-checked` on a drifted workspace")
     keep = tuple(flag for flag, on in (("--source-ref", bool(metadata.get("source_ref"))), ("--allow-drift", allow)) if on)
