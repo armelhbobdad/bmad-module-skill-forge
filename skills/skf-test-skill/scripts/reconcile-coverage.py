@@ -111,7 +111,8 @@ each sets the input field it names and wins over the same field in the JSON:
                         allSet, the whole surface both branches find a
                         stale name against (its `all` set and every name on
                         its `exports` records, a nested entry's included);
-                        otherNames, members and commonjs, its `extraction`'s;
+                        otherNames, members, classMembers and commonjs, its
+                        `extraction`'s;
                         and what the scalar branch reads: surfaceSet (that
                         name), sourceRead (its
                         `guards.deflation.applicable`) and setCounted (its
@@ -141,6 +142,7 @@ Input schema (one object):
     "allSet": ["a", "b", "c", ...],                        # barrel, scalar: the whole public surface (stale)
     "otherNames": {"a": ["a2", ...]},                      # the other names of a CommonJS module's one value
     "members": ["a2.b", ...],                              # that module's names, as members of the value
+    "classMembers": ["a2.c", ...],                         # the members its class shows: no gap for one documented
     "commonjs": {"sourceRoot", "commonjs", "unresolved", "packages", "stars"},  # a CommonJS reading: sourceSearch
     "runFolders": ["/path/to/run", ...],                   # folders of the source tree sourceSearch leaves out
     "sourceRead": <bool>,                                  # scalar: the surface was read from the source
@@ -520,13 +522,15 @@ def _source_search(inp, stale, documented):
     `why` names the first sign that the package may export the name all the same, None with none. That proves nothing:
     the runner judges only the modules an entry point leads to. A documented member of the one function or class a
     module exports (`micromatch.bogus`) is no stale name, so it has an `at`, its place in the inventory, and one that
-    stands in a file is `unchecked`."""
+    stands in a file is `unchecked`. One its class shows (`classMembers`) is in neither list, nor is one that is a
+    stale name too."""
     read = inp.get("commonjs") if isinstance(inp.get("commonjs"), dict) else {}
     root, values = read.get("sourceRoot"), inp.get("otherNames") or {}
     called = {name for source, others in values.items() for name in (source, *others)}
     entries = [e for e in inp.get("exports") or [] if isinstance(e, dict) and isinstance(e.get("name"), str)]
+    known = {*(inp.get("members") or ()), *(inp.get("classMembers") or ()), *stale}
     members = {full: e.get("at") for e in entries if e.get("kind") == "method" and isinstance(e.get("owner"), str)
-               and e["owner"] in called and (full := f"{e['owner']}.{e['name']}") not in (inp.get("members") or ())}
+               and e["owner"] in called and (full := f"{e['owner']}.{e['name']}") not in known}
     if not (stale or members) or not isinstance(root, str) or not Path(root).is_dir():
         return {}
     files, unread, absent = search_source(root, [*stale, *members], inp.get("runFolders") or ())
@@ -1591,7 +1595,7 @@ def apply_file_inputs(inp, args):
             inp["allSet"] = sorted({n for n in sets["all"] + on_records if isinstance(n, str) and n})
         extraction = data.get("extraction")
         if isinstance(extraction, dict) and isinstance(extraction.get("otherNames"), dict):
-            inp["otherNames"], inp["members"] = extraction["otherNames"], extraction.get("members")
+            inp.update({key: extraction.get(key) for key in ("otherNames", "members", "classMembers")})
             inp["commonjs"] = {**extraction, "stars": data.get("unresolvedStars")}
             brief = (data.get("inputs") or {}).get("brief")
             inp["runFolders"] = [os.path.dirname(path) or "." for path in (args.inventory, brief) if path]
