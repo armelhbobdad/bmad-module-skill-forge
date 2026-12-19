@@ -1130,9 +1130,9 @@ class TestNoSourceFile:
     PROVEN = ({"RegistryItemType": False, "Nowhere": False, "GET": True, "Chunk": True, "gone": False}, {}, {})
 
     @pytest.mark.parametrize("unsourced, more", [
-        (None, {}), (({}, {}, {}), {}), (({"Other": False}, {}, {"Other": "c"}), {}),
+        (None, {}), (({}, {}, {}), {}), (({"Other": False}, {}, {"Other": {"file": "c", "line": 2}}), {}),
         (({}, {"RegistryItemType": ["a", "b"]}, {}), {"found_in": ["a", "b"]}),
-        (({}, {}, {"RegistryItemType": "c"}), {"unseen_in": "c"}),
+        (({}, {}, {"RegistryItemType": {"file": "c", "line": 2}}), {"unseen_in": {"file": "c", "line": 2}}),
     ], ids=["no-list", "empty", "another-name", "found-in-several", "a-name-no-file-need-hold"])
     def test_without_proof_it_stays_removed(self, unsourced, more):
         """So does it in Update Skill's diff, which reads no snapshot, and with a snapshot of an earlier build."""

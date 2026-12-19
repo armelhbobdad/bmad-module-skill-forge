@@ -830,10 +830,38 @@ def test_the_comments_after_a_body_with_no_brace_are_no_part_of_it(tmp_path, com
 @pytest.mark.parametrize("last, now", [
     ("  /* 1 */ a.trim() /* 2 */", "  /* 1 */ a.trimEnd() /* 2 */"), ("  a.trim() /* 2 */", "  a.trimEnd() /* 2 */"),
     ("  a\n  /* 1 */ .trim() /* 2\n */", "  a\n  /* 1 */ .trimEnd() /* 2\n */"),
-], ids=["between-two", "before-one", "before-one-of-two-rows"])
+    ("  a\n  /* 1 */ .trim();", "  a\n  /* 1 */ .trimEnd();"),
+], ids=["between-two", "before-one", "before-one-of-two-rows", "after-one"])
 def test_code_beside_a_comment_is_compared(tmp_path, last, now):
     text = "export const Card = (a: string) =>\n{}\nexport const after = 1;\n"
     assert _same(tmp_path, text.format(last), text.format(now)) == ([], ["component"])
+
+
+@pytest.mark.parametrize("text, was, now", [
+    ("`${a}\n//# sourceMappingURL=data:,${b}`;\n", "${b}`", "${made(b)}`"),
+    ("`${a}\n//# sourceMappingURL=data:,${b}`;\n", "`;", "`.split(a);"),
+    ("`\n/* ${a} 200\n`;\n// Next: src/**/\n", "200", "301"),
+    ("`\n/* ${a} 200\n* / 1 */`;\n", "200", "301"),
+], ids=["a-line-comments-start", "what-follows-the-template", "a-block-comments-start", "a-whole-block-comment"])
+def test_what_a_template_literal_holds_is_no_comment(tmp_path, text, was, now):
+    """Its last row can read as a comment, so a real change there read CLEAN."""
+    text = f"export const Card = (a: string, b: string) => {text}"
+    after = "\nexport const after = 1;\n"
+    assert _same(tmp_path / "same", text + after, text + after) == ([{"name": "Card", "file": "src/Card.tsx"}], [])
+    assert _same(tmp_path / "changed", text + after, text.replace(was, now) + after) == ([], ["component"])
+
+
+@pytest.mark.parametrize("last", ["a.trim(); // don't.", "a.trim(); // One,", '"https://a.b/" + a;', '"a // b";'])
+def test_a_comment_on_the_last_row_leaves_the_proof(tmp_path, last):
+    text = f"export const Card = (a: string) => {last}\nexport const after = 1;\n"
+    assert _same(tmp_path, text, text) == ([{"name": "Card", "file": "src/Card.tsx"}], [])
+
+
+@pytest.mark.parametrize("last", ['"a // b" +', '"a // b" + // c', "a + // don't", "/'/ + // it's"],
+                         ids=["in-a-string", "in-a-string-and-after-it", "with-a-quote", "after-a-lone-quote"])
+def test_a_row_that_goes_on_beside_two_slashes_proves_nothing(tmp_path, last):
+    text = f"export const Card = (a: string) => {last}\nfunction made() {{\n  return 1;\n}};\n"
+    assert _same(tmp_path, text, text.replace("return 1", "return 2")) == ([], ["component"])
 
 
 @pytest.mark.parametrize("then, now, return_type", [
@@ -1316,34 +1344,60 @@ def test_an_entry_with_no_file_and_no_proof_stays_removed(tmp_path, then, now, c
 INDEX = "export function use() {}\n"
 
 
-@pytest.mark.parametrize("then, now, file", [
-    ({"src/index.ts": "export * from 'zod';\n" + INDEX}, {"src/index.ts": INDEX}, "src/index.ts"),
-    ({"src/index.ts": "export * from 'zod';\n"}, {}, "src/index.ts"),
-    ({"src/all.ts": "export type * from '@scope/lib/types';\n"}, {"src/all.ts": None}, "src/all.ts"),
+@pytest.mark.parametrize("then, now, where", [
+    ({"src/index.ts": "export * from 'zod';\n" + INDEX}, {"src/index.ts": INDEX}, "src/index.ts:1"),
+    ({"src/index.ts": "export * from 'zod';\n"}, {}, "src/index.ts:1"),
+    ({"src/all.ts": "export type * from '@scope/lib/types';\n"}, {"src/all.ts": None}, "src/all.ts:1"),
     ({"src/index.ts": "export * from 'zod';\n", "README.md": "Takes a `Chunk`.\n"}, {"src/index.ts": INDEX},
-     "src/index.ts"),
-    ({"pkg/all.py": "from pydantic.fields import *\n"}, {"pkg/all.py": "x = 1\n"}, "pkg/all.py"),
-    ({"pkg/api.py": USE + "\nglobals()[f'{n}hunk'] = use\n"}, {"pkg/api.py": USE}, "pkg/api.py"),
+     "src/index.ts:1"),
+    ({"pkg/all.py": "from pydantic.fields import *\n"}, {"pkg/all.py": "x = 1\n"}, "pkg/all.py:1"),
+    ({"pkg/api.py": USE + "\nglobals()[f'{n}hunk'] = use\n"}, {"pkg/api.py": USE}, "pkg/api.py:4"),
     ({"pkg/__init__.py": "def __getattr__(name):\n    return made[name]\n"}, {"pkg/__init__.py": "x = 1\n"},
-     "pkg/__init__.py"),
-    ({"src/index.js": "module.exports = require('zod');\n"}, {"src/index.js": "x = 1;\n"}, "src/index.js"),
+     "pkg/__init__.py:1"),
+    ({"src/index.js": "module.exports = require('zod');\n"}, {"src/index.js": "x = 1;\n"}, "src/index.js:1"),
 ], ids=["a-star-export-dropped", "a-star-export-kept", "of-types-in-any-file", "a-readme-holds-the-name",
         "a-star-import", "made-in-a-file-the-map-names", "made-in-a-packages-index", "a-commonjs-module-whole"])
-def test_a_name_the_source_need_not_hold_is_not_proven(tmp_path, then, now, file):
+def test_a_name_the_source_need_not_hold_is_not_proven(tmp_path, then, now, where):
     """`export * from 'zod'` gives `ZodType` and no file holds the word, so dropping that line read CLEAN, and with
     the line still there the note said to remove a right entry."""
     snap, diff = _fileless(tmp_path, then, now)
-    assert (snap["unsourced"], snap["unseen_names"]) == ([], [{"name": "Chunk", "file": file}])
-    assert [(e["name"], e["unseen_in"]) for e in diff["removed"]] == [("Chunk", file)] and diff["no_source_file"] == []
+    at = {"file": where.split(":")[0], "line": int(where.split(":")[1])}
+    assert (snap["unsourced"], snap["unseen_names"]) == ([], [{"name": "Chunk", **at}])
+    assert [(e["name"], e["unseen_in"]) for e in diff["removed"]] == [("Chunk", at)] and diff["no_source_file"] == []
+
+
+@pytest.mark.parametrize("then, star", [
+    ({"pkg/__init__.py": "", "pkg/json/__init__.py": "from json import *\n"}, "pkg/json/__init__.py"),
+    ({"pkg/__init__.py": "", "pkg/all.py": "from json import *\n"}, "pkg/all.py"),
+    ({"pkg/json/__init__.py": "from json import *\n"}, "pkg/json/__init__.py"),
+], ids=["in-a-package", "in-a-file-beside-it", "in-no-package"])
+@pytest.mark.parametrize("now", ["x = 1\n", "from json import *\n"], ids=["dropped", "kept"])
+def test_a_mapped_folder_of_a_packages_name_is_not_that_package(tmp_path, then, star, now):
+    """torch/multiprocessing takes its names from the standard library's module, not from itself, and dropping that
+    line read CLEAN because the map names a file of the folder."""
+    snap, diff = _fileless(tmp_path, {"pkg/json/more.py": USE, **then}, {star: now},
+                           held=(_entry("more", "pkg/json/more.py", "function", 9),))
+    assert ([e["name"] for e in diff["removed"]], diff["no_source_file"]) == (["Chunk"], [])
+    assert snap["unseen_names"] == [{"name": "Chunk", "file": star, "line": 1}]
+
+
+def test_the_users_git_settings_do_not_change_what_is_read(tmp_path, monkeypatch):
+    """`grep.column` puts one more field before the text of a line."""
+    monkeypatch.setenv("GIT_CONFIG_GLOBAL", str(_write(tmp_path / "gitconfig", "[grep]\n\tcolumn = true\n")))
+    snap, _ = _fileless(tmp_path, {"src/index.ts": "export * from 'zod';\n"}, {})
+    assert snap["unseen_names"] == [{"name": "Chunk", "file": "src/index.ts", "line": 1}]
 
 
 @pytest.mark.parametrize("then", [
     {"src/index.ts": "export * from './more';\nexport * from '@/lib/more';\nexport * as zod from 'zod';\n"},
     {"src/index.ts": "export * from '@ui/lib/more';\n", "packages/lib/package.json": '{\n  "name": "@ui/lib"\n}\n'},
     {"pkg/__init__.py": "from .more import *\nfrom pkg.more import *\n"},
+    {"src/lib/__init__.py": "", "src/lib/api.py": "from lib import *\n"},
+    {"tests/helpers.py": "", "tests/conftest.py": "", "tests/test_a.py": "from tests.helpers import *\nfrom conftest import *\n"},
     {"tests/test_use.py": "monkeypatch.setattr(api, 'use', made)\n", "bin/run.js": "eval(made);\n"},
     {"src/index.ts": "const m = /x/.exec(a);\n", "docs/index.md": "export * from 'zod';\n"},
-], ids=["a-file-of-its-own", "a-package-of-its-own", "a-module-of-its-own", "made-in-another-file", "no-such-line"])
+], ids=["a-file-of-its-own", "a-package-of-its-own", "a-module-of-its-own", "a-package-under-src",
+        "its-own-test-modules", "made-in-another-file", "no-such-line"])
 def test_a_line_that_gives_no_unseen_export_leaves_the_proof(tmp_path, then):
     """uitripled passes on its own workspace package, whose files hold each name; a test or a script gives none."""
     snap, _ = _fileless(tmp_path, then, {})

@@ -47,7 +47,7 @@ structural DIFF [--file-drift FILE]
                                 found_in or unseen_in: the entries that
                                 name no source file, by name, how to fix
                                 each, the files a name was found in when
-                                there are several, and the file that keeps
+                                there are several, and the line that keeps
                                 an entry unproven)
     **Second names in the map:** (only when folded_variants[] is
                                 non-empty: the entries kept under a variant
@@ -707,10 +707,13 @@ def render_structural(diff, file_drift=None, file_drift_skipped=None) -> str:
         for r in unlocated + kept:
             if not r.get("found_in"):
                 if r in kept:
-                    block += (f" {export_cell(r)} names no source file, and {where(r['unseen_in'])} at the map's "
-                              "commit passes on a package's exports or makes names at run time, so the source can have "
-                              "given the name without holding it. Nothing proves that the source did not drop it, so "
-                              "it stays in Removed Exports until its entry names its `source_file`.")
+                    at = r["unseen_in"]
+                    block += (f" {export_cell(r)} names no source file, and {where(at.get('file'), at.get('line'))} at "
+                              "the map's commit may pass on names that no file holds, or make them at run time. "
+                              "Nothing proves that the source did not drop it, so it stays in Removed Exports. Set its "
+                              "`source_file` when a file of the source declares the name. Otherwise the source only "
+                              "passes it on: check the package it comes from, and remove the entry if the skill should "
+                              "not hold it.")
                 continue
             places = ", ".join(map(where, r["found_in"]))
             block += (f" {export_cell(r)} was found in several places ({places})." if r not in kept else

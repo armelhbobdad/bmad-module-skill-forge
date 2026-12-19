@@ -132,12 +132,14 @@ build
   removed. Both are read with git from --source-root or --source-path, as
   above, with nothing fetched. A name a file that changed held, one that is
   not a single word (`App.run`) and a commit git cannot read whole prove
-  nothing: the entry stays removed. So does one whose name the source can
+  nothing: the entry stays removed. So does one whose name the source may
   have given without holding it, which `unseen_names` lists with the first
-  `file` at that commit that does so: a Python or TS/JS file with a star
-  import or export of a package that is not the repository's own, or a file
-  the map names, an `__init__.py` or an `index.*` that makes names at run
-  time or passes on a CommonJS module whole.
+  `file` and `line` at that commit that may do so: in any Python or TS/JS
+  file a star import or export of a package that is not the repository's
+  own, and in a file the map names, an `__init__.py` or an `index.*` a line
+  that makes names at run time or passes on a CommonJS module whole. Each
+  line is read by itself, so `module.exports = require('x')` split over
+  several is not seen.
 
   Details file: {"files": [paths read by eye], "exports": [export objects]}
   (either key may be absent). Give --details once per file: one per worker.
@@ -168,7 +170,7 @@ build
       "variants": [{"name", "base", "file"}, ...],
       "same_declarations": [{"name", "file"}, ...],
       "unsourced": [{"name", "held_at_commit": bool}, ...],
-      "unseen_names": [{"name", "file"}, ...],
+      "unseen_names": [{"name", "file", "line"}, ...],
       "found_in_several": [{"name", "files": [...]}, ...],   # relocate's
       "truncated": bool,               # a recipe hit the runner's head cap
       "cap_hits": ["<recipe id>", ...],
@@ -301,8 +303,9 @@ import re
 import shutil
 import subprocess
 import sys
+from bisect import bisect_left
 from collections import Counter
-from functools import lru_cache
+from functools import cached_property, lru_cache
 from pathlib import Path
 
 # Shipped scripts are consumer files, not a place for interpreter caches.
@@ -339,7 +342,7 @@ UNSEEN_NAMES_RE = re.compile(
 # The package whose names a star import or export passes on (no relative path and no path alias), and the lines git
 # finds for it and for the names above.
 PACKAGE_STAR_RE = re.compile(
-    r"(?:^|[;}])[ \t]*(?:from[ \t]+(?P<python>\w+)(?:\.\w+)*[ \t]+import[ \t]*\*"
+    r"(?:^|[;}])[ \t]*(?:from[ \t]+(?P<python>\w+)(?P<below>(?:\.\w+)*)[ \t]+import[ \t]*\*"
     r"|export\s*(?:type\s*)?\*\s*from\s*['\"](?![./~#]|@/)(?P<js>(?:@[^/'\"]+/)?[^/'\"]+))")
 UNSEEN_LINES = (r"import[[:space:]]*\*|export[[:space:]]*(type[[:space:]]*)?\*"
                 r"|globals|locals|vars|exec|eval|setattr|__getattr__|__dict__|modules|exports")
@@ -351,6 +354,7 @@ PLAIN_NAME_RE = re.compile(r"[\w$]+")
 NEXT_STATEMENT_RE = re.compile(r"(?:export|import|const|let|var|function|class|interface|type|enum|namespace|module"
                                r"|declare|abstract|async\s+function)\s+[\w$*{'\"]")
 GOES_ON_RE = re.compile(r"(?:=>|[=?:,&|+\-%<!~^.(\[{]|\b(?:new|await|typeof|void))$")
+STRING_RE = re.compile(r"'(?:\\.|[^'\\])*'" r'|"(?:\\.|[^"\\])*"|`(?:\\.|[^`\\])*`')
 # The kinds a map entry read by eye may give what the runner calls a function.
 DECLARED_KINDS = ("const", "component")
 JS_LANGUAGES = ("typescript", "tsx", "javascript")
@@ -671,32 +675,45 @@ class _Pinned:
         says so and exits as for no match."""
         return self._grep("\0", "-l", "-w", "-F", *(arg for word in sorted(words) for arg in ("-e", word)))
 
-    def unseen_in(self, mapped: set[str]) -> str | None:
-        """The first file at that commit that gives names no file need hold:
-        one with a star import or export of a package the repository does
-        not hold, or one of the `mapped` files or a package's own index that
-        makes or passes on names otherwise. None when there is none, "" when
-        git cannot read them all."""
+    def unseen_in(self, mapped: set[str]) -> tuple[str, int] | None:
+        """The (file, line) of the first line at that commit that may give
+        names no file need hold: a star import or export of a package the
+        repository does not hold, or a line of the `mapped` files or of a
+        package's own index that makes or passes on names otherwise. None
+        when there is none, ("", 0) when git cannot read them all."""
         rows = self._grep("\n", "-n", "-E", UNSEEN_LINES, paths=[f"*{s}" for s in PYTHON_SUFFIXES + TSJS_SUFFIXES])
         manifests = self._grep("\n", "-h", "-E", '"name"[[:space:]]*:', paths=["*package.json"])
         if rows is None or manifests is None:
-            return ""
+            return "", 0
         packages = set(re.findall(r'"name"\s*:\s*"([^"]+)"', "\n".join(manifests)))
-        folders = {part for file in mapped for part in file.split("/")}
-        for file, _, line in (row.split("\0", 2) for row in rows if row.count("\0") > 1):
+        for file, at, line in (row.split("\0", 2) for row in rows if row.count("\0") > 1):
             star = PACKAGE_STAR_RE.search(line)
-            if star and (star["js"] not in packages if star["js"] else star["python"] not in folders):
-                return file
+            if star and (star["js"] not in packages if star["js"] else star["python"] not in self._modules
+                         or not star["below"] and f"/{file}".endswith(f"/{star['python']}/__init__.py")):
+                return file, int(at)  # a package's own `__init__.py` does not import itself
             if any(not made[0].endswith("*") for made in UNSEEN_NAMES_RE.finditer(line)) and (
                     PACKAGE_FILE_RE.search(file) or any(f"/{file}".endswith(f"/{own}") for own in mapped)):
-                return file
+                return file, int(at)
         return None
+
+    @cached_property
+    def _modules(self) -> set[str]:
+        """The top names Python can import from the repository at that commit:
+        each `.py` file, and each folder with one below it, that stands in a
+        folder that is not itself a package."""
+        trees = (self._git(root, "ls-tree", "-r", "-z", "--name-only", "--full-tree", self.commit)
+                 for root in self.roots)
+        files = [Path(file) for file in next((out for code, out, _ in trees if code == 0), "").split("\0")
+                 if file.endswith(".py")]
+        packages = {file.parent for file in files if file.name == "__init__.py"}
+        return {path.stem if path == file else path.name for file in files for path in (file, *file.parents)
+                if path.name and path.parent not in packages}
 
     def _grep(self, end: str, *args: str, paths: list[str] | None = None) -> list[str] | None:
         """The rows, each with its `end`, git finds at that commit in `paths` of the whole repository."""
         for root in self.roots if self.commit is not None else []:
-            code, out, said = self._git(root, "grep", "--full-name", "--no-color", "-z", *args, self.commit, "--",
-                                        *(f":/{path}" for path in paths or [""]))
+            code, out, said = self._git(root, "grep", "--full-name", "--no-color", "--no-column", "-z", *args,
+                                        self.commit, "--", *(f":/{path}" for path in paths or [""]))
             if code in (0, 1) and not said:
                 return [row.removeprefix(f"{self.commit}:") for row in out.split(end) if row]
         return None
@@ -773,9 +790,9 @@ def _unsourced(provenance: dict, pinned: _Pinned) -> tuple[list[dict], list[dict
     """(proven, unseen): {name, held_at_commit} of each map entry that names
     no source file and that the source proves it did not drop: no file at
     the map's commit holds its name, or the base a bookkeeping variant
-    stands for, or each one that does is the same today. When a file there
-    gives names that no file need hold, that proves nothing, and each is a
-    {name, file} of `unseen` instead."""
+    stands for, or each one that does is the same today. When a line there
+    may give names that no file need hold, that proves nothing, and each is
+    a {name, file, line} of `unseen` instead."""
     proven: dict[str, bool] = {}
     entries = provenance.get("entries")
     for entry in entries if isinstance(entries, list) else []:
@@ -787,26 +804,24 @@ def _unsourced(provenance: dict, pinned: _Pinned) -> tuple[list[dict], list[dict
         files = None if name in proven else pinned.holders({name, _verifier().fold_base(name) or name})
         if files is not None and (not files or pinned.unchanged(files)):
             proven[name] = bool(files)
-    file = pinned.unseen_in({file for _, file, _ in _map_entries(provenance)}) if proven else None
-    return ([{"name": name, "held_at_commit": held} for name, held in proven.items()] if file is None else [],
-            [{"name": name, "file": file} for name in proven] if file else [])
+    seen = pinned.unseen_in({file for _, file, _ in _map_entries(provenance)}) if proven else None
+    return ([{"name": name, "held_at_commit": held} for name, held in proven.items()] if seen is None else [],
+            [{"name": name, "file": seen[0], "line": seen[1]} for name in proven] if seen and seen[0] else [])
 
 
-def _less_comments(rows: list[str]) -> str:
-    """The rows of a statement, as written, less the blank ones and the comments after its last row of code."""
-    end = len(rows)
-    while end > 1:
-        row = rows[end - 1].strip()
-        if row.endswith("*/"):
-            start = next((at for at in range(end - 1, 0, -1) if rows[at].lstrip().startswith("/*")), end)
-            if "\n".join(rows[start:end]).count("*/") != 1:
-                break
-            end = start
-        elif row and not row.startswith("//"):
-            break
-        else:
+def _less_comments(rows: list[str], top: list[int], first: int, end: int) -> str:
+    """The statement in rows[first:end], as written, less the blank rows and the comments after its last row of
+    code. Only a row of `top` opens a comment: any other may stand in a template literal."""
+    while end > first + 1:
+        row, opened = rows[end - 1].strip(), top[bisect_left(top, end) - 1]
+        if not row or (opened == end - 1 and row.startswith("//")):
             end -= 1
-    return "\n".join(rows[:end]).rstrip()
+        elif rows[opened].lstrip().startswith("/*") and row.endswith("*/") \
+                and "\n".join(rows[opened:end]).count("*/") == 1:
+            end = opened
+        else:
+            break
+    return "\n".join(rows[first:end]).rstrip()
 
 
 @lru_cache(maxsize=4)
@@ -857,8 +872,11 @@ def _declaration(text: str | None, name: str, language: str) -> tuple[str, str] 
     if body[0].lstrip().startswith("{"):
         return squashed, ""
     end = next((at for at in top if at > found[0] and NEXT_STATEMENT_RE.match(rows[at])), len(rows))
-    statement = _less_comments(rows[found[0]:end])
-    return None if GOES_ON_RE.search(re.sub(r"\s+//.*\Z", "", statement)) else (squashed, statement)
+    statement = _less_comments(rows, top, found[0], end)
+    # A comment may end the last row, and ` //` may stand in a string: read both with the strings emptied and without.
+    row = statement.rsplit("\n", 1)[-1]
+    return None if any(GOES_ON_RE.search(re.sub(r"\s+//.*", "", text)) for text in (STRING_RE.sub("''", row), row)) \
+        else (squashed, statement)
 
 
 def _same_declarations(provenance: dict, pinned: _Pinned, source_root: Path, variants: list[dict],
