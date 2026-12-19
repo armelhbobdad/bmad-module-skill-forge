@@ -1375,7 +1375,8 @@ def test_a_file_the_search_cannot_read_is_named(tmp_path, monkeypatch):
     try:
         for link, target in (("in.js", "index.js"), ("lib2", "lib"), ("out", "../outside"), ("out.js", "../outside/gone.js"),
                              ("dead.js", "no.js"), ("mod.js", "node_modules/o/c.js"), ("out.md", "../outside/gone.js")):
-            (root / link).symlink_to(target)
+            # Windows makes a file link unless told, and walks no folder behind one
+            (root / link).symlink_to(target, target_is_directory=(root / target).is_dir())
     except OSError:
         pytest.skip("no symlinks here")
     files, unread, absent = mod.search_source(root, ["gone"])
