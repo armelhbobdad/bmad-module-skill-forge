@@ -1506,6 +1506,22 @@ def test_a_method_its_class_shows_needs_no_check(tmp_path):
         assert [item["name"] for item in found["sourceSearch"]["unchecked"]] == ["run.typed"]
 
 
+@pytest.mark.parametrize("others, shown", [
+    ({"Client": ["LRU", "default", "theTool"]}, ["Client.typed", "theTool.typed"]),
+    ({"E": ["TinyEmitter", "theTool"]}, ["E.typed", "theTool.typed"]),
+], ids=["v-alias", "t-tiny"])
+def test_a_method_its_class_shows_needs_no_check_under_another_name_of_the_class(tmp_path, others, shown):
+    """1425r0-names-texts-unchanged-3: the class of `module.exports.LRU = Client` kept a gap for each method a skill
+    documents of `LRU`. Another class has its own names alone."""
+    root = str(_package(tmp_path / "src", SEARCHED))
+    surface = _commonjs(root, {**others, "Other": ["more"]}, (*others, "Other"), classMembers=shown)
+    names = [name for source, more in others.items() for name in (source, *more)]
+    found = _count(tmp_path, surface, *names, "Other",
+                   *(_method(m, by) for by in (*names, "more") for m in ("typed", "bogus")))
+    assert [item["name"] for item in found["sourceSearch"]["unchecked"]] == ["more.typed"]
+    assert [item["name"] for item in found["sourceSearch"]["absent"]] == sorted(f"{by}.bogus" for by in (*names, "more"))
+
+
 @pytest.mark.parametrize("name, listed", [("typed", []), ("bogus", ["run.bogus"])], ids=["in-a-file", "in-no-file"])
 def test_a_name_listed_as_a_function_and_as_a_method_is_one_name(tmp_path, name, listed):
     """severity-and-members-4: it stood in `stale` and in `unchecked`, so it had two gaps of one title."""

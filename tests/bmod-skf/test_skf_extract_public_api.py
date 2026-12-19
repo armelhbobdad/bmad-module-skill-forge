@@ -4821,6 +4821,34 @@ class TestCommonJs:
         assert [e["class_members"] for e in out["entry_points"]["files"]] == [
             [f"{by}.{name}" for by in ("Run", "theTool") for name in shown.split()]]
 
+    @pytest.mark.parametrize("source, shown", [
+        ("class Run {\n  constructor(s) { this.opts = s; }\n  start(a) { this.opts.on('x', function () { this.paused = 1; }); }\n"
+         "  list() { return { next() { this.cursor = 1; } }; }\n  make() { return class { constructor() { this.head = 1; } }; }\n}\n",
+         "constructor list make opts start"),
+        ("function Run(a) {\n  class Parser { constructor(i) { this.pos = 0; } next() {} }\n"
+         "  function Token(t) { this.type = t; }\n  this.own = new Parser(a);\n}\n", "own"),
+        ("class Run extends Agent {\n  dispatch(opts, handler) { return this.#replay(opts, handler); }\n"
+         "  #replay(snapshot, handler) {\n    try {\n      const controller = {\n        pause() { },\n"
+         "        abort(reason) {\n          this.aborted = true\n          this.reason = reason\n        },\n"
+         "        paused: false\n      }\n      handler.onRequestStart(controller)\n    } catch (e) { this.failed = e }\n  }\n}\n",
+         "dispatch failed"),
+        ("class Run {\n  select = (state) =>\n    merge(state, this.opts)\n  kept = this.a ||\n    other\n  last\n  start(a) {}\n}\n",
+         "kept last select start"),
+        ("class Run {\n  tick = () => { this.a = 1; };\n  late = function () { this.b = 1; };\n"
+         "  inline = class { go = () => { this.no = 1; } };\n  each(s) { s.map((x) => { this.c = x; }); if (s) { this.d = 1; } }\n"
+         "  async read(s) { for await (const x of s) { this.e = x; } }\n}\n", "a b c d e each inline late read tick"),
+        ("function Run() {}\nRun.prototype = {\n  on: function () { this.a = 1; each(function () { this.no = 1; }); },\n"
+         "  off() { this.b = 1; },\n  go: () => { this.no = 1; },\n  held: wrap(function () { this.no = 1; })\n};\n",
+         "a b go held off on"),
+    ], ids=["inner", "plainfn", "undici-snapshot-agent", "field-arrow", "its-own-this", "a-prototype"])
+    def test_a_name_on_the_this_of_something_else_is_no_member(self, tmp_path, capsys, source, shown):
+        """1425r0-hidden-or-wrong-1: `this.paused` in an event callback made `paused` a member of the class, so a skill
+        that invented `run.paused()` had no gap."""
+        _, out = _cjs_full(capsys, _cjs_package(tmp_path, source + "module.exports = Run;\n", name="run"))
+        assert [[m.removeprefix("Run.") for m in e["class_members"] if m.startswith("Run.")]
+                for e in out["entry_points"]["files"]] == [shown.split()]
+        assert [e["members"] for e in out["entry_points"]["files"]] == [[]]
+
     def test_a_class_the_typings_alone_name_shows_its_own_members_alone(self, tmp_path, capsys):
         files = {"index.js": "module.exports = class { a() {} };" + self._OTHERS,
                  "index.d.ts": "declare class Run {\n  b(): void;\n}\nexport = Run;\n"}
