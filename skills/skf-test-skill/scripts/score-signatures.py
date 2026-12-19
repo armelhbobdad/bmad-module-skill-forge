@@ -150,8 +150,8 @@ documentation errors a Deep-tier judge returns.
          (signature-comparison-rules.md, Reading a form). Each declaration
          of the name that the caption of a form's code block cites
          (validate-inventory.py's form_captions) is added to what the form
-         is compared with, as the `candidates` of its `bound` item, never in
-         place of it (_offer_captioned, #1315). A `method` entry that
+         is compared with, as the `candidates` of its `bound` item, marked
+         `caption`, never in place of it (_offer_captioned, #1315). A `method` entry that
          gives an `owner` (a non-empty string) is a form of
          `{owner}.{name}` (#1088), never merged with a function of its bare
          name, and is checked under that name, with its bare name as
@@ -346,7 +346,7 @@ documentation errors a Deep-tier judge returns.
          mismatches of one unbound form of a check that offered several
          files, or of a form bound with `candidates`, the least severe stands
          (the closest candidate), the first by
-         file and line on a tie, whatever text the judge wrote the form in at
+         file and line on a tie, one only a caption offered last, whatever text the judge wrote the form in at
          each (a declaration reported twice against the form, in two texts,
          keeps its most severe grade first; a text that quotes no form of a
          name with several stands apart): one documented form, one gap. Each form's mismatch
@@ -501,7 +501,7 @@ score write their result to that file and print only its summary):
           "file", "line", "signatureLine", "candidates": [{"file", "line",
           "signatureLine"}] (only for a JavaScript declaration and the
           declaration file beside it, the pair, or with each declaration a
-          caption of the form cites)}] (only when a form's own
+          caption of the form cites, which has "caption": true)}] (only when a form's own
           citations name one declaration of the name, or a JavaScript one
           with that declaration file, or a caption of it cites one the form
           was not compared with), "imports": [{"at",
@@ -913,7 +913,10 @@ def load_plan_bound(path: str) -> dict[str, dict[int, dict]]:
     "line"}, with "unrecorded": true for one the extraction does not record
     (_unrecorded_place), and "candidates": [{"file", "line"}] for a
     JavaScript declaration bound with the declaration file that types it
-    (_typing_pairs)}} from each check's `bound` (#918); a name
+    (_typing_pairs) or for a form whose caption cites a declaration, each
+    one it added with "caption": true (_offer_captioned), the item of a form
+    no citation binds then being the check's location}} from each check's
+    `bound` (#918); a name
     with none is left out, and so is an item with no form index or no
     file, and a candidate with no file."""
     data = _read_json(path, "--plan")
@@ -926,7 +929,8 @@ def load_plan_bound(path: str) -> dict[str, dict[int, dict]]:
             for item in items if isinstance(items, list) else []:
                 form = item.get("form") if isinstance(item, dict) else None
                 if isinstance(form, int) and not isinstance(form, bool) and form >= 0 and _record_file(item):
-                    pair = [{"file": _record_file(c), "line": c.get("line")}
+                    pair = [{"file": _record_file(c), "line": c.get("line"),
+                             **({"caption": True} if c.get("caption") is True else {})}
                             for c in (item.get("candidates") if isinstance(item.get("candidates"), list) else [])
                             if isinstance(c, dict) and _record_file(c)]
                     bound.setdefault(check["name"], {})[form] = {
@@ -1699,7 +1703,8 @@ def _offer_captioned(check: dict, file: str, places: list[list[tuple[str, int]]]
     item (#1315). A caption never narrows what a form is compared with, so
     one read wrongly fails no form that matches without it. A form bound to
     nothing gets an item at the check's location in `file`, its
-    `candidates` the check's or that location, then the ones added. In a check
+    `candidates` the check's or that location, then the ones added, each
+    marked `caption`, so score names one of the others on a tie. In a check
     with no file, a form bound to nothing and one bound to an unrecorded
     declaration get none: the first is compared with nothing, and so is the
     second when the body it cites declares no such name. Elsewhere an item
@@ -1716,9 +1721,11 @@ def _offer_captioned(check: dict, file: str, places: list[list[tuple[str, int]]]
         left = [d for d in declarations if (_path(_record_file(d)), d.get("line")) not in seen]
         if not left:
             continue
-        cited = set().union(*(_inventory().form_captions(texts.get(path) or [], line, name, owner) for path, line in at))
-        added = {(_path(_record_file(d)), d.get("line")): _candidate(d) for d in left if _inventory().cites_declaration(
-            cited, _record_file(d), d.get("line"), _span_end(located, _record_file(d), d.get("line")))}
+        cited = set().union(*(_inventory().form_captions(texts.get(path) or [], line, name, owner)
+                              for path, line in at))
+        added = {(_path(_record_file(d)), d.get("line")): {**_candidate(d), "caption": True}
+                 for d in left if _inventory().cites_declaration(
+                     cited, _record_file(d), d.get("line"), _span_end(located, _record_file(d), d.get("line")))}
         if added:
             item = item or {"form": form, **offered[0]}
             bound[form] = {**item, "candidates": [*([] if item.get("unrecorded") else compared), *added.values()]}
@@ -2193,6 +2200,13 @@ def _declaration_line(by_name: dict[str, list[dict]], name: str, file: str, line
     lines = _lines_in(by_name.get(name) or [], file)
     before = [at for at in lines if at <= line]
     return max(before) if before else min(lines, default=line)
+
+
+def _closest_candidate(candidates: list[dict], line: int) -> dict:
+    """The one of a bound item's `candidates` in one file that a mismatch at
+    `line` there is at: the closest one at or before it, else the first."""
+    before = [c for c in candidates if _is_line(c["line"]) and c["line"] <= line]
+    return max(before, key=lambda c: c["line"], default=candidates[0])
 
 
 def _next_declaration(exports: list[dict], file: str, line: int) -> int | None:
@@ -3233,7 +3247,7 @@ def score(inventory: list[dict], names: list[str], exports: list[dict], results:
                 # A mismatch the judge reports at one of the bound item's candidates is taken there, at its line.
                 among = [] if name in methods else beside
                 if among:
-                    pick = next((c for c in among if c.get("line") == line), among[0])
+                    pick = _closest_candidate(among, line)
                     file, line = judged, pick["line"] if _is_line(pick["line"]) else line
                 elif name in methods:
                     file = judged
@@ -3300,6 +3314,13 @@ def score(inventory: list[dict], names: list[str], exports: list[dict], results:
         (_, _, _, index, text), m = item
         return m["file"], m["line"], m["name"], index, text
 
+    def captioned(item: tuple) -> bool:
+        """Whether the mismatch is at a declaration that only a caption offered its form."""
+        (name, _, _, index, _), m = item
+        at = bound.get(name, {}).get(index) or {}
+        here = [c for c in at.get("candidates") or [] if _path(c["file"]) == _path(m["file"])]
+        return bool(here) and "caption" in _closest_candidate(here, m["line"])
+
     kept, worst, closest = [], {}, {}
     for key, m in sorted(graded.items(), key=order):
         # one per form, whatever text the judge wrote it in (its name or none, a `:` or a `=>` return): a usage of a
@@ -3320,7 +3341,8 @@ def score(inventory: list[dict], names: list[str], exports: list[dict], results:
         where = (bucket, m["file"], m["line"])
         if where not in worst or GRADES.index(m["severity"]) < GRADES.index(worst[where][1]["severity"]):
             worst[where] = (key, m)
-    for (bucket, _, _), (key, m) in sorted(worst.items(), key=lambda item: order(item[1])):
+    # on a tie, a declaration the form is compared with whatever its caption cites goes first (#1315)
+    for (bucket, _, _), (key, m) in sorted(worst.items(), key=lambda item: (captioned(item[1]), order(item[1]))):
         if bucket not in closest or GRADES.index(m["severity"]) > GRADES.index(closest[bucket][1]["severity"]):
             closest[bucket] = (key, m)
     kept = sorted(kept + list(closest.values()), key=order)
