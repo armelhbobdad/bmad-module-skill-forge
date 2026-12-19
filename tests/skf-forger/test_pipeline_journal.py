@@ -3388,3 +3388,10 @@ def test_the_contracts_say_the_history_holds_a_session_boundary_too(chain):
     for token in ("but a chain cut off mid-step", "a session boundary with the code of the step the chain parked at",
                   "a null reason and repair"):
         assert token in row[1], token
+
+
+def test_the_preference_names_the_flags_that_skip_the_question():
+    """L497c: the template's comment on `offer_fresh_session`."""
+    text = _read(SRC / "bmod-skf" / "scripts" / "forger" / "preferences.yaml")
+    comment = text.split("# Fresh-session question in a chain", 1)[1].split("\noffer_fresh_session:", 1)[0]
+    assert "a chain started with --one-session or --split-sessions skips both" in comment.replace("\n# ", " ")
