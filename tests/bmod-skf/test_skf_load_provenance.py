@@ -555,7 +555,7 @@ class TestCli:
 # baseline (#1132): the facts audit-skill init.md §3 and §7 route on
 # --------------------------------------------------------------------------
 
-BASELINE_KEYS = ["original_tier", "scope_type", "scope_type_source", "brief_error", "docs_only_skill",
+BASELINE_KEYS = ["original_tier", "source_root", "scope_type", "scope_type_source", "brief_error", "docs_only_skill",
                  "no_baseline", "compose_mode_stack", "provenance_age_days", "tier_dropped", "baseline_old"]
 BASELINE_NOW = "2026-05-01T00:00:00Z"
 # A map 30 days old at BASELINE_NOW.

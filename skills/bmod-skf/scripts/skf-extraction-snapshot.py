@@ -143,8 +143,10 @@ build
       "extraction_date": "<--date; a YYYYMMDD-HHMMSS run stamp, which is
                           UTC, as YYYY-MM-DDTHH:MM:SSZ>",
       "confidence_tier": "<--tier>",
-      "source_root": "<--source-path, else --source-root; relative to
-                      --project-root, with /, when it sits inside it>",
+      "source_root": "<--source-path, else --source-root, in the form
+                      skf-source-root.py records: relative to
+                      --project-root inside it, else ~/... under the home
+                      folder, else as given>",
       "bounded_scan": true | false,
       "bounded_scan_source": "provenance-map" | "source-tree-fallback",
       "runner_status": "ok" | "incomplete" | "no-ast-grep" | null,
@@ -393,6 +395,11 @@ def _runner_rules():
     declaration's signature by."""
     return _sibling("skf-extract-public-api.py", "_declaration_signature", "_file_language", "_read_text",
                     "_split_top", "signature_parts")
+
+
+def _source_root():
+    """skf-source-root.py, for the form of the recorded source root and the folder it names."""
+    return _sibling("skf-source-root.py", "record", "resolve")
 
 
 def _public_api(scope_type: str | None) -> bool:
@@ -845,29 +852,6 @@ def _counts(exports: list[dict]) -> dict:
             "t1_low": len(exports) - t1}
 
 
-def project_relative(value, root):
-    """`value` as a project-relative path written with `/` when it is an absolute path inside `root`.
-
-    A relative value, a value that is not a string and every value when
-    `root` is None come back unchanged; an absolute path outside the project
-    stays absolute (written with `/`), never a `../` chain. Keep identical to
-    project_relative in skf-emit-result-envelope.py.
-    """
-    if not isinstance(value, str) or not value or root is None:
-        return value
-    path = Path(value)
-    if not path.is_absolute():
-        return value
-    for candidate, base in ((Path(os.path.normpath(path)), Path(os.path.normpath(root))),
-                            (path.resolve(), Path(root).resolve())):
-        try:
-            relative = candidate.relative_to(base)
-        except ValueError:
-            continue
-        return relative.as_posix() or "."
-    return path.as_posix()
-
-
 def build(source_root: Path, tier: str, date: str, provenance: dict | None, runner: dict | None,
           details_files: list[str], details_exports: list[dict], root_text: str | None = None,
           scope_type: str | None = None, recorded_root: Path | None = None) -> dict:
@@ -1204,8 +1188,8 @@ def _cmd_build(args: argparse.Namespace) -> dict:
         files, exports = _details(Path(path))
         details_files += files
         details_exports += exports
-    root_text = project_relative(args.source_path or args.source_root, args.project_root)
-    recorded = Path(args.project_root or ".") / args.source_path if args.source_path else None
+    root_text = _source_root().record(args.source_path or args.source_root, args.project_root)
+    recorded = Path(_source_root().resolve(args.source_path, args.project_root)) if args.source_path else None
     snapshot = build(root, args.tier, args.date, provenance, runner, details_files, details_exports,
                      root_text=root_text, scope_type=args.scope_type, recorded_root=recorded)
     _write(Path(args.output), snapshot)
@@ -1263,8 +1247,8 @@ def _build_parser() -> argparse.ArgumentParser:
                       help="the source root the provenance map records, written as the snapshot's source_root "
                            "(default: --source-root)")
     snap.add_argument("--project-root", default=None,
-                      help="the project root: the recorded source_root is written relative to it when it sits "
-                           "inside it (the snapshot is committed with the forge data)")
+                      help="the project root: a source_root inside it is recorded relative to it, and any other "
+                           "under the home folder as ~/... (the snapshot is committed with the forge data)")
     snap.add_argument("--tier", required=True, help="the forge tier the re-index ran at")
     snap.add_argument("--date", required=True,
                       help="the run's timestamp, recorded as extraction_date (YYYYMMDD-HHMMSS is read as UTC)")

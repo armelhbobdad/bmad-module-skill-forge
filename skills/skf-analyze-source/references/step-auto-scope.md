@@ -94,7 +94,7 @@ Handle exit codes:
 
 This section checks for existing skills matching the target, whatever its kind, then goes on to its **route**: load, read fully, then execute `references/auto-docs-only.md` for a documentation URL, §1 for every other kind. Initialize `{coexistence_suffix}` as empty.
 
-Let the helper resolved in §0 compute the match set (never match by hand):
+Let the helper resolved in §0 compute the match set, from `{project-root}` (never match by hand):
 
 ```bash
 uv run {skillInventoryHelper} "{skills_output_folder}" --match-target "{project_path}"

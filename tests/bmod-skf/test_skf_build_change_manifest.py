@@ -2584,9 +2584,11 @@ class TestUpdateMetadata:
                                      generation_date="2026-10-01T10:00:00Z", source_ref="")
         assert (out["source_commit"], out["source_ref"]) == ("aaa", None)
 
-    def test_the_cli_records_a_moved_local_source_root(self, tmp_path: Path) -> None:
+    def test_the_cli_records_a_moved_local_source_root(self, tmp_path: Path, monkeypatch) -> None:
         """#1193 enhancement-5: `--source-root` records the folder a run's `--source-root` override read, so the
         next run reads it; an empty one sets null, and a call without it keeps the recorded folder."""
+        for name in ("HOME", "USERPROFILE"):  # the temp folder may sit under the real one, as on Windows
+            monkeypatch.setenv(name, str(tmp_path / "home"))
         moved = (tmp_path / "new source").as_posix()
         target, argv = _metadata_files(tmp_path, {**_skill_metadata(), "source_root": "/gone/lib"})
         result = _run_cli(*argv, "--source-root", moved)

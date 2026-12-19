@@ -288,10 +288,11 @@ class TestSourceFacts:
         """write.md names its keys in backticks; the pin reads them, so a new one there fails too."""
         # the file rows `apply` writes (their source_file) are its docstring's, not restated in write.md (v4.0.0
         # quality gate run 1, skf-update-skill determinism-1); `source_library` is the library `apply` gives a new
-        # provenance entry, which write.md names for its warning (#808)
-        assert _writer_keys(UPDATE_WRITE) == {"source_commit", "source_ref", "source_root", "source_library"}
-        # #1196 moved the `metadata` call, which writes these three, to write-metadata.md, which the pin reads too
-        assert _writer_keys(UPDATE_WRITE_METADATA) == {"source_commit", "source_ref", "source_root"}
+        # provenance entry, which write.md names for its warning (#808); a local `source_repo` follows a moved source
+        assert _writer_keys(UPDATE_WRITE) == {"source_commit", "source_ref", "source_root", "source_repo",
+                                              "source_library"}
+        # #1196 moved the `metadata` call, which writes these, to write-metadata.md, which the pin reads too
+        assert _writer_keys(UPDATE_WRITE_METADATA) == {"source_commit", "source_ref", "source_root", "source_repo"}
 
     @pytest.mark.parametrize("nested", [False, True], ids=["top-level", "nested"])
     @pytest.mark.parametrize("key", SOURCE_FACTS)

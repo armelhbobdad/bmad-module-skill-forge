@@ -97,7 +97,7 @@ class TestProjectRelative:
         ledger = _load("skf_gap_ledger_root", GAP_LEDGER)
         assert ledger.project_root_of(target / "coverage.json") == tmp_path
 
-    @pytest.mark.parametrize("path", [SNAPSHOT, DRIFT_TABLES, GAP_LEDGER])
+    @pytest.mark.parametrize("path", [DRIFT_TABLES, GAP_LEDGER])
     def test_every_copy_of_project_relative_is_the_emitter_s(self, path):
         def source(file: Path) -> str:
             tree = ast.parse(_read(file))
@@ -417,7 +417,9 @@ class TestTheGapLedger:
 
 class TestTheSnapshot:
     @pytest.mark.parametrize("inside, expected", [(True, "vendor/zod"), (False, None)])
-    def test_the_recorded_source_root_is_relative_inside_the_project(self, tmp_path, inside, expected):
+    def test_the_recorded_source_root_is_relative_inside_the_project(self, tmp_path, monkeypatch, inside, expected):
+        for name in ("HOME", "USERPROFILE"):  # the temp folder may sit under the real one, as on Windows
+            monkeypatch.setenv(name, str(tmp_path / "home"))
         root = tmp_path / "project"
         source = (root / "vendor" / "zod") if inside else (tmp_path / "workspace" / "zod")
         (source / "src").mkdir(parents=True)

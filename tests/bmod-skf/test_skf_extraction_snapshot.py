@@ -261,7 +261,9 @@ def test_degraded_mode_keeps_what_an_incomplete_run_left_unread(tmp_path):
     assert snap["complete"] is False
 
 
-def test_the_cli_writes_the_snapshot_and_reports_errors(tmp_path):
+def test_the_cli_writes_the_snapshot_and_reports_errors(tmp_path, monkeypatch):
+    for name in ("HOME", "USERPROFILE"):  # the temp folder may sit under the real one, as on Windows
+        monkeypatch.setenv(name, str(tmp_path / "home"))
     root = _tree(tmp_path / "src", {"lib-a/a.py": ""})
     provenance = _write(tmp_path / "provenance-map.json", {"entries": [{"export_name": "a",
                                                                         "source_file": "lib-a/a.py"}]})
@@ -273,7 +275,7 @@ def test_the_cli_writes_the_snapshot_and_reports_errors(tmp_path):
     assert (line["to_read"], line["extraction_gaps"], line["ast_fallback_files"]) == ([], [], [])
     snap = json.loads(out.read_text(encoding="utf-8"))
     assert (snap["extraction_date"], snap["confidence_tier"], snap["files_scanned"]) == ("2026-01-01T00:00:00Z", "Forge", 1)
-    assert snap["source_root"] == str(root)
+    assert snap["source_root"] == root.as_posix()
     bad = _write(tmp_path / "details.json", {"files": "lib-a/a.py"})
     code, line = _run("build", "--source-root", str(root), "--tier", "Forge", "--date", "t",
                       "--details", str(bad), "-o", str(out))
@@ -821,7 +823,7 @@ def test_a_helper_the_proof_needs_that_is_missing_proves_nothing(tmp_path, gone)
     alone = tmp_path / "scripts"
     alone.mkdir()
     for name in ("skf-extraction-snapshot.py", "skf-load-provenance.py", "skf-verify-provenance-completeness.py",
-                 "skf-extract-public-api.py", "skf-severity-classify.py", "skf-source-tree.py"):
+                 "skf-extract-public-api.py", "skf-severity-classify.py", "skf-source-tree.py", "skf-source-root.py"):
         if name != gone:
             shutil.copy2(SCRIPTS / name, alone / name)
     sha = _committed(tmp_path / CLONE, {"src/Card.tsx": CARD})
@@ -947,7 +949,7 @@ def test_a_verifier_that_cannot_load_is_a_build_error(tmp_path, verifier):
     no baseline gap."""
     alone = tmp_path / "scripts"
     alone.mkdir()
-    for name in ("skf-extraction-snapshot.py", "skf-load-provenance.py"):
+    for name in ("skf-extraction-snapshot.py", "skf-load-provenance.py", "skf-source-root.py"):
         shutil.copy2(SCRIPTS / name, alone / name)
     if verifier is not None:
         _write(alone / "skf-verify-provenance-completeness.py", verifier)
@@ -1134,7 +1136,8 @@ def test_only_public_api_loads_the_inventory_helper(tmp_path):
     before; a public-api build cannot mark without the rule, so it stops with exit 2 and the error JSON."""
     alone = tmp_path / "scripts"
     alone.mkdir()
-    for name in ("skf-extraction-snapshot.py", "skf-load-provenance.py", "skf-verify-provenance-completeness.py"):
+    for name in ("skf-extraction-snapshot.py", "skf-load-provenance.py", "skf-source-root.py",
+                 "skf-verify-provenance-completeness.py"):
         shutil.copy2(SCRIPTS / name, alone / name)
     root = _tree(tmp_path / "src", SURFACE_TREE)
     provenance = _write(tmp_path / "provenance-map.json", SURFACE_MAP)

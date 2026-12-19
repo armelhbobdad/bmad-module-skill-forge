@@ -183,7 +183,7 @@ It finds that run's folder by the run id in the owner (`update-skill:{skill_name
 
 **Check metadata.json exists:**
 - Load `{resolved_skill_package}/metadata.json`
-- Extract: `name`, `skill_type` (single or stack), `version`, `generation_date`, `confidence_tier`, `source_type`, `scope_type` and `language` (when present), `source_repo`, `source_root`, `source_ref`, `source_commit`
+- Extract: `name`, `skill_type` (single or stack), `version`, `generation_date`, `confidence_tier`, `source_type`, `scope_type` and `language` (when present), `source_repo`, `source_ref`, `source_commit` (load-baseline.md §6 binds `source_root` through its helper)
 - If missing: HALT (halt procedure: `status: "blocked"`, `phase: "init:validate-artifacts"`, `path: "{resolved_skill_package}/metadata.json"`, `reason: "no metadata.json in the skill package"`): "No metadata.json found. This skill may have been created manually. Run create-skill to generate provenance data."
 
 ### Stack Skill Guard

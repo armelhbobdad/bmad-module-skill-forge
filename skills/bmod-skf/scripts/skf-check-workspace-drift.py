@@ -35,7 +35,9 @@ CLI:
       [--workflow update-skill|test-skill]
 
 Inputs:
-  source_root       Filesystem path to the workspace under test.
+  source_root       Filesystem path to the workspace under test (a leading
+                    `~/` is the home folder, so the `git -C` the messages
+                    print always names the absolute path).
   --pinned-commit   The pinned commit SHA (full or short). Pass an empty
                     string OR the literal "local" to declare that this
                     skill has no pinned commit; the guard skips with
@@ -961,7 +963,7 @@ def main(argv: list[str] | None = None) -> int:
     )
     args = parser.parse_args(argv)
 
-    source_root = Path(args.source_root)
+    source_root = Path(os.path.expanduser(args.source_root))
     if not source_root.is_dir():
         print(f"error: source-root not a directory: {source_root}", file=sys.stderr)
         return 1

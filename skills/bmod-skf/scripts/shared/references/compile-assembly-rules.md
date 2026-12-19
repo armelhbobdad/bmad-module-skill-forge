@@ -35,7 +35,7 @@ These sections form the essential standalone body. Target: **under 300 lines tot
 
 **Section 1: Overview (~10 lines):**
 - 1-line summary of what the library does
-- Source repo, version, branch
+- Source repo, version, branch. When the skill is built from a local folder, give the folder's name alone (`zod`), never its path: SKILL.md is published, and the path names the author's home folder
 - Forge tier used for compilation
 - Export count and confidence summary
 

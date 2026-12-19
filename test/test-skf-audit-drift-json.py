@@ -1827,9 +1827,10 @@ def test_a_single_skill_takes_its_source_root_from_metadata_when_the_map_records
     """create-skill's map holds no source_root, only metadata.json does, so step 1 §5 falls back to it, as it does for
     the commit, before it checks that the folder exists."""
     init = _read(INIT)
-    assert "- `source_root`: Resolved source code path" in _slice(init, "**Extract from metadata.json:**", "**Baseline facts.**")
+    facts = _flow(_slice(init, "**Baseline facts.**", "### 4."))
+    assert "`{recorded_source_root}` ← `source_root`: the absolute path of the source root metadata.json records" in facts
     source = _flow(_slice(init, "### 5. Resolve Source Path", "### 5b."))
-    fallback = "If `{source_root}` is null in the projection (a map create-skill wrote records none), fall back to `metadata.source_root`."
+    fallback = "If `{source_root}` is null in the projection (a map create-skill wrote records none), fall back to `{recorded_source_root}` (§3)."
     assert fallback in source
     assert source.index("**Every other skill**") < source.index(fallback) < source.index("**Validate:**")
 
@@ -2127,7 +2128,7 @@ def _baseline_fixture(tmp_path: Path, metadata: dict, provenance: dict | None, b
         (forge / "demo").mkdir(parents=True, exist_ok=True)
         (forge / "demo" / "skill-brief.yaml").write_bytes(brief.encode("utf-8"))
     return {"{resolved_skill_package}": str(package), "{forge_data_folder}": str(forge), "{skill_name}": "demo",
-            "{provenanceMap}": provenance_map}
+            "{provenanceMap}": provenance_map, "{project-root}": str(tmp_path)}
 
 
 @pytest.mark.parametrize("metadata,provenance,brief,tier,expected", [
@@ -2150,7 +2151,7 @@ def test_section_3_runs_the_baseline_command_it_routes_on(tmp_path, metadata, pr
     command = _fenced_line(section, " baseline ")
     assert command == ('uv run {loadProvenanceHelper} baseline --metadata "{resolved_skill_package}/metadata.json" '
                        '--brief "{forge_data_folder}/{skill_name}/skill-brief.yaml" --provenance-map '
-                       '"{provenanceMap}" --current-tier "{current_tier}"')
+                       '"{provenanceMap}" --current-tier "{current_tier}" --project-root "{project-root}"')
     values = {**_baseline_fixture(tmp_path, metadata, provenance, brief), "{current_tier}": tier}
     result = _run_prose(command, values)
     assert result.returncode == 0, result.stderr
@@ -2160,7 +2161,7 @@ def test_section_3_runs_the_baseline_command_it_routes_on(tmp_path, metadata, pr
     for name, field in BINDING_RE.findall(_flow(section)):
         assert field in facts, (name, field)
     assert set(dict(BINDING_RE.findall(_flow(section))).values()) == {
-        "original_tier", "scope_type", "docs_only_skill", "tier_dropped", "baseline_old"}
+        "original_tier", "source_root", "scope_type", "docs_only_skill", "tier_dropped", "baseline_old"}
     assert "a null `{provenanceMap}` passed as an empty string" in _flow(section)
 
 

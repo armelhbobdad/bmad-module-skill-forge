@@ -1779,7 +1779,9 @@ class TestRecordSources:
             "url": "https://raw.githubusercontent.com/acme/lib/v1.0.0/README.md", "detected_via": "readme_always",
             "content_hash": "sha256:readme", "recorded_at": "2026-11-13T00:00:00+00:00"}
 
-    def test_a_local_readme_is_recorded_with_its_hash(self, tmp_path):
+    def test_a_local_readme_is_recorded_with_its_hash(self, tmp_path, monkeypatch):
+        for name in ("HOME", "USERPROFILE"):  # the temp folder may sit under the real one, as on Windows
+            monkeypatch.setenv(name, str(tmp_path / "home"))
         source = tmp_path / "src"
         source.mkdir()
         (source / "README.rst").write_bytes(b"lib\n===\n")

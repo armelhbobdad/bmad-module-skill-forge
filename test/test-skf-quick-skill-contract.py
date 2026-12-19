@@ -849,7 +849,7 @@ def test_metadata_is_rendered_from_files_and_installed_by_the_atomic_writer():
     assert block.startswith("cat > \"{run_dir}/metadata-input.json\" <<'SKF_JSON'\n")
     assert block.rstrip("\n").endswith(
         'uv run {quickMetadataRenderer} --input "{run_dir}/metadata-input.json" --extraction "{run_dir}/extract.json" '
-        '--skf-root "{project-root}/_bmad/skf" --output "{run_dir}/metadata.json"')
+        '--skf-root "{project-root}/_bmad/skf" --project-root "{project-root}" --output "{run_dir}/metadata.json"')
     assert '"exports": <the --exports names as a JSON list, or null>' in block
     assert '"dependencies"' not in block and "skf_version" not in block
     [edit] = [line for line in compile_md.splitlines() if line.startswith("- **IF E**")]
