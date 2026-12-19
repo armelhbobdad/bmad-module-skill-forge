@@ -78,8 +78,10 @@ documentation errors a Deep-tier judge returns.
          closing fence unless that line writes the name or, for a block that
          has one of its own, is the caption of the next block. A caption is a
          line that opens with the name, or a method's class, and its citation
-         (form_captions, which also says how a line after the block cites the
-         class): the one before its opening fence binds a form that nothing
+         (block_captions, which says when a line between two blocks is the
+         upper one's citation instead, and form_captions, which also says how
+         a line after the block cites the class): the one before its opening
+         fence binds a form that nothing
          above binds, and takes a binding away only when both stand at one
          place and name different declarations. A place where the inventory
          gives the name two forms that differ (a table row that
@@ -1617,6 +1619,7 @@ def _bindings(name: str, records: list[dict], others: list[dict], places: list[l
               every: set[tuple[str, int]], texts: dict[str, list[str]], shared: set[tuple[str, int]],
               located: list[dict], unrecorded: bool = False,
               documented: dict[str, dict[int, set[str]]] | None = None,
+              captions_of: dict[str, dict[int, int]] | None = None,
               owner: str | None = None) -> tuple[list[dict], list[dict]]:
     """(The forms of `name` bound to a declaration, its unsettled forms.) A
     bound form (#918) is {"form": its index (0 `documented`, n the nth
@@ -1631,8 +1634,8 @@ def _bindings(name: str, records: list[dict], others: list[dict], places: list[l
     places in that file (of `every` place the inventory gives it,
     _places_by_name) as those a fenced block's own citations must not be
     shared with, and, for a block whose own caption names a declaration,
-    without the caption of the next block (`documented` tells one: the names
-    the inventory documents at each line of each file);
+    without the caption of the next block (`captions_of` gives those of each
+    file, block_captions);
     a place in `shared` (_shared_places: one that writes two forms of the
     name that differ) gives none when the name is declared more than once
     (in two files, or at two lines of one), so a form written only there is
@@ -1671,6 +1674,9 @@ def _bindings(name: str, records: list[dict], others: list[dict], places: list[l
     declarations, so they never bind it to another one. They take a binding
     away only when at each place that cites the declaration the caption
     names another one: no guess settles which of the two the form documents.
+    The declaration that all the citations read before captions were settle
+    on, the next block's caption among them, stays where the form would be
+    bound to nothing and a caption of it names that declaration's file.
     An unsettled form is bound to nothing because its citations and captions
     name two or more declarations, at one place or at several: {"form",
     "places": [{"at", "cited": the file and line of each one named
@@ -1714,17 +1720,19 @@ def _bindings(name: str, records: list[dict], others: list[dict], places: list[l
     bound, unsettled = [], []
     for index, at in enumerate(places):
         # each place with its own citations and its block's caption
-        read = []
+        read, whole = [], set()
         for path, line in at:
             if homonyms and (path, line) in shared:
                 continue
             others_there = {other for where, other in every if where == path and other != line}
-            documented_there = documented.get(path, {})
+            captions_there = (captions_of or {}).get(path, {})
             text = texts.get(path) or []
-            caption = inventory.form_captions(text, line, name, others_there, documented_there, owner)
-            # A block with a caption of its own does not read the next block's caption as the line after it.
-            own = inventory.form_citations(text, line, name, others_there,
-                                           documented_there if names(caption)[0] else None)
+            caption = inventory.form_captions(text, line, name, others_there, captions_there, owner)
+            own = inventory.form_citations(text, line, name, others_there)
+            whole |= own
+            if names(caption)[0]:
+                # A block with a caption of its own does not read the next block's caption as the line after it.
+                own = inventory.form_citations(text, line, name, others_there, captions_there)
             read.append((f"{path}:{line}", own, caption))
         here = set().union(*(documented.get(path, {}).get(line, set()) for path, line in at))
 
@@ -1744,6 +1752,13 @@ def _bindings(name: str, records: list[dict], others: list[dict], places: list[l
             item, _ = settle(captions)
         elif named and not any(names(own)[0] and not apart(own, caption) for _, own, caption in read):
             item = None  # each place that cites the declaration has a caption that names another one
+        if item is None:
+            # What the citations read before captions were settle on, the next block's caption among them, stays where
+            # a caption of the form names its file too: the overloads of a name in one file are one function.
+            kept, named = settle(whole)
+            captioned = {_path(_record_file(d)) for d in names(captions)[0]}
+            if any(_path(_record_file(d)) in captioned for d in named):
+                item = kept
         if item is not None:
             bound.append({"form": index, **item})
             continue
@@ -1892,6 +1907,8 @@ def plan(inventory: list[dict], names: list[str] | None, exports: list[dict], sk
         others_by_name = _records_by_name(others or [])
         texts = _inventory().skill_markdown_by_path(Path(skill_dir)) if skill_dir is not None else None
         lines = list(texts.values()) if texts is not None else None
+        captions_of = {path: _inventory().block_captions(text, documented.get(path, {}))
+                       for path, text in (texts or {}).items()}
         planned = ({name for name in signature_universe(names, exports, internal) & set(forms)
                     if name not in methods}
                    | {key for key, (owner, _) in methods.items() if by_name.get(owner)})
@@ -1916,6 +1933,7 @@ def plan(inventory: list[dict], names: list[str] | None, exports: list[dict], sk
                                            [at for _, at in forms[name]], spots.get(name, set()), texts,
                                            shared.get(name, set()), exports + (others or []) + (internal or []),
                                            unrecorded=name not in methods, documented=documented,
+                                           captions_of=captions_of,
                                            owner=owner if name in methods else None)
                                  if texts is not None else ([], []))
             unsettled += [{"name": name, **form} for form in open_forms]

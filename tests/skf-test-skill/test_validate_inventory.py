@@ -26,6 +26,7 @@ import json
 import pathlib
 import subprocess
 import sys
+import time
 
 import pytest
 
@@ -2964,10 +2965,11 @@ def test_a_neighbouring_line_that_is_another_place_of_the_name_is_not_read():
     assert mod.form_citations(note, 5, "Mode") == {("other/types.ts", 1, 1)}
 
 
-def _captions(before: list[str], after: list[str] = (), others=(), name="connect", owner=None, documented=None):
+def _captions(before: list[str], after: list[str] = (), others=(), name="connect", owner=None):
     """form_captions of `name` in a block of one line, between `before` and `after`."""
     lines = [*before, "```py", f"def {name}(x): ...", "```", *after]
-    return mod.form_captions(lines, len(before) + 2, name, others, documented or {}, owner)
+    captions = mod.block_captions(lines, {len(before) + 2: {name, owner or name}})
+    return mod.form_captions(lines, len(before) + 2, name, others, captions, owner)
 
 
 A12, B9 = ("a.py", 12, 12), ("b.py", 9, 9)
@@ -3024,10 +3026,12 @@ def test_a_caption_stands_at_its_block(before, others):
 
 def test_a_block_with_two_places_and_a_form_in_no_block_have_no_caption():
     lines = ["`connect` [AST:a.py:L12]", "", "```py", "connect(1)", "connect(1, 2)", "```"]
-    assert mod.form_captions(lines, 4, "connect", {5}, {}) == set()
-    assert mod.form_captions(lines, 4, "connect", {4, 40}, {}) == {A12}
+    captions = mod.block_captions(lines, {4: {"connect"}})
+    assert captions == {2: 0}
+    assert mod.form_captions(lines, 4, "connect", {5}, captions) == set()
+    assert mod.form_captions(lines, 4, "connect", {4, 40}, captions) == {A12}
     assert mod.form_captions(["`connect` [AST:a.py:L12]", "", "`connect(x)`"], 3, "connect", (), {}) == set()
-    assert mod.form_captions(lines, 99, "connect", (), {}) == set()
+    assert mod.form_captions(lines, 99, "connect", (), captions) == set()
 
 
 def test_a_method_s_caption_names_it_or_its_class():
@@ -3060,26 +3064,60 @@ def test_a_method_reads_its_class_s_citation_before_its_own_name_after_the_block
     assert _captions([], ["", after], {5}, name="close", owner="Client") == set(), "another place of the method"
 
 
-def test_the_caption_of_the_next_block_is_no_line_of_the_one_before_it():
-    """Two classes in a row, each with its caption: the second caption was read as the line after the first block. It
-    is the next block's when a blank line is above it and the inventory documents a form of its name in that block;
-    a list of the first block's names above a usage example stays the first block's."""
-    block = ["```py", "class Client:", "    def close(self): ...", "```"]
-    lines = [*block, "", "`Client` [AST:b.py:L9]", "", *block]
-    documented = {3: {"close", "Client"}, 10: {"close", "Client"}}
-    assert mod.form_citations(lines, 3, "close", {10}, documented) == set()
-    assert mod.form_captions(lines, 10, "close", {3}, documented, "Client") == {B9}
-    both = [*block, "", "`Client` [AST:b.py:L9] \u00b7 `close` [SRC:b.py:L30]", "", *block]
-    assert mod.form_captions(both, 3, "close", {10}, documented, "Client") == set()
-    assert mod.form_captions(both, 3, "close", {10}, {}, "Client") == {B9}, "no form of its names is known there"
-    for same in (documented | {10: {"Pool"}}, {3: {"Client"}}, {}):
-        assert mod.form_citations(lines, 3, "close", {10}, same) == {B9}
-    touching = [*block, "`Client` [AST:b.py:L9]", "", *block]
-    assert mod.form_citations(touching, 3, "close", {9}, {9: {"Client"}}) == {B9}
-    prose = [*lines[:5], "`Client` here [AST:b.py:L9]", "", *block]
-    assert mod.form_citations(prose, 3, "close", {10}, documented) == {B9}
-    apart = [*lines[:6], "", "Prose.", "", *block]
-    assert mod.form_citations(apart, 3, "close", {12}, {12: {"Client"}}) == {B9}
+CLIENT_BLOCK = ["```py", "class Client:", "    def close(self): ...", "```"]
+POOL_BLOCK = ["```py", "class Pool:", "    def open(self): ...", "```"]
+CITES_A, CITES_B = "`Client` [AST:a.py:L12]", "`Client` [AST:b.py:L9]"
+
+
+@pytest.mark.parametrize("lines, captions", [
+    ([CITES_A, "", *CLIENT_BLOCK, "", CITES_B, "", *CLIENT_BLOCK], {2: 0, 9: 7}),
+    ([*CLIENT_BLOCK, "", CITES_A, "", *CLIENT_BLOCK, "", CITES_B, "", *CLIENT_BLOCK, "", CITES_A], {}),
+    (["# Net", "", *CLIENT_BLOCK, "", CITES_A, "", *CLIENT_BLOCK], {}),
+    ([*CLIENT_BLOCK, "", "### " + CITES_B, "", *CLIENT_BLOCK], {7: 5}),
+    ([*CLIENT_BLOCK, "", "Prose.", "", CITES_B, "", *CLIENT_BLOCK], {9: 7}),
+    ([*CLIENT_BLOCK, "", CITES_A, "", CITES_B, "", *CLIENT_BLOCK], {9: 7}),
+    (["```py", "open()", "```", "", CITES_B, "", *CLIENT_BLOCK], {6: 4}),
+    ([CITES_A, "", "```py", "open()", "```", "", CITES_B, "", *CLIENT_BLOCK], {8: 6}),
+    ([CITES_A, "", *CLIENT_BLOCK, CITES_B, "", *CLIENT_BLOCK], {2: 0}),
+    ([CITES_A, "", *CLIENT_BLOCK, "", "`Client` here [AST:b.py:L9]", "", *CLIENT_BLOCK], {2: 0}),
+    ([CITES_A, "", *CLIENT_BLOCK, "", "```py", "open()", "```"], {2: 0}),
+    ([*CLIENT_BLOCK, "", *POOL_BLOCK, "", CITES_B, "", *CLIENT_BLOCK], {12: 10}),
+    ([CITES_A, "", *CLIENT_BLOCK, "", *CLIENT_BLOCK, "", CITES_B, "", *CLIENT_BLOCK], {2: 0}),
+], ids=["each-with-its-caption", "each-cited-below-itself", "cited-below-after-a-heading", "a-heading-between",
+        "prose-between", "one-line-for-each", "under-a-block-that-writes-another-name",
+        "a-line-above-that-block-is-no-caption", "touching-the-block-above", "words-before-the-citation",
+        "a-block-that-documents-nothing", "under-a-block-of-another-class", "under-an-uncaptioned-block-of-a-run"])
+def test_a_line_between_two_blocks_is_the_caption_of_one_or_cites_the_other(lines, captions):
+    """A citation below its block after a blank line, as Prettier writes it, was read as the next block's caption: a
+    right form was compared with the other class. The line between two blocks is the lower one's caption only when the
+    upper one has a caption of its own or writes nothing the line names, or when the line is a heading."""
+    written = {"    def close(self): ...": {"close", "Client"}, "    def open(self): ...": {"open", "Pool"}}
+    documented = {n: written[line] for n, line in enumerate(lines, 1) if line in written}
+    assert mod.block_captions(lines, documented) == captions
+
+
+def test_a_block_with_a_caption_reads_no_caption_of_the_next_one():
+    """Two classes in a row, each with its caption: the second caption was read as the line after the first block too.
+    With `captions`, neither form_citations nor the method's line after the block reads a line that is a caption."""
+    lines = [CITES_A, "", *CLIENT_BLOCK, "", CITES_B + " \u00b7 `close` [SRC:b.py:L30]", "", *CLIENT_BLOCK]
+    documented = {5: {"close", "Client"}, 12: {"close", "Client"}}
+    captions = mod.block_captions(lines, documented)
+    assert captions == {2: 0, 9: 7}
+    assert mod.form_captions(lines, 5, "close", {12}, captions, "Client") == {A12}
+    assert mod.form_captions(lines, 5, "close", {12}, {}, "Client") == {B9}
+    assert mod.form_captions(lines, 12, "close", {5}, captions, "Client") == {B9, ("b.py", 30, 30)}
+    lines[7] = CITES_B
+    assert mod.form_citations(lines, 5, "close", {12}, captions) == set()
+    assert mod.form_citations(lines, 5, "close", {12}) == mod.form_citations(lines, 5, "close", {12}, {2: 0}) == {B9}
+
+
+def test_captions_of_many_blocks_are_found_quickly():
+    """One pass over the file: walking back from each block to the first of a run took minutes for 400 blocks."""
+    lines = [CITES_A, "", *CLIENT_BLOCK, ""] * 2000
+    documented = {n: {"close", "Client"} for n, line in enumerate(lines, 1) if "def close" in line}
+    started = time.process_time()
+    assert len(mod.block_captions(lines, documented)) == 2000
+    assert time.process_time() - started < 5
 
 
 def test_form_citations_reads_no_caption():

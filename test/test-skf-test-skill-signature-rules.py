@@ -761,7 +761,9 @@ def test_a_bound_form_is_compared_with_its_own_declaration_alone():
     assert ("`form_captions` gives what score-signatures.py plan alone reads after them (#1315): the citation of a "
             "fenced block's caption, the line before it that opens with the name, or a method's class, in code and "
             "right after it its citation, and the class's citation before the method's name on the line after the "
-            "block. There a block with a caption does not read the next block's as the line after it.") in rule
+            "block. `block_captions` tells the two lines apart: one between two blocks that names something the upper "
+            "block writes is its citation, not the lower block's caption, unless it is a heading or the upper block has "
+            "a caption, which then does not read the line.") in rule
     assert ("A citation names a declaration when it cites the declaration's file at a line or in an `L` range that "
             "holds its line or a later one before the next declaration the surface records in its file; one with no "
             "line names every declaration in its file.") in bound

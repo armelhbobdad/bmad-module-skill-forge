@@ -5609,11 +5609,14 @@ SEARCHES = ([_record("search", A, 12, "def search(q: str, limit: int) -> list:")
 READ_BLOCK = _py("class FilePath:", "    def read(self) -> bytes")
 LOCAL_RESOLVE = _py("class FilePath:", "    def resolve(self) -> pathlib.Path")
 BASE_RESOLVE = _py("class FilePath:", "    def resolve(self) -> ResolvedPathT")
+STAT_BLOCK = _py("class FilePath:", "    def stat(self) -> A")
 CLOSE_BLOCK = _py("class Conn:", "    def close(self) -> None")
+OPEN_BLOCK = _py("class Conn:", "    def open(self) -> None")
 SOCKET = _py("def connect(host: str, port: int) -> Socket")
 POOL = _py("def connect(url: str) -> Pool")
 ONE_RESOLVE = [("def resolve", "", "pathlib.Path", "FilePath")]
 TWO_RESOLVES = [*ONE_RESOLVE, ("def resolve", "", "ResolvedPathT", "FilePath", 1)]
+READ_AND_RESOLVE = [("def read", "", "bytes", "FilePath"), ("def resolve", "", "ResolvedPathT", "FilePath")]
 TWO_CLOSES = [("def close", "", "None", "Conn"), ("def close", "", "None", "Conn", 1)]
 ONE_CONNECT = [("def connect", "host: str, port: int", "Socket")]
 TWO_CONNECTS = [*ONE_CONNECT, ("def connect", "url: str", "Pool", None, 1)]
@@ -5658,7 +5661,7 @@ TWO_CONNECTS = [*ONE_CONNECT, ("def connect", "url: str", "Pool", None, 1)]
     (f"`Conn` [AST:{A}:L12]\n\n{CLOSE_BLOCK}\n[AST:{B}:L319]\n\n## Other\n\n{CLOSE_BLOCK}\n`Conn` [AST:{B}:L319]",
      TWO_CLOSES, CONNS, "Conn.close", [(0, B, 319)], None),
     (f"`Conn` [AST:{A}:L12]\n\n{CLOSE_BLOCK}\n[AST:{B}:L319]\n\n## Other\n\n`Conn` [AST:{B}:L319]\n\n{CLOSE_BLOCK}",
-     TWO_CLOSES, CONNS, "Conn.close", [], [[f"{A}:12", f"{B}:319"], [f"{B}:319"]]),
+     TWO_CLOSES, CONNS, "Conn.close", [(0, B, 319)], None),
     (f"`FilePath` [AST:pkg/c.py:L5]\n\n{READ_BLOCK}\n\n`FilePath` [AST:{B}:L319]\n\n{BASE_RESOLVE}",
      [("def read", "", "bytes", "FilePath"), ("def resolve", "", "ResolvedPathT", "FilePath")], PATHS,
      "FilePath.read", [(0, B, 319)], None),
@@ -5670,6 +5673,32 @@ TWO_CONNECTS = [*ONE_CONNECT, ("def connect", "url: str", "Pool", None, 1)]
      f"`Conn` [AST:{B}:L319]", [*TWO_CLOSES, ("def close", "", "None", "Conn", 2)], CONNS,
      "Conn.close", [], [[f"{A}:12"], [f"{B}:319"]]),
     (f"{CLOSE_BLOCK}\n[SRC:{MCP}:L60]", TWO_CLOSES[:1], ([*CONNS[0], SEARCHES[0][2]], []), "Conn.close", [], None),
+    (f"{READ_BLOCK}\n\n`FilePath` [AST:{A}:L12]\n\n{BASE_RESOLVE}\n\n`FilePath` [AST:{B}:L319]", READ_AND_RESOLVE,
+     PATHS, "FilePath.resolve", [(0, B, 319)], None),
+    (f"{READ_BLOCK}\n\n`FilePath` [AST:{A}:L12]\n\n{BASE_RESOLVE}\n\n`FilePath` [AST:{B}:L319]\n\n{STAT_BLOCK}\n\n"
+     f"`FilePath` [AST:{A}:L12]", [*READ_AND_RESOLVE, ("def stat", "", "A", "FilePath")], PATHS,
+     "FilePath.resolve", [(0, B, 319)], None),
+    (f"{READ_BLOCK}\n\n`FilePath` [AST:{A}:L12]\n\n{LOCAL_RESOLVE}\n\n`FilePath` [AST:{B}:L319]\n\n{STAT_BLOCK}\n\n"
+     f"`FilePath` [AST:{A}:L12]", [READ_AND_RESOLVE[0], *ONE_RESOLVE, ("def stat", "", "A", "FilePath")], PATHS,
+     "FilePath.resolve", [(0, B, 319)], None),
+    (f"{SOCKET}\n\n`connect` [AST:{A}:L12]\n\n{POOL}\n\n`connect` [AST:{B}:L9]", TWO_CONNECTS,
+     ([CONNECTS[0][0], *CONNECTS[1]], []), "connect", [], None),
+    (f"`Conn` [AST:{A}:L12]\n\n{CLOSE_BLOCK}\n\n`Conn` [AST:{B}:L319]\n\n{CLOSE_BLOCK}", TWO_CLOSES, CONNS,
+     "Conn.close", [(0, B, 319)], None),
+    (f"`Conn` [AST:{A}:L12]\n\n{CLOSE_BLOCK}\n\n`Conn` [AST:{B}:L319]\n\n{CLOSE_BLOCK}", TWO_CLOSES,
+     (CONNS[0][:1], CONNS[0][1:]), "Conn.close", [(0, B, 319)], None),
+    (f"### `Conn` [AST:{A}:L12]\n\n{CLOSE_BLOCK}\n\n### `Conn` [AST:{B}:L319]\n\n{CLOSE_BLOCK}", TWO_CLOSES, CONNS,
+     "Conn.close", [(0, B, 319)], None),
+    (f"`Conn` [AST:{A}:L12]\n\n{CLOSE_BLOCK}\n\n`Conn` [AST:{B}:L319]\n\n{OPEN_BLOCK}\n\n## Other\n\n{CLOSE_BLOCK}\n"
+     f"`Conn` [AST:{A}:L12]", [*TWO_CLOSES, ("def open", "", "None", "Conn")], CONNS,
+     "Conn.close", [(0, A, 12)], None),
+    (f"`search` [AST:{A}:L12]\n\n{_py('def search(q: str) -> Hits')}\n\n`query` [SRC:{MCP}:L60]\n\n"
+     f"{_py('def query(q: str) -> str')}\n\n## Other\n\n`search` [AST:{B}:L9]\n\n{_py('def search(q: str) -> Hits')}",
+     [("def search", "q: str", "Hits"), ("def search", "q: str", "Hits", None, 1), ("def query", "q: str", "str")],
+     SEARCHES, "search", [], [[f"{A}:12"], [f"{B}:9"]]),
+    (f"`fetch` [AST:{A}:L10]\n\n{_py('def fetch(u: str) -> str')}\n[AST:{A}:L18]", [("def fetch", "u: str", "str")],
+     ([_record("fetch", B, 9, "def fetch(q: Q) -> R:")],
+      [_record("fetch", A, n, "def fetch(u)") for n in (10, 14, 18)]), "fetch", [(0, A, 18)], None),
 ], ids=["1a-the-citation-of-the-block-above", "1c-a-sentence-of-the-block-above", "2a-another-place-keeps-its-binding",
         "2b-both-cited-below", "2c-both-cited-above", "3a-a-sentence-above", "3b-a-sentence-below",
         "3c-a-sentence-about-the-other-function", "4-a-caption-beside-an-unrecorded-one", "4-a-sentence-beside-one",
@@ -5678,18 +5707,50 @@ TWO_CONNECTS = [*ONE_CONNECT, ("def connect", "url: str", "Pool", None, 1)]
         "5b-two-functions-in-a-row", "5c-headings-between", "a-place-apart-and-one-that-binds",
         "a-place-apart-and-a-caption", "a-caption-that-names-no-declaration", "a-caption-beside-both",
         "a-caption-beside-a-file-that-declares-nothing", "a-place-that-cites-nothing",
-        "a-method-cited-in-another-declaration"])
+        "a-method-cited-in-another-declaration",
+        "t1-each-cited-below-itself", "t2-three-cited-below-themselves", "t2b-the-same-with-a-wrong-form",
+        "t3-two-functions-cited-below-themselves", "t9-one-form-under-two-captions", "t9b-one-of-them-not-exported",
+        "t9c-as-headings", "a-caption-and-a-place-that-agree", "under-the-caption-of-another-function", "t5b-two-overloads-of-one-function"])
 def test_a_caption_binds_only_what_nothing_else_settles(tmp_path, text, forms, surface, name, bound, cited):
     """The cases of #1424's first review, where the new citations took in too much: a correct skill lost the binding
     it had, or got one to another declaration, and failed. What the citations beside a form settle stays: a caption
     binds a form they leave open, and unbinds one only where both stand at one place and disagree. A form left
-    unbound because what it cites differs is listed with its places."""
+    unbound because what it cites differs is listed with its places. The `t` rows are the second review's: a citation
+    below its block was read as the next block's caption, and main's Critical on a form under two captions was lost."""
     text = f"# Demo\n\n{text}\n"
     plan = _plan_in(tmp_path, {"SKILL.md": text}, [_form(text, *form) for form in forms], surface[0], surface[1])
     assert _bound(plan, name) == bound
     unsettled = [item for item in plan.get("unsettled", []) if item["name"] == name]
     assert [[place["cited"] for place in item["places"]] for item in unsettled] == ([cited] if cited else [])
     assert all(place["at"].startswith("SKILL.md:") for item in unsettled for place in item["places"])
+
+
+def test_known_limit_a_form_bound_by_one_place_hides_a_mistake_at_another(tmp_path):
+    """A known limit, held here so that a change of it is seen: one form, word for word at two places, is judged once.
+    The caption of the first binds it to `pkg/b.py`, where it is right. The second cites `pkg/a.py`, where it is wrong,
+    on a line that writes the function's name, which no reading of a function takes: no gap, and nothing listed. Before
+    captions were read the form was bound to neither and compared with the exported one, which here is that of
+    `pkg/a.py`, so the mistake showed by luck."""
+    text = f"# Demo\n\n`connect` [AST:{B}:L9]\n\n{POOL}\n\n{POOL}\n\n`connect` [AST:{A}:L12]\n"
+    forms = [_form(text, "def connect", "url: str", "Pool"), _form(text, "def connect", "url: str", "Pool", None, 1)]
+    plan = _plan_in(tmp_path, {"SKILL.md": text}, forms, *CONNECTS)
+    assert _bound(plan, "connect") == [(0, B, 9)] and "unsettled" not in plan
+
+
+def test_known_limit_a_form_under_the_captions_of_two_classes_is_compared_with_both(tmp_path):
+    """A known limit, held here so that a change of it is seen: one form, word for word under the captions of two
+    classes, is bound to neither and judged once, against every class of the name, so a mistake at one of them has no
+    gap. The plan's `unsettled` lists both places. Before captions were read it was bound to the class in between,
+    which neither place cites: that found such a mistake by luck, and failed a skill that is right for both."""
+    c = "pkg/c.py"
+    text = (f"# Demo\n\n`Conn` [AST:{A}:L12]\n\n{CLOSE_BLOCK}\n\n`Conn` [AST:{c}:L77]\n\n{OPEN_BLOCK}\n\n"
+            f"`Conn` [AST:{B}:L319]\n\n{CLOSE_BLOCK}\n")
+    forms = [_form(text, *form) for form in (*TWO_CLOSES, ("def open", "", "None", "Conn"))]
+    plan = _plan_in(tmp_path, {"SKILL.md": text}, forms, [*CONNS[0], _record("Conn", c, 77, "class Conn:")], [])
+    [check] = [x for group in plan["files"] for x in group["checks"] if x["name"] == "Conn.close"]
+    assert "bound" not in check and [x["file"] for x in check["candidates"]] == [A, B, c]
+    assert plan["unsettled"] == [{"name": "Conn.close", "form": 0, "places": [
+        {"at": "SKILL.md:7", "cited": [f"{A}:12"]}, {"at": "SKILL.md:21", "cited": [f"{B}:319"]}]}]
 
 
 def test_an_unsettled_declaration_with_no_line_is_listed_by_its_file(tmp_path):
