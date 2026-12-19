@@ -15,8 +15,9 @@
  * - Every skill listed in `docs/_data/pinned.yaml` actually exists at the
  *   claimed version and commit in skills/<name>/<version>/<name>/metadata.json
  *   of oh-my-skills, read from the checkout's origin/main: what the checkout
- *   has checked out does not count. Nothing is fetched, so run `git fetch` in
- *   it first for the newest main
+ *   has checked out does not count. The branch is not fetched, so run
+ *   `git fetch` in it first for the newest main (in a partial clone, git
+ *   fetches each file it does not have yet as this reads it)
  * - The metadata.json `version` field matches the anchor `version`
  * - The metadata.json `source_commit` field matches the anchor `source_commit`
  * - Every `.md` file under `docs/` is grepped for `<library> v?<x.y.z>` strings;
@@ -87,8 +88,10 @@ function commitsMatch(anchorCommit, metadataCommit) {
   return a === b || a.startsWith(b) || b.startsWith(a);
 }
 
-// The branch the docs are checked against: what oh-my-skills publishes.
+// The branch the docs are checked against: what oh-my-skills publishes. Git is
+// given the full name, so a local branch or tag called origin/main is not read.
 const OMS_REF = 'origin/main';
+const OMS_FULL_REF = 'refs/remotes/origin/main';
 
 // A git hook exports its own repository's GIT_DIR, which would win over the
 // folder: leave every GIT_* variable out, since this reads another repository.
@@ -97,12 +100,17 @@ function gitIn(dir, args) {
   return execFileSync('git', args, { cwd: dir, env, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024, stdio: ['ignore', 'pipe', 'pipe'] });
 }
 
-/** The commit OMS_REF names in the checkout at `omsPath`, or null. */
+/** What git says of a command that failed, or why it did not start. */
+function gitError(error) {
+  return String(error.stderr || error.message).trim();
+}
+
+/** The commit OMS_REF names in the checkout at `omsPath`, or why there is none: `problem` is null when git only lacks the ref. */
 function omsCommit(omsPath) {
   try {
-    return gitIn(omsPath, ['rev-parse', '--verify', '--quiet', `${OMS_REF}^{commit}`]).trim() || null;
-  } catch {
-    return null;
+    return { commit: gitIn(omsPath, ['rev-parse', '--verify', '--quiet', `${OMS_FULL_REF}^{commit}`]).trim() };
+  } catch (error) {
+    return { commit: null, problem: error.status === 1 ? null : gitError(error) };
   }
 }
 
@@ -116,11 +124,13 @@ function checkCanonicalFiles(anchors, omsPath) {
     return errors;
   }
 
-  const commit = omsCommit(omsPath);
+  const { commit, problem } = omsCommit(omsPath);
   if (!commit) {
     errors.push(
-      `CRITICAL: no ${OMS_REF} in ${omsPath}: the docs are checked against that branch, not the files as they stand`,
-      `  hint: OMS must be a git checkout of oh-my-skills with its remote named origin; run git fetch origin in it`,
+      problem
+        ? `CRITICAL: git cannot read ${OMS_REF} in ${omsPath}: ${problem}`
+        : `CRITICAL: no ${OMS_REF} in ${omsPath}: the docs are checked against that branch, not the files as they stand`,
+      `  hint: OMS must be a git checkout of oh-my-skills with its remote named origin; run git fetch origin main:${OMS_FULL_REF} in it`,
     );
     return errors;
   }
@@ -130,9 +140,13 @@ function checkCanonicalFiles(anchors, omsPath) {
 
     let text;
     try {
+      if (!gitIn(omsPath, ['ls-tree', '--full-tree', '--name-only', commit, metadataPath]).trim()) {
+        errors.push(`MISSING: ${skillName}@${spec.version}: expected ${metadataPath} on ${OMS_REF} (${commit.slice(0, 12)})`);
+        continue;
+      }
       text = gitIn(omsPath, ['cat-file', 'blob', `${commit}:${metadataPath}`]);
-    } catch {
-      errors.push(`MISSING: ${skillName}@${spec.version}: expected ${metadataPath} on ${OMS_REF} (${commit.slice(0, 12)})`);
+    } catch (error) {
+      errors.push(`UNREADABLE: ${skillName}@${spec.version}: git cannot read ${metadataPath} on ${OMS_REF}: ${gitError(error)}`);
       continue;
     }
 
@@ -224,7 +238,7 @@ function checkDocsForStaleVersions(anchors) {
 
 /** "<path> at origin/main (<commit>)", for the report. */
 function checkedAgainst(omsPath) {
-  const commit = fs.existsSync(omsPath) ? omsCommit(omsPath) : null;
+  const commit = fs.existsSync(omsPath) ? omsCommit(omsPath).commit : null;
   return commit ? `${omsPath} at ${OMS_REF} (${commit.slice(0, 12)})` : omsPath;
 }
 

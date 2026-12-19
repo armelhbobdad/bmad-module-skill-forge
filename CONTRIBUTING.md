@@ -201,7 +201,7 @@ The released-fragment rule takes the last stable tag reachable from the base, as
 
 - **Fix the root cause.** Do not `git commit --no-verify`. Do not disable a rule to make the linter shut up. If a hook is wrong, fix the hook in a separate PR.
 - **If a Python test gives a different result on your machine than in CI,** run the tests on the Python CI uses (see [Local Setup](#local-setup)), check your `uv` version, and re-run `npm run test:python` from a clean shell.
-- **If `docs:validate-drift` fails,** you either touched a pinned version/commit SHA that no longer resolves in [oh-my-skills](https://github.com/armelhbobdad/oh-my-skills), or you added a library reference the whitelist doesn't cover. Fix the reference; don't relax the validator unless the fix is clearly out of scope.
+- **If `docs:validate-drift` fails,** first run `git fetch` in your [oh-my-skills](https://github.com/armelhbobdad/oh-my-skills) clone: the check reads its `origin/main`, which may be old or missing. If it still fails, you either touched a pinned version/commit SHA that no longer resolves there, or you added a library reference the whitelist doesn't cover. Fix the reference; don't relax the validator unless the fix is clearly out of scope.
 
 CI re-runs everything on the PR. A green local run and a red CI run means (a) you have uncommitted files, (b) your Node/uv/Python versions drift from `.nvmrc` / `test:python` / the Python minimum, or (c) the pull request check failed: `npm run changes:pr` is not part of `npm run quality`, so run it after committing. Check all three before filing a CI bug.
 
