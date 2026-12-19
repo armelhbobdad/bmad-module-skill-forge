@@ -2346,7 +2346,7 @@ def test_command_branch_reads_no_citation_of_a_whole_file(tmp_path):
      ["create (cmd/issue/create.go:20)", "create (cmd/repo/create.go:12)"]),
 ], ids=["a-sentence-above", "a-caption-above", "a-caption-alone"])
 def test_command_branch_reads_no_citation_above_a_command_s_block(tmp_path, above, below, missing):
-    """The caption of a block binds a signature's form alone (#1315): Export Coverage of a command surface counts the
+    """Only score-signatures.py plan reads the caption of a block (#1315): Export Coverage of a command surface counts the
     commands it counted before, so a command the skill only mentions above another one's block stays missing."""
     skill = _command_skill(tmp_path, f"# tool\n\n{above}\n\n```bash\ntool create --name x\n```\n{below}\n")
     commands = [{"name": "create", "file": f"cmd/{group}/create.go", "line": line, "parentKnown": False}

@@ -2065,7 +2065,7 @@ class TestCoverageAdapter:
     @pytest.mark.parametrize("above", ["The kafka `Feed` [AST:kafka/_source.py:L444] has the same shape.",
                                        "`Feed` [AST:kafka/_source.py:L444]"], ids=["a-sentence", "a-caption"])
     def test_a_citation_above_a_form_s_block_does_not_settle_its_declaration(self, tmp_path: Path, above: str):
-        """The caption of a block binds a signature's form alone (#1315): the block's own citation still makes the name
+        """Only score-signatures.py plan reads the caption of a block (#1315): the block's own citation still makes the name
         a documented extra, not stale documentation."""
         (tmp_path / "SKILL.md").write_text(
             f"# X\n\n{above}\n\n```python\nclass Feed:\n    def watch(self) -> None\n```\n"
