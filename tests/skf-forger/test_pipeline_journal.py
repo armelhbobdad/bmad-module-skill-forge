@@ -37,6 +37,13 @@ killed session or a compacted context loses nothing:
     and `updated_at` (#1169), and a headless `resume` that halts (no offer,
     an offer the user acts on first, or a `reopen` that fails) writes a
     record with no step, which leaves the offer
+  - any number of chains can wait parked at once (L414): each one's prompt
+    names its run, which `resume --run-id` offers alone; no other chain's
+    result drops a parked chain's offer; with several parked and no run id,
+    `resume` lists them for the user, and a headless pick takes the newest
+    and goes on, with one warning, in the pipeline result too, that names
+    the others; a journal 14.1.0 parked, and its prompt with no id, still
+    resume
   - reopen applies the offer: US --from-test-report joins the plan before a
     failed TS, an AS CRITICAL review picks the chain up after AS with the
     skill as US's target; discard drops a stopped chain
@@ -1437,8 +1444,8 @@ def test_the_status_table_is_each_schemas():
 
 
 def test_the_handoff_fields_are_the_handoffs_and_each_schemas():
-    assert set(mod.HANDOFF_FIELDS) == set(mod.HANDOFFS)
-    for code, keys in mod.HANDOFF_FIELDS.items():
+    assert set(mod.HANDED_ON_FIELDS) == set(mod.HANDED_ON)
+    for code, keys in mod.HANDED_ON_FIELDS.items():
         node = _schema(code)
         for key in keys:
             node = node["properties"][key]
@@ -1859,7 +1866,7 @@ def test_every_quality_reason_is_one_a_halt_gives():
         elif code == "AS":
             assert reason.upper() in gate_mod.AS_SEVERITIES
         elif reason == "handoff-missing":
-            assert code in mod.HANDOFFS, code  # `step --envelope`'s own halt
+            assert code in mod.HANDED_ON, code  # `step --envelope`'s own halt
         elif (code, reason) == ("CS", "zero-exports"):
             assert mod.HALT_REASONS[("CS", "partial")] == reason
         else:
@@ -1901,7 +1908,7 @@ def _step_d() -> str:
 def test_the_handoffs_are_data_flow_values_step_d_names():
     rows = _table(_section(_read(CONTRACTS), "## Data Flow"))
     rule = next(sentence for sentence in _step_d().split(". ") if "hands on" in sentence)
-    for code, name in mod.HANDOFFS.items():
+    for code, name in mod.HANDED_ON.items():
         assert any(row[0] == code for row in rows), code
         assert re.search(rf"\b{code}\b", rule) and f"`{name}=<" in rule, (code, name)
 
@@ -1914,12 +1921,12 @@ def test_the_data_flow_map_is_the_data_flow_table():
     pairs = [(row[0], row[1]) for row in rows]
     assert list(mod.DATA_FLOW) == pairs and len(pairs) == 14
     assert pairs[-4:] == [("VS", "RA"), ("RA", "SS"), ("SS", "TS"), ("SS", "EX")]
-    assert {"SS", "RA"} <= set(mod.HANDOFFS) and {"SS", "RA"} <= {source for source, _ in pairs}
+    assert {"SS", "RA"} <= set(mod.HANDED_ON) and {"SS", "RA"} <= {source for source, _ in pairs}
     for row in rows:
         text = " ".join(row[2:])
         for name in mod.DATA_FLOW[(row[0], row[1])]:
             assert name in text or name.replace("_", " ") in text, (row[:2], name)
-    for code, name in mod.HANDOFFS.items():
+    for code, name in mod.HANDED_ON.items():
         taken = [names for (source, _), names in mod.DATA_FLOW.items() if source == code]
         assert taken and all(name in names for names in taken), (code, name)
 
@@ -2492,11 +2499,12 @@ def test_a_split_chain_parks_after_each_workflow_and_resumes_in_a_new_session(ch
         assert (reopened["status"], reopened["sessions"]) == ("ok", "split")
         assert chain.data()["status"] == "running"
     handoff = cs["handoff"]
-    assert handoff["prompt"] == "/skf-forger resume --headless"
+    prompt = f"/skf-forger resume {started['run_id']} --headless"
+    assert handoff["prompt"] == prompt
     assert handoff["resume_at"] == {"index": 3, "code": "TS"}
     assert handoff["remaining"] == ["TS", "EX"]
     assert _handoff_line(handoff) == {"status": "handoff", "run_id": started["run_id"], "resume_at": "TS",
-                                      "remaining": ["TS", "EX"], "prompt": "/skf-forger resume --headless"}
+                                      "remaining": ["TS", "EX"], "prompt": prompt}
     assert reopened["next"]["code"] == "TS"
     assert reopened["next"]["inputs"] == {"skill_name": "hono", "threshold": 90}
     assert [(h["index"], h["code"]) for h in chain.data()["handoffs"]] == [(1, "BS"), (2, "CS"), (3, "TS")]
@@ -2529,7 +2537,7 @@ def test_a_split_chain_ends_with_the_pipeline_result_a_single_session_writes(cha
 
 
 # The keys a journal written by Skill Forge 14.0.2's pipeline-journal.py holds: none of `sessions`, `one_session`,
-# `split` or `handoffs`, which a 14.1 journal adds.
+# `split` or `handoffs`, which a 14.1 journal adds, nor `warnings`, which 14.1.4 adds.
 JOURNAL_14_0_KEYS = {"journal_version", "run_id", "status", "started_at", "updated_at", "invocation", "alias", "args",
                      "steps", "data", "outputs", "history"}
 
@@ -2545,7 +2553,7 @@ def test_a_headless_resume_of_a_chain_started_without_split_runs_to_its_end_in_o
     chain.ran("AN")
     if written_by == "14.0.2":
         data = chain.data()
-        for key in ("sessions", "one_session", "split", "handoffs"):
+        for key in ("sessions", "one_session", "split", "handoffs", "warnings"):
             del data[key]
         assert set(data) == JOURNAL_14_0_KEYS
         chain.journal.write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")
@@ -2607,8 +2615,10 @@ def test_split_runs_one_workflow_per_session_whatever_the_session_asks_and_one_s
     assert plain.data()["split"] is False and plain.ran("AN")["boundary"] is None
 
 
-HANDOFF_TEXT = ('Pipeline [1/5]: AN complete.\nSKF_PIPELINE_HANDOFF_JSON: {"status": "handoff", "run_id": "r1", '
-                '"resume_at": "BS", "remaining": ["BS", "CS", "TS", "EX"], "prompt": "/skf-forger resume --headless"}')
+HANDOFF_PROMPT = "/skf-forger resume 20261001T120000Z-3f9a1c2e --headless"
+HANDOFF_TEXT = ('Pipeline [1/5]: AN complete.\nSKF_PIPELINE_HANDOFF_JSON: {"status": "handoff", '
+                '"run_id": "20261001T120000Z-3f9a1c2e", "resume_at": "BS", "remaining": ["BS", "CS", "TS", "EX"], '
+                f'"prompt": "{HANDOFF_PROMPT}"}}')
 STUB_CLAUDE = r"""
 import json, os, pathlib, sys
 plan = json.loads(os.environ["STUB_PLAN"])
@@ -2708,7 +2718,7 @@ def test_the_documented_split_loop_fails_unless_the_chain_succeeded(tmp_path, sh
     assert message in done.stderr
     prompts = _read(tmp_path / "prompts.log").splitlines()
     assert prompts == ["/skf-forger forge-auto https://github.com/honojs/hono --headless --split-sessions",
-                       "/skf-forger resume --headless"][:len(plan)]
+                       HANDOFF_PROMPT][:len(plan)]
     assert done.stderr.count("session cost (USD): 0.25") == len(plan) - (plan[-1].get("exit", 0) != 0)
     # it makes no temporary file of its own (the stub uv makes none either; the real uv keeps its lock file there)
     assert list((tmp_path / "tmp").iterdir()) == []
@@ -2790,7 +2800,7 @@ def test_the_contracts_and_the_run_procedure_document_the_session_policies():
     text = _read(PIPELINE_MODE)
     assert '--sessions {pipeline_sessions} <<\'SKF_PIPELINE\'' in text
     assert 'reopen --journal "<journal>" --sessions {pipeline_sessions}' in text
-    hand_off = text.split("7. **Hand off.**", 1)[1].split("\n## ", 1)[0]
+    hand_off = text.split("7. **End a parked session.**", 1)[1].split("\n## ", 1)[0]
     for token in ("writes no pipeline result", "`prompt`", "`--split-sessions`",
                   "display the `handoff`'s `line` verbatim as the very last line"):
         assert token in hand_off, token
@@ -2836,15 +2846,14 @@ def test_an_interactive_chain_is_offered_a_fresh_session_after_create_skill_only
 
 
 def test_accepting_the_offer_parks_the_chain_for_the_line_the_user_pastes(chain):
-    _start_split(chain, FORGE, sessions="offer")
+    prompt = f"/skf-forger resume {_start_split(chain, FORGE, sessions='offer')['run_id']}"
     chain.ran("BS")
     chain.ran("CS")
     chain.clock.tick()
     parked = chain.cli("handoff", "--journal", chain.journal)
     handoff = parked["handoff"]
-    assert (handoff["prompt"], handoff["resume_at"]["code"], handoff["remaining"]) == ("/skf-forger resume", "TS",
-                                                                                      ["TS", "EX"])
-    assert _handoff_line(handoff)["prompt"] == "/skf-forger resume"
+    assert (handoff["prompt"], handoff["resume_at"]["code"], handoff["remaining"]) == (prompt, "TS", ["TS", "EX"])
+    assert _handoff_line(handoff)["prompt"] == prompt
     assert chain.data()["status"] == "handoff"
     assert [h["code"] for h in chain.data()["handoffs"]] == ["TS"]
     offer = chain.resume()
@@ -2912,7 +2921,7 @@ def test_the_offer_appears_only_with_the_preference_as_built(chain, tmp_path, cl
     assert (cs["boundary"], cs["handoff"], cs["next"]["code"]) == ("offer", None, "TS")
     assert chain.data()["status"] == "running"
     parked = chain.cli("handoff", "--journal", chain.journal)
-    assert parked["handoff"]["prompt"] == "/skf-forger resume"
+    assert parked["handoff"]["prompt"] == f"/skf-forger resume {chain.data()['run_id']}"
     # `--one-session` skips the advice and the question alike, and a Quick Skill chain reaches neither.
     for name, invocation, codes in (("one", FORGE + " --one-session", ("BS", "CS")),
                                     ("quick", "forge-quick cognee", ("QS",))):
@@ -3047,8 +3056,8 @@ def test_the_run_procedure_offers_the_split_and_never_forces_it(chain):
     chain.ran("BS")
     chain.ran("CS")
     out = chain.cli(*_argv(call, {"<journal>": str(chain.journal)}))
-    assert out["handoff"]["prompt"] == "/skf-forger resume"
-    hand_off = text.split("7. **Hand off.**", 1)[1].split("\n## ", 1)[0]
+    assert out["handoff"]["prompt"] == f"/skf-forger resume {chain.data()['run_id']}"
+    hand_off = text.split("7. **End a parked session.**", 1)[1].split("\n## ", 1)[0]
     assert "or the F answer to f" in hand_off
     assert "end instead on the `prompt` in a code block of its own" in hand_off
 
@@ -3057,7 +3066,7 @@ def test_the_hand_off_ends_by_what_parked_the_chain_not_by_the_session_binding(t
     """1381-split-journal-2: a session binds `{pipeline_sessions}` only to `single`, `advice` or `offer`, so step 7 ends by
     what parked the chain: a `handoff` boundary (a `--split-sessions` chain) ends on the `handoff`'s line, which the script
     reads, and the F answer to f ends on the `prompt` in a code block, a prompt that never carries `--headless`."""
-    hand_off = _read(PIPELINE_MODE).split("7. **Hand off.**", 1)[1].split("\n## ", 1)[0]
+    hand_off = _read(PIPELINE_MODE).split("7. **End a parked session.**", 1)[1].split("\n## ", 1)[0]
     assert "{pipeline_sessions}" not in hand_off
     boundary, answer = hand_off.split("\n   - **A `handoff` boundary**", 1)[1].split("\n   - **The F answer to f**", 1)
     assert "display the `handoff`'s `line` verbatim as the very last line, and print nothing after it" in boundary
@@ -3069,8 +3078,9 @@ def test_the_hand_off_ends_by_what_parked_the_chain_not_by_the_session_binding(t
     split = Chain(tmp_path / "split", cli, clock)
     _start_split(split, FORGE + " --split-sessions", sessions="offer")
     parked = split.ran("BS")
-    assert (parked["boundary"], parked["handoff"]["prompt"]) == ("handoff", "/skf-forger resume --headless")
-    assert _handoff_line(parked["handoff"])["prompt"] == "/skf-forger resume --headless"
+    prompt = f"/skf-forger resume {split.data()['run_id']} --headless"
+    assert (parked["boundary"], parked["handoff"]["prompt"]) == ("handoff", prompt)
+    assert _handoff_line(parked["handoff"])["prompt"] == prompt
     # Every chain that reaches the offer parks on F with the prompt to paste, never with `--headless`.
     for name, invocation, before in (("forge", FORGE, ["BS"]), ("forge-auto", FORGE_AUTO, ["AN", "BS"])):
         chain = Chain(tmp_path / name, cli, clock)
@@ -3079,4 +3089,387 @@ def test_the_hand_off_ends_by_what_parked_the_chain_not_by_the_session_binding(t
             assert chain.ran(code)["boundary"] is None
         assert chain.ran("CS")["boundary"] == "offer"
         out = chain.cli("handoff", "--journal", chain.journal)
-        assert out["handoff"]["prompt"] == "/skf-forger resume", name
+        assert out["handoff"]["prompt"] == f"/skf-forger resume {chain.data()['run_id']}", name
+
+
+# --------------------------------------------------------------------------
+# Sessions: several chains parked at once (L414)
+# --------------------------------------------------------------------------
+
+
+def _parked(chain: Chain, skill: str, *, split: bool = True) -> dict:
+    """A forge-quick chain for `skill`, parked after QS in the folders `chain` keeps: its run id, journal and prompt.
+    A script starts it headless with --split-sessions, or else a user parks it by hand (`handoff`). Each chain starts
+    an hour after the last."""
+    chain.clock.tick(3600)
+    started = _start_split(chain, f"forge-quick {skill}{' --split-sessions' if split else ''}",
+                           sessions="single" if split else "offer")
+    step = chain.ran("QS", "--set", f"skill_name={skill}")
+    handoff = step["handoff"] or chain.cli("handoff", "--journal", chain.journal)["handoff"]
+    return {"run_id": started["run_id"], "journal": Path(started["journal"]), "prompt": handoff["prompt"]}
+
+
+def _pick(chain: Chain, prompt: str) -> dict:
+    """What On Activation step 5 prints for a `resume` prompt: its documented call, with the --run-id argument the
+    step adds when the pick names a run."""
+    step = _journal_step_of_activation()
+    [call] = re.findall(r"^\s*(uv run \"\{skill-root\}/scripts/pipeline-journal\.py\" resume .+)$", step, re.M)
+    words = prompt.split()
+    assert words[:2] == ["/skf-forger", "resume"], prompt
+    named = [word for word in words[2:] if word != "--headless"]
+    if named:
+        assert "When the invocation's pick is `resume <run_id>`" in step
+        [extra] = re.findall(r"add `(--run-id [^`]+)` to that call", step)
+        call = f"{call} {extra}"
+    values = {"{project-root}": str(chain.root), "{sidecar_path}": str(chain.sidecar),
+              "{forge_data_folder}": str(chain.forge), "{skills_output_folder}": str(chain.skills),
+              "<run_id>": " ".join(named)}
+    return chain.cli(*_argv(call, values))
+
+
+def _headless_offer(out: dict) -> dict:
+    """The offer a headless `resume` pick takes, as the Resume paragraph says: with several parked, the first chain."""
+    assert ("In `{headless_mode}`, ask nothing: the first of its `chains`, the newest, is the offer, and the others "
+            "stay parked for the next `resume`") in _resume_section()
+    return out["chains"][0] if out["status"] == "choose" else out
+
+
+def _headless_reopen(chain: Chain, offer: dict, prompt: str) -> dict:
+    """The documented `reopen` call of a headless session, with the flag it adds when the pick named no run id."""
+    call = _pipeline_mode_calls()["reopen"]
+    [extra] = re.findall(r"In `\{headless_mode\}`, when the pick named no run id, add `([^`]+)` to the call", _resume_section())
+    chain.clock.tick()
+    chain.journal = Path(offer["journal"])
+    argv = _argv(call, {"<journal>": offer["journal"], "{pipeline_sessions}": _resume_binding(headless=True)})
+    return chain.cli(*argv, *([extra] if prompt.split()[2:] == ["--headless"] else []))
+
+
+def _run_headless(chain: Chain, prompt: str) -> tuple[dict, dict]:
+    """The `claude -p` sessions a script runs from `prompt`, each next one from the line the last one ended on, until
+    one ends without a line: the first session's `reopen` output and the pipeline result file."""
+    first = None
+    while True:
+        offer = _headless_offer(_pick(chain, prompt))
+        assert offer["user_action"] is None
+        reopened = _headless_reopen(chain, offer, prompt)
+        first = first or reopened
+        following = reopened["next"]
+        while following is not None:
+            step = chain.ran(following["code"])
+            if step["boundary"] == "handoff":
+                break
+            following = step["next"]
+        if following is None:
+            assert chain.finish()["pipeline_status"] == "success"
+            return first, _latest(chain)
+        prompt = _handoff_line(step["handoff"])["prompt"]
+
+
+def _run_to_the_end(chain: Chain, offer: dict) -> dict:
+    """The sessions a script runs for a parked chain, each from the prompt the last one printed."""
+    while True:
+        chain.journal = Path(offer["journal"])
+        reopened = _reopen(chain, sessions="single")
+        step = chain.ran(reopened["next"]["code"])
+        if step["boundary"] is None:
+            return chain.finish()
+        offer = _pick(chain, step["handoff"]["prompt"])
+
+
+def _as_14_1_0(journal: Path) -> dict:
+    """The journal 14.1.0's script parks for `forge-quick cognee --split-sessions`, under the run id of `journal`."""
+    run_id = json.loads(_read(journal))["run_id"]
+    step = {"min": None, "mode": None, "target": None, "flags": [], "reason": None}
+    parked = {
+        "journal_version": 1, "run_id": run_id, "status": "handoff", "started_at": "2026-10-01T13:00:00Z",
+        "updated_at": "2026-10-01T13:01:00Z", "invocation": "forge-quick cognee --split-sessions",
+        "alias": "forge-quick", "args": {"target": "cognee"},
+        "steps": [{"code": code, **step, "status": status}
+                  for code, status in (("QS", "completed"), ("TS", "pending"), ("EX", "pending"))],
+        "data": {"skill_name": "cognee"}, "outputs": [], "history": [], "sessions": "split", "one_session": False,
+        "split": True, "handoffs": [{"index": 1, "code": "TS", "at": "2026-10-01T13:01:00Z"}]}
+    journal.write_text(json.dumps(parked, indent=2) + "\n", encoding="utf-8")
+    return parked
+
+
+def test_two_parked_chains_each_resume_by_the_prompt_they_printed(chain):
+    """L414: each prompt names its run, so it resumes its own chain, whichever was parked last, and a chain still
+    resumes once the other one finished."""
+    a, b = _parked(chain, "alpha"), _parked(chain, "beta")
+    assert a["prompt"] != b["prompt"]
+    for parked, skill in ((a, "alpha"), (b, "beta"), (a, "alpha")):
+        offer = _pick(chain, parked["prompt"])
+        assert (offer["status"], offer["run_id"], offer["skill_name"]) == ("offer", parked["run_id"], skill)
+        assert (Path(offer["journal"]), offer["kind"], offer["resume_at"]["code"]) == (parked["journal"], "handoff",
+                                                                                       "TS")
+    assert _run_to_the_end(chain, _pick(chain, b["prompt"]))["pipeline_status"] == "success"
+    offer = _pick(chain, a["prompt"])
+    assert (offer["status"], offer["run_id"], offer["data"]) == ("offer", a["run_id"], {"skill_name": "alpha"})
+    assert _run_to_the_end(chain, offer)["pipeline_status"] == "success"
+    assert _latest(chain)["run_id"] == a["run_id"]
+
+
+@pytest.mark.parametrize("prompt", ["/skf-forger resume --headless", "/skf-forger resume"])
+def test_the_one_parked_chain_resumes_with_no_run_id_after_another_finished(chain, prompt):
+    a, b = _parked(chain, "alpha"), _parked(chain, "beta")
+    _run_to_the_end(chain, _pick(chain, b["prompt"]))
+    offer = _pick(chain, prompt)
+    assert (offer["status"], offer["run_id"], offer["kind"], offer["parked"]) == ("offer", a["run_id"], "handoff", [])
+
+
+def test_a_journal_14_1_0_parked_resumes_from_the_prompt_14_1_0_printed(chain):
+    """The journal 14.1.0's script wrote, and its prompt, which names no run: the chain resumes at the step it parked
+    at, with the skill handed on, and runs to its pipeline result."""
+    parked = _parked(chain, "cognee")
+    journal = _as_14_1_0(parked["journal"])
+    offer = _pick(chain, "/skf-forger resume --headless")
+    assert (offer["status"], offer["offer"], offer["kind"], offer["user_action"]) == ("offer", "resume", "handoff", None)
+    assert (offer["run_id"], offer["resume_at"]) == (journal["run_id"], {"index": 1, "code": "TS"})
+    assert (offer["route"], offer["data"]) == ("resume at TS: TS EX", {"skill_name": "cognee"})
+    assert _run_to_the_end(chain, offer)["pipeline_status"] == "success"
+    # Another chain that finished since does not hide it either.
+    again, other = _parked(chain, "cognee"), _parked(chain, "beta")
+    _as_14_1_0(again["journal"])
+    _run_to_the_end(chain, _pick(chain, other["prompt"]))
+    assert _pick(chain, "/skf-forger resume --headless")["run_id"] == again["run_id"]
+
+
+def test_several_parked_chains_and_no_run_id_are_listed_not_picked(chain):
+    """`choose` names every chain, newest first, and the prompt that resumes each: Ferris lists them and asks."""
+    a, b = _parked(chain, "alpha"), _parked(chain, "beta", split=False)
+    out = _pick(chain, "/skf-forger resume")
+    assert (out["status"], out["message"]) == ("choose", "2 parked chains wait to be resumed.")
+    assert "run_id" not in out and "journal" not in out
+    assert [(c["run_id"], c["skill_name"], c["prompt"]) for c in out["chains"]] == [
+        (b["run_id"], "beta", f"/skf-forger resume {b['run_id']}"),
+        (a["run_id"], "alpha", f"/skf-forger resume {a['run_id']} --headless")]
+    for listed in out["chains"]:
+        assert (listed["offer"], listed["kind"], listed["route"]) == ("resume", "handoff", "resume at TS: TS EX")
+        picked = _pick(chain, listed["prompt"])
+        assert {key: picked[key] for key in listed if key != "prompt"} == {key: listed[key] for key in listed
+                                                                           if key != "prompt"}
+    assert all(run_id in out["user_action"] for run_id in (a["run_id"], b["run_id"]))
+    section = _resume_section()
+    assert "When On Activation step 5 printed `choose` and the user has not named a chain" in section
+    assert "and ask which to resume; the one they name is the offer, with its own `journal` and `user_action`" in section
+
+
+@pytest.mark.parametrize("split", [True, False], ids=["split-sessions", "parked-by-hand"])
+def test_a_headless_resume_with_no_run_id_takes_the_newest_then_the_other(chain, split):
+    """Release policy D1: a headless `resume` that went on in 14.1.2 goes on. With A and B parked it takes B, says in
+    one warning which chain it took and how to resume the other, there and in the pipeline result's `warnings`, and
+    the next one finds A; both finish."""
+    a, b = _parked(chain, "alpha", split=split), _parked(chain, "beta", split=split)
+    for taken, warnings in ((b, [f"resume_took_newest: no run id was given, so `resume` took the newest chain on offer, "
+                                 f"{b['run_id']} (beta); still parked: alpha: `{a['prompt']}`"]),
+                            (a, [])):
+        first, result = _run_headless(chain, "/skf-forger resume --headless")
+        assert Path(first["journal"]) == taken["journal"]
+        assert first.get("warnings", []) == warnings
+        assert (result["run_id"], result["status"], result["warnings"]) == (taken["run_id"], "success", warnings)
+        assert list(result) == _schema_keys()
+    assert chain.resume()["why"] == "no-journal"
+
+
+def test_a_prompt_14_1_0_printed_goes_on_with_two_chains_it_parked(chain):
+    """Both prompts 14.1.0 printed are `/skf-forger resume --headless`: run one after the other, as its callers run
+    them, each takes a chain, the newest first, and both finish."""
+    a, b = _parked(chain, "cognee"), _parked(chain, "cognee")
+    for parked in (a, b):
+        assert "warnings" not in _as_14_1_0(parked["journal"])
+    results = [_run_headless(chain, "/skf-forger resume --headless")[1] for _ in range(2)]
+    assert [(r["run_id"], r["status"], len(r["warnings"])) for r in results] == [
+        (b["run_id"], "success", 1), (a["run_id"], "success", 0)]
+
+
+def test_only_a_headless_pick_with_no_run_id_warns_of_the_chains_it_leaves(chain):
+    """A caller that named its chain, and a user who picked one, left the others on purpose. A chain parked behind a
+    newer one that was cut off is named too, and a warning that is there when the chain halts again reaches the result
+    beside what `finish` could not do."""
+    a, b = _parked(chain, "alpha"), _parked(chain, "beta")
+    named = _headless_reopen(chain, _pick(chain, b["prompt"]), b["prompt"])
+    assert "warnings" not in named and chain.data()["warnings"] == []
+    # B was cut off in this session: it is the newest, and A alone is parked.
+    offer = _pick(chain, "/skf-forger resume --headless")
+    assert (offer["status"], offer["run_id"], offer["kind"]) == ("offer", b["run_id"], "interrupted")
+    [warning] = _headless_reopen(chain, offer, "/skf-forger resume --headless")["warnings"]
+    assert b["run_id"] in warning and warning.endswith(f"still parked: alpha: `{a['prompt']}`")
+    chain.halt("TS", "FAIL")
+    finished = chain.finish()
+    assert finished["warnings"] == [warning] == _latest(chain)["warnings"]
+    assert _pick(chain, a["prompt"])["run_id"] == a["run_id"]
+
+
+def test_the_newest_chain_is_offered_as_before_and_names_the_one_parked_behind_it(chain):
+    """One parked chain and a newer one stopped mid-step: `resume` offers the newest journal, as 14.1.0 did, and lists
+    the parked one; once the newer chain is superseded, the parked one is offered."""
+    a = _parked(chain, "alpha")
+    chain.clock.tick(3600)
+    newer = chain.start("forge-quick beta")
+    offer = chain.resume()
+    assert (offer["status"], offer["run_id"], offer["kind"]) == ("offer", newer["run_id"], "interrupted")
+    assert [(c["run_id"], c["prompt"]) for c in offer["parked"]] == [(a["run_id"], a["prompt"])]
+    # A third chain finishes: it supersedes the one that stopped mid-step, never the parked one.
+    chain.clock.tick(3600)
+    _succeed_forge_quick(chain)
+    chain.finish()
+    offer = chain.resume()
+    assert (offer["status"], offer["run_id"], offer["parked"]) == ("offer", a["run_id"], [])
+    # The superseded chain still resumes by its run id.
+    assert _pick(chain, f"/skf-forger resume {newer['run_id']}")["kind"] == "interrupted"
+
+
+def test_a_newer_stopped_chain_joins_the_list_of_several_parked_ones(chain):
+    a, b = _parked(chain, "alpha"), _parked(chain, "beta")
+    chain.clock.tick(3600)
+    halted = chain.start("forge-quick gamma")
+    chain.ran("QS", "--set", "skill_name=gamma")
+    chain.halt("TS", "INCONCLUSIVE")
+    out = chain.resume()
+    assert (out["status"], out["message"]) == ("choose", "2 parked chains wait to be resumed.")
+    assert [(c["run_id"], c["kind"]) for c in out["chains"]] == [
+        (halted["run_id"], "quality"), (b["run_id"], "handoff"), (a["run_id"], "handoff")]
+    assert out["chains"][0]["user_action"] == mod.USER_ACTIONS["add-evidence"]
+
+
+def test_a_reopened_chain_is_superseded_only_by_a_result_recorded_after_its_last_write(chain):
+    """Once a session reopened a parked chain it can stop again: a chain that finished while it waited says nothing
+    about it, one that finished since supersedes it, as for any stopped chain."""
+    a, b = _parked(chain, "alpha"), _parked(chain, "beta")
+    _run_to_the_end(chain, _pick(chain, b["prompt"]))
+    chain.clock.tick(3600)
+    chain.journal = a["journal"]
+    _reopen(chain, sessions="single")
+    offer = chain.resume()  # killed in TS
+    assert (offer["status"], offer["run_id"], offer["kind"]) == ("offer", a["run_id"], "interrupted")
+    chain.halt("TS", "FAIL")
+    chain.finish()
+    offer = chain.resume()
+    assert (offer["status"], offer["route"]) == ("offer", "US alpha --from-test-report, then TS EX")
+    chain.clock.tick(3600)
+    _succeed_forge_quick(chain)
+    chain.finish()
+    assert chain.resume()["why"] == "later-pipeline"
+
+
+def test_another_chains_export_the_same_day_keeps_a_parked_chain(chain):
+    """Any skill's export moves the manifest's time, and an entry holds a day only, so for a parked chain only an
+    export of its skill on a later day counts; a chain that is not parked keeps the same-day rule."""
+    a = _parked(chain, "alpha")  # parked on 2026-10-01 at 13:01
+    skills = chain.skills
+    manifest = {"schema_version": "2", "updated_at": "2026-10-01T15:00:00Z", "exports": {
+        "alpha": {"versions": {"1.0.0": {"last_exported": "2026-10-01"}}},
+        "beta": {"versions": {"1.0.0": {"last_exported": "2026-10-01"}}}}}
+    skills.mkdir(parents=True)
+    (skills / mod.EXPORT_MANIFEST).write_text(json.dumps(manifest), encoding="utf-8")
+    assert (chain.resume()["status"], chain.resume()["run_id"]) == ("offer", a["run_id"])
+    manifest["exports"]["alpha"]["versions"]["1.0.0"]["last_exported"] = "2026-10-02"
+    (skills / mod.EXPORT_MANIFEST).write_text(json.dumps(manifest), encoding="utf-8")
+    out = chain.resume()
+    assert (out["status"], out["why"]) == ("none", "exported-after")
+    assert a["prompt"] in out["message"]
+
+
+def test_a_test_of_its_skill_drops_the_offer_and_the_run_id_still_resumes_the_chain(chain):
+    a = _parked(chain, "alpha")
+    _test_record(chain.forge, "alpha", "1.0.0", runId="20261001T140000Z-0000cafe")
+    out = chain.resume()
+    assert (out["status"], out["why"]) == ("none", "tested-after")
+    assert f"`{a['prompt']}` still resumes its parked chain" in out["message"]
+    assert _pick(chain, a["prompt"])["run_id"] == a["run_id"]
+
+
+def test_a_run_id_offers_its_chain_whatever_it_stopped_on(chain):
+    """A chain that halted or was cut off resumes by its run id too, with a newer journal and a later result there."""
+    chain.start("forge-quick alpha")
+    chain.ran("QS", "--set", "skill_name=alpha")
+    chain.halt("TS", "FAIL")
+    chain.finish()
+    halted = chain.data()["run_id"]
+    chain.clock.tick(3600)
+    _succeed_forge_quick(chain)
+    chain.finish()
+    chain.clock.tick(3600)
+    chain.start("forge-quick beta")
+    offer = _pick(chain, f"/skf-forger resume {halted}")
+    assert (offer["status"], offer["offer"], offer["run_id"]) == ("offer", "repair", halted)
+    assert (offer["route"], offer["parked"]) == ("US alpha --from-test-report, then TS EX", [])
+
+
+@pytest.mark.parametrize("run_id", ["..", "hono", "20261001T120000Z", "20261001T120000Z-3f9a1c2e/../x", ""])
+def test_a_run_id_of_another_shape_reads_nothing(chain, run_id):
+    _parked(chain, "alpha")
+    out = chain.cli("resume", "--run-root", chain.run_root, "--result-dir", chain.sidecar, "--run-id", run_id)
+    assert (out["status"], out["why"], out["journal"]) == ("none", "no-journal", None)
+    assert "is not a run id" in out["message"]
+
+
+def test_a_run_id_with_no_chain_to_resume_says_why(chain):
+    """A prompt run again after its chain ended, a run that never was, a journal that does not read, and a halt no
+    resume fixes: each makes no offer, and no other chain is offered in its place."""
+    parked, ended = _parked(chain, "alpha"), _parked(chain, "beta")
+    _run_to_the_end(chain, _pick(chain, ended["prompt"]))
+    out = _pick(chain, ended["prompt"])
+    assert (out["status"], out["why"]) == ("none", "no-journal")
+    assert out["message"] == f"Run {ended['run_id']} ended with the pipeline result success and left no journal."
+    out = _pick(chain, "/skf-forger resume 20200101T000000Z-00000000")
+    assert (out["why"], out["message"]) == ("no-journal", "Run 20200101T000000Z-00000000 left no journal.")
+    parked["journal"].write_bytes(b"{not json")
+    out = _pick(chain, parked["prompt"])
+    assert (out["status"], out["message"]) == ("none", f"The journal of run {parked['run_id']} cannot be read.")
+    assert out["warnings"] == [f"journal_unreadable: {parked['journal'].as_posix()}"]
+    chain.start(FORGE_AUTO)
+    chain.halt("AN", "no-skillable-units")
+    out = _pick(chain, f"/skf-forger resume {chain.data()['run_id']}")
+    assert (out["status"], out["why"]) == ("none", "nothing-to-resume")
+
+
+def test_the_skill_takes_a_run_id_wherever_it_takes_resume():
+    """SKILL.md: the pick, the greeting, a headless start with no pick, Dispatch and a dropped offer read `choose`."""
+    text = _read(FORGER_SKILL)
+    step = _journal_step_of_activation()
+    for token in ("`status` `choose`", "`chains`", "`parked`", "`prompt`"):
+        assert token in step, token
+    greeting = text.split("6. **Greet, then dispatch or wait.**", 1)[1].split("\n", 1)[0]
+    assert "does, with or without the `<run_id>` of one chain after it, while" in greeting
+    assert "On `choose`, list each of its `chains`" in greeting and "ask which one to resume" in greeting
+    assert 'on `choose`, it reads "For the menu, start me without `--headless`, or <user_action>."' in greeting
+    dispatch = text.split("**Dispatch**", 1)[1].split("## Inline Actions", 1)[0]
+    assert "or the pick `resume` (`campaign resume` is CA's), with or without a run id" in dispatch
+    assert "with the `journal` of the offer, or of the chain the user names among `chains` or `parked`" in dispatch
+
+
+def test_the_docs_name_the_keys_a_script_can_rely_on(chain):
+    """L501: the workflows guide promises the line's prefix and its `prompt`, all the documented loop reads, and says
+    the other keys are for a person to read; between them they are every key of the line."""
+    text = _read(REPO / "docs" / "workflows.md")
+    m = re.search(r"A script can rely on two things in that line: the prefix `(\w+): `, .+? and that object's `(\w+)`.+?"
+                  r"The other keys \(([^)]+)\) are there for a person", text)
+    assert m and m.group(1) == mod.HANDOFF_PREFIX
+    line = _handoff_line({"line": chain.cli("step", "--journal", _start_split(chain, "forge-quick cognee")["journal"],
+                                            "--code", "QS", "--status", "completed", "--set",
+                                            "skill_name=cognee")["handoff"]["line"]})
+    assert {m.group(2), *re.findall(r"`(\w+)`", m.group(3))} == set(line)
+    assert re.findall(r"jq -r '\.(\w+) // empty'", _documented_loop()) == [m.group(2)]
+
+
+def test_the_contracts_say_the_history_holds_a_session_boundary_too(chain):
+    """L415: a resume from a session boundary adds an entry with no reason and no repair, and the Pipeline State table
+    says so; a chain cut off mid-step adds none."""
+    _parked(chain, "cognee")
+    _reopen(chain)
+    assert [{key: entry[key] for key in ("code", "reason", "repair")} for entry in chain.data()["history"]] == [
+        {"code": "TS", "reason": None, "repair": None}]
+    _reopen(chain)  # cut off in TS
+    assert len(chain.data()["history"]) == 1
+    [row] = [row for row in _table(_section(_read(CONTRACTS), "## Pipeline State")) if row[0] == "`history`"]
+    for token in ("but a chain cut off mid-step", "a session boundary with the code of the step the chain parked at",
+                  "a null reason and repair"):
+        assert token in row[1], token
+
+
+def test_the_preference_names_the_flags_that_skip_the_question():
+    """L497c: the template's comment on `offer_fresh_session`."""
+    text = _read(SRC / "bmod-skf" / "scripts" / "forger" / "preferences.yaml")
+    comment = text.split("# Fresh-session question in a chain", 1)[1].split("\noffer_fresh_session:", 1)[0]
+    assert "a chain started with --one-session or --split-sessions skips both" in comment.replace("\n# ", " ")
