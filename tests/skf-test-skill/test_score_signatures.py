@@ -5529,6 +5529,122 @@ def test_a_place_that_writes_two_of_a_method_s_forms_binds_none_of_them(tmp_path
     assert [(b["form"], b["file"], b["line"]) for b in check.get("bound", [])] == bound
 
 
+# cocoindex 1.4.0's two `FilePath` classes, each with a `resolve`: the surface records the exported one, and the base
+# class it extends is an other declaration. The skill documents both, each in a block of its own.
+LOCAL_PATH, BASE_PATH = "connectors/localfs/_common.py", "resources/file.py"
+LOCAL_RECORD = {"name": "FilePath", "kind": "class", "file": LOCAL_PATH, "line": 12,
+                "signatureLine": "class FilePath(file.FilePath[pathlib.Path]):", "origin": "extraction"}
+BASE_DECLARATION = {"name": "FilePath", "kind": "class", "file": BASE_PATH, "line": 319,
+                    "signatureLine": "class FilePath(Generic[ResolvedPathT]):"}
+PATH_SKILL = {
+    "references/files.md": f"# Files\n\n`FilePath` [AST:{LOCAL_PATH}:L12]\n\n```python\nclass FilePath:\n"
+                           "    def resolve(self) -> pathlib.Path\n```\n\nThe base class is `file.FilePath`. It adds "
+                           f"`path` and `name` [SRC:{BASE_PATH}:L330].\n",
+    "references/resources.md": "# Resources\n\n```python\nclass FilePath(Generic[ResolvedPathT]):\n"
+                               "    def resolve(self) -> ResolvedPathT: ...\n```\n"
+                               f"[AST:{BASE_PATH}:L319] \u00b7 `path` [SRC:{BASE_PATH}:L367] \u00b7 `resolve` "
+                               f"[SRC:{BASE_PATH}:L359]\n",
+    "SKILL.md": "# Demo\n"}
+RESOLVE = [{"name": "resolve", "kind": "method", "owner": "FilePath", "params": "", "return_type": returned,
+            "description": "", "at": at} for returned, at in (("pathlib.Path", "references/files.md:7"),
+                                                              ("ResolvedPathT", "references/resources.md:5"))]
+BASE_BOUND = {"form": 1, "file": BASE_PATH, "line": 319, "signatureLine": BASE_DECLARATION["signatureLine"]}
+
+
+def test_two_classes_of_one_name_each_keep_their_own_method(tmp_path):
+    """The strict test of oms-cocoindex 1.4.0 raised two false Criticals on `FilePath.resolve`, whose remediation would
+    have swapped two right signatures: the prose after the first block, about the base class, bound its form there,
+    and the second block's own citation line, which writes `resolve`, was skipped. The second form is bound to the class
+    cited before its name; the first, cited above its block as one class and below it as the other, is bound to
+    neither, stays at the surface's record, and is the one place the plan lists as unsettled."""
+    plan = _plan_in(tmp_path, PATH_SKILL, RESOLVE, [LOCAL_RECORD], [BASE_DECLARATION], names=["FilePath"])
+    [(file, check)] = _checks(plan).values()
+    assert (file, check["line"], check["bound"]) == (LOCAL_PATH, 12, [BASE_BOUND])
+    assert plan["unsettled"] == [{"name": "FilePath.resolve", "form": 0, "at": "references/files.md:7",
+                                  "cited": [f"{LOCAL_PATH}:12", f"{BASE_PATH}:319"]}]
+
+
+@pytest.mark.parametrize("after, bound", [
+    ("The base class is `file.FilePath`.", (0, LOCAL_PATH, 12)),
+    (f"`Other` [AST:{BASE_PATH}:L12]: what it wraps.", (0, LOCAL_PATH, 12)),
+    (f"[SRC:{LOCAL_PATH}:L55]", (0, LOCAL_PATH, 12)),
+], ids=["no-citation-after", "another-name-s-citation-after", "both-cite-one-class"])
+def test_the_place_that_cites_a_declaration_of_the_name_binds_the_form(tmp_path, after, bound):
+    """A citation beside a block that names no declaration of the form's name has no say, and two that name one
+    declaration agree: the form is bound to it, and the plan, with nothing unsettled, has no such key."""
+    tree = {"SKILL.md": f"# Demo\n\n`FilePath` [AST:{LOCAL_PATH}:L12]\n\n```python\nclass FilePath:\n"
+                        f"    def resolve(self) -> pathlib.Path\n```\n\n{after}\n"}
+    plan = _plan_in(tmp_path, tree, [{**RESOLVE[0], "at": "SKILL.md:7"}], [LOCAL_RECORD],
+                    [BASE_DECLARATION], names=["FilePath"])
+    assert _bound(plan, "FilePath.resolve") == [bound] and "unsettled" not in plan
+
+
+@pytest.mark.parametrize("between, unsettled", [
+    ("The base class is next.\n\n", None),
+    ("", [{"name": "FilePath.close", "form": 0, "at": "SKILL.md:7", "cited": [f"{LOCAL_PATH}:12", f"{BASE_PATH}:319"]}]),
+], ids=["prose-between", "back-to-back"])
+def test_a_form_written_under_two_classes_is_bound_to_neither(tmp_path, between, unsettled):
+    """One form (`close()`) written under two classes, each block cited by the line before it: the form documents
+    both, so it is bound to neither, as before. With prose between the blocks each place cites one class and none is
+    unsettled; back to back, the second block's lead is also the line after the first, so the first place cites both
+    and is listed, where it was bound to the second block's class."""
+    block = "\n\n```python\nclass FilePath:\n    def close(self) -> None\n```\n\n"
+    first = f"# Demo\n\n`FilePath` [AST:{LOCAL_PATH}:L12]{block}{between}"
+    tree = {"SKILL.md": f"{first}`FilePath` [AST:{BASE_PATH}:L319]{block}"}
+    entry = {**RESOLVE[0], "name": "close", "return_type": "None"}
+    second = f"SKILL.md:{first.count(chr(10)) + 5}"
+    plan = _plan_in(tmp_path, tree, [{**entry, "at": "SKILL.md:7"}, {**entry, "at": second}], [LOCAL_RECORD],
+                    [BASE_DECLARATION], names=["FilePath"])
+    assert (_bound(plan, "FilePath.close"), plan.get("unsettled")) == ([], unsettled)
+
+
+@pytest.mark.parametrize("note", [
+    f"[AST:{ORCHESTRATOR}:L53] is the other `run_pipeline`.",
+    f"`run_pipeline` is also the orchestrator [AST:{ORCHESTRATOR}:L53].",
+], ids=["cited-before-the-name", "cited-after-the-name"])
+def test_a_note_after_a_function_s_block_that_writes_its_name_binds_nothing(tmp_path, note):
+    """Only a method reads the line after its block up to its own name: for a function, as in oms-uitripled's
+    `UILibrary` note, that line may be about the other declaration."""
+    tree = {"SKILL.md": f"# Demo\n\n{LIGHTWEIGHT_BLOCK}\n{note}\n"}
+    plan = json.loads(_homonym_plan(tmp_path, tree, inventory=[{**RUN_PIPELINE[1], "at": "SKILL.md:4"}]).stdout)
+    assert _bound(plan, "run_pipeline") == [] and "unsettled" not in plan
+
+
+def test_a_typed_pair_cited_on_both_sides_of_a_block_is_not_unsettled(tmp_path):
+    """The line before the block cites `src/index.js`, the one after it the `src/index.d.ts` beside it, which types it
+    (#1354): one declaration and its types, so the form is bound to the pair, as when one place cites both."""
+    records = [{"name": "uid", "kind": "function", "file": f"src/index{ext}", "line": 3, "signatureLine": "uid",
+                "origin": "extraction"} for ext in (".js", ".d.ts")]
+    tree = {"SKILL.md": "# Demo\n\n`uid` [AST:src/index.js:L3]\n\n```js\nuid(length)\n```\n\n"
+                        "[AST:src/index.d.ts:L3]\n"}
+    entry = {"name": "uid", "kind": "function", "params": "length", "description": "", "at": "SKILL.md:6"}
+    plan = _plan_in(tmp_path, tree, [entry], records)
+    [check] = plan["files"][0]["checks"]
+    assert [c["file"] for c in check["bound"][0]["candidates"]] == ["src/index.js", "src/index.d.ts"]
+    assert "unsettled" not in plan
+
+
+@pytest.mark.parametrize("reported", [False, True], ids=["right-signature", "wrong-signature"])
+def test_score_names_an_unsettled_place_and_keeps_a_wrong_signature_critical(tmp_path, reported):
+    """score lists each place the plan's `unsettled` gives in `warnings`, with the declarations its citations name; a
+    wrong signature there is still Critical, at the check's own declaration."""
+    wrong = {"name": "FilePath.resolve", "line": 55, "source_sig": "resolve(self) -> pathlib.Path",
+             "documented_sig": "resolve(self) -> str", "issue": "another return type", "form": 0}
+    surface = {"exports": [LOCAL_RECORD], "otherDeclarations": [BASE_DECLARATION], "sets": {"all": ["FilePath"]}}
+    inventory = [{**RESOLVE[0], "return_type": "str"} if reported else RESOLVE[0], RESOLVE[1]]
+    plan = tmp_path / "plan.json"
+    _homonym_plan(tmp_path, PATH_SKILL, surface, inventory, plan)
+    proc = _run("score", "--inventory", str(tmp_path / "inventory.json"), "--surface", str(tmp_path / "surface.json"),
+                "--plan", str(plan), "--results",
+                _write(tmp_path / "r.txt", [{"file": LOCAL_PATH, "signature_mismatches": [wrong] * reported}]))
+    assert proc.returncode == 0, proc.stdout + proc.stderr
+    out = json.loads(proc.stdout)
+    assert [(m["file"], m["line"], m["severity"]) for m in out["mismatches"]] == (
+        [(LOCAL_PATH, 55, "Critical")] if reported else [])
+    [warning] = [w for w in out["warnings"] if "name more than one declaration" in w]
+    assert warning.startswith("references/files.md:7: ") and f"`{LOCAL_PATH}:12`, `{BASE_PATH}:319`" in warning
+
+
 # The next surface record in PREVIEW after `ReactMeta`: it ends the owner's span, as any declaration's.
 REACT_PREVIEW = {"name": "ReactPreview", "kind": "interface", "file": PREVIEW, "line": 80,
                  "signatureLine": "export interface ReactPreview {", "origin": "extraction"}

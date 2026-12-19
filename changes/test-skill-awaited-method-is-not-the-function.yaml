@@ -1,0 +1,5 @@
+type: fixed
+scope: skf-test-skill
+summary: |
+  In naive mode, Test Skill no longer reads a method call as an example of the exported function of the same name. Its async check matched a call by its last name on any receiver, so `await client.connect()` counted as an awaited call of a synchronous function `connect`, and could raise a High gap on a correct example (`described as sync but example awaits it`). A call of a function now counts when it has no receiver or when its receiver is a name the skill imports (`coco.update(...)`). A call on a documented class, or on a variable bound to one, is left out, and a call on any other object is listed but not checked. This holds for Python, JavaScript and TypeScript examples; in other languages only a call on a documented class or on a variable of the example is left out. A verdict can move: a false High gap no longer blocks a run, and an async function whose only awaited call was on another object can now be a High gap for an example that skips the `await`.
+prs: [1424]

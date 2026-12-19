@@ -70,9 +70,32 @@ method's only on its owner or a variable bound to it, inside the body of
 its class (`class UuidGenerator:` ... `def next_uuid(self)`), or on a Go
 receiver of its type (`func (g *UuidGenerator) next_uuid(`): neither
 `cognee.config.get(key: str)` nor a free `def get(` is `agents.get`'s. Its
-descriptions that name the owner come first, before the cap. A name given
-without an owner is matched on any receiver, and its calls carry a null
-`receiverMatch`.
+descriptions that name the owner come first, before the cap.
+
+A plain function (`functions`) is called on its package, never on an object
+that has a method of its name: `await client.connect()` is no example of the
+exported function `connect`. A call of it counts, with a null
+`receiverMatch`, when it has no receiver or its receiver is a path from a
+name the skill imports (`coco.update(`, `postgres.table_target(`,
+`cognee.agents.get(`). Any name a Python or JavaScript import in the skill's
+code blocks or inline code binds holds for the whole skill, since an example
+often leaves out the import another one shows. A relative import (`from
+'./client'`) binds none, and a name the block assigns to something else
+before the call is that variable. Other calls are:
+
+- "other": the receiver names, or its binding is to, a documented owner
+  (`app.update(` for `App`, `out.declare_file(` after `out: DirTarget`),
+  only counted (`otherReceiverCount`). An imported owner is one only when
+  the input gives it a method of that name (`Client.connect(`).
+- "unknown": any other receiver (`client.connect(`, `self.client.connect(`,
+  `get_client().connect(`), in `unverifiedCalls[]`, never in calls[].
+
+Only Python and JavaScript imports are read. In another language, or an
+untagged block, a receiver that is neither a variable of the block nor an
+owner as the input writes it may be the package (Go's `store.Load(`), so its
+call counts. A name given without an owner that is not in `functions` (a
+method whose class is not known), or a qualified one, is matched on any
+receiver, and its calls carry a null `receiverMatch`.
 
 A call is `awaited` when `await` stands before it (through its receiver:
 `await client.fetchData(...)`), `.await` or `?.await` follows it (Rust), an asynchronous
@@ -130,6 +153,7 @@ indent); its section runs to the next heading of the same or a higher level.
 Input (one JSON object):
   {
     "names": ["fetchData", "Client.fetch", ...],  # the §1 inventory's function and method names
+    "functions": ["fetchData", ...],              # optional: the names that are plain functions
     "methods": [{"name": "get", "owner": "agents"}],  # optional: each method with its owner
     "owners": ["agents", "config"],               # optional: the classes and namespaces the skill documents
     "skillPackagePath": "/path/to/skill"          # holds SKILL.md and references/
@@ -146,6 +170,8 @@ is copied by hand:
 
 - names: each entry whose kind is `function`, or `method` with no
   non-empty string `owner`.
+- functions: each `function` entry's name, unless such a `method` entry has
+  it too.
 - methods: each other `method` entry, with its `owner`, and each string
   item of the `methods` list of a class, interface, struct, trait or type
   entry, owned by that entry (no other kind's list is read). An item names
@@ -173,12 +199,13 @@ Output (stdout, one object):
         "callCount": 2,
         "awaitedCount": 1,                        # calls whose `awaited` is true
         "directlyAwaitedCount": 1,                # calls whose `directlyAwaited` is true
-        "unverifiedCalls": [],                    # a method's calls on an "unknown" receiver, as calls[]
-        "otherReceiverCount": 0                   # a method's matches on an "other" receiver
+        "unverifiedCalls": [],                    # its calls on an "unknown" receiver, as calls[]
+        "otherReceiverCount": 0                   # its matches on an "other" receiver
       }
     ],
     "notCalled": ["parseConfig", "agents.get"],   # names, and owner.method, no example calls
-    "notCalledUnverified": [{"name": "get", "owner": "agents", "unverifiedCalls": [...]}],  # their unverified calls
+    "notCalledUnverified": [{"name": "get", "owner": "agents", "unverifiedCalls": [...]}],  # their unverified calls,
+                                                  # `owner` null for a function
     "summary": {"names": N, "called": N, "notCalled": N}  # names: the names and methods, deduplicated
   }
   or {"error": ..., "code": "INVALID_INPUT"} on a schema violation.
@@ -292,6 +319,8 @@ ANNOTATED_PARAM_RE = re.compile(
 # A Python lambda's parameters, which hold commas: `lambda a, b:`.
 LAMBDA_PARAMS_RE = re.compile(f"(?<![{IDENT_CHARS}])lambda(?![{IDENT_CHARS}])[^:]*:")
 PYTHON = frozenset({"python", "py", "python3"})
+# Languages whose imports are read, so a receiver no import, binding or owner explains is known to be unknown.
+READS_IMPORTS = PYTHON | JS_FAMILY
 # The accessors between a receiver and the member it holds, longest first.
 ACCESSORS = ("?.", "!.", "::", "->", ".")
 IDENTIFIER_RE = re.compile(f"(?:[^\\W\\d]|\\$)[{IDENT_CHARS}]*")
@@ -345,6 +374,26 @@ CLASS_RE = re.compile(
     f"|impl{GENERIC}[ \\t]+(?:{TYPE_PATH}{GENERIC}[ \\t]+for[ \\t]+)?)({TYPE_PATH})"
     f"|(?<![{IDENT_CHARS}.])type[ \\t]+({IDENT})[ \\t]+(?:struct|interface)(?![{IDENT_CHARS}])")
 BRACE_BODY_RE = re.compile(r"[^{};\n]*(?:\n[ \t]*)?\{")
+# The names an import binds, in code whose comments and strings are blanked: Python's `import a.b as c` and
+# `from a import b, c as d`, JavaScript's `import d, { a as b } from` and `const x = require(` (a dynamic
+# `import(` too), whose quoted module is read from the code as written.
+PY_IMPORT_ITEM = r"[\w.]+(?:[ \t]+as[ \t]+\w+)?"
+PY_IMPORT_RE = re.compile(
+    f"^[ \\t]*(?:>>>[ \\t]*)?import[ \\t]+({PY_IMPORT_ITEM}(?:[ \\t]*,[ \\t]*{PY_IMPORT_ITEM})*)"
+    r"[ \t]*(?=[;#\n]|\Z)", re.M)
+PY_FROM_RE = re.compile(
+    r"^[ \t]*(?:>>>[ \t]*)?from[ \t]+([\w.]+)[ \t]+import[ \t]+(\([^()]*\)|(?:\\\n|[^\n;])+)", re.M)
+JS_IMPORT_RE = re.compile(
+    f"(?<![{IDENT_CHARS}.])import(?![{IDENT_CHARS}])([^;()='\"`]*?)(?<![{IDENT_CHARS}])from(?![{IDENT_CHARS}])")
+JS_REQUIRE_RE = re.compile(
+    f"(?<![{IDENT_CHARS}.])(?:const|let|var|import)[ \t]+({IDENT}|\\{{[^{{}}]*\\}})\\s*=\\s*(?:await\\s+)?"
+    f"(?:require|import)\\s*\\(")
+MODULE_RE = re.compile(r"\s*(['\"`])([^'\"`\n]+)\1")
+# An import a sentence writes as inline code: `import cocoindex as coco`.
+INLINE_IMPORT_RE = re.compile(r"`[ \t]*((?:import|from)[ \t][^`\n]+)`")
+IDENT_IN_RE = re.compile(IDENT)
+# A receiver that is a plain path, with its first name: `coco`, `cognee.agents`, `store::cache`.
+PLAIN_PATH_RE = re.compile(f"({IDENT})(?:(?:\\?\\.|\\.|::){IDENT})*")
 GO_RECEIVER_TAIL_RE = re.compile(
     f"func[ \\t]*\\([ \\t]*(?:{IDENT}[ \\t]+)?\\*?({TYPE_PATH}){GENERIC}(?:\\[[^\\]]*\\])?[ \\t]*\\)[ \\t]*$")
 
@@ -869,12 +918,45 @@ def _class_spans(text):
     return spans
 
 
-class _Block:
-    """One fenced block's receivers, read once: its bindings and class bodies, built on first use."""
+def _imports(text, raw):
+    """{(name, its row)} of each name an import in a block binds, from `text`, its masked code, and `raw`, the code
+    as written. A relative import (`from . import client`, `from './client'`) reads the example's own project, so it
+    binds no name of a package and gives none."""
+    found = []
+    for m in PY_IMPORT_RE.finditer(text):
+        for part in m.group(1).split(","):
+            words = part.split()  # `a.b as c` binds `c`, `a.b` its package `a`
+            found.append((words[-1] if len(words) > 1 else words[0].split(".")[0], m.start(1)))
+    clauses = [(m.group(2), m.start()) for m in PY_FROM_RE.finditer(text) if not m.group(1).startswith(".")]
+    for m in (*JS_IMPORT_RE.finditer(text), *JS_REQUIRE_RE.finditer(text)):
+        module = MODULE_RE.match(raw, m.end())
+        if module and not module.group(2).startswith((".", "/")):
+            clauses.append((m.group(1), m.start()))
+    for clause, start in clauses:
+        found += [(names[-1], start) for part in re.split(r"[{},]", clause) if (names := IDENT_IN_RE.findall(part))]
+    return {(name, text.count("\n", 0, start)) for name, start in found}
 
-    def __init__(self, text, owners):
-        self.text, self.owners = text, owners
-        self._bindings = self._spans = None
+
+def _imported_names(files):
+    """Every name a Python or JavaScript import in the skill's code blocks or inline code binds. An example often
+    leaves out the import another one shows, so the names hold for the whole skill."""
+    names = set()
+    for _, lines in files:
+        for opening, closing, info in _fenced_blocks(lines, _frontmatter_end(lines))[0]:
+            raw = "\n".join(lines[opening + 1:closing])
+            names |= {name for name, _ in _imports(mask_code(raw, _language(info)), raw)}
+        for m in INLINE_IMPORT_RE.finditer("\n".join(lines)):
+            names |= {name for name, _ in _imports(m.group(1), m.group(1))}
+    return names
+
+
+class _Block:
+    """One fenced block's receivers, read once: its bindings and class bodies, built on first use. `imported` are
+    the names the skill imports, and `raw` the block's code as written."""
+
+    def __init__(self, text, owners, language="", imported=frozenset(), raw=""):
+        self.text, self.owners, self.language, self.imported, self.raw = text, owners, language, imported, raw
+        self._bindings = self._spans = self._import_rows = None
 
     def ties(self, match):
         """(via a binding, the owners the receiver of `match` names), cached on the match."""
@@ -902,6 +984,38 @@ class _Block:
         if owner in tied:
             return "bound" if via_binding else "owner"
         return "other" if tied else "unknown"
+
+    def _is_variable(self, name, row):
+        """True when the last binding of `name` in the block on a line before `row` is no import."""
+        if self._bindings is None:
+            self._bindings = _bindings(self.text)
+        if self._import_rows is None:
+            self._import_rows = _imports(self.text, self.raw)
+        rows, _ = self._bindings.get(name, ((), ()))
+        last = bisect.bisect_left(rows, row) - 1
+        return last >= 0 and (name, rows[last]) not in self._import_rows
+
+    def function_match(self, match, name, keys):
+        """None for a call of the plain function `name` (no receiver, or a path from a name the skill imports), else
+        "other" (the receiver names, or the block binds it to, a documented owner) or "unknown" (the text ties it to
+        nothing). Only Python and JavaScript imports are read: elsewhere a receiver that is no variable of the block
+        and no owner, as Go's `store.Load(`, may be the package, so its call stays one of the function."""
+        receiver = match["receiver"]
+        if receiver is None:
+            return None
+        _, tied = self.ties(match)
+        path = PLAIN_PATH_RE.fullmatch(receiver)
+        root = path.group(1) if path else None
+        if root is not None and self._is_variable(root, match["row"]):
+            return "other" if tied else "unknown"
+        as_written = [o for o in tied if _bounded(_last_part(o) or o).search(receiver)]
+        if any((owner, name) in keys for owner in as_written):
+            return "other"  # the documented method of that owner: `from pkg import Client`, `Client.connect(`
+        if root in self.imported:
+            return None
+        if self.language in READS_IMPORTS:
+            return "other" if tied else "unknown"
+        return "other" if as_written else None
 
     def declares(self, match, owner, kind):
         """True when the declaration at `match` is `owner`'s: on its receiver, in its class body, or on a Go
@@ -1120,13 +1234,16 @@ def _matches(text, call_re, declaration_res, language):
     return found
 
 
-def scan_block(rel, lines, opening, closing, info, names, keys_by_name, owners):
+def scan_block(rel, lines, opening, closing, info, names, keys_by_name, owners, functions=frozenset(),
+               imported=frozenset()):
     """{key: {"calls": [...], "unverified": [...], "other": N, "signatures": [...]}} for one fenced block.
 
     `names` maps each name to (its call regex, the regexes of the other forms
     a declaration of it may take), `keys_by_name` each name to its keys,
     (owner or None, name), and `owners` indexes every owner. A key without an
-    owner takes every call and declaration. An owned key takes the calls on
+    owner takes every declaration and every call, but for one of `functions`
+    (the plain functions) only the calls _Block.function_match ties to it,
+    with `imported`, the names the skill imports. An owned key takes the calls on
     its owner or on a variable the block binds to it, lists those on an
     "unknown" receiver in `unverified`, counts those on an "other" one, and
     takes a declaration on its owner, in its class body or on a Go receiver
@@ -1138,8 +1255,10 @@ def scan_block(rel, lines, opening, closing, info, names, keys_by_name, owners):
     if language in DATA_LANGUAGES:
         return found
     body = lines[opening + 1:closing]
-    text = mask_code("\n".join(body), language)
-    block = _Block(text, owners)
+    raw = "\n".join(body)
+    text = mask_code(raw, language)
+    block = _Block(text, owners, language, imported, raw)
+    owned = {key for keys in keys_by_name.values() for key in keys if key[0] is not None}
 
     def call(match, receiver_match):
         if "await" not in match:
@@ -1160,13 +1279,13 @@ def scan_block(rel, lines, opening, closing, info, names, keys_by_name, owners):
             for key in keys_by_name[name]:
                 owner = key[0]
                 got = found[key]
-                if owner is None:
-                    if match["declaration"]:
-                        got["signatures"].append(signature)
-                    else:
-                        got["calls"].append(call(match, None))
+                if owner is None and match["declaration"]:
+                    got["signatures"].append(signature)
                     continue
-                kind = block.receiver_match(match, owner)
+                if owner is None:
+                    kind = block.function_match(match, name, owned) if name in functions else None
+                else:
+                    kind = block.receiver_match(match, owner)
                 if match["declaration"]:
                     if block.declares(match, owner, kind):
                         got["signatures"].append(signature)
@@ -1189,6 +1308,8 @@ def _validate(inp):
         return "names must be a list of export names"
     if inp.get("methods") is not None and not isinstance(inp["methods"], list):
         return "methods must be a list of {name, owner} objects when given"
+    if inp.get("functions") is not None and not isinstance(inp["functions"], list):
+        return "functions must be a list of the names that are plain functions when given"
     if inp.get("owners") is not None and not isinstance(inp["owners"], list):
         return "owners must be a list of class and namespace names when given"
     path = inp.get("skillPackagePath")
@@ -1241,6 +1362,9 @@ def locate(inp):
                 for name in names}
     keys_by_name = {name: [key for key in keys if key[1] == name] for name in names}
     files = skill_files(inp["skillPackagePath"])
+    # a qualified name is matched as written, receiver included
+    functions = {n for n in inp.get("functions") or [] if isinstance(n, str) and not _last_part(n)}
+    imported = _imported_names(files)
     descriptions = {key: [] for key in keys}
     calls = {key: [] for key in keys}
     unverified = {key: [] for key in keys}
@@ -1252,7 +1376,8 @@ def locate(inp):
         prose = {name: describe(rel, lines, code, headings, blocks, bounded[name]) for name in names}
         per_file = {key: list(prose[key[1]]) for key in keys}
         for opening, closing, info in fenced:
-            for key, got in scan_block(rel, lines, opening, closing, info, patterns, keys_by_name, owners).items():
+            for key, got in scan_block(rel, lines, opening, closing, info, patterns, keys_by_name, owners,
+                                       functions, imported).items():
                 calls[key] += got["calls"]
                 unverified[key] += got["unverified"]
                 other[key] += got["other"]
@@ -1273,8 +1398,8 @@ def locate(inp):
         "unverifiedCalls": unverified[(owner, name)],
         "otherReceiverCount": other[(owner, name)],
     } for owner, name in keys if calls[(owner, name)]]
-    # A method with only unverified calls is not called: §2.5's async rule cites a first call. Its unverified
-    # calls still reach the output, in notCalledUnverified.
+    # A method or function with only unverified calls is not called: §2.5's async rule cites a first call. Its
+    # unverified calls still reach the output, in notCalledUnverified.
     not_called = [f"{owner}.{name}" if owner else name for owner, name in keys if not calls[(owner, name)]]
     not_called_unverified = [{"name": name, "owner": owner, "unverifiedCalls": unverified[(owner, name)]}
                              for owner, name in keys if not calls[(owner, name)] and unverified[(owner, name)]]
@@ -1371,7 +1496,7 @@ def inventory_input(path, skill_dir):
     """The JSON input for the functions and methods of a validated inventory file.
 
     `names`: each `function` entry, and each `method` entry with no non-empty
-    string `owner`. `methods`: each other `method` entry with its owner, and
+    string `owner`. `functions`: the first ones alone. `methods`: each other `method` entry with its owner, and
     each method the `methods` list of a class, interface, struct, trait or
     type entry names, owned by that entry. `owners`: each class-like entry and
     each method's owner.
@@ -1382,7 +1507,7 @@ def inventory_input(path, skill_dir):
     exports = data.get("exports") if isinstance(data, dict) else None
     if not isinstance(exports, list):
         raise ValueError(f"--inventory {path} holds no `exports` list")
-    names, methods, owners = [], [], []
+    names, methods, owners, functions, bare_methods = [], [], [], [], set()
     for entry in exports:
         if not (isinstance(entry, dict) and isinstance(entry.get("name"), str)):
             continue
@@ -1392,13 +1517,15 @@ def inventory_input(path, skill_dir):
             owners.append(owner)
         elif kind in CALLABLE_KINDS:
             names.append(name)
+            functions.append(name) if kind == "function" else bare_methods.add(name)
         if kind in OWNER_KINDS:
             owners.append(name)
         listed = entry["methods"] if kind in METHOD_LIST_KINDS and isinstance(entry.get("methods"), list) else []
         for method in filter(None, (_method_name(item) for item in listed if isinstance(item, str))):
             methods.append({"name": method, "owner": name})
             owners.append(name)
-    return {"names": names, "methods": methods, "owners": list(dict.fromkeys(owners)), "skillPackagePath": skill_dir}
+    return {"names": names, "functions": [n for n in functions if n not in bare_methods], "methods": methods,
+            "owners": list(dict.fromkeys(owners)), "skillPackagePath": skill_dir}
 
 
 def _resolve_input(args):

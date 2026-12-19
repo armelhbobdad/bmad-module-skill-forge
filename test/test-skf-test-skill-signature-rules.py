@@ -756,8 +756,11 @@ def test_a_bound_form_is_compared_with_its_own_declaration_alone():
             "a comment (it heads the next declaration), and never after a table row outside a fenced block, whose "
             "own citations are in its cells (the next row documents another export); for a line inside a fenced "
             "block, on the comment lines just above it in the block; and, when the block holds no other place the "
-            "inventory gives the name, on the block's first non-blank line when it is a comment and on the first "
-            "non-blank line after its closing fence unless that line writes the name.") in rule
+            "inventory gives the name, on the block's first non-blank line when it is a comment, on the first "
+            "non-blank line after its closing fence unless that line writes the name (for a method, the part of that "
+            "line before the name is read, where its class is cited), and on the last non-blank line before its "
+            "opening fence when that line writes the name or the method's owner, unless it is a table row, another "
+            "place of the name or the line after another block that holds one.") in rule
     assert ("A citation names a declaration when it cites the declaration's file at a line or in an `L` range that "
             "holds its line or a later one before the next declaration the surface records in its file; one with no "
             "line names every declaration in its file.") in bound
