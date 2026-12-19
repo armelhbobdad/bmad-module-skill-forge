@@ -5723,6 +5723,10 @@ TWO_CONNECTS = [*ONE_CONNECT, ("def connect", "url: str", "Pool", None, 1)]
      (*CONNECTS, [_record("drain", B, 20, "def drain() -> None:")]), "connect", {}),
     (f"`connect` [AST:{B}]\n\n{SOCKET}\n[AST:{A}:L12]", ONE_CONNECT,
      ([*CONNECTS[0], *CONNECTS[1], {**CONNECTS[1][0], "line": None}], []), "connect", {0: [(B, 9)]}),
+    (f"`connect` [AST:{B}:L9]\n\n{POOL}\n[SRC:{MCP}:L60]", [("def connect", "url: str", "Pool")],
+     ([*CONNECTS[0], SEARCHES[0][2]], CONNECTS[1]), "connect", {0: [(B, 9)]}),
+    (f"`Conn` [AST:{B}:L319]\n\n{CLOSE_BLOCK}\n[SRC:{MCP}:L60]", TWO_CLOSES[:1],
+     ([CONNS[0][0], SEARCHES[0][2]], CONNS[0][1:]), "Conn.close", {0: [(B, 319)]}),
 ], ids=["1a-the-citation-of-the-block-above", "1c-a-sentence-of-the-block-above",
         "2a-another-place-keeps-its-binding", "2b-both-cited-below", "2c-both-cited-above", "3a-a-sentence-above",
         "3b-a-sentence-below", "3c-a-sentence-about-the-other-function", "4-a-caption-beside-an-unrecorded-one",
@@ -5740,7 +5744,9 @@ TWO_CONNECTS = [*ONE_CONNECT, ("def connect", "url: str", "Pool", None, 1)]
         "a-caption-before-a-form-that-cites-its-own", "a-caption-of-a-line-in-the-body",
         "a-caption-of-the-declaration-after-it", "a-caption-of-an-unexported-declaration-after-it",
         "a-caption-of-an-internal-declaration-after-it",
-        "a-caption-with-no-line-beside-a-record-with-none"])
+        "a-caption-with-no-line-beside-a-record-with-none",
+        "a-caption-of-a-function-exported-once-cited-in-another-declaration",
+        "a-caption-of-a-method-cited-in-another-declaration"])
 def test_a_caption_only_adds_to_what_a_form_is_compared_with(tmp_path, monkeypatch, text, forms, surface, name, added):
     """The cases of #1424's reviews. A caption that bound a form failed a correct skill in one layout or another, since
     the line above a block can also be the citation of the block before it. So it takes nothing away: each form is
@@ -5974,7 +5980,9 @@ IN_A_BODY = (f"`search` [AST:{A}:L12]\n\n{_py('async def search(query: str) -> s
         "e2e3-the-caption-cites-the-check-s-own", "e2e2-the-caption-cites-another-of-the-file"])
 def test_a_form_cited_in_another_declaration_s_body_gets_nothing_from_its_caption(
         tmp_path, monkeypatch, text, form, surface, judged, kept, warned):
-    """Such a form is compared with the name's declaration in that body or, when the body declares none, with the
+    """About a function with several surface records: one with a single record, and a method, still get the declaration
+    their caption cites when cited so (rows of test_a_caption_only_adds_to_what_a_form_is_compared_with).
+    Here the form is compared with the name's declaration in that body or, when the body declares none, with the
     check's own, and only the judge reads which. A caption's declaration beside either took the place of one of the
     check's (review round 4 of PR #1424): the gap named the other module's `connect`, and a renamed parameter of
     `createClient` was graded at the other function of the file. So it is planned and scored as without a caption."""
