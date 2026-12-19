@@ -4233,7 +4233,7 @@ _CJS_INSTANCE_RE = re.compile(
     rf"(?:\A|(?<=[;,}}\n]))\s*((?:\w+[ \t]+)*)\*?\s*({_CJS_NAME})(?=\s*[(<?:=;,}}\n])")
 _CJS_ON_THIS_RE = re.compile(rf"(?<![\w$.])this\s*\.\s*({_CJS_NAME})\s*=(?![=>])")
 # A line end a class's field goes on over.
-_CJS_OVER_LINE_RE = re.compile(r"(=>|[=?:&|+])\s*\n")
+_CJS_OVER_LINE_RE = re.compile(r"(=>|[=?:&|]|(?<!\+)\+)\s*\n")
 _CJS_BINDS_RE = re.compile(r"(?<![\w$.])(?:class|function\s*\*?|namespace)\s*$")
 _CJS_ES_RE = re.compile(_CJS_LEAD + r"(?P<at>export\b(?!\s+as\s+namespace\b)(?=\s*[\w$*{]))", re.M)
 # A column-0 line these end the line before goes on its statement, as one after `if (x)` does.
@@ -4682,8 +4682,8 @@ class _CjsModule:
     def class_names(self, value: _CjsValue) -> tuple[set[str], set[str]]:
         """The members this file shows on the instances of the class or constructor function `value`: the ones of its
         class body that are not static, the ones set on its own `this` in its body, not on the `this` of a function or
-        class in there, and the ones its prototype is given. One they inherit, or get any other way, is not seen. Then
-        the static ones of its class body."""
+        class in there, a function bound to it with `.bind(this)` or `.call(this)` included, and the ones its prototype
+        is given. One they inherit, or get any other way, is not seen. Then the static ones of its class body."""
         code, static, this = self.code, set(), self._functions()[1]
         own = ("|".join(re.escape(n) for n in {value.name, *(n for n, held in self.held.items() if held is value)} if n)
                or r"(?:module\s*\.\s*)?exports\s*\.\s*default")  # `exports.default = class {}` has no name
@@ -5113,8 +5113,11 @@ def _cjs_surface(root: Path, entries: list[dict], tree: set[str], surface: _Surf
             owners = {own, *called} if name != "default" or called & whole else {own} - called
             entry["members"] = sorted({f"{by}.{n}" for r in reads for n in names(r) for by in owners
                                        if by and (by not in called or n not in instance)})
+            # its class goes by each name the module gives that very value too: `module.exports.LRU = Client`
+            held = {n for r, end in zip(reads, ends) for n, (place, _) in names(r).items()
+                    if steps(place)[-1].value is end.value}
             entry["class_members"] = sorted({f"{by}.{n}" for both in shown for n in set().union(*both)
-                                             for by in (own, *called) if by})
+                                             for by in (own, *called, *held) if by})
 
     declared = [p for p in places.values() if p.value.at is not None]
     files = {p.module.file: p.module for p in declared}

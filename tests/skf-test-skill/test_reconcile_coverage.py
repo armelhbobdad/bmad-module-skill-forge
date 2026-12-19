@@ -1506,20 +1506,19 @@ def test_a_method_its_class_shows_needs_no_check(tmp_path):
         assert [item["name"] for item in found["sourceSearch"]["unchecked"]] == ["run.typed"]
 
 
-@pytest.mark.parametrize("others, shown", [
-    ({"Client": ["LRU", "default", "theTool"]}, ["Client.typed", "theTool.typed"]),
-    ({"E": ["TinyEmitter", "theTool"]}, ["E.typed", "theTool.typed"]),
-], ids=["v-alias", "t-tiny"])
-def test_a_method_its_class_shows_needs_no_check_under_another_name_of_the_class(tmp_path, others, shown):
-    """1425r0-names-texts-unchanged-3: the class of `module.exports.LRU = Client` kept a gap for each method a skill
-    documents of `LRU`. Another class has its own names alone."""
-    root = str(_package(tmp_path / "src", SEARCHED))
-    surface = _commonjs(root, {**others, "Other": ["more"]}, (*others, "Other"), classMembers=shown)
-    names = [name for source, more in others.items() for name in (source, *more)]
-    found = _count(tmp_path, surface, *names, "Other",
-                   *(_method(m, by) for by in (*names, "more") for m in ("typed", "bogus")))
-    assert [item["name"] for item in found["sourceSearch"]["unchecked"]] == ["more.typed"]
-    assert [item["name"] for item in found["sourceSearch"]["absent"]] == sorted(f"{by}.bogus" for by in (*names, "more"))
+@pytest.mark.parametrize("others, shown, gaps", [
+    ({"default": ["Alpha", "Beta"]}, ["Alpha.typed", "default.typed", "Beta.outOfScope", "default.outOfScope"],
+     ["Alpha.outOfScope", "Beta.typed"]),
+    ({"Alpha": ["t"], "Beta": ["t"]}, ["Alpha.typed", "t.typed", "Beta.outOfScope", "t.outOfScope"],
+     ["Alpha.outOfScope", "Beta.typed"]),
+    ({"default": ["Alpha", "Beta"]}, ["Alpha.typed", "default.typed"],
+     ["Alpha.outOfScope", "Beta.outOfScope", "Beta.typed"]),
+], ids=["two-defaults", "a-min", "a-value-with-no-members"])
+def test_a_method_of_another_class_of_the_package_is_unchecked(tmp_path, others, shown, gaps):
+    """1425r1-own-this-1: each class had the members of every other one that is the `default` of its own subpath."""
+    surface = _commonjs(str(_package(tmp_path / "src", SEARCHED)), others, tuple(others), classMembers=shown)
+    found = _count(tmp_path, surface, *others, *(_method(m, by) for by in ("Alpha", "Beta") for m in ("typed", "outOfScope")))
+    assert [item["name"] for item in found["sourceSearch"]["unchecked"]] == gaps
 
 
 @pytest.mark.parametrize("name, listed", [("typed", []), ("bogus", ["run.bogus"])], ids=["in-a-file", "in-no-file"])

@@ -522,15 +522,13 @@ def _source_search(inp, stale, documented):
     `why` names the first sign that the package may export the name all the same, None with none. That proves nothing:
     the runner judges only the modules an entry point leads to. A documented member of the one function or class a
     module exports (`micromatch.bogus`) is no stale name, so it has an `at`, its place in the inventory, and one that
-    stands in a file is `unchecked`. One its class shows (`classMembers`), under whichever of its names, is in neither
-    list, nor is one that is a stale name too."""
+    stands in a file is `unchecked`. One its class shows (`classMembers`) is in neither list, nor is one that is a
+    stale name too."""
     read = inp.get("commonjs") if isinstance(inp.get("commonjs"), dict) else {}
     root, values = read.get("sourceRoot"), inp.get("otherNames") or {}
-    groups = [{source, *others} for source, others in values.items()]
-    called, shown = set().union(*groups), [member.partition(".") for member in inp.get("classMembers") or ()]
+    called = {name for source, others in values.items() for name in (source, *others)}
     entries = [e for e in inp.get("exports") or [] if isinstance(e, dict) and isinstance(e.get("name"), str)]
-    known = {*(inp.get("members") or ()), *stale,
-             *(f"{by}.{name}" for owner, _, name in shown for group in groups if owner in group for by in group)}
+    known = {*(inp.get("members") or ()), *(inp.get("classMembers") or ()), *stale}
     members = {full: e.get("at") for e in entries if e.get("kind") == "method" and isinstance(e.get("owner"), str)
                and e["owner"] in called and (full := f"{e['owner']}.{e['name']}") not in known}
     if not (stale or members) or not isinstance(root, str) or not Path(root).is_dir():

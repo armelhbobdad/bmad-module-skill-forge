@@ -4835,12 +4835,15 @@ class TestCommonJs:
         ("class Run {\n  select = (state) =>\n    merge(state, this.opts)\n  kept = this.a ||\n    other\n  last\n  start(a) {}\n}\n",
          "kept last select start"),
         ("class Run {\n  tick = () => { this.a = 1; };\n  late = function () { this.b = 1; };\n"
-         "  inline = class { go = () => { this.no = 1; } };\n  each(s) { s.map((x) => { this.c = x; }); if (s) { this.d = 1; } }\n"
-         "  async read(s) { for await (const x of s) { this.e = x; } }\n}\n", "a b c d e each inline late read tick"),
+         "  inline = class { go = () => { this.no = 1; } };\n  wait(s) { s.on('x', function (a = this.no = 1) {}); _this.no = 1; }\n"
+         "  each(s) { s.map((x) => { this.c = x; }); if (s) { this.d = 1; } }\n"
+         "  async read(s) { for await (const x of s) { this.e = x; } }\n}\n", "a b c d e each inline late read tick wait"),
+        ("class Run {\n  a =\n    one\n  b = x ?\n    two :\n    three\n  c = x &\n    four\n  d = x | // why\n    five\n"
+         "  e = x +\n    six\n  f = ids++\n  start() {}\n  static g = left--\n  stop() {}\n}\n", "a b c d e f g start stop"),
         ("function Run() {}\nRun.prototype = {\n  on: function () { this.a = 1; each(function () { this.no = 1; }); },\n"
          "  off() { this.b = 1; },\n  go: () => { this.no = 1; },\n  held: wrap(function () { this.no = 1; })\n};\n",
          "a b go held off on"),
-    ], ids=["inner", "plainfn", "undici-snapshot-agent", "field-arrow", "its-own-this", "a-prototype"])
+    ], ids=["inner", "plainfn", "undici-snapshot-agent", "field-arrow", "its-own-this", "line-ends", "a-prototype"])
     def test_a_name_on_the_this_of_something_else_is_no_member(self, tmp_path, capsys, source, shown):
         """1425r0-hidden-or-wrong-1: `this.paused` in an event callback made `paused` a member of the class, so a skill
         that invented `run.paused()` had no gap."""
@@ -4848,6 +4851,43 @@ class TestCommonJs:
         assert [[m.removeprefix("Run.") for m in e["class_members"] if m.startswith("Run.")]
                 for e in out["entry_points"]["files"]] == [shown.split()]
         assert [e["members"] for e in out["entry_points"]["files"]] == [[]]
+
+    _ALPHA = "Object.defineProperty(exports, '__esModule', { value: true });\nclass Alpha { start() {} }\nexports.default = Alpha;\n"
+    _BETA = _ALPHA.replace("Alpha", "Beta").replace("start", "stop")
+
+    @pytest.mark.parametrize("files, manifest, shown", [
+        ({"a.js": _ALPHA, "b.js": _BETA}, {"exports": {"./a": "./a.js", "./b": "./b.js"}},
+         ["Alpha.start default.start", "Beta.stop default.stop"]),
+        ({"index.js": _ALPHA, "b.js": _BETA}, {"exports": {".": "./index.js", "./b": "./b.js"}},
+         ["Alpha.start default.start theTool.start", "Beta.stop default.stop"]),
+        ({"package.json": '{"private": true, "workspaces": ["packages/*"]}',
+          "packages/a/package.json": '{"name": "a-a"}', "packages/a/index.js": _ALPHA,
+          "packages/b/package.json": '{"name": "b-b"}', "packages/b/index.js": _BETA}, {},
+         ["Alpha.start aA.start default.start", "Beta.stop bB.stop default.stop"]),
+        ({"a.js": _ALPHA, "b.js": _BETA, "c.js": _ALPHA.replace("Alpha", "Job").replace("start", "retry")},
+         {"exports": {"./a": "./a.js", "./b": "./b.js", "./c": "./c.js"}},
+         ["Alpha.start default.start", "Beta.stop default.stop", "Job.retry default.retry"]),
+        ({"a.js": "module.exports = class t { start() {} };\n", "a.d.ts": "declare class Alpha {}\nexport = Alpha;\n",
+          "b.js": "module.exports = class t { stop() {} };\n", "b.d.ts": "declare class Beta {}\nexport = Beta;\n"},
+         {"exports": {f"./{f}": {"types": f"./{f}.d.ts", "default": f"./{f}.js"} for f in "ab"}},
+         ["Alpha.start t.start"] * 2 + ["Beta.stop t.stop"] * 2),
+        ({"a.js": _ALPHA, "b.js": "exports.default = function helper() {};\n"}, {"exports": {"./a": "./a.js", "./b": "./b.js"}},
+         ["Alpha.start default.start", ""]),
+        ({"a.js": _ALPHA, "b.js": "class Beta extends Base {}\nexports.default = Beta;\n"},
+         {"exports": {"./a": "./a.js", "./b": "./b.js"}}, ["Alpha.start default.start", ""]),
+        ({"index.js": "class Client { open() {} }\nclass Other { no() {} }\nmodule.exports = Client;\n"
+                      "module.exports.LRU = Client;\nmodule.exports.default = Client;\nmodule.exports.Other = Other;\n"}, {},
+         ["Client.open LRU.open default.open theTool.open"]),
+        ({"index.js": "function E () {}\nE.prototype = {\n  on: function () {},\n  off: function () {}\n};\n"
+                      "module.exports = E;\nmodule.exports.TinyEmitter = E;\n"}, {},
+         ["E.off E.on TinyEmitter.off TinyEmitter.on theTool.off theTool.on"]),
+    ], ids=["two-defaults", "dot-and-sub", "mono", "c-three-defaults", "a-min", "a-function-beside", "a-class-with-none",
+            "v-alias", "t-tiny"])
+    def test_a_class_shows_its_members_under_each_of_its_own_names(self, tmp_path, capsys, files, manifest, shown):
+        """1425r0-names-texts-unchanged-3 and 1425r1-own-this-1: `LRU.open` of `module.exports.LRU = Client` had a gap,
+        and then each `default` class of a package had the members of the others."""
+        _, out = _cjs_full(capsys, _cjs_package(tmp_path, files, **{"name": "the-tool", **manifest}))
+        assert [" ".join(e["class_members"]) for e in out["entry_points"]["files"]] == shown
 
     def test_a_class_the_typings_alone_name_shows_its_own_members_alone(self, tmp_path, capsys):
         files = {"index.js": "module.exports = class { a() {} };" + self._OTHERS,
