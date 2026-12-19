@@ -1200,7 +1200,9 @@ def _fileless(tmp_path, then: dict[str, str], now: dict[str, str | None], name="
     if spoil:
         blob = subprocess.run(["git", "-C", str(root), "rev-parse", f"{sha}:{spoil}"], capture_output=True, text=True,
                               check=True, timeout=60).stdout.strip()
-        (root / ".git/objects" / blob[:2] / blob[2:]).unlink()
+        stored = root / ".git/objects" / blob[:2] / blob[2:]
+        stored.chmod(0o644)  # git stores an object read-only, which Windows refuses to delete
+        stored.unlink()
     provenance = {"source_repo": SOURCE_REPO, "source_commit": sha, "entries": [
         _entry("use", "pkg/api.py", "function"), *held, {"export_name": name, "export_type": "class"}], **header}
     runner = {"status": "ok", "exports": [_export("use", "pkg/api.py", 1)] + [
