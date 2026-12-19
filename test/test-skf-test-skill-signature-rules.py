@@ -1782,6 +1782,63 @@ def test_the_contract_s_export_table_is_the_one_the_floor_reads():
         assert sentence in contract, sentence
 
 
+def test_a_command_written_with_a_flag_is_a_form_with_an_entry_of_its_own():
+    """Reader replay on tessl-cli: a saved inventory counted 53 items and six later readers 50, since only the
+    sentence for functions, methods and classes said a call in running text is a form. The judges read a command
+    written with a flag or a value as one in 13 cases, 2 to 1, and only a bare name as none. Two of six readers also
+    named an entry `tessl --help`. qmd-cli writes `add` in a table the text `qmd collection {sub}` introduces, and
+    skill-check `check [target]` under "Commands": with no rule for the parent, one command had two names."""
+    contract = _read(REFS / "inventory-contract.md")
+    commands = _paragraph(contract, "A command written with a flag, an argument or a value is a form")
+    for sentence in (
+            "wherever a place writes it, a sentence, a bullet, a table's first cell and a version-history line included",
+            "the form written whole in `usage_signature`, even where another place gives the command one.",
+            "Only the bare name is none, and a form the skill marks as removed gives no entry, as above.",
+            "A command's name is its words alone, never a flag, an argument or a value: `tessl --help` is a form of "
+            "`tessl`",
+            "A subcommand the skill writes without its parent is named with the parent its table gives (the caption, the "
+            "text that introduces it or the heading it stands under), else with the program whose commands they are",
+            "is `qmd collection add`", "is `skill-check check`"):
+        assert sentence in commands, sentence
+    # the sentence it extends stays: a bare name is no synopsis
+    assert "A bare command name in a table or a sentence is no synopsis" in _flow(contract)
+
+
+def test_an_unlisted_kind_label_names_one_of_the_listed_kinds():
+    """tessl-cli labels `TESSL_TOKEN` `env` and oms-cognee writes `pydantic model`, `decorator` or `str`: no sentence
+    said which kind that is. Each saved reader chose the kinds the contract now states, so no count moves."""
+    labels = _paragraph(_read(REFS / "inventory-contract.md"), "A kind label the skill writes that is none of these kinds")
+    for sentence in ("what a reader calls, a decorator or a context manager included, is a `function`",
+                     "a model or a dataclass is a `class`", "a name that holds a value is a `constant`",
+                     "An environment variable (`env`, `TESSL_TOKEN`) is such a name: a data `constant`, with no "
+                     "`usage_signature`, `params` or `return_type`."):
+        assert sentence in labels, sentence
+
+
+def test_a_command_form_about_one_flag_is_no_split_body_mismatch():
+    """Two tests of tessl-cli stopped at a High split-body gap on a correct sentence: a table cell writes
+    `tessl eval cancel --wait` to say what that flag prints, and references/evals.md gives the synopsis
+    `tessl eval cancel [--json] [--wait] <id>`. Read as a call it "leaves out" the required `<id>`. A form with no
+    part marked optional now claims only what it writes, outside a fenced example a reader runs; the synopses and
+    those examples still claim every required argument."""
+    rules = _read(RULES)
+    commands = _paragraph(rules, "In that cross-check this paragraph decides for two forms of one command")
+    for sentence in (
+            "A form that marks a part optional in brackets (`tessl eval cancel [--json] [--wait] <id>`) is the command's "
+            "synopsis and claims every argument the command requires, and so does an example in a fenced block",
+            "one that leaves out an argument the other form requires is a mismatch.",
+            "(`tessl eval cancel --wait` in a sentence, a bullet, a table cell, a heading or a version-history line) is "
+            "written for the part it names and claims nothing about the rest, so an argument it leaves out, a required "
+            "one included, is no mismatch.",
+            "A flag only one of the two forms lists is no mismatch in any of them",
+            "What both write is compared: the command's words, the order of its arguments, and whether a flag takes a "
+            "value."):
+        assert sentence in commands, sentence
+    # right after the paragraph whose list rule it replaces for commands
+    blocks = [_flow(block).strip() for block in re.split(r"\n[ \t]*\n", rules)]
+    assert blocks[blocks.index(commands.strip()) - 1].startswith("In the split-body cross-check both forms are documented")
+
+
 def test_an_empty_parenthesized_mention_is_no_form():
     """#887: oms-storybook's Purpose cell reads `instrument()` wraps functions. A reader that took the mention for an
     empty call recorded `params: ""`, and `instrument`, which takes a required parameter, got a Critical
