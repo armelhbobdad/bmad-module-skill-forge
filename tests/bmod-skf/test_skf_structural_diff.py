@@ -1127,16 +1127,19 @@ class TestNoSourceFile:
     snapshot's `unsourced` proves that the source dropped nothing."""
 
     NO_FILE = {"source_file": None, "source_line": None}
-    PROVEN = ({"RegistryItemType": False, "Nowhere": False, "GET": True, "Chunk": True, "gone": False}, {})
+    PROVEN = ({"RegistryItemType": False, "Nowhere": False, "GET": True, "Chunk": True, "gone": False}, {}, {})
 
-    @pytest.mark.parametrize("unsourced", [None, ({}, {}), ({"Other": False}, {}), ({}, {"RegistryItemType": ["a", "b"]})],
-                             ids=["no-list", "empty", "another-name", "found-in-several"])
-    def test_without_proof_it_stays_removed(self, unsourced):
+    @pytest.mark.parametrize("unsourced, more", [
+        (None, {}), (({}, {}, {}), {}), (({"Other": False}, {}, {"Other": {"file": "c", "line": 2}}), {}),
+        (({}, {"RegistryItemType": ["a", "b"]}, {}), {"found_in": ["a", "b"]}),
+        (({}, {}, {"RegistryItemType": {"file": "c", "line": 2}}), {"unseen_in": {"file": "c", "line": 2}}),
+    ], ids=["no-list", "empty", "another-name", "found-in-several", "a-name-no-file-need-hold"])
+    def test_without_proof_it_stays_removed(self, unsourced, more):
         """So does it in Update Skill's diff, which reads no snapshot, and with a snapshot of an earlier build."""
         base = [_prov_entry(), _prov_entry(export_name="RegistryItemType", **self.NO_FILE)]
         r = diff_inventories(base, [_snap_export()], unsourced=unsourced)
         assert [e["name"] for e in r["removed"]] == ["RegistryItemType"] and r["no_source_file"] == []
-        assert r["removed"][0].get("found_in") == (["a", "b"] if unsourced and unsourced[1] else None)
+        assert {k: r["removed"][0][k] for k in ("found_in", "unseen_in") if k in r["removed"][0]} == more
 
     def test_it_is_named_and_not_removed(self):
         base = [_prov_entry(), _prov_entry(export_name="RegistryItemType", **self.NO_FILE)]
@@ -1178,11 +1181,11 @@ class TestNoSourceFile:
         r = diff_inventories(base, [{"name": "keep"}], unsourced=self.PROVEN)
         assert [e["name"] for e in r["removed"]] == ["gone"] and r["no_source_file"] == []
 
-    @pytest.mark.parametrize("data", [None, [], {}, {"unsourced": 1, "found_in_several": "x"}, {
+    @pytest.mark.parametrize("data", [None, [], {}, {"unsourced": 1, "found_in_several": "x", "unseen_names": 2}, {
         "unsourced": [1, {"name": "a"}, {"name": 1, "held_at_commit": True}, {"name": "a", "held_at_commit": "yes"}],
-        "found_in_several": [{"name": "a"}, {"name": "a", "files": "x"}]}])
+        "found_in_several": [{"name": "a"}, {"name": "a", "files": "x"}], "unseen_names": [{"name": "a", "file": 1}]}])
     def test_a_malformed_list_proves_nothing(self, data):
-        assert mod.unsourced_from_data(data) == ({}, {})
+        assert mod.unsourced_from_data(data) == ({}, {}, {})
 
     def test_it_never_sets_the_exit_code(self, tmp_path):
         base = [_prov_entry(), _prov_entry(export_name="Nowhere", **self.NO_FILE)]

@@ -74,7 +74,9 @@ Matching:
   no_source_file[], with that flag, and counts in no drift. An entry left
   in either list carries `found_in`, the files, when the inventory's
   `found_in_several` says the relocation check found its name in more than
-  one. A baseline none of whose entries names a file is compared by name,
+  one; one left in removed[] carries `unseen_in`, the {file, line}, when its
+  `unseen_names` says that line may give names no file need hold, which is
+  why nothing was proven. A baseline none of whose entries names a file is compared by name,
   as before.
 
 Bookkeeping variants:
@@ -279,7 +281,8 @@ Output:
   added[], removed[], not_public[] and no_source_file[] hold normalized
   records: name, type, signature, params, return_type, file, line, confidence and
   extraction_method, and `public` when the entry carries a true or false
-  mark (see Public surface); held_at_commit and found_in as Matching says.
+  mark (see Public surface); held_at_commit, found_in and unseen_in as Matching
+  says.
 
   With --group-by source_library, each side is split by its entries'
   source_library (a stack's libraries; an entry without one falls in a
@@ -644,22 +647,27 @@ def variants_from_data(data: object) -> dict[tuple, str]:
     return out
 
 
-def unsourced_from_data(data: object) -> tuple[dict[str, bool], dict[str, list[str]]]:
+def unsourced_from_data(data: object) -> tuple[dict[str, bool], dict[str, list[str]], dict[str, dict]]:
     """({name: held_at_commit} of the entries with no source file an
     extraction snapshot proves the source did not drop, {name: files} of
-    the ones its relocation check found in more than one); both empty for
-    an inventory that carries neither. A malformed item is skipped.
+    the ones its relocation check found in more than one, {name: {file,
+    line}} of the ones a line that may give names no file holds leaves
+    unproven); all empty for an inventory that carries none. A malformed
+    item is skipped.
 
     >>> unsourced_from_data({"unsourced": [{"name": "A", "held_at_commit": False}, {"name": "B"}, 1],
-    ...                      "found_in_several": [{"name": "C", "files": ["a.ts", "b.ts"]}]})
-    ({'A': False}, {'C': ['a.ts', 'b.ts']})
+    ...                      "found_in_several": [{"name": "C", "files": ["a.ts", "b.ts"]}],
+    ...                      "unseen_names": [{"name": "D", "file": "index.ts", "line": 3}]})
+    ({'A': False}, {'C': ['a.ts', 'b.ts']}, {'D': {'file': 'index.ts', 'line': 3}})
     """
     def items(key: str, field: str, kind: type) -> dict:
         listed = data.get(key) if isinstance(data, dict) else None
         return {item["name"].strip(): item[field] for item in (listed if isinstance(listed, list) else [])
                 if isinstance(item, dict) and isinstance(item.get("name"), str) and isinstance(item.get(field), kind)}
 
-    return items("unsourced", "held_at_commit", bool), items("found_in_several", "files", list)
+    lines = items("unseen_names", "line", int)
+    return (items("unsourced", "held_at_commit", bool), items("found_in_several", "files", list),
+            {name: {"file": file, "line": lines.get(name)} for name, file in items("unseen_names", "file", str).items()})
 
 
 def same_from_data(data: object) -> set[tuple]:
@@ -993,7 +1001,7 @@ def _diff_records(
     legacy: bool = False,
     variants: dict[tuple, str] | None = None,
     same: set[tuple] | frozenset = frozenset(),
-    unsourced: tuple[dict[str, bool], dict[str, list[str]]] | None = None,
+    unsourced: tuple[dict[str, bool], dict[str, list[str]], dict[str, dict]] | None = None,
 ) -> dict:
     """Diff two (name, file)-keyed record sets: the LISTS, plus the counts
     unchanged_count and changed_exports (exports with a changed field).
@@ -1033,13 +1041,15 @@ def _diff_records(
     pairs: list[tuple[tuple, tuple]] = [(key, key) for key in baseline if key in current]
     no_source_file: list[dict] = []
     if files_recorded:
-        proven, several = unsourced or ({}, {})
+        proven, several, unseen = unsourced or ({}, {}, {})
         for key in [k for k in removed_keys if k[1] is None]:
             name = key[0]
             if name in added_by_name and base_names[name] == 1 and curr_names[name] == 1:
                 continue  # paired by its name below
             if name in several:
                 baseline[key] = {**baseline[key], "found_in": several[name]}
+            if name in unseen:
+                baseline[key] = {**baseline[key], "unseen_in": unseen[name]}
             if name not in proven:
                 continue
             no_source_file.append({**baseline[key], "held_at_commit": proven[name]})
@@ -1210,7 +1220,7 @@ def diff_inventories(
     signature_format: object = None,
     variants: dict[tuple, str] | None = None,
     same: set[tuple] | frozenset = frozenset(),
-    unsourced: tuple[dict[str, bool], dict[str, list[str]]] | None = None,
+    unsourced: tuple[dict[str, bool], dict[str, list[str]], dict[str, dict]] | None = None,
 ) -> dict:
     """Compute the structural diff between two export inventories.
 
