@@ -1331,6 +1331,253 @@ def test_a_member_of_the_one_commonjs_value_counts_as_the_module_s_export(owner)
     assert count(method("isMatch", owner), otherNames=None, members=None) == ([], [], None)
 
 
+# A package with one export, `run`, and the other files a documented name may stand in.
+SEARCHED = {
+    "package.json": '{"name": "@acme/the-tool", "main": "./index", "types": "types/index.d.ts"}',
+    "index.js": "exports.run = function run(a) { return a.$el + '_private'; };\n",
+    "test/helper.mjs": "// outOfScope\n", "types/index.d.ts": "export const typed: 1;\n", "lib/latin1.JS": b"caf\xe9 = inLatin1;\n",
+    "README.md": "`const Pick = require('@acme/the-tool')`\n", "src/main.coffee": "coffee = 1\n",
+    "node_modules/other/index.js": "exports.inAnother = 1;\n", ".git/hook.js": "inGit\n",
+    ".agents/notes.md": "inHidden\n", "skills/demo/SKILL.md": "`inSkill`\n", "skills/demo/references/a.md": "inSkill\n",
+    "forge/run/inventory.txt": "inRun\n",
+}
+
+
+def _package(root: Path, files: dict[str, str | bytes]) -> Path:
+    for name, text in files.items():
+        path = root / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(text if isinstance(text, bytes) else text.encode("utf-8"))
+    return root
+
+
+def test_a_documented_name_is_searched_in_the_whole_source_tree(tmp_path):
+    """One only another file holds is named with it; what SKF writes, another package and git hold no source."""
+    root = _package(tmp_path, SEARCHED)
+    held = ["run", "$el", "outOfScope", "typed", "inLatin1", "a.b.typed", "lib/run", "theTool", "TheTool", "acmeTheTool"]
+    files, unread, absent = mod.search_source(root, [*held, "el", "private", "ru", "Pick", "coffee", "\ud800", "*", *(
+        f"in{place}" for place in ("Another", "Git", "Hidden", "Skill", "Run"))], [root / "forge" / "run"])
+    assert (files, unread) == (4, [])
+    assert absent == {"el": None, "private": None, "ru": None, "Pick": "README.md", "coffee": "src/main.coffee",
+                      "\ud800": None, "*": None, "inAnother": None, "inGit": None, "inHidden": None, "inSkill": None, "inRun": None}
+    kinds = {f"a.{end}": f"in_{end}" for end in ("js", "jsx", "mjs", "cjs", "ts", "tsx", "mts", "cts")}
+    assert mod.search_source(_package(tmp_path / "kinds", kinds), kinds.values()) == (8, [], {})
+    # a source tree that is a skill's own folder, or that the run writes to, is still the source
+    (root / "SKILL.md").write_bytes(b"x")
+    assert mod.search_source(root, ["theTool", "Pick"], [root])[2] == {"Pick": "README.md"}
+
+
+def test_a_file_the_search_cannot_read_is_named(tmp_path, monkeypatch):
+    root = _package(tmp_path / "src", {"index.js": "a\n", "utf16.ts": "gone".encode("utf-16"), "big.js": "x" * 50,
+                                       "lib/a.js": "b\n", "node_modules/o/c.js": "gone\n"})
+    _package(tmp_path, {"outside/gone.js": "gone\n"})
+    monkeypatch.setattr(mod, "MAX_SEARCHED_BYTES", 40)
+    try:
+        for link, target in (("in.js", "index.js"), ("lib2", "lib"), ("out", "../outside"), ("out.js", "../outside/gone.js"),
+                             ("dead.js", "no.js"), ("mod.js", "node_modules/o/c.js"), ("out.md", "../outside/gone.js")):
+            # Windows makes a file link unless told, and follows no target written with `/`
+            (root / link).symlink_to(Path(target), target_is_directory=(root / target).is_dir())
+    except OSError:
+        pytest.skip("no symlinks here")
+    if not (root / "out").is_dir():
+        pytest.skip("no link to a folder here")
+    files, unread, absent = mod.search_source(root, ["gone"])
+    assert (files, sorted(unread), absent) == (
+        2, ["big.js", "dead.js", "mod.js", "out", "out.js", "utf16.ts"], {"gone": None})
+
+
+def test_a_folder_the_search_cannot_list_is_named(tmp_path, monkeypatch):
+    root = _package(tmp_path, {"index.js": "a\n", "locked/b.js": "gone\n"})
+    scandir = mod.os.scandir
+
+    def denied(path):
+        if Path(path).name == "locked":
+            raise PermissionError(13, "Permission denied", str(path))
+        return scandir(path)
+    monkeypatch.setattr(mod.os, "scandir", denied)
+    assert mod.search_source(root, ["gone"]) == (1, ["locked"], {"gone": None})
+
+
+def _commonjs(root: object, others: dict | None = None, names: tuple[str, ...] = ("run",), **keys) -> dict:
+    """The surface of a CommonJS reading of `root`; `keys` change its `extraction`, or a key of the surface itself."""
+    top = {key: keys.pop(key) for key in ("unresolvedStars", "inputs", "guards", "denominator") if key in keys}
+    return {"exports": [{"name": n, "kind": "function", "file": "index.js", "line": 1} for n in names],
+            "sets": {"all": list(names)}, **top, "extraction": {"commonjs": [], "otherNames": others or {}, "members": [],
+                                                                "unresolved": [], "packages": ["."], "sourceRoot": root, **keys}}
+
+
+def _count(tmp_path: Path, surface: dict, *documented: object, source: str = "barrel", more: tuple[str, ...] = ()) -> dict:
+    entries = [{"name": e, "kind": "function"} if isinstance(e, str) else e for e in documented]
+    proc = _run_cli(["--denominator-source", source, "--surface", _write(tmp_path / "surface.json", surface), "--inventory",
+                     _write(tmp_path / "inventory.json", {"exports": entries}), *more])
+    assert proc.returncode == 0, proc.stdout + proc.stderr
+    return json.loads(proc.stdout)
+
+
+ONE_VALUE = {"run": ["theTool"]}
+
+
+@pytest.mark.parametrize("files, keys, entry, why", [
+    ({}, {}, "bogus", None),
+    ({}, {"others": ONE_VALUE}, "bogus", None),
+    ({}, {}, "Pick", "`README.md` holds it"),
+    ({}, {}, {"name": "bogus", "kind": "type"}, "another package may declare the type"),
+    ({}, {}, {"name": "Bogus", "kind": "interface"}, "another package may declare the type"),
+    ({}, {}, "run.bogus", "what it is a member of may get it from another package"),
+    ({}, {"others": ONE_VALUE}, {"name": "bogus", "kind": "method", "owner": "theTool", "at": "SKILL.md:7"},
+     "what it is a member of may get it from another package"),
+    ({}, {"commonjs": ["index.js line 2: left"]}, "bogus",
+     "the runner did not read all that sets the package's exports, as the report's CommonJS Names line says"),
+    ({}, {"unresolved": ["./data.json", "other"]}, "bogus", "the runner could not follow `./data.json`"),
+    ({}, {"unresolvedStars": [None, {"file": "index.d.ts", "line": 1, "statement": "export * from 'x'"}]}, "bogus",
+     "`index.d.ts` passes on another package's names"),
+    ({"lib/wide.ts": "bogus".encode("utf-16")}, {}, "bogus", "a file that could not be searched may hold it"),
+    ({"package.json": '{"main": "dist/index.js"}'}, {}, "bogus",
+     "`package.json` names `dist/index.js`, which the source tree lacks"),
+    ({"p/package.json": '{"main": "a", "exports": {".": [{"types": "./*.d.ts"}, {"require": "./b.cjs"}], "./x": null}}',
+      "p/a.js": ""}, {"packages": [".", "gone", "p"]}, "bogus", "`p/package.json` names `./b.cjs`, which the source tree lacks"),
+    *(({"package.json": f'{{"{key}": "dist/index.d.ts"}}'}, {}, "bogus",
+       "`package.json` names `dist/index.d.ts`, which the source tree lacks") for key in ("types", "typings")),
+    ({"package.json": "[]"}, {}, "bogus", None),
+    ({"package.json": "{"}, {}, "bogus", None),
+    ({}, {"others": {"default": ["theTool"]}}, "bogus",
+     "the code that requires a module names its one value, and the skill documents `default` under no name SKF knows"),
+], ids=["nowhere", "nowhere-beside-the-one-value", "a-readme", "a-type", "an-interface", "a-dotted-member", "a-member", "warned",
+        "not-followed", "a-star", "unread", "not-built", "another-package-not-built", "no-types", "no-typings", "no-object", "no-json",
+        "a-value-not-documented"])
+def test_a_name_that_stands_nowhere_says_what_may_give_it_all_the_same(tmp_path, files, keys, entry, why):
+    """The reading runs no code, so a name may be missing from it. The first sign of one no file of the source holds is
+    named."""
+    root = _package(tmp_path / "src", {**SEARCHED, **files})
+    out = _count(tmp_path, _commonjs(str(root), **keys), "run", "outOfScope", entry)
+    [found] = out["sourceSearch"]["absent"]
+    assert out["sourceSearch"]["unread"] == [name for name in files if name == "lib/wide.ts"]
+    assert (found["why"], found.get("at")) == (why, entry.get("at") if isinstance(entry, dict) else None)
+    assert out["sourceSearch"]["files"] == 4 + ("p/a.js" in files)
+    member = isinstance(entry, dict) and "owner" in entry
+    assert out["stale"] == sorted(["outOfScope", *([] if member else [found["name"]])])
+    assert (out["documented"], out["missing"]) == (1, [])  # the search moves no count
+
+
+def test_only_a_commonjs_surface_with_a_source_to_search_is_searched(tmp_path):
+    root = _package(tmp_path / "src", SEARCHED)
+    stands = [_commonjs(str(root)), _commonjs(str(root), ONE_VALUE, members=["run.b"])]
+    assert "sourceSearch" not in _count(tmp_path, stands[0], "run")  # the reading lacks no name
+    assert "sourceSearch" not in _count(tmp_path, stands[1], "run", {"name": "b", "kind": "method", "owner": "run"},
+                                        {"name": "c", "kind": "method", "owner": "other"})
+    assert _count(tmp_path, stands[0], "run", "typed")["sourceSearch"] == {
+        "files": 4, "unread": [], "unchecked": [], "absent": []}
+    alone = _count(tmp_path, stands[1], "run", {"name": "bogus", "kind": "method", "owner": "run"})
+    assert (alone["stale"], [found["name"] for found in alone["sourceSearch"]["absent"]]) == ([], ["run.bogus"])
+    assert alone["sourceSearch"]["unchecked"] == []  # one gap, not two
+    # a member the source holds is recorded too, as a plain name is: it was in no list
+    held = _count(tmp_path, stands[1], "run", {"name": "typed", "kind": "method", "owner": "theTool", "at": "SKILL.md:3"})
+    assert (held["stale"], held["sourceSearch"]["absent"], held["sourceSearch"]["unchecked"]) == (
+        [], [], [{"name": "theTool.typed", "at": "SKILL.md:3"}])
+    for gone in (None, str(root / "no"), str(root / "index.js")):
+        assert "sourceSearch" not in _count(tmp_path, _commonjs(gone), "bogus")
+    esm = _commonjs(str(root))
+    for key in ("commonjs", "otherNames", "members", "unresolved", "packages", "sourceRoot"):
+        del esm["extraction"][key]
+    assert "sourceSearch" not in _count(tmp_path, esm, "bogus")
+    # what the run itself writes inside the source, the brief and the inventory, holds every name the skill does
+    brief = _package(root, {"forge/skill-brief.yaml": "bogus\n"}) / "forge" / "skill-brief.yaml"
+    (root / "run").mkdir()
+    out = _count(root / "run", _commonjs(str(root), inputs={"brief": str(brief)}), "bogus")
+    assert out["sourceSearch"]["absent"] == [{"name": "bogus", "why": None}]
+
+
+def _method(name: str, owner: str = "run") -> dict:
+    return {"name": name, "kind": "method", "owner": owner}
+
+
+def test_a_method_its_class_shows_needs_no_check(tmp_path):
+    """severity-and-members-3: each method of a correct skill was an unchecked name, and an invented one hid among them.
+    A surface written before the list was there reads as it did."""
+    root = str(_package(tmp_path / "src", SEARCHED))
+    surface = _commonjs(root, ONE_VALUE, classMembers=["run.typed", "theTool.typed"])
+    assert "sourceSearch" not in _count(tmp_path, surface, "run", _method("typed"), _method("typed", "theTool"))
+    found = _count(tmp_path, surface, "run", _method("typed"), _method("bogus"), _method("outOfScope"))
+    assert [item["name"] for item in found["sourceSearch"]["absent"]] == ["run.bogus"]
+    assert [item["name"] for item in found["sourceSearch"]["unchecked"]] == ["run.outOfScope"]
+    assert (found["documented"], found["stale"]) == (1, [])
+    for old in ({}, {"classMembers": None}):
+        found = _count(tmp_path, _commonjs(root, ONE_VALUE, **old), "run", _method("typed"))
+        assert [item["name"] for item in found["sourceSearch"]["unchecked"]] == ["run.typed"]
+
+
+@pytest.mark.parametrize("others, shown", [
+    ({"Client": ["LRU", "default", "theTool"]}, ["Client.typed", "theTool.typed"]),
+    ({"E": ["TinyEmitter", "theTool"]}, ["E.typed", "theTool.typed"]),
+], ids=["v-alias", "t-tiny"])
+def test_a_method_its_class_shows_needs_no_check_under_another_name_of_the_class(tmp_path, others, shown):
+    """1425r0-names-texts-unchanged-3: the class of `module.exports.LRU = Client` kept a gap for each method a skill
+    documents of `LRU`. Another class has its own names alone."""
+    root = str(_package(tmp_path / "src", SEARCHED))
+    surface = _commonjs(root, {**others, "Other": ["more"]}, (*others, "Other"), classMembers=shown)
+    names = [name for source, more in others.items() for name in (source, *more)]
+    found = _count(tmp_path, surface, *names, "Other",
+                   *(_method(m, by) for by in (*names, "more") for m in ("typed", "bogus")))
+    assert [item["name"] for item in found["sourceSearch"]["unchecked"]] == ["more.typed"]
+    assert [item["name"] for item in found["sourceSearch"]["absent"]] == sorted(f"{by}.bogus" for by in (*names, "more"))
+
+
+@pytest.mark.parametrize("name, listed", [("typed", []), ("bogus", ["run.bogus"])], ids=["in-a-file", "in-no-file"])
+def test_a_name_listed_as_a_function_and_as_a_method_is_one_name(tmp_path, name, listed):
+    """severity-and-members-4: it stood in `stale` and in `unchecked`, so it had two gaps of one title."""
+    surface = _commonjs(str(_package(tmp_path / "src", SEARCHED)), ONE_VALUE)
+    found = _count(tmp_path, surface, "run", f"run.{name}", _method(name))
+    assert (found["stale"], found["sourceSearch"]["unchecked"]) == ([f"run.{name}"], [])
+    assert [item["name"] for item in found["sourceSearch"]["absent"]] == listed
+
+
+def _scalar_commonjs(root: object, **keys) -> dict:
+    return _commonjs(root, {"split": ["split2"]}, ("split", "on", "end", "pipe"), guards={"deflation": {"applicable": True}},
+                     denominator={"branch": "scalar", "surfaceSet": "all", "setCounted": False}, **keys)
+
+
+@pytest.mark.parametrize("verified", [False, True], ids=["looked-up", "verified"])
+def test_an_invented_name_stands_for_no_export_of_a_stored_count(tmp_path, verified):
+    """rule-4: 2 real and 2 invented names of 4 exports gave `4 (100%)`."""
+    documented = ["split2", "on", "bogus", "outOfScope"]
+    skill = _package(tmp_path / "skill", {"SKILL.md": " ".join(f"`{n}(a)`" for n in documented)})
+    more = ["--denominator-value", "4", "--skill-dir", str(skill)]
+    if verified:
+        more += ["--verified", _write(tmp_path / "numerator.json", {"inflated": True, "verified": 4, "present": documented})]
+    surface = _scalar_commonjs(str(_package(tmp_path / "src", SEARCHED)))
+    out = _count(tmp_path, surface, *documented, source="scalar", more=tuple(more))
+    assert (out["numeratorSource"], out["documented"], out["missingCount"], out["stale"]) == (
+        "verified" if verified else "lookup", 2, 2, ["bogus", "outOfScope"])
+    assert out["sourceSearch"]["absent"] == [{"name": "bogus", "why": None}]
+    # on any other surface the count stays as it was
+    del surface["extraction"]["otherNames"]
+    assert _count(tmp_path, surface, *documented, source="scalar", more=tuple(more))["documented"] == 4
+
+
+def test_the_report_names_each_documented_name_that_stands_nowhere():
+    coverage = {"branch": "enumerated", "denominator": 1, "documented": 1, "missingCount": 0, "exportCoverage": 100.0,
+                "documentedNames": ["run"], "missing": [], "stale": ["bogus", "typed"], "staleCount": 2, "staleApplicable": True,
+                "sourceSearch": {"files": 4, "absent": [{"name": "bogus", "why": None}, {"name": "run.off", "why": "x"}]}}
+    surface = {**SURFACE, "extraction": {"commonjs": []}}
+    lines = mod.render(coverage, surface).splitlines()
+    at = lines.index("- **Not Found in the Source:** `bogus`, `run.off`: none of the 4 JavaScript and TypeScript "
+                     "files searched holds the words; the gap of each says what to check")
+    assert lines[at - 1] == ("- **Stale Documentation:** N/A: the CommonJS names may be incomplete, so 1 documented name "
+                             "they lack was not checked by script")
+    del coverage["sourceSearch"]["absent"][1]
+    coverage["sourceSearch"].update(unread=["lib/wide.ts"], unchecked=[{"name": "run.on", "at": None}])
+    coverage["countedAs"] = {"theTool": "default", "the": "run"}
+    lines = mod.render(coverage, surface).splitlines()
+    assert lines[at].endswith("holds the word; `lib/wide.ts` could not be searched; the gap of each says what to check")
+    assert "so 2 documented names they lack were not checked by script" in lines[at - 1]
+    assert [line for line in lines if "Counted Under" in line] == [
+        "- **Counted Under Another Name:** `theTool` as the module's `default`; its signature was not compared",
+        "- **Counted Under Another Name:** `the` as `run`, the source's name for the one value that module exports; its "
+        "signature was not compared"]
+    del coverage["sourceSearch"]["absent"][0]
+    assert "Not Found" not in mod.render(coverage, surface)
+
+
 def test_the_report_says_a_member_s_signature_was_not_compared_only_when_it_was_not():
     """rule-6: micromatch's `match` is another name of micromatch, and its check, a method's, was compared."""
     coverage = {"branch": "enumerated", "denominator": 1, "documented": 1, "missingCount": 0, "exportCoverage": 100.0,

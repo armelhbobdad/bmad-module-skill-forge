@@ -1446,13 +1446,41 @@ def test_a_surface_gives_the_other_names_of_the_one_value_a_module_exports(tmp_p
     data["entry_points"]["files"][0]["one_export"] = "run"
     data["entry_points"]["files"].append({**data["entry_points"]["files"][0], "one_export": "scopedOut"})
     for entry, members in zip(data["entry_points"]["files"], (["run.b", "run.a"], ["run.b", "theTool.a"])):
-        entry["members"] = members
+        entry.update(members=members, other_names=["theTool"], class_members=[f"{m}2" for m in members])
     data["entry_points"]["files"] += [{"file": "no-members.js"}, "no entry"]
     for read, names in ((True, {"run": ["default", "start", "theTool"]}), (False, None)):
         data["entry_points"]["commonjs"] = read
         out = _surface(tmp_path, "--extraction", _write(tmp_path / "extract-full.json", data))
         assert out["extraction"].get("otherNames") == names
         assert out["extraction"].get("members") == (["run.a", "run.b", "theTool.a"] if read else None)
+        assert out["extraction"].get("classMembers") == (["run.a2", "run.b2", "theTool.a2"] if read else None)
+
+
+def test_a_value_out_of_the_brief_s_scope_keeps_its_other_names(tmp_path):
+    """members-and-text-4: no other definition of a file out of scope is listed, so `myRun` was called unreadable."""
+    data = json.loads(json.dumps(EXTRACTION))
+    data["entry_points"]["commonjs"] = True
+    data["entry_point_diff"]["public"].append({"name": "run", "local": None, "file": "lib/run.js"})
+    data["entry_points"]["files"] = [{"file": "index.js", "one_export": "run", "other_names": ["helper", "myRun"]},
+                                     {"file": "b.js", "one_export": "other", "other_names": ["its"]}]
+    out = _surface(tmp_path, "--extraction", _write(tmp_path / "extract-full.json", data))
+    assert out["extraction"]["otherNames"] == {"run": ["myRun"]}  # `helper` is another export
+
+
+def test_a_commonjs_surface_says_what_a_search_of_its_source_needs(tmp_path):
+    data = json.loads(json.dumps(EXTRACTION))
+    data["source_root"] = "/src/tool"
+    data["entry_points"]["files"] = [{"file": "p/index.js", "package": "p"}, {"file": "index.js", "package": "."},
+                                     {"file": "lib.js", "package": "."}, {"file": "x.js"}, "no entry"]
+    data["entry_points"]["unresolved"] = [{"entry": "a.js", "name": "*", "from": "other"}, "no row",
+                                          {"entry": "a.js", "name": "b", "from": "./data.json"},
+                                          {"package": ".", "subpath": "./sub", "targets": ["./dist/sub.js"]}]
+    keys = ("sourceRoot", "packages", "unresolved")
+    for read, said in ((True, ["/src/tool", ["", ".", "p"], ["./data.json", "./sub", "other"]]), (False, [None] * 3)):
+        data["entry_points"]["commonjs"] = read
+        out = _surface(tmp_path, "--extraction", _write(tmp_path / "extract-full.json", data))
+        assert [out["extraction"].get(key) for key in keys] == said
+        assert read or not set(keys) & set(out["extraction"])
 
 
 def test_the_surface_with_output_prints_only_its_summary(tmp_path):
