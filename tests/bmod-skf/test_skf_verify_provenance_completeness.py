@@ -5561,30 +5561,6 @@ class Pair<A, B> {
         assert [u["name"] for u in unchecked] == unsettled
         assert all(g["export_type"] == "method" and g["entry"] is None and g["file"] == file for g in gaps)
 
-    REG = "export class Reg {\n  get(id: string) {}\n}\n\n"
-
-    @pytest.mark.parametrize("made", [
-        "const reg = new Reg();", "export let reg: IReg = new Reg<string>({ a: f(1) });", "var reg = new Reg(\n  a,\n);",
-    ], ids=["const", "typed", "several-lines"])
-    def test_an_instances_member_is_its_classs(self, tmp_path: Path, made: str) -> None:
-        # storybook 11.0.7's generatorRegistry.get, declared by the class it is made from
-        root = self._root(tmp_path, {"src/a.ts": f"{self.REG}{made}\n"})
-        prov = {"entries": [{"export_name": "reg.get", "export_type": "method", "source_file": "src/a.ts"}]}
-        assert mod.baseline_gaps(prov, root, set(), {"src/a.ts"}) == ([
-            {"name": "reg.get", "file": "src/a.ts", "line": 2, "entry": None, "export_type": "method"}], [])
-
-    @pytest.mark.parametrize("made, name", [
-        ("const reg = new Reg();", "reg.drop"), ("const reg = new Reg().open();", "reg.get"),
-        ("const reg = old ?? new Reg();", "reg.get"), ("const reg = new Far();", "reg.get"),
-        ("type reg = Reg;", "reg.get"),
-    ], ids=["absent-from-the-class", "a-call-on-it", "one-of-two", "an-imported-class", "a-type"])
-    def test_an_instance_proves_no_member_gone(self, tmp_path: Path, made: str, name: str) -> None:
-        # what its class does not declare may still be there, and another value is not read: a by-eye read settles it
-        root = self._root(tmp_path, {"src/a.ts": "import { Far } from './far';\n" + f"{self.REG}{made}\n"})
-        prov = {"entries": [{"export_name": name, "export_type": "method", "source_file": "src/a.ts"}]}
-        assert mod.baseline_gaps(prov, root, set(), {"src/a.ts"}) == (
-            [], [{"name": name, "file": "src/a.ts", "export_type": "method"}])
-
     @pytest.mark.parametrize("file, text, name", [
         ("pkg/a.py", "from .base import Base\n\n\nclass App(Base):\n    pass\n", "App.stop"),
         ("pkg/a.py", "import base\n\n\nclass Near(base.Base):\n    pass\n\n\nclass App(Near):\n    pass\n", "App.stop"),

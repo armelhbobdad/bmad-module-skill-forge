@@ -3116,8 +3116,6 @@ _STAR_RE = re.compile(r"^\s*(?:from\s+\S+\s+import\s*\*|export\s*(?:type\s*)?\*)
 _JsDeclaration = tuple[str, str, list[tuple[int, int]]]
 # A body line that brings in members it does not name: a spread or a `[key]`.
 _JS_OPEN_MEMBER_RE = re.compile(r"^\s*(?:[+-]?readonly\s+)?(?:\.\.\.|\[)")
-# A value made from a class the file names: `= new X(`, its type arguments left out.
-_JS_INSTANCE_RE = re.compile(r"^\s*new\s+([A-Za-z_$][\w$]*)\s*\(")
 # A line that begins a statement, so the one above it is over.
 _JS_STATEMENT_RE = re.compile(
     r"^\s*(?:@|(?:export|import|declare|abstract|async|function|class|interface|type|enum|namespace|module|let|var"
@@ -3358,21 +3356,9 @@ def _js_declarations(
     return [_js_declaration(code, depths, at, m.group("kind"), m.end()) for at, m in starts]
 
 
-def _js_call_ends(value: str, at: int) -> bool:
-    """True when `value` holds nothing after the call whose `(` ends at `at`
-    but a `;`: `new X(a)` is an X, `new X(a).build()` need not be."""
-    depth = 1
-    while at < len(value) and depth:
-        depth += {"(": 1, ")": -1}.get(value[at], 0)
-        at += 1
-    return not depth and value[at:].strip() in ("", ";")
-
-
 def _js_bases(kind: str, header: str) -> list[str] | None:
     """What a class or an interface extends, as written but for its type
-    arguments, and for a variable made by `new X(...)` and nothing more,
-    `X`: its members are that class's. None for a `type` or a variable whose
-    value names something else
+    arguments. None for a `type` or a variable whose value names something
     (`= Base & {`, `= make({`), whose members it may have, and for a header
     whose angle brackets do not pair (`<T = { x: '<' }>`)."""
     text = header.replace("=>", "")
@@ -3380,9 +3366,6 @@ def _js_bases(kind: str, header: str) -> list[str] | None:
         text = shorter
     if kind == "type" or kind in _JS_VAR_KEYWORDS:
         value = re.sub(r"\bas\s+const\b", "", text.partition("=")[2])
-        made = _JS_INSTANCE_RE.match(value) if kind != "type" else None
-        if made and _js_call_ends(value, made.end()):
-            return [made.group(1)]
         return None if not value.strip() or _JS_IDENT_RE.search(value) else []
     text = text.partition("{")[0]
     if "<" in text or ">" in text:
@@ -3422,8 +3405,7 @@ def _js_member(
                 return at + 1, True, None
             proven = proven and not _JS_OPEN_MEMBER_RE.match(code[at])
         bases = _js_bases(kind, header)
-        # an instance's class says where a member is, never that the instance has none
-        proven = proven and bases is not None and not (bases and kind in _JS_VAR_KEYWORDS)
+        proven = proven and bases is not None
         for base in [b for b in bases or () if b not in family]:
             here = _js_declarations(code, depths, where, base)
             proven, waiting = proven and bool(here), waiting + here

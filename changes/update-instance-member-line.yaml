@@ -1,5 +1,0 @@
-type: fixed
-scope: skf-update-skill, skf-audit-skill
-summary: |
-  A class member the provenance map records under a variable made from a class of the same TypeScript or JavaScript file (`reg.get`, with `const reg = new Reg()`) is found at the line its class declares it. Update Skill moves the entry there in a repair from a test report, as it did before 14.1.2, which kept the recorded line and asked for a fix by hand, and an audit reads the member instead of listing it in `unchecked`. When a repair cannot place a class member, its warning now says which lines count: only one the member's own class, or one that class extends, is seen to declare.
-prs: [1410]

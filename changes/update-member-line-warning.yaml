@@ -1,0 +1,5 @@
+type: fixed
+scope: skf-update-skill
+summary: |
+  When a repair from a test report finds no definition line for a class member such as `App.close` in the file its provenance map entry records, Update Skill's warning about that line now says which lines count: only one the member's own class, or one that class extends, is seen to declare. It said that no line of the file defines the member, which read as untrue beside the `close` of another class. The warnings about a file the gap cites elsewhere keep their words: every class's line counts there.
+prs: [1410]

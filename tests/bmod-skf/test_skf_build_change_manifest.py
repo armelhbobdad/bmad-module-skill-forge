@@ -3304,18 +3304,6 @@ class TestGapRecords:
         # a name the map lacks has no entry to move: a blocking gap of it finishes, with the one line its file gives
         assert check(citation={"file": path, "line": 4}) == ("moved", f"{path}:9", None)
 
-    def test_an_instances_member_moves_to_the_line_its_class_declares(self, tmp_path: Path) -> None:
-        # storybook's generatorRegistry.get, recorded at the instance's line: its class is in the file
-        root = tmp_path / "src tree"
-        (root / "src").mkdir(parents=True)
-        (root / "src/reg.ts").write_text("export class Reg {\n  get(id: string) {}\n}\n\n"
-                                         "export const reg = new Reg();\n", encoding="utf-8")
-        entry = _gap_entry("GAP-001", "reg.get", "MODIFIED_EXPORT", severity="Critical",
-                           match=_found("src/reg.ts", 5, "method"))
-        records, _ = _records([entry], source_root=root, remediation=_remediation(("src/reg.ts", [])))
-        [record] = records["verification"]
-        assert (record["verification"], record["new_location"]) == ("moved", "src/reg.ts:2")
-
     def test_a_member_left_out_says_which_lines_count(self, tmp_path: Path) -> None:
         # `no line of its file defines it` alone read as untrue beside the `close` of another class
         old = {"entries": [_entry("App.close", "pkg/app.py", 4), _entry("nothing", "pkg/app.py", 4)]}
@@ -3334,6 +3322,20 @@ class TestGapRecords:
         assert (f"{words}, which count for a member only a line its own class, or one that class extends, is seen to "
                 "declare") in said["App.close"]
         assert f"{words})" in said["nothing"]
+
+    @pytest.mark.parametrize("scope", [None, ["pkg/app.py"]], ids=["cited-elsewhere", "outside-scope"])
+    def test_a_member_cited_in_another_file_keeps_the_plain_words(self, scope) -> None:
+        # the own-class rule checks the map entry's line only: at a citation in another file every class's `close`
+        # counts, so `no line of its file defines it` is true there as it stands
+        record = {"gap_id": "GAP-001", "gap_category": "MODIFIED_EXPORT", "severity": "Critical", "name": "App.close",
+                  "verification": "unknown", "citation_check": "no-definition", "in_map": True,
+                  "unknown_reason": "outside-scope" if scope else "cited-elsewhere", "map_locations": ["pkg/app.py:2"],
+                  "source_citation": {"file": "pkg/pool.py", "line": 9}, "outside_scope": ["pkg/far.py"] if scope else []}
+        _, out = mod.apply_update(update_type="gap-driven", provenance={"entries": [_entry("App.close", "pkg/app.py", 2)]},
+                                  skill_name="lib", records={"verification": [record]}, test_report_run_id="r", **BLOCK)
+        [warning] = out["warnings"]
+        assert "its check there: no-definition (no line of its file defines it, by the definition-line rules)" in warning
+        assert "count for a member" not in warning
 
     def test_a_file_no_rule_covers_waits_on_its_declaring_line(self, tmp_path: Path) -> None:
         entry = _gap_entry("GAP-001", "add", "MODIFIED_EXPORT", match=_found("lib.rs", 1))
