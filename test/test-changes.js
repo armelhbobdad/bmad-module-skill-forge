@@ -2800,6 +2800,21 @@ test('diffSurfaces: a name its place no longer accepts is hard, even where it is
     ['a type that leaves null out', { type: ['string', 'null'], enum: ['x', null] }, { type: 'string', enum: ['x', null] }, ['`null`']],
     ['a const that replaces the enum', XY, { const: 'x' }, ['`y`']],
     ['two branches of a oneOf that list it', XY, { oneOf: [XY, { enum: ['y', 'z'] }] }, ['`y`']],
+    [
+      'a branch of a oneOf that takes anything, behind a $ref',
+      XY,
+      { oneOf: [{ enum: ['y'] }, { $ref: '#/$defs/any' }] },
+      ['`x`', '`y`'],
+      { any: {} },
+    ],
+    [
+      'a branch of a oneOf that takes anything, in an anyOf',
+      XY,
+      { oneOf: [XY, { anyOf: [{ enum: ['z'] }, { type: 'string' }] }] },
+      ['`x`', '`y`'],
+    ],
+    ['a true branch of a oneOf', XY, { oneOf: [XY, true] }, ['`x`', '`y`']],
+    ['a branch of a oneOf that takes all but one value', XY, { oneOf: [XY, { not: { const: 'x' } }] }, ['`y`']],
     ['null listed beside a null branch', { enum: ['x', null] }, nullable({ enum: ['x', null] }), ['`null`']],
     // The null branch says nothing of `code`, so it keeps no code.
     ['a code of a nullable object', nullable(object({ code: XY })), nullable(object({ code: { enum: ['x'] } })), ['`y`']],
@@ -2872,10 +2887,15 @@ test('diffSurfaces: a name its place still accepts is never hard, whichever sche
     ['a condition beside the untouched enum', XY, { ...XY, ...when('then', { enum: ['x'] }) }],
     ['a value another branch of the anyOf lets through', XY, { ...XY, anyOf: [{ enum: ['x'] }, { description: 'any' }] }],
     ['an integer under a number type', { enum: [1, 2] }, { type: 'number', enum: [1, 2] }],
+    ['a value another branch of the oneOf may refuse', XY, { oneOf: [XY, { minLength: 3 }] }],
+    ['a value a branch inside it may refuse', XY, { oneOf: [XY, { anyOf: [{ enum: ['z'] }, { minLength: 3 }] }] }],
+    ['a value a definition may refuse', XY, { oneOf: [XY, { $ref: '#/$defs/long' }] }],
+    ['a branch whose $ref leads back to it', XY, { oneOf: [XY, { $ref: '#/$defs/self' }] }],
     ['a value the base already refused', { ...XY, allOf: [{ enum: ['x'] }] }, { enum: ['x'] }],
     ['a value a not stops listing', { ...XY, not: { enum: ['y'] } }, XY],
   ];
-  for (const [name, base, head] of cases) assert.deepStrictEqual(fieldFindings(base, head, { xy: XY }).hard, [], name);
+  const defs = { xy: XY, long: { minLength: 3 }, self: { $ref: '#/$defs/self' } };
+  for (const [name, base, head] of cases) assert.deepStrictEqual(fieldFindings(base, head, defs).hard, [], name);
   assert.deepStrictEqual(fieldFindings({ anyOf: [XY, { enum: [1] }] }, { anyOf: [{ enum: [1] }, XY] }).review, [
     '`1` moved from /properties/field/anyOf/1 to #/properties/field/anyOf/0',
     '`x` moved from /properties/field/anyOf/0 to #/properties/field/anyOf/1',

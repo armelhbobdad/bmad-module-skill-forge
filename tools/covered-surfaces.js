@@ -503,12 +503,28 @@ function typeRefuses(node, type) {
   return !types.has(type) && !(type === 'integer' && types.has('number'));
 }
 
-// Keywords that leave a schema open to every value of its type.
-const OPEN = new Set(['type', 'title', 'description', '$comment', 'default', 'examples']);
+// Keywords that decide nothing about a value, or that askSchema reads in full.
+const READ = new Set(['type', 'enum', 'const', 'not', '$defs', 'definitions', 'title', 'description', '$comment', 'default', 'examples']);
 
-/** True when a schema that does not refuse a value is sure to accept it: nothing in it but a type and notes. */
-function isOpen(schema) {
-  return schema === true || (schema !== null && typeof schema === 'object' && Object.keys(schema).every((key) => OPEN.has(key)));
+/**
+ * True when askSchema reads every keyword of a schema, so a value the schema
+ * says nothing of is sure to be accepted. One with a `minLength` may refuse it.
+ * `known` holds the answer of each definition, false while it is being read.
+ */
+function isReadInFull(json, schema, known = new Map()) {
+  if (typeof schema === 'boolean') return true;
+  if (!schema || typeof schema !== 'object') return false;
+  return Object.entries(schema).every(([key, child]) => {
+    if (SAME_PLACE.has(key)) return Array.isArray(child) && child.every((branch) => isReadInFull(json, branch, known));
+    if (key !== '$ref') return READ.has(key);
+    const target = localRef(json, child);
+    if (!target) return false;
+    if (!known.has(target.pointer)) {
+      known.set(target.pointer, false);
+      known.set(target.pointer, isReadInFull(json, target.node, known));
+    }
+    return known.get(target.pointer);
+  });
 }
 
 function jsonType(value) {
@@ -579,9 +595,9 @@ function askSchema(json, item) {
     for (const keyword of SAME_PLACE) {
       if (!Array.isArray(node[keyword])) continue;
       const branches = node[keyword].map((branch, index) => ask(branch, `${pointer}/${keyword}/${index}`, steps));
-      const accepting = branches.filter(({ is }, index) => is === 'listed' || (is === 'silent' && isOpen(node[keyword][index])));
-      if (keyword === 'oneOf' && steps.length === 0 && accepting.length > 1) answers.push(REFUSED);
-      else answers.push(decide(branches, keyword === 'allOf' ? EVERY : ONE));
+      const accepts = ({ is }, index) => is === 'listed' || (is === 'silent' && isReadInFull(json, node[keyword][index]));
+      const twice = keyword === 'oneOf' && steps.length === 0 && branches.filter((branch, index) => accepts(branch, index)).length > 1;
+      answers.push(twice ? REFUSED : decide(branches, keyword === 'allOf' ? EVERY : ONE));
     }
     const conditional = [
       ...['then', 'else'].map((keyword) => [keyword, node.if === undefined ? undefined : node[keyword], `/${keyword}`]),
@@ -597,7 +613,7 @@ function askSchema(json, item) {
     if (node.not !== undefined) {
       const inside = ask(node.not, `${pointer}/not`, steps).is;
       const here = steps.length <= (property ? 2 : 0);
-      const matches = inside === 'listed' || (inside === 'silent' && here && isOpen(node.not));
+      const matches = inside === 'listed' || (inside === 'silent' && here && isReadInFull(json, node.not));
       if (matches && !property) answers.push(REFUSED);
       else if (matches || inside === 'unread' || (inside === 'silent' && here)) answers.push(unread('not'));
     }
