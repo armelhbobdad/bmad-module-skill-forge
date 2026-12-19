@@ -63,11 +63,12 @@
  *              commit messages, merge commits included; a covered item it
  *              removes is not named in backticks by a breaking fragment on
  *              the branch (a removal needs none, and the output lists it
- *              apart, when the last stable tag holds no covered item of the
- *              same kind and name anywhere; a flag that tag's Markdown names
- *              only outside the flag rows is listed under its own heading, to
- *              decide whether it needs a note; a flag's possible rename stays
- *              hard); a covered item it adds is not covered by an added
+ *              apart, when the diff the release gate makes, from the last
+ *              stable tag to HEAD, has no hard finding of the same kind and
+ *              name; a flag that tag's Markdown names only outside the flag
+ *              rows is listed under its own heading, to decide whether it
+ *              needs a note; a flag's possible rename stays hard); a covered
+ *              item it adds is not covered by an added
  *              or breaking fragment on the branch; a fragment it adds or
  *              edits fails the checks of `check`, or edits, renames or copies
  *              a released fragment. The line covers the whole branch, but
@@ -126,16 +127,7 @@ const path = require('node:path');
 // Dev-only tool: yaml and semver are devDependencies (release.yaml runs npm ci first).
 const semver = require('semver');
 const YAML = require('yaml');
-const {
-  KINDS,
-  SurfaceError,
-  compareRefs,
-  extractSurfaces,
-  flagKey,
-  lastStableTag,
-  refTree,
-  resolveCommit,
-} = require('./covered-surfaces.js');
+const { KINDS, SurfaceError, compareRefs, flagKey, lastStableTag, resolveCommit } = require('./covered-surfaces.js');
 const { hasEmDash } = require('./validate-no-em-dash.js');
 
 const CHANGES_DIR = 'changes';
@@ -1734,47 +1726,53 @@ function surfaceMark(group, finding, typed) {
 }
 
 /**
- * Split the branch's covered-surface findings (merge base to HEAD) into the
- * ones it must answer for and the removals of items the last stable release
- * does not hold.
- * A removed item counts as released when `tag`, the last stable tag, holds
- * an item of the same kind with the same name anywhere: the workflow and the
- * path are left out of that key on purpose, so an item that moved to another
- * pointer, schema owner, workflow or layout since the tag stays hard, and so
- * does a never-released item that shares its kind and name with a released
- * one. Only a removal of an item whose kind and name the tag holds nowhere
- * (one added since, even in a prerelease) is set aside: it breaks no
- * user of that release, so it needs no breaking fragment. A flag among them
- * that the tag's Markdown of its workflow, under the name it had then, names
- * outside the flag rows goes to `uncovered`: the contract
- * (docs/_internal/STABILITY.md) does not cover it, but a user of that release
- * could read it there, so a person decides whether it needs a note. Only removals are set
- * aside: a raised tool minimum, a flag's possible rename and a workflow
- * rename stay hard. The tag's own extraction decides, not a diff from the
- * tag: a diff pairs a released item removed at one pointer with a
- * same-named item added at another as a move, and would hide it. With no
- * tag, every finding stays.
+ * Let the last stable release decide which removals of the branch count, with
+ * the diff the release gate makes: from `tag` to HEAD. A removal on the branch
+ * stays hard when that diff holds a hard finding of the same kind and name.
+ * The place is not compared, so in doubt it stays hard. Any other removal
+ * takes nothing from a user of that release and is set aside: in `uncovered`
+ * when the tag's Markdown of the workflow, under the name it had then, names
+ * the flag (so outside the flag rows, which the contract,
+ * docs/_internal/STABILITY.md, does not cover), else in `unreleased`.
+ *
+ * A removal that diff holds and the branch's own diff does not see is added to
+ * the hard ones, unless the merge base already had it: main moved a released
+ * flag out of the rows, and the branch drops the last file that named it.
+ *
+ * Only removals are set aside: a raised tool minimum, a flag's possible rename
+ * and a workflow rename stay hard. With no tag, every finding stays.
  *
  * @param {string} root
  * @param {string|null} tag - The last stable tag reachable from the base branch, or --tag (resolvePrTag)
- * @param {{hard: object[], additive: object[], review: object[]}|null} surfaces
+ * @param {{hard: object[], additive: object[], review: object[]}|null} surfaces - The diff from `mergeBase` to HEAD
+ * @param {string} mergeBase
  * @returns {{surfaces: object|null, unreleased: object[], uncovered: object[]}}
  */
-function setAsideUnreleasedRemovals(root, tag, surfaces) {
-  const removals = surfaces ? surfaces.hard.filter((finding) => finding.change === 'removed') : [];
-  if (!tag || removals.length === 0) return { surfaces, unreleased: [], uncovered: [] };
-  const key = (entry) => `${entry.kind}\0${entry.token}`;
-  const tagged = extractSurfaces(refTree(root, tag));
-  const released = new Set([...tagged.items.values()].map((item) => key(item)));
+function setAsideUnreleasedRemovals(root, tag, surfaces, mergeBase) {
+  if (!tag || !surfaces) return { surfaces, unreleased: [], uncovered: [] };
+  const name = (finding) => `${finding.kind}\0${finding.token}`;
+  const release = compareRefs(root, tag, 'HEAD');
+  const gone = new Set(release.hard.map((finding) => name(finding)));
   const namesOf = (workflow) => [
     workflow,
-    ...(surfaces.head?.renames || []).filter((rename) => rename.to === workflow).map((rename) => rename.from),
+    ...(release.head.renames || []).filter((rename) => rename.to === workflow).map((rename) => rename.from),
   ];
   const mentioned = (finding) =>
-    finding.kind === 'flag' && namesOf(finding.workflow).some((workflow) => tagged.flagMentions.has(flagKey(workflow, finding.token)));
-  const setAside = removals.filter((finding) => !released.has(key(finding)));
+    finding.kind === 'flag' &&
+    namesOf(finding.workflow).some((workflow) => release.base.flagMentions.has(flagKey(workflow, finding.token)));
+  const setAside = surfaces.hard.filter((finding) => finding.change === 'removed' && !gone.has(name(finding)));
+
+  const seen = new Set(surfaces.hard.map((finding) => name(finding)));
+  let unseen = release.hard.filter((finding) => finding.change === 'removed' && !seen.has(name(finding)));
+  if (unseen.length > 0) {
+    const item = (finding) => `${name(finding)}\0${finding.where}`;
+    const before = new Set(compareRefs(root, tag, mergeBase).hard.map((finding) => item(finding)));
+    unseen = unseen
+      .filter((finding) => !before.has(item(finding)))
+      .map((finding) => ({ ...finding, text: `${finding.text}; ${tag} holds it, and it had moved before this branch` }));
+  }
   return {
-    surfaces: { ...surfaces, hard: surfaces.hard.filter((finding) => !setAside.includes(finding)) },
+    surfaces: { ...surfaces, hard: [...surfaces.hard.filter((finding) => !setAside.includes(finding)), ...unseen] },
     unreleased: setAside.filter((finding) => !mentioned(finding)),
     uncovered: setAside.filter((finding) => mentioned(finding)),
   };
@@ -1815,6 +1813,7 @@ function runPr(root, argv, env) {
     root,
     tag,
     changed.some((entry) => SURFACE_ROOTS.test(entry.file)) ? compareRefs(root, base.mergeBase, 'HEAD') : null,
+    base.mergeBase,
   );
   const trailers = changelogTrailers(branchCommits(root, base.mergeBase));
   const result = evaluatePullRequest({ touched, fragments, problems, surfaces, trailers });
@@ -1845,7 +1844,7 @@ function runPr(root, argv, env) {
       }
     }
     if (unreleased.length > 0) {
-      out.push(`  never released (${tag} does not hold them, so removing them needs no breaking fragment): ${unreleased.length}`);
+      out.push(`  never released (removing them takes nothing from ${tag}, so it needs no breaking fragment): ${unreleased.length}`);
       for (const finding of unreleased) out.push(`    - ${finding.text}`);
     }
     if (uncovered.length > 0) {
@@ -1895,7 +1894,7 @@ function runPr(root, argv, env) {
     }
     if (unreleased.length > 0) {
       summary.push(
-        `Never released (\`${tag}\` does not hold them, so removing them needs no breaking fragment):`,
+        `Never released (removing them takes nothing from \`${tag}\`, so it needs no breaking fragment):`,
         '',
         ...unreleased.map((finding) => `- ${finding.text}`),
         '',
