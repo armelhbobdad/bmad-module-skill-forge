@@ -703,7 +703,8 @@ function checkHelperFlags(ctx) {
 // A fenced line that runs a command: its first word is a program or a helper
 const COMMAND_HEAD =
   /^\s*(?:\$\s+)?(?:[A-Za-z_]\w*=\S*\s+)*(?:uv|uvx|python3?|node|npx|npm|git|gh|mkdir|mktemp|rm|cp|mv|ln|cat|printf|echo|test|ls|find|jq|curl|qmd|ccc|ast-grep|sg|tessl|bash|sh|cd|touch|sed|grep|head|tail|wc|sort|xargs|diff|tar|chmod|readlink|realpath|date|\{\w+(?:Helper|Script)\})(?=\s|$)|^\s*[A-Za-z_]\w*=\$\(/;
-const BRACE_PLACEHOLDER = /(?<!\{)\{([A-Za-z_][\w-]*)\}(?!\})/g;
+// `${VAR}` is the shell's own variable, not a placeholder
+const BRACE_PLACEHOLDER = /(?<![{$])\{([A-Za-z_][\w-]*)\}(?!\})/g;
 // One word between angle brackets; `<the halt message>` describes itself
 const ANGLE_PLACEHOLDER = /<([A-Za-z][\w.-]*)>/g;
 // A backtick span that names a value: `{x}`, `<x>`, `x` or `a.b.x`

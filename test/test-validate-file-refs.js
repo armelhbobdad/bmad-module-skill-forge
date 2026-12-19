@@ -580,6 +580,15 @@ test('v13 placeholder: a {name} or <name> no file of the skill defines fails --s
   assert.match(out, /Prose-contract issues: 3/);
 });
 
+test('v13 placeholder: a shell ${VAR} is not a {placeholder}, with or without one beside it', () => {
+  const step = (command) => ({ 'skills/skf-init-forge/references/shell.md': placeholderStep('Run it:', command) });
+  const shell = runV13(step('echo "${TMPVAR}" "a${TMPVAR}b"'));
+  assert.strictEqual(shell.status, 0, shell.out);
+  const both = runV13(step('echo "${TMPVAR}" "{TMPVAR}"'));
+  assert.strictEqual(both.status, 1, both.out);
+  assert.match(both.out, /Prose-contract issues: 1/);
+});
+
 // --- Prose contracts: section-ref --------------------------------------------
 
 test('sectionsOf: numbered headings, bold leads and the section a file says it is; fences left out', () => {
