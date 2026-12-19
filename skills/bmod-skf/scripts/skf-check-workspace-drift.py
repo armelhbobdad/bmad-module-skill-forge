@@ -438,7 +438,7 @@ def missing_commit_text(source_root: Path, pinned_commit: str, workflow: str, lo
     """What the message says in place of the checkout when source_root's repository does not hold the pinned
     commit; "" when it does."""
     if not _COMMIT_ID_RE.fullmatch(pinned_commit) or _git(
-            ["cat-file", "-e", f"{pinned_commit}^{{commit}}"], cwd=source_root, GIT_NO_LAZY_FETCH="1")[0] == 0:
+            ["cat-file", "-e", pinned_commit], cwd=source_root, GIT_NO_LAZY_FETCH="1")[0] == 0:
         return ""
     text = MISSING_COMMIT
     if len(pinned_commit) == 40 and _git(["config", "remote.origin.url"], cwd=source_root)[0] == 0:

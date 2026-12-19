@@ -206,18 +206,20 @@ class TestASourceRepo:
         old, new = "/homes/jane/demo", "/srv/demo"
         for value, after in ((old, new), (f"{old}/", new), (f" {old} ", new), ("/homes/jane//demo/.", new),
                              (f"file://{old}", f"file://{new}"), (f"file:{old}", f"file://{new}"),
-                             (f"FILE://{old}/", f"file://{new}"), (f"file://localhost{old}", f"file://{new}")):
+                             (f" FILE://{old}/ ", f"file://{new}"), (f"file://localhost{old}", f"file://{new}")):
             for files in (False, True):
                 assert mod.moved(value, old, new, project, files) == after
                 assert mod.moved(value, f"{old}/", f"{new}/", project, files) == after
         for value in (f"{old}-2", f"file://{old}-2", f"{old}/pkg", f"file://{old}/pkg", "/homes/jane", URL, "acme/demo",
                       "https://docs.example.com", None, "", [old]):
             assert mod.moved(value, old, new, project) == value
-        for root in (None, "", URL, "https://docs.example.com"):
+        for root in (None, "", " ", URL, "https://docs.example.com"):
             for value in (old, URL, "https://docs.example.com"):
                 assert mod.moved(value, root, new, project) == value
         assert mod.moved(old, old, None, project) == old, "no --source-root"
+        assert mod.moved(".", "", new) == "."
         assert mod.moved(old, old, "/", project) == "/"
+        assert mod.moved(old, old, "new/demo", project) == (project / "new" / "demo").as_posix()
 
     def test_a_document_in_the_moved_folder_follows_it(self, project):
         old, new = "/homes/jane b/demo", "/srv/demo"
@@ -587,7 +589,8 @@ class TestNoWriterRecordsTheHomeFolder:
         forge.create()
         metadata, provenance = (json.loads(p.read_bytes()) for p in (forge.metadata, forge.map))
         there = forge.home / "new" / "demo"
-        there.mkdir(parents=True)
+        there.parent.mkdir(parents=True)
+        forge.source.rename(there)
         plain = forge.kind != "file-url"
         for repo, start in ((metadata["source_repo"], "" if plain else "file://"), (forge.source.as_uri(), "file://")):
             old = {**metadata, "source_repo": repo, "upstream_files": {**metadata["upstream_files"], "source_repo": repo}}
