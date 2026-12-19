@@ -3146,7 +3146,7 @@ def _headless_reopen(chain: Chain, offer: dict, prompt: str) -> dict:
 
 def _ran_for_real(chain: Chain, code: str) -> dict:
     """`chain.ran`, and what a real TS or EX leaves on disk: the skill's test record, its export manifest entry."""
-    skill, started = chain.data()["data"]["skill_name"], chain.clock.now
+    skill, started = chain.data()["data"].get("skill_name"), chain.clock.now  # none before a step names it
     step = chain.ran(code)
     if code == "TS":
         _test_record(chain.forge, skill, "1.0.0", runId=mod.new_run_id(started))
@@ -3468,7 +3468,9 @@ def test_the_skill_takes_a_run_id_wherever_it_takes_resume():
     """SKILL.md: the pick, the greeting, a headless start with no pick, Dispatch and a dropped offer read `choose`."""
     text = _read(FORGER_SKILL)
     step = _journal_step_of_activation()
-    for token in ("`status` `choose`", "`chains`", "`parked`", "`prompt`"):
+    for token in ("`status` `choose`", "`chains`", "`parked`", "`prompt`",
+                  "with the `message` \"That is not a run id, such as 20261001T120000Z-3f9a1c2e.\"",
+                  "(a headless `resume` pick takes the first instead, the one that started last)"):
         assert token in step, token
     greeting = text.split("6. **Greet, then dispatch or wait.**", 1)[1].split("\n", 1)[0]
     assert "does, with or without the `<run_id>` of one chain after it, while" in greeting
@@ -3638,19 +3640,46 @@ def test_the_newest_chain_that_needs_the_user_stays_first(chain):
             "chain again, so run the other chains by their own prompts.") in _resume_bullet()
 
 
-def test_a_parked_chain_whose_pipeline_ran_again_stays_on_offer_until_dropped(chain):
-    """A chain parked before any step named a skill: a full rerun cannot show its work is done, so the guide says how
-    it goes."""
-    _start_split(chain, f"{FORGE_AUTO} --split-sessions")
-    parked, journal = chain.ran("AN")["handoff"]["prompt"].split()[2], chain.journal
+@pytest.mark.parametrize(("invocation", "before", "stays"), [
+    pytest.param(f"{FORGE_AUTO} --split-sessions", ("AN",), True, id="forge-auto-after-AN"),
+    pytest.param(f"{FORGE_AUTO} --split-sessions", ("AN", "BS"), True, id="forge-auto-after-BS"),
+    pytest.param(f"{FORGE_AUTO} --split-sessions", ("AN", "BS", "CS"), False, id="forge-auto-after-CS"),
+    pytest.param("forge-quick cognee --split-sessions", ("QS",), False, id="forge-quick-after-QS"),
+])
+def test_a_parked_chain_whose_pipeline_ran_again_stays_on_offer_only_before_its_skill_has_a_name(
+        chain, invocation, before, stays):
+    """The same invocation runs again to its end, with the test record a real TS leaves: that test takes the parked
+    chain off offer once its journal names the skill, and cannot before, so the guide says how that one goes."""
+    _start_split(chain, invocation)
+    chain.ran(before[0])
+    for code in before[1:]:
+        _reopen(chain)
+        chain.ran(code)
+    parked = chain.journal
     chain.clock.tick(3600)
-    _succeed_forge_quick(chain)
-    chain.finish()
-    assert chain.resume()["run_id"] == parked
-    assert ("A parked chain you no longer need, such as one whose pipeline you ran again from the start, also stays on "
-            "offer until you tell Ferris to drop it.") in _resume_bullet()
-    chain.cli("discard", "--journal", journal)
+    _start_split(chain, invocation)
+    _, result = _run_headless(chain, chain.ran(before[0])["handoff"]["prompt"])
+    assert (result["status"], chain.journal == parked) == ("success", False)
+    out = chain.resume()
+    assert (out["status"], out.get("why"), Path(out["journal"])) == (*(("offer", None) if stays else
+                                                                       ("none", "tested-after")), parked)
+    assert ("A chain that parked before a step named its skill (after AN or BS in forge-auto) stays on offer even when "
+            "you run the same pipeline again from the start: tell Ferris to drop it.") in _resume_bullet()
+    chain.cli("discard", "--journal", parked)
     assert chain.resume()["why"] == "no-journal"
+
+
+def test_two_parked_journals_that_hold_a_halted_step_are_still_listed(chain):
+    """Only a hand edit leaves one: both tests of a parked chain read its status, so the list has its example."""
+    runs = [_parked(chain, skill) for skill in ("alpha", "beta")]
+    for parked in runs:
+        data = json.loads(_read(parked["journal"]))
+        data["steps"][1].update(status="halted", reason="boom")
+        parked["journal"].write_text(json.dumps(data), encoding="utf-8")
+    out = chain.resume()
+    assert (out["status"], out["message"]) == ("choose", "2 parked chains wait to be resumed.")
+    assert [c["kind"] for c in out["chains"]] == ["error", "error"]
+    assert f"as in `/skf-forger resume {runs[1]['run_id']}`" in out["user_action"]
 
 
 def test_a_listed_chain_holds_its_last_write_alone(chain):
@@ -3736,7 +3765,8 @@ def test_the_guides_say_what_happens_with_several_chains_parked():
             "headless `resume` takes the one that started last; `@Ferris resume <run-id>` names one."
             ) in _read(REPO / "docs" / "agents.md")
     contracts = _section(_read(CONTRACTS), "## Resume and Repair")
-    for token in ("When two or more parked chains stand, `resume` offers none: its `status` is `choose`",
+    for token in ("When two or more parked chains stand, `resume` offers none: its `status` is `choose`, `chains` lists "
+                  "each chain with its run id and its `kind`, newest first",
                   "A headless `resume` with no run id asks nothing: it takes the newest and goes on"):
         assert token in contracts, token
     assert ("Run one copy of this script at a time in a project, though: every chain writes its result to the same "

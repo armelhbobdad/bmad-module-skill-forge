@@ -1733,8 +1733,8 @@ def test_the_resume_pick_takes_a_stopped_chains_offer_headless_too():
     accepted = _slice(forger, "- **An accepted resume or repair offer**", "\n")
     assert "or the pick `resume` (`campaign resume` is CA's)" in accepted and "Resume procedure" in accepted
     dropped = _slice(forger, "- **An offer the user wants dropped**", "\n")
-    confirm = ("when the offer is `interrupted`, first confirm once that the user wants it dropped, "
-               "naming its `updated_at`")
+    confirm = ("when the chain to drop is `interrupted` (the offer, or the one the user names among `chains`), first "
+               "confirm once that the user wants it dropped, naming its `updated_at`")
     assert confirm in dropped and dropped.index(confirm) < dropped.index('pipeline-journal.py" discard')
     resume = _read(SRC / "skf-forger" / "references" / "pipeline-mode.md").split("## Resume", 1)[1]
     resume = resume.split("\n## ", 1)[0]

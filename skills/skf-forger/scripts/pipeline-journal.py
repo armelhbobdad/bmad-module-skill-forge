@@ -1595,7 +1595,7 @@ def _stopped(chain: dict) -> str:
 def _choose(found: list, warnings: list) -> dict:
     """Several parked chains and no run id: which one to resume is the user's to say."""
     chains = [_chain(*chain) for chain in found]
-    parked = [c["run_id"] for c in chains if c["kind"] == PARKED]
+    parked = [journal["run_id"] for _, journal in found if is_parked(journal)]  # what made cmd_resume call this
     each = "; ".join(f"{c['run_id']} ({_label(journal)}, {_stopped(c)}: {c['route']})"
                      for c, (_, journal) in zip(chains, found))
     result = {"status": "choose",

@@ -291,6 +291,18 @@ def test_each_parked_chain_shows_on_the_skill_it_names_with_its_run_id(forge_tre
     assert by_name(result)["gamma"]["next"] == result["pipeline"]["route"] == "resume at US: US TS EX"
 
 
+def test_parked_journals_that_hold_a_halted_step_do_not_stop_ws(forge_tree):
+    """Only a hand edit leaves one: `resume` lists both, so WS shows each and exits 0."""
+    runs = [_park_chain(forge_tree, skill) for skill in ("gamma", "zeta")]
+    for run_id in runs:
+        journal = forge_tree / "runs" / f"skf-forger-{run_id}" / "pipeline-journal.json"
+        data = json.loads(_read(journal))
+        data["steps"][1].update(status="halted", reason="boom")
+        journal.write_text(json.dumps(data), encoding="utf-8")
+    result = run(forge_tree)
+    assert all(any(f"(resume {run_id})" in route for route in result["recommended"]) for run_id in runs)
+
+
 def test_two_chains_of_one_skill_both_stay_listed(forge_tree):
     runs = {_park_chain(forge_tree, "gamma"), _park_chain(forge_tree, "gamma")}
     result = run(forge_tree)
