@@ -1056,10 +1056,11 @@ def test_a_command_named_with_its_parent_is_written_where_its_last_word_is(tmp_p
 
 @pytest.mark.parametrize("name, usage, at, absent", [
     ("skill-check frobnicate", None, "SKILL.md:9", True),      # an invented command
+    ("skill-check frobnicate", " ", "SKILL.md:9", True),
     ("skill-check linter check-all", None, "SKILL.md:9", True),
     ("skill-check check", None, "SKILL.md:3", False),          # the program's own hyphenated name is no `check`
     ("skill-check watch", "watch --debounce 5", "SKILL.md:9", False),
-], ids=["invented", "longer-word", "hyphenated", "another-row"])
+], ids=["invented", "blank-usage", "longer-word", "hyphenated", "another-row"])
 def test_a_command_its_place_does_not_write_is_still_caught(tmp_path, name, usage, at, absent):
     pkg = _package(tmp_path, COMMAND_TABLE)
     r = mod.validate_inventory(_commands((name, usage, at)), pkg)

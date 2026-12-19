@@ -793,8 +793,8 @@ def test_a_command_coverage_beside_a_compared_export_surface_keeps_its_points(tm
     assert out["skippedCategories"] == ["coherence"] and "scoringNotes" not in out
 
 
-@pytest.mark.parametrize("choice", [{"error": "refused", "code": "INVALID_INPUT"}, {"why": "default"}, None],
-                         ids=["error-envelope", "no-verdict", "not-json"])
+@pytest.mark.parametrize("choice", [{"error": "refused", "code": "INVALID_INPUT"}, {"why": "default"}, {"verdict": "commands"},
+                                    None], ids=["error-envelope", "no-verdict", "unknown-verdict", "not-json"])
 def test_an_unreadable_choice_beside_the_coverage_leaves_it_to_the_signature_scores(tmp_path, choice):
     (tmp_path / "surface-choice.json").write_text("{" if choice is None else json.dumps(choice), encoding="utf-8")
     proc = _command_run_without_the_flag(tmp_path, {"totalDocumented": 0, "totalTypes": 0})
