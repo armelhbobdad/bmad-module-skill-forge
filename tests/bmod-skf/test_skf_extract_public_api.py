@@ -3964,8 +3964,15 @@ CJS_READS = {
         {"default": (1, "object"), "b": (2, "const"), "c": (5, "const")}, [], _OBJECT),
     "a-use-of-such-a-member": (
         "const ctx = { out: exports };\nadd(ctx);\nadd(ctx.out);\nctx.out.a = 1;\nfunction f() { ctx.out.b = 2; }\n"
-        "exports.default = exports;\nObject.assign(module.exports.default, x);\n",
+        "exports.default = exports;\nObject.assign(module.exports.default, x);\ndelete ctx.id;\ndelete ctx?.id;\n",
         {"a": (4, "const"), "default": (6, "object")}, [2, 3, 5, 7], _OBJECT),
+    "a-literal-held-outside-too": (
+        "window.api = module.exports = { a, b: 1 };\nmodule.exports.c = 2;\n",
+        {"a": (1, "const"), "b": (1, "const"), "c": (2, "const")}, [], _OBJECT),
+    "a-member-s-literal-held-outside-too": (
+        "window.api = exports.api = { b: 1 };\nmodule.exports = exports.api;\n", {"b": (1, "const")}, [], _OBJECT),
+    "a-literal-a-bare-name-holds-too": (
+        "const api = window.api = { a: 1 };\nmodule.exports = api;\n", {"a": (1, "const")}, [], ("object", "api", None)),
     "held-where-no-name-leads": (
         "exports.own = 1;\nglobal.api = exports;\nglobal.all = { api: exports };\nglobal.x = y;\nBox.api = Box.b = this;\n",
         {"own": (1, "const")}, [2, 3, 5], _OBJECT),
@@ -4157,6 +4164,10 @@ CJS_TYPED_READS = {
         "  export import z = foo.z;\n  export * from 'x';\n}\n",
         {"f": (3, "function"), "C": (4, "class"), "E": (5, "enum"), "F": (6, "enum"), "l": (7, "let"),
          "g": (11, "function")}, [10, 13, 14, 16, 17], ("namespace", None, None)),
+    "type-parameters": (
+        "export = ns;\ndeclare namespace ns {\n  function map<T, U = T>(a: T): U;\n  class Foo<A, B = A> {}\n"
+        "  const a: Map<string, B>, b: 2;\n}\n",
+        {"map": (3, "function"), "Foo": (4, "class"), "a": (5, "const")}, [5], ("namespace", None, None)),
     "namespace-lists": (
         "declare namespace ns {\n  const MIN: number, MAX: number;\n  let a: string, b;\n  const m: Map<string, number>;\n"
         "  const n: Map<string, A<B, C>>,\n    o: number;\n  const p: { q: 1, r: 2 };\n  export const { s }: T;\n  export let [t]: T;\n"
@@ -4730,13 +4741,16 @@ class TestCommonJs:
         ("@npmcli/write-file.atomic", "module.exports = writeFile;\nclass writeFile {}\n", "writeFile", ["writeFileAtomic"]),
         ("slash", "module.exports = slash;\nfunction slash(a) {}\n", "slash", []),
         ("7zip-bin", "module.exports = run;\nfunction run(a) {}\n", "run", []),
+        ("the-tool+", "module.exports = run;\nfunction run(a) {}\n", "run", []),
         (["no-name"], "module.exports = run;\nfunction run(a) {}\n", "run", []),
+        (None, "module.exports = run;\nfunction run(a) {}\n", "run", []),
         ("the-tool", "module.exports = run;\nfunction run(a) {}\nrun.default = run;\nrun.b = 1;\n", "run",
          ["default", "theTool"]),
         ("the-tool", "exports.run = run;\nfunction run(a) {}\n", None, []),
         ("the-tool", "const run = { a: 1 };\nmodule.exports = run;\n", None, []),
         ("the-tool", "module.exports = (a) => a;\n", None, []),
-    ], ids=["function", "a-scope-and-a-class", "its-own-name", "no-identifier", "no-string", "with-members", "a-named-export",
+    ], ids=["function", "a-scope-and-a-class", "its-own-name", "no-identifier", "no-name-to-its-end", "no-string", "no-name",
+            "with-members", "a-named-export",
             "an-object", "anonymous"])
     def test_the_one_value_a_package_exports_goes_by_its_name_too(self, tmp_path, capsys, name, source, one, others):
         """halt-2: whoever requires split2 names what `module.exports = function split` gives, most often `split2`."""
@@ -4753,20 +4767,30 @@ class TestCommonJs:
         assert {e["subpath"]: e.get("one_export") for e in out["entry_points"]["files"]} == {".": None, "./lib": "run"}
         assert _others(out) == []
 
-    @pytest.mark.parametrize("documented, stops", [("theTool", False), ("run", False), ("wrapped", True)])
-    def test_the_one_value_under_another_name_never_fails_a_skill(self, tmp_path, capsys, documented, stops):
-        """halt-2: the package's name counts as the source's. A name nobody can match stops the run as 14.1 did, and
-        the run does not go back to read CommonJS again."""
-        tests = SCRIPT.parents[2] / "skf-test-skill" / "scripts"
-        root = _cjs_package(tmp_path / "src", "module.exports = function run(a) {};\n", name="@acme/the-tool")
-        names = ("metadata", "inventory", "extraction", "surface", "commands", "choice", "coverage")
-        files = {name: str(tmp_path / f"{name}.json") for name in names}
-        _tree(tmp_path, {"metadata.json": json.dumps({"name": "demo", "exports": [documented]}),
-                         "inventory.json": json.dumps({"exports": [{"name": documented, "kind": "function"}]})})
+    _FUNCTION = "module.exports = function run(a) {};\n"
+    _SIDE_NAMES = "Object.assign(exports, require('./lib/' + name));\nexports.default = 1;\n"
 
-        def run(script: str, *args: str) -> None:
+    @pytest.mark.parametrize("source, kind, documented, says", [
+        (_FUNCTION, "function", ["theTool"], None),
+        (_FUNCTION, "function", ["run"], None),
+        ("module.exports = class Run {};\n", "class", ["theTool"], None),
+        (_FUNCTION, "function", ["wrapped"], "it goes by `run`, `theTool`"),
+        (_SIDE_NAMES, "class", ["Readable", "Writable"], "the reading lacks `Readable`, `Writable`"),
+    ], ids=["package-s-name", "source-s-name", "a-class", "no-such-name", "side-names"])
+    def test_a_correct_skill_passes_or_stops(self, tmp_path, capsys, source, kind, documented, says):
+        """halt-2, verdicts-1 and code-texts-1, to the score of a single skill: the package's name counts as the source's,
+        for the types too. Names nobody can match stop the run as 14.1 did, and it reads CommonJS once."""
+        tests = SCRIPT.parents[2] / "skf-test-skill" / "scripts"
+        root = _cjs_package(tmp_path / "src", source, name="@acme/the-tool")
+        names = ("metadata", "inventory", "extraction", "surface", "commands", "choice", "coverage", "signatures", "score")
+        files = {name: str(tmp_path / f"{name}.json") for name in names}
+        _tree(tmp_path, {"metadata.json": json.dumps({"name": "demo", "exports": documented}), "results.txt": "[]",
+                         "inventory.json": json.dumps({"exports": [{"name": name, "kind": kind} for name in documented]})})
+
+        def run(script: str, *args: str) -> str:
             done = subprocess.run([sys.executable, str(tests / script), *args], capture_output=True, text=True)
             assert done.returncode == 0, done.stderr + done.stdout
+            return done.stdout
 
         def choice(*flag: str) -> dict:
             assert mod.main(["--mode", "full", "--source-root", str(root), "-o", files["extraction"], *flag]) == 0
@@ -4778,13 +4802,18 @@ class TestCommonJs:
             return json.loads(Path(files["choice"]).read_text(encoding="utf-8"))
         assert choice()["readCommonjs"] is True
         second = choice("--commonjs")
-        assert (second["verdict"], "readCommonjs" in second, second["exportDenominator"]) == ("export", False, int(not stops))
-        assert [("`run`, `theTool`" in w) for w in second["commonjsWarnings"]] == ([True] if stops else [])
-        if not stops:
+        assert (second["verdict"], "readCommonjs" in second, second["exportDenominator"]) == ("export", False, int(not says))
+        if says:
+            assert says in second["commonjsStop"]
+        else:
             run("reconcile-coverage.py", "--denominator-source", "barrel", "--inventory", files["inventory"], "--surface",
                 files["surface"], "--output", files["coverage"])
-            coverage = json.loads(Path(files["coverage"]).read_text(encoding="utf-8"))
-            assert (coverage["documentedNames"], coverage["stale"], coverage["exportCoverage"]) == (["run"], [], 100.0)
+            run("score-signatures.py", "score", "--inventory", files["inventory"], "--surface", files["surface"],
+                "--results", str(tmp_path / "results.txt"), "--output", files["signatures"])
+            score = json.loads(run("compute-score.py", "--coverage", files["coverage"], "--signatures", files["signatures"],
+                                   "--json-input", json.dumps({"mode": "naive", "tier": "Forge", "threshold": 80,
+                                                               "scores": {"externalValidation": 95}})))
+            assert (score["totalScore"], score["result"]) == (99.5, "PASS")
         capsys.readouterr()
 
     def test_a_run_without_the_flag_never_reads_commonjs(self, tmp_path, capsys, monkeypatch):
@@ -4854,9 +4883,14 @@ class TestCommonJs:
                          str(root)]) == 0
         assert json.loads(capsys.readouterr().out)["entry_files"] == ["lib/parse.js"]
 
-    def test_a_manifest_that_is_no_object(self, tmp_path, capsys):
-        code, out = _cjs_full(capsys, _tree(tmp_path, {"package.json": "[]", "index.js": "exports.a = 1;\n"}))
-        assert (code, sorted(_public(out))) == (0, ["a"])
+    @pytest.mark.parametrize("manifest", ["[]", '{"name": "the-tool",', "", "{}", None],
+                             ids=["no-object", "broken", "empty", "no-name", "missing"])
+    def test_a_manifest_that_gives_no_name(self, tmp_path, capsys, manifest):
+        """code-texts-4: a package.json with no name gave the one function the other name `None`."""
+        files = {"index.js": "module.exports = run;\nfunction run(a) {}\n",
+                 **({} if manifest is None else {"package.json": manifest})}
+        code, out = _cjs_full(capsys, _tree(tmp_path, files))
+        assert (code, sorted(_public(out)), _others(out)) == (0, ["run"], [])
 
     def test_a_name_the_reader_did_not_read_blocks_nothing(self, tmp_path, capsys):
         """picomatch: index.js passes lib's names on through a call the reader does not read. The skill documents one,

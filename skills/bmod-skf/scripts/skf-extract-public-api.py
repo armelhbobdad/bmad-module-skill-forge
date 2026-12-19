@@ -4471,7 +4471,7 @@ class _CjsModule:
                 return
             stop = comma = self._end(m.end(), m.end() + CJS_SIGNATURE_MAX)
             value.names.setdefault(name, _CjsPlace(self, name, m.start("name"), m.start("at"), stop, _CjsValue(kind)))
-            while self.code.startswith(",", comma):
+            while kind in ("const", "let", "var") and self.code.startswith(",", comma):
                 if _CJS_SECOND_RE.match(self.code, comma):
                     value.unread.append(m.start("at"))
                 comma = self._end(comma + 1, end)
@@ -4518,11 +4518,13 @@ class _CjsModule:
 
     def _assign(self, m: re.Match) -> None:
         """One `a = b.c = <value>`, the first target with its `const`, if any. A value stored under a member of
-        something the module does not hold (`state.api = exports`) is left for _uses to find."""
+        something the module does not hold (`state.api = exports`) is left for _uses to find, and a literal's members
+        are read when a target is a bare name or is held (`window.api = module.exports = { a, b }`)."""
         targets = [(t, *self._split(t.group(0))) for t in _CJS_PATH_RE.finditer(
             self.code, m.start("chain"), m.end("chain"))]
         kept = all(base in self.held for _, base, rest in targets if rest)
-        value, start, stop = self._value(m.end(), kept), m.start("at"), self._end(m.end())
+        deep = any(not rest or base in self.held for _, base, rest in targets)
+        value, start, stop = self._value(m.end(), deep), m.start("at"), self._end(m.end())
         if not kept:
             self.read_at.discard(m.end())
         for target, base, rest in targets:
@@ -5022,7 +5024,7 @@ def _cjs_surface(root: Path, entries: list[dict], tree: set[str], surface: _Surf
         if name in surface.names:
             entry["one_export"] = name
             own = re.sub(r"[-.]+(\w)", lambda m: m.group(1).upper(),
-                         str(_manifest(root, entry["package"]).get("name")).split("/")[-1])
+                         str(_manifest(root, entry["package"]).get("name") or "").split("/")[-1])
             if entry["subpath"] == "." and re.fullmatch(_CJS_NAME, own):
                 held = surface.names[name]
                 surface.add(name, held["entry"], "declaration", held["file"], held["line"], None, own)  # no row for name
