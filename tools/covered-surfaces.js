@@ -21,7 +21,8 @@
  *   removing a workflow folder never moves a schema item, and neither does
  *   moving the schemas folder to its v13 place), and by its place: the
  *   pointer as it reads with each local $ref followed and each allOf, anyOf
- *   or oneOf wrapper left out
+ *   or oneOf wrapper left out. What a `not` holds is no item. A schema too
+ *   large to compare (MOST_OBJECTS, MOST_LEVELS) stops the tool
  * - Ferris menu codes: the Code column of the Capabilities table in
  *   src/skf-forger/SKILL.md
  * - Pipeline aliases: the Alias table in
@@ -71,12 +72,14 @@
  * - hard: a removed schema enum value or property, menu code, pipeline alias
  *   or flag (a flag no Markdown file of its workflow names any more, or a
  *   possible rename), a renamed workflow, and a tool minimum raised or given
- *   to a tool that had none. A schema value or property that left its place
- *   is removed even when the same name entered the file elsewhere: whoever
- *   reads the old place no longer finds it. The finding says where the name
- *   is now, and the breaking fragment says whether it moved there. The release needs a major bump, and a breaking
- *   change fragment must name the item (a tool by its name, a renamed
- *   workflow by its old name).
+ *   to a tool that had none. A schema value or property is
+ *   removed when the schema no longer accepts it at its place (askSchema),
+ *   whether the same name entered the file elsewhere or is still written
+ *   there beside a schema that refuses it. One that left its pointer under a
+ *   keyword this tool does not read (`then`, a $ref to an $anchor or another
+ *   file, $dynamicRef) counts as removed too. The finding says which of these
+ *   it is. The release needs a major bump, and a breaking change fragment must
+ *   name the item (a tool by its name, a renamed workflow by its old name).
  * - additive: one of those surfaces added, a new preference key or exit
  *   code, or a tool minimum lowered or removed. The release needs at least a
  *   minor bump. A flag that enters a flag row is added even when the
@@ -88,9 +91,8 @@
  *   flag whose text changed, an exit code removed or given another meaning,
  *   a required field added or removed, a pipeline alias deprecated, an
  *   install config key added, a preference or config key removed, a schema
- *   enum value or property written at another pointer of the same file that
- *   still describes the same place (an enum moved into $defs behind a $ref,
- *   properties wrapped in allOf).
+ *   enum value or property its place still accepts at another pointer (an enum
+ *   moved into $defs behind a $ref, properties wrapped in allOf).
  *   Listed for a person to judge, never a failure. Exit codes and required
  *   fields stay out of the hard group until the history shows they can be
  *   read without false hits.
@@ -104,9 +106,9 @@
  * The last stable tag is `git describe --tags --abbrev=0 --match 'v[0-9]*'
  * --exclude '*-*'`, as in release.yaml's "Get new version and previous tag"
  * step; keep the two in step. Exit codes: 0 when the report is printed
- * (findings never fail this tool); 2 when a ref does not resolve, or when no
- * stable tag is found in CI. A local run with no stable tag says so and
- * exits 0.
+ * (findings never fail this tool); 2 when a ref does not resolve, when a
+ * schema is too large to compare, or when no stable tag is found in CI. A
+ * local run with no stable tag says so and exits 0.
  */
 
 const { execFileSync } = require('node:child_process');
@@ -123,6 +125,9 @@ const EM_DASH = String.fromCodePoint(0x20_14);
 // *-setup skill). A rename counts only when the base has the old folder and
 // the head has the new one and not the old.
 const KNOWN_RENAMES = Object.freeze([{ from: 'skf-setup', to: 'skf-init-forge' }]);
+
+/** A tree this tool cannot compare: the message is for the person who runs it, with no stack. */
+class SurfaceError extends Error {}
 
 function escapeRegExp(text) {
   return text.replaceAll(/[.*+?^${}()|[\]\\]/g, String.raw`\$&`);
@@ -374,6 +379,10 @@ function pointerToken(key) {
   return String(key).replaceAll('~', '~0').replaceAll('/', '~1');
 }
 
+function pointerKey(token) {
+  return token.replaceAll('~1', '/').replaceAll('~0', '~');
+}
+
 // Keywords whose schemas describe the same data as the schema that holds them.
 const SAME_PLACE = new Set(['allOf', 'anyOf', 'oneOf']);
 // Keywords that hold schemas by name: the keys under them are names, not keywords.
@@ -382,42 +391,60 @@ const NAMED_SCHEMAS = new Set(['properties', 'patternProperties', 'dependentSche
 // Starts the place of a definition no $ref reaches: it describes no data yet.
 const UNUSED = 'unused ';
 
-/** The node a local $ref (`#`, `#/$defs/status`) names, or null. */
+// The most objects, and levels, walkSchema reads in one schema. The largest
+// schema of SKF has under 100 objects; definitions that use each other can
+// open out to millions.
+const MOST_OBJECTS = 2000;
+const MOST_LEVELS = 200;
+
+/** The node a local $ref (`#`, `#/$defs/status`) names and its pointer, or null for any other $ref. */
 function localRef(json, ref) {
+  if (typeof ref !== 'string' || !/^#(?:\/|$)/.test(ref)) return null;
   let node = json;
+  let pointer = '';
   for (const token of ref.split('/').slice(1)) {
     let key;
     try {
-      key = decodeURIComponent(token).replaceAll('~1', '/').replaceAll('~0', '~');
+      key = pointerKey(decodeURIComponent(token));
     } catch {
       return null;
     }
     if (!node || typeof node !== 'object' || !Object.hasOwn(node, key)) return null;
     node = node[key];
+    pointer += `/${pointerToken(key)}`;
   }
-  return node;
+  return { node, pointer };
 }
 
 /**
  * Call `visit(node, pointer, place)` for every object of a schema. `pointer`
  * is where the object is written. `place` is the pointer of the data it
  * describes: each local $ref is followed, so a definition is visited once per
- * place that uses it, and an allOf, anyOf or oneOf wrapper is left out. The
- * other keywords stay in the place, so a value that moves under `if` or `not`
- * leaves its place. The place of a definition no $ref reaches is UNUSED and
- * its pointer.
+ * place that uses it (and not again inside itself), and an allOf, anyOf or
+ * oneOf wrapper is left out. The other keywords stay in the place, so a value
+ * that moves under `if` leaves its place. `not` is not read: what it lists is
+ * refused, not offered. The place of a definition no $ref reaches is UNUSED
+ * and its pointer. Throws past MOST_OBJECTS or MOST_LEVELS.
  */
 function walkSchema(json, visit) {
   const definitions = new Map();
   const reached = new Set();
-  const walk = (node, pointer, place, { names = false, refs = [] } = {}) => {
+  let objects = 0;
+  const walk = (node, pointer, place, { names = false, refs = [], level = 1 } = {}) => {
     if (!node || typeof node !== 'object') return;
+    objects += 1;
+    if (objects > MOST_OBJECTS || level > MOST_LEVELS) {
+      throw new SurfaceError(
+        `with each $ref followed, it holds more than ${MOST_OBJECTS} objects or ${MOST_LEVELS} levels, too many to compare`,
+      );
+    }
+    const below = { refs, level: level + 1 };
     if (!names && !Array.isArray(node)) {
       visit(node, pointer, place);
-      const ref = node.$ref;
-      if (typeof ref === 'string' && /^#(?:\/|$)/.test(ref) && !refs.includes(ref)) {
-        reached.add(ref.slice(1));
-        walk(localRef(json, ref), ref.slice(1), place, { refs: [...refs, ref] });
+      const target = localRef(json, node.$ref);
+      if (target && !refs.includes(target.pointer)) {
+        reached.add(target.pointer);
+        walk(target.node, target.pointer, place, { ...below, refs: [...refs, target.pointer] });
       }
     }
     for (const [key, child] of Object.entries(node)) {
@@ -426,9 +453,9 @@ function walkSchema(json, visit) {
       if (keyword && (key === '$defs' || key === 'definitions')) {
         for (const [name, definition] of Object.entries(child || {})) definitions.set(`${at}/${pointerToken(name)}`, definition);
       } else if (keyword && SAME_PLACE.has(key) && Array.isArray(child)) {
-        for (const [index, branch] of child.entries()) walk(branch, `${at}/${index}`, place, { refs });
-      } else if (!keyword || (key !== 'enum' && key !== 'required')) {
-        walk(child, at, `${place}/${pointerToken(key)}`, { names: keyword && NAMED_SCHEMAS.has(key), refs });
+        for (const [index, branch] of child.entries()) walk(branch, `${at}/${index}`, place, below);
+      } else if (!keyword || !['enum', 'required', 'not'].includes(key)) {
+        walk(child, at, `${place}/${pointerToken(key)}`, { ...below, names: keyword && NAMED_SCHEMAS.has(key) });
       }
     }
   };
@@ -437,8 +464,161 @@ function walkSchema(json, visit) {
   for (const [pointer, definition] of definitions) if (!reached.has(pointer)) walk(definition, pointer, UNUSED + pointer);
 }
 
+// What a schema says of a name at a place: it lists it, refuses it, says
+// nothing of it, or uses a keyword this tool does not read. When every part of
+// a schema must hold, a refusal decides; when one branch is enough, a listing
+// does. A branch that says nothing lets a name through but never lists it: the
+// null branch of a nullable `error` object keeps no error code. An unread
+// answer is `listed` when a part that was read lists the name all the same.
+const SILENT = Object.freeze({ is: 'silent' });
+const REFUSED = Object.freeze({ is: 'refused' });
+const listedAt = (pointer) => ({ is: 'listed', listed: true, pointer });
+const unread = (keyword, listed = false) => ({ is: 'unread', listed, keyword });
+const EVERY = ['refused', 'unread', 'listed', 'silent'];
+const ONE = ['listed', 'unread', 'silent', 'refused'];
+
+function decide(answers, order) {
+  const found = order.map((is) => answers.find((answer) => answer.is === is)).find(Boolean) || SILENT;
+  if (found.is !== 'unread') return found;
+  const listed = answers.some((answer) => answer.listed);
+  return unread(found.keyword, listed);
+}
+
+// Keywords that hold a schema for some of the data only, which a place does not
+// tell apart: a name such a schema lists is unread, one it refuses or leaves out is not.
+const CONDITIONS = new Set(['if', 'then', 'else', 'contains']);
+// The type of the data a keyword describes: {"type": "null"} refuses every place under `properties`.
+const DESCRIBES = {
+  properties: 'object',
+  patternProperties: 'object',
+  additionalProperties: 'object',
+  items: 'array',
+  prefixItems: 'array',
+};
+
+/** True when the `type` of a schema leaves out the JSON type `type`. */
+function typeRefuses(node, type) {
+  if (node.type === undefined || type === undefined) return false;
+  const types = new Set([node.type].flat());
+  return !types.has(type) && !(type === 'integer' && types.has('number'));
+}
+
+// Keywords that leave a schema open to every value of its type.
+const OPEN = new Set(['type', 'title', 'description', '$comment', 'default', 'examples']);
+
+/** True when a schema that does not refuse a value is sure to accept it: nothing in it but a type and notes. */
+function isOpen(schema) {
+  return schema === true || (schema !== null && typeof schema === 'object' && Object.keys(schema).every((key) => OPEN.has(key)));
+}
+
+function jsonType(value) {
+  if (value === null) return 'null';
+  if (Array.isArray(value)) return 'array';
+  return Number.isInteger(value) ? 'integer' : typeof value;
+}
+
+/**
+ * What `json` says of a schema item at the item's place: whether the place
+ * still accepts the enum value, or still declares the property. The schema's
+ * own tree is asked, so it does not matter at which pointer the name is
+ * written: a local $ref is followed, every branch of an allOf and the keywords
+ * beside it must accept, and one branch of an anyOf or oneOf is enough (but a
+ * value two branches of a oneOf accept is refused). A value is decided by
+ * `enum`, `const`, `type` and a `not` that lists it, a property by a `false`
+ * schema and by `additionalProperties: false` in a schema that does not declare
+ * it. Every other keyword but the unread ones counts as saying nothing.
+ *
+ * @returns {{is: 'listed', listed: true, pointer: string}|{is: 'unread', listed: boolean, keyword: string}|{is: 'refused'}|{is: 'silent'}}
+ */
+function askSchema(json, item) {
+  const property = item.kind === 'schema-property';
+  const value = property ? undefined : JSON.parse(item.id);
+  const same = (other) => JSON.stringify(other) === item.id;
+  const asked = new Map();
+  const ask = (node, pointer, steps) => {
+    const key = `${steps.length} ${pointer}`;
+    if (!asked.has(key)) {
+      // A $ref back to a schema that is being asked adds nothing to it.
+      asked.set(key, SILENT);
+      asked.set(key, answer(node, pointer, steps));
+    }
+    return asked.get(key);
+  };
+  const ownAnswer = (node, pointer, steps) => {
+    if (steps.length === 0) {
+      const lists = [];
+      if (Array.isArray(node.enum)) lists.push(node.enum.some((entry) => same(entry)) ? listedAt(pointer) : REFUSED);
+      if (Object.hasOwn(node, 'const')) lists.push(same(node.const) ? listedAt(pointer) : REFUSED);
+      return decide(lists, EVERY);
+    }
+    const [keyword, name] = steps;
+    const child = Object.hasOwn(node, keyword) ? node[keyword] : undefined;
+    const at = `${pointer}/${pointerToken(keyword)}`;
+    if (!NAMED_SCHEMAS.has(keyword) && !Array.isArray(child)) {
+      const inside = ask(child, at, steps.slice(1));
+      return inside.is === 'listed' && CONDITIONS.has(keyword) ? unread(keyword, true) : inside;
+    }
+    if (child && typeof child === 'object' && Object.hasOwn(child, name)) {
+      return ask(child[name], `${at}/${pointerToken(name)}`, steps.slice(2));
+    }
+    if (keyword !== 'properties' || node.additionalProperties !== false) return SILENT;
+    return node.patternProperties ? unread('patternProperties') : REFUSED;
+  };
+  const answer = (node, pointer, steps) => {
+    if (node === false) return REFUSED;
+    if (node === undefined) return SILENT;
+    if (property && steps.length === 0) return listedAt(pointer);
+    if (!node || typeof node !== 'object' || Array.isArray(node)) return SILENT;
+    const answers = [ownAnswer(node, pointer, steps)];
+    if (typeRefuses(node, steps.length === 0 ? jsonType(value) : DESCRIBES[steps[0]])) answers.push(REFUSED);
+    if (node.$ref !== undefined) {
+      const target = localRef(json, node.$ref);
+      answers.push(target ? ask(target.node, target.pointer, steps) : unread(`$ref: ${node.$ref}`));
+    }
+    for (const keyword of ['$dynamicRef', '$recursiveRef']) if (node[keyword] !== undefined) answers.push(unread(keyword));
+    for (const keyword of SAME_PLACE) {
+      if (!Array.isArray(node[keyword])) continue;
+      const branches = node[keyword].map((branch, index) => ask(branch, `${pointer}/${keyword}/${index}`, steps));
+      const accepting = branches.filter(({ is }, index) => is === 'listed' || (is === 'silent' && isOpen(node[keyword][index])));
+      if (keyword === 'oneOf' && steps.length === 0 && accepting.length > 1) answers.push(REFUSED);
+      else answers.push(decide(branches, keyword === 'allOf' ? EVERY : ONE));
+    }
+    const conditional = [
+      ...['then', 'else'].map((keyword) => [keyword, node.if === undefined ? undefined : node[keyword], `/${keyword}`]),
+      ...Object.entries(node.dependentSchemas || {}).map(([name, schema]) => [
+        'dependentSchemas',
+        schema,
+        `/dependentSchemas/${pointerToken(name)}`,
+      ]),
+    ];
+    for (const [keyword, schema, at] of conditional) {
+      if (ask(schema, pointer + at, steps).is !== 'silent') answers.push(unread(keyword));
+    }
+    if (node.not !== undefined) {
+      const inside = ask(node.not, `${pointer}/not`, steps).is;
+      const here = steps.length <= (property ? 2 : 0);
+      const matches = inside === 'listed' || (inside === 'silent' && here && isOpen(node.not));
+      if (matches && !property) answers.push(REFUSED);
+      else if (matches || inside === 'unread' || (inside === 'silent' && here)) answers.push(unread('not'));
+    }
+    return decide(answers, EVERY);
+  };
+  const steps = item.place
+    .replace(UNUSED, '')
+    .split('/')
+    .slice(1)
+    .map((token) => pointerKey(token));
+  return ask(json, '', steps);
+}
+
+/** What the schemas of one tree say of a schema item; a schema file the tree lacks says nothing. */
+function askTree(tree, item) {
+  const schema = tree.schemas.get(item.schema);
+  return schema ? askSchema(schema.json, item) : SILENT;
+}
+
 function schemaItems(tree, paths, workflows, renames, add) {
-  const files = [];
+  const schemas = new Map();
   for (const file of tree.files.filter((name) => paths.schemaFile.test(name))) {
     let json;
     try {
@@ -446,12 +626,12 @@ function schemaItems(tree, paths, workflows, renames, add) {
     } catch {
       continue;
     }
-    files.push(file);
     const workflow = schemaWorkflow(file, workflows, renames);
     // The schema's file name keys its items, so a schemas folder that moves
     // (src/shared/scripts/schemas/ to skills/bmod-skf/scripts/schemas/) moves none.
     const schema = path.posix.basename(file);
-    walkSchema(json, (node, pointer, place) => {
+    schemas.set(schema, { file, workflow, json });
+    const read = (node, pointer, place) => {
       const item = (fields, suffix = '') =>
         add({ workflow, file, schema, where: `${file}#${pointer}${suffix}`, pointer: pointer + suffix, place: place + suffix, ...fields });
       if (Array.isArray(node.enum)) {
@@ -465,9 +645,15 @@ function schemaItems(tree, paths, workflows, renames, add) {
       if (Array.isArray(node.required)) {
         for (const name of node.required) item({ kind: 'schema-required', token: String(name) });
       }
-    });
+    };
+    try {
+      walkSchema(json, read);
+    } catch (error) {
+      if (error instanceof SurfaceError) error.message = `${file}: ${error.message}`;
+      throw error;
+    }
   }
-  return files;
+  return schemas;
 }
 
 function cells(row) {
@@ -827,7 +1013,8 @@ function itemKey(item) {
 /**
  * Every covered item of one tree.
  *
- * @returns {{items: Map<string, object>, skillFiles: string[], contractFiles: string[], schemaFiles: string[],
+ * @returns {{items: Map<string, object>, skillFiles: string[], contractFiles: string[],
+ *   schemas: Map<string, {file: string, workflow: string, json: *}>, schemaFiles: string[],
  *   workflows: string[], flagMentions: Map<string, string[]>, renames: {from: string, to: string}[], layout: string}}
  */
 function extractSurfaces(tree) {
@@ -842,7 +1029,7 @@ function extractSurfaces(tree) {
     .filter(Boolean)
     .map((match) => match[1]);
   const { renames, source: retiredFile } = treeRenames(tree, paths);
-  const schemaFiles = schemaItems(tree, paths, workflows, renames, add);
+  const schemas = schemaItems(tree, paths, workflows, renames, add);
   menuItems(tree, paths, add);
   aliasItems(tree, paths, add);
   const { skillFiles, contractFiles } = flagItems(tree, paths, add);
@@ -854,7 +1041,8 @@ function extractSurfaces(tree) {
     items,
     skillFiles,
     contractFiles,
-    schemaFiles,
+    schemas,
+    schemaFiles: [...schemas.values()].map(({ file }) => file),
     workflows,
     flagMentions: flagMentions(tree, paths),
     renames,
@@ -904,8 +1092,13 @@ function describe(item, change, before) {
   }
   if (change === 'moved') return `${text} from ${before} to #${item.pointer}`;
   if (item.schema) text += ` (${item.where}${viaRef(item) ? `, used at #${item.place}` : ''})`;
-  if (change === 'removed' && before) {
-    text += `; the same name entered the schema at ${fileList(before, 'place')}: a breaking fragment that names it says whether it moved there`;
+  if (change !== 'removed' || !item.schema) return text;
+  if (before.unread) {
+    text += `; this check cannot read \`${before.unread}\` at that place, so it counts as removed: write that part another way, or name it in a breaking fragment`;
+  } else if (before.still.length > 0) {
+    text += `; still written at ${fileList(before.still, 'place')}, but the schema no longer accepts it at that place`;
+  } else if (before.entered.length > 0) {
+    text += `; the same name entered the schema at ${fileList(before.entered, 'place')}: a breaking fragment that names it says whether it moved there`;
   }
   return text;
 }
@@ -955,51 +1148,59 @@ function underNewNames(base, renames) {
   return { items, flagMentions };
 }
 
-/**
- * True when `item` is in a definition no $ref of its tree reaches and the
- * other tree has it at the same pointer: the definition got its first $ref or
- * lost its last one, and the item itself neither entered nor left the file.
- */
-function unusedElsewhere(item, others) {
-  if (!item.place?.startsWith(UNUSED)) return false;
-  return [...others.values()].some((other) => other.pointer === item.pointer && nameKey(other) === nameKey(item));
-}
+// A place that every branch of an allOf describes at once, so a value one of
+// them refuses there was never on offer, whatever its own enum says.
+const PLAIN_PLACE = /^(?:\/(?:properties|patternProperties)\/[^/]*|\/items)*$/;
 
 /**
- * Pair each removed schema item with an added one of the same kind, value and
- * place in the same file: the schema was restructured (an enum moved into
- * $defs behind a $ref, properties wrapped in allOf) and whoever reads that
- * place still finds the item. Three cases stay removals: a value that entered
- * the file only at another place, one that stays at a place it already had,
- * and one that left an enum the head still has at that pointer, since the
- * enum now refuses it whatever a schema beside it lists.
+ * The enum values and properties that stood at their place in the base and do
+ * not in the head, and the ones that stand there at another pointer. A name is
+ * judged whether or not it is still written at its pointer, since a schema
+ * beside it can refuse it. Where a keyword cannot be read, a name that left its
+ * pointer is a removal, and one that stayed is one when the base listed it at
+ * its place and the head does not.
  *
- * @returns {{moves: {from: object, to: object}[], removed: object[], added: object[]}}
+ * @returns {{removed: object[], moved: {from: object, to: object}[]}}
  */
-function pairMoves(removed, added, head) {
-  const enumAt = (item) => `${item.schema}#${item.pointer} ${item.place}`;
-  const enums = new Set([...head.items.values()].filter((item) => item.kind === 'schema-enum').map((item) => enumAt(item)));
-  const pool = new Map();
-  for (const item of added) {
+function leftPlaces(base, head) {
+  const removed = new Map();
+  const moved = new Map();
+  for (const [key, item] of base.items) {
     if (!KINDS[item.kind].moved) continue;
-    const key = `${nameKey(item)}|${item.place}`;
-    if (!pool.has(key)) pool.set(key, []);
-    pool.get(key).push(item);
-  }
-  const moves = [];
-  const paired = new Set();
-  const stillRemoved = [];
-  for (const item of removed) {
-    const left = item.kind === 'schema-enum' && enums.has(enumAt(item));
-    const to = KINDS[item.kind].moved && !left ? pool.get(`${nameKey(item)}|${item.place}`)?.shift() : undefined;
-    if (to) {
-      paired.add(to);
-      moves.push({ from: item, to });
-    } else {
-      stillRemoved.push(item);
+    const stayed = head.items.has(key);
+    const now = askTree(head, item);
+    if (stayed && now.listed) continue;
+    if (now.is === 'listed') {
+      if (now.pointer === item.pointer) continue;
+      const { file, workflow } = head.schemas.get(item.schema);
+      const to = { ...item, workflow, where: `${file}#${now.pointer}`, pointer: now.pointer };
+      moved.set(`${nameKey(item)}|${item.pointer}|${now.pointer}`, { from: item, to });
+      continue;
     }
+    const was = askTree(base, item);
+    const stood = was.listed || (was.is === 'unread' && !(stayed && now.is === 'unread'));
+    if (!stood && (stayed || PLAIN_PLACE.test(item.place))) continue;
+    const name = `${nameKey(item)}|${item.place}`;
+    if (!removed.has(name)) removed.set(name, { ...item, unread: now.keyword });
   }
-  return { moves, removed: stillRemoved, added: added.filter((item) => !paired.has(item)) };
+  return { removed: [...removed.values()], moved: [...moved.values()] };
+}
+
+/** `#` and the place of a schema item, or its pointer where the place is only that pointer without wrappers. */
+function shownPlace(item) {
+  return `#${viaRef(item) ? item.place : item.pointer}`;
+}
+
+/** What `show` prints of each schema name in `items`, by `keyOf`, each once. */
+function placesByName(items, keyOf, show) {
+  const places = new Map();
+  for (const item of items) {
+    if (!KINDS[item.kind].moved) continue;
+    const key = keyOf(item);
+    if (!places.has(key)) places.set(key, new Set());
+    places.get(key).add(show(item));
+  }
+  return places;
 }
 
 /**
@@ -1026,29 +1227,25 @@ function diffSurfaces(extractedBase, head) {
       text: describe(item, change, before),
     });
   };
-  const removedItems = [];
+  const { removed, moved } = leftPlaces(base, head);
   for (const [key, item] of base.items) {
     const now = head.items.get(key);
     if (!now) {
-      if (!unusedElsewhere(item, head.items)) removedItems.push(item);
+      if (!KINDS[item.kind].moved) removed.push(item);
     } else if (item.kind === 'tool-minimum') {
       // "2.15" and "2.15.0" are the same minimum: only a move up or down counts.
       const direction = compareVersions(now.detail, item.detail);
       if (direction !== 0) push(now, direction > 0 ? 'raised' : 'lowered', item.detail);
     } else if (item.detail !== now.detail) push(now, 'changed', item.detail);
   }
-  const addedItems = [...head.items]
-    .filter(([key, item]) => !base.items.has(key) && !unusedElsewhere(item, base.items))
+  // A schema name its place already had is no addition at another pointer.
+  const added = [...head.items]
+    .filter(([key, item]) => !base.items.has(key) && !(KINDS[item.kind].moved && askTree(base, item).is === 'listed'))
     .map(([, item]) => item);
-  const { moves, removed, added } = pairMoves(removedItems, addedItems, head);
-  // Where each schema name entered, for the removal of the same name elsewhere.
-  const entered = new Map();
-  for (const item of added) {
-    if (!KINDS[item.kind].moved) continue;
-    const key = nameKey(item);
-    if (!entered.has(key)) entered.set(key, []);
-    entered.get(key).push(`#${item.pointer}`);
-  }
+  // Where each schema name entered, and where the head still writes it at the same place.
+  const entered = placesByName(added, nameKey, shownPlace);
+  const placeKey = (item) => `${nameKey(item)}|${item.place}`;
+  const written = placesByName(head.items.values(), placeKey, (item) => `#${item.pointer}`);
   // Flags that entered a workflow's rows and that its Markdown never named
   // before: new names, which a flag leaving the rows may have been renamed to.
   const newNames = new Map();
@@ -1067,10 +1264,13 @@ function diffSurfaces(extractedBase, head) {
     const successors = still ? newNames.get(item.workflow) : undefined;
     if (successors) push(item, 'possible-rename', { still, successors });
     else if (still) push({ ...item, where: still.join(', ') }, 'moved-out', still);
-    else push(item, 'removed', item.schema ? entered.get(nameKey(item)) : undefined);
+    else {
+      const at = (places, key) => [...(places.get(key) || [])];
+      push(item, 'removed', { unread: item.unread, still: at(written, placeKey(item)), entered: at(entered, nameKey(item)) });
+    }
   }
   for (const item of added) push(item, 'added');
-  for (const { from, to } of moves) push(to, 'moved', from.where);
+  for (const { from, to } of moved) push(to, 'moved', from.where);
   for (const [from, to] of renames) {
     push({ kind: 'workflow', workflow: from, token: from, where: head.retiredFile || '', detail: to }, 'renamed');
   }
@@ -1096,7 +1296,7 @@ function diffSurfaces(extractedBase, head) {
 function compareRefs(root, baseRef, headRef = null) {
   const base = extractSurfaces(refTree(root, baseRef));
   const head = extractSurfaces(openTree(root, headRef));
-  return { baseRef, headRef, headLabel: headRef || 'working tree', ...diffSurfaces(base, head), head };
+  return { baseRef, headRef, headLabel: headRef || 'working tree', ...diffSurfaces(base, head), base, head };
 }
 
 // --- CLI ---
@@ -1140,7 +1340,14 @@ function main(argv = process.argv.slice(2), env = process.env) {
       return 2;
     }
   }
-  const report = compareRefs(root, baseRef, headRef);
+  let report;
+  try {
+    report = compareRefs(root, baseRef, headRef);
+  } catch (error) {
+    if (!(error instanceof SurfaceError)) throw error;
+    console.error(`error: ${error.message}`);
+    return 2;
+  }
   if (argv.includes('--json')) {
     const { hard, additive, review } = report;
     console.log(JSON.stringify({ base: baseRef, head: report.headLabel, hard, additive, review }, null, 2));
@@ -1158,6 +1365,7 @@ module.exports = {
   GROUPS,
   KINDS,
   KNOWN_RENAMES,
+  SurfaceError,
   appliedRenames,
   compareRefs,
   diffSurfaces,

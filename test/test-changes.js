@@ -52,9 +52,11 @@
  *   hard, and so is one named only in a helper call, another program's
  *   command or a note that it was renamed; a flag that leaves the rows as a
  *   new name enters them is a possible rename, also hard;
- * - a schema value or property that left its place is hard even when the same
- *   name entered the schema elsewhere; one written at another pointer that
- *   describes the same place ($ref, allOf, anyOf, oneOf) is a move to review;
+ * - a schema value or property is hard when its place no longer accepts it,
+ *   whether the name entered elsewhere, stayed where it was written beside a
+ *   schema that refuses it, or went under a keyword the tool cannot read; one
+ *   its place still accepts at another pointer is a move to review. A schema
+ *   that opens out past the tool's limit stops it with exit 2;
  * - pr lists the removal of a flag the last stable tag names only outside
  *   the flag rows of its own workflow apart, and never fails on it; a flag
  *   the tag holds in a row stays hard;
@@ -2629,11 +2631,8 @@ test('diffSurfaces: a schema value or property that left its place is hard, what
   // The enum stays at its pointer without the value: one in an allOf beside it cannot let the value back in.
   assert.deepStrictEqual(schemaFindings(status(['a', 'b']), status(['b'], { allOf: [status(['a', 'b'])] })), [
     'hard removed a /properties/status',
-    'additive added a /allOf/0/properties/status',
-    'additive added b /allOf/0/properties/status',
-    'additive added status /allOf/0/properties/status',
   ]);
-  // A condition or a negation does not describe what the place holds.
+  // A condition holds for some of the data only, and a negation refuses what it lists.
   for (const keyword of ['if', 'not']) {
     const found = schemaFindings(status(['a']), { properties: { status: {} }, [keyword]: status(['a']) });
     assert.ok(found.includes('hard removed a /properties/status'), `${keyword}: ${found.join('; ')}`);
@@ -2644,6 +2643,198 @@ test('diffSurfaces: a schema value or property that left its place is hard, what
     'hard removed b /$defs/s',
     'review moved a /properties/mode',
   ]);
+});
+
+/** The hard findings of two schemas whose one property is `field`, with these definitions: "<name>: <what the text adds>". */
+function fieldFindings(base, head, defs = {}) {
+  const schema = (field) => ({ $defs: defs, properties: { field } });
+  const file = 'src/shared/scripts/schemas/skf-setup-result-envelope.v1.json';
+  const { hard, review } = diffTrees({ [file]: JSON.stringify(schema(base)) }, { [file]: JSON.stringify(schema(head)) });
+  const texts = (findings) =>
+    findings.map((finding) => finding.text.replace(`${file}#`, '').replace(/^shared: schema (?:enum value|property) /, ''));
+  return { hard: texts(hard), review: texts(review) };
+}
+
+const XY = { enum: ['x', 'y'] };
+/** A schema that holds under a condition: `keyword` is then or else. */
+const when = (keyword, schema) => ({ if: { type: 'string' }, [keyword]: schema });
+
+test('diffSurfaces: a name its place no longer accepts is hard, even where it is still written', () => {
+  const object = (properties, more = {}) => ({ type: 'object', properties, ...more });
+  const nullable = (schema) => ({ oneOf: [{ type: 'null' }, schema] });
+  const cases = [
+    ['a shared definition narrowed beside it', XY, { allOf: [{ $ref: '#/$defs/xy' }, { enum: ['x'] }] }, ['`y`'], { xy: XY }],
+    ['a narrower allOf beside the untouched enum', XY, { ...XY, allOf: [{ enum: ['x'] }] }, ['`y`']],
+    ['a narrower allOf beside a keyword the tool cannot read', XY, { ...XY, allOf: [{ enum: ['x'] }], ...when('then', XY) }, ['`y`']],
+    ['a narrower allOf inside an anyOf', { anyOf: [XY] }, { anyOf: [{ ...XY, allOf: [{ enum: ['x'] }] }] }, ['`y`']],
+    ['a not that lists it', XY, { $ref: '#/$defs/xy', not: { enum: ['y'] } }, ['`y`'], { xy: XY }],
+    ['a not beside the untouched enum', XY, { ...XY, not: { anyOf: [{ const: 'y' }] } }, ['`y`']],
+    ['a not that refuses null', { enum: ['x', null] }, { enum: ['x', null], not: { type: 'null' } }, ['`null`']],
+    ['a type that leaves null out', { type: ['string', 'null'], enum: ['x', null] }, { type: 'string', enum: ['x', null] }, ['`null`']],
+    ['a const that replaces the enum', XY, { const: 'x' }, ['`y`']],
+    ['two branches of a oneOf that list it', XY, { oneOf: [XY, { enum: ['y', 'z'] }] }, ['`y`']],
+    ['null listed beside a null branch', { enum: ['x', null] }, nullable({ enum: ['x', null] }), ['`null`']],
+    // The null branch says nothing of `code`, so it keeps no code.
+    ['a code of a nullable object', nullable(object({ code: XY })), nullable(object({ code: { enum: ['x'] } })), ['`y`']],
+    [
+      'a value refused where it is written, beside a branch that says nothing',
+      { oneOf: [object({ code: XY }), object({ other: {} })] },
+      { oneOf: [object({ code: { ...XY, allOf: [{ enum: ['x'] }] } }), object({ other: {} })] },
+      ['`y`'],
+    ],
+    [
+      'properties moved into an allOf, with additionalProperties: false left beside it',
+      object({ code: {}, other: {} }, { additionalProperties: false }),
+      { type: 'object', properties: { code: {} }, additionalProperties: false, allOf: [{ properties: { code: {}, other: {} } }] },
+      ['`other`'],
+    ],
+    ['a property whose schema is false', object({ code: {} }), object({ code: false }), ['`code`']],
+    ['a narrower allOf under a condition', when('then', XY), when('then', { ...XY, allOf: [{ enum: ['x'] }] }), ['`y`']],
+    [
+      'a value only a branch that says nothing lets through, under a condition',
+      { contains: { $ref: '#/$defs/xy' } },
+      { contains: { anyOf: [{ $ref: '#/$defs/xy', enum: ['x'] }, { description: 'any' }] } },
+      ['`y`'],
+      { xy: XY },
+    ],
+    ['a narrower enum under contains', { contains: XY }, { contains: { enum: ['x'] } }, ['`y`']],
+  ];
+  for (const [name, base, head, expected, defs] of cases) {
+    const { hard } = fieldFindings(base, head, defs);
+    assert.deepStrictEqual(
+      hard.map((text) => text.split(' ')[0]),
+      expected,
+      `${name}: ${hard.join('; ')}`,
+    );
+  }
+  assert.deepStrictEqual(fieldFindings(XY, { ...XY, not: { const: 'y' } }).hard, [
+    '`y` removed (/properties/field); still written at #/properties/field, but the schema no longer accepts it at that place',
+  ]);
+});
+
+test('diffSurfaces: a name its place still accepts is never hard, whichever schema lists it', () => {
+  const both = { oneOf: [{ type: 'null' }, { properties: { code: { enum: ['x', 'y', 'z'] }, text: {} } }] };
+  const branch = (values) => ({ properties: { code: { enum: values }, text: {} } });
+  const cases = [
+    ['two branches of an anyOf swapped', { anyOf: [XY, { enum: [1] }] }, { anyOf: [{ enum: [1] }, XY] }],
+    ['a branch put before it', { oneOf: [XY] }, { oneOf: [{ enum: [null] }, XY] }],
+    ['an enum split in two branches', { anyOf: [XY] }, { anyOf: [{ enum: ['x'] }, { enum: ['y'] }] }],
+    ['two branches that overlap merged', { anyOf: [XY, { enum: ['y', 'z'] }] }, { enum: ['x', 'y', 'z'] }],
+    ['one of two listings dropped', { anyOf: [XY, { enum: ['y', 'z'] }] }, { anyOf: [{ enum: ['x'] }, { enum: ['y', 'z'] }] }],
+    ['an object split in two branches', both, { oneOf: [{ type: 'null' }, branch(['x', 'z']), branch(['y'])] }],
+    ['consts in place of an enum', XY, { oneOf: [{ const: 'x' }, { const: 'y' }] }],
+    ['an allOf with a branch that says nothing', XY, { allOf: [{ $ref: '#/$defs/xy' }, { description: 'a status' }] }],
+    ['a $ref spelled with an escape', XY, { $ref: '#/$defs/x%79' }],
+    ['a condition beside the untouched enum', XY, { ...XY, ...when('then', { enum: ['x'] }) }],
+    ['a value another branch of the anyOf lets through', XY, { ...XY, anyOf: [{ enum: ['x'] }, { description: 'any' }] }],
+    ['an integer under a number type', { enum: [1, 2] }, { type: 'number', enum: [1, 2] }],
+    ['a value the base already refused', { ...XY, allOf: [{ enum: ['x'] }] }, { enum: ['x'] }],
+    ['a value a not stops listing', { ...XY, not: { enum: ['y'] } }, XY],
+  ];
+  for (const [name, base, head] of cases) assert.deepStrictEqual(fieldFindings(base, head, { xy: XY }).hard, [], name);
+  assert.deepStrictEqual(fieldFindings({ anyOf: [XY, { enum: [1] }] }, { anyOf: [{ enum: [1] }, XY] }).review, [
+    '`1` moved from /properties/field/anyOf/1 to #/properties/field/anyOf/0',
+    '`x` moved from /properties/field/anyOf/0 to #/properties/field/anyOf/1',
+    '`y` moved from /properties/field/anyOf/0 to #/properties/field/anyOf/1',
+  ]);
+  // A schema that holds itself: the place is followed as far as the base wrote it.
+  const node = (child) => ({ properties: { kind: XY, child } });
+  const viaDefs = { $ref: '#/$defs/node', $defs: { node: node({ $ref: '#/$defs/node' }) } };
+  for (const [base, head] of [
+    [node({ $ref: '#' }), viaDefs],
+    [viaDefs, node({ $ref: '#' })],
+  ]) {
+    assert.ok(!schemaFindings(base, head).some((finding) => finding.startsWith('hard')), schemaFindings(base, head).join('; '));
+  }
+});
+
+test('diffSurfaces: a name that left its pointer under a keyword the tool cannot read is hard, and the finding names the keyword', () => {
+  const cases = [
+    ['then', when('then', XY)],
+    ['else', when('else', XY)],
+    ['$ref: #xy', { $ref: '#xy' }],
+    ['$ref: https://example.com/t.json#/$defs/xy', { $ref: 'https://example.com/t.json#/$defs/xy' }],
+    ['$ref: other.json', { $ref: 'other.json' }],
+    ['$dynamicRef', { $dynamicRef: '#xy' }],
+    ['not', { $ref: '#/$defs/xy', not: { minLength: 3 } }],
+    ['dependentSchemas', { $ref: '#/$defs/xy', dependentSchemas: { z: { enum: ['x'] } } }],
+  ];
+  for (const [keyword, head] of cases) {
+    const { hard } = fieldFindings(XY, head, { xy: { $anchor: 'xy', ...XY } });
+    assert.deepStrictEqual(
+      hard,
+      ['x', 'y'].map(
+        (value) =>
+          `\`${value}\` removed (/properties/field); this check cannot read \`${keyword}\` at that place, so it counts as removed: ` +
+          'write that part another way, or name it in a breaking fragment',
+      ),
+    );
+    // Nor does it follow a name inside the condition, but it does read what the condition refuses.
+    if (['then', 'else'].includes(keyword)) {
+      const inside = fieldFindings(head, when(keyword, { $ref: '#/$defs/xy' }), { xy: XY }).hard;
+      assert.strictEqual(inside.filter((text) => text.includes(`this check cannot read \`${keyword}\``)).length, 2, inside.join('; '));
+      assert.deepStrictEqual(fieldFindings(head, when(keyword, { enum: ['x'] })).hard, [`\`y\` removed (/properties/field/${keyword})`]);
+    }
+    // The same schema on both sides says nothing.
+    assert.deepStrictEqual(fieldFindings(head, head, { xy: XY }), { hard: [], review: [] }, keyword);
+  }
+});
+
+test('diffSurfaces: a keyword the tool cannot read does not hide that a name which stayed written is no longer listed at its place', () => {
+  const ref = { $ref: '#/$defs/xy' };
+  const other = { $ref: 'other.json' };
+  const narrowed = { ...ref, enum: ['x'] };
+  const hard = (base, head) => fieldFindings(base, head, { xy: XY }).hard.map((text) => text.split(' ')[0]);
+  // `y` stays in $defs, and the branch that used it no longer accepts it.
+  assert.deepStrictEqual(hard(ref, { anyOf: [narrowed, other] }), ['`y`'], 'beside an unread branch');
+  assert.deepStrictEqual(hard(ref, { allOf: [{ anyOf: [narrowed, {}] }, other] }), ['`y`'], 'beside a branch that says nothing');
+  assert.deepStrictEqual(hard({ anyOf: [narrowed, other] }, narrowed), ['`y`'], 'the unread branch may have accepted it');
+  assert.deepStrictEqual(hard({ anyOf: [narrowed, other] }, { anyOf: [narrowed, other], title: 'x' }), [], 'nothing changed');
+  assert.deepStrictEqual(hard(ref, { allOf: [ref, other] }), [], 'still listed beside it');
+});
+
+test('diffSurfaces: the finding names each place the name entered once', () => {
+  const schema = (names) => ({
+    $defs: { s: { enum: ['x'] } },
+    properties: Object.fromEntries(names.map((name) => [name, { $ref: '#/$defs/s' }])),
+  });
+  const file = 'src/shared/scripts/schemas/skf-setup-result-envelope.v1.json';
+  const { hard } = diffTrees({ [file]: JSON.stringify(schema(['c'])) }, { [file]: JSON.stringify(schema(['d', 'e'])) });
+  assert.deepStrictEqual(
+    hard.filter((finding) => finding.kind === 'schema-enum').map((finding) => finding.text),
+    [
+      `shared: schema enum value \`x\` removed (${file}#/$defs/s, used at #/properties/c); the same name entered the schema at ` +
+        '#/properties/d, #/properties/e: a breaking fragment that names it says whether it moved there',
+    ],
+  );
+});
+
+test('covered-surfaces, gate and pr: a schema that opens out past the limit stops the tool with exit 2 and its name', () => {
+  // Each definition uses the next one twice: 2^20 places in 1.5 kB.
+  const $defs = Object.fromEntries(
+    Array.from({ length: 20 }, (_, index) => [
+      `d${index}`,
+      { properties: { l: { $ref: `#/$defs/d${index + 1}` }, r: { $ref: `#/$defs/d${index + 1}` } } },
+    ]),
+  );
+  let deep = { enum: ['x'] };
+  for (let level = 0; level < 3000; level += 1) deep = { properties: { p: deep } };
+  for (const schema of [{ $defs: { ...$defs, d20: { enum: ['x'] } }, $ref: '#/$defs/d0' }, deep]) {
+    const root = makeHistory({ main: { 'README.md': 'x\n' }, files: { [SCHEMA_FILE]: JSON.stringify(schema) } });
+    const runs = [
+      runTool(SURFACES_TOOL, ['--root', root, '--head', 'HEAD']),
+      runTool(CHANGES_TOOL, ['gate', '--bump', 'minor', '--root', root]),
+      runPr(root),
+    ];
+    for (const { status, out } of runs) {
+      assert.strictEqual(status, 2, out.slice(0, 500));
+      assert.match(
+        out,
+        new RegExp(`^error: ${SCHEMA_FILE.replaceAll('.', String.raw`\.`)}: with each \\$ref followed, it holds more than 2000 objects`),
+      );
+      assert.doesNotMatch(out, /\n\s+at /, 'no stack');
+    }
+  }
 });
 
 /** A schema with one object per key, which has the properties listed. */

@@ -87,8 +87,9 @@
  *              branch. The released-fragment rule, and which removals need no
  *              breaking fragment, take the last stable tag reachable from the
  *              base (--tag <ref> replaces it for both). Exit 2 when
- *              the base or, in CI, the stable tag is missing, or when a
- *              shallow clone hides the merge base.
+ *              the base or, in CI, the stable tag is missing, when a
+ *              shallow clone hides the merge base, or, as for gate and
+ *              preview, when a schema is too large to compare.
  *   lint       Render the CHANGELOG.md a stable release would write, its
  *              block holding every valid fragment in changes/ (released ones
  *              too, and every lead's paragraph: no tag is read), and lint it
@@ -125,7 +126,16 @@ const path = require('node:path');
 // Dev-only tool: yaml and semver are devDependencies (release.yaml runs npm ci first).
 const semver = require('semver');
 const YAML = require('yaml');
-const { KINDS, compareRefs, extractSurfaces, flagKey, lastStableTag, refTree, resolveCommit } = require('./covered-surfaces.js');
+const {
+  KINDS,
+  SurfaceError,
+  compareRefs,
+  extractSurfaces,
+  flagKey,
+  lastStableTag,
+  refTree,
+  resolveCommit,
+} = require('./covered-surfaces.js');
 const { hasEmDash } = require('./validate-no-em-dash.js');
 
 const CHANGES_DIR = 'changes';
@@ -1955,8 +1965,9 @@ function main(argv = process.argv.slice(2), env = process.env) {
   } catch (error) {
     // pr exits 2 on a git failure, so a broken checkout never reads as a branch that lacks a fragment.
     const gitFailure = command === 'pr' && error && error.stderr !== undefined;
-    if (!(error instanceof ToolError) && !gitFailure) throw error;
-    const message = error instanceof ToolError ? error.message : `git failed: ${String(error.stderr || error.message).trim()}`;
+    const known = error instanceof ToolError || error instanceof SurfaceError;
+    if (!known && !gitFailure) throw error;
+    const message = known ? error.message : `git failed: ${String(error.stderr || error.message).trim()}`;
     console.error(`error: ${message}`);
     annotate(env, 'error', message);
     return error instanceof ToolError ? error.exitCode : 2;
