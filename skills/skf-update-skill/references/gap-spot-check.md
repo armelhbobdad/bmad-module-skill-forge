@@ -74,6 +74,7 @@ Gaps that need the pinned tree:
 Fix one of the following, then re-run update-skill:
   a) Check out the pinned commit: git -C "{source_root}" checkout {source_commit}
      If git lacks it and the remote still has it, first run: git -C "{source_root}" fetch origin {source_commit}
+     (git fetches only a full 40-digit commit id.)
      Then re-run --from-test-report without --allow-workspace-drift.
   b) Run a normal update (without --from-test-report), which records the commit
      it reads as the new pin when it writes the skill, then re-run test-skill.

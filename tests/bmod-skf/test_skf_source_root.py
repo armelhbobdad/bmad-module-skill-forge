@@ -237,11 +237,14 @@ class TestASourceRepo:
         for recorded in ("acme/demo", str(project / "acme" / "demo")):
             assert mod.moved("./acme/demo", recorded, "/srv/demo", project) == "/srv/demo"
             assert mod.moved("acme/demo", recorded, "/srv/demo", project) == "acme/demo", "the GitHub repository"
-        for home in ("/", ""):
+        for home in ("/", "", "C:\\"):  # with an empty one, SKF knows no home folder on Windows
             monkeypatch.setenv("HOME", home)
             monkeypatch.setenv("USERPROFILE", home)
             assert mod.moved("~/src/demo", "~/src/demo", "/srv/demo", project) == "/srv/demo"
             assert mod.moved("file://~/src/demo", "~/src/demo", "/srv/demo", project) == "file:///srv/demo"
+            for value, after in (("~/src/demo", "D:/demo"), ("file://~/src/demo", "file://D:/demo")):
+                assert mod.moved(value, "~/src/demo", "D:/demo", "C:/work", pathmod=ntpath) == after
+                assert mod.moved(value, "~/src/demo2", "D:/demo", "C:/work", pathmod=ntpath) == value
 
     @pytest.mark.parametrize("value", [
         "C:/Users/alice/src/demo", "c:\\users\\ALICE\\src\\demo\\", "file://C:/Users/alice/src/demo",

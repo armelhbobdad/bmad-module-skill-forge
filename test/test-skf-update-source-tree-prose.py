@@ -2532,7 +2532,8 @@ def test_drift_gate_halts_before_merge_on_every_new_or_modified_export():
                   "pinned (metadata.source_commit): {source_commit}",
                   "{if source_ref is set: pinned ref (metadata.source_ref): {source_ref}}",
                   'a) Check out the pinned commit: git -C "{source_root}" checkout {source_commit}',
-                  'If git lacks it and the remote still has it, first run: git -C "{source_root}" fetch origin {source_commit}',
+                  'If git lacks it and the remote still has it, first run: git -C "{source_root}" fetch origin {source_commit}\n'
+                  "     (git fetches only a full 40-digit commit id.)\n",
                   "Run a normal update (without --from-test-report)"):
         assert token in message, token
     headless = _slice(gate, "The halt procedure takes", "\n")
