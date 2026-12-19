@@ -171,6 +171,7 @@ import json
 import os
 import re
 import sys
+from collections.abc import Iterable
 from pathlib import Path
 
 # Shipped scripts are consumer files, not a place for interpreter caches.
@@ -1616,30 +1617,58 @@ def commonjs_stop(surface: dict | None, inventory: dict | None) -> str | None:
         return None  # no name was read: the run halts with the runner's warnings alone
     counted = names.get((surface.get("denominator") or {}).get("surfaceSet") or "all", found)
     inventory_of, others = _coverage_inputs()._sibling("validate-inventory.py"), extraction.get("otherNames") or {}
-    entries = [e for e in inventory.get("exports") or []
-               if isinstance(e, dict) and e.get("kind") not in inventory_of.INTERFACE_KINDS]
+    entries = [e for e in inventory.get("exports") or [] if isinstance(e, dict) and isinstance(e.get("name"), str)]
+    # each name as the skill writes it, with the name the surface gives it
+    written = inventory_of.counted_names([e for e in entries if e.get("kind") not in inventory_of.INTERFACE_KINDS],
+                                         others, extraction.get("members") or (), found)
     scoped = {r.get("name") for r in (surface.get("excluded") or {}).get("outsideScope") or [] if isinstance(r, dict)}
-    documented = set(inventory_of.counted_names(
-        entries, others, extraction.get("members") or (), found).values()) - (scoped - found)
-    lacking = documented - found
-    if documented & counted and len(lacking) <= len(documented & found):
+    scoped = set(written.values()) & scoped - found
+    documented = set(written.values()) - scoped
+    lacking, held = documented - found, documented & found
+    if documented & counted and len(lacking) <= len(held):
         return None
 
-    def listed(values: list[str]) -> str:
-        shown = [f"`{n}`" for n in values]
+    def listed(values: Iterable[str]) -> str:
+        shown = [f"`{n}`" for n in sorted(values)]
         more = f" and {len(shown) - LISTED_NAMES} more" if len(shown) > LISTED_NAMES else ""
         return ", ".join(shown[:LISTED_NAMES]) + more
 
-    told = f"The skill documents {listed(sorted(documented)) or 'no export'}"
+    def said(sources: set[str]) -> str:
+        return listed(name for name, source in written.items() if source in sources)
+
+    every = {f"{e['owner']}.{e['name']}" if isinstance(e.get("owner"), str) else e["name"]: e["name"] for e in entries}
+    members = {full: name for full, name in every.items() if full != name and name in counted - documented}
+    told = listed(written) if written else f"{listed(every)}, but no name as an export" if every else "no export"
+    text = [f"The skill documents {told}{f', and the reading lacks {said(lacking)}' if lacking else ''}."]
+    if held and counted and not documented & counted:
+        text.append(f"The run read {said(held)}, which it does not count.")
+    if scoped:
+        text.append(f"The brief's `scope` leaves out {said(scoped)}: change its `include` or `exclude` to bring in "
+                    "what the skill documents, then test again.")
+    if members:
+        text.append(f"The run counts {listed(set(members.values()))}, which the skill documents only as "
+                    f"{listed(members)}: document each such export under its own name, then test again.")
     one = next(iter(counted)) if len(counted) == 1 else None
-    if one in others and not documented & counted:
-        return (f"{told}. The only export the run counts is a function or class the source calls `{one}`, and the code "
-                f"that requires it picks its name: it goes by {listed([one, *others[one]])}. Document it under one of "
-                "these names, then test again.")
-    return (f"{told}{f', and the reading lacks {listed(sorted(lacking))}' if lacking else ''}. The exports the run "
-            f"counts, read from the package's CommonJS modules, are {listed(sorted(counted or found))}. Document the "
-            "names the package exports, then test again. If it does export the names the skill documents, no change "
-            "to the skill helps: SKF cannot read them without running the code.")
+    renamed = one in others and not held and not scoped
+    if renamed:
+        text.append(f"The only export the run counts is a function or class the source calls `{one}`, and the code "
+                    f"that requires it picks its name: it goes by {listed({one, *others[one]})}. Document it under one "
+                    "of these names, then test again.")
+    elif counted:
+        text.append(f"The exports the run counts, read from the package's CommonJS modules, are {listed(counted)}.")
+        if not scoped and not members and len(lacking) <= len(held | counted):
+            text.append("Document the names the run counts, then test again.")
+    else:
+        text.append(f"The run counts none of the names it read from the package's CommonJS modules, {listed(found)}: "
+                    "set `scope.type` in the brief to `specific-modules` and `scope.include` to the files that export "
+                    "them, then test again.")
+    if len(lacking) > (1 if renamed else 0):
+        helps = "no change to the skill helps: " if len(lacking) > len(found) else ""
+        text.append("If the package does not export the names the reading lacks, take them out; if it does, "
+                    f"{helps}SKF cannot read them without running the code.")
+    if len(lacking) > 1:
+        text.append("A run goes on only when the names the reading lacks do not outnumber the names it holds.")
+    return " ".join(text)
 
 
 def commonjs_keys(choice: dict, extraction: dict) -> dict:

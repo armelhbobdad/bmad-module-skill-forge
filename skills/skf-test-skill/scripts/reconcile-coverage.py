@@ -1229,8 +1229,10 @@ def render(coverage, surface=None, signatures=None, inputs=None):
                      "another module may be missing from the exports counted here"
                      + (". The runner did not read:" if commonjs else ""))
         lines += [f"  - {w}" for w in commonjs if isinstance(w, str)]
+        compared = _string_list(signatures, "comparedNames", "--signatures") if signatures is not None else []
+        as_member = {n.rpartition(".")[2] for n in compared if "." in n}  # a method's check names its owner
         lines += [f"- **Counted Under Another Name:** `{other}` as `{name}`, the source's name for the one value that "
-                  "module exports; its signature was not compared"
+                  f"module exports{'' if other in as_member else '; its signature was not compared'}"
                   for other, name in (coverage.get("countedAs") or {}).items()]
     elif coverage.get("staleApplicable"):
         lines.append(f"- **Stale Documentation:** {coverage.get('staleCount')}, documented extras included")

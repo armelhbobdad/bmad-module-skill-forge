@@ -957,33 +957,80 @@ def test_only_a_run_that_read_commonjs_stops_so(choose):
     assert (none["exportDenominator"], "commonjsStop" in none, none["commonjsWarnings"]) == (0, False, ["left"])
 
 
-SEVERAL = (" Document the names the package exports, then test again. If it does export the names the skill documents, no "
-           "change to the skill helps: SKF cannot read them without running the code.")
+COUNTS = "The exports the run counts, read from the package's CommonJS modules, are "
+DOCUMENT = " Document the names the run counts, then test again."
+LACKS = " If the package does not export the names the reading lacks, take them out; if it does, "
+CANNOT = "SKF cannot read them without running the code."
+NOTHING = "no change to the skill helps: "
+OUTNUMBER = " A run goes on only when the names the reading lacks do not outnumber the names it holds."
+GOES_BY = ("The only export the run counts is a function or class the source calls `run`, and the code that requires it "
+           "picks its name: it goes by `run`, `theTool`. Document it under one of these names, then test again.")
 
 
 @pytest.mark.parametrize("surface, documented, text", [
-    (dict(counted=["run"], found=["b"], others={"run": ["default", "theTool"]}), ["wrapped"],
-     "The skill documents `wrapped`. The only export the run counts is a function or class the source calls `run`, and "
-     "the code that requires it picks its name: it goes by `run`, `default`, `theTool`. Document it under one of these "
-     "names, then test again."),
-    (dict(counted=["run"], others=ONE), [],
-     "The skill documents no export. The only export the run counts is a function or class the source calls `run`, and "
-     "the code that requires it picks its name: it goes by `run`, `theTool`. Document it under one of these names, then "
-     "test again."),
+    # the one function, under no name that was read
+    (dict(counted=["run"], found=["b"], others={"run": ["theTool", "default"]}), ["wrapped"],
+     "The skill documents `wrapped`, and the reading lacks `wrapped`. " + GOES_BY.replace("by `run`", "by `default`, `run`")),
+    (dict(counted=["run"], others=ONE), [{"name": ["x"], "kind": "function"}], "The skill documents no export. " + GOES_BY),
+    # code-texts-3: the next run would stop on these, so the first one names them
+    (dict(counted=["run"], others=ONE), ["Writable", "Readable", "Duplex"],
+     "The skill documents `Duplex`, `Readable`, `Writable`, and the reading lacks `Duplex`, `Readable`, `Writable`. "
+     + GOES_BY + LACKS + NOTHING + CANNOT + OUTNUMBER),
+    # code-texts-2: the skill never writes `run`
     (dict(counted=["run"], others=ONE), ["theTool", "y", "x"],
-     "The skill documents `run`, `x`, `y`, and the reading lacks `x`, `y`. The exports the run counts, read from the "
-     "package's CommonJS modules, are `run`." + SEVERAL),
-    (dict(counted=["b", "a"], others=ONE), ["a", "y", "x"],
-     "The skill documents `a`, `x`, `y`, and the reading lacks `x`, `y`. The exports the run counts, read from the "
-     "package's CommonJS modules, are `a`, `b`." + SEVERAL),
-    (dict(counted=[], found=["b"]), ["b"],
-     "The skill documents `b`. The exports the run counts, read from the package's CommonJS modules, are `b`." + SEVERAL),
-    (dict(counted=[f"n{i:02}" for i in range(12)]), ["x"],
-     "The skill documents `x`, and the reading lacks `x`. The exports the run counts, read from the package's CommonJS "
-     f"modules, are {', '.join(f'`n{i:02}`' for i in range(10))} and 2 more." + SEVERAL),
-], ids=["one-value", "no-name", "one-value-held", "several", "not-counted", "many"])
-def test_the_text_of_such_a_stop_names_what_was_found(choose, surface, documented, text):
-    """verdicts-4: the message said `0 exports discovered` and then named one, and not what helps."""
+     "The skill documents `theTool`, `x`, `y`, and the reading lacks `x`, `y`. " + COUNTS + "`run`." + LACKS + NOTHING
+     + CANNOT + OUTNUMBER),
+    (dict(counted=["b", "a", "c"], others=ONE), ["a", "y", "x"],
+     "The skill documents `a`, `x`, `y`, and the reading lacks `x`, `y`. " + COUNTS + "`a`, `b`, `c`." + DOCUMENT + LACKS
+     + CANNOT + OUTNUMBER),
+    # documenting what the run counts leaves more names lacking than held, unless it documents `c` and `d` too
+    (dict(counted=["a"], found=["c", "d"]), ["a", "y", "x"],
+     "The skill documents `a`, `x`, `y`, and the reading lacks `x`, `y`. " + COUNTS + "`a`." + LACKS + CANNOT + OUTNUMBER),
+    # code-texts-1: has-proto and call-bind-apply-helpers, whose root export was read and is not counted
+    (dict(counted=["hasMutator", "hasAccessor"], found=["hasProto"]), ["hasProto"],
+     "The skill documents `hasProto`. The run read `hasProto`, which it does not count. " + COUNTS
+     + "`hasAccessor`, `hasMutator`." + DOCUMENT),
+    (dict(counted=["applyBind"], found=["callBindBasic"], others={"applyBind": []}), ["callBindBasic"],
+     "The skill documents `callBindBasic`. The run read `callBindBasic`, which it does not count. " + COUNTS
+     + "`applyBind`." + DOCUMENT),
+    (dict(counted=["a"], found=["theRun"], others={"theRun": ["b"]}), ["b", "x"],
+     "The skill documents `b`, `x`, and the reading lacks `x`. The run read `b`, which it does not count. " + COUNTS
+     + "`a`." + DOCUMENT + LACKS + CANNOT),
+    (dict(counted=[], found=["b", "a"]), ["b"],
+     "The skill documents `b`. The run counts none of the names it read from the package's CommonJS modules, `a`, `b`: set "
+     "`scope.type` in the brief to `specific-modules` and `scope.include` to the files that export them, then test again."),
+    # the brief scopes the names out: `run` is another function, not theirs under another name
+    (dict(counted=["run"], others=ONE, excluded=OUT), ["x", "y"],
+     "The skill documents `x`, `y`. The brief's `scope` leaves out `x`, `y`: change its `include` or `exclude` to bring in "
+     "what the skill documents, then test again. " + COUNTS + "`run`."),
+    (dict(counted=["a"], excluded=OUT), ["x", "ghost"],
+     "The skill documents `ghost`, `x`, and the reading lacks `ghost`. The brief's `scope` leaves out `x`: change its "
+     "`include` or `exclude` to bring in what the skill documents, then test again. " + COUNTS + "`a`." + LACKS + CANNOT),
+    # rule-3: path-exists, whose arrow function has no name, and whose `sync` has one
+    (dict(counted=["sync"]), ["pathExists", ("sync", "pathExists")],
+     "The skill documents `pathExists`, and the reading lacks `pathExists`. The run counts `sync`, which the skill "
+     "documents only as `pathExists.sync`: document each such export under its own name, then test again. " + COUNTS
+     + "`sync`." + LACKS + CANNOT),
+    (dict(counted=["run", "on"], others=ONE), [("on", "run")],
+     "The skill documents `run.on`, but no name as an export. The run counts `on`, which the skill documents only as "
+     "`run.on`: document each such export under its own name, then test again. " + COUNTS + "`on`, `run`."),
+    (dict(counted=["sync"]), ["sync", "x", "y", ("sync", "x")],
+     "The skill documents `sync`, `x`, `y`, and the reading lacks `x`, `y`. " + COUNTS + "`sync`." + LACKS + NOTHING + CANNOT
+     + OUTNUMBER),
+    (dict(counted=["a", "b"]), [("fake", "a"), ("on", ["a"]), {"name": "b", "kind": "command"}],
+     "The skill documents `a.fake`, `b`, `on`, but no name as an export. " + COUNTS + "`a`, `b`." + DOCUMENT),
+    # code-texts-7: one of two names is not the only one, and ten names are all listed
+    (dict(counted=["run", "on"], others={**ONE, "on": []}), ["x"],
+     "The skill documents `x`, and the reading lacks `x`. " + COUNTS + "`on`, `run`." + DOCUMENT + LACKS + CANNOT),
+    (dict(counted=[f"n{i:02}" for i in range(10)]), [],
+     "The skill documents no export. " + COUNTS + ", ".join(f"`n{i:02}`" for i in range(10)) + "." + DOCUMENT),
+    (dict(counted=[f"n{i:02}" for i in range(12)]), [],
+     "The skill documents no export. " + COUNTS + ", ".join(f"`n{i:02}`" for i in range(10)) + " and 2 more." + DOCUMENT),
+], ids=["one-value", "no-entry", "one-value-and-others", "one-value-held", "several", "several-none-left", "not-counted",
+        "not-counted-one-value", "not-counted-and-lacking", "none-counted", "scoped-out", "scoped-out-and-lacking",
+        "a-member", "a-member-of-a-name-read", "a-member-counted-already", "members-and-commands", "one-of-two", "ten", "twelve"])
+def test_the_text_of_such_a_stop_says_what_was_found_and_what_helps(choose, surface, documented, text):
+    """code-texts-1: it told the has-proto skill that SKF cannot read `hasProto`, which it had read."""
     stopped = choose(_read_names(**surface), documented, warnings=["left"])
     assert (stopped.get("commonjsStop"), stopped["commonjsWarnings"], stopped["notes"]) == (text, ["left"], [])
 

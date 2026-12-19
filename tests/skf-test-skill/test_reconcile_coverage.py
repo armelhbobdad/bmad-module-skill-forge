@@ -1331,6 +1331,23 @@ def test_a_member_of_the_one_commonjs_value_counts_as_the_module_s_export(owner)
     assert count(method("isMatch", owner), otherNames=None, members=None) == ([], [], None)
 
 
+def test_the_report_says_a_member_s_signature_was_not_compared_only_when_it_was_not():
+    """rule-6: micromatch's `match` is another name of micromatch, and its check, a method's, was compared."""
+    coverage = {"branch": "enumerated", "denominator": 1, "documented": 1, "missingCount": 0, "exportCoverage": 100.0,
+                "documentedNames": ["micromatch"], "missing": [], "stale": [], "staleCount": 0, "staleApplicable": True,
+                "countedAs": {"match": "micromatch", "mm": "micromatch"}}
+    surface = {**SURFACE, "extraction": {"commonjs": []}}
+
+    def said(signatures: dict | None) -> list[bool]:
+        lines = [line for line in mod.render(coverage, surface, signatures).splitlines() if "Counted Under" in line]
+        assert [line.split("`")[1] for line in lines] == ["match", "mm"]
+        assert all("as `micromatch`, the source's name for the one value that module exports" in line for line in lines)
+        return [line.endswith("; its signature was not compared") for line in lines]
+    assert said(None) == [True, True]
+    assert said({"valid": True, "mismatches": [], "comparedNames": ["micromatch.match", "mm"]}) == [False, True]
+    assert said({"valid": True, "mismatches": [], "comparedNames": ["match"]}) == [True, True]
+
+
 def test_the_not_checked_count_leaves_out_a_name_the_brief_scopes_out():
     """code-texts-5: that name was read, and has a gap of its own."""
     row = {"name": "a", "file": "lib/a.js", "line": 1, "entry": "index.js", "excludeGlob": None, "outsideInclude": True}
