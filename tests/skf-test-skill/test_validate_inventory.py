@@ -3069,6 +3069,9 @@ def test_the_caption_of_the_next_block_is_no_line_of_the_one_before_it():
     documented = {3: {"close", "Client"}, 10: {"close", "Client"}}
     assert mod.form_citations(lines, 3, "close", {10}, documented) == set()
     assert mod.form_captions(lines, 10, "close", {3}, documented, "Client") == {B9}
+    both = [*block, "", "`Client` [AST:b.py:L9] \u00b7 `close` [SRC:b.py:L30]", "", *block]
+    assert mod.form_captions(both, 3, "close", {10}, documented, "Client") == set()
+    assert mod.form_captions(both, 3, "close", {10}, {}, "Client") == {B9}, "no form of its names is known there"
     for same in (documented | {10: {"Pool"}}, {3: {"Client"}}, {}):
         assert mod.form_citations(lines, 3, "close", {10}, same) == {B9}
     touching = [*block, "`Client` [AST:b.py:L9]", "", *block]
