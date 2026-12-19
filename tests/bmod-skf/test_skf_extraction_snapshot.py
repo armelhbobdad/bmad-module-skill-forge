@@ -584,7 +584,8 @@ def test_a_second_name_no_source_ever_declared_is_a_variant(tmp_path):
     assert (diff["removed"], diff["added"]) == ([], []) and diff["summary"]["folded_variants"] == 1
 
 
-@pytest.mark.parametrize("line", ["return /x/.exec(a);", "return db.eval(a);", "return this.vars(a);"])
+@pytest.mark.parametrize("line", ["return /x/.exec(a);", "return db.eval(a);", "return this.vars(a);",
+                                  "return my.window.eval(a);"])
 def test_a_method_of_that_name_makes_no_name(tmp_path, line):
     """`.exec(` on a regular expression is everywhere in TS/JS: only the bare call can make a name at run time."""
     text = MOCK.replace("return new Channel();", line)
@@ -649,9 +650,10 @@ def test_a_map_of_a_local_folder_proves_nothing(tmp_path, header, clone):
     ("src/mock.ts", "export * from './more';"), ("src/mock.ts", "const a = 1; export * from './more';"),
     ("src/mock.js", "module.exports = require('./more');"), ("src/mock.js", "exports[`${n}_def`] = f;"),
     ("src/mock.js", "Object.assign(module.exports, made);"), ("src/mock.js", "Object.defineProperty(exports, n, {});"),
-    ("src/mock.js", "eval(made);"),
+    ("src/mock.js", "eval(made);"), ("src/mock.js", "window.eval(made);"), ("src/mock.js", "globalThis.eval(made);"),
+    ("src/mock.js", "globalThis.window.eval(made);"),
 ], ids=["star-export", "star-export-after-a-statement", "commonjs-whole-module", "computed-key", "assigned",
-        "defined", "eval"])
+        "defined", "eval", "eval-of-the-window", "eval-of-the-global-object", "eval-through-both"])
 def test_a_js_file_that_gives_names_it_does_not_hold_proves_nothing(tmp_path, file, more):
     _unproven(*_variant_build(tmp_path, f"{MOCK}{more}\n", MOCK, "mockChannel", file=file), file=file)
 
@@ -660,7 +662,10 @@ def test_a_js_file_that_gives_names_it_does_not_hold_proves_nothing(tmp_path, fi
     "from .more import *", "globals()[f'{n}_def'] = flow", "setattr(module, n + '_def', flow)",
     "builtins.setattr(module, n + '_def', flow)",
     "def __getattr__(name):\n    return flow", "sys.modules[__name__].__dict__.update(made)",
-], ids=["star-import", "globals", "setattr", "setattr-of-a-module", "module-getattr", "module-dict"])
+    "builtins.globals()[f'{n}_def'] = flow", "builtins.vars()[f'{n}_def'] = flow", "builtins.exec(code)",
+    "__builtins__.eval(code)",
+], ids=["star-import", "globals", "setattr", "setattr-of-a-module", "module-getattr", "module-dict",
+        "globals-of-builtins", "vars-of-builtins", "exec-of-builtins", "eval-of-builtins"])
 def test_a_python_file_that_gives_names_it_does_not_hold_proves_nothing(tmp_path, more):
     flow = "def flow() -> Channel:\n    pass\n"
     _unproven(*_variant_build(tmp_path, f"{flow}\n\n{more}\n", flow, "flow", "flow_def", "lib/flow.py"),
@@ -681,6 +686,7 @@ def test_a_dotted_name_is_no_variant(tmp_path):
 
 CARD = "export const Card: FC<Props> = (props) => {\n  return null;\n};\n"
 LIST = "export function Card(\n  /* 1) */ a: A,\n  b: B,\n): C {\n  return a;\n}\n"
+CALLBACK = "export const Card = (\n  /* 1) */ cb = () => {},\n  b: B,\n): C => {\n  return cb;\n};\n"
 # Functions whose body opens with no brace, each with the end of its last line and another one.
 BARE_BODIES = {
     "a-chain": ("export const Card = (a: string) =>\n  a\n    .trim()\n    .toLowerCase();\n", ".toLowerCase()",
@@ -727,8 +733,11 @@ def _same(tmp_path, then: str, now: str, name="Card", file="src/Card.tsx", kind=
      "export const Card = async (a: string): Promise<void> => {\n};\n"),
     ("export const Card = (a: string) =>\n  a.trim();\n", "export const Card = (a: string) =>\n  a.trim();\n"),
     ("export function Card(a: string): string { return a; }\n", "export function Card(a: string): string { return a; }\n"),
+    ("export const Card = a => a.trim();\n", "export const Card = a => a.trim();\n"),
+    ("export const Card = (a = '**/*.ts') => {\n};\n", "export const Card = (a = '**/*.ts') => {\n};\n"),
+    ("export function Card<T extends { a: 1 }>(a: T): T {\n}\n", "export function Card<T extends { a: 1 }>(a: T): T {\n}\n"),
 ], ids=["moved-down", "another-body", "a-declaration-split-over-lines", "no-parameter", "async", "body-on-the-next-line",
-        "one-line-body"])
+        "one-line-body", "no-parentheses", "a-glob", "a-type-parameter"])
 def test_an_unchanged_declaration_is_listed_and_drops_the_row(tmp_path, then, now, kind):
     assert _same(tmp_path, then, now, kind=kind) == ([{"name": "Card", "file": "src/Card.tsx"}], [])
 
@@ -765,13 +774,27 @@ def test_an_unchanged_declaration_is_listed_and_drops_the_row(tmp_path, then, no
     (LIST.replace("/* 1) */ a: A", "a = /\\)/"),
      LIST.replace("/* 1) */ a: A", "a = /\\)/").replace("b: B", "b: string").replace("): C", "): D")),
     (LIST, LIST),
+    (LIST.replace("/* 1) */", "/** 1) {@link B} */"),
+     LIST.replace("/* 1) */", "/** 1) {@link B} */").replace("b: B", "b: string").replace("): C", "): D")),
+    (CALLBACK, CALLBACK.replace("b: B", "b: string").replace("): C", "): D")),
+    (CALLBACK.replace("/* 1) */", "a = /\\)/,"),
+     CALLBACK.replace("/* 1) */", "a = /\\)/,").replace("b: B", "b: string").replace("): C", "): D")),
+    *((text, text.replace("b: B", "b: string").replace("): C", "): D")) for text in (
+        CALLBACK.replace("/* 1) */", "a = /\\)/,").replace("= (", f"= {start}(") for start in ("async ", "<T,>"))),
+    ("export const Card = (a: string) => // made\nfunction made() {\n  return a;\n};\n",
+     "export const Card = (a: string) => // made\nfunction made() {\n  return 1;\n};\n"),
+    ("export const Card = (a: string) => new\nclass K {\n  a = 1;\n};\n",
+     "export const Card = (a: string) => new\nclass K {\n  a = 2;\n};\n"),
 ], ids=["props-type", "a-parameter", "was-a-class", "was-a-forwarded-ref",
         "was-a-value", "a-line-comment", "a-block-comment", "a-nested-one", "not-there", "a-namespace-added",
         "an-overload", "return-type-on-the-next-line", "a-declarations-return-type-on-the-next-line", "a-cut-union",
         "a-cut-object-type", "a-cut-function-type", "an-arrow-on-the-next-line", "a-returned-function",
         "a-body-with-no-braces", "a-returned-functions-body", "a-returned-functions-body-on-its-line",
         "a-statement-whose-end-is-not-found",
-        "a-list-cut-in-a-comment", "a-list-cut-in-a-regular-expression", "a-cut-list-that-did-not-change"])
+        "a-list-cut-in-a-comment", "a-list-cut-in-a-regular-expression", "a-cut-list-that-did-not-change",
+        "a-list-cut-before-a-link", "an-arrows-list-cut-in-a-comment", "an-arrows-list-cut-in-a-regular-expression",
+        "an-async-arrows-list", "a-generic-arrows-list",
+        "a-comment-hides-the-open-arrow", "a-class-made-on-the-next-line"])
 def test_what_the_commit_does_not_prove_keeps_its_row(tmp_path, then, now):
     """Each is a CRITICAL `component` against `function` row without the list: a missed change is worse than a false
     row, so only the same whole declaration drops it."""
@@ -787,6 +810,70 @@ def test_a_body_with_no_brace_is_compared_to_its_end(tmp_path, text, was, now):
     assert _same(tmp_path / "changed", text + after, text.replace(was, now) + after) == ([], ["component"])
     assert _same(tmp_path / "same", text + after, "// up\n" + text + after.replace("= 1", "= 2")) == (
         [{"name": "Card", "file": "src/Card.tsx"}], [])
+
+
+@pytest.mark.parametrize("comment", [
+    "// Counts the rest.", "// -----", "// Helpers =====", "// One,\n\n// two:", "/** Next. */", "/* Next,\n * or so:\n */",
+    "/* eslint-disable no-x */\n// Next.\n/**\n * The next one.\n */", "",
+], ids=["a-sentence", "a-rule", "a-heading", "two", "a-jsdoc", "a-block", "each-kind", "none"])
+@pytest.mark.parametrize("after", ["export const after = 1;\n", ""], ids=["then-a-statement", "at-the-end"])
+def test_the_comments_after_a_body_with_no_brace_are_no_part_of_it(tmp_path, comment, after):
+    """71 of the 721 such functions storybook 11.0.7 exports are followed by a comment that ends in a period or a
+    dash, which read as a statement that goes on, so each kept its false row."""
+    text = "export const Card = (a: string) =>\n  // a note\n  a.trim();\n"
+    listed = ([{"name": "Card", "file": "src/Card.tsx"}], [])
+    assert _same(tmp_path / "same", f"{text}\n{comment}\n{after}", f"{text}\n{comment}\n{after}") == listed
+    assert _same(tmp_path / "edited", f"{text}\n{comment}\n{after}", f"{text}\n// Another one.\n{after}") == listed
+    for was, now in (("trim()", "trimEnd()"), ("a note", "a word")):
+        assert _same(tmp_path / now[:6], f"{text}\n{comment}\n{after}",
+                     f"{text.replace(was, now)}\n{comment}\n{after}") == ([], ["component"])
+
+
+@pytest.mark.parametrize("last, now", [
+    ("  /* 1 */ a.trim() /* 2 */", "  /* 1 */ a.trimEnd() /* 2 */"), ("  a.trim() /* 2 */", "  a.trimEnd() /* 2 */"),
+    ("  a\n  /* 1 */ .trim() /* 2\n */", "  a\n  /* 1 */ .trimEnd() /* 2\n */"),
+    ("  a\n  /* 1 */ .trim();", "  a\n  /* 1 */ .trimEnd();"),
+    ("  a\n  .trim() /* 2\n */", "  a\n  .trimEnd() /* 2\n */"),
+], ids=["between-two", "before-one", "before-one-of-two-rows", "after-one", "before-the-only-one"])
+def test_code_beside_a_comment_is_compared(tmp_path, last, now):
+    text = "export const Card = (a: string) =>\n{}\nexport const after = 1;\n"
+    assert _same(tmp_path, text.format(last), text.format(now)) == ([], ["component"])
+
+
+@pytest.mark.parametrize("text, was, now", [
+    ("`${a}\n//# sourceMappingURL=data:,${b}`;\n", "${b}`", "${made(b)}`"),
+    ("`${a}\n//# sourceMappingURL=data:,${b}`;\n", "`;", "`.split(a);"),
+    ("`\n/* ${a} 200\n`;\n// Next: src/**/\n", "200", "301"),
+    ("`\n/* ${a} 200\n* / 1 */`;\n", "200", "301"), ("`\n${a} 200\n`; /* two\n rows */\n", "200", "301"),
+], ids=["a-line-comments-start", "what-follows-the-template", "a-block-comments-start", "a-whole-block-comment",
+        "a-comment-after-it"])
+def test_what_a_template_literal_holds_is_no_comment(tmp_path, text, was, now):
+    """Its last row can read as a comment, so a real change there read CLEAN."""
+    text = f"export const Card = (a: string, b: string) => {text}"
+    after = "\nexport const after = 1;\n"
+    assert _same(tmp_path / "same", text + after, text + after) == ([{"name": "Card", "file": "src/Card.tsx"}], [])
+    assert _same(tmp_path / "changed", text + after, text.replace(was, now) + after) == ([], ["component"])
+
+
+def test_jsx_text_that_reads_as_a_comment_is_compared(tmp_path):
+    text = "export const Card = (a: string) => <p title={a}>\n  // {a}</p>;\nexport const after = 1;\n"
+    assert _same(tmp_path / "same", text, text) == ([{"name": "Card", "file": "src/Card.tsx"}], [])
+    assert _same(tmp_path / "changed", text, text.replace("// {a}", "// {a.length}")) == ([], ["component"])
+
+
+@pytest.mark.parametrize("last", ["a.trim(); // don't.", "a.trim(); // One,", '"https://a.b/" + a;', '"a // b";'])
+def test_a_comment_on_the_last_row_leaves_the_proof(tmp_path, last):
+    text = f"export const Card = (a: string) => {last}\nexport const after = 1;\n"
+    assert _same(tmp_path, text, text) == ([{"name": "Card", "file": "src/Card.tsx"}], [])
+
+
+@pytest.mark.parametrize("last", ['"a // b" +', '"a // b" + // c', "a + // don't", "/'/ + // it's",
+                                  "'a // b' +", "`a // b` +"],
+                         ids=["in-a-string", "in-a-string-and-after-it", "with-a-quote", "after-a-lone-quote",
+                              "in-single-quotes", "in-a-template"])
+def test_a_row_that_goes_on_beside_two_slashes_proves_nothing(tmp_path, last):
+    text = f"export const Card = (a: string) => {last}\nfunction made() {{\n  return 1;\n}};\n"
+    assert _same(tmp_path, text, text.replace("return 1", "return 2")) == ([], ["component"])
 
 
 @pytest.mark.parametrize("then, now, return_type", [
@@ -1265,6 +1352,107 @@ def test_an_entry_with_no_file_and_no_proof_stays_removed(tmp_path, then, now, c
     snap, diff = _fileless(tmp_path, then, now, **case)
     assert (snap["unsourced"], diff["no_source_file"]) == ([], [])
     assert [e["name"] for e in diff["removed"]] == [case.get("name", "Chunk")]
+
+
+INDEX = "export function use() {}\n"
+
+
+@pytest.mark.parametrize("then, now, where", [
+    ({"src/index.ts": "export * from 'zod';\n" + INDEX}, {"src/index.ts": INDEX}, "src/index.ts:1"),
+    ({"src/index.ts": "export * from 'zod';\n"}, {}, "src/index.ts:1"),
+    ({"src/all.ts": "export type * from '@scope/lib/types';\n"}, {"src/all.ts": None}, "src/all.ts:1"),
+    ({"src/index.ts": "export * from 'zod';\n", "README.md": "Takes a `Chunk`.\n"}, {"src/index.ts": INDEX},
+     "src/index.ts:1"),
+    ({"pkg/all.py": "import os\n\nfrom pydantic.fields import *\n"}, {"pkg/all.py": "x = 1\n"}, "pkg/all.py:3"),
+    ({"pkg/api.py": USE + "\nglobals()[f'{n}hunk'] = use\n"}, {"pkg/api.py": USE}, "pkg/api.py:4"),
+    ({"pkg/__init__.py": "def __getattr__(name):\n    return made[name]\n"}, {"pkg/__init__.py": "x = 1\n"},
+     "pkg/__init__.py:1"),
+    ({"src/index.js": "module.exports = require('zod');\n"}, {"src/index.js": "x = 1;\n"}, "src/index.js:1"),
+], ids=["a-star-export-dropped", "a-star-export-kept", "of-types-in-any-file", "a-readme-holds-the-name",
+        "a-star-import", "made-in-a-file-the-map-names", "made-in-a-packages-index", "a-commonjs-module-whole"])
+def test_a_name_the_source_need_not_hold_is_not_proven(tmp_path, then, now, where):
+    """`export * from 'zod'` gives `ZodType` and no file holds the word, so dropping that line read CLEAN, and with
+    the line still there the note said to remove a right entry."""
+    snap, diff = _fileless(tmp_path, then, now)
+    at = {"file": where.split(":")[0], "line": int(where.split(":")[1])}
+    assert (snap["unsourced"], snap["unseen_names"]) == ([], [{"name": "Chunk", **at}])
+    assert [(e["name"], e["unseen_in"]) for e in diff["removed"]] == [("Chunk", at)] and diff["no_source_file"] == []
+
+
+@pytest.mark.parametrize("held, star, files", [
+    ("pkg/numpy/more.py", "pkg/numpy/__init__.py", ["pkg/__init__.py"]),
+    ("pkg/numpy/more.py", "pkg/all.py", ["pkg/__init__.py"]),
+    ("pkg/numpy/more.py", "pkg/numpy/__init__.py", []),
+    ("pkg/json/more.py", "pkg/all.py", []),
+    ("pkg/more.py", "pkg/__init__.py", ["tests/numpy/test_a.py"]),
+    ("pkg/more.py", "pkg/__init__.py", ["examples/numpy.py"]),
+    ("pkg/more.py", "pkg/__init__.py", ["docs/numpy/a/conf.py"]),
+    ("pkg/more.py", "pkg/__init__.py", ["scripts/json.py"]),
+    ("pkg/more.py", "pkg/__init__.py", ["json.py"]),
+    ("tools/src/lib/more.py", "pkg/__init__.py", ["tools/src/lib/__init__.py", "tools/numpy/a.py"]),
+], ids=["in-a-package-of-its-name", "beside-a-folder-of-its-name", "in-no-package", "of-the-standard-library",
+        "a-test-folder", "an-example", "a-docs-folder", "a-script", "a-file-at-the-root", "above-a-source-root"])
+@pytest.mark.parametrize("kept", [False, True], ids=["dropped", "kept"])
+def test_a_folder_or_a_file_of_a_packages_name_is_not_that_package(tmp_path, held, star, files, kept):
+    """torch/multiprocessing takes its names from the standard library's module, not from itself, and a package never
+    imports what stands in tests/numpy as `numpy`. Dropping such a line read CLEAN."""
+    line = f"from {'json' if 'json' in held + ''.join(files) else 'numpy'} import *\n"
+    snap, diff = _fileless(tmp_path, {held: USE, **dict.fromkeys(files, ""), star: line},
+                           {star: line if kept else "x = 1\n"}, held=(_entry("more", held, "function", 9),))
+    assert ([e["name"] for e in diff["removed"]], diff["no_source_file"]) == (["Chunk"], [])
+    assert snap["unseen_names"] == [{"name": "Chunk", "file": star, "line": 1}]
+
+
+def test_the_users_git_settings_do_not_change_what_is_read(tmp_path, monkeypatch):
+    """`grep.column` puts one more field before the text of a line."""
+    monkeypatch.setenv("GIT_CONFIG_GLOBAL", str(_write(tmp_path / "gitconfig", "[grep]\n\tcolumn = true\n")))
+    snap, _ = _fileless(tmp_path, {"src/index.ts": "export * from 'zod';\n"}, {})
+    assert snap["unseen_names"] == [{"name": "Chunk", "file": "src/index.ts", "line": 1}]
+
+
+@pytest.mark.parametrize("held, star, then", [
+    ("src/lib/api.py", "src/lib/all.py", {"src/lib/__init__.py": ""}),
+    ("python/lib/api.py", "tests/test_a.py", {"python/lib/__init__.py": ""}),
+    ("src/lib/api.py", "src/lib/all.py", {}),
+    ("lib.py", "tests/test_a.py", {}), ("src/lib.py", "tests/test_a.py", {}),
+    ("core/src/lib/api.py", "server/pkg/lib/__init__.py", {"core/src/lib/__init__.py": ""}),
+], ids=["under-src", "above-a-mapped-file", "a-namespace-package", "a-module", "a-module-under-src",
+        "wrapped-by-one-of-its-name"])
+def test_a_package_the_import_can_find_is_the_repositorys_own(tmp_path, held, star, then):
+    snap, _ = _fileless(tmp_path, {held: USE, **then, star: "from lib import *\n"}, {},
+                        held=(_entry("lib", held, "function", 9),))
+    assert (snap["unsourced"], snap["unseen_names"]) == ([{"name": "Chunk", "held_at_commit": False}], [])
+
+
+def test_the_maps_paths_may_start_below_the_repositorys_root(tmp_path):
+    root = tmp_path / CLONE
+    sha = _committed(root, {"sub/src/lib/__init__.py": "", "sub/src/lib/api.py": USE, "tests/a.py": "from lib import *\n"})
+    provenance = {"source_repo": SOURCE_REPO, "source_commit": sha, "entries": []}
+    newer = tmp_path / "newer"
+    _committed(newer, {"a.py": ""})
+    for tree, file, own in ((root / "sub", "src/lib/api.py", True), (root / "sub", "lib/api.py", False),
+                            (newer, "sub/src/lib/api.py", True)):
+        assert (mod._Pinned(provenance, [tree, root]).unseen_in({file}) is None) is own
+
+
+@pytest.mark.parametrize("then", [
+    {"src/index.ts": "export * from './more';\nexport * from '@/lib/more';\nexport * as zod from 'zod';\n"},
+    {"src/index.ts": "export * from '@ui/lib/more';\n", "packages/lib/package.json": '{\n  "name": "@ui/lib"\n}\n'},
+    {"pkg/__init__.py": "from .more import *\nfrom pkg.more import *\n"},
+    {"tests/helpers.py": "", "tests/conftest.py": "", "tests/test_a.py": "from tests.helpers import *\nfrom conftest import *\n"},
+    {"tests/test_use.py": "monkeypatch.setattr(api, 'use', made)\n", "bin/run.js": "eval(made);\n"},
+    {"src/index.ts": "const m = /x/.exec(a);\n", "docs/index.md": "export * from 'zod';\n"},
+], ids=["a-file-of-its-own", "a-package-of-its-own", "a-module-of-its-own", "its-own-test-modules", "made-in-another-file", "no-such-line"])
+def test_a_line_that_gives_no_unseen_export_leaves_the_proof(tmp_path, then):
+    """uitripled passes on its own workspace package, whose files hold each name; a test or a script gives none."""
+    snap, _ = _fileless(tmp_path, then, {})
+    assert (snap["unsourced"], snap["unseen_names"]) == ([{"name": "Chunk", "held_at_commit": False}], [])
+
+
+def test_a_search_git_cannot_finish_proves_nothing(tmp_path, monkeypatch):
+    monkeypatch.setattr(mod, "UNSEEN_LINES", "(")
+    snap, diff = _fileless(tmp_path, {}, {})
+    assert (snap["unsourced"], snap["unseen_names"], [e["name"] for e in diff["removed"]]) == ([], [], ["Chunk"])
 
 
 def test_a_map_whose_entries_all_name_no_file_is_not_looked_up(tmp_path, monkeypatch):
