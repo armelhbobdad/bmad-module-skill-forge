@@ -696,7 +696,8 @@ def test_the_diff_step_looks_for_the_entries_that_name_no_file_and_records_them(
     text = _flow(_read(STRUCTURAL_DIFF))
     search = _slice(text, "### 1b. Find Relocated Exports", "### 4b.")
     for token in ("the saved diff's `summary.removed` or `summary.no_source_file` is above 0",
-                  "an entry that names no file stays in `no_source_file[]`"):
+                  "When `added` or `in_several_places` is above 0, run §1's command again",
+                  "it adds the export only when it is the single one"):
         assert token in search, token
     tables = _slice(text, "When `summary.no_source_file` is above 0", "When §4b skipped its check")
     assert "write `map_entries_without_source_file: {their names, comma-separated}` to `{run_dir}/warning.txt` with a " \

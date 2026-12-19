@@ -355,21 +355,39 @@ def test_one_export_off_the_public_surface_reads_in_the_singular(tmp_path):
 
 
 def test_a_map_entry_with_no_source_file_is_named_as_the_maps_fault(tmp_path):
-    """L352: the entry has no Removed row and no Total Drift Items, and the note names it and says how to fix it; a
-    removal beside it keeps both."""
+    """L352: a proven entry has no Removed row and no Total Drift Items, and the note names it and says how to fix it;
+    a removal beside it keeps both."""
     entries = [_entry("keep", "pkg/a.py", 1), _entry("gone", "pkg/a.py", 9), _entry("Nowhere", None, None)]
-    diff = _diff(tmp_path, entries, [_export("keep", "pkg/a.py", 1)])
+    proven = {"unsourced": [{"name": "Nowhere", "held_at_commit": False}]}
+    diff = _diff(tmp_path, entries, [_export("keep", "pkg/a.py", 1)], snapshot=proven)
     out = render.render_structural(diff)
     (removed,) = _rows(_section(out, "### Removed Exports (1)"))
     assert "`gone`" in removed and "| **Total Drift Items** | 1 |" in out
-    assert ("**Provenance map entries to fix:** `Nowhere`. This entry names no source file, and the audit found no "
-            "single export of its name to compare it with, so it cannot say whether the source still declares it. "
-            "The fault is the map's: it is not reported as removed and is excluded from Total Drift Items. When the "
-            "source declares an entry, set its `source_file` and `source_line` to that line; when nothing in the "
-            "source does, remove the entry and what the skill says of it.") in _section(out, "### Summary")
-    two = render.render_structural(_diff(tmp_path, entries + [_entry("Other", "", None)], []))
+    fault = ("This entry names no source file, which is the map's fault: it is not reported as removed and is excluded "
+             "from Total Drift Items.")
+    assert (f"**Provenance map entries to fix:** `Nowhere`. {fault} The source at the map's commit does not hold "
+            "`Nowhere`, so remove the entry and what the skill says of it.") in _section(out, "### Summary")
+    proven["unsourced"][0]["held_at_commit"] = True
+    proven["found_in_several"] = [{"name": "Nowhere", "files": ["a.py", "b.py"]}]
+    held = render.render_structural(_diff(tmp_path, entries, [_export("keep", "pkg/a.py", 1)], snapshot=proven))
+    assert (f"`Nowhere`. {fault} Nothing that held `Nowhere` at the map's commit has changed since, so set the "
+            "`source_file` and `source_line` of the entry to the line that declares it, or remove the entry when no "
+            "line does. `Nowhere` was found in several places (`a.py`, `b.py`).\n") in held
+    both = {"unsourced": [{"name": name, "held_at_commit": False} for name in ("Nowhere", "Other")]}
+    two = render.render_structural(_diff(tmp_path, entries + [_entry("Other", "", None)], [], snapshot=both))
     assert "`Nowhere`, `Other`. These entries name no source file" in two and "they are not reported" in two
-    assert "entries to fix" not in render.render_structural(_diff(tmp_path, entries[:2], []))
+    assert "does not hold `Nowhere`, `Other`, so remove each entry and what the skill says of them." in two
+    assert "entries to fix" not in render.render_structural(_diff(tmp_path, entries, []))
+
+
+def test_an_unproven_entry_found_in_several_places_stays_removed_and_is_named(tmp_path):
+    entries = [_entry("keep", "pkg/a.py", 1), _entry("Chunk", None, None)]
+    out = render.render_structural(_diff(tmp_path, entries, [_export("keep", "pkg/a.py", 1)], snapshot={
+        "found_in_several": [{"name": "Chunk", "files": ["a.py", "b.py"]}]}))
+    assert "| **Total Drift Items** | 1 |" in out and "`Chunk`" in _rows(_section(out, "### Removed Exports (1)"))[0]
+    assert ("**Provenance map entries to fix:** `Chunk` names no source file and was found in several places (`a.py`, "
+            "`b.py`). Nothing proves that the source did not drop it, so it stays in Removed Exports until its entry "
+            "names its `source_file`.") in out
 
 
 def test_variants_compared_as_their_base_are_a_note(tmp_path):

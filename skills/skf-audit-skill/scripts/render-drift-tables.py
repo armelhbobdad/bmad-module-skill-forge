@@ -43,9 +43,11 @@ structural DIFF [--file-drift FILE]
                                 not drift; the first ten of not_public[]
                                 as `name` (`file`), then `and N more`)
     **Provenance map entries to fix:** (only when no_source_file[] is
-                                non-empty: every entry that names no
-                                source file, by name, which is the map's
-                                fault and no drift)
+                                non-empty, or a removed[] entry has
+                                found_in: the entries that name no source
+                                file, by name, how to fix each, and the
+                                files a name was found in when there are
+                                several)
     **Second names in the map:** (only when folded_variants[] is
                                 non-empty: the entries kept under a variant
                                 of their export's name, the first ten as
@@ -682,16 +684,33 @@ def render_structural(diff, file_drift=None, file_drift_skipped=None) -> str:
                   f"(`not_public[]` in the saved diff), so {'it is' if one else 'they are'} not reported as added "
                   f"and {'is' if one else 'are'} excluded from Total Drift Items{listed}.")
     unlocated = _records(diff, "no_source_file")
-    if unlocated:
-        one = len(unlocated) == 1
-        block += (f"\n\n**Provenance map entries to fix:** {', '.join(export_cell(r) for r in unlocated)}. "
-                  f"{'This entry names' if one else 'These entries name'} no source file, and the audit found no "
-                  f"single export of {'its name' if one else 'each name'} to compare {'it' if one else 'them'} with, "
-                  f"so it cannot say whether the source still declares {'it' if one else 'them'}. The fault is the "
-                  f"map's: {'it is' if one else 'they are'} not reported as removed and {'is' if one else 'are'} "
-                  "excluded from Total Drift Items. When the source declares an entry, set its `source_file` and "
-                  "`source_line` to that line; when nothing in the source does, remove the entry and what the skill "
-                  "says of it.")
+    kept = [r for r in _records(diff, "removed") if r.get("found_in")]
+    if unlocated or kept:
+        block += "\n\n**Provenance map entries to fix:**"
+        if unlocated:
+            one = len(unlocated) == 1
+            block += (f" {', '.join(export_cell(r) for r in unlocated)}. "
+                      f"{'This entry names' if one else 'These entries name'} no source file, which is the map's "
+                      f"fault: {'it is' if one else 'they are'} not reported as removed and "
+                      f"{'is' if one else 'are'} excluded from Total Drift Items.")
+        for held, say in ((False, "The source at the map's commit does not hold {0}, so remove {1} and what the skill "
+                                  "says of {2}."),
+                          (True, "Nothing that held {0} at the map's commit has changed since, so set the "
+                                 "`source_file` and `source_line` of {1} to the line that declares {2}, or remove {1} "
+                                 "when no line does.")):
+            named = [export_cell(r) for r in unlocated if r.get("held_at_commit") is held]
+            if named:
+                one = len(named) == 1
+                block += " " + say.format(", ".join(named), "the entry" if one else "each entry",
+                                          "them" if len(named) > 1 and not held else "it")
+        for r in unlocated + kept:
+            if not r.get("found_in"):
+                continue
+            places = ", ".join(map(where, r["found_in"]))
+            block += (f" {export_cell(r)} was found in several places ({places})." if r not in kept else
+                      f" {export_cell(r)} names no source file and was found in several places ({places}). Nothing "
+                      "proves that the source did not drop it, so it stays in Removed Exports until its entry names "
+                      "its `source_file`.")
     variants = _records(diff, "folded_variants")
     if variants:
         named = ", ".join(f"{export_cell(v)} for {code(v.get('base'))} ({where(v.get('file'))})"

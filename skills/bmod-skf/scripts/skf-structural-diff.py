@@ -64,11 +64,18 @@ Matching:
   to judge.
 
   A baseline entry that names no file, in an inventory whose other entries
-  do, is the entry's fault, not the source's: no re-extraction reads a file
-  for it. When its name occurs once on each side it is paired by name as
-  above; otherwise it goes to no_source_file[], not removed[], and counts
-  in no drift. A baseline none of whose entries names a file is compared by
-  name, as before.
+  do, is paired by name as above when its name occurs once on each side.
+  Otherwise no re-extraction read a file for it, and it stays in removed[]
+  unless the source proves it dropped nothing: the current inventory may
+  carry `unsourced`, the list of {name, held_at_commit}
+  skf-extraction-snapshot.py build proves from the source at the map's own
+  commit, where no file held the name (false) or each one that did is the
+  same today (true). Such an entry is the map's to fix: it goes to
+  no_source_file[], with that flag, and counts in no drift. An entry left
+  in either list carries `found_in`, the files, when the inventory's
+  `found_in_several` says the relocation check found its name in more than
+  one. A baseline none of whose entries names a file is compared by name,
+  as before.
 
 Bookkeeping variants:
   An older provenance map can hold one export twice, the second time under
@@ -251,9 +258,10 @@ Output:
                         not ambiguous (see Public surface): exports off a
                         public-api skill's public surface, left out of
                         added[]. Not drift, never in the exit code
-    no_source_file:     list of baseline entries that name no file and pair
-                        with no current entry (see Matching): the map entry
-                        is at fault. Not drift, never in the exit code
+    no_source_file:     list of baseline entries that name no file, pair
+                        with no current entry and are proven not dropped
+                        (see Matching), each with held_at_commit: the map
+                        entry is at fault. Not drift, never in the exit code
     folded_variants:    list of { name, base, file }: the baseline entries
                         compared as their base (see Bookkeeping variants).
                         Not drift, never in the exit code
@@ -271,7 +279,7 @@ Output:
   added[], removed[], not_public[] and no_source_file[] hold normalized
   records: name, type, signature, params, return_type, file, line, confidence and
   extraction_method, and `public` when the entry carries a true or false
-  mark (see Public surface).
+  mark (see Public surface); held_at_commit and found_in as Matching says.
 
   With --group-by source_library, each side is split by its entries'
   source_library (a stack's libraries; an entry without one falls in a
@@ -636,6 +644,24 @@ def variants_from_data(data: object) -> dict[tuple, str]:
     return out
 
 
+def unsourced_from_data(data: object) -> tuple[dict[str, bool], dict[str, list[str]]]:
+    """({name: held_at_commit} of the entries with no source file an
+    extraction snapshot proves the source did not drop, {name: files} of
+    the ones its relocation check found in more than one); both empty for
+    an inventory that carries neither. A malformed item is skipped.
+
+    >>> unsourced_from_data({"unsourced": [{"name": "A", "held_at_commit": False}, {"name": "B"}, 1],
+    ...                      "found_in_several": [{"name": "C", "files": ["a.ts", "b.ts"]}]})
+    ({'A': False}, {'C': ['a.ts', 'b.ts']})
+    """
+    def items(key: str, field: str, kind: type) -> dict:
+        listed = data.get(key) if isinstance(data, dict) else None
+        return {item["name"].strip(): item[field] for item in (listed if isinstance(listed, list) else [])
+                if isinstance(item, dict) and isinstance(item.get("name"), str) and isinstance(item.get(field), kind)}
+
+    return items("unsourced", "held_at_commit", bool), items("found_in_several", "files", list)
+
+
 def same_from_data(data: object) -> set[tuple]:
     """The (name, file key) of each export an extraction snapshot proves
     declared today as at the map's commit; empty for an inventory that
@@ -967,6 +993,7 @@ def _diff_records(
     legacy: bool = False,
     variants: dict[tuple, str] | None = None,
     same: set[tuple] | frozenset = frozenset(),
+    unsourced: tuple[dict[str, bool], dict[str, list[str]]] | None = None,
 ) -> dict:
     """Diff two (name, file)-keyed record sets: the LISTS, plus the counts
     unchanged_count and changed_exports (exports with a changed field).
@@ -976,9 +1003,10 @@ def _diff_records(
     unique on both sides. transform_counts gains one export-type for each
     matched export whose types name one kind (_export_type_collapses).
     files_recorded says the baseline records its exports' files, so a
-    leftover baseline entry that names none goes to no_source_file[].
-    variants is variants_from_data's, same same_from_data's, and legacy says
-    both sides' signatures take the older shape.
+    leftover baseline entry that names none goes to no_source_file[] when
+    unsourced, unsourced_from_data's, proves it. variants is
+    variants_from_data's, same same_from_data's, and legacy says both sides'
+    signatures take the older shape.
     """
     if transform_counts is None:
         transform_counts = collections.Counter()
@@ -1005,11 +1033,16 @@ def _diff_records(
     pairs: list[tuple[tuple, tuple]] = [(key, key) for key in baseline if key in current]
     no_source_file: list[dict] = []
     if files_recorded:
+        proven, several = unsourced or ({}, {})
         for key in [k for k in removed_keys if k[1] is None]:
             name = key[0]
             if name in added_by_name and base_names[name] == 1 and curr_names[name] == 1:
                 continue  # paired by its name below
-            no_source_file.append(baseline[key])
+            if name in several:
+                baseline[key] = {**baseline[key], "found_in": several[name]}
+            if name not in proven:
+                continue
+            no_source_file.append({**baseline[key], "held_at_commit": proven[name]})
             removed_keys.remove(key)
             removed_by_name[name].remove(key)
             if not removed_by_name[name]:
@@ -1177,6 +1210,7 @@ def diff_inventories(
     signature_format: object = None,
     variants: dict[tuple, str] | None = None,
     same: set[tuple] | frozenset = frozenset(),
+    unsourced: tuple[dict[str, bool], dict[str, list[str]]] | None = None,
 ) -> dict:
     """Compute the structural diff between two export inventories.
 
@@ -1188,8 +1222,8 @@ def diff_inventories(
     and every other export is taken as unchanged. signature_format is the
     baseline map's (the CLI reads it from the baseline's header): below
     SIGNATURE_FORMAT, or None, both sides' signatures take the older shape
-    (see the module docstring). variants is variants_from_data of the current inventory, and
-    same is its same_from_data.
+    (see the module docstring). variants is variants_from_data of the current
+    inventory, same its same_from_data and unsourced its unsourced_from_data.
 
     Raises ValueError when group_by is set and one side has entries but
     none with a group_by value while the other side has some; the message
@@ -1250,6 +1284,7 @@ def diff_inventories(
             legacy,
             variants,
             same,
+            unsourced,
         )
         if group_by:
             for name in LISTS:
@@ -1408,6 +1443,7 @@ def main(argv: list[str] | None = None) -> int:
             signature_format=baseline_data.get("signature_format") if isinstance(baseline_data, dict) else None,
             variants=variants_from_data(current_data),
             same=same_from_data(current_data),
+            unsourced=unsourced_from_data(current_data),
         )
     except ValueError as exc:
         return _fail(str(exc))
