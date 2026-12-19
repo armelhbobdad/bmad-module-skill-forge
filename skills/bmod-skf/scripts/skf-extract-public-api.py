@@ -636,7 +636,9 @@ instances too: a method or field of its class, a name set on `this`,
 inherit or get in any other way (`Object.assign`, `Object.defineProperty`,
 another name for the prototype, a quoted key) is not seen, so it stays. A
 module with a `default` and no such value carries `default` as its
-`one_export`, since whoever imports it names it too. The package's own name tells them apart (`semver.inc`
+`one_export`, since whoever imports it names it too, and the package's own
+name alone gives it `members`, unless `module.exports` is that value too:
+`exports.default = F` puts none of the module's names on F. The package's own name tells them apart (`semver.inc`
 from `SemVer.inc`), so it keeps them all, unless the source gives the value
 that name too. A name a
 `require` passes on has one record, at its declaration; the module that
@@ -761,8 +763,8 @@ Output JSON (stdout, or -o):
                                   | "conventional" | "package",
                                 "in_scope": bool,
                                 # only with --commonjs, when the module exports one function or class: its name,
-                                # and the module's other names as `<a name of that value>.<name>`
-                                "one_export": "<name>", "members": [...]}, ...],
+                                # what else it goes by, and the module's other names as `<a name of that value>.<name>`
+                                "one_export": "<name>", "other_names": [...], "members": [...]}, ...],
                      "exports_maps": [{"package", "subpaths": [...],
                                        "non_root_subpaths": N,
                                        "wildcard_subpaths": N}, ...],
@@ -4943,9 +4945,10 @@ def _cjs_surface(root: Path, entries: list[dict], tree: set[str], surface: _Surf
     f`, or another name in the `.d.ts` of the same subpath): the first, the
     others being `others` rows of it, the package's own name in camel case
     among them, since whoever requires the module names its value. Its entry
-    points carry that public name as `one_export`, and the module's names as
-    `members` of it. A module with no such value has its `default` there. Each
-    entry point gives its names, a warning for what the reader left, or both."""
+    points carry that public name as `one_export`, the names it goes by as
+    `other_names`, and the module's names as `members` of it. A module with
+    no such value has its `default` there. Each entry point gives its names,
+    a warning for what the reader left, or both."""
     modules: dict[str, _CjsModule | None] = {}
     merged: dict[str, dict[str, tuple[_CjsPlace, str | None]]] = {}
     given: dict[tuple[str, str | None], str] = {}  # a subpath -> the public name of its one value
@@ -5062,7 +5065,8 @@ def _cjs_surface(root: Path, entries: list[dict], tree: set[str], surface: _Surf
             entry["one_export"] = name
             own = name if entry["subpath"] != "." else re.sub(r"[-.]+(\w)", lambda m: m.group(1).upper(), str(
                 _manifest(root, entry["package"]).get("name") or "").split("/")[-1])
-            if entry["subpath"] == "." and re.fullmatch(_CJS_NAME, own):
+            package_s = {own} if entry["subpath"] == "." and re.fullmatch(_CJS_NAME, own) else set()
+            if package_s:
                 held = surface.names[name]
                 surface.add(name, held["entry"], "declaration", held["file"], held["line"], None, own)  # no row for name
             reads = [r for e in entries if (e["package"], e["subpath"]) == (entry["package"], entry["subpath"])
@@ -5071,9 +5075,13 @@ def _cjs_surface(root: Path, entries: list[dict], tree: set[str], surface: _Surf
                     for r in reads]
             called = {name, *(end.value.name for end in ends)} - {*_CJS_UNNAMED, "_default"}
             instance = {n for end in ends for n in end.module.instance_names(end.value)}
+            entry["other_names"] = sorted((package_s | called) - {name})
             # a name its instances have is the module's under the package's own name alone, unless the source gives the
-            # value that name too
-            entry["members"] = sorted({f"{by}.{n}" for r in reads for n in names(r) for by in {own, *called}
+            # value that name too; what `exports.default = F` gives has none of the module's names on it, unless the
+            # module is that value as well (`module.exports = F`)
+            whole = {steps(r.whole)[-1].value.name for r in reads}
+            owners = {own, *called} if name != "default" or called & whole else {own} - called
+            entry["members"] = sorted({f"{by}.{n}" for r in reads for n in names(r) for by in owners
                                        if by and (by not in called or n not in instance)})
 
     declared = [p for p in places.values() if p.value.at is not None]

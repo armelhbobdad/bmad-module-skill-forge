@@ -1429,7 +1429,7 @@ ONE_VALUE = {"run": ["theTool"]}
     ({}, {"unresolved": ["./data.json", "other"]}, "bogus", "the runner could not follow `./data.json`"),
     ({}, {"unresolvedStars": [None, {"file": "index.d.ts", "line": 1, "statement": "export * from 'x'"}]}, "bogus",
      "`index.d.ts` passes on another package's names"),
-    ({"lib/wide.ts": "bogus".encode("utf-16")}, {}, "bogus", "`lib/wide.ts` could not be searched"),
+    ({"lib/wide.ts": "bogus".encode("utf-16")}, {}, "bogus", "a file that could not be searched may hold it"),
     ({"package.json": '{"main": "dist/index.js"}'}, {}, "bogus",
      "`package.json` names `dist/index.js`, which the source tree lacks"),
     ({"p/package.json": '{"main": "a", "exports": {".": [{"types": "./*.d.ts"}, {"require": "./b.cjs"}], "./x": null}}',
@@ -1443,12 +1443,13 @@ ONE_VALUE = {"run": ["theTool"]}
 ], ids=["nowhere", "nowhere-beside-the-one-value", "a-readme", "a-type", "an-interface", "a-dotted-member", "a-member", "warned",
         "not-followed", "a-star", "unread", "not-built", "another-package-not-built", "no-types", "no-typings", "no-object", "no-json",
         "a-value-not-documented"])
-def test_a_name_that_stands_nowhere_is_settled_only_by_a_whole_search(tmp_path, files, keys, entry, why):
-    """The reading runs no code, so a name may be missing from it. One no file of the source holds is no export, unless
-    the search has a hole, and the first hole is named."""
+def test_a_name_that_stands_nowhere_says_what_may_give_it_all_the_same(tmp_path, files, keys, entry, why):
+    """The reading runs no code, so a name may be missing from it. The first sign of one no file of the source holds is
+    named."""
     root = _package(tmp_path / "src", {**SEARCHED, **files})
     out = _count(tmp_path, _commonjs(str(root), **keys), "run", "outOfScope", entry)
     [found] = out["sourceSearch"]["absent"]
+    assert out["sourceSearch"]["unread"] == [name for name in files if name == "lib/wide.ts"]
     assert (found["why"], found.get("at")) == (why, entry.get("at") if isinstance(entry, dict) else None)
     assert out["sourceSearch"]["files"] == 4 + ("p/a.js" in files)
     member = isinstance(entry, dict) and "owner" in entry
@@ -1462,9 +1463,14 @@ def test_only_a_commonjs_surface_with_a_source_to_search_is_searched(tmp_path):
     assert "sourceSearch" not in _count(tmp_path, stands[0], "run")  # the reading lacks no name
     assert "sourceSearch" not in _count(tmp_path, stands[1], "run", {"name": "b", "kind": "method", "owner": "run"},
                                         {"name": "c", "kind": "method", "owner": "other"})
-    assert _count(tmp_path, stands[0], "run", "typed")["sourceSearch"] == {"files": 4, "absent": []}
+    assert _count(tmp_path, stands[0], "run", "typed")["sourceSearch"] == {
+        "files": 4, "unread": [], "unchecked": [], "absent": []}
     alone = _count(tmp_path, stands[1], "run", {"name": "bogus", "kind": "method", "owner": "run"})
     assert (alone["stale"], [found["name"] for found in alone["sourceSearch"]["absent"]]) == ([], ["run.bogus"])
+    # a member the source holds is recorded too, as a plain name is: it was in no list
+    held = _count(tmp_path, stands[1], "run", {"name": "typed", "kind": "method", "owner": "theTool", "at": "SKILL.md:3"})
+    assert (held["stale"], held["sourceSearch"]["absent"], held["sourceSearch"]["unchecked"]) == (
+        [], [], [{"name": "theTool.typed", "at": "SKILL.md:3"}])
     for gone in (None, str(root / "no"), str(root / "index.js")):
         assert "sourceSearch" not in _count(tmp_path, _commonjs(gone), "bogus")
     esm = _commonjs(str(root))
@@ -1507,12 +1513,20 @@ def test_the_report_names_each_documented_name_that_stands_nowhere():
                 "sourceSearch": {"files": 4, "absent": [{"name": "bogus", "why": None}, {"name": "run.off", "why": "x"}]}}
     surface = {**SURFACE, "extraction": {"commonjs": []}}
     lines = mod.render(coverage, surface).splitlines()
-    at = lines.index("- **Not Found in the Source:** `bogus`, `run.off`: no JavaScript or TypeScript file of the "
-                     "source tree (4 searched) holds the words; the gap of each says whether that settles it")
+    at = lines.index("- **Not Found in the Source:** `bogus`, `run.off`: none of the 4 JavaScript and TypeScript "
+                     "files searched holds the words; the gap of each says what to check")
     assert lines[at - 1] == ("- **Stale Documentation:** N/A: the CommonJS names may be incomplete, so 1 documented name "
                              "they lack was not checked by script")
     del coverage["sourceSearch"]["absent"][1]
-    assert "(4 searched) holds the word; the gap" in mod.render(coverage, surface)
+    coverage["sourceSearch"].update(unread=["lib/wide.ts"], unchecked=[{"name": "run.on", "at": None}])
+    coverage["countedAs"] = {"theTool": "default", "the": "run"}
+    lines = mod.render(coverage, surface).splitlines()
+    assert lines[at].endswith("holds the word; `lib/wide.ts` could not be searched; the gap of each says what to check")
+    assert "so 2 documented names they lack were not checked by script" in lines[at - 1]
+    assert [line for line in lines if "Counted Under" in line] == [
+        "- **Counted Under Another Name:** `theTool` as the module's `default`; its signature was not compared",
+        "- **Counted Under Another Name:** `the` as `run`, the source's name for the one value that module exports; its "
+        "signature was not compared"]
     del coverage["sourceSearch"]["absent"][0]
     assert "Not Found" not in mod.render(coverage, surface)
 

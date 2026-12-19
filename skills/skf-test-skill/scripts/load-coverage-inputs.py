@@ -1871,9 +1871,9 @@ def _other_names(data: dict, entry_points: dict) -> dict[str, list[str]]:
     public = [row for row in diff.get("public") or [] if isinstance(row, dict)]
     rows, taken = [*public, *(diff.get("other_definitions") or [])], {row.get("name") for row in public}
     files = [entry for entry in entry_points.get("files") or [] if isinstance(entry, dict)]
-    # a value declared out of the brief's scope has no row for its other names, only its members (`myRun.extra`)
+    # a value declared out of the brief's scope has no row for its other names, only its entry point's `other_names`
     return {name: sorted({row["local"] for row in rows if row.get("name") == name and row.get("local")}.union(
-                *({m.rpartition(".")[0] for m in e.get("members") or []} for e in files if e.get("one_export") == name))
+                *(e.get("other_names") or [] for e in files if e.get("one_export") == name))
                 - taken) for name in sorted({entry.get("one_export") for entry in files} & taken)}
 
 

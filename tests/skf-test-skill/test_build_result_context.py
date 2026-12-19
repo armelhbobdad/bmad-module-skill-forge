@@ -436,19 +436,19 @@ def test_kept_warnings_reach_the_envelope(tmp_path):
 
 
 def test_the_result_counts_the_names_a_commonjs_reading_left_unchecked(tmp_path):
-    """rule-5: `Info: 8` looked like any other advice. A High gap is in the counts already and blocks the run."""
+    """rule-5: `Info: 8` looked like any other advice, and a pass with a name the source does not hold like any pass."""
     def gap(severity: str, title: str) -> dict:
-        return {"severity": severity, "category": "stale-documentation" if severity == "High" else "observation",
+        return {"severity": severity, "category": "stale-documentation" if severity == "Medium" else "observation",
                 "title": title, "source": "SKILL.md", "remediation": "x"}
     report = _report(tmp_path, testResult="'pass'", score="'90%'", threshold="'80%'")
     score = _score(tmp_path, totalScore=90)
     ledger = _ledger(tmp_path, [gap("Info", "Not checked by script: a (CommonJS export)"),
                                 gap("Info", "Not found in the source: b (CommonJS export)"),
-                                gap("High", "Not found in the source: c (CommonJS export)"),
+                                gap("Medium", "Not found in the source: c (CommonJS export)"),
                                 gap("Info", "Not checked by script: d (another package's export *)")])
     payload = mod.build(str(report), str(ledger), str(score), warnings=["kept"])
-    assert payload["warnings"] == ["kept", "commonjs-names-unchecked: 2 documented name(s) are missing from the exports "
-                                           "read from CommonJS modules without running them; the report lists an Info gap "
+    assert payload["warnings"] == ["kept", "commonjs-names-unchecked: 3 documented name(s) are missing from the exports "
+                                           "read from CommonJS modules without running them; the report lists a gap "
                                            "for each"]
 
 

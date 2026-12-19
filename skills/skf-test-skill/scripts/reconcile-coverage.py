@@ -163,10 +163,12 @@ Output (stdout, one object):
     "documented": <int>,
     "documentedNames": [names],  # enumerated, scalar counting its set: the documented names the numerator counts
     "countedAs": {name: name},   # when not empty: a documented name -> the CommonJS name it counts as
-    "sourceSearch": {"files": <int>, "absent": [{"name", "why", "at"}]},  # when a CommonJS surface lacks a
-                                 # documented name: the JavaScript and TypeScript files of the source tree
-                                 # searched for it, and each name none of them holds (`why`: what can give the
-                                 # package that export all the same, else null; `at`: a member's place)
+    "sourceSearch": {"files": <int>, "unread": [paths], "absent": [{"name", "why", "at"}],
+                     "unchecked": [{"name", "at"}]},  # when a CommonJS surface lacks a documented name: how many
+                                 # JavaScript and TypeScript files of the source tree were searched for it, those
+                                 # that could not be, each name none of them holds (`why`: the sign that the package
+                                 # may export it all the same, else null; `at`: a member's place), and each member
+                                 # of the module's one value that one of them holds
     "missing": [names],          # enumerated, scalar counting its set: source names not documented; others: []
     "missingCount": <int>,       # always present; never negative
     "stale": [names],            # enumerated, scalar on a source-read surface: documented names not in source
@@ -510,13 +512,15 @@ def _missing_entry(root, packages):
 
 
 def _source_search(inp, stale, documented):
-    """{"sourceSearch": {"files", "absent": [{"name", "why", "at"}]}}: the documented names a CommonJS reading lacks
-    that stand in no JavaScript or TypeScript file of the source tree (search_source), with the number of files
-    searched; {} on any other surface, when the reading lacks no name or with no source tree to search.
+    """{"sourceSearch": {"files", "unread", "absent": [{"name", "why", "at"}], "unchecked": [{"name", "at"}]}}: the
+    documented names a CommonJS reading lacks that stand in no JavaScript or TypeScript file of the source tree
+    (search_source), with the number of files searched and the ones that could not be; {} on any other surface, when
+    the reading lacks no name or with no source tree to search.
 
-    The search settles that the package exports no such name only where nothing else can give it one, so `why` is None
-    then and says what can otherwise. A documented member of the one function or class a module exports
-    (`micromatch.bogus`) is no stale name, so it has an `at`, its place in the inventory."""
+    `why` names the first sign that the package may export the name all the same, None with none. That proves nothing:
+    the runner judges only the modules an entry point leads to. A documented member of the one function or class a
+    module exports (`micromatch.bogus`) is no stale name, so it has an `at`, its place in the inventory, and one that
+    stands in a file is `unchecked`."""
     read = inp.get("commonjs") if isinstance(inp.get("commonjs"), dict) else {}
     root, values = read.get("sourceRoot"), inp.get("otherNames") or {}
     called = {name for source, others in values.items() for name in (source, *others)}
@@ -532,12 +536,13 @@ def _source_search(inp, stale, documented):
                if read.get("commonjs") else
                f"the runner could not follow `{read['unresolved'][0]}`" if read.get("unresolved") else
                f"`{stars[0]}` passes on another package's names" if stars else
-               f"`{unread[0]}` could not be searched" if unread else
+               "a file that could not be searched may hold it" if unread else
                f"`{entry[0]}` names `{entry[1]}`, which the source tree lacks" if entry else
                f"the code that requires a module names its one value, and the skill documents `{unnamed[0]}` under no "
                "name SKF knows" if unnamed else None)
     types = {e["name"] for e in entries if e.get("kind") in ("type", "interface")}
-    return {"sourceSearch": {"files": files, "absent": [
+    unchecked = [{"name": name, "at": at} for name, at in sorted(members.items()) if name not in absent]
+    return {"sourceSearch": {"files": files, "unread": unread, "unchecked": unchecked, "absent": [
         {"name": name, "why": f"`{where}` holds it" if where else
          "what it is a member of may get it from another package" if name != _last_word(name) else
          "another package may declare the type" if name in types else open_to,
@@ -1394,21 +1399,25 @@ def render(coverage, surface=None, signatures=None, inputs=None):
         gone = [item["name"] for item in searched.get("absent") or []]
         unchecked = sum(1 for n in coverage.get("stale") or []
                         if n not in gone and (n not in outside or not _gap_ledger()._scoped_out_by(outside[n])))
+        unchecked += len(searched.get("unchecked") or [])
         lines.append("- **Stale Documentation:** N/A: the CommonJS names may be incomplete"
                      + (f", so {unchecked} documented {'name' if unchecked == 1 else 'names'} they lack "
                         f"{'was' if unchecked == 1 else 'were'} not checked by script" if unchecked else ""))
         if gone:
-            lines.append(f"- **Not Found in the Source:** {', '.join(f'`{n}`' for n in gone)}: no JavaScript or "
-                         f"TypeScript file of the source tree ({searched['files']} searched) holds the word"
-                         f"{'' if len(gone) == 1 else 's'}; the gap of each says whether that settles it")
+            lines.append(f"- **Not Found in the Source:** {', '.join(f'`{n}`' for n in gone)}: none of the "
+                         f"{searched['files']} JavaScript and TypeScript files searched holds the word"
+                         f"{'' if len(gone) == 1 else 's'}{_gap_ledger()._unsearched(searched)}; the gap of each says "
+                         "what to check")
         lines.append("- **CommonJS Names:** read from the source without running it, so a name set at run time or by "
                      "another module may be missing from the exports counted here"
                      + (". The runner did not read:" if commonjs else ""))
         lines += [f"  - {w}" for w in commonjs if isinstance(w, str)]
         compared = _string_list(signatures, "comparedNames", "--signatures") if signatures is not None else []
         as_member = {n.rpartition(".")[2] for n in compared if "." in n}  # a method's check names its owner
-        lines += [f"- **Counted Under Another Name:** `{other}` as `{name}`, the source's name for the one value that "
-                  f"module exports{'' if other in as_member else '; its signature was not compared'}"
+        lines += [f"- **Counted Under Another Name:** `{other}` as "
+                  + ("the module's `default`" if name == "default" else
+                     f"`{name}`, the source's name for the one value that module exports")
+                  + ("" if other in as_member else "; its signature was not compared")
                   for other, name in (coverage.get("countedAs") or {}).items()]
     elif coverage.get("staleApplicable"):
         lines.append(f"- **Stale Documentation:** {coverage.get('staleCount')}, documented extras included")
