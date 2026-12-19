@@ -5892,12 +5892,14 @@ UID = [{"name": "uid", "kind": "function", "file": file, "line": 3, "signatureLi
      (CONNECTS[0], [_record("connect", A, 5, "def connect(url: str) -> Pool:")]), [(A, 5), (A, 12)], (A, 12)),
     (f"`Conn` [AST:{A}:L12]\n\n{CLOSE_BLOCK}\n[AST:{A}:L60]", TWO_CLOSES[:1],
      ([CONNS[0][0], _record("Conn", A, 60, "class Conn:")], []), [(A, 20), (A, 70)], (A, 70)),
+    (f"{SOCKET}\n\n`connect` [AST:{A}:L12]\n\n{POOL}\n[AST:{B}:L9]", TWO_CONNECTS,
+     ([{**record, "file": "./" + A} for record in CONNECTS[0]], CONNECTS[1]), [(A, 12), (B, 9)], (B, 9)),
     ("`uid` [AST:src/a.js:L3]\n\n```js\nuid(length)\n```\n[AST:src/index.js:L3]", [("uid(", "length", "string")],
      (UID, []), [("src/index.js", 3), ("src/index.d.ts", 3), ("src/a.js", 3)], ("src/index.d.ts", 3)),
     (f"`connect` [AST:{A}]\n\n{SOCKET}\n[AST:{B}:L9]", ONE_CONNECT,
      (CONNECTS[1], [{**CONNECTS[0][0], "line": None}]), [(A, 12), (B, 9)], (B, 9)),
 ], ids=["r1-a-function-under-the-citation-of-the-block-before", "r2-a-method-of-blocks-cited-below-themselves",
-        "two-functions-of-one-file", "two-classes-of-one-file", "a-typed-pair", "a-record-with-no-line"])
+        "two-functions-of-one-file", "two-classes-of-one-file", "a-file-spelled-another-way", "a-typed-pair", "a-record-with-no-line"])
 def test_a_tie_names_the_declaration_the_form_was_compared_with_before(tmp_path, text, forms, surface, judged, kept):
     """Review round 3 of PR #1424. A form that matches none of its declarations is one gap, whose remediation asks for
     the signature of the one it names. The line above a block can be the citation of the block before it, so when a
@@ -5923,7 +5925,8 @@ def test_a_tie_names_the_declaration_the_form_was_compared_with_before(tmp_path,
 
 @pytest.mark.parametrize("above, below, lines, kept", [
     (55, "", (12, 55), 12), (55, "", (13, 56), 12), (55, "", (40, 70), 12), (55, "", (11, 55), 12),
-], ids=["exact", "one-past", "in-the-bodies", "before-both"])
+    (12, "[AST:pkg/a.go:L55]", (11,), 55),
+], ids=["exact", "one-past", "in-the-bodies", "before-both", "before-both-the-first-below"])
 def test_a_line_near_one_of_two_candidates_in_a_file_is_the_closest_one_s(tmp_path, above, below, lines, kept):
     """L1 of the same review: the check's `load` and the one the caption cites are in one file, so a mismatch is told by
     its line which of the two it is at. One with the line of a parameter or of the body is taken at the closest one
