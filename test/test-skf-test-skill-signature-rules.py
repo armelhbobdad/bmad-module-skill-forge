@@ -740,9 +740,10 @@ def test_a_bound_form_is_compared_with_its_own_declaration_alone():
     reading = _section("Reading a form")
     assert ("A form the check binds (`bound`: its own citations name one declaration of the name) is compared "
             "with its bound declaration alone, and its mismatch is reported there, at that declaration's file and "
-            "line, whatever the check's location and candidates. A `bound` item with `candidates` of its own is a "
-            "JavaScript declaration and the declaration file beside it (above): the form is compared with both, and "
-            "when it matches neither its mismatch is reported at each, as with a check's `candidates`.") in reading
+            "line, whatever the check's location and candidates. A form whose `bound` item has `candidates` of its own "
+            "is compared with each of those too, such as the declaration file beside a JavaScript declaration (above) "
+            "or a declaration the caption of its code block cites: it matches when it matches any, and when it matches "
+            "none its mismatch is reported at each, as with a check's `candidates`.") in reading
     coverage = _read(COVERAGE)
     bound = _paragraph(coverage, "A check's `bound` lists each form")
     assert "of its `surface.json` `otherDeclarations`" in bound
@@ -758,12 +759,8 @@ def test_a_bound_form_is_compared_with_its_own_declaration_alone():
             "block, on the comment lines just above it in the block; and, when the block holds no other place the "
             "inventory gives the name, on the block's first non-blank line when it is a comment and on the first "
             "non-blank line after its closing fence unless that line writes the name.") in rule
-    assert ("`form_captions` gives what score-signatures.py plan alone reads after them (#1315): the citation of a "
-            "fenced block's caption, the line before it that opens with the name, or a method's class, in code and "
-            "right after it its citation, and the class's citation before the method's name on the line after the "
-            "block. `block_captions` tells the two lines apart: one between two blocks that names something the upper "
-            "block writes is its citation, not the lower block's caption, unless it is a heading or the upper block has "
-            "a caption, which then does not read the line.") in rule
+    assert ("`form_captions` gives the citations of a form's caption, which bind no form: score-signatures.py plan "
+            "compares the form with the declarations they name too (#1315).") in rule
     assert ("A citation names a declaration when it cites the declaration's file at a line or in an `L` range that "
             "holds its line or a later one before the next declaration the surface records in its file; one with no "
             "line names every declaration in its file.") in bound
