@@ -712,8 +712,8 @@ def render_structural(diff, file_drift=None, file_drift_skipped=None) -> str:
                               "the map's commit may pass on names that no file holds, or make them at run time. "
                               "Nothing proves that the source did not drop it, so it stays in Removed Exports. Set its "
                               "`source_file` when a file of the source declares the name. Otherwise the source only "
-                              "passes it on: check the package it comes from, and remove the entry if the skill should "
-                              "not hold it.")
+                              "passes it on or makes it at run time: check that line, and remove the entry if the "
+                              "skill should not hold it. An entry you keep stays in Removed Exports.")
                 continue
             places = ", ".join(map(where, r["found_in"]))
             block += (f" {export_cell(r)} was found in several places ({places})." if r not in kept else

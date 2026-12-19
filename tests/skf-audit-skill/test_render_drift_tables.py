@@ -398,8 +398,8 @@ def test_an_entry_whose_name_no_file_need_hold_stays_removed_and_the_note_says_w
     assert ("**Provenance map entries to fix:** `ZodType` names no source file, and `src/index.ts:3` at the map's "
             "commit may pass on names that no file holds, or make them at run time. Nothing proves that the source did "
             "not drop it, so it stays in Removed Exports. Set its `source_file` when a file of the source declares the "
-            "name. Otherwise the source only passes it on: check the package it comes from, and remove the entry if "
-            "the skill should not hold it.") in out
+            "name. Otherwise the source only passes it on or makes it at run time: check that line, and remove the entry "
+            "if the skill should not hold it. An entry you keep stays in Removed Exports.") in out
 
 
 def test_variants_compared_as_their_base_are_a_note(tmp_path):

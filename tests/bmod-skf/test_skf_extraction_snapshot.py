@@ -831,7 +831,8 @@ def test_the_comments_after_a_body_with_no_brace_are_no_part_of_it(tmp_path, com
     ("  /* 1 */ a.trim() /* 2 */", "  /* 1 */ a.trimEnd() /* 2 */"), ("  a.trim() /* 2 */", "  a.trimEnd() /* 2 */"),
     ("  a\n  /* 1 */ .trim() /* 2\n */", "  a\n  /* 1 */ .trimEnd() /* 2\n */"),
     ("  a\n  /* 1 */ .trim();", "  a\n  /* 1 */ .trimEnd();"),
-], ids=["between-two", "before-one", "before-one-of-two-rows", "after-one"])
+    ("  a\n  .trim() /* 2\n */", "  a\n  .trimEnd() /* 2\n */"),
+], ids=["between-two", "before-one", "before-one-of-two-rows", "after-one", "before-the-only-one"])
 def test_code_beside_a_comment_is_compared(tmp_path, last, now):
     text = "export const Card = (a: string) =>\n{}\nexport const after = 1;\n"
     assert _same(tmp_path, text.format(last), text.format(now)) == ([], ["component"])
@@ -841,8 +842,9 @@ def test_code_beside_a_comment_is_compared(tmp_path, last, now):
     ("`${a}\n//# sourceMappingURL=data:,${b}`;\n", "${b}`", "${made(b)}`"),
     ("`${a}\n//# sourceMappingURL=data:,${b}`;\n", "`;", "`.split(a);"),
     ("`\n/* ${a} 200\n`;\n// Next: src/**/\n", "200", "301"),
-    ("`\n/* ${a} 200\n* / 1 */`;\n", "200", "301"),
-], ids=["a-line-comments-start", "what-follows-the-template", "a-block-comments-start", "a-whole-block-comment"])
+    ("`\n/* ${a} 200\n* / 1 */`;\n", "200", "301"), ("`\n${a} 200\n`; /* two\n rows */\n", "200", "301"),
+], ids=["a-line-comments-start", "what-follows-the-template", "a-block-comments-start", "a-whole-block-comment",
+        "a-comment-after-it"])
 def test_what_a_template_literal_holds_is_no_comment(tmp_path, text, was, now):
     """Its last row can read as a comment, so a real change there read CLEAN."""
     text = f"export const Card = (a: string, b: string) => {text}"
@@ -851,14 +853,22 @@ def test_what_a_template_literal_holds_is_no_comment(tmp_path, text, was, now):
     assert _same(tmp_path / "changed", text + after, text.replace(was, now) + after) == ([], ["component"])
 
 
+def test_jsx_text_that_reads_as_a_comment_is_compared(tmp_path):
+    text = "export const Card = (a: string) => <p title={a}>\n  // {a}</p>;\nexport const after = 1;\n"
+    assert _same(tmp_path / "same", text, text) == ([{"name": "Card", "file": "src/Card.tsx"}], [])
+    assert _same(tmp_path / "changed", text, text.replace("// {a}", "// {a.length}")) == ([], ["component"])
+
+
 @pytest.mark.parametrize("last", ["a.trim(); // don't.", "a.trim(); // One,", '"https://a.b/" + a;', '"a // b";'])
 def test_a_comment_on_the_last_row_leaves_the_proof(tmp_path, last):
     text = f"export const Card = (a: string) => {last}\nexport const after = 1;\n"
     assert _same(tmp_path, text, text) == ([{"name": "Card", "file": "src/Card.tsx"}], [])
 
 
-@pytest.mark.parametrize("last", ['"a // b" +', '"a // b" + // c', "a + // don't", "/'/ + // it's"],
-                         ids=["in-a-string", "in-a-string-and-after-it", "with-a-quote", "after-a-lone-quote"])
+@pytest.mark.parametrize("last", ['"a // b" +', '"a // b" + // c', "a + // don't", "/'/ + // it's",
+                                  "'a // b' +", "`a // b` +"],
+                         ids=["in-a-string", "in-a-string-and-after-it", "with-a-quote", "after-a-lone-quote",
+                              "in-single-quotes", "in-a-template"])
 def test_a_row_that_goes_on_beside_two_slashes_proves_nothing(tmp_path, last):
     text = f"export const Card = (a: string) => {last}\nfunction made() {{\n  return 1;\n}};\n"
     assert _same(tmp_path, text, text.replace("return 1", "return 2")) == ([], ["component"])
@@ -1350,7 +1360,7 @@ INDEX = "export function use() {}\n"
     ({"src/all.ts": "export type * from '@scope/lib/types';\n"}, {"src/all.ts": None}, "src/all.ts:1"),
     ({"src/index.ts": "export * from 'zod';\n", "README.md": "Takes a `Chunk`.\n"}, {"src/index.ts": INDEX},
      "src/index.ts:1"),
-    ({"pkg/all.py": "from pydantic.fields import *\n"}, {"pkg/all.py": "x = 1\n"}, "pkg/all.py:1"),
+    ({"pkg/all.py": "import os\n\nfrom pydantic.fields import *\n"}, {"pkg/all.py": "x = 1\n"}, "pkg/all.py:3"),
     ({"pkg/api.py": USE + "\nglobals()[f'{n}hunk'] = use\n"}, {"pkg/api.py": USE}, "pkg/api.py:4"),
     ({"pkg/__init__.py": "def __getattr__(name):\n    return made[name]\n"}, {"pkg/__init__.py": "x = 1\n"},
      "pkg/__init__.py:1"),
@@ -1366,17 +1376,26 @@ def test_a_name_the_source_need_not_hold_is_not_proven(tmp_path, then, now, wher
     assert [(e["name"], e["unseen_in"]) for e in diff["removed"]] == [("Chunk", at)] and diff["no_source_file"] == []
 
 
-@pytest.mark.parametrize("then, star", [
-    ({"pkg/__init__.py": "", "pkg/json/__init__.py": "from json import *\n"}, "pkg/json/__init__.py"),
-    ({"pkg/__init__.py": "", "pkg/all.py": "from json import *\n"}, "pkg/all.py"),
-    ({"pkg/json/__init__.py": "from json import *\n"}, "pkg/json/__init__.py"),
-], ids=["in-a-package", "in-a-file-beside-it", "in-no-package"])
-@pytest.mark.parametrize("now", ["x = 1\n", "from json import *\n"], ids=["dropped", "kept"])
-def test_a_mapped_folder_of_a_packages_name_is_not_that_package(tmp_path, then, star, now):
-    """torch/multiprocessing takes its names from the standard library's module, not from itself, and dropping that
-    line read CLEAN because the map names a file of the folder."""
-    snap, diff = _fileless(tmp_path, {"pkg/json/more.py": USE, **then}, {star: now},
-                           held=(_entry("more", "pkg/json/more.py", "function", 9),))
+@pytest.mark.parametrize("held, star, files", [
+    ("pkg/numpy/more.py", "pkg/numpy/__init__.py", ["pkg/__init__.py"]),
+    ("pkg/numpy/more.py", "pkg/all.py", ["pkg/__init__.py"]),
+    ("pkg/numpy/more.py", "pkg/numpy/__init__.py", []),
+    ("pkg/json/more.py", "pkg/all.py", []),
+    ("pkg/more.py", "pkg/__init__.py", ["tests/numpy/test_a.py"]),
+    ("pkg/more.py", "pkg/__init__.py", ["examples/numpy.py"]),
+    ("pkg/more.py", "pkg/__init__.py", ["docs/numpy/a/conf.py"]),
+    ("pkg/more.py", "pkg/__init__.py", ["scripts/json.py"]),
+    ("pkg/more.py", "pkg/__init__.py", ["json.py"]),
+    ("tools/src/lib/more.py", "pkg/__init__.py", ["tools/src/lib/__init__.py", "tools/numpy/a.py"]),
+], ids=["in-a-package-of-its-name", "beside-a-folder-of-its-name", "in-no-package", "of-the-standard-library",
+        "a-test-folder", "an-example", "a-docs-folder", "a-script", "a-file-at-the-root", "above-a-source-root"])
+@pytest.mark.parametrize("kept", [False, True], ids=["dropped", "kept"])
+def test_a_folder_or_a_file_of_a_packages_name_is_not_that_package(tmp_path, held, star, files, kept):
+    """torch/multiprocessing takes its names from the standard library's module, not from itself, and a package never
+    imports what stands in tests/numpy as `numpy`. Dropping such a line read CLEAN."""
+    line = f"from {'json' if 'json' in held + ''.join(files) else 'numpy'} import *\n"
+    snap, diff = _fileless(tmp_path, {held: USE, **dict.fromkeys(files, ""), star: line},
+                           {star: line if kept else "x = 1\n"}, held=(_entry("more", held, "function", 9),))
     assert ([e["name"] for e in diff["removed"]], diff["no_source_file"]) == (["Chunk"], [])
     assert snap["unseen_names"] == [{"name": "Chunk", "file": star, "line": 1}]
 
@@ -1388,16 +1407,39 @@ def test_the_users_git_settings_do_not_change_what_is_read(tmp_path, monkeypatch
     assert snap["unseen_names"] == [{"name": "Chunk", "file": "src/index.ts", "line": 1}]
 
 
+@pytest.mark.parametrize("held, star, then", [
+    ("src/lib/api.py", "src/lib/all.py", {"src/lib/__init__.py": ""}),
+    ("python/lib/api.py", "tests/test_a.py", {"python/lib/__init__.py": ""}),
+    ("src/lib/api.py", "src/lib/all.py", {}),
+    ("lib.py", "tests/test_a.py", {}), ("src/lib.py", "tests/test_a.py", {}),
+    ("core/src/lib/api.py", "server/pkg/lib/__init__.py", {"core/src/lib/__init__.py": ""}),
+], ids=["under-src", "above-a-mapped-file", "a-namespace-package", "a-module", "a-module-under-src",
+        "wrapped-by-one-of-its-name"])
+def test_a_package_the_import_can_find_is_the_repositorys_own(tmp_path, held, star, then):
+    snap, _ = _fileless(tmp_path, {held: USE, **then, star: "from lib import *\n"}, {},
+                        held=(_entry("lib", held, "function", 9),))
+    assert (snap["unsourced"], snap["unseen_names"]) == ([{"name": "Chunk", "held_at_commit": False}], [])
+
+
+def test_the_maps_paths_may_start_below_the_repositorys_root(tmp_path):
+    root = tmp_path / CLONE
+    sha = _committed(root, {"sub/src/lib/__init__.py": "", "sub/src/lib/api.py": USE, "tests/a.py": "from lib import *\n"})
+    provenance = {"source_repo": SOURCE_REPO, "source_commit": sha, "entries": []}
+    newer = tmp_path / "newer"
+    _committed(newer, {"a.py": ""})
+    for tree, file, own in ((root / "sub", "src/lib/api.py", True), (root / "sub", "lib/api.py", False),
+                            (newer, "sub/src/lib/api.py", True)):
+        assert (mod._Pinned(provenance, [tree, root]).unseen_in({file}) is None) is own
+
+
 @pytest.mark.parametrize("then", [
     {"src/index.ts": "export * from './more';\nexport * from '@/lib/more';\nexport * as zod from 'zod';\n"},
     {"src/index.ts": "export * from '@ui/lib/more';\n", "packages/lib/package.json": '{\n  "name": "@ui/lib"\n}\n'},
     {"pkg/__init__.py": "from .more import *\nfrom pkg.more import *\n"},
-    {"src/lib/__init__.py": "", "src/lib/api.py": "from lib import *\n"},
     {"tests/helpers.py": "", "tests/conftest.py": "", "tests/test_a.py": "from tests.helpers import *\nfrom conftest import *\n"},
     {"tests/test_use.py": "monkeypatch.setattr(api, 'use', made)\n", "bin/run.js": "eval(made);\n"},
     {"src/index.ts": "const m = /x/.exec(a);\n", "docs/index.md": "export * from 'zod';\n"},
-], ids=["a-file-of-its-own", "a-package-of-its-own", "a-module-of-its-own", "a-package-under-src",
-        "its-own-test-modules", "made-in-another-file", "no-such-line"])
+], ids=["a-file-of-its-own", "a-package-of-its-own", "a-module-of-its-own", "its-own-test-modules", "made-in-another-file", "no-such-line"])
 def test_a_line_that_gives_no_unseen_export_leaves_the_proof(tmp_path, then):
     """uitripled passes on its own workspace package, whose files hold each name; a test or a script gives none."""
     snap, _ = _fileless(tmp_path, then, {})

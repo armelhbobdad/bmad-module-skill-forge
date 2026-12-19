@@ -137,9 +137,12 @@ build
   `file` and `line` at that commit that may do so: in any Python or TS/JS
   file a star import or export of a package that is not the repository's
   own, and in a file the map names, an `__init__.py` or an `index.*` a line
-  that makes names at run time or passes on a CommonJS module whole. Each
-  line is read by itself, so `module.exports = require('x')` split over
-  several is not seen.
+  that makes names at run time or passes on a CommonJS module whole. A
+  Python package is the repository's own when a folder that is not itself a
+  package holds it, and that folder stands above the importing file or is
+  the first such one above a file the map names; one that has the name of a
+  standard library module never is. Each line is read by itself, so
+  `module.exports = require('x')` split over several is not seen.
 
   Details file: {"files": [paths read by eye], "exports": [export objects]}
   (either key may be absent). Give --details once per file: one per worker.
@@ -305,8 +308,9 @@ import subprocess
 import sys
 from bisect import bisect_left
 from collections import Counter
-from functools import cached_property, lru_cache
+from functools import lru_cache
 from pathlib import Path
+from typing import Callable
 
 # Shipped scripts are consumer files, not a place for interpreter caches.
 sys.dont_write_bytecode = True
@@ -686,28 +690,39 @@ class _Pinned:
         if rows is None or manifests is None:
             return "", 0
         packages = set(re.findall(r'"name"\s*:\s*"([^"]+)"', "\n".join(manifests)))
+        own = self._own_packages(mapped)
         for file, at, line in (row.split("\0", 2) for row in rows if row.count("\0") > 1):
             star = PACKAGE_STAR_RE.search(line)
-            if star and (star["js"] not in packages if star["js"] else star["python"] not in self._modules
-                         or not star["below"] and f"/{file}".endswith(f"/{star['python']}/__init__.py")):
-                return file, int(at)  # a package's own `__init__.py` does not import itself
+            if star and (star["js"] not in packages if star["js"] else not own(file, star["python"], star["below"])):
+                return file, int(at)
             if any(not made[0].endswith("*") for made in UNSEEN_NAMES_RE.finditer(line)) and (
                     PACKAGE_FILE_RE.search(file) or any(f"/{file}".endswith(f"/{own}") for own in mapped)):
                 return file, int(at)
         return None
 
-    @cached_property
-    def _modules(self) -> set[str]:
-        """The top names Python can import from the repository at that commit:
-        each `.py` file, and each folder with one below it, that stands in a
-        folder that is not itself a package."""
-        trees = (self._git(root, "ls-tree", "-r", "-z", "--name-only", "--full-tree", self.commit)
-                 for root in self.roots)
-        files = [Path(file) for file in next((out for code, out, _ in trees if code == 0), "").split("\0")
-                 if file.endswith(".py")]
-        packages = {file.parent for file in files if file.name == "__init__.py"}
-        return {path.stem if path == file else path.name for file in files for path in (file, *file.parents)
-                if path.name and path.parent not in packages}
+    def _own_packages(self, mapped: set[str]) -> Callable[[str, str, str], bool]:
+        """Whether the package `name` a Python `file` star imports (or the module `below` it) is the repository's
+        own at that commit: a `.py` file, or a folder with one below it, in a folder that is not itself a package and
+        stands above `file` or is the first such one above a `mapped` file. A name of the standard library never is.
+        The folder whose `__init__.py` `file` is holds none, for a package does not import itself."""
+        files: set[Path] = set()
+        for root in self.roots:
+            code, out, _ = self._git(root, "ls-tree", "-r", "-z", "--name-only", "--full-tree", self.commit)
+            if code == 0:
+                files = {Path(file) for file in out.split("\0") if file.endswith(".py")}
+                start = self._git(root, "rev-parse", "--show-prefix")[1].strip()
+                mapped = {start + file for file in mapped}
+                break
+        folders = {folder for file in files for folder in file.parents}
+        tops = {file: [folder for folder in file.parents if folder / "__init__.py" not in files] for file in files}
+        sources = {tops[file][0] for file in map(Path, mapped) if tops.get(file)}
+
+        def own(file: str, name: str, below: str) -> bool:
+            itself = Path(file).parent if Path(file).name == "__init__.py" and not below else None
+            return name not in sys.stdlib_module_names and any(
+                top / f"{name}.py" in files or top / name in folders and top / name != itself
+                for top in sources.union(tops.get(Path(file), [])))
+        return own
 
     def _grep(self, end: str, *args: str, paths: list[str] | None = None) -> list[str] | None:
         """The rows, each with its `end`, git finds at that commit in `paths` of the whole repository."""
@@ -814,7 +829,7 @@ def _less_comments(rows: list[str], top: list[int], first: int, end: int) -> str
     code. Only a row of `top` opens a comment: any other may stand in a template literal."""
     while end > first + 1:
         row, opened = rows[end - 1].strip(), top[bisect_left(top, end) - 1]
-        if not row or (opened == end - 1 and row.startswith("//")):
+        if not row or (opened == end - 1 and row.startswith("//") and not re.search(r"</|/>", row)):  # no JSX text
             end -= 1
         elif rows[opened].lstrip().startswith("/*") and row.endswith("*/") \
                 and "\n".join(rows[opened:end]).count("*/") == 1:
