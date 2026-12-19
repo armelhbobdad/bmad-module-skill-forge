@@ -1459,6 +1459,34 @@ def test_any_entry_keeps_a_floor_name_whatever_its_kind(tmp_path):
     assert r["floor"] == {"names": 1, "checked": 1, "absent": []}
 
 
+def test_a_command_named_with_its_parents_keeps_the_bare_name_the_floor_lists(tmp_path):
+    """The contract asks for `lint check` where an export table or a heading writes `check`, and the floor lists that
+    bare name: it refused the full one, and a second refusal halts a run that 14.1 finished."""
+    pkg = _package(tmp_path, "# Lint\n\n| Export | Kind |\n| --- | --- |\n| `check` | command |\n| `watch` | command |\n"
+                             "\n### `deploy`\n\nRun `lint deploy` after a check.\n")
+    floor = tmp_path / "inventory-floor.json"
+    proc = subprocess.run([sys.executable, str(FLOOR_SCRIPT), "floor", "--skill-dir", str(pkg), "--output",
+                           str(floor)], capture_output=True, text=True, encoding="utf-8")
+    assert proc.returncode == 0, proc.stderr
+
+    def absent(*given, kind="command", package=pkg):
+        inventory = json.loads(_commands(*given))
+        for entry in inventory["exports"]:
+            entry["kind"] = kind
+        r = mod.validate_inventory(json.dumps(inventory), package, mod.read_floor(floor))
+        assert r["floor"]["checked"] == 3 and r["valid"] is (not r["violations"])
+        return r["floor"]["absent"]
+    rows = [("check", None, "SKILL.md:5"), ("watch", None, "SKILL.md:6"), ("deploy", None, "SKILL.md:8")]
+    full = [(f"lint {name}", usage, at) for name, usage, at in rows]
+    assert (absent(*full), absent(*rows)) == ([], [])
+    assert absent(*full[1:]) == ["check"]                                        # no entry at all
+    assert absent(("lint check", None, "SKILL.md:10"), *full[1:]) == ["check"]   # another place that writes it
+    assert absent(("lint check-all", None, "SKILL.md:5"), *full[1:]) == ["check"]
+    # a command alone, where no package is given to drop the place of another kind's name
+    assert absent(*full, package=None) == []
+    assert absent(*full, kind="tool", package=None) == ["check", "deploy", "watch"]
+
+
 FORM_TABLE = ("# Demo\n\n| Export | Kind | Signature |\n| --- | --- | --- |\n"
               "| `fetchData` | function | `(url: string, retries?: number) => Promise<Data>` |\n")
 FORM = {"params": "url: string, retries?: number", "return_type": "Promise<Data>"}

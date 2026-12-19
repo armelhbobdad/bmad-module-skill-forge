@@ -57,7 +57,8 @@ or a file the inventory's `references` lists (the spot-check's files; a
 listed absolute path inside the --skill-package folder counts as its path
 relative to it); a name only an unlisted reference writes is not. It is
 kept when any inventory entry has that name, whatever its kind: kinds stay
-the reader's. Each checked name not
+the reader's. A `command` named with its parents keeps the name its last word
+is, when its `at` is one of the name's origins. Each checked name not
 kept is a violation naming its first checked origin, and the inventory is
 invalid, as for a fabricated name, so the prompt re-dispatches the subagent
 with the names it left out. A checked origin that carries a `signature`
@@ -1306,7 +1307,9 @@ def floor_check(inventory, floor, skill_package_path=None):
     A floor name is checked when one of its origins is SKILL.md or a file
     the inventory's `references` lists (the spot-check's files, an absolute
     path inside `skill_package_path` matched by its path relative to it),
-    and kept when any inventory entry has that name, whatever its kind. A
+    and kept when any inventory entry has that name, whatever its kind, or
+    when a `command` whose last word it is has its `at` at one of those
+    origins (`lint check` at the row that writes `check`). A
     name left out is a violation naming its first checked origin. Then each
     checked origin with a `signature` is carried when an entry of that name,
     whatever its kind, gives the same field_text to each field the
@@ -1355,7 +1358,9 @@ def floor_check(inventory, floor, skill_package_path=None):
         checked += 1
         name = item["name"]
         signed += [(name, o) for o in origins if "signature" in o]
-        if name in kept:
+        places = {(_cited_path(o["file"]), o["line"]) for o in origins}
+        if name in kept or any(e.get("kind") == COMMAND_KIND and e["name"].split()[-1:] == [name]
+                               and parse_at(e.get("at")) in places for _, e in entries):
             continue
         absent.append(name)
         where = f"{origins[0]['file']}:{origins[0]['line']} ({origins[0]['form']})"
