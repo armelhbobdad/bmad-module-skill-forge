@@ -470,13 +470,14 @@ def _resolve_outside_cwd(command: str) -> str | None:
 # and REF_RE (skf-github-fetch.py reaches it through skf-github-probe.py's
 # _sibling() for _run, _resolve_outside_cwd and REF_RE), skf-fetch-temporal.py
 # for parse_remote, _run, _resolve_outside_cwd, _rmtree and
-# _is_link_or_junction, skf-detect-registry.py and
-# skf-disqualify-candidates.py for _git, skf-extract-public-api.py for _git
-# and _resolve_outside_cwd, skf-extraction-inventory.py for
-# _resolve_outside_cwd, skf-health-check-seen.py for _run and
-# _resolve_outside_cwd, skf-extraction-snapshot.py for parse_remote, and
-# skf-campaign's campaign-validate-pins.py for match_tags: keep those names
-# and what they take and return.
+# _is_link_or_junction, skf-source-root.py for parse_remote,
+# skf-detect-registry.py and skf-disqualify-candidates.py for _git,
+# skf-extract-public-api.py for _git and _resolve_outside_cwd,
+# skf-extraction-inventory.py for _resolve_outside_cwd,
+# skf-health-check-seen.py for _run and _resolve_outside_cwd,
+# skf-extraction-snapshot.py for parse_remote, and skf-campaign's
+# campaign-validate-pins.py for match_tags: keep those names and what they take
+# and return.
 # tests/bmod-skf/test_skf_source_tree.py checks that this comment names every
 # script that loads this file.
 def split_version(name: str) -> tuple[str, tuple] | None:

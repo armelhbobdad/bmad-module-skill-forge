@@ -154,16 +154,40 @@ def test_no_upstream_license_warns_and_is_recorded(tmp_path):
     assert not any(p.name.endswith("-upstream") for p in package.iterdir())
 
 
-def test_the_search_stops_at_the_source_folder_and_the_warning_names_it(tmp_path):
+def test_the_search_stops_at_the_source_folder_and_the_warning_names_its_repository(tmp_path):
     """A brief whose source is one package of a monorepo: the repository's root LICENSE sits above the source folder,
-    and so would the license of a project that vendors the source, which is not the upstream's. Neither is read."""
+    and so would the license of a project that vendors the source, which is not the upstream's. Neither is read. The
+    warning names the repository and the commit, never the folder: a remote source's is gone when the run ends."""
     mono = _repo(tmp_path, {"LICENSE": MIT, "packages/x/bin/cli.js": b"cli\n"})
     source = mono / "packages" / "x"
     package = _package(tmp_path, [("scripts/cli.js", "bin/cli.js")])
     out = json.loads(_ship(package, source).stdout)
     assert out["license_status"] == "none-found"
-    assert f"up to the source folder {source.as_posix()}, which is as far as the search goes" in out["warnings"][0]
+    assert (f"up to the top of the source (https://github.com/demo/demo at commit {COMMIT}), which is as far as the "
+            "search goes") in out["warnings"][0]
+    assert str(tmp_path) not in out["warnings"][0] and tmp_path.as_posix() not in out["warnings"][0]
     assert "a monorepo's root LICENSE, is not read" in out["warnings"][0]
+
+
+@pytest.mark.parametrize("fields, shown", [
+    ({"source_repo": "{home}/src/lib", "source_root": "~/src/lib", "source_commit": "local"},
+     "(~/src/lib at commit local)"),
+    ({"source_repo": "{home}/src/lib", "source_root": "{home}/src/lib", "source_commit": COMMIT},
+     f"(~/src/lib at commit {COMMIT})"),
+    ({"source_repo": "{home}/src/lib", "source_root": None, "source_commit": None}, "(~/src/lib)"),
+    ({"source_repo": None, "source_root": None, "source_commit": None}, "(metadata.json names no source_repo)"),
+], ids=["recorded", "recorded-by-14.1", "repo-only", "nothing"])
+def test_the_warning_names_a_local_source_without_the_home_folder(tmp_path, monkeypatch, fields, shown):
+    home = tmp_path / "home" / "someone"
+    source = _repo(home / "src", {"bin/cli.js": b"cli\n"}).rename(home / "src" / "lib")
+    for name in ("HOME", "USERPROFILE"):
+        monkeypatch.setenv(name, str(home))
+    extra = {k: v.replace("{home}", home.as_posix()) if isinstance(v, str) else v for k, v in fields.items()}
+    proc = _ship(_package(tmp_path, [("scripts/cli.js", "bin/cli.js")], extra=extra), source)
+    assert proc.returncode == 0, proc.stderr
+    [warning] = json.loads(proc.stdout)["warnings"]
+    assert f"up to the top of the source {shown}, which" in warning
+    assert "someone" not in warning
 
 
 def test_a_license_for_some_files_only_is_partial(tmp_path):

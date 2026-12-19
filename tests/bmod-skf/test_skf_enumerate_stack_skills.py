@@ -1480,8 +1480,6 @@ class TestMetadataFields:
         ("/work/repos/Repo", "repo"),
         ("mylib", "mylib"),
         ("app.git", "app.git"),  # only source_repo drops .git
-        (".", None),
-        ("..", None),
         ("/", None),
         ("", None),
     ])
@@ -1519,7 +1517,16 @@ class TestMetadataFields:
 
     def test_source_fields_are_trimmed(self) -> None:
         fields = mod.metadata_fields({"source_repo": " https://github.com/a/b ", "source_root": " src/b "})
-        assert (fields["source_repo"], fields["source_root"]) == ("https://github.com/a/b", "src/b")
+        assert (fields["source_repo"], fields["source_root"]) == (
+            "https://github.com/a/b", (Path.cwd() / "src" / "b").as_posix())
+
+    def test_the_project_root_as_the_source_gives_the_project_folder_s_name(self, tmp_path, monkeypatch) -> None:
+        """A source at the project root is recorded as `.`; the alias is the one its absolute path gives."""
+        project = tmp_path / "Cognee"
+        project.mkdir()
+        monkeypatch.chdir(project)
+        fields = mod.metadata_fields({"source_root": "."})
+        assert (Path(fields["source_root"]), fields["source_root_basename"]) == (project, "cognee")
 
     def test_a_stack_lists_its_languages(self, tmp_path: Path) -> None:
         _make_skill(tmp_path, "app-stack", metadata={

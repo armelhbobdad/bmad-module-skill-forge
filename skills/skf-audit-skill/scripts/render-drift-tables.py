@@ -44,10 +44,11 @@ structural DIFF [--file-drift FILE]
                                 as `name` (`file`), then `and N more`)
     **Provenance map entries to fix:** (only when no_source_file[] is
                                 non-empty, or a removed[] entry has
-                                found_in: the entries that name no source
-                                file, by name, how to fix each, and the
-                                files a name was found in when there are
-                                several)
+                                found_in or unseen_in: the entries that
+                                name no source file, by name, how to fix
+                                each, the files a name was found in when
+                                there are several, and the line that keeps
+                                an entry unproven)
     **Second names in the map:** (only when folded_variants[] is
                                 non-empty: the entries kept under a variant
                                 of their export's name, the first ten as
@@ -684,7 +685,7 @@ def render_structural(diff, file_drift=None, file_drift_skipped=None) -> str:
                   f"(`not_public[]` in the saved diff), so {'it is' if one else 'they are'} not reported as added "
                   f"and {'is' if one else 'are'} excluded from Total Drift Items{listed}.")
     unlocated = _records(diff, "no_source_file")
-    kept = [r for r in _records(diff, "removed") if r.get("found_in")]
+    kept = [r for r in _records(diff, "removed") if r.get("found_in") or r.get("unseen_in")]
     if unlocated or kept:
         block += "\n\n**Provenance map entries to fix:**"
         if unlocated:
@@ -705,6 +706,14 @@ def render_structural(diff, file_drift=None, file_drift_skipped=None) -> str:
                                           "them" if len(named) > 1 and not held else "it")
         for r in unlocated + kept:
             if not r.get("found_in"):
+                if r in kept:
+                    at = r["unseen_in"]
+                    block += (f" {export_cell(r)} names no source file, and {where(at.get('file'), at.get('line'))} at "
+                              "the map's commit may pass on names that no file holds, or make them at run time. "
+                              "Nothing proves that the source did not drop it, so it stays in Removed Exports. Set its "
+                              "`source_file` when a file of the source declares the name. Otherwise the source only "
+                              "passes it on or makes it at run time: check that line, and remove the entry if the "
+                              "skill should not hold it. An entry you keep stays in Removed Exports.")
                 continue
             places = ", ".join(map(where, r["found_in"]))
             block += (f" {export_cell(r)} was found in several places ({places})." if r not in kept else

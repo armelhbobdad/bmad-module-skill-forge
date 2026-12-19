@@ -634,7 +634,9 @@ class TestRecordSources:
         assert entry["url"] == f"{base}/acme/lib/HEAD/README.md" and entry["content_hash"] is None
         assert _audit([entry])["skipped_null_hash"] == [{"url": entry["url"]}]
 
-    def test_local_readme_round_trips_through_a_file_url(self, project, tmp_path) -> None:
+    def test_local_readme_round_trips_through_a_file_url(self, project, tmp_path, monkeypatch) -> None:
+        for name in ("HOME", "USERPROFILE"):  # the temp folder may sit under the real one, as on Windows
+            monkeypatch.setenv(name, str(tmp_path / "home"))
         root, staged, run_dir = project
         source = _tree(tmp_path / "src dir", {"README.rst": b"lib\n===\n", "README-ja.rst": b"ja\n"})
         _helper(*_documented_argv(run_dir, detected=False, source_repo=source.as_posix(), source_ref="local",

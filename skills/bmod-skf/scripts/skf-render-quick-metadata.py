@@ -81,7 +81,10 @@ Without --input, the whole payload comes on stdin, every field typed:
     "description":    "...",                         (default "")
     "language":       "python",
     "source_repo":    "https://github.com/x/y",
-    "source_root":    "src/foo",                     (optional)
+    "source_root":    "src/foo",                     (optional; written as
+                      skf-source-root.py records one: relative to
+                      --project-root inside it, else ~/... under the home
+                      folder, else as given)
     "source_commit":  "abc123",                      (optional)
     "source_package": "foo",                         (optional)
     "exports":        [{"name":"fn","type":"def"}]   or list of strings
@@ -99,20 +102,25 @@ Exit codes:
   0   success
   1   payload-level error (missing required field: name, language or
       source_repo)
-  2   stdin / argparse / JSON-decode error, or an --input, --extraction or
-      --output file that cannot be read or written
+  2   stdin / argparse / JSON-decode error, an --input, --extraction or
+      --output file that cannot be read or written, or a skf-source-root.py
+      beside this script that cannot be loaded
 """
 
 from __future__ import annotations
 
 import argparse
 import datetime as dt
+import importlib.util
 import json
 import re
 import sys
 import tomllib
 from pathlib import Path
 
+
+# Shipped scripts are consumer files, not a place for interpreter caches.
+sys.dont_write_bytecode = True
 
 REQUIRED_FIELDS = ("name", "language", "source_repo")
 # SKF's record, in an agent's skills folder: SKF 13 writes its version only there.
@@ -240,10 +248,25 @@ def merge_extractions(payload: dict, extractions: list[dict], skf_version: str |
     return merged
 
 
-def render_metadata(payload: dict, *, now_fn=_iso_utc_now, keep_version_prefix: bool = False) -> dict:
+def _recorded(source_repo, source_root, project_root: str | None) -> tuple:
+    """(source_repo, source_root) as skf-source-root.py, beside this script, records them. Raises ValueError when
+    that helper cannot be loaded."""
+    path = Path(__file__).resolve().parent / "skf-source-root.py"
+    try:
+        spec = importlib.util.spec_from_file_location("skf_source_root", path)
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        return module.record_repo(source_repo, project_root), module.record(source_root, project_root)
+    except (ImportError, SyntaxError, OSError) as exc:
+        raise ValueError(f"cannot load {path.name} beside {Path(__file__).name}: {exc}") from exc
+
+
+def render_metadata(payload: dict, *, now_fn=_iso_utc_now, keep_version_prefix: bool = False,
+                    project_root: str | None = None) -> dict:
     """Render the metadata.json envelope. Pass `now_fn` to inject a
-    deterministic timestamp in tests, and `keep_version_prefix` to keep a
-    leading v of the version as written.
+    deterministic timestamp in tests, `keep_version_prefix` to keep a
+    leading v of the version as written, and `project_root` to record a
+    source path inside the project relative to it.
     """
     missing = [f for f in REQUIRED_FIELDS if not payload.get(f)]
     if missing:
@@ -251,6 +274,7 @@ def render_metadata(payload: dict, *, now_fn=_iso_utc_now, keep_version_prefix: 
 
     exports = _normalize_exports(payload.get("exports"))
     export_count = len(exports)
+    source_repo, source_root = _recorded(payload["source_repo"], payload.get("source_root") or "", project_root)
 
     metadata = {
         "name": payload["name"],
@@ -259,8 +283,8 @@ def render_metadata(payload: dict, *, now_fn=_iso_utc_now, keep_version_prefix: 
         "description": payload.get("description") or "",
         "skill_type": "single",
         "source_authority": "community",
-        "source_repo": payload["source_repo"],
-        "source_root": payload.get("source_root") or "",
+        "source_repo": source_repo,
+        "source_root": source_root,
         "source_commit": payload.get("source_commit") or "",
         "source_package": payload.get("source_package") or payload["name"],
         "language": payload["language"],
@@ -323,6 +347,9 @@ def main(argv: list[str]) -> int:
                         help="step 3's extraction output for one module (repeatable, parent first)")
     parser.add_argument("--skf-root", help="the installed SKF module folder to read its version from")
     parser.add_argument("--output", help="also write the rendered metadata.json here")
+    parser.add_argument("--project-root", default=".",
+                        help="the project root: a source path inside it is recorded relative to it "
+                             "(default: the current folder)")
     parser.add_argument("--keep-version-prefix", action="store_true",
                         help="keep a leading v of the version as written (the tag pin v2.0.3 stays v2.0.3)")
     args = parser.parse_args(argv)
@@ -349,7 +376,12 @@ def main(argv: list[str]) -> int:
             return 2
         payload = merge_extractions(payload, extractions, probe_skf_version(args.skf_root))
 
-    result = render_metadata(payload, keep_version_prefix=args.keep_version_prefix)
+    try:
+        result = render_metadata(payload, keep_version_prefix=args.keep_version_prefix,
+                                 project_root=args.project_root)
+    except ValueError as e:
+        sys.stderr.write(f"error: {e}\n")
+        return 2
     if "_error" in result:
         sys.stderr.write(f"error: {result['_error']}\n")
         return 1

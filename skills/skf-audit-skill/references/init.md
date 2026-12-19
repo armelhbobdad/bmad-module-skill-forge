@@ -133,16 +133,16 @@ Load the following from the skill directory:
 
 **Extract from metadata.json:**
 - `name`, `version` and `generation_date`
-- `source_root`: Resolved source code path used during extraction
 - `source_repo`: the repository the skill was built from, which the [C] of `upstream-checkout.md` reads a newer ref of (`{source_repo}`, an empty string when the field is null or missing)
 
 **Baseline facts.** `{loadProvenanceHelper}` is SKF's `skf-load-provenance.py` helper under the module root (On Activation checked that one exists). From `{project-root}`, run it once, with a null `{provenanceMap}` passed as an empty string (on §1's `SKILL_NOT_FOUND` full-path branch, `{resolved_skill_package}` is the path as given):
 
 ```bash
-uv run {loadProvenanceHelper} baseline --metadata "{resolved_skill_package}/metadata.json" --brief "{forge_data_folder}/{skill_name}/skill-brief.yaml" --provenance-map "{provenanceMap}" --current-tier "{current_tier}"
+uv run {loadProvenanceHelper} baseline --metadata "{resolved_skill_package}/metadata.json" --brief "{forge_data_folder}/{skill_name}/skill-brief.yaml" --provenance-map "{provenanceMap}" --current-tier "{current_tier}" --project-root "{project-root}"
 ```
 
 If it exits 1, HALT with **exit 3**, `halt_reason: "provenance-invalid"`, phase `init:baseline`, showing its stderr, with `"path"` the file it names (`{resolved_skill_package}/metadata.json` or `{provenanceMap}`): metadata.json or the provenance map cannot be read. Any other non-zero exit HALTs with **exit 3**, `halt_reason: "helper-missing"`, phase `init:baseline`, showing its first stderr line: an older `skf-load-provenance.py`, with no `baseline` command, exits 2 that way, so ask the bmad skill to run `bmad setup skf` from the project root. Otherwise bind from its JSON:
+- `{recorded_source_root}` ← `source_root`: the absolute path of the source root metadata.json records (null when it records none). metadata.json holds it relative to the project root or as `~/...` (an absolute path in an older skill), and a shell never expands a quoted `~`, so never read it there by hand
 - `{original_tier}` ← `original_tier`: the tier the skill was compiled at, null when metadata.json records none
 - `{scope_type}` ← `scope_type`: the `scope_type` metadata.json records, else the `scope.type` of `{forge_data_folder}/{skill_name}/skill-brief.yaml` when that file exists and names one (a skill whose metadata.json records no scope type is audited under its brief's), else null. When it is `public-api`, step 2 passes `--scope-type public-api` to the recipe runner and the snapshot build (`re-index.md` §3), so step 3 does not report as added an export off the public surface that create-skill and update-skill keep the skill's map to. When `brief_error` is set (a brief that is there but cannot be read), show it as an Info note
 - `{docs_only_skill}` ← `docs_only_skill`: true when the `scope_type` metadata.json records, or the `source_type` an older one records, is `docs-only`, never from the brief
@@ -158,7 +158,7 @@ Load the provenance map at `{provenanceMap}`, the path §1 bound: the audited ve
 - Normalize the map's deterministic projections in one subprocess call, with the `{loadProvenanceHelper}` §3 resolved:
 
   ```bash
-  uv run {loadProvenanceHelper} normalize {provenanceMap} --age-from-last-update
+  uv run {loadProvenanceHelper} normalize {provenanceMap} --age-from-last-update --project-root "{project-root}"
   ```
 
   Parse the emitted JSON and stash these fields in workflow context (downstream steps read them directly, no re-walk):
@@ -185,7 +185,7 @@ If `{legacy_stack_provenance}` is true: log a note that this stack uses the v1 p
 
 **A code-mode stack** (`{is_stack_skill}` true, `{compose_mode_stack}` false) has no single `source_root` in its map: create-stack-skill scanned the project root and recorded each `source_file` relative to it. Bind `{source_root}` ← `{project-root}`. Its `{baseline_commit}` and `{baseline_ref}` stay null: the map records one commit per repository, which §5b's single-commit check does not compare.
 
-**Every other skill** uses `{source_root}`, which §4's normalize call extracted. `{baseline_commit}` and `{baseline_ref}` are already populated by §4. If `{source_root}` is null in the projection (a map create-skill wrote records none), fall back to `metadata.source_root`. If `{baseline_commit}` is null in the projection, fall back to `metadata.source_commit`. `{baseline_ref}` may be a tag, branch, `HEAD`, or `"local"`.
+**Every other skill** uses `{source_root}`, which §4's normalize call extracted. `{baseline_commit}` and `{baseline_ref}` are already populated by §4. If `{source_root}` is null in the projection (a map create-skill wrote records none), fall back to `{recorded_source_root}` (§3). If `{baseline_commit}` is null in the projection, fall back to `metadata.source_commit`. `{baseline_ref}` may be a tag, branch, `HEAD`, or `"local"`.
 
 **Validate:** Confirm the source directory exists and is accessible. If it is missing or unreadable → HALT with **exit 3**, `halt_reason: "source-dir-missing"`, phase `init:source-dir`, `"path": "{source_root}"`.
 

@@ -236,7 +236,9 @@ difflib.get_close_matches); the close names come first, then each group by
 ratio, highest first, then by name.
 
 The --match-target mode deterministically computes coexistence matches: it
-normalizes scheme / trailing .git / trailing slash, derives the expected
+normalizes scheme / trailing .git / trailing slash, puts a local path in
+the form skf-source-root.py records (run it from the project root, which
+that form is relative to), derives the expected
 skill name (`derive_name`), compares case-insensitively, and emits a
 top-level `matches[]` array (each match carries the skill's `skf_skill`)
 and the name it compared, `match_name`. This replaces the equivalent
@@ -1871,6 +1873,7 @@ def resolve_skill(skills_folder, skill_name, forge_data_folder, version=None):
 # --------------------------------------------------------------------------
 
 ACTIVE_SYMLINK_HELPER = Path(__file__).resolve().parent / "skf-update-active-symlink.py"
+SOURCE_ROOT_HELPER = Path(__file__).resolve().parent / "skf-source-root.py"
 # The package folder is assembled under `{version}.skf-migrate/` and renamed
 # to `{version}/` once whole: a `.skf-` name a crash leaves reads as SKF
 # staging, never as a version or as an entry SKF did not write.
@@ -1889,6 +1892,19 @@ def _load_active_symlink():
     except (OSError, ImportError, SyntaxError) as e:
         raise OSError(f"cannot load the active-link helper {ACTIVE_SYMLINK_HELPER}: {e}") from e
     return module
+
+
+def _record_repo():
+    """skf-source-root.py's record_repo, from the same folder: the one form of a source_repo that is a local path."""
+    try:
+        spec = importlib.util.spec_from_file_location("skf_source_root", SOURCE_ROOT_HELPER)
+        if spec is None or spec.loader is None:
+            raise ImportError("no import spec")
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+    except (OSError, ImportError, SyntaxError) as e:
+        raise OSError(f"cannot load the source path helper {SOURCE_ROOT_HELPER}: {e}") from e
+    return module.record_repo
 
 
 def _move(src, dst):
@@ -2612,7 +2628,9 @@ def compute_matches(skills, target):
     """Return the deterministic coexistence match set for ``target``.
 
     For each inventory skill, a hit fires when either the normalized
-    ``metadata.source_repo`` equals the normalized target (URL match) or the
+    ``metadata.source_repo`` equals the normalized target (URL match; a
+    local path compares in the form skf-source-root.py records, so a folder
+    matches however the target or an older skill spells it) or the
     derived expected name (:func:`derive_name`) equals the skill's name,
     case-insensitively (name match). Each match entry is
     ``{name, active_version, source_repo, active_path, match_reason, skf_skill}``
@@ -2620,7 +2638,9 @@ def compute_matches(skills, target):
     ``skf_skill`` says whether SKF generated the matched skill (only those can
     be merged into through update-skill).
     """
+    record_repo = _record_repo()
     norm_target = normalize_url(target)
+    same_folder = normalize_url(record_repo(target, os.getcwd()))
     derived = derive_name(target)
     matches = []
     for entry in skills:
@@ -2631,7 +2651,8 @@ def compute_matches(skills, target):
         url_match = (
             bool(source_repo)
             and norm_target != ""
-            and normalize_url(source_repo) == norm_target
+            and (normalize_url(source_repo) == norm_target
+                 or normalize_url(record_repo(source_repo, os.getcwd())) == same_folder)
         )
         name_match = (
             bool(derived)

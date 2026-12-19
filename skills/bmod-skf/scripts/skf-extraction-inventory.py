@@ -130,9 +130,12 @@ Subcommands:
            listed in `dropped`.
 
   provenance --inventory <file> --target <provenance-map.json> [--add-entries]
+           [--project-root <dir>]
            Write the provenance map to --target, so compile never types an
            entry the inventory holds. stdin holds the map's header, a JSON
-           object: source_repo (required, null allowed), source_commit
+           object: source_repo (required, null allowed; a local path is
+           written in the form skf-source-root.py gives a recorded one,
+           as `metadata` below writes it), source_commit
            (required, null allowed; the inventory's run gives it when stdin
            leaves it out), source_ref (the run's when stdin leaves it out,
            else null), provenance_version (default
@@ -180,7 +183,7 @@ Subcommands:
            `not_public`, so the map never holds an export off the surface.
 
   metadata --inventory <file> --brief <skill-brief.yaml> --stats <file>
-           --skf-root <dir> --target <metadata.json>
+           --skf-root <dir> --target <metadata.json> [--project-root <dir>]
            Write the skill's metadata.json to --target, so compile types
            only the fields it decides. stdin holds them, a JSON object:
            version and language (non-empty strings), source_root,
@@ -191,9 +194,14 @@ Subcommands:
            source_commit or source_ref, the inventory's run gives it (its
            version, resolved_source_path, source_commit or source_ref; a
            run whose version is null gives none), and a key stdin gives
-           wins; one neither gives is refused. The rest comes from the files:
+           wins; one neither gives is refused. source_root is written in
+           the form skf-source-root.py gives a recorded one: relative to
+           --project-root inside it, else `~/...` under the home folder,
+           else as given. The rest comes from the files:
            name, scope_type (the brief's scope.type, verbatim), source_repo
-           and source_authority (default "community") from --brief;
+           (a local path in the recorded form too, `./...` inside
+           --project-root) and source_authority (default "community")
+           from --brief;
            description from the frontmatter of the SKILL.md beside
            --target (compile's staged one); confidence_tier (the
            inventory's tier); exports[], the names of the inventory's
@@ -1060,15 +1068,23 @@ def map_header(data: dict, given) -> dict:
 SIGNATURE_FORMAT = 2
 
 
-def provenance_map(data: dict, header) -> tuple[dict, list[str]]:
+def provenance_map(data: dict, header, project_root: Path | None = None) -> tuple[dict, list[str]]:
     """(the provenance map of the inventory, the functions with no params)."""
     entries, unsigned = provenance_entries(data)
     doc: dict = {}
     for key, value in map_header(data, header).items():
-        doc[key] = value
+        doc[key] = _recorded_repo(value, project_root) if key == "source_repo" else value
         if key == "provenance_version":
             doc["signature_format"] = SIGNATURE_FORMAT
     return {**doc, "entries": entries}, unsigned
+
+
+def _recorded_repo(source_repo, project_root: Path | None):
+    """source_repo as skf-source-root.py records one: a local path without the home folder's name."""
+    try:
+        return _sibling("skf-source-root.py").record_repo(source_repo, project_root)
+    except ImportError as exc:
+        raise InventoryError(str(exc)) from exc
 
 
 def add_map_entries(provenance: dict, payload, off: frozenset = frozenset()) -> tuple[int, int, list[dict]]:
@@ -1110,7 +1126,8 @@ _SIBLINGS: dict = {}
 def _sibling(filename: str):
     """A helper installed beside this script, loaded once as a module: skf-resolve-authoritative-files.py (the
     brief's YAML), skf-render-quick-metadata.py (the installed SKF's version), skf-description-guard.py (the
-    staged SKILL.md's description) and skf-source-tree.py (the ast-grep on PATH, outside the current folder)."""
+    staged SKILL.md's description), skf-source-root.py (the form of a recorded source_root) and skf-source-tree.py
+    (the ast-grep on PATH, outside the current folder)."""
     if filename not in _SIBLINGS:
         path = Path(__file__).resolve().parent / filename
         spec = importlib.util.spec_from_file_location("skf_" + filename[4:-3].replace("-", "_"), path)
@@ -1242,7 +1259,7 @@ def _ast_grep_run(data: dict, given_version: str | None) -> tuple[str | None, in
 
 
 def build_metadata(data: dict, brief: dict, stats: object, given, skf_version: str,
-                   description: str) -> tuple[dict, list[str]]:
+                   description: str, project_root: Path | None = None) -> tuple[dict, list[str]]:
     """(the skill's metadata.json, its warnings) (see `metadata` in the module docstring)."""
     fields = _metadata_input(given, run_record(data))
     if not isinstance(stats, dict) or not isinstance(stats.get("stats"), dict) \
@@ -1270,8 +1287,8 @@ def build_metadata(data: dict, brief: dict, stats: object, given, skf_version: s
         "skill_type": "single",
         "scope_type": scope_type,
         "source_authority": brief.get("source_authority") or "community",
-        "source_repo": brief.get("source_repo"),
-        "source_root": fields["source_root"],
+        "source_repo": _recorded_repo(brief.get("source_repo"), project_root),
+        "source_root": _sibling("skf-source-root.py").record(fields["source_root"], project_root),
         "source_commit": fields["source_commit"],
         "source_ref": fields["source_ref"],
         "confidence_tier": data.get("tier"),
@@ -1482,6 +1499,10 @@ def _build_parser() -> argparse.ArgumentParser:
                         help="the installed SKF module folder ({project-root}/_bmad/skf), for tool_versions.skf")
     p_meta.add_argument("--target", required=True, type=Path,
                         help="the metadata.json to write, beside the staged SKILL.md it reads the description of")
+    for writer in (p_prov, p_meta):
+        writer.add_argument("--project-root", type=Path, default=Path("."),
+                            help="the project root: a source path inside it is recorded relative to it "
+                                 "(default: the current folder)")
     p_summary = sub.add_parser("summary", help="print the inventory's counts")
     p_summary.add_argument("--inventory", required=True, type=Path, help=inventory_help)
     return parser
@@ -1513,7 +1534,7 @@ def main(argv: list[str] | None = None) -> int:
                       "file_entries": len(provenance.get("file_entries") or []), "added": added,
                       "duplicates": duplicates, "not_public": not_public}
         elif args.command == "provenance":
-            provenance, unsigned = provenance_map(load(path), _stdin_json())
+            provenance, unsigned = provenance_map(load(path), _stdin_json(), args.project_root)
             write(args.target, provenance)
             result = {"status": "ok", "target": args.target.as_posix(), "entries": len(provenance["entries"]),
                       "unsigned": unsigned}
@@ -1521,7 +1542,8 @@ def main(argv: list[str] | None = None) -> int:
             skf_version = _sibling("skf-render-quick-metadata.py").probe_skf_version(args.skf_root)
             metadata, warnings = build_metadata(load(path), read_brief(args.brief),
                                                 _read_json(args.stats, "stats JSON"), _stdin_json(), skf_version,
-                                                read_description(args.target.parent / "SKILL.md"))
+                                                read_description(args.target.parent / "SKILL.md"),
+                                                args.project_root)
             write(args.target, metadata)
             commit = metadata["source_commit"]
             if skf_version == "unknown":

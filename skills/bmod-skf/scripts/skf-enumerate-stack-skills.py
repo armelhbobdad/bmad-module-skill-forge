@@ -86,11 +86,15 @@ Each `skills[]` entry carries:
   metadata_schema_version
                   metadata.json `spec_version`, the metadata schema the
                   package was written to (such as "1.3")
-  source_repo     metadata.json `source_repo`, trimmed
+  source_repo     metadata.json `source_repo`, trimmed, a local path in the
+                  form skf-source-root.py records (a stack takes the value)
   source_repo_basename
                   the repository name source_repo ends in (see Source
                   basenames)
-  source_root     metadata.json `source_root`, trimmed
+  source_root     the folder metadata.json `source_root` names, trimmed and
+                  read back by skf-source-root.py: an absolute path (a
+                  relative one joined to the current folder, the project
+                  root a step runs this from), or the URL as written
   source_root_basename
                   the last folder name of source_root (see Source
                   basenames)
@@ -153,7 +157,9 @@ Source basenames:
   separators, for matching a skill to a technology name.
   source_repo_basename also drops a trailing `.git`, and is null when
   source_repo holds no separator (it is then no URL, owner/repo pair or
-  path). Either is null when no name remains (such as `.` or `..`).
+  path). Either is null when no name remains (such as `.` or `..`);
+  source_root_basename reads the resolved path, so a source_root of `.`
+  gives the project folder's name.
   `https://github.com/Org/Repo.git/` and `Org/Repo` both give `repo`; a
   source_root of `packages/Core` gives `core`.
 
@@ -379,6 +385,7 @@ from __future__ import annotations
 
 import argparse
 import hashlib
+import importlib.util
 import itertools
 import json
 import math
@@ -388,6 +395,9 @@ import stat
 import sys
 from pathlib import Path
 from urllib.parse import urlsplit
+
+# Shipped scripts are consumer files, not a place for interpreter caches.
+sys.dont_write_bytecode = True
 
 
 # --------------------------------------------------------------------------
@@ -732,16 +742,34 @@ def _last_segment(value: str) -> str | None:
 def source_repo_basename(source_repo: str | None) -> str | None:
     """The repository name a source_repo URL, owner/repo pair or path ends in.
 
-    The last segment, lower case, without a trailing `.git`. None when
-    source_repo is absent, holds no separator (so it is no URL, pair or
-    path), or leaves no name.
+    The last segment, lower case, without a trailing `.git`; the project
+    folder's own name for a source recorded as `.`. None when source_repo
+    is absent, holds no separator (so it is no URL, pair or path), or
+    leaves no name.
     """
+    if source_repo in (".", "~", "file://.", "file://~"):
+        source_repo = _source_root_helper().resolve(source_repo, os.getcwd())
     if source_repo is None or not _PATH_SEPARATOR_RE.search(source_repo):
         return None
     segment = _last_segment(source_repo)
     if segment is not None and segment.endswith(".git"):
         segment = segment[:-len(".git")]
     return segment if segment not in (None, "", ".", "..") else None
+
+
+_SOURCE_ROOT = None
+
+
+def _source_root_helper():
+    """skf-source-root.py beside this script: the form of a recorded source path, and the path it names."""
+    global _SOURCE_ROOT
+    if _SOURCE_ROOT is None:
+        spec = importlib.util.spec_from_file_location(
+            "skf_source_root", Path(__file__).resolve().parent / "skf-source-root.py")
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        _SOURCE_ROOT = module
+    return _SOURCE_ROOT
 
 
 def source_root_basename(source_root: str | None) -> str | None:
@@ -767,8 +795,8 @@ def metadata_fields(metadata: dict) -> dict:
     if not isinstance(skill_type, str):
         skill_type = None
     stats = metadata.get("stats")
-    source_repo = _text(metadata.get("source_repo"))
-    source_root = _text(metadata.get("source_root"))
+    source_repo = _source_root_helper().record_repo(_text(metadata.get("source_repo")), os.getcwd())
+    source_root = _source_root_helper().resolve(_text(metadata.get("source_root")), os.getcwd())
     return {
         "skill_type": skill_type,
         "language": _language(metadata.get("language")),

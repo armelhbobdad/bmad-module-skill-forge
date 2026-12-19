@@ -1044,6 +1044,7 @@ _MANUAL_CLOSE_RE = re.compile(r"<!--\s*\[/MANUAL:([^\]]+)\]\s*-->", re.ASCII)
 _LINE_WITH_END_RE = re.compile(r"[^\r\n]*(?:\r\n|\r|\n)|[^\r\n]+$")
 ATOMIC_WRITE_HELPER = "skf-atomic-write.py"
 HASH_CONTENT_HELPER = "skf-hash-content.py"
+SOURCE_ROOT_HELPER = "skf-source-root.py"
 # classify-stale's `--brief`: a skill brief's YAML and scope glob rules
 BRIEF_RESOLVER_HELPER = "skf-resolve-authoritative-files.py"
 ATOMIC_WRITE_TIMEOUT_SEC = 60
@@ -5428,7 +5429,8 @@ def resolve_source_root(prov: dict, override: str | None) -> Path | None:
     """Pick the source root for citation resolution.
 
     `--source-root` override wins; otherwise the provenance map's top-level
-    `source_root`. Returns None when neither resolves to an on-disk dir.
+    `source_root`, read back by skf-source-root.py. Returns None when neither
+    resolves to an on-disk dir. Raises ImportError when that helper is missing.
     """
     candidate: str | None = None
     if override:
@@ -5436,7 +5438,7 @@ def resolve_source_root(prov: dict, override: str | None) -> Path | None:
     else:
         sr = prov.get("source_root")
         if isinstance(sr, str) and sr:
-            candidate = sr
+            candidate = _load_sibling_module(SOURCE_ROOT_HELPER, "skf_source_root").resolve(sr)
     if not candidate:
         return None
     root = Path(candidate)
@@ -6420,7 +6422,11 @@ def _cmd_verify(args: argparse.Namespace) -> int:
             print(f"error: {problem}", file=sys.stderr)
             return 2
 
-    source_root = resolve_source_root(prov, args.source_root)
+    try:
+        source_root = resolve_source_root(prov, args.source_root)
+    except ImportError as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        return 2
     if args.verbose:
         if source_root is None:
             print(
