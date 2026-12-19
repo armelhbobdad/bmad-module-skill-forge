@@ -281,19 +281,23 @@ def test_priority_4_keeps_the_documentation_of_another_declaration():
     assert "signature next to" not in bullet and EM_DASH not in bullet
 
 
-REPEATS = "- **Gap-driven `MODIFIED_EXPORT` whose record repeats the documentation**"
+REPEATS = "- **Gap-driven `MODIFIED_EXPORT` whose record repeats the form the gap rejects**"
 FROM_THE_RECORD = "- **Gap-driven `MODIFIED_EXPORT`:** its fresh extraction is its record in `files`"
 
 
-def test_priority_4_reads_the_source_when_the_record_repeats_the_documentation():
+def test_priority_4_reads_the_source_when_the_record_repeats_the_rejected_form():
     """storybook 11.0.7: the record of `SectionRow`, `storyBlockIdFromId` and `onMockCall` held the very signature the
-    test rejected, so merge wrote it again. The bullet stands before the one that reads the record, names the types of
+    test rejected, so merge wrote it again. Only the form the gap rejects counts: in oms-cognee 1.6.2 (GAP-001, GAP-077) a
+    reference file already gave the right one, which the record must still bring to SKILL.md. The bullet stands before the one that reads the record, names the types of
     the file itself (`onMockCall`'s private `Listener`, not the public one), and gives one of two warnings. What it
     writes reaches the provenance map through merge-records.json, whose form the block of section 6 gives."""
     merge = _read(MERGE)
     p4 = _slice(merge, "**Priority 4", "**Priority 5")
     bullet = _slice(p4, REPEATS, "\n")
-    for clause in ("its record's signature, parameters and return type are the ones the documentation already gives",
+    for clause in ("its record's signature, parameters and return type are the ones its gap's `issue` in "
+                   "`{run_dir}/gaps.json` quotes as documented",
+                   "A record that gives any other form, one that another file already documents included, takes the "
+                   "bullet below, which writes it to every file that documents the export",
                    "or its parameters and return type are the ones its map entry holds under `extracted_signature`, which "
                    "an earlier repair put aside): the record cannot repair the gap",
                    "Read the declaration at the line the spot-check located",
@@ -301,7 +305,8 @@ def test_priority_4_reads_the_source_when_the_record_repeats_the_documentation()
                    "type, a parameter by the file's own type",
                    "Write out, never name, a type whose name the skill documents or the package exports as another type",
                    "never the gap's words",
-                   "When the source agrees with the documentation, change nothing and add `gap-not-in-source: {gap_id}` "
+                   "When that reading, its types included, gives the form the gap rejects, change nothing and add "
+                   "`gap-not-in-source: {gap_id}` "
                    "to `warnings[]`",
                    "add `signature-read-from-source: {gap_id}: {file}:{line}`",
                    "This bullet comes before the one below for such an export."):

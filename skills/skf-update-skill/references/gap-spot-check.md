@@ -184,7 +184,7 @@ Pass `--brief`, `--language` and `--scope-type` as write.md §3b passes them: th
 
 ### 4a. Targeted Re-Extraction Branch (Helper, Called from §4 Bullet 1)
 
-Runs only for the entries §4 bullet 1's plan lists in `reextract.entries` and `reextract.signatures`; a run that routes none here skips it. It produces source provenance for a gap with a blocking `severity` (§4 bullet 1) and no citation that pins a line, so step 5 §3 never writes `source_file: null` for a blocking finding, and reads the signature SKILL.md and the provenance map take for an export a spot-check located, unless merge.md Priority 4 finds that the documentation already gives it and reads the declaration itself.
+Runs only for the entries §4 bullet 1's plan lists in `reextract.entries` and `reextract.signatures`; a run that routes none here skips it. It produces source provenance for a gap with a blocking `severity` (§4 bullet 1) and no citation that pins a line, so step 5 §3 never writes `source_file: null` for a blocking finding, and reads the signature SKILL.md and the provenance map take for an export a spot-check located, unless it is the form the gap rejects (the one its issue quotes as documented), where merge.md Priority 4 reads the declaration itself.
 
 **Procedure:**
 
