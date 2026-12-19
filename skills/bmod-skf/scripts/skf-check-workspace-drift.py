@@ -86,6 +86,13 @@ Output (JSON on stdout):
   top level (a folder at the top level with no ref may be SKF's workspace
   clone of a remote skill).
 
+  A pinned commit the repository does not hold (a squash merge, a shallow
+  clone) cannot be checked out: the message then says so, and in place of
+  the checkout names `git fetch origin <commit>`, which works while the
+  remote has that commit under a branch, a tag or a pull request, and, for
+  a local folder, the update that records the folder's current commit. A
+  pin that is not 7 to 40 hex digits keeps the checkout line.
+
 Exit codes:
   0:   caller may continue (status is ok, skipped, or overridden)
   1:   script error (bad args, source_root missing, git unavailable)
@@ -207,8 +214,9 @@ GIT_LOCATION_VARS = (
 # --------------------------------------------------------------------------
 
 
-def _git(args: list[str], *, cwd: Path) -> tuple[int, str, str]:
-    """Run a git command; return (rc, stdout, stderr). Stdout/stderr stripped.
+def _git(args: list[str], *, cwd: Path, **extra: str) -> tuple[int, str, str]:
+    """Run a git command, with `extra` in its environment; return (rc, stdout,
+    stderr). Stdout/stderr stripped.
 
     The git location variables are dropped from the child's environment
     (see the module docstring). git prints a path in its own bytes, UTF-8
@@ -218,7 +226,7 @@ def _git(args: list[str], *, cwd: Path) -> tuple[int, str, str]:
     turns a verdict into a UnicodeDecodeError. Only `--show-prefix` prints
     a path, and its text feeds a truth test and a log line.
     """
-    env = {k: v for k, v in os.environ.items() if k not in GIT_LOCATION_VARS}
+    env = {k: v for k, v in os.environ.items() if k not in GIT_LOCATION_VARS} | extra
     proc = subprocess.run(
         ["git", "-C", str(cwd), *args],
         capture_output=True,
@@ -392,6 +400,51 @@ RECORD_HINTS = {
     ),
 }
 
+# Where the repository does not hold the pinned commit, these stand in place
+# of the checkout and its hint. Only the remote can tell whether it still has
+# the commit, so the fetch is named with that condition; it takes a full
+# commit id and asks for that one commit, which a fetch of every branch or
+# `--unshallow` misses once the branch is deleted. An update is named for a
+# local folder only: that of a remote skill leaves SKF's clone where it is.
+RESYNC_RE = re.compile(r"\s+Re-sync.*\{record_hint\}\n", re.DOTALL)
+MISSING_COMMIT = """
+
+That commit is not in this repository, so it cannot be checked out: a squash
+merge or a rebase leaves it behind, and a shallow clone lacks older commits.
+"""
+FETCH_COMMIT = """
+If the remote still has it, this brings it here (git says `not our ref` when
+it does not); then re-run {workflow}:
+
+  git -C "{source_root}" fetch origin {pinned_commit}
+"""
+CHECKOUT_COMMIT = '  git -C "{source_root}" checkout {pinned_commit}\n'
+UPDATE_INSTEAD = {
+    "update-skill": """
+Or leave out `--from-test-report`: a normal update that writes records the
+folder's current commit, and test-skill can then run; one that finds no
+change keeps this pin. With `--allow-workspace-drift` below, a gap that
+needs the source stops the run.
+""",
+    "test-skill": """
+Or run update-skill, then re-run test-skill. An update that writes records
+the folder's current commit; one that finds no change keeps this pin, and
+test-skill then stops here again.
+""",
+}
+
+
+def missing_commit_text(source_root: Path, pinned_commit: str, workflow: str, local: bool) -> str:
+    """What the message says in place of the checkout when source_root's repository does not hold the pinned
+    commit; "" when it does."""
+    if not _COMMIT_ID_RE.fullmatch(pinned_commit) or _git(
+            ["cat-file", "-e", pinned_commit], cwd=source_root, GIT_NO_LAZY_FETCH="1")[0] == 0:
+        return ""
+    text = MISSING_COMMIT
+    if len(pinned_commit) == 40 and _git(["config", "remote.origin.url"], cwd=source_root)[0] == 0:
+        text += FETCH_COMMIT + ("" if local else CHECKOUT_COMMIT)
+    return text + (UPDATE_INSTEAD[workflow] if local else "") + "\n"
+
 
 def is_local_folder(source_root: Path, ref: str) -> bool:
     """True for a skill built from a local folder: its source_ref is `local`,
@@ -417,9 +470,13 @@ def build_halt_message(
     ref = (source_ref or "").strip()
     checkout_target = pinned_commit if ref.lower() in NO_CHECKOUT_REFS else ref
     record_hint = ""
-    if is_local_folder(source_root, ref):
+    local = is_local_folder(source_root, ref)
+    if local:
         record_hint = RECORD_HINTS[workflow].format(source_root=str(source_root))
-    return HALT_MESSAGES[workflow].format(
+    missing = missing_commit_text(source_root, pinned_commit, workflow, local)
+    template = RESYNC_RE.sub(missing, HALT_MESSAGES[workflow]) if missing else HALT_MESSAGES[workflow]
+    return template.format(
+        workflow=workflow,
         pinned_commit=pinned_commit,
         source_ref=ref_display,
         source_root=str(source_root),
