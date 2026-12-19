@@ -2270,6 +2270,51 @@ class TestCoverageAdapter:
                                      surface=self.EXCLUDED_SURFACE, stale=stale)
         assert "CommonJS" not in record["title"]
 
+    @pytest.mark.parametrize("why", [None, "a file that could not be searched may hold it"], ids=["no-sign", "a-sign"])
+    def test_a_name_no_file_of_the_source_holds_has_its_own_gap(self, why):
+        """It never blocks the run, as an ES module's name the surface lacks does not, and neither wording calls it
+        fabricated, which is said of a name the cited file does not define."""
+        surface = dict(self.EXCLUDED_SURFACE)
+        surface["extraction"] = {**surface["extraction"], "commonjs": []}
+        cov = {"branch": "enumerated", "missing": [], "stale": ["a", "makeRe", "stands"], "sourceSearch": {
+            "files": 12, "unread": [f"lib/{n}.js" for n in range(12)] if why else [],
+            "unchecked": [{"name": "run.on", "at": "SKILL.md:8"}, {"name": "run.off", "at": None}],
+            "absent": [{"name": "makeRe", "why": why}, {"name": "a", "why": why},
+                                    {"name": "run.b", "why": "it is a member", "at": "SKILL.md:9"},
+                                    {"name": "run.c", "why": "it is a member", "at": None}]}}
+        surface["excluded"] = {"outsideScope": [{"name": "a", "file": "lib/index.js", "line": 1, "entry": "lib/index.js",
+                                                 "excludeGlob": None, "outsideInclude": True}], "nestedEntries": []}
+        records = mod.from_coverage(cov, surface=surface, stale=[{"name": "makeRe", "fabricated": True, "source": "a.js:2"}],
+                                    inventory={"exports": [{"name": "makeRe", "kind": "function", "at": "SKILL.md:4"}]})
+        own = ("Info", "observation") if why else ("Medium", "stale-documentation")
+        assert brief(records) == [
+            ("Medium", "stale-documentation", "Stale documentation: a", "SKILL.md", "a"),
+            (*own, "Not found in the source: makeRe (CommonJS export)", "SKILL.md:4", "makeRe"),
+            ("Info", "observation", "Not checked by script: stands (CommonJS export)", "SKILL.md", "stands"),
+            ("Info", "observation", "Not found in the source: run.b (CommonJS export)", "SKILL.md:9", "run.b"),
+            ("Info", "observation", "Not found in the source: run.c (CommonJS export)", "SKILL.md", "run.c"),
+            ("Info", "observation", "Not checked by script: run.on (CommonJS export)", "SKILL.md:8", "run.on"),
+            ("Info", "observation", "Not checked by script: run.off (CommonJS export)", "SKILL.md", "run.off")]
+        assert records[1]["issue"] == (
+            "`SKILL.md:4` documents `makeRe`, which the names read from the package's CommonJS modules lack; its "
+            "provenance cites `a.js:2`. None of the 12 JavaScript and TypeScript files searched holds the word (in or out "
+            "of the brief's scope, `node_modules` left out)" + (
+                f"; {', '.join(f'`lib/{n}.js`' for n in range(10))} and 2 more could not be searched" if why else "")
+            + f". That does not settle it: {why or 'a module the run did not read may still build the name or pass it on'}")
+        assert records[1]["remediation"] == (
+            "Check by hand that the package exports `makeRe`; if it does not, correct `makeRe` to the name the source "
+            "gives it, or remove its documentation at SKILL.md:4.")
+        assert records[4]["issue"].startswith("the skill documents `run.c`, which the names read from the package's "
+                                              "CommonJS modules lack. None ")
+        assert records[5]["remediation"].endswith("check by hand that the package exports `run.on` or that an instance has it.")
+        assert not any("abricated" in json.dumps(record) for record in records)
+
+    @pytest.mark.parametrize("searched", [["x"], {"files": 1}, {"files": 1, "absent": {}}], ids=["list", "no-names", "no-list"])
+    def test_a_malformed_search_is_refused(self, searched):
+        with pytest.raises(mod.AdapterError, match="sourceSearch"):
+            mod.from_coverage({"branch": "enumerated", "missing": [], "stale": ["a"], "sourceSearch": searched},
+                              surface=self.EXCLUDED_SURFACE)
+
     def test_a_name_a_commonjs_reading_found_out_of_scope_keeps_the_brief_s_gap(self):
         """The runner did read that one: the brief, not the reader, leaves it out."""
         surface = dict(self.EXCLUDED_SURFACE)

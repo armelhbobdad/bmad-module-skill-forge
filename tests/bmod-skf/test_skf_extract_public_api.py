@@ -4748,16 +4748,71 @@ class TestCommonJs:
          ["default", "theTool"]),
         ("the-tool", "exports.run = run;\nfunction run(a) {}\n", None, []),
         ("the-tool", "const run = { a: 1 };\nmodule.exports = run;\n", None, []),
+        ("the-tool", "exports.default = /a/;\nexports.run = run;\nfunction run(a) {}\n", "default", ["theTool"]),
+        ("the-tool", "var _default = exports.default = make((a) => a);\n", "default", ["theTool"]),
+        ("the-tool", "function run(a) {}\nexports.default = run;\nexports.a = 1;\n", "default", ["run", "theTool"]),
         ("the-tool", "module.exports = (a) => a;\n", None, []),
     ], ids=["function", "a-scope-and-a-class", "its-own-name", "no-identifier", "no-name-to-its-end", "no-string", "no-name",
             "with-members", "a-named-export",
-            "an-object", "anonymous"])
+            "an-object", "a-default-with-no-name", "a-default-a-build-names", "a-default", "anonymous"])
     def test_the_one_value_a_package_exports_goes_by_its_name_too(self, tmp_path, capsys, name, source, one, others):
         """halt-2: whoever requires split2 names what `module.exports = function split` gives, most often `split2`."""
         _, out = _cjs_full(capsys, _cjs_package(tmp_path, source, name=name))
         assert [e.get("one_export") for e in out["entry_points"]["files"]] == [one]
         assert [(o[0], o[1]) for o in _others(out)] == [(one, other) for other in others]
         assert out["counts"]["effective_denominator"] == len(_public(out))
+
+    def test_the_default_of_a_module_owns_its_other_names(self, tmp_path, capsys):
+        """Under the package's own name alone: `exports.default = Run` puts none of the module's names on `Run`, so an
+        invented `Run.b` counted as the export `b`. A module of another subpath has a `default` of its own."""
+        _, out = _cjs_full(capsys, _cjs_package(tmp_path, {
+            "index.js": "class Run { a() {} }\nexports.default = Run;\nexports.a = exports.b = 1;\n",
+            "lib.js": "exports.c = 1;\n", "sub.js": "exports.default = function sub(a) {};\n",
+            "built.js": "var _default = exports.default = make();\n"}, name="the-tool", exports={
+                ".": "./index.js", "./lib": "./lib.js", "./sub": "./sub.js", "./built": "./built.js"}))
+        assert {e["file"]: (e.get("one_export"), e.get("other_names"), e.get("members"))
+                for e in out["entry_points"]["files"]} == {
+            "index.js": ("default", ["Run", "theTool"], ["theTool.a", "theTool.b", "theTool.default"]),
+            "lib.js": (None, None, None), "sub.js": ("default", ["sub"], []), "built.js": ("default", [], [])}
+        assert sorted(_public(out)) == ["a", "b", "c", "default"]
+
+    def test_a_default_the_source_gives_the_package_s_name_owns_no_name(self, tmp_path, capsys):
+        """@babel/traverse: `traverse` is the function, so `traverse.Scope`, which it has not, is no export `Scope`."""
+        _, out = _cjs_full(capsys, _cjs_package(
+            tmp_path, "function traverse(a) {}\nexports.default = traverse;\nexports.Scope = 1;\n", name="@babel/traverse"))
+        assert [(e["one_export"], e.get("other_names"), e["members"]) for e in out["entry_points"]["files"]] == [
+            ("default", ["traverse"], [])]
+
+    def test_a_default_that_is_the_whole_module_owns_its_names(self, tmp_path, capsys):
+        """`delay`: the module is the value its `default` gives, though nothing shows that it is a function."""
+        _, out = _cjs_full(capsys, _cjs_package(
+            tmp_path, "const delay = make();\ndelay.range = 1;\nmodule.exports = delay;\nmodule.exports.default = delay;\n",
+            name="delay"))
+        assert [(e["one_export"], e["members"]) for e in out["entry_points"]["files"]] == [
+            ("default", ["default.default", "default.range", "delay.default", "delay.range"])]
+
+    def test_a_scoped_out_single_value_is_said_to_be_out_of_scope(self, tmp_path, capsys):
+        """members-and-text-4, from the runner to the stop: a package whose one function the brief leaves out, documented
+        under the package's own name, gave `0 exports discovered` with no word of the scope."""
+        scripts = SCRIPT.parents[2] / "skf-test-skill" / "scripts"
+        root = _cjs_package(tmp_path / "src", {"index.js": "module.exports = require('./lib/run');\n",
+                                               "lib/run.js": "module.exports = run;\nfunction run(a) {}\n"}, name="my-run")
+        files = {name: str(tmp_path / f"{name}.json") for name in ("extraction", "surface", "commands", "inventory", "choice")}
+        _tree(tmp_path, {"brief.yaml": "scope:\n  include: ['**']\n  exclude: ['lib/**']\n",
+                         "inventory.json": json.dumps({"exports": [{"name": "myRun", "kind": "function"}]})})
+        brief = ("--brief", str(tmp_path / "brief.yaml"))
+
+        def run(script: str, *args: str) -> None:
+            done = subprocess.run([sys.executable, str(scripts / script), *args], capture_output=True, text=True)
+            assert done.returncode == 0, done.stderr + done.stdout
+        assert mod.main(["--mode", "full", "--source-root", str(root), *brief, "--commonjs", "-o", files["extraction"]]) in (0, 1)
+        run("load-coverage-inputs.py", "surface", "--extraction", files["extraction"], *brief, "--output", files["surface"])
+        run("read-command-surface.py", "read", "--source-root", str(root), *brief, "--output", files["commands"])
+        run("read-command-surface.py", "select", "--commands", files["commands"], "--surface", files["surface"], "--extraction",
+            files["extraction"], "--inventory", files["inventory"], *brief, "--output", files["choice"])
+        choice = json.loads(Path(files["choice"]).read_text(encoding="utf-8"))
+        assert "The brief's `scope` leaves out `myRun`: change its `include` or `exclude`" in choice["commonjsStop"]
+        capsys.readouterr()
 
     def test_the_package_s_name_is_no_name_of_a_subpath(self, tmp_path, capsys):
         """`require('the-tool/lib')` loads another module."""
@@ -4882,6 +4937,36 @@ class TestCommonJs:
                                                                 "scores": {"externalValidation": 95}})))
             counted = json.loads(Path(files["coverage"]).read_text(encoding="utf-8"))["documented"]
             assert (counted, scored["totalScore"], scored["result"]) == score
+        capsys.readouterr()
+
+    @pytest.mark.parametrize("source, severity, why", [
+        ("", "Medium", "a module the run did not read may"),
+        ("\nexports['is' + type] = 1;\n", "Info", "the runner did not read all"),
+    ], ids=["no-sign", "a-name-built-from-pieces"])
+    def test_a_name_no_file_holds_has_its_own_gap(self, tmp_path, capsys, source, severity, why):
+        """From the runner to the ledger: an invented name was an Info among any other."""
+        scripts = SCRIPT.parents[2] / "skf-test-skill" / "scripts"
+        root = _cjs_package(tmp_path / "src", "exports.run = function run(a) {};\n" + source)
+        files = {name: str(tmp_path / f"{name}.json") for name in ("extraction", "surface", "coverage", "inventory", "ledger")}
+        _tree(tmp_path, {"inventory.json": json.dumps({"exports": [{"name": "run", "kind": "function", "at": "SKILL.md:1"},
+                                                                   {"name": "runAll", "kind": "function", "at": "SKILL.md:2"}]}),
+                         "skill/SKILL.md": "`run(a)`\n`runAll(a)`\n"})
+
+        def run(script: str, *args: str) -> None:
+            done = subprocess.run([sys.executable, str(scripts / script), *args], capture_output=True, text=True)
+            assert done.returncode == 0, done.stderr + done.stdout
+        assert mod.main(["--mode", "full", "--source-root", str(root), "--commonjs", "-o", files["extraction"]]) == 0
+        run("load-coverage-inputs.py", "surface", "--extraction", files["extraction"], "--output", files["surface"])
+        run("reconcile-coverage.py", "--denominator-source", "barrel", "--inventory", files["inventory"], "--surface",
+            files["surface"], "--output", files["coverage"])
+        run("gap-ledger.py", "append", "--ledger", files["ledger"], "--stage", "coverage-check", "--from", "coverage", "--input",
+            files["coverage"], "--surface", files["surface"], "--inventory", files["inventory"], "--skill-dir",
+            str(tmp_path / "skill"))
+        [record] = json.loads(Path(files["ledger"]).read_text(encoding="utf-8"))["records"]
+        assert (record["severity"], record["title"], record["source"]) == (
+            severity, "Not found in the source: runAll (CommonJS export)", "SKILL.md:2")
+        assert "None of the 1 JavaScript and TypeScript files searched holds the word (in or out of" in record["issue"]
+        assert record["issue"].split("left out)", 1)[1].startswith(f". That does not settle it: {why}")
         capsys.readouterr()
 
     def test_a_run_without_the_flag_never_reads_commonjs(self, tmp_path, capsys, monkeypatch):
