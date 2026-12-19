@@ -336,7 +336,8 @@ LOCAL_NO_CHANGE = (
     "with `workspace-drift`, re-run it with `--allow-workspace-drift` (a pass is then `pass-with-drift`), or check out "
     "`{source_commit}` in the folder first: that moves the whole repository the folder is in, so a skill committed to "
     "it after `{source_commit}` leaves the disk, and test-skill cannot find it, until `git -C \"{source_root}\" "
-    "checkout -` returns the repository to where it was.\" With that sentence, leave "
+    "checkout -` returns the repository to where it was. If git does not have `{source_commit}`, as after a squash "
+    "merge, test-skill's message says what works instead.\" With that sentence, leave "
     "out the recommendation \"No action required. Run audit-skill periodically to monitor for drift.\": the sentence "
     "says what to do. When `{local_drift_status}` is `ok` (the folder's committed files are the pinned commit's, so "
     "test-skill does not stop), keep that recommendation, and when `{local_head_commit}` does not start with "
@@ -486,8 +487,8 @@ def test_the_repair_route_for_workspace_drift_names_the_update():
     # #1351 review F2: the checkout of a folder of the project moves the whole repository, as the halt says;
     # #1353 review R1353-ROUTE-READ: the caveat sits with the checkout, so the forge route's ", then TS ..." follows
     # the update's clause, as it did before the caveat
-    action = ("put the source back at the commit the skill pins (for a skill built from a folder of your project, "
-              "that checkout moves the whole repository and takes a skill committed after the pin off the disk) or, "
+    action = ("put the source back at the commit the skill pins, fetched first if git does not have it (for a skill "
+              "built from a folder of your project, that checkout moves the whole repository and takes a skill committed after the pin off the disk) or, "
               "for such a folder, run US <skill>, which records the folder's commit when it writes (one that finds "
               "no change keeps the pin)")
     assert f"| {action.replace('US <skill>', '`US <skill>`')} |" in row
@@ -538,5 +539,6 @@ def test_troubleshooting_names_a_checkout_that_works():
                   "after the pin leaves the disk, and Test Skill cannot find it, until `git -C <source> checkout -` "
                   "returns the repository to where it was: the message says so.",
                   "only a commit that changes a file under that folder does. Uncommitted edits are not checked: the "
-                  "check compares the folder's committed files."):
+                  "check compares the folder's committed files. When the repository does not hold the pinned commit, as "
+                  "after a squash merge or in a shallow clone, no checkout can work"):
         assert token in trouble, token
