@@ -114,7 +114,7 @@ cites (never read; default `metadata.json`):
             (below): its issue says where the source declares it
             (`defined_at`) or its provenance cites it (`source`), and its
             remediation asks no change unless the package lacks the name.
-            On any other surface, each `stale`
+            The rest is for any other surface. Each `stale`
             name the --stale result (classify-stale) marks `fabricated` is a
             Critical `fabricated-signature` gap `Fabricated signature:
             {name}` at its `source` (one with no `source` is INVALID_INPUT,
