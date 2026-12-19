@@ -1455,6 +1455,21 @@ def test_a_surface_gives_the_other_names_of_the_one_value_a_module_exports(tmp_p
         assert out["extraction"].get("members") == (["run.a", "run.b", "theTool.a"] if read else None)
 
 
+def test_the_provenance_surface_is_the_same_with_the_runners_own_reading_beside_a_signature(tmp_path):
+    """`extracted_signature` is for skf-structural-diff.py: State 2 reads the map's names, and the rule that points a
+    judge at an entry's signature names its own params and return_type."""
+    entry = {"export_name": "onMockCall", "export_type": "function", "params": ["callback: (mock: Mock) => void"],
+             "return_type": "void", "source_file": "src/spy.ts", "source_line": 2, "signature_source": "T1-low"}
+    surfaces = []
+    for extra in ({}, {"extracted_signature": {"params": ["callback: Listener"], "return_type": "void"}}):
+        (tmp_path / "map.json").write_text(json.dumps({"entries": [{**entry, **extra}]}), encoding="utf-8")
+        surfaces.append(_surface(tmp_path, "--provenance", str(tmp_path / "map.json")))
+    assert surfaces[0] == surfaces[1] and [e["name"] for e in surfaces[0]["exports"]] == ["onMockCall"]
+    protocol = (REPO_ROOT / "skills/bmod-skf/scripts/shared/references/source-access-protocol.md").read_text("utf-8")
+    assert ("Its `params[]` and `return_type` are its signature: never read SKILL.md against an `extracted_signature` "
+            "beside them") in protocol
+
+
 def test_a_value_out_of_the_brief_s_scope_keeps_its_other_names(tmp_path):
     """members-and-text-4: no other definition of a file out of scope is listed, so `myRun` was called unreadable."""
     data = json.loads(json.dumps(EXTRACTION))
