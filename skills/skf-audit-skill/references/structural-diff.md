@@ -54,19 +54,19 @@ With `-o` the helper saves the diff to the file and prints one line, `{"status":
 - It starts `Cannot write output`: HALT with **exit 4**, `halt_reason: "write-failed"`, phase `structural-diff:diff`, `"path": "{auditDataFolder}/structural-diff.json"`.
 - Otherwise it names `{provenanceMap}`, which step 1 §4 read: HALT with **exit 3**, `halt_reason: "provenance-invalid"`, phase `structural-diff:diff`, `"path": "{provenanceMap}"`, showing the `error`.
 
-The saved diff holds every set §5 renders. This step reads three of its fields itself: §1b reads `summary.removed` and the `name` of each `removed[]` entry (an export in the provenance map but not in the snapshot), and §6 records `applied_transforms` (each transform the helper applied, with its count) in the drift report's frontmatter for step 6's Provenance table.
+The saved diff holds every set §5 renders. `label_changes[]`, `signature_unverified[]`, `not_public[]`, `no_source_file[]` (the map entries that name no source file and that the source at the map's commit proves it did not drop: the map is at fault, not the source) and `folded_variants[]` (the map entries compared as the export they are a second name of) are no drift and reach no finding of step 5. This step reads these fields itself: §1b the names in `removed[]` (an export in the provenance map but not in the snapshot) and in `no_source_file[]`, with both counts in `summary`; §5 the names in `no_source_file[]`; and §6 records `applied_transforms` (each transform the helper applied, with its count) in the drift report's frontmatter for step 6's Provenance table.
 
 ### 1b. Find Relocated Exports (Forge+ and Deep with ccc)
 
-**Run only when** the tier is Forge+ or Deep, `tools.ccc` is true in forge-tier.yaml, and the saved diff's `summary.removed` is above 0. Otherwise skip this section silently.
+**Run only when** the tier is Forge+ or Deep, `tools.ccc` is true in forge-tier.yaml, and the saved diff's `summary.removed` or `summary.no_source_file` is above 0. Otherwise skip this section silently.
 
-An export moved to a file outside the bounded scan list is missing from the snapshot, so the diff reports it as removed, which step 5 grades CRITICAL. Look for each `removed[]` entry of `{auditDataFolder}/structural-diff.json` elsewhere in the source. `{extractPublicApiHelper}` and `{extractionSnapshotHelper}` are SKF's `skf-extract-public-api.py` and `skf-extraction-snapshot.py` helpers under the module root. From `{project-root}`, list the files that hold a removed name, less the scan list step 2 wrote:
+An export moved to a file outside the bounded scan list is missing from the snapshot, so the diff reports it as removed, which step 5 grades CRITICAL; an entry that names no file, in `removed[]` too unless the source proves it did not drop it, gives none to read, so its file may be outside the list as well. Look for each entry of both lists of `{auditDataFolder}/structural-diff.json` elsewhere in the source. `{extractPublicApiHelper}` and `{extractionSnapshotHelper}` are SKF's `skf-extract-public-api.py` and `skf-extraction-snapshot.py` helpers under the module root. From `{project-root}`, list the files that hold one of their names, less the scan list step 2 wrote:
 
 ```bash
 uv run {extractionSnapshotHelper} relocation-candidates --diff "{auditDataFolder}/structural-diff.json" --source-root "{source_root}" --scan-list "{auditDataFolder}/scan-files.json" -o "{auditDataFolder}/relocation-candidates.json"
 ```
 
-Add `--ccc` unless `{source_tree}` is set: the helper then searches each name with `ccc search` over the index of `{source_root}`. When `{source_tree}` is set, `{source_root}` is the private tree the [C] of `upstream-checkout.md` read, which has no ccc index, so the helper lists the files that hold a name as a word with one `git grep` there. It writes the candidates relative to `{source_root}` and prints `candidates`, their count: 0 skips the rest of this section. An `error` that starts `cannot run ccc` while the `/ccc` skill (Claude Code) or the ccc MCP server (Cursor) can search: search each removed name with it and write the files it returns, relative to `{source_root}` with forward slashes, as one JSON list in `{auditDataFolder}/relocation-candidates.json` (`relocate` adds nothing from a scan-list file). Then run the recipes over the candidates and add what they find to the snapshot:
+Add `--ccc` unless `{source_tree}` is set: the helper then searches each name with `ccc search` over the index of `{source_root}`. When `{source_tree}` is set, `{source_root}` is the private tree the [C] of `upstream-checkout.md` read, which has no ccc index, so the helper lists the files that hold a name as a word with one `git grep` there. It writes the candidates relative to `{source_root}` and prints `candidates`, their count: 0 skips the rest of this section. An `error` that starts `cannot run ccc` while the `/ccc` skill (Claude Code) or the ccc MCP server (Cursor) can search: search each of those names with it and write the files it returns, relative to `{source_root}` with forward slashes, as one JSON list in `{auditDataFolder}/relocation-candidates.json` (`relocate` adds nothing from a scan-list file). Then run the recipes over the candidates and add what they find to the snapshot:
 
 ```bash
 rm -f "{auditDataFolder}/relocations.json"
@@ -74,9 +74,9 @@ uv run {extractPublicApiHelper} --mode full --source-root "{source_root}" --file
 uv run {extractionSnapshotHelper} relocate "{extractionSnapshot}" --diff "{auditDataFolder}/structural-diff.json" --extraction "{auditDataFolder}/relocations.json"
 ```
 
-`relocate` adds each export the runner found under a removed name in a file outside the bounded scan list (with the removed entry's `source_library` for a stack), recounts the snapshot and prints `added`: never edit the snapshot by hand.
+`relocate` adds each export the runner found under one of those names in a file outside the bounded scan list (with the entry's `source_library` for a stack), recounts the snapshot and prints `added`: never edit the snapshot by hand. Of a name whose entry names no file it adds the export only when it is the single one; with several, nothing says which the entry is, so it adds none, lists the name with its files in the snapshot's `found_in_several` and counts it in `in_several_places`.
 
-When `added` is above 0, run §1's command again with the same arguments and the same `-o`, acting on its exit code as §1 does. The helper pairs each relocation with its removed entry as a move (or, when the name occurs more than once, lists it under `ambiguous_names[]`). A removed export the runner finds nowhere else stays removed. When ccc cannot search (no index for `{source_root}`, or the command fails), `relocation-candidates` prints any other `error`, the runner writes no JSON, or `relocate` prints an `error`, skip the rest of this section and note `ccc relocation check skipped: {reason}` on the **Method:** line (§5).
+When `added` or `in_several_places` is above 0, run §1's command again with the same arguments and the same `-o`, acting on its exit code as §1 does. The helper pairs each relocation with its removed entry as a move (or, when the name occurs more than once, lists it under `ambiguous_names[]`), and with an entry that names no file by its name. A removed export the runner finds nowhere else stays removed, and an entry that names no file stays in the list it was in. When ccc cannot search (no index for `{source_root}`, or the command fails), `relocation-candidates` prints any other `error`, the runner writes no JSON, or `relocate` prints an `error`, skip the rest of this section and note `ccc relocation check skipped: {reason}` on the **Method:** line (§5).
 
 ### 4b. Detect Script/Asset Drift
 
@@ -123,18 +123,20 @@ Render the section's tables from the saved files, never by hand: a hand copy of 
 uv run {renderDriftTablesScript} structural "{auditDataFolder}/structural-diff.json" --file-drift "{auditDataFolder}/file-drift.json"
 ```
 
-It prints the section's tables (`--help` lists them). Among them, a **Provenance label differences (not drift)** table comes only when `label_changes[]` is non-empty and an **Off the public surface:** note under the Summary only when `summary.not_public` is above 0, neither counted in Total Drift Items. A rollup changes no count: the headings and the summary come from the JSON.
+It prints the section's tables (`--help` lists them). Among them, a **Provenance label differences (not drift)** table comes only when `label_changes[]` is non-empty and three notes under the Summary each come only when their set is non-empty: **Off the public surface:** (`not_public[]`), **Provenance map entries to fix:** (`no_source_file[]`; it also names a removed entry that names no file and was found in several places, which stays counted) and **Second names in the map:** (`folded_variants[]`). None is counted in Total Drift Items. A rollup changes no count: the headings and the summary come from the JSON.
 
-Append to {outputFile}:
+Append to {outputFile}, with `{provenance_age_from}` from its own frontmatter (its `provenance_generated_at` when that is null) and `{scan_date}` ← the `extraction_date` that `head -n 2 "{extractionSnapshot}"` shows:
 
 ```markdown
 ## Structural Drift
 
-**Comparison:** Provenance map ({provenance_date}) vs Current scan ({scan_date})
+**Comparison:** Provenance map ({provenance_age_from}) vs Current scan ({scan_date})
 **Method:** {Quick: text-diff / Forge, Forge+ or Deep: AST structural}. Labels follow the tool that ran: T1 for an ast-grep match, T1-low for an export read by eye{; AST fallback files: {ast_fallback_files}, when any}{; ccc relocation check skipped: {reason}, when §1b skipped it}
 
 {what the command printed, unchanged}
 ```
+
+When `summary.no_source_file` is above 0, the score leaves those entries out, so display the note and record them for the envelope: write `map_entries_without_source_file: {their names, comma-separated}` to `{run_dir}/warning.txt` with a file write (a name can hold `$`), then, from `{project-root}`, run `uv run {emitEnvelopeHelper} record --run-dir "{run_dir}" --warning "$(cat "{run_dir}/warning.txt")"`.
 
 When §4b skipped its check and the printed tables hold no Script/Asset Drift heading, add its `### Script/Asset Drift: skipped ({the reason})` note after them. When the command exits non-zero, its JSON `error`, else its first stderr line, says what it could not read: write `Structural drift tables not rendered: {error}` in place of its output and go on, since step 5 classifies the saved diff, not these tables.
 

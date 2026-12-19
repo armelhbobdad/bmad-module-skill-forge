@@ -42,6 +42,17 @@ structural DIFF [--file-drift FILE]
                                 diff left out of Added Exports, which are
                                 not drift; the first ten of not_public[]
                                 as `name` (`file`), then `and N more`)
+    **Provenance map entries to fix:** (only when no_source_file[] is
+                                non-empty, or a removed[] entry has
+                                found_in: the entries that name no source
+                                file, by name, how to fix each, and the
+                                files a name was found in when there are
+                                several)
+    **Second names in the map:** (only when folded_variants[] is
+                                non-empty: the entries kept under a variant
+                                of their export's name, the first ten as
+                                `name` for `base` (`file`), then `and N
+                                more`)
     ### By Library              a stack diff (--group-by source_library):
                                 each groups[] entry's counts
     ### Script/Asset Drift (added N, removed N, changed N)
@@ -122,7 +133,8 @@ doc-drift DOC_DRIFT --detected-at WHEN
                                 then each skipped_null_hash one (Old Hash
                                 `_(not recorded)_`, the last two cells n/a),
                                 Detected At reading WHEN (the run's
-                                timestamp)
+                                timestamp; a YYYYMMDD-HHMMSS stamp is UTC
+                                and reads YYYY-MM-DDTHH:MM:SSZ)
   and the **<changed> of <total_tracked> tracked documentation source(s)
   have changed since compile.** line. Otherwise a no-drift line counting
   stats.unchanged of stats.total_tracked, then a **Could not be fetched:**
@@ -146,10 +158,14 @@ provenance REPORT --stage-data DIR [--project-root ROOT]
   true, false or null kept as written, so a ref such as 1.10 stays 1.10; a
   BOM and CRLF line ends are fine). Prints step 6 section 3's Field | Value table, a row each for
   Audit Date, Audited By, Forge Tier, Tools Used (the tier's tools, as
-  knowledge/progressive-capability.md lists them), Source Path (and the
+  knowledge/progressive-capability.md lists them, said to be those: the
+  report does not record which of them ran), Source Path (and the
   private tree, when source_tree is set), Skill Path, Audited Version (and
   the export manifest's version, when manifest_version is set),
-  Provenance Map, Provenance Age, AST fallback files (none when empty, n/a
+  Provenance Map, Provenance Age (the days, and the date they count from:
+  provenance_age_from, which provenance_age_source says is the last update,
+  the creation or the file's last change; an older report, which records
+  neither, shows its creation date), AST fallback files (none when empty, n/a
   at Quick tier), Applied Transforms (`<transform>` ×<count>, or none),
   Baseline Ref / Commit, Audit Ref / Commit, Upstream Latest, Upstream
   Moved (and the ref, when true) and Stage Data (DIR/). A commit shows its
@@ -211,8 +227,8 @@ import yaml
 ROLLUP_MIN = 10
 # Representative names a rollup row shows.
 REP_COUNT = 3
-# The exports the Off the public surface note names, as update-skill's not_public warning does.
-NOT_PUBLIC_NAMED = 10
+# The exports a note under the Summary names, as update-skill's not_public warning does.
+NAMED_IN_NOTE = 10
 SEVERITIES = ("CRITICAL", "HIGH", "MEDIUM", "LOW")
 NONE = "(none)"
 NA = "n/a"
@@ -232,7 +248,7 @@ SEMANTIC_CATEGORIES = (
     ("deprecated_pattern", "Deprecated Patterns",
      ("Pattern", "Documented In Skill", "Current Status", "Evidence", "Confidence")),
 )
-# The tools each forge tier runs: the Tier Definitions table of
+# The tools each forge tier can use: the Tier Definitions table of
 # knowledge/progressive-capability.md.
 TIER_TOOLS = {
     "Quick": (),
@@ -243,6 +259,10 @@ TIER_TOOLS = {
 # A commit shows this many characters, as skf-check-workspace-drift.py's short().
 SHORT_COMMIT = 7
 _COMMIT_RE = re.compile(r"[0-9a-fA-F]{7,64}")
+# audit-skill's run timestamp, stamped in UTC.
+_RUN_STAMP_RE = re.compile(r"(\d{4})(\d{2})(\d{2})-(\d{2})(\d{2})(\d{2})")
+# What provenance_age_source names, as the Provenance Age row says it.
+AGE_SOURCES = {"last_update": "last updated", "generated_at": "generated", "mtime": "file last changed"}
 _FRONTMATTER_RE = re.compile(r"\A---[ \t]*\n(.*?)^---[ \t]*$", re.M | re.S)
 
 
@@ -322,6 +342,17 @@ def _table(header: tuple[str, ...], rows: list[list[str]]) -> str:
     lines = ["| " + " | ".join(header) + " |", "|" + "|".join("-" * (len(h) + 2) for h in header) + "|"]
     lines += ["| " + " | ".join(row) + " |" for row in rows]
     return "\n".join(lines)
+
+
+def utc_stamp(value):
+    """The run's `YYYYMMDD-HHMMSS` timestamp, which is UTC, with its zone;
+    any other value as it is.
+
+    >>> utc_stamp("20261218-193145"), utc_stamp("2026-12-18"), utc_stamp(None)
+    ('2026-12-18T19:31:45Z', '2026-12-18', None)
+    """
+    stamp = _RUN_STAMP_RE.fullmatch(value) if isinstance(value, str) else None
+    return "{}-{}-{}T{}:{}:{}Z".format(*stamp.groups()) if stamp else value
 
 
 def _distinct(values) -> list:
@@ -645,13 +676,50 @@ def render_structural(diff, file_drift=None, file_drift_skipped=None) -> str:
     if not_public:
         one = not_public == 1
         named = [f"{export_cell(r)} ({where(r.get('file'))})"
-                 for r in _records(diff, "not_public")[:NOT_PUBLIC_NAMED]]
+                 for r in _records(diff, "not_public")[:NAMED_IN_NOTE]]
         more = f" and {not_public - len(named)} more" if named and not_public > len(named) else ""
         listed = f": {', '.join(named)}{more}" if named else ""
         block += (f"\n\n**Off the public surface:** {not_public} {'export' if one else 'exports'} the provenance "
                   f"map does not hold {'is' if one else 'are'} off this public-api skill's public surface "
                   f"(`not_public[]` in the saved diff), so {'it is' if one else 'they are'} not reported as added "
                   f"and {'is' if one else 'are'} excluded from Total Drift Items{listed}.")
+    unlocated = _records(diff, "no_source_file")
+    kept = [r for r in _records(diff, "removed") if r.get("found_in")]
+    if unlocated or kept:
+        block += "\n\n**Provenance map entries to fix:**"
+        if unlocated:
+            one = len(unlocated) == 1
+            block += (f" {', '.join(export_cell(r) for r in unlocated)}. "
+                      f"{'This entry names' if one else 'These entries name'} no source file, which is the map's "
+                      f"fault: {'it is' if one else 'they are'} not reported as removed and "
+                      f"{'is' if one else 'are'} excluded from Total Drift Items.")
+        for held, say in ((False, "The source at the map's commit does not hold {0}, so remove {1} and what the skill "
+                                  "says of {2}."),
+                          (True, "Nothing that held {0} at the map's commit has changed since, so set the "
+                                 "`source_file` and `source_line` of {1} to the line that declares {2}, or remove {1} "
+                                 "when no line does.")):
+            named = [export_cell(r) for r in unlocated if r.get("held_at_commit") is held]
+            if named:
+                one = len(named) == 1
+                block += " " + say.format(", ".join(named), "the entry" if one else "each entry",
+                                          "them" if len(named) > 1 and not held else "it")
+        for r in unlocated + kept:
+            if not r.get("found_in"):
+                continue
+            places = ", ".join(map(where, r["found_in"]))
+            block += (f" {export_cell(r)} was found in several places ({places})." if r not in kept else
+                      f" {export_cell(r)} names no source file and was found in several places ({places}). Nothing "
+                      "proves that the source did not drop it, so it stays in Removed Exports until its entry names "
+                      "its `source_file`.")
+    variants = _records(diff, "folded_variants")
+    if variants:
+        named = ", ".join(f"{export_cell(v)} for {code(v.get('base'))} ({where(v.get('file'))})"
+                          for v in variants[:NAMED_IN_NOTE])
+        if len(variants) > NAMED_IN_NOTE:
+            named += f" and {len(variants) - NAMED_IN_NOTE} more"
+        block += (f"\n\n**Second names in the map:** {named}. The map holds "
+                  f"{'this export' if len(variants) == 1 else 'these exports'} under a second name that its file did "
+                  "not hold at the map's commit, so each was compared under the name the source declares.")
     parts.append(block)
 
     groups = _records(diff, "groups")
@@ -866,7 +934,7 @@ def render_doc_drift(data, detected_at) -> str:
     changed, total = _count(stats, "changed"), _count(stats, "total_tracked")
     failed, unhashed = _records(data, "fetch_failed"), _records(data, "skipped_null_hash")
     if changed > 0:
-        when = text(detected_at)
+        when = text(utc_stamp(detected_at))
         rows = [[code(r.get("url")), code(r.get("old_hash")), code(r.get("new_hash")), when]
                 for r in _records(data, "changed")]
         rows += [[code(r.get("url")), code(r.get("old_hash")), f"_(fetch failed: {text(r.get('reason'))})_", when]
@@ -934,7 +1002,7 @@ def short_commit(value):
 
 
 def tier_tools(tier) -> str:
-    """The tools a forge tier runs, `none` at Quick, `n/a` for no known tier."""
+    """The tools a forge tier can use, `none` at Quick, `n/a` for no known tier."""
     for name, tools in TIER_TOOLS.items():
         if isinstance(tier, str) and tier.strip().casefold() == name.casefold():
             return ", ".join(text(t) for t in tools) or "none"
@@ -996,10 +1064,16 @@ def render_provenance(front: dict, stage_data: str, project_root: str | None = N
         version += f" ({text(front['audited_version_reason'])})"
     if _set(front.get("manifest_version")):
         version += f"; the export manifest names {code(front['manifest_version'])}"
-    age, generated = front.get("provenance_age_days"), front.get("provenance_generated_at")
+    tools = tier_tools(front.get("forge_tier"))
+    if tools not in ("none", NA):
+        tools += f" (the {text(front.get('forge_tier'))} tier's tools; this report does not record which of them ran)"
+    age, since = front.get("provenance_age_days"), front.get("provenance_age_from")
+    source_word = AGE_SOURCES.get(front.get("provenance_age_source"))
+    if not _set(since) or source_word is None:  # a report written before either was recorded
+        since, source_word = front.get("provenance_generated_at"), AGE_SOURCES["generated_at"]
     age_cell = f"{text(age)} days" if _set(age) else NA
-    if _set(generated):
-        age_cell += f" (generated {text(generated)})"
+    if _set(since):
+        age_cell += f" ({source_word} {text(since)})"
     quick = isinstance(front.get("forge_tier"), str) and front["forge_tier"].strip().casefold() == "quick"
     fallback = NA if quick else _list_cell(front.get("ast_fallback_files"), code)
     latest = front.get("latest_tag") if _set(front.get("latest_tag")) else short_commit(front.get("remote_head"))
@@ -1012,7 +1086,7 @@ def render_provenance(front: dict, stage_data: str, project_root: str | None = N
         ("Audit Date", text(front.get("date"))),
         ("Audited By", "Ferris (Audit mode)"),
         ("Forge Tier", text(front.get("forge_tier"))),
-        ("Tools Used", tier_tools(front.get("forge_tier"))),
+        ("Tools Used", tools),
         ("Source Path", source),
         ("Skill Path", _or_na(front.get("skill_path"))),
         ("Audited Version", version),

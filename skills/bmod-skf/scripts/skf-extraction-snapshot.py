@@ -90,13 +90,58 @@ build
   null; only --scope-type public-api loads skf-extraction-inventory.py,
   from beside this script.
 
+  Bookkeeping variants (with --provenance-map). An older map can hold one
+  export twice, the second time under a variant of its name that no source
+  declares: `X_def`, `X_exact` or `a11y_X` (the verifier's `fold_base`).
+  `variants` lists each such entry with the `base` it stands for, and step
+  3's diff compares it as that base instead of reporting it removed. An
+  entry is one only on proof: its file, Python or TS/JS, is read and holds
+  no export of its name, the snapshot holds the base at that file, and the
+  same file at the map's `source_commit`, read with `git cat-file` from
+  --source-root or --source-path, names the base and never the entry's own
+  name. So a real `flow_def` that the source dropped or renamed to `flow`
+  is no variant. A source not read from a clone SKF keeps of the
+  remote repository the map names (a local folder, whose map may hold
+  uncommitted edits) proves nothing, nor does a file whose text does not
+  hold every name it gives: a star import or export, a CommonJS module
+  exported whole, or a name made at run time (`globals()`, `setattr`,
+  `exports[name]`). One warning then names the entries that may be
+  variants, and they stay removed. A dotted name is never one.
+
+  Same declarations (with --provenance-map). A `const` or `component` map
+  entry the runner reads as a `function` may be the same declaration read
+  by eye, or one that changed. `same_declarations` lists the ones step 3's
+  diff may take as one kind: the file at the map's `source_commit`, read as
+  above, declares the name once at its top level, and so does the file
+  today, with the signature the runner gives, spacing aside, which reaches
+  the function's body (a return type or a type annotation cut short proves
+  nothing). That signature holds what the declaration's line holds of the
+  body, so a change there keeps the entry off the list too. A body that
+  opens with no brace has to be the same to its end: the whole statement as
+  it is written, up to the next one. TS/JS only. Any other entry is compared
+  as written, and no warning says so.
+
+  Entries with no source file (with --provenance-map, when another entry
+  names one). No file is read for such an entry, so nothing the snapshot
+  holds says what became of its export. `unsourced` lists the ones the
+  source proves it did not drop, each with `held_at_commit`: false when no
+  file of the repository at the map's `source_commit` holds the name as a
+  word (nor the base of a bookkeeping variant), so the entry never named
+  anything there; true when some do and each is the same today. Step 3's
+  diff then names the entry as the map's to fix instead of reporting it
+  removed. Both are read with git from --source-root or --source-path, as
+  above, with nothing fetched. A name a file that changed held, one that is
+  not a single word (`App.run`) and a commit git cannot read whole prove
+  nothing: the entry stays removed.
+
   Details file: {"files": [paths read by eye], "exports": [export objects]}
   (either key may be absent). Give --details once per file: one per worker.
 
   Output (-o), the snapshot step 3 reads:
 
     {
-      "extraction_date": "<--date>",
+      "extraction_date": "<--date; a YYYYMMDD-HHMMSS run stamp, which is
+                          UTC, as YYYY-MM-DDTHH:MM:SSZ>",
       "confidence_tier": "<--tier>",
       "source_root": "<--source-path, else --source-root; relative to
                       --project-root, with /, when it sits inside it>",
@@ -115,6 +160,10 @@ build
       "extraction_gaps": [{"name", "file", "line", "entry",
                            "export_type"?}, ...],
       "unchecked": [{"name", "file", "export_type"}, ...],
+      "variants": [{"name", "base", "file"}, ...],
+      "same_declarations": [{"name", "file"}, ...],
+      "unsourced": [{"name", "held_at_commit": bool}, ...],
+      "found_in_several": [{"name", "files": [...]}, ...],   # relocate's
       "truncated": bool,               # a recipe hit the runner's head cap
       "cap_hits": ["<recipe id>", ...],
       "outside_scope": [{"path": "<file>", "names": [...],
@@ -146,7 +195,9 @@ build
   `_module_name` gives its name for the file: `pipelines` for
   `pkg/pipelines/__init__.py`, `utils` for `src/utils/index.ts`), is no
   gap: it joins the exports, with its name, its `export_type` as `type`,
-  its file, line 1 and its file's `source_library`, the signature
+  its file, the line the map records for it (a module has no line of its
+  own; line 1 when the map gives none, or one past the file's end) and its
+  file's `source_library`, the signature
   `module` and the file's path without its extension or a final
   `__init__` (Python) or `index` (TS/JS), dotted for Python (`module
   pkg.pipelines`) and with forward slashes for TS/JS (`module
@@ -183,13 +234,14 @@ build
   Prints {"status": "ok", "output", "runner_status", "complete",
   "to_read": [{"file", "status", "issue"}, ...] (the `parse-failed` and
   `unread` files), "extraction_gaps", "unchecked", "ast_fallback_files",
-  "files_by_status", "counts", "public_surface"} on stdout: what step 2
-  acts on, so it never opens the runner's JSON.
+  "files_by_status", "counts", "public_surface", "warnings"} on stdout:
+  what step 2 acts on, so it never opens the runner's JSON.
 
 relocation-candidates
 
   Step 3's relocation search: the files under --source-root that may hold
-  a name of the diff's `removed[]` (each `name` string, once, sorted).
+  a name of the diff's `removed[]` or `no_source_file[]` (each `name`
+  string, once, sorted).
   Without --ccc, one `git -C <source-root> grep --no-full-name -z -l -w
   -F -f -` with the names on stdin lists the files of the work tree that
   hold one as a word (git's exit 1 is no match). With --ccc, one `ccc
@@ -201,7 +253,7 @@ relocation-candidates
   The paths, relative to --source-root with forward slashes, once each
   and sorted, less the files --scan-list names (step 2 extracted those),
   are written to -o as a JSON list, the runner's --files-from. With no
-  removed name it writes [] and searches nothing. Prints {"status": "ok",
+  such name it writes [] and searches nothing. Prints {"status": "ok",
   "output", "names": N, "candidates": N, "searched_with": "git grep" |
   "ccc"}. Errors: an input it cannot read, no `git` or `ccc` to run (an
   error that starts `cannot run git` or `cannot run ccc`), a search that
@@ -212,17 +264,23 @@ relocation-candidates
 relocate
 
   Step 3's relocation check: --extraction is the runner's JSON over the
-  files that hold a name the diff reports removed, outside the bounded scan
-  list. Each export the runner found there under a name of the diff's
-  `removed[]`, in a file outside the snapshot's files in scope, joins the
-  snapshot's exports (T1, with the removed entry's `source_library` when it
-  has one) and `relocations`; the counts are recounted and the snapshot is
-  written back in place. Prints {"status": "ok", "output", "added": N,
-  "names": [...]}; added 0 changes nothing.
+  files that hold a name the diff reports removed, or names no file for,
+  outside the bounded scan list. Each export the runner found there under a
+  name of the diff's `removed[]` or `no_source_file[]`, in a file outside
+  the snapshot's files in scope, joins the snapshot's exports (T1, with the
+  entry's `source_library` when it has one) and `relocations`; the counts
+  are recounted and the snapshot is written back in place. A name whose
+  entries all name no source file (in a map where others do) is added only
+  when the snapshot and the runner hold it in one file between them: with
+  more, nothing says which the entry is, so `found_in_several` lists the
+  name and the files, and no export joins. Prints {"status": "ok",
+  "output", "added": N, "names": [...], "in_several_places": N}; with both
+  counts 0 nothing changes.
 
 Exit codes: 0 the file was written (or relocate found nothing to add); 2
 an input that cannot be read or parsed, a helper beside this script that
-cannot be loaded, a relocation search that cannot run or fails, or an
+cannot be loaded (one that only `variants` or `same_declarations` needs
+proves nothing instead), a relocation search that cannot run or fails, or an
 output that cannot be written ({"status": "error", "error"} on stdout),
 or a usage error (argparse, on stderr).
 """
@@ -233,10 +291,12 @@ import argparse
 import importlib.util
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
 from collections import Counter
+from functools import lru_cache
 from pathlib import Path
 
 # Shipped scripts are consumer files, not a place for interpreter caches.
@@ -260,6 +320,27 @@ CCC_SETTINGS = "settings.yml"
 CCC_LIMIT = 5
 # Seconds one relocation search may take.
 SEARCH_TIMEOUT = 600
+# Seconds git may take to print one file of the map's commit.
+BLOB_TIMEOUT = 60
+COMMIT_RE = re.compile(r"[0-9a-fA-F]{7,64}")
+# A star import or export, a CommonJS module passed on whole, or a name made at
+# run time: the file gives names its text does not hold.
+UNSEEN_NAMES_RE = re.compile(
+    r"(?:^|[;}])[ \t]*(?:from\s+\S+\s+import\s*\*|export\s*(?:type\s*)?\*)"
+    r"|^(?=.*\bexports\b).*\brequire\s*\("
+    r"|(?<![.\w$])(?:globals|locals|vars|exec|eval)\s*\(|\bsetattr\s*\(|__getattr__|__dict__|\bsys\.modules\b"
+    r"|\bexports\s*\[|\bObject\s*\.\s*(?:assign|definePropert(?:y|ies))\s*\(\s*(?:module\s*\.\s*)?exports\b", re.M)
+# A name git can look for as a word, which a dotted or a path-like one is not.
+PLAIN_NAME_RE = re.compile(r"[\w$]+")
+# The start of a TS/JS statement no expression goes on with, and the end of a line one goes on from.
+NEXT_STATEMENT_RE = re.compile(r"(?:export|import|const|let|var|function|class|interface|type|enum|namespace|module"
+                               r"|declare|abstract|async\s+function)\s+[\w$*{'\"]")
+GOES_ON_RE = re.compile(r"(?:=>|[=?:,&|+\-%<!~^.(\[{])$")
+# The kinds a map entry read by eye may give what the runner calls a function.
+DECLARED_KINDS = ("const", "component")
+JS_LANGUAGES = ("typescript", "tsx", "javascript")
+# The run's timestamp, which audit-skill stamps in UTC.
+RUN_STAMP_RE = re.compile(r"(\d{4})(\d{2})(\d{2})-(\d{2})(\d{2})(\d{2})")
 EXIT_ERROR = 2
 
 
@@ -300,9 +381,18 @@ def _provenance():
 
 def _verifier():
     """skf-verify-provenance-completeness.py, for its baseline gaps
-    (`baseline_gaps`, by its declaration rule `declared_line`) and the
-    module a file is (`_module_name`)."""
-    return _sibling("skf-verify-provenance-completeness.py", "baseline_gaps", "declared_line", "_module_name")
+    (`baseline_gaps`, by its declaration rule `declared_line`), the module
+    a file is (`_module_name`), the base of a variant name (`fold_base`) and
+    the lines of a TS/JS file outside every bracket (`_js_line_depths`)."""
+    return _sibling("skf-verify-provenance-completeness.py", "baseline_gaps", "declared_line", "_module_name",
+                    "fold_base", "_js_line_depths")
+
+
+def _runner_rules():
+    """skf-extract-public-api.py, for the rules it writes and reads a
+    declaration's signature by."""
+    return _sibling("skf-extract-public-api.py", "_declaration_signature", "_file_language", "_read_text",
+                    "_split_top", "signature_parts")
 
 
 def _public_api(scope_type: str | None) -> bool:
@@ -492,18 +582,256 @@ def _module_signature(file: str) -> str:
     return "module " + (".".join(parts) if python else "/".join(parts))
 
 
-def _module_export(gap: dict) -> dict:
+def _module_lines(provenance: dict, source_root: Path, modules: list[dict]) -> dict[tuple[str, str], int]:
+    """(name, file) -> the line the map records for each of `modules`, less
+    one past its file's end. A module is its whole file, so whatever line
+    the map cites for it is as good as line 1."""
+    wanted = {(gap["name"], gap["file"]) for gap in modules}
+    lines: dict[tuple[str, str], int] = {}
+    for name, file, entry in _map_entries(provenance) if modules else ():
+        key, line = (name, file), entry.get("source_line")
+        if key not in wanted or key in lines or not isinstance(line, int) or isinstance(line, bool) or line < 1:
+            continue
+        try:
+            length = len((source_root / file).read_bytes().splitlines())
+        except OSError:
+            continue
+        if line <= length:
+            lines[key] = line
+    return lines
+
+
+def _module_export(gap: dict, line: int) -> dict:
     """The snapshot export for a `module` or `package` baseline gap."""
     return {
         "name": gap["name"],
         "type": gap["export_type"],
         "signature": _module_signature(gap["file"]),
         "file": gap["file"],
-        "line": 1,
+        "line": line,
         "confidence": "T1-low",
         "extraction_method": "source-read",
         "ast_node_type": None,
     }
+
+
+def _cloned(provenance: dict, recorded_root: Path) -> bool:
+    """True when the map's source was read from a clone SKF keeps of the
+    remote repository it names (`repos/<host>/<owner>/<repo>`): a local
+    folder's map may hold uncommitted edits that no commit shows. False
+    too when the helper that reads a remote cannot load."""
+    repo = provenance.get("source_repo")
+    try:
+        parsed = _sibling("skf-source-tree.py", "parse_remote").parse_remote(repo) if isinstance(repo, str) else None
+    except SnapshotError:
+        return False
+    if parsed is None or str(provenance.get("source_ref") or "").strip().lower() == "local":
+        return False
+    tail = [part.casefold() for part in ("repos", parsed[0], *parsed[1], parsed[2])]
+    return [part.casefold() for part in Path(os.path.normpath(recorded_root)).parts][-len(tail):] == tail
+
+
+class _Pinned:
+    """The files of the map's source at the commit the map records, each
+    read once by git from the first of `roots` (the last is the one the map
+    records) whose repository holds it. Nothing is fetched: a clone without
+    the commit's blobs proves nothing, and neither does a local folder."""
+
+    def __init__(self, provenance: dict, roots: list[Path]) -> None:
+        commit = provenance.get("source_commit")
+        self.commit = commit.strip() if isinstance(commit, str) and COMMIT_RE.fullmatch(commit.strip()) \
+            and _cloned(provenance, roots[-1]) else None
+        self.roots = roots
+        self.texts: dict[str, str | None] = {}
+
+    def text(self, file: str) -> str | None:
+        """`file` (relative to a root) at that commit, None when it cannot be read there."""
+        if self.commit is not None and file not in self.texts:
+            self.texts[file] = next((text for root in self.roots if (text := self._blob(root, file)) is not None), None)
+        return self.texts.get(file)
+
+    def holders(self, words: set[str]) -> list[str] | None:
+        """The files of the whole repository that hold one of `words` as a
+        word at that commit, None when git cannot read them all: it then
+        says so and exits as for no match."""
+        named = [arg for word in sorted(words) for arg in ("-e", word)]
+        for root in self.roots if self.commit is not None else []:
+            code, out, said = self._git(root, "grep", "--full-name", "--no-color", "-z", "-l", "-w", "-F", *named,
+                                        self.commit, "--", ":/")
+            if code in (0, 1) and not said:
+                return [path.removeprefix(f"{self.commit}:") for path in out.split("\0") if path]
+        return None
+
+    def unchanged(self, files: list[str]) -> bool:
+        """True when each of `files`, as `holders` gives them, is today what
+        it was at that commit. By its blob: the tree an audit reads may be a
+        fetch of a newer commit alone, which holds nothing older."""
+        for root in self.roots:
+            code, out, _ = self._git(root, "ls-tree", "-r", "-z", "--full-tree", self.commit, "--", *files)
+            if code == 0:
+                rows = (row.split("\t", 1) for row in out.split("\0") if row)
+                then = {path: entry.split()[2] for entry, path in rows}
+                code, now, _ = self._git(self.roots[0], "hash-object", "--", *then)
+                return code == 0 and len(then) == len(files) and now.split() == list(then.values())
+        return False
+
+    def _blob(self, root: Path, file: str) -> str | None:
+        code, out, _ = self._git(root, "cat-file", "blob", f"{self.commit}:./{file}")
+        return out if code == 0 else None
+
+    @staticmethod
+    def _git(root: Path, *args: str) -> tuple[int | None, str, str]:
+        """(git's exit code, None when it did not run; its output; what it said on stderr)."""
+        try:
+            result = subprocess.run(["git", "-C", str(root), *args], stdin=subprocess.DEVNULL, capture_output=True,
+                                    check=False, timeout=BLOB_TIMEOUT, env={
+                                        **os.environ, "GIT_NO_LAZY_FETCH": "1", "GIT_TERMINAL_PROMPT": "0",
+                                        "GIT_OPTIONAL_LOCKS": "0"})
+        except (OSError, subprocess.TimeoutExpired):
+            return None, "", ""
+        return (result.returncode, result.stdout.decode("utf-8", "replace"),
+                result.stderr.decode("utf-8", "replace").strip())
+
+
+def _names(text: str, name: str) -> bool:
+    """True when `text` holds `name` as a whole identifier."""
+    return re.search(rf"(?<![\w$]){re.escape(name)}(?![\w$])", text) is not None
+
+
+def _map_entries(provenance: dict):
+    """(name, file, entry) of each map entry that names an export and its file."""
+    entries = provenance.get("entries")
+    for entry in entries if isinstance(entries, list) else []:
+        if isinstance(entry, dict) and isinstance(entry.get("export_name"), str) \
+                and isinstance(entry.get("source_file"), str):
+            yield entry["export_name"].strip(), _posix(entry["source_file"]), entry
+
+
+def _variants(provenance: dict, pinned: _Pinned, statuses: dict[str, str],
+              exports: list[dict]) -> tuple[list[dict], list[dict]]:
+    """(variants, unproven): the map entries that stand for an export of the
+    snapshot under a bookkeeping variant of its name, each {name, base,
+    file}, and those that may, when the file at the map's commit does not
+    settle it (see the module docstring)."""
+    held = {(e["name"], e["file"]) for e in exports}
+    variants: dict[tuple[str, str], dict] = {}
+    unproven: dict[tuple[str, str], dict] = {}
+    for name, file, _ in _map_entries(provenance):
+        base = None if "." in name else _verifier().fold_base(name)
+        if base is None or (name, file) in held or (base, file) not in held \
+                or statuses.get(file) not in BASELINE_GAP_STATUSES \
+                or Path(file).suffix.lower() not in PYTHON_SUFFIXES + TSJS_SUFFIXES:
+            continue
+        text, item = pinned.text(file), {"name": name, "base": base, "file": file}
+        if text is None or (not _names(text, name) and UNSEEN_NAMES_RE.search(text)):
+            unproven.setdefault((name, file), item)
+        elif _names(text, base) and not _names(text, name):
+            variants.setdefault((name, file), item)
+    return list(variants.values()), list(unproven.values())
+
+
+def _unsourced(provenance: dict, pinned: _Pinned) -> list[dict]:
+    """{name, held_at_commit} of each map entry that names no source file
+    and that the source proves it did not drop: no file at the map's commit
+    holds its name, or the base a bookkeeping variant stands for, or each
+    one that does is the same today."""
+    proven: dict[str, dict] = {}
+    entries = provenance.get("entries")
+    for entry in entries if isinstance(entries, list) else []:
+        name = entry.get("export_name") if isinstance(entry, dict) else None
+        if not isinstance(name, str) or str(_first(entry, "file", "source_file") or "").strip() \
+                or not PLAIN_NAME_RE.fullmatch(name.strip()):
+            continue
+        name = name.strip()
+        files = None if name in proven else pinned.holders({name, _verifier().fold_base(name) or name})
+        if files is not None and (not files or pinned.unchanged(files)):
+            proven[name] = {"name": name, "held_at_commit": bool(files)}
+    return list(proven.values())
+
+
+@lru_cache(maxsize=4)
+def _top_rows(text: str) -> tuple[list[str], list[int]]:
+    """(the lines of a TS/JS text, the index of each one that starts outside
+    every bracket, string and comment; none when the text cannot be read so).
+    Kept for the few texts read last: one file can hold many entries."""
+    rows = text.replace("\r\n", "\n").split("\n")
+    depths = _verifier()._js_line_depths(rows)
+    return rows, [at for at, (_, depth) in enumerate(zip(rows, depths or [])) if depth == 0]
+
+
+def _declaration(text: str | None, name: str, language: str) -> tuple[str, str] | None:
+    """(the signature, less its spacing, of the one declaration of `name` at
+    the top level of a TS/JS text, written as the runner writes one; the
+    whole statement, as it is written, when it is an arrow whose body opens
+    with no brace, up to the next statement or the text's end). None when
+    the text declares the name more than once there (overloads, a type or a
+    namespace beside the value) or not at all, when the signature stops
+    before the function's body, so that more of the declaration follows it,
+    and when the statement's end is not found."""
+    runner, squash = _runner_rules(), _sibling("skf-severity-classify.py", "_squash")._squash
+    rows, top = _top_rows(text or "")
+    opens = re.compile(r"(?:(?:export|default|declare|async|abstract)\s+)*(?:function\s*\*\s*|(?:function|const|let|var"
+                       rf"|class|interface|type|enum|namespace|module)\s+){re.escape(name)}(?![\w$])")
+    found = [at for at in top if opens.match(rows[at])]
+    if len(found) != 1:
+        return None
+    signature = runner._declaration_signature(rows, found[0], language)
+    params, returned = runner.signature_parts(signature, language, name)
+    if params is None:
+        return None
+    squashed, returned = squash(signature), squash(returned or "")
+    if re.match(r"(?:\w+\s+)*function\b", signature):
+        rest = signature[opens.match(signature).end():].lstrip()
+        if rest.startswith("<"):
+            rest = rest[runner._close(rest, 0) + 1:].lstrip()
+        after = squash(rest[runner._close(rest, 0) + 1:])
+        # else a `)` in a comment or a regular expression closed the list, or the type goes on
+        return (squashed, "") if after.startswith((f":{returned}" if returned else "") + "{") else None
+    value = signature[len(runner._split_top(signature, "=")[0]) + 1:]
+    body = runner._split_top(value, "=>")[1:2]
+    if not body or returned.endswith(")"):  # a type that ends in `)` may be a function type cut at its own `=>`
+        return None
+    if body[0].lstrip().startswith("{"):
+        return squashed, ""
+    end = next((at for at in top if at > found[0] and NEXT_STATEMENT_RE.match(rows[at])), len(rows))
+    statement = "\n".join(rows[found[0]:end]).rstrip()
+    return None if GOES_ON_RE.search(statement) else (squashed, statement)
+
+
+def _same_declarations(provenance: dict, pinned: _Pinned, source_root: Path, variants: list[dict],
+                       functions: dict[tuple[str, str], object]) -> list[dict]:
+    """The {name, file} of each export a `const` or `component` map entry,
+    or a proven second name of it, stands for, whose declaration at the
+    map's commit is the one the runner reads today as a function
+    (`functions`: (name, file) -> its signature). None when a helper that
+    reads a declaration cannot load: it proves nothing then, and the build
+    goes on."""
+    try:
+        runner, squash = _runner_rules(), _sibling("skf-severity-classify.py", "_squash")._squash
+    except SnapshotError:
+        return []
+    bases = {(item["name"], item["file"]): item["base"] for item in variants}
+    same: dict[tuple[str, str], bool] = {}
+    today: dict[str, str | None] = {}
+    for name, file, entry in _map_entries(provenance):
+        key, language = (bases.get((name, file), name), file), runner._file_language(file)
+        if _first(entry, "type", "export_type") not in DECLARED_KINDS or key in same or key not in functions \
+                or language not in JS_LANGUAGES:
+            continue
+        then = _declaration(pinned.text(file), key[0], language)
+        if then is not None and file not in today:
+            today[file] = runner._read_text(source_root, file)
+        same[key] = then is not None and then[0] == squash(functions[key]) \
+            and then == _declaration(today[file], key[0], language)
+    return [{"name": name, "file": file} for (name, file), proven in same.items() if proven]
+
+
+def _run_date(date: str) -> str:
+    """The run's timestamp with its zone: audit-skill's `YYYYMMDD-HHMMSS`
+    stamp is UTC, so it is written as `YYYY-MM-DDTHH:MM:SSZ`; any other
+    value as it is."""
+    stamp = RUN_STAMP_RE.fullmatch(date)
+    return "{}-{}-{}T{}:{}:{}Z".format(*stamp.groups()) if stamp else date
 
 
 def _ordered(exports) -> list[dict]:
@@ -542,8 +870,10 @@ def project_relative(value, root):
 
 def build(source_root: Path, tier: str, date: str, provenance: dict | None, runner: dict | None,
           details_files: list[str], details_exports: list[dict], root_text: str | None = None,
-          scope_type: str | None = None) -> dict:
-    """The snapshot (see the module docstring)."""
+          scope_type: str | None = None, recorded_root: Path | None = None) -> dict:
+    """The snapshot (see the module docstring). recorded_root is the source
+    root the map records, when it is not `source_root`: the two places the
+    map's commit is looked for, and whether it is a clone SKF keeps."""
     warnings: list[str] = []
     runner = runner or {}
     runner_status = runner.get("status") if runner else None
@@ -627,11 +957,31 @@ def build(source_root: Path, tier: str, date: str, provenance: dict | None, runn
         fallback_files = [] if tier.strip().lower() == "quick" else [AST_GREP_UNAVAILABLE]
     gaps = _extraction_gaps(runner, ordered) if ran else []
     unchecked: list[dict] = []
+    variants: list[dict] = []
+    same: list[dict] = []
+    unsourced: list[dict] = []
     if provenance is not None:
-        baseline, unchecked = _baseline_gaps(provenance, source_root, {f["file"]: f["status"] for f in files},
-                                             ordered, {(g["name"], g["file"]) for g in gaps})
-        modules = [_module_export(g) for g in baseline if _module_type(g)]
+        statuses = {f["file"]: f["status"] for f in files}
+        pinned = _Pinned(provenance, [source_root] + ([recorded_root] if recorded_root not in (None, source_root)
+                                                      else []))
+        variants, unproven = _variants(provenance, pinned, statuses, ordered)
+        same = _same_declarations(provenance, pinned, source_root, variants, {
+            (e["name"], e["file"]): e["signature"] for e in runner_exports if e["type"] == "function"})
+        unsourced = _unsourced(provenance, pinned) if code_files else []
+        listed = {(item["name"], item["file"]) for item in gaps + variants}
+        baseline, unchecked = _baseline_gaps(provenance, source_root, statuses, ordered, listed)
+        found = [g for g in baseline if _module_type(g)]
+        lines = _module_lines(provenance, source_root, found)
+        modules = [_module_export(g, lines.get((g["name"], g["file"]), 1)) for g in found]
         gaps += [g for g in baseline if not _module_type(g)]
+        if unproven:
+            one = len(unproven) == 1
+            warnings.append(f"{len(unproven)} map entr{'y' if one else 'ies'} may be another name of an export the "
+                            f"snapshot holds, but the source at the map's commit does not prove it (the commit "
+                            f"cannot be read, the skill was built from a local folder, or the file makes or passes "
+                            f"on names it does not hold), so step 3 reports "
+                            f"{'it' if one else 'them'} removed: "
+                            + ", ".join(f"{u['name']} for {u['base']} ({u['file']})" for u in unproven))
         if modules:
             for record in modules:
                 library = libraries.get(record["file"])
@@ -650,7 +1000,7 @@ def build(source_root: Path, tier: str, date: str, provenance: dict | None, runn
                             + ", ".join(f"{u['name']} ({u['file']})" for u in unchecked))
     surface_state = _mark_public(ordered, runner, scope_type)
     return {
-        "extraction_date": date,
+        "extraction_date": _run_date(date),
         "confidence_tier": tier,
         "source_root": root_text if root_text is not None else str(source_root),
         "bounded_scan": provenance is not None,
@@ -664,6 +1014,10 @@ def build(source_root: Path, tier: str, date: str, provenance: dict | None, runn
         "ast_fallback_files": fallback_files,
         "extraction_gaps": gaps,
         "unchecked": unchecked,
+        "variants": variants,
+        "same_declarations": same,
+        "unsourced": unsourced,
+        "found_in_several": [],
         "truncated": bool(runner.get("truncated")) or bool(cap_hits),
         "cap_hits": cap_hits,
         "outside_scope": _outside_scope(runner) if ran else [],
@@ -680,12 +1034,18 @@ def build(source_root: Path, tier: str, date: str, provenance: dict | None, runn
 # --------------------------------------------------------------------------
 
 
+def _unfound(diff: dict) -> list[dict]:
+    """The diff's entries a search may find elsewhere: `removed[]`, and
+    `no_source_file[]`, whose file no entry says."""
+    return [item for field in ("removed", "no_source_file") for item in diff.get(field) or []
+            if isinstance(item, dict) and isinstance(item.get("name"), str)]
+
+
 def removed_names(diff: dict) -> list[str]:
-    """The diff's `removed[]` names, once each and sorted (a name with a
-    line break, which no export has, would be two search patterns)."""
-    return sorted({item["name"] for item in diff.get("removed") or []
-                   if isinstance(item, dict) and isinstance(item.get("name"), str) and item["name"].strip()
-                   and not any(brk in item["name"] for brk in "\r\n")})
+    """The names of `_unfound`, once each and sorted (a name with a line
+    break, which no export has, would be two search patterns)."""
+    return sorted({item["name"] for item in _unfound(diff)
+                   if item["name"].strip() and not any(brk in item["name"] for brk in "\r\n")})
 
 
 def _git_grep(names: list[str], root: Path) -> list[str]:
@@ -752,8 +1112,9 @@ def _rebased(path: str, prefix: tuple[str, ...]) -> str | None:
 
 
 def relocation_candidates(diff: dict, root: Path, scan_list: list[str], ccc: bool) -> tuple[list[str], int]:
-    """(candidates, names): the files under `root` that may hold a removed
-    name of `diff`, outside `scan_list`, and how many names were searched."""
+    """(candidates, names): the files under `root` that may hold one of
+    `removed_names` of `diff`, outside `scan_list`, and how many names were
+    searched."""
     names = removed_names(diff)
     if not names:
         return [], 0
@@ -774,30 +1135,43 @@ def relocation_candidates(diff: dict, root: Path, scan_list: list[str], ccc: boo
 
 
 def relocate(snapshot: dict, diff: dict, runner: dict) -> list[dict]:
-    """Add to `snapshot` each export `runner` found under a removed name of
-    `diff` in a file outside the snapshot's scope; the exports added."""
+    """Add to `snapshot` each export `runner` found under one of the
+    `removed_names` of `diff` in a file outside the snapshot's scope; the
+    exports added. A name whose entries all name no file takes the export
+    that is the only one of its name: with more than one nothing says which
+    it was, so they go to the snapshot's `found_in_several`."""
     removed: dict[str, dict] = {}
-    for item in diff.get("removed") or []:
-        if isinstance(item, dict) and isinstance(item.get("name"), str):
-            removed.setdefault(item["name"], item)
+    located = set()
+    for item in _unfound(diff):
+        removed.setdefault(item["name"], item)
+        if str(item.get("file") or "").strip():
+            located.add(item["name"])
     exports = snapshot.get("exports")
     if not isinstance(exports, list) or not all(isinstance(e, dict) for e in exports):
         raise SnapshotError("the snapshot's `exports` must be a list of objects")
     scope = {f.get("file") for f in snapshot.get("files") or [] if isinstance(f, dict)}
     held = {(e.get("name"), e.get("file")) for e in exports}
-    added = []
+    found: dict[str, dict[str, dict]] = {}
     if runner.get("status") in RUNNER_READ:
         for export in runner.get("exports") or []:
             if not isinstance(export, dict) or export.get("export_name") not in removed:
                 continue
             record = _runner_export(export)
-            if record["file"] in scope or (record["name"], record["file"]) in held:
-                continue
-            library = removed[record["name"]].get("source_library")
+            if record["file"] not in scope and (record["name"], record["file"]) not in held:
+                found.setdefault(record["name"], {}).setdefault(record["file"], record)
+    added, several = [], []
+    for name, records in found.items():
+        places = sorted({file for other, file in held if other == name and file} | set(records))
+        if scope and name not in located and len(places) > 1:
+            several.append({"name": name, "files": places})
+            continue
+        library = removed[name].get("source_library")
+        for record in records.values():
             if isinstance(library, str):
                 record["source_library"] = library
-            held.add((record["name"], record["file"]))
             added.append(record)
+    if several:
+        snapshot["found_in_several"] = several
     if added:
         snapshot["exports"] = _ordered(exports + added)
         snapshot["counts"] = _counts(snapshot["exports"])
@@ -831,8 +1205,9 @@ def _cmd_build(args: argparse.Namespace) -> dict:
         details_files += files
         details_exports += exports
     root_text = project_relative(args.source_path or args.source_root, args.project_root)
+    recorded = Path(args.project_root or ".") / args.source_path if args.source_path else None
     snapshot = build(root, args.tier, args.date, provenance, runner, details_files, details_exports,
-                     root_text=root_text, scope_type=args.scope_type)
+                     root_text=root_text, scope_type=args.scope_type, recorded_root=recorded)
     _write(Path(args.output), snapshot)
     return {"status": "ok", "output": args.output, "runner_status": snapshot["runner_status"],
             "complete": snapshot["complete"],
@@ -841,7 +1216,7 @@ def _cmd_build(args: argparse.Namespace) -> dict:
             "extraction_gaps": snapshot["extraction_gaps"], "unchecked": snapshot["unchecked"],
             "ast_fallback_files": snapshot["ast_fallback_files"],
             "files_by_status": snapshot["files_by_status"], "counts": snapshot["counts"],
-            "public_surface": snapshot["public_surface"]}
+            "public_surface": snapshot["public_surface"], "warnings": snapshot["warnings"]}
 
 
 def _cmd_relocation_candidates(args: argparse.Namespace) -> dict:
@@ -861,12 +1236,14 @@ def _cmd_relocation_candidates(args: argparse.Namespace) -> dict:
 def _cmd_relocate(args: argparse.Namespace) -> dict:
     path = Path(args.snapshot)
     snapshot = _read_object(path, "snapshot")
+    before = snapshot.get("found_in_several") or []
     added = relocate(snapshot, _read_object(Path(args.diff), "structural diff"),
                      _read_object(Path(args.extraction), "runner result"))
-    if added:
+    several = snapshot.get("found_in_several") or []
+    if added or several != before:
         _write(path, snapshot)
     return {"status": "ok", "output": args.snapshot, "added": len(added),
-            "names": sorted({e["name"] for e in added})}
+            "names": sorted({e["name"] for e in added}), "in_several_places": len(several)}
 
 
 def _build_parser() -> argparse.ArgumentParser:
@@ -889,7 +1266,8 @@ def _build_parser() -> argparse.ArgumentParser:
                       help="the project root: the recorded source_root is written relative to it when it sits "
                            "inside it (the snapshot is committed with the forge data)")
     snap.add_argument("--tier", required=True, help="the forge tier the re-index ran at")
-    snap.add_argument("--date", required=True, help="the run's timestamp, recorded as extraction_date")
+    snap.add_argument("--date", required=True,
+                      help="the run's timestamp, recorded as extraction_date (YYYYMMDD-HHMMSS is read as UTC)")
     snap.add_argument("--provenance-map", help="the provenance map: its files are the files in scope")
     snap.add_argument("--extraction", help="the JSON skf-extract-public-api.py --mode full wrote")
     snap.add_argument("--details", action="append",
@@ -900,8 +1278,9 @@ def _build_parser() -> argparse.ArgumentParser:
     snap.add_argument("-o", "--output", required=True, help="the snapshot to write")
     snap.set_defaults(func=_cmd_build)
     find = sub.add_parser("relocation-candidates",
-                          help="list the files outside the scan list that may hold a removed name")
-    find.add_argument("--diff", required=True, help="the structural diff whose removed[] names to search for")
+                          help="list the files outside the scan list that may hold a name the diff did not find")
+    find.add_argument("--diff", required=True, help="the structural diff whose removed[] and no_source_file[] names to "
+                                                     "search for")
     find.add_argument("--source-root", required=True, help="the source tree to search")
     find.add_argument("--scan-list", required=True, help="the scan list step 2 wrote: its files are left out")
     find.add_argument("--ccc", action="store_true",
@@ -910,7 +1289,8 @@ def _build_parser() -> argparse.ArgumentParser:
     find.set_defaults(func=_cmd_relocation_candidates)
     move = sub.add_parser("relocate", help="add the exports the runner found under removed names elsewhere")
     move.add_argument("snapshot", help="extraction-snapshot.json, rewritten in place")
-    move.add_argument("--diff", required=True, help="the structural diff whose removed[] names to look for")
+    move.add_argument("--diff", required=True, help="the structural diff whose removed[] and no_source_file[] names to "
+                                                     "look for")
     move.add_argument("--extraction", required=True, help="the runner's JSON over the candidate files")
     move.set_defaults(func=_cmd_relocate)
     return parser

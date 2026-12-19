@@ -1063,6 +1063,248 @@ class TestGroupBySourceLibrary:
 # --------------------------------------------------------------------------
 
 
+class TestDeclaredKinds:
+    """A map entry read by eye records a keyword or a role (`const`, `component`) where the runner records `function`.
+    Today's signature cannot show what the entry was, so the two are one kind only for an export the snapshot's
+    `same_declarations` lists. Without the list, as in Update Skill's diff, the row stays."""
+
+    FILE = "src/Card.tsx"
+    SAME = {("Card", "src/Card.tsx")}
+    FC = "export const Card: FC<Props> = (props) => {"
+
+    def _pair(self, kind="component", now="function", file=FILE, **entry):
+        base = _prov_entry(**{"export_name": "Card", "export_type": kind, "source_file": file, "source_line": 3,
+                              "params": ["props: Props"], "return_type": None, **entry})
+        return [base], [_snap_export(name="Card", type=now, file=self.FILE, line=3, signature=self.FC)]
+
+    @pytest.mark.parametrize("kind", ["const", "component"])
+    def test_a_proven_declaration_is_one_kind(self, kind):
+        r = diff_inventories(*self._pair(kind), same=self.SAME)
+        assert (r["changed"], r["summary"]["unchanged"], _transform_count(r, "export-type")) == ([], 1, 1)
+
+    @pytest.mark.parametrize("kind", ["const", "component"])
+    def test_without_proof_the_row_stays(self, kind):
+        r = diff_inventories(*self._pair(kind), same={("Card", "src/other.tsx"), ("Other", self.FILE)})
+        assert [(c["field"], c["baseline_value"], c["current_value"]) for c in r["changed"]] == [
+            ("type", kind, "function")]
+        assert _transform_count(r, "export-type") == 0
+
+    @pytest.mark.parametrize("kind, now", [
+        ("re-export", "function"), ("dataclass", "class"), ("component", "const"), ("class", "function"),
+        ("function", "const"), ("function", "component"), ("const", "class"),
+    ])
+    def test_the_list_settles_no_other_pair(self, kind, now):
+        r = diff_inventories(*self._pair(kind, now), same=self.SAME)
+        assert [(c["baseline_value"], c["current_value"]) for c in r["changed"]] == [(kind, now)]
+
+    @pytest.mark.parametrize("file", [None, "src/old.tsx"], ids=["no-file", "moved"])
+    def test_an_entry_of_another_place_is_not_proven(self, file):
+        base, current = self._pair(file=file)
+        r = diff_inventories([*base, _prov_entry()], [*current, _snap_export()], same=self.SAME)
+        assert [c["field"] for c in r["changed"]] == ["type"]
+
+    def test_a_removed_one_is_still_removed(self):
+        r = diff_inventories(self._pair()[0], [], same=self.SAME)
+        assert [e["name"] for e in r["removed"]] == ["Card"]
+
+    def test_the_cli_reads_the_list_from_the_snapshot_only(self, tmp_path):
+        base, current = self._pair()
+        same = [{"name": "Card", "file": "./src/Card.tsx"}]
+        listed = _write(tmp_path / "map.json", {"entries": base, "same_declarations": same})
+        assert _run([str(listed), str(_write(tmp_path / "s.json", {"exports": current, "same_declarations": same}))]
+                    ).returncode == 0
+        assert _run([str(listed), str(_write(tmp_path / "bare.json", {"exports": current}))]).returncode == 1
+
+    @pytest.mark.parametrize("data", [None, [], {}, {"same_declarations": "x"}, {"same_declarations": [
+        1, {"name": "a"}, {"name": 1, "file": "a.ts"}, {"name": "a", "file": " "}]}])
+    def test_a_malformed_list_proves_nothing(self, data):
+        assert mod.same_from_data(data) == set()
+
+
+class TestNoSourceFile:
+    """No re-extraction reads a file for a map entry that names none, so its absence from the snapshot says nothing
+    about the source (uitripled's `RegistryItemType`, cocoindex's `Chunk`). It leaves removed[] only when the
+    snapshot's `unsourced` proves that the source dropped nothing."""
+
+    NO_FILE = {"source_file": None, "source_line": None}
+    PROVEN = ({"RegistryItemType": False, "Nowhere": False, "GET": True, "Chunk": True, "gone": False}, {})
+
+    @pytest.mark.parametrize("unsourced", [None, ({}, {}), ({"Other": False}, {}), ({}, {"RegistryItemType": ["a", "b"]})],
+                             ids=["no-list", "empty", "another-name", "found-in-several"])
+    def test_without_proof_it_stays_removed(self, unsourced):
+        """So does it in Update Skill's diff, which reads no snapshot, and with a snapshot of an earlier build."""
+        base = [_prov_entry(), _prov_entry(export_name="RegistryItemType", **self.NO_FILE)]
+        r = diff_inventories(base, [_snap_export()], unsourced=unsourced)
+        assert [e["name"] for e in r["removed"]] == ["RegistryItemType"] and r["no_source_file"] == []
+        assert r["removed"][0].get("found_in") == (["a", "b"] if unsourced and unsourced[1] else None)
+
+    def test_it_is_named_and_not_removed(self):
+        base = [_prov_entry(), _prov_entry(export_name="RegistryItemType", **self.NO_FILE)]
+        r = diff_inventories(base, [_snap_export()], unsourced=self.PROVEN)
+        assert (r["removed"], r["summary"]["removed"]) == ([], 0)
+        assert [(e["name"], e["file"]) for e in r["no_source_file"]] == [("RegistryItemType", None)]
+        assert r["summary"]["no_source_file"] == 1 and r["summary"]["unchanged"] == 1
+        # the record is the one removed[] would have held, and the proof
+        gone = diff_inventories(base[:1], [])["removed"][0]
+        assert set(r["no_source_file"][0]) == {*gone, "held_at_commit"}
+        assert r["no_source_file"][0]["held_at_commit"] is False
+
+    @pytest.mark.parametrize("file", [None, "", "  "], ids=["null", "empty", "blank"])
+    def test_an_entry_that_names_a_file_is_still_removed(self, file):
+        base = [_prov_entry(export_name="Nowhere", source_file=file), _prov_entry(), _prov_entry(export_name="gone")]
+        r = diff_inventories(base, [_snap_export()], unsourced=self.PROVEN)
+        assert [e["name"] for e in r["removed"]] == ["gone"]
+        assert [e["name"] for e in r["no_source_file"]] == ["Nowhere"]
+
+    def test_one_found_by_its_name_is_compared(self):
+        """cocoindex 1.0.0's `Chunk`: the snapshot holds the name once, so the two are paired, and a real change of
+        its kind is reported."""
+        base = [_prov_entry(), _prov_entry(export_name="Chunk", export_type="dataclass", **self.NO_FILE)]
+        curr = [_snap_export(), _snap_export(name="Chunk", type="function", file="pkg/chunk.py", line=26)]
+        r = diff_inventories(base, curr, unsourced=self.PROVEN)
+        assert [(c["name"], c["field"], c["current_value"]) for c in r["changed"]] == [("Chunk", "type", "function")]
+        assert (r["no_source_file"], r["removed"], r["added"]) == ([], [], [])
+
+    def test_a_name_the_snapshot_holds_twice_is_not_guessed(self):
+        base = [_prov_entry(), _prov_entry(export_name="GET", **self.NO_FILE)]
+        curr = [_snap_export(), _route("GET", "a.ts", 1), _route("GET", "b.ts", 1)]
+        r = diff_inventories(base, curr, unsourced=self.PROVEN)
+        assert [e["name"] for e in r["no_source_file"]] == ["GET"]
+        assert (r["removed"], r["ambiguous_names"]) == ([], []) and len(r["added"]) == 2
+
+    def test_an_inventory_with_no_file_at_all_is_compared_by_name(self):
+        """Nothing says which entry is at fault when none names a file: a missing name is removed, as before."""
+        base = [{"name": "keep"}, {"name": "gone"}]
+        r = diff_inventories(base, [{"name": "keep"}], unsourced=self.PROVEN)
+        assert [e["name"] for e in r["removed"]] == ["gone"] and r["no_source_file"] == []
+
+    @pytest.mark.parametrize("data", [None, [], {}, {"unsourced": 1, "found_in_several": "x"}, {
+        "unsourced": [1, {"name": "a"}, {"name": 1, "held_at_commit": True}, {"name": "a", "held_at_commit": "yes"}],
+        "found_in_several": [{"name": "a"}, {"name": "a", "files": "x"}]}])
+    def test_a_malformed_list_proves_nothing(self, data):
+        assert mod.unsourced_from_data(data) == ({}, {})
+
+    def test_it_never_sets_the_exit_code(self, tmp_path):
+        base = [_prov_entry(), _prov_entry(export_name="Nowhere", **self.NO_FILE)]
+        current = _write(tmp_path / "snapshot.json", {"exports": [_snap_export()], "unsourced": [
+            {"name": "Nowhere", "held_at_commit": False}]})
+        res = _run([str(_write(tmp_path / "map.json", {"entries": base})), str(current)])
+        assert res.returncode == 0, res.stdout + res.stderr
+        res = _run([str(_write(tmp_path / "map.json", {"entries": base + [_prov_entry(export_name="gone")]})),
+                    str(current)])
+        assert res.returncode == 1, res.stdout + res.stderr
+
+
+class TestFoldedVariants:
+    """The snapshot lists the map entries it proves are a second name of an export (`mockChannel_def`): each is
+    compared as that export. Without the list, as in Update Skill's diff, nothing is folded."""
+
+    FILE = "src/mock.ts"
+    VARIANTS = {("mockChannel_def", "src/mock.ts"): "mockChannel"}
+
+    def _entry(self, name="mockChannel_def", **extra):
+        return _prov_entry(**{"export_name": name, "source_file": self.FILE, "source_line": 3, "params": [],
+                              "return_type": "Channel", **extra})
+
+    def _current(self, signature="export function mockChannel(): Channel {", **extra):
+        return _snap_export(**{"name": "mockChannel", "file": self.FILE, "line": 3, "signature": signature, **extra})
+
+    def test_a_variant_is_compared_as_its_base(self):
+        r = diff_inventories([self._entry()], [self._current()], variants=self.VARIANTS)
+        assert (r["removed"], r["added"], r["changed"]) == ([], [], []) and r["summary"]["unchanged"] == 1
+        assert r["folded_variants"] == [{"name": "mockChannel_def", "base": "mockChannel", "file": self.FILE}]
+        assert r["summary"]["folded_variants"] == 1
+
+    def test_without_the_list_it_is_removed_and_its_base_added(self):
+        r = diff_inventories([self._entry()], [self._current()])
+        assert ([e["name"] for e in r["removed"]], [e["name"] for e in r["added"]]) == (
+            ["mockChannel_def"], ["mockChannel"])
+        assert r["folded_variants"] == []
+
+    @pytest.mark.parametrize("signature, changed", [
+        ("export function mockChannel(name: string): Channel {", [("params", [], ["name: string"])]),
+        ("export function mockChannel(): Promise<Channel> {", [("return_type", "Channel", "Promise<Channel>")]),
+    ], ids=["a-parameter", "the-return-type"])
+    def test_a_real_signature_change_is_reported_under_the_base_name(self, signature, changed):
+        r = diff_inventories([self._entry()], [self._current(signature)], variants=self.VARIANTS)
+        assert [(c["field"], c["baseline_value"], c["current_value"]) for c in r["changed"]] == changed
+        assert {c["name"] for c in r["changed"]} == {"mockChannel"}
+
+    def test_a_removed_base_leaves_its_variant_removed(self):
+        """A list left over from an earlier snapshot never hides a removal: the base must be in this one."""
+        r = diff_inventories([self._entry()], [_snap_export(name="other", file=self.FILE)], variants=self.VARIANTS)
+        assert [e["name"] for e in r["removed"]] == ["mockChannel_def"] and r["folded_variants"] == []
+
+    @pytest.mark.parametrize("own", [[], None], ids=["its-own-entry-agrees", "its-own-entry-lists-none"])
+    def test_one_beside_its_base_is_compared_too(self, own):
+        """storybook 10.3.5 holds `withThemeByClassName` and `withThemeByClassName_exact`: a parameter the source
+        gained shows in the second name's entry, whatever the base's own entry lists."""
+        base = [self._entry(), self._entry("mockChannel", params=own)]
+        r = diff_inventories(base, [self._current("export function mockChannel(name: string): Channel {")],
+                             variants=self.VARIANTS)
+        assert [(c["name"], c["field"], c["baseline_value"], c["current_value"]) for c in r["changed"]] == [
+            ("mockChannel", "params", [], ["name: string"])]
+        assert (r["removed"], r["added"], r["summary"]["changed"], len(r["folded_variants"])) == ([], [], 1, 1)
+
+    def test_one_that_agrees_beside_its_base_changes_nothing(self):
+        r = diff_inventories([self._entry(), self._entry("mockChannel")], [self._current()], variants=self.VARIANTS)
+        assert (r["removed"], r["added"], r["changed"], r["summary"]["unchanged"]) == ([], [], [], 1)
+
+    def test_every_second_name_is_compared_and_a_shared_row_comes_once(self):
+        base = [self._entry(params=None), self._entry("mockChannel_exact"), self._entry("a11y_mockChannel")]
+        variants = {(name, self.FILE): "mockChannel" for name in ("mockChannel_def", "mockChannel_exact",
+                                                                  "a11y_mockChannel")}
+        r = diff_inventories(base, [self._current("export function mockChannel(name: string): Channel {", line=9)],
+                             variants=variants)
+        assert [(c["field"], c["baseline_value"]) for c in r["changed"]] == [("params", []), ("line", 3)]
+        assert (r["summary"]["changed"], len(r["folded_variants"])) == (1, 3)
+
+    @pytest.mark.parametrize("names", [["go_def", "go_exact"], ["go_exact", "go_def"]], ids="-then-".join)
+    def test_the_maps_order_hides_no_change(self, names):
+        """`go_def` lists no parameters and `go_exact` lists the ones the source changed: whichever the map holds
+        first, the change is reported, once."""
+        listed = {"go_def": None, "go_exact": ["a: string"]}
+        base = [self._entry(name, params=listed[name]) for name in names]
+        r = diff_inventories(base, [self._current("export function go(a: number): Channel {", name="go")],
+                             variants={(name, self.FILE): "go" for name in names})
+        assert [(c["name"], c["field"], c["baseline_value"], c["current_value"]) for c in r["changed"]] == [
+            ("go", "params", ["a: string"], ["a: number"])]
+        assert (r["removed"], r["added"], len(r["folded_variants"])) == ([], [], 2)
+
+    @pytest.mark.parametrize("beside", [False, True], ids=["alone", "beside-its-base"])
+    def test_a_map_of_the_older_signature_format_is_compared_in_its_shape(self, beside):
+        """A map with no signature_format lists no bare `*`, so an unchanged Python function reads as unchanged."""
+        entry = {"source_file": "lib/s.py", "source_line": 3, "params": ["query: str", "limit: int = 10"],
+                 "return_type": "list"}
+        base = [_prov_entry(export_name=name, **entry) for name in ["search_def"] + ["search"] * beside]
+        current = [_snap_export(name="search", file="lib/s.py", line=3,
+                                signature="def search(query: str, *, limit: int = 10) -> list:")]
+        variants = {("search_def", "lib/s.py"): "search"}
+        r = diff_inventories(base, current, variants=variants)
+        assert r["changed"] == [] and len(r["folded_variants"]) == 1
+        # a map that keeps the marker and lists none did change
+        r = diff_inventories(base, current, variants=variants, signature_format=2)
+        assert [c["field"] for c in r["changed"]] == ["params"]
+
+    def test_one_compared_by_its_parameters_is_no_unverified_signature(self):
+        r = diff_inventories([self._entry()], [self._current()], variants=self.VARIANTS)
+        assert r["signature_unverified"] == []
+
+    def test_the_cli_reads_the_list_from_the_snapshot_only(self, tmp_path):
+        variants = [{"name": "mockChannel_def", "base": "mockChannel", "file": self.FILE}]
+        plain = _write(tmp_path / "map.json", {"entries": [self._entry()]})
+        listed = _write(tmp_path / "map-with-a-list.json", {"entries": [self._entry()], "variants": variants})
+        snapshot = _write(tmp_path / "snapshot.json", {"exports": [self._current()], "variants": variants})
+        bare = _write(tmp_path / "bare.json", {"exports": [self._current()]})
+        assert _run([str(plain), str(snapshot)]).returncode == 0
+        assert _run([str(listed), str(bare)]).returncode == 1
+
+    @pytest.mark.parametrize("data", [None, [], {}, {"variants": "x"}, {"variants": [1, {"name": "a"}, {
+        "name": "a", "base": " ", "file": "a.ts"}, {"name": "a", "base": "b", "file": None}]}])
+    def test_a_malformed_list_folds_nothing(self, data):
+        assert mod.variants_from_data(data) == {}
+
+
 class TestPublicSurface:
     """skf-extraction-snapshot.py build --scope-type public-api marks each export `public`; after the pairing, an
     export marked false that pairs with no map entry goes to not_public[], never added[]. Fixtures hold no

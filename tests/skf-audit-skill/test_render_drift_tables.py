@@ -134,10 +134,11 @@ def _export(name: str, file: str, line: int, **extra) -> dict:
             "confidence": "T1", "extraction_method": "ast-grep", **extra}
 
 
-def _diff(tmp_path: Path, entries: list, exports: list, *extra: str, **provenance) -> dict:
+def _diff(tmp_path: Path, entries: list, exports: list, *extra: str, snapshot: dict | None = None,
+          **provenance) -> dict:
     """What skf-structural-diff.py saves, as step 3 §1 runs it."""
     baseline = _write_json(tmp_path / "provenance-map.json", {"entries": entries, **provenance})
-    current = _write_json(tmp_path / "extraction-snapshot.json", {"exports": exports})
+    current = _write_json(tmp_path / "extraction-snapshot.json", {"exports": exports, **(snapshot or {})})
     out = tmp_path / "structural-diff.json"
     proc = subprocess.run([sys.executable, str(DIFF), str(baseline), str(current), "-o", str(out), *extra],
                           capture_output=True, text=True, encoding="utf-8", timeout=60, check=False)
@@ -351,6 +352,56 @@ def test_one_export_off_the_public_surface_reads_in_the_singular(tmp_path):
             "public surface (`not_public[]` in the saved diff), so it is not reported as added and is excluded "
             "from Total Drift Items: `inner` (`pkg/ui.py`).") in out
     assert "| **Total Drift Items** | 0 |" in out
+
+
+def test_a_map_entry_with_no_source_file_is_named_as_the_maps_fault(tmp_path):
+    """L352: a proven entry has no Removed row and no Total Drift Items, and the note names it and says how to fix it;
+    a removal beside it keeps both."""
+    entries = [_entry("keep", "pkg/a.py", 1), _entry("gone", "pkg/a.py", 9), _entry("Nowhere", None, None)]
+    proven = {"unsourced": [{"name": "Nowhere", "held_at_commit": False}]}
+    diff = _diff(tmp_path, entries, [_export("keep", "pkg/a.py", 1)], snapshot=proven)
+    out = render.render_structural(diff)
+    (removed,) = _rows(_section(out, "### Removed Exports (1)"))
+    assert "`gone`" in removed and "| **Total Drift Items** | 1 |" in out
+    fault = ("This entry names no source file, which is the map's fault: it is not reported as removed and is excluded "
+             "from Total Drift Items.")
+    assert (f"**Provenance map entries to fix:** `Nowhere`. {fault} The source at the map's commit does not hold "
+            "`Nowhere`, so remove the entry and what the skill says of it.") in _section(out, "### Summary")
+    proven["unsourced"][0]["held_at_commit"] = True
+    proven["found_in_several"] = [{"name": "Nowhere", "files": ["a.py", "b.py"]}]
+    held = render.render_structural(_diff(tmp_path, entries, [_export("keep", "pkg/a.py", 1)], snapshot=proven))
+    assert (f"`Nowhere`. {fault} Nothing that held `Nowhere` at the map's commit has changed since, so set the "
+            "`source_file` and `source_line` of the entry to the line that declares it, or remove the entry when no "
+            "line does. `Nowhere` was found in several places (`a.py`, `b.py`).\n") in held
+    both = {"unsourced": [{"name": name, "held_at_commit": False} for name in ("Nowhere", "Other")]}
+    two = render.render_structural(_diff(tmp_path, entries + [_entry("Other", "", None)], [], snapshot=both))
+    assert "`Nowhere`, `Other`. These entries name no source file" in two and "they are not reported" in two
+    assert "does not hold `Nowhere`, `Other`, so remove each entry and what the skill says of them." in two
+    assert "entries to fix" not in render.render_structural(_diff(tmp_path, entries, []))
+
+
+def test_an_unproven_entry_found_in_several_places_stays_removed_and_is_named(tmp_path):
+    entries = [_entry("keep", "pkg/a.py", 1), _entry("Chunk", None, None)]
+    out = render.render_structural(_diff(tmp_path, entries, [_export("keep", "pkg/a.py", 1)], snapshot={
+        "found_in_several": [{"name": "Chunk", "files": ["a.py", "b.py"]}]}))
+    assert "| **Total Drift Items** | 1 |" in out and "`Chunk`" in _rows(_section(out, "### Removed Exports (1)"))[0]
+    assert ("**Provenance map entries to fix:** `Chunk` names no source file and was found in several places (`a.py`, "
+            "`b.py`). Nothing proves that the source did not drop it, so it stays in Removed Exports until its entry "
+            "names its `source_file`.") in out
+
+
+def test_variants_compared_as_their_base_are_a_note(tmp_path):
+    exports = [_export(f"f{i:02}", "src/a.ts", i + 1) for i in range(12)]
+    snapshot = {"variants": [{"name": f"f{i:02}_def", "base": f"f{i:02}", "file": "src/a.ts"} for i in range(12)]}
+    entries = [_entry(f"f{i:02}_def", "src/a.ts", i + 1) for i in range(12)]
+    diff = _diff(tmp_path, entries, exports, snapshot=snapshot)
+    out = render.render_structural(diff)
+    assert "| **Total Drift Items** | 0 |" in out
+    named = ", ".join(f"`f{i:02}_def` for `f{i:02}` (`src/a.ts`)" for i in range(10))
+    assert (f"**Second names in the map:** {named} and 2 more. The map holds these exports under a second name that "
+            "its file did not hold at the map's commit, so each was compared under the name the source declares.") \
+        in out
+    assert "Second names" not in render.render_structural(_diff(tmp_path, [], []))
 
 
 def test_a_removed_file_reads_as_one_row(tmp_path):
@@ -939,13 +990,14 @@ DOC_DRIFT_RESULT = {
 def test_doc_drift_rows_follow_the_one_row_rule():
     """The rule doc-drift.md stated (#600), now the renderer's: each changed
     entry, then each fetch_failed one, then each skipped_null_hash one; an
-    unchanged entry gets no row. Detected At is the run's timestamp."""
+    unchanged entry gets no row. Detected At is the run's timestamp,
+    which is UTC and says so; any other value prints as it is."""
     out = render.render_doc_drift(DOC_DRIFT_RESULT, "20260101-000000")
     lines = out.splitlines()
     assert lines[0] == "| URL | Old Hash | New Hash | Detected At |"
     assert _rows(out) == [
-        "| `https://docs.x/api.md` | `sha256:aa` | `sha256:bb` | 20260101-000000 |",
-        "| `https://docs.x/gone.md` | `sha256:cc` | _(fetch failed: HTTP 404)_ | 20260101-000000 |",
+        "| `https://docs.x/api.md` | `sha256:aa` | `sha256:bb` | 2026-01-01T00:00:00Z |",
+        "| `https://docs.x/gone.md` | `sha256:cc` | _(fetch failed: HTTP 404)_ | 2026-01-01T00:00:00Z |",
         "| `https://docs.x/new.md` | _(not recorded)_ | n/a | n/a |"]
     assert lines[-1] == "**1 of 4 tracked documentation source(s) have changed since compile.**"
     assert "ok.md" not in out
@@ -953,6 +1005,11 @@ def test_doc_drift_rows_follow_the_one_row_rule():
     counted = {**DOC_DRIFT_RESULT, "stats": {**DOC_DRIFT_RESULT["stats"], "changed": 3, "total_tracked": 9}}
     assert render.render_doc_drift(counted, "x").splitlines()[-1] == (
         "**3 of 9 tracked documentation source(s) have changed since compile.**")
+
+
+def test_a_stamp_that_is_no_run_timestamp_prints_as_written():
+    out = render.render_doc_drift(DOC_DRIFT_RESULT, "2026-01-01")
+    assert _cells(_rows(out)[0])[3] == "2026-01-01"
 
 
 def test_a_pipe_in_a_url_or_a_reason_keeps_the_columns():
@@ -965,7 +1022,7 @@ def test_a_pipe_in_a_url_or_a_reason_keeps_the_columns():
     assert [len(_cells(row)) for row in rows] == [4, 4]
     assert _cells(rows[0])[0] == "`https://x/a\\|b.md`"
     assert _cells(rows[1]) == ["`https://x/c\\|d.md`", "`sha256:3`", "_(fetch failed: HTTP 502 \\| bad\\_gateway)_",
-                               "20260101-000000"]
+                               "2026-01-01T00:00:00Z"]
     clean = {**data, "changed": [], "stats": {**data["stats"], "changed": 0, "unchanged": 1}}
     assert ("**Could not be fetched:** `https://x/c\\|d.md` (HTTP 502 \\| bad\\_gateway)."
             in render.render_doc_drift(clean, "x"))
@@ -1099,7 +1156,7 @@ def test_provenance_reads_each_row_from_its_keys(tmp_path):
         "Audit Date": "2026-01-02",
         "Audited By": "Ferris (Audit mode)",
         "Forge Tier": "Forge+",
-        "Tools Used": "ast-grep, ccc",
+        "Tools Used": "ast-grep, ccc (the Forge+ tier's tools; this report does not record which of them ran)",
         "Source Path": "`/src/demo`",
         "Skill Path": "`skills/demo/1.0.0/demo`",
         "Audited Version": "`1.0.0` (active link)",
@@ -1133,7 +1190,36 @@ def test_provenance_adds_each_tail_when_its_value_is_set(tmp_path):
     assert rows["Audit Ref / Commit"] == "`v1.0.0` @ `(unknown)` (baseline)"
     assert rows["Stage Data"].startswith("`d/`: ")
     forge = _provenance_rows(render.render_provenance({**FRONT, "forge_tier": "Forge", "ast_fallback_files": []}, "d"))
-    assert (forge["Tools Used"], forge["AST fallback files"]) == ("ast-grep", "none")
+    assert forge["Tools Used"].startswith("ast-grep (the Forge tier's tools;") and forge["AST fallback files"] == "none"
+
+
+@pytest.mark.parametrize("source,date,cell", [
+    ("last_update", "2025-12-30T00:00:00Z", "3 days (last updated 2025-12-30T00:00:00Z)"),
+    ("generated_at", "2025-12-01T00:00:00Z", "3 days (generated 2025-12-01T00:00:00Z)"),
+    ("mtime", "2025-12-30T00:00:00Z", "3 days (file last changed 2025-12-30T00:00:00Z)"),
+    ("last_update", None, "3 days (generated 2025-12-01T00:00:00Z)"),
+    (None, "2025-12-30T00:00:00Z", "3 days (generated 2025-12-01T00:00:00Z)"),
+])
+def test_the_age_shows_the_date_it_counts_from(source, date, cell):
+    """The count runs from the last update when the map has one, so the creation date beside it did not match
+    (L354). A report that records neither the source nor its date, as older ones do, shows the creation date."""
+    front = {**FRONT, "provenance_age_days": 3, "provenance_age_source": source, "provenance_age_from": date}
+    assert _provenance_rows(render.render_provenance(front, "d"))["Provenance Age"] == cell
+
+
+def test_the_days_and_their_date_are_the_map_facts(tmp_path):
+    """skf-load-provenance.py gives the two together: the date shown is the one the days count from."""
+    provenance = _write_json(tmp_path / "map.json", {"entries": [], "generated_at": "2025-07-05T00:00:00Z",
+                                                     "last_update": "2026-04-01T00:00:00Z"})
+    helper = DIFF.with_name("skf-load-provenance.py")
+    proc = subprocess.run([sys.executable, str(helper), "normalize", str(provenance), "--now", "2026-05-01T00:00:00Z",
+                           "--age-from-last-update"], capture_output=True, text=True, encoding="utf-8", timeout=60,
+                          check=False)
+    facts = json.loads(proc.stdout)
+    front = {**FRONT, "provenance_generated_at": facts["generated_at"], "provenance_age_days": facts["age_days"],
+             "provenance_age_source": facts["age_source"], "provenance_age_from": facts["age_from"]}
+    assert _provenance_rows(render.render_provenance(front, "d"))["Provenance Age"] == (
+        "30 days (last updated 2026-04-01T00:00:00Z)")
 
 
 def test_provenance_reads_n_a_for_a_value_the_run_does_not_have():

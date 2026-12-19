@@ -63,6 +63,35 @@ Matching:
   listed in ambiguous_names[] with the files on each side, for a reviewer
   to judge.
 
+  A baseline entry that names no file, in an inventory whose other entries
+  do, is paired by name as above when its name occurs once on each side.
+  Otherwise no re-extraction read a file for it, and it stays in removed[]
+  unless the source proves it dropped nothing: the current inventory may
+  carry `unsourced`, the list of {name, held_at_commit}
+  skf-extraction-snapshot.py build proves from the source at the map's own
+  commit, where no file held the name (false) or each one that did is the
+  same today (true). Such an entry is the map's to fix: it goes to
+  no_source_file[], with that flag, and counts in no drift. An entry left
+  in either list carries `found_in`, the files, when the inventory's
+  `found_in_several` says the relocation check found its name in more than
+  one. A baseline none of whose entries names a file is compared by name,
+  as before.
+
+Bookkeeping variants:
+  An older provenance map can hold one export twice, the second time under
+  a variant of its name (`X_def`, `X_exact`, `a11y_X`), which no source
+  declares. The current inventory may carry `variants`, the list of {name,
+  base, file} skf-extraction-snapshot.py build proves from the source at
+  the map's own commit: a baseline entry of that name and file is compared
+  as its base, under the base's name, and listed in folded_variants[]. The
+  entry is no longer reported removed, so its params and return_type are
+  compared too, with the ones the base's current signature declares (in the
+  older shape, for a map older than signature_format 2). So is each variant
+  of a base the map also holds at that file, beside the base's own entry; a
+  difference two of them share is one row. A name that only looks like a
+  variant is never folded: a real `flow_def` the source dropped, or renamed
+  to `flow`, stays removed.
+
 Public surface:
   A current entry may carry `public`, true or false: the mark
   skf-extraction-snapshot.py build --scope-type public-api gives each
@@ -168,6 +197,15 @@ Change detection:
   export whose types it takes as one counts once as `export-type` in
   applied_transforms.
 
+  A baseline `const` or `component` is one type with a current `function`
+  only on proof, since today's signature cannot show what the map's entry
+  was: the current inventory may carry `same_declarations`, the list of
+  {name, file} skf-extraction-snapshot.py build proves declared, at the
+  map's own commit, as the runner reads them today. It counts as
+  `export-type` too. Any other such pair is reported, and so is every pair
+  with `re-export`: an entry read by eye at a re-export and a declaration
+  that has since left the file look the same.
+
   A signature has two parts, the parameters and the return type. A side
   carries the parameters as params or in its signature, and the return
   type as return_type or in its signature. When both sides carry a part
@@ -191,7 +229,8 @@ Output:
   JSON object:
     summary:            { added, removed, changed, moved, unchanged,
                           label_changes, ambiguous_names,
-                          signature_unverified, not_public }
+                          signature_unverified, not_public,
+                          no_source_file, folded_variants }
     added:              list of entries present in current but not baseline
     removed:            list of entries present in baseline but not current
     changed:            list of { name, field, baseline_value, current_value,
@@ -219,6 +258,13 @@ Output:
                         not ambiguous (see Public surface): exports off a
                         public-api skill's public surface, left out of
                         added[]. Not drift, never in the exit code
+    no_source_file:     list of baseline entries that name no file, pair
+                        with no current entry and are proven not dropped
+                        (see Matching), each with held_at_commit: the map
+                        entry is at fault. Not drift, never in the exit code
+    folded_variants:    list of { name, base, file }: the baseline entries
+                        compared as their base (see Bookkeeping variants).
+                        Not drift, never in the exit code
     unchanged_count:    number of entries that matched with no field change
                         (a label change or an unverified signature alone
                         leaves an entry unchanged)
@@ -230,10 +276,10 @@ Output:
                         step 6's Provenance section so a reviewer can tell
                         which differences the diff collapsed.
 
-  added[], removed[] and not_public[] hold normalized records: name, type,
-  signature, params, return_type, file, line, confidence and
+  added[], removed[], not_public[] and no_source_file[] hold normalized
+  records: name, type, signature, params, return_type, file, line, confidence and
   extraction_method, and `public` when the entry carries a true or false
-  mark (see Public surface).
+  mark (see Public surface); held_at_commit and found_in as Matching says.
 
   With --group-by source_library, each side is split by its entries'
   source_library (a stack's libraries; an entry without one falls in a
@@ -264,8 +310,9 @@ Exit codes:
      an output that cannot be written, or a usage error ({status: "error",
      error} on stdout, or argparse's usage on stderr)
   Label differences (label_changes), unverified signatures
-  (signature_unverified) and exports off the public surface (not_public) do
-  not count toward the exit code.
+  (signature_unverified), exports off the public surface (not_public),
+  entries that name no file (no_source_file) and folded variants
+  (folded_variants) do not count toward the exit code.
 """
 
 from __future__ import annotations
@@ -331,13 +378,9 @@ def _body_language(language: object, file: object) -> str | None:
     return None
 
 
-def _without_body(return_type: object, language: str) -> object:
-    """A return type less the one-line body an older extractor left in it
-    (`void {}` -> `void`), by skf-extract-public-api.py's rule (loaded once
-    from this folder); a type with no body as it is."""
+def _extractor():
+    """skf-extract-public-api.py, loaded once from this folder."""
     global _EXTRACTOR
-    if not isinstance(return_type, str):
-        return return_type
     if _EXTRACTOR is None:
         path = Path(__file__).resolve().parent / "skf-extract-public-api.py"
         spec = importlib.util.spec_from_file_location("skf_extract_public_api", path)
@@ -345,7 +388,16 @@ def _without_body(return_type: object, language: str) -> object:
             raise ImportError(f"cannot load {path}")
         _EXTRACTOR = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(_EXTRACTOR)
-    cut = _EXTRACTOR._return_without_body(return_type, language)
+    return _EXTRACTOR
+
+
+def _without_body(return_type: object, language: str) -> object:
+    """A return type less the one-line body an older extractor left in it
+    (`void {}` -> `void`), by skf-extract-public-api.py's rule; a type with
+    no body as it is."""
+    if not isinstance(return_type, str):
+        return return_type
+    cut = _extractor()._return_without_body(return_type, language)
     if cut is None:
         return return_type
     return cut or None
@@ -433,6 +485,9 @@ EXPORT_TYPE_FORMS = {
     ("decorator", "function"): lambda signature: _DEF_FORM_RE.match(signature) is not None,
     ("enum", "class"): _enum_class_form,
 }
+# The kinds a map gives a declaration the runner reads as a function when its signature cannot tell that nothing
+# changed: one kind only for an export the snapshot proves declared as it was (same_from_data).
+DECLARED_KINDS = ("const", "component")
 
 
 # --------------------------------------------------------------------------
@@ -568,6 +623,56 @@ def files_from_data(data: object, source: str = "") -> tuple[list[str], str | No
     for move in moves:
         paths.extend(move[key] for key in ("old_path", "new_path") if isinstance(move.get(key), str))
     return paths, None
+
+
+def variants_from_data(data: object) -> dict[tuple, str]:
+    """The bookkeeping variants an extraction snapshot proves, as {(name,
+    file key): base}; {} for an inventory that carries none. An item that is
+    not {name, base, file} is skipped.
+
+    >>> variants_from_data({"exports": [], "variants": [{"name": "X_def", "base": "X", "file": "./a.ts"}]})
+    {('X_def', 'a.ts'): 'X'}
+    """
+    listed = data.get("variants") if isinstance(data, dict) else None
+    out: dict[tuple, str] = {}
+    for item in listed if isinstance(listed, list) else []:
+        if not isinstance(item, dict):
+            continue
+        name, base, file = item.get("name"), item.get("base"), _file_key(item.get("file"))
+        if isinstance(name, str) and isinstance(base, str) and name.strip() and base.strip() and file:
+            out[(name.strip(), file)] = base.strip()
+    return out
+
+
+def unsourced_from_data(data: object) -> tuple[dict[str, bool], dict[str, list[str]]]:
+    """({name: held_at_commit} of the entries with no source file an
+    extraction snapshot proves the source did not drop, {name: files} of
+    the ones its relocation check found in more than one); both empty for
+    an inventory that carries neither. A malformed item is skipped.
+
+    >>> unsourced_from_data({"unsourced": [{"name": "A", "held_at_commit": False}, {"name": "B"}, 1],
+    ...                      "found_in_several": [{"name": "C", "files": ["a.ts", "b.ts"]}]})
+    ({'A': False}, {'C': ['a.ts', 'b.ts']})
+    """
+    def items(key: str, field: str, kind: type) -> dict:
+        listed = data.get(key) if isinstance(data, dict) else None
+        return {item["name"].strip(): item[field] for item in (listed if isinstance(listed, list) else [])
+                if isinstance(item, dict) and isinstance(item.get("name"), str) and isinstance(item.get(field), kind)}
+
+    return items("unsourced", "held_at_commit", bool), items("found_in_several", "files", list)
+
+
+def same_from_data(data: object) -> set[tuple]:
+    """The (name, file key) of each export an extraction snapshot proves
+    declared today as at the map's commit; empty for an inventory that
+    lists none. An item that is not {name, file} is skipped.
+
+    >>> same_from_data({"exports": [], "same_declarations": [{"name": "Card", "file": "./a.tsx"}, 1]})
+    {('Card', 'a.tsx')}
+    """
+    listed = data.get("same_declarations") if isinstance(data, dict) else None
+    return {(item["name"].strip(), _file_key(item.get("file"))) for item in (listed if isinstance(listed, list) else [])
+            if isinstance(item, dict) and isinstance(item.get("name"), str) and _file_key(item.get("file"))}
 
 
 # --------------------------------------------------------------------------
@@ -802,6 +907,46 @@ def _export_type_collapses(base_rec: dict, curr_rec: dict) -> bool:
     return False
 
 
+def _with_declared_parts(rec: dict, legacy: bool, transform_counts: collections.Counter) -> dict:
+    """A record with the params and return_type its signature declares, in
+    the provenance map's form (legacy_shape's with legacy), for each of the
+    two it lacks; as it is when the runner's signature reader cannot read
+    its signature."""
+    signature, file = rec.get("signature"), rec.get("file")
+    language = _extractor()._file_language(file) if isinstance(file, str) else None
+    if not isinstance(signature, str) or not language:
+        return rec
+    params, return_type = _extractor().signature_parts(signature, language, rec["name"])
+    if params is None:
+        return rec
+    params = _typed_params(params, language)
+    if legacy:
+        params, return_type = legacy_shape(params, return_type, language, file, transform_counts)
+    return {**rec, "params": params if rec.get("params") is None else rec["params"],
+            "return_type": return_type if rec.get("return_type") is None else rec["return_type"]}
+
+
+def _fold_variants(baseline: dict[tuple, dict], variants: dict[tuple, str]) \
+        -> tuple[dict[tuple, dict], dict[tuple, list[dict]], list[dict]]:
+    """(baseline less the entries `variants` names, those entries' records
+    by the key of the base they stand for and under its name, the
+    folded_variants[] list). A base the baseline does not hold itself takes
+    its first variant's record, so it is no addition."""
+    kept: dict[tuple, dict] = {}
+    seconds: dict[tuple, list[dict]] = collections.defaultdict(list)
+    listed: list[dict] = []
+    for key, record in baseline.items():
+        base = variants.get(key)
+        if base is None:
+            kept[key] = record
+            continue
+        listed.append({"name": key[0], "base": base, "file": record["file"]})
+        seconds[(base, key[1])].append({**record, "name": base})
+    for key, records in seconds.items():
+        kept.setdefault(key, records[0])
+    return kept, seconds, listed
+
+
 def _signature_fields(rec: dict) -> list[str]:
     return [field for field in SIGNATURE_FIELDS if rec.get(field) is not None]
 
@@ -828,7 +973,7 @@ def _unverified_signature(base_rec: dict, curr_rec: dict) -> dict | None:
 
 
 LISTS = ["added", "removed", "changed", "moved", "ambiguous_names", "label_changes", "signature_unverified",
-         "not_public"]
+         "not_public", "no_source_file", "folded_variants"]
 
 
 def _key_order(key: tuple) -> tuple:
@@ -844,6 +989,11 @@ def _diff_records(
     current: dict[tuple, dict],
     unchanged_names: collections.Counter | None = None,
     transform_counts: collections.Counter | None = None,
+    files_recorded: bool = False,
+    legacy: bool = False,
+    variants: dict[tuple, str] | None = None,
+    same: set[tuple] | frozenset = frozenset(),
+    unsourced: tuple[dict[str, bool], dict[str, list[str]]] | None = None,
 ) -> dict:
     """Diff two (name, file)-keyed record sets: the LISTS, plus the counts
     unchanged_count and changed_exports (exports with a changed field).
@@ -852,9 +1002,17 @@ def _diff_records(
     unchanged (--files): each counts on both sides when a move needs a name
     unique on both sides. transform_counts gains one export-type for each
     matched export whose types name one kind (_export_type_collapses).
+    files_recorded says the baseline records its exports' files, so a
+    leftover baseline entry that names none goes to no_source_file[] when
+    unsourced, unsourced_from_data's, proves it. variants is
+    variants_from_data's, same same_from_data's, and legacy says both sides'
+    signatures take the older shape.
     """
     if transform_counts is None:
         transform_counts = collections.Counter()
+    # A variant is compared as its base only where the current inventory holds that base.
+    baseline, seconds, folded_variants = _fold_variants(
+        baseline, {key: base for key, base in (variants or {}).items() if (base, key[1]) in current})
     removed_keys = sorted((k for k in baseline if k not in current), key=_key_order)
     added_keys = sorted((k for k in current if k not in baseline), key=_key_order)
 
@@ -873,6 +1031,22 @@ def _diff_records(
         added_by_name[key[0]].append(key)
 
     pairs: list[tuple[tuple, tuple]] = [(key, key) for key in baseline if key in current]
+    no_source_file: list[dict] = []
+    if files_recorded:
+        proven, several = unsourced or ({}, {})
+        for key in [k for k in removed_keys if k[1] is None]:
+            name = key[0]
+            if name in added_by_name and base_names[name] == 1 and curr_names[name] == 1:
+                continue  # paired by its name below
+            if name in several:
+                baseline[key] = {**baseline[key], "found_in": several[name]}
+            if name not in proven:
+                continue
+            no_source_file.append({**baseline[key], "held_at_commit": proven[name]})
+            removed_keys.remove(key)
+            removed_by_name[name].remove(key)
+            if not removed_by_name[name]:
+                del removed_by_name[name]
     ambiguous_names: list[dict] = []
     for name in sorted(set(removed_by_name) & set(added_by_name)):
         if base_names[name] == 1 and curr_names[name] == 1:
@@ -928,22 +1102,33 @@ def _diff_records(
                 "confidence": curr_rec["confidence"],
             })
 
-        entry_changed = False
+        # The map's own entry of the export, when it has one, then each second
+        # name it holds it under, with what the source declares today.
+        second = seconds.get(base_key, [])
+        compared = [] if base_rec in second else [(base_rec, curr_rec)]
+        if second:
+            declared = _with_declared_parts(curr_rec, legacy, transform_counts)
+            compared += [(record, declared) for record in second]
+        rows: list[tuple] = []
         for field in DIFF_FIELDS:
             if is_move and field == "line":
                 continue
-            base_val = base_rec.get(field)
-            curr_val = curr_rec.get(field)
-            # Compare only when data is present on both sides; a missing value
-            # on either side is insufficient evidence to assert a change.
-            if base_val is None or curr_val is None:
-                continue
-            if base_val != curr_val:
+            for held, now in compared:
+                base_val, curr_val = held.get(field), now.get(field)
+                # Compare only when data is present on both sides; a missing value
+                # on either side is insufficient evidence to assert a change.
+                if base_val is None or curr_val is None or base_val == curr_val:
+                    continue
                 # A by-eye kind and the runner's base kind of one declaration
                 # are one type: compared pairwise, never rewritten.
-                if field == "type" and _export_type_collapses(base_rec, curr_rec):
+                if field == "type" and (_export_type_collapses(held, now) or (
+                        base_val in DECLARED_KINDS and curr_val == "function" and base_key == curr_key
+                        and curr_key in same)):
                     transform_counts["export-type"] += 1
                     continue
+                if (field, base_val) in rows:  # two entries of one export that differ from it alike
+                    continue
+                rows.append((field, base_val))
                 changed.append({
                     "name": curr_rec["name"],
                     "field": field,
@@ -953,9 +1138,8 @@ def _diff_records(
                     "line": curr_rec["line"],
                     "confidence": curr_rec["confidence"],
                 })
-                entry_changed = True
 
-        if entry_changed:
+        if rows:
             changed_exports += 1
         else:
             unchanged_count += 1
@@ -967,7 +1151,7 @@ def _diff_records(
 
         # A signature part the two sides hold in different fields was never
         # compared: reported, so an empty diff does not read as verified.
-        unverified = _unverified_signature(base_rec, curr_rec)
+        unverified = _unverified_signature(*compared[0])
         if unverified is not None:
             signature_unverified.append(unverified)
 
@@ -980,6 +1164,8 @@ def _diff_records(
         "label_changes": label_changes,
         "signature_unverified": signature_unverified,
         "not_public": not_public,
+        "no_source_file": no_source_file,
+        "folded_variants": folded_variants,
         "unchanged_count": unchanged_count,
         "changed_exports": changed_exports,
     }
@@ -996,6 +1182,8 @@ def _summary(part: dict) -> dict:
         "ambiguous_names": len(part["ambiguous_names"]),
         "signature_unverified": len(part["signature_unverified"]),
         "not_public": len(part["not_public"]),
+        "no_source_file": len(part["no_source_file"]),
+        "folded_variants": len(part["folded_variants"]),
     }
 
 
@@ -1020,18 +1208,22 @@ def diff_inventories(
     sources: tuple[str, str] = ("the baseline inventory", "the current inventory"),
     files: list[str] | None = None,
     signature_format: object = None,
+    variants: dict[tuple, str] | None = None,
+    same: set[tuple] | frozenset = frozenset(),
+    unsourced: tuple[dict[str, bool], dict[str, list[str]]] | None = None,
 ) -> dict:
     """Compute the structural diff between two export inventories.
 
     Returns a dict with keys: summary, added, removed, changed, moved,
     ambiguous_names, label_changes, signature_unverified, not_public,
-    unchanged_count, applied_transforms; with group_by, group_by and
-    groups; and with files, file_scope (see the module docstring). files
-    limits the diff to the exports of those files, and every other export
-    is taken as unchanged. signature_format is the baseline map's (the
-    CLI reads it from the baseline's header): below SIGNATURE_FORMAT, or
-    None, both sides' signatures take the older shape (see the module
-    docstring).
+    no_source_file, folded_variants, unchanged_count, applied_transforms;
+    with group_by, group_by and groups; and with files, file_scope (see the
+    module docstring). files limits the diff to the exports of those files,
+    and every other export is taken as unchanged. signature_format is the
+    baseline map's (the CLI reads it from the baseline's header): below
+    SIGNATURE_FORMAT, or None, both sides' signatures take the older shape
+    (see the module docstring). variants is variants_from_data of the current
+    inventory, same its same_from_data and unsourced its unsourced_from_data.
 
     Raises ValueError when group_by is set and one side has entries but
     none with a group_by value while the other side has some; the message
@@ -1050,6 +1242,8 @@ def diff_inventories(
     transform_counts: collections.Counter = collections.Counter()
     scope = None if files is None else {key for key in map(_file_key, files) if key}
     legacy = legacy_signatures(signature_format)
+    files_recorded = any(isinstance(entry, dict) and _file_key(_first(entry, "file", "source_file"))
+                         for entry in baseline_entries)
 
     base_groups: dict[str | None, list] = collections.defaultdict(list)
     curr_groups: dict[str | None, list] = collections.defaultdict(list)
@@ -1086,6 +1280,11 @@ def diff_inventories(
             _normalize_entries(curr_part, reexport_map, transform_counts, legacy),
             unchanged_names,
             transform_counts,
+            files_recorded,
+            legacy,
+            variants,
+            same,
+            unsourced,
         )
         if group_by:
             for name in LISTS:
@@ -1242,6 +1441,9 @@ def main(argv: list[str] | None = None) -> int:
             sources=(str(baseline_path), str(current_path)),
             files=files,
             signature_format=baseline_data.get("signature_format") if isinstance(baseline_data, dict) else None,
+            variants=variants_from_data(current_data),
+            same=same_from_data(current_data),
+            unsourced=unsourced_from_data(current_data),
         )
     except ValueError as exc:
         return _fail(str(exc))

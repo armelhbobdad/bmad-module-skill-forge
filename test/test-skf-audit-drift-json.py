@@ -176,7 +176,8 @@ SEMANTIC_RE = re.compile(r"([A-Z][a-z]+ [A-Z][a-z]+) `([a-z_]+)`")
 RUN_CONTEXT = {
     INIT: ("audited_version", "audited_version_reason", "manifest_version", "docs_only_skill", "scope_type",
            "is_stack_skill", "legacy_stack_provenance", "compose_mode_stack",
-           "provenance_map", "provenance_generated_at", "provenance_age_days", "baseline_ref",
+           "provenance_map", "provenance_generated_at", "provenance_age_days", "provenance_age_source",
+           "provenance_age_from", "baseline_ref",
            "baseline_commit", "audit_ref", "audit_ref_source", "audit_commit", "latest_tag",
            "remote_head", "upstream_fetch", "upstream_moved", "upstream_ref", "source_tree"),
     RE_INDEX: ("ast_fallback_files",),
@@ -200,7 +201,7 @@ PROVENANCE_ROWS = {
     "Skill Path": ("skill_path",),
     "Audited Version": ("audited_version", "audited_version_reason", "manifest_version"),
     "Provenance Map": ("provenance_map",),
-    "Provenance Age": ("provenance_age_days", "provenance_generated_at"),
+    "Provenance Age": ("provenance_age_days", "provenance_age_from"),
     "AST fallback files": ("ast_fallback_files",),
     "Applied Transforms": ("applied_transforms",),
     "Baseline Ref / Commit": ("baseline_ref", "baseline_commit"),
@@ -422,15 +423,20 @@ def test_the_helpers_report_what_the_branches_read(tmp_path):
 
 
 def test_step_3_names_only_the_diff_fields_it_reads_itself(tmp_path):
-    """§5's renderer prints every set, so the step names only the fields §1b
-    and §6 read, and each is one the helper saves (BMad Builder leanness)."""
+    """§5's renderer prints every set, so the step names only the sets that
+    are no drift and the fields §1b, §5 and §6 read, and each is one the
+    helper saves (BMad Builder leanness)."""
     section = _flow(_slice(_read(STRUCTURAL), "The saved diff holds every set §5 renders.", "### 1b."))
-    assert ("§1b reads `summary.removed` and the `name` of each `removed[]` entry (an export in the provenance map "
-            "but not in the snapshot), and §6 records `applied_transforms`") in section
+    assert ("§1b the names in `removed[]` (an export in the provenance map but not in the snapshot) and in "
+            "`no_source_file[]`, with both counts in `summary`; §5 the names in `no_source_file[]`; and §6 records "
+            "`applied_transforms`") in section
     audit = Audit(tmp_path, [_entry("a", "a.py", 1)], [_export("b", "b.py", 2)])
     saved = audit.diff()
     assert saved["summary"]["removed"] == 1 and saved["removed"][0]["name"] == "a"
     assert isinstance(saved["applied_transforms"], list)
+    quiet = re.findall(r"`(\w+)\[\]`", section.split(" are no drift")[0])
+    assert quiet == ["label_changes", "signature_unverified", "not_public", "no_source_file", "folded_variants"]
+    assert all(saved[field] == [] and saved["summary"][field] == 0 for field in quiet)
     structural = _read(STRUCTURAL)
     for gone in ("Read the saved diff from the file:", "An `<entry>` in `added[]` or `removed[]` holds",
                  "### 3. Read Changed Exports from the Diff", "### 3b. Read Provenance Label Differences"):
@@ -1311,7 +1317,8 @@ def test_init_loads_the_bound_provenance_map():
     assert "{active_version}" not in section and "from file mtime" not in section
     # The baseline facts come from the normalize call.
     for name, field in {"{export_count}": "export_count", "{provenance_generated_at}": "generated_at",
-                        "{provenance_age_days}": "age_days"}.items():
+                        "{provenance_age_days}": "age_days", "{provenance_age_source}": "age_source",
+                        "{provenance_age_from}": "age_from"}.items():
         assert f"`{name}` ← `{field}`" in section, name
     baseline = _slice(_read(INIT), "### 7. Present Baseline Summary", "**Analysis plan")
     assert "{provenance_age_days} days" in baseline and "{export_count} exports" in baseline
@@ -1565,9 +1572,11 @@ def test_the_provenance_table_reads_the_frontmatter(tmp_path):
     keys = set(_frontmatter(TEMPLATE))
     shown = sorted({field for fields in PROVENANCE_ROWS.values() for field in fields})
     assert set(shown) <= keys, set(shown) - keys
-    front = {**_frontmatter(TEMPLATE), **{key: f"value{n:02d}" for n, key in enumerate(shown)}}
+    front = {**_frontmatter(TEMPLATE), **{key: f"value{n:02d}" for n, key in enumerate(shown)},
+             "provenance_generated_at": "value-created"}
     front.update(baseline_commit="a1b2c3d" + "0" * 33, audit_commit="d4e5f6a" + "1" * 33,
                  remote_head="c0ffee1" + "2" * 33, upstream_moved=True, provenance_age_days=41,
+                 provenance_age_source="last_update",
                  ast_fallback_files=["value-ast.py"], applied_transforms=[{"transform": "value-transform", "count": 2}])
     expected = {key: str(value) for key, value in front.items()}
     expected.update(baseline_commit="a1b2c3d", audit_commit="d4e5f6a", remote_head="c0ffee1", upstream_moved="true",
@@ -1581,6 +1590,8 @@ def test_the_provenance_table_reads_the_frontmatter(tmp_path):
             cell = no_tag[row] if field == "remote_head" else rows[row]
             assert expected[field] in cell, (row, field, cell)
     assert "a1b2c3d0" not in rows["Baseline Ref / Commit"]
+    # the days count from the last update, so the creation date is not the date beside them
+    assert "(last updated value" in rows["Provenance Age"] and "value-created" not in rows["Provenance Age"]
     # the stage folder sits inside the project root, so the table names it relative to it
     assert rows["Stage Data"].startswith(render_mod.code("stage/") + ": the JSON this run saved")
 
@@ -1981,7 +1992,7 @@ def test_a_docs_only_skill_is_graded_by_its_documents(tmp_path, changed, unreach
     section = audit.render(DOC_DRIFT)
     if changed:
         assert section.splitlines()[-1] == "**1 of 2 tracked documentation source(s) have changed since compile.**"
-        assert f"| {TIMESTAMP} |" in section
+        assert "| 2026-01-01T00:00:00Z |" in section  # the run's UTC stamp, with its zone
     else:
         assert section.startswith(f"No documentation drift detected. {stats['unchanged']} of 2 tracked")
     rules = _flow(_slice(_read(DOC_DRIFT), "**Once the comparison is saved, a docs-only skill**", "### 3."))

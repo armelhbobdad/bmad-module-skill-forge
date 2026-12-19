@@ -34,6 +34,7 @@ import os
 import shutil
 import subprocess
 import sys
+import time
 from pathlib import Path
 
 import pytest
@@ -50,6 +51,9 @@ spec.loader.exec_module(mod)
 _diff_spec = importlib.util.spec_from_file_location("skf_structural_diff_for_snapshot", DIFF)
 diff_mod = importlib.util.module_from_spec(_diff_spec)
 _diff_spec.loader.exec_module(diff_mod)
+_runner_spec = importlib.util.spec_from_file_location("skf_extract_public_api_for_snapshot", RUNNER)
+runner_mod = importlib.util.module_from_spec(_runner_spec)
+_runner_spec.loader.exec_module(runner_mod)
 
 
 def _write(path: Path, data) -> Path:
@@ -268,7 +272,7 @@ def test_the_cli_writes_the_snapshot_and_reports_errors(tmp_path):
     assert (code, line["status"], line["complete"], line["runner_status"]) == (0, "ok", True, "ok")
     assert (line["to_read"], line["extraction_gaps"], line["ast_fallback_files"]) == ([], [], [])
     snap = json.loads(out.read_text(encoding="utf-8"))
-    assert (snap["extraction_date"], snap["confidence_tier"], snap["files_scanned"]) == ("20260101-000000", "Forge", 1)
+    assert (snap["extraction_date"], snap["confidence_tier"], snap["files_scanned"]) == ("2026-01-01T00:00:00Z", "Forge", 1)
     assert snap["source_root"] == str(root)
     bad = _write(tmp_path / "details.json", {"files": "lib-a/a.py"})
     code, line = _run("build", "--source-root", str(root), "--tier", "Forge", "--date", "t",
@@ -438,7 +442,7 @@ def test_an_entry_the_lookup_will_not_read_is_named_in_the_warning(tmp_path):
 @pytest.mark.parametrize("still", [True, False], ids=["still-declared", "gone"])
 def test_an_unchecked_member_is_listed_for_a_by_eye_read(tmp_path, still):
     """The build names each entry no rule can check on the line step 2 acts on, not only in the snapshot's
-    warnings, which no step reads: recorded by eye it is held, and left out it stays listed, for step 3 to report
+    warnings: recorded by eye it is held, and left out it stays listed, for step 3 to report
     removed."""
     text = "package a\n\nfunc (a *App) Stop() {}\n" if still else "package a\n\n// Stop is gone\n"
     root = _tree(tmp_path / "src", {"pkg/a.go": text})
@@ -506,6 +510,364 @@ def test_a_module_or_package_gap_is_an_export(tmp_path, files, entry, signature)
     # the map entry it stands for diffs unchanged
     result = diff_mod.diff_inventories(provenance["entries"], snap["exports"])
     assert (result["removed"], result["added"], result["changed"]) == ([], [], [])
+
+
+@pytest.mark.parametrize("recorded,expected", [(6, 6), (7, 1), (0, 1), (None, 1), (True, 1), ("6", 1)],
+                         ids=["its-line", "past-the-end", "zero", "none", "a-bool", "a-string"])
+def test_a_module_keeps_the_line_the_map_records(tmp_path, recorded, expected):
+    """A module is its whole file and has no line of its own, so the line the map cites for it (cognee's
+    `start_visualization_server`, line 6) is kept while the file has that line: at line 1 it read as a changed
+    line. A module whose file is gone is still reported removed."""
+    root = _tree(tmp_path / "src", {"pkg/server.py": "import os\n\n\n\n\nx = 1\n"})
+    entry = _entry("server", "pkg/server.py", "module", recorded)
+    gone = _entry("client", "pkg/client.py", "module", 6)
+    snap = mod.build(root, "Forge", "t", {"entries": [entry, gone]}, {"status": "ok", "exports": []}, [], [])
+    assert [(e["name"], e["line"]) for e in snap["exports"]] == [("server", expected)]
+    result = diff_mod.diff_inventories([entry, gone], snap["exports"])
+    assert [e["name"] for e in result["removed"]] == ["client"]
+    if expected == recorded:
+        assert result["changed"] == []
+
+
+@pytest.mark.parametrize("date,recorded", [
+    ("20261218-193145", "2026-12-18T19:31:45Z"), ("2026-12-18", "2026-12-18"), ("t", "t")])
+def test_the_run_stamp_is_recorded_as_utc(tmp_path, date, recorded):
+    root = _tree(tmp_path / "src", {"a.py": ""})
+    assert mod.build(root, "Forge", date, None, {"status": "ok", "exports": []}, [], [])["extraction_date"] == recorded
+
+
+# --------------------------------------------------------------------------
+# bookkeeping variants: a map entry that is a second name of an export
+# --------------------------------------------------------------------------
+
+MOCK = "export function mockChannel(): Channel {\n  return new Channel();\n}\n"
+
+
+def _committed(root: Path, files: dict[str, str]) -> str:
+    """A git work tree at `root` with `files` committed; the commit's hash."""
+    _git_tree(root, files)
+    env = {**os.environ, "HUSKY": "0"}
+    for args in (["-c", "user.name=t", "-c", "user.email=t@example.com", "-c", "commit.gpgsign=false", "commit", "-q",
+                  "--no-verify", "-m", "x"], ["rev-parse", "HEAD"]):
+        done = subprocess.run(["git", "-C", str(root), *args], capture_output=True, text=True, check=True, timeout=60,
+                              env=env)
+    return done.stdout.strip()
+
+
+SOURCE_REPO = "https://example.com/acme/ui"
+CLONE = "repos/example.com/acme/ui"  # where SKF keeps its clone of it
+
+
+def _variant_build(tmp_path, pinned: str, current: str, held: str, name="mockChannel_def", file="src/mock.ts",
+                   commit: str | None = None, recorded: bool = True, clone: str = CLONE, **header):
+    """A build over a tree with no git of its own, the map's commit in the recorded source root."""
+    clone = tmp_path / clone
+    sha = _committed(clone, {file: pinned})
+    tree = _tree(tmp_path / "tree", {file: current})
+    entry = _entry(name, file, "function", 1, params=[], return_type="Channel")
+    provenance = {"source_repo": SOURCE_REPO, "source_commit": sha if commit is None else commit, "entries": [entry],
+                  **header}
+    runner = {"status": "ok", "exports": [_export(held, file, 1, signature=current.splitlines()[0])]}
+    snap = mod.build(tree, "Forge", "t", provenance, runner, [], [], recorded_root=clone if recorded else None)
+    diff = diff_mod.diff_inventories(provenance["entries"], snap["exports"], variants=diff_mod.variants_from_data(snap))
+    return snap, diff
+
+
+def test_a_second_name_no_source_ever_declared_is_a_variant(tmp_path):
+    """storybook 10.3.5's `mockChannel_def`: the file at the map's commit declares `mockChannel` and never names
+    `mockChannel_def`, so the entry stands for `mockChannel` and step 3 compares it as that."""
+    snap, diff = _variant_build(tmp_path, MOCK, "\n" + MOCK, "mockChannel")
+    assert snap["variants"] == [{"name": "mockChannel_def", "base": "mockChannel", "file": "src/mock.ts"}]
+    assert (snap["warnings"], snap["unchecked"], snap["extraction_gaps"]) == ([], [], [])
+    assert (diff["removed"], diff["added"]) == ([], []) and diff["summary"]["folded_variants"] == 1
+
+
+@pytest.mark.parametrize("line", ["return /x/.exec(a);", "return db.eval(a);", "return this.vars(a);"])
+def test_a_method_of_that_name_makes_no_name(tmp_path, line):
+    """`.exec(` on a regular expression is everywhere in TS/JS: only the bare call can make a name at run time."""
+    text = MOCK.replace("return new Channel();", line)
+    assert [v["name"] for v in _variant_build(tmp_path, text, text, "mockChannel")[0]["variants"]] == ["mockChannel_def"]
+
+
+@pytest.mark.parametrize("pinned, current, held, name", [
+    ("export function flow_def() {}\nexport function flow() {}\n", "export function flow() {}\n", "flow", "flow_def"),
+    ("export function flow_def() {}\n", "export function flow() {}\n", "flow", "flow_def"),
+    ("export const a11y_flow = 1;\nexport const flow = 1;\n", "export const flow = 1;\n", "flow", "a11y_flow"),
+    ("export const flow_exact = 1, flow = 2;\n", "export const flow = 2;\n", "flow", "flow_exact"),
+    ("export const other = 1;\n", "export function flow() {}\n", "flow", "flow_def"),
+    ("export const workflow = 1;\n", "export function flow() {}\n", "flow", "flow_def"),
+], ids=["dropped-beside-its-base", "renamed-to-its-base", "a-prefix", "a-suffix", "a-base-the-commit-never-had",
+        "a-base-inside-a-longer-word"])
+def test_a_real_removal_shaped_like_a_variant_is_reported(tmp_path, pinned, current, held, name):
+    """cocoindex 0.3.37 exports a real `flow_def`: a name the source declared at the map's commit is no variant,
+    whatever its shape, so dropping it or renaming it to its base is a removal."""
+    snap, diff = _variant_build(tmp_path, pinned, current, held, name)
+    assert snap["variants"] == []
+    assert [e["name"] for e in diff["removed"]] == [name]
+
+
+def test_a_removed_base_takes_its_variant_with_it(tmp_path):
+    snap, diff = _variant_build(tmp_path, MOCK, "export function other() {}\n", "other")
+    assert snap["variants"] == [] and [e["name"] for e in diff["removed"]] == ["mockChannel_def"]
+
+
+def test_a_changed_base_is_reported_under_its_own_name(tmp_path):
+    snap, diff = _variant_build(tmp_path, MOCK, "export function mockChannel(name: string): Channel {\n}\n",
+                                "mockChannel")
+    assert len(snap["variants"]) == 1
+    assert [(c["name"], c["field"], c["current_value"]) for c in diff["changed"]] == [
+        ("mockChannel", "params", ["name: string"])]
+
+
+def _unproven(snap, diff, name="mockChannel_def", base="mockChannel", file="src/mock.ts"):
+    """The entry stays removed, and one warning names it."""
+    assert snap["variants"] == [] and [e["name"] for e in diff["removed"]] == [name]
+    (warning,) = snap["warnings"]
+    assert f"step 3 reports it removed: {name} for {base} ({file})" in warning
+
+
+@pytest.mark.parametrize("case", ["no-commit", "not-a-hash", "an-option", "unknown-commit", "no-repository"])
+def test_a_variant_the_commit_cannot_prove_stays_removed_and_is_named(tmp_path, case):
+    commit = {"no-commit": "", "not-a-hash": "HEAD", "an-option": "--batch", "unknown-commit": "0" * 40}.get(case)
+    _unproven(*_variant_build(tmp_path, MOCK, MOCK, "mockChannel", commit=commit, recorded=case != "no-repository"))
+
+
+@pytest.mark.parametrize("header, clone", [
+    ({"source_repo": "/home/dev/ui"}, "ui"), ({"source_repo": "./ui"}, CLONE), ({"source_repo": None}, CLONE),
+    ({"source_ref": "local"}, CLONE), ({}, "work/ui"), ({}, "repos/example.com/other/ui"),
+], ids=["a-folder", "a-relative-folder", "no-repository-named", "read-as-local", "a-remote-read-from-another-folder",
+        "another-repositorys-clone"])
+def test_a_map_of_a_local_folder_proves_nothing(tmp_path, header, clone):
+    """Update Skill reads a local folder as it stands and records its HEAD: a `flow_def` that was never committed is
+    in the map and not in the commit, so its absence there says nothing."""
+    _unproven(*_variant_build(tmp_path, MOCK, MOCK, "mockChannel", clone=clone, **header))
+
+
+@pytest.mark.parametrize("file, more", [
+    ("src/mock.ts", "export * from './more';"), ("src/mock.ts", "const a = 1; export * from './more';"),
+    ("src/mock.js", "module.exports = require('./more');"), ("src/mock.js", "exports[`${n}_def`] = f;"),
+    ("src/mock.js", "Object.assign(module.exports, made);"), ("src/mock.js", "Object.defineProperty(exports, n, {});"),
+    ("src/mock.js", "eval(made);"),
+], ids=["star-export", "star-export-after-a-statement", "commonjs-whole-module", "computed-key", "assigned",
+        "defined", "eval"])
+def test_a_js_file_that_gives_names_it_does_not_hold_proves_nothing(tmp_path, file, more):
+    _unproven(*_variant_build(tmp_path, f"{MOCK}{more}\n", MOCK, "mockChannel", file=file), file=file)
+
+
+@pytest.mark.parametrize("more", [
+    "from .more import *", "globals()[f'{n}_def'] = flow", "setattr(module, n + '_def', flow)",
+    "builtins.setattr(module, n + '_def', flow)",
+    "def __getattr__(name):\n    return flow", "sys.modules[__name__].__dict__.update(made)",
+], ids=["star-import", "globals", "setattr", "setattr-of-a-module", "module-getattr", "module-dict"])
+def test_a_python_file_that_gives_names_it_does_not_hold_proves_nothing(tmp_path, more):
+    flow = "def flow() -> Channel:\n    pass\n"
+    _unproven(*_variant_build(tmp_path, f"{flow}\n\n{more}\n", flow, "flow", "flow_def", "lib/flow.py"),
+              "flow_def", "flow", "lib/flow.py")
+
+
+def test_a_dotted_name_is_no_variant(tmp_path):
+    """The class declared `run_def` at the map's commit, where the text names `App.run` and never `App.run_def`: a
+    member the source dropped is a removal."""
+    pinned = "export class App {\n  run() {}\n  run_def() {}\n}\nApp.run(1);\n"
+    snap, diff = _variant_build(tmp_path, pinned, pinned.replace("  run_def() {}\n", ""), "App.run", "App.run_def")
+    assert snap["variants"] == [] and [e["name"] for e in diff["removed"]] == ["App.run_def"]
+
+
+# --------------------------------------------------------------------------
+# same declarations: a `const` or `component` entry the runner reads as a function
+# --------------------------------------------------------------------------
+
+CARD = "export const Card: FC<Props> = (props) => {\n  return null;\n};\n"
+LIST = "export function Card(\n  /* 1) */ a: A,\n  b: B,\n): C {\n  return a;\n}\n"
+# Functions whose body opens with no brace, each with the end of its last line and another one.
+BARE_BODIES = {
+    "a-chain": ("export const Card = (a: string) =>\n  a\n    .trim()\n    .toLowerCase();\n", ".toLowerCase()",
+                '.split(",")'),
+    "a-chain-from-its-own-line": ("export const Card = (a: string) => a.trim()\n  .toLowerCase();\n", ".toLowerCase()",
+                                  '.split(",")'),
+    "a-ternary": ('export const Card = (a: string) =>\n  a\n    ? "a"\n    : "b";\n', '"b"', "undefined"),
+    "jsx": ("export const Card: FC<Props> = (props) =>\n  <Foo\n    a={1}\n    b={2}\n  />;\n", "b={2}", "b={props}"),
+    "jsx-in-parentheses": ("export const Card: FC<Props> = (props) => (\n  <p>\n    <i>1</i>\n  </p>\n);\n", "<i>1</i>",
+                           "<b>1</b>"),
+    "jsx-longer-than-a-signature": ("export const Card: FC<Props> = (props) => (\n  <Foo\n" + "    x\n" * 45
+                                    + "    a={1}\n  />\n);\n", "a={1}", "a={props}"),
+}
+
+
+def _same(tmp_path, then: str, now: str, name="Card", file="src/Card.tsx", kind="component", clone=CLONE, held=None,
+          signature=None, runner_type="function", params=("props: Props",), return_type=None, **header):
+    """(the snapshot's same_declarations, the type rows of step 3's diff) for a map entry of `kind` whose file was
+    `then` at the map's commit and is `now` today, with the signature the runner writes for `name`."""
+    root = tmp_path / clone
+    sha = _committed(root, {file: then})
+    tree = _tree(tmp_path / "tree", {file: now})
+    rows = now.split("\n")
+    line = next((n for n, row in enumerate(rows) if f" {name}" in row), 0)
+    if signature is None:
+        signature = runner_mod._declaration_signature(rows, line, "tsx")
+    provenance = {"source_repo": SOURCE_REPO, "source_commit": sha, "entries": [
+        _entry(held or name, file, kind, line + 1, params=list(params), return_type=return_type)], **header}
+    runner = {"status": "ok", "exports": [_export(name, file, line + 1, export_type=runner_type,
+                                                  signature=signature)]}
+    snap = mod.build(tree, "Forge", "t", provenance, runner, [], [], recorded_root=root)
+    diff = diff_mod.diff_inventories(provenance["entries"], snap["exports"], variants=diff_mod.variants_from_data(snap),
+                                     same=diff_mod.same_from_data(snap))
+    return snap["same_declarations"], [c["baseline_value"] for c in diff["changed"] if c["field"] == "type"]
+
+
+@pytest.mark.parametrize("kind", ["const", "component"])
+@pytest.mark.parametrize("then, now", [
+    (CARD, "import x from 'y';\n\n" + CARD),
+    (CARD, CARD.replace("return null", "return <p />")),
+    ("export function Card({ a, b }: Props) {\n}\n", "export function Card({\n  a,\n  b,\n}:  Props) {\n}\n"),
+    ("export const Card = () => {\n};\n", "export const Card = () => {\n};\n"),
+    ("export const Card = async (a: string): Promise<void> => {\n};\n",
+     "export const Card = async (a: string): Promise<void> => {\n};\n"),
+    ("export const Card = (a: string) =>\n  a.trim();\n", "export const Card = (a: string) =>\n  a.trim();\n"),
+    ("export function Card(a: string): string { return a; }\n", "export function Card(a: string): string { return a; }\n"),
+], ids=["moved-down", "another-body", "a-declaration-split-over-lines", "no-parameter", "async", "body-on-the-next-line",
+        "one-line-body"])
+def test_an_unchanged_declaration_is_listed_and_drops_the_row(tmp_path, then, now, kind):
+    assert _same(tmp_path, then, now, kind=kind) == ([{"name": "Card", "file": "src/Card.tsx"}], [])
+
+
+@pytest.mark.parametrize("then, now", [
+    (CARD, CARD.replace("FC<Props>", "FC<Other>")),
+    (CARD, CARD.replace("(props)", "(props, ref)")),
+    ("export class Card extends React.Component<Props> {\n}\n", CARD),
+    ("export const Card = forwardRef<HTMLElement, Props>((props, ref) => {\n});\n", CARD),
+    ("export const Card = 1;\n", "export const Card = () => {\n};\n"),
+    ("// " + CARD + "export const Card: FC<Other> = (props) => {\n};\n", CARD),
+    ("/*\n" + CARD + "*/\nexport const Card: FC<Other> = (props) => {\n};\n", CARD),
+    ("function made() {\n" + CARD + "}\n", CARD),
+    ("export const other = 1;\n", CARD),
+    (CARD, CARD + "export namespace Card {\n  export const x = 1;\n}\n"),
+    ("export function Card(a: string): string;\nexport function Card(a: number): string;\n",
+     "export function Card(a: string): string;\nexport function Card(a: boolean): string;\n"),
+    ("export const Card = (a: string)\n  : string => {\n};\n", "export const Card = (a: string)\n  : number => {\n};\n"),
+    ("export function Card(a: string)\n  : string {\n}\n", "export function Card(a: string)\n  : number {\n}\n"),
+    ("export function Card(a: string): A |\n  B {\n}\n", "export function Card(a: string): A |\n  C {\n}\n"),
+    ("export function Card(): {\n  a: string;\n} {\n}\n", "export function Card(): {\n  a: number;\n} {\n}\n"),
+    ("export const Card = (): () =>\n  string => {\n};\n", "export const Card = (): () =>\n  number => {\n};\n"),
+    ("export const Card: FC<Props> =\n  (props) => {\n};\n", "export const Card: FC<Props> =\n  async (props) => {\n};\n"),
+    ("export const Card = (a: string) =>\n  (b: string) => {\n};\n",
+     "export const Card = (a: string) =>\n  (b: number) => {\n};\n"),
+    ("export const Card = (a: string) => a.trim();\n", "export const Card = (a: string) => Number(a);\n"),
+    ("export const Card = (a: string) =>\n  (b: string) => {\n  return a;\n};\n",
+     "export const Card = (a: string) =>\n  (b: string) => {\n  return b;\n};\n"),
+    ("export const Card = (a: string) => (b: string) => {\n  return a;\n};\n",
+     "export const Card = (a: string) => (b: string) => {\n  return b;\n};\n"),
+    ("export const Card = (a: string) =>\nfunction made() {\n  return a;\n};\n",
+     "export const Card = (a: string) =>\nfunction made() {\n  return 1;\n};\n"),
+    (LIST, LIST.replace("b: B", "b: string,\n  c: number").replace("): C", "): D")),
+    (LIST.replace("/* 1) */ a: A", "a = /\\)/"),
+     LIST.replace("/* 1) */ a: A", "a = /\\)/").replace("b: B", "b: string").replace("): C", "): D")),
+    (LIST, LIST),
+], ids=["props-type", "a-parameter", "was-a-class", "was-a-forwarded-ref",
+        "was-a-value", "a-line-comment", "a-block-comment", "a-nested-one", "not-there", "a-namespace-added",
+        "an-overload", "return-type-on-the-next-line", "a-declarations-return-type-on-the-next-line", "a-cut-union",
+        "a-cut-object-type", "a-cut-function-type", "an-arrow-on-the-next-line", "a-returned-function",
+        "a-body-with-no-braces", "a-returned-functions-body", "a-returned-functions-body-on-its-line",
+        "a-statement-whose-end-is-not-found",
+        "a-list-cut-in-a-comment", "a-list-cut-in-a-regular-expression", "a-cut-list-that-did-not-change"])
+def test_what_the_commit_does_not_prove_keeps_its_row(tmp_path, then, now):
+    """Each is a CRITICAL `component` against `function` row without the list: a missed change is worse than a false
+    row, so only the same whole declaration drops it."""
+    assert _same(tmp_path, then, now) == ([], ["component"])
+
+
+@pytest.mark.parametrize("text, was, now", BARE_BODIES.values(), ids=BARE_BODIES)
+def test_a_body_with_no_brace_is_compared_to_its_end(tmp_path, text, was, now):
+    """uitripled's `sanitizeSlug` is a chain over six lines: a change on its last line moves what it returns, and the
+    runner's signature ends long before it. Its declaration is the same only when the whole statement is, whatever
+    the next one became."""
+    after = "\n/** Next. */\nexport const after = 1;\n"
+    assert _same(tmp_path / "changed", text + after, text.replace(was, now) + after) == ([], ["component"])
+    assert _same(tmp_path / "same", text + after, "// up\n" + text + after.replace("= 1", "= 2")) == (
+        [{"name": "Card", "file": "src/Card.tsx"}], [])
+
+
+@pytest.mark.parametrize("then, now, return_type", [
+    ("export const Card = (a: number): number => {\n};\n", "export const Card = (a: number) => {\n};\n", "number"),
+    ("export const Card = (a: number) => {\n};\n", "export const Card = async (a: number) => {\n};\n", None),
+], ids=["a-dropped-return-type", "became-async"])
+def test_a_const_the_source_changed_keeps_its_row(tmp_path, then, now, return_type):
+    """The entry lists what the source declared, so no other row tells the change: only `const` against `function`."""
+    assert _same(tmp_path, then, now, kind="const", params=["a: number"], return_type=return_type) == ([], ["const"])
+
+
+@pytest.mark.parametrize("case", [
+    {"source_commit": "0" * 40}, {"source_repo": "/home/dev/ui"}, {"source_ref": "local"}, {"clone": "work/ui"},
+    {"signature": "export const Card: FC<Props> = (props) => <p />"},
+], ids=["no-commit", "a-folder", "read-as-local", "another-folder", "not-the-runners-signature"])
+def test_an_unchanged_declaration_with_no_proof_keeps_its_row_and_warns_of_nothing(tmp_path, case):
+    assert _same(tmp_path, CARD, CARD, **case) == ([], ["component"])
+
+
+def test_a_proven_second_name_is_listed_under_its_base(tmp_path):
+    assert _same(tmp_path, CARD, CARD, held="Card_def") == ([{"name": "Card", "file": "src/Card.tsx"}], [])
+
+
+def test_only_ts_and_js_kinds_the_runner_calls_a_function_are_listed(tmp_path):
+    flow = "def flow():\n    pass\n"
+    assert _same(tmp_path / "py", flow, flow, "flow", "lib/flow.py", "const")[0] == []
+    assert _same(tmp_path / "kind", CARD, CARD, kind="function")[0] == []
+    assert _same(tmp_path / "runner", CARD, CARD, runner_type="const")[0] == []
+
+
+@pytest.mark.parametrize("gone", ["skf-extract-public-api.py", "skf-severity-classify.py", "skf-source-tree.py"])
+def test_a_helper_the_proof_needs_that_is_missing_proves_nothing(tmp_path, gone):
+    """A build that used to finish without the helper still does, and step 3 keeps the row."""
+    alone = tmp_path / "scripts"
+    alone.mkdir()
+    for name in ("skf-extraction-snapshot.py", "skf-load-provenance.py", "skf-verify-provenance-completeness.py",
+                 "skf-extract-public-api.py", "skf-severity-classify.py", "skf-source-tree.py"):
+        if name != gone:
+            shutil.copy2(SCRIPTS / name, alone / name)
+    sha = _committed(tmp_path / CLONE, {"src/Card.tsx": CARD})
+    provenance = _write(tmp_path / "map.json", {"source_repo": SOURCE_REPO, "source_commit": sha, "entries": [
+        _entry("Card", "src/Card.tsx", "component")]})
+    runner = _write(tmp_path / "run.json", {"status": "ok", "exports": [
+        _export("Card", "src/Card.tsx", 1, signature=CARD.splitlines()[0])]})
+    out = tmp_path / "snapshot.json"
+    result = subprocess.run([sys.executable, str(alone / "skf-extraction-snapshot.py"), "build", "--source-root",
+                             str(tmp_path / CLONE), "--tier", "Forge", "--date", "t", "--provenance-map",
+                             str(provenance), "--extraction", str(runner), "-o", str(out)],
+                            capture_output=True, text=True, encoding="utf-8", timeout=120, check=False)
+    assert result.returncode == 0, result.stdout + result.stderr
+    snap = json.loads(out.read_text(encoding="utf-8"))
+    assert (snap["same_declarations"], snap["warnings"], snap["counts"]["exports"]) == ([], [], 1)
+
+
+def test_a_function_the_runner_gave_no_signature_is_not_proven(tmp_path):
+    snap_same, rows = _same(tmp_path, CARD, CARD, signature="")
+    assert (snap_same, rows) == ([], ["component"])
+
+
+def test_the_search_for_passed_on_names_is_linear():
+    started = time.monotonic()
+    assert mod.UNSEEN_NAMES_RE.search("\n" * 200_000 + "x") is None
+    assert time.monotonic() - started < 5
+
+
+def test_the_cli_finds_the_commit_in_the_recorded_source_root(tmp_path):
+    """--source-root is audit-skill's private tree, which holds only the audited commit; --source-path is the clone
+    the map was compiled from, relative to --project-root or not. The printed line carries the warnings."""
+    sha = _committed(tmp_path / "project" / CLONE, {"src/mock.ts": MOCK})
+    tree = _tree(tmp_path / "tree", {"src/mock.ts": MOCK})
+    provenance = _write(tmp_path / "map.json", {"source_repo": SOURCE_REPO, "source_commit": sha, "entries": [
+        _entry("mockChannel_def", "src/mock.ts", "function")]})
+    extraction = _write(tmp_path / "extraction.json", {"status": "ok", "exports": [
+        _export("mockChannel", "src/mock.ts", 1, signature=MOCK.splitlines()[0])]})
+    build = ["build", "--source-root", str(tree), "--tier", "Forge", "--date", "t", "--provenance-map",
+             str(provenance), "--extraction", str(extraction), "-o", str(tmp_path / "snapshot.json")]
+    code, line = _run(*build, "--source-path", CLONE, "--project-root", str(tmp_path / "project"))
+    snap = json.loads((tmp_path / "snapshot.json").read_text(encoding="utf-8"))
+    assert (code, line["warnings"], [v["base"] for v in snap["variants"]]) == (0, [], ["mockChannel"])
+    code, line = _run(*build)
+    snap = json.loads((tmp_path / "snapshot.json").read_text(encoding="utf-8"))
+    assert (code, snap["variants"]) == (0, [])
+    assert line["warnings"] == snap["warnings"] and "mockChannel_def for mockChannel" in line["warnings"][0]
 
 
 def test_a_module_export_sorts_among_the_runner_exports(tmp_path):
@@ -820,6 +1182,148 @@ def test_relocate_adds_a_removed_name_found_outside_the_scope(tmp_path):
 
 
 # --------------------------------------------------------------------------
+# unsourced: an entry that names no source file
+# --------------------------------------------------------------------------
+
+USE = "def use():\n    pass\n"
+CHUNK = "class Chunk:\n    pass\n"
+
+
+def _fileless(tmp_path, then: dict[str, str], now: dict[str, str | None], name="Chunk", clone=CLONE, spoil=None,
+              held=(), **header):
+    """(the snapshot, step 3's diff) of a map with an entry for `use` and one for `name` that names no file, whose
+    source held the files `then` at the map's commit and has the changes `now` today."""
+    root = tmp_path / clone
+    sha = _committed(root, {"pkg/api.py": USE, **then})
+    for file, text in now.items():
+        (root / file).unlink() if text is None else _write(root / file, text)
+    if spoil:
+        blob = subprocess.run(["git", "-C", str(root), "rev-parse", f"{sha}:{spoil}"], capture_output=True, text=True,
+                              check=True, timeout=60).stdout.strip()
+        stored = root / ".git/objects" / blob[:2] / blob[2:]
+        stored.chmod(0o644)  # git stores an object read-only, which Windows refuses to delete
+        stored.unlink()
+    provenance = {"source_repo": SOURCE_REPO, "source_commit": sha, "entries": [
+        _entry("use", "pkg/api.py", "function"), *held, {"export_name": name, "export_type": "class"}], **header}
+    runner = {"status": "ok", "exports": [_export("use", "pkg/api.py", 1)] + [
+        _export(e["export_name"], e["source_file"], 9, export_type=e["export_type"]) for e in held]}
+    snap = mod.build(root, "Deep", "t", provenance, runner, [], [])
+    return snap, _rediff(provenance["entries"], snap)
+
+
+def _rediff(entries: list[dict], snap: dict) -> dict:
+    return diff_mod.diff_inventories(entries, snap["exports"], variants=diff_mod.variants_from_data(snap),
+                                     unsourced=diff_mod.unsourced_from_data(snap))
+
+
+@pytest.mark.parametrize("then, now, name, held", [
+    ({}, {"pkg/api.py": USE + "\n"}, "Chunk", False),
+    ({"pkg/types.py": "class Chunks:\n    pass\n"}, {}, "Chunk", False),
+    ({"pkg/types.py": CHUNK}, {"pkg/api.py": USE + "\n"}, "Chunk", True),
+    ({"pkg/types.py": CHUNK, "pkg/other.py": CHUNK}, {}, "Chunk", True),
+], ids=["never-there", "inside-a-longer-word", "what-held-it-is-unchanged", "held-twice"])
+def test_an_entry_with_no_file_leaves_removed_only_on_proof(tmp_path, then, now, name, held):
+    """uitripled's `RegistryItemType` stands nowhere in the source at the map's commit, so the source dropped nothing;
+    nor did it when every file that held the name is the same today."""
+    snap, diff = _fileless(tmp_path, then, now, name)
+    assert snap["unsourced"] == [{"name": name, "held_at_commit": held}]
+    assert (diff["removed"], [e["name"] for e in diff["no_source_file"]]) == ([], [name])
+
+
+@pytest.mark.parametrize("today, held", [(CHUNK, [{"name": "Chunk", "held_at_commit": True}]), (USE, []), (None, [])],
+                         ids=["unchanged", "changed", "gone"])
+def test_the_tree_read_need_not_hold_the_maps_commit(tmp_path, today, held):
+    """A newer upstream is read in a tree that holds its one commit, and the map's is in SKF's clone."""
+    clone = tmp_path / CLONE
+    sha = _committed(clone, {"pkg/api.py": USE, "pkg/types.py": CHUNK})
+    tree = tmp_path / "tree"
+    _committed(tree, {"pkg/api.py": USE + "\n", **({"pkg/types.py": today} if today else {})})
+    provenance = {"source_repo": SOURCE_REPO, "source_commit": sha, "entries": [
+        _entry("use", "pkg/api.py", "function"), {"export_name": "Chunk", "export_type": "class"}]}
+    assert mod.build(tree, "Deep", "t", provenance, None, [], [], recorded_root=clone)["unsourced"] == held
+
+
+@pytest.mark.parametrize("then, now, case", [
+    ({"pkg/types.py": CHUNK}, {"pkg/types.py": None}, {}),
+    ({"pkg/types.py": CHUNK}, {"pkg/types.py": "class Piece:\n    pass\n"}, {}),
+    ({"pkg/types.py": CHUNK}, {"pkg/types.py": CHUNK + "\n"}, {}),
+    ({"pkg/types.py": CHUNK, "pkg/other.py": CHUNK}, {"pkg/other.py": None}, {}),
+    ({"pkg/types.py": CHUNK, "pkg/other.py": CHUNK}, {"pkg/types.py": USE}, {}),
+    ({"pkg/types.py": "class App:\n    def run(self): pass\n"}, {"pkg/types.py": "class App: pass\n"},
+     {"name": "App.run"}),
+    ({"pkg/types.py": "def flow(): pass\n"}, {"pkg/types.py": "x = 1\n"}, {"name": "flow_def"}),
+    ({}, {}, {"source_commit": "0" * 40}), ({}, {}, {"source_ref": "local"}), ({}, {}, {"clone": "work/ui"}),
+    ({"pkg/types.py": CHUNK}, {"pkg/types.py": "x = 1\n"}, {"spoil": "pkg/types.py"}),
+], ids=["its-file-is-gone", "renamed", "its-file-changed", "one-of-two-is-gone", "one-of-two-changed", "a-member",
+        "a-second-names-base", "no-commit", "read-as-local", "another-folder", "a-file-git-cannot-read"])
+def test_an_entry_with_no_file_and_no_proof_stays_removed(tmp_path, then, now, case):
+    """A removal main reports as CRITICAL never becomes CLEAN. git exits as for no match when it cannot read a file
+    of the commit, as in a clone made without its blobs."""
+    snap, diff = _fileless(tmp_path, then, now, **case)
+    assert (snap["unsourced"], diff["no_source_file"]) == ([], [])
+    assert [e["name"] for e in diff["removed"]] == [case.get("name", "Chunk")]
+
+
+def test_a_map_whose_entries_all_name_no_file_is_not_looked_up(tmp_path, monkeypatch):
+    monkeypatch.setattr(mod, "_unsourced", lambda *_: pytest.fail("looked up"))
+    entries = [{"export_name": "use"}, {"export_name": "Chunk"}]
+    assert mod.build(tmp_path, "Forge", "t", {"entries": entries}, None, [], [])["unsourced"] == []
+
+
+def _found(*files: str) -> dict:
+    return {"status": "ok", "exports": [_export("Chunk", file, 1, export_type="class") for file in files]}
+
+
+@pytest.mark.parametrize("held, found, places", [
+    ((), ("pkg/types.py", "pkg/other.py"), ["pkg/other.py", "pkg/types.py"]),
+    ((_entry("Chunk", "pkg/api.py", "class", 9),), ("pkg/types.py",), ["pkg/api.py", "pkg/types.py"]),
+], ids=["twice-off-the-scan-list", "beside-an-entry-of-the-name"])
+def test_a_name_found_in_several_places_adds_nothing(tmp_path, held, found, places):
+    """Each export found was added, though only one could be the entry's, so an unchanged source read SIGNIFICANT."""
+    snap, diff = _fileless(tmp_path, {file: CHUNK for file in found}, {}, held=held)
+    assert mod.relocate(snap, diff, _found(*found)) == []
+    assert snap["found_in_several"] == [{"name": "Chunk", "files": places}]
+    diff = _rediff([_entry("use", "pkg/api.py", "function"), *held,
+                    {"export_name": "Chunk", "export_type": "class"}], snap)
+    assert (diff["added"], diff["removed"], diff["changed"], diff["ambiguous_names"]) == ([], [], [], [])
+    assert [(e["name"], e["found_in"]) for e in diff["no_source_file"]] == [("Chunk", places)]
+
+
+def test_one_of_several_that_is_gone_is_still_removed(tmp_path):
+    """Two of three are left, which cannot say that the entry's own is not the third."""
+    snap, diff = _fileless(tmp_path, {f"pkg/{n}.py": CHUNK for n in "abc"}, {"pkg/c.py": None})
+    mod.relocate(snap, diff, _found("pkg/a.py", "pkg/b.py"))
+    diff = _rediff([_entry("use", "pkg/api.py", "function"), {"export_name": "Chunk", "export_type": "class"}], snap)
+    assert [(e["name"], e["found_in"]) for e in diff["removed"]] == [("Chunk", ["pkg/a.py", "pkg/b.py"])]
+    assert (diff["added"], diff["no_source_file"]) == ([], [])
+
+
+def test_a_removed_entry_that_names_its_file_takes_each_export_found(tmp_path):
+    """As before: the source did drop it there, so which one it became is for a reviewer to judge."""
+    snap, diff = _fileless(tmp_path, {}, {})
+    diff["removed"] = [{"name": "Chunk", "file": "pkg/gone.py"}, {"name": "Chunk", "file": None}]
+    assert len(mod.relocate(snap, diff, _found("pkg/a.py", "pkg/b.py"))) == 2 and snap["found_in_several"] == []
+
+
+def test_a_map_whose_entries_all_name_no_file_takes_each_export_found(tmp_path):
+    """Such a map is compared by name alone, as before."""
+    entries = [{"export_name": "use"}, {"export_name": "Chunk"}]
+    snap = mod.build(tmp_path, "Deep", "t", {"entries": entries}, None, [], [])
+    assert len(mod.relocate(snap, _rediff(entries, snap), _found("pkg/a.py", "pkg/b.py"))) == 2
+
+
+def test_the_relocate_line_counts_the_names_found_in_several_places(tmp_path):
+    snap, diff = _fileless(tmp_path, {"pkg/a.py": CHUNK, "pkg/b.py": CHUNK}, {})
+    path = _write(tmp_path / "snapshot.json", snap)
+    argv = ("relocate", str(path), "--diff", str(_write(tmp_path / "diff.json", diff)), "--extraction",
+            str(_write(tmp_path / "relocations.json", _found("pkg/a.py", "pkg/b.py"))))
+    code, line = _run(*argv)
+    assert (code, line["added"], line["in_several_places"]) == (0, 0, 1)
+    assert json.loads(path.read_text(encoding="utf-8"))["found_in_several"] == [
+        {"name": "Chunk", "files": ["pkg/a.py", "pkg/b.py"]}]
+
+
+# --------------------------------------------------------------------------
 # relocation-candidates: step 3's search for a removed name elsewhere (#1131)
 # --------------------------------------------------------------------------
 
@@ -1051,6 +1555,25 @@ def test_removed_names_are_each_name_once_and_never_a_line_break():
     diff = {"removed": [{"name": "parse"}, {"name": "gone"}, {"name": "parse"}, {"name": "two\nlines"},
                         {"name": "cr\r"}, {"name": "  "}, {"name": 7}, {"name": None}, "parse", {}]}
     assert mod.removed_names(diff) == ["gone", "parse"]
+
+
+def test_an_entry_that_names_no_file_is_searched_for_like_a_removed_one(tmp_path):
+    """The file such an entry should name is one the scan list lacks: main's search found it, so its changed kind is
+    still reported, and one found nowhere stays the map's fault."""
+    root = _tree(tmp_path / "src", {"pkg/api.py": "def run():\n    pass\n"})
+    entries = [_entry("run", "pkg/api.py", "function"), {"export_name": "Chunk", "export_type": "class"},
+               {"export_name": "Nowhere", "export_type": "class"}]
+    snap = mod.build(root, "Forge+", "t", {"entries": entries},
+                     {"status": "ok", "exports": [_export("run", "pkg/api.py", 1)]}, [], [])
+    snap["unsourced"] = [{"name": "Nowhere", "held_at_commit": False}]
+    diff = _rediff(entries, snap)
+    assert ([e["name"] for e in diff["removed"]], mod.removed_names(diff)) == (["Chunk"], ["Chunk", "Nowhere"])
+    found = {"status": "ok", "exports": [_export("Chunk", "pkg/types.py", 4), _export("other", "pkg/types.py", 9)]}
+    assert [e["name"] for e in mod.relocate(snap, diff, found)] == ["Chunk"]
+    diff = _rediff(entries, snap)
+    assert [(c["name"], c["field"], c["baseline_value"], c["current_value"]) for c in diff["changed"]] == [
+        ("Chunk", "type", "class", "function")]
+    assert ([e["name"] for e in diff["no_source_file"]], diff["added"], diff["removed"]) == (["Nowhere"], [], [])
 
 
 def test_ccc_at_the_index_root_and_its_failures(tmp_path, monkeypatch):

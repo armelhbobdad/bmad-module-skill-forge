@@ -138,6 +138,12 @@ class TestStepFileStructure:
     def test_references_doc_sources(self, text: str) -> None:
         assert "doc_sources" in text, "step must reference doc_sources from metadata"
 
+    def test_a_skill_with_no_doc_sources_is_not_called_old(self, text: str) -> None:
+        """oms-cognee was updated two days before its audit and still had none: the step says what it read, not when
+        the skill was made."""
+        assert "records no `doc_sources`, so there is no document hash to compare" in text
+        assert "before doc tracking" not in text
+
     def test_references_content_hash(self, text: str) -> None:
         assert "content_hash" in text, "step must reference content_hash for comparison"
 

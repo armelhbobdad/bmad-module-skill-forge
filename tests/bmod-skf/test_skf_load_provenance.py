@@ -249,6 +249,7 @@ class TestNormalize:
             "generated_at": None,
             "age_days": None,
             "age_source": None,
+            "age_from": None,
         }
 
     def test_stack_skill_v2(self) -> None:
@@ -318,6 +319,7 @@ class TestNormalize:
             "generated_at": None,
             "age_days": None,
             "age_source": None,
+            "age_from": None,
         }
 
     def test_non_string_scalars_become_null(self) -> None:
@@ -348,7 +350,8 @@ class TestBaselineFacts:
 
     def test_generated_at_in_utc_and_age(self) -> None:
         out = mod.provenance_age({"generated_at": "2026-04-04T10:00:00+02:00"}, now=NOW)
-        assert out == {"generated_at": "2026-04-04T08:00:00Z", "age_days": 27, "age_source": "generated_at"}
+        assert out == {"generated_at": "2026-04-04T08:00:00Z", "age_days": 27, "age_source": "generated_at",
+                       "age_from": "2026-04-04T08:00:00Z"}
 
     def test_age_counts_whole_days(self) -> None:
         # 23 hours earlier is 0 days old; the time zone decides the day, not the text.
@@ -371,11 +374,12 @@ class TestBaselineFacts:
     def test_mtime_fallback(self, value) -> None:
         mtime = datetime(2026, 4, 1, tzinfo=timezone.utc)
         out = mod.provenance_age({"generated_at": value}, mtime=mtime, now=NOW)
-        assert out == {"generated_at": None, "age_days": 30, "age_source": "mtime"}
+        assert out == {"generated_at": None, "age_days": 30, "age_source": "mtime",
+                       "age_from": "2026-04-01T00:00:00Z"}
 
     def test_no_time_known(self) -> None:
         assert mod.provenance_age({}, now=NOW) == {
-            "generated_at": None, "age_days": None, "age_source": None}
+            "generated_at": None, "age_days": None, "age_source": None, "age_from": None}
 
     def test_normalize_carries_the_facts(self) -> None:
         data = {"generated_at": "2026-04-01T12:00:00Z", "entries": [{"export_name": "a"}]}
@@ -391,11 +395,13 @@ class TestAgeFromLastUpdate:
 
     def test_last_update_wins_with_the_flag(self) -> None:
         out = mod.provenance_age(self.MAP, now=NOW, from_last_update=True)
-        assert out == {"generated_at": "2025-07-05T12:00:00Z", "age_days": 30, "age_source": "last_update"}
+        assert out == {"generated_at": "2025-07-05T12:00:00Z", "age_days": 30, "age_source": "last_update",
+                       "age_from": "2026-04-01T12:00:00Z"}
 
     def test_without_the_flag_the_output_is_unchanged(self) -> None:
         out = mod.provenance_age(self.MAP, now=NOW)
-        assert out == {"generated_at": "2025-07-05T12:00:00Z", "age_days": 300, "age_source": "generated_at"}
+        assert out == {"generated_at": "2025-07-05T12:00:00Z", "age_days": 300, "age_source": "generated_at",
+                       "age_from": "2025-07-05T12:00:00Z"}
         assert mod.normalize(self.MAP, now=NOW) == mod.normalize(self.MAP, now=NOW, from_last_update=False)
 
     def test_a_date_alone_reads_as_its_midnight_utc(self) -> None:
@@ -407,12 +413,14 @@ class TestAgeFromLastUpdate:
     @pytest.mark.parametrize("value", [None, 7, "", "yesterday", "2026-02-30"])
     def test_an_unreadable_last_update_falls_back_to_generated_at(self, value) -> None:
         out = mod.provenance_age({**self.MAP, "last_update": value}, now=NOW, from_last_update=True)
-        assert out == {"generated_at": "2025-07-05T12:00:00Z", "age_days": 300, "age_source": "generated_at"}
+        assert out == {"generated_at": "2025-07-05T12:00:00Z", "age_days": 300, "age_source": "generated_at",
+                       "age_from": "2025-07-05T12:00:00Z"}
 
     def test_then_the_mtime(self) -> None:
         mtime = datetime(2026, 4, 1, tzinfo=timezone.utc)
         out = mod.provenance_age({"last_update": "soon"}, mtime=mtime, now=NOW, from_last_update=True)
-        assert out == {"generated_at": None, "age_days": 30, "age_source": "mtime"}
+        assert out == {"generated_at": None, "age_days": 30, "age_source": "mtime",
+                       "age_from": "2026-04-01T00:00:00Z"}
 
 
 # --------------------------------------------------------------------------
@@ -531,8 +539,10 @@ class TestCli:
         flagged, plain = json.loads(flagged.stdout), json.loads(plain.stdout)
         assert (flagged["export_count"], flagged["age_days"], flagged["age_source"]) == (1, 30, "last_update")
         assert (plain["age_days"], plain["age_source"]) == (300, "generated_at")
-        assert {k: v for k, v in flagged.items() if k not in ("age_days", "age_source")} == \
-            {k: v for k, v in plain.items() if k not in ("age_days", "age_source")}
+        # the date each age counts from, not the creation date beside both
+        assert (flagged["age_from"], plain["age_from"]) == ("2026-04-01T00:00:00Z", "2025-07-05T00:00:00Z")
+        assert {k: v for k, v in flagged.items() if k not in ("age_days", "age_source", "age_from")} == \
+            {k: v for k, v in plain.items() if k not in ("age_days", "age_source", "age_from")}
 
     def test_normalize_bad_now_exits_1(self, tmp_path: Path) -> None:
         path = _write_json(tmp_path / "p.json", {})

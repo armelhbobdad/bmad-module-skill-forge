@@ -37,7 +37,7 @@ Check the skill metadata loaded at init (step 1 §3, Load Skill Artifacts) for a
 ```markdown
 ## Documentation Drift
 
-No doc_sources recorded: skip doc drift check. This skill was compiled before doc tracking was available. Recompile with the current CS pipeline to enable doc drift detection.
+Doc drift check skipped: this skill's `metadata.json` records no `doc_sources`, so there is no document hash to compare. `[CS] Create Skill` records them; `[US] Update Skill` does not add them to a skill built from source.
 ```
 
 **If `doc_sources` is an empty array:** do the same with this section:
