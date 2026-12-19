@@ -4328,7 +4328,8 @@ CARVED_TO_BRANCHES = {
         "pair that gives no `owner` and whose `export` the inventory does not list only as a `method`, set each form "
         "against each declaration of the name, its `surface.json` records and its `otherDeclarations` entries, read "
         "at their `file` and `line`, or found by its name in its `file` when its `line` is `null` (a per-file "
-        "record): when each form agrees with a different one, the remediation names no form to take. For each side "
+        "record): when each form agrees with a different one, the remediation says no source settled it and names no "
+        "form to take. For each side "
         "it gives the form's file and line and the declaration that form agrees with, and asks update-skill to add "
         "that declaration's citation, `[SRC:{file}:L{line}]`, or `[SRC:{file}]` for one with no `line`, which names "
         "every declaration in its file, on the form's line or, in a fenced block, on a comment line just above it, and to name the declaration's module or owner beside the form, so a later run's reader and "
@@ -4705,7 +4706,8 @@ def test_a_docs_only_split_body_pair_asks_to_edit_the_side_the_page_does_not_sta
     docs_only = _flow(_slice(branches, "**A docs-only run's split-body pair**", "## Split-Body Sources"))
     sources = _flow(branches.split("\n## Split-Body Sources\n", 1)[1])
     assert 'its remediation opens with "No source settled it"' in docs_only
-    for wording in (docs_only, sources):
+    default, homonym = sources.split("when each form agrees with a different one", 1)
+    for wording in (docs_only, default, homonym.split("names no form to take", 1)[0]):
         assert re.search("no source settle", wording, re.I), wording[:80]
     for sentence in (
             "**A docs-only run's split-body pair** stays a High gap that no source settles",

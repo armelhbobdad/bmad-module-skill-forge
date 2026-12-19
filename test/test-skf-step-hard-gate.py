@@ -998,7 +998,7 @@ class TestStagesRecordTheirGaps:
                     "list only as a `method`, set each form against each declaration of the name, its `surface.json` "
                     "records and its `otherDeclarations` entries, read at their `file` and `line`, or found by its "
                     "name in its `file` when its `line` is `null` (a per-file record): when each form agrees with a "
-                    "different one, the remediation names no form to take.")
+                    "different one, the remediation says no source settled it and names no form to take.")
         # it asks for the citation each form's own citations are read from, and a module or owner the reader reads;
         # a declaration with no line is cited by its file, which names every declaration there (form_citations)
         cite = ("For each side it gives the form's file and line and the declaration that form agrees with, and asks "
