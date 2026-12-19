@@ -5714,7 +5714,8 @@ def test_a_form_whose_places_each_cite_one_declaration_is_no_warning(tmp_path):
 @pytest.mark.parametrize("note", [
     f"[AST:{ORCHESTRATOR}:L53] is the other `run_pipeline`.",
     f"`run_pipeline` is also the orchestrator [AST:{ORCHESTRATOR}:L53].",
-], ids=["cited-before-the-name", "cited-after-the-name"])
+    f"[AST:{ORCHESTRATOR}:L53] \u00b7 `run_pipeline`",
+], ids=["cited-before-the-name", "cited-after-the-name", "cited-as-a-method-s-class-is"])
 def test_a_note_after_a_function_s_block_that_writes_its_name_binds_nothing(tmp_path, note):
     """Only a method reads the line after its block up to its own name: for a function, as in oms-uitripled's
     `UILibrary` note, that line may be about the other declaration."""
