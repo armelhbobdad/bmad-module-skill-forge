@@ -4748,16 +4748,34 @@ class TestCommonJs:
          ["default", "theTool"]),
         ("the-tool", "exports.run = run;\nfunction run(a) {}\n", None, []),
         ("the-tool", "const run = { a: 1 };\nmodule.exports = run;\n", None, []),
+        ("the-tool", "exports.default = /a/;\nexports.run = run;\nfunction run(a) {}\n", "default", ["theTool"]),
+        ("the-tool", "var _default = exports.default = make((a) => a);\n", "default", ["theTool"]),
+        ("the-tool", "function run(a) {}\nexports.default = run;\nexports.a = 1;\n", "default", ["run", "theTool"]),
         ("the-tool", "module.exports = (a) => a;\n", None, []),
     ], ids=["function", "a-scope-and-a-class", "its-own-name", "no-identifier", "no-name-to-its-end", "no-string", "no-name",
             "with-members", "a-named-export",
-            "an-object", "anonymous"])
+            "an-object", "a-default-with-no-name", "a-default-a-build-names", "a-default", "anonymous"])
     def test_the_one_value_a_package_exports_goes_by_its_name_too(self, tmp_path, capsys, name, source, one, others):
         """halt-2: whoever requires split2 names what `module.exports = function split` gives, most often `split2`."""
         _, out = _cjs_full(capsys, _cjs_package(tmp_path, source, name=name))
         assert [e.get("one_export") for e in out["entry_points"]["files"]] == [one]
         assert [(o[0], o[1]) for o in _others(out)] == [(one, other) for other in others]
         assert out["counts"]["effective_denominator"] == len(_public(out))
+
+    def test_the_default_of_a_module_owns_its_other_names(self, tmp_path, capsys):
+        """Under the name the source gives the class, a name its instances have too is left out, as for a class that is
+        the whole module. A module of another subpath has a `default` of its own."""
+        _, out = _cjs_full(capsys, _cjs_package(tmp_path, {
+            "index.js": "class Run { a() {} }\nexports.default = Run;\nexports.a = exports.b = 1;\n",
+            "lib.js": "exports.c = 1;\n", "sub.js": "exports.default = function sub(a) {};\n",
+            "built.js": "var _default = exports.default = make();\n"}, name="the-tool", exports={
+                ".": "./index.js", "./lib": "./lib.js", "./sub": "./sub.js", "./built": "./built.js"}))
+        assert {e["file"]: (e.get("one_export"), e.get("members")) for e in out["entry_points"]["files"]} == {
+            "index.js": ("default", ["Run.b", "Run.default", "default.b", "default.default", "theTool.a", "theTool.b",
+                                     "theTool.default"]),
+            "lib.js": (None, None), "sub.js": ("default", ["default.default", "sub.default"]),
+            "built.js": ("default", ["default.default"])}
+        assert sorted(_public(out)) == ["a", "b", "c", "default"]
 
     def test_the_package_s_name_is_no_name_of_a_subpath(self, tmp_path, capsys):
         """`require('the-tool/lib')` loads another module."""
