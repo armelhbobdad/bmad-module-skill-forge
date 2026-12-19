@@ -270,6 +270,8 @@ def _folder(value, project_root, pathmod) -> str | None:
     named = resolve(record(value, project_root, pathmod), project_root, pathmod)
     if not isinstance(named, str) or not named.strip():
         return None
+    if named.startswith(f"{_FILE}~/"):  # no home folder to turn it back with: compared as a `~/` path is
+        named = named[len(_FILE):]
     path = _file_path(named, pathmod)
     return path if path is not None or is_url(named) else named
 
