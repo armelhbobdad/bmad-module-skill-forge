@@ -1299,7 +1299,7 @@ CS_STAGING_READERS = (
     "skills/skf-create-skill/references/validate.md",
     "skills/skf-create-skill/references/step-doc-sources.md",
     "skills/skf-create-skill/references/step-doc-rot.md",
-    "skills/bmod-skf/scripts/shared/health-check.md",
+    "skills/bmod-skf/scripts/shared/health-check-findings.md",
 )
 
 

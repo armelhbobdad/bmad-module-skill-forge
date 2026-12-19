@@ -502,14 +502,15 @@ MUST_FIND = [
     ("skills/skf-create-stack-skill/references/generate-output.md", "skf-render-stack-metadata.py", "snippet"),
     # The shared health check (armelhbobdad/bmad-module-ultracode-goal#226): the settings from the config, the
     # fingerprint from a names file on stdin, the check of each draft, the lookup scoped to the health-check
-    # repository, the record calls, the version and the local queue, through a helper only its frontmatter binds.
+    # repository, the record call, the version and the local queue, through a helper only its frontmatter binds. All
+    # but the settings call are in the file it loads for a finding.
     ("skills/bmod-skf/scripts/shared/health-check.md", "skf-health-check-seen.py", "settings"),
-    ("skills/bmod-skf/scripts/shared/health-check.md", "skf-health-check-seen.py", "fingerprint"),
-    ("skills/bmod-skf/scripts/shared/health-check.md", "skf-health-check-seen.py", "check-draft"),
-    ("skills/bmod-skf/scripts/shared/health-check.md", "skf-health-check-seen.py", "lookup"),
-    ("skills/bmod-skf/scripts/shared/health-check.md", "skf-health-check-seen.py", "record"),
-    ("skills/bmod-skf/scripts/shared/health-check.md", "skf-health-check-seen.py", "version"),
-    ("skills/bmod-skf/scripts/shared/health-check.md", "skf-health-check-seen.py", "queue"),
+    ("skills/bmod-skf/scripts/shared/health-check-findings.md", "skf-health-check-seen.py", "fingerprint"),
+    ("skills/bmod-skf/scripts/shared/health-check-findings.md", "skf-health-check-seen.py", "check-draft"),
+    ("skills/bmod-skf/scripts/shared/health-check-findings.md", "skf-health-check-seen.py", "lookup"),
+    ("skills/bmod-skf/scripts/shared/health-check-findings.md", "skf-health-check-seen.py", "record"),
+    ("skills/bmod-skf/scripts/shared/health-check-findings.md", "skf-health-check-seen.py", "version"),
+    ("skills/bmod-skf/scripts/shared/health-check-findings.md", "skf-health-check-seen.py", "queue"),
 ]
 
 

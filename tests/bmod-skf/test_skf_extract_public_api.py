@@ -4534,6 +4534,26 @@ class TestFullCli:
         assert [(e["reason"], e["detail"], e["unread"]) for e in out["errors"]] == [
             ("ast-grep-error", detail, ["a.py", "b.py"])]
 
+    @pytest.mark.parametrize("mark", ["\x85", "\u2028", "\u2029"], ids=["U+0085", "U+2028", "U+2029"])
+    def test_a_line_separator_in_the_source_does_not_cut_a_match(self, mark, tmp_path, capsys, monkeypatch) -> None:
+        """ast-grep writes these characters raw in its JSON, and str.splitlines() ends a line at each: the
+        match was cut in two, and the run read as incomplete with the rest of the call's matches lost."""
+        monkeypatch.setattr(mod, "_ast_grep", lambda: ("ast-grep", "0.45.3", None))
+
+        def match(name: str, file: str, text: str) -> str:
+            return json.dumps({"text": text, "lines": text, "file": file, "language": "Python",
+                               "ruleId": "python-public-functions", "range": {"start": {"line": 0}},
+                               "metaVariables": {"single": {"NAME": {"text": name, "range": {"start": {"line": 0}}}}}},
+                              ensure_ascii=False)
+
+        files = {"a.py": f"def a(sep='x{mark}y'): pass", "b.py": "def b(): pass"}
+        stream = "\n".join(match(file[0], file, text) for file, text in files.items()) + "\n"
+        monkeypatch.setattr(mod.subprocess, "run", lambda cmd, **kwargs: subprocess.CompletedProcess(
+            cmd, 0, stream.encode("utf-8"), b""))
+        code, out = _full(capsys, _tree(tmp_path, {file: text + "\n" for file, text in files.items()}))
+        assert (code, out["status"], out["errors"]) == (0, "ok", [])
+        assert [e["export_name"] for e in out["exports"]] == ["a", "b"]
+
     def test_the_time_limit_still_writes_the_json(self, tmp_path, capsys, monkeypatch) -> None:
         """--timeout stops the ast-grep runs, not the run: the JSON is
         written, incomplete, and one `time-limit` item names every file
