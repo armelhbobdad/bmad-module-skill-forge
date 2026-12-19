@@ -1757,6 +1757,105 @@ def test_a_partial_label_in_a_table_header_labels_each_row():
             "(simplified)`, labels each of its rows, every form their cells write included") in contract
 
 
+def test_the_contract_s_export_table_is_the_one_the_floor_reads():
+    """The contract gave a name an entry from "an export table's first cell" and never said which tables those are;
+    only the scripts did. On oms-storybook-react-vite's `Declaration` tables (153 rows) two of four readers took the
+    rows and two left them. One definition now lists the header words, and this test reads them from the prose and
+    from load-coverage-inputs.py, so neither can move alone."""
+    contract = _paragraph(_read(REFS / "inventory-contract.md"), "An export table, here and in")
+    spec = importlib.util.spec_from_file_location("skf_floor_headers", TEST_SKILL / "scripts" / "load-coverage-inputs.py")
+    coverage = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(coverage)
+    words = re.search(r"bare or wrapped in `\*\*` or `__`, is (.+?), or parts split at `/`", contract).group(1)
+    listed = {word.lower() for word in re.split(r", | or ", words)}
+    plural = {"class": "classes", "query": "queries"}
+    assert listed | {plural.get(word, f"{word}s") for word in listed} == coverage.FLOOR_TABLE_HEADERS
+    # what the floor leaves to the reader, and what is no export table at all
+    for left in ("Name", "Command", "Subcommand", "Tool", "Method", "Prop", "Param", "Import", "Subpath", "Flag", "Variable"):
+        assert not coverage._floor_table_header(left), left
+        assert re.search(rf"\b{left}\b", contract), left
+    # ast-grep-cli's crate-api.md (48 rows under `Name | Kind`) and gh-cli's error types: every reader counted them
+    for sentence in ("The header alone decides, never what the skill says of the names",
+                     "Two more are export tables whose names the floor leaves to the reader: one whose first header cell "
+                     "is Name and another is Kind, Signature, Definition, Key params or Key parameters, and, for commands "
+                     "and tools, one whose first header cell opens with Command, Subcommand or Tool."):
+        assert sentence in contract, sentence
+
+
+def test_a_command_written_with_a_flag_is_a_form_with_an_entry_of_its_own():
+    """Reader replay on tessl-cli: a saved inventory counted 53 items and six later readers 50, since only the
+    sentence for functions, methods and classes said a call in running text is a form. The judges read a command
+    written with a flag or a value as one in 13 cases, 2 to 1, and only a bare name as none. Two of six readers also
+    named an entry `tessl --help`. qmd-cli writes `add` in a table the text `qmd collection {sub}` introduces, and
+    skill-check `check [target]` under "Commands": with no rule for the parent, one command had two names."""
+    contract = _read(REFS / "inventory-contract.md")
+    commands = _paragraph(contract, "A command written with a flag, an argument or a value is a form")
+    for sentence in (
+            "wherever a place writes it, a sentence, a bullet, a table's first cell and a version-history line included",
+            "the form whole in `usage_signature`, even where another place gives the command one.",
+            "The bare name is none, a command line in a fenced example follows the rule above for a call there",
+            "a form the skill marks as removed, or says only prints help or an error (`tessl review <target>`), gives no "
+            "entry.",
+            "another program's (a package manager, `git`, `curl`, a shell builtin) is a mention, whatever it carries.",
+            "A command's name is its words alone, never a flag, an argument or a value: `tessl --help` is a form of "
+            "`tessl`",
+            # the nearest source first: qmd-cli's row under "Pattern Surface" has no caption, so the program made
+            # `qmd show`, `qmd remove` and `qmd rename` of the siblings
+            "A subcommand the skill writes without its parent takes it from the nearest source: the command written "
+            "before it in the same cell, list or sentence (`show NAME` after `qmd collection list` is `qmd collection "
+            "show`), then its table's caption, introducing text or heading",
+            "is `qmd collection add`), then the program (", "is `skill-check check`)"):
+        assert sentence in commands, sentence
+    # the entry's rules above name a command the same way, and its line needs no more than the last word
+    for sentence in ("named with its parents (`ccc search`, as below)",
+                     "(for a `command`, its last word or its `usage_signature` is enough)"):
+        assert sentence in _flow(contract), sentence
+    # the sentence it extends stays: a bare name is no synopsis
+    assert "A bare command name in a table or a sentence is no synopsis" in _flow(contract)
+
+
+def test_an_unlisted_kind_label_names_one_of_the_listed_kinds():
+    """tessl-cli labels `TESSL_TOKEN` `env` and oms-cognee writes `pydantic model`, `decorator` or `str`: no sentence
+    said which kind that is. Each saved reader chose the kinds the contract now states, so no count moves."""
+    labels = _paragraph(_read(REFS / "inventory-contract.md"), "A kind label the skill writes that is none of these kinds")
+    for sentence in ("what a reader calls, a decorator or a context manager included, is a `function`",
+                     "a model, a dataclass, a protocol, a named tuple or a typed dict is a `class`",
+                     "a name that holds a value, a module or a namespace object is a `constant`",
+                     "An environment variable (`env`, `TESSL_TOKEN`) is a data `constant`, with no "
+                     "`usage_signature`, `params` or `return_type`."):
+        assert sentence in labels, sentence
+
+
+def test_a_command_form_about_one_flag_is_no_split_body_mismatch():
+    """Two tests of tessl-cli stopped at a High split-body gap on a correct sentence: a table cell writes
+    `tessl eval cancel --wait` to say what that flag prints, and references/evals.md gives the synopsis
+    `tessl eval cancel [--json] [--wait] <id>`. Read as a call it "leaves out" the required `<id>`. A form with no
+    part marked optional now claims only what it writes, outside a fenced example a reader runs; the synopses and
+    those examples still claim every required argument. A flag written bare names the flag: the same skill writes
+    `tessl review list --created-by` in SKILL.md and `[--created-by CREATOR]` in references/review.md, and qmd-cli
+    `[--name]` and `[--name NAME]`, all correct."""
+    rules = _read(RULES)
+    commands = _paragraph(rules, "In that cross-check this paragraph decides for two forms of one command")
+    for sentence in (
+            "A form that marks a part optional in brackets (`tessl eval cancel [--json] [--wait] <id>`) is the command's "
+            "synopsis and claims every argument the command requires, and so does a fenced example that has an entry",
+            "one that leaves out an argument the other form requires is a mismatch, unless it passes a flag that takes "
+            "its place",
+            "(`tessl eval cancel --wait` in a sentence, a bullet, a table cell, a heading or a version-history line) is "
+            "written for the part it names and claims nothing about the rest, so an argument it leaves out, a required "
+            "one included, is no mismatch.",
+            "Nor is a flag only one of the two forms lists",
+            "A flag written without a value names the flag and says nothing of its value, in a synopsis too: `tessl "
+            "review list --created-by` agrees with `[--created-by CREATOR]`, and `[--name]` with `[--name NAME]`.",
+            "Its value is compared only when one text passes a value and the other says that the flag takes none.",
+            "The command's words and the order of its arguments are compared where both write them."):
+        assert sentence in commands, sentence
+    assert "whether a flag takes a value" not in commands
+    # right after the paragraph whose list rule it replaces for commands
+    blocks = [_flow(block).strip() for block in re.split(r"\n[ \t]*\n", rules)]
+    assert blocks[blocks.index(commands.strip()) - 1].startswith("In the split-body cross-check both forms are documented")
+
+
 def test_an_empty_parenthesized_mention_is_no_form():
     """#887: oms-storybook's Purpose cell reads `instrument()` wraps functions. A reader that took the mention for an
     empty call recorded `params: ""`, and `instrument`, which takes a required parameter, got a Critical

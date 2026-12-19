@@ -749,6 +749,69 @@ def test_a_run_whose_export_surface_was_compared_keeps_its_signature_categories(
     assert json.loads(proc.stdout)["skippedCategories"] == ["coherence"]  # naive mode
 
 
+# L401: the same run without --surface-choice scored 25 + 20 points no export earned, and passed.
+
+
+def _command_run_without_the_flag(tmp_path, signatures, choice=None, **base):
+    if choice is not None:
+        _write_json(tmp_path / "surface-choice.json", choice)
+    flags = ["--coverage", _write_json(tmp_path / "coverage.json",
+                                       {"exportCoverage": 55.56, "denominatorSource": "command"}),
+             "--external", _write_json(tmp_path / "external.json", {"externalScore": 100.0}),
+             "--signatures", _write_json(tmp_path / "signatures.json",
+                                         {"valid": True, "signatureAccuracy": 100.0, "typeCoverage": 100.0,
+                                          **signatures})]
+    return _run_files(tmp_path, flags, {"mode": "naive", "tier": "Deep", "toolingStatus": "ok", "threshold": 80, **base})
+
+
+NO_EXPORT_CHOICE = {"verdict": "command", "why": "no-export-surface", "shadow": None}
+
+
+@pytest.mark.parametrize("choice, signatures, says", [
+    (NO_EXPORT_CHOICE, {}, "the choice was read from"),
+    (None, {"totalDocumented": 0, "totalTypes": 0}, "compared no export"),
+], ids=["choice-beside-the-coverage", "signatures-that-compared-nothing"])
+def test_a_command_coverage_without_its_choice_scores_as_with_it(tmp_path, choice, signatures, says):
+    (tmp_path / "passed").mkdir()
+    told = json.loads(_command_run(tmp_path / "passed", NO_EXPORT_CHOICE, signatures=100.0).stdout)
+    proc = _command_run_without_the_flag(tmp_path, signatures, choice)
+    assert proc.returncode == 0, proc.stdout + proc.stderr
+    out = json.loads(proc.stdout)
+    [note] = out.pop("scoringNotes")
+    assert note.startswith("--surface-choice was not passed for a command coverage file") and says in note
+    assert out == told and (out["totalScore"], out["result"]) == (63.64, "FAIL")
+
+
+@pytest.mark.parametrize("choice, signatures", [
+    ({"verdict": "export", "why": "default", "shadow": "command"}, {}),
+    (None, {"totalDocumented": 4, "totalTypes": 0}),
+], ids=["the-shadow-score", "signatures-that-compared-exports"])
+def test_a_command_coverage_beside_a_compared_export_surface_keeps_its_points(tmp_path, choice, signatures):
+    proc = _command_run_without_the_flag(tmp_path, signatures, choice)
+    assert proc.returncode == 0, proc.stdout + proc.stderr
+    out = json.loads(proc.stdout)
+    assert out["skippedCategories"] == ["coherence"] and "scoringNotes" not in out
+
+
+@pytest.mark.parametrize("choice", [{"error": "refused", "code": "INVALID_INPUT"}, {"why": "default"}, None],
+                         ids=["error-envelope", "no-verdict", "not-json"])
+def test_an_unreadable_choice_beside_the_coverage_leaves_it_to_the_signature_scores(tmp_path, choice):
+    (tmp_path / "surface-choice.json").write_text("{" if choice is None else json.dumps(choice), encoding="utf-8")
+    proc = _command_run_without_the_flag(tmp_path, {"totalDocumented": 0, "totalTypes": 0})
+    assert proc.returncode == 0, proc.stdout + proc.stderr
+    out = json.loads(proc.stdout)
+    assert (out["totalScore"], out["result"]) == (63.64, "FAIL") and "compared no export" in out["scoringNotes"][0]
+    proc = _command_run_without_the_flag(tmp_path, {})
+    assert proc.returncode == 2 and "with --surface-choice" in json.loads(proc.stdout)["error"], proc.stdout
+
+
+def test_a_command_coverage_nothing_explains_is_refused_only_where_the_points_count(tmp_path):
+    proc = _command_run_without_the_flag(tmp_path, {})
+    assert proc.returncode == 2 and "with --surface-choice" in json.loads(proc.stdout)["error"], proc.stdout
+    proc = _command_run_without_the_flag(tmp_path, {}, tier="Quick")
+    assert proc.returncode == 0, proc.stdout + proc.stderr
+
+
 @pytest.mark.parametrize("choice, source", [
     ({"verdict": "command", "why": "no-export-surface"}, "barrel"),
     ({"verdict": "export", "why": "default", "shadow": "command"}, "command"),

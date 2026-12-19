@@ -548,7 +548,7 @@ def test_test_skill_indeterminate_surface_gives_the_contract_causes():
     for cause in (
         "zero exports where no command was found (the static reader runs only on a local source), even on a run that "
         "asked for the command surface",
-        "zero exports where it finds commands only in a dispatch switch and the run did not ask for the command surface",
+        "zero exports where the static reader finds commands only in a dispatch switch and the run did not ask for the command surface",
         "zero exports on a run that asked for the export surface with --surface=export or scope.coverage_surface: "
         "export in the brief",
         "an empty stack surface",
