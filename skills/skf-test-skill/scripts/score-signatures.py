@@ -810,10 +810,11 @@ def load_inventory(path: str) -> list[dict]:
     return [e for e in data["exports"] if isinstance(e, dict)]
 
 
-def load_other_names(path: str) -> dict[str, list[str]] | None:
-    """A surface's `extraction.otherNames`, None for one whose names come from no CommonJS module."""
+def load_other_names(path: str) -> tuple[dict[str, list[str]] | None, list[str]]:
+    """A surface's `extraction.otherNames` and its `members`, None and none for one that comes from no CommonJS."""
     extraction = _read_json(path, "--surface").get("extraction")
-    return extraction.get("otherNames") if isinstance(extraction, dict) else None
+    extraction = extraction if isinstance(extraction, dict) else {}
+    return extraction.get("otherNames"), extraction.get("members") or []
 
 
 def load_surface(path: str, surface_set: str) -> tuple[list[str], list[dict], list[str]]:
@@ -2981,14 +2982,14 @@ def score(inventory: list[dict], names: list[str], exports: list[dict], results:
           bound: dict[str, dict[int, dict]] | None = None, not_compared: set[str] | None = None,
           internal: list[dict] | None = None, doc_places: dict[str, set[tuple[str, int]]] | None = None,
           over_surface: bool = False, declarations: list[dict] | None = None,
-          other_names: dict[str, list[str]] | None = None) -> dict:
+          other_names: tuple[dict[str, list[str]] | None, list[str]] = (None, [])) -> dict:
     """The two categories: Signature Accuracy over the signature universe of
     `names` (the `all` set), `exports` and `internal` (the surface's
     `internalDeclarations`, a name's records when `exports` holds none, as
     in plan, so the files offered and a declaration's line read them), Type
     Coverage over `type_names` when given, else over `names`, by the kinds
     `exports` gives, a name documented under one of its `other_names` (the
-    surface's `extraction.otherNames`) included. A fallback scan's exports_found join the
+    surface's `extraction.otherNames`, with its `members`) included. A fallback scan's exports_found join the
     universe, and `names` when no `type_names` is given. `offered` (read
     from --plan) names the files the plan offered each check at;
     `source_root` (--source-root) is the local tree an
@@ -3291,7 +3292,7 @@ def score(inventory: list[dict], names: list[str], exports: list[dict], results:
     # it, never lowering the score. A per-file name outside its result's types_found is no type.
     kindless = sorted(n for n in pool - fallback_types if kind_of(n) is None
                       and any(r.get("origin") in ("restored", "extraction") for r in by_name.get(n, [])))
-    covered = set(_inventory().counted_names(inventory, other_names, pool).values())
+    covered = set(_inventory().counted_names(inventory, *other_names, pool).values())
     documented_types = types & covered
     if types:
         type_coverage = round2(len(documented_types) / len(types) * 100)

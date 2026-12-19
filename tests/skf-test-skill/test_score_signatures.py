@@ -587,8 +587,9 @@ def test_the_surface_set_picks_the_types_type_coverage_counts(tmp_path):
 
 def test_a_class_under_the_package_s_name_is_a_documented_type(tmp_path):
     """code-texts-1: fast-fifo documented as `fastFifo` had an Export Coverage of 100 and a Type Coverage of 0: a FAIL."""
-    inventory = _write(tmp_path / "inventory.json", {"exports": [{"name": "fastFifo", "kind": "class"}],
-                                                     "cross_check_mismatches": []})
+    def inventory_of(*entries: dict) -> str:
+        return _write(tmp_path / "inventory.json", {"exports": list(entries), "cross_check_mismatches": []})
+    inventory = inventory_of({"name": "fastFifo", "kind": "class"})
     results = _write(tmp_path / "r.txt", "[]")
 
     def types(*named: str, **extraction) -> tuple:
@@ -602,6 +603,10 @@ def test_a_class_under_the_package_s_name_is_a_documented_type(tmp_path):
         assert types(*named, extraction=read) == (1, 1, [])
         for extraction in ({"extraction": {"commonjs": [], "otherNames": {"FastFIFO": []}}}, {"extraction": None}, {}):
             assert types(*named, **extraction) == (0, 1, ["FastFIFO"])
+    # a class the module exports beside it, which the inventory gives as a member of it
+    inventory_of({"name": "FastFIFO", "kind": "method", "owner": "fifo"})
+    for members, counted in ((["fifo.FastFIFO"], (1, 1, [])), (["fifo.other"], (0, 1, ["FastFIFO"])), (None, (0, 1, ["FastFIFO"]))):
+        assert types(extraction={"commonjs": [], "otherNames": {"run": ["fifo"]}, "members": members}) == counted
 
 
 def test_a_nested_top_name_off_the_all_set_keeps_its_signature_check(tmp_path):

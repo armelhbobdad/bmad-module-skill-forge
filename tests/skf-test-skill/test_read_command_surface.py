@@ -876,10 +876,10 @@ def test_no_note_says_a_run_halts_that_goes_on_to_read_commonjs(tmp_path, framew
 
 
 def _read_names(counted: list[str], found: list[str] = (), others: dict | None = None, branch: str = "barrel",
-                **keys) -> dict:
+                members: list[str] = (), **keys) -> dict:
     """A surface read from CommonJS modules, whose set `root` the run counts."""
     return {"denominator": {"branch": branch, "surfaceSet": "root"}, "sets": {"all": [*counted, *found], "root": counted},
-            "extraction": {"commonjs": [], "otherNames": others or {}}, **keys}
+            "extraction": {"commonjs": [], "otherNames": others or {}, "members": list(members)}, **keys}
 
 
 def _entry(item: object) -> object:
@@ -921,12 +921,16 @@ OUT = {"outsideScope": [{"name": "x"}, {"name": "y"}, "z"]}
     (dict(counted=["a"], exports=[{"name": "b"}, {"name": None}, "x"]), [["b"]], [["a", "b", "x", "y"]]),
     (dict(counted=["a"], excluded=OUT), [["x"], ["a", "x", "v", "w"]], [["a", "x", "y"], ["a", "x", "y", "v"]]),
     (dict(counted=["x"], excluded=OUT), [["y"]], [["x"], ["x", "y", "v"]]),
-    (dict(counted=["run", "on"], others=ONE), [[("on", "other")], [("on", None), ("on", ["run"])], [("off", "run")]],
-     [[("on", "theTool"), ("off", "theTool"), ("end", "run")], [("on", "run")]]),
+    (dict(counted=["run", "on"], others=ONE, members=["run.on", "theTool.on", "run.gone", "run.lost"]),
+     [[("on", "other")], [("on", None), ("on", ["run"])], [("off", "run")]],
+     [[("on", "theTool"), ("off", "theTool"), ("end", "run")], [("on", "run")], ["run", ("gone", "run"), ("lost", "run")]]),
+    (dict(counted=["run", "on"], others=ONE, members=["theTool.on"]), [[("on", "run")], ["run", ("on", "run"), "x", "y"]],
+     [[("on", "theTool")], ["run", ("on", "run"), "x"]]),
+    (dict(counted=["run"], found=["on"], others=ONE, members=["run.on"]), [[("on", "run")]], [["run", ("on", "run"), "x", "y"]]),
     (dict(counted=["a"]), [[{"name": "a", "kind": "command"}], [{"name": "a", "kind": "tool"}]],
      [["a", {"name": "go", "kind": "command"}, {"name": "ask", "kind": "tool"}]]),
 ], ids=["one-value", "several", "found-and-not-counted", "none-counted", "no-set-holds-it", "scoped-out",
-        "scoped-out-and-counted", "members", "commands"])
+        "scoped-out-and-counted", "members", "members-of-the-instances-too", "a-member-not-counted", "commands"])
 def test_a_run_stops_when_the_names_read_and_the_skill_s_disagree(choose, branch, surface, stop, go_on):
     """verdicts-1, verdicts-2: readable-stream ended at 0 of 1 and enhanced-resolve at 1 of 3, where the reading had
     found side names only, and split2 at 0 of 1 on the scalar branch. 14.1.0 stopped."""

@@ -576,9 +576,12 @@ read the names from CommonJS modules (its `--commonjs`), lists its warnings:
 that reading runs no code, so it may lack a name. `extraction.otherNames`,
 beside it, gives each function or class that is all a module exports, by the
 name the surface counts, with the other names it goes by: the code that
-requires the module names it, so reconcile-coverage.py counts each as that
-name, and read-command-surface.py select stops a run that counts it alone
-and documents it under none.
+requires the module names it. `extraction.members` lists the names of that
+module as members of it (`micromatch.isMatch`), less each one its instances
+have too or may have. reconcile-coverage.py and score-signatures.py count another name
+as the name the source gives the value, and a documented `method` as the
+export only when `members` has it; read-command-surface.py select stops a
+run whose names, counted so, and the skill's disagree.
 `extraction.unread` lists the files nobody can
 read (a `missing` or `unreadable` file issue); a `no-recipes` file, such as
 a stylesheet, holds nothing to read and is in neither list.
@@ -1838,7 +1841,9 @@ def _extraction_summary(data: dict, language: str | None) -> dict:
         "unread": unread,
         "fallback": {"needed": reason is not None, "reason": reason},
         **({"commonjs": [w for w in data.get("warnings") or [] if isinstance(w, str)],
-            "otherNames": _other_names(data, entry_points)} if entry_points.get("commonjs") is True else {}),
+            "otherNames": _other_names(data, entry_points),
+            "members": sorted({m for e in entry_points.get("files") or [] if isinstance(e, dict)
+                               for m in e.get("members") or []})} if entry_points.get("commonjs") is True else {}),
     }
 
 

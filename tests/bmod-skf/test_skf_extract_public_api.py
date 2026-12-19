@@ -4767,25 +4767,89 @@ class TestCommonJs:
         assert {e["subpath"]: e.get("one_export") for e in out["entry_points"]["files"]} == {".": None, "./lib": "run"}
         assert _others(out) == []
 
+    @pytest.mark.parametrize("source, members", [
+        ("module.exports = run;\nfunction run(a) { a(a); return this.a === a; }\nrun.a = 1;\nrun.default = run;\n", "run.a run.default theTool.a theTool.default"),
+        ("function run(a) { this.a = a; }\nmodule.exports = run;\nrun.a = 1;\nrun.b = 2;\n", "run.b theTool.a theTool.b"),
+        ("module.exports = run;\nfunction run(a) {}\nrun.prototype.a = run.prototype.c = 1;\nrun.a = 1;\nrun.b = 2;\n", "run.b theTool.a theTool.b"),
+        ("module.exports = run;\nfunction run(a) {}\nrun.prototype = { a(b) {}, get c() { return d; }, e: 1 };\nrun.a = 1;\nrun.c = 1;\nrun.d = 1;\nrun.e = 1;\n",
+         "run.d theTool.a theTool.c theTool.d theTool.e"),
+        ("var $run = function (a, b = {}) { this.a = 1; };\nmodule.exports = $run;\n$run.a = 1;\n$run.b = 2;\n", "$run.b theTool.a theTool.b"),
+        ("exports.x = class run { a() {} };\nmodule.exports = exports.x;\nmodule.exports.a = 1;\nmodule.exports.b = 1;\n", "run.b theTool.a theTool.b"),
+        ("class run { static b(a) { c(); } async a(b) { c(); } static async d() {} e = 1; }\nmodule.exports = run;\nrun.a = run.b = run.c = run.d = run.e = 1;\n",
+         "run.b run.c run.d theTool.a theTool.b theTool.c theTool.d theTool.e"),
+        ("class run{z(){}a(){this.b=1}}module.exports=run;run.a=1;run.b=1;run.c=1;", "run.c theTool.a theTool.b theTool.c"),
+        ("module.exports = run;\nfunction run(a) {}\nclass Other { a() {} }\nfunction More() { this.a = 1; }\nMore.prototype.a = 1;\nrun.a = 1;\n", "run.a theTool.a"),
+        ("exports.run = run;\nfunction run(a) {}\n", None),
+    ], ids=["none", "on-this", "on-the-prototype", "a-prototype-literal", "a-variable", "a-class-held-by-a-name", "a-class",
+            "a-class-on-one-line", "another-class", "no-one-value"])
+    def test_the_members_of_the_one_value_are_none_its_instances_have(self, tmp_path, capsys, source, members):
+        """rule-1: `EventEmitter.once` is a method of each emitter in an `events` skill, and a function of the module in
+        its source. Only the package's own name tells the two apart (`semver.inc`)."""
+        _, out = _cjs_full(capsys, _cjs_package(tmp_path, source, name="the-tool"))
+        assert [e.get("members") for e in out["entry_points"]["files"]] == [members and members.split()]
+
+    @pytest.mark.parametrize("source", [
+        "class run extends Base {}\n", "run = class extends Base {};\n", "class run { [key]() {} }\n", "class run { 'b'() {} }\n",
+        "function run() { this[key] = 1; }\n", "function run() {}\ninherits(run, Base);\n", "function run() {}\nrun.prototype[key] = 1;\n",
+        "function run() {}\n__extends(run, Base);\n", "function run() {}\nObject.setPrototypeOf(run, Base);\n", "function run() {}\nrun.prototype = new Base();\n",
+        "function run() {}\nObject.assign(run.prototype, mixin);\n", "function run() {}\nrun.prototype = { ...mixin };\n",
+        "function run() {}\nvar proto = run.prototype;\nproto.a = 1;\n",
+    ], ids=["a-parent", "a-parent-of-a-value", "a-computed-key", "a-quoted-key", "a-computed-key-of-this", "inherits",
+            "a-computed-key-of-the-prototype", "a-compiled-parent", "set-prototype-of", "another-prototype", "a-mixin", "a-spread", "a-name-for-it"])
+    def test_a_value_whose_instances_may_have_more_members_has_none_under_the_source_s_name(self, tmp_path, capsys, source):
+        """The package's own name is the module's, as sharp's and error-ex's are, whatever the source calls the value;
+        what the source shows on the instances is left out under that name too, when the value has it."""
+        source += "module.exports = run;\nrun.a = 1;\nrun.c = 1;\nrun.prototype.c = 1;\n"
+        for name, members in (("the-tool", ["theTool.a", "theTool.c"]), ("run", ["run.a"])):
+            _, out = _cjs_full(capsys, _cjs_package(tmp_path, source, name=name))
+            assert [e["members"] for e in out["entry_points"]["files"]] == [members]
+
+    def test_the_members_are_the_names_of_their_own_module(self, tmp_path, capsys):
+        """The typings and the code of one module are read together, under the name each gives the value, and no other
+        module adds a name. The package's name is the root module's alone."""
+        files = {"index.js": "module.exports = class Runner { a() {} };\nmodule.exports.b = 1;\n", "util.js": "exports.c = 1;\n",
+                 "index.d.ts": "declare class Run<T> {\n  b(a: T): void;\n  static d(): void;\n}\n"
+                               "declare namespace Run { const a: 1; const d: 1; }\nexport = Run;\n",
+                 "lib.js": "module.exports = function lib(a) {};\nmodule.exports.e = 1;\n"}
+        _, out = _cjs_full(capsys, _cjs_package(tmp_path, files, name="run", exports={
+            ".": {"types": "./index.d.ts", "default": "./index.js"}, "./util": "./util.js", "./lib": "./lib.js"}))
+        root = ["Run.d", "Runner.d", "run.a", "run.b", "run.d"]
+        assert {e["file"]: e.get("members") for e in out["entry_points"]["files"]} == {
+            "index.d.ts": root, "index.js": root, "util.js": None, "lib.js": ["lib.e"]}
+
     _FUNCTION = "module.exports = function run(a) {};\n"
     _SIDE_NAMES = "Object.assign(exports, require('./lib/' + name));\nexports.default = 1;\n"
 
-    @pytest.mark.parametrize("source, kind, documented, says", [
-        (_FUNCTION, "function", ["theTool"], None),
-        (_FUNCTION, "function", ["run"], None),
-        ("module.exports = class Run {};\n", "class", ["theTool"], None),
-        (_FUNCTION, "function", ["wrapped"], "it goes by `run`, `theTool`"),
-        (_SIDE_NAMES, "class", ["Readable", "Writable"], "the reading lacks `Readable`, `Writable`"),
-    ], ids=["package-s-name", "source-s-name", "a-class", "no-such-name", "side-names"])
-    def test_a_correct_skill_passes_or_stops(self, tmp_path, capsys, source, kind, documented, says):
+    _EMITTER = ("module.exports = Emitter;\nfunction Emitter(a) {}\nEmitter.prototype.once = function (type) {};\n"
+                "Emitter.once = function (emitter, name) {};\n")
+    _TWO_MODULES = {"index.js": "module.exports = class Client { connect(a) {} };\n", "util.js": "exports.connect = (a) => a;\n"}
+
+    @pytest.mark.parametrize("source, kind, documented, says, score", [
+        (_FUNCTION, "function", ["theTool"], None, (1, 99.5, "PASS")),
+        (_FUNCTION, "function", ["run"], None, (1, 99.5, "PASS")),
+        ("module.exports = class Run {};\n", "class", ["theTool"], None, (1, 99.5, "PASS")),
+        (_FUNCTION + "module.exports.sync = 1;\n", "function", ["run", ("sync", "run")], None, (2, 99.5, "PASS")),
+        (_EMITTER, "function", ["Emitter", ("once", "Emitter")], None, (1, 77.0, "FAIL")),
+        (_EMITTER, "function", ["Emitter", ("once", "theTool")], None, (2, 99.5, "PASS")),
+        (_TWO_MODULES, "class", ["Client", ("connect", "Client")], None, (1, 77.0, "FAIL")),
+        (_FUNCTION, "function", ["wrapped"], "it goes by `run`, `theTool`", None),
+        (_SIDE_NAMES, "class", ["Readable", "Writable"], "the reading lacks `Readable`, `Writable`", None),
+    ], ids=["package-s-name", "source-s-name", "a-class", "a-member", "a-member-of-its-instances",
+            "a-member-under-the-package-s-name", "a-name-of-another-module", "no-such-name", "side-names"])
+    def test_a_correct_skill_passes_or_stops(self, tmp_path, capsys, source, kind, documented, says, score):
         """halt-2, verdicts-1 and code-texts-1, to the score of a single skill: the package's name counts as the source's,
-        for the types too. Names nobody can match stop the run as 14.1 did, and it reads CommonJS once."""
+        for the types too. Names nobody can match stop the run as 14.1 did, and it reads CommonJS once. rule-1: an
+        `events` skill on the class alone passed on the static functions it left out, as did one on a class whose
+        methods another module's functions share their names with."""
         tests = SCRIPT.parents[2] / "skf-test-skill" / "scripts"
-        root = _cjs_package(tmp_path / "src", source, name="@acme/the-tool")
+        root = _cjs_package(tmp_path / "src", source, name="@acme/the-tool", **(
+            {"exports": {".": "./index.js", "./util": "./util.js"}} if isinstance(source, dict) else {}))
         names = ("metadata", "inventory", "extraction", "surface", "commands", "choice", "coverage", "signatures", "score")
         files = {name: str(tmp_path / f"{name}.json") for name in names}
-        _tree(tmp_path, {"metadata.json": json.dumps({"name": "demo", "exports": documented}), "results.txt": "[]",
-                         "inventory.json": json.dumps({"exports": [{"name": name, "kind": kind} for name in documented]})})
+        exports = [{"name": item, "kind": kind} if isinstance(item, str) else {"name": item[0], "kind": "method", "owner": item[1]}
+                   for item in documented]
+        _tree(tmp_path, {"metadata.json": json.dumps({"name": "demo", "exports": [e["name"] for e in exports]}),
+                         "results.txt": "[]", "inventory.json": json.dumps({"exports": exports})})
 
         def run(script: str, *args: str) -> str:
             done = subprocess.run([sys.executable, str(tests / script), *args], capture_output=True, text=True)
@@ -4802,7 +4866,7 @@ class TestCommonJs:
             return json.loads(Path(files["choice"]).read_text(encoding="utf-8"))
         assert choice()["readCommonjs"] is True
         second = choice("--commonjs")
-        assert (second["verdict"], "readCommonjs" in second, second["exportDenominator"]) == ("export", False, int(not says))
+        assert (second["verdict"], "readCommonjs" in second, bool(second["exportDenominator"])) == ("export", False, not says)
         if says:
             assert says in second["commonjsStop"]
         else:
@@ -4810,10 +4874,11 @@ class TestCommonJs:
                 files["surface"], "--output", files["coverage"])
             run("score-signatures.py", "score", "--inventory", files["inventory"], "--surface", files["surface"],
                 "--results", str(tmp_path / "results.txt"), "--output", files["signatures"])
-            score = json.loads(run("compute-score.py", "--coverage", files["coverage"], "--signatures", files["signatures"],
-                                   "--json-input", json.dumps({"mode": "naive", "tier": "Forge", "threshold": 80,
-                                                               "scores": {"externalValidation": 95}})))
-            assert (score["totalScore"], score["result"]) == (99.5, "PASS")
+            scored = json.loads(run("compute-score.py", "--coverage", files["coverage"], "--signatures", files["signatures"],
+                                    "--json-input", json.dumps({"mode": "naive", "tier": "Forge", "threshold": 80,
+                                                                "scores": {"externalValidation": 95}})))
+            counted = json.loads(Path(files["coverage"]).read_text(encoding="utf-8"))["documented"]
+            assert (counted, scored["totalScore"], scored["result"]) == score
         capsys.readouterr()
 
     def test_a_run_without_the_flag_never_reads_commonjs(self, tmp_path, capsys, monkeypatch):

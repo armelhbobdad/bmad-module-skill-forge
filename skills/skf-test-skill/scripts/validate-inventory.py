@@ -555,15 +555,17 @@ def inventory_names(exports):
     return names
 
 
-def counted_names(exports, other_names=None, held=()):
+def counted_names(exports, other_names=None, members=(), held=()):
     """{each name the inventory documents as an export: the name the surface counts it as}, a `method` left out: it is
     a member of a class or type, which declares no export of its own. On a surface read from CommonJS modules,
     `other_names` ({name: [other names]}, its `extraction.otherNames`) gives each function or class that is all a
     module exports: every name it goes by counts as the name the source gives it, and a `method` whose `owner` is one
-    of them is that module's export when `held`, the surface's names, holds it (micromatch's `isMatch`).
+    of them is that module's export when `members`, its `extraction.members`, has it (`micromatch.isMatch`), so no
+    member of its instances, and `held`, the surface's names, holds it.
 
     >>> counted_names([{"name": "split2"}, {"name": "on", "kind": "method", "owner": "split2"}, {"name": ["x"]}, "y",
-    ...                {"name": "end", "kind": "method", "owner": "split2"}], {"split": ["split2"]}, {"split", "on"})
+    ...                {"name": "end", "kind": "method", "owner": "split2"}], {"split": ["split2"]}, ["split2.on"],
+    ...               {"split", "on", "end"})
     {'split2': 'split', 'on': 'on'}
     """
     value = {name: source for source, others in (other_names or {}).items() for name in (source, *others)}
@@ -572,7 +574,7 @@ def counted_names(exports, other_names=None, held=()):
         name, owner = (entry.get("name"), entry.get("owner")) if isinstance(entry, dict) else (None, None)
         if not isinstance(name, str) or not name:
             continue
-        if entry.get("kind") != "method" or (isinstance(owner, str) and owner in value
+        if entry.get("kind") != "method" or (isinstance(owner, str) and owner in value and f"{owner}.{name}" in members
                                              and value.get(name, name) in held):
             names[name] = value.get(name, name)
     return names

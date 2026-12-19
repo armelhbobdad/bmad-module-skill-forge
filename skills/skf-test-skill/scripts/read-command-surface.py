@@ -1619,7 +1619,8 @@ def commonjs_stop(surface: dict | None, inventory: dict | None) -> str | None:
     entries = [e for e in inventory.get("exports") or []
                if isinstance(e, dict) and e.get("kind") not in inventory_of.INTERFACE_KINDS]
     scoped = {r.get("name") for r in (surface.get("excluded") or {}).get("outsideScope") or [] if isinstance(r, dict)}
-    documented = set(inventory_of.counted_names(entries, others, found).values()) - (scoped - found)
+    documented = set(inventory_of.counted_names(
+        entries, others, extraction.get("members") or (), found).values()) - (scoped - found)
     lacking = documented - found
     if documented & counted and len(lacking) <= len(documented & found):
         return None

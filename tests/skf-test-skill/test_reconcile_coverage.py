@@ -1276,7 +1276,7 @@ def test_another_name_counts_on_the_scalar_branch_too(tmp_path, counted):
     surface = {"exports": [{"name": name, "kind": "function", "file": "index.js", "line": 1} for name in ("split", "on")],
                "sets": {"all": ["split", "on"], "root": ["split", "on"]}, "guards": {"deflation": {"applicable": True}},
                "denominator": {"branch": "scalar", "surfaceSet": "root", "setCounted": counted, "clause": "specific-modules"},
-               "extraction": {"commonjs": [], "otherNames": {"split": ["split2"]}}}
+               "extraction": {"commonjs": [], "otherNames": {"split": ["split2"]}, "members": ["split.on", "split2.on"]}}
     skill = tmp_path / "skill"
     skill.mkdir()
     (skill / "SKILL.md").write_bytes(b"`split2(a)`, which the source calls `split(a)`, and split2.on(b)\n")
@@ -1294,8 +1294,13 @@ def test_another_name_counts_on_the_scalar_branch_too(tmp_path, counted):
         assert (out["documented"], out["stale"], out["countedAs"]) == (1, [], {"split2": "split"})
         assert out.get("documentedNames") == (["split"] if counted else None)
     assert "countedAs" not in count(both[1])
-    # a member of that value, as the inventory gives it
-    assert count(both[0], {"name": "on", "kind": "method", "owner": "split2"})["documented"] == 2
+    # a member of that value, as the inventory gives it, unless the runner does not list it
+    member = {"name": "on", "kind": "method", "owner": "split2"}
+    assert count(both[0], member)["documented"] == 2
+    for members in (["split.on"], None):
+        surface["extraction"]["members"] = members
+        _write(tmp_path / "surface.json", surface)
+        assert count(both[0], member)["documented"] == 1
     assert "- **Counted Under Another Name:** `split2` as `split`" in mod.render(count(both[0]), surface)
 
 
@@ -1308,17 +1313,22 @@ def test_a_member_of_the_one_commonjs_value_counts_as_the_module_s_export(owner)
 
     def count(*exports: object, **keys) -> tuple:
         out = mod.reconcile({"denominatorSource": "barrel", "barrelSet": ["micromatch", "isMatch"], "exports": exports,
-                             "otherNames": {"micromatch": ["match", "mm"]}, **keys})
+                             "otherNames": {"micromatch": ["match", "mm"]},
+                             "members": [f"{of}.{n}" for of in ("micromatch", "mm") for n in ("isMatch", "match", "gone")],
+                             **keys})
         return out["documentedNames"], out["stale"], out.get("countedAs")
     assert count(method("isMatch", owner)) == (["isMatch"], [], None)
     assert count(method("match", owner)) == (["micromatch"], [], {"match": "micromatch"})  # the value's own other name
     # a member the reading lacks, another owner, and entries that are none: on neither side
-    others = [method("push", owner), method("isMatch", "isMatch"), method("isMatch", None), method("isMatch", ["mm"]),
+    others = [method("push", owner), method("gone", owner), method("isMatch", "isMatch"), method("isMatch", None), method("isMatch", ["mm"]),
               {"name": "isMatch", "kind": "method"}, "isMatch", {"name": None, "kind": "function"}, {"name": ["isMatch"]}]
     assert count(*others) == ([], [], None)
     assert count(*others, {"name": "push", "kind": "function"}) == ([], ["push"], None)
+    # rule-1: one its instances have too, or another module's, is no member the runner lists
+    assert count(method("isMatch", owner), method("isMatch", "other"),
+                 members=["micromatch.match", "mm.match", "other.isMatch"]) == ([], [], None)
     # with no CommonJS reading there is no such value, and a method is a member of a class
-    assert count(method("isMatch", owner), otherNames=None) == ([], [], None)
+    assert count(method("isMatch", owner), otherNames=None, members=None) == ([], [], None)
 
 
 def test_the_not_checked_count_leaves_out_a_name_the_brief_scopes_out():

@@ -110,7 +110,7 @@ each sets the input field it names and wins over the same field in the JSON:
                         allSet, the whole surface both branches find a
                         stale name against (its `all` set and every name on
                         its `exports` records, a nested entry's included);
-                        otherNames, its `extraction.otherNames`;
+                        otherNames and members, its `extraction`'s;
                         and what the scalar branch reads: surfaceSet (that
                         name), sourceRead (its
                         `guards.deflation.applicable`) and setCounted (its
@@ -139,6 +139,7 @@ Input schema (one object):
     "surfaceSet": "tier_a_include",                        # scalar: barrelSet's name (null or "" is "all")
     "allSet": ["a", "b", "c", ...],                        # barrel, scalar: the whole public surface (stale)
     "otherNames": {"a": ["a2", ...]},                      # the other names of a CommonJS module's one value
+    "members": ["a2.b", ...],                              # that module's names, as members of the value
     "sourceRead": <bool>,                                  # scalar: the surface was read from the source
     "setCounted": <bool>,                                  # scalar: count barrelSet (a trusted scope set)
     "denominatorValue": <int>,                             # scalar/stack: resolved denominator
@@ -373,7 +374,7 @@ def build_stale_candidates(exports):
 def _counted_names(inp, whole, counted):
     """(validate-inventory.py's counted_names over the surface `whole`, the stale candidates among them as the surface
     names them, and {name: the source's name} of each one the set `counted` counts under another, as `countedAs`)."""
-    names = _inventory().counted_names(inp.get("exports"), inp.get("otherNames"), whole)
+    names = _inventory().counted_names(inp.get("exports"), inp.get("otherNames"), inp.get("members") or (), whole)
     candidates = {names[name] for name in build_stale_candidates(inp.get("exports"))}
     other = {name: source for name, source in sorted(names.items()) if source != name and source in counted}
     return names, candidates, {"countedAs": other} if other else {}
@@ -1403,7 +1404,7 @@ def apply_file_inputs(inp, args):
             inp["allSet"] = sorted({n for n in sets["all"] + on_records if isinstance(n, str) and n})
         extraction = data.get("extraction")
         if isinstance(extraction, dict) and isinstance(extraction.get("otherNames"), dict):
-            inp["otherNames"] = extraction["otherNames"]
+            inp["otherNames"], inp["members"] = extraction["otherNames"], extraction.get("members")
         guards = data.get("guards")
         deflation = guards.get("deflation") if isinstance(guards, dict) else None
         inp["sourceRead"] = isinstance(deflation, dict) and deflation.get("applicable") is True
