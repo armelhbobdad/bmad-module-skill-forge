@@ -1363,6 +1363,12 @@ class TestApplyGapDriven:
             (params, return_type, "T1", "T1-low")
         assert stats.check_label_agreement(doc) == []
         assert entry["extracted_signature"] == {"params": rejected, "return_type": return_type}
+        # an item of a local `export { ... }` list, re-extracted at the list: the reading names the declaration
+        records["files"][0]["exports"][0]["declaration_line"] = 12
+        merge["exports"][0]["read_from_source"] = f"{path}:12"
+        doc, summary = self._repair({"entries": []}, records, merge)
+        assert (doc["entries"][0]["params"], doc["entries"][0]["source_line"]) == (params, line)
+        assert summary["warnings"] == []
         doc, _ = self._repair({"entries": []}, records, None)
         assert (doc["entries"][0]["params"], doc["entries"][0]["signature_source"]) == (rejected, "T1")
         assert "extracted_signature" not in doc["entries"][0]
@@ -1376,6 +1382,17 @@ class TestApplyGapDriven:
         [entry] = doc["entries"]
         assert entry["params"] == self.STORYBOOK["onMockCall"][4] and "return_type" not in entry
         assert [w for w in summary["warnings"] if "does not read" in w] == []
+
+    @pytest.mark.parametrize("at", [57, 12], ids=["the-list", "the-declaration"])
+    def test_a_reading_names_the_list_or_the_declaration(self, at: int) -> None:
+        """storybook 11.0.7's `Source`: its map entry sits at `export { Source, ... }`, and merge names the line of the
+        declaration it read."""
+        old, records, merge = self._repeated("onMockCall", declaration_line=12)
+        merge["exports"][0]["read_from_source"] = f"{self.STORYBOOK['onMockCall'][0]}:{at}"
+        doc, summary = self._repair(old, records, merge)
+        [entry] = doc["entries"]
+        assert (entry["params"], entry["source_line"]) == (self.STORYBOOK["onMockCall"][4], 57)
+        assert [w for w in summary["warnings"] if "not written" in w] == []
 
     def test_a_map_held_entry_with_no_record_keeps_its_signature(self) -> None:
         old = _old_map()
@@ -1530,7 +1547,7 @@ class TestAnEntryMergeReadFromTheSource:
     def _record(self, line: int = 57, name: str = "onMockCall", path: str = PATH, **extra) -> dict:
         return {"export_name": name, "export_type": "function", "source_file": path, "source_line": line,
                 "confidence": "T1", "extraction_method": "ast-grep", "ast_node_type": "export_statement",
-                **self.READ, **extra}
+                "signature": "export function onMockCall(callback: Listener): () => void", **self.READ, **extra}
 
     def _update(self, old: dict, record: dict) -> tuple[list, dict, dict]:
         """(the manifest's changes, the entry after, the summary) of a normal update of one changed file: the diff,
@@ -1566,6 +1583,9 @@ class TestAnEntryMergeReadFromTheSource:
         old = self._map(return_type="string", extracted_signature={**self.READ, "return_type": None})
         assert self._update(old, self._record(return_type=None))[0] == []
         assert self._update(old, self._record(return_type="string"))[0] == []
+        # it left the source: the diff lists it as before, with no mark of the part the runner never read
+        [gone] = mod._structural_diff().diff_inventories(old["entries"], [], signature_format=2)["removed"]
+        assert "unread" not in gone
         found, entry, _ = self._update(old, self._record(return_type="number"))
         assert (found, entry["return_type"]) == (["MODIFIED_EXPORT"], "number")
         # a record that still reads none removes the by-eye one: every part is the record's again
@@ -1575,12 +1595,13 @@ class TestAnEntryMergeReadFromTheSource:
     def test_a_moved_file_keeps_it_only_while_the_runner_reads_the_same(self) -> None:
         new = "core/src/test/mock/spy.ts"
 
-        def move(record: dict) -> dict:
+        def move(record: dict, worker: dict | None = None, **held) -> dict:
             manifest = mod.build_manifest({"category_c": {
                 "renamed_files": [{"old_path": self.PATH, "new_path": new}], "renamed_exports": []}})
-            doc, _ = mod.apply_update(update_type="incremental", provenance=self._map(), skill_name="lib",
-                                      manifest=manifest, extraction={"exports": [record]}, test_report_run_id=None,
-                                      **BLOCK)
+            files = [{"file_path": new, "exports": [{"name": "onMockCall", **worker}]}] if worker else []
+            doc, _ = mod.apply_update(update_type="incremental", provenance=self._map(**held), skill_name="lib",
+                                      manifest=manifest, extraction={"exports": [record]}, records={"files": files},
+                                      test_report_run_id=None, **BLOCK)
             [entry] = doc["entries"]
             assert (entry["source_file"], entry["source_line"]) == (new, 60)
             return entry
@@ -1591,19 +1612,33 @@ class TestAnEntryMergeReadFromTheSource:
         entry = move(self._record(60, path=new, params=["callback: Listener", "once?: boolean"]))
         assert (entry["params"], entry["signature_source"]) == (["callback: Listener", "once?: boolean"], "T1")
         assert "extracted_signature" not in entry
+        # no return type for the runner then or now: the one a worker reads is no change, the runner's own is
+        key = {**self.READ, "return_type": None}
+        entry = move(self._record(60, path=new, return_type=None), {"return_type": "string"}, extracted_signature=key)
+        assert (entry["params"], entry["return_type"], entry["extracted_signature"]) == \
+            (self.BY_EYE, "() => void", key)
+        entry = move(self._record(60, path=new, return_type="string"), extracted_signature=key)
+        assert (entry["params"], entry["return_type"]) == (["callback: Listener"], "string")
+        assert "extracted_signature" not in entry
 
-    def test_a_renamed_export_pairs_by_it_and_takes_the_records_signature(self) -> None:
+    def test_a_renamed_export_pairs_by_it_and_keeps_its_signature_while_the_runner_reads_the_same(self) -> None:
+        """merge only swaps the name in SKILL.md, so the map keeps the signature SKILL.md names. One whose declaration
+        changed too, paired by its name alone at Quick tier, takes the record's."""
         old, record = self._map(), self._record(57, "onMock")
         diff = mod._structural_diff().diff_inventories(old["entries"], [record], signature_format=2)
         assert [r["name"] for r in diff["removed"]] == ["onMockCall"]
         pairs = mod.rename_candidates(_classify([], []), diff, old, {"exports": [record]}, None, "Forge")["category_c"]
         assert [(r["old_name"], r["new_name"]) for r in pairs["renamed_exports"]] == [("onMockCall", "onMock")]
-        doc, _ = mod.apply_update(update_type="incremental", provenance=old, skill_name="lib", manifest={},
-                                  categories={"category_c": pairs}, extraction={"exports": [record]},
-                                  test_report_run_id=None, **BLOCK)
-        [entry] = doc["entries"]
-        assert (entry["export_name"], entry["params"], entry["signature_source"]) == ("onMock", ["callback: Listener"],
-                                                                                     "T1")
+
+        def rename(fresh: dict | None) -> dict:
+            doc, _ = mod.apply_update(update_type="incremental", provenance=old, skill_name="lib", manifest={},
+                                      categories={"category_c": pairs},
+                                      extraction={"exports": [fresh] if fresh else []}, test_report_run_id=None, **BLOCK)
+            return doc["entries"][0]
+
+        assert rename(record) == rename(None) == {**old["entries"][0], "export_name": "onMock"}
+        entry = rename({**record, "params": ["callback: Other"]})
+        assert (entry["export_name"], entry["params"], entry["signature_source"]) == ("onMock", ["callback: Other"], "T1")
         assert "extracted_signature" not in entry
 
     def _repair(self, category: str = "MODIFIED_EXPORT", reading: list | None = None, **record) -> dict:

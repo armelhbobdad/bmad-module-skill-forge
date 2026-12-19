@@ -321,9 +321,11 @@ Apply (update-skill write.md §3):
   one read by eye moves the line and file only.
   An entry with an `extracted_signature` (see "gap-driven") compares by
   it, in rename-candidates too. A MOVED_EXPORT keeps it with the by-eye
-  signature and its signature_source, and so does a MOVED file whose fresh
-  record still reads it. Any other rewrite writes the record's signature,
-  a null part removed, and drops the key.
+  signature and its signature_source, and so do a MOVED file and a renamed
+  export whose fresh record still reads it (a part the runner reads as null
+  now as then is no difference, whatever a worker gives it). Any other
+  rewrite writes the record's signature, a null part removed, and drops the
+  key.
 
   Public-api skills (incremental only): a NEW_EXPORT or MODIFIED_EXPORT
   the map does not hold, an ADDED file's record and a MOVED file's record
@@ -473,8 +475,9 @@ Apply (update-skill write.md §3):
   them. A --merge-records record with a read_from_source (`file:line`) is
   the signature merge read there because the export's record repeats the
   text the gap rejected, so that record cannot repair it: for a
-  MODIFIED_EXPORT of its name located at that file and line with a
-  record, its params and return_type (null for none) take the place of
+  MODIFIED_EXPORT of its name located at that file and line, or declared
+  there (its record's declaration_line), with a record, its params and
+  return_type (null for none) take the place of
   the record's, as a source-read record's do (T1-low, below), while its
   export_type stays the record's. One that says what the record says
   changes nothing, and one no such export takes is not written, with a
@@ -1913,6 +1916,21 @@ class _Fresh:
         drops an `async` key the fresh record does not give; else () and the entry keeps the one it has."""
         return ("async",) if self.runner.get((name, path)) is not None else ()
 
+    def still_reads(self, entry: dict, name: str, path: str) -> bool:
+        """Whether the export's record still reads the extracted_signature the entry holds, so its by-eye signature
+        stays. A part that key holds as null is no difference while the runner reads none, whatever a worker read."""
+        kept, record, runner = entry.get(EXTRACTED), self.record(name, path), self.runner.get((name, path)) or {}
+        if not isinstance(kept, dict) or record is None:
+            return False
+        unread = {part: None for part in ("params", "return_type")
+                  if kept.get(part) is None and runner.get(part) is None}
+        return _signature({**record, **unread})[1:] == _signature(kept)[1:]
+
+
+def _unsigned(record: dict) -> dict:
+    """The record without its signature: the entry it rewrites keeps its own, by-eye one."""
+    return {k: v for k, v in record.items() if k not in ("params", "return_type", "signature_source")}
+
 
 def _without_none(fields: dict, keep: tuple = ()) -> dict:
     return {k: v for k, v in fields.items() if v is not None or k in keep}
@@ -2134,9 +2152,8 @@ def _apply_normal(pmap: _Map, manifest: dict | None, categories: dict | None, fr
                 carried = old_entries.get(name)
                 if carried is None and off_surface(name, key_path):
                     continue
-                if carried and EXTRACTED in carried and _signature(record)[1:] == _signature(carried)[1:]:
-                    # the runner reads what it read beside the by-eye signature: that one stays, as SKILL.md's does
-                    record = {**record, **{k: carried.get(k) for k in ("params", "return_type", "signature_source")}}
+                if carried and fresh.still_reads(carried, name, key_path):
+                    record = _unsigned(record)  # the by-eye signature stays, as SKILL.md's does
                 elif carried:
                     carried = _as_extracted(carried)
                 entry = _rewrite(carried, _without_none(record, keep=("ast_node_type",)),
@@ -2196,9 +2213,11 @@ def _apply_normal(pmap: _Map, manifest: dict | None, categories: dict | None, fr
         if index is None:
             continue
         fields = {"export_name": new_name, "source_file": path}
+        # merge only swaps the name in SKILL.md, so a by-eye signature the record still stands for stays here too
+        stays = fresh.still_reads(pmap.doc["entries"][index], new_name, path)
         if record is not None:
-            fields.update(_without_none(record, keep=("ast_node_type",)))
-        pmap.update(index, fields, signed=record is not None)
+            fields.update(_without_none(_unsigned(record) if stays else record, keep=("ast_node_type",)))
+        pmap.update(index, fields, signed=record is not None and not stays)
     files = len(per_file)
     total = manifest.get("total_export_changes") if isinstance(manifest, dict) else None
     return files, total if isinstance(total, int) else 0
@@ -2440,19 +2459,24 @@ def _apply_gap_driven(pmap: _Map, records: dict, merge_records: dict | None, dri
     taken: set[tuple] = set()
 
     def by_eye(r: dict) -> dict:
-        """The record with the signature merge read at its line (`read_from_source`), for a MODIFIED_EXPORT whose
-        record repeats the text the gap rejected: that params and return_type (null for none; one merge leaves out
-        stays the record's), as a source-read record's, with the recipe runner's own under `extracted_signature`. The
-        record itself for any other, or when both say the same. With no reading, one that repeats what its map entry
-        holds under that key signs nothing: an earlier repair put it aside, and merge kept the documentation."""
+        """The record with the signature merge read at its line or its declaration's (`read_from_source`), for a
+        MODIFIED_EXPORT whose record repeats the text the gap rejected: that params and return_type (null for none;
+        one merge leaves out stays the record's), as a source-read record's, with the recipe runner's own under
+        `extracted_signature`. The record itself for any other, or when both say the same. With no reading, one that
+        repeats what its map entry holds under that key signs nothing: an earlier repair put it aside, and merge kept
+        the documentation."""
         outcome = r.get("verification")
         fresh = r if r.get("extraction_method") is not None else None
         where = r.get("new_location") if outcome in ("moved", "re-extracted") \
             else r.get("map_entry") or r.get("source_citation")
         path, line = _location(where)
+        own = r
         if outcome == "re-extracted":
             fresh = reextracted.record(_name_of(r), path) if path else None
-        key = (_name_of(r), path, line)
+            own = reextracted.worker.get((_name_of(r), path)) or {}
+        key, declared = (_name_of(r), path, line), _line_of(own.get("declaration_line"))
+        if key not in readings and declared is not None:  # a local `export { ... }` list item, located at the list
+            key = (_name_of(r), path, declared)
         if r.get("gap_category") != "MODIFIED_EXPORT" or fresh is None:
             return r
         if key not in readings:
