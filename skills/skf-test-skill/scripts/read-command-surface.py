@@ -1609,14 +1609,15 @@ def select(commands: dict, surface: dict | None = None, coverage_inputs: dict | 
                                 "command declaration in the scoped source files: the export surface decides")
         return out
     if exported == 0:
+        switch_only = not {c.get("framework") for c in found} - {"dispatch-switch"}
         if asked == "export":
+            where = " in a dispatch switch only, which a program that is no CLI may hold too" if switch_only else ""
             out["notes"].append(f"the export surface was asked for ({asked_by}) and counts no name: the run halts "
-                                "`indeterminate-surface` as it did before the command surface. The source declares "
-                                f"{count} commands ({_named(found)}): to score the skill on them, pass "
+                                "`indeterminate-surface` as it did before the command surface. The static reader found "
+                                f"{count} commands ({_named(found)}){where}: to score the skill on them, pass "
                                 "`--surface=command`, which wins over the brief's `scope.coverage_surface`")
             return out
-        frameworks = {c.get("framework") for c in commands.get("commands") or [] if isinstance(c, dict)}
-        if asked != "command" and not frameworks - {"dispatch-switch"}:
+        if asked != "command" and switch_only:
             # A `switch` on a command name is no sign of a CLI by itself (a webview's `switch (message.command)`):
             # without a framework's declaration or a request, the run halts as it did, its scope advice intact.
             out["notes"].append(f"the export surface counts no name, and the {count} commands the static reader "

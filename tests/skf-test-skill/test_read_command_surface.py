@@ -831,6 +831,10 @@ def test_a_halt_s_note_names_the_commands_found_and_the_flag_that_scores_them():
         assert (out["verdict"], out["exportDenominator"]) == ("export", 0)
         [note] = out["notes"]
         assert all(f"`{c['name']}`" in note for c in COMMANDS["commands"]) and "`--surface=command`" in note
+        assert "dispatch switch" not in note
+        # a webview's message handler is no CLI: the same caution as without the request
+        [note] = mod.select({"commands": switch}, EMPTY_BARREL, **kwargs)["notes"]
+        assert "in a dispatch switch only, which a program that is no CLI may hold too" in note
 
 
 def test_select_without_commands_keeps_the_export_surface_and_says_why():
