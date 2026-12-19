@@ -2245,6 +2245,48 @@ class TestCoverageAdapter:
                                inventory={"exports": inventory["exports"][:1]})
         assert brief([record]) == [("Info", "observation", "Documented extra: Task", "pkg/tasks/task.py:24", "Task")]
 
+    @pytest.mark.parametrize("item, where", [
+        ({"fabricated": True, "source": "lib/a.js:285"}, "; its provenance cites `lib/a.js:285`"),
+        ({"fabricated": False, "source": None, "defined_at": "lib/a.js:9"}, "; the source declares it at `lib/a.js:9`"),
+        ({"fabricated": False, "source": None, "defined_at": None}, ""),
+        (None, ""),
+    ], ids=["fabricated", "declared", "nowhere", "not-classified"])
+    @pytest.mark.parametrize("warnings", [[], ["index.js line 16: full mode does not read it"]], ids=["silent", "warned"])
+    def test_a_name_a_commonjs_reading_lacks_is_not_checked_by_script(self, item, where, warnings):
+        """picomatch: the runner runs no code, so a name it does not give may well be an export, warned or not. It is
+        never fabricated (a Critical that blocks the run) nor stale."""
+        surface = dict(self.EXCLUDED_SURFACE)
+        surface["extraction"] = {**surface["extraction"], "commonjs": warnings}
+        stale = None if item is None else [{"name": "makeRe", **item}]
+        [record] = mod.from_coverage({"branch": "enumerated", "missing": [], "stale": ["makeRe"]}, surface=surface,
+                                     stale=stale)
+        assert brief([record]) == [("Info", "observation", "Not checked by script: makeRe (CommonJS export)", "SKILL.md",
+                                    "makeRe")]
+        assert record["issue"].endswith(f"the names read from the package's CommonJS modules lack{where}. A name set at "
+                                        "run time or by another module is not read")
+        assert record["remediation"].startswith("No change unless the package does not export `makeRe`:")
+        # the same name on a surface ast-grep enumerated keeps its gap
+        [record] = mod.from_coverage({"branch": "enumerated", "missing": [], "stale": ["makeRe"]},
+                                     surface=self.EXCLUDED_SURFACE, stale=stale)
+        assert "CommonJS" not in record["title"]
+
+    def test_a_name_a_commonjs_reading_found_out_of_scope_keeps_the_brief_s_gap(self):
+        """The runner did read that one: the brief, not the reader, leaves it out."""
+        surface = dict(self.EXCLUDED_SURFACE)
+        surface["extraction"] = {**surface["extraction"], "commonjs": []}
+        surface["excluded"] = {"outsideScope": [{"name": "a", "file": "lib/index.js", "line": 1, "entry": "lib/index.js",
+                                                 "excludeGlob": None, "outsideInclude": True}], "nestedEntries": []}
+        [record] = mod.from_coverage({"branch": "enumerated", "missing": [], "stale": ["a"]}, surface=surface,
+                                     stale=[{"name": "a", "fabricated": True, "source": "lib/index.js:1"}])
+        assert (record["severity"], record["category"]) == ("Medium", "stale-documentation")
+        assert "scopes out `lib/index.js" in record["remediation"]
+        # a file the brief keeps: the gap goes where the skill documents the name
+        surface["excluded"]["outsideScope"][0]["outsideInclude"] = False
+        [record] = mod.from_coverage({"branch": "enumerated", "missing": [], "stale": ["a"]}, surface=surface,
+                                     inventory={"exports": [{"name": "a", "kind": "function", "at": "references/api.md:4"}]})
+        assert brief([record]) == [("Info", "observation", "Not checked by script: a (CommonJS export)",
+                                    "references/api.md:4", "a")]
+
     # #1005: oms-storybook documents @vitest/spy's `Mock`, cited at spy.ts's `export type * from '@vitest/spy'`,
     # which no script resolves, so the enumerated surface never holds the names it passes on.
     SPY = {"file": "code/core/src/test/spy.ts", "line": 15, "statement": "export type * from '@vitest/spy';"}

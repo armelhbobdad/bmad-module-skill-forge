@@ -585,6 +585,30 @@ def test_the_surface_set_picks_the_types_type_coverage_counts(tmp_path):
     assert (out["matchingSignatures"], out["totalDocumented"]) == (1, 2), "helper is not in root, still compared"
 
 
+def test_a_class_under_the_package_s_name_is_a_documented_type(tmp_path):
+    """code-texts-1: fast-fifo documented as `fastFifo` had an Export Coverage of 100 and a Type Coverage of 0: a FAIL."""
+    def inventory_of(*entries: dict) -> str:
+        return _write(tmp_path / "inventory.json", {"exports": list(entries), "cross_check_mismatches": []})
+    inventory = inventory_of({"name": "fastFifo", "kind": "class"})
+    results = _write(tmp_path / "r.txt", "[]")
+
+    def types(*named: str, **extraction) -> tuple:
+        surface = _write(tmp_path / "surface.json", {
+            "exports": [{"name": "FastFIFO", "kind": "class", "file": "index.js", "line": 3}],
+            "sets": {"all": ["FastFIFO"], "root": ["FastFIFO"]}, **extraction})
+        out = json.loads(_run("score", "--inventory", inventory, "--surface", surface, *named, "--results", results).stdout)
+        return out["documentedTypes"], out["totalTypes"], out["missingTypes"]
+    read = {"commonjs": [], "otherNames": {"FastFIFO": ["fastFifo"]}}
+    for named in ([], ["--surface-set", "all"], ["--surface-set", "root"]):
+        assert types(*named, extraction=read) == (1, 1, [])
+        for extraction in ({"extraction": {"commonjs": [], "otherNames": {"FastFIFO": []}}}, {"extraction": None}, {}):
+            assert types(*named, **extraction) == (0, 1, ["FastFIFO"])
+    # a class the module exports beside it, which the inventory gives as a member of it
+    inventory_of({"name": "FastFIFO", "kind": "method", "owner": "fifo"})
+    for members, counted in ((["fifo.FastFIFO"], (1, 1, [])), (["fifo.other"], (0, 1, ["FastFIFO"])), (None, (0, 1, ["FastFIFO"]))):
+        assert types(extraction={"commonjs": [], "otherNames": {"run": ["fifo"]}, "members": members}) == counted
+
+
 def test_a_nested_top_name_off_the_all_set_keeps_its_signature_check(tmp_path):
     """#677: load-coverage-inputs.py keeps a nested Python top's names out of
     `all` but on the export records. A documented one is still planned and

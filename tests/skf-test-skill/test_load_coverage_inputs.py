@@ -1423,6 +1423,36 @@ def test_the_extraction_surface_is_the_public_names_less_outside_scope(tmp_path)
     helper = next(e for e in out["exports"] if e["name"] == "helper")
     assert (helper["file"], helper["line"]) == ("src/helper.ts", 1)
     assert out["extraction"]["fallback"] == {"needed": False, "reason": None}
+    assert "commonjs" not in out["extraction"]
+
+
+@pytest.mark.parametrize("read, warnings, said", [(True, ["left"], ["left"]), (True, [], []), (False, ["left"], None)])
+def test_a_surface_says_that_its_names_come_from_commonjs(tmp_path, read, warnings, said):
+    """gap-ledger.py blames no documented name on such a surface, and the report says so, warnings or none."""
+    data = json.loads(json.dumps(EXTRACTION))
+    data["entry_points"]["commonjs"], data["warnings"] = read, warnings
+    out = _surface(tmp_path, "--extraction", _write(tmp_path / "extract-full.json", data))
+    assert out["extraction"].get("commonjs") == said
+
+
+def test_a_surface_gives_the_other_names_of_the_one_value_a_module_exports(tmp_path):
+    """Those of its rows, less a name another export has; nothing for another export, nor without a CommonJS reading.
+    The members the runner lists for each entry point come once each."""
+    data = json.loads(json.dumps(EXTRACTION))
+    diff = data["entry_point_diff"]
+    row = {"entry": "src/index.ts", "file": "src/index.ts", "via": "declaration", "from": None, "line": 1}
+    diff["public"] += [{**row, "name": "run", "local": "start"}, {**row, "name": "other", "local": "inner"}]
+    diff["other_definitions"] = [{**row, "name": "run", "local": local} for local in ("theTool", "default", "other", None)]
+    data["entry_points"]["files"][0]["one_export"] = "run"
+    data["entry_points"]["files"].append({**data["entry_points"]["files"][0], "one_export": "scopedOut"})
+    for entry, members in zip(data["entry_points"]["files"], (["run.b", "run.a"], ["run.b", "theTool.a"])):
+        entry["members"] = members
+    data["entry_points"]["files"] += [{"file": "no-members.js"}, "no entry"]
+    for read, names in ((True, {"run": ["default", "start", "theTool"]}), (False, None)):
+        data["entry_points"]["commonjs"] = read
+        out = _surface(tmp_path, "--extraction", _write(tmp_path / "extract-full.json", data))
+        assert out["extraction"].get("otherNames") == names
+        assert out["extraction"].get("members") == (["run.a", "run.b", "theTool.a"] if read else None)
 
 
 def test_the_surface_with_output_prints_only_its_summary(tmp_path):

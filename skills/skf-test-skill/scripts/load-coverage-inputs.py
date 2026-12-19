@@ -571,7 +571,18 @@ holds, so the per-file scan has to run instead. A run keeps its exports
 whatever its status; `extraction.readByEye` lists the files to read by eye,
 at any status: each file the runner could not parse or decode (a
 `syntax-errors` or `not-utf8` file issue) and, on an `incomplete` run, each
-file a failed call names. `extraction.unread` lists the files nobody can
+file a failed call names. `extraction.commonjs`, there only when the runner
+read the names from CommonJS modules (its `--commonjs`), lists its warnings:
+that reading runs no code, so it may lack a name. `extraction.otherNames`,
+beside it, gives each function or class that is all a module exports, by the
+name the surface counts, with the other names it goes by: the code that
+requires the module names it. `extraction.members` lists the names of that
+module as members of it (`micromatch.isMatch`), less each one its file shows
+on its instances too. reconcile-coverage.py and score-signatures.py count another name
+as the name the source gives the value, and a documented `method` as the
+export only when `members` has it; read-command-surface.py select stops a
+run whose names, counted so, and the skill's disagree.
+`extraction.unread` lists the files nobody can
 read (a `missing` or `unreadable` file issue); a `no-recipes` file, such as
 a stylesheet, holds nothing to read and is in neither list.
 
@@ -1790,8 +1801,9 @@ UNREADABLE_ISSUES = frozenset({"missing", "unreadable"})
 
 def _extraction_summary(data: dict, language: str | None) -> dict:
     """The surface's `extraction` object: the runner's status and counts,
-    the files to read by eye, the files no one can read and the fallback
-    verdict."""
+    the files to read by eye, the files no one can read, the fallback
+    verdict and, when the runner read the names from CommonJS modules, its
+    warnings (`commonjs`): such a reading may lack a name."""
     counts = data.get("counts") if isinstance(data.get("counts"), dict) else {}
     arms = data.get("arms") if isinstance(data.get("arms"), dict) else {}
     entry_points = data.get("entry_points") if isinstance(data.get("entry_points"), dict) else {}
@@ -1831,7 +1843,22 @@ def _extraction_summary(data: dict, language: str | None) -> dict:
         "readByEye": read_by_eye,
         "unread": unread,
         "fallback": {"needed": reason is not None, "reason": reason},
+        **({"commonjs": [w for w in data.get("warnings") or [] if isinstance(w, str)],
+            "otherNames": _other_names(data, entry_points),
+            "members": sorted({m for e in entry_points.get("files") or [] if isinstance(e, dict)
+                               for m in e.get("members") or []})} if entry_points.get("commonjs") is True else {}),
     }
+
+
+def _other_names(data: dict, entry_points: dict) -> dict[str, list[str]]:
+    """{name: the other names it goes by} of each function or class that is all a CommonJS module exports. The code that
+    requires the module names that value, so a skill may document it under any of them, less one another export has."""
+    diff = data.get("entry_point_diff") if isinstance(data.get("entry_point_diff"), dict) else {}
+    public = [row for row in diff.get("public") or [] if isinstance(row, dict)]
+    rows, taken = [*public, *(diff.get("other_definitions") or [])], {row.get("name") for row in public}
+    one = {entry.get("one_export") for entry in entry_points.get("files") or [] if isinstance(entry, dict)} & taken
+    return {name: sorted({row["local"] for row in rows if row.get("name") == name and row.get("local")} - taken)
+            for name in sorted(one)}
 
 
 NO_UMBRELLA = {"entries": [], "names": 0, "reexported": 0, "ratio": None, "umbrella": False}

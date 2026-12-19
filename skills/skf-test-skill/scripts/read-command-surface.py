@@ -135,11 +135,26 @@ writing one JSON object.
           | null, "requested": "command" | "export" | null, "requestedBy":
           "flag" | "brief" | null, "exportDenominator": <int | null>,
           "commandCount": <int>, "notes": [str]}
+          With --extraction (the recipe runner's full mode JSON), two more
+          keys, each only when it applies: `readCommonjs` true when the run
+          would halt on an export denominator of 0 and a complete
+          extraction that read JavaScript or TypeScript gave no export and
+          was not asked for CommonJS, so the runner is run once more with
+          --commonjs before the halt, which `notes` then says; and `commonjsWarnings`, the
+          warnings of an extraction that read CommonJS, which name what it
+          could not read. With --inventory (the validated one), a surface
+          read from CommonJS modules whose names and the skill's disagree
+          (the skill documents none of the names counted, or more names the
+          reading lacks than names it holds) counts as 0, and
+          `commonjsStop` is the text the run halts with: what the reading
+          found, the other names of a single function or class, and what
+          helps.
 
 CLI usage:
   uv run read-command-surface.py read --source-root <dir> [--brief <skill-brief.yaml>] --output <file>
   uv run read-command-surface.py select --commands <file> [--surface <file>] [--coverage-inputs <file>]
-      [--requested command|export] [--brief <file>] [--docs-only] [--stack] --output <file>
+      [--extraction <file>] [--inventory <file>] [--requested command|export] [--brief <file>]
+      [--docs-only] [--stack] --output <file>
 
 Exit codes: 0 the result was written (and its summary printed); 1 an input
 file cannot be read or is not what its flag names (one line on stderr); 2 a
@@ -156,6 +171,7 @@ import json
 import os
 import re
 import sys
+from collections.abc import Iterable
 from pathlib import Path
 
 # Shipped scripts are consumer files, not a place for interpreter caches.
@@ -181,6 +197,9 @@ SUBCOMMAND_SWITCH_NAMES = frozenset({"subcommand", "subCommand", "sub", "action"
 POSITIONAL_RE = re.compile(r"(?:\w+\.)*(?:argv|args)(?:\._)?\[\s*\d+\s*\]|(?:\w+\.)*argv\._\[\s*\d+\s*\]")
 LAST_NAME_RE = re.compile(r"([A-Za-z_$][\w$]*)\s*!?\s*$")
 VERDICTS = ("export", "command")
+# The runner's `files_by_language` keys whose files can hold a CommonJS module.
+COMMONJS_LANGUAGES = frozenset({"javascript", "typescript", "tsx"})
+LISTED_NAMES = 10  # the names a halt's text lists, then how many more
 
 
 class InputError(Exception):
@@ -1588,15 +1607,104 @@ def _named(commands: list) -> str:
     return ", ".join(names[:10]) + (f" and {len(names) - 10} more" if len(names) > 10 else "")
 
 
+def commonjs_stop(surface: dict | None, inventory: dict | None) -> str | None:
+    """Why a run that read CommonJS modules halts as it did before it read them, None when it goes on: no name the
+    skill documents is one the reading counts, or more of them are names it lacks than names it holds. The reading runs
+    none of the code, so nothing then tells which of the two is wrong. Another name of the one function or class a
+    module exports is a name it holds, and one it found out of the brief's scope is on neither side."""
+    extraction = (surface or {}).get("extraction")
+    if inventory is None or not isinstance(extraction, dict) or not isinstance(extraction.get("commonjs"), list):
+        return None
+    names = {key: {n for n in value if isinstance(n, str)} for key, value in (surface.get("sets") or {}).items()
+             if isinstance(value, list)}
+    found = names.get("all", set()) | {r["name"] for r in surface.get("exports") or []
+                                       if isinstance(r, dict) and isinstance(r.get("name"), str)}
+    if not found:
+        return None  # no name was read: the run halts with the runner's warnings alone
+    counted = names.get((surface.get("denominator") or {}).get("surfaceSet") or "all", found)
+    inventory_of, others = _coverage_inputs()._sibling("validate-inventory.py"), extraction.get("otherNames") or {}
+    entries = [e for e in inventory.get("exports") or [] if isinstance(e, dict) and isinstance(e.get("name"), str)]
+    # each name as the skill writes it, with the name the surface gives it
+    written = inventory_of.counted_names([e for e in entries if e.get("kind") not in inventory_of.INTERFACE_KINDS],
+                                         others, extraction.get("members") or (), found)
+    scoped = {r.get("name") for r in (surface.get("excluded") or {}).get("outsideScope") or [] if isinstance(r, dict)}
+    scoped = set(written.values()) & scoped - found
+    documented = set(written.values()) - scoped
+    lacking, held = documented - found, documented & found
+    if documented & counted and len(lacking) <= len(held):
+        return None
+
+    def listed(values: Iterable[str]) -> str:
+        shown = [f"`{n}`" for n in sorted(values)]
+        more = f" and {len(shown) - LISTED_NAMES} more" if len(shown) > LISTED_NAMES else ""
+        return ", ".join(shown[:LISTED_NAMES]) + more
+
+    def said(sources: set[str]) -> str:
+        return listed(name for name, source in written.items() if source in sources)
+
+    every = {f"{e['owner']}.{e['name']}" if isinstance(e.get("owner"), str) else e["name"]: e["name"] for e in entries}
+    members = {full: name for full, name in every.items() if full != name and name in counted - documented}
+    told = listed(written) if written else f"{listed(every)}, but no name as an export" if every else "no export"
+    text = [f"The skill documents {told}{f', and the reading lacks {said(lacking)}' if lacking else ''}."]
+    if held and counted and not documented & counted:
+        text.append(f"The run read {said(held)}, which it does not count.")
+    if scoped:
+        text.append(f"The brief's `scope` leaves out {said(scoped)}: change its `include` or `exclude` to bring in "
+                    "what the skill documents, then test again.")
+    if members:
+        text.append(f"The run counts {listed(set(members.values()))}, which the skill documents only as "
+                    f"{listed(members)}: document each such export under its own name, then test again.")
+    one = next(iter(counted)) if len(counted) == 1 else None
+    renamed = one in others and not held and not scoped
+    if renamed:
+        text.append(f"The only export the run counts is a function or class the source calls `{one}`, and the code "
+                    f"that requires it picks its name: it goes by {listed({one, *others[one]})}. Document it under one "
+                    "of these names, then test again.")
+    elif counted:
+        text.append(f"The exports the run counts, read from the package's CommonJS modules, are {listed(counted)}.")
+        if not scoped and not members and len(lacking) <= len(held | counted):
+            text.append("Document the names the run counts, then test again.")
+    else:
+        text.append(f"The run counts none of the names it read from the package's CommonJS modules, {listed(found)}: "
+                    "set `scope.type` in the brief to `specific-modules` and `scope.include` to the files that export "
+                    "them, then test again.")
+    if len(lacking) > (1 if renamed else 0):
+        helps = "no change to the skill helps: " if len(lacking) > len(found) else ""
+        text.append("If the package does not export the names the reading lacks, take them out; if it does, "
+                    f"{helps}SKF cannot read them without running the code.")
+    if len(lacking) > 1:
+        text.append("A run goes on only when the names the reading lacks do not outnumber the names it holds.")
+    return " ".join(text)
+
+
+def commonjs_keys(choice: dict, extraction: dict) -> dict:
+    """What --extraction adds to a run's choice: whether the runner is to read CommonJS before the run halts, or, once
+    it did, its warnings. A run reads it once: the runner marks each extraction it was asked to read CommonJS in."""
+    points = extraction.get("entry_points") if isinstance(extraction.get("entry_points"), dict) else {}
+    if "commonjs" in points:
+        warnings = extraction.get("warnings") if points["commonjs"] else None
+        return {"commonjsWarnings": warnings} if isinstance(warnings, list) else {}
+    languages = extraction.get("files_by_language")
+    halts = choice["verdict"] == "export" and choice["exportDenominator"] == 0
+    javascript = isinstance(languages, dict) and not COMMONJS_LANGUAGES.isdisjoint(languages)
+    reads = halts and javascript and extraction.get("status") == "ok" and not extraction.get("exports")
+    # the note in place of select's own, which says that the run halts
+    return {"readCommonjs": True, "notes": ["the export surface counts no name yet: the runner reads the package's "
+                                            "CommonJS modules before the run goes on or halts"]} if reads else {}
+
+
 def select(commands: dict, surface: dict | None = None, coverage_inputs: dict | None = None,
            requested: str | None = None, brief_value: str | None = None, docs_only: bool = False,
-           stack: bool = False) -> dict:
+           stack: bool = False, stop: str | None = None) -> dict:
     found = [c for c in commands.get("commands") or [] if isinstance(c, dict)]
     count = len(found)
     asked, asked_by = (requested, "flag") if requested else (brief_value, "brief") if brief_value else (None, None)
-    exported = export_denominator(surface, coverage_inputs)
+    exported = 0 if stop else export_denominator(surface, coverage_inputs)
     out = {"verdict": "export", "why": "default", "shadow": None, "requested": asked, "requestedBy": asked_by,
            "exportDenominator": exported, "commandCount": count, "notes": []}
+    if stop:
+        # only a run that was to halt reads CommonJS, so no command surface decides this one either
+        return {**out, "commonjsStop": stop}
     if docs_only or stack:
         if asked == "command":
             out["notes"].append(f"the command surface was asked for ({asked_by}), but a "
@@ -1656,6 +1764,8 @@ def _build_parser() -> argparse.ArgumentParser:
     s.add_argument("--commands", required=True)
     s.add_argument("--surface")
     s.add_argument("--coverage-inputs")
+    s.add_argument("--extraction", help="the recipe runner's full mode JSON")
+    s.add_argument("--inventory", help="the validated inventory")
     s.add_argument("--requested", choices=VERDICTS)
     s.add_argument("--brief")
     s.add_argument("--docs-only", action="store_true")
@@ -1680,11 +1790,15 @@ def main(argv: list[str] | None = None) -> int:
                        "filesRead": result["filesRead"], "skipped": len(result["skipped"]),
                        "warnings": len(result["warnings"])}
         else:
-            result = select(_read_json(args.commands, "--commands"),
-                            _read_json(args.surface, "--surface") if args.surface else None,
+            surface = _read_json(args.surface, "--surface") if args.surface else None
+            inventory = _read_json(args.inventory, "--inventory") if args.inventory else None
+            stop = None if args.docs_only or args.stack else commonjs_stop(surface, inventory)
+            result = select(_read_json(args.commands, "--commands"), surface,
                             _read_json(args.coverage_inputs, "--coverage-inputs") if args.coverage_inputs else None,
                             args.requested, brief_surface(args.brief) if args.brief else None,
-                            args.docs_only, args.stack)
+                            args.docs_only, args.stack, stop)
+            if args.extraction and not (args.docs_only or args.stack):
+                result.update(commonjs_keys(result, _read_json(args.extraction, "--extraction")))
             summary = {k: result[k] for k in ("verdict", "why", "shadow", "commandCount", "exportDenominator")}
         _write(args.output, result)
     except InputError as exc:

@@ -205,7 +205,9 @@ documentation errors a Deep-tier judge returns.
              denominator set coverage-check section 2b picked) whose kind is
              a type kind (TYPE_KINDS: interface, type alias, enum and class,
              with a Rust struct counted as a class and a trait as an
-             interface) and documented types those the inventory documents;
+             interface) and documented types those the inventory documents,
+             one documented under another name of the only value a CommonJS
+             module exports (`extraction.otherNames`) included;
              a name the stale-scope guard restored (#913) or the extraction
              recorded with no kind, such as an extraction gap (#1020), whose
              kind the provenance map does not give is left out and named in
@@ -806,6 +808,13 @@ def load_inventory(path: str) -> list[dict]:
     if not isinstance(data, dict) or not isinstance(data.get("exports"), list):
         raise InputError(f"--inventory {path} holds no `exports` list")
     return [e for e in data["exports"] if isinstance(e, dict)]
+
+
+def load_other_names(path: str) -> tuple[dict[str, list[str]] | None, list[str]]:
+    """A surface's `extraction.otherNames` and its `members`, None and none for one that comes from no CommonJS."""
+    extraction = _read_json(path, "--surface").get("extraction")
+    extraction = extraction if isinstance(extraction, dict) else {}
+    return extraction.get("otherNames"), extraction.get("members") or []
 
 
 def load_surface(path: str, surface_set: str) -> tuple[list[str], list[dict], list[str]]:
@@ -2972,13 +2981,15 @@ def score(inventory: list[dict], names: list[str], exports: list[dict], results:
           source_root: str | None = None, planned: dict[str, list[dict]] | None = None,
           bound: dict[str, dict[int, dict]] | None = None, not_compared: set[str] | None = None,
           internal: list[dict] | None = None, doc_places: dict[str, set[tuple[str, int]]] | None = None,
-          over_surface: bool = False, declarations: list[dict] | None = None) -> dict:
+          over_surface: bool = False, declarations: list[dict] | None = None,
+          other_names: tuple[dict[str, list[str]] | None, list[str]] = (None, [])) -> dict:
     """The two categories: Signature Accuracy over the signature universe of
     `names` (the `all` set), `exports` and `internal` (the surface's
     `internalDeclarations`, a name's records when `exports` holds none, as
     in plan, so the files offered and a declaration's line read them), Type
     Coverage over `type_names` when given, else over `names`, by the kinds
-    `exports` gives. A fallback scan's exports_found join the
+    `exports` gives, a name documented under one of its `other_names` (the
+    surface's `extraction.otherNames`, with its `members`) included. A fallback scan's exports_found join the
     universe, and `names` when no `type_names` is given. `offered` (read
     from --plan) names the files the plan offered each check at;
     `source_root` (--source-root) is the local tree an
@@ -3281,7 +3292,8 @@ def score(inventory: list[dict], names: list[str], exports: list[dict], results:
     # it, never lowering the score. A per-file name outside its result's types_found is no type.
     kindless = sorted(n for n in pool - fallback_types if kind_of(n) is None
                       and any(r.get("origin") in ("restored", "extraction") for r in by_name.get(n, [])))
-    documented_types = types & documented
+    covered = set(_inventory().counted_names(inventory, *other_names, pool).values())
+    documented_types = types & covered
     if types:
         type_coverage = round2(len(documented_types) / len(types) * 100)
     else:
@@ -3318,7 +3330,7 @@ def score(inventory: list[dict], names: list[str], exports: list[dict], results:
         "typeCoverage": type_coverage,
         "documentedTypes": len(documented_types),
         "totalTypes": len(types),
-        "missingTypes": sorted(types - documented),
+        "missingTypes": sorted(types - covered),
         "mismatches": mismatches,
         "gapRecords": [_form_gap_record(m, key[3], forms[m["name"]]) for key, m in kept] + doc_records,
         "warnings": warnings,
@@ -3391,7 +3403,7 @@ def _cmd_score(args: argparse.Namespace) -> tuple[dict, int]:
     declarations = load_plan_declarations(args.plan) if args.plan is not None else None
     out = score(inventory, names, exports, results, None if args.surface_set == "all" else chosen, offered,
                 args.source_root, planned, bound, not_compared, load_internal_declarations(args.surface), doc_places,
-                over_surface, declarations)
+                over_surface, declarations, load_other_names(args.surface))
     if args.output:
         _write_json(args.output, out)
     if args.gaps_output:

@@ -1217,6 +1217,152 @@ def test_render_lists_the_coverage_warnings():
     assert "Coverage Warnings" not in over_all
 
 
+@pytest.mark.parametrize("warnings, stale, lines", [
+    ([], ["gone"], [
+        "- **Stale Documentation:** N/A: the CommonJS names may be incomplete, so 1 documented name they lack was not "
+        "checked by script",
+        "- **CommonJS Names:** read from the source without running it, so a name set at run time or by another module "
+        "may be missing from the exports counted here"]),
+    (["index.js line 2: a", 7, "lib.js line 9: b"], ["gone", "old"], [
+        "- **Stale Documentation:** N/A: the CommonJS names may be incomplete, so 2 documented names they lack were not "
+        "checked by script",
+        "- **CommonJS Names:** read from the source without running it, so a name set at run time or by another module "
+        "may be missing from the exports counted here. The runner did not read:",
+        "  - index.js line 2: a", "  - lib.js line 9: b"]),
+    ([], [], [
+        "- **Stale Documentation:** N/A: the CommonJS names may be incomplete",
+        "- **CommonJS Names:** read from the source without running it, so a name set at run time or by another module "
+        "may be missing from the exports counted here"]),
+], ids=["silent", "warned", "every-name-read"])
+def test_render_always_says_that_names_were_read_from_commonjs(warnings, stale, lines):
+    coverage = {"branch": "enumerated", "denominator": 1, "documented": 1, "missingCount": 0, "exportCoverage": 100.0,
+                "documentedNames": ["run"], "missing": [], "stale": stale, "staleCount": len(stale),
+                "staleApplicable": True}
+    text = mod.render(coverage, {**SURFACE, "extraction": {"commonjs": warnings}}).splitlines()
+    at = text.index(lines[0])
+    assert text[at:at + len(lines)] == lines
+    assert "CommonJS" not in mod.render(coverage, SURFACE)
+
+
+def test_another_name_of_the_one_commonjs_value_counts_once(tmp_path):
+    """split2's `module.exports = function split` is `split2` to its user: either name, or both, is one export."""
+    surface = {"exports": [{"name": "split", "kind": "function", "file": "index.js", "line": 1}],
+               "sets": {"all": ["split"], "root": ["split"], "none": ["b"]},
+               "extraction": {"commonjs": [], "otherNames": {"split": ["default", "split2"]}}}
+
+    def count(*names: str, named: str = "all", **entry) -> dict:
+        proc = _run_cli(["--denominator-source", "barrel", "--surface", _write(tmp_path / "surface.json", surface),
+                         "--surface-set", named, "--inventory", _write(tmp_path / "inventory.json", {
+                             "exports": [{"name": name, "kind": "function", **entry} for name in names]})])
+        assert proc.returncode == 0, proc.stdout + proc.stderr
+        return json.loads(proc.stdout)
+    keys = ("documentedNames", "missing", "stale", "countedAs")
+    assert [count("split2").get(k) for k in keys] == [["split"], [], [], {"split2": "split"}]
+    assert [count("split", "split2").get(k) for k in keys] == [["split"], [], [], {"split2": "split"}]
+    assert [count("split").get(k) for k in keys] == [["split"], [], [], None]
+    assert [count("splitter").get(k) for k in keys] == [[], ["split"], ["splitter"], None]
+    assert count("split2", kind="method")["documentedNames"] == []  # a member of something else
+    # a set that does not count the value names nothing counted
+    assert [count("split2", named="none").get(k) for k in keys] == [[], ["b"], [], None]
+    text = mod.render(count("split2"), surface).splitlines()
+    assert ("- **Counted Under Another Name:** `split2` as `split`, the source's name for the one value that module "
+            "exports; its signature was not compared") in text
+    assert "Another Name" not in mod.render(count("split"), surface)
+
+
+@pytest.mark.parametrize("counted", [True, False], ids=["its-set", "looked-up"])
+def test_another_name_counts_on_the_scalar_branch_too(tmp_path, counted):
+    """verdicts-2: split2, fillRange and fastDeepEqual ended at 0 of 1 under a `specific-modules` brief."""
+    surface = {"exports": [{"name": name, "kind": "function", "file": "index.js", "line": 1} for name in ("split", "on")],
+               "sets": {"all": ["split", "on"], "root": ["split", "on"]}, "guards": {"deflation": {"applicable": True}},
+               "denominator": {"branch": "scalar", "surfaceSet": "root", "setCounted": counted, "clause": "specific-modules"},
+               "extraction": {"commonjs": [], "otherNames": {"split": ["split2"]}, "members": ["split.on", "split2.on"]}}
+    skill = tmp_path / "skill"
+    skill.mkdir()
+    (skill / "SKILL.md").write_bytes(b"`split2(a)`, which the source calls `split(a)`, and split2.on(b)\n")
+    paths = [_write(tmp_path / "surface.json", surface), str(skill)]
+
+    def count(*entries: dict) -> dict:
+        proc = _run_cli(["--denominator-source", "scalar", "--denominator-value", "2", "--surface", paths[0],
+                         "--surface-set", "root", "--skill-dir", paths[1], "--inventory",
+                         _write(tmp_path / "inventory.json", {"exports": list(entries)})])
+        assert proc.returncode == 0, proc.stdout + proc.stderr
+        return json.loads(proc.stdout)
+    both = [{"name": name, "kind": "function"} for name in ("split2", "split")]
+    for entries in (both[:1], both):
+        out = count(*entries)
+        assert (out["documented"], out["stale"], out["countedAs"]) == (1, [], {"split2": "split"})
+        assert out.get("documentedNames") == (["split"] if counted else None)
+    assert "countedAs" not in count(both[1])
+    # a member of that value, as the inventory gives it, unless the runner does not list it
+    member = {"name": "on", "kind": "method", "owner": "split2"}
+    assert count(both[0], member)["documented"] == 2
+    for members in (["split.on"], None):
+        surface["extraction"]["members"] = members
+        _write(tmp_path / "surface.json", surface)
+        assert count(both[0], member)["documented"] == 1
+    assert "- **Counted Under Another Name:** `split2` as `split`" in mod.render(count(both[0]), surface)
+
+
+@pytest.mark.parametrize("owner", ["micromatch", "mm"], ids=["source-s-name", "package-s-name"])
+def test_a_member_of_the_one_commonjs_value_counts_as_the_module_s_export(owner):
+    """verdicts-3: the inventory gives `micromatch.isMatch(...)` as a method of micromatch, so a skill that documents all
+    of micromatch scored 1 of 17."""
+    def method(name: object, owner: object) -> dict:
+        return {"name": name, "kind": "method", "owner": owner}
+
+    def count(*exports: object, **keys) -> tuple:
+        out = mod.reconcile({"denominatorSource": "barrel", "barrelSet": ["micromatch", "isMatch"], "exports": exports,
+                             "otherNames": {"micromatch": ["match", "mm"]},
+                             "members": [f"{of}.{n}" for of in ("micromatch", "mm") for n in ("isMatch", "match", "gone")],
+                             **keys})
+        return out["documentedNames"], out["stale"], out.get("countedAs")
+    assert count(method("isMatch", owner)) == (["isMatch"], [], None)
+    assert count(method("match", owner)) == (["micromatch"], [], {"match": "micromatch"})  # the value's own other name
+    # a member the reading lacks, another owner, and entries that are none: on neither side
+    others = [method("push", owner), method("gone", owner), method("isMatch", "isMatch"), method("isMatch", None), method("isMatch", ["mm"]),
+              {"name": "isMatch", "kind": "method"}, "isMatch", {"name": None, "kind": "function"}, {"name": ["isMatch"]}]
+    assert count(*others) == ([], [], None)
+    assert count(*others, {"name": "push", "kind": "function"}) == ([], ["push"], None)
+    # rule-1: one its instances have too, or another module's, is no member the runner lists
+    assert count(method("isMatch", owner), method("isMatch", "other"),
+                 members=["micromatch.match", "mm.match", "other.isMatch"]) == ([], [], None)
+    # with no CommonJS reading there is no such value, and a method is a member of a class
+    assert count(method("isMatch", owner), otherNames=None, members=None) == ([], [], None)
+
+
+def test_the_report_says_a_member_s_signature_was_not_compared_only_when_it_was_not():
+    """rule-6: micromatch's `match` is another name of micromatch, and its check, a method's, was compared."""
+    coverage = {"branch": "enumerated", "denominator": 1, "documented": 1, "missingCount": 0, "exportCoverage": 100.0,
+                "documentedNames": ["micromatch"], "missing": [], "stale": [], "staleCount": 0, "staleApplicable": True,
+                "countedAs": {"match": "micromatch", "mm": "micromatch"}}
+    surface = {**SURFACE, "extraction": {"commonjs": []}}
+
+    def said(signatures: dict | None) -> list[bool]:
+        lines = [line for line in mod.render(coverage, surface, signatures).splitlines() if "Counted Under" in line]
+        assert [line.split("`")[1] for line in lines] == ["match", "mm"]
+        assert all("as `micromatch`, the source's name for the one value that module exports" in line for line in lines)
+        return [line.endswith("; its signature was not compared") for line in lines]
+    assert said(None) == [True, True]
+    assert said({"valid": True, "mismatches": [], "comparedNames": ["micromatch.match", "mm"]}) == [False, True]
+    assert said({"valid": True, "mismatches": [], "comparedNames": ["match"]}) == [True, True]
+
+
+def test_the_not_checked_count_leaves_out_a_name_the_brief_scopes_out():
+    """code-texts-5: that name was read, and has a gap of its own."""
+    row = {"name": "a", "file": "lib/a.js", "line": 1, "entry": "index.js", "excludeGlob": None, "outsideInclude": True}
+    surface = {**SURFACE, "extraction": {"commonjs": [], "status": "ok"}, "excluded": {"outsideScope": [row]}}
+    coverage = {"branch": "enumerated", "denominator": 1, "documented": 1, "missingCount": 0, "exportCoverage": 100.0,
+                "documentedNames": ["run"], "missing": [], "stale": ["a"], "staleCount": 1, "staleApplicable": True}
+    said = "- **Stale Documentation:** N/A: the CommonJS names may be incomplete"
+    assert said in mod.render(coverage, surface).splitlines()
+    coverage.update(stale=["a", "gone"], staleCount=2)
+    assert said + ", so 1 documented name they lack was not checked by script" in mod.render(coverage, surface).splitlines()
+    row["outsideInclude"] = False  # a file the brief does not scope out
+    assert said + ", so 2 documented names they lack were not checked by script" in mod.render(
+        coverage, surface).splitlines()
+
+
 def test_render_lists_the_borderline_calls(tmp_path):
     """#1021: the inventory's `undecided` readings reach coverage.json on every branch, each command coverage-check
     runs reading the inventory, and render lists them, then the judges' from signatures.json, under Borderline Calls
