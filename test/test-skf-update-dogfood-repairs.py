@@ -9,7 +9,8 @@ Step prose is not executed by any test, so these checks pin the clauses and run 
 - gap-spot-check.md §5 prints the reclassified and forwarded counts, so its numbers add up to `{gap_count}`.
 - write.md §4's Mode line names all three `update_mode` values and its Trigger line has a test-report form.
 - write.md §5's Gotchas changed trigger waits in gap-driven mode as Headline exports changed does.
-- Priority 4 keeps the documentation of an export that cites another declaration of its name.
+- Priority 4 keeps the documentation of an export that cites another declaration of its name, and reads the source
+  for one whose extraction record repeats the signature the test rejected (14.1.0 storybook repair).
 - A docs-only gap-driven repair runs no workspace drift guard and no path check, its report adds no skip note,
   and its unresolved halt gives advice a skill with no source can follow.
 - The unconsumed test report prompt and init's log line leave a null score out.
@@ -273,11 +274,45 @@ def test_priority_4_keeps_the_documentation_of_another_declaration():
                    "spot-check located, or of another declaration of the name in that file",
                    "Keep the documentation as it stands, take nothing from the record for it",
                    "`gap-on-another-declaration: {gap_id}:", "the gap is probably a Test Skill false positive",
-                   "This bullet comes before the one above for such an export."):
+                   "This bullet comes before the two below for such an export."):
         assert clause in bullet, clause
-    assert p4.index("- **Gap-driven `MODIFIED_EXPORT`:**") < p4.index(ANOTHER_DECLARATION) < \
+    assert p4.index(ANOTHER_DECLARATION) < p4.index(REPEATS) < p4.index(FROM_THE_RECORD) < \
         p4.index("- **Gap-driven `MODIFIED_EXPORT` recorded `unknown` or `missing`**")
     assert "signature next to" not in bullet and EM_DASH not in bullet
+
+
+REPEATS = "- **Gap-driven `MODIFIED_EXPORT` whose record repeats the documentation**"
+FROM_THE_RECORD = "- **Gap-driven `MODIFIED_EXPORT`:** its fresh extraction is its record in `files`"
+
+
+def test_priority_4_reads_the_source_when_the_record_repeats_the_documentation():
+    """storybook 11.0.7: the record of `SectionRow`, `storyBlockIdFromId` and `onMockCall` held the very signature the
+    test rejected, so merge wrote it again. The bullet stands before the one that reads the record, names the types of
+    the file itself (`onMockCall`'s private `Listener`, not the public one), and gives one of two warnings. What it
+    writes reaches the provenance map through merge-records.json, whose form the block of section 6 gives."""
+    merge = _read(MERGE)
+    p4 = _slice(merge, "**Priority 4", "**Priority 5")
+    bullet = _slice(p4, REPEATS, "\n")
+    for clause in ("its record's signature, parameters and return type are the ones the documentation already gives",
+                   "the record cannot repair the gap",
+                   "Read the declaration at the line the spot-check located",
+                   "and the types it names in that same file, and write what they declare: a component by its props "
+                   "type, a parameter by the file's own type",
+                   "Write out, never name, a type whose name the skill documents or the package exports as another type",
+                   "never the gap's words",
+                   "When the source agrees with the documentation, change nothing and add `gap-not-in-source: {gap_id}` "
+                   "to `warnings[]`",
+                   "add `signature-read-from-source: {gap_id}: {file}:{line}`",
+                   "This bullet comes before the one below for such an export."):
+        assert clause in bullet, clause
+    assert EM_DASH not in bullet
+    records = _slice(merge, "In gap-driven mode, write what step 5's `apply` reads from merge", "SKF_JSON\n```")
+    assert ("An export whose signature Priority 4 read from the source (`signature-read-from-source`) is the other "
+            "exception, whether or not the map holds it") in records
+    shown = json.loads(records[records.index('{"exports"'):])["exports"]
+    assert [set(e) for e in shown] == [{"export_name", "export_type", "params", "return_type"},
+                                       {"export_name", "params", "return_type", "read_from_source"}]
+    assert shown[1]["read_from_source"] == "<file>:<line>"
 
 
 # --------------------------------------------------------------------------

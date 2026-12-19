@@ -1239,6 +1239,140 @@ class TestApplyGapDriven:
         assert doc["entries"][0]["params"] == ["y"] and "return_type" not in doc["entries"][0]
         assert summary["relabeled"] == []
 
+    # The signature merge read from the source, for a record that repeats the text the gap rejected
+
+    STORYBOOK = {
+        "onMockCall": ("core/src/test/spy.ts", 57, ["callback: Listener"], "() => void",
+                       ["callback: (mock: MockInstance, args: unknown[]) => void"], "() => void"),
+        "SectionRow": ("docs/ArgsTable/SectionRow.tsx", 112, ["{ level = 'section', label, colSpan = 3 }"], None,
+                       ["props: { label: string; level: Level; colSpan: number }"], None),
+        "storyBlockIdFromId": ("docs/Story.tsx", 35, ["{ story, primary }: StoryProps"], None,
+                               ["{ story, primary }: InlineStoryProps | IFrameStoryProps"], "string"),
+    }
+
+    def _repeated(self, name: str, **extra) -> tuple[dict, dict, dict]:
+        """(the map, the gap-driven records, merge's records) of one storybook 11.0.7 export whose record, read by
+        the runner, holds the signature its map entry and the documentation already give."""
+        path, line, params, return_type, read_params, read_return = self.STORYBOOK[name]
+        old = {"entries": [_entry(name, path, line, params=params, return_type=return_type,
+                                  ast_node_type="export_statement")]}
+        records = self._signed(name, "verified", "MODIFIED_EXPORT", **{
+            "gap_id": "GAP-001", "in_map": True, "map_entry": {"source_file": path, "source_line": line},
+            "export_type": "function", "params": params, "return_type": return_type,
+            "extraction_method": "ast-grep", "ast_node_type": "export_statement", **extra})
+        merge = {"exports": [{"export_name": name, "params": read_params, "return_type": read_return,
+                              "read_from_source": f"{path}:{line}"}]}
+        return old, records, merge
+
+    def _repair(self, old: dict, records: dict, merge: dict | None) -> tuple[dict, dict]:
+        return mod.apply_update(update_type="gap-driven", provenance=old, skill_name="lib", records=records,
+                                merge_records=merge, test_report_run_id="r", **BLOCK)
+
+    @pytest.mark.parametrize("name", STORYBOOK)
+    def test_a_signature_read_from_the_source_replaces_a_record_that_repeats_the_rejected_text(self, name) -> None:
+        old, records, merge = self._repeated(name)
+        doc, summary = self._repair(old, records, merge)
+        [entry] = doc["entries"]
+        path, line, _, _, params, return_type = self.STORYBOOK[name]
+        assert (entry["params"], entry.get("return_type")) == (params, return_type)
+        # read by eye: T1-low, while the runner still found the declaration (its kind and its line stay)
+        assert entry["signature_source"] == "T1-low"
+        assert {k: entry[k] for k in ("export_type", "source_line", "confidence", "extraction_method",
+                                      "ast_node_type")} == \
+            {"export_type": "function", "source_line": line, "confidence": "T1", "extraction_method": "ast-grep",
+             "ast_node_type": "export_statement"}
+        assert summary["relabeled"] == [{"name": name, "file": path, "from": "T1", "to": "T1-low"}]
+        assert summary["warnings"] == [f"provenance: {name} in {path}: signature_source T1 relabeled T1-low, from the "
+                                       f"source-read record of its signature"]
+        assert summary["entries"]["updated"] == [name] and stats.check_label_agreement(doc) == []
+
+    def test_without_a_reading_the_record_writes_the_map_as_before(self) -> None:
+        old, records, merge = self._repeated("onMockCall")
+        del merge["exports"][0]["read_from_source"]  # merge's signature of an export whose record gives all three
+        for given in (None, {"exports": []}, merge):
+            doc, summary = self._repair(old, records, given)
+            assert doc["entries"] == old["entries"] and summary["warnings"] == [], given
+
+    def test_a_reading_that_says_what_the_record_says_keeps_its_t1(self) -> None:
+        old, records, merge = self._repeated("onMockCall")
+        merge["exports"][0].update(params=["callback:  Listener"], return_type="()=> void")  # spaces are no difference
+        doc, summary = self._repair(old, records, merge)
+        assert doc["entries"] == old["entries"] and (summary["relabeled"], summary["warnings"]) == ([], [])
+
+    def test_a_part_the_reading_leaves_out_stays_the_records_and_a_null_one_goes(self) -> None:
+        old, records, merge = self._repeated("onMockCall")
+        del merge["exports"][0]["return_type"]
+        doc, _ = self._repair(old, records, merge)
+        assert doc["entries"][0]["return_type"] == "() => void"
+        merge["exports"][0]["return_type"] = None
+        doc, _ = self._repair(old, records, merge)
+        assert "return_type" not in doc["entries"][0]
+
+    def test_a_reading_serves_every_gap_of_its_export_and_a_moved_one(self) -> None:
+        """Two gaps on one export: the second must not write the rejected text back. A moved export's reading names
+        its new line."""
+        old, records, merge = self._repeated("onMockCall")
+        records["verification"].append({**records["verification"][0], "gap_id": "GAP-002"})
+        path, _, _, _, params, _ = self.STORYBOOK["onMockCall"]
+        doc, summary = self._repair(old, records, merge)
+        assert doc["entries"][0]["params"] == params and len(summary["relabeled"]) == 1
+        old, records, merge = self._repeated("onMockCall", verification="moved", new_location=f"{path}:60")
+        merge["exports"][0]["read_from_source"] = f"{path}:60"
+        doc, _ = self._repair(old, records, merge)
+        assert (doc["entries"][0]["params"], doc["entries"][0]["source_line"]) == (params, 60)
+
+    @pytest.mark.parametrize("change, record, where", [
+        ({}, {"read_from_source": "core/src/test/spy.ts:54"}, "core/src/test/spy.ts:54"),
+        ({}, {"read_from_source": "core/src/other.ts:57"}, "core/src/other.ts:57"),
+        ({}, {"read_from_source": "the source"}, "no file:line"),
+        ({}, {"export_name": "onMock"}, "core/src/test/spy.ts:57"),
+        ({"gap_category": "NEW_EXPORT", "reachability": "public"}, {}, "core/src/test/spy.ts:57"),
+        ({"extraction_method": None, "params": None, "return_type": None, "export_type": None}, {},
+         "core/src/test/spy.ts:57"),
+    ], ids=["another-line", "another-file", "no-location", "another-name", "no-modified-export", "no-record"])
+    def test_a_reading_no_located_export_takes_is_not_written(self, change: dict, record: dict, where: str) -> None:
+        old, records, merge = self._repeated("onMockCall", **change)
+        merge["exports"][0].update(record)
+        doc, summary = self._repair(old, records, merge)
+        assert doc["entries"] == old["entries"]
+        assert summary["warnings"] == [
+            f"provenance: {merge['exports'][0]['export_name']}: merge read its signature at {where}, where this repair "
+            f"located no MODIFIED_EXPORT of that name with a record of it; not written, so compare the map entry's "
+            f"params and return_type with the documentation by hand"]
+
+    def test_a_reading_gives_a_cited_and_a_re_extracted_export_their_signature(self) -> None:
+        """An export the map lacks, whose gap cites its line or whose file targeted re-extraction scanned."""
+        path, line, rejected, _, params, return_type = self.STORYBOOK["onMockCall"]
+        _, records, merge = self._repeated("onMockCall", in_map=False, map_entry=None,
+                                           source_citation={"file": path, "line": line})
+        doc, summary = self._repair({"entries": []}, records, merge)
+        [entry] = doc["entries"]
+        assert (entry["params"], entry["return_type"], entry["source_line"], entry["signature_source"]) == \
+            (params, return_type, line, "T1-low")
+        assert summary["warnings"] == [] and stats.check_label_agreement(doc) == []
+        records = self._signed("onMockCall", "re-extracted", "MODIFIED_EXPORT", new_location=f"{path}:{line}")
+        records["files"] = [{"file_path": path, "exports": [
+            {"name": "onMockCall", "type": "function", "location": f"{path}:{line}", "params": rejected,
+             "return_type": return_type, "confidence": "T1", "extraction_method": "ast-grep",
+             "ast_node_type": "export_statement"}]}]
+        doc, _ = self._repair({"entries": []}, records, merge)
+        [entry] = doc["entries"]
+        assert (entry["params"], entry["return_type"], entry["confidence"], entry["signature_source"]) == \
+            (params, return_type, "T1", "T1-low")
+        assert stats.check_label_agreement(doc) == []
+        doc, _ = self._repair({"entries": []}, records, None)
+        assert (doc["entries"][0]["params"], doc["entries"][0]["signature_source"]) == (rejected, "T1")
+
+    def test_a_reading_of_a_local_list_item_leaves_no_part_unread(self) -> None:
+        """#1372: the runner reads no params or return type of a local `export { ... }` list item, so apply keeps the
+        map's with a warning; merge's reading gives both, its null return type included."""
+        old, records, merge = self._repeated("onMockCall", params=None, return_type=None, declaration_line=57)
+        merge["exports"][0]["return_type"] = None
+        doc, summary = self._repair(old, records, merge)
+        [entry] = doc["entries"]
+        assert entry["params"] == self.STORYBOOK["onMockCall"][4] and "return_type" not in entry
+        assert [w for w in summary["warnings"] if "does not read" in w] == []
+
     def test_a_map_held_entry_with_no_record_keeps_its_signature(self) -> None:
         old = _old_map()
         old["entries"][0]["params"] = ["x"]

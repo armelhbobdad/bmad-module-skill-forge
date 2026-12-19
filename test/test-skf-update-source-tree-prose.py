@@ -7818,7 +7818,8 @@ FOUR_A_LEAD = ("Runs only for the entries §4 bullet 1's plan lists in `reextrac
                "run that routes none here skips it. It produces source provenance for a gap with a blocking `severity` "
                "(§4 bullet 1) and no citation that pins a line, so step 5 §3 never writes `source_file: null` for a "
                "blocking finding, and reads the signature SKILL.md and the provenance map take for an export a "
-               "spot-check located.\n")
+               "spot-check located, unless merge.md Priority 4 finds that the documentation already gives it and reads "
+               "the declaration itself.\n")
 
 
 def test_halt_procedures_leave_the_helper_its_work():

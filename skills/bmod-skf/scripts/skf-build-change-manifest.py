@@ -352,7 +352,8 @@ Apply (update-skill write.md §3):
   gap-driven reads --reextract-records ({"mode": "gap-driven",
   "verification": [...], "files": [...]}) and --merge-records ({"exports":
   [{export_name, export_type, params, return_type}]}, merge's output for
-  an export no record covers). Each verification record names gap_id,
+  an export no record covers, and, with read_from_source, for one whose
+  record repeats the rejected text, below). Each verification record names gap_id,
   export_name, gap_category, severity, verification, in_map (the map holds
   an entry of that name), map_entry ({source_file, source_line} of the one
   entry the spot-check took, else null), source_citation, new_location,
@@ -464,7 +465,15 @@ Apply (update-skill write.md §3):
   MODIFIED_EXPORT the map holds, whose own params or return_type may be
   stale, a warning names the parts it keeps (none when it holds neither,
   as for an interface) and --export-details, where a by-eye read gives
-  them. An entry the
+  them. A --merge-records record with a read_from_source (`file:line`) is
+  the signature merge read there because the export's record repeats the
+  text the gap rejected, so that record cannot repair it: for a
+  MODIFIED_EXPORT of its name located at that file and line with a
+  record, its params and return_type (null for none) take the place of
+  the record's, as a source-read record's do (T1-low, below), while its
+  export_type stays the record's. One that says what the record says
+  changes nothing, and one no such export takes is not written, with a
+  warning. An entry the
   map holds keeps its confidence and
   extraction_method; when its own extraction_method is ast-grep or
   ast_bridge, it takes the signature_source of its record's labels (T1
@@ -2224,9 +2233,14 @@ def _apply_gap_driven(pmap: _Map, records: dict, merge_records: dict | None, dri
     signature_source the repair changes goes to `relabeled`."""
     verification = [r for r in records.get("verification") or [] if isinstance(r, dict) and _name_of(r)]
     reextracted = _Fresh(records.get("files") or [], None, None)
-    merged = {}
+    merged: dict[str, dict] = {}
+    readings: dict[tuple, dict] = {}  # merge's by-eye signatures, by the export's name, file and line
     for record in _exports_of(merge_records, "--merge-records file") if merge_records is not None else []:
-        if _name_of(record):
+        if not _name_of(record):
+            continue
+        if record.get("read_from_source") is not None:
+            readings.setdefault((_name_of(record), *_location(record["read_from_source"])), record)
+        else:
             merged.setdefault(_name_of(record), record)
 
     def in_map(r: dict) -> bool:
@@ -2387,6 +2401,37 @@ def _apply_gap_driven(pmap: _Map, records: dict, merge_records: dict | None, dri
         return (f"{head} {covers} (its scope.include or scope.exclude), then re-run update-skill; otherwise re-run "
                 "Test Skill, since the test compared a declaration the skill does not cover")
 
+    taken: set[tuple] = set()
+
+    def by_eye(r: dict) -> dict:
+        """The record with the signature merge read at its line (`read_from_source`), for a MODIFIED_EXPORT whose
+        record repeats the text the gap rejected: that params and return_type (null for none; one merge leaves out
+        stays the record's), as a source-read record's. The record itself for any other, or when both say the same."""
+        outcome = r.get("verification")
+        fresh = r if r.get("extraction_method") is not None else None
+        where = r.get("new_location") if outcome in ("moved", "re-extracted") \
+            else r.get("map_entry") or r.get("source_citation")
+        path, line = _location(where)
+        if outcome == "re-extracted":
+            fresh = reextracted.record(_name_of(r), path) if path else None
+        key = (_name_of(r), path, line)
+        if r.get("gap_category") != "MODIFIED_EXPORT" or fresh is None or key not in readings:
+            return r
+        read = readings[key]
+        taken.add(key)
+        parts = {part: read.get(part, fresh.get(part)) for part in ("params", "return_type")}
+        if _signature(parts) == _signature({part: fresh.get(part) for part in parts}):
+            return r  # the source says what the record says: its labels stand
+        # a list item's parts are read now: none is left for signature() to keep as unread
+        unread = None if all(part in read for part in parts) else r.get("declaration_line")
+        return {**r, **parts, "extraction_method": "source-read", "declaration_line": unread}
+
+    verification = [by_eye(r) for r in verification]
+    for name, path, line in (key for key in readings if key not in taken):
+        warnings.append(f"provenance: {name}: merge read its signature at {_where(path, line) or 'no file:line'}, where "
+                        f"this repair located no MODIFIED_EXPORT of that name with a record of it; not written, so "
+                        f"compare the map entry's params and return_type with the documentation by hand")
+
     blocking = [{"export_name": _name_of(r), "severity": r.get("severity")} for r in verification
                 if r.get("verification") == "unknown" and not in_map(r) and not scoped_out(r)
                 and r.get("gap_category") in ("NEW_EXPORT", "MODIFIED_EXPORT") and _blocking(r.get("severity"))]
@@ -2418,6 +2463,9 @@ def _apply_gap_driven(pmap: _Map, records: dict, merge_records: dict | None, dri
             if record is None:
                 warnings.append(f"provenance: {name}: re-extracted, but no record of it in the run's files")
                 continue
+            if r.get("extraction_method") is not None:  # by_eye: the declaration's labels stay, its signature's go
+                record = {**record, "params": r.get("params"), "return_type": r.get("return_type"),
+                          "signature_source": _labels(r["extraction_method"], None)["signature_source"]}
             local = (reextracted.worker.get((name, path)) or {}).get("local")
             if isinstance(local, str) and local and local != name:
                 # matched by the public name a re-export gives it: the entry keeps its declared name
@@ -4390,7 +4438,8 @@ def _build_parser() -> argparse.ArgumentParser:
     p_apply.add_argument("--extraction", metavar="FILE", help="the recipe runner's output")
     p_apply.add_argument("--export-details", metavar="FILE", help="the workers' export details")
     p_apply.add_argument("--reextract-records", metavar="FILE", help="step 3's records")
-    p_apply.add_argument("--merge-records", metavar="FILE", help="merge's records of the exports no fresh record holds")
+    p_apply.add_argument("--merge-records", metavar="FILE",
+                         help="merge's records of the exports no fresh record holds or whose record it read again")
     p_apply.add_argument("--file-compare", metavar="FILE", help="skf-hash-content.py compare output")
     p_apply.add_argument("--new-files", metavar="FILE", help="skf-new-file-diff.py output")
     p_apply.add_argument("--promoted-docs", metavar="FILE", help="the documents step 2 promoted, with their hashes")
