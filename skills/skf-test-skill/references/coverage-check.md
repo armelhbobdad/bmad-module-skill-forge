@@ -205,7 +205,7 @@ Do not write the Coverage Analysis section or attach a score: this is an indeter
 uv run {scoreSignaturesScript} score --inventory "{run_dir}/inventory.json" --surface "{run_dir}/surface.json" --surface-set <set> --plan "{run_dir}/signature-plan.json" [--source-root "{source_path}"] --results "{run_dir}/signatures-<n>.txt" --output "{run_dir}/signatures.json" --gaps-output "{run_dir}/signature-gaps.json"
 ```
 
-It grades each mismatch of a compared name by facts it checks, never a `difference` alone, into `signature-gaps.json`, which §5b appends to the ledger. A bound form's mismatch is recorded at its bound declaration or its `candidates` one the judge names (the least severe), another file in `warnings`; a bound declaration joins no name, set or count. A name the plan holds no check for, one the provenance-fold rerun added to `surface.json` after §2 planned, is left out of Signature Accuracy, since no judge read it. §5's render lists its `warnings`.
+It grades each mismatch of a compared name by facts it checks, never a `difference` alone, into `signature-gaps.json`, which §5b appends to the ledger. A bound form's mismatch is recorded at its bound declaration or its `candidates` one the judge names (the least severe), another file in `warnings`; a bound declaration joins no name, set or count. A name the plan holds no check for, one the provenance-fold rerun added to `surface.json` after §2 planned, is left out of Signature Accuracy, since no judge read it. One the rerun dropped stays in, its mismatch a gap. §5's render lists its `warnings`.
 
 ### 2c. Reconcile Documented vs Source Surface (Deterministic Intersection)
 

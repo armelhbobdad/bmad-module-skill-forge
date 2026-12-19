@@ -172,6 +172,7 @@ pattern = '(?<![\w.-])src/[\w.<>{}*-]+(?:/[\w.<>{}*:-]+)*'
 needles = ["src/"]
 files = [
   "skills/bmod-skf/scripts/shared/health-check.md",
+  "skills/bmod-skf/scripts/shared/health-check-findings.md",
   "skills/bmod-skf/scripts/skf-health-check-seen.py",
   "tests/bmod-skf/test_skf_health_check_seen.py",
   "test/test-skf-health-check-fingerprint.py",

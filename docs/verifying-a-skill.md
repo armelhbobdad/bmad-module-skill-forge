@@ -307,7 +307,7 @@ Precision comes first, so each rule is narrow:
 
 The checks are advice. Each finding is a row of the report's **Claim Checks (advisory)** section, after the Gap Report, with its file and line, its shape and the reason. Each of the first 20 findings is also a `claim-check` warning in the `SKF_TEST_RESULT_JSON` line and the result files, then one warning counts the rest. No finding changes the score, the verdict, the hard gate or the exit code. None is a gap, so Update Skill's `--from-test-report` does not act on them. If the checks cannot run, the section says why and the run goes on.
 
-Skill Forge 14.2 adds judged checks: read-only judges that read each cited excerpt at the pinned version, sampled by risk and capped at a quarter of Test Skill's token cost. They stay advisory through 14.x.
+Skill Forge 14.2 plans judged checks as an opt-in: read-only judges that read each cited excerpt at the pinned version, sampled by risk and capped at a quarter of Test Skill's token cost. They ship only if a trial shows that they are right often enough, and they stay advisory through 14.x.
 
 ---
 

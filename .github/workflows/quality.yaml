@@ -493,7 +493,36 @@ jobs:
       # checkout lands inside the workspace (the action allows no other
       # place), after the Python tests have run.
       - name: Check out BMAD-METHOD for the Toolsmith gate
+        id: bmad-method
         if: ${{ !cancelled() }}
+        continue-on-error: true
+        # Held on v5: v6 changes how it stores the git credentials, and release.yaml pushes with them.
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          repository: bmad-code-org/BMAD-METHOD
+          ref: 5b9138e610fb5f9d16e302b4be3f5f031f440864 # v7.2.1
+          path: bmad-method
+          persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /skills/core-tools/bmad/scripts/
+            /skills/core-tools/bmod-core-tools/bmod.toml
+            /skills/toolsmith/bmad-toolsmith/scripts/
+            /skills/toolsmith/bmad-toolsmith/shapes/memory-agent/assets/
+            /skills/toolsmith/bmod-toolsmith/bmod.toml
+            /skills/*/*/retired.toml
+
+      # GitHub at times answers that fetch with a 503 or a timeout, past the
+      # action's own tries, and a required check that takes an hour then has to
+      # run again. So a failed fetch is tried once more, a minute later, with
+      # the same pin. A second failure fails the job.
+      - name: Wait before fetching BMAD-METHOD again
+        if: ${{ !cancelled() && steps.bmad-method.outcome == 'failure' }}
+        shell: bash
+        run: sleep 60
+
+      - name: Check out BMAD-METHOD again after a failed try
+        if: ${{ !cancelled() && steps.bmad-method.outcome == 'failure' }}
         # Held on v5: v6 changes how it stores the git credentials, and release.yaml pushes with them.
         uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
