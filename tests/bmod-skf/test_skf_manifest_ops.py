@@ -5,6 +5,8 @@ from __future__ import annotations
 
 import importlib.util
 import json
+import os
+import stat
 import subprocess
 import sys
 import tempfile
@@ -437,6 +439,42 @@ def _today() -> set[str]:
     """Today's UTC date, and tomorrow's in case the call runs across midnight."""
     now = datetime.now(timezone.utc)
     return {now.strftime("%Y-%m-%d"), (now + timedelta(days=1)).strftime("%Y-%m-%d")}
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="POSIX permission bits")
+class TestManifestMode:
+    """The manifest is committed and shared: a write must not leave it readable by its owner alone."""
+
+    @pytest.mark.parametrize("mode", [0o644, 0o664, 0o640, 0o600], ids=oct)
+    def test_every_write_keeps_the_mode(self, manifest_path, mode):
+        mod.cmd_set(manifest_path, "cocoindex", "1.0.0")
+        for write in (
+            lambda: mod.cmd_set(manifest_path, "cocoindex", "2.0.0"),
+            lambda: mod.cmd_deprecate(manifest_path, "cocoindex", ["1.0.0"]),
+            lambda: mod.cmd_rename(manifest_path, "cocoindex", "coco"),
+            lambda: mod.cmd_remove(manifest_path, "coco"),
+        ):
+            manifest_path.chmod(mode)
+            assert write()["status"] == "ok"
+            assert stat.S_IMODE(manifest_path.stat().st_mode) == mode
+
+    @pytest.mark.parametrize("umask", [0o022, 0o002, 0o077], ids=oct)
+    def test_a_new_manifest_gets_the_umask_s_mode(self, manifest_path, umask):
+        before = os.umask(umask)
+        try:
+            mod.cmd_set(manifest_path, "cocoindex", "1.0.0")
+            assert os.umask(umask) == umask  # the write put the umask back
+        finally:
+            os.umask(before)
+        assert stat.S_IMODE(manifest_path.stat().st_mode) == 0o666 & ~umask
+
+    def test_a_file_system_without_modes_still_gets_the_manifest(self, manifest_path, monkeypatch):
+        def refuse(*args, **kwargs):
+            raise PermissionError("no modes here")
+
+        monkeypatch.setattr(mod.os, "chmod", refuse)
+        assert mod.cmd_set(manifest_path, "cocoindex", "1.0.0")["status"] == "ok"
+        assert [p.name for p in manifest_path.parent.iterdir()] == [manifest_path.name]
 
 
 class TestFlagsAreSpelledInFull:

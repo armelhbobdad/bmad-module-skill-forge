@@ -70,8 +70,9 @@ Subcommands:
       bytes between the open marker's `-->` and the close marker's `<!--`,
       including surrounding newlines; zero normalization). `byte_offset` is
       the byte position of the opening marker; `parent_heading` is the text
-      of the nearest preceding Markdown heading (or null). Blocks are sorted
-      by `byte_offset`. Persist this JSON as the captured pre-write inventory.
+      of the nearest preceding Markdown heading (or null), a `#` line in a
+      fenced code block being none. Blocks are sorted by `byte_offset`.
+      Persist this JSON as the captured pre-write inventory.
 
   manual-verify --inventory <inventory.json> <skill-md>
       Re-extract the blocks from the (post-merge) on-disk file and classify
@@ -84,6 +85,8 @@ Subcommands:
       "moved":[names], "ok": bool} where `ok = (modified empty AND missing
       empty)`. A `moved` block does NOT fail the verdict: a byte-identical
       block relocated with its logical parent section is a clean outcome.
+      An inventory an earlier release wrote, whose `parent_heading` may be
+      a `#` comment of a code block, still matches.
       The inventory may be the object emitted by `manual-inventory` OR a bare
       `blocks[]` array (handles both shapes).
 
@@ -170,10 +173,14 @@ from __future__ import annotations
 
 import argparse
 import hashlib
+import importlib.util
 import json
 import re
 import sys
 from pathlib import Path
+
+# Shipped scripts are consumer files, not a place for interpreter caches.
+sys.dont_write_bytecode = True
 
 
 # --------------------------------------------------------------------------
@@ -353,18 +360,38 @@ def sha256_of_bytes(data: bytes) -> str:
     return "sha256:" + hashlib.sha256(data).hexdigest()
 
 
-def _parent_heading(data: bytes, offset: int) -> str | None:
-    """Text of the nearest Markdown heading preceding `offset` (or None).
+def _outside_fences(data: bytes) -> list[str] | None:
+    """The lines of a Markdown file with its fenced code blocks blanked, as
+    skf-detect-docs.py beside this script reads them (`_outside_code`: a
+    fence of backticks or tildes, one in a list item included). None for a
+    file that holds no fence."""
+    if b"```" not in data and b"~~~" not in data:
+        return None
+    path = Path(__file__).resolve().with_name("skf-detect-docs.py")
+    spec = importlib.util.spec_from_file_location("skf_detect_docs_for_hash_content", path)
+    docs = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(docs)
+    return docs._outside_code(data.decode("utf-8", errors="replace")).split("\n")
 
-    Returns the heading text with leading `#` markers and surrounding
-    whitespace stripped (e.g. b"## Usage Patterns\\n" -> "Usage Patterns").
+
+def _parent_heading(
+    data: bytes, offset: int, outside: list[str] | None = None
+) -> tuple[str | None, str | None]:
+    """(text of the nearest Markdown heading preceding `offset`, text of the
+    nearest `#` line there, in fenced code or not), each None without one.
+    `outside` is `_outside_fences(data)`.
+
+    The texts are without the leading `#` markers and the surrounding
+    whitespace (e.g. b"## Usage Patterns\\n" -> "Usage Patterns").
     """
-    heading: str | None = None
-    for line in data[:offset].split(b"\n"):
+    heading = nearest = None
+    for index, line in enumerate(data[:offset].split(b"\n")):
         m = _HEADING_RE.match(line)
         if m:
-            heading = m.group(2).strip().decode("utf-8", errors="replace")
-    return heading
+            nearest = m.group(2).strip().decode("utf-8", errors="replace")
+            if outside is None or outside[index].startswith("#"):
+                heading = nearest
+    return heading, nearest
 
 
 def find_manual_blocks(data: bytes) -> list[dict]:
@@ -377,7 +404,9 @@ def find_manual_blocks(data: bytes) -> list[dict]:
     normalization, so any interior edit (including an equal-marker-count
     truncation) changes the hash.
 
-    An opening marker with no matching close is malformed and skipped.
+    An opening marker with no matching close is malformed and skipped. A
+    block whose nearest `#` line is in fenced code also carries that line's
+    text as `fenced_heading`, for `classify_manual_blocks` alone.
     Result is sorted by `byte_offset` for deterministic ordering.
     """
     closes = [
@@ -385,6 +414,7 @@ def find_manual_blocks(data: bytes) -> list[dict]:
         for m in _CLOSE_RE.finditer(data)
     ]
     blocks: list[dict] = []
+    outside = _outside_fences(data) if closes else None
     for om in _OPEN_RE.finditer(data):
         name = om.group(1).decode("utf-8", errors="replace").strip()
         open_end = om.end()
@@ -396,12 +426,16 @@ def find_manual_blocks(data: bytes) -> list[dict]:
         if close_start is None:
             continue  # unclosed opening marker: malformed, skip
         content = data[open_end:close_start]
-        blocks.append({
+        heading, nearest = _parent_heading(data, om.start(), outside)
+        block = {
             "name": name,
             "content_hash": sha256_of_bytes(content),
             "byte_offset": om.start(),
-            "parent_heading": _parent_heading(data, om.start()),
-        })
+            "parent_heading": heading,
+        }
+        if nearest != heading:
+            block["fenced_heading"] = nearest
+        blocks.append(block)
     blocks.sort(key=lambda b: b["byte_offset"])
     return blocks
 
@@ -415,6 +449,12 @@ def classify_manual_blocks(inv_blocks: list[dict], cur_blocks: list[dict]) -> di
       - preserved: a current block matches name + hash + parent_heading
       - moved:     a current block matches name + hash but parent_heading
                    changed (relocated with its logical section, clean)
+
+    The parent heading an earlier release stored may be a `#` comment in
+    fenced code, so it matches a block's `fenced_heading` too: a file that
+    did not change reads as preserved against an inventory an earlier
+    release stored. A block that stayed in place can still read as moved
+    when the `#` line or the fences above it changed.
 
     `ok = (modified empty AND missing empty)`; `moved` does not fail it.
     """
@@ -439,7 +479,9 @@ def classify_manual_blocks(inv_blocks: list[dict], cur_blocks: list[dict]) -> di
         if not hash_matches:
             modified.append(name)
             continue
-        if any(c.get("parent_heading") == inv.get("parent_heading") for c in hash_matches):
+        stored = inv.get("parent_heading")
+        if any(stored in (c.get("parent_heading"), c.get("fenced_heading", c.get("parent_heading")))
+               for c in hash_matches):
             preserved.append(name)
         else:
             moved.append(name)
@@ -455,8 +497,9 @@ def classify_manual_blocks(inv_blocks: list[dict], cur_blocks: list[dict]) -> di
 
 def manual_inventory(path: Path) -> dict:
     """Build the [MANUAL] inventory for a file: {blocks[], count}."""
-    data = path.read_bytes()
-    blocks = find_manual_blocks(data)
+    blocks = find_manual_blocks(path.read_bytes())
+    for block in blocks:
+        block.pop("fenced_heading", None)
     return {"blocks": blocks, "count": len(blocks)}
 
 

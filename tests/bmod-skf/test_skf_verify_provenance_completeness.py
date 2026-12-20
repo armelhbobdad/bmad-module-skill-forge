@@ -3334,6 +3334,201 @@ class TestBookkeepingVariantFold:
 # --------------------------------------------------------------------------
 
 
+class TestImportListLines:
+    """A line of a TS/JS import list reads like a declaration (`type NAME,`) or a class member (`NAME`) and is
+    neither: no command proposes it, and an entry already recorded at one passes as before."""
+
+    # as Storybook's code/core/src/test/spy.ts: the name is cited at line 6, the star that exports it
+    SPY_TS = ("import {\n  type Mock,\n  type MaybeMocked,\n} from '@vitest/spy';\n\n"
+              "export type * from '@vitest/spy';\n")
+    # each file holds `MaybeMocked` on line N of an import list and nowhere else
+    LISTS = {
+        "an-item": (SPY_TS, 3),
+        "the-last-item": ("import {\n  a,\n  type MaybeMocked\n} from 'm';\n", 3),
+        "renamed": ("import {\n  type MaybeMocked as Spied,\n} from 'm';\n", 2),
+        "after-a-default": ("import spy, {\n  type MaybeMocked,\n} from 'm';\n", 2),
+        "closed-on-its-line": ("import {\n  type MaybeMocked } from 'm';\n", 2),
+        "the-brace-below": ("import spy,\n{\n  type MaybeMocked,\n}\nfrom 'm';\n", 3),
+        "the-keyword-above": ("import {\n  type\n  MaybeMocked,\n} from 'm';\n", 3),
+        "a-comment-and-a-quoted-name": (
+            "import {\n  'a-{-b' as c, // the } of c\n  type MaybeMocked,\n} from 'm';\n", 3),
+        "not-indented": ("import {\ntype MaybeMocked,\n} from 'm';\n", 2),
+        "in-a-module-block": ("declare module 'x' {\n  import {\n    type MaybeMocked,\n  } from 'm';\n}\n", 3),
+    }
+
+    @staticmethod
+    def _entry(line: int, name: str = "MaybeMocked") -> dict:
+        return {"export_name": name, "source_file": "spy.ts", "source_line": line, "export_type": "type"}
+
+    @pytest.mark.parametrize("text, line", LISTS.values(), ids=LISTS)
+    def test_no_command_proposes_it(self, tmp_path: Path, capsys, text: str, line: int) -> None:
+        src = tmp_path / "src"
+        # the entry's line is one the file holds outside the list
+        _write_text(src, "spy.ts", text + "export const other = 1;\n")
+        wrong = text.count("\n") + 1
+        prov = _write_json(tmp_path / "provenance-map.json", {"entries": [self._entry(wrong)]})
+        meta = _write_json(tmp_path / "metadata.json", {"exports": ["MaybeMocked"]})
+        skill = _write_text(tmp_path, "skill/SKILL.md", f"`MaybeMocked` [SRC:spy.ts:L{wrong}]\n").parent
+
+        code, out = _main_json(capsys, "verify", "--metadata", str(meta), "--provenance", str(prov),
+                               "--source-root", str(src))
+        assert code == 1
+        assert [(s["reason"], s["definition_lines"]) for s in out["stale"]] == [("line-not-definition", [])]
+
+        verify_json = _write_json(tmp_path / "verify.json", out)
+        before = prov.read_bytes()
+        _, fixed = _main_json(capsys, "fix", "--verify", str(verify_json), "--provenance", str(prov),
+                              "--skill-dir", str(skill))
+        assert fixed["applied"] == [] and [i["why"] for i in fixed["left_as_warn"]] == ["no-definition-line"]
+        assert prov.read_bytes() == before
+
+        for at in ([], ["--line", str(wrong)]):
+            _, report = _main_json(capsys, "definition-lines", "--source-root", str(src), "--file", "spy.ts",
+                                   "--name", "MaybeMocked", *at)
+            assert report["definition_lines"] == [] and not report["line_is_definition"]
+
+        # classify-stale lists no line either, and the name stays no fabrication: the file holds it
+        [item] = mod.classify_stale(["MaybeMocked"], {"entries": [self._entry(wrong)]}, src)
+        assert item["entries"][0]["definition_lines"] == []
+        assert (item["fabricated"], item["reason"], item["defined_at"]) == (False, "defined", None)
+
+    @pytest.mark.parametrize("text, line", LISTS.values(), ids=LISTS)
+    def test_an_entry_recorded_there_still_passes(self, tmp_path: Path, capsys, text: str, line: int) -> None:
+        """An earlier `fix` may have moved it there: what passed stays as it was."""
+        result = _verify_one(tmp_path, "spy.ts", text, "MaybeMocked", line)
+        assert (result["status"], result["stale"]) == ("pass", [])
+        _, report = _main_json(capsys, "definition-lines", "--source-root", str(tmp_path / "src"), "--file",
+                               "spy.ts", "--name", "MaybeMocked", "--line", str(line))
+        assert (report["line_is_definition"], report["definition_lines"]) == (True, [line])
+        [item] = mod.classify_stale(["MaybeMocked"], {"entries": [self._entry(line)]}, tmp_path / "src")
+        assert (item["fabricated"], item["reason"]) == (False, "defined")
+        assert item["entries"][0]["definition_lines"] == [line]
+
+    def test_the_star_line_reaches_the_reading_of_a_star(self, tmp_path: Path) -> None:
+        """Storybook's four `MaybeMocked` gaps asked to move a right citation to the import: each is now the Info
+        gap that asks no change, gap-ledger.py's reading of an `export *` line (#1070)."""
+        src, prov = tmp_path / "src", {"entries": [self._entry(6)]}
+        _write_text(src, "spy.ts", self.SPY_TS)
+        stale = mod.classify_stale(["MaybeMocked"], prov, src)
+        assert stale[0]["entries"][0]["star"] == "@vitest/spy"
+        [gap] = self._ledger().from_provenance_line(mod.verify({"exports": ["MaybeMocked"]}, prov, src), stale)
+        assert (gap["severity"], gap["category"], gap["source"]) == ("Info", "provenance-unverified", "spy.ts:6")
+        assert gap["remediation"].startswith("No change unless `@vitest/spy` does not export `MaybeMocked`")
+
+    def _ledger(self):
+        path = REPO_ROOT / "skills" / "skf-test-skill" / "scripts" / "gap-ledger.py"
+        ledger_spec = importlib.util.spec_from_file_location("skf_gap_ledger_for_import_lists", path)
+        ledger = importlib.util.module_from_spec(ledger_spec)
+        ledger_spec.loader.exec_module(ledger)
+        return ledger
+
+    @staticmethod
+    def _fix(tmp_path: Path, capsys, name: str, text: str, wrong: int) -> tuple[dict, dict, int]:
+        """(the `stale` item of an entry at line `wrong`, `fix`'s output over it, the line it stands at then)."""
+        src = tmp_path / "src"
+        _write_text(src, "a.ts", text)
+        prov = _write_json(tmp_path / "provenance-map.json", {"entries": [
+            {"export_name": name, "source_file": "a.ts", "source_line": wrong, "export_type": "type"}]})
+        meta = _write_json(tmp_path / "metadata.json", {"exports": [name]})
+        skill = _write_text(tmp_path, "skill/SKILL.md", f"`{name}` [SRC:a.ts:L{wrong}]\n").parent
+        _, out = _main_json(capsys, "verify", "--metadata", str(meta), "--provenance", str(prov), "--source-root",
+                            str(src))
+        [item] = out["stale"]
+        verify_json = _write_json(tmp_path / "verify.json", out)
+        _, fixed = _main_json(capsys, "fix", "--verify", str(verify_json), "--provenance", str(prov), "--skill-dir",
+                              str(skill))
+        at = json.loads(prov.read_text(encoding="utf-8"))["entries"][0]["source_line"]
+        assert (skill / "SKILL.md").read_text(encoding="utf-8") == f"`{name}` [SRC:a.ts:L{at}]\n"
+        return item, fixed, at
+
+    def test_a_declaration_at_column_0_is_the_move_target(self, tmp_path: Path, capsys) -> None:
+        """The import renames the module's own name away, and the file declares that name itself."""
+        text = "import {\n  type Props as Base,\n} from './base';\n\nexport interface Props extends Base {}\n"
+        item, fixed, at = self._fix(tmp_path, capsys, "Props", text, 1)
+        assert item["definition_lines"] == [5] and "move_by_hand" not in item
+        assert (fixed["left_as_warn"], at) == ([], 5)
+
+    # (name, file, a line that defines nothing, the one line left once the import's is gone)
+    BY_HAND = {
+        "an-augmented-module": (
+            "Register", "import {\n  type Register,\n} from '@tanstack/react-router';\n\nexport const other = 1;\n"
+                        "declare module '@tanstack/react-router' {\n  export interface Register {\n    a: 1;\n  }\n}\n",
+            5, 7),
+        "a-renamed-type-beside-a-namespace": (
+            "Options", "import {\n  type Options as BaseOptions,\n} from './base';\n\nexport const other = 1;\n"
+                       "export namespace Runner {\n  export interface Options extends BaseOptions {\n  }\n}\n", 5, 7),
+        "a-bundled-d-ts": (
+            "Props", "declare module 'a' {\n  import {\n    type Props,\n  } from 'b';\n  export const x: Props;\n}\n"
+                     "declare module 'b' {\n  export interface Props {\n  }\n}\n", 5, 8),
+        "a-local": (
+            "Node", "import {\n  type Node,\n} from 'm';\nexport type * from 'm';\nexport function f() {\n"
+                    "  const Node = 1;\n  return Node;\n}\n", 4, 6),
+        "a-local-and-a-list-at-column-0": (
+            "Node", "import {\ntype Node,\n} from 'm';\nexport type * from 'm';\nexport function f() {\n"
+                    "  const Node = 1;\n  return Node;\n}\n", 4, 6),
+        "a-class-member": (
+            "App.update", "import {\n  create,\n  update\n} from './ops';\n\nexport class App {\n  update() {}\n}\n",
+            1, 7),
+        "another-class-s-line": (
+            "App.close", "import {\n  type close,\n} from './ops';\n\nexport class App {}\n"
+                         "export function close() {}\n", 1, 6),
+    }
+
+    @pytest.mark.parametrize("name, text, wrong, left", BY_HAND.values(), ids=BY_HAND)
+    def test_one_line_left_that_may_be_no_export_is_listed_and_never_moved_to(
+        self, tmp_path: Path, capsys, name: str, text: str, wrong: int, left: int,
+    ) -> None:
+        """Two lines kept every entry where it was, as nobody picks between two. With the import's line gone the
+        other is still named, and stays for a person: it may be the export or a local of its name."""
+        item, fixed, at = self._fix(tmp_path, capsys, name, text, wrong)
+        assert (item["definition_lines"], item.get("move_by_hand")) == ([left], True)
+        assert (fixed["applied"], [w["why"] for w in fixed["left_as_warn"]], at) == ([], ["needs-decision"], wrong)
+
+        src = tmp_path / "src"
+        report = mod.definition_lines_report("a.ts", name, src, wrong)
+        assert (report["definition_lines"], report.get("move_by_hand")) == ([left], True)
+        assert mod.definition_lines_report("a.ts", name, src)["definition_lines"] == [left]
+
+        prov = {"entries": [{"export_name": name, "source_file": "a.ts", "source_line": wrong}]}
+        [gap] = self._ledger().from_provenance_line(mod.verify({"exports": [name]}, prov, src), None)
+        assert (gap["severity"], gap["category"]) == ("Low", "provenance-line")
+        assert gap["issue"].endswith(f"the lines that define it are {left}.")
+        assert f"to its definition line ({left})" in gap["remediation"]
+        assert "applies this" not in gap["remediation"] and "leaves this to you" in gap["remediation"]
+
+        # an entry recorded at that line passes, as beside an import on one line
+        assert _verify_one(tmp_path, "a.ts", text, name, left)["stale"] == []
+
+    @pytest.mark.parametrize("text, expected", [
+        ("import { type X } from 'm';\n", []),
+        ("import type { X } from 'm';\n", []),
+        ("import { type X as Y } from 'm';\n", []),
+        ("import Z, { type X } from 'm';\n", []),
+        ("import type {\n  X,\n} from 'm';\n", []),
+        # a real export stays one, its `from` or not
+        ("export { type X } from 'm';\n", [1]),
+        ("export {\n  type X,\n} from 'm';\n", [2]),
+        ("import { type X } from 'm';\nexport {\n  type X,\n};\n", [3]),
+        # no import list: each reads as it did
+        ("export type Pair = [\n  type X,\n  string,\n];\n", [2]),
+        ("export function f<\n  const X,\n>(x: X) {}\n", [2]),
+        ("const map = {\n  import: {\n    run() {\n      type X = string;\n    },\n  },\n};\n", [4]),
+        ("const load = () => import('m');\n{\n  type X = string;\n}\n", [3]),
+        ("import './m';\nexport type X = {\n  a: 1;\n};\n", [2]),
+    ], ids=["one-line", "one-line-type", "one-line-renamed", "one-line-after-a-default", "a-type-list",
+            "an-export-from", "an-export-list-from", "an-export-list", "a-tuple", "a-type-parameter",
+            "a-key-named-import", "a-dynamic-import", "a-bare-import"])
+    def test_the_lines_around_stay_as_they_were(self, tmp_path: Path, text: str, expected: list[int]) -> None:
+        assert _ts_lines(tmp_path, "a.ts", text, "X") == expected
+
+    def test_a_declaration_is_taken_before_an_import_line_at_column_0(self, tmp_path: Path) -> None:
+        """`declared_line` reads a list written at column 0 as before when nothing else declares the name, so an
+        update drops no map entry over it; a declaration of the file comes first."""
+        text = "import {\ntype X as Y,\n} from 'm';\n"
+        assert mod.declared_line("a.ts", "X", lines=text.split("\n")) == 2
+        assert mod.declared_line("a.ts", "X", lines=(text + "export type X = Y;\n").split("\n")) == 4
+
+
 class TestClassifyStale:
     def _run(self, tmp_path: Path, capsys, stale: list[str], entries: list[dict]) -> tuple[int, list[dict]]:
         """classify-stale over reconcile-coverage.py's result, as coverage-check §2c runs it."""
@@ -5199,7 +5394,7 @@ class TestDefinedAt:
             assert mod.find_definition_lines(rel, "X", src) == [1], rel
         assert mod.find_definition_lines("u.js", "X", src) == [2]
         for rel in ("m.py", "n.py", "o.py", "r.js", "q.js", "p.js", "s.js", "t.ts", "u.js"):
-            assert mod._definition_matches(rel, "X", src, declarations_only=True) == ([], set()), rel
+            assert mod._definition_matches(rel, "X", src, declarations_only=True)[:3] == ([], set(), set()), rel
 
 
 class TestDeclaredLine:

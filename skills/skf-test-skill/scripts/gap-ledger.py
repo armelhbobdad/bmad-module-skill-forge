@@ -2474,11 +2474,14 @@ def from_provenance_line(result: object, stale: object = None) -> list[dict]:
             if base else ""
         if defs:
             lines = ", ".join(str(n) for n in defs)
+            # beside an import of the name, the one line left may be a local or another class's: no script moves it
+            mover = ("check first that it declares the export: the file also imports that name, so update-skill "
+                     "`--from-test-report` leaves this to you." if item.get("move_by_hand") else
+                     "update-skill `--from-test-report` applies this when the file defines it on one line.")
             records.append(_gap(
                 "Low", "provenance-line", f"Provenance line is not the definition of {name}", where,
                 f"Set the provenance `source_line` of `{name}` in `{file}` to its definition line ({lines}) "
-                "and move its citations to that line; update-skill `--from-test-report` applies this when the "
-                "file defines it on one line.",
+                f"and move its citations to that line; {mover}",
                 issue=f"the provenance map records `{name}` at `{where}`, which is not the line that defines "
                       f"it; the lines that define it are {lines}.{folded}",
                 export=name))

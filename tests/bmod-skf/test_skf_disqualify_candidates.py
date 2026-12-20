@@ -53,6 +53,7 @@ import importlib.util
 import json
 import os
 import shutil
+import stat
 import subprocess
 import sys
 from pathlib import Path
@@ -1598,6 +1599,20 @@ def _tree_of(record: dict) -> list[str]:
 
 
 class TestUnitsFile:
+    @pytest.mark.skipif(sys.platform == "win32", reason="POSIX permission bits")
+    def test_the_units_file_keeps_its_mode(self, tmp_path: Path) -> None:
+        """It stands in forge-data, which is committed."""
+        out = tmp_path / "forge" / "units.json"
+        before = os.umask(0o022)
+        try:
+            mod.write_units_file(out, {"units": []})
+        finally:
+            os.umask(before)
+        assert stat.S_IMODE(out.stat().st_mode) == 0o644
+        out.chmod(0o664)
+        mod.write_units_file(out, {"units": []})
+        assert stat.S_IMODE(out.stat().st_mode) == 0o664
+
     def test_filter_names_its_project_path_and_keeps_the_records(self, tmp_path: Path) -> None:
         _, envelope = _saved_filter(tmp_path, "https://github.com/acme/mono")
         assert list(envelope)[:1] == ["project_path"]
