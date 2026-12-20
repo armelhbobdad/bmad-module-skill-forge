@@ -1135,6 +1135,35 @@ def test_an_answer_file_with_no_answer(asked, capsys, name):
     assert json.loads(warnings.read_text(encoding="utf-8")) == ["claims-ledger: not run: no answer of the judge could be kept"]
 
 
+def test_a_judge_that_gave_nothing_is_named_beside_the_carried_readings(world, capsys):
+    """The section and the one warning both say so, and the readings of an earlier run stay."""
+    said = "Not run: no answer of the judge could be kept.\n"
+    warnings = world.root / "warnings.json"
+
+    def told(answers, mode: str = "changed") -> tuple[bool, list[str]]:
+        world.plan(capsys, mode)
+        ledger = world.record(capsys, answers(world.picked), "--warnings-file", warnings)
+        section = led.render_section(ledger)
+        assert section.startswith(f"{led.SECTION_HEADING}\n\n" + f"{said}\n" * (said in section) + "A judge reads ")
+        return said in section, json.loads(warnings.read_text(encoding="utf-8"))
+
+    def refute(rows):
+        return [{"id": row["id"], "reading": "refuted", "wrong": "gives", "why": "", "evidence": {
+            "file": "src/steps.py", "line": number(row), "quote": f"def step_{number(row)}(): return"}} for row in rows]
+
+    world.claims({no: claim_line(no) for no in (1, 2)})
+    two = ("claims-ledger: 2 refuted and 0 unsupported of 2 claims read ({} in the package): see the report's Claims "
+           "Ledger (advisory) section")
+    assert told(refute) == (False, [two.format(2)])
+    assert told(lambda rows: None) == (False, [two.format(2)])  # nothing was asked
+    for no, answers in ((3, lambda rows: []), (4, lambda rows: [row | {"wrong": "not its words"} for row in refute(rows)])):
+        world.claims(world.lines | {no: claim_line(no)})
+        assert told(answers) == (True, [two.format(no) + "; in this run no answer of the judge could be kept"])
+    # One answer that is kept is enough.
+    assert told(lambda rows: refute(rows[:1])) == (False, [
+        two.format(4).replace("2 refuted", "3 refuted").replace("2 claims read", "3 claims read")])
+
+
 def test_a_list_in_a_fence_and_two_answers_for_one_claim(asked, capsys):
     world, answer = asked
     assert world.record(capsys, f"\ufeff```json\n{json.dumps([answer])}\n```\n")["counts"]["refuted"] == 1

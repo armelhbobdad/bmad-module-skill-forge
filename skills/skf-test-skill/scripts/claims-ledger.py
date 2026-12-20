@@ -13,8 +13,9 @@ Three commands, none of which runs a model or fetches anything:
   record  checks what the judge answered against the source, and writes the
           ledger of the run.
 
-No workflow calls them yet: the judge and its rules come in a later 14.x
-release. A claim is checked against git sources only. [EXT:] pages are not read.
+Test Skill calls plan and record when a run asks for the judge (report.md §4c),
+and references/claim-judge-rules.md is what the judge is told. No workflow calls
+list. A claim is checked against git sources only. [EXT:] pages are not read.
 
 A claim is the prose that one run of citations closes, inside one block:
 
@@ -275,6 +276,7 @@ WHY_CHARS = 200
 MAX_ANSWER_BYTES = 2_000_000
 SECTION_HEADING = "## Claims Ledger (advisory)"
 WARNING_CODE = "claims-ledger"
+NOTHING_KEPT = "no answer of the judge could be kept"
 
 # Characters that show nothing or reorder a line, but for the three the docstring
 # names. A list of our own: the one of unicodedata grows with each Python.
@@ -1379,15 +1381,24 @@ def as_text(text: str) -> str:
     return re.sub(r"([\\`*_\[\]<>|~&#@]|:(?=//)|(?i:(?<=www))\.)", r"\\\1", " ".join(shown(text).split()))
 
 
+def judge_failed(ledger: dict) -> bool:
+    """Whether claims were asked of this run's judge and no answer could be kept."""
+    asked = [row for row in ledger["claims"]
+             if row.get("read_in") == ledger["run_id"] or row.get("unread", "").startswith(("no-answer", "rejected"))]
+    return bool(asked) and not any("reading" in row for row in asked)
+
+
 def render_section(ledger: dict) -> str:
-    """The report's "## Claims Ledger (advisory)" section."""
+    """The report's "## Claims Ledger (advisory)" section. It says "Not run" like
+    the one report.md writes when there is no ledger."""
     counts = ledger["counts"]
     earlier = f", {counts['carried']} of them in an earlier run of the same commit" if counts["carried"] else ""
     reasons = "; ".join(f"{as_text(UNREAD_TITLES.get(why, why))}: {number}" for why, number in not_read(ledger).items())
-    lines = [
-        SECTION_HEADING,
-        "",
-        "A judge read some of the claims that cite the source, each beside excerpts of it at the pinned commit. "
+    lines = [SECTION_HEADING, ""]
+    if judge_failed(ledger):
+        lines += [f"Not run: {NOTHING_KEPT}.", ""]
+    lines += [
+        "A judge reads some of the claims that cite the source, each beside excerpts of it at the pinned commit. "
         "This is advice: no reading here changes the score, the verdict, the hard gate or the exit code, and none is "
         "in the Gap Report. A claim that was not read was not checked.",
         "",
@@ -1414,15 +1425,12 @@ def render_section(ledger: dict) -> str:
 def warnings_for(ledger: dict) -> list[str]:
     """At most one warning for the result envelope. It never holds judge text."""
     counts = ledger["counts"]
-    asked = [row for row in ledger["claims"]
-             if row.get("read_in") == ledger["run_id"] or row.get("unread", "").startswith(("no-answer", "rejected"))]
+    failed = judge_failed(ledger)
     if counts["refuted"] or counts["unsupported"]:
         return [f"{WARNING_CODE}: {counts['refuted']} refuted and {counts['unsupported']} unsupported of "
                 f"{counts['read']} claims read ({counts['claims']} in the package): see the report's "
-                f"{SECTION_HEADING.removeprefix('## ')} section"]
-    if asked and not any("reading" in row for row in asked):
-        return [f"{WARNING_CODE}: not run: no answer of the judge could be kept"]
-    return []
+                f"{SECTION_HEADING.removeprefix('## ')} section" + (f"; in this run {NOTHING_KEPT}" if failed else "")]
+    return [f"{WARNING_CODE}: not run: {NOTHING_KEPT}"] if failed else []
 
 
 # --- files and commands --------------------------------------------------------------
