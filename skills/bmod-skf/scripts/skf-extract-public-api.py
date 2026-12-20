@@ -552,16 +552,19 @@ root and in each module file a `pub mod` or `pub use` of a reachable
 module names.
 A chain the trace cannot follow (a module no file here holds, a `#[path]`
 module) is listed in `unresolved`. What may give public names this list
-leaves out is named in `warnings`, at its file and line: a Python entry
-point's `__getattr__`, and that of a module star-imported into one whose
-`__all__` the trace cannot read whole; a Python star import from another
-package; an `export *` that names no file here in a module a namespace
-passes names on from; and an `export default` with no name of its own in a
-JS/TS entry point (the first one, and how many there are). A Python module whose `__all__` is read whole has no
-such warning. A file outside the scope that the trace needs and cannot
-read as UTF-8 is named there too. The diff against the recipe inventory,
-one language family at a time (JavaScript/TypeScript, Python, Rust, Go):
-`public` (the entry points' names, each at the file and line the first
+leaves out is named in `warnings`, at its file and line, in these places
+alone. In a Python entry point, and in each module its star imports lead
+to: `__getattr__` (in such a module only beside an `__all__` the trace
+cannot read whole) and an absolute star import that names no file the
+trace finds; neither in a module whose `__all__` it reads whole, nor in a
+submodule. In JS/TS: an `export *` that names no file the trace finds, in
+a module a namespace passes names on from; and an `export default` with no
+name of its own at the start of a line of an entry point, when no file of
+the same subpath names its default (the first one, and how many there
+are). A source file outside the scope that the trace needs and cannot
+read as UTF-8 is named there too, without a line. The diff against the
+recipe inventory, one language family at a time (JavaScript/TypeScript,
+Python, Rust, Go): `public` (the entry points' names, each at the file and line the first
 entry point naming it gives, in path order, a JS/TS entry point's own and
 named exports all coming before any `export *`, unless that file is out
 of scope, or it gives none, and another entry point gives a file in
@@ -2649,9 +2652,9 @@ def _parse_match(raw: object) -> dict | None:
     """One `--json=stream` match: its rule, language, file, `$NAME`'s line
     (the match's own first line when it binds no `$NAME`), `$NAME`,
     `$SOURCE`, the source line holding `$NAME` (from `lines`, the whole
-    lines the match spans, so a list item gives its full line), the
-    declaration signature that line opens (_declaration_signature) and the
-    match text."""
+    lines the match spans, so a list item gives its full line, less the
+    byte order mark of a file's first), the declaration signature that line
+    opens (_declaration_signature) and the match text."""
     first = _position(raw)
     if first is None:
         return None
@@ -2662,7 +2665,7 @@ def _parse_match(raw: object) -> dict | None:
         name = str(name_var.get("text") or "")
         line = _position(name_var) or first
     text = str(raw.get("text") or "")
-    rows = str(raw.get("lines") or text).split("\n")
+    rows = str(raw.get("lines") or text).removeprefix("\ufeff").split("\n")
     row = min(max(line - first, 0), len(rows) - 1)
     language = str(raw.get("language") or "").lower()
     return {
@@ -3409,11 +3412,11 @@ def _read_text(root: Path, rel: str) -> str | None:
 
 def _trace_text(root: Path, rel: str, surface: _Surface, warnings: list[str]) -> str:
     """The text of a file the entry points' trace reads, "" for one it cannot. `file_issues` names such a file only
-    when it is in scope, so a warning names one outside it."""
+    when it is in scope, so a warning names one outside it, but no image or other file that no recipe reads."""
     text = _read_text(root, rel)
-    if text is None and surface.in_scope is not None and rel not in surface.in_scope:
-        warnings.append(f"{rel}: full mode does not read this file, which is outside the scope and not UTF-8 text: a "
-                        "name an entry point takes from it may be missing")
+    if text is None and _file_language(rel) and surface.in_scope is not None and rel not in surface.in_scope:
+        warnings.append(f"{rel}: full mode does not read this file, which is outside the scope and cannot be read as "
+                        "UTF-8 text: a name an entry point takes from it may be missing")
     return text or ""
 
 
@@ -3620,12 +3623,12 @@ def _js_text_names(text: str) -> tuple[list[tuple[str, int, bool]], list[tuple[s
     return declared, defaults
 
 
-def _unnamed_default(text: str, file: str) -> int | None:
-    """The line of a JS/TS file's first column-0 `export default`, None for none. Its code is read as the CommonJS
-    reader reads it, which follows a template literal over its lines."""
+def _unnamed_default(text: str) -> int | None:
+    """The line of a JS/TS file's first column-0 `export default`, None for none. Its comments and strings are blanked
+    as for the CommonJS reader, which follows a template literal over its lines."""
     if not _JS_ANY_DEFAULT_RE.search(text):
         return None
-    code = _CjsModule(text, file, None).code
+    code = _cjs_code(text)[0]
     found = _JS_ANY_DEFAULT_RE.search(code)
     return _line_of(code, found.start()) if found else None
 
@@ -3803,7 +3806,7 @@ def _js_package_entries(root: Path, pkg: str, tree_set: set[str],
     manifest_path = f"{pkg}/package.json" if pkg else "package.json"
     if manifest_path in tree_set:
         try:
-            loaded = json.loads((root / manifest_path).read_text(encoding="utf-8"))
+            loaded = json.loads((root / manifest_path).read_text(encoding="utf-8-sig"))
             manifest = loaded if isinstance(loaded, dict) else {}
         except (OSError, UnicodeDecodeError, ValueError) as exc:
             warnings.append(f"{manifest_path}: cannot read ({exc}); its entry points are the index files")
@@ -4148,9 +4151,9 @@ def _js_surface(root: Path, entries: list[dict], tree_set: set[str], forms: dict
             for module in closure(file):
                 for source, line in facts(module)["stars"]:
                     if target(source, module) is None:
-                        _warn_once(warnings, f"{module} line {line}: `export * from '{source}'` names no file here, "
-                                             "so the members of a namespace leave out the names it gives: read them "
-                                             "by eye")
+                        _warn_once(warnings, f"{module} line {line}: `export * from '{source}'` names no file the "
+                                             "trace finds, so the members of a namespace leave out the names it "
+                                             "gives: read them by eye")
             passes[file] = out
         return passes[file]
 
@@ -4186,8 +4189,13 @@ def _js_surface(root: Path, entries: list[dict], tree_set: set[str], forms: dict
                 surface.add(name, entry, "declaration", entry, fact["line"], local=fact["local"])
             else:
                 publish(entry, name, "re-export", entry, fact["source"])
-    unnamed = [(entry, line) for entry in entry_files if "default" not in facts(entry)["names"]
-               and (line := _unnamed_default(_read_text(root, entry) or "", entry))]
+    subpaths: dict[str, set[tuple[str, str]]] = {}  # entry point: the subpaths, each of a package, that name it
+    for e in entries:
+        subpaths.setdefault(e["file"], set()).add((e["package"], e["subpath"]))
+    # One file of a subpath that names its default, such as the .d.ts beside a .js, lists it for all of them.
+    named = {at for entry in entry_files if "default" in facts(entry)["names"] for at in subpaths[entry]}
+    unnamed = [(entry, line) for entry in entry_files if subpaths[entry] - named
+               and (line := _unnamed_default(_read_text(root, entry) or ""))]
     if unnamed:
         more = f" (the first of {len(unnamed)} such entry points)" if len(unnamed) > 1 else ""
         warnings.append(f"{unnamed[0][0]} line {unnamed[0][1]}: `export default` exports a value with no name of its "
@@ -5408,9 +5416,10 @@ def _py_surface(root: Path, entries: list[dict], tree_set: set[str], surface: _S
             binding["level"] > 0 or module_file(rel, 0, binding["module"], top) is not None)
 
     def warn_unlisted(rel: str, top: str, is_entry: bool) -> None:
-        """Name what gives an entry point names this trace cannot list: a star import from another package, and a
-        `__getattr__`, which serves names at run time to who imports the entry point, or a star import of a module
-        whose `__all__` it cannot read whole. A module whose `__all__` it reads whole leaves out none."""
+        """Name what gives an entry point names this trace cannot list: an absolute star import that names no file the
+        trace finds (another package, a compiled module, one inside a namespace package), and a `__getattr__`, which
+        serves names at run time to who imports the entry point, or a star import of a module whose `__all__` it
+        cannot read whole. A module whose `__all__` it reads whole leaves out none."""
         listed, bound, stars = bindings(rel)
         if _listed_all(listed) is not None:
             return
@@ -5419,8 +5428,9 @@ def _py_surface(root: Path, entries: list[dict], tree_set: set[str], surface: _S
                                  "time, which the public names leave out: read them by eye")
         for star in stars:
             if not star["level"] and module_file(rel, 0, star["module"], top) is None:
-                _warn_once(warnings, f"{rel} line {star['line']}: `from {star['module']} import *` gives names of "
-                                     "another package, which the public names leave out: read them by eye")
+                _warn_once(warnings, f"{rel} line {star['line']}: `from {star['module']} import *` names no file "
+                                     "the trace finds, so the public names leave out the names it gives: read them "
+                                     "by eye")
 
     star_cache: dict[tuple[str, str], dict[str, str]] = {}
 
@@ -5700,7 +5710,8 @@ def _rust_entries(root: Path, files: list[str], tree: list[str], tree_set: set[s
     for crate in _owners(rust_files, "Cargo.toml", tree):
         lib = "src/lib.rs"
         try:
-            manifest = tomllib.loads((root / (f"{crate}/Cargo.toml" if crate else "Cargo.toml")).read_text(encoding="utf-8"))
+            text = (root / (f"{crate}/Cargo.toml" if crate else "Cargo.toml")).read_text(encoding="utf-8-sig")
+            manifest = tomllib.loads(text)
             path = (manifest.get("lib") or {}).get("path")
             lib = _norm(path) if isinstance(path, str) and path.strip() else lib
         except (OSError, UnicodeDecodeError, tomllib.TOMLDecodeError, AttributeError):

@@ -5608,9 +5608,10 @@ def _member(name: str, file: str | None, line: int | None, local: str | None = N
 # An entry point that gives one name a reader finds and others it cannot list: (files, the public names, the warnings).
 _PY_SUB = {"pkg/a.py": "def a():\n    return 1\n", "pkg/b.py": "def b():\n    return 2\n"}
 _AT_RUN_TIME = "`__getattr__` can give names at run time, which the public names leave out: read them by eye"
-_OF_ANOTHER = "gives names of another package, which the public names leave out: read them by eye"
+_NO_FILE = ("names no file the trace finds, so the public names leave out the names it gives: read them by eye")
 _NO_NAME = "`export default` exports a value with no name of its own, which the public names leave out: read it by eye"
-_IN_A_NAMESPACE = ("names no file here, so the members of a namespace leave out the names it gives: read them by eye")
+_IN_A_NAMESPACE = ("names no file the trace finds, so the members of a namespace leave out the names it gives: read "
+                   "them by eye")
 UNLISTED = {
     "getattr": ({**_PY_SUB, "pkg/__init__.py": "from .a import a\n\n\ndef __getattr__(name):\n    return name\n"},
                 ["a"], [f"pkg/__init__.py line 4: {_AT_RUN_TIME}"]),
@@ -5628,15 +5629,30 @@ UNLISTED = {
         ["a"], [f"pkg/m.py line 5: {_AT_RUN_TIME}"]),
     "star-of-another-package": (
         {**_PY_SUB, "pkg/__init__.py": "from other.sub import *\nfrom .a import a\n"},
-        ["a"], [f"pkg/__init__.py line 1: `from other.sub import *` {_OF_ANOTHER}"]),
+        ["a"], [f"pkg/__init__.py line 1: `from other.sub import *` {_NO_FILE}"]),
     "star-of-another-package-down-a-chain": (
         {**_PY_SUB, "pkg/__init__.py": "from .m import *\n", "pkg/m.py": "from .n import *\n",
          "pkg/n.py": "from .a import a\nfrom other import *\n"},
-        ["a"], [f"pkg/n.py line 2: `from other import *` {_OF_ANOTHER}"]),
+        ["a"], [f"pkg/n.py line 2: `from other import *` {_NO_FILE}"]),
+    # The library's own modules, so no text may call them another package's.
+    "star-of-its-own-module-in-a-namespace-package": (
+        {"acme/cloud/__init__.py": "from acme.cloud.m import *\nfrom .a import a\n", "acme/cloud/a.py": _PY_SUB["pkg/a.py"],
+         "acme/cloud/m.py": "def m():\n    return 1\n"},
+        ["a"], [f"acme/cloud/__init__.py line 1: `from acme.cloud.m import *` {_NO_FILE}"]),
+    "star-of-its-own-compiled-module": (
+        {**_PY_SUB, "pkg/__init__.py": "from pkg._native import *\nfrom .a import a\n"},
+        ["a"], [f"pkg/__init__.py line 1: `from pkg._native import *` {_NO_FILE}"]),
     "unnamed-function": ({"src/index.ts": "export const k = 1;\nexport default function () {}\n"},
                          ["k"], [f"src/index.ts line 2: {_NO_NAME}"]),
     "unnamed-object": ({"src/index.ts": "export const k = 1;\n\nexport default { k };\n"},
                        ["k"], [f"src/index.ts line 3: {_NO_NAME}"]),
+    # The .d.ts of one subpath names its default, which says nothing of another subpath's.
+    "unnamed-beside-another-subpath": (
+        {"package.json": json.dumps({"name": "pk", "exports": {
+            ".": {"types": "./index.d.ts", "import": "./index.mjs"}, "./b": "./b.mjs"}}),
+         "index.d.ts": "declare const pk: number;\nexport default pk;\n", "index.mjs": "export default 1;\n",
+         "b.mjs": "export const b = 1;\nexport default 2;\n"},
+        ["b", "default"], [f"b.mjs line 2: {_NO_NAME}"]),
     "namespace-behind-another-package": (
         {"src/index.ts": "import * as N from './m';\nexport { N };\n",
          "src/m.ts": "export function a() {}\nexport * from 'other';\n"},
@@ -5645,6 +5661,10 @@ UNLISTED = {
         {"src/index.ts": "export * as N from './m';\n", "src/m.ts": "export * from './n';\n",
          "src/n.ts": "export * from './gone';\nexport function a() {}\n"},
         ["N"], [f"src/n.ts line 1: `export * from './gone'` {_IN_A_NAMESPACE}"]),
+    "namespace-behind-a-path-alias": (
+        {"src/index.ts": "export * as N from './m';\n", "src/m.ts": "export * from '@/lib/z';\n",
+         "src/lib/z.ts": "export function z() {}\n"},
+        ["N"], [f"src/m.ts line 1: `export * from '@/lib/z'` {_IN_A_NAMESPACE}"]),
 }
 # The same forms where no name is left out.
 LISTED = {
@@ -5663,6 +5683,14 @@ LISTED = {
     "getattr-a-star-import-passes-over": (
         {**_PY_SUB, "pkg/__init__.py": "from .m import *\n",
          "pkg/m.py": "from .a import a\n\n\ndef __getattr__(name):\n    return name\n"}, ["a"]),
+    "whole-all-of-a-module-with-all-forms": (
+        {**_PY_SUB, "pkg/__init__.py": "from .m import *\n",
+         "pkg/m.py": "from .n import *\nfrom other import *\n__all__ = ['a']\n\n\ndef __getattr__(name):\n    return name\n",
+         "pkg/n.py": "from .a import a\n"}, ["a"]),
+    "default-named-by-the-types-of-the-subpath": (
+        {"package.json": json.dumps({"name": "pk", "exports": {".": {"types": "./index.d.ts", "import": "./index.mjs"}}}),
+         "index.d.ts": "declare const pk: () => number;\nexport default pk;\n", "index.mjs": "export default () => 1;\n"},
+        ["default"]),
     "star-of-the-package-itself": ({**_PY_SUB, "pkg/__init__.py": "from pkg.a import *\n"}, ["a"]),
     "named-default": ({"src/index.ts": "export default function run() {}\n"}, ["default"]),
     "default-in-a-template": ({"src/index.ts": "export const s = `\nexport default {};\n`;\n"}, ["s"]),
@@ -5678,7 +5706,7 @@ class TestUnlistedNames:
     word of the rest."""
 
     def _run(self, capsys, root: Path, files: dict, *flags: str) -> dict:
-        extra = {"package.json": _PACKAGE_JSON} if "src/index.ts" in files else {}
+        extra = {"package.json": _PACKAGE_JSON} if "src/index.ts" in files and "package.json" not in files else {}
         code, out = _full(capsys, _tree(root, {**extra, **files}), *flags)
         assert (code, out["status"], out["errors"]) == (0, "ok", [])
         return out
@@ -5703,7 +5731,7 @@ class TestUnlistedNames:
          [f"src/x.ts line 1: `export * from 'other'` {_IN_A_NAMESPACE}"]),
         ({**_PY_SUB, "pkg/__init__.py": "from .m import *\nfrom .n import *\n", "pkg/m.py": "from .x import *\n",
           "pkg/n.py": "from .x import *\n", "pkg/x.py": "from .a import a\nfrom other import *\n"},
-         [f"pkg/x.py line 2: `from other import *` {_OF_ANOTHER}"]),
+         [f"pkg/x.py line 2: `from other import *` {_NO_FILE}"]),
     ], ids=["two-namespaces", "two-star-imports"])
     def test_a_module_two_paths_lead_to_is_warned_once(self, tmp_path, capsys, files, warnings) -> None:
         assert self._run(capsys, tmp_path, files)["warnings"] == warnings
@@ -5728,10 +5756,60 @@ class TestUnlistedNames:
         """Before, one outside the scope passed for an empty file, so its names looked gone from the library."""
         out = self._run(capsys, tmp_path, files, "--include", scope)
         assert (sorted(_public(out)), out["file_issues"]) == (["K"], [])
-        assert out["warnings"] == [f"{file}: full mode does not read this file, which is outside the scope and not UTF-8 "
-                                   "text: a name an entry point takes from it may be missing"]
+        assert out["warnings"] == [f"{file}: full mode does not read this file, which is outside the scope and cannot be "
+                                   "read as UTF-8 text: a name an entry point takes from it may be missing"]
         _, out = _full(capsys, tmp_path, "--include", f"{file.split('/')[0]}/**")
         assert (out["file_issues"], out["warnings"]) == ([{"file": file, "issue": "not-utf8"}], [])
+
+    def test_an_image_an_entry_point_passes_on_is_no_source_file(self, tmp_path, capsys) -> None:
+        """Its name is listed. A warning would also stop the drift check, which refuses a list read in part."""
+        logo = b"\x89PNG\r\n\x1a\n\xff"
+        out = self._run(capsys, tmp_path, {
+            "src/index.ts": "import icon from './icon.png';\nexport { default as Logo } from './logo.png';\n"
+                            "export { icon };\nexport const a = 1;\n", "src/logo.png": logo, "src/icon.png": logo},
+                        "--include", "src/**")
+        assert (sorted(_public(out)), out["warnings"]) == (["Logo", "a", "icon"], [])
+
+    def test_a_relative_star_that_names_no_file_is_unresolved_alone(self, tmp_path, capsys) -> None:
+        out = self._run(capsys, tmp_path, {**_PY_SUB, "pkg/__init__.py": "from ._native import *\nfrom .a import a\n"})
+        assert (sorted(_public(out)), out["warnings"]) == (["a"], [])
+        assert [u["from"] for u in out["entry_points"]["unresolved"]] == ["._native"]
+
+    def test_a_star_in_a_submodule_leaves_no_warning(self, tmp_path, capsys) -> None:
+        """The docstring names this limit: only the entry point and its star imports are looked at."""
+        out = self._run(capsys, tmp_path, {
+            "pkg/__init__.py": "from . import sub\n",
+            "pkg/sub.py": "from other import *\n\n\ndef s():\n    return 1\n\n\ndef __getattr__(name):\n    return name\n"})
+        assert (sorted(_public(out)), out["warnings"]) == (["sub"], [])
+
+    @pytest.mark.parametrize("manifest, files, public", [
+        ("package.json", {"package.json": '\ufeff{"name": "pk", "exports": "./src/index.ts"}',
+                          "src/index.ts": "export const right = 1;\n", "index.ts": "export const wrong = 1;\n"}, "right"),
+        ("Cargo.toml", {"Cargo.toml": '\ufeff[package]\nname = "pk"\nversion = "1.0.0"\n\n[lib]\npath = "src/other.rs"\n',
+                        "src/other.rs": "pub fn right() {}\n", "src/lib.rs": "pub fn wrong() {}\n"}, "right"),
+    ], ids=["package.json", "Cargo.toml"])
+    def test_a_manifest_with_a_byte_order_mark_gives_its_entry_point(self, tmp_path, capsys, manifest, files, public) -> None:
+        """package.json was called one that cannot be read, Cargo.toml passed over, and the default files taken."""
+        code, out = _full(capsys, _tree(tmp_path, files))
+        assert (code, sorted(_public(out)), out["warnings"]) == (0, [public], [])
+
+    def test_a_go_command_with_a_byte_order_mark_is_no_library(self, tmp_path, capsys) -> None:
+        """Its `package main` stood behind the mark, so a command's functions passed for public names."""
+        _, out = _full(capsys, _tree(tmp_path, {"go.mod": "module example.com/m\n\ngo 1.21\n",
+                                                "main.go": "\ufeffpackage main\n\nfunc Run() {}\n",
+                                                "lib/lib.go": "package lib\n\nfunc Lib() {}\n"}))
+        assert sorted(_public(out)) == ["Lib"]
+
+    def test_a_byte_order_mark_is_no_part_of_a_signature(self, tmp_path, capsys) -> None:
+        out = self._run(capsys, tmp_path, {"src/index.ts": "\ufeffexport function a(n: number): void {}\n"})
+        (record,) = out["exports"]
+        assert (record["signature_line"], record["signature"][:6], record["source_line"]) == (
+            "export function a(n: number): void {}", "export", 1)
+
+    def test_a_mark_inside_a_file_is_text(self, tmp_path, capsys) -> None:
+        """Only the one at the start is taken off."""
+        out = self._run(capsys, tmp_path, {"src/index.ts": "export const k = 1;\n\ufeffexport let a = 1;\n"})
+        assert sorted(_public(out)) == ["k"]
 
     @pytest.mark.parametrize("files, public", [
         ({"pkg/__init__.py": "from .m import *\nfrom .n import c\n", "pkg/n.py": "def c():\n    return 3\n",
