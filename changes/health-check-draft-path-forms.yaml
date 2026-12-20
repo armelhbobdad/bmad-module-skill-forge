@@ -1,0 +1,4 @@
+type: fixed
+scope: all workflows
+summary: |
+  Before Skill Forge posts or queues a health check finding, it refuses a draft that names your project's folder or your home folder. It missed the folder when the draft wrote it as a web address does (`file:///D%3A/my%20work/proj`), as an editor's link (`vscode://file/...`), where WSL or Cygwin mounts a Windows drive (`/mnt/d/work/proj`, `/cygdrive/d/work/proj`), or as Windows reaches a folder inside WSL (`\\wsl.localhost\<distribution>\...`). It now finds each of these.

@@ -2964,6 +2964,29 @@ class TestCheckDraft:
     def test_another_folder_in_quoted_output_is_no_match(self, tmp_path, posix, text):
         assert posix.check_draft(_draft(tmp_path, rest=f"\n- {text}\n"), "/srv/ren\u00e9") == {"clean": True}
 
+    @pytest.mark.parametrize("project, text", [
+        ("/srv/my work/proj", "file:///srv/my%20work/proj/x.md"), ("/srv/ren\u00e9", "file:///srv/ren%C3%A9/x.md"),
+        ("/srv/my work/proj", "vscode://file/srv/my%20work/proj/x.md:3"), ("/srv/proj", "vscode://file/srv/proj"),
+        ("/srv/proj", "\\\\wsl.localhost\\Debian\\srv\\proj\\x.md"), ("/srv/proj", "//wsl$/Ubuntu-24.04/srv/proj"),
+        ("/srv/proj", json.dumps("\\\\wsl$\\Debian\\srv\\proj")), ("/srv/proj", "file://wsl.localhost/Debian/srv/proj/x.md"),
+        ("/mnt/d/work/proj", "D:\\work\\proj\\x.md"), ("/cygdrive/d/work/proj", "d:/work/proj"),
+        ("/mnt/d/work/proj", "file:///D%3A/work/proj")],
+        ids=["blank", "accent", "editor", "editor-plain", "share", "share-old-name", "share-json", "share-address",
+             "mounted-by-drive", "cygwin-by-drive", "mounted-address"])
+    def test_a_folder_in_an_address_or_as_windows_reaches_it_is_found(self, tmp_path, posix, project, text):
+        with pytest.raises(posix.UsageError, match="holds the project's folder"):
+            posix.check_draft(_draft(tmp_path, rest=f"\n- {text}\n"), project)
+
+    @pytest.mark.parametrize("project, text", [
+        ("/srv/my work", "file:///srv/my%20workshop/x.md"), ("/srv/proj", "https://example.com/srv/proj"),
+        ("/srv/proj", "vscode://file/data/srv/proj"), ("/srv/proj", "\\\\server\\share\\srv\\proj"),
+        ("/srv/proj", "\\\\wsl$\\Debian\\home\\srv\\proj"), ("/mnt/d/work/proj", "E:\\work\\proj"),
+        ("/mnt/d", "D:\\other"), ("/mnt/data/proj", "D:\\proj"), ("/srv/proj", "100% of srv, 50%20")],
+        ids=["longer-name", "web-page", "inside-another-path", "another-share", "deeper-in-the-share", "another-drive",
+             "a-whole-drive", "no-drive", "percent"])
+    def test_another_folder_in_an_address_is_no_match(self, tmp_path, posix, project, text):
+        assert posix.check_draft(_draft(tmp_path, rest=f"\n- {text}\n"), project) == {"clean": True}
+
     @pytest.mark.parametrize("project, text", [("/work/cafe", "/work/cafe\u0301/x"), ("/work/[1m", "/work/[1m/x"),
                                                ("/work/a\\nb", "/work/a\\nb/x"), ("/work/\u212b", "/work/\u212b/x"),
                                                ("/work/cafe\u0301", "/work/cafe\u0301\u0323/x")],
@@ -3027,6 +3050,23 @@ class TestCheckDraft:
         body = _draft(tmp_path, rest=f"\n- `{text}`\n")
         with pytest.raises(windows.UsageError, match="holds the project's folder"):
             windows.check_draft(body, project)
+
+    @pytest.mark.parametrize("project", ["/d/work/proj", "D:\\work\\proj"])
+    @pytest.mark.parametrize("text", ["/mnt/d/work/proj/x.md", "/cygdrive/D/work/proj", "\\mnt\\d\\work\\proj",
+                                      "file:///D%3A/work/proj/x.md", "file:///d%3a/work/proj", "vscode://file/D:/work/proj/x.md:3",
+                                      "vscode://file/d%3A/work/proj", "file:///mnt/d/work/proj"])
+    def test_a_windows_project_is_found_where_wsl_or_an_address_names_it(self, tmp_path, windows, project, text):
+        with pytest.raises(windows.UsageError, match="holds the project's folder"):
+            windows.check_draft(_draft(tmp_path, rest=f"\n- `{text}`\n"), project)
+
+    @pytest.mark.parametrize("text", ["/mnt/e/work/proj", "/media/d/work/proj", "/mnt/d/work/project", "/srv/mnt/d/work/proj",
+                                      "/mnt/d/work", "file:///E%3A/work/proj", "/mntd/work/proj"])
+    def test_another_mounted_folder_is_no_match(self, tmp_path, windows, text):
+        assert windows.check_draft(_draft(tmp_path, rest=f"\n- `{text}`\n"), "/d/work/proj") == {"clean": True}
+
+    def test_a_windows_home_is_found_where_wsl_mounts_it(self, tmp_path, windows):
+        with pytest.raises(windows.UsageError, match="holds the home folder"):
+            windows.check_draft(_draft(tmp_path, rest="\n- `/mnt/c/Users/someone/notes.md`\n"), "/d/work/proj")
 
     @pytest.mark.parametrize("escape", "bfnrt")
     def test_a_windows_folder_after_a_written_break_is_found_with_its_own_backslashes(self, tmp_path, windows, escape):
