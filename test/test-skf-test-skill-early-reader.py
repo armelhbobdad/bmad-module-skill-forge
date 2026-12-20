@@ -57,13 +57,15 @@ RELEASE_FIRST = "It releases the run lock first, whatever the release prints"
 HALT_RULE = ("From that dispatch until the reader's completion result or notification, every HALT, headless or not, "
              "first stops the reader if the host can, and sees that it stopped, else waits for its completion, at most "
              "until an hour after its launch: a reader silent by then has failed and is waited for no longer. Only then "
-             "does it release the run lock and print its envelope, so the envelope stays the run's last line.")
+             "does it release the run lock and print its envelope, so the envelope stays the run's last line unless a "
+             "reader that was silent for the whole hour still answers.")
 # What bounds the wait of a HALT, in the rule and in the contract that repeats it.
 LIMIT = "at most until an hour after its launch"
 DEFERS = ("When `{preferencesFile}` gives `tessl_review_workspace` a value (not `~`, `false` or an empty one) and "
           "`stepsCompleted` lacks `'coherence-check'`, leave this step here: append nothing to `stepsCompleted`, and "
-          "load and execute {nextStepFile}, or `references/coherence-check.md` when `stepsCompleted` holds "
-          "`'coverage-check'`.")
+          "load and execute {nextStepFile}")
+# What follows DEFERS: the stage it goes to instead once the run holds that token.
+DEFERS_TO = re.compile(re.escape(DEFERS) + r"(?:, or `references/([\w-]+)\.md` when `stepsCompleted` holds `'([\w-]+)'`)?\.")
 
 
 def _texts() -> dict[str, str]:
@@ -136,7 +138,8 @@ def waiting_findings(t: dict[str, str]) -> list[str]:
              "Then wait for the reader's completion result or notification (one that came in an earlier stage counts), "
              "at most an hour from its launch.",
              "When that hour was over before this wait began, look for the completion once, the way the host gives it "
-             "(where it comes only in a later turn, end the turn once). With none, HALT",
+             "(where it comes only in a later turn, end the turn once; never under `claude -p` or the SDK). With none, "
+             "HALT",
              "A launch acknowledgement is no response and is never saved. Nor is a file that is there a completion",
              "save its response, as it came back, to `{run_dir}/inventory-response.txt`",
              "Without subagents, the parent loads `{inventoryContractFile}` and builds the same JSON")
@@ -146,11 +149,34 @@ def waiting_findings(t: dict[str, str]) -> list[str]:
         found.append("§1 does not work, wait and save in that order")
     if "before it does the work above" not in section:
         found.append("without subagents the source is read before the skill")
-    # A run that has no reader starts one, once, by the one section that does.
-    if ("A run that started none (an older Skill Forge began it, so `{run_dir}/inventory-floor.json` is missing) or lost "
-            "it (its session was closed and resumed before the reader finished) follows init.md §7 now, once.") not in section:
-        found.append("a run with no reader does not start one")
+    # A run that holds no completion and can get none starts a reader, once, by the one section that does.
+    for run, (started, closed, finished, seen), expected in READERS:
+        if reader_at_the_wait(section, started=started, closed=closed, finished=finished, seen=seen) != expected:
+            found.append(f"{run}: not {expected}")
     return found
+
+
+# Where a run stands when it reaches §1: whether it started a reader, whether that session was closed since, whether
+# the reader finished, and whether the session it started in saw the completion. Then what §1 has it do.
+READERS = (
+    ("begun by an older Skill Forge, with no reader", (False, True, False, False), "start one"),
+    ("the session was closed, and its reader had not finished", (True, True, False, False), "start one"),
+    ("the reader finished as its session was closed, with no completion seen", (True, True, True, False), "start one"),
+    ("the closed session saw the completion, and a new one takes the run up", (True, True, True, True), "start one"),
+    ("the same session saw the completion", (True, False, True, True), "go on"),
+    ("the same session, and the reader never finished", (True, False, False, False), "halt"),
+)
+
+
+def reader_at_the_wait(section: str, *, started: bool, closed: bool, finished: bool, seen: bool) -> str:
+    """What §1's sentence has a run do about its reader. Only a completion this session holds lets it go on."""
+    clause = _between(section, "A run that started none (", " follows init.md §7 now, once.")
+    none = "an older Skill Forge began it, so `{run_dir}/inventory-floor.json` is missing)" in clause
+    lost = "or lost it (its session was closed before its completion arrived, so this session has none)" in clause
+    elsewhere = "or whose completion only a closed session saw," in clause
+    if (none and not started) or (closed and started and ((lost and not seen) or (elsewhere and seen))):
+        return "start one"
+    return "go on" if started and not closed and finished and seen else "halt"
 
 
 def halt_findings(t: dict[str, str]) -> list[str]:
@@ -159,7 +185,8 @@ def halt_findings(t: dict[str, str]) -> list[str]:
     if f"- {HALT_RULE}\n" not in rules:
         found.append("SKILL.md lacks the HALT rule")
     for rule in ("is the one Agent call the run does not wait for at once: after its launch acknowledgement go on to the "
-                 "next stage, and wait for it in coverage-check.md §1.",
+                 "next stage, and wait for it in coverage-check.md §1, which looks for its completion once even when the hour is "
+                 "over.",
                  "Where the call returns only when the reader is done, go on from there.",
                  "While the reader runs, every lock renewal passes `--stale-after 180`.",
                  "- Read a step file with the file-reading tool, never a shell command, since a shell cuts a long file; a "
@@ -231,19 +258,23 @@ def _loads(text: str, completed: list[str]) -> str:
     return stage(lacks.group(2)) if lacks and lacks.group(1) not in completed else default
 
 
-def defers(t: dict[str, str]) -> bool:
-    """Whether the validators step leaves before it submits a Tessl review: the sentence, ahead of the command."""
+def deferral(t: dict[str, str], completed: list[str]) -> str | None:
+    """The stage the validators step leaves for while Tessl Review waits, by the sentence itself; None when no such
+    sentence stands ahead of the command that submits a review."""
     text = _flow(t["external-validators"])
-    return -1 < text.find(DEFERS) < text.find("uv run {tesslReviewHelper} submit")
+    leaves = DEFERS_TO.search(text)
+    if not leaves or leaves.start() > text.find("uv run {tesslReviewHelper} submit"):
+        return None
+    return leaves.group(1) if leaves.group(2) in completed else _next_step(t["external-validators"])
 
 
 def walk(t: dict[str, str], *, tessl: bool, completed: list[str], at: str) -> list[str]:
     """The stages a run visits from `at` until the hard gate, by the step texts alone. A deferred visit is `name*`."""
     completed, visits = list(completed), []
     while at != "step-hard-gate" and len(visits) < 12:
-        if at == "external-validators" and tessl and defers(t) and "coherence-check" not in completed:
+        if at == "external-validators" and tessl and "coherence-check" not in completed and deferral(t, completed):
             visits.append(at + "*")
-            at = "coherence-check" if "coverage-check" in completed else _next_step(t[at])
+            at = deferral(t, completed)
             continue
         visits.append(at)
         if at not in completed:
@@ -287,7 +318,7 @@ def order_findings(t: dict[str, str]) -> list[str]:
                 done = [v for v in (*stop, *walk(t, tessl=tessl, completed=list(stop), at=at)) if v in RECORDING]
                 if sorted(done) != sorted(RECORDING):
                     found.append(f"stopped with {stop}, resumed at {at}, Tessl Review {tessl}: records {done}")
-    if not defers(t):
+    if not deferral(t, []):
         found.append("the validators step submits a review before it can leave")
     for name, (completed, at, off, on) in WALKS.items():
         for tessl, expected in ((False, off), (True, on)):
@@ -355,7 +386,8 @@ def test_the_first_halt_phase_of_the_reader_is_documented():
     assert "init.md §2, §4, §5, §6b and §7" in row
     assert ("While the inventory reader works (from init.md §7 to its completion, which coverage-check.md §1 waits for), "
             "a HALT first stops it, or waits for it where the host cannot stop it, at most until an hour after its "
-            "launch, so the line stays the run's last.") in contract
+            "launch, so the line stays the run's last unless a reader that was silent for the whole hour still answers."
+            ) in contract
 
 
 # ─── Mutants ──────────────────────────────────────────────────────────────
@@ -397,7 +429,15 @@ MUTANTS = {
     "a reader that finished while the run worked is taken for lost": (
         waiting_findings, "coverage-check",
         "When that hour was over before this wait began, look for the completion once, the way the host gives it (where "
-        "it comes only in a later turn, end the turn once). ", ""),
+        "it comes only in a later turn, end the turn once; never under `claude -p` or the SDK). ", ""),
+    "a `claude -p` run ends its turn to look": (
+        waiting_findings, "coverage-check", "; never under `claude -p` or the SDK)", ")"),
+    "a run whose reader finished in a closed session halts": (
+        waiting_findings, "coverage-check",
+        "(its session was closed before its completion arrived, so this session has none), or whose completion only a "
+        "closed session saw,", "(its session was closed and resumed before the reader finished)"),
+    "a run whose completion a closed session saw halts": (
+        waiting_findings, "coverage-check", ", or whose completion only a closed session saw,", ""),
     "a finished reader skips the work": (
         waiting_findings, "coverage-check", "Before you wait for the reader, whether or not it has finished, do",
         "While the reader works, do"),

@@ -756,7 +756,8 @@ def test_test_skill_saves_the_inventory_only_once_its_subagent_finished():
     one = text.split("### 1. ", 1)[1].split("#### 1a. ", 1)[0]
     wait = ("Then wait for the reader's completion result or notification (one that came in an earlier stage counts), "
             "at most an hour from its launch. When that hour was over before this wait began, look for the completion "
-            "once, the way the host gives it (where it comes only in a later turn, end the turn once). With none, "
+            "once, the way the host gives it (where it comes only in a later turn, end the turn once; never under "
+            "`claude -p` or the SDK). With none, "
             "HALT (`halt_reason: \"helper-failed\"`, phase `coverage-check:inventory`): \"coverage-check: the "
             "inventory subagent did not finish.\" A launch acknowledgement is no response and is never saved. Nor is "
             "a file that is there a completion: the reader may still be writing it.")
@@ -863,7 +864,8 @@ def test_tool_resolution_says_how_to_wait_on_any_host():
                    "Count the hour from the launch (note the time when you dispatch)",
                    "failed and is no longer waited for, so stop it if the host can",
                    "Test Skill HALTs `helper-failed`",
-                   "renews it when a subagent finishes, never when it launches"):
+                   "renews it when a subagent finishes, never when it launches",
+                   "waits for it in coverage-check.md §1, which looks for its completion once even when the hour is over."):
         assert needle in text, needle
     # no reason that the dogfood contradicts, and no tool the current host has removed
     assert "work is lost" not in text and "waits for a task's output" not in text
