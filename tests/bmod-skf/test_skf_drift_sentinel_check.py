@@ -251,6 +251,18 @@ def test_a_tree_of_another_commit_is_refused(project) -> None:
     assert project.left() == []
 
 
+def test_a_fallback_to_head_is_no_tree_of_a_ref(project, monkeypatch) -> None:
+    """Also when HEAD happens to be the wanted commit: the remote lost the ref since it was asked."""
+    trees, commit = mod._sibling("skf-source-tree.py"), "a" * 40
+    answer = {"status": "ready", "tree": "t", "source_commit": commit, "tag_resolution": {"status": "target-ref"}}
+    monkeypatch.setattr(trees, "resolve", lambda args: (0, answer))
+    run = SimpleNamespace(trees=trees, folder=project.tmp, go_on=lambda: None)
+    assert mod._tree("https://github.com/acme/lib", "v1", commit[:8], run) == Path("t")
+    answer["tag_resolution"]["status"] = "fallback-head"
+    with pytest.raises(mod._CheckFailed, match="v1 of the remote is no longer commit a"):
+        mod._tree("https://github.com/acme/lib", "v1", commit[:8], run)
+
+
 # --------------------------------------------------------------------------
 # What is saved, and when nothing is downloaded
 # --------------------------------------------------------------------------
@@ -269,6 +281,14 @@ def test_a_library_that_did_not_move_costs_one_request(project) -> None:
                      "inputs_sha256": None, "commonjs": None, "counts": None, "names": None, "not_followed": None,
                      "unmatched_include": None}
     assert project.left() == []
+
+
+def test_the_time_limit_of_one_skill_is_not_the_next_one_s(project) -> None:
+    library = Remote(project.tmp, "lib")
+    project.skill("demo", library, "v1.0.0", library.push(ONE, "v1.0.0"))
+    mod._sibling("skf-source-tree.py")._start_clock(0.001)
+    time.sleep(0.01)
+    assert project.run("check").code == 0
 
 
 @needs_ast_grep
@@ -305,6 +325,7 @@ def test_a_comparison_is_saved_and_used_until_something_it_rests_on_changes(proj
         assert project.run("check").git == ["ls-remote", "fetch", "fetch"]
         assert project.run("check").git == ["ls-remote"]
     _write(package, {"SKILL.md": "`run`\n"})  # another line end is no change
+    _write(project.forge / "demo", {"skill-brief.yaml": 'scope:\r\n  include: ["lib/*.py"]\r\n'})
     assert project.run("check").git == ["ls-remote"]
     library.push({}, "v1.2.0")
     assert project.run("check").git == ["ls-remote", "fetch", "fetch"]
@@ -395,6 +416,24 @@ def test_one_skill_that_cannot_be_read_does_not_stop_the_others(project, monkeyp
     assert ran.lines["c"].endswith("This check failed: KeyError: 'no such key'")
     assert ran.lines["d"].endswith(f"{NEWS} (checked today).")
     assert project.left() == []
+
+
+@needs_ast_grep
+def test_the_trees_of_a_skill_are_closed_before_the_next_one(project, monkeypatch) -> None:
+    """Also when the comparison fails: a project's libraries never stand on the disk together."""
+    library = Remote(project.tmp, "lib")
+    first = library.push(ONE, "v1.0.0")
+    library.push(TWO, "v1.1.0")
+    for name in ("a", "b", "c"):
+        project.skill(name, library, "v1.0.0", first)
+    real, ask, held = mod.compare, mod._ask, []
+
+    def trees(run) -> int:
+        return sum(1 for _ in (run.folder / "trees").iterdir()) if (run.folder / "trees").is_dir() else 0
+
+    monkeypatch.setattr(mod, "_ask", lambda source, run: (held.append(trees(run)), ask(source, run))[1])
+    monkeypatch.setattr(mod, "compare", lambda *sides: real(*sides) if sides[2].name != "a" else {}["no such key"])
+    assert (project.run("check").code, held) == (1, [0, 0, 0])
 
 
 @needs_ast_grep
@@ -795,6 +834,33 @@ def test_a_run_stopped_at_any_step_leaves_nothing(step, how, project) -> None:
 
 
 @needs_ast_grep
+@pytest.mark.skipif(os.name == "nt", reason="Windows has no process group to kill")
+def test_a_kill_of_the_whole_group_leaves_nothing(project) -> None:
+    library = Remote(project.tmp, "lib")
+    first = library.push(ONE, "v1.0.0")
+    library.push(TWO, "v1.1.0")
+    project.skill("demo", library, "v1.0.0", first)
+    command = [sys.executable, "-c", HELD, str(SCRIPT), "_tree", "check", "--project-root", str(project.root)]
+    running = subprocess.Popen(command, stdout=subprocess.PIPE, stderr=subprocess.PIPE, start_new_session=True)
+    assert running.stdout.readline().strip() == b"HERE", running.stderr.read()
+    assert project.left() != []
+    os.killpg(running.pid, signal.SIGKILL)
+    running.communicate(timeout=60)
+    assert _until(lambda: project.left() == []), project.left()
+
+
+def test_the_second_process_removes_what_it_was_told_of(tmp_path) -> None:
+    folder, file, kept = tmp_path / "folder", tmp_path / "file", tmp_path / "kept"
+    _write(folder, {"deep/a.txt": "a"})
+    file.write_text("half", encoding="utf-8")
+    kept.write_text("kept", encoding="utf-8")
+    said = "".join(json.dumps(str(path)) + "\n" for path in (folder, tmp_path / "gone", file))
+    cut = said + json.dumps(str(kept))[:-1]  # the first process died in the middle of a line
+    done = subprocess.run([sys.executable, str(SCRIPT), mod.CLEAN_UP], input=cut.encode(), capture_output=True)
+    assert (done.returncode, sorted(path.name for path in tmp_path.iterdir())) == (0, ["kept"]), done.stderr
+
+
+@needs_ast_grep
 @pytest.mark.skipif(os.name == "nt", reason="Windows has no signal to send")
 def test_a_run_under_nohup_goes_on(project) -> None:
     library = Remote(project.tmp, "lib")
@@ -895,3 +961,19 @@ def test_a_result_is_whole_at_every_moment(project) -> None:
             assert _saved(path) in sizes
         time.sleep(0.002)  # Windows renames onto a file only while nobody has it open
     assert (failed, project.left()) == ([], [])
+
+
+def test_a_result_that_cannot_be_written_leaves_no_half(project, monkeypatch) -> None:
+    path = project.skill("demo", None, "v1", "a" * 40, source_repo="https://github.com/acme/lib")
+    skill, named, beside = mod.skills_of(project.root, [])[0], [], []
+
+    def refuse(source, target) -> None:
+        beside.extend(entry.name for entry in path.parent.iterdir())
+        raise OSError("no room")
+
+    monkeypatch.setattr(mod.os, "replace", refuse)
+    with pytest.raises(OSError, match="no room"):
+        mod._write_result(skill, _result(), SimpleNamespace(will_leave=named.append))
+    assert beside == [entry.name for entry in named]  # the second process knows it
+    assert beside[0].startswith(f"{mod.RESULT_FILE}.skf-tmp-")  # the form Rename Skill and Drop Skill take
+    assert list(path.parent.iterdir()) == []
