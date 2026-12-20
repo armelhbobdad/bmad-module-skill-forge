@@ -258,6 +258,12 @@ Create Skill and Test Skill record one `Tessl Review:` line in the evidence repo
 
 When Tessl Review produces no score, Test Skill's External Validation uses SKF Skill Check's score alone.
 
+### `npx skills add` finds no skill in a repository you published
+
+Skill Forge keeps a symbolic link named `active` beside the versions of each skill. Version 1.11.0 of the skills CLI, the latest on 2026-12-20, stops with `No valid skills found` when someone installs from the web address of a folder in a repository that holds such links, for example `https://github.com/<owner>/<repo>/tree/main/skills/<name>/<version>/<name>`. The fix is merged ([vercel-labs/skills#3130](https://github.com/vercel-labs/skills/issues/3130)) but not released yet. The command Export Skill prints is not affected: it installs from a folder on your disk.
+
+**Fix:** until that release, give your readers the command with the earlier version, `npx skills@1.10.1 add <address>`. Do not replace the address with `--skill <name>`: when a repository holds several versions of a skill, the skills CLI can install the oldest one.
+
 ### "Description sanitization failed"
 
 Create Skill checks the staged skill's frontmatter `description` for `<` and `>` before it writes the skill, because the Claude platform does not accept XML tags there. When it finds them, it replaces them with `{` and `}` and checks again; this message means they were still there after that, so nothing was written to `skills_output_folder`. Under `--headless` the stderr envelope carries `halt_reason: "description-angle-brackets"`.
