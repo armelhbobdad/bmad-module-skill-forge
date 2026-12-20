@@ -551,7 +551,15 @@ modules among them in turn, and for Rust every recipe match in the crate
 root and in each module file a `pub mod` or `pub use` of a reachable
 module names.
 A chain the trace cannot follow (a module no file here holds, a `#[path]`
-module) is listed in `unresolved`. The diff against the recipe inventory,
+module) is listed in `unresolved`. What may give public names this list
+leaves out is named in `warnings`, at its file and line: a Python entry
+point's `__getattr__`, and that of a module star-imported into one whose
+`__all__` the trace cannot read whole; a Python star import from another
+package; an `export *` that names no file here in a module a namespace
+passes names on from; and an `export default` with no name of its own in a
+JS/TS entry point (the first one, and how many there are). A Python module whose `__all__` is read whole has no
+such warning. A file outside the scope that the trace needs and cannot
+read as UTF-8 is named there too. The diff against the recipe inventory,
 one language family at a time (JavaScript/TypeScript, Python, Rust, Go):
 `public` (the entry points' names, each at the file and line the first
 entry point naming it gives, in path order, a JS/TS entry point's own and
@@ -1206,6 +1214,11 @@ def parse_package_swift(content: str) -> dict:
 
 def _note(warnings: list[str] | None, message: str) -> None:
     if warnings is not None:
+        warnings.append(message)
+
+
+def _warn_once(warnings: list[str], message: str) -> None:
+    if message not in warnings:
         warnings.append(message)
 
 
@@ -3386,10 +3399,22 @@ def _blank(text: str, language: str) -> str:
 
 
 def _read_text(root: Path, rel: str) -> str | None:
+    """A source file's text without its byte order mark, which no reader here takes for the start of a line; None for
+    one that is not UTF-8 or cannot be read."""
     try:
-        return (root / rel).read_text(encoding="utf-8")
+        return (root / rel).read_text(encoding="utf-8-sig")
     except (OSError, UnicodeDecodeError):
         return None
+
+
+def _trace_text(root: Path, rel: str, surface: _Surface, warnings: list[str]) -> str:
+    """The text of a file the entry points' trace reads, "" for one it cannot. `file_issues` names such a file only
+    when it is in scope, so a warning names one outside it."""
+    text = _read_text(root, rel)
+    if text is None and surface.in_scope is not None and rel not in surface.in_scope:
+        warnings.append(f"{rel}: full mode does not read this file, which is outside the scope and not UTF-8 text: a "
+                        "name an entry point takes from it may be missing")
+    return text or ""
 
 
 # --------------------------------------------------------------------------
@@ -3593,6 +3618,16 @@ def _js_text_names(text: str) -> tuple[list[tuple[str, int, bool]], list[tuple[s
         declared += [(name, _line_of(code, offset), False) for name, offset in names]
     defaults = [(m.group(1), _line_of(code, m.start(1))) for m in _JS_DEFAULT_NAME_RE.finditer(code)]
     return declared, defaults
+
+
+def _unnamed_default(text: str, file: str) -> int | None:
+    """The line of a JS/TS file's first column-0 `export default`, None for none. Its code is read as the CommonJS
+    reader reads it, which follows a template literal over its lines."""
+    if not _JS_ANY_DEFAULT_RE.search(text):
+        return None
+    code = _CjsModule(text, file, None).code
+    found = _JS_ANY_DEFAULT_RE.search(code)
+    return _line_of(code, found.start()) if found else None
 
 
 def resolve_js_module(spec: str | None, from_file: str, tree: set[str]) -> str | None:
@@ -3985,7 +4020,7 @@ def _js_facts(matches: list[dict], text: str, forms: dict, barrel_ids: set[str])
 
 def _js_surface(root: Path, entries: list[dict], tree_set: set[str], forms: dict,
                 barrel_ids: set[str], scan: Callable[[list[str]], dict[str, list[dict]]],
-                surface: _Surface) -> None:
+                surface: _Surface, warnings: list[str]) -> None:
     """Add the names the JS/TS entry points export: those each declares,
     re-exports or exports as a namespace, and those its `export *`
     statements pass on through every module they chain to (a default
@@ -4001,7 +4036,8 @@ def _js_surface(root: Path, entries: list[dict], tree_set: set[str], forms: dict
 
     def facts(file: str) -> dict:
         if file not in cache:
-            cache[file] = _js_facts(by_file.get(file, []), _read_text(root, file) or "", forms, barrel_ids)
+            text = _trace_text(root, file, surface, warnings)
+            cache[file] = _js_facts(by_file.get(file, []), text, forms, barrel_ids)
         return cache[file]
 
     def target(source: str | None, file: str) -> str | None:
@@ -4109,6 +4145,12 @@ def _js_surface(root: Path, entries: list[dict], tree_set: set[str], forms: dict
                     out.append((name, "member", _member(name, local, None, None)))
                 else:
                     out.append((name, "member", _member(name, local, where, line)))
+            for module in closure(file):
+                for source, line in facts(module)["stars"]:
+                    if target(source, module) is None:
+                        _warn_once(warnings, f"{module} line {line}: `export * from '{source}'` names no file here, "
+                                             "so the members of a namespace leave out the names it gives: read them "
+                                             "by eye")
             passes[file] = out
         return passes[file]
 
@@ -4144,6 +4186,12 @@ def _js_surface(root: Path, entries: list[dict], tree_set: set[str], forms: dict
                 surface.add(name, entry, "declaration", entry, fact["line"], local=fact["local"])
             else:
                 publish(entry, name, "re-export", entry, fact["source"])
+    unnamed = [(entry, line) for entry in entry_files if "default" not in facts(entry)["names"]
+               and (line := _unnamed_default(_read_text(root, entry) or "", entry))]
+    if unnamed:
+        more = f" (the first of {len(unnamed)} such entry points)" if len(unnamed) > 1 else ""
+        warnings.append(f"{unnamed[0][0]} line {unnamed[0][1]}: `export default` exports a value with no name of its "
+                        f"own{more}, which the public names leave out: read it by eye")
     for entry in entry_files:
         for source, _ in facts(entry)["stars"]:
             start = target(source, entry)
@@ -5336,7 +5384,7 @@ def _py_surface(root: Path, entries: list[dict], tree_set: set[str], surface: _S
 
     def bindings(rel: str) -> tuple[list[str] | None, dict[str, dict], list[dict]]:
         if rel not in parsed:
-            text = _read_text(root, rel) or ""
+            text = _trace_text(root, rel, surface, warnings)
             try:
                 parsed[rel] = _py_bindings(text)
             except SyntaxError as exc:
@@ -5359,6 +5407,21 @@ def _py_surface(root: Path, entries: list[dict], tree_set: set[str], surface: _S
         return binding["kind"] == "import" and (
             binding["level"] > 0 or module_file(rel, 0, binding["module"], top) is not None)
 
+    def warn_unlisted(rel: str, top: str, is_entry: bool) -> None:
+        """Name what gives an entry point names this trace cannot list: a star import from another package, and a
+        `__getattr__`, which serves names at run time to who imports the entry point, or a star import of a module
+        whose `__all__` it cannot read whole. A module whose `__all__` it reads whole leaves out none."""
+        listed, bound, stars = bindings(rel)
+        if _listed_all(listed) is not None:
+            return
+        if "__getattr__" in bound and (is_entry or listed is not None):
+            _warn_once(warnings, f"{rel} line {bound['__getattr__']['line']}: `__getattr__` can give names at run "
+                                 "time, which the public names leave out: read them by eye")
+        for star in stars:
+            if not star["level"] and module_file(rel, 0, star["module"], top) is None:
+                _warn_once(warnings, f"{rel} line {star['line']}: `from {star['module']} import *` gives names of "
+                                     "another package, which the public names leave out: read them by eye")
+
     star_cache: dict[tuple[str, str], dict[str, str]] = {}
 
     def star_names(rel: str, top: str, missing: list[tuple[str, str]] | None = None) -> dict[str, str]:
@@ -5366,7 +5429,8 @@ def _py_surface(root: Path, entries: list[dict], tree_set: set[str], surface: _S
         gives: its __all__, else the public names it defines or imports
         (from its own package) and those its own star imports give.
         `missing` collects the (module, source) of each relative star
-        import that names no file."""
+        import that names no file; with it, what the trace cannot list is
+        warned (warn_unlisted)."""
         if missing is None and (rel, top) in star_cache:
             return star_cache[(rel, top)]
         out: dict[str, str] = {}
@@ -5377,6 +5441,8 @@ def _py_surface(root: Path, entries: list[dict], tree_set: set[str], surface: _S
                 continue
             visited.add(module)
             listed, bound, stars = bindings(module)
+            if missing is not None:
+                warn_unlisted(module, top, is_entry=False)
             if _listed_all(listed) is not None:
                 for name in listed:
                     out.setdefault(name, module)
@@ -5495,6 +5561,7 @@ def _py_surface(root: Path, entries: list[dict], tree_set: set[str], surface: _S
             names = dict.fromkeys(all_names or [])
             names.update({name: None for name, binding in bound.items()
                           if packaged(entry, binding, top) and name not in names})
+            warn_unlisted(entry, top, is_entry=True)
             missing: list[tuple[str, str]] = []
             for star in stars:
                 source = "." * star["level"] + (star["module"] or "")
@@ -5645,7 +5712,8 @@ def _rust_entries(root: Path, files: list[str], tree: list[str], tree_set: set[s
     return entries
 
 
-def _rust_surface(root: Path, entries: list[dict], tree_set: set[str], surface: _Surface) -> None:
+def _rust_surface(root: Path, entries: list[dict], tree_set: set[str], surface: _Surface,
+                  warnings: list[str]) -> None:
     """Add the names each crate root exports: its unrestricted column-0
     `pub` items (a `pub mod` is a namespace) and its `pub use` items, each
     traced to the module file that declares it through the `pub use` items
@@ -5661,7 +5729,7 @@ def _rust_surface(root: Path, entries: list[dict], tree_set: set[str], surface: 
         declares ({name: declared with `;`, its body in a file of its own})
         and its `pub use` leaves, with their lines."""
         if rel not in parsed:
-            code = _blank(_read_text(root, rel) or "", "rust")
+            code = _blank(_trace_text(root, rel, surface, warnings), "rust")
             uses = []
             for use in _RUST_USE_RE.finditer(code):
                 for path, alias, glob in _rust_use_leaves(use.group(1)):
@@ -6397,9 +6465,9 @@ def run_full(args: argparse.Namespace) -> tuple[dict, int]:
             return {f: scanned.get(f, []) for f in files}
 
         if js_entries:
-            _js_surface(root, js_entries, tree_set, forms, barrel_ids, scan_barrels, surfaces["javascript"])
+            _js_surface(root, js_entries, tree_set, forms, barrel_ids, scan_barrels, surfaces["javascript"], warnings)
         _py_surface(root, py_entries, tree_set, surfaces["python"], warnings)
-        _rust_surface(root, rust_entries, tree_set, surfaces["rust"])
+        _rust_surface(root, rust_entries, tree_set, surfaces["rust"], warnings)
 
         # CommonJS fills a gap, it never changes a surface: it is read only when nothing else gave an export.
         commonjs: list[dict] = []
