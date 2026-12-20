@@ -76,14 +76,6 @@ It covers the four branches §2c enumerates:
     for a command, params or a usage synopsis and no return type
     (validate-inventory.py's rule).
 
-Where a branch counts a named set, the surface's `leftOut` names the packages
-that look not to be the project's own (a dependency, an example, a test
-fixture) and the names only they give (skf-extract-public-api.py's
-`entry_points.left_out`): such a name the skill does not document is neither
-missing nor counted, and a documented one counts as any other. The scalar
-denominator goes down by as many names, never below the project's own names
-in the set. A set with no name of the project's own is counted whole.
-
 The two lookup branches (and a scalar set larger than its stored count)
 bound their outputs because the numerator and the denominator are
 independent measures of different sets: the lookup count can
@@ -148,7 +140,6 @@ Input schema (one object):
     "perFileResults": [ {"exports_found": ["a", ...]} ],   # barrel: union'd if no barrelSet
     "surfaceSet": "tier_a_include",                        # scalar: barrelSet's name (null or "" is "all")
     "allSet": ["a", "b", "c", ...],                        # barrel, scalar: the whole public surface (stale)
-    "leftOut": [{"folder", "kind", "names": ["d", ...]}],  # barrel, scalar counting its set: --surface's
     "otherNames": {"a": ["a2", ...]},                      # the other names of a CommonJS module's one value
     "members": ["a2.b", ...],                              # that module's names, as members of the value
     "classMembers": ["a2.c", ...],                         # the members its class shows: no gap for one documented
@@ -181,7 +172,6 @@ Output (stdout, one object):
                                  # may export it all the same, else null; `at`: a member's place), and each member
                                  # of the module's one value that one of them holds
     "missing": [names],          # enumerated, scalar counting its set: source names not documented; others: []
-    "leftOut": [{"folder", "kind", "names"}],  # when not empty: the undocumented names not counted, by package
     "missingCount": <int>,       # always present; never negative
     "stale": [names],            # enumerated, scalar on a source-read surface: documented names not in source
     "staleCount": <int>,         # always present
@@ -267,8 +257,9 @@ header lines, from the run files:
                        scalar one with no set, count without naming the
                        exports, and a docs-only run has no source
                        surface: one line says so instead (NO_TABLE).
-  ### Coverage Summary the --coverage counts and warnings, its `leftOut`
-                       names and their folders, the
+  ### Coverage Summary the --coverage counts and warnings, the missing
+                       names found only in packages that look not to be
+                       the project's own (the --surface's `leftOut`), the
                        --signatures count of
                        Critical mismatches (with the Low and Info ones,
                        counted as matching, beside it when there are any)
@@ -329,7 +320,7 @@ MAX_SEARCHED_BYTES = 32 * 1024 * 1024
 UNSEARCHED_DIRS = {"node_modules", ".git"}
 # The package.json keys that name the files a package's user loads.
 ENTRY_KEYS = ("main", "types", "typings", "exports")
-# How many folders the Not Counted line names.
+# How many folders the line on names that may not be the library's shows.
 MAX_FOLDERS = 10
 # The grades score-signatures.py gives a caller-invisible signature difference, most severe first.
 NON_BLOCKING_MISMATCH = ("Low", "Info")
@@ -667,24 +658,6 @@ def _surface_set_name(inp):
     return name if isinstance(name, str) else None
 
 
-def _forgiven(inp, counted, documented):
-    """(the names of `counted` that are not missing though undocumented, `leftOut`'s rows with those names alone):
-    the names only the packages of `leftOut` give, which look not to be the project's own. None when `counted`
-    holds no name of the project itself: there is nothing else to measure the skill against.
-
-    >>> rows = [{"folder": "examples/demo", "kind": "example", "names": ["demo", "shown"]}]
-    >>> _forgiven({"leftOut": rows}, {"core", "demo", "shown"}, {"core", "shown"})
-    ({'demo'}, [{'folder': 'examples/demo', 'kind': 'example', 'names': ['demo']}])
-    >>> _forgiven({"leftOut": rows}, {"demo", "shown"}, {"shown"}), _forgiven({}, {"core"}, set())
-    ((set(), []), (set(), []))
-    """
-    rows = inp.get("leftOut") or []
-    listed = {name for row in rows for name in row["names"]}
-    names = (counted & listed) - documented if counted - listed else set()
-    rows = [{**row, "names": [n for n in row["names"] if n in names]} for row in rows]
-    return names, [row for row in rows if row["names"]]
-
-
 def _reads_surface(inp):
     """True when the scalar branch reads its surface: a `barrelSet` read from the source (a counted set is)."""
     return inp.get("barrelSet") is not None and (inp.get("sourceRead") is True or inp.get("setCounted") is True)
@@ -722,17 +695,13 @@ def _scalar_surface(inp, denominator):
     out = {"counted": counted, "stale": sorted(candidates - whole), "warnings": warnings, "names": names,
            "countedAs": {**counted_as, **_source_search(inp, sorted(candidates - whole), documented_set)}}
     if counted:
-        forgiven, rows = _forgiven(inp, named, documented_set)
         if len(named) != denominator:
-            less = f" less the {len(forgiven)} names not counted" if forgiven else ""
             warnings.append(
                 f"the `{set_name}` set holds {len(named)} names and the stored count "
-                f"(`stats.effective_denominator`) is {denominator}: the denominator stays the stored count{less}, so "
+                f"(`stats.effective_denominator`) is {denominator}: the denominator stays the stored count, so "
                 "`missing` and `missingCount` can differ")
-        out.update({"documentedNames": sorted(documented_set & named),
-                    "missing": sorted(named - documented_set - forgiven),
-                    "surfaceSet": set_name, "surfaceSetSize": len(named), "leftOut": rows,
-                    "forgiven": len(forgiven)})
+        out.update({"documentedNames": sorted(documented_set & named), "missing": sorted(named - documented_set),
+                    "surfaceSet": set_name, "surfaceSetSize": len(named)})
     return out
 
 
@@ -947,12 +916,11 @@ def _reconcile(inp, doc_text=None):
         names, candidates, counted_as = _counted_names(inp, whole, barrel_set)
         documented_set = set(names.values())
         documented_names = documented_set & barrel_set
-        forgiven, left_out = _forgiven(inp, barrel_set, documented_set)
-        missing = sorted(barrel_set - documented_set - forgiven)
+        missing = sorted(barrel_set - documented_set)
         # A documented name the counted set leaves out but the whole surface holds is neither counted nor stale,
         # and neither is a documented command or tool, which declares no export (build_stale_candidates).
         stale = sorted(candidates - whole)
-        denominator = len(barrel_set - forgiven)
+        denominator = len(barrel_set)
         documented = len(documented_names)
         return {
             "branch": "enumerated",
@@ -966,7 +934,6 @@ def _reconcile(inp, doc_text=None):
             "staleCount": len(stale),
             "staleApplicable": True,
             "exportCoverage": round2(documented / denominator * 100),
-            **({"leftOut": left_out} if left_out else {}),
             **counted_as,
             **_source_search(inp, stale, documented_set),
         }
@@ -990,11 +957,6 @@ def _reconcile(inp, doc_text=None):
         # read: both count names without knowing which the set holds.
         documented = len(surface["documentedNames"])
         numerator_source = "surface"
-        if surface["forgiven"]:
-            # The stored count may not hold the forgiven names: it never goes below the project's own names, and
-            # never up.
-            own = documented + len(surface["missing"])
-            denominator = min(denominator, max(denominator - surface["forgiven"], own))
     elif source == "scalar" and inp.get("verifiedNumerator") is not None:
         # §2b's numerator ground truth found the declared count padded: its
         # verified count is authoritative and replaces the lookup.
@@ -1055,8 +1017,6 @@ def _reconcile(inp, doc_text=None):
         if surface["counted"]:
             result.update({key: surface[key] for key in ("documentedNames", "missing", "surfaceSet",
                                                          "surfaceSetSize")})
-            if surface["leftOut"]:
-                result["leftOut"] = surface["leftOut"]
         result.update(warnings=surface["warnings"], **surface["countedAs"])
     return result
 
@@ -1389,19 +1349,32 @@ def _rows(coverage, surface, signatures):
     return rows
 
 
-def _not_counted(rows):
-    """The Coverage Summary line for the names _forgiven leaves out of the count.
+def _perhaps_foreign(coverage, surface):
+    """The Coverage Summary line for the missing names the surface's `leftOut` lists (skf-extract-public-api.py's
+    `entry_points.left_out`), with how to leave them out; [] with none. It changes no count: the packages only look
+    not to be the project's own. A stored count holds their names until Create Skill counts again.
 
-    >>> print(_not_counted([{"folder": "examples/demo", "kind": "example", "names": ["demo", "shown"]}]))
-    - **Not Counted:** 2 undocumented names of packages that look like dependencies, examples or test fixtures: \
-`examples/demo` (2). To count a folder, name it in the brief's `scope.include`.
+    >>> rows = [{"folder": "examples/demo", "kind": "example", "names": ["run", "shown"]}]
+    >>> print(*_perhaps_foreign({"branch": "enumerated", "missing": ["core", "shown"]}, {"leftOut": rows}))
+    - **Possibly Not Part of the Library:** 1 of the missing names was found only in packages that look like \
+examples, test fixtures or dependencies: `examples/demo` (1). If they are not part of the library, add each folder to \
+the brief's `scope.exclude`, for example `examples/demo/**`, and test again.
     """
-    shown = ", ".join(f"`{row['folder']}` ({len(row['names'])})" for row in rows[:MAX_FOLDERS])
-    rest = f" and {len(rows) - MAX_FOLDERS} more" if len(rows) > MAX_FOLDERS else ""
-    count = len({name for row in rows for name in row["names"]})
-    return (f"- **Not Counted:** {count} undocumented name{'' if count == 1 else 's'} of packages that look like "
-            f"dependencies, examples or test fixtures: {shown}{rest}. To count a folder, name it in the brief's "
-            "`scope.include`.")
+    missing = set(coverage.get("missing") or [])
+    rows = [(row["folder"], missing.intersection(row["names"])) for row in (surface or {}).get("leftOut") or []]
+    rows = [(folder, names) for folder, names in rows if names]
+    if not rows:
+        return []
+    count = len(set().union(*(names for _, names in rows)))
+    shown = ", ".join(f"`{folder}` ({len(names)})" for folder, names in rows[:MAX_FOLDERS])
+    more = f" and {len(rows) - MAX_FOLDERS} more" if len(rows) > MAX_FOLDERS else ""
+    fires = ((surface.get("guards") or {}).get("deflation") or {}).get("fires")
+    recount = (", run Create Skill again so that it recounts `stats.effective_denominator`,"
+               if coverage["branch"] == "scalar" or fires else ",")
+    return [f"- **Possibly Not Part of the Library:** {count} of the missing names {'was' if count == 1 else 'were'} "
+            f"found only in packages that look like examples, test fixtures or dependencies: {shown}{more}. If they "
+            f"are not part of the library, add each folder to the brief's `scope.exclude`, for example "
+            f"`{rows[0][0]}/**`{recount} and test again."]
 
 
 def render(coverage, surface=None, signatures=None, inputs=None):
@@ -1444,8 +1417,7 @@ def render(coverage, surface=None, signatures=None, inputs=None):
         lines += [f"- **Exports Found:** {denominator}",
                   f"- **Documented:** {documented} ({coverage_pct})",
                   f"- **Missing Documentation:** {missing_count}{floored}"]
-        if coverage.get("leftOut"):
-            lines.append(_not_counted(coverage["leftOut"]))
+        lines += _perhaps_foreign(coverage, surface)
     mismatches = signatures.get("mismatches") if signatures is not None else None
     if isinstance(mismatches, list):
         named = [m for m in mismatches if isinstance(m, dict)]
@@ -1644,8 +1616,6 @@ def apply_file_inputs(inp, args):
         if not isinstance(names, list):
             raise InputFileError(f"--surface {args.surface} has no name set `{args.surface_set}`")
         inp["barrelSet"] = names
-        if data.get("leftOut"):
-            inp["leftOut"] = data["leftOut"]
         # The scalar branch counts the set only when the surface trusts it (`denominator.setCounted`, for the set
         # it picked). Both branches find a stale name against the whole public surface (`allSet`), not the set
         # they count: the `all` set and every name on an `exports` record, since a nested Python entry's names

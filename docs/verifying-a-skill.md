@@ -151,7 +151,7 @@ total_score = sum(category_weight × category_score)
 
 Each category score is a percentage: `(items_passing / items_total) × 100`.
 
-**Export Coverage** does not count an undocumented name that only a dependency, an example or a test fixture exports: a package in a folder such as `node_modules`, under `docs`, `examples` or `benchmarks` at the root of the source, or in a test fixtures folder. The report's **Not Counted:** line gives their number and folders. A documented one counts. To count all of a folder's names, name the folder in the brief's `scope.include`, for example `examples/starter/**`.
+**Names that may not be the library's.** Export Coverage counts the names of every package the brief's scope takes, so those of an example project, a test fixture or an installed dependency count too. When missing names were found only in packages that look like one (under `docs`, `examples` or `benchmarks` at the root of the source, in a test fixtures folder, or in a folder such as `node_modules`), the report's **Possibly Not Part of the Library:** line gives their number and folders. It is a hint and changes no score. If they are not part of the library, add each folder to the brief's `scope.exclude`, for example `examples/demo/**`, and test again. When `stats.effective_denominator` in the skill's `metadata.json` is the denominator, that count still holds them: the line then says to run Create Skill again first. Excluding a folder can move the score either way, because the names the skill does document from it leave the count too.
 
 **Coherence** (contextual mode) combines two sub-scores:
 

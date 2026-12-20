@@ -4636,13 +4636,13 @@ def test_both_guards_on_an_umbrella_barrel_keep_the_scope_include_denominator(tm
 
 
 # --------------------------------------------------------------------------
-# The packages the runner lists as none of the project's own
+# The packages that look not to be the project's own, for the report's line
 # --------------------------------------------------------------------------
 
 LEFT_OUT_ROWS = [{"folder": "examples/demo", "kind": "example", "names": ["shown"]}]
 
 
-@pytest.mark.parametrize("change", [None, "no-key", "incomplete", "truncated", "quick", "per-file", "name"])
+@pytest.mark.parametrize("change", [None, "no-key", "no-brief", "incomplete", "truncated", "quick", "per-file", "name"])
 def test_the_packages_left_out_pass_on_from_a_surface_read_whole_and_alone(tmp_path, change):
     extraction = _extraction()
     if change != "no-key":
@@ -4656,8 +4656,9 @@ def test_the_packages_left_out_pass_on_from_a_surface_read_whole_and_alone(tmp_p
              "per-file": ["--per-file", _write(tmp_path / "per-file.json", {
                  "file": "src/eye.ts", "exports_found": ["byEye"], "types_found": [], "signature_mismatches": []})],
              }.get(change, [])
-    args = ["--extraction", _write(tmp_path / "extract-full.json", extraction), *flags]
-    out = _surface(tmp_path, *args)
+    if change != "no-brief":
+        flags += ["--brief", _write(tmp_path / "skill-brief.yaml", "name: demo\nscope:\n  type: full-library\n")]
+    out = _surface(tmp_path, "--extraction", _write(tmp_path / "extract-full.json", extraction), *flags)
     assert out.get("leftOut") == (LEFT_OUT_ROWS if change is None else None)
     # nothing else of the surface reads the key
     extraction["entry_points"].pop("left_out", None)
@@ -4665,35 +4666,89 @@ def test_the_packages_left_out_pass_on_from_a_surface_read_whole_and_alone(tmp_p
     assert {k: v for k, v in out.items() if k != "leftOut"} == plain
 
 
+def _functions(names: str) -> str:
+    return "\n\n".join(f"def {name}():\n    pass\n" for name in names)
+
+
+def _measured(folder, source, documented, scope, exclude=(), count=None, flags=()):
+    """A run of the chain over `source` for a skill that documents `documented`, under the brief scope `scope` with
+    `exclude`, `count` being the stored count: the clause it picked, the coverage, the report's line on names that may
+    not be the library's, the count Create Skill would store and the score."""
+    def run(script, *args):
+        proc = subprocess.run([sys.executable, str(script), *args], capture_output=True, text=True, encoding="utf-8",
+                              timeout=600)
+        if script == EXTRACTOR and proc.returncode == 3:
+            pytest.skip("the extractor found no ast-grep it can run")
+        assert proc.returncode == 0, proc.stdout + proc.stderr
+        return proc.stdout
+
+    extraction, surface, coverage = (str(folder / name) for name in ("extraction.json", "surface.json", "cov.json"))
+    brief = _write(folder / "skill-brief.yaml", f"name: demo\nscope:\n{scope}  exclude: {json.dumps(list(exclude))}\n")
+    inventory = _write(folder / "inventory.json", {"exports": [{"name": n, "kind": "function"} for n in documented]})
+    run(EXTRACTOR, "--mode", "full", "--source-root", str(source), "--brief", brief, "--head-cap", "0", "--output",
+        extraction)
+    picked = _surface(folder, "--extraction", extraction, "--brief", brief, *flags, "--metadata", _write(
+        folder / "metadata.json", {**METADATA, "stats": {**STORED, "effective_denominator": count} if count else {}}))
+    picked = picked["denominator"]
+    inputs = _write(folder / "inputs.json", {"effectiveDenominator": count})
+    reconcile = SCRIPTS / "reconcile-coverage.py"
+    run(reconcile, "--denominator-source", picked["branch"], "--inventory", inventory, "--surface", surface,
+        "--surface-set", picked["surfaceSet"], "--skill-dir", str(folder), "--output", coverage,
+        *(["--coverage-inputs", inputs] if picked["branch"] == "scalar" else []))
+    text = run(reconcile, "render", "--coverage", coverage, "--surface", surface)
+    flat = {"mode": "naive", "tier": "Forge", "analysisConfidence": "full", "toolingStatus": "ok",
+            "scores": {"signatureAccuracy": 100, "typeCoverage": 100, "externalValidation": 95}}
+    score = json.loads(run(COMPUTE_SCORE, "--json-input", json.dumps(flat), "--coverage", coverage))
+    return {"clause": (picked["branch"], picked["clause"]),
+            "coverage": json.loads(Path(coverage).read_text(encoding="utf-8")),
+            "lines": [line for line in text.splitlines() if "Not Part of the Library" in line],
+            "recount": json.loads(Path(extraction).read_text(encoding="utf-8"))["counts"]["effective_denominator"],
+            "score": (score["result"], score["totalScore"])}
+
+
 @pytest.mark.skipif(AST_GREP_PIN.binary() is None, reason=AST_GREP_PIN.skip_reason())
-@pytest.mark.parametrize(("scope_type", "stored", "branch"), [("full-library", None, "barrel"),
-                                                              ("specific-modules", 4, "scalar")])
-@pytest.mark.parametrize("named", [False, True])
-def test_a_skill_of_the_projects_own_names_is_whole_beside_an_example(tmp_path, scope_type, stored, branch, named):
-    """End to end: a source with an example package, and a skill that documents the project's own names alone."""
+@pytest.mark.parametrize(("scope_type", "stored", "flags", "branch", "clause"), [
+    ("full-library", None, [], "barrel", "standard-barrel"),
+    ("specific-modules", None, [], "barrel", "specific-modules"),
+    ("specific-modules", 4, [], "scalar", "specific-modules"),
+    ("specific-modules", 2, [], "barrel", "specific-modules"),  # the deflation guard refuses the stored count
+    ("specific-modules", 4, ["--monorepo"], "scalar", "stratified-scope"),  # a tier A list narrower than the scope
+])
+def test_the_reports_remedy_leaves_an_examples_names_out(tmp_path, scope_type, stored, flags, branch, clause):
+    """End to end: a skill that documents the library's own names beside an example package scores as before, its
+    report names the example, and what that line says to do gives a count without it."""
     source = tmp_path / "src"
-    for rel, text in {"lib/__init__.py": "def a():\n    pass\n\n\ndef b():\n    pass\n",
-                      "examples/demo/__init__.py": "def c():\n    pass\n\n\ndef d():\n    pass\n"}.items():
+    for rel, text in {"lib/__init__.py": _functions("ab"), "examples/demo/__init__.py": _functions("cd"),
+                      **({"web/package.json": '{"name": "web", "main": "index.js"}',
+                          "web/index.js": "export const w = 1;\n"} if flags else {})}.items():
         _write(source / rel, text)
-    extraction = tmp_path / "extract-full.json"
-    proc = subprocess.run([sys.executable, str(EXTRACTOR), "--mode", "full", "--source-root", str(source),
-                           "--include", "**/*.py", *(["--include", "examples/demo/**"] if named else []),
-                           "--scope-type", scope_type, "--head-cap", "0", "--output", str(extraction)],
-                          capture_output=True, text=True, timeout=600)
-    if proc.returncode == 3:
-        pytest.skip("the extractor found no ast-grep it can run")
-    assert proc.returncode == 0, proc.stderr
-    stats = {**STORED, "effective_denominator": stored} if stored else {}
-    meta = _write(tmp_path / "metadata.json", {**METADATA, "stats": stats})
-    picked = _surface(tmp_path, "--extraction", str(extraction), "--metadata", meta)["denominator"]
-    assert picked["branch"] == branch
-    inventory = _write(tmp_path / "inventory.json", {"exports": [{"name": n, "kind": "function"} for n in "ab"]})
-    inputs = ["--coverage-inputs", _write(tmp_path / "inputs.json", {"effectiveDenominator": stored})] if stored else []
-    proc = subprocess.run([sys.executable, str(SCRIPTS / "reconcile-coverage.py"), "--denominator-source", branch,
-                           "--inventory", inventory, "--surface", str(tmp_path / "surface.json"),
-                           "--surface-set", picked["surfaceSet"], "--skill-dir", str(tmp_path),
-                           *inputs], capture_output=True, text=True, encoding="utf-8", timeout=600)
-    assert proc.returncode == 0, proc.stdout + proc.stderr
-    out = json.loads(proc.stdout)
-    assert (out["documented"], out["denominator"], out["missing"]) == ((2, 4, ["c", "d"]) if named else (2, 2, []))
-    assert ("leftOut" in out) == (not named)
+    scope = f"  type: {scope_type}\n" + (
+        "  include: ['**/*']\n  tier_a_include: ['**/*.py']\n" if flags else "  include: ['**/*.py']\n")
+    before = _measured(tmp_path / "before", source, "ab", scope, count=stored, flags=flags)
+    result, lines = before["coverage"], before["lines"]
+    assert before["clause"] == (branch, clause) and "leftOut" not in result
+    assert (result["documented"], result["denominator"], result["missing"]) == (2, 4, ["c", "d"])
+    assert len(lines) == 1 and "** 2 of the missing names were" in lines[0] and "`examples/demo` (2)" in lines[0]
+    assert "for example `examples/demo/**`" in lines[0]
+    assert ("run Create Skill again" in lines[0]) == bool(stored)
+    exclude = ["examples/demo/**"]
+    recount = _measured(tmp_path / "count", source, "ab", scope, exclude, flags=flags)["recount"] if stored else None
+    after = _measured(tmp_path / "after", source, "ab", scope, exclude, recount, flags)
+    result = after["coverage"]
+    assert (result["documented"], result["denominator"], result["missing"], after["lines"]) == (2, 2, [], [])
+    assert after["score"][1] > before["score"][1]
+
+
+@pytest.mark.skipif(AST_GREP_PIN.binary() is None, reason=AST_GREP_PIN.skip_reason())
+def test_the_reports_remedy_can_lower_the_score(tmp_path):
+    """docs/verifying-a-skill.md: the documented names of an excluded folder leave the count too, so a skill that
+    documents more of the example than of the library scores lower, and can fail."""
+    source, scope = tmp_path / "src", "  type: full-library\n  include: ['**/*.py']\n"
+    _write(source / "lib/__init__.py", _functions("ab"))
+    _write(source / "examples/demo/__init__.py", _functions("cde"))
+    before = _measured(tmp_path / "before", source, "acd", scope)
+    after = _measured(tmp_path / "after", source, "acd", scope, ["examples/demo/**"])
+    counts = [(run["coverage"]["documented"], run["coverage"]["denominator"], run["coverage"]["missing"],
+               len(run["lines"])) for run in (before, after)]
+    assert counts == [(3, 5, ["b", "e"], 1), (1, 2, ["b"], 0)]
+    assert (before["score"], after["score"]) == (("PASS", 81.5), ("FAIL", 77.0))

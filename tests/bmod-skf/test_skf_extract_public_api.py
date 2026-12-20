@@ -7803,15 +7803,19 @@ class TestPackagesLeftOut:
         assert mod.TEST_FOLDERS == walk.TEST_FOLDERS
 
     @pytest.mark.parametrize(("folder", "glob", "named"), [
-        ("examples/demo", "examples/**", False), ("examples/demo", "**/*.js", False), ("examples/demo", "**", False),
-        ("examples/demo", "examples/**/*.js", False), ("examples/demo", "examples/*/**", False),
+        # any form names it but one that takes every folder alike
+        ("examples/demo", "**/*.js", False), ("examples/demo", "**", False), ("examples/demo", "*/**", False),
+        ("examples/demo", "**/*", False), ("examples/demo", "*/*/*.js", False),
+        ("examples/demo", "examples/**", True), ("examples/demo", "examples/**/*.js", True),
+        ("examples/demo", "examples/*/**", True), ("examples/demo", "examples", True),
         ("examples/demo", "examples/demo/**", True), ("examples/demo", "examples/demo/*.js", True),
         ("examples/demo", "examples/demo", True), ("examples/demo", "examples/demo/", True),
         ("examples/demo", "examples/**/index.js", True), ("examples/demo", "examples/d*/**", True),
         ("examples/demo", "**/demo/**", True), ("examples/demo", "examples/other/**", False),
         ("examples/web/demo", "examples/web/**", True), ("examples/web/demo", "examples/web", True),
         # a package directly in the top folder
-        ("docs", "docs/**", False), ("docs", "docs/index.js", True), ("docs", "docs/package.json", True),
+        ("docs", "docs/**", True), ("docs", "./docs/**", True), ("docs", "docs\\**", True), ("docs", "**/docs/**", True),
+        ("docs", "docs/**/*", True), ("docs", "docs/", True), ("docs", "docs/*", True), ("docs", "docs/index.js", True), ("docs", "docs/package.json", True),
         ("docs", "docs/*.js", True), ("docs", "docs", True), ("benchmarks", "benchmarks/index.js", True),
         ("lib/tests/fixtures/app", "lib/**", False), ("lib/tests/fixtures/app", "lib/tests/**", False),
         ("lib/tests/fixtures/app", "lib/tests/fixtures/**", True), ("lib/tests/fixtures/app", "**/fixtures/**", True),
@@ -7826,6 +7830,14 @@ class TestPackagesLeftOut:
         _, out = _full(capsys, root, "--include", "**/*.js", flag, glob)
         assert _listed(out) == ({} if named else {folder: ["Shown"]})
 
+    @pytest.mark.parametrize(("glob", "named"), [("**/*.ts", False), ("**/*.d.ts", False), ("docs/*.d.ts", True)])
+    def test_a_glob_of_an_extension_names_no_package(self, glob: str, named: bool, tmp_path, capsys) -> None:
+        types = {"types": "index.d.ts", "main": "index.d.ts"}
+        root = _tree(tmp_path, {"core/package.json": _pkg("core", **types), "core/index.d.ts": "export const Core: 1;\n",
+                                "docs/package.json": _pkg("docs", **types), "docs/index.d.ts": "export const Shown: 1;\n"})
+        _, out = _full(capsys, root, "--include", "**/*.ts", "--include", glob)
+        assert _listed(out) == ({} if named else {"docs": ["Shown"]})
+
     def test_a_name_another_package_gives_too_is_the_projects(self, tmp_path, capsys) -> None:
         root = _tree(tmp_path, {
             "core/package.json": _pkg("core"), "core/index.js": "export * from './shared';\nexport const Core = 1;\n",
@@ -7837,24 +7849,39 @@ class TestPackagesLeftOut:
         _, out = _full(capsys, root)
         assert _listed(out) == {"examples/a": ["Twice"], "examples/b": ["Twice"]}
 
-    def test_a_namespace_lists_its_members(self, tmp_path, capsys) -> None:
+    @pytest.mark.parametrize(("own", "listed"), [
+        # each package's own `tools` namespace: the members of both are read, whichever row the diff keeps
+        ({"lib/__init__.py": "from . import tools\n", "lib/tools.py": "def mine():\n    pass\n"}, ["theirs"]),
+        ({"lib/__init__.py": "def mine():\n    pass\n"}, ["theirs"]),
+        ({"lib/__init__.py": "def other():\n    pass\n"}, ["mine", "theirs"]),
+    ], ids=["same-namespace", "a-plain-name", "neither"])
+    @pytest.mark.parametrize("plain", [False, True])
+    def test_a_namespace_gives_its_members(self, own: dict[str, str], listed: list[str], plain: bool, tmp_path,
+                                           capsys) -> None:
         root = _tree(tmp_path, {
-            "lib/__init__.py": "from . import tools\n", "lib/tools.py": "def mine():\n    pass\n",
-            "examples/demo/__init__.py": "from . import helpers\n",
-            "examples/demo/helpers.py": "def mine():\n    pass\n\n\ndef theirs():\n    pass\n"})
+            **own, "examples/demo/__init__.py": "from . import tools\n" + "from .more import mine\n" * plain,
+            "examples/demo/more.py": "def mine():\n    pass\n",
+            "examples/demo/tools.py": "def theirs():\n    pass\n" + "\n\ndef mine():\n    pass\n" * (not plain)})
         _, out = _full(capsys, root)
-        assert _listed(out) == {"examples/demo": ["theirs"]}
+        assert _listed(out) == {"examples/demo": listed}
+
+    def test_a_namespace_of_the_same_name_in_javascript(self, tmp_path, capsys) -> None:
+        package = {"index.js": "export * as utils from './utils.js';\n"}
+        root = _tree(tmp_path, {
+            **{f"{folder}/{rel}": text for folder in ("examples/demo", "lib") for rel, text in package.items()},
+            "lib/package.json": _pkg("lib"), "lib/utils.js": "export const helper = 1;\n",
+            "examples/demo/package.json": _pkg("demo"), "examples/demo/utils.js": "export const other = 1;\n",
+            "examples/more/package.json": _pkg("more"), "examples/more/index.js": "export const helper = 2;\n"})
+        _, out = _full(capsys, root)
+        assert _listed(out) == {"examples/demo": ["other"]}
 
     @pytest.mark.parametrize("files", [
         {},
-        # the core package gives no name, or only a test package does
+        # the core package gives no name the run reads
         {"package.json": _pkg("core", main="dist/index.js"), "lib/a.js": "const a = 1;\n"},
         {"package.json": _pkg("core"), "index.js": "module.exports = function () {};\n"},
-        *({f"{folder}/package.json": _pkg("kit"), f"{folder}/index.js": "export const Kit = 1;\n"}
-          for folder in ("testing", "Testkit", "lib/spec/kit", "lib/__Tests__")),
         {"tools/__init__.py": "def Py():\n    pass\n"},
-    ], ids=["alone", "no-entry-point", "commonjs", "testing", "test-prefix-case", "test-folder",
-            "test-folder-case", "another-language"])
+    ], ids=["alone", "no-entry-point", "commonjs", "another-language"])
     def test_a_family_with_no_name_of_its_own_lists_none(self, files: dict[str, str], tmp_path, capsys) -> None:
         root = _tree(tmp_path, {**files, **FAMILY_PACKAGE["javascript"]("examples/demo", "Shown"),
                                 **FAMILY_PACKAGE["javascript"]("node_modules/dep", "Dep")})
@@ -7863,19 +7890,49 @@ class TestPackagesLeftOut:
         assert "left_out" not in out["entry_points"]
 
     @pytest.mark.parametrize(("own", "listed"), [
-        ("export * from 'dep';", []), ("export * from './inner.js';", []), ("export * as dep from 'dep';", []),
-        ("export { Dep } from 'dep';", ["Other"]), ("export { Dep as Mine } from 'dep';", ["Dep", "Other"]),
-        ("import { Dep } from 'dep';\nexport { Dep };", ["Other"]), ("import 'dep';", ["Dep", "Other"]),
-    ])
-    def test_a_name_the_project_passes_on_is_the_projects(self, own: str, listed: list[str], tmp_path, capsys) -> None:
+        # the project's one name, which the example gives too
+        ({"core/package.json": _pkg("core"), "core/index.js": "export const Both = 1;\n"}, ["Shown"]),
+        # a name of a language with no entry point, in a file no package holds
+        ({**FAMILY_PACKAGE["javascript"]("core", "Core"), "tool.py": "def Both():\n    pass\n"}, ["Shown"]),
+        # a script of the example itself is none of the project's, and takes no package off the list
+        ({**FAMILY_PACKAGE["javascript"]("core", "Core"), "examples/a/tool.py": "def Both():\n    pass\n"},
+         ["Both", "Shown"]),
+    ], ids=["its-only-name", "no-entry-point", "a-script-of-the-example"])
+    def test_a_name_the_project_gives_too_is_its_own(self, own: dict[str, str], listed: list[str], tmp_path,
+                                                     capsys) -> None:
+        root = _tree(tmp_path, {**own, "examples/a/package.json": _pkg("a"), "examples/a/index.js": (
+            "export const Both = 2;\nexport const Shown = 1;\n")})
+        _, out = _full(capsys, root)
+        assert _listed(out) == {"examples/a": listed}
+
+    @pytest.mark.parametrize(("own", "listed"), [
         # a star or a namespace the trace cannot read can give any name of the dependency
+        ("export * from 'dep';", []), ("export * from './inner.js';", []), ("export * as dep from 'dep';", []),
+        # the project passes a name of the package on: it is built on it, so it is no stranger
+        ("export { Dep } from 'dep';", []), ("import { Dep } from 'dep';\nexport { Dep };", []),
+        ("export { Dep } from './node_modules/dep/index.js';", []),
+        ("export { Dep as Mine } from './node_modules/dep/index.js';", []),
+        ("import 'dep';", ["Dep", "Other"]), ("export { gone } from 'elsewhere';", ["Dep", "Other"]),
+    ])
+    def test_a_package_the_project_passes_on_is_the_projects(self, own: str, listed: list[str], tmp_path,
+                                                             capsys) -> None:
         root = _tree(tmp_path, {
             "package.json": _pkg("core"), "index.js": f"{own}\nexport const Core = 1;\n",
             "inner.js": "export * from 'dep';\n", "node_modules/dep/package.json": _pkg("dep"),
             "node_modules/dep/index.js": "export * from 'deeper';\nexport const Dep = 1;\nexport const Other = 1;\n"})
         _, out = _full(capsys, root)
-        assert {"Core", "Dep", "Other"} <= {p["name"] for p in out["entry_point_diff"]["public"]}
+        assert {"Core", "Dep", "Other"} <= {name for p in out["entry_point_diff"]["public"]
+                                            for name in (p["name"], p["local"])}
         assert _listed(out) == ({"node_modules/dep": listed} if listed else {})
+
+    @pytest.mark.parametrize("own", ["export { Deep } from 'deep';", "export { Deep } from '../docs/deep/index.js';"])
+    def test_a_folder_above_a_package_the_project_passes_on_is_off_the_list(self, own: str, tmp_path, capsys) -> None:
+        # excluding `docs/**` would take the project's `Deep` away too
+        package = FAMILY_PACKAGE["javascript"]
+        root = _tree(tmp_path, {**package("docs", "Top"), **package("docs/deep", "Deep"), **package("docs/other", "Other"),
+                                "lib/package.json": _pkg("lib"), "lib/index.js": f"{own}\nexport const Core = 1;\n"})
+        _, out = _full(capsys, root)
+        assert _listed(out) == {"docs/other": ["Other"]}
 
     def test_a_glob_the_project_passes_on_is_the_projects(self, tmp_path, capsys) -> None:
         package = FAMILY_PACKAGE["rust"]
@@ -7883,35 +7940,6 @@ class TestPackagesLeftOut:
                                 "own/src/lib.rs": "pub use demo::*;\npub fn core() {}\n"})
         _, out = _full(capsys, root)
         assert _listed(out) == {}
-
-    @pytest.mark.parametrize(("module", "listed"), [
-        ("module.exports = { Shared };", ["Dep"]), ("exports.Shared = 1;", ["Dep"]),
-        ("module.exports = require('./inner');", ["Dep"]), ("const a = require('./inner');\nexports.a = a;", ["Dep"]),
-        ("module.exports = require('dep');", []), ("module.exports = { ...require('dep') };", []),
-        ("__exportStar(require('dep'), exports);", []),
-        ("const dep = require('dep');\nexports.a = dep;", ["Dep", "Shared"]),
-        # no CommonJS module: what it writes is no export
-        ("const Shared = 1;", ["Dep", "Shared"]),
-    ])
-    def test_a_name_a_commonjs_module_of_the_project_may_give(self, module: str, listed: list[str], tmp_path,
-                                                              capsys) -> None:
-        root = _tree(tmp_path, {
-            **FAMILY_PACKAGE["javascript"]("core", "Core"), "legacy/package.json": _pkg("legacy"),
-            "legacy/index.js": f"{module}\n", "legacy/inner.js": "module.exports = { Shared: 1 };\n",
-            "node_modules/dep/package.json": _pkg("dep"),
-            "node_modules/dep/index.js": "export const Dep = 1;\nexport const Shared = 1;\n"})
-        _, out = _full(capsys, root)
-        assert _listed(out) == ({"node_modules/dep": listed} if listed else {})
-
-    @pytest.mark.parametrize("files", [
-        {"core/index.js": "// this exports Core, as Dep does\nexport const Core = 1;\n"},
-        {"node_modules/old/package.json": _pkg("old"), "node_modules/old/index.js": "module.exports = require('dep');\n"},
-    ], ids=["an ES module that writes the word", "a CommonJS module of a dependency"])
-    def test_a_module_that_takes_no_name_off_the_list(self, files: dict[str, str], tmp_path, capsys) -> None:
-        package = FAMILY_PACKAGE["javascript"]
-        root = _tree(tmp_path, {**package("core", "Core"), **package("node_modules/dep", "Dep"), **files})
-        _, out = _full(capsys, root)
-        assert _listed(out) == {"node_modules/dep": ["Dep"]}
 
     def test_the_key_is_absent_with_none(self, tmp_path, capsys) -> None:
         root = _tree(tmp_path, {**FAMILY_PACKAGE["javascript"]("core", "Core"), "examples/a.js": "export const A = 1;\n"})

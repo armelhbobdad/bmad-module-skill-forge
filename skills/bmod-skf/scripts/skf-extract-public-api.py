@@ -777,7 +777,7 @@ Output JSON (stdout, or -o):
                                        "via"}, ...],  # via: namespace or commonjs only
                      "commonjs": true | false,      # only with --commonjs: whether it read CommonJS modules
                      # only when it lists one: the packages that look not to be the project's own (_foreign), with
-                     # the public names no other package gives; those stay public and counted here
+                     # the public names the trace found in no package of the project's own; all stay public and counted
                      "left_out": [{"folder", "kind": "dependency" | "example" | "fixture", "names": [...]}, ...]},
     "entry_point_diff": {
         "public": [{"name", "language", "entry", "via", "from", "local",
@@ -3886,8 +3886,9 @@ class _Surface:
         self.names: dict[str, dict] = {}
         self.others: dict[str, list[dict]] = {}
         self._other_at: dict[str, set[tuple[str, str]]] = {}  # name: the (file, local or name) of its others
-        # (entry, name) of each add: a star or glob an entry point passes an exported name on through is shadowed
-        self.added: set[tuple[str, str]] = set()
+        # (entry, name) of each add, with the (name, file) it gives (a namespace its members'): a star or glob an
+        # entry point passes an exported name on through is shadowed
+        self.added: dict[tuple[str, str], set[tuple[str, str | None]]] = {}
         self.reachable: set[str] = set()
         self.reachable_files: set[str] = set()
         self.unresolved: list[dict] = []
@@ -3900,7 +3901,8 @@ class _Surface:
             return None
         held = self.names.get(name)
         shadowed = via == "star" and (entry, name) in self.added
-        self.added.add((entry, name))
+        self.added.setdefault((entry, name), set()).update(
+            [(name, file)] if members is None else [(m["name"], m["file"]) for m in members])
         info = {"name": name, "entry": entry, "via": via, "from": source,
                 "local": local if local and local != name else None, "file": file, "line": line}
         at = (file, info["local"] or name)
@@ -6062,117 +6064,80 @@ def _foreign(folder: str) -> tuple[str, str] | None:
     return None
 
 
-def _test_package(folder: str) -> bool:
-    parts = folder.lower().split("/")
-    return parts[0].startswith("test") or any(part in TEST_FOLDERS for part in parts)
-
-
 def _named_by_brief(facts: dict, foreign: dict[str, tuple[str, str]]) -> set[str]:
-    """The folders of `foreign` that a glob of scope.include or
-    scope.tier_a_include names, or names a part or a file of, rather than
-    only reaching what lies there: it matches such a path, but not the same
-    path with other names, one folder deeper. `examples/demo/**` and
-    `docs/index.js` name a package, `examples/**` and `**/*.py` do not."""
+    """The folders of `foreign` a scope.include or scope.tier_a_include glob
+    names: it matches the folder that shows the kind, one below it on the way
+    to the package or a file of the package, but not the same path with other
+    names from that folder down. `docs/**` and `**/fixtures/**` name one, `**`,
+    `**/*.py` and, for a fixture in `lib/tests/fixtures`, `lib/**` do not."""
     globs = [g.rstrip("/") for g in facts["includes"] + facts["tier_a"]]
-    named: set[str] = set()
+    if not globs or not foreign:
+        return set()
+    paths = [(folder, "/".join(folder.split("/")[:n]), "") for folder, (_, at) in foreign.items()
+             for n in range(at.count("/") + 1, folder.count("/") + 2)]
+    for path in facts["tree"]:
+        parts = path.split("/")
+        paths += [(folder, path, "".join(parts[-1].partition(".")[1:])) for n in range(1, len(parts))
+                  if (folder := "/".join(parts[:n])) in foreign]
 
-    def other(path: str, folder: str, suffix: str) -> str:
-        kind, at = foreign[folder]
-        kept = at if kind == "example" else posixpath.dirname(at)  # the folder `examples` itself names none
-        depth = path[len(kept):].strip("/").count("/") + 2
-        return "/".join([kept] * bool(kept) + ["\0"] * depth) + suffix
+    def named(folder: str, path: str, suffix: str) -> bool:
+        parts, above = path.split("/"), foreign[folder][1].count("/")
+        other = "/".join(parts[:above] + ["\0"] * (len(parts) - above)) + suffix
+        return any(facts["glob_match"](path, g) and not facts["glob_match"](other, g) for g in globs)
 
-    def check(path: str, folder: str, suffix: str = "") -> None:
-        if folder not in named and any(facts["glob_match"](path, g)
-                                       and not facts["glob_match"](other(path, folder, suffix), g) for g in globs):
-            named.add(folder)
-
-    if globs and foreign:
-        for folder, (_, at) in foreign.items():
-            for n in range(at.count("/") + 1, folder.count("/") + 2):
-                check("/".join(folder.split("/")[:n]), folder)
-        for path in facts["tree"]:
-            parts = path.split("/")
-            for n in range(1, len(parts)):
-                if (folder := "/".join(parts[:n])) in foreign:
-                    check(path, folder, "".join(parts[-1].partition(".")[1:]))
-    return named
+    return {folder for folder, path, suffix in paths if named(folder, path, suffix)}
 
 
-_REQUIRED_RE = re.compile(r"(?<![\w$.])require\s*\(\s*['\"]([^'\"]+)['\"]")
-# A whole module a CommonJS one exports: `module.exports = require('dep')`, a spread, TypeScript's __exportStar.
-_PASSED_ON_RE = re.compile(r"(?:(?<![\w$])exports\s*=|\.\.\.|\b__exportStar\()\s*require\s*\(\s*['\"]([^'\"]+)['\"]")
-
-
-def _commonjs_words(root: Path, files: list[str], tree: set[str]) -> set[str] | None:
-    """Every word of the CommonJS modules among `files` and of each file they
-    require, which hold the names they export. None when one exports the
-    whole of a package, which can give any name."""
-    words: set[str] = set()
-    todo = [f for f in files if re.search(r"(?<![\w$])exports(?![\w$])", _read_text(root, f) or "")]
-    seen = set(todo)
-    while todo:
-        text = _read_text(root, file := todo.pop()) or ""
-        if any(_cjs_target(spec, file, tree) is None for spec in _PASSED_ON_RE.findall(text)):
-            return None
-        words.update(re.findall(r"[\w$]+", text))
-        required = {_cjs_target(spec, file, tree) for spec in _REQUIRED_RE.findall(text)} - seen - {None}
-        seen |= required
-        todo += sorted(required)
-    return words
-
-
-def _left_out(root: Path, facts: dict, entries: list[dict], surfaces: dict[str, _Surface],
+def _left_out(facts: dict, entries: list[dict], surfaces: dict[str, _Surface],
               public: dict[tuple[str, str], dict]) -> list[dict]:
     """`entry_points.left_out`: each package that looks not to be the
-    project's own (_foreign), and the public names that come from such
-    packages alone. Left off it: a package the brief names
-    (_named_by_brief), a name any other package gives too, in any language
-    family, and every package of a family none of whose own packages, test
-    packages aside, gives a name, or one of them passes on a module the
-    trace cannot read (`export * from 'dep'`), which can give any name. So is
-    a name that a CommonJS entry point of the project may give: this run read
-    none of its names."""
+    project's own (_foreign), with the public names the run found in such
+    packages alone. Off the list are a package the brief names
+    (_named_by_brief), one whose folder holds what another package passes a
+    name on from (a file that defines the name, or, when the trace found none,
+    a package that gives it), and every package of a language family when no
+    other package of it gives a public name, or one passes on a module the
+    trace cannot read (`export * from 'dep'`). What the trace does not read
+    (a CommonJS module, a Python module's `__getattr__`) can give a listed
+    name too, so this list is a hint and no count reads it."""
     folders: dict[tuple[str, str], set[str]] = {}
     for entry in entries:
         key = (FAMILY_OF[entry["language"]], entry["file"])
         folders.setdefault(key, set()).add("" if entry["package"] == "." else entry["package"])
-    foreign = {f: kind for f in set().union(*folders.values()) if (kind := _foreign(f)) is not None}
+    foreign = {f: kind for f in set().union(*folders.values()) if (kind := _foreign(f))}
     for folder in _named_by_brief(facts, foreign):
         del foreign[folder]
-    if not foreign:
-        return []
-    givers: dict[tuple[str, str], set[str]] = {}
-    for family, surface in surfaces.items():
-        for entry, name in surface.added:
-            # a Go name's entry is its file, whose folder is the package; an unlisted entry is the project's
-            at = (posixpath.dirname(entry) or ".") if family == "go" else entry
-            givers.setdefault((family, name), set()).update(folders.get((family, at), {""}))
-    own: set[str] = set()
+
+    def packages(family: str, entry: str) -> set[str]:
+        # a Go name's entry is its file, whose folder is the package; an entry no package lists is the project's
+        return folders.get((family, (posixpath.dirname(entry) or ".") if family == "go" else entry), {""})
+
+    counted = {name for _, name, _ in _public_keys(public)}
+    # a family with no entry point has no package: each name it gives outside such a folder is the project's
+    own = {(name, info["file"]) for (_, name), info in public.items()
+           if info["entry"] is None and not _foreign(posixpath.dirname(info["file"]))}
     core: set[str] = set()
     found: dict[str, dict[str, set[str]]] = {}
-    for (family, name), info in public.items():
-        names = {m["name"] for m in info["members"]} if _has_members(info) else {name}
-        packages = givers.get((family, name), {""})  # {""}: a family with no entry point has no package to leave out
-        if packages <= foreign.keys():
-            for folder in packages:
-                found.setdefault(folder, {}).setdefault(family, set()).update(names)
-        else:
-            own |= names
-            if not all(f in foreign or _test_package(f) for f in packages):
+    for family, surface in surfaces.items():
+        for (entry, _), given in surface.added.items():
+            given = {(name, file) for name, file in given if name in counted}
+            if (at := packages(family, entry)) <= foreign.keys():
+                for folder in at:
+                    found.setdefault(folder, {}).setdefault(family, set()).update(name for name, _ in given)
+            elif given:
+                own |= given
                 core.add(family)
-    core -= {family for family, surface in surfaces.items() for item in surface.unresolved
-             if (item["name"] == "*" or item.get("via") == "namespace")
-             and not folders.get((family, item["entry"]), {""}) <= foreign.keys()}
-    traced = {entry for entry, _ in surfaces["javascript"].added}
-    unread = _commonjs_words(root, [file for (family, file), packages in folders.items() if family == "javascript"
-                                    and file not in traced and not packages <= foreign.keys()], facts["tree_set"])
-    if unread is None:
-        core.discard("javascript")
-    own |= unread or set()
+        if any((item["name"] == "*" or item.get("via") == "namespace")
+               and not packages(family, item["entry"]) <= foreign.keys() for item in surface.unresolved):
+            core.discard(family)
+    names = {name for name, _ in own}
+    unplaced = {name for name, file in own if not file}
+    passed_on = [file for _, file in own if file] + [
+        f"{folder}/" for folder, by_family in found.items() if unplaced & set().union(*by_family.values())]
+    built_on = {path[:at.start()] for path in set(passed_on) for at in re.finditer("/", path)}
     rows = [{"folder": folder, "kind": foreign[folder][0],
-             "names": sorted(set().union(*(names for family, names in by_family.items() if family in core)) - own)}
-            for folder, by_family in sorted(found.items())]
+             "names": sorted(set().union(*(by_family[family] for family in core & by_family.keys())) - names)}
+            for folder, by_family in sorted(found.items()) if folder not in built_on]
     return [row for row in rows if row["names"]]
 
 
@@ -6587,7 +6552,7 @@ def run_full(args: argparse.Namespace) -> tuple[dict, int]:
     # Each other in-scope definition of a public name counts its name where any of its files is counted (#830).
     public_keys = _public_keys(public)
     counted = public_keys | _other_keys(others)
-    left_out = _left_out(root, facts, entries, surfaces, public)
+    left_out = _left_out(facts, entries, surfaces, public)
     counts = _denominator_counts(facts, counted, len(public_keys), len(internal), bool(errors), warnings)
 
     by_type: Counter = Counter(e["export_type"] for e in exports)
@@ -7191,9 +7156,9 @@ def _build_parser() -> argparse.ArgumentParser:
     full = parser.add_argument_group("full mode", (
         "entry_points.left_out in the JSON, there only when it lists one, gives each package that looks not to be "
         "the project's own ({folder, kind, names}; kind: dependency, such as node_modules; example, in docs, "
-        "examples or benchmarks at the root; fixture) and the public names no other package gives. They stay public "
-        "and counted here; Test Skill does not call one missing. A scope.include or scope.tier_a_include glob that "
-        "names the folder, or a file of it, takes it off the list."))
+        "examples or benchmarks at the root; fixture) and the public names found in no package of the project's own. "
+        "They stay public and counted; Test Skill's report says which of them a skill lacks. A scope.include or "
+        "scope.tier_a_include glob that names the folder (docs/** names docs) or a file of it takes it off the list."))
     full.add_argument("--source-root",
                       help="the source tree to extract from (quick mode: the folder the file paths are relative to)")
     full.add_argument("--brief", help="a skill-brief.yaml: its scope and language")

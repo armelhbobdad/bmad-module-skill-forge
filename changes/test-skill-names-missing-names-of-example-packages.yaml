@@ -1,0 +1,5 @@
+type: added
+scope: skf-test-skill
+summary: |
+  When a source holds an example project, a test fixture or an installed dependency (`examples/`, `tests/fixtures/`, `node_modules/`), Test Skill counts its names as the library's and reports the undocumented ones as missing. The report's new **Possibly Not Part of the Library:** line now says how many of the missing names were found only in such folders, and how to leave them out: add the folder to the brief's `scope.exclude`, for example `examples/demo/**`, and test again. The line itself changes no score, verdict or gap. Excluding a folder can move the score either way, because its documented names leave the count too.
+prs: [1430]

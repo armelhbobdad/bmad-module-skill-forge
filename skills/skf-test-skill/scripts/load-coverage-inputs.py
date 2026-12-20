@@ -461,8 +461,8 @@ is an Info observation, not a Medium gap.
 
 Packages left out (surface `leftOut`, only when there is one): the extraction's `entry_points.left_out`, the packages
 that look not to be the project's own ({folder, kind, names}), passed on from a surface the runner read whole, with
-no --quick, --per-file or --name beside it. No set, count or guard changes: reconcile-coverage.py reads them, so a
-name only such a package gives is not missing when the skill does not document it.
+no --quick, --per-file or --name beside it, when there is a --brief whose scope could exclude them. No set, count or
+guard reads them: reconcile-coverage.py render names the missing names they hold.
 
 Candidates and guards (with an extraction, --brief or --metadata): each
 set's count, the metadata `stats.effective_denominator` (--metadata), and
@@ -2542,9 +2542,8 @@ def surface(args: argparse.Namespace) -> dict:
     out["denominator"] = pick_denominator(sets, stats_eff, swap, barrel, arms, scope_type, skill_type, monorepo,
                                           bool(args.pattern_reference_intent), curated, source_read,
                                           defining and whole)
-    # The packages the runner takes for none of the project's own, with the names only they give. Passed on from a
-    # surface it read whole and alone: in any other, a name read by eye or not read at all could be the project's.
-    if runner and whole and extracted["leftOut"] and not (args.quick or args.per_file or args.name):
+    # The packages that look not to be the project's own, for the report alone (reconcile-coverage.py render).
+    if brief and runner and whole and extracted["leftOut"] and not (args.quick or args.per_file or args.name):
         out["leftOut"] = extracted["leftOut"]
 
     return {
