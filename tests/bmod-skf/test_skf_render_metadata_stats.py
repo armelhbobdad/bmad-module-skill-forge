@@ -821,6 +821,17 @@ class TestPatternSurfaceCount:
         with pytest.raises(ValueError, match="no `Pattern Surface` heading"):
             mod.count_pattern_surfaces(path)
 
+    @pytest.mark.parametrize("sep", [  # what str.splitlines() also ends a line at, and no editor does
+        "\x0b", "\x0c", "\x1c", "\x1d", "\x1e", "\x85", "\u2028", "\u2029"], ids=ascii)
+    def test_the_heading_and_the_tables_are_read_by_one_line_rule(self, tmp_path, sep):
+        """With two rules the heading was found, its tables were not, and the count was 0 without a word."""
+        rows = "\n\n| a | b |\n|---|---|\n| 1 | 2 |\n"
+        with pytest.raises(ValueError, match="no `Pattern Surface` heading"):
+            mod.count_pattern_surfaces(_skill_md(tmp_path, f"## Pattern Surface{sep}The app wires these:{rows}"))
+        text = f"## Pattern Surface{rows}| x{sep}y | 4 |\n| 5 | 6 |\n"
+        assert mod.count_pattern_surfaces(_skill_md(tmp_path, text)) == 3
+        assert mod.count_pattern_surfaces(_skill_md(tmp_path, text.replace("\n", "\r"))) == 3
+
     def test_the_count_becomes_exports_documented(self, tmp_path):
         prov = _write_json(tmp_path / "provenance-map.json", {"entries": _entries(t1_low=6)})
         md = _skill_md(tmp_path)

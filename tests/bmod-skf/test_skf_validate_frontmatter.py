@@ -522,3 +522,15 @@ class TestCheckName:
         assert both.returncode == 2 and "--check-name takes no SKILL.md path" in both.stderr
         neither = self._run()
         assert neither.returncode == 2 and "SKILL.md path is required" in neither.stderr
+
+
+RARE_SEPARATORS = [  # what str.splitlines() also ends a line at, and no editor does
+    "\x0b", "\x0c", "\x1c", "\x1d", "\x1e", "\x85", "\u2028", "\u2029"]
+
+
+@pytest.mark.parametrize("sep", RARE_SEPARATORS, ids=ascii)
+def test_a_rare_separator_ends_no_body_or_frontmatter_line(sep):
+    assert mod.body_line_count(f"---\nname: a\n---\nx{sep}y\nz\n") == 2
+    text = f"---\nname: a\ndescription: x{sep}---\n---\nbody text\n"
+    assert mod.body_line_count(text) == 1
+    assert mod.body_token_estimate(text) == mod.body_token_estimate(text.replace(sep, " "))

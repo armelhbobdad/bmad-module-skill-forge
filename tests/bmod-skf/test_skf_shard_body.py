@@ -32,6 +32,8 @@ import subprocess
 import sys
 from pathlib import Path
 
+import pytest
+
 
 REPO_ROOT = Path(__file__).parents[2]
 SCRIPT_PATH = REPO_ROOT / "skills" / "bmod-skf" / "scripts" / "skf-shard-body.py"
@@ -697,3 +699,13 @@ class TestHelpers:
         assert fm[0] == "---"
         assert fm[-1] == "---"
         assert "body line" in body
+
+
+RARE_SEPARATORS = [  # what str.splitlines() also ends a line at, and no editor does
+    "\x0b", "\x0c", "\x1c", "\x1d", "\x1e", "\x85", "\u2028", "\u2029"]
+
+
+@pytest.mark.parametrize("sep", RARE_SEPARATORS, ids=ascii)
+def test_a_rare_separator_stays_in_its_line(sep):
+    """The line was cut in two there and the character lost, since the parts are joined with newlines."""
+    assert mod.split_frontmatter(f"---\nname: x\n---\na{sep}b\nc\n") == (["---", "name: x", "---"], [f"a{sep}b", "c"])

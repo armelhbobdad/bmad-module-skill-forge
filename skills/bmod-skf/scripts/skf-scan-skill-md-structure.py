@@ -519,6 +519,11 @@ def find_required_sections(text: str) -> dict[str, object]:
 # --------------------------------------------------------------------------
 
 
+def _unix_ends(text: str) -> str:
+    """`text` with each line end a newline, a lone `\\r` included, which the fence and table checks take for one."""
+    return re.sub(r"\r\n?", "\n", text)
+
+
 def scan_fences(text: str) -> tuple[int, bool, list[dict]]:
     """Count fences, decide balance, collect bare opening fences.
 
@@ -528,7 +533,7 @@ def scan_fences(text: str) -> tuple[int, bool, list[dict]]:
     fence_count = 0
     bare: list[dict] = []
     in_code = False
-    for lineno, raw in enumerate(text.splitlines(), start=1):
+    for lineno, raw in enumerate(_split_lines(_unix_ends(text)), start=1):
         # match lines that start with ``` (allow leading whitespace,
         # which markdown tolerates in some renderers)
         stripped = raw.lstrip()
@@ -593,7 +598,7 @@ def iter_table_blocks(text: str):
     `find_table_drift` and skf-render-metadata-stats.py's Pattern Surface
     count read tables through this one walker.
     """
-    lines = text.splitlines()
+    lines = _split_lines(_unix_ends(text))
     current_section = ""
     i = 0
     while i < len(lines):

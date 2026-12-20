@@ -493,6 +493,13 @@ class Package:
         return self.metadata.get("skill_type") == "stack"
 
 
+def _split_lines(text: str) -> list[str]:
+    """The lines of `text` as an editor numbers them: `str.splitlines()` also ends one at a form feed, a vertical tab
+    or a Unicode separator such as U+2028."""
+    lines = re.split(r"\r\n|\n|\r", text)
+    return lines if lines[-1] else lines[:-1]
+
+
 def _mark_fences(lines: list[str]) -> tuple[list[bool], int]:
     """Which lines no rule reads (inside a fence, or too long), and how many are too long."""
     fenced, marker, long_lines = [], None, 0
@@ -558,7 +565,7 @@ def load_package(skill_dir) -> Package:
         except OSError:
             package.skipped.append(rel)
             continue
-        lines = text.splitlines()
+        lines = _split_lines(text)
         fenced, long_lines = _mark_fences(lines)
         if long_lines:
             package.skipped.append(f"{rel} ({long_lines} line(s) over {MAX_LINE_CHARS} characters)")

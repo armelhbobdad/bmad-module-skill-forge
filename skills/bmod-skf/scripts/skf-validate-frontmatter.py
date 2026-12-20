@@ -72,6 +72,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import re
 import sys
 import unicodedata
 from pathlib import Path
@@ -159,6 +160,13 @@ def parse_frontmatter(content: str) -> tuple[dict | None, list[dict]]:
     return fm, issues
 
 
+def _split_lines(text: str) -> list[str]:
+    """The lines of `text` as an editor numbers them: `str.splitlines()` also ends one at a form feed, a vertical tab
+    or a Unicode separator such as U+2028."""
+    lines = re.split(r"\r\n|\n|\r", text)
+    return lines if lines[-1] else lines[:-1]
+
+
 def body_line_count(content: str) -> int | None:
     """Count the SKILL.md body lines: every line after the closing
     frontmatter delimiter.
@@ -167,13 +175,12 @@ def body_line_count(content: str) -> int | None:
     the frontmatter block) so a pre-commit gate keyed on this count agrees
     with the post-commit SKF Skill Check verdict. Returns None when the
     frontmatter delimiters are absent or unclosed: the body boundary is
-    then undefined and size cannot be assessed. Uses splitlines() to match
-    the line-counting convention used elsewhere in the SKF scripts (handles
-    LF/CRLF, no trailing-newline phantom line).
+    then undefined and size cannot be assessed. A line ends as _split_lines()
+    ends it, and a newline at the end of the file starts no further line.
     """
     if not content.startswith("---\n") and not content.startswith("---\r\n"):
         return None
-    lines = content.splitlines()
+    lines = _split_lines(content)
     closing = -1
     for i in range(1, len(lines)):
         if lines[i] == "---":
@@ -193,7 +200,7 @@ def body_token_estimate(content: str) -> int | None:
     """
     if not content.startswith("---\n") and not content.startswith("---\r\n"):
         return None
-    lines = content.splitlines()
+    lines = _split_lines(content)
     closing = -1
     for i in range(1, len(lines)):
         if lines[i] == "---":

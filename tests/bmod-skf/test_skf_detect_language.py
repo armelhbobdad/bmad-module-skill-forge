@@ -1202,3 +1202,12 @@ def test_scope_patterns_include_the_extensions_the_family_count_reads(tree, lang
     """Review round 3 of PR #1329: a tree settled as TypeScript by its .mts or .vue files got an include that matched
     none of them."""
     assert mod.scope_patterns(tree, language)["include"] == include
+
+
+RARE_SEPARATORS = [  # what str.splitlines() also ends a line at, and no editor does
+    "\x0b", "\x0c", "\x1c", "\x1d", "\x1e", "\x85", "\u2028", "\u2029"]
+
+
+@pytest.mark.parametrize("sep", RARE_SEPARATORS, ids=ascii)
+def test_a_path_with_a_rare_separator_stays_whole(sep):
+    assert mod.parse_tree_listing(f"src/a{sep}b.py\nsetup.py\n", "x") == ([f"src/a{sep}b.py", "setup.py"], False)
