@@ -352,7 +352,7 @@ def test_a_documented_extra_s_internal_declarations_are_its_declarations_for_the
             "records (for a name with no `exports` record, its `internalDeclarations` entries) or one `surface.json` "
             "lists in `otherDeclarations`") in homonyms
     bound = _paragraph(_read(COVERAGE), "A check's `bound` lists each form")
-    assert "whose own citations, caption or neighbour name one declaration of the name: one of its surface records" in bound
+    assert "whose own citations or caption name one declaration of the name: one of its surface records" in bound
     held = _flow(_read(SHARED_REFS / "source-access-protocol.md"))
     assert ("`plan`, `score` and coverage-check-branches.md's Split-Body Sources read the two declaration lists as a "
             "name's declarations.") in held
@@ -742,12 +742,10 @@ def test_a_bound_form_is_compared_with_its_own_declaration_alone():
             "with its bound declaration alone, and its mismatch is reported there, at that declaration's file and "
             "line, whatever the check's location and candidates. A form whose `bound` item has `candidates` of its own "
             "is compared with each of those too, such as the declaration file beside a JavaScript declaration (above) "
-            "or a declaration the caption of its code block cites, or, when a citation on a line that documents another "
-            "name binds the form or chose the check's location, what the check offers without it, each marked "
-            "`neighbour`: it matches when it matches any, and when it matches "
+            "or a declaration the caption of its code block cites: it matches when it matches any, and when it matches "
             "none its mismatch is reported at each, as with a check's `candidates`. A candidate such a caption added is "
-            "marked `caption` and does not tie the form to a declaration. When a caption or such a citation made "
-            "the item (the form's own citations name no single declaration), neither do its own `file` and `line`: they are the "
+            "marked `caption` and does not tie the form to a declaration. When a caption made the item (the "
+            "form's own citations name no single declaration), neither do its own `file` and `line`: they are the "
             "check's location, and the split-body cross-check (above) reads the form as one attributed to neither.") in reading
     coverage = _read(COVERAGE)
     bound = _paragraph(coverage, "A check's `bound` lists each form")
@@ -2010,11 +2008,11 @@ def test_a_form_citing_an_unrecorded_declaration_is_compared_there_alone():
     bound = _paragraph(_read(COVERAGE), "A check's `bound` lists each form")
     assert ("For a name with other than one surface record that names a file, a form whose own citations name no "
             "declaration and cite one file that holds none of the name's, inside the span of one declaration the "
-            "surface records there of a name its own place does not document (a nested function, say, "
+            "surface records there of a name its own place does not document (a function nested in another, say, "
             "which the extraction does not record), is bound to an `unrecorded` declaration in that file, its "
             "`line` that enclosing declaration's: find the name's declaration in that span (from its `line` to the "
             "next declaration the surface records in that file, or the file's end) and compare the form with it "
-            "and the item's `candidates` alone, never the check's; give its mismatch the line you found it at, and "
+            "alone, never with the check's location or candidates; give its mismatch the line you found it at, and "
             "list each one you find, matching or not, in the result's `unrecorded` as `{\"name\", \"file\", "
             "\"line\"}`. When that span declares no such name (it calls or re-exports it), compare the form as one "
             "bound to nothing, with the check's location and candidates, and report its mismatch there; with "
@@ -2030,9 +2028,6 @@ def test_a_form_citing_an_unrecorded_declaration_is_compared_there_alone():
             "(from that line to the next declaration the surface records in that file, or the file's end), its "
             "mismatch is reported at the line where it is declared, and the result lists each one found, matching "
             "or not, in `unrecorded` as `{\"name\", \"file\", \"line\"}`") in rules
-    # L36: the one item that is both, a form bound to a body only by its neighbour's citation.
-    assert ("the bound `file` and the line the name is declared at. The `candidates` such an item has are compared "
-            "with beside it. When that span") in rules
     # The judge reads the rules file itself, so the case of a name with no file is spelled out there too.
     assert ("When that span declares no such name (it calls or re-exports it), the form is compared as one bound to "
             "nothing, with the check's location and candidates. When no surface record of the name names a file, "
