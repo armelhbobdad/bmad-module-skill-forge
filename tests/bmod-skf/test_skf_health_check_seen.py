@@ -2987,12 +2987,14 @@ class TestCheckDraft:
         ("/srv/my work", "{'page':'https://example.com/a','at':'/srv/my%20work/x.md'}"),
         ("/srv/my work", "|https://example.com/a|/srv/my%20work/x.md|"),
         ("/srv/my work", "`https://example.com/a`:`/srv/my%20work/x.md`"),
-        ("/srv/my work", "<https://example.com/a>(/srv/my%20work/x.md)")],
+        ("/srv/my work", "<https://example.com/a>(/srv/my%20work/x.md)"),
+        ("/srv/my work", "https://example.com/a</srv/my%20work/x.md>"),
+        ("/srv/my work", "https://example.com/a,file:///srv/my%20work/x.md")],
         ids=["blank", "accent", "editor", "editor-plain", "share", "share-old-name", "share-json", "share-address",
              "mounted-by-drive", "cygwin-by-drive", "mounted-address", "escaped-json", "colour-code", "page-before-in-json",
              "page-right-before", "plain-folder-after-a-page", "link-in-a-query", "folder-in-a-query",
              "folder-in-a-fragment", "badge", "two-links", "written-line-break", "comma", "semicolon", "python-dict",
-             "table-row", "two-code-spans", "angle-brackets"])
+             "table-row", "two-code-spans", "angle-brackets", "target-in-angle-brackets", "next-address"])
     def test_a_folder_in_an_address_or_as_windows_reaches_it_is_found(self, tmp_path, posix, project, text):
         with pytest.raises(posix.UsageError, match="holds the project's folder"):
             posix.check_draft(_draft(tmp_path, rest=f"\n- {text}\n"), project)
