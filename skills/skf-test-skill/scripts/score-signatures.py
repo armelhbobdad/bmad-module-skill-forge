@@ -1537,6 +1537,20 @@ def _beside(record: dict, declarations: list[dict]) -> list[dict]:
     return [d for d in declarations if _record_file(d) and _declaration_file_stem(_record_file(d)) == stem]
 
 
+def _uncompared(record: dict, declarations: list[dict]) -> bool:
+    """A JavaScript declaration whose own line writes no parameters to compare: a class that extends another, whose
+    constructor can be the base's, or a const bound to another value (`export const uid = other.uid;`). A candidate
+    keeps no kind: it is read from the declaration at its file and line."""
+    at = (_path(_record_file(record) or ""), record.get("line"))
+    own = next((d for d in declarations if (_path(_record_file(d) or ""), d.get("line")) == at), record)
+    line = own.get("signatureLine")
+    if not isinstance(line, str):
+        return False
+    if own.get("kind") == "class":
+        return " extends " in line
+    return own.get("kind") in ("const", "variable") and "(" not in line and "=>" not in line
+
+
 def _typed_declarations(record: dict, records: list[dict], others: list[dict],
                         cited: frozenset[str] | set[str] | None = frozenset()) -> list[dict]:
     """The declarations that type a JavaScript declaration of a name, the
@@ -1560,8 +1574,10 @@ def _typed_declarations(record: dict, records: list[dict], others: list[dict],
     cites for the name: its provenance map (the surface's `cited` mark) or a
     form of the name (`cited`, the files their own citations give; None for
     a method's check, which takes none of these: its JavaScript class can
-    bind the member at run time, so the file could only add a gap). A
-    declaration file states the types and the optionality a caller is
+    bind the member at run time, so the file could only add a gap), never
+    for a declaration whose own line writes no parameters (_uncompared),
+    which counts as matching by the rules: there too the file could only add
+    a gap. A declaration file states the types and the optionality a caller is
     checked against, which an untyped JavaScript parameter list leaves out
     (`uid(length?: number): string` for `uid(len)`), so plan offers each as
     a candidate beside the JavaScript declaration. [] for a record in any
@@ -1577,6 +1593,7 @@ def _typed_declarations(record: dict, records: list[dict], others: list[dict],
     taken = {s.rsplit("/", 1)[-1] for s in typing_others} - {base}
     lookup = _lookup()
     typed, cited_there = [], []
+    cited = None if cited is not None and _uncompared(record, declarations) else cited
     for d in declarations:
         file = _record_file(d)
         typing = _declaration_file_stem(file) if file else None

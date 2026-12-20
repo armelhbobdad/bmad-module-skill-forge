@@ -7864,6 +7864,98 @@ def test_a_cited_declaration_file_in_a_build_folder_is_no_candidate_of_a_method(
     assert "citedFiles" not in plan  # for a name no record locates alone
 
 
+CLIENT_FORM = {"name": "Client", "kind": "class", "params": "url: string", "description": "d", "at": "SKILL.md:3"}
+
+
+@pytest.mark.parametrize("record, folder, cite, reported, offered, gaps", [
+    ({"name": "Client", "kind": "class", "signatureLine": "export class Client extends Base {"}, "dist", "", False,
+     [], []),
+    ({"name": "Client", "kind": "class", "signatureLine": "export class Client extends Base {"}, "dist", "", True,
+     [], []),
+    ({"name": "Client", "kind": "class", "signatureLine": "class Client extends EventEmitter {}"}, "dist", "", True,
+     [], []),
+    ({"name": "uid", "kind": "const", "signatureLine": "export const uid = nanoid.uid;"}, "dist", "", True, [], []),
+    ({"name": "uid", "kind": "variable", "signatureLine": "export var uid = nanoid.uid;"}, "dist", "", True, [], []),
+    ({"name": "uid", "kind": "const", "signatureLine": "export const uid = nanoid.uid;"}, "types", "", True,
+     ["lib/index.js", "types/index.d.ts"], [("Critical", "types/index.d.ts:3")]),
+    ({"name": "uid", "kind": "const", "signatureLine": "export const uid = nanoid.uid;"}, "dist",
+     " [AST:dist/index.d.ts:L3]", True, [], [("Critical", "dist/index.d.ts:3")]),
+    ({"name": "Client", "kind": "class", "signatureLine": "export class Client {"}, "dist", "", False,
+     ["lib/index.js", "dist/index.d.ts"], []),
+    ({"name": "uid", "kind": "const", "signatureLine": "export const uid = (len) => {"}, "dist", "", False,
+     ["lib/index.js", "dist/index.d.ts"], []),
+    ({"name": "uid", "kind": "const", "signatureLine": "export const uid = function (len) {"}, "dist", "", False,
+     ["lib/index.js", "dist/index.d.ts"], []),
+    ({"name": "uid", "kind": "const", "signatureLine": "export const uid = len => len;"}, "dist", "", False,
+     ["lib/index.js", "dist/index.d.ts"], []),
+    ({"name": "uid", "kind": "function", "signatureLine": "export function uid(len) {"}, "dist", "", False,
+     ["lib/index.js", "dist/index.d.ts"], []),
+    ({"name": "uid", "kind": "function", "signatureLine": "export function uid"}, "dist", "", False,
+     ["lib/index.js", "dist/index.d.ts"], []),
+    ({"name": "uid", "kind": "const", "signatureLine": None}, "dist", "", False,
+     ["lib/index.js", "dist/index.d.ts"], []),
+], ids=["a-class-that-extends-another-the-judge-keeps-the-rules", "the-same-the-judge-reports-the-d-ts",
+        "a-class-that-extends-another-with-an-empty-body", "a-const-bound-to-another-value", "the-same-as-a-variable",
+        "in-types-as-14-1-6-does", "its-own-citation-names-the-d-ts", "a-class-that-extends-nothing",
+        "an-arrow-function", "a-function-expression", "an-arrow-function-with-no-brackets", "a-function",
+        "a-function-whose-parameters-start-on-the-next-line", "no-signature-line"])
+def test_a_javascript_declaration_whose_line_writes_no_parameters_takes_no_cited_declaration_file(
+        tmp_path, record, folder, cite, reported, offered, gaps):
+    """Re-check of PR #1438, opening (a): a class that extends another can take its constructor from the base, and a
+    const bound to another value (`export const uid = nanoid.uid;`) writes no parameters, so by the rules the
+    JavaScript declaration counts as matching. A `.d.ts` in dist/ that the map cites could only add a gap there: a
+    judge that reports it all the same gave a Critical 14.1.6 does not give. Such a declaration is planned as on
+    14.1.6, a `.d.ts` in types/ and one its own citation names included; one whose line writes its parameters, an
+    arrow function's too, still takes the cited file, and so does a declaration with no signature line."""
+    name = record["name"]
+    form = CLIENT_FORM if name == "Client" else {**UID_FORM, "at": "SKILL.md:3"}
+    shown = "new Client(url: string)" if name == "Client" else "uid(length?: number): string"
+    _write(tmp_path / "skill" / "SKILL.md", f"# D\n\n`{shown}` makes one{cite}\n")
+    inventory = _write(tmp_path / "inventory.json", {"exports": [form], "cross_check_mismatches": []})
+    typed = {"name": name, "kind": record["kind"], "file": f"{folder}/index.d.ts", "line": 3, "signatureLine": None,
+             **({"cited": True} if folder == "dist" and not cite else {})}
+    surface = _write(tmp_path / "surface.json", {
+        "exports": [{**record, "file": "lib/index.js", "line": 4}], "sets": {"all": [name]},
+        "otherDeclarations": [typed], "internalDeclarations": []})
+    plan = tmp_path / "signature-plan.json"
+    assert _run("plan", "--inventory", inventory, "--surface", surface, "--skill-dir", str(tmp_path / "skill"),
+                "--output", str(plan)).returncode == 0
+    [group] = json.loads(plan.read_bytes())["files"]
+    [check] = group["checks"]
+    assert [x["file"] for x in check.get("candidates", [])] == offered
+    handed = {x["file"] for x in [*check.get("candidates", []), *check.get("bound", [])]}
+    # A judge that reports the .d.ts it is handed, though the JavaScript declaration counts as matching.
+    found = [{"name": name, "file": typed["file"], "line": 3, "source_sig": "(url: number)",
+              "documented_sig": "(url: string)", "issue": "type of url"}] if reported and typed["file"] in handed else []
+    results = _write(tmp_path / "signatures-1.txt", json.dumps([{"file": group["file"],
+                                                                 "signature_mismatches": found}]))
+    out = json.loads(_run("score", "--inventory", inventory, "--surface", surface, "--plan", str(plan), "--results",
+                          results).stdout)
+    assert [(g["severity"], g["source"]) for g in out["gapRecords"]] == gaps
+
+
+@pytest.mark.parametrize("function_first", [False, True], ids=["in-file-order", "the-function-listed-first"])
+def test_two_javascript_declarations_of_a_name_in_one_file_are_each_read_at_their_own_line(tmp_path, function_first):
+    """Opening (a): lib/index.js binds `uid` to another value at line 4 and declares it as a function at line 20.
+    Alone, the check sits at line 4, whose line writes no parameters, so the `.d.ts` in dist/ that the map cites is
+    not offered, in whatever order the surface lists the two. With lib/b.js binding it too, the check offers the
+    three, and the function at line 20 takes the cited file."""
+    first = {"name": "uid", "kind": "const", "file": "lib/index.js", "line": 4,
+             "signatureLine": "export const uid = nanoid.uid;"}
+    second = {**first, "kind": "function", "line": 20, "signatureLine": "export function uid(len) {"}
+    typed = {**UID_DTS, "file": "dist/index.d.ts", "line": 3, "cited": True}
+    tree, form = {"SKILL.md": "# D\n\n`uid(length?: number): string` makes an id\n"}, [{**UID_FORM, "at": "SKILL.md:3"}]
+    plan = _plan_in(tmp_path / "a", tree, form, [second, first] if function_first else [first, second], [typed])
+    file, check = _uid_check(plan)
+    assert (file, check["line"], check.get("candidates")) == ("lib/index.js", 4, None)
+    third = {**first, "file": "lib/b.js", "line": 9}
+    plan = _plan_in(tmp_path / "b", tree, form, [third, second, first] if function_first else [first, second, third],
+                    [typed])
+    _, check = _uid_check(plan)
+    assert [(x["file"], x["line"]) for x in check["candidates"]] == [
+        ("lib/b.js", 9), ("lib/index.js", 4), ("lib/index.js", 20), ("dist/index.d.ts", 3)]
+
+
 def test_a_cited_declaration_file_that_types_another_javascript_declaration_stays_out(tmp_path):
     """L234: a citation lifts the folder rule alone. dist/server.d.ts types lib/server.js, another declaration of
     the name, so it is no candidate for lib/client.js though the map cites it; a cited file comes after the one
