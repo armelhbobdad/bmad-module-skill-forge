@@ -5480,6 +5480,26 @@ def test_a_bound_method_mismatch_read_at_another_owner_declaration_s_file_keeps_
         "owner's declaration in pkg/aio.py: recorded at pkg/client.py:2"]
 
 
+@pytest.mark.parametrize("cited", ["[AST:src/index.js:L1]", ""], ids=["bound-to-the-javascript-class", "unbound"])
+def test_a_method_mismatch_at_its_class_s_declaration_file_raises_no_warning(tmp_path, cited):
+    """L232: the form of `client.get` cites the JavaScript class, so it is bound to the class and to the one the
+    declaration file beside it types (#1354), and the judge reports the member of src/index.d.ts. Up to 14.1.4 the
+    gap stood there, as it should, beside a warning that the form is bound to its owner's declaration in
+    src/index.js, though the plan had offered both. Another file of the owner is still named."""
+    js = {"name": "Client", "kind": "class", "file": "src/index.js", "line": 1, "signatureLine": "class Client {"}
+    typed, other = {**js, "file": "src/index.d.ts", "line": 2}, {**js, "file": "src/legacy.ts", "line": 4}
+    form = {"name": "get", "kind": "method", "owner": "Client", "params": "url: string", "at": "SKILL.md:3"}
+    mismatch = {"name": "Client.get", "line": 5, "source_sig": "get(url: number)", "documented_sig": "(url: string)",
+                "issue": "the type of url"}
+    for exports, file in (([js, typed], "src/index.d.ts"), ([js, typed, other], "src/legacy.ts")):
+        out = _method_run(tmp_path, [form], exports, [
+            {"file": f, "signature_mismatches": [{**mismatch, "file": file}] if f == exports[0]["file"] else []}
+            for f in sorted({"src/index.js", "src/index.d.ts"})], tree={"SKILL.md": f"# D\n\n`client.get` {cited}\n"})
+        assert [(g["severity"], g["source"]) for g in out["gaps"]] == [("Critical", f"{file}:5")]
+        named = [w for w in out["warnings"] if "a signature mismatch for `Client.get`" in w]
+        assert len(named) == (1 if file == "src/legacy.ts" and cited else 0), named
+
+
 def test_a_method_mentioned_with_no_form_is_never_compared(tmp_path):
     """#1088: a `method` that gives an `owner` but no form (a mention) has no form of its key, so plan makes no check
     of it, even with its owner on the surface, and score counts nothing for it: no crash on a key with no form."""
