@@ -165,8 +165,8 @@ Ledger (one claim a line, in package order):
            qmd-only: it cites QMD notes alone
            no-source: no SRC, AST or DOC citation names a file, or none names
            one that exists at the commit
-           not-readable: the cited files are binary, over 4 MB, or not in this
-           clone
+           not-readable: the cited files are empty, binary, over 4 MB, or not
+           in this clone
            over-budget: picked, but the run had its 40 claims or its characters
            no-answer: the judge gave none
            rejected: <reason>: the answer could not be checked
@@ -759,7 +759,7 @@ class Source:
 
     def lines(self, path: str) -> list[str]:
         """The lines of a file that find() named. No line when the file is
-        binary, over MAX_FILE_BYTES, or not in this clone."""
+        empty, binary, over MAX_FILE_BYTES, or not in this clone."""
         if path not in self._lines:
             self._lines[path] = self._read(self._objects[path])
         return self._lines[path]
@@ -1005,11 +1005,9 @@ def reading_order(claims: list[dict], changed: set[str], sample: bool) -> Iterat
     for side in sides.values():
         side.reverse()
     while sample and any(sides.values()):
-        for wanted, share in ROUND:
-            for _ in range(share):
-                side = wanted if sides[wanted] else "other" if wanted == "absolute" else "absolute"
-                if sides[side]:
-                    yield sides[side].pop(), side
+        for side, share in ROUND:
+            for _ in range(min(share, len(sides[side]))):
+                yield sides[side].pop(), side
 
 
 BATCH_HEAD = """# Claims to check against the source
@@ -1254,7 +1252,7 @@ UNREAD_TITLES = {
     "over-budget": "picked, but over the size one run may read",
     "qmd-only": "cites QMD notes alone",
     "no-source": "cites no file of the commit",
-    "not-readable": "its files cannot be read as text, or are not in this clone",
+    "not-readable": "its files hold no text to read, or are not in this clone",
     "no-answer": "the judge gave no answer",
 }
 

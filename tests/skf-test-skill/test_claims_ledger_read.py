@@ -210,6 +210,7 @@ def test_a_loop_with_nothing_to_compare_takes_a_sample(opened, capsys, monkeypat
     world.commit_all()
     told = world.plan(capsys, "changed")
     assert (told["mode"], told["counts"]["carried"], len(world.picked)) == ("on", 0, 40)
+    assert {row["picked"] for row in world.picked} == {"absolute", "other"}  # another commit changes no claim
     world.ledger.unlink(missing_ok=True)
     world.commit = git(world.repo, "rev-parse", "HEAD~1")
     monkeypatch.setattr(led, "RULES", led.RULES + 1)
@@ -234,7 +235,7 @@ def test_a_sample_takes_three_absolute_claims_and_then_another(world, capsys, mo
     other = by_hash(claim for claim in claims if " always " not in claim["text"])
     order = [claim["id"] for claim, _ in led.reading_order(claims, set(), True)]
     assert order[:8] == [*absolute[:3], other[0], *absolute[3:6], other[1]]
-    # When one kind has run out, the other fills the round.
+    # When one kind has run out, the other goes on.
     assert order[40:] == other[10:]
     assert sorted(order) == sorted(absolute + other)
     few = [claim for claim in claims if claim["id"] in other or claim["id"] in absolute[:1]]
@@ -243,6 +244,12 @@ def test_a_sample_takes_three_absolute_claims_and_then_another(world, capsys, mo
     world.plan(capsys)
     assert {row["id"]: row["picked"] for row in world.picked} == {
         key: "absolute" if key in absolute else "other" for key in order[:8]}
+
+
+def test_the_words_of_a_claim_and_not_of_its_block_make_it_absolute(world, capsys):
+    world.body("It always runs step_1 [SRC:src/steps.py:L1]. Then comes step_2 [SRC:src/steps.py:L2].\n")
+    world.plan(capsys)
+    assert [row["picked"] for row in world.picked] == ["absolute", "other"]
 
 
 def test_changed_claims_come_first_and_absolute_ones_before_others(opened, capsys, monkeypatch):
@@ -303,6 +310,9 @@ def test_a_repaired_citation_makes_a_changed_claim(world, capsys):
 def test_the_newest_ledger_that_can_be_read_is_the_base(opened, capsys):
     world, _ = opened
     good = json.loads(world.ledger.read_text(encoding="utf-8"))
+    # A run that is planned again does not read its own ledger.
+    world.runs -= 1
+    assert world.plan(capsys)["base"] is None
     later = "claims-ledger-20261221T10150{}Z-0a1b2c3d.json".format
     for no, text in enumerate((
         "{", "[]", "null", "[" * 100_000, json.dumps(good | {"schema_version": 2}), json.dumps(good | {"sample": None}),
@@ -315,10 +325,6 @@ def test_the_newest_ledger_that_can_be_read_is_the_base(opened, capsys):
     (world.forge / "claims-ledger-zzz.json").write_text(json.dumps(good), encoding="utf-8")
     assert world.plan(capsys)["base"] == "20261220T101501Z-0a1b2c3d"
     (world.forge / later(8)).write_text(json.dumps(good | {"claims": []}), encoding="utf-8")
-    assert world.plan(capsys)["base"] == "20261221T101508Z-0a1b2c3d"
-    # A run that is planned again does not read its own ledger.
-    world.ledger.write_text("{}", encoding="utf-8")
-    world.runs -= 1
     assert world.plan(capsys)["base"] == "20261221T101508Z-0a1b2c3d"
 
 
@@ -366,6 +372,17 @@ def test_the_text_for_the_judge_grows_with_the_package_up_to_a_cap(world, capsys
         # Only the claim that did not fit says so. Those after it were never reached.
         assert [row["picked"] for row in world.rows.values() if row["unread"] == "over-budget"] in (["absolute"], ["other"])
         assert told["not_read"]["not-sampled"] == 59 - len(world.picked)
+
+
+def test_the_size_cap_holds_to_the_character(world, capsys, monkeypatch):
+    world.claims({no: claim_line(no) for no in range(1, 11)})
+    size = world.plan(capsys)["chars"]
+    picked = []
+    for cap in (size, size - 1):
+        monkeypatch.setattr(led, "MIN_CHARS", cap)
+        assert world.plan(capsys)["chars"] <= cap
+        picked.append(len(world.picked))
+    assert picked == [10, 9]
 
 
 def test_the_largest_claim_fits_alone(world, capsys):
@@ -429,9 +446,9 @@ def test_what_the_judge_reads(world, capsys):
 
 
 def test_a_claim_that_is_its_whole_block_is_given_once(world, capsys):
-    world.body("- The call step_1 gives value_1 [SRC:src/steps.py:L1]\n\n| step_2 | gives value_2 [SRC:src/steps.py:L2] |\n")
+    world.body("- The call step_1 gives value_1 [SRC:src/steps.py:L1]\n\n|step_2|gives value_2 [SRC:src/steps.py:L2]|\n")
     world.plan(capsys)
-    assert len(world.picked) == 2
+    assert [row["text"] for row in world.picked] == ["The call step_1 gives value_1", "step_2 | gives value_2"]
     assert "Block:" not in world.batch_file.read_text(encoding="utf-8")
 
 
@@ -449,12 +466,32 @@ def test_a_window_shows_where_the_words_of_the_claim_are(world, capsys):
     lines = [f"other_{no} = {no}" for no in range(1, 401)]
     lines[299] = "def rare_name(a): return a"
     lines[99] = "the common words of this claim"
+    lines[199] = "argument"  # a third place, with the fewest of the words
     world.write("src/big.py", "\n".join(lines))
     world.commit_all()
     world.body("The function `rare_name` gives back its argument in common words [SRC:src/big.py:L1]\n")
     world.plan(capsys)
     shown = [int(line.split(":")[0]) for line in excerpts(world)["src/big.py"].splitlines() if line != "..."]
     assert shown == [*range(1, 12), *range(94, 107), *range(294, 307)]
+
+
+def test_a_word_counts_once_for_a_line_and_for_a_window():
+    """So a rare word wins over one that fills a line or a block."""
+    lines = [""] * 400
+    for place, text in {50: "beta", 250: "beta", 150: "alpha " * 50}.items():
+        lines[place - 1] = text
+    words = {"alpha": 1, "beta": 1}
+    assert [150 in window for window in led.keyword_windows(lines, words)] == [True, False]
+    lines[249], lines[49:52] = "", ["beta"] * 3
+    assert [150 in window for window in led.keyword_windows(lines, words)] == [True, False]
+    # A word of a code span weighs more than one of the text.
+    lines[150] = "alpha"
+    assert [150 in window for window in led.keyword_windows(lines, words | {"beta": 3})] == [False, True]
+    assert led.keyword_windows(lines, {"gamma": 3}) == led.keyword_windows([], words) == []
+
+
+def test_the_words_to_look_for():
+    assert led.keywords("Call `open_store(db)` when open_store FAILS at 12") == {"open_store": 3, "call": 1, "fails": 1}
 
 
 CITED_LINES = {
@@ -489,6 +526,40 @@ def test_an_excerpt_stops_at_its_size(world):
     assert 5_500 < sum(len(led.source_line(source.lines("src/wide.py"), no)) for no in found) <= 6_000
 
 
+def test_the_words_of_the_claim_come_before_the_lines_around_a_citation(world):
+    lines = [f"{'w' * 350} {no}" for no in range(1, 101)]
+    lines[89] = "def rare_name(): pass"
+    world.write("src/wide.py", "\n".join(lines))
+    world.commit_all()
+    world.body("It calls `rare_name` first [SRC:src/wide.py:L30-L32]\n")
+    shown = led.excerpt(led.load_claims(world.skill)[1][0], world.source())["src/wide.py"]
+    assert {30, 31, 32, *range(84, 97)} < shown
+    assert 33 not in shown
+
+
+def test_a_text_is_cut_after_its_hidden_characters_are_written_out():
+    assert led.cut("x" * 400, 400) == "x" * 400
+    assert led.cut("x" * 401, 400) == "x" * 400 + " [cut]"
+    assert led.cut(BIDI * 51, 400) == "<U+202E>" * 50 + " [cut]"
+    assert led.cut(BIDI * 50, 400) == "<U+202E>" * 50
+
+
+def test_an_excerpt_of_many_files(world):
+    """Windows are for the first three, and the marks of a file count too."""
+    names = [f"src/{'n' * 150}_{no}.py" for no in range(40)]
+    for name in names:
+        world.write(name, "\n" * 50 + "def rare_name(): pass\n")
+    world.commit_all()
+    source = world.source()
+    world.body(f"It calls `rare_name` {''.join(f'[SRC:{name}]' for name in names[:4])}\n\n"
+               f"It also calls that {''.join(f'[SRC:{name}:L1]' for name in names)}\n")
+    few, many = (led.excerpt(claim, source) for claim in led.load_claims(world.skill)[1])
+    assert list(few) == names[:3]
+    size = sum(len("".join(led.source_marks(name, led.NO_MARK))) + len(led.source_line(source.lines(name), no))
+               for name, shown in many.items() for no in shown)
+    assert 5_700 < size <= 6_000
+
+
 def test_the_source_is_read_at_the_commit(world, capsys):
     (world.repo / "shared.py").write_bytes(b"shared = 1\r\n\xef\xbb\xbfnext\r\n")
     world.write("src/bom.py", b"\xef\xbb\xbffirst = 1\r\nold \xe9 = 2\rcarriage\x0cfeed\n")
@@ -499,8 +570,9 @@ def test_the_source_is_read_at_the_commit(world, capsys):
     world.commit = git(world.repo, "rev-parse", "HEAD")
     world.write("src/bom.py", "changed = 1\n")
     world.write("src/new.py", "new = 1\n")
-    world.body("It cites many files at once [SRC:../shared.py:L1] [SRC:./src/bom.py:L2] [SRC:src/new.py:L1] [SRC:link.py:L1]\n")
+    world.body("It cites many files at once [SRC:./src/bom.py:L2] [SRC:../shared.py:L1] [SRC:src/new.py:L1] [SRC:link.py:L1]\n")
     world.plan(capsys)
+    assert list(excerpts(world)) == ["../shared.py", "src/bom.py"]
     assert excerpts(world) == {
         "../shared.py": "1: shared = 1\n2: <U+FEFF>next\n",
         "src/bom.py": "1: first = 1\n2: old \ufffd = 2 carriage feed\n",
@@ -688,6 +760,32 @@ def test_the_evidence_is_read_at_the_commit(asked, capsys):
     assert world.record(capsys, [absolute])["claims"][0]["evidence"]["file"] == "src/a.py"
 
 
+def test_a_quote_is_looked_for_in_the_first_part_of_a_long_line(world, capsys):
+    world.write("src/long.js", "near_the_start = 1;" + "x" * 100_000 + ";far_from_it = 1;\n")
+    world.commit_all()
+    world.body("One line holds it all [SRC:src/long.js:L1]\n")
+    world.plan(capsys)
+    found = []
+    for quote in ("near_the_start = 1", "far_from_it = 1"):
+        answer = {"id": world.picked[0]["id"], "reading": "confirmed", "why": "",
+                  "evidence": {"file": "src/long.js", "line": 1, "quote": quote}}
+        found.append(world.record(capsys, [answer])["counts"]["confirmed"])
+    assert found == [1, 0]
+
+
+def test_the_line_kept_is_the_nearest_with_the_quote(world, capsys):
+    world.write("src/same.py", "the_same_line()\n\n" * 5)
+    world.commit_all()
+    world.body("It calls the same line five times [SRC:src/same.py]\n")
+    world.plan(capsys)
+    kept = []
+    for line in (1, 4, 6, 7, 10):
+        answer = {"id": world.picked[0]["id"], "reading": "confirmed", "why": "",
+                  "evidence": {"file": "src/same.py", "line": line, "quote": "the_same_line()"}}
+        kept.append(world.record(capsys, [answer])["claims"][0]["evidence"]["line"])
+    assert kept == [1, 3, 5, 7, 9]
+
+
 def test_unsupported_needs_a_cited_place(world, capsys):
     world.claims({50: claim_line(50), 60: claim_line(60, cite="SRC:src/steps.py")})
     for far, kept in ((3, {50, 60}), (4, {60}), (40, {60})):
@@ -709,7 +807,7 @@ ANSWER_FILES = {
     "half a list": ('[{"id": "c1-000000000000"', "rejected: the answer file holds no JSON list"),
     "an object": ("{}", "rejected: the answer file holds no JSON list"),
     "deep lists": ("[" * 100_000, "rejected: the answer file holds no JSON list"),
-    "a file too large": ("[" + " " * 2_000_000 + "]", "rejected: the answer file holds no JSON list"),
+    "a file too large": ("[]" + " " * 2_000_000, "rejected: the answer file holds no JSON list"),
 }
 
 
@@ -818,6 +916,11 @@ def test_a_run_with_nothing_wrong_gives_no_table_and_no_warning(world, capsys):
     ledger = json.loads(world.ledger.read_text(encoding="utf-8"))
     assert "\n|" not in led.render_section(ledger)
     assert led.warnings_for(ledger) == []
+    row = next(row for row in ledger["claims"] if "reading" in row)  # one answer that could not be kept is no failed run
+    ledger["claims"].append({"id": row["id"], "places": [], "unread": "rejected: two answers", "picked": "other"})
+    assert led.warnings_for(ledger) == []
+    ledger["counts"] |= {"confirmed": 39, "unsupported": 1}
+    assert led.warnings_for(ledger)[0].startswith("claims-ledger: 0 refuted and 1 unsupported of 40 claims read")
     world.plan(capsys, "changed")  # nothing to read is no failure of the judge
     world.record(capsys, None, "--report", report, "--warnings-file", warnings)
     assert json.loads(warnings.read_text(encoding="utf-8")) == []

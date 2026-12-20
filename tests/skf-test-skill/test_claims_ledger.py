@@ -615,6 +615,7 @@ CITED = {
     "one file of two": ("[SRC:gone.py:L1] [DOC:src/a b.py]", "not-sampled"),
     "a file beside the source root": ("[SRC:../shared.py:L1]", "not-sampled"),
     "a file outside the repository": ("[SRC:../../../outside.py:L1]", "no-source"),
+    "a file above the repository with the name of one in it": ("[SRC:../../shared.py:L1]", "no-source"),
     "a file of the working tree": ("[SRC:later.py:L1]", "no-source"),
     "a file of a later commit": ("[SRC:new.py:L1]", "no-source"),
     "a file that can be run": ("[SRC:run.py:L1]", "not-sampled"),
