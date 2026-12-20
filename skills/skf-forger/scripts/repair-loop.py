@@ -9,8 +9,8 @@ Test Skill again, at most MAX_REPAIRS times. Each test finds gaps the last one
 missed, so a loop that runs until a test passes may never end. When this one
 ends has one correct answer per state on disk, so it is worked out here, from
 files scripts wrote. Only one phrase of a gap's text decides anything
-(UNSETTLED). It reads files and writes none, and has no command line: the
-pipeline journal is to load it by path and to write what it returns.
+(UNSETTLED). It reads files and writes none, and has no command line:
+pipeline-journal.py loads it by path and writes what it returns.
 
 The loop's state is the journal's `repair` object, new_loop() at the start:
 
@@ -71,8 +71,13 @@ out later, from the saved `repair`. After `halted`, `unreadable` and
 `not-repairable` the chain has the halt and the route of a chain without a
 loop. After `score`, `nothing-left`, `max-rounds`, `update-unreadable`,
 `no-change` and `needs-person` it has the fix-by-hand offer, which the journal
-is to make. `converged` has none, and a PASS goes on whatever the reason. A
+makes. `converged` has none, and a PASS goes on whatever the reason. A
 halted update leaves the loop open: a resume goes on with the same round.
+After the second repair the journal makes the fix-by-hand offer for every
+FAIL, so no resume repairs a third time. A loop that is over stays over: for a
+later FAIL `after_test` answers halt-as-today, and the journal still makes its
+offer from the saved reason. Only a resume starts or goes on with one
+(new_loop, resumed).
 
 `line` says why the loop ended (null for `halted`), or what a repair takes. It
 names exports, holds no path, and never says the skill is right.
@@ -90,7 +95,8 @@ from pathlib import Path
 MAX_REPAIRS = 2
 # The categories the loop edits. Update Skill routes more of them, but not all to text that exists.
 REPAIRED = frozenset({"signature-mismatch", "fabricated-signature", "split-body-mismatch", "structural"})
-GAP_ID = re.compile(r"GAP-\d{3,}", re.ASCII)  # it goes into Update Skill's flags
+GAP_ID = re.compile(r"GAP-\d{3,}", re.ASCII)  # it goes into Update Skill's flags, and so does the run id
+RUN_ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9-]*")
 SEVERITIES = ("Critical", "High", "Medium", "Low", "Info")  # gap-ledger.py's
 BLOCKING = frozenset({"Critical", "High"})
 POST_GATE_STAGE = "report"  # gap-ledger.py's POST_GATE_STAGES
@@ -109,6 +115,15 @@ ROUTES = {"converged": "go-on", "halted": "halt-as-today", "unreadable": "halt-a
 
 def new_loop() -> dict:
     return {"rounds": [], "stop": None}
+
+
+def resumed(repair: dict, update: bool) -> dict:
+    """The loop of a chain that goes on after it was over, with no person asked: its repairs still count.
+
+    With `update` the resume repairs the skill first, which is one more. No test of the loop chose its gaps.
+    """
+    added = {"test": None, "verdict": "FAIL", "package": None, "open": [], "person": {}, "todo": []}
+    return {"rounds": [*repair["rounds"], *([added] if update else [])], "stop": None}
 
 
 def _read(path: Path) -> dict:
@@ -140,7 +155,8 @@ def blocking_gaps(envelope) -> list[dict] | None:
     """
     envelope = envelope if isinstance(envelope, dict) else {}
     run, name, report = (envelope.get(key) for key in ("run_id", "skill_name", "report_path"))
-    if not _text(report) or Path(report).name != f"test-report-{name}-{run}.md":
+    if not (_text(report) and isinstance(run, str) and RUN_ID.fullmatch(run)
+            and Path(report).name == f"test-report-{name}-{run}.md"):
         return None
     data = _read(Path(report).with_name(f"test-findings-{run}.json"))
     records = data.get("records")
@@ -153,8 +169,8 @@ def blocking_gaps(envelope) -> list[dict] | None:
 
 def map_entries(forge_version: Path) -> list | None:
     """The `entries` of the version's provenance map (the skill's flat one, as Update Skill falls back to), or None."""
-    path = next((p for p in (forge_version / PROVENANCE_MAP, forge_version.parent / PROVENANCE_MAP) if p.is_file()),
-                None)
+    maps = (forge_version / PROVENANCE_MAP, forge_version.parent / PROVENANCE_MAP)
+    path = next(filter(os.path.isfile, maps), None)  # Path.is_file raises on a closed folder before Python 3.14
     entries = _read(path).get("entries") if path else None
     return entries if isinstance(entries, list) else None
 

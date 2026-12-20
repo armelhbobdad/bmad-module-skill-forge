@@ -157,6 +157,16 @@ def test_a_run_with_no_settled_verdict_halts_as_today_and_ends_the_loop(world, e
     assert world.repair == {"rounds": [], "stop": "halted"}
 
 
+def test_a_loop_that_is_over_stays_over(world):
+    """A later FAIL halts as in a chain without a loop, also where the saved reason has another route."""
+    for reason in ROUTES:
+        world.repair = over = {"rounds": [], "stop": reason}
+        step = world.after_test(world.tested([gap()]))
+        assert step == {"next": "halt-as-today", "reason": None, "gaps": [], "keys": [], "line": None}, reason
+        assert world.after_test(world.tested())["next"] == world.after_update()["next"] == "go-on"
+        assert world.repair == over
+
+
 def test_a_repair_takes_the_gaps_the_loop_edits_and_records_the_round(world):
     envelope = world.tested([gap("low", severity="Medium"), gap("search"), gap("?delete_data"),
                              gap("search", "structural", "Critical"), gap("delete_data")])
@@ -301,6 +311,32 @@ def endings(world: World):
     yield test([gap()])
 
 
+def written_reasons() -> set:
+    """Each reason repair-loop.py writes down: what it gives _end, _unreadable and _step, and what it saves as `stop`.
+
+    A reason comes into the two endings as a constant, or as a choice of constants, so none can hide from this.
+    """
+    tree = ast.parse(Path(loop.__file__).read_text(encoding="utf-8"))
+    reasons = set()
+
+    def read(node, strict):
+        for choice in (node.body, node.orelse) if isinstance(node, ast.IfExp) else (node,):
+            assert isinstance(choice, ast.Constant) or not strict, f"line {choice.lineno}: a reason that is no constant"
+            if isinstance(choice, ast.Constant) and choice.value is not None:
+                reasons.add(choice.value)
+
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Call) and getattr(node.func, "id", "") in ("_end", "_unreadable", "_step"):
+            given = [*node.args[1:2], *(word.value for word in node.keywords if word.arg == "reason")]
+            for value in given:
+                read(value, strict=node.func.id != "_step")
+        if isinstance(node, ast.Dict):
+            for key, value in zip(node.keys, node.values):
+                if isinstance(key, ast.Constant) and key.value == "stop":
+                    read(value, strict=False)
+    return reasons
+
+
 def test_each_reason_leaves_one_route(world):
     """`finish` and `resume` see the saved reason alone, so no reason may stand for two routes."""
     seen = set()
@@ -310,14 +346,16 @@ def test_each_reason_leaves_one_route(world):
         seen.add(step["reason"])
         world.repair = loop.new_loop()
     # each reason the code holds was reached above, and has its route in the script and in its docstring
-    calls = [node for node in ast.walk(ast.parse(Path(loop.__file__).read_text(encoding="utf-8")))
-             if isinstance(node, ast.Call) and getattr(node.func, "id", "") in ("_end", "_unreadable")]
-    held = {node.value for call in calls for node in ast.walk(call.args[1]) if isinstance(node, ast.Constant)}
-    assert seen == held == set(ROUTES)
+    assert seen == written_reasons() == set(ROUTES)
     assert loop.ROUTES == ROUTES
     table = re.findall(r" (go-on|stop|halt-as-today|as the verdict) +([a-z-]+)$", loop.__doc__, re.MULTILINE)
     assert {reason for _, reason in table} == set(ROUTES)
     assert all(step in (ROUTES[reason], "as the verdict") for step, reason in table)
+    prose = " ".join(loop.__doc__.split("The reason alone says the route", 1)[1].split("`line` says", 1)[0].split())
+    today, by_hand = re.fullmatch(r".*? After (.*?) the chain has the halt and the route of .*?After (.*?) it has the "
+                                  r"fix-by-hand offer.*", prose).groups()
+    for text, route in ((today, "halt-as-today"), (by_hand, "stop")):
+        assert set(re.findall(r"`([a-z-]+)`", text)) == {reason for reason in ROUTES if ROUTES[reason] == route}
 
 
 # --- after an update --------------------------------------------------------
@@ -372,6 +410,13 @@ def test_a_package_that_cannot_be_read_ends_the_loop(world):
         assert (step["next"], step["reason"], world.repair["stop"]) == ("stop", "update-unreadable", step["reason"])
         assert step["line"] == "repair: stopped, the package after the update could not be read"
         world.repair = kept
+    if os.name == "posix" and os.geteuid() != 0:  # a forge folder this account cannot enter
+        (world.forge.parent / "provenance-map.json").unlink()
+        world.forge.chmod(0)
+        step, _ = loop.after_update(kept, {"skf_update": {"skill_name": "demo", "version": "1.0.0"}}, "completed",
+                                    world.data, world.skills)
+        world.forge.chmod(0o755)
+        assert (step["next"], step["reason"]) == ("stop", "update-unreadable")
 
 
 # --- the findings file ------------------------------------------------------
@@ -383,6 +428,15 @@ def _edit(**fields):
 
 def _record(**fields):
     return lambda path: _edit(records=[{"id": "GAP-001", **gap(), **fields}])(path)
+
+
+@pytest.mark.parametrize("run_id", ["20261220T100001Z --x", "", "a;b", "-x"])
+def test_a_run_id_that_is_no_id_never_reaches_the_flags(world, run_id):
+    envelope = world.tested([gap()])
+    data = json.loads(world.findings(envelope).read_text(encoding="utf-8"))
+    envelope.update(run_id=run_id, report_path=str(world.forge / f"test-report-demo-{run_id}.md"))
+    world.findings(envelope).write_text(json.dumps({**data, "run_id": run_id}), encoding="utf-8")
+    assert world.after_test(envelope)["reason"] == "unreadable"
 
 
 @pytest.mark.parametrize("damage", [
