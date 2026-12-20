@@ -75,7 +75,7 @@ When `{source_moved}` is true, add before the recommendation: "Upstream moved to
 
 For a docs-only skill, when `{source_version_detected}` is set (load-baseline.md §6c bound it to the version `--target-version` or the skill brief named, above the skill's), add before the recommendation "**The move to `{source_version_detected}` was not recorded**: an update writes a new version only when a document it tracks changed, and none that it could check did." and add `target-version-not-recorded: no document {skill_name} tracks changed, so {source_version_detected} was not written; the skill stays at {version}` to `warnings[]`, with `{version}` the metadata.json `version`.
 
-When `files_written` in `{run_dir}/source-paths.json` names a file, the two sentences above that say "so nothing was written" say "so no new version was written" instead, and "No action required. Run audit-skill periodically to monitor for drift.", also where `overridden` leaves it out, becomes "**Recommendation:** Commit or publish the rewritten {each file it names}: it needs no new test and no new export."
+When `files_written` in `{run_dir}/source-paths.json` names a file, the two sentences above that say "so nothing was written" say "so no new version was written" instead, and "No action required. Run audit-skill periodically to monitor for drift.", also where `overridden` leaves it out, becomes "**Recommendation:** Commit or publish the rewritten {each file it names}: it needs no new test and no new export." An unconsumed test report's recommendation and the gap-driven one stay as they are.
 
 List under **Warnings:** each warning the run recorded (`{run_dir}/warnings.jsonl`, one per line), so an interactive run, which prints no line, shows them too.
 

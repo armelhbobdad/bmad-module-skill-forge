@@ -330,7 +330,7 @@ class TestWhatStays:
         skill.write(skill.map, skill.remote())
         out = skill.run()
         assert skill.metadata.read_bytes() == before and out["files_written"] == ["provenance-map.json"]
-        assert out["warnings"][0] == (f"source-path-unchecked: metadata.json: it holds the key `{key}` more than once; "
+        assert out["warnings"][0] == (f"source-path-unchecked: metadata.json: one object in it holds the key `{key}` twice; "
                                       f"remove the wrong one by hand")
 
     @pytest.mark.parametrize("kind", ["symbolic", "hard"])

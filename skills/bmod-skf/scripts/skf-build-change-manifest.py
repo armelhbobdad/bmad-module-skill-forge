@@ -4381,7 +4381,7 @@ def _unique_keys(pairs: list[tuple]) -> dict:
     seen: set = set()
     for key, _value in pairs:
         if key in seen:
-            raise ValueError(f"it holds the key `{key}` more than once; remove the wrong one by hand")
+            raise ValueError(f"one object in it holds the key `{key}` twice; remove the wrong one by hand")
         seen.add(key)
     return dict(pairs)
 
