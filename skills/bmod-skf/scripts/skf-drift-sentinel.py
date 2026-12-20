@@ -1129,7 +1129,7 @@ class _Run:
             raise OSError("no folder could be made in Skill Forge's workspace or the system temp folder")
         self.will_leave(self.folder)
         self.before = {number: signal.signal(number, self._stop) for number in STOP_SIGNALS
-                       if signal.getsignal(number) != signal.SIG_IGN}  # as nohup has it
+                       if signal.getsignal(number) != signal.SIG_IGN}  # an ignored one stays ignored
         return self
 
     def _stop(self, number: int, _frame: object) -> None:
