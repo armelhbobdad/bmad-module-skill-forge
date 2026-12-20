@@ -103,6 +103,9 @@ PLACES = {
     "a row": "## Run\n\n| `x` | it opens the store @ once | a note |\n",
     "a cell": "## Run\n\n| `x` | it opens the store, then | @ | a note |\n",
     "a parenthesis": "## Run\n\n| `x` | it opens the store (once @) | a note |\n",
+    "a parenthesis at its start": "## Run\n\n| `x` | it opens the store (@ once) | a note |\n",
+    "a row before a comma": "## Run\n\n| `x` | it opens the store @, once | a note |\n",
+    "a heading before a colon": "## Run @: it\n\nIt opens the store once [SRC:z.py:L9]\n",
     "a heading": "## Run @ it\n\nIt opens the store once [SRC:z.py:L9]\n",
     "an underlined heading": "Run @ it\n---\n\nIt opens the store once [SRC:z.py:L9]\n",
 }
@@ -128,10 +131,46 @@ def test_a_heading_has_the_same_text_with_and_without_a_citation(tmp_path):
 def test_a_parenthesis_that_opens_outside_the_run_stays(tmp_path):
     row = "| `x` | it opens the store (once {}{} and closes it | a note |\n"
     claims, _ = listed(tmp_path / "one", row.format("[SRC:a.py:L1]", ")"))
-    assert claims[0]["text"] == "`x` | it opens the store (once ) and closes it | a note"
+    assert claims[0]["text"] == "`x` | it opens the store (once) and closes it | a note"
     assert ids(tmp_path / "two", row.format("[SRC:a.py:L1]", "), [SRC:b.py:L2]")) == [claims[0]["id"]]
     claims, _ = listed(tmp_path / "after", "| `x` | it opens [SRC:a.py:L1] ([:L2] once) and closes it | a note |\n")
-    assert claims[0]["text"] == "`x` | it opens ( once) and closes it | a note"
+    assert claims[0]["text"] == "`x` | it opens (once) and closes it | a note"
+
+
+MOVED = {
+    "one thing, with care": ["one thing, with care @", "one thing @, with care", "one thing, @ with care", "one thing (@), with care", "one thing@, with care"],
+    "one thing. With care": ["one thing. With care @", "one thing @. With care", "one thing. @ With care"],
+    "one thing; with care": ["one thing; with care @", "one thing @; with care", "one thing; @ with care"],
+    "one thing: with care": ["one thing: with care @", "one thing @: with care", "one thing: @ with care"],
+    "one thing (with care) here": [
+        "one thing (with care) here @", "one thing (with care @) here", "one thing (@ with care) here", "one thing @ (with care) here",
+        "one thing (with care) @ here", "one thing (with care @), @ here", "one thing @ (@ with care) here", "one thing@ (@ with care) here", "one thing (with @ care) here",
+    ],
+    "one (thing) (with care)": ["one (thing @) (@ with care)", "one (thing) (with care) @", "one (thing @) (with care)"],
+    "one thing (with care), here": ["one thing (with care), here @", "one thing (with care @), @, here", "one thing (with care @), here"],
+    "one thing ((with care) here)": ["one thing ((with care) here) @", "one thing (@ (@ with care) here)", "one thing (@ (with care) here)"],
+    "one thing here": ["one thing here @", "one thing@here", "one thing @here", "one thing@ here"],
+    "one thing -here": ["one thing -here @", "one thing @-here"],
+    # The text's own spaces beside a mark are no citation's, so they stay.
+    "one thing ( (with care) here)": ["one thing ( (with care) here) @", "one thing ( @ (@ with care) here)"],
+    "one thing , with care": ["one thing , with care @", "one thing @ , with care", "one thing , @ with care"],
+    "one thing ( with care ) here": ["one thing ( with care ) here @", "one thing ( @ with care ) here", "one thing ( with care @ ) here"],
+    "one thing in .env files": ["one thing in .env files @", "one thing in @ .env files", "one thing in .env @ files"],
+    "one thing ( , with care": ["one thing ( , with care @", "one thing ( @, with care", "one thing (@ , with care"],
+    "one thing (, with care": ["one thing (, with care @", "one thing (@, with care"],
+}
+
+
+@pytest.mark.parametrize("text", MOVED)
+def test_a_citation_may_stand_on_either_side_of_a_mark(tmp_path, text):
+    row = "## Run\n\n| `x` | {} | a note |\n"
+    title = "## {}\n\nIt opens the store once [SRC:z.py:L9]\n"
+    in_heading = ids(tmp_path / "bare", title.format(text))
+    for nth, written in enumerate(MOVED[text]):
+        cited = written.replace("@", "[SRC:a.py:L1]")
+        claims, _ = listed(tmp_path / f"row{nth}", row.format(cited))
+        assert [claim["text"] for claim in claims] == [f"`x` | {text} | a note"], written
+        assert ids(tmp_path / f"heading{nth}", title.format(cited)) == in_heading, written
 
 
 def test_the_form_of_a_letter_and_the_spaces_round_a_bar_move_no_id(tmp_path):

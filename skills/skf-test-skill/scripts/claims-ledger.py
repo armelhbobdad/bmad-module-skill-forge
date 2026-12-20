@@ -42,18 +42,18 @@ lists nothing to judge and each of its blocks counts as uncited.
 The id is "c1-" and the first 12 hex digits of the SHA-256 of heading + newline
 + text, the heading being the nearest one above. Both are read the same way: no
 list marker at the start, no comment, and one space for a whole run, with the
-backticks or parentheses that hold nothing else. Each run of whitespace is one
-space, and so is the space on each side of a bar between cells. Neither end
-keeps any of ` .;,·|:()`, but a `.` before a digit stays. Letters are in Unicode
-form NFC. Case and Markdown marks stay.
+backticks or parentheses that hold nothing else. Right before one of `,.;:)`
+and right after a `(`, a run leaves no space, so a citation may stand on either
+side of the mark. Each run of whitespace is one space, and so is the space on
+each side of a bar between cells. Neither end keeps any of ` .;,·|:()`, but a
+`.` before a digit stays. Letters are in Unicode form NFC. Case and Markdown
+marks stay.
 
 So a claim keeps its id when its place, its citations or the text around it
 change, and gets a new one when a word, a number or a mark in it changes. Two
 changes do not show: `main()` and `main` at an end are one text when no
-backticks hold them, and a label of rule 6 is in no id. One shows although no
-word changed: in a row or a heading, a citation set right before a comma or a
-full stop leaves a space there. "c1" names this recipe: a change that moves an
-id makes it "c2".
+backticks hold them, and a label of rule 6 is in no id. "c1" names this recipe:
+a change that moves an id makes it "c2".
 
 CLI:
   uv run claims-ledger.py list --skill-dir <package>
@@ -140,8 +140,10 @@ FILE_KINDS = ("SRC", "AST", "DOC")
 JOINER = r"[\s,;·.&/]|\b(?:and|to)\b"
 JOINERS_RE = re.compile(rf"(?:{JOINER}|[()])*+")
 RUN_RE = re.compile(rf"\0(?:(?:{JOINER}|[()])*+\0)*+")
+GAP_RE = re.compile(rf"( ?){RUN_RE.pattern}( ?)")
 CODE_RUN_RE = re.compile(rf"(?<!`)(`+)(\0(?:(?:{JOINER}|[()])*+\0)*+)\1(?!`)")
 PAREN_RUN_RE = re.compile(rf"\(\s*(\0(?:(?:{JOINER})*+\0)*+)\s*\)")
+CLOSING_MARKS = (",", ".", ";", ":", ")")
 # What no text keeps at either end. A "." before a digit stays: .5 is not 5.
 EDGE_CHARS = " .;,·|:()"
 START_RE = re.compile(r"(?:[ ;,·|:()]|\.(?![0-9]))+")
@@ -427,9 +429,11 @@ def read_citations(text: str) -> tuple[str, list[tuple[str, str, str]]]:
     return text, cites
 
 
-def _unpaired(run: re.Match) -> str:
-    """What a run leaves in its text: a space, and each of its parentheses that
-    pairs with one outside it."""
+def _left_by(run: re.Match) -> str:
+    """What a run leaves in a row or a heading: one space, and each of its
+    parentheses that pairs with one outside it. Before one of , . ; : ) and
+    after a ( it leaves the text's own space only: the one between the run and
+    that mark, if there is one."""
     closing = opening = 0
     for mark in re.findall("[()]", run[0]):
         if mark == "(":
@@ -438,15 +442,27 @@ def _unpaired(run: re.Match) -> str:
             opening -= 1
         else:
             closing += 1
-    return f" {')' * closing}{'(' * opening} "
+    inside = run.string.endswith("(", 0, run.start())
+    before_mark = run.string.startswith(CLOSING_MARKS, run.end())
+    start = run[1] if inside else " "
+    end = run[2] if before_mark else " "
+    if closing and opening:
+        return f"{')' * closing} {'(' * opening}"
+    if closing:
+        return ")" * closing + end
+    if opening:
+        return start + "(" * opening
+    if inside:
+        return run[1] or (run[2] if before_mark else "")
+    return end
 
 
 def tidy(text: str, row: bool = False) -> str:
     """The text an id is made from. `text` comes from read_citations."""
-    text = RUN_RE.sub(_unpaired, text)
+    text = GAP_RE.sub(_left_by, " ".join(unicodedata.normalize("NFC", text).split()))
     if row:
         text = "".join(piece if kind == "code" else BAR_RE.sub(" | ", piece) for kind, piece in _parts(text))
-    text = " ".join(unicodedata.normalize("NFC", text).split())
+        text = " ".join(text.split())
     start = START_RE.match(text)
     return text[start.end() if start else 0:].rstrip(EDGE_CHARS)
 
