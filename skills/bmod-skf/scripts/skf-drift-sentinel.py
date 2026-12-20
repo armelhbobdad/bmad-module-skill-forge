@@ -7,12 +7,11 @@
 A skill documents a library at one commit. This file compares two full
 extractions of that library, one at that commit and one at a later one, both
 made by the installed skf-extract-public-api.py (--mode full --head-cap 0)
-with the skill's current brief, and says which public names are new, which
-are gone and which are declared differently, and which of them the skill
-documents. A caller extracts both sides without `--commonjs` first, and only
-when one has no public names extracts both once more with it. This file reads
-two parsed extractions and the skill's folder: no network, no git, no model.
-It has no command yet and nothing calls it.
+with the skill's current brief, and says which public names are new, gone or
+declared differently, and which of them the skill documents. A caller extracts
+both sides without `--commonjs` first, and only when one has no public names
+extracts both once more with it. This file reads the two and the skill's
+folder, with no network, git or model. Nothing calls it yet.
 
   compare(pinned, upstream, package) -> (result, None) or (None, reason)
 
@@ -43,9 +42,8 @@ the covered new names and `new_outside_scope` counts the others. `removed`
 and `changed` list the names that are covered or documented. `unread` lists
 the covered ones, and `unread_outside_scope` counts the documented ones the
 brief leaves outside. A name that is neither covered nor documented, and is
-not new, is in no list and no count. `side` is `pinned`, `upstream` or `both`. Every list is sorted, and the same
-two extractions and skill give the same result whatever order the
-extractions list files in.
+not new, is in no list and no count. `side` is `pinned`, `upstream` or `both`.
+Every list is sorted, whatever order the extractions list files in.
 
 Public names
 ------------
@@ -56,10 +54,10 @@ in a language with no entry point, every record of `exports`. A name is
 covered when one of its definitions is in a file the brief covers, by the rule
 of the extractor's own `effective_denominator` (scope.include less
 scope.exclude, narrowed by scope.tier_a_include when that is the count's
-basis), so the covered names are exactly that many. A namespace's own name is
-compared too, and never covered: its members are what that number counts. A
-name is new when only upstream has it, gone when only the pin has it: one that
-stays in its file but leaves the entry points is gone.
+basis), so the covered names are exactly that many. The name of a namespace
+that an entry point itself gives is compared too, and never covered: that
+number counts its members. A name is new when only upstream has it, and gone
+when only the pin has it, though its definition may stay in its file.
 
 Changed
 -------
@@ -73,16 +71,15 @@ row whose field is `type`, `signature`, `params` or `return_type`. The rest:
 
   changed, field `line`   not counted: the declaration only stands elsewhere
   added, removed          not counted: the public names above say which came and went
-  moved                   not counted: a declaration's file is not where its users import it
-                          from. A moved declaration is compared, so a change in it counts,
-                          and a name that left every entry point it had is in `unread`
+  moved                   not counted: a declaration's file is not where its users import it from,
+                          but in a language with no entry point, see "Not compared". A moved
+                          declaration is compared, so a change in it counts
   ambiguous_names         not counted: several definitions left their file, so none can be
                           paired. In `unread`, when no other definition of the name was paired
   label_changes           not counted: how the extraction was made, not what it says
   signature_unverified    not counted: a part that one side alone holds says nothing
   not_public, no_source_file, folded_variants
-                          never filled here: they read marks of an audit snapshot and of a
-                          provenance map, which an extraction does not have
+                          never filled: an extraction lacks the marks they read
 
 What the diff is given is the declaration as a user of the name sees it, so
 how the source is written is no change: no comment, no body, no constant's
@@ -98,28 +95,28 @@ becoming `'./constants.ts'` is no change.
 
   - a name public on both sides with no declaration on one of them, or with none
     for a definition that stayed in its file: the file is out of the brief's
-    scope, another package gives the name, or no recipe records it, such as a
-    Python constant or a `_private` function under a public name;
+    scope, another package gives the name, no recipe records it, such as a
+    Python constant or a `_private` function under a public name, or it is a
+    constant whose value starts on the next line;
   - one whose declaration was not read to its end, with no difference in what
     was: a function's parameters (an `export { f }` list gives one line of
     them), what a class or an interface extends when its `{` is not on the
     line, a constant's stated type, or a type one side goes on with;
   - one that is a value on one side and a type on the other: a TypeScript file
     may hold both under one name, and an extraction holds the first;
-  - one whose entry points all differ: its import path changed, or only the
-    folder of its package did;
   - one that only one side has, while the other did not read what may give it:
-    an `export *` it could not follow and the first side could, a subpath with no
-    file, a namespace with its members unread, a file or barrel with
-    `syntax-errors`, or a package it read nothing of, where an include pattern
-    of the name's files matches on the first side alone.
+    an `export *` in the same entry point that only the first side could follow,
+    a subpath with no file, a namespace with its members unread, a file or barrel
+    with `syntax-errors`, or a package it read nothing of, where an include
+    pattern that matches files of that package does so on the first side alone
+    (in Go and in a language with no entry point, where only files in scope are
+    read, a file whose include pattern matches on the first side alone).
 
 `not_followed` names each entry point and the module in it that a side could
 not follow (an `export *` or a namespace of another package, or null for a
 subpath with no file). Names behind one that neither side followed are in no
 other list, and a name that moved behind it is gone. `unmatched_include` names
-each include pattern that matches files on the other side alone. It asks for a
-correction of the brief.
+each include pattern that only the other side's files match: correct the brief.
 
 Not compared
 ------------
@@ -130,15 +127,23 @@ its first; a second definition in one file (an overload, the other arm of an
 `if` or a `cfg`); decorators; constant values; what a body does (a default set
 there included); Rust `where` clauses and the comma of a tuple of one; a
 TypeScript `this` parameter; one quote character for the other; an anonymous
-default export; deprecations and behavior.
+default export; deprecations and behavior; the name of a namespace inside a
+namespace, whose members stand in the outer one; and which entry point a name
+comes through. An extraction holds one for each name, so a name that leaves one
+entry point, subpath or namespace and stays public through another is not seen,
+nor is a renamed subpath or package whose names stay public, nor, in a language
+with no entry point, a renamed file.
 
 A name can look gone, or new, that is not: a Python package that begins to
-load names lazily, a star the extractor does not record (Python's, Rust's, one
-in a module of a namespace), a file out of scope that is not UTF-8, a broken
-barrel that is neither the entry point nor the module it names, or a package
-whose files all left the scope while the include pattern still matches those
-of another. When the tier A list matches files on one side only, the other
-side covers the whole scope. A code block in a quote is prose to `documented`.
+load names lazily; a star the extractor does not record (Python's of another
+package, Rust's inside a module, one in a module of a namespace), and a change
+behind such a star is not seen either; a Go function that moved to a file of
+its package the brief does not cover; a file out of scope that is broken or
+not UTF-8; a broken barrel that is neither the entry point nor the module it
+names, or that is reached by `..` or `.` alone; or a package whose files all
+left the scope while the include pattern still matches those of another. When
+the tier A list matches files on one side only, the other side covers the
+whole scope. A code block in a quote is prose to `documented`.
 
 When it gives no counts
 -----------------------
@@ -153,13 +158,12 @@ when a whole side cannot be trusted:
                         names were read in part or not at all (UNREAD_WARNINGS)
   no-public-names       for either side: `effective_denominator` is 0, or a language has the
                         entry point status `empty-barrel`
-  entry-points-differ   a language has entry points on one side and none on the other: there
-                        every exported name is public, here those the entry points give, and
-                        the two lists do not compare
+  entry-points-differ   a language has entry points on one side and none on the other, where
+                        every exported name is public: the two lists do not compare
 
-A file with `syntax-errors` is no reason to refuse: the parser goes on past
-what it could not read, and valid source can have one. Nor are the warnings
-about the brief: `unmatched_include` has the one that can hide a name.
+A file with `syntax-errors` is no reason to refuse: the parser reads on, and
+valid source can have one. Nor is a warning about the brief: `unmatched_include`
+has the one that can hide a name.
 """
 
 from __future__ import annotations
@@ -317,11 +321,6 @@ def public_names(extraction: dict) -> dict[str, dict]:
     return names
 
 
-def _doors(held: dict) -> set[tuple]:
-    """Where a name is imported from: the packages and subpaths of its entry points, or their files."""
-    return {p for p in held["through"] if p[0] == "subpath"} or {p for p in held["through"] if p[0] == "entry"}
-
-
 # --------------------------------------------------------------------------
 # What a side did not read
 # --------------------------------------------------------------------------
@@ -370,6 +369,7 @@ def _may_hold(extraction: dict, other: dict) -> Callable[[dict], bool]:
     doors = {door for subpaths in _subpaths(extraction).values() for door in subpaths}
     packages = {door[1] for door in doors}
     lost = _lost_patterns(extraction, other)
+    missed = {file for file in other["files_in_scope_list"] if any(glob_match(file, pattern) for pattern in lost)}
     broken = {item["file"] for item in extraction["file_issues"] if item["issue"] == "syntax-errors"}
     behind = places | {place for file in broken for place in (("entry", file), _module(file))}
 
@@ -378,9 +378,10 @@ def _may_hold(extraction: dict, other: dict) -> Callable[[dict], bool]:
         inside = {place[1] for place in through if place[0] == "subpath"}
         if through & behind or files & broken or (inside & half_read and not through & doors):
             return True
-        # The extractor reads the entry points of a package only when it has a file in scope.
-        files |= {place[1] for place in through if place[0] == "entry" and place[1]}
-        return not inside & packages and any(glob_match(file, pattern) for file in files for pattern in lost)
+        if inside:  # the extractor reads the entry points of a package only when it has a file in scope
+            return not inside & packages and any(package == "." or file.startswith(f"{package}/")
+                                                 for package in inside for file in missed)
+        return bool(files & missed)
 
     return may_hold
 
@@ -728,8 +729,6 @@ def compare(pinned: dict, upstream: dict, package: Path) -> tuple[dict | None, s
         return None, reason
     before, after = public_names(pinned), public_names(upstream)
     changed, unread = changed_definitions(pinned, upstream, before, after)
-    unread |= {name for name in (before.keys() & after.keys()) - changed
-               if not _doors(before[name]) & _doors(after[name])}
     new, gone = after.keys() - before.keys(), before.keys() - after.keys()
     for names, held, may_hold in ((new, after, _may_hold(pinned, upstream)), (gone, before, _may_hold(upstream, pinned))):
         hidden = {name for name in names if may_hold(held[name])}

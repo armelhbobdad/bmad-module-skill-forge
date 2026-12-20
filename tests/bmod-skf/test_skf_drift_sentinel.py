@@ -524,16 +524,19 @@ class TestPublicNames:
         result = _compare(tmp_path, source, source)
         assert (_news(result), _names(result, "unread")) == ([], ["run"])
 
-    def test_a_name_imported_from_elsewhere_is_left_open(self, tmp_path) -> None:
-        def package(subpath: str) -> dict:
-            return {"package.json": json.dumps({"exports": {".": "./src/index.ts", subpath: "./src/x.ts"}}),
-                    "src/index.ts": "export const z = 1;\n", "src/x.ts": "export function f() {}\n"}
-
-        for n, pair in enumerate([(package("./x"), package("./y")),
-                                  ({"go.mod": "module d\n", "a/a.go": "package a\nfunc F() {}\n"},
-                                   {"go.mod": "module d\n", "b/a.go": "package b\nfunc F() {}\n"})]):
+    def test_a_name_is_settled_wherever_it_comes_from(self, tmp_path) -> None:
+        """An extraction holds one entry point for a name, so the place says nothing."""
+        x = "export function f() {}\nexport function g(a: string) {}\n"
+        only = {"package.json": json.dumps({"exports": {".": "./src/index.ts"}}),
+                "src/index.ts": "export * from './x';\n", "src/x.ts": x}
+        added = {**only, "package.json": json.dumps({"exports": {"./x": "./src/x.ts", ".": "./src/index.ts"}})}
+        go = {"go.mod": "module d\n", "a/a.go": "package a\nfunc F() {}\nfunc G(a string) {}\n"}
+        moved = {"go.mod": "module d\n", "a/a.go": "package a\nfunc F() {}\n", "a/z.go": "package a\nfunc G(a string) {}\n"}
+        for n, pair in enumerate([(only, added), (go, moved)]):
             result = _compare(tmp_path / str(n), *pair)
-            assert (_news(result), [name.lower() for name in _names(result, "unread")]) == ([], ["f"])
+            assert (_news(result), _names(result, "unread")) == ([], []), n
+        moved["a/z.go"] = moved["a/z.go"].replace("string", "int")
+        assert _names(_compare(tmp_path / "changed", go, moved), "changed") == ["G"]
 
     def test_every_file_defines_a_name_where_there_is_no_entry_point(self, tmp_path) -> None:
         one, two = "def run(a): pass\n", "def run(a, b): pass\n"
@@ -635,6 +638,58 @@ class TestPublicNames:
                 assert result["unmatched_include"] == [{"pattern": "packages/a/src/**",
                                                         "side": "pinned" if sides[0] is upstream else "upstream"}]
 
+    def test_every_name_of_a_package_one_side_did_not_read(self, tmp_path) -> None:
+        """Though the brief names one file of it, and the names come from others."""
+        def packages(folder: str) -> dict:
+            return {f"{folder}/package.json": json.dumps({"exports": {".": "./src/index.ts", "./more": "./src/more.ts"}}),
+                    f"{folder}/src/index.ts": "export * from './api';\nexport * from './deep/mount';\n",
+                    f"{folder}/src/api.ts": "export function f() {}\n",
+                    f"{folder}/src/deep/mount.ts": "export function mount() {}\n",
+                    f"{folder}/src/more.ts": "export function render() {}\n",
+                    "packages/ab/package.json": json.dumps({"exports": {".": "./index.ts"}}),
+                    "packages/ab/index.ts": "export const z = 1;\n"}
+
+        include = ("--include", "packages/a/src/api.ts", "--include", "packages/ab/**")
+        pinned, upstream = _pair(tmp_path, packages("packages/a"), packages("packages/core"), *include)
+        for sides in ((pinned, upstream), (upstream, pinned)):
+            result, _ = mod.compare(*sides, _skill(tmp_path, "`f`, `mount` and `render`\n"))
+            assert (_news(result), _names(result, "unread")) == ([], ["f"])
+            assert (result["counts"]["new_outside_scope"], result["counts"]["unread_outside_scope"]) == (0, 2)
+
+    def test_a_package_at_the_root_that_one_side_did_not_read(self, tmp_path) -> None:
+        other = {"b/package.json": json.dumps({"exports": {".": "./index.ts"}}), "b/index.ts": "export const z = 1;\n"}
+        pinned = {**_ts(index="export { f } from './f';\nexport { g } from './g';\n", f="export function f() {}\n",
+                        g="export function g() {}\n"), **other}
+        result = _compare(tmp_path, pinned, other, "--include", "src/f.ts", "--include", "b/**", skill="`f`, `g`\n")
+        assert (_names(result, "removed"), _names(result, "unread")) == ([], ["f"])
+        assert result["counts"]["unread_outside_scope"] == 1
+
+    def test_a_package_that_goes_while_its_pattern_still_matches_is_gone(self, tmp_path) -> None:
+        """A limit the docstring states: the pattern matches another package's files."""
+        def package(folder: str, text: str, source: str = "src") -> dict:
+            return {f"packages/{folder}/package.json": json.dumps({"exports": {".": f"./{source}/index.ts"}}),
+                    f"packages/{folder}/{source}/index.ts": text}
+
+        z = package("b", "export const z = 1;\n")
+        pinned = {**package("a", "export function f() {}\n"), **package("ab", "export function g() {}\n", "lib"), **z}
+        result = _compare(tmp_path, pinned, z, "--include", "packages/*/src/**", "--include", "packages/ab/lib/**")
+        # the pattern of `packages/ab` matches nothing now, and that one is not a file of `packages/a`
+        assert (_names(result, "removed"), _names(result, "unread")) == (["f"], ["g"])
+
+    @pytest.mark.parametrize("files", [
+        {"go.mod": "module d\n", "p/a.go": "package p\nfunc F() {}\n", "p/b.go": "package p\nfunc G() {}\nfunc H() {}\n"},
+        {"a.py": "def F(): pass\n", "b.py": "def G(): pass\ndef H(): pass\n"},
+    ])
+    def test_the_pattern_alone_decides_where_only_files_in_scope_are_read(self, files, tmp_path) -> None:
+        less = {file: text.rpartition("\n")[0].rpartition("\n")[0] + "\n" if "b." in file else text
+                for file, text in files.items() if "a." not in file}
+        include = [flag for file in files if file != "go.mod" for flag in ("--include", file)]
+        pinned, upstream = _pair(tmp_path, files, less, *include)
+        for sides in ((pinned, upstream), (upstream, pinned)):
+            result, _ = mod.compare(*sides, _skill(tmp_path))
+            # `H` left a file both sides read, `F` went with the only file its pattern matches
+            assert (_names(result, "added") + _names(result, "removed"), _names(result, "unread")) == (["H"], ["F"])
+
     def test_a_folder_that_goes_from_a_package_both_sides_read(self, tmp_path) -> None:
         pinned = {**_ts(index="export * from './a/x';\nexport * from './b/y';\n"),
                   "src/a/x.ts": "export const x = 1;\n", "src/b/y.ts": "export const y = 1;\n"}
@@ -672,6 +727,7 @@ def _plain_extraction(**changes) -> dict:
     """The least of an extraction that compare() gives counts for."""
     return {
         "status": "ok", "truncated": False, "errors": [], "warnings": [], "file_issues": [], "exports": [],
+        "files_in_scope_list": [],
         "scope": {"include": [], "exclude": [], "tier_a_include": None},
         "entry_points": {"by_language": {"python": "barrel"}, "files": [], "unresolved": []},
         "entry_point_diff": {
