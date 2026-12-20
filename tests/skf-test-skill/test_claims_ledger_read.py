@@ -546,7 +546,7 @@ def test_a_text_is_cut_after_its_hidden_characters_are_written_out():
 
 def test_an_excerpt_of_many_files(world):
     """Windows are for the first three, and the marks of a file count too."""
-    names = [f"src/{'n' * 150}_{no}.py" for no in range(40)]
+    names = [f"src/{'n' * 60}_{no}.py" for no in range(60)]
     for name in names:
         world.write(name, "\n" * 50 + "def rare_name(): pass\n")
     world.commit_all()
