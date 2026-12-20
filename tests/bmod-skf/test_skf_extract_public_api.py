@@ -5653,6 +5653,11 @@ UNLISTED = {
          "index.d.ts": "declare const pk: number;\nexport default pk;\n", "index.mjs": "export default 1;\n",
          "b.mjs": "export const b = 1;\nexport default 2;\n"},
         ["b", "default"], [f"b.mjs line 2: {_NO_NAME}"]),
+    "unnamed-beside-another-package": (
+        {"package.json": '{"name": "w", "private": true, "workspaces": ["packages/*"]}',
+         **{f"packages/{p}/package.json": json.dumps({"name": p, "exports": f"./{p}.mjs"}) for p in "ab"},
+         "packages/a/a.mjs": "export default function run() {}\n", "packages/b/b.mjs": "export const b = 1;\nexport default 2;\n"},
+        ["b", "default"], [f"packages/b/b.mjs line 2: {_NO_NAME}"]),
     "namespace-behind-another-package": (
         {"src/index.ts": "import * as N from './m';\nexport { N };\n",
          "src/m.ts": "export function a() {}\nexport * from 'other';\n"},
