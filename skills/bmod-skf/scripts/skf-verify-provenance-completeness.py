@@ -152,15 +152,17 @@ follow the `source_file` extension:
     and brackets inside a string do not count toward a `module.exports`
     object's depth. Strings are followed within one line only, so a
     template literal spanning lines can hide or expose a comment marker.
-    A line of an import that names what it imports in a brace list
-    (`import { ... } from`, `import type { ... } from`,
-    `import X, { ... } from`) defines nothing: `type NAME,` on a line of its
-    own there reads like a declaration and a bare `NAME` like a class
-    member, but the name comes from another module. It is never listed as a
-    definition line, and beside it an indented match of an undotted name, a
-    local that shadows the import, is not listed either. An entry recorded
-    at such a line passes all the same, as it did when `fix` could move it
-    there.
+    An import whose brace list is broken over lines can hold a line that
+    starts with a `type NAME` item, which reads like a declaration (or, for
+    a dotted name, a bare last `NAME`, which reads like a class member). It
+    defines nothing: the name comes from another module. It is never
+    proposed as a definition line, and it is listed only for an entry
+    recorded there, which passes as it did when `fix` could move it there.
+    The other lines that match stay listed. When each of them is indented,
+    a declaration in a `declare module` block and a local that shadows the
+    import read alike, so no script moves an entry there (`move_by_hand`).
+    No other item of an import matches a rule: not a plain `NAME,`, nor one
+    on the line of its `import`.
 
 Declarator lists: a `const`, `let` or `var` list is split at its
 top-level commas, outside strings, regular expression literals and
@@ -208,7 +210,9 @@ means the rules found no definition line, which may be a shape they do not
 cover: the entry is unverified, not gone, and no caller auto-fixes it. A
 dotted name (`App.close`) whose one matching line its own class does not
 declare gives an empty list too, so it never moves onto another class's
-`close`.
+`close`. When a line of a TS/JS import list was left out, the one line that
+remains stays listed in both cases a script must not move to, that one and
+an indented line, and the item carries `move_by_hand: true`.
 
 Citation check (`--skill-dir DIR`, which must hold a `SKILL.md`): scans
 `DIR/SKILL.md` and `DIR/references/**/*.md` for `[AST:path:Ln]` /
@@ -290,8 +294,12 @@ Subcommands:
            "reason": "file-missing" | "line-out-of-bounds" | "line-invalid"
                      | "line-not-definition",
            "definition_lines": [<int>, ...],    # line-not-definition only
-           "folded_to": "<base name>"},         # line-not-definition only,
+           "folded_to": "<base name>",          # line-not-definition only,
                                                 # a variant checked as its base
+           "move_by_hand": true},               # line-not-definition only,
+                                                # the one line is no fix's
+                                                # target (an import-list line
+                                                # was left out)
           ...
         ],
         "citations": [
@@ -365,9 +373,9 @@ Subcommands:
          `file`, `line` and `citation` text, takes `expected_prefix`; its
          path and line stay.
       2. Source lines: each `line-not-definition` item with exactly one
-         `definition_lines` value moves its entry's `source_line` there (the
-         entry at its `entry_index`, or the entries with its name, file and
-         line). Every move is planned before any is made. The citations each
+         `definition_lines` value and no `move_by_hand` moves its entry's
+         `source_line` there (the entry at its `entry_index`, or the entries
+         with its name, file and line). Every move is planned before any is made. The citations each
          move takes are those of either prefix, in `SKILL.md` and
          `references/**/*.md` as they stand after step 1, whose path,
          normalized as the citation check normalizes it, and first line are
@@ -482,7 +490,8 @@ Subcommands:
         "definition_lines": [<int>, ...] | null,   # checked only
         "source_line": <int> | null,               # --line
         "line_is_definition": <bool> | null,       # --line, checked only
-        "folded_to": "<base name>"                 # a folded variant only
+        "folded_to": "<base name>",                # a folded variant only
+        "move_by_hand": true                       # --line, as in `verify`
       }
 
     With `--line`, a recorded line that is an indented match the column-0
@@ -639,8 +648,9 @@ Subcommands:
     chain that leaves the files the resolver reads, loops or ends at
     another declaration.
     Otherwise the reason is `defined` (a cited file defines the name, or a
-    TS/JS one holds it only on a line of an import list, which
-    `definition_lines` then leaves out, so the list may be empty),
+    TS/JS one holds it only as a `type NAME` item that starts a line of an
+    import list, which `definition_lines` leaves out, so the list may be
+    empty),
     `unchecked` (no rule could check a cited file, and none defines it) or
     `no-entry` (the map has no entry for the name).
     An entry with no `source_file` (update-skill writes one for an
@@ -2454,8 +2464,12 @@ class _Matches(NamedTuple):
     every: set[int]
     # the recorded lines that pass: `lines`, and a line of a TS/JS import
     # list that reads like a declaration of the name. Such a line is never
-    # reported as a definition, but an entry already recorded at one passes.
+    # proposed as a definition: it is listed only for an entry recorded there.
     passes: set[int]
+    # a line of an import list was left out of `lines`
+    left_out: bool = False
+    # and each of `lines` is indented
+    indented: bool = False
 
 
 def _prefer_module_level(found: list[tuple[int, bool]], dotted: bool) -> list[int]:
@@ -2578,14 +2592,17 @@ def _line_matches(
     if declarations_only:
         found = [(n, at_column_0) for n, at_column_0 in found if at_column_0]
     defining = [(n, at_column_0) for n, at_column_0 in found if n not in imported]
-    reported = defining
-    if not dotted and len(defining) < len(found):
-        # the import binds the name for the whole module, so an indented
-        # match is a local that shadows it, never the export
-        reported = [(n, at_column_0) for n, at_column_0 in defining if at_column_0]
-    defs = _prefer_module_level(reported, dotted)
+    defs = _prefer_module_level(defining, dotted)
+    left_out = len(defining) < len(found)
     return _Matches(
-        defs, {n for n, _ in defining}, {*defs, *_prefer_module_level(found, dotted)}
+        defs,
+        {n for n, _ in defining},
+        {*defs, *_prefer_module_level(found, dotted)},
+        left_out,
+        # an indented match beside the import may be the export, in a
+        # `declare module` block, or a local that shadows it: nothing here
+        # tells them apart, so it is listed and no script moves to it
+        left_out and not any(at_column_0 for _, at_column_0 in defining),
     )
 
 
@@ -2611,13 +2628,12 @@ def _missed_definition_lines(
     source_root: Path,
     cache: _SourceCache,
     line: int,
-    defs: list[int],
-    every: set[int],
+    matches: _Matches,
     own_class: bool = True,
-) -> list[int]:
-    """The `definition_lines` a finding lists for a recorded `line` that
-    does not pass, given the `lines` and `every` of its `_Matches` over the
-    same `cache`.
+) -> tuple[list[int], bool]:
+    """(the `definition_lines` a finding lists for a recorded `line` that
+    does not pass, its `move_by_hand`), given the `_Matches` over the same
+    `cache`.
 
     A recorded line that is an indented match the column-0 rule dropped
     joins them, so the finding carries several lines and nobody moves it.
@@ -2628,9 +2644,14 @@ def _missed_definition_lines(
     the list is then empty, so nobody moves `App.close` onto the `close` of
     another class. `own_class=False` asks without that
     (`definition_lines_report` says who does).
+
+    When a line of an import list was left out, nothing else is taken away:
+    the one line that remains stays listed, and `move_by_hand` is True where
+    a move there could be wrong, at an indented line or another class's.
     """
-    if defs and line in every:
-        return sorted(set(defs) | {line})
+    defs = matches.lines
+    if line in matches.every:
+        return sorted(set(defs) | {line}), False
     rel = source_file.strip().replace("\\", "/")
     path = (source_root / rel).resolve()
     lines = cache.lines(path)
@@ -2639,9 +2660,16 @@ def _missed_definition_lines(
             lines, definition_name(export_name), defs, cache.py_statement_starts(path, lines)
         )
         defs = defs if first is None else [first]
-    if own_class and "." in export_name and len(defs) == 1 and _dotted_line(rel, export_name, source_root, cache)[0] != defs[0]:
-        return []
-    return defs
+    if len(defs) != 1:
+        return defs, False
+    other_class = (
+        own_class
+        and "." in export_name
+        and _dotted_line(rel, export_name, source_root, cache)[0] != defs[0]
+    )
+    if matches.left_out:
+        return defs, matches.indented or other_class
+    return [] if other_class else defs, False
 
 
 def definition_lines_report(
@@ -2664,7 +2692,8 @@ def definition_lines_report(
     dropped joins `definition_lines`, so the answer carries several lines,
     and a Python `@overload` group gives its first line alone. A line of a
     TS/JS import list is listed only when it is the recorded `line` and
-    passes, as `verify` lets it.
+    passes, as `verify` lets it. `move_by_hand` (True, else absent) marks
+    the one line listed as no line to move the entry to.
 
     With `fold` (the default, as `verify` checks), a bookkeeping variant the
     file never names is checked against its base name (`_folded_matches`),
@@ -2724,9 +2753,11 @@ def _definition_report(
     if line is not None:
         report["line_is_definition"] = line in matches.passes
         if line not in matches.passes:
-            defs = _missed_definition_lines(
-                source_file, judged, source_root, cache, line, defs, matches.every, own_class=own_class
+            defs, by_hand = _missed_definition_lines(
+                source_file, judged, source_root, cache, line, matches, own_class=own_class
             )
+            if by_hand:
+                report["move_by_hand"] = True
         elif line not in defs:
             defs = sorted([*defs, line])
     report["definition_lines"] = defs
@@ -2777,9 +2808,9 @@ def _stale_line_check(
 ) -> tuple[str, list[int] | None, bool]:
     """(line_check, definition_lines, whether the file defines the name) of
     one provenance entry of a stale name. A TS/JS file that holds the name
-    only on a line of an import list lists no definition line, yet defines
-    it for the verdict: the name is in the cited file, so it is no
-    fabrication.
+    only as a `type NAME` item that starts a line of an import list lists no
+    definition line, yet defines it for the verdict, as it did when that
+    line was one.
 
     The documented name is judged as written, with no bookkeeping-variant
     fold: a variant the cited file never defines stays fabricated."""
@@ -5614,12 +5645,13 @@ def verify(
                     # the lines, so nobody auto-moves it; an @overload
                     # group gives its first line alone, the move target.
                     item["reason"] = STALE_LINE_NOT_DEFINITION
-                    item["definition_lines"] = _missed_definition_lines(
-                        sf, folded_to or name, source_root, cache, line,
-                        matches.lines, matches.every,
+                    item["definition_lines"], by_hand = _missed_definition_lines(
+                        sf, folded_to or name, source_root, cache, line, matches,
                     )
                     if folded_to is not None:
                         item["folded_to"] = folded_to
+                    if by_hand:
+                        item["move_by_hand"] = True
                     stale.append(item)
         stale.sort(key=lambda s: (s["export_name"], s.get("source_file") or ""))
 
@@ -5881,8 +5913,8 @@ def plan_fixes(
     1. Citation prefixes: each `citations[]` item's citation, found by its
        file, line and text, takes `expected_prefix`.
     2. Source lines: each `line-not-definition` item with exactly one
-       `definition_lines` value moves its entry's `source_line` there, and
-       the citations of either prefix whose normalized path and first line
+       `definition_lines` value and no `move_by_hand` moves its entry's
+       `source_line` there, and the citations of either prefix whose normalized path and first line
        are the entry's (as they stand after step 1, before any move) move
        with it, all in one pass, so a citation moves at most once. A
        citation of a line another entry also records in that file stays.
@@ -5944,7 +5976,7 @@ def plan_fixes(
             why = "no-definition-line"
         elif len(defs) > 1:
             why = "several-definition-lines"
-        elif not isinstance(new, int) or isinstance(new, bool) or new < 1:
+        elif not isinstance(new, int) or isinstance(new, bool) or new < 1 or item.get("move_by_hand"):
             why = "needs-decision"
         elif not line_moves:
             why = "line-moves-skipped"
