@@ -393,7 +393,7 @@ def scan_text(
     sections: list[tuple[int, str]] = []
     pr_feed = Path(source).name == PR_FEEDER
     fenced = False
-    for idx, line in enumerate(text.splitlines(), start=1):
+    for idx, line in enumerate(_split_lines(text), start=1):
         if _FENCE.match(line):
             fenced = not fenced
         heading = None if fenced else _HEADING.match(line)
@@ -428,6 +428,13 @@ def scan_text(
     return matches
 
 
+def _split_lines(text: str) -> list[str]:
+    """The lines of `text` as an editor numbers them: `str.splitlines()` also ends one at a form feed, a vertical tab
+    or a Unicode separator such as U+2028."""
+    lines = re.split(r"\r\n|\n|\r", text)
+    return lines if lines[-1] else lines[:-1]
+
+
 def frontmatter_range(text: str) -> tuple[int, int] | None:
     """1-indexed [start, end] inclusive window of the leading YAML frontmatter
     block (both `---` fences included), or None when the file has no frontmatter.
@@ -440,7 +447,7 @@ def frontmatter_range(text: str) -> tuple[int, int] | None:
     rule further down the body therefore cannot open a block, and an unterminated
     opening fence yields None rather than swallowing the file.
     """
-    lines = text.splitlines()
+    lines = _split_lines(text)
     if not lines or lines[0].strip() != "---":
         return None
     for idx in range(2, len(lines) + 1):
@@ -462,7 +469,7 @@ def migration_section_range(skill_md_text: str) -> tuple[int, int] | None:
     `description:` would otherwise anchor the window in the frontmatter and leave
     the real body section unexcluded.
     """
-    lines = skill_md_text.splitlines()
+    lines = _split_lines(skill_md_text)
     front = frontmatter_range(skill_md_text)
     first_body_line = front[1] + 1 if front else 1
     start = None

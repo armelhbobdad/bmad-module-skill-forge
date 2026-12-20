@@ -377,12 +377,18 @@ Each line is read as it is written, and again as quoted output reads: with
 terminal colour codes taken out and the escapes of JSON undone (\\u00e9, \\\\,
 \\/, \\xe9), also in JSON quoted inside JSON. One reading that names a folder is
 enough. A folder also matches right after a written \\n or \\t, and an accented
-letter in one piece or as a letter and its mark.
+letter in one piece or as a letter and its mark; after file:/// or in an
+editor's link (vscode://file/); and, anywhere but in the path of a web page,
+with the codes of an address undone (%20, %3A).
 On Windows Git Bash writes a folder on a drive its own way (D:\\work\\proj is
 /d/work/proj), so there each folder matches in both forms, whichever one
 --project-dir is in, with its separators mixed or doubled too, as JSON writes
-them. A --project-dir in the Git Bash form also matches as Python reads it
-unconverted: a folder of the current drive, D:\\d\\work\\proj.
+them, and as WSL and Cygwin mount the drive (/mnt/d/work/proj,
+/cygdrive/d/work/proj). A --project-dir in the Git Bash form also matches as
+Python reads it unconverted: a folder of the current drive, D:\\d\\work\\proj.
+Elsewhere a folder also matches as Windows reaches it from outside WSL: by the
+share (\\\\wsl.localhost\\<distribution>, \\\\wsl$), and one on a mounted drive
+by the drive.
 --project-dir must be absolute, on Windows with a drive or a UNC share
 whatever the Python: 3.11 and 3.12 take a path with neither (/tmp/proj) as
 absolute, and Git Bash mounts such a one on a folder elsewhere.
@@ -448,6 +454,7 @@ import sys
 import time
 import tomllib
 import unicodedata
+import urllib.parse
 from datetime import date, datetime, timezone
 from pathlib import Path
 
@@ -1552,9 +1559,10 @@ HOME_VARIABLES = ("$HOME", "${HOME}", "%USERPROFILE%")
 # SKF's own folder under the home folder, where the step keeps its seen cache ($HOME/.skf/health-check-seen.json):
 # written through the tilde or a variable it names nothing of the user's.
 SKF_HOME_FOLDER = ".skf"
-# Where a folder's path starts: not inside a longer name or another path, but right after a file:// scheme, or after a
-# line break or tab written as an escape (\n), which _readings leaves: undoing it would undo the \n of D:\new too.
-_PATH_START = r"(?:(?<![\w.\-/\\])|(?<=file://)|(?<=file:///)|(?<=\\[bfnrt]))"
+# Where a folder's path starts: not inside a longer name or another path, but right after a file:// scheme or an
+# editor's link (vscode://file/), or after a line break or tab written as an escape (\n), which _readings leaves:
+# undoing it would undo the \n of D:\new too.
+_PATH_START = r"(?:(?<![\w.\-/\\])|(?<=file://)|(?<=file:///)|(?<=://file)|(?<=://file/)|(?<=\\[bfnrt]))"
 # Where it ends: not in a longer name, and a period only when it ends the sentence (`/work/project.`, not `.bak`).
 _PATH_END = r"(?![\w\-]|\.[\w\-])"
 _NOT_SKF_HOME = r"(?![\\/]" + re.escape(SKF_HOME_FOLDER) + r"\b)"
@@ -1564,6 +1572,10 @@ _NOT_SKF_HOME = r"(?![\\/]" + re.escape(SKF_HOME_FOLDER) + r"\b)"
 _MSYS_PATH_RE = re.compile(r"/([A-Za-z])((?:/.*)?)", re.DOTALL)
 # A folder with its drive, D:/work/proj: the same two parts.
 _DRIVE_PATH_RE = re.compile(r"([A-Za-z]):(/.*)", re.DOTALL)
+# The same folder where WSL and Cygwin mount the drive: /mnt/d/work/proj, /cygdrive/d/work/proj.
+_MOUNTED_PATH_RE = re.compile(r"/(?:mnt|cygdrive)/([A-Za-z])/(.+)", re.DOTALL)
+# What Windows puts before a path inside WSL: \\wsl.localhost\Debian or \\wsl$\Debian.
+_WSL_SHARE = r"[\\/]{2,}wsl(?:\.localhost|\$)[\\/]+[^\\/\s]+"
 
 
 def _drive_form(folder: str) -> str:
@@ -1601,15 +1613,20 @@ def _separated(path: str) -> list[str]:
 
 def _path_patterns(folder: str) -> list[str]:
     """Patterns for folder's path, its trailing separators dropped: as given and in either separator or, on Windows, in
-    any separators, with one on a drive as Git Bash writes it too. [] for a root."""
+    any separators, with one on a drive as Git Bash, WSL and Cygwin write it too. Elsewhere also as Windows reaches it
+    from outside WSL: by its share, and one on a mounted drive by the drive. [] for a root."""
     path = _base_path(folder)
     if not path:
         return []
     if not _IS_WINDOWS:
-        return [re.escape(folder.rstrip("/\\")), *_separated(path)]
+        forms = [re.escape(folder.rstrip("/\\")), *_separated(path)]
+        mounted = _MOUNTED_PATH_RE.fullmatch(path)
+        return [*forms, *(_WSL_SHARE + form for form in _separated(path)),
+                *(_separated(f"{mounted[1]}:/{mounted[2]}") if mounted else [])]
     drive = _DRIVE_PATH_RE.fullmatch(path)
     if drive:
-        return [*_separated(path), *(r"[\\/]+" + form for form in _separated(drive[1] + drive[2]))]
+        return [*_separated(path),
+                *(r"[\\/]+(?:(?:mnt|cygdrive)[\\/]+)?" + form for form in _separated(drive[1] + drive[2]))]
     # A UNC share starts with two separators, the Git Bash form with one.
     return [(r"[\\/]{2,}" if path.startswith("//") else r"[\\/]+") + form for form in _separated(path)]
 
@@ -1655,6 +1672,14 @@ _LETTER_CODES = r"((?:\\u[0-9a-fA-F]{4})+)|((?:\\x[0-9a-fA-F]{2})+)|\\U(000[0-9a
 _LETTER_CODE_RE = re.compile(_LETTER_CODES)
 # The escapes a path may hold in a JSON string, and Python's \'.
 _ESCAPE_RE = re.compile(_LETTER_CODES + r"""|\\([\\/"'])""")
+# Characters written as their codes in an address: %20 for a blank, %3A for a colon, %C3%A9 for \u00e9.
+_URL_CODES = r"(?:%[0-9a-fA-F]{2})+"
+_URL_CODE_RE = re.compile(_URL_CODES)
+# A web page up to its ?, # or end, or where something new begins: the next address, the target of a Markdown link, a
+# written line break or a path after a comma or semicolon. Else a run of codes. The page's own path is no folder:
+# undone, the %5D of https://example.com/%5Bid%5D/app/x would let /app start a path.
+_WEB_PAGE_OR_CODES_RE = re.compile(
+    r"""(https?:[\\/]+(?:(?!\w{1,20}:[\\/]{2}|\]\(|\\[nrt]|[,;][\\/])[^\s?#"'<>`|])*)|""" + _URL_CODES, re.IGNORECASE)
 # How many times JSON quoted inside JSON is undone.
 _JSON_DEPTH = 4
 
@@ -1673,9 +1698,15 @@ def _unescaped(match: re.Match) -> str:
     return chr(int(code, 16)) if kind == 3 else code
 
 
+def _codes_undone(text: str) -> str:
+    """text with the codes of an address undone, but for those in a web page's own path."""
+    return _WEB_PAGE_OR_CODES_RE.sub(lambda match: match[1] or urllib.parse.unquote(match[0]), text)
+
+
 def _readings(line: str) -> list[str]:
     """line as it is written, then as quoted output reads, each time composed (NFC): without its terminal codes, with
-    its escapes undone, until nothing changes or _JSON_DEPTH times over.
+    its escapes undone, until nothing changes or _JSON_DEPTH times over. A reading with the codes of an address in it
+    (file:///D%3A/my%20work) is also read with them undone (_codes_undone).
 
     A colour code is taken out, for one inside a path, and in a second pass left as a blank, for one between a word and
     a path. Letter codes are also undone alone: where a console cannot show a letter, Python prints D:\\work\\ren\u00e9
@@ -1689,6 +1720,7 @@ def _readings(line: str) -> list[str]:
             if undone == text:
                 break
             text = undone
+    readings += [_codes_undone(reading) for reading in readings if _URL_CODE_RE.search(reading)]
     return list(dict.fromkeys([line, *(unicodedata.normalize("NFC", reading) for reading in readings)]))
 
 

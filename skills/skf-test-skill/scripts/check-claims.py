@@ -703,12 +703,12 @@ def _write_atomic(path: Path, text: str) -> None:
         raise
 
 
-def write_section(report: Path, section: str) -> None:
-    """Put the section in the report: in place of the one already there (up to
-    the next level-2 heading), else at the end."""
+def write_section(report: Path, section: str, heading: str = SECTION_HEADING) -> None:
+    """Put the section in the report: in place of the one already there under
+    its heading (up to the next level-2 heading), else at the end."""
     text = Path(report).read_bytes().decode("utf-8")
     lines = text.splitlines(keepends=True)
-    start = next((i for i, line in enumerate(lines) if line.rstrip("\r\n") == SECTION_HEADING), None)
+    start = next((i for i, line in enumerate(lines) if line.rstrip("\r\n") == heading), None)
     if start is None:
         body = text if text.endswith("\n") or not text else text + "\n"
         new = body + ("\n" if body and not body.endswith("\n\n") else "") + section

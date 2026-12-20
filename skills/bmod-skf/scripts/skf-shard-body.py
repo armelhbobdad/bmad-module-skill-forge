@@ -207,6 +207,13 @@ def kebab_case(text: str) -> str:
     return re.sub(r"[^a-z0-9]+", "-", text.lower()).strip("-")
 
 
+def _split_lines(text: str) -> list[str]:
+    """The lines of `text` as an editor numbers them: `str.splitlines()` also ends one at a form feed, a vertical tab
+    or a Unicode separator such as U+2028."""
+    lines = re.split(r"\r\n|\n|\r", text)
+    return lines if lines[-1] else lines[:-1]
+
+
 def split_frontmatter(text: str) -> tuple[list[str], list[str]]:
     """Return (frontmatter_lines, body_lines).
 
@@ -214,7 +221,7 @@ def split_frontmatter(text: str) -> tuple[list[str], list[str]]:
     includes both fences. When no frontmatter is present, it is empty and
     the whole file is the body.
     """
-    lines = text.splitlines()
+    lines = _split_lines(text)
     if lines and lines[0].strip() == "---":
         for i in range(1, len(lines)):
             if lines[i].strip() == "---":

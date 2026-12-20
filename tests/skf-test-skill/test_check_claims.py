@@ -472,6 +472,16 @@ def test_render_section_with_no_findings():
     assert "No claim-check findings." in cc.render_section(result)
 
 
+def test_write_section_keeps_a_section_of_another_heading(tmp_path):
+    report = tmp_path / "report.md"
+    report.write_text("# T\n", encoding="utf-8")
+    for text in ("first", "second"):
+        cc.write_section(report, "## Claim Checks (advisory)\n\none\n")
+        cc.write_section(report, f"## Claims Ledger (advisory)\n\n{text}\n", "## Claims Ledger (advisory)")
+    assert report.read_text(encoding="utf-8") == (
+        "# T\n\n## Claim Checks (advisory)\n\none\n\n## Claims Ledger (advisory)\n\nsecond\n")
+
+
 def test_write_section_appends_then_replaces(tmp_path):
     report = tmp_path / "report.md"
     report.write_text("# Test Report: pkg\n\n## Gap Report\n\nNo gaps.\n", encoding="utf-8")

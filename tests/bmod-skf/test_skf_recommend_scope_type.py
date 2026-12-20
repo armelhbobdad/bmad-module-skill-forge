@@ -992,3 +992,12 @@ def test_classification_rule_names_the_issue_intents(phrase):
     assert phrase in section
     for key in mod.SIGNAL_KEYS:
         assert f"`{key}`" in section
+
+
+RARE_SEPARATORS = [  # what str.splitlines() also ends a line at, and no editor does
+    "\x0b", "\x0c", "\x1c", "\x1d", "\x1e", "\x85", "\u2028", "\u2029"]
+
+
+@pytest.mark.parametrize("sep", RARE_SEPARATORS, ids=ascii)
+def test_a_path_with_a_rare_separator_stays_whole(sep):
+    assert mod._parse_tree_listing(f"src/a{sep}b.py\nsetup.py\n", "x") == [f"src/a{sep}b.py", "setup.py"]

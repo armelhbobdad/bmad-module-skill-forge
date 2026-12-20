@@ -290,12 +290,29 @@ class _Collector:
         }
 
 
+# What str.splitlines() also ends a line at, and no editor does.
+_RARE_SEPARATOR_RE = re.compile(r"[\x0b\x0c\x1c-\x1e\x85\u2028\u2029]")
+
+
+def _split_lines(text: str) -> list[str]:
+    """The lines of `text` as an editor numbers them: `str.splitlines()` also ends one at a form feed, a vertical tab
+    or a Unicode separator such as U+2028."""
+    lines = re.split(r"\r\n|\n|\r", text)
+    return lines if lines[-1] else lines[:-1]
+
+
 def parse_manifest_text(text: str) -> Dict[str, Any]:
     found = _Collector()
 
-    for lineno, raw in enumerate(text.splitlines(), start=1):
+    for lineno, raw in enumerate(_split_lines(text), start=1):
         line = raw.strip()
         if not line or line.startswith("#"):
+            continue
+        if rare := _RARE_SEPARATOR_RE.search(line):  # read on, a second entry after it would be lost as extra fields
+            found.error({"line": lineno}, (
+                f"holds the character U+{ord(rare[0]):04X}, which ends no line: take it out, and put each library on "
+                "a line of its own"
+            ))
             continue
 
         body, sep, deps_part = line.partition(";")
