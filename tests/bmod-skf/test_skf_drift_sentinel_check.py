@@ -219,7 +219,7 @@ def test_a_ref_the_remote_lost_fails_the_check(project) -> None:
     ({"source_repo": "/home/me/lib", "source_ref": "local", "source_commit": "local"}, "the source is a local folder"),
     ({"source_repo": "../lib"}, "the source is a local folder"),
     ({"source_ref": "local", "source_commit": "local"}, "the source is a local folder"),
-    *((fields, "its metadata.json does not record the repository, ref and commit it was made from") for fields in (
+    *((fields, "its metadata.json does not record which repository and commit it was made from") for fields in (
         {"source_ref": None}, {"source_commit": None}, {"source_commit": "unknown"}, {"source_repo": ["a", "b"]})),
 ])
 def test_a_skill_with_no_upstream_asks_nothing(fields, why, project) -> None:
@@ -414,7 +414,7 @@ def test_one_skill_that_cannot_be_read_does_not_stop_the_others(project, monkeyp
     ran = project.run("check")
     assert ran.code == 1
     assert ran.lines["a"].endswith("This check failed: cannot read SKILL.md of the skill: it is not UTF-8")
-    assert "names not compared: Skill Forge could not read the source whole (checked today). This check failed: " \
+    assert "names not compared: Skill Forge could not read all of the source (checked today). This check failed: " \
         in ran.lines["b"]
     assert ran.lines["c"].endswith("This check failed: KeyError: 'no such key'")
     assert ran.lines["d"].endswith(f"{NEWS} (checked today).")
@@ -495,7 +495,7 @@ def test_a_skill_without_a_brief_is_not_compared(project) -> None:
      {"lib/index.js": "export function a(x) {}\nexport function c() {}\n"}, "with 1 new name;", True),
     # An entry point that gives no name may hold one the extractor does not read.
     ({"lib/index.js": "const a = 1;\n"}, {"lib/index.js": "const b = 1;\n"},
-     ", names not compared: Skill Forge could not read the source whole (", True),
+     ", names not compared: Skill Forge could not read all of the source (", True),
     ({"lib/a.py": "_a = 1\n"}, {"lib/a.py": "_b = 1\n"},  # no JavaScript: one reading of each side is enough
      ", names not compared: the brief covers no public name Skill Forge can read (", False),
 ])
@@ -557,9 +557,6 @@ def _counts(new: int = 0, removed: int = 0, changed: int = 0, unread: int = 0, o
             "unread": unread, "unread_outside_scope": beyond}
 
 
-BEYOND = "of the names this check can compare"
-
-
 @pytest.mark.parametrize(("fields", "says"), [
     ({"counts": _counts(8, 1, 16)}, "v2 with 8 new names; 17 names this skill documents changed or went ("),
     ({"counts": _counts(1, 1)}, "v2 with 1 new name; 1 name this skill documents changed or went ("),
@@ -567,20 +564,18 @@ BEYOND = "of the names this check can compare"
     ({"counts": _counts(outside=5)},
      "v2 with no new name in the brief's scope; no name this skill documents changed or went ("),
     ({"counts": _counts(8, 32, 24, 81, 848, 120)},
-     "v2 with 8 new names; 56 names this skill documents changed or went; 201 others are beyond what this check can "
-     "compare ("),
+     "v2 with 8 new names; 56 names this skill documents changed or went; 201 names could not be compared ("),
     ({"counts": _counts(0, 0, 1, 1)},
-     "v2 with no new name; 1 name this skill documents changed or went; 1 other is beyond what this check can "
-     "compare ("),
+     "v2 with no new name; 1 name this skill documents changed or went; 1 name could not be compared ("),
     ({"counts": _counts(unread=8, beyond=7)},
-     f"v2: {BEYOND}, none is new and none this skill documents changed or went; 15 others are beyond it ("),
+     "v2 with no new name; no name this skill documents changed or went; 15 names could not be compared ("),
     ({"counts": _counts(beyond=1, outside=4)},
-     f"v2: {BEYOND}, no new one is in the brief's scope and none this skill documents changed or went; 1 other is "
-     "beyond it ("),
+     "v2 with no new name in the brief's scope; no name this skill documents changed or went; 1 name could not be "
+     "compared ("),
     *(({"status": "not-compared", "counts": None, "reason": reason}, f"v2, names not compared: {words} (")
       for reason, words in (("no-public-names", "the brief covers no public name Skill Forge can read"),
-                            ("entry-points-differ", "one of the two declares its entry points and the other does not"),
-                            ("extraction-failed", "Skill Forge could not read the source whole"),
+                            ("entry-points-differ", "only one of the two versions declares its entry points"),
+                            ("extraction-failed", "Skill Forge could not read all of the source"),
                             ("no-brief", "the skill has no brief"),
                             ("source-unavailable", "the source could not be read"))),
 ])
@@ -600,11 +595,11 @@ def test_the_age_and_the_brief_to_correct() -> None:
                        (400, "checked 400 days ago"), (-3, "checked today")):
         assert f"({says})." in describe({"checked_at": (now - timedelta(days=days)).isoformat()})
     lost = [{"pattern": f"src/{n}/**", "side": side} for n, side in enumerate(("upstream", "pinned", "upstream"))]
-    ends = "). 2 include patterns of its brief no longer match a file: correct the brief."
+    ends = "). 2 include patterns of its brief no longer match a file upstream: correct the brief."
     assert describe({"unmatched_include": lost}).endswith(ends)
     assert describe({"unmatched_include": lost, "status": "not-compared", "reason": "no-public-names"}).endswith(ends)
     assert describe({"unmatched_include": lost[:1]}).endswith(
-        "). 1 include pattern of its brief no longer matches a file: correct the brief.")
+        "). 1 include pattern of its brief no longer matches a file upstream: correct the brief.")
     assert describe({"unmatched_include": lost[1:2]}).endswith(" ago).")
 
 
@@ -614,7 +609,8 @@ def test_no_line_reads_as_no_change_where_a_name_was_left_unread() -> None:
             for outside in (0, 1):
                 for unread in (1, 2):
                     says = describe({"counts": _counts(new, touched, 0, unread, outside)})
-                    assert f"{unread} other" in says, says
+                    assert f"; {unread} name{'s' if unread > 1 else ''} could not be compared (" in says, says
+                    assert "up to date" not in says and "none" not in says, says
 
 
 def test_line_uses_no_git_and_shows_the_skills_in_need_first(project) -> None:
@@ -692,7 +688,9 @@ def test_no_address_and_no_home_folder_is_saved_or_printed(project, monkeypatch)
 def test_what_neither_side_followed_is_said_by_check_alone(project) -> None:
     rows = [{"entry": f"src/{n}.ts", "from": "react" if n else None, "side": "both"} for n in range(5)]
     assert mod._not_followed_text(_result(not_followed=rows)) == (
-        " Not followed: src/0.ts, react in src/1.ts, react in src/2.ts and 2 more entries of the saved result.")
+        " Not followed: src/0.ts, react in src/1.ts, react in src/2.ts and 2 more, listed in the saved result.")
+    assert mod._not_followed_text(_result(not_followed=rows[:4])).endswith(" and 1 more, listed in the saved result.")
+    assert mod._not_followed_text(_result(not_followed=rows[:3])).endswith(" react in src/2.ts.")
     assert mod._not_followed_text(_result()) == mod._not_followed_text(None) == ""
     assert "react" not in describe({"not_followed": rows})
 

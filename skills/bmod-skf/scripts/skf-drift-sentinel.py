@@ -263,8 +263,8 @@ SOURCE_UNAVAILABLE = "source-unavailable"
 # Why two commits were not compared, with the words of the line.
 REASONS = {
     NO_PUBLIC_NAMES: "the brief covers no public name Skill Forge can read",
-    ENTRY_POINTS_DIFFER: "one of the two declares its entry points and the other does not",
-    EXTRACTION_FAILED: "Skill Forge could not read the source whole",
+    ENTRY_POINTS_DIFFER: "only one of the two versions declares its entry points",
+    EXTRACTION_FAILED: "Skill Forge could not read all of the source",
     NO_BRIEF: "the skill has no brief",
     SOURCE_UNAVAILABLE: "the source could not be read",
 }
@@ -934,7 +934,7 @@ def source_of(metadata: dict) -> tuple[dict | None, str | None]:
             repo and _sibling("skf-source-tree.py").parse_remote(repo) is None):
         return None, "the source is a local folder"
     if not repo or ref.lower() in ("", "null", "none") or not re.fullmatch(r"[0-9A-Fa-f]{7,40}", commit):
-        return None, "its metadata.json does not record the repository, ref and commit it was made from"
+        return None, "its metadata.json does not record which repository and commit it was made from"
     return {"repo": repo, "ref": ref, "commit": commit}, None
 
 
@@ -1043,16 +1043,12 @@ def _some(number: int, one: str, many: str) -> str:
 
 
 def _compared(counts: dict) -> str:
-    """What a comparison found. It never reads as "no change" when it left names unsettled."""
+    """What a comparison found, then what it could not compare. It never reads as "no change" when it left
+    names unsettled: their count stands beside it."""
     news, touched = counts["new"], counts["documented_removed"] + counts["documented_changed"]
     unread = counts["unread"] + counts["unread_outside_scope"]
-    beyond = _some(unread, "other is", "others are")
-    if unread and not news and not touched:
-        new = "no new one is in the brief's scope" if counts["new_outside_scope"] else "none is new"
-        return (f": of the names this check can compare, {new} and none this skill documents changed or went; "
-                f"{beyond} beyond it")
     scope = " in the brief's scope" if counts["new_outside_scope"] and not news else ""
-    limit = f"; {beyond} beyond what this check can compare" if unread else ""
+    limit = f"; {_some(unread, 'name', 'names')} could not be compared" if unread else ""
     return (f" with {_some(news, 'new name', 'new names')}{scope}; {_some(touched, 'name', 'names')} this skill "
             f"documents changed or went{limit}")
 
@@ -1074,7 +1070,7 @@ def describe(saved: dict | None, why_not: str | None = None) -> str:
     lost = sum(row["side"] == "upstream" for row in saved.get("unmatched_include") or ())
     patterns = _some(lost, "include pattern of its brief no longer matches",
                      "include patterns of its brief no longer match")
-    return f"{said} (checked {age})." + (f" {patterns} a file: correct the brief." if lost else "")
+    return f"{said} (checked {age})." + (f" {patterns} a file upstream: correct the brief." if lost else "")
 
 
 def _print_lines(shown: list[tuple[str, dict | None, str]]) -> None:
@@ -1327,7 +1323,7 @@ def _not_followed_text(saved: dict | None) -> str:
         return ""
     first = ", ".join(f"{row['from']} in {row['entry']}" if row.get("from") else row["entry"] for row in rows[:3])
     left = len(rows) - 3
-    more = f" and {left} more {'entries' if left > 1 else 'entry'} of the saved result" if left > 0 else ""
+    more = f" and {left} more, listed in the saved result" if left > 0 else ""
     return f" Not followed: {first}{more}."
 
 
