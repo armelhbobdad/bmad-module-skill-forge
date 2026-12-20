@@ -1408,9 +1408,17 @@ function coversFinding(fragment, group, finding) {
  * @param {{file: string, errors: string[]}[]} [input.problems] - Files it adds to changes/ that are not usable fragments
  * @param {{hard: object[], additive: object[], review: object[]}|null} [input.surfaces] - Covered-surface findings, merge base to HEAD
  * @param {{waivers: object[], malformed: object[]}} [input.trailers] - Its "Changelog:" commit-message lines
+ * @param {object[]} [input.pending] - The unreleased fragments it leaves alone (pendingFragments)
  * @returns {{failures: string[], missing: {fragment: boolean, hard: object[], additive: object[]}, template: string|null}}
  */
-function evaluatePullRequest({ touched, fragments, problems = [], surfaces = null, trailers = { waivers: [], malformed: [] } }) {
+function evaluatePullRequest({
+  touched,
+  fragments,
+  problems = [],
+  surfaces = null,
+  trailers = { waivers: [], malformed: [] },
+  pending = [],
+}) {
   const failures = [];
   for (const { file, errors } of [...problems, ...fragments]) {
     for (const error of errors) failures.push(`${file}: ${error}`);
@@ -1448,10 +1456,16 @@ function evaluatePullRequest({ touched, fragments, problems = [], surfaces = nul
   }
   const notWaived = trailers.waivers.length > 0 ? ' A Changelog: none line never covers a surface change.' : '';
   const named = andList(breaking.map((fragment) => fragment.file));
+  const announcing = (finding) => pending.filter((fragment) => coversFinding(fragment, 'hard', finding)).map((fragment) => fragment.file);
   for (const finding of missing.hard) {
+    const announced = announcing(finding);
+    const add = `${named ? `name it in ${named}, or add` : 'add'} a breaking fragment that says what changed and gives the migration.`;
+    const extend =
+      `${andList(announced)}, not released yet, already names it, so extend that fragment on this branch with what this ` +
+      'change does, and add no second one.';
     failures.push(
       `${finding.text}, and no breaking fragment on this branch names \`${finding.token}\` in backticks: ` +
-        `${named ? `name it in ${named}, or add` : 'add'} a breaking fragment that says what changed and gives the migration.${notWaived}`,
+        `${announced.length > 0 ? extend : add}${notWaived}`,
     );
   }
   const editedCovering = andList(
@@ -1463,11 +1477,13 @@ function evaluatePullRequest({ touched, fragments, problems = [], surfaces = nul
       `${finding.text}, and no added or breaking fragment on this branch covers it: add one that describes it${orName}.${notWaived}`,
     );
   }
-  const needed = missing.fragment || missing.hard.length > 0 || missing.additive.length > 0;
+  // The template is for a new fragment, so it leaves out what a pending one already names.
+  const hard = missing.hard.filter((finding) => announcing(finding).length === 0);
+  const needed = missing.fragment || hard.length > 0 || missing.additive.length > 0;
   return {
     failures,
     missing,
-    template: needed ? fragmentTemplate({ hard: missing.hard, additive: missing.additive, touched }) : null,
+    template: needed ? fragmentTemplate({ hard, additive: missing.additive, touched }) : null,
   };
 }
 
@@ -1671,6 +1687,15 @@ function branchFragments(root, changed, stableTag) {
   return { fragments, problems, deleted };
 }
 
+/** The fragments at HEAD that came after `stableTag` and that the branch does not change: another pull request's, not released yet. */
+function pendingFragments(root, changed, stableTag) {
+  if (!stableTag) return [];
+  const released = fragmentBlobsAtRef(root, stableTag);
+  const own = new Set(changed.map(({ file }) => file));
+  const files = [...fragmentBlobsAtRef(root, 'HEAD').keys()].filter((file) => !released.has(file) && !own.has(file));
+  return typedFragments(files.map((file) => parseFragment(file, git(root, ['show', `HEAD:${file}`]))));
+}
+
 /** A file name for the template, from the branch name, else <topic>. */
 function suggestedFile(root, env) {
   let branch = env.GITHUB_HEAD_REF || '';
@@ -1817,7 +1842,8 @@ function runPr(root, argv, env) {
     base.mergeBase,
   );
   const trailers = changelogTrailers(branchCommits(root, base.mergeBase));
-  const result = evaluatePullRequest({ touched, fragments, problems, surfaces, trailers });
+  const pending = surfaces && surfaces.hard.length > 0 ? pendingFragments(root, changed, tag) : [];
+  const result = evaluatePullRequest({ touched, fragments, problems, surfaces, trailers, pending });
   const typed = typedFragments(fragments);
   const short = base.mergeBase.slice(0, 8);
 

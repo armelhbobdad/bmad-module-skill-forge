@@ -2187,6 +2187,51 @@ test('pr: a released name that main moved and the branch then drops is hard, as 
   }
 });
 
+test('pr: a removal a pending breaking fragment already names asks to extend that fragment, with no template for a second one', () => {
+  const init = 'src/skf-tool/references/init.md';
+  const announced = 'type: breaking\nscope: skf-tool\nsummary: The flag `--dry-run` is gone.\nmigration: Drop it.\n';
+  const history = (files, pending = announced, message = NONE_LINE) =>
+    makeHistory({
+      base: { [init]: 'Pass `--dry-run` to write nothing.\n' },
+      main: { 'src/skf-tool/SKILL.md': toolSkill('`--headless` / `-H` (skip prompts)'), 'changes/dry-run.yaml': pending },
+      files: { [init]: 'Nothing to pass.\n', ...files },
+      message,
+    });
+  const fix = { 'changes/tidy.yaml': 'type: fixed\nscope: skf-tool\nsummary: A step no longer names an old flag.\n' };
+  const asked = runPr(history(fix));
+  assert.strictEqual(asked.status, 1, asked.out);
+  assert.match(
+    asked.out,
+    /no breaking fragment on this branch names `--dry-run` in backticks: changes\/dry-run\.yaml, not released yet, already names it, so extend that fragment on this branch [^\n]*, and add no second one\./,
+  );
+  assert.doesNotMatch(asked.out, /A fragment to fill in|add a breaking fragment/);
+  // Doing so passes, and needs no other fragment.
+  const extended = runPr(history({ 'changes/dry-run.yaml': announced.replace('Drop it.', 'Drop it, since no step reads it.') }));
+  assert.strictEqual(extended.status, 0, extended.out);
+  // With neither a fragment nor a Changelog line, the template is for the change itself and leaves the flag out.
+  const bare = runPr(history({}, announced, 'fix: a step'));
+  assert.match(bare.out, /extend that fragment on this branch/);
+  assert.strictEqual(printedTemplate(bare.out).data.type, 'fixed');
+  // Neither a released fragment that names the flag nor the branch's copy of it is one to extend.
+  const copied = runPr(
+    makeHistory({
+      base: { [init]: 'Pass `--dry-run` to write nothing.\n', 'changes/old.yaml': announced },
+      main: { 'src/skf-tool/SKILL.md': toolSkill('`--headless` / `-H` (skip prompts)') },
+      files: { [init]: 'Nothing to pass.\n', 'changes/copy.yaml': announced },
+    }),
+  );
+  assert.match(copied.out, /names `--dry-run` in backticks: add a breaking fragment that says what changed/);
+  // A pending fragment that is not breaking, or does not name the flag, changes nothing.
+  for (const pending of [
+    announced.replace('flag `--dry-run`', 'old flag'),
+    'type: changed\nscope: skf-tool\nsummary: The flag `--dry-run` left the row.\n',
+  ]) {
+    const other = runPr(history(fix, pending));
+    assert.match(other.out, /names `--dry-run` in backticks: add a breaking fragment that says what changed/);
+    assert.strictEqual(printedTemplate(other.out).data.type, 'breaking');
+  }
+});
+
 test('pr: a removal main already made is not asked of a branch that did not make it', () => {
   const found = prAndGate(
     makeHistory({
