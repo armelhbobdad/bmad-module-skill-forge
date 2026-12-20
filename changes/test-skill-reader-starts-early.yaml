@@ -1,0 +1,4 @@
+type: changed
+scope: skf-test-skill
+summary: |
+  Test Skill starts the subagent that reads the skill under test as soon as its run is set up, and goes on with the external validators and the source analysis while it works. Until now the run started it only in the coverage check and waited for it before anything else. The reader gets the same files and the same rules, so no score, verdict or gap changes. Where a host's subagent call returns only when the subagent is done, or a host has no subagents, the skill is still read once, with no time saved. When a run halts while the reader works, it stops the reader, or waits for it on a host that cannot stop one, so the `SKF_TEST_RESULT_JSON` line stays the run's last, and the reading done until then is spent. In that line, a failure to list the names the skill documents now has `error.phase` `init:inventory` instead of `coverage-check:inventory`.
