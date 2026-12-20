@@ -9,8 +9,8 @@ Test Skill again, at most MAX_REPAIRS times. Each test finds gaps the last one
 missed, so a loop that runs until a test passes may never end. When this one
 ends has one correct answer per state on disk, so it is worked out here, from
 files scripts wrote. Only one phrase of a gap's text decides anything
-(UNSETTLED). It reads files and writes none, and has no command line: the
-pipeline journal is to load it by path and to write what it returns.
+(UNSETTLED). It reads files and writes none, and has no command line:
+pipeline-journal.py loads it by path and writes what it returns.
 
 The loop's state is the journal's `repair` object, new_loop() at the start:
 
@@ -71,7 +71,7 @@ out later, from the saved `repair`. After `halted`, `unreadable` and
 `not-repairable` the chain has the halt and the route of a chain without a
 loop. After `score`, `nothing-left`, `max-rounds`, `update-unreadable`,
 `no-change` and `needs-person` it has the fix-by-hand offer, which the journal
-is to make. `converged` has none, and a PASS goes on whatever the reason. A
+makes. `converged` has none, and a PASS goes on whatever the reason. A
 halted update leaves the loop open: a resume goes on with the same round. A
 loop that is over stays over: a later FAIL has the halt and the route of a
 chain without a loop, whatever the saved reason.

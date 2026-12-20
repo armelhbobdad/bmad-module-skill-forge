@@ -1024,3 +1024,62 @@ def test_bound_inputs_are_inputs_the_first_workflow_takes(skill, name):
     contracts = [root / "references" / f for f in ("invocation-contract.md", "headless-args.md")]
     assert any(f.exists() and (f"`{name}`" in _read(f) or re.search(row, _read(f), re.M)) for f in contracts), (
         skill, name)
+
+
+# --- --repair=gaps ---------------------------------------------------------------
+
+ONE_VALUE = "--repair takes one value: write --repair=gaps"
+
+
+@pytest.mark.parametrize("raw", [
+    "TS[qmd-cli] EX --repair=gaps --headless", "maintain cocoindex --repair=gaps", "--repair=gaps CS[a] TS EX",
+    f"SF forge-auto {HONO} --repair=gaps", "forge https://a.b/c d --repair=gaps --repair=gaps",
+    "TS[a] QS[b] SS --repair=gaps",  # the skill they make is not the one the test is about
+])
+def test_the_repair_switch_is_on_where_update_skill_can_repair(raw):
+    r = mod.parse_pipeline(raw)
+    assert (r["valid"], r["repair"], r["repair_refused"], r["unexpected_args"]) == (True, "gaps", None, [])
+    off = mod.parse_pipeline(raw.replace("--repair=gaps", ""))
+    assert {**r, "raw": "", "repair": None} == {**off, "raw": ""}  # nothing else in the plan depends on it
+
+
+@pytest.mark.parametrize(("flag", "unexpected"), [
+    ("--repair", ["--repair"]), ("--repair=", ["--repair="]), ("--repair=claims", ["--repair=claims"]),
+    ("--repair=GAPS", ["--repair=GAPS"]), ("--repair gaps", ["gaps", "--repair"]), ("--repair=2", ["--repair=2"]),
+    ("--repair --repair=gaps", ["--repair"])])
+def test_repair_without_its_one_value_is_refused_and_named(flag, unexpected):
+    r = mod.parse_pipeline(f"maintain cocoindex {flag}")
+    assert (r["valid"], r["unexpected_args"], r["repair_refused"]) == (False, unexpected, ONE_VALUE)
+    assert mod.parse_pipeline(flag)["repair_refused"] == ONE_VALUE  # also with no chain at all
+    assert mod.parse_pipeline("maintain cocoindex --repairs=gaps")["repair_refused"] is None  # another flag
+
+
+@pytest.mark.parametrize(("raw", "why"), [
+    ("BS CS EX", "--repair=gaps needs a chain with one TS step, and this one has none"),
+    ("TS[a] TS[b] EX", "--repair=gaps needs a chain with one TS step, and this one has 2"),
+    ("QS[a] TS EX", "--repair=gaps takes no chain where QS comes before TS: Update Skill cannot repair the skill QS "
+                    "makes from a test report"),
+    ("forge-quick cognee", "--repair=gaps takes no chain where QS comes before TS: Update Skill cannot repair the "
+                           "skill QS makes from a test report"),
+    ("VS[a.md] RA SS TS EX", "--repair=gaps takes no chain where SS comes before TS: Update Skill cannot repair the "
+                             "skill SS makes from a test report")])
+def test_a_chain_the_loop_cannot_repair_refuses_the_switch(raw, why):
+    assert mod.parse_pipeline(raw)["valid"] is True
+    r = mod.parse_pipeline(f"{raw} --repair=gaps")
+    assert (r["valid"], r["unexpected_args"], r["repair_refused"], r["first_input"]) == (
+        False, ["--repair=gaps"], why, None)
+    done = subprocess.run([sys.executable, str(SCRIPT), "--stdin"], input=f"{raw} --repair=gaps", text=True,
+                          encoding="utf-8", capture_output=True)
+    assert (done.returncode, json.loads(done.stdout)["repair_refused"]) == (3, why)
+
+
+def test_another_problem_is_named_before_the_chain_is_judged():
+    """A code typed wrong may be the TS that seems to be missing."""
+    r = mod.parse_pipeline("CS[a] TX EX --repair=gaps")
+    assert (r["valid"], r["unknown_codes"], r["unexpected_args"], r["repair_refused"]) == (False, ["TX"], [], None)
+
+
+def test_the_form_to_parse_again_keeps_the_repair_switch():
+    r = mod.parse_pipeline("TS EX --repair=gaps --split-sessions --pin 1.2.0")
+    assert r["first_input"]["form"] == "TS[<skill-name>] EX --pin 1.2.0 --split-sessions --repair=gaps"
+    assert mod.parse_pipeline(r["first_input"]["form"].replace("<skill-name>", "qmd-cli"))["repair"] == "gaps"

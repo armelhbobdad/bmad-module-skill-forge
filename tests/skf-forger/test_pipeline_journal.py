@@ -649,6 +649,17 @@ def test_a_repaired_fail_runs_the_update_with_its_flag(chain):
     _kept_the_step_shape(chain)
 
 
+def test_a_repair_from_a_test_report_takes_no_target_ref(chain):
+    """It repairs the skill at the commit it is pinned to, so Update Skill only warned about the audit's ref."""
+    chain.start("maintain cocoindex")
+    _gate_as(chain, _as_gate_json("CRITICAL", upstream_moved=True, upstream_ref="v1.4.0"))
+    assert chain.reopen()["next"]["inputs"]["target_ref"] == "v1.4.0"  # the plan's own update still takes it
+    chain.ran("US", "--set", "skill_name=cocoindex")
+    chain.halt("TS", "FAIL")
+    assert chain.reopen()["next"]["inputs"] == {"target": "cocoindex", "flags": ["--from-test-report"]}
+    assert chain.data()["data"]["target_ref"] == "v1.4.0"
+
+
 def test_a_bracket_target_is_the_first_entrys_input(chain):
     out = chain.start("QS[cocoindex] TS EX")
     assert (out["next"]["code"], out["next"]["inputs"]) == ("QS", {"target": "cocoindex"})
@@ -1883,7 +1894,7 @@ def test_the_gated_codes_and_decisions_are_the_gates():
 
 def test_the_repair_routes_table_is_the_scripts():
     rows = _table(_section(_read(CONTRACTS), "### Repair Routes"))
-    table, actions = {}, {}
+    table, actions, by_hand = {}, {}, {}
     for codes, reasons, repair, user_action, pickup in rows:
         where = None if pickup == "no resume" else "next" if pickup.startswith("the step after") else "same"
         if where == "same":
@@ -1891,9 +1902,12 @@ def test_the_repair_routes_table_is_the_scripts():
         repair = repair.strip("`")
         for code in codes.split(", "):
             for reason in re.findall(r"`([^`]+)`", reasons):
-                table[(code, reason.lower().replace("_", "-"))] = (repair, where)
+                routes = by_hand if repair == mod.BY_HAND[0] else table
+                routes[(code, reason.lower().replace("_", "-"))] = (repair, where)
         actions[repair] = None if user_action.startswith("none:") else user_action.replace("`", "")
     assert table == mod.REPAIRS
+    stops = {reason for reason, route in mod._load_loop().ROUTES.items() if route == "stop"}
+    assert by_hand == {("TS", reason): mod.BY_HAND for reason in {"fail"} | stops}  # a FAIL a repair loop ended on
     assert actions == mod.USER_ACTIONS
     fail = next(r for r in rows if r[1] == "`FAIL`")
     assert "`US <skill> --from-test-report`" in fail[3]
@@ -1967,10 +1981,12 @@ def test_step_d_leaves_the_audits_ref_to_the_gate():
 
 
 def test_the_pipeline_state_table_names_every_journal_field(chain):
-    chain.start("QS TS EX")
     rows = _table(_section(_read(CONTRACTS), "## Pipeline State"))
     fields = [name for row in rows for name in re.findall(r"`([a-z_]+)`", row[0])]
+    chain.start("TS[cognee] EX --repair=gaps")
     assert fields == list(chain.data())
+    chain.start("QS TS EX")  # the repair loop's field is in no other chain
+    assert fields == [*chain.data(), "repair"]
 
 
 def test_the_step_shape_is_the_one_the_contracts_show():

@@ -72,7 +72,10 @@ Output (stdout, one object):
                                       # removed
     "one_session": <bool>,            # --one-session: the whole chain in the
                                       # session that starts it
-    "split": <bool>                   # --split-sessions: one workflow per session
+    "split": <bool>,                  # --split-sessions: one workflow per session
+    "repair": "gaps" | null,          # --repair=gaps: repair what the test finds
+    "repair_refused": "<why>" | null  # why a --repair among unexpected_args
+                                      # cannot stay
   }
 
 A plan entry's `min`, `mode` and `target` are its bracket values, and its
@@ -88,6 +91,14 @@ takes: they set `split` and `one_session`, never `args`, and
 pipeline-journal.py `start` reads them there. `--split-sessions` runs one
 workflow per session; `--one-session`, the default, runs the whole chain in
 the session that starts it and wins when both are given.
+
+`--repair=gaps` is a switch too: the chain repairs the blocking gaps its test
+finds, then tests again (the repair loop of pipeline-journal.py). Its value is
+part of it, so another kind of repair can come later under another value:
+`--repair` alone and any other value are unexpected. So is the switch on a
+chain with no TS or several, since the loop judges by one test, and on one
+whose TS comes after a QS or an SS, since Update Skill repairs neither kind of
+skill from a test report. `repair_refused` then says why.
 
 `first_input` names the input the chain's first workflow lacks (`input`, as
 "a target"). `form` is the invocation to parse again with the answer in
@@ -240,6 +251,11 @@ IGNORED_FLAGS = frozenset({"--headless", "-H"})
 # Pipeline-level switches, with no value: each sets its result key true. They
 # say how the forger runs the chain, so no workflow takes them as an input.
 SWITCH_FLAGS = {"--one-session": "one_session", "--split-sessions": "split"}
+# The switch of the repair loop, and what each value repairs (`repair` in the result).
+REPAIR_FLAG = "--repair"
+REPAIR_VALUES = ("gaps",)
+# A skill one of these makes is repaired by making it again, never by Update Skill from a test report.
+NOT_REPAIRED = ("QS", "SS")
 
 _TOKEN_RE = re.compile(r"^([A-Za-z]+)(?:\[([^\]]*)\])?$")
 _ARROWS = re.compile(r"->|→|\u2014>|»")
@@ -275,14 +291,15 @@ def _tokenize(raw):
 
 
 def _split_flags(tokens):
-    """Return (other tokens, args from flags, unexpected flag tokens, switches given).
+    """Return (other tokens, args from flags, unexpected flag tokens, the switches given and their values).
 
     `--pin <version>` and `--pin=<version>` give `pin`. A flag with no value,
     one given twice or one the pipeline does not take is unexpected: which
     value was meant has no single answer, so the parse reports it. A switch
-    (SWITCH_FLAGS) takes no value; given twice, it is still on.
+    (SWITCH_FLAGS) takes no value; given twice, it is still on. So is
+    `--repair=gaps`, whose value is part of the switch.
     """
-    rest, args, unexpected, switches = [], {}, [], set()
+    rest, args, unexpected, switches = [], {}, [], {}
     tokens = list(tokens)
     while tokens:
         tok = tokens.pop(0)
@@ -292,9 +309,12 @@ def _split_flags(tokens):
         if tok in IGNORED_FLAGS:
             continue
         if tok in SWITCH_FLAGS:
-            switches.add(SWITCH_FLAGS[tok])
+            switches[SWITCH_FLAGS[tok]] = True
             continue
         name, eq, value = tok.partition("=")
+        if name == REPAIR_FLAG and value in REPAIR_VALUES:
+            switches["repair"] = value
+            continue
         if name not in VALUE_FLAGS:
             unexpected.append(tok)
             continue
@@ -471,12 +491,31 @@ def _form(result, index, token):
     return _with_pin(" ".join(tokens), result)
 
 
+def _repair_refused(result):
+    """Why `--repair` cannot stay in the invocation, or None when it can or is not there.
+
+    The value first; then the chain, once nothing else in the invocation is wrong.
+    """
+    if any(tok.partition("=")[0] == REPAIR_FLAG for tok in result["unexpected_args"]):
+        return f"{REPAIR_FLAG} takes one value: write {REPAIR_FLAG}=gaps"
+    if not result["repair"] or not result["valid"]:
+        return None
+    flag, codes = f"{REPAIR_FLAG}={result['repair']}", result["codes"]
+    tests = codes.count("TS")
+    if tests != 1:
+        return f"{flag} needs a chain with one TS step, and this one has {tests or 'none'}"
+    made = next((code for code in codes[:codes.index("TS")] if code in NOT_REPAIRED), None)
+    return made and f"{flag} takes no chain where {made} comes before TS: Update Skill cannot repair the skill {made} " \
+                    "makes from a test report"
+
+
 def _with_pin(text, result):
-    """`text` with the pipeline-level flags the invocation gave: `--pin <version>`, `--one-session`, `--split-sessions`."""
+    """`text` with the pipeline-level flags the invocation gave: `--pin <version>` and each switch."""
     args = result["args"]
     text = f"{text} --pin {shlex.quote(args['pin'])}" if args.get("pin") else text
     text = f"{text} --one-session" if result.get("one_session") else text
-    return f"{text} --split-sessions" if result.get("split") else text
+    text = f"{text} --split-sessions" if result.get("split") else text
+    return f"{text} {REPAIR_FLAG}={result['repair']}" if result.get("repair") else text
 
 
 def _needs(code, needs, form, rest):
@@ -566,12 +605,16 @@ def parse_pipeline(raw, *, forge_data_folder=None, skills_output_folder=None):
         "valid": False,
         "one_session": False,
         "split": False,
+        "repair": None,
+        "repair_refused": None,
     }
     tokens, args, unexpected, switches = _split_flags(_tokenize(raw))
     result["args"] = args
     result["unexpected_args"] = unexpected
     result["one_session"] = "one_session" in switches
     result["split"] = "split" in switches
+    result["repair"] = switches.get("repair")
+    result["repair_refused"] = _repair_refused(result)
     if not tokens:
         return result
 
@@ -633,6 +676,10 @@ def parse_pipeline(raw, *, forge_data_folder=None, skills_output_folder=None):
         and not result["missing_args"]
         and not result["malformed_brackets"]
     )
+    result["repair_refused"] = _repair_refused(result)
+    if result["valid"] and result["repair_refused"]:
+        result["unexpected_args"] = [f"{REPAIR_FLAG}={result['repair']}"]
+        result["valid"] = False
     result["first_input"] = _first_input(result)
     return result
 
