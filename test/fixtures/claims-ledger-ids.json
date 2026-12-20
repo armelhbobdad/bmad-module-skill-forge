@@ -1,5 +1,5 @@
 {
-  "description": "Claim ids of real skills, frozen: a block as its published file holds it, the heading above it and the ids of its claims. The ids were worked out without claims-ledger.py, by the prototype of its design, and a second reader of the rules gave the same ones. An id that moves orphans every saved ledger: a change that needs one gives the recipe a new name (c2).",
+  "description": "Claim ids of real skills, frozen: a block as its published file holds it, the heading above it and the ids of its claims. The ids were worked out without claims-ledger.py, by a second reader of its rules that takes its blocks from a CommonMark parser. An id that moves orphans every saved ledger: a change that needs one gives the recipe a new name (c2).",
   "rows": [
     {
       "skill": "oms-cocoindex 1.0.0",

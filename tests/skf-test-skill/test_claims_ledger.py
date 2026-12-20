@@ -12,6 +12,7 @@ import os
 import re
 import subprocess
 import sys
+import unicodedata
 from pathlib import Path
 
 import pytest
@@ -39,8 +40,13 @@ def package(root: Path, body, **files) -> Path:
 
 
 def listed(root: Path, body, **files) -> tuple[list[dict], list]:
+    """The claims of a package, each citation written as KIND:path:lines, and
+    its uncited blocks."""
     loaded = led.claim_checks().coherence().load_package(package(root, body, **files))
-    return led.list_claims(loaded)
+    claims, uncited = led.list_claims(loaded)
+    for claim in claims:
+        claim["cites"] = [f"{kind}:{path}" + (f":{lines}" if lines else "") for kind, path, lines in claim["cites"]]
+    return claims, uncited
 
 
 def ids(root: Path, body, **files) -> list[str]:
@@ -82,6 +88,82 @@ def test_an_edit_elsewhere_keeps_every_id(tmp_path, body):
     before = ids(tmp_path / "before", FETCH + STORE)
     assert len(before) == 3
     assert sorted(ids(tmp_path / "after", body)) == sorted(before)
+
+
+RUNS = [
+    "`[SRC:a.py:L1]`", "``[SRC:a.py:L1]``", "([SRC:a.py:L1])", "( [SRC:a.py:L1] )", "(`[SRC:a.py:L1]`)", "`([SRC:a.py:L1])`",
+    "[SRC:a.py:L1] [AST:b.py:L2]", "[SRC:a.py:L1], [AST:b.py:L2]", "[SRC:a.py:L1]; [:L2]", "[SRC:a.py:L1] · [:L2]", "[SRC:a.py:L1]. [:L2]",
+    "[SRC:a.py:L1] & [:L2]", "[SRC:a.py:L1]/[:L2]", "[SRC:a.py:L1] and [:L2]", "[SRC:a.py:L1] to [:L2]", "[SRC:a.py:L1] ([:L2])",
+    "([SRC:a.py:L1]) ([:L2])", "([SRC:a.py:L1]), [:L2]", "([SRC:a.py:L1] and [:L2])", "([SRC:a.py:L1] ([:L2]))",
+    "`[SRC:a.py:L1]` and `[:L2]`", "`[SRC:a.py:L1] · [:L2]`", "(`[SRC:a.py:L1]` · `[:L2]`)", "[SRC:app/[[...slug]]/page.tsx:L1]",
+    "[SRC:a.py:L1] and, to ( / ) and & to / and [:L2]",
+]
+PLACES = {
+    "a text": "## Run\n\nIt opens the store once @ and then it closes it again [SRC:z.py:L9]\n",
+    "a row": "## Run\n\n| `x` | it opens the store @ once | a note |\n",
+    "a cell": "## Run\n\n| `x` | it opens the store, then | @ | a note |\n",
+    "a parenthesis": "## Run\n\n| `x` | it opens the store (once @) | a note |\n",
+    "a heading": "## Run @ it\n\nIt opens the store once [SRC:z.py:L9]\n",
+    "an underlined heading": "Run @ it\n---\n\nIt opens the store once [SRC:z.py:L9]\n",
+}
+
+
+@pytest.mark.parametrize("place", PLACES)
+def test_a_run_of_citations_is_one_space_however_it_is_written(tmp_path, place):
+    body = PLACES[place]
+    before = ids(tmp_path / "before", body.replace("@", "[SRC:a.py:L1]"))
+    assert before
+    moved = [run for nth, run in enumerate(RUNS) if ids(tmp_path / str(nth), body.replace("@", run)) != before]
+    assert moved == []
+
+
+def test_a_heading_has_the_same_text_with_and_without_a_citation(tmp_path):
+    claim = "\n\nIt opens the store once [SRC:z.py:L9]\n"
+    want = ids(tmp_path / "bare", "## Fetch a page" + claim)
+    for nth, title in enumerate(("## Fetch a page [SRC:a.py:L1]", "## Fetch a page (`[SRC:a.py:L1]` and `[:L2]`)", "## Fetch a page <!-- old -->",
+                                 "Fetch a page `[SRC:a.py:L1]`\n===", "Fetch\na page\n-")):
+        assert ids(tmp_path / str(nth), title + claim) == want, title
+
+
+def test_a_parenthesis_that_opens_outside_the_run_stays(tmp_path):
+    row = "| `x` | it opens the store (once {}{} and closes it | a note |\n"
+    claims, _ = listed(tmp_path / "one", row.format("[SRC:a.py:L1]", ")"))
+    assert claims[0]["text"] == "`x` | it opens the store (once ) and closes it | a note"
+    assert ids(tmp_path / "two", row.format("[SRC:a.py:L1]", "), [SRC:b.py:L2]")) == [claims[0]["id"]]
+    claims, _ = listed(tmp_path / "after", "| `x` | it opens [SRC:a.py:L1] ([:L2] once) and closes it | a note |\n")
+    assert claims[0]["text"] == "`x` | it opens ( once) and closes it | a note"
+
+
+def test_the_form_of_a_letter_and_the_spaces_round_a_bar_move_no_id(tmp_path):
+    body = "## Café\n\nThe café opens at nine [SRC:a.py:L1]\n\n|`a|b`|it opens é \\| ü|[SRC:a.py:L1]|\n"
+    claims, _ = listed(tmp_path / "nfc", body)
+    assert [claim["text"] for claim in claims] == ["The café opens at nine", "`a|b` | it opens é \\| ü"]
+    want = [claim["id"] for claim in claims]
+    assert ids(tmp_path / "nfd", unicodedata.normalize("NFD", body)) == want
+    assert ids(tmp_path / "wide", body.replace("|`a|b`|it", "|  `a|b` |   it").replace("ü|[", "ü  |  [")) == want
+    rows = "|``a`b|c``|it keeps the bar|[SRC:a.py:L1]|\n|it says \\`|two ` marks|[SRC:a.py:L1]|\n"
+    assert [claim["text"] for claim in listed(tmp_path / "marks", rows)[0]] == ["``a`b|c`` | it keeps the bar", "it says \\` | two ` marks"]
+    assert ids(tmp_path / "zero-width", body.replace("opens at", "opens\u200b at")) != want
+
+
+@pytest.mark.parametrize(
+    ("one", "other", "same"),
+    [
+        (".5 seconds is the default wait", "5 seconds is the default wait", False),
+        ("(.5 seconds is the default wait)", ".5 seconds is the default wait", True),
+        ("... seconds is the default wait", "seconds is the default wait", True),
+        ("It runs at once [SRC:a.py:L1] - 5 seconds is the floor", "It runs at once [SRC:a.py:L1] 5 seconds is the floor", False),
+        ("It runs at once [SRC:a.py:L1] 3. seconds is the floor", "It runs at once [SRC:a.py:L1] 7. seconds is the floor", False),
+        ("- 1. the store opens at once", "* 2) the store opens at once", True),
+        ("It holds up to 10\u00b2 items", "It holds up to 102 items", False),
+        # The two limits that the docstring names.
+        ("The default handler is main()", "The default handler is main", True),
+        ("The default handler is `main()`", "The default handler is `main`", False),
+        ("The call runs at once [SRC:a.py:L1], not async", "The call runs at once [SRC:a.py:L1], but async", True),
+    ],
+)
+def test_what_an_id_tells_apart(tmp_path, one, other, same):
+    assert (ids(tmp_path / "a", one + " [SRC:a.py:L1]\n") == ids(tmp_path / "b", other + " [SRC:a.py:L1]\n")) is same
 
 
 def test_a_claim_keeps_its_id_in_another_file(tmp_path):
@@ -158,16 +240,47 @@ CASES = {
         [(1, "`mount` is the first form", ["AST:a/api.py:L333", "AST:a/api.py:L335", "AST:a/api.py:L337-L340"]),
          (1, "`unmount` is the other", ["AST:a/api.py:L350", "SRC-low:b.py:L1", "QMD:n:c.md", "SRC-low:b.py:L2"])], []),
     "a short citation with no path, and a slice": (
-        "The first ten, `x[:10]`, are kept [:L12]", [(1, "The first ten, `x[:10]`, are kept", [":L12"])], []),
+        "The first ten, `x[:10]`, are kept [:L12]", [(1, "The first ten, `x[:10]`, are kept", ["::L12"])], []),
     "a citation with no path": ("It has no path to show [SRC:]", [(1, "It has no path to show", ["SRC:"])], []),
     "brackets in a path": (
-        "The page reads the slug [SRC:app/[slug]/page.tsx:L3]", [(1, "The page reads the slug", ["SRC:app/[slug]/page.tsx:L3"])], []),
+        "The page reads the slug [SRC:app/[slug]/page.tsx:L3] and the page with none [AST:app/[[...slug]]/[id]/page.tsx:L4] [:L5]",
+        [(1, "The page reads the slug", ["SRC:app/[slug]/page.tsx:L3"]),
+         (1, "and the page with none", ["AST:app/[[...slug]]/[id]/page.tsx:L4", "AST:app/[[...slug]]/[id]/page.tsx:L5"])], []),
+    "a path of 4096 characters and a longer one": (
+        f"The path is long enough [SRC:{'a' * 4096}:L1] [:L1] [:L1] [SRC:{'b' * 4097}]",
+        [(1, "The path is long enough", [f"SRC:{'a' * 4096}:L1"])], [1]),
+    "a short citation after a page or a document": (
+        "The text of the first page [EXT:https://x.dev] [:L2] and of another [SRC:a.py:L1] [DOC:b.md:L5] [:L3]",
+        [(1, "The text of the first page", ["EXT:https://x.dev", "::L2"]), (1, "and of another", ["SRC:a.py:L1", "DOC:b.md:L5", "SRC:a.py:L3"])], []),
+    "joiners alone are no text": (
+        "and to & / and to & / and [SRC:a.py:L1]\n\nIt opens the store once [SRC:a.py:L1] and, to ( / ) and & to / and & to and\n\nand to and to and to and to",
+        [(3, "It opens the store once", ["SRC:a.py:L1"])], [1, 5]),
     "a fence between blocks": (
         "The text before it [SRC:a.py:L1]\n```sh\necho not a claim [SRC:a.py:L2]\n```\nthe text after it [SRC:a.py:L3]",
         [(1, "The text before it", ["SRC:a.py:L1"]), (5, "the text after it", ["SRC:a.py:L3"])], []),
     "a tilde fence that holds a backtick fence": (
         "~~~md\n```\nnot a claim, but code [SRC:a.py:L1]\n```\n~~~\n\nThis one is a claim [SRC:a.py:L2]",
         [(7, "This one is a claim", ["SRC:a.py:L2"])], []),
+    "a fence that holds a quoted fence": (
+        "```md\n> Run it first:\n> ```sh\n> pkg init\n> ```\n```\n\n## Limits\n\nAt most ten items fit [SRC:a.py:L1]\n\nNo source here",
+        [(10, "At most ten items fit", ["SRC:a.py:L1"])], [12]),
+    "a quoted fence that holds a deeper one": (
+        "> ```md\n> > ```\n> no claim, but code [SRC:a.py:L1]\n> ```\n> This one is a claim [SRC:a.py:L2]",
+        [(5, "This one is a claim", ["SRC:a.py:L2"])], []),
+    "a fence that ends with its quote or its item": (
+        "> ```\n> no claim, but code [SRC:a.py:L1]\n\nThe quote has ended here [SRC:a.py:L2]\n\n- one\n  - ~~~\n    no claim, but code [SRC:a.py:L3]\n"
+        "\n    still the same code [SRC:a.py:L3]\n  - The item has ended here [SRC:a.py:L4]\n"
+        "    ```\n    no claim, but code [SRC:a.py:L3]\n> - A quote after the list [SRC:a.py:L5]\n> 30. And its next item [SRC:a.py:L6]",
+        [(4, "The quote has ended here", ["SRC:a.py:L2"]), (11, "The item has ended here", ["SRC:a.py:L4"]),
+         (14, "A quote after the list", ["SRC:a.py:L5"]), (15, "And its next item", ["SRC:a.py:L6"])], [6]),
+    "a fence that ends with an item, by the column of its text": (
+        "- <!-- one --> one\n  ```\n  no claim, but code [SRC:a.py:L1]\nThe item has ended here [SRC:a.py:L2]\n\n"
+        "-\ttwo\n\t```\n\tno claim, but code [SRC:a.py:L1]\nThe second has ended here [SRC:a.py:L3]\n\n"
+        "-       three\n  ```\n  no claim, but code [SRC:a.py:L1]\nThe third has ended here [SRC:a.py:L4]\n\n"
+        "-   four\n  ```\nno claim, but code [SRC:a.py:L1]\n  ```\nThe fence has ended here [SRC:a.py:L5]\n\n"
+        "-\n  30. ~~~\n      no claim, but code [SRC:a.py:L1]\n      ~~~\nThe last has ended here [SRC:a.py:L6]",
+        [(4, "The item has ended here", ["SRC:a.py:L2"]), (9, "The second has ended here", ["SRC:a.py:L3"]), (14, "The third has ended here", ["SRC:a.py:L4"]),
+         (20, "The fence has ended here", ["SRC:a.py:L5"]), (26, "The last has ended here", ["SRC:a.py:L6"])], [1, 6, 11, 16]),
     "a longer fence that holds a shorter one": (
         "````md\n```js\nnot a claim, but code [SRC:a.py:L1]\n```\n````\nThis one is a claim [SRC:a.py:L2]",
         [(6, "This one is a claim", ["SRC:a.py:L2"])], []),
@@ -185,6 +298,46 @@ CASES = {
         "The text before it [SRC:a.py:L1]\n<!-- a note\n\nnot a claim, but a note [SRC:a.py:L2]\n```\nend --> and this is text [SRC:a.py:L3]\n<!-- one --> <!-- two -->\nthe text after it [SRC:a.py:L4]\n<!-- three --> and some more text [SRC:a.py:L5]",
         [(1, "The text before it", ["SRC:a.py:L1"]), (6, "and this is text", ["SRC:a.py:L3"]), (8, "the text after it", ["SRC:a.py:L4"]),
          (9, "and some more text", ["SRC:a.py:L5"])], []),
+    "a comment after text": (
+        "Text one is here <!-- a note\nno claim, but hidden [SRC:a.py:L1]\n--> and the rest [SRC:b.py:L2]\n\n"
+        "The marker `<!--` opens it, `-->` ends it [SRC:a.py:L3] <!-- checked [SRC:a.py:L4] -->\n\n"
+        "An open one <!-- is text to the end\n\nof its paragraph, and no further --> [SRC:a.py:L5]\n\n| `x` <!-- | --> | does one thing | [SRC:a.py:L6] |\n"
+        "\nThe shortest <!--> ends at once [SRC:a.py:L7] <!-- a -->",
+        [(1, "Text one is here and the rest", ["SRC:b.py:L2"]), (5, "The marker `<!--` opens it, `-->` ends it", ["SRC:a.py:L3"]),
+         (9, "of its paragraph, and no further -->", ["SRC:a.py:L5"]), (11, "`x` | does one thing", ["SRC:a.py:L6"]),
+         (13, "The shortest ends at once", ["SRC:a.py:L7"])], [7]),
+    "a comment after a list marker": (
+        "- <!-- no claim, but hidden [SRC:a.py:L1] -->\n- <!-- no claim\n\n  ```\n  but hidden [SRC:a.py:L2] --> and this is text [SRC:a.py:L3]\n"
+        "- <!--> The text after it [SRC:a.py:L4]\n- <!-- open to the end\n  of its item [SRC:a.py:L5]\n\nThe list has ended here [SRC:a.py:L6]\n"
+        "> <!-- open to the end\n> of its quote [SRC:a.py:L7]\n\nThe quote has ended here [SRC:a.py:L8]",
+        [(5, "and this is text", ["SRC:a.py:L3"]), (6, "The text after it", ["SRC:a.py:L4"]), (10, "The list has ended here", ["SRC:a.py:L6"]),
+         (14, "The quote has ended here", ["SRC:a.py:L8"])], []),
+    "a comment or a quote ends a table": (
+        "a | b\n--|--\n`x` | does one thing [SRC:a.py:L1]\n<!-- a\nnote --> c | d and the\nrest of it [SRC:a.py:L2]\n\n"
+        "> a | b\n> --|--\n> `x` | does one thing more [SRC:a.py:L1]\ne | f and the\nrest of it [SRC:a.py:L2]",
+        [(3, "`x` | does one thing", ["SRC:a.py:L1"]), (5, "c | d and the rest of it", ["SRC:a.py:L2"]),
+         (10, "`x` | does one thing more", ["SRC:a.py:L1"]), (11, "e | f and the rest of it", ["SRC:a.py:L2"])], []),
+    "a dash where a table could be": (
+        "one | two is plain text [SRC:a.py:L1]\n- | -\n\na | b\n--|--\n- | no flag is needed here [SRC:a.py:L2] and\n`x` | one flag is needed here [SRC:a.py:L3]",
+        [(1, "one | two is plain text", ["SRC:a.py:L1"]), (6, "no flag is needed here", ["SRC:a.py:L2"]), (6, "and `x` | one flag is needed here", ["SRC:a.py:L3"])], [2]),
+    "a number in a paragraph": (
+        "The timeout in seconds is always\n30. After that the call raises [SRC:a.py:L1]\n1. The first item of a list [SRC:a.py:L2]\n"
+        "   2. and its second line [SRC:a.py:L3]\n7) The next item of the list [SRC:a.py:L4]\n\n30. An item after a blank [SRC:a.py:L5]\n\n"
+        "It ends with the version\n1.\nof the format [SRC:a.py:L6]\n\n> The quote says in seconds\n30. An item outside the quote [SRC:a.py:L7]\n\n"
+        "> - A quoted item is here [SRC:a.py:L8]\n\n  The timeout in seconds is\n30. and after that it raises [SRC:a.py:L9]",
+        [(1, "The timeout in seconds is always 30. After that the call raises", ["SRC:a.py:L1"]), (3, "The first item of a list", ["SRC:a.py:L2"]),
+         (3, "2. and its second line", ["SRC:a.py:L3"]), (5, "The next item of the list", ["SRC:a.py:L4"]), (7, "An item after a blank", ["SRC:a.py:L5"]),
+         (9, "It ends with the version 1. of the format", ["SRC:a.py:L6"]), (14, "An item outside the quote", ["SRC:a.py:L7"]),
+         (16, "A quoted item is here", ["SRC:a.py:L8"]), (18, "The timeout in seconds is 30. and after that it raises", ["SRC:a.py:L9"])], [13]),
+    "a quote on the line of an item": (
+        "- > The quoted words of one [SRC:a.py:L1]\n- > The quoted words of two\n  > and more of them [SRC:a.py:L2]\n- > ```\n  > no claim, but code [SRC:a.py:L3]",
+        [(1, "The quoted words of one", ["SRC:a.py:L1"]), (2, "The quoted words of two and more of them", ["SRC:a.py:L2"])], []),
+    "a line of = that underlines nothing": (
+        "- The item says this\n===\nand goes on [SRC:a.py:L1]\n> > The inner quote says\n> ===\n> > as much as this\n\n===",
+        [(1, "The item says this === and goes on", ["SRC:a.py:L1"])], [4, 8]),
+    "a rule that starts like an item": (
+        "- ---\n  ```\n  no claim, but code [SRC:a.py:L1]\nand still no claim [SRC:a.py:L2]\n```\nThis one is a claim [SRC:a.py:L3]",
+        [(6, "This one is a claim", ["SRC:a.py:L3"])], []),
     "a citation in the heading": (
         "# One\n### Two [SRC:a.py:L1]\nA claim under two [SRC:a.py:L2]", [(3, "A claim under two", ["SRC:a.py:L2"])], []),
 }
@@ -207,6 +360,34 @@ def test_the_heading_of_a_claim_is_the_nearest_one_above(tmp_path):
     assert [claim["heading"] for claim in claims] == ["Two", ""]
 
 
+def test_an_underlined_heading_is_a_heading(tmp_path):
+    body = (
+        "First\n=====\n\nIt retries three times [SRC:a.py:L1]\n\nSecond\nof them\n--\nIt retries three times [SRC:b.py:L1]\n\n"
+        "- An item and a rule here [SRC:c.py:L1]\n---\nIt is under the second [SRC:c.py:L1]\n<!-- a --> ---\nIt is still under it [SRC:c.py:L1]\n\n- Third\n  ---\n  It is under the third [SRC:c.py:L1]\n"
+        "> A quote and a rule here [SRC:c.py:L1]\n---\nIt is still under the third [SRC:c.py:L1]\n"
+    )
+    claims, uncited = listed(tmp_path, body)
+    assert [(claim["heading"], claim["text"]) for claim in claims] == [
+        ("First", "It retries three times"), ("Second of them", "It retries three times"), ("Second of them", "An item and a rule here"),
+        ("Second of them", "It is under the second"), ("Second of them", "It is still under it"), ("Third", "It is under the third"),
+        ("Third", "A quote and a rule here"), ("Third", "It is still under the third"),
+    ]
+    assert uncited == []
+
+
+def test_a_heading_in_a_quote_ends_with_the_quote(tmp_path):
+    body = (
+        "## Alpha\n\n> ## Note\n> The quoted text is here [SRC:a.py:L1]\n> > Deep\n> > ---\n> > The deeper text is here [SRC:a.py:L1]\n>\n"
+        "> The quoted text goes on [SRC:a.py:L1]\nand ends on a lazy line [SRC:a.py:L2]\n\nIt retries three times [SRC:a.py:L1]\n\n"
+        "> Another quote is here [SRC:a.py:L1]\n\n> ## Last\nThe text right after it [SRC:a.py:L1]\n"
+    )
+    claims, _ = listed(tmp_path, body)
+    assert [(claim["heading"], claim["text"]) for claim in claims] == [
+        ("Note", "The quoted text is here"), ("Deep", "The deeper text is here"), ("Note", "The quoted text goes on"), ("Note", "and ends on a lazy line"),
+        ("Alpha", "It retries three times"), ("Alpha", "Another quote is here"), ("Alpha", "The text right after it"),
+    ]
+
+
 def test_files_are_listed_in_package_order(tmp_path):
     claims, _ = listed(tmp_path, "The last is first [SRC:a.py:L1]", b="Then comes the b [SRC:a.py:L1]", a="Then comes the a [SRC:a.py:L1]")
     assert [claim["places"][0]["file"] for claim in claims] == ["SKILL.md", "references/a.md", "references/b.md"]
@@ -217,14 +398,28 @@ def test_files_are_listed_in_package_order(tmp_path):
     [
         pytest.param(b"\xef\xbb\xbf" + HEAD.encode() + b"A claim with a mark [SRC:a.py:L1]\n", "A claim with a mark", id="a byte order mark"),
         pytest.param(HEAD.encode() + b"A claim with a \xff byte [SRC:a.py:L1]\n", "A claim with a \ufffd byte", id="a byte that is no UTF-8"),
+        pytest.param(HEAD.encode() + b"A claim with a \x00 byte [SRC:a.py:L1]\n", "A claim with a \ufffd byte", id="a NUL"),
         pytest.param(b"One line and no end [SRC:a.py:L1]", "One line and no end", id="one line"),
+        pytest.param(b'---\n"name": pkg\ndescription: no claim here [SRC:a.py:L1]\n---\nAfter a quoted key [SRC:a.py:L1]\n', "After a quoted key", id="a quoted key"),
+        pytest.param(b"---\n\n'a b' : pkg\n---\nAfter a blank line [SRC:a.py:L1]\n", "After a blank line", id="a blank line in the frontmatter"),
         pytest.param(b"---\nAfter a rule, no key [SRC:a.py:L1]\n\n---\n", "After a rule, no key", id="a rule on the first line"),
     ],
 )
 def test_odd_files_are_read(tmp_path, raw, text):
     claims, uncited = listed(tmp_path, raw)
-    assert [claim["text"] for claim in claims] == [text]
+    assert [(claim["heading"], claim["text"], claim["cites"]) for claim in claims] == [("", text, ["SRC:a.py:L1"])]
     assert uncited == []
+
+
+def test_a_manual_block_ends_at_the_marker_of_its_own_name(tmp_path):
+    name = "n" * 199
+    body = (
+        "<!-- [MANUAL:a<b] -->\n<!-- [/MANUAL:other] -->\nThe text of the first [SRC:a.py:L1]\n<!-- [/MANUAL: a<b ] -->\nThe text between them [SRC:a.py:L1]\n"
+        f"<!-- [MANUAL:{name}x] -->\nThe text of the second [SRC:a.py:L1]\n<!-- [/MANUAL:{name}x] -->\n"
+        f"<!-- [MANUAL:{name}xy] -->\nA name over the bound [SRC:a.py:L1]\n<!-- [/MANUAL:{name}xy] -->\n"
+    )
+    claims, _ = listed(tmp_path, body)
+    assert [claim["places"][0].get("manual", False) for claim in claims] == [True, False, True, False]
 
 
 def test_a_place_in_a_manual_block_is_marked(tmp_path):
@@ -258,9 +453,14 @@ def source(tmp_path) -> tuple[Path, str]:
     repo = tmp_path / "repo"
     (repo / "lib" / "src").mkdir(parents=True)
     (repo / "lib" / "src" / "a b.py").write_text("x = 1\n", encoding="utf-8")
+    (repo / "lib" / "src" / "caf\u00e9.py").write_text("x = 2\n", encoding="utf-8")
     (repo / "shared.py").write_text("y = 1\n", encoding="utf-8")
     git(repo, "init", "-q")
+    git(repo, "config", "uploadpack.allowFilter", "true")
     git(repo, "add", "-A")
+    # A link to a file and a submodule, written so that no file system has to hold one.
+    git(repo, "update-index", "--add", "--cacheinfo", f"120000,{git(repo, 'rev-parse', ':shared.py')},lib/link.py")
+    git(repo, "update-index", "--add", "--cacheinfo", f"160000,{'1' * 40},lib/module")
     git(repo, "commit", "-q", "-m", "one")
     git(repo, "tag", "v1")
     (repo / "lib" / "src" / "a b.py").unlink()
@@ -275,7 +475,12 @@ CITED = {
     "a file beside the source root": ("[SRC:../shared.py:L1]", "not-sampled"),
     "a file outside the repository": ("[SRC:../../../outside.py:L1]", "no-source"),
     "a file of the working tree": ("[SRC:later.py:L1]", "no-source"),
+    "a file with an accent": ("[SRC:src/caf\u00e9.py:L1]", "not-sampled"),
+    "a path in another form": ("[SRC:./src/../src/a b.py:L1]", "not-sampled"),
     "a folder": ("[SRC:src]", "no-source"),
+    "a file with a slash after it": ("[SRC:src/a b.py/:L1]", "no-source"),
+    "a link": ("[SRC:link.py:L1]", "no-source"),
+    "a submodule": ("[SRC:module:L1]", "no-source"),
     "no path": ("[SRC:]", "no-source"),
     "a page": ("[EXT:https://x.dev] [QMD:notes:a.md]", "no-source"),
     "notes alone": ("[QMD:notes:a.md] [QMD:notes:b.md]", "qmd-only"),
@@ -297,11 +502,47 @@ def test_a_claim_is_marked_by_the_files_of_the_commit(tmp_path, source):
     ]
 
 
+def test_a_clone_without_the_contents_gives_the_same_marks(tmp_path, source):
+    root, commit = source
+    skill = package(tmp_path / "pkg", "".join(f"This cites {name} {cites}\n\n" for name, (cites, _) in CITED.items()))
+    clone = ["-c", "protocol.file.allow=always", "clone", "-q", "--no-checkout"]
+    git(tmp_path, *clone, "--filter=blob:none", root.parent.as_uri(), str(tmp_path / "blobless"))
+    assert " blob " not in git(tmp_path / "blobless", "cat-file", "--batch-check", "--batch-all-objects")
+    (tmp_path / "blobless" / "lib").mkdir()
+    ledger = led.build_ledger(skill, str(tmp_path / "blobless" / "lib"), "v1")
+    assert ledger["claims"] == led.build_ledger(skill, str(root), commit)["claims"]
+    # Without the folders either, git cannot say which files there are: refused, never guessed.
+    git(tmp_path, *clone, "--filter=tree:0", root.parent.as_uri(), str(tmp_path / "treeless"))
+    git(tmp_path / "treeless", "remote", "set-url", "origin", (tmp_path / "gone").as_uri())
+    with pytest.raises(ValueError):
+        led.build_ledger(skill, str(tmp_path / "treeless"), commit)
+
+
+def test_the_refusal_of_a_commit_holds_what_git_said(tmp_path, source, monkeypatch, capsys):
+    monkeypatch.setenv("LC_ALL", "C")
+    root, _ = source
+    with pytest.raises(ValueError, match="'v2' in .*lib"):
+        led.resolve_commit(str(root), "v2")
+    with pytest.raises(ValueError, match="names no one commit"):
+        led.resolve_commit(str(root), "^v1")
+    assert led.main(["list", "--skill-dir", str(package(tmp_path / "pkg", "")), "--source-root", str(tmp_path / "none"), "--commit", "v1"]) == 2
+    assert "cannot change to" in json.loads(capsys.readouterr().out)["error"]
+
+
+def test_the_commit_of_a_sha256_repository(tmp_path):
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    git(repo, "init", "-q", "--object-format=sha256")
+    git(repo, "commit", "-q", "--allow-empty", "-m", "one")
+    commit = led.resolve_commit(str(repo), "HEAD")
+    assert (len(commit), commit) == (64, git(repo, "rev-parse", "HEAD"))
+
+
 def test_a_commit_the_repository_lacks_is_refused(tmp_path, source, capsys):
     root, _ = source
     skill = package(tmp_path / "pkg", "A claim of some length [SRC:a.py:L1]")
     out = tmp_path / "claims-ledger-x.json"
-    for where, commit in ((root, "0" * 40), (root, "--since=2020"), (tmp_path / "none", "v1")):
+    for where, commit in ((root, "0" * 40), (root, "--since=2020"), (root, "^v1"), (root, ""), (root, "v1^{tree}"), (tmp_path / "none", "v1")):
         args = ["list", "--skill-dir", str(skill), "--source-root", str(where), f"--commit={commit}", "--output", str(out)]
         assert led.main(args) == 2
         assert json.loads(capsys.readouterr().out)["code"] == "INVALID_INPUT"
@@ -328,8 +569,9 @@ def test_the_git_location_variables_are_the_ones_every_script_drops():
 # --- the file and the command -------------------------------------------------------
 
 
-def run(*args) -> subprocess.CompletedProcess:
-    return subprocess.run([sys.executable, str(SCRIPT), *map(str, args)], capture_output=True, encoding="utf-8")
+def run(*args, script: Path = SCRIPT, **env) -> subprocess.CompletedProcess:
+    command = [sys.executable, str(script), *map(str, args)]
+    return subprocess.run(command, capture_output=True, encoding="utf-8", env={**os.environ, **env})
 
 
 def test_the_ledger_file(tmp_path):
@@ -363,6 +605,24 @@ def test_a_line_the_loader_leaves_out_is_named(tmp_path):
     assert json.loads(led.render(ledger)) == ledger
 
 
+def test_the_summary_names_what_was_left_out(tmp_path):
+    skill = package(tmp_path / "pkg", "x" * 32_001 + "\nThe text after it [SRC:a.py:L1]\n")
+    done = run("list", "--skill-dir", skill, "--output", tmp_path / "ledger.json")
+    assert json.loads(done.stdout)["skipped"] == ["SKILL.md (1 line(s) over 32000 characters)"]
+    assert json.loads((tmp_path / "ledger.json").read_text(encoding="utf-8"))["run_id"] is None
+
+
+def test_a_name_outside_the_code_page_is_printed(tmp_path):
+    skill = package(tmp_path / "pkg", "", **{"a\u2192b": "A claim of some length [SRC:a.py:L1]"})
+    done = run("list", "--skill-dir", skill, PYTHONIOENCODING="cp1252")
+    assert json.loads(done.stdout)["claims"][0]["places"] == [{"file": "references/a\u2192b.md", "line": 1}]
+
+
+def test_a_file_name_that_is_no_text_is_written_as_an_escape(tmp_path):
+    led.write_ledger(tmp_path / "ledger.json", '"a\udc80"')
+    assert (tmp_path / "ledger.json").read_bytes() == b'"a\\udc80"'
+
+
 def test_a_package_with_no_claim_gives_an_empty_ledger(tmp_path):
     ledger = led.build_ledger(package(tmp_path, ""))
     assert ledger["claims"] == []
@@ -387,6 +647,43 @@ def test_a_failed_write_leaves_the_old_ledger_and_nothing_else(tmp_path, monkeyp
     assert names[0].endswith(".skf-tmp")
     assert [path.name for path in out.parent.iterdir()] == [out.name]
     assert out.read_text(encoding="utf-8") == "old"
+
+
+@pytest.mark.parametrize("output", [".", "nul\0.json", "missing/ledger.json"])
+def test_an_output_that_names_no_file_is_a_failed_write(tmp_path, monkeypatch, capsys, output):
+    skill = package(tmp_path / "pkg", "A claim of some length [SRC:a.py:L1]")
+    monkeypatch.chdir(tmp_path)
+    assert led.main(["list", "--skill-dir", str(skill), "--output", output]) == 1
+    assert json.loads(capsys.readouterr().out)["code"] == "WRITE_FAILED"
+
+
+def test_a_skill_md_that_cannot_be_read_is_refused(tmp_path, monkeypatch, capsys):
+    skill = package(tmp_path / "pkg", "", more="A claim of some length [SRC:a.py:L1]")
+    read = Path.read_bytes
+
+    def refuse(path):
+        if path.name == "SKILL.md":
+            raise PermissionError("no")
+        return read(path)
+
+    monkeypatch.setattr(Path, "read_bytes", refuse)
+    assert led.main(["list", "--skill-dir", str(skill)]) == 2
+    assert json.loads(capsys.readouterr().out)["code"] == "INVALID_INPUT"
+
+
+def test_a_missing_helper_and_a_failed_listing(tmp_path, monkeypatch, capsys):
+    skill = package(tmp_path / "pkg", "A claim of some length [SRC:a.py:L1]")
+    alone = tmp_path / "alone" / SCRIPT.name
+    alone.parent.mkdir()
+    alone.write_bytes(SCRIPT.read_bytes())
+    done = run("list", "--skill-dir", skill, script=alone)
+    assert (done.returncode, json.loads(done.stdout)["code"]) == (1, "HELPER_MISSING")
+    monkeypatch.setenv("PATH", str(alone.parent))
+    assert led.main(["list", "--skill-dir", str(skill), "--source-root", str(tmp_path), "--commit", "v1"]) == 1
+    assert json.loads(capsys.readouterr().out)["code"] == "HELPER_MISSING"
+    monkeypatch.setattr(led, "list_claims", lambda package: 1 / 0)
+    assert led.main(["list", "--skill-dir", str(skill)]) == 1
+    assert json.loads(capsys.readouterr().out)["code"] == "LIST_FAILED"
 
 
 def test_usage_errors(tmp_path):

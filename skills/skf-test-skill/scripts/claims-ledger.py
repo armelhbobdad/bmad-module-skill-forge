@@ -11,17 +11,22 @@ reading them and recording what was found come in later 14.x releases.
 
 A claim is the prose that one run of citations closes, inside one block:
 
-  1. Files are read in package order, SKILL.md first. Left out: frontmatter,
-     fenced lines, HTML comment lines, the separator row of a table and the
-     header row above it.
+  1. Files are read in package order, SKILL.md first. A linked file is not
+     listed, and `skipped` does not name it. Left out: frontmatter, fenced
+     lines, HTML comments, the separator row of a table and the header row
+     above it.
   2. A block is a paragraph, a list item at any depth or a table row. A blank
-     line, a heading, a fence or a new item ends it, and so do a comment, a
-     rule (`---`) and the start of a quote. The mark of a quote (`>`) is no
-     text. After its separator, a table's rows need no bar at the start. A
-     heading is a line of `#`: an underlined one is read as a paragraph.
+     line, a heading, a fence or a new item ends it, and so do a comment at the
+     start of a line, a rule (`---`) and the start of a quote. The mark of a
+     quote (`>`) is no text. Inside a paragraph, a number starts an item only
+     when it is 1. After its separator, a table's rows need no bar at the start.
+     A heading is a line of `#` or a paragraph underlined with `=` or `-`. A
+     heading, a fence or a comment in a quote ends with the quote, and a fence
+     or a comment in a list item ends with the item.
   3. A citation is [SRC:x], [AST:x], [EXT:x], [QMD:x] or [DOC:x], each with an
      optional -low, with or without backticks. [:L12] and [:L12-L20] take the
-     path of the SRC or AST citation before them in the block.
+     path of the SRC or AST citation before them in the block. A path may hold
+     two levels of brackets and up to 4,096 characters.
   4. Citations with only spaces, any of , ; · . & ( ) / and the words "and" or
      "to" between them are one run.
   5. The claim is the text from the end of the run before to the start of this
@@ -31,13 +36,24 @@ A claim is the prose that one run of citations closes, inside one block:
   7. A block with no citation, or with 25 or more characters after its last
      run, counts as uncited. A block counts once. It is counted, never judged.
 
-A text is compared without its citations and its list marker, with each run of
-whitespace as one space and none of ` .;,·|:()` at either end. Case and
-Markdown marks stay. The id is "c1-" and the first 12 hex digits of the SHA-256
-of heading + newline + text, the heading being the nearest one above. It holds
-no file, line or citation, so a claim keeps its id when the text around it, its
-place or its citation changes, and gets a new one when a word of it changes.
-"c1" names this recipe: a change that moves an id makes it "c2".
+The [from skill: x] tags of a stack skill are no citation, so a stack skill
+lists nothing to judge and each of its blocks counts as uncited.
+
+The id is "c1-" and the first 12 hex digits of the SHA-256 of heading + newline
++ text, the heading being the nearest one above. Both are read the same way: no
+list marker at the start, no comment, and one space for a whole run, with the
+backticks or parentheses that hold nothing else. Each run of whitespace is one
+space, and so is the space on each side of a bar between cells. Neither end
+keeps any of ` .;,·|:()`, but a `.` before a digit stays. Letters are in Unicode
+form NFC. Case and Markdown marks stay.
+
+So a claim keeps its id when its place, its citations or the text around it
+change, and gets a new one when a word, a number or a mark in it changes. Two
+changes do not show: `main()` and `main` at an end are one text when no
+backticks hold them, and a label of rule 6 is in no id. One shows although no
+word changed: in a row or a heading, a citation set right before a comma or a
+full stop leaves a space there. "c1" names this recipe: a change that moves an
+id makes it "c2".
 
 CLI:
   uv run claims-ledger.py list --skill-dir <package>
@@ -46,7 +62,8 @@ CLI:
   --source-root  the source tree the skill was made from, or a folder of its
                  git repository; with --commit, a claim whose citations name no
                  file of that commit is marked no-source. Files are looked up
-                 in the commit, never in the working tree.
+                 in the commit, never in the working tree. A link is not
+                 followed, and is no file.
   --output       write the ledger to this file (claims-ledger-{run_id}.json in
                  the version's forge folder); stdout then carries its summary
 
@@ -66,8 +83,9 @@ Ledger (one claim a line, in package order):
   }
 
   places   the first line of each block that holds the claim, with
-           "manual": true inside a [MANUAL] block. The same text under the
-           same heading in two places is one claim.
+           "manual": true inside a [MANUAL] block (its name at most 200
+           characters). The same text under the same heading in two places is
+           one claim.
   unread   not-sampled, qmd-only (it cites QMD notes alone) or no-source (no
            SRC, AST or DOC citation names a file, or none names one that
            exists at --commit)
@@ -76,8 +94,8 @@ Exit codes:
   0: the ledger was written
   1: it could not be written, a sibling script or git is missing, or the
      listing failed
-  2: usage error, the folder holds no SKILL.md to read, or --source-root is in
-     no git repository that holds --commit
+  2: usage error, the folder holds no SKILL.md to read, or git finds no such
+     --commit in --source-root or cannot list its files
 """
 
 from __future__ import annotations
@@ -92,6 +110,7 @@ import re
 import secrets
 import subprocess
 import sys
+import unicodedata
 from bisect import bisect_left, bisect_right
 from pathlib import Path
 from typing import NamedTuple
@@ -107,25 +126,42 @@ MIN_CLAIM_CHARS = 12
 MIN_TAIL_CHARS = 25
 READINGS = ("confirmed", "refuted", "unsupported", "cannot-tell")
 
-# A cited path may hold a pair of brackets: app/[slug]/page.tsx.
-CITE = r"\[(?:(?:SRC|AST|EXT|QMD|DOC)(?:-low)?:|(?=:L\d))(?:[^\[\]]|\[[^\[\]]*\])*\]"
-CITE_RE = re.compile(CITE)
-# Backticks around a citation, or around a run of them.
-WRAPPED_RE = re.compile(rf"`({CITE}(?:(?:[\s,;·.&()/]|and\b|to\b)*{CITE})*)`")
+# A longer path is no citation: a short citation repeats the path before it.
+MAX_PATH_CHARS = 4096
+
+# A cited path may hold two levels of brackets: app/[[...slug]]/page.tsx.
+CITE_RE = re.compile(
+    r"\[(?:(?:SRC|AST|EXT|QMD|DOC)(?:-low)?:|(?=:L\d))"
+    r"(?:[^\[\]]++|\[(?:[^\[\]]++|\[[^\[\]]*+\])*+\])*+\]"
+)
 CITED_LINE_RE = re.compile(r":L\d.*$")
 FILE_KINDS = ("SRC", "AST", "DOC")
+# Below, a NUL stands for a citation: see read_citations.
+JOINER = r"[\s,;·.&/]|\b(?:and|to)\b"
+JOINERS_RE = re.compile(rf"(?:{JOINER}|[()])*+")
+RUN_RE = re.compile(rf"\0(?:(?:{JOINER}|[()])*+\0)*+")
+CODE_RUN_RE = re.compile(rf"(?<!`)(`+)(\0(?:(?:{JOINER}|[()])*+\0)*+)\1(?!`)")
+PAREN_RUN_RE = re.compile(rf"\(\s*(\0(?:(?:{JOINER})*+\0)*+)\s*\)")
+# What no text keeps at either end. A "." before a digit stays: .5 is not 5.
+EDGE_CHARS = " .;,·|:()"
+START_RE = re.compile(r"(?:[ ;,·|:()]|\.(?![0-9]))+")
+MARK_RE = re.compile(r"\\[\\`<]|`+|<!--")
 
-QUOTE_RE = re.compile(r"\s*(?:>\s*)+")
-ITEM_RE = re.compile(r"^\s*(?:[-*+]|[0-9]{1,9}[.)])(?:\s+|$)")
-# A fence may open on the line of a list item: "- ```sh".
-FENCE_RE = re.compile(r"\s*(?:(?:[-*+]|[0-9]{1,9}[.)])[ \t]+)*(`{3,}(?=[^`]*$)|~{3,})")
+QUOTE_RE = re.compile(r" *> ?")
+ITEM_RE = re.compile(r"\s*(?:[-*+]|[0-9]{1,9}[.)])(?:\s+|$)")
+MARKERS_RE = re.compile(rf"^(?:{ITEM_RE.pattern})++")
+# The only items that may start inside a paragraph, as in CommonMark.
+FIRST_ITEM_RE = re.compile(r"\s*(?:[-*+]|0{0,8}1[.)])\s+\S")
+FENCE_RE = re.compile(r"\s*(`{3,}(?=[^`]*$)|~{3,})")
 FENCE_END_RE = re.compile(r"\s*(`{3,}|~{3,})\s*$")
-RULE_RE = re.compile(r"\s*([-*_=])(?:[ \t]*\1){2,}\s*$")
+UNDERLINE_RE = re.compile(r"\s*(?:=+|-+)\s*$")
+RULE_RE = re.compile(r"\s*([-*_])(?:[ \t]*\1){2,}\s*$")
 BAR_RE = re.compile(r"(?<!\\)\|")
 SEPARATOR_CELL_RE = re.compile(r"\s*:?-+:?\s*")
-# No "<" in a name: a run of broken markers is then read once, not once each.
-MANUAL_OPEN_RE = re.compile(r"<!--\s*\[MANUAL:([^\]<]+)\]\s*-->")
-MANUAL_CLOSE_RE = re.compile(r"<!--\s*\[/MANUAL:([^\]<]+)\]\s*-->")
+# The markers of skf-hash-content.py. The bound on the name keeps a file of
+# broken markers from being read once for each.
+MANUAL_OPEN_RE = re.compile(r"<!--\s*\[MANUAL:([^\]]{1,200})\]\s*-->")
+MANUAL_CLOSE_RE = re.compile(r"<!--\s*\[/MANUAL:([^\]]{1,200})\]\s*-->")
 
 LEDGER_NAME_RE = re.compile(r"claims-ledger-(.+)\.json")
 # Keep identical to GIT_LOCATION_VARS in skf-merge-ccc-exclusions.py.
@@ -168,30 +204,37 @@ class Block(NamedTuple):
     row: bool
 
 
+class Held(NamedTuple):
+    """An open fence or comment: what closes it, and the quote depth and the
+    list item (its text column) it stands in."""
+    mark: str
+    depth: int
+    column: int
+
+
 def _frontmatter_end(lines: list[str]) -> int:
     """The line number that closes the file's frontmatter, or 0 when it has
     none. A file that opens with a rule (`---`) has no key under it."""
     if not lines or lines[0].rstrip() != "---":
         return 0
-    if len(lines) < 2 or not re.match(r"#|[\w-]+[ \t]*:", lines[1]):
+    first = next((line for line in lines[1:] if line.strip()), "")
+    if not re.match(r"""#|(?:[\w-]+|"[^"]*"|'[^']*')[ \t]*:""", first):
         return 0
     return next((no for no, line in enumerate(lines[1:], 2) if line.rstrip() == "---"), 0)
 
 
-def _drop_comment(line: str, inside: bool) -> tuple[str, bool]:
-    """The line without the HTML comments it starts with (or continues), and
-    whether one is still open at its end."""
-    while True:
-        if inside:
-            _, closed, line = line.partition("-->")
-            if not closed:
-                return "", True
-            inside = False
-        elif line.lstrip().startswith("<!--"):
-            line = line.lstrip()[4:]
-            inside = True
-        else:
-            return line, False
+def _unquote(line: str, most: int) -> tuple[str, int]:
+    """The line without its first quote marks, `most` at the most, and their
+    number."""
+    at = depth = 0
+    while depth < most and (mark := QUOTE_RE.match(line, at)):
+        at = mark.end()
+        depth += 1
+    return line[at:], depth
+
+
+def _indent(line: str) -> int:
+    return len(line) - len(line.lstrip())
 
 
 def _is_separator(line: str) -> bool:
@@ -210,70 +253,114 @@ def blocks_of(lines: list[str]) -> list[Block]:
     checks = claim_checks()
     max_chars = checks.coherence().MAX_LINE_CHARS
     blocks: list[Block] = []
-    current: list[tuple[int, str]] = []
-    heading = ""
-    fence: tuple[str, bool] | None = None
-    comment = table = quoted = False
+    current: list[tuple[int, str]] = []  # the lines of the open paragraph or item
+    headings = [(0, "")]  # each with its quote depth; the last one is in force
+    columns: list[int] = []  # the text column of each open list item
+    held: Held | None = None
+    depth = 0
+    table = False
 
     def end_block() -> None:
         if current:
             text = " ".join(part.strip() for _, part in current)
-            blocks.append(Block(current[0][0], current[-1][0], text, heading, False))
+            blocks.append(Block(current[0][0], current[-1][0], text, headings[-1][1], False))
             current.clear()
+
+    def enter(found: int, body: str, item: bool) -> None:
+        """End the block, the quotes and the list items that a line does not
+        continue, and open the items it starts."""
+        nonlocal depth
+        end_block()
+        if found != depth:
+            columns.clear()
+        depth = found
+        while headings[-1][0] > depth:
+            headings.pop()
+        while body.strip() and columns and columns[-1] > _indent(body):
+            columns.pop()
+        at = 0
+        while item and (mark := ITEM_RE.match(body, at)):
+            text_at = at + len(mark[0].rstrip()) + 1
+            at = mark.end()
+            # Text five or more spaces after its marker starts one after it.
+            columns.append(at if text_at <= at < text_at + 4 else text_at)
 
     start = _frontmatter_end(lines)
     for no, line in enumerate(lines[start:], start + 1):
         if len(line) > max_chars:  # the loader names it in `skipped`
             end_block()
             continue
-        quote = QUOTE_RE.match(line)
-        body = line[quote.end():] if quote else line
-        enters_quote = bool(quote) and not quoted
-        quoted = bool(quote)
-        if fence:
-            if quoted or not fence[1]:
-                closing = FENCE_END_RE.match(body)
-                if closing and closing.group(1).startswith(fence[0]):
-                    fence = None
+        line = line.expandtabs(4)
+        body, found = _unquote(line, held.depth if held else len(line))
+        if held and (found < held.depth or (body.strip() and _indent(body) < held.column)):
+            held = None  # the quote or the item that held it ended
+            body, found = _unquote(line, len(line))
+        if held and held.mark != "-->":
+            closing = FENCE_END_RE.match(body)
+            if closing and closing[1].startswith(held.mark):
+                held = None
+            continue
+        if held:
+            _, closed, body = body.partition("-->")
+            if not closed:
                 continue
-            fence = None  # the quote that held the fence ended
-        rest, comment = _drop_comment(body, comment)
-        if rest != body or enters_quote:
+            held = None
+        # Whether the line stands in the quote and the list item of the open block.
+        inside = bool(current) and found == depth and _indent(body) >= (columns[-1] if columns else 0)
+        rule = bool(RULE_RE.match(body))
+        item = not rule and bool((FIRST_ITEM_RE if inside else ITEM_RE).match(body))
+        at = 0
+        while item and (mark := ITEM_RE.match(body, at)):
+            at = mark.end()
+        rest, marks = _unquote(body[at:], len(line))
+        if marks:  # a quote on the line of an item: - > text
             end_block()
-            table = False
-        body = rest
-        opening = FENCE_RE.match(body)
+            inside = item = False
+            body, found, at = rest, found + marks, 0
+        rest = body[at:].lstrip()
+        if rest.startswith("<!--"):
+            enter(found, body, item)
+            inside = table = False
+            while rest.startswith("<!--"):
+                _, closed, rest = rest[2:].partition("-->")  # "<!-->" closes itself
+                if not closed:
+                    held = Held("-->", depth, columns[-1] if columns else 0)
+                    break
+                rest = rest.lstrip()
+            if held:
+                continue
+            body = body[:at] + rest
+            rule = bool(RULE_RE.match(body))
+        if inside and UNDERLINE_RE.match(body):
+            headings.append((depth, " ".join(part.strip() for _, part in current)))
+            current.clear()
+            continue
+        opening = FENCE_RE.match(body, at)
         title = checks.HEADING_RE.match(body)
+        separator = not item and _is_separator(body)
+        table = table and found == depth
+        row = not item and (body.lstrip().startswith("|") or (table and bool(BAR_RE.search(body))))
+        text = bool(body[at:].strip()) and not (opening or title or separator or row or rule)
+        if text and not item and current and found <= depth:
+            current.append((no, body))
+            table = False
+            continue
+        if separator and not table:  # the line above is the header row
+            if current and current[-1][0] == no - 1:
+                if BAR_RE.search(current[-1][1]) and not ITEM_RE.match(current[-1][1]):
+                    current.pop()
+            elif blocks and blocks[-1].row and blocks[-1].last == no - 1:
+                blocks.pop()
+        enter(found, body, item)
         if opening:
-            end_block()
-            table = False
-            fence = (opening.group(1), quoted)
+            held = Held(opening[1], depth, columns[-1] if columns else 0)
         elif title:
-            end_block()
-            table = False
-            heading = checks._heading_text(title)
-        elif not body.strip() or RULE_RE.match(body):
-            end_block()
-            table = False
-        elif _is_separator(body):
-            if not table:  # the line above is the header row
-                if current and current[-1][0] == no - 1:
-                    if BAR_RE.search(current[-1][1]) and not ITEM_RE.match(current[-1][1]):
-                        current.pop()
-                elif blocks and blocks[-1].row and blocks[-1].last == no - 1:
-                    blocks.pop()
-            end_block()
-            table = True
-        elif ITEM_RE.match(body):
-            end_block()
-            table = False
+            headings.append((depth, checks._heading_text(title)))
+        elif row and not separator:
+            blocks.append(Block(no, no, body.strip(), headings[-1][1], True))
+        elif text:
             current.append((no, body))
-        elif body.lstrip().startswith("|") or (table and BAR_RE.search(body)):
-            end_block()
-            blocks.append(Block(no, no, body.strip(), heading, True))
-        else:
-            table = False
-            current.append((no, body))
+        table = separator or (table and row)
     end_block()
     return blocks
 
@@ -281,10 +368,87 @@ def blocks_of(lines: list[str]) -> list[Block]:
 # --- claims -------------------------------------------------------------------
 
 
-def normalize(text: str) -> str:
-    """The text an id is made from."""
-    text = ITEM_RE.sub("", CITE_RE.sub(" ", text))
-    return " ".join(text.split()).strip(" .;,·|:()")
+def _parts(text: str) -> list[tuple[str, str]]:
+    """The text in order, as ("text" or "code" or "comment", piece). A code
+    span is backticks up to the next run of as many."""
+    runs: dict[int, list[int]] = {}
+    for run in re.finditer("`+", text):
+        runs.setdefault(len(run[0]), []).append(run.start())
+    last_close = text.rfind("-->")
+    parts = []
+    at = done = 0
+    while mark := MARK_RE.search(text, at):
+        at = mark.end()
+        size = len(mark[0])
+        end = 0
+        if mark[0] == "<!--":
+            if mark.start() + 2 <= last_close:
+                end = text.find("-->", mark.start() + 2) + 3
+        elif mark[0][0] == "`":
+            starts = runs.get(size, [])
+            nth = bisect_left(starts, at)
+            if nth < len(starts):
+                end = starts[nth] + size
+        if end:
+            kind = "comment" if mark[0] == "<!--" else "code"
+            parts += [("text", text[done:mark.start()]), (kind, text[mark.start():end])]
+            at = done = end
+    return [*parts, ("text", text[done:])]
+
+
+def read_citations(text: str) -> tuple[str, list[tuple[str, str, str]]]:
+    """The text of a block or a heading with each citation as one NUL, and the
+    citations as (kind, path, lines). Its list marker, its comments, and the
+    backticks and parentheses that hold nothing but a run are gone."""
+    cites: list[tuple[str, str, str]] = []
+    source = ("", "")  # what a short citation takes over
+
+    def take(match: re.Match) -> str:
+        nonlocal source
+        kind, _, target = match[0][1:-1].partition(":")
+        if not kind:
+            cites.append((*source, target))
+            return "\0"
+        target = target.strip()
+        path = CITED_LINE_RE.sub("", target)
+        if len(path) > MAX_PATH_CHARS:
+            return match[0]
+        cites.append((kind, path, target[len(path) + 1:]))
+        if kind.startswith(("SRC", "AST")):
+            source = (kind, path)
+        return "\0"
+
+    text = MARKERS_RE.sub("", text.replace("\0", "\ufffd"))
+    if "<!--" in text:
+        text = "".join(piece for kind, piece in _parts(text) if kind != "comment")
+    text = CITE_RE.sub(take, text)
+    for _ in range(4):  # a pair in a pair, as deep as anyone writes
+        text = PAREN_RUN_RE.sub(r"\1", CODE_RUN_RE.sub(r"\2", text))
+    return text, cites
+
+
+def _unpaired(run: re.Match) -> str:
+    """What a run leaves in its text: a space, and each of its parentheses that
+    pairs with one outside it."""
+    closing = opening = 0
+    for mark in re.findall("[()]", run[0]):
+        if mark == "(":
+            opening += 1
+        elif opening:
+            opening -= 1
+        else:
+            closing += 1
+    return f" {')' * closing}{'(' * opening} "
+
+
+def tidy(text: str, row: bool = False) -> str:
+    """The text an id is made from. `text` comes from read_citations."""
+    text = RUN_RE.sub(_unpaired, text)
+    if row:
+        text = "".join(piece if kind == "code" else BAR_RE.sub(" | ", piece) for kind, piece in _parts(text))
+    text = " ".join(unicodedata.normalize("NFC", text).split())
+    start = START_RE.match(text)
+    return text[start.end() if start else 0:].rstrip(EDGE_CHARS)
 
 
 def claim_id(heading: str, text: str) -> str:
@@ -293,47 +457,39 @@ def claim_id(heading: str, text: str) -> str:
     return f"{ID_RECIPE}-{digest[:12]}"
 
 
-def claims_of(block: Block) -> tuple[list[tuple[str, list[str]]], bool]:
+def claims_of(block: Block) -> tuple[list[tuple[str, list[tuple[str, str, str]]]], bool]:
     """The (text, citations) of each claim of a block, and whether the block
     counts as uncited (rules 3 to 7 above)."""
-    text = WRAPPED_RE.sub(r"\1", block.text)
-    found = list(CITE_RE.finditer(text))
-    if not found:
-        return [], bool(normalize(text))
-    cites = []
-    path = ""
-    for match in found:
-        kind, _, target = match.group()[1:-1].partition(":")
-        if not kind:
-            cites.append(f"{path}:{target}")
-            continue
-        cites.append(f"{kind}:{target.strip()}")
-        if kind.startswith(("SRC", "AST")):
-            path = CITED_LINE_RE.sub("", cites[-1])
+    text, cites = read_citations(block.text)
+    if not cites:
+        return [], bool(tidy(text))
+
+    def says(prose: str, least: int) -> bool:
+        return len(prose) >= least and not JOINERS_RE.fullmatch(prose)
+
     if block.row:
-        prose = normalize(text)
-        return ([(prose, cites)], False) if len(prose) >= MIN_CLAIM_CHARS else ([], True)
-    claims: list[tuple[str, list[str]]] = []
+        prose = tidy(text, row=True)
+        return ([(prose, cites)], False) if says(prose, MIN_CLAIM_CHARS) else ([], True)
+    claims: list[tuple[str, list[tuple[str, str, str]]]] = []
     uncited = False
-    start = 0
-    # Rule 4 needs no line of its own: what stands between two citations of one
-    # run is under 12 characters, so rule 6 joins them.
-    for match, cite in zip(found, cites):
-        prose = normalize(text[start:match.start()])
-        start = match.end()
-        if len(prose) >= MIN_CLAIM_CHARS:
-            claims.append((prose, [cite]))
+    end = taken = 0
+    for run in RUN_RE.finditer(text):
+        prose = tidy(text[end:run.start()])
+        end = run.end()
+        first, taken = taken, taken + run[0].count("\0")
+        if says(prose, MIN_CLAIM_CHARS):
+            claims.append((prose, cites[first:taken]))
         elif claims:
-            claims[-1][1].append(cite)
+            claims[-1][1].extend(cites[first:taken])
         else:
             uncited = True
-    return claims, uncited or len(normalize(text[start:])) >= MIN_TAIL_CHARS
+    return claims, uncited or says(tidy(text[end:]), MIN_TAIL_CHARS)
 
 
 def manual_lines(lines: list[str]) -> set[int]:
     """The line numbers of every [MANUAL] block, markers included. A block is
     an open marker and the first close marker of its name after it, as
-    skf-hash-content.py pairs them."""
+    skf-hash-content.py pairs them. A name is 200 characters at the most."""
     text = "\n".join(lines)
     closes: dict[str, list[int]] = {}
     for match in MANUAL_CLOSE_RE.finditer(text):
@@ -355,7 +511,7 @@ def manual_lines(lines: list[str]) -> set[int]:
 def list_claims(package) -> tuple[list[dict], list[tuple[str, int]]]:
     """Every claim of a package in package order, and the (file, line) of each
     block that counts as uncited. A claim is {"id", "places", "heading",
-    "text", "cites"}: the same heading and text in two places is one claim,
+    "text", "cites"}, its cites (kind, path, lines): the same heading and text in two places is one claim,
     with both places and the citations of both."""
     claims: dict[str, dict] = {}
     uncited = []
@@ -369,7 +525,7 @@ def list_claims(package) -> tuple[list[dict], list[tuple[str, int]]]:
             place = {"file": rel, "line": block.first}
             if not manual.isdisjoint(range(block.first, block.last + 1)):
                 place["manual"] = True
-            heading = normalize(block.heading)
+            heading = tidy(read_citations(block.heading)[0])
             for text, cites in found:
                 key = claim_id(heading, text)
                 claim = claims.setdefault(key, {"id": key, "places": [], "heading": heading, "text": text, "cites": {}})
@@ -382,48 +538,47 @@ def list_claims(package) -> tuple[list[dict], list[tuple[str, int]]]:
 # --- the source at its commit ---------------------------------------------------
 
 
-def _git(source_root: str, *args: str, stdin: bytes | None = None) -> bytes | None:
-    """git's output, or None when the command fails. It never fetches."""
+def _git(source_root: str, *args: str) -> bytes:
+    """git's output. It never fetches. Raises ValueError, with git's own last
+    error, when the command fails."""
     env = {k: v for k, v in os.environ.items() if k not in GIT_LOCATION_VARS}
     proc = subprocess.run(
         ["git", "-C", str(source_root), *args],
-        input=stdin, stdin=None if stdin is not None else subprocess.DEVNULL,
-        capture_output=True, env={**env, "GIT_NO_LAZY_FETCH": "1"},
+        stdin=subprocess.DEVNULL, capture_output=True, env={**env, "GIT_NO_LAZY_FETCH": "1"},
     )
-    return proc.stdout if proc.returncode == 0 else None
+    if proc.returncode:
+        raise ValueError(proc.stderr.decode("utf-8", "replace").strip().rpartition("fatal: ")[2])
+    return proc.stdout
 
 
 def resolve_commit(source_root: str, commit: str) -> str:
-    """The full id of the commit. Raises ValueError when no repository at
-    source_root holds it."""
-    out = _git(source_root, "rev-parse", "--verify", "--quiet", f"{commit}^{{commit}}")
-    if not out:
-        raise ValueError(f"{source_root} is in no git repository that holds the commit {commit}")
-    return out.decode("ascii").strip()
+    """The full id of the commit. Raises ValueError when git finds none."""
+    try:
+        out = _git(source_root, "rev-parse", "--verify", "--quiet", f"{commit}^{{commit}}").decode("ascii", "replace")
+    except ValueError as exc:
+        raise ValueError(f"git finds no commit {commit!r} in {source_root}. {exc}") from exc
+    if not re.fullmatch(r"(?:[0-9a-f]{40}|[0-9a-f]{64})\n", out):
+        raise ValueError(f"{commit!r} names no one commit in {source_root}")
+    return out.strip()
 
 
 def files_at(source_root: str, commit: str, paths) -> set[str]:
-    """Which of the paths, taken from source_root, name a file of the commit."""
-    prefix = _git(source_root, "rev-parse", "--show-prefix")
-    if prefix is None:
-        raise ValueError(f"{source_root} is in no git repository")
-    folder = prefix.decode("utf-8", "surrogateescape").rstrip("\n")
-    # One `cat-file` for all. It stops at a ./ path that leaves the repository,
-    # so each path is given from the repository's root, and those are left out.
-    asked = {path: posixpath.normpath(f"./{folder}{path}") for path in paths}
-    asked = {path: full for path, full in asked.items() if full.split("/")[0] not in (".", "..")}
-    lines = "".join(f"{commit}:{full}\n" for full in asked.values())
-    out = _git(source_root, "cat-file", "--batch-check=%(objecttype)", stdin=lines.encode("utf-8", "surrogateescape"))
-    if out is None:
-        raise ValueError(f"git cannot read the commit {commit} in {source_root}")
-    return {path for path, kind in zip(asked, out.split(b"\n")) if kind == b"blob"}
+    """Which of the paths, taken from source_root, name a file of the commit.
+    The commit's trees say it, so a clone without the files' contents answers
+    too. A link is no file, and neither is a path that ends in a slash."""
+    folder = _git(source_root, "rev-parse", "--show-prefix").decode("utf-8", "surrogateescape").rstrip("\n")
+    files = set()
+    for entry in _git(source_root, "ls-tree", "-r", "-z", "--full-tree", commit).split(b"\0"):
+        mode, _, name = entry.partition(b"\t")
+        if mode.startswith(b"100"):
+            files.add(name.decode("utf-8", "surrogateescape"))
+    return {path for path in paths
+            if not path.endswith("/") and posixpath.normpath(f"./{folder}{path}") in files}
 
 
 def cited_files(claim: dict) -> list[str]:
     """The source files a claim cites, without their lines."""
-    parts = [cite.partition(":") for cite in claim["cites"]]
-    files = [CITED_LINE_RE.sub("", target) for kind, _, target in parts if kind.removesuffix("-low") in FILE_KINDS]
-    return [path for path in files if path]
+    return [path for kind, path, _ in claim["cites"] if path and kind.removesuffix("-low") in FILE_KINDS]
 
 
 # --- the ledger -----------------------------------------------------------------
@@ -434,6 +589,8 @@ def build_ledger(skill_dir, source_root: str | None = None, commit: str | None =
     """The ledger of a package with every claim unread. Raises ValueError when
     the package or the commit cannot be read."""
     package = claim_checks().coherence().load_package(skill_dir)
+    if "SKILL.md" not in package.files:
+        raise ValueError(f"the SKILL.md in {skill_dir} cannot be read")
     claims, uncited = list_claims(package)
     source = present = None
     if source_root is not None:
@@ -443,7 +600,7 @@ def build_ledger(skill_dir, source_root: str | None = None, commit: str | None =
     def unread(claim: dict) -> str:
         if any(present is None or path in present for path in cited_files(claim)):
             return "not-sampled"
-        return "qmd-only" if all(cite.startswith("QMD") for cite in claim["cites"]) else "no-source"
+        return "qmd-only" if all(kind.startswith("QMD") for kind, _, _ in claim["cites"]) else "no-source"
 
     ledger = {
         "schema_version": SCHEMA_VERSION,
@@ -500,7 +657,7 @@ def _build_parser() -> argparse.ArgumentParser:
 
 
 def _fail(exit_code: int, code: str, message: str) -> int:
-    print(json.dumps({"error": " ".join(message.split())[:300], "code": code}, indent=2))
+    print(json.dumps({"error": " ".join(message.split())[:600], "code": code}, indent=2))
     return exit_code
 
 
@@ -524,7 +681,7 @@ def main(argv=None) -> int:
         return 0
     try:
         write_ledger(Path(args.output), text)
-    except OSError as exc:
+    except (OSError, ValueError) as exc:  # a ValueError: the path names no file
         return _fail(1, "WRITE_FAILED", f"cannot write the ledger: {exc}")
     summary = {"source": ledger["source"], "counts": ledger["counts"], "skipped": ledger.get("skipped", []),
                "output": args.output}
