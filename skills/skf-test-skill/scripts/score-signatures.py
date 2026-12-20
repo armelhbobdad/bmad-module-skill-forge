@@ -539,6 +539,9 @@ score write their result to that file and print only its summary):
           [] with no files[]),
           "notCompared": [the names with a documented signature given no
           check, sorted],
+          "citedFiles": {name: [the files the citations and captions of its
+          places give]} (only for a name no record of which names a file and
+          that has a bound form),
           "overSurface": true when --surface was given, so each name
           with a documented signature in its universe has a check or a
           `notCompared` entry (false for the fallback scan's maps),
@@ -1005,6 +1008,15 @@ def load_plan_not_compared(path: str) -> set[str]:
     data = _read_json(path, "--plan")
     names = data.get("notCompared") if isinstance(data, dict) else None
     return {name for name in names if isinstance(name, str)} if isinstance(names, list) else set()
+
+
+def load_plan_cited_files(path: str) -> dict[str, list[str]]:
+    """{name: the files the skill cites for it} from plan's `citedFiles`:
+    none when the key is absent (an older plan) or no map."""
+    data = _read_json(path, "--plan")
+    cited = data.get("citedFiles") if isinstance(data, dict) else None
+    return {name: [f for f in files if isinstance(f, str)] for name, files in cited.items()
+            if isinstance(files, list)} if isinstance(cited, dict) else {}
 
 
 def load_plan_doc_places(path: str) -> dict[str, set[tuple[str, int]]]:
@@ -1904,6 +1916,7 @@ def plan(inventory: list[dict], names: list[str] | None, exports: list[dict], sk
                 n for n in (entry.get("name"), _entry_key(entry), entry.get("owner")) if isinstance(n, str) and n)
     files: dict[str, list[dict]] = {}
     not_compared: list[str] = []
+    cited_files: dict[str, list[str]] = {}
     compared = 0
     if names is not None:
         # A documented extra has no surface record: its declarations stand in for them.
@@ -1943,6 +1956,11 @@ def plan(inventory: list[dict], names: list[str] | None, exports: list[dict], sk
                      if texts is not None else [])
             if bound:
                 check["bound"] = bound
+                if not _record_file(record):
+                    own = spots.get(name, set())
+                    captions = {cited_file for path, line in own for cited_file, _, _ in _inventory().form_captions(
+                        texts.get(path) or [], line, member)}
+                    cited_files[name] = sorted(captions | _form_cited_files(member, [list(own)], own, texts))
             # No surface record of the name names a file and no form of it is bound: no judge has a file to read, so
             # it gets no check, and score leaves it out of Signature Accuracy and names it (#1061).
             if not (_record_file(record) or bound):
@@ -1975,6 +1993,8 @@ def plan(inventory: list[dict], names: list[str] | None, exports: list[dict], sk
         "files": groups,
         "batches": batches(groups),
         "notCompared": not_compared,
+        # The files the skill cites for a name no record locates: a mismatch in any other one is a namesake's (score).
+        **({"citedFiles": cited_files} if cited_files else {}),
         # Built over a surface: each name it could compare has a check or a `notCompared` entry (score's unplanned).
         "overSurface": names is not None,
         # Where score grades a name the rebuilt surface lost: no check holds an undocumented neighbour's line.
@@ -3149,7 +3169,7 @@ def score(inventory: list[dict], names: list[str], exports: list[dict], results:
           internal: list[dict] | None = None, doc_places: dict[str, set[tuple[str, int]]] | None = None,
           over_surface: bool = False, declarations: list[dict] | None = None,
           other_names: tuple[dict[str, list[str]] | None, list[str]] = (None, []),
-          places: list[dict] | None = None) -> dict:
+          places: list[dict] | None = None, cited_files: dict[str, list[str]] | None = None) -> dict:
     """The two categories: Signature Accuracy over the signature universe of
     `names` (the `all` set), `exports` and `internal` (the surface's
     `internalDeclarations`, a name's records when `exports` holds none, as
@@ -3204,8 +3224,9 @@ def score(inventory: list[dict], names: list[str], exports: list[dict], results:
     (_all_inside). Left out too is a name whose
     check is at no file and whose bound forms are all unrecorded
     declarations, unless a
-    result reports a mismatch of it at a bound file, or at no file it names,
-    or lists it in `unrecorded` at a bound
+    result reports a mismatch of it at a bound file, at another file the
+    skill cites for it (`cited_files`, read from --plan) or at no file it
+    names, or lists it in `unrecorded` at a bound
     file (_found_unrecorded): its judge had nothing else to compare with, so
     without either it compared nothing, or a namesake in a file no form of
     it cites, whose mismatch is named in a warning. Each result's
@@ -3276,14 +3297,16 @@ def score(inventory: list[dict], names: list[str], exports: list[dict], results:
                             + ", ".join(f"`{n}`" for n in unplanned))
     # A check at no file whose forms are all bound to unrecorded declarations had nothing else to compare them with:
     # unless its judge reported a mismatch of it there or listed where it found it (`unrecorded`), it compared nothing.
-    # One that names a file no form of it cites (a private namesake the body calls, say) compared another function.
+    # One that names a file no form of it cites, bound or not (a private namesake the body calls, say), compared
+    # another function.
     found, found_notes = _found_unrecorded(results, bound)
     warnings.extend(found_notes)
     unfound: list[str] = []
     if offered is not None:
         reported = {entry["name"] for result in results for entry in result["signature_mismatches"]
-                    if entry.get("file") is None or any(
-                        _same_file(at["file"], entry["file"]) for at in bound.get(entry["name"], {}).values())}
+                    if entry.get("file") is None or any(_same_file(file, entry["file"]) for file in (
+                        *(at["file"] for at in bound.get(entry["name"], {}).values()),
+                        *(cited_files or {}).get(entry["name"], [])))}
         unfound = sorted(n for n in compared if n not in methods and bound.get(n) and n not in found.keys() | reported
                          and all(at.get("unrecorded") for at in bound[n].values())
                          and not any(_path(f) for f in offered.get(n, [""])))
@@ -3668,7 +3691,8 @@ def _cmd_score(args: argparse.Namespace) -> tuple[dict, int]:
     out = score(inventory, names, exports, results, None if args.surface_set == "all" else chosen, offered,
                 args.source_root, planned, bound, not_compared, load_internal_declarations(args.surface), doc_places,
                 over_surface, declarations, load_other_names(args.surface),
-                load_plan_places(args.plan) if args.plan is not None else None)
+                load_plan_places(args.plan) if args.plan is not None else None,
+                load_plan_cited_files(args.plan) if args.plan is not None else None)
     if args.output:
         _write_json(args.output, out)
     if args.gaps_output:

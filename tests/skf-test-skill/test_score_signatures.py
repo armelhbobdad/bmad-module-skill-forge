@@ -6473,6 +6473,50 @@ def test_a_private_namesake_a_judge_follows_is_not_the_name_s_declaration(tmp_pa
         "read `_search( q: str )` there: the source takes `q`"])
 
 
+@pytest.mark.parametrize("second, at, counted", [
+    ("`search(q: str)` is the short form [SRC:src/query.py:L12]", 5, True),
+    ("`search(q: str)` is the short form [SRC:src/query.py]", 5, True),
+    ("`search` [SRC:src/query.py:L12]\n\n```python\nsearch(q: str)\n```", 8, True),
+    ("`search(q: str)` is the short form [SRC:src/other.py:L12]", 5, False),
+    ("`search(q: str)` is the short form\n\nText.\n\n`find` [SRC:src/query.py:L12]", 5, False),
+], ids=["with-a-line", "the-whole-file", "in-its-caption", "another-file", "cited-for-another-name"])
+def test_a_mismatch_in_a_file_another_form_of_the_name_cites_keeps_the_name_in_the_count(tmp_path, second, at,
+                                                                                         counted):
+    """L39, re-check of PR #1438: `search` has no located declaration, its first form cites the body of
+    create_mcp_server and its second one src/query.py, where no recorded declaration holds the line, so that form is
+    bound to nothing and score did not know of its citation. A judge that compared the first form with the function in
+    src/query.py read code the skill cites for `search`, so the name stays in the count with the gap 14.1.6 gives. In
+    a file no form of the name cites, it is a namesake's."""
+    _write(tmp_path / "skill" / "SKILL.md",
+           f"# Demo\n\n`search(query: str, limit: int = 5)` runs the query [SRC:{MCP_SERVER}:L74]\n\n{second}\n")
+    inventory = _write(tmp_path / "inventory.json", {"exports": [
+        {**MCP_FORM, "at": "SKILL.md:3"}, {**MCP_FORM, "params": "q: str", "at": f"SKILL.md:{at}"}],
+        "cross_check_mismatches": []})
+    surface = _write(tmp_path / "surface.json", {"exports": [NO_FILE_SEARCH, MCP_EXPORTS[2]],
+                                                 "sets": {"all": ["search"]}, "otherDeclarations": [],
+                                                 "internalDeclarations": []})
+    plan = tmp_path / "signature-plan.json"
+    assert _run("plan", "--inventory", inventory, "--surface", surface, "--skill-dir", str(tmp_path / "skill"),
+                "--output", str(plan)).returncode == 0
+    [group] = json.loads(plan.read_bytes())["files"]
+    assert [b["form"] for b in group["checks"][0]["bound"]] == [0]
+    results = _write(tmp_path / "signatures-1.txt", json.dumps([{"file": MCP_SERVER, "signature_mismatches": [
+        {**FOUND_MISMATCH, "line": 12, "file": "src/query.py", "source_sig": "(q: str)"}]}]))
+    out = json.loads(_run("score", "--inventory", inventory, "--surface", surface, "--plan", str(plan), "--results",
+                          results).stdout)
+    assert (out["comparedNames"], [(g["severity"], g["source"]) for g in out["gapRecords"]]) == (
+        (["search"], [("Critical", f"{MCP_SERVER}:60")]) if counted else ([], []))
+    assert any("no file a form of it cites" in w for w in out["warnings"]) is not counted
+
+
+@pytest.mark.parametrize("cited", [None, [], {"search": "src/query.py"}, {"search": [7, None]},
+                                   {"find": ["src/query.py"]}])
+def test_a_plan_with_no_list_of_cited_files_for_a_name_gives_none(tmp_path, cited):
+    """An older plan has no `citedFiles`, and a malformed one names no file: neither keeps a name in the count."""
+    plan = _write(tmp_path / "plan.json", {"files": [], **({} if cited is None else {"citedFiles": cited})})
+    assert mod.load_plan_cited_files(str(plan)).get("search", []) == []
+
+
 def test_a_method_form_citing_another_file_is_not_bound_unrecorded(tmp_path):
     """cited-nested-declaration: a method is bound among its owner's declarations, and a member declared in a file
     no declaration of its owner is in (a base class, a Go method) is the judge's to find, so a method's form that
