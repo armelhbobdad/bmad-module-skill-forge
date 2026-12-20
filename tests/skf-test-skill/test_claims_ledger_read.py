@@ -503,6 +503,7 @@ CITED_LINES = {
     "two": (":L20,L50", [*range(10, 31), *range(40, 61)], None),
     "a range written backwards": (":L52-L50", range(40, 63), None),
     "past the end": (":L150", [], f"src/steps.py:L150 {OVER}"),
+    "just past the end": (":L105", [], f"src/steps.py:L105 {OVER}"),
     "up to past the end": (":L95-L150", range(85, 101), f"src/steps.py:L101-L150 {OVER}"),
     "a range cut at its end": (":L1-L99", range(1, 91), "src/steps.py:L91-L99 (no room)"),
     "a range cut at its end and past the file": (
@@ -511,7 +512,7 @@ CITED_LINES = {
     "line 0": (":L0", [], f"src/steps.py:L0 {OVER}"),
     "from line 0": (":L0-L20", range(1, 31), f"src/steps.py:L0 {OVER}"),
     "ranges that share lines": (
-        ":L150-L160,L140-L155,L152", [], f"src/steps.py:L140-L155 {OVER}, src/steps.py:L156-L160 {OVER}"),
+        ":L150-L160,L140-L155,L145,L152", [], f"src/steps.py:L140-L155 {OVER}, src/steps.py:L156-L160 {OVER}"),
     "ranges of a billion lines": (":L2-L999999999", range(1, 92), (
         f"src/steps.py:L92-L100 (no room), src/steps.py:L101-L999999999 {OVER}")),
 }
@@ -572,7 +573,7 @@ def test_the_places_not_shown_are_cut_when_they_are_many(world, capsys):
 
 def test_three_dots_stand_wherever_a_file_goes_on(world, capsys):
     """Before, between and after the lines shown, and nowhere else."""
-    for cites, marks in (("L1", "1 11 ..."), ("L50", "... 40 60 ..."), ("L95", "... 85 100"), ("L5,L50", "1 15 ... 40 60 ..."),
+    for cites, marks in (("L1", "1 11 ..."), ("L50", "... 40 60 ..."), ("L89", "... 79 99 ..."), ("L90", "... 80 100"), ("L5,L50", "1 15 ... 40 60 ..."),
                          ("L5,L26", "1 15 16 36 ..."), ("L5,L27", "1 15 ... 17 37 ...")):
         world.body(f"Some words that the file lacks [SRC:src/steps.py:{cites}]\n")
         world.plan(capsys)
@@ -619,8 +620,10 @@ def test_an_excerpt_of_many_files(world):
     source = world.source()
     world.body(f"It calls `rare_name` {''.join(f'[SRC:{name}]' for name in names[:4])}\n\n"
                f"It also calls that {''.join(f'[SRC:{name}:L1]' for name in names)}\n")
-    few, many = (led.excerpt(claim, source) for claim in led.load_claims(world.skill)[1])
+    claims = led.load_claims(world.skill)[1]
+    few, many = (led.excerpt(claim, source) for claim in claims)
     assert list(few) == names[:3]
+    assert led.places_not_shown(claims[0], source, {name: sorted(few[name]) for name in few}) == [f"{names[3]} (no line cited)"]
     size = sum(len("".join(led.source_marks(name, led.NO_MARK))) + len(led.source_line(source.lines(name), no))
                for name, shown in many.items() for no in shown)
     assert 5_700 < size <= 6_000
