@@ -8,7 +8,8 @@ Two scenarios, each in a scratch project under a work folder outside this checko
 
   fresh    An empty project. `npx skills add` installs BMAD-METHOD's core-tools at
            v7.2.1, then Skill Forge from this checkout; `setup.py` sets it up with the
-           default answers. Checks: `setup.py --status` is current, the skf record's
+           default answers. Checks: `setup.py --status` is current (or only a newer
+           Skill Forge release keeps it from being so), the skf record's
            version is package.json's, no member skill is missing, every declared module
            script is installed under `_bmad/skf/scripts/` (non-.py files of schemas/,
            shared/ and knowledge/ included), every installed skill equals its source,
@@ -344,7 +345,21 @@ class Context:
             {key: entry.get(key) for key in ("module", "version", "scripts", "absent_skills")}
             for entry in status.get("modules", [])
         ]
-        check(status.get("current") is True, "current is true", {"next": status.get("next"), "modules": skf_state})
+        detail = {"next": status.get("next"), "modules": skf_state}
+        updates = {entry.get("module"): entry.get("update") or {} for entry in status.get("modules", [])}
+        newer = updates.get(MODULE, {}).get("state") == "newer-available"
+        if newer:
+            # The status reads the newest version from main, so a branch made before a release is never current. Its
+            # install is right all the same when the update is all that is open and a second setup changes nothing.
+            latest = updates[MODULE].get("source_version")
+            check(status.get("next") == "npx skills update", f"skf {latest} is out, newer than this checkout", detail)
+            settled = {"current", "ahead", "plugin-managed", "pinned", "could-not-check"}
+            others = {name: update.get("state") for name, update in updates.items() if name != MODULE}
+            check(set(others.values()) <= settled, "no other module has an update open", others)
+            again = self.setup_py(project, label="setup-again")
+            check(again.get("status") == "current", "a second setup changes nothing", {"status": again.get("status")})
+        else:
+            check(status.get("current") is True, "current is true", detail)
         check((status.get("bmad") or {}).get("version") == BMAD_VERSION, f"bmad {BMAD_VERSION}")
         modules = [entry for entry in status.get("modules", []) if entry.get("module") == MODULE]
         check(len(modules) == 1, "one skf module is installed")

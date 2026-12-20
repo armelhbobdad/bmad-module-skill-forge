@@ -197,6 +197,10 @@ Some categories cannot be scored for every skill. These conditions skip Signatur
 
 When categories are skipped, their combined weight is redistributed proportionally to the remaining active categories. A Quick-tier skill and a Deep-tier skill both pass at the same 80% threshold. The score reflects what your tier can actually measure.
 
+### Names that are not the library's
+
+Export Coverage counts the names of every package the brief's scope takes in, so those of an example project, a test fixture or a bundled dependency count too. When the missing names come from such a folder, add it to the brief's `scope.exclude`, for example `examples/demo/**`, and test again. The score can move either way, because the exclusion can also change which of the library's exports are counted. If the test still counts the names you excluded, its count comes from the skill's `metadata.json`: run Create Skill again.
+
 ### CLI skills: the command surface
 
 Export Coverage counts the names a library exports. A CLI documents commands, which no export barrel holds, so for a CLI the export surface can measure what the skill leaves out on purpose: a skill for the qmd CLI documents its commands and is measured against the 38 names its SDK exports. Test Skill therefore also reads the **command surface**: the commands the source declares, read from the scoped source files alone. SKF never runs the tool or its `--help`. The reader knows click, Typer and argparse in Python, commander and yargs in JavaScript and TypeScript, a hand-rolled `switch` on the command name (with a nested `switch` on the subcommand), and cobra in Go. Any other form, such as Rust's clap or an `if` chain, gives no command. It reads each command's full path from what adds it to what: cobra's `AddCommand` calls across packages (`pr merge`), click groups and Typer apps across modules, and commander's `program.addCommand(db)`. A command the program's help hides (`hidden=True`, cobra's `Hidden: true`, commander's `{hidden: true}`, argparse's `help=argparse.SUPPRESS`) and the program's own root command are listed in the report as declared but not counted.
