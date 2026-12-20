@@ -1073,6 +1073,13 @@ def test_a_chain_the_loop_cannot_repair_refuses_the_switch(raw, why):
     assert (done.returncode, json.loads(done.stdout)["repair_refused"]) == (3, why)
 
 
+def test_the_value_gaps_of_another_flag_is_not_the_switch():
+    pinned = mod.parse_pipeline("TS[a] EX --pin=gaps")
+    assert (pinned["valid"], pinned["repair"], pinned["args"]) == (True, None, {"pin": "gaps"})
+    other = mod.parse_pipeline("TS[a] EX --repairs=gaps")
+    assert (other["valid"], other["repair"], other["unexpected_args"]) == (False, None, ["--repairs=gaps"])
+
+
 def test_another_problem_is_named_before_the_chain_is_judged():
     """A code typed wrong may be the TS that seems to be missing."""
     r = mod.parse_pipeline("CS[a] TX EX --repair=gaps")
