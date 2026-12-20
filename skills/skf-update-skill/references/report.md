@@ -9,6 +9,8 @@ skillInventoryHelper: '{project-root}/_bmad/skf/scripts/skf-skill-inventory.py'
 # files and prints the line through it, and the warnings go to the run log
 # through it.
 emitEnvelopeHelper: '{project-root}/_bmad/skf/scripts/skf-emit-result-envelope.py'
+# `{buildChangeManifestHelper}`: §1's `shorten-paths`.
+buildChangeManifestHelper: '{project-root}/_bmad/skf/scripts/skf-build-change-manifest.py'
 # The customization helper §5b's post-finalization hook runs.
 resolveCustomizationHelper: '{project-root}/_bmad/skf/scripts/skf-resolve-customization.py'
 ---
@@ -21,7 +23,7 @@ Present a comprehensive change summary showing what was updated, [MANUAL] sectio
 
 ## Rules
 
-- Focus only on reporting: the skill's files are written. This step writes only the run's result files and prints its line, through the shared emitter (§5b, and §1's no-change exit), and changes no file of the skill
+- Focus only on reporting: the skill's files are written. This step writes only the run's result files and prints its line, through the shared emitter (§5b, and §1's no-change exit), and changes no file of the skill but through §1's `shorten-paths` call
 - Present clear, actionable summary with next step recommendations
 - Chains to the local health-check step via `{nextStepFile}` after completion: the user-facing summary is NOT the terminal step
 - **Warnings go to the run log.** Record each warning this step adds to `warnings[]` the moment it is raised: write its text to `{run_dir}/warning.txt` with a file write (a warning can hold quotes, `$` or backticks), then, from `{project-root}`, run `uv run {emitEnvelopeHelper} record --run-dir "{run_dir}" --warning "$(cat "{run_dir}/warning.txt")"`. The halt line and the result line read warnings only from `{run_dir}/warnings.jsonl`.
@@ -33,6 +35,20 @@ Present a comprehensive change summary showing what was updated, [MANUAL] sectio
 ### 1. Handle No-Change Shortcut
 
 **If routed here from step 2 (or gap-driven.md §2) with no changes detected:**
+
+First, from `{project-root}`, shorten the absolute source paths an older SKF recorded:
+
+```bash
+uv run {buildChangeManifestHelper} shorten-paths \
+    --metadata "{skill_package}/metadata.json" \
+    [--provenance-map "{provenance_map_path}"] \
+    --forge-data-folder "{forge_data_folder}" \
+    [--read-only] \
+    > "{run_dir}/source-paths.json" \
+    && uv run {emitEnvelopeHelper} record --run-dir "{run_dir}" --warnings-file "{run_dir}/source-paths.json"
+```
+
+Pass `--provenance-map` when load-baseline.md §4 bound one, and `--read-only` in a `--detect-only` or `--dry-run` run. It never halts this run: when the call fails, add `source-path-unchecked: {its first stderr line}` to `warnings[]` and go on. Then say:
 
 "**Update Skill Report: {skill_name}**
 
@@ -61,7 +77,7 @@ For a docs-only skill, when `{source_version_detected}` is set (load-baseline.md
 
 List under **Warnings:** each warning the run recorded (`{run_dir}/warnings.jsonl`, one per line), so an interactive run, which prints no line, shows them too.
 
-**Result files, line and hook.** A normal or gap-driven run that found no change is a finished run: write its result contract and fire the hook as §5b does, with `status: "no-changes"` in the payload and `--result-dir "{forge_version}"`, the current version's forge folder (no version was written): `version` and `previous_version` both the metadata.json `version`, `files_written: []`, `error: null`, and in `result_contract` an empty `outputs` and `summary` `{"update_status": "no-changes", "exports_affected": 0, "files_modified": 0, "validation_status": "not-run"}`. The line carries `warnings[]` (`target-ref-not-recorded` and `target-version-not-recorded` among them). Then run `{onCompleteCommand}` as §5b says.
+**Result files, line and hook.** A normal or gap-driven run that found no change is a finished run: write its result contract and fire the hook as §5b does, with `status: "no-changes"` in the payload and `--result-dir "{forge_version}"`, the current version's forge folder (no version was written): `version` and `previous_version` both the metadata.json `version`, `files_written` from `{run_dir}/source-paths.json` (`files_written: []` when that call failed), `error: null`, and in `result_contract` an empty `outputs` and `summary` `{"update_status": "no-changes", "exports_affected": 0, "files_modified": 0, "validation_status": "not-run"}`, with `files_modified` the number of files `files_written` names. The line carries `warnings[]` (`target-ref-not-recorded` and `target-version-not-recorded` among them). Then run `{onCompleteCommand}` as §5b says.
 
 **A read-only run stays read-only here.** When `detect_only_mode` or `dry_run_mode` is true (detect-changes.md §4 and gap-driven.md §2 send a read-only run that finds no change here too), stage no `result_contract` and write no result file: in `{headless_mode}`, print the line as §1a does, with `status: "no-changes"` and no `--result-dir`, and never run `{onCompleteCommand}`. Those modes take no run lock, and the result files of the current version stay as the last finished run left them.
 
@@ -70,6 +86,8 @@ List under **Warnings:** each warning the run recorded (`{run_dir}/warnings.json
 ### 1a. Handle Detect-Only Mode
 
 **If `detect_only_mode` is true (routed here from detect-changes.md §5 or gap-driven.md §2):**
+
+When gap-driven.md translated no gap, run §1's `shorten-paths` call first, with `--read-only`.
 
 "**Update Skill Report: {skill_name} (Detect-Only Mode)**
 

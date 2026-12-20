@@ -106,6 +106,13 @@ Subcommands:
       a rename. Prints {"status": "written", "output": <-o>, "gaps": N,
       "unchecked": N}.
 
+  shorten-paths --metadata <metadata.json> --forge-data-folder <dir>
+                [--provenance-map <file>] [--project-root <dir>]
+                [--read-only]
+      The absolute source paths of a skill whose update found no change,
+      put in the short form in place (see "Shorten paths" below). Prints
+      {"status": "ok", "files_written": [...], "warnings": [...]}.
+
 Helper files in place of typed slices (update-skill detect-changes §2.1):
 
   --category-a <file>       the output of skf-classify-changed-files.py
@@ -623,6 +630,31 @@ Metadata (update-skill write.md §3b):
   or {"status": "refused",
   "blocking_unresolved": [{export_name, severity}]} with exit 3.
 
+Shorten paths (update-skill report.md §1, a run that found no change and so
+writes no version):
+
+  A skill built before SKF 14.1.3 records its source folder as an absolute
+  path, which names the home folder of whoever built it in a published
+  file. Each path that apply and metadata would write in the short form
+  (see "Metadata") takes it here too, in --metadata and --provenance-map:
+  only that string changes, and every other byte, the file's time (the age
+  of a map that records no date) and its mode stay. `files_written` names
+  the files it rewrote. Both lists are empty for a skill that holds no
+  absolute path. It exits 0 whatever it met, since the run has nothing
+  else left to do, and says it in `warnings`:
+    source-path-shortened  the fields it rewrote, by file
+    source-path-kept       the fields that keep the path, and why:
+                           --read-only was given; a compose-mode stack
+                           under --forge-data-folder records the hash of
+                           this metadata.json, so a change would read as
+                           drift in that stack's audit, or a provenance
+                           map there cannot be read and may be such a
+                           stack's (both files then stay as they are); or
+                           the file cannot be written
+    source-path-unchecked  a file it could not read, or a helper beside it
+                           it could not load
+  and metadata's own warning for a path that has no short form.
+
 Records (update-skill re-extract.md §4, and gap-spot-check.md §4a for the files
 it scans):
 
@@ -985,12 +1017,14 @@ from __future__ import annotations
 
 import argparse
 import difflib
+import errno
 import hashlib
 import importlib.util
 import json
 import os
 import posixpath
 import re
+import shutil
 import subprocess
 import sys
 import time
@@ -2861,8 +2895,8 @@ def apply_update(*, update_type: str, provenance: dict | None, skill_name: str, 
     for key, value in (("source_commit", source_commit), ("source_ref", source_ref)):
         if value is not None:
             doc[key] = value or None
-    _record_source_paths(doc, project_root, (metadata or {}).get("source_root"), source_root)
-    warnings += _absolute_path_warning("provenance", [(key, doc.get(key)) for key in ("source_root", "source_repo")])
+    warnings += _absolute_path_warning("provenance", _record_map_paths(
+        doc, project_root, (metadata or {}).get("source_root"), source_root))
     block = {
         "last_update": generation_date,
         "update_type": update_type,
@@ -3017,20 +3051,7 @@ def update_metadata(metadata: object, lists: object, stats: object, *, version: 
         if value is not None:
             out[key] = value or None
     old_root = metadata.get("source_root")
-    _record_source_paths(out, project_root, old_root, source_root)
-    paths = [(key, out.get(key)) for key in ("source_root", "source_repo")]
-    if isinstance(out.get("upstream_files"), dict):  # the license step, which writes it, does not run under an override
-        out["upstream_files"] = dict(out["upstream_files"])
-        _record_source_paths(out["upstream_files"], project_root, old_root, source_root)
-        paths.append(("upstream_files.source_repo", out["upstream_files"].get("source_repo")))
-    if isinstance(out.get("doc_sources"), list):
-        # a document of the brief (`brief_doc_urls`) keeps the URL the skill cites and the next comparison reads
-        out["doc_sources"] = [
-            {**entry, "url": _source_root().record(
-                _source_root().moved(entry.get("url"), old_root, source_root, project_root, files=True), project_root)}
-            if isinstance(entry, dict) and entry.get("detected_via") == "readme_always" else entry
-            for entry in out["doc_sources"]]
-        paths += [("doc_sources[].url", entry.get("url")) for entry in out["doc_sources"] if isinstance(entry, dict)]
+    paths = _record_metadata_paths(out, project_root, old_root, source_root)
     out["exports"] = lists["exports"]
     for kind in ("scripts", "assets"):
         if lists[kind]:
@@ -3060,11 +3081,18 @@ def _not_public_warning(not_public: list[dict]) -> str:
 
 
 def _write_json_atomic(path: Path, value) -> None:
-    """Write `value` as indented JSON through a temporary file beside `path` and one rename, retried on Windows,
-    where a scanner may hold the target open for a moment."""
+    """Write `value` as indented JSON (see _write_atomic)."""
+    _write_atomic(path, (json.dumps(value, indent=2, ensure_ascii=False) + "\n").encode("utf-8"))
+
+
+def _write_atomic(path: Path, data: bytes, keep_stat: bool = False) -> None:
+    """Write `data` through a temporary file beside `path` and one rename, retried on Windows, where a scanner may
+    hold the target open for a moment. With `keep_stat` the file keeps its time and its mode."""
     tmp = path.with_name(f".{path.name}.skf-{os.getpid()}-tmp")
     try:
-        tmp.write_bytes((json.dumps(value, indent=2, ensure_ascii=False) + "\n").encode("utf-8"))
+        tmp.write_bytes(data)
+        if keep_stat:
+            shutil.copystat(path, tmp)
         deadline = time.monotonic() + REPLACE_WAIT_SECONDS
         while True:
             try:
@@ -4187,6 +4215,32 @@ def _record_source_paths(doc: dict, project_root: str | Path | None, old=None, n
         raise ValueError(f"{exc}; {SETUP_REMEDY}") from exc
 
 
+def _record_metadata_paths(out: dict, project_root: str | Path | None, old=None, new=None) -> list[tuple]:
+    """Put each source path metadata.json holds in the recorded form (`old` and `new` as _record_source_paths takes
+    them), in `out`, whose nested values are replaced, never changed. The (name, value) pairs of what it then holds."""
+    _record_source_paths(out, project_root, old, new)
+    paths = [(key, out.get(key)) for key in ("source_root", "source_repo")]
+    if isinstance(out.get("upstream_files"), dict):  # the license step, which writes it, does not run under an override
+        out["upstream_files"] = dict(out["upstream_files"])
+        _record_source_paths(out["upstream_files"], project_root, old, new)
+        paths.append(("upstream_files.source_repo", out["upstream_files"].get("source_repo")))
+    if isinstance(out.get("doc_sources"), list):
+        # a document of the brief (`brief_doc_urls`) keeps the URL the skill cites and the next comparison reads
+        out["doc_sources"] = [
+            {**entry, "url": _source_root().record(
+                _source_root().moved(entry.get("url"), old, new, project_root, files=True), project_root)}
+            if isinstance(entry, dict) and entry.get("detected_via") == "readme_always" else entry
+            for entry in out["doc_sources"]]
+        paths += [("doc_sources[].url", entry.get("url")) for entry in out["doc_sources"] if isinstance(entry, dict)]
+    return paths
+
+
+def _record_map_paths(out: dict, project_root: str | Path | None, old=None, new=None) -> list[tuple]:
+    """_record_metadata_paths for the provenance map."""
+    _record_source_paths(out, project_root, old, new)
+    return [(key, out.get(key)) for key in ("source_root", "source_repo")]
+
+
 def _absolute_path_warning(written: str, paths: list[tuple]) -> list[str]:
     """The one warning that names each field of `paths`, (name, value) pairs, that still holds an absolute path."""
     held = list(dict.fromkeys(name for name, value in paths for item in (value if isinstance(value, list) else [value])
@@ -4253,6 +4307,143 @@ def _cmd_metadata(args: argparse.Namespace) -> int:
                       "exports": len(metadata["exports"]), "scripts": len(metadata.get("scripts") or []),
                       "assets": len(metadata.get("assets") or []), "tool_versions": metadata["tool_versions"],
                       **summary}))
+    return 0
+
+
+def _json_items(text: str, start: int) -> list[tuple]:
+    """(key or index, value, start, end) of each item of the object or array that starts at `start` in `text`, valid
+    JSON."""
+    decoder, blank = json.JSONDecoder(), re.compile(r"[ \t\n\r]*")
+    items: list[tuple] = []
+    at = blank.match(text, start + 1).end()
+    while text[at] not in "}]":
+        key = len(items)
+        if text[start] == "{":
+            key, at = decoder.raw_decode(text, at)
+            at = blank.match(text, blank.match(text, at).end() + 1).end()  # past the colon
+        value, end = decoder.raw_decode(text, at)
+        items.append((key, value, at, end))
+        at = blank.match(text, end).end()
+        if text[at] == ",":
+            at = blank.match(text, at + 1).end()
+    return items
+
+
+def _path_edits(text: str, start: int, recorded, name: str = "") -> list[tuple]:
+    """(field, start, end, JSON string) of each absolute path in the JSON value at `start` of `text` that `recorded`,
+    the same value with its paths in the recorded form, holds in a short one."""
+    edits: list[tuple] = []
+    for key, value, at, end in _json_items(text, start):
+        short = recorded[key]
+        field = f"{name}[]" if isinstance(key, int) else f"{name}.{key}" if name else key
+        if value == short:
+            continue
+        if isinstance(value, (dict, list)):
+            edits += _path_edits(text, at, short, field)
+        elif _source_root().is_absolute(value) and not _source_root().is_absolute(short):
+            edits.append((field, at, end, json.dumps(short, ensure_ascii=text[at:end].isascii())))
+    return edits
+
+
+def _stacks_recording(forge_data: Path, digest: str) -> tuple[list[str], list[str]]:
+    """(the compose-mode stacks whose provenance map records `digest` as a member's metadata_hash, the maps that cannot
+    be read), each by the folder of its map ({name}/{version}, or {name}) below the forge data folder."""
+    stacks: list[str] = []
+    unread: list[str] = []
+
+    def folder(path) -> str:
+        return Path(path).relative_to(forge_data.parent).as_posix()
+
+    for top, dirs, files in os.walk(forge_data, onerror=lambda exc: unread.append(folder(exc.filename)),
+                                    followlinks=True):
+        if len(Path(top).relative_to(forge_data).parts) == 2:
+            dirs.clear()
+        if "provenance-map.json" not in files:
+            continue
+        try:
+            doc = json.loads((Path(top) / "provenance-map.json").read_bytes())
+            members = doc.get("constituents") if isinstance(doc, dict) else doc
+            if members is not None and not isinstance(members, list):
+                raise ValueError("constituents is no list")
+        except (OSError, ValueError, RecursionError):
+            unread.append(folder(top))
+            continue
+        # the prefix is the algorithm's name, which an older map may leave out
+        if any(isinstance(m, dict) and str(m.get("metadata_hash")).split(":")[-1] == digest for m in members or []):
+            stacks.append(folder(top))
+    return sorted(stacks), sorted(unread)
+
+
+def shorten_paths(metadata: Path, provenance_map: Path | None, forge_data: Path, project_root: str | Path,
+                  read_only: bool = False) -> tuple[list[str], list[str]]:
+    """Shorten the absolute source paths of a skill whose update found no change. Returns (the names of the files it
+    rewrote, the warnings) (see "Shorten paths" in the module docstring)."""
+    written: list[str] = []
+    warnings: list[str] = []
+    unshortened: list[str] = []
+    edited: list[tuple] = []
+    digest = None
+    for path, prefix, record in ((metadata, "metadata", _record_metadata_paths),
+                                 (provenance_map, "provenance", _record_map_paths)):
+        if path is None:
+            continue
+        try:
+            raw = path.read_bytes()
+            text = raw.decode("utf-8")
+            doc = json.loads(text.removeprefix("\ufeff"))
+            if not isinstance(doc, dict):
+                raise ValueError("not a JSON object")
+            if path is metadata:
+                digest = hashlib.sha256(raw).hexdigest()
+            unshortened += _absolute_path_warning(prefix, record(doc, project_root))
+            edits = _path_edits(text, text.index("{"), doc)
+        except (OSError, ValueError, RecursionError) as exc:
+            warnings.append(f"source-path-unchecked: {path.name}: {getattr(exc, 'strerror', None) or exc}")
+            continue
+        if edits:
+            for _field, start, end, short in reversed(edits):
+                text = text[:start] + short + text[end:]
+            fields = ", ".join(dict.fromkeys(field.removesuffix("[]") for field, *_rest in edits))
+            edited.append((path, text.encode("utf-8"), f"{path.name} ({fields})"))
+
+    def kept(files: list[tuple], why: str) -> None:
+        warnings.append(f"source-path-kept: {' and '.join(name for *_rest, name in files)} still "
+                        f"name{'s' if len(files) == 1 else ''} a folder by its absolute path: {why}")
+
+    stacks, unread = _stacks_recording(forge_data, digest) if edited else ([], [])
+    if stacks:
+        kept(edited, f"a compose-mode stack records the hash of this metadata.json ({', '.join(stacks)}), so a change "
+                     f"would read as drift in its audit; the next update that writes this skill shortens the path")
+    elif unread:
+        kept(edited, f"a provenance map cannot be read ({', '.join(unread)}), and it may be that of a compose-mode "
+                     f"stack that records the hash of this metadata.json")
+    elif edited and read_only:
+        kept(edited, "an update without --detect-only or --dry-run shortens it")
+    else:
+        done = []
+        for item in edited:
+            path, data, name = item
+            try:
+                if not os.access(path, os.W_OK):  # on POSIX the rename would replace a read-only file
+                    raise PermissionError(errno.EACCES, "it is read-only")
+                _write_atomic(path, data, keep_stat=True)
+            except OSError as exc:
+                kept([item], f"the file cannot be written: {exc.strerror or type(exc).__name__}")
+                continue
+            written.append(path.name)
+            done.append(name)
+        if done:
+            warnings.append(f"source-path-shortened: {' and '.join(done)} named a folder by its absolute path and now "
+                            f"hold{'s' if len(done) == 1 else ''} the short form; nothing else in the "
+                            f"file{'s' if len(done) > 1 else ''} changed")
+    return written, warnings + unshortened
+
+
+def _cmd_shorten_paths(args: argparse.Namespace) -> int:
+    written, warnings = shorten_paths(
+        Path(args.metadata), Path(args.provenance_map) if args.provenance_map else None,
+        Path(args.forge_data_folder), args.project_root, args.read_only)
+    print(json.dumps({"status": "ok", "files_written": written, "warnings": warnings}))
     return 0
 
 
@@ -4568,7 +4759,17 @@ def _build_parser() -> argparse.ArgumentParser:
     p_meta.add_argument("--source-root", default=None,
                         help="the local source folder a --source-root override named, which later runs read (an "
                              "empty one: null)")
-    for writer in (p_apply, p_meta):
+    p_paths = sub.add_parser(
+        "shorten-paths", help="shorten the absolute source paths of a skill whose update found no change")
+    p_paths.add_argument("--metadata", required=True, metavar="FILE", help="the skill's metadata.json")
+    p_paths.add_argument("--provenance-map", metavar="FILE", help="the skill's provenance map, when it has one")
+    p_paths.add_argument("--forge-data-folder", required=True, metavar="DIR",
+                         help="the folder of every skill's provenance map: a skill whose metadata.json a compose-mode "
+                              "stack there records stays as it is")
+    p_paths.add_argument("--read-only", action="store_true", help="write nothing, and warn about what a run would "
+                                                                  "shorten")
+    p_paths.set_defaults(func=_cmd_shorten_paths)
+    for writer in (p_apply, p_meta, p_paths):
         writer.add_argument("--project-root", metavar="DIR", default=".",
                             help="the project root: a source path inside it is recorded relative to it "
                                  "(default: the current folder)")
