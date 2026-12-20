@@ -7316,18 +7316,37 @@ def test_a_form_that_cites_a_caller_has_one_gap_at_the_check_s_declarations(tmp_
 
 @pytest.mark.parametrize("line, tag, gaps", [
     (7, None, [("Low", "pkg/b.go:9")]), (8, None, [("Low", "pkg/b.go:9")]),
-    (8, "parameter-name", [("Low", "pkg/b.go:9"), ("Low", "pkg/d.go:8")]),
+    (8, "parameter-name", [("Low", "pkg/d.go:8")]),
 ], ids=["at-its-line", "a-line-off", "worse-there"])
 def test_a_result_for_a_candidate_s_file_is_that_candidate_s(tmp_path, line, tag, gaps):
     """only-adds-1: the judge of a form that cites a caller gives pkg/c.py, a candidate, a result object of its own and
     names no `file` in it. The mismatch was recorded in the body the form cites, where each gap stands. It is the
     candidate's, at whatever line, so the least severe of the check's stands. One that would be graded worse in
-    pkg/c.py than in the body, a renamed parameter, stays in the body."""
+    pkg/c.py than in the body, a renamed parameter, stays in the body, and is the form's one gap."""
     exports = [*LOAD_AT[:3], _at("build", "pkg/d.go", 4)]
     out = _method_run(tmp_path, [LOAD_FORM], exports, [
         {"file": "pkg/a.py", "signature_mismatches": [_load_at(12, "pkg/a.py"),
                                                       _load_at(9, "pkg/b.go", difference="parameter-name")]},
         {"file": "pkg/c.py", "signature_mismatches": [_load_at(line, **({"difference": tag} if tag else {}))]}],
+        tree={"SKILL.md": IN_THE_BODY.replace("d.py", "d.go")})
+    assert [(g["severity"], g["source"]) for g in out["gaps"]] == gaps
+
+
+@pytest.mark.parametrize("stray, other, gaps", [
+    ("Low", "Critical", [("Low", "pkg/d.go:8")]), ("Low", "Low", [("Low", "pkg/d.go:8")]),
+    ("Critical", "Critical", [("Critical", "pkg/d.go:8")]),
+    ("Critical", "Low", [("Low", "pkg/b.go:9"), ("Critical", "pkg/d.go:8")]),
+])
+def test_a_mismatch_recorded_in_the_body_for_want_of_a_file_can_be_the_check_s_own(tmp_path, stray, other, gaps):
+    """only-adds-1, found by the generator: the judge names no file for the check's own declaration and is off by a few
+    lines, so the mismatch is recorded in the body the form cites, as on 14.1.6. Beside it the one at another
+    candidate, which 14.1.6 may not offer (a declaration file in dist/ the map cites), stood as a Critical of its own,
+    on a form the judge found closer to the check's. It stands only when it is the milder of the two."""
+    tag = {"Low": {"difference": "parameter-name"}, "Critical": {}}
+    exports = [_at("load", "pkg/a.go", 12), _at("load", "pkg/b.go", 9), _at("build", "pkg/d.go", 4)]
+    out = _method_run(tmp_path, [LOAD_FORM], exports, [
+        {"file": "pkg/a.go", "signature_mismatches": [_load_at(8, **tag[stray])]},
+        {"file": "pkg/b.go", "signature_mismatches": [_load_at(9, "pkg/b.go", **tag[other])]}],
         tree={"SKILL.md": IN_THE_BODY.replace("d.py", "d.go")})
     assert [(g["severity"], g["source"]) for g in out["gaps"]] == gaps
 
