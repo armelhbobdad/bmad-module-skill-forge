@@ -384,6 +384,13 @@ def recommend(payload: dict) -> dict:
     }
 
 
+def _split_lines(text: str) -> list[str]:
+    """The lines of `text` as an editor numbers them: `str.splitlines()` also ends one at a form feed, a vertical tab
+    or a Unicode separator such as U+2028."""
+    lines = re.split(r"\r\n|\n|\r", text)
+    return lines if lines[-1] else lines[:-1]
+
+
 def _parse_tree_listing(text: str, source: str) -> list[str]:
     """The file paths a --tree-file listing names: JSON, or one path per line."""
     stripped = text.strip()
@@ -391,7 +398,7 @@ def _parse_tree_listing(text: str, source: str) -> list[str]:
         _die(f"the tree listing {source} is empty; the command that wrote it may have failed")
     if not JSON_LISTING_RE.match(stripped):
         paths = []
-        for line in stripped.splitlines():
+        for line in _split_lines(stripped):
             path = line.strip().removeprefix("./")
             if path:
                 paths.append(path)

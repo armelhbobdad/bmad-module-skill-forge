@@ -176,6 +176,7 @@ import hashlib
 import importlib.util
 import json
 import os
+import re
 import shutil
 import sys
 import time
@@ -254,10 +255,17 @@ def parse_line(line: str) -> dict | None:
     return {"target": words[0], **hints}
 
 
+def _split_lines(text: str) -> list[str]:
+    """The lines of `text` as an editor numbers them: `str.splitlines()` also ends one at a form feed, a vertical tab
+    or a Unicode separator such as U+2028."""
+    lines = re.split(r"\r\n|\n|\r", text)
+    return lines if lines[-1] else lines[:-1]
+
+
 def parse_text(text: str) -> list[dict]:
     """The numbered targets of a batch file's text, a bad line's error led by its line number."""
     targets = []
-    for number, line in enumerate(text.splitlines(), start=1):
+    for number, line in enumerate(_split_lines(text), start=1):
         entry = parse_line(line)
         if entry is not None:
             if "error" in entry:

@@ -1113,3 +1113,12 @@ def test_create_skill_offers_the_briefs_when_none_is_named():
     assert "**HARD HALT** (exit code 2, `brief-missing`, phase `load-brief`" in selection
     assert "**None:** the halt below." in selection
     assert "**Brief:** `{brief_path}`" in _create("load-brief.md")
+
+
+RARE_SEPARATORS = ["\x0b", "\x0c", "\x85", "\u2028"]  # what str.splitlines() also ends a line at, and no editor does
+
+
+@pytest.mark.parametrize("sep", RARE_SEPARATORS, ids=ascii)
+def test_a_rare_separator_starts_no_target(sep):
+    """The rest of a comment after one was read as a target of its own."""
+    assert [t["target"] for t in mod.parse_text(f"react # old{sep}vue\nlodash\n")] == ["react", "lodash"]

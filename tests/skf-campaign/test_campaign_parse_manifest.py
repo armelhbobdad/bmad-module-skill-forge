@@ -472,3 +472,12 @@ class TestStackName:
     def test_cli_missing_state(self, tmp_path, capsys):
         assert mod.main(["--stack-name", str(tmp_path / "none.yaml")]) == 2
         assert json.loads(capsys.readouterr().err)["code"] == "STATE_NOT_FOUND"
+
+
+RARE_SEPARATORS = ["\x0b", "\x0c", "\x85", "\u2028"]  # what str.splitlines() also ends a line at, and no editor does
+
+
+@pytest.mark.parametrize("sep", RARE_SEPARATORS, ids=ascii)
+def test_a_rare_separator_in_a_comment_starts_no_entry(sep):
+    text = f"# was:{sep}old,https://github.com/o/old,A\nnew,https://github.com/o/new,A\nbad\n"
+    assert mod.parse_manifest_text(text) == mod.parse_manifest_text(text.replace(sep, " "))

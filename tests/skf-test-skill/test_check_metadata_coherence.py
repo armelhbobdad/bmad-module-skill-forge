@@ -552,3 +552,9 @@ def test_a_parenthesized_tier_count_holds_only_a_count(tmp_path, line):
     meta = {"name": "pkg", "confidence_distribution": {"t1": 78, "t1_low": 32, "t2": 0, "t3": 0},
             "stats": {"exports_documented": 110}}
     assert _rules(_package(tmp_path, [line], meta)) == []
+
+
+@pytest.mark.parametrize("sep", ["\x0b", "\x0c", "\x85", "\u2028"], ids=ascii)  # str.splitlines() ends a line at each
+def test_a_rare_separator_moves_no_finding_and_opens_no_fence(tmp_path, sep):
+    lines = [f"a{sep}``` opens a block", "- 82 exports, all T1 (ast-grep)."]
+    assert _rules(_package(tmp_path, lines)) == [("tier count", "SKILL.md", 9)]

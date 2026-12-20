@@ -2396,3 +2396,22 @@ class TestIntegrationScanCli:
 
     def test_no_argument_is_a_usage_error(self) -> None:
         assert _run_cli("integration-scan").returncode == 2
+
+
+RARE_SEPARATORS = ["\x0b", "\x0c", "\x85", "\u2028"]  # what str.splitlines() also ends a line at, and no editor does
+
+
+@pytest.mark.parametrize("sep", RARE_SEPARATORS, ids=ascii)
+def test_a_rare_separator_ends_no_line_for_fences_and_tables(sep):
+    """Three backticks after one counted as a fence, and a row that holds one ended its table."""
+    text = f"a{sep}``` opens a block\n```\ncode\n```\n"
+    assert mod.scan_fences(text) == (2, False, [{"line": 2, "text": "```"}])
+    table = f"| a | b |\n|---|---|\n| x{sep}y | z |\n| 1 | 2 | 3 |\n"
+    assert mod.find_table_drift(table) == mod.find_table_drift(table.replace(sep, " ")) != []
+
+
+@pytest.mark.parametrize("end", ["\n", "\r\n", "\r"], ids=ascii)
+def test_every_line_end_counts_for_fences_and_tables(end):
+    text = end.join(["a", "```", "code", "```", "| a | b |", "|---|---|", "| 1 | 2 | 3 |", ""])
+    assert mod.scan_fences(text) == (2, False, [{"line": 2, "text": "```"}])
+    assert len(mod.find_table_drift(text)) == 1

@@ -290,10 +290,17 @@ class _Collector:
         }
 
 
+def _split_lines(text: str) -> list[str]:
+    """The lines of `text` as an editor numbers them: `str.splitlines()` also ends one at a form feed, a vertical tab
+    or a Unicode separator such as U+2028."""
+    lines = re.split(r"\r\n|\n|\r", text)
+    return lines if lines[-1] else lines[:-1]
+
+
 def parse_manifest_text(text: str) -> Dict[str, Any]:
     found = _Collector()
 
-    for lineno, raw in enumerate(text.splitlines(), start=1):
+    for lineno, raw in enumerate(_split_lines(text), start=1):
         line = raw.strip()
         if not line or line.startswith("#"):
             continue
