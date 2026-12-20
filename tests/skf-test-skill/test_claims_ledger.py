@@ -736,8 +736,9 @@ def test_git_reads_the_given_repository_and_fetches_nothing(tmp_path, source, mo
     real = subprocess.run
     monkeypatch.setattr(led.subprocess, "run", lambda *args, **kw: (seen.append(kw["env"]), real(*args, **kw))[1])
     monkeypatch.setenv("GIT_DIR", str(tmp_path / "elsewhere"))
-    assert led.resolve_commit(str(root), "v1") == commit
-    assert led.files_at(str(root), commit, ["src/a b.py", "gone.py"]) == {"src/a b.py"}
+    tree = led.Source(str(root), "v1")
+    assert (tree.commit, tree.find("src/a b.py"), tree.find("gone.py")) == (commit, "src/a b.py", None)
+    assert tree.lines("src/a b.py") == ["x = 1"]
     assert {env["GIT_NO_LAZY_FETCH"] for env in seen} == {"1"}
 
 
@@ -800,7 +801,7 @@ def test_a_name_outside_the_code_page_is_printed(tmp_path):
 
 
 def test_a_file_name_that_is_no_text_is_written_as_an_escape(tmp_path):
-    led.write_ledger(tmp_path / "ledger.json", '"a\udc80"')
+    led.write_file(tmp_path / "ledger.json", '"a\udc80"')
     assert (tmp_path / "ledger.json").read_bytes() == b'"a\\udc80"'
 
 
