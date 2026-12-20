@@ -352,7 +352,7 @@ def test_a_documented_extra_s_internal_declarations_are_its_declarations_for_the
             "records (for a name with no `exports` record, its `internalDeclarations` entries) or one `surface.json` "
             "lists in `otherDeclarations`") in homonyms
     bound = _paragraph(_read(COVERAGE), "A check's `bound` lists each form")
-    assert "whose own citations name one declaration of the name: one of its surface records" in bound
+    assert "whose own citations or caption name one declaration of the name: one of its surface records" in bound
     held = _flow(_read(SHARED_REFS / "source-access-protocol.md"))
     assert ("`plan`, `score` and coverage-check-branches.md's Split-Body Sources read the two declaration lists as a "
             "name's declarations.") in held
@@ -740,13 +740,17 @@ def test_a_bound_form_is_compared_with_its_own_declaration_alone():
     reading = _section("Reading a form")
     assert ("A form the check binds (`bound`: its own citations name one declaration of the name) is compared "
             "with its bound declaration alone, and its mismatch is reported there, at that declaration's file and "
-            "line, whatever the check's location and candidates. A `bound` item with `candidates` of its own is a "
-            "JavaScript declaration and the declaration file beside it (above): the form is compared with both, and "
-            "when it matches neither its mismatch is reported at each, as with a check's `candidates`.") in reading
+            "line, whatever the check's location and candidates. A form whose `bound` item has `candidates` of its own "
+            "is compared with each of those too, such as the declaration file beside a JavaScript declaration (above) "
+            "or a declaration the caption of its code block cites: it matches when it matches any, and when it matches "
+            "none its mismatch is reported at each, as with a check's `candidates`. A candidate such a caption added is "
+            "marked `caption` and does not tie the form to a declaration. When a caption made the item (the "
+            "form's own citations name no single declaration), neither do its own `file` and `line`: they are the "
+            "check's location, and the split-body cross-check (above) reads the form as one attributed to neither.") in reading
     coverage = _read(COVERAGE)
     bound = _paragraph(coverage, "A check's `bound` lists each form")
     assert "of its `surface.json` `otherDeclarations`" in bound
-    assert ("Its own citations are the `[AST:]` and `[SRC:]` citations `{validateInventoryScript}` reads at the "
+    assert ("Its own citations are the `[AST:]` and `[SRC:]` ones `{validateInventoryScript}` reads at the "
             "inventory's `at`: on that line, after it unless it is a table row, and around its fenced block, as its "
             "`form_citations` says.") in bound
     # The full reading rule lives with the code that applies it, validate-inventory.py's docstring.
@@ -758,8 +762,10 @@ def test_a_bound_form_is_compared_with_its_own_declaration_alone():
             "block, on the comment lines just above it in the block; and, when the block holds no other place the "
             "inventory gives the name, on the block's first non-blank line when it is a comment and on the first "
             "non-blank line after its closing fence unless that line writes the name.") in rule
+    assert ("`form_captions` gives the citations of a form's caption, which bind no form: score-signatures.py plan "
+            "compares the form with the declarations they name too (#1315).") in rule
     assert ("A citation names a declaration when it cites the declaration's file at a line or in an `L` range that "
-            "holds its line or a later one before the next declaration the surface records in its file; one with no "
+            "holds its line or a later one before the next declaration the surface records there; one with no "
             "line names every declaration in its file.") in bound
     assert bound.endswith("Compare a bound form with its bound declaration alone, read in full at its `file` and "
                           "`line` as above, whatever the check's `candidates`, and report its mismatch there, `file` "

@@ -2339,6 +2339,24 @@ def test_command_branch_reads_no_citation_of_a_whole_file(tmp_path):
     assert out["documented"] == 0 and out["unbound"] == ["tool ship"]
 
 
+@pytest.mark.parametrize("above, below, missing", [
+    ("Like `tool create` [AST:cmd/repo/create.go:L12], it asks first.", "[AST:cmd/issue/create.go:L20]",
+     ["create (cmd/repo/create.go:12)"]),
+    ("`tool create` [AST:cmd/repo/create.go:L12]", "[AST:cmd/issue/create.go:L20]", ["create (cmd/repo/create.go:12)"]),
+    ("`tool create` [AST:cmd/issue/create.go:L20]", "",
+     ["create (cmd/issue/create.go:20)", "create (cmd/repo/create.go:12)"]),
+], ids=["a-sentence-above", "a-caption-above", "a-caption-alone"])
+def test_command_branch_reads_no_citation_above_a_command_s_block(tmp_path, above, below, missing):
+    """Only score-signatures.py plan reads the caption of a block (#1315): Export Coverage of a command surface counts the
+    commands it counted before, so a command the skill only mentions above another one's block stays missing."""
+    skill = _command_skill(tmp_path, f"# tool\n\n{above}\n\n```bash\ntool create --name x\n```\n{below}\n")
+    commands = [{"name": "create", "file": f"cmd/{group}/create.go", "line": line, "parentKnown": False}
+                for group, line in (("repo", 12), ("issue", 20))]
+    out = reconcile({"denominatorSource": "command", "commands": commands, "skillPackagePath": skill,
+                     "exports": [{"name": "tool create", "kind": "command", "at": "SKILL.md:6"}]})
+    assert (out["missing"], out["exportCoverage"]) == (missing, 100.0 * (2 - len(missing)) / 2)
+
+
 def test_command_branch_refuses_an_empty_surface_and_needs_the_inventory():
     assert reconcile({"denominatorSource": "command", "commands": [], "exports": []})["code"] == "INVALID_INPUT"
     assert reconcile({"denominatorSource": "command", "commands": DECLARED})["code"] == "INVALID_INPUT"
