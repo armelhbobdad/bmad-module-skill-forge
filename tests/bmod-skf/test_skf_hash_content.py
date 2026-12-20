@@ -344,6 +344,80 @@ class TestFindManualBlocks:
         assert [b["name"] for b in blocks] == ["spaced"]
 
 
+_BLOCK = "\n<!-- [MANUAL:notes] -->\nmine\n<!-- [/MANUAL:notes] -->\n"
+
+
+class TestParentHeadingAndFencedCode:
+    """A `#` line in a fenced code block is a comment, not the heading a block sits under."""
+
+    # each: the text between `## Setup` and the block, and the `#` line that text used to give
+    FENCED = {
+        "backticks": ("```sh\n# a comment\n```\n", "a comment"),
+        "tildes": ("~~~\n# a comment\n~~~\n", "a comment"),
+        "a-longer-run": ("````md\n```sh\n# inner\n```\n# a comment\n````\n", "a comment"),
+        "a-shorter-run-closes-nothing": ("~~~~\n~~~\n# a comment\n~~~~\n", "a comment"),
+        "the-other-character-closes-nothing": ("```\n~~~\n# a comment\n```\n", "a comment"),
+        "three-spaces": ("   ```sh\n# a comment\n   ```\n", "a comment"),
+        "between-list-items": ("1. one\n```sh\n# a comment\n```\n2. two\n", "a comment"),
+        "left-open": ("```sh\n# a comment\n", "a comment"),
+        "crlf": ("```sh\r\n# a comment\r\n```\r\n", "a comment"),
+    }
+
+    @staticmethod
+    def _heading(text: str) -> str | None:
+        [block] = mod.find_manual_blocks(text.encode("utf-8"))
+        return block["parent_heading"]
+
+    @pytest.mark.parametrize("between, comment", FENCED.values(), ids=FENCED)
+    def test_a_comment_is_no_heading(self, between: str, comment: str) -> None:
+        assert self._heading("## Setup\n\n" + between + _BLOCK) == "Setup"
+        assert self._heading(between + _BLOCK) is None
+
+    @pytest.mark.parametrize("between", [
+        "```sh\n# c\n```\n\n",
+        "- ```sh\n  # c\n  ```\n\n",  # opened on the item's own line
+        "1. one\n\n   ```sh\n   # c\n   ```\n\n",
+        "- a\n  - b\n\n    ```sh\n    # c\n    ```\n\n",
+        "1. one\n   ```sh\n   # c\n    ```\n\n",  # closed one space further in
+        "> ```sh\n> # c\n> ```\n\n",
+        "``` a`b\n\n",  # a code span, no fence
+        "Use ``` in a line.\n\n",
+    ], ids=["a-fence", "a-list-marker-line", "a-list-item", "a-nested-item", "a-sloppy-close", "a-quote",
+            "a-backtick-after-the-run", "mid-line"])
+    def test_a_heading_after_the_code_is_one(self, between: str) -> None:
+        assert self._heading("## Setup\n\n" + between + "## Real `code`\n" + _BLOCK) == "Real `code`"
+
+    @pytest.mark.parametrize("between, comment", FENCED.values(), ids=FENCED)
+    def test_an_inventory_of_an_earlier_release_reads_as_unmoved(self, tmp_path: Path, between: str,
+                                                                 comment: str) -> None:
+        """14.1.4 stored the comment as the parent heading; the file did not change."""
+        target = tmp_path / "SKILL.md"
+        target.write_bytes(("## Setup\n\n" + between + _BLOCK).encode("utf-8"))
+        stored = mod.manual_inventory(target)
+        [block] = stored["blocks"]
+        assert set(block) == {"name", "content_hash", "byte_offset", "parent_heading"}
+        block["parent_heading"] = comment
+        result = mod.manual_verify(_write(tmp_path / "inv.json", json.dumps(stored)), target)
+        assert result == {"preserved": ["notes"], "modified": [], "missing": [], "moved": [], "ok": True}
+
+    def test_a_block_under_the_same_heading_reads_as_preserved(self, tmp_path: Path) -> None:
+        """This version's own inventory: the file as it was, and one whose only change is the comment above."""
+        text = "## Setup\n\n```sh\n# c\n```\n" + _BLOCK
+        before = _write(tmp_path / "before.md", text)
+        inventory = _write(tmp_path / "inv.json", json.dumps(mod.manual_inventory(before)))
+        after = _write(tmp_path / "after.md", text.replace("# c", "# d"))
+        for target in (before, after):
+            result = mod.manual_verify(inventory, target)
+            assert (result["preserved"], result["moved"]) == (["notes"], []), target.name
+
+    def test_a_block_that_moved_still_reads_as_moved(self, tmp_path: Path) -> None:
+        code = "```sh\n# a comment\n```\n"
+        before = _write(tmp_path / "before.md", "## Setup\n\n" + code + _BLOCK + "\n## Usage\n\n" + code)
+        after = _write(tmp_path / "after.md", "## Setup\n\n" + code + "\n## Usage\n\n" + code + _BLOCK)
+        inventory = _write(tmp_path / "inv.json", json.dumps(mod.manual_inventory(before)))
+        assert mod.manual_verify(inventory, after)["moved"] == ["notes"]
+
+
 class TestManualInventory:
     def test_inventory_shape(self, tmp_path: Path) -> None:
         f = _write(tmp_path / "SKILL.md", _FIXTURE)

@@ -52,6 +52,17 @@
  *   hard, and so is one named only in a helper call, another program's
  *   command or a note that it was renamed; a flag that leaves the rows as a
  *   new name enters them is a possible rename, also hard;
+ * - a schema value or property is hard when its place no longer lists it or
+ *   refuses it, whether the name entered elsewhere, stayed where it was written
+ *   beside a schema that refuses it, or went where the tool cannot tell; one
+ *   its place still lists at another pointer is a move to review. A schema
+ *   that opens out past the tool's limit stops it with exit 2;
+ * - pr lets the diff from the last stable tag to HEAD decide which removals
+ *   count: one that diff does not hold is listed apart (under its own heading
+ *   for a flag the tag names only outside the flag rows of its workflow), and
+ *   a hard finding only that diff shows is hard in pr too, such as a flag or a
+ *   workflow renamed over two pull requests, in either order. So what the gate
+ *   refuses, the pull request that completes it is told of;
  * - tool minimums in src/shared/tool-requirements.yaml: a raised or new one
  *   is hard and needs a breaking fragment that names the tool, a lowered or
  *   removed one is additive and needs an added or breaking fragment (a
@@ -232,6 +243,7 @@ const TEMP_CHANGELOG = [
   '',
 ].join('\n');
 
+const SCHEMA_FILE = 'src/shared/scripts/schemas/skf-tool-result-envelope.v1.json';
 const TEMP_SCHEMA = JSON.stringify(
   {
     type: 'object',
@@ -258,7 +270,7 @@ function makeRepo({ version = '1.0.0', tag = true, files = {} } = {}) {
     'CHANGELOG.md': TEMP_CHANGELOG,
     'changes/README.md': '# Change fragments\n',
     'changes/released-before.yaml': 'type: breaking\nscope: old\nsummary: Released at v1.0.0.\nmigration: Nothing now.\n',
-    'src/shared/scripts/schemas/skf-tool-result-envelope.v1.json': TEMP_SCHEMA,
+    [SCHEMA_FILE]: TEMP_SCHEMA,
     'src/skf-tool/SKILL.md':
       '# Tool\n\n| Aspect | Detail |\n|---|---|\n| **Flags** | `--headless` / `-H` (skip prompts); `--dry-run` (write nothing) |\n',
   });
@@ -1076,6 +1088,29 @@ test('gate: a removed schema enum value needs major and a breaking fragment that
   assert.match(major.out, /The release gate passes/);
 });
 
+test('gate: a released schema value added at another place is still a removal, and a breaking fragment says where it went', () => {
+  const at = (status, mode) => schemaOf({ tool_setup: objectOf({ status: { enum: status } }), ...(mode ? { mode: { enum: mode } } : {}) });
+  const root = makeRepo();
+  write(root, {
+    [SCHEMA_FILE]: at(['success', 'blocked'], ['quick', 'write_failure']),
+    'changes/mode.yaml': 'type: added\nscope: skf-tool\nsummary: New `mode` field.\n',
+  });
+  const minor = runTool(CHANGES_TOOL, ['gate', '--bump', 'minor', '--root', root]);
+  assert.strictEqual(minor.status, 1, minor.out);
+  assert.match(minor.out, /below the minimum major/);
+  assert.match(
+    minor.out,
+    /schema enum value `write_failure` removed \([^)]*tool_setup[^)]*\); the same name entered the schema at #\/properties\/mode: /,
+  );
+  assert.match(minor.out, /no breaking fragment names `write_failure` in backticks/);
+  write(root, {
+    'changes/move-status.yaml':
+      'type: breaking\nscope: skf-tool\nsummary: The `write_failure` status moved to `mode`.\nmigration: Read `mode`.\n',
+  });
+  const major = runTool(CHANGES_TOOL, ['gate', '--bump', 'major', '--root', root]);
+  assert.strictEqual(major.status, 0, major.out);
+});
+
 test('gate: annotations and a step summary in GitHub Actions', () => {
   const root = makeRepo();
   const summaryFile = path.join(root, 'summary.md');
@@ -1728,8 +1763,6 @@ test('pr: an added fragment covers an addition; a fixed one does not', () => {
   assert.strictEqual(printedTemplate(fixed.out).data.type, 'added');
 });
 
-const SCHEMA_FILE = 'src/shared/scripts/schemas/skf-tool-result-envelope.v1.json';
-
 /** TEMP_SCHEMA with the status enum `values`. */
 function schemaWith(values) {
   return JSON.stringify(
@@ -1769,12 +1802,12 @@ test('pr: removing a covered item the last stable tag never held needs no breaki
   assert.match(out, /\n {2}hard: 0\n/);
   assert.match(
     out,
-    /never released \(v1\.0\.0 does not hold them, so removing them needs no breaking fragment\): 1\n {4}- skf-tool: schema enum value `timed_out` removed /,
+    /never released \(removing them takes nothing from v1\.0\.0, so it needs no breaking fragment\): 1\n {4}- skf-tool: schema enum value `timed_out` removed /,
   );
   assert.match(out, /The branch has the change fragments it needs\./);
   assert.match(
     fs.readFileSync(summaryFile, 'utf8'),
-    /Never released \(`v1\.0\.0` does not hold them[^\n]*\n\n- skf-tool: schema enum value `timed_out` removed/,
+    /Never released \(removing them takes nothing from `v1\.0\.0`[^\n]*\n\n- skf-tool: schema enum value `timed_out` removed/,
   );
 });
 
@@ -1833,7 +1866,10 @@ test('pr: the stable tag is the last one without a prerelease suffix, so an item
   assert.strictEqual(surfaces.lastStableTag(root, 'main'), 'v1.0.0');
   const { status, out } = runPr(root);
   assert.strictEqual(status, 0, out);
-  assert.match(out, /never released \(v1\.0\.0 does not hold them[^\n]*: 1\n {4}- skf-tool: schema enum value `timed_out` removed/);
+  assert.match(
+    out,
+    /never released \(removing them takes nothing from v1\.0\.0[^\n]*: 1\n {4}- skf-tool: schema enum value `timed_out` removed/,
+  );
   assert.doesNotMatch(out, /v1\.1\.0-rc\.1/);
 });
 
@@ -1863,8 +1899,7 @@ function objectOf(properties) {
 }
 
 test('pr: a released item stays hard when main has added a same-named item of its kind elsewhere in its schema since the tag', () => {
-  // A diff from the tag pairs the released item, removed at one pointer, with the one main added at
-  // another, and reports a move: the tag's own surfaces decide instead, and they hold the released item.
+  // The name is still in the schema, but the diff from the tag judges it by its place.
   const withOutcome = (status) =>
     schemaOf({ tool_setup: objectOf({ status: { enum: status } }), result: objectOf({ outcome: { enum: ['ok', 'write_failure'] } }) });
   const withReport = (setup) => schemaOf({ tool_setup: objectOf(setup), report: objectOf({ path: { type: 'string' } }) });
@@ -1907,11 +1942,11 @@ test('pr: a released item stays hard when main has added a same-named item of it
       new RegExp(`\\n {2}hard: 1\\n {4}- skf-tool: ${removed}.* {2}\\[NOT NAMED in a breaking fragment`),
       `${name}:\n${out}`,
     );
-    assert.doesNotMatch(out, /never released \(v1\.0\.0/, `${name}:\n${out}`);
+    assert.doesNotMatch(out, /\n {2}never released/, `${name}:\n${out}`);
   }
 });
 
-test('pr: a removal is keyed by kind and name, so a released item stays hard after its workflow, pointer or layout changed', () => {
+test('pr: a released item the branch removes stays hard after main changed its workflow, pointer or layout', () => {
   const UP_SCHEMA = 'src/shared/scripts/schemas/skf-up-result-envelope.v1.json';
   const cases = [
     {
@@ -1948,11 +1983,11 @@ test('pr: a removal is keyed by kind and name, so a released item stays hard aft
     const { status, out } = runPr(makeHistory({ base, main, files }));
     assert.strictEqual(status, 1, `${name}:\n${out}`);
     assert.match(out, new RegExp(`\\n {2}hard: 1\\n {4}${removed}.* {2}\\[NOT NAMED in a breaking fragment`), `${name}:\n${out}`);
-    assert.doesNotMatch(out, /never released \(v1\.0\.0/, `${name}:\n${out}`);
+    assert.doesNotMatch(out, /\n {2}never released/, `${name}:\n${out}`);
   }
 });
 
-test('pr: the kind is in the key, so a never-released item is set aside when only a released item of another kind shares its name', () => {
+test('pr: a never-released item is set aside when a released item of another kind shares its name', () => {
   const setup = (extra) => schemaOf({ tool_setup: objectOf({ status: { enum: ['success', 'mode_x'] }, ...extra }) });
   const { status, out } = runPr(
     makeHistory({
@@ -1967,27 +2002,357 @@ test('pr: the kind is in the key, so a never-released item is set aside when onl
   assert.strictEqual(status, 0, out);
   assert.match(out, /\n {2}hard: 0\n/);
   assert.match(out, /never released [^\n]*: 1\n {4}- skf-tool: schema property `mode_x` removed/);
+  // Also when the branch removes the released namesake: that one is hard, and the new one is not.
+  const both = runPr(
+    makeHistory({
+      base: { [SCHEMA_FILE]: setup({}) },
+      main: { [SCHEMA_FILE]: setup({ mode_x: { type: 'string' } }), 'README.md': 'x\n' },
+      files: { [SCHEMA_FILE]: schemaOf({ tool_setup: objectOf({ status: { enum: ['success'] } }) }) },
+    }),
+  );
+  assert.strictEqual(both.status, 1, both.out);
+  assert.match(both.out, /\n {2}hard: 1\n {4}- skf-tool: schema enum value `mode_x` removed/);
+  assert.match(both.out, /never released [^\n]*: 1\n {4}- skf-tool: schema property `mode_x` removed/);
 });
 
-test('setAsideUnreleasedRemovals: v14.0.2 holds `report_path` but not `report_path_relative`, which 14.1 renamed before any stable release', () => {
-  if (!needRefs(['v14.0.2'])) return 'skip';
-  const finding = (token) => ({
-    group: 'hard',
-    kind: 'schema-property',
-    change: 'removed',
-    workflow: 'skf-test-skill',
-    token,
-    text: token,
+/** The names pr calls hard on `root`, by the kind of change, and whether the release gate passes a minor. */
+function prAndGate(root) {
+  const { status, out } = runPr(root);
+  const hard = /\n {2}hard: \d+\n((?: {4}- [^\n]*\n)*)/.exec(out)[1];
+  const gate = runTool(CHANGES_TOOL, ['gate', '--bump', 'minor', '--root', root]);
+  return { status, out, hard: [...hard.matchAll(/`([^`]+)` (?:removed|renamed|raised|left)/g)].map((match) => match[1]), gate };
+}
+
+test('pr: renaming or moving a never-released field takes nothing from a user, whatever released names it shares, and the gate agrees', () => {
+  const released = {
+    status: { enum: ['success', 'failed'] },
+    error: objectOf({ reason: { type: 'string' }, path: { type: 'string' } }),
+  };
+  const claims = objectOf({ status: { enum: ['success', 'failed'] }, reason: { type: 'string' } });
+  const cases = [
+    { name: 'renamed', main: { claims }, files: { claims_judge: claims } },
+    { name: 'deleted', main: { claims }, files: {} },
+    {
+      name: 'moved to its right place',
+      main: { summary: objectOf({ path: { type: 'string' } }), outputs: objectOf({}) },
+      files: { summary: objectOf({}), outputs: objectOf({ path: { type: 'string' } }) },
+    },
+  ];
+  for (const { name, main, files } of cases) {
+    const added = (fields) => `type: added\nscope: skf-tool\nsummary: New fields, ${fields}.\n`;
+    const root = makeHistory({
+      base: { [SCHEMA_FILE]: schemaOf(released) },
+      main: { [SCHEMA_FILE]: schemaOf({ ...released, ...main }), 'changes/fields.yaml': added('first try') },
+      files: { [SCHEMA_FILE]: schemaOf({ ...released, ...files }), 'changes/more.yaml': added('second try') },
+    });
+    const { status, out, gate } = prAndGate(root);
+    assert.strictEqual(status, 0, `${name}:\n${out}`);
+    assert.match(out, /\n {2}hard: 0\n/, name);
+    const [, apart] = /\n {2}never released [^\n]*\n((?: {4}- [^\n]*\n)+)/.exec(out);
+    assert.match(
+      apart,
+      /^(?: {4}- skf-tool: schema (?:enum value|property) `\w+` removed \([^)]*\)\n)+$/,
+      `${name}: no more than the item`,
+    );
+    assert.strictEqual(gate.status, 0, `${name}:\n${gate.out}`);
+  }
+});
+
+test('pr: a never-released schema file takes another name with nothing asked', () => {
+  const first = 'src/shared/scripts/schemas/skf-first.v1.json';
+  const root = makeHistory({
+    main: { [first]: TEMP_SCHEMA, 'changes/first.yaml': 'type: added\nscope: skf-tool\nsummary: A schema.\n' },
+    files: {
+      [first]: null,
+      [first.replace('first', 'second')]: TEMP_SCHEMA,
+      'changes/second.yaml': 'type: added\nscope: skf-tool\nsummary: A schema.\n',
+    },
   });
-  const found = { hard: [finding('report_path_relative'), finding('report_path')], additive: [], review: [] };
-  const split = changes.setAsideUnreleasedRemovals(ROOT, 'v14.0.2', found);
-  assert.deepStrictEqual(tokens(split.unreleased), ['report_path_relative']);
-  assert.deepStrictEqual(tokens(split.surfaces.hard), ['report_path']);
+  const { status, out, gate } = prAndGate(root);
+  assert.strictEqual(status, 0, out);
+  assert.match(out, /\n {2}never released [^\n]*: 5\n/);
+  assert.strictEqual(gate.status, 0, gate.out);
+});
+
+const toolSkill = (row, prose = '') => `# Tool\n\n| Aspect | Detail |\n|---|---|\n| **Flags** | ${row} |\n\n${prose}\n`;
+const ROW = '`--headless` / `-H` (skip prompts); `--dry-run` (write nothing)';
+
+test('pr: a removed flag the last stable tag names only outside the flag rows is listed apart and fails nothing', () => {
+  const init = 'src/skf-tool/references/init.md';
+  const cases = [
+    { name: 'named in a step file of the same workflow', where: init, text: 'Pass `--all` to do it.\n', uncovered: true },
+    { name: 'named by another workflow only', where: 'src/skf-other/references/init.md', text: 'Pass `--all` to do it.\n' },
+    { name: "named only in another program's command", where: init, text: '```bash\ngit fetch --all\n```\n' },
+  ];
+  for (const { name, where, text, uncovered = false } of cases) {
+    const root = makeHistory({
+      base: { 'src/skf-tool/SKILL.md': toolSkill(ROW), [where]: text },
+      main: { 'src/skf-tool/SKILL.md': toolSkill(`${ROW}; \`--all\` (every skill)`), 'changes/all-flag.yaml': ALL_FLAG },
+      files: { 'src/skf-tool/SKILL.md': toolSkill(ROW), [where]: null },
+    });
+    const summaryFile = path.join(root, 'summary.md');
+    const { status, out } = runPr(root, { GITHUB_STEP_SUMMARY: summaryFile });
+    assert.strictEqual(status, 0, `${name}:\n${out}`);
+    assert.match(out, /\n {2}hard: 0\n/, name);
+    if (uncovered) {
+      assert.match(
+        out,
+        /\n {2}not covered \(v1\.0\.0 names them only outside the flag rows, which the contract does not cover: decide whether each one needs a note\): 1\n {4}- skf-tool: flag `--all` removed\n/,
+        name,
+      );
+      assert.doesNotMatch(out, /\n {2}never released/, name);
+      assert.match(
+        fs.readFileSync(summaryFile, 'utf8'),
+        /\nNot covered \(`v1\.0\.0` names them only outside the flag rows[^\n]*\):\n\n- skf-tool: flag `--all` removed\n/,
+      );
+    } else {
+      assert.match(out, /never released [^\n]*: 1\n {4}- skf-tool: flag `--all` removed\n/, name);
+      assert.doesNotMatch(out, /\n {2}not covered/, name);
+    }
+  }
+});
+
+test("pr: another workflow's flag row does not make a flag released, and the workflow's old name counts as its own", () => {
+  const init = 'references/init.md';
+  const cases = [
+    {
+      name: 'a row of another workflow holds the name',
+      base: { 'src/skf-tool/SKILL.md': toolSkill(ROW), 'src/skf-other/SKILL.md': toolSkill('`--all` (every skill)') },
+      main: { 'src/skf-tool/SKILL.md': toolSkill(`${ROW}; \`--all\` (every skill)`) },
+      files: { 'src/skf-tool/SKILL.md': toolSkill(ROW) },
+      workflow: 'skf-tool',
+    },
+    {
+      // The one rename the tool knows without a retired.toml.
+      name: 'the tag names the flag under the old name of the workflow',
+      base: { 'src/skf-setup/SKILL.md': toolSkill(ROW) },
+      main: {
+        'src/skf-setup/SKILL.md': null,
+        [`src/skf-setup/${init}`]: null,
+        'src/skf-init-forge/SKILL.md': toolSkill(`${ROW}; \`--all\` (every skill)`),
+      },
+      files: { 'src/skf-init-forge/SKILL.md': toolSkill(ROW) },
+      workflow: 'skf-init-forge',
+      old: 'skf-setup',
+    },
+  ];
+  for (const { name, base, main, files, workflow, old = workflow } of cases) {
+    const root = makeHistory({
+      base: { ...base, [`src/${old}/${init}`]: 'Pass `--all` to do it.\n' },
+      main: { ...main, 'changes/all-flag.yaml': ALL_FLAG },
+      files: { ...files, [`src/${workflow}/${init}`]: 'Nothing to pass.\n' },
+    });
+    const { status, out } = runPr(root);
+    assert.strictEqual(status, 0, `${name}:\n${out}`);
+    assert.match(out, new RegExp(`\\n {2}not covered \\(v1\\.0\\.0 [^\\n]*: 1\\n {4}- ${workflow}: flag \`--all\` removed\\n`), name);
+    assert.doesNotMatch(out, /\n {2}never released/, name);
+  }
+});
+
+// What pr adds to a finding that its own diff does not show as hard.
+const LATE = '; only the diff from v1.0.0 shows it, because part of the change was made before this branch';
+
+test('pr: a released name that main moved and the branch then drops is hard, as the gate says', () => {
+  const init = 'src/skf-tool/references/init.md';
+  const status = (schema, more = {}) => JSON.stringify({ properties: { status: schema }, ...more });
+  const values = ['success', 'write_failure'];
+  const consts = (list) => ({ oneOf: list.map((value) => ({ const: value })) });
+  const cases = [
+    {
+      name: 'behind a $ref',
+      base: { [SCHEMA_FILE]: status({ enum: values }) },
+      main: { [SCHEMA_FILE]: status({ $ref: '#/$defs/s' }, { $defs: { s: { enum: values } } }) },
+      files: { [SCHEMA_FILE]: status({ $ref: '#/$defs/s' }, { $defs: { s: { enum: ['success'] } } }) },
+      hard: 'write_failure',
+    },
+    {
+      // Neither of these is in the branch's own diff: const is no item, and a flag outside the rows is none.
+      name: 'to a const',
+      base: { [SCHEMA_FILE]: status({ enum: values }) },
+      main: { [SCHEMA_FILE]: status(consts(values)) },
+      files: { [SCHEMA_FILE]: status(consts(['success'])) },
+      hard: 'write_failure',
+      late: true,
+    },
+    {
+      name: 'a flag out of its row',
+      main: { 'src/skf-tool/SKILL.md': toolSkill('`--headless` / `-H` (skip prompts)'), [init]: 'Pass `--dry-run` to write nothing.\n' },
+      files: { [init]: null },
+      hard: '--dry-run',
+      late: true,
+    },
+  ];
+  for (const { name, base, main, files, hard, late = false } of cases) {
+    const found = prAndGate(makeHistory({ base, main: { ...main, 'README.md': 'x\n' }, files }));
+    assert.strictEqual(found.status, 1, `${name}:\n${found.out}`);
+    assert.deepStrictEqual(found.hard, [hard], name);
+    assert.strictEqual(found.out.includes(LATE), late, `${name}:\n${found.out}`);
+    assert.match(found.out, new RegExp(`no breaking fragment on this branch names \`${hard}\` in backticks`), name);
+    assert.strictEqual(found.gate.status, 1, `${name}:\n${found.gate.out}`);
+  }
+});
+
+test('pr: a flag renamed over two pull requests is hard in the second, in either order, as the gate says', () => {
+  const tool = 'src/skf-tool/SKILL.md';
+  const init = { 'src/skf-tool/references/init.md': 'Pass `--dry-run` to write nothing.\n' };
+  const one = '`--headless` / `-H` (skip prompts)';
+  const fragment = (type, text) => `type: ${type}\nscope: skf-tool\nsummary: ${text}\n`;
+  const added = { 'changes/silent.yaml': fragment('added', 'New `--silent` flag.') };
+  const moved = { 'changes/row.yaml': fragment('fixed', 'The row is shorter.') };
+  const cases = [
+    {
+      name: 'the new name first',
+      main: { [tool]: toolSkill(`${ROW}; \`--silent\` (write nothing)`), ...added },
+      files: { [tool]: toolSkill(`${one}; \`--silent\` (write nothing)`), ...moved },
+    },
+    {
+      name: 'the old name first',
+      main: { [tool]: toolSkill(one), ...moved },
+      files: { [tool]: toolSkill(`${one}; \`--silent\` (write nothing)`), ...added },
+    },
+  ];
+  for (const { name, main, files } of cases) {
+    const found = prAndGate(makeHistory({ base: init, main, files }));
+    assert.strictEqual(found.status, 1, `${name}:\n${found.out}`);
+    assert.match(
+      found.out,
+      /\n {2}hard: 1\n {4}- skf-tool: flag `--dry-run` left every flag row as `--silent` entered one, a possible rename [^\n]*\[NOT NAMED/,
+      name,
+    );
+    assert.ok(found.out.includes(LATE), name);
+    assert.strictEqual(found.gate.status, 1, `${name}:\n${found.gate.out}`);
+    // With the old name in a breaking fragment, both let it through.
+    const told = {
+      'changes/quiet.yaml': `${fragment('breaking', 'The flag `--dry-run` is now `--silent`.')}migration: Pass \`--silent\`.\n`,
+    };
+    const root = makeHistory({ base: init, main, files: { ...files, ...told } });
+    const passes = runPr(root);
+    assert.strictEqual(passes.status, 0, `${name}:\n${passes.out}`);
+    const gate = runTool(CHANGES_TOOL, ['gate', '--bump', 'major', '--root', root]);
+    assert.strictEqual(gate.status, 0, `${name}:\n${gate.out}`);
+  }
+});
+
+test('pr: a workflow renamed over two pull requests is hard in the second, and its flags are not called uncovered', () => {
+  // main holds the copy under the new name (the one rename the tool knows without a retired.toml), and the branch deletes the old one.
+  const history = (files) =>
+    makeHistory({
+      base: { 'src/skf-setup/SKILL.md': toolSkill(ROW) },
+      main: {
+        'src/skf-init-forge/SKILL.md': toolSkill(ROW),
+        'changes/init-forge.yaml': 'type: added\nscope: skf-init-forge\nsummary: New `skf-init-forge`.\n',
+      },
+      files: { 'src/skf-setup/SKILL.md': null, ...files },
+    });
+  const found = prAndGate(history({ 'changes/clean.yaml': 'type: changed\nscope: skf-init-forge\nsummary: One folder less.\n' }));
+  assert.strictEqual(found.status, 1, found.out);
+  assert.deepStrictEqual(found.hard.sort(), ['--dry-run', '--headless', '-H', 'skf-setup']);
+  assert.ok(found.out.includes(`skf-setup: workflow \`skf-setup\` renamed to \`skf-init-forge\`${LATE}`), found.out);
+  assert.doesNotMatch(found.out, /\n {2}(?:not covered|never released)/);
+  assert.strictEqual(found.gate.status, 1, found.gate.out);
+  assert.match(found.gate.out, /no breaking fragment names `skf-setup`/);
+  // The template names each of them, and a fragment that does passes both.
+  const { data } = printedTemplate(found.out);
+  const told = history({
+    'changes/told.yaml': `type: breaking\nscope: ${data.scope}\nsummary: Here ${found.hard.map((name) => `\`${name}\``).join(', ')} moved.\nmigration: Call \`skf-init-forge\`.\n`,
+  });
+  const passes = runPr(told);
+  assert.strictEqual(passes.status, 0, passes.out);
+  const gate = runTool(CHANGES_TOOL, ['gate', '--bump', 'major', '--root', told]);
+  assert.strictEqual(gate.status, 0, gate.out);
+});
+
+test('pr: a removal a pending breaking fragment already names asks to extend that fragment, with no template for a second one', () => {
+  const init = 'src/skf-tool/references/init.md';
+  const announced = 'type: breaking\nscope: skf-tool\nsummary: The flag `--dry-run` is gone.\nmigration: Drop it.\n';
+  const history = (files, pending = announced, message = NONE_LINE) =>
+    makeHistory({
+      base: { [init]: 'Pass `--dry-run` to write nothing.\n' },
+      main: { 'src/skf-tool/SKILL.md': toolSkill('`--headless` / `-H` (skip prompts)'), 'changes/dry-run.yaml': pending },
+      files: { [init]: 'Nothing to pass.\n', ...files },
+      message,
+    });
+  const fix = { 'changes/tidy.yaml': 'type: fixed\nscope: skf-tool\nsummary: A step no longer names an old flag.\n' };
+  const asked = runPr(history(fix));
+  assert.strictEqual(asked.status, 1, asked.out);
+  assert.match(
+    asked.out,
+    /no breaking fragment on this branch names `--dry-run` in backticks: changes\/dry-run\.yaml, not released yet, already names it, so extend that fragment on this branch [^\n]*, and add no second one\./,
+  );
+  assert.doesNotMatch(asked.out, /A fragment to fill in|add a breaking fragment/);
+  // Doing so passes, and needs no other fragment.
+  const extended = runPr(history({ 'changes/dry-run.yaml': announced.replace('Drop it.', 'Drop it, since no step reads it.') }));
+  assert.strictEqual(extended.status, 0, extended.out);
+  // With neither a fragment nor a Changelog line, the template is for the change itself and leaves the flag out.
+  const bare = runPr(history({}, announced, 'fix: a step'));
+  assert.match(bare.out, /extend that fragment on this branch/);
+  assert.strictEqual(printedTemplate(bare.out).data.type, 'fixed');
+  // Neither a released fragment that names the flag nor the branch's copy of it is one to extend.
+  const copied = runPr(
+    makeHistory({
+      base: { [init]: 'Pass `--dry-run` to write nothing.\n', 'changes/old.yaml': announced },
+      main: { 'src/skf-tool/SKILL.md': toolSkill('`--headless` / `-H` (skip prompts)') },
+      files: { [init]: 'Nothing to pass.\n', 'changes/copy.yaml': announced },
+    }),
+  );
+  assert.match(copied.out, /names `--dry-run` in backticks: add a breaking fragment that says what changed/);
+  // A pending fragment that is not breaking, or does not name the flag, changes nothing.
+  for (const pending of [
+    announced.replace('flag `--dry-run`', 'old flag'),
+    'type: changed\nscope: skf-tool\nsummary: The flag `--dry-run` left the row.\n',
+  ]) {
+    const other = runPr(history(fix, pending));
+    assert.match(other.out, /names `--dry-run` in backticks: add a breaking fragment that says what changed/);
+    assert.strictEqual(printedTemplate(other.out).data.type, 'breaking');
+  }
+});
+
+test('pr: a removal main already made is not asked of a branch that did not make it', () => {
+  const found = prAndGate(
+    makeHistory({
+      main: { [SCHEMA_FILE]: SCHEMA_WITHOUT_WRITE_FAILURE, 'changes/drop-status.yaml': DROP_STATUS },
+      files: { 'src/skf-tool/references/step-01.md': 'x\n' },
+    }),
+  );
+  assert.strictEqual(found.status, 0, found.out);
+  assert.deepStrictEqual(found.hard, []);
+  assert.match(found.gate.out, /write_failure/, 'the gate still holds it');
+});
+
+test('pr: a removed flag the last stable tag holds in a flag row stays hard, named outside the rows too or not', () => {
+  const init = 'src/skf-tool/references/init.md';
+  for (const base of [{}, { [init]: 'Pass `--dry-run` to write nothing.\n' }]) {
+    const { status, out } = runPr(
+      makeHistory({
+        base,
+        main: { 'README.md': '# Tool\n' },
+        files: { 'src/skf-tool/SKILL.md': toolSkill('`--headless` / `-H` (skip prompts)'), [init]: null },
+      }),
+    );
+    assert.strictEqual(status, 1, out);
+    assert.match(out, /\n {2}hard: 1\n {4}- skf-tool: flag `--dry-run` removed {2}\[NOT NAMED in a breaking fragment/);
+    assert.doesNotMatch(out, /\n {2}(?:not covered|never released)/);
+  }
+});
+
+test('a flag named only outside the flag rows is no surface: it changes between two releases with nothing asked', () => {
+  const init = 'src/skf-tool/references/init.md';
+  const base = { 'src/skf-tool/SKILL.md': toolSkill(ROW), [init]: 'Pass `--judge-claims` to run the judge.\n' };
+  for (const text of ['Nothing to pass.\n', 'Pass `--claims-judge` to run the judge.\n']) {
+    const root = makeRepo({ files: base });
+    git(root, ['checkout', '-q', '-b', 'feat/topic']);
+    write(root, { [init]: text, 'changes/judge.yaml': 'type: fixed\nscope: skf-tool\nsummary: A fix.\n' });
+    commitAll(root, 'fix: the judge flag');
+    const pr = runPr(root);
+    assert.strictEqual(pr.status, 0, pr.out);
+    assert.match(pr.out, /\n {2}hard: 0\n {2}additive: 0\n {2}review: 0\n/);
+    const gate = runTool(CHANGES_TOOL, ['gate', '--bump', 'patch', '--root', root]);
+    assert.strictEqual(gate.status, 0, gate.out);
+  }
 });
 
 test('setAsideUnreleasedRemovals: only removals are set aside, and only with a stable tag', () => {
-  // v1.0.0 holds `write_failure`: the tag's own surfaces decide, whatever HEAD holds.
-  const root = makeRepo();
+  const root = makeHistory({ main: { 'README.md': 'x\n' }, files: { [SCHEMA_FILE]: SCHEMA_WITHOUT_WRITE_FAILURE } });
   const finding = (kind, change, token) => ({
     group: 'hard',
     kind,
@@ -1998,19 +2363,20 @@ test('setAsideUnreleasedRemovals: only removals are set aside, and only with a s
   });
   const hard = [
     finding('schema-enum', 'removed', 'never_shipped'),
+    finding('schema-enum', 'removed', 'write_failure'),
     finding('tool-minimum', 'added', 'ast-grep'),
     finding('tool-minimum', 'raised', 'uv'),
     finding('flag', 'possible-rename', '--old'),
     finding('workflow', 'renamed', 'skf-old'),
   ];
   const found = { hard, additive: [], review: [] };
-  const split = changes.setAsideUnreleasedRemovals(root, 'v1.0.0', found);
+  const split = changes.setAsideUnreleasedRemovals(root, 'v1.0.0', found, 'main');
   assert.deepStrictEqual(tokens(split.unreleased), ['never_shipped']);
-  assert.deepStrictEqual(tokens(split.surfaces.hard), ['--old', 'ast-grep', 'skf-old', 'uv'], 'every other hard change stays');
-  const held = changes.setAsideUnreleasedRemovals(root, 'v1.0.0', { ...found, hard: [finding('schema-enum', 'removed', 'write_failure')] });
-  assert.deepStrictEqual(held.unreleased, [], 'an item the tag holds is not set aside');
-  assert.deepStrictEqual(changes.setAsideUnreleasedRemovals(root, null, found), { surfaces: found, unreleased: [] }, 'no tag, no change');
-  assert.deepStrictEqual(changes.setAsideUnreleasedRemovals(root, 'v1.0.0', null), { surfaces: null, unreleased: [] });
+  assert.deepStrictEqual(split.uncovered, []);
+  assert.deepStrictEqual(tokens(split.surfaces.hard), ['--old', 'ast-grep', 'skf-old', 'uv', 'write_failure'], 'the rest stays');
+  const untouched = { surfaces: found, unreleased: [], uncovered: [] };
+  assert.deepStrictEqual(changes.setAsideUnreleasedRemovals(root, null, found, 'main'), untouched, 'no tag, no change');
+  assert.deepStrictEqual(changes.setAsideUnreleasedRemovals(root, 'v1.0.0', null, 'main'), { ...untouched, surfaces: null });
 });
 
 test('pr: the release branch (release/bot/*) of this repository passes with a note; from a fork or an unknown repository it is checked', () => {
@@ -2281,6 +2647,12 @@ test('pr: the base is origin/$GITHUB_BASE_REF, else origin/main; a missing base 
   const local = runPr(untagged);
   assert.strictEqual(local.status, 0, local.out);
   assert.match(local.out, /warning: No stable release tag found/);
+  // A removal is asked for as usual: with no release to compare with, every one counts and no fragment is known to be pending.
+  write(untagged, { [SCHEMA_FILE]: SCHEMA_WITHOUT_WRITE_FAILURE });
+  commitAll(untagged, 'fix: drop a status');
+  const removal = runPr(untagged);
+  assert.strictEqual(removal.status, 1, removal.out);
+  assert.match(removal.out, /names `write_failure` in backticks: add a breaking fragment that says what changed/);
 });
 
 test('pr: in GitHub Actions, annotations, and the verdict, fixes, surface changes and template in the step summary', () => {
@@ -2490,6 +2862,315 @@ test('diffSurfaces: an enum moved into $defs behind a $ref, or properties wrappe
       `skf-setup: schema property \`status\` moved from ${file}#/properties/status to #/allOf/0/properties/status`,
     ],
   );
+});
+
+/** Each finding of two schemas (one file) as "<group> <change> <token>", in report order. */
+function schemaFindings(base, head) {
+  const file = 'src/shared/scripts/schemas/skf-setup-result-envelope.v1.json';
+  const result = diffTrees({ [file]: JSON.stringify(base) }, { [file]: JSON.stringify(head) });
+  return ['hard', 'additive', 'review'].flatMap((group) =>
+    result[group].map((finding) => `${group} ${finding.change} ${finding.token} ${finding.where.split('#')[1]}`),
+  );
+}
+
+test('diffSurfaces: a schema value or property that left its place is hard, whatever entered elsewhere', () => {
+  const status = (values, more = {}) => ({ properties: { status: { enum: values } }, ...more });
+  assert.deepStrictEqual(
+    schemaFindings(
+      { properties: { status: { enum: ['a', 'b'] }, mode: { enum: ['c'] } } },
+      { properties: { status: { enum: ['b'] }, mode: { enum: ['c', 'a'] } } },
+    ),
+    ['hard removed a /properties/status', 'additive added a /properties/mode'],
+  );
+  assert.deepStrictEqual(schemaFindings(schemaObject({ setup: ['path'], report: [] }), schemaObject({ setup: [], report: ['path'] })), [
+    'hard removed path /properties/setup/properties/path',
+    'additive added path /properties/report/properties/path',
+  ]);
+  // The enum stays at its pointer without the value: one in an allOf beside it cannot let the value back in.
+  assert.deepStrictEqual(schemaFindings(status(['a', 'b']), status(['b'], { allOf: [status(['a', 'b'])] })), [
+    'hard removed a /properties/status',
+  ]);
+  // A condition holds for some of the data only, and a negation refuses what it lists.
+  for (const keyword of ['if', 'not']) {
+    const found = schemaFindings(status(['a']), { properties: { status: {} }, [keyword]: status(['a']) });
+    assert.ok(found.includes('hard removed a /properties/status'), `${keyword}: ${found.join('; ')}`);
+  }
+  // One of two places that share a definition stops using it: the definition is unchanged, the place is not.
+  const shared = (mode) => ({ $defs: { s: { enum: ['a', 'b'] } }, properties: { status: { $ref: '#/$defs/s' }, mode } });
+  assert.deepStrictEqual(schemaFindings(shared({ $ref: '#/$defs/s' }), shared({ enum: ['a'] })), [
+    'hard removed b /$defs/s',
+    'review moved a /properties/mode',
+  ]);
+});
+
+/** The hard findings of two schemas whose one property is `field`, with these definitions: "<name>: <what the text adds>". */
+function fieldFindings(base, head, defs = {}) {
+  const schema = (field) => ({ $defs: defs, properties: { field } });
+  const file = 'src/shared/scripts/schemas/skf-setup-result-envelope.v1.json';
+  const { hard, review } = diffTrees({ [file]: JSON.stringify(schema(base)) }, { [file]: JSON.stringify(schema(head)) });
+  const texts = (findings) =>
+    findings.map((finding) => finding.text.replace(`${file}#`, '').replace(/^shared: schema (?:enum value|property) /, ''));
+  return { hard: texts(hard), review: texts(review) };
+}
+
+const XY = { enum: ['x', 'y'] };
+/** A schema that holds under a condition: `keyword` is then or else. */
+const when = (keyword, schema) => ({ if: { type: 'string' }, [keyword]: schema });
+
+test('diffSurfaces: a name its place no longer accepts is hard, even where it is still written', () => {
+  const object = (properties, more = {}) => ({ type: 'object', properties, ...more });
+  const nullable = (schema) => ({ oneOf: [{ type: 'null' }, schema] });
+  const cases = [
+    ['a shared definition narrowed beside it', XY, { allOf: [{ $ref: '#/$defs/xy' }, { enum: ['x'] }] }, ['`y`'], { xy: XY }],
+    ['a narrower allOf beside the untouched enum', XY, { ...XY, allOf: [{ enum: ['x'] }] }, ['`y`']],
+    ['a narrower allOf beside a keyword the tool cannot read', XY, { ...XY, allOf: [{ enum: ['x'] }], ...when('then', XY) }, ['`y`']],
+    ['a narrower allOf inside an anyOf', { anyOf: [XY] }, { anyOf: [{ ...XY, allOf: [{ enum: ['x'] }] }] }, ['`y`']],
+    ['a not that lists it', XY, { $ref: '#/$defs/xy', not: { enum: ['y'] } }, ['`y`'], { xy: XY }],
+    ['a not beside the untouched enum', XY, { ...XY, not: { anyOf: [{ const: 'y' }] } }, ['`y`']],
+    ['a not that refuses null', { enum: ['x', null] }, { enum: ['x', null], not: { type: 'null' } }, ['`null`']],
+    ['a type that leaves null out', { type: ['string', 'null'], enum: ['x', null] }, { type: 'string', enum: ['x', null] }, ['`null`']],
+    ['a const that replaces the enum', XY, { const: 'x' }, ['`y`']],
+    ['two branches of a oneOf that list it', XY, { oneOf: [XY, { enum: ['y', 'z'] }] }, ['`y`']],
+    [
+      'a branch of a oneOf that takes anything, behind a $ref',
+      XY,
+      { oneOf: [{ enum: ['y'] }, { $ref: '#/$defs/any' }] },
+      ['`x`', '`y`'],
+      { any: {} },
+    ],
+    [
+      'a branch of a oneOf that takes anything, in an anyOf',
+      XY,
+      { oneOf: [XY, { anyOf: [{ enum: ['z'] }, { type: 'string' }] }] },
+      ['`x`', '`y`'],
+    ],
+    ['a true branch of a oneOf', XY, { oneOf: [XY, true] }, ['`x`', '`y`']],
+    ['a branch of a oneOf that takes all but one value', XY, { oneOf: [XY, { not: { const: 'x' } }] }, ['`y`']],
+    ['null listed beside a null branch', { enum: ['x', null] }, nullable({ enum: ['x', null] }), ['`null`']],
+    // The null branch says nothing of `code`, so it keeps no code.
+    ['a code of a nullable object', nullable(object({ code: XY })), nullable(object({ code: { enum: ['x'] } })), ['`y`']],
+    [
+      'a value refused where it is written, beside a branch that says nothing',
+      { oneOf: [object({ code: XY }), object({ other: {} })] },
+      { oneOf: [object({ code: { ...XY, allOf: [{ enum: ['x'] }] } }), object({ other: {} })] },
+      ['`y`'],
+    ],
+    [
+      'properties moved into an allOf, with additionalProperties: false left beside it',
+      object({ code: {}, other: {} }, { additionalProperties: false }),
+      { type: 'object', properties: { code: {} }, additionalProperties: false, allOf: [{ properties: { code: {}, other: {} } }] },
+      ['`other`'],
+    ],
+    ['a property whose schema is false', object({ code: {} }), object({ code: false }), ['`code`']],
+    [
+      'a property an allOf makes false',
+      object({ code: {} }),
+      { ...object({ code: {} }), allOf: [{ properties: { code: false } }] },
+      ['`code`'],
+    ],
+    [
+      // The second branch speaks of the keys other than `code`, so `code` could hold `y`.
+      'a value of any other key, beside a narrower branch that leaves one key out',
+      { allOf: [{ additionalProperties: XY }, { properties: { code: {} }, additionalProperties: { enum: ['x'] } }] },
+      { allOf: [{ additionalProperties: { enum: ['x'] } }, { properties: { code: {} }, additionalProperties: { enum: ['x'] } }] },
+      ['`y`'],
+    ],
+    ['a narrower allOf under a condition', when('then', XY), when('then', { ...XY, allOf: [{ enum: ['x'] }] }), ['`y`']],
+    [
+      'a value only a branch that says nothing lets through, under a condition',
+      { contains: { $ref: '#/$defs/xy' } },
+      { contains: { anyOf: [{ $ref: '#/$defs/xy', enum: ['x'] }, { description: 'any' }] } },
+      ['`y`'],
+      { xy: XY },
+    ],
+    ['a narrower enum under contains', { contains: XY }, { contains: { enum: ['x'] } }, ['`y`']],
+  ];
+  for (const [name, base, head, expected, defs] of cases) {
+    const { hard } = fieldFindings(base, head, defs);
+    assert.deepStrictEqual(
+      hard.map((text) => text.split(' ')[0]),
+      expected,
+      `${name}: ${hard.join('; ')}`,
+    );
+  }
+  // Two branches listed it at the place it left: one removal.
+  assert.deepStrictEqual(fieldFindings({ anyOf: [XY, { enum: ['y', 'z'] }] }, { enum: ['x', 'z'] }).hard, [
+    '`y` removed (/properties/field/anyOf/0)',
+  ]);
+  assert.deepStrictEqual(fieldFindings(XY, { ...XY, not: { const: 'y' } }).hard, [
+    '`y` removed (/properties/field); still written at #/properties/field, but the schema no longer accepts it at that place',
+  ]);
+});
+
+test('diffSurfaces: a name its place still accepts is never hard, whichever schema lists it', () => {
+  const both = { oneOf: [{ type: 'null' }, { properties: { code: { enum: ['x', 'y', 'z'] }, text: {} } }] };
+  const branch = (values) => ({ properties: { code: { enum: values }, text: {} } });
+  const cases = [
+    ['two branches of an anyOf swapped', { anyOf: [XY, { enum: [1] }] }, { anyOf: [{ enum: [1] }, XY] }],
+    ['a branch put before it', { oneOf: [XY] }, { oneOf: [{ enum: [null] }, XY] }],
+    ['an enum split in two branches', { anyOf: [XY] }, { anyOf: [{ enum: ['x'] }, { enum: ['y'] }] }],
+    ['two branches that overlap merged', { anyOf: [XY, { enum: ['y', 'z'] }] }, { enum: ['x', 'y', 'z'] }],
+    ['one of two listings dropped', { anyOf: [XY, { enum: ['y', 'z'] }] }, { anyOf: [{ enum: ['x'] }, { enum: ['y', 'z'] }] }],
+    ['an object split in two branches', both, { oneOf: [{ type: 'null' }, branch(['x', 'z']), branch(['y'])] }],
+    ['consts in place of an enum', XY, { oneOf: [{ const: 'x' }, { const: 'y' }] }],
+    ['an allOf with a branch that says nothing', XY, { allOf: [{ $ref: '#/$defs/xy' }, { description: 'a status' }] }],
+    ['a $ref spelled with an escape', XY, { $ref: '#/$defs/x%79' }],
+    ['a condition beside the untouched enum', XY, { ...XY, ...when('then', { enum: ['x'] }) }],
+    ['a value another branch of the anyOf lets through', XY, { ...XY, anyOf: [{ enum: ['x'] }, { description: 'any' }] }],
+    ['an integer under a number type', { enum: [1, 2] }, { type: 'number', enum: [1, 2] }],
+    ['a value another branch of the oneOf may refuse', XY, { oneOf: [XY, { minLength: 3 }] }],
+    ['a value a branch inside it may refuse', XY, { oneOf: [XY, { anyOf: [{ enum: ['z'] }, { minLength: 3 }] }] }],
+    ['a value a definition may refuse', XY, { oneOf: [XY, { $ref: '#/$defs/long' }] }],
+    ['a branch whose $ref leads back to it', XY, { oneOf: [XY, { $ref: '#/$defs/self' }] }],
+    ['a value the base already refused', { ...XY, allOf: [{ enum: ['x'] }] }, { enum: ['x'] }],
+    ['a value a not stops listing', { ...XY, not: { enum: ['y'] } }, XY],
+  ];
+  const defs = { xy: XY, long: { minLength: 3 }, self: { $ref: '#/$defs/self' } };
+  for (const [name, base, head] of cases) assert.deepStrictEqual(fieldFindings(base, head, defs).hard, [], name);
+  assert.deepStrictEqual(fieldFindings({ anyOf: [XY, { enum: [1] }] }, { anyOf: [{ enum: [1] }, XY] }).review, [
+    '`1` moved from /properties/field/anyOf/1 to #/properties/field/anyOf/0',
+    '`x` moved from /properties/field/anyOf/0 to #/properties/field/anyOf/1',
+    '`y` moved from /properties/field/anyOf/0 to #/properties/field/anyOf/1',
+  ]);
+  // A definition whose $ref leads back to it adds nothing to itself.
+  const loop = { loop: { ...XY, anyOf: [{ $ref: '#/$defs/loop' }, { enum: ['x'] }] } };
+  assert.deepStrictEqual(fieldFindings({ $ref: '#/$defs/loop' }, { $ref: '#/$defs/loop', title: 'x' }, loop), { hard: [], review: [] });
+  // A schema that holds itself: the place is followed as far as the base wrote it.
+  const node = (child) => ({ properties: { kind: XY, child } });
+  const viaDefs = { $ref: '#/$defs/node', $defs: { node: node({ $ref: '#/$defs/node' }) } };
+  for (const [base, head] of [
+    [node({ $ref: '#' }), viaDefs],
+    [viaDefs, node({ $ref: '#' })],
+  ]) {
+    assert.ok(!schemaFindings(base, head).some((finding) => finding.startsWith('hard')), schemaFindings(base, head).join('; '));
+  }
+});
+
+test('diffSurfaces: a name that left its pointer under a keyword the tool cannot read is hard, and the finding names the keyword', () => {
+  const cases = [
+    ['then', when('then', XY)],
+    ['else', when('else', XY)],
+    ['$ref: #xy', { $ref: '#xy' }],
+    ['$ref: https://example.com/t.json#/$defs/xy', { $ref: 'https://example.com/t.json#/$defs/xy' }],
+    ['$ref: other.json', { $ref: 'other.json' }],
+    ['$dynamicRef', { $dynamicRef: '#xy' }],
+    ['not', { $ref: '#/$defs/xy', not: { minLength: 3 } }],
+    ['dependentSchemas', { $ref: '#/$defs/xy', dependentSchemas: { z: { enum: ['x'] } } }],
+  ];
+  for (const [keyword, head] of cases) {
+    const { hard } = fieldFindings(XY, head, { xy: { $anchor: 'xy', ...XY } });
+    assert.deepStrictEqual(
+      hard,
+      ['x', 'y'].map(
+        (value) =>
+          `\`${value}\` removed (/properties/field); this check cannot read \`${keyword}\` at that place, so it counts as removed: ` +
+          'write that part another way, or name it in a breaking fragment',
+      ),
+    );
+    // Nor does it follow a name inside the condition, but it does read what the condition refuses.
+    if (['then', 'else'].includes(keyword)) {
+      const inside = fieldFindings(head, when(keyword, { $ref: '#/$defs/xy' }), { xy: XY }).hard;
+      assert.strictEqual(inside.filter((text) => text.includes(`this check cannot read \`${keyword}\``)).length, 2, inside.join('; '));
+      assert.deepStrictEqual(fieldFindings(head, when(keyword, { enum: ['x'] })).hard, [`\`y\` removed (/properties/field/${keyword})`]);
+    }
+    // The same schema on both sides says nothing.
+    assert.deepStrictEqual(fieldFindings(head, head, { xy: XY }), { hard: [], review: [] }, keyword);
+  }
+});
+
+test('diffSurfaces: a property that patternProperties may still allow is hard, and the finding says so', () => {
+  const closed = (fields, more) => ({ properties: fields, additionalProperties: false, ...more });
+  assert.deepStrictEqual(fieldFindings(closed({ code: {}, old: {} }), closed({ code: {} }, { patternProperties: { '^o': {} } })).hard, [
+    '`old` removed (/properties/field/properties/old); this check cannot read `patternProperties` at that place, so it counts as removed: ' +
+      'write that part another way, or name it in a breaking fragment',
+  ]);
+});
+
+test('diffSurfaces: a keyword the tool cannot read does not hide that a name which stayed written is no longer listed at its place', () => {
+  const ref = { $ref: '#/$defs/xy' };
+  const other = { $ref: 'other.json' };
+  const narrowed = { ...ref, enum: ['x'] };
+  const hard = (base, head) => fieldFindings(base, head, { xy: XY }).hard.map((text) => text.split(' ')[0]);
+  // `y` stays in $defs, and the branch that used it no longer accepts it.
+  assert.deepStrictEqual(hard(ref, { anyOf: [narrowed, other] }), ['`y`'], 'beside an unread branch');
+  assert.deepStrictEqual(hard(ref, { allOf: [{ anyOf: [narrowed, {}] }, other] }), ['`y`'], 'beside a branch that says nothing');
+  assert.deepStrictEqual(hard(when('then', ref), when('then', { anyOf: [narrowed, other] })), ['`y`'], 'under a condition');
+  assert.deepStrictEqual(hard({ anyOf: [narrowed, other] }, narrowed), ['`y`'], 'the unread branch may have accepted it');
+  assert.deepStrictEqual(hard({ anyOf: [narrowed, other] }, { anyOf: [narrowed, other], title: 'x' }), [], 'nothing changed');
+  assert.deepStrictEqual(hard(ref, { allOf: [ref, other] }), [], 'still listed beside it');
+});
+
+test('diffSurfaces: the finding names each place the name entered once', () => {
+  const schema = (names) => ({
+    $defs: { s: { enum: ['x'] } },
+    properties: Object.fromEntries(names.map((name) => [name, { $ref: '#/$defs/s' }])),
+  });
+  const file = 'src/shared/scripts/schemas/skf-setup-result-envelope.v1.json';
+  const { hard } = diffTrees({ [file]: JSON.stringify(schema(['c'])) }, { [file]: JSON.stringify(schema(['d', 'e'])) });
+  assert.deepStrictEqual(
+    hard.filter((finding) => finding.kind === 'schema-enum').map((finding) => finding.text),
+    [
+      `shared: schema enum value \`x\` removed (${file}#/$defs/s, used at #/properties/c); the same name entered the schema at ` +
+        '#/properties/d, #/properties/e: a breaking fragment that names it says whether it moved there',
+    ],
+  );
+});
+
+test('covered-surfaces, gate and pr: a schema that opens out past the limit stops the tool with exit 2 and its name', () => {
+  // Each definition uses the next one twice: 2^20 places in 1.5 kB.
+  const $defs = Object.fromEntries(
+    Array.from({ length: 20 }, (_, index) => [
+      `d${index}`,
+      { properties: { l: { $ref: `#/$defs/d${index + 1}` }, r: { $ref: `#/$defs/d${index + 1}` } } },
+    ]),
+  );
+  let deep = { enum: ['x'] };
+  for (let level = 0; level < 3000; level += 1) deep = { properties: { p: deep } };
+  for (const schema of [{ $defs: { ...$defs, d20: { enum: ['x'] } }, $ref: '#/$defs/d0' }, deep]) {
+    const root = makeHistory({ main: { 'README.md': 'x\n' }, files: { [SCHEMA_FILE]: JSON.stringify(schema) } });
+    const runs = [
+      runTool(SURFACES_TOOL, ['--root', root, '--head', 'HEAD']),
+      runTool(CHANGES_TOOL, ['gate', '--bump', 'minor', '--root', root]),
+      runPr(root),
+    ];
+    for (const { status, out } of runs) {
+      assert.strictEqual(status, 2, out.slice(0, 500));
+      assert.match(
+        out,
+        new RegExp(`^error: ${SCHEMA_FILE.replaceAll('.', String.raw`\.`)}: with each \\$ref followed, it holds more than 2000 objects`),
+      );
+      assert.doesNotMatch(out, /\n\s+at /, 'no stack');
+    }
+  }
+});
+
+/** A schema with one object per key, which has the properties listed. */
+function schemaObject(objects) {
+  const properties = (names) => Object.fromEntries(names.map((name) => [name, { type: 'string' }]));
+  return { properties: Object.fromEntries(Object.entries(objects).map(([name, names]) => [name, { properties: properties(names) }])) };
+}
+
+test('diffSurfaces: a schema rewritten so that each place keeps its values has nothing hard', () => {
+  const inline = { properties: { status: { enum: ['a'] }, mode: { enum: ['a'] } } };
+  const viaDefs = { $defs: { s: { enum: ['a'] } }, properties: { status: { $ref: '#/$defs/s' }, mode: { $ref: '#/$defs/s' } } };
+  assert.deepStrictEqual(schemaFindings(inline, viaDefs), ['review moved a /$defs/s', 'review moved a /$defs/s']);
+  assert.deepStrictEqual(schemaFindings(viaDefs, inline), ['review moved a /properties/mode', 'review moved a /properties/status']);
+  // Made nullable: the object is now one of two branches.
+  assert.deepStrictEqual(
+    schemaFindings(
+      { properties: { setup: { properties: { path: {} } } } },
+      { properties: { setup: { oneOf: [{ type: 'null' }, { properties: { path: {} } }] } } },
+    ),
+    ['review moved path /properties/setup/oneOf/1/properties/path'],
+  );
+  // A definition's first $ref, and its last one, add and remove nothing by themselves.
+  const unused = { $defs: { s: { enum: ['a'] } }, properties: { status: { type: 'string' } } };
+  const used = { $defs: { s: { enum: ['a'] } }, properties: { status: { $ref: '#/$defs/s' } } };
+  assert.deepStrictEqual(schemaFindings(unused, used), ['additive added a /$defs/s']);
+  assert.deepStrictEqual(schemaFindings(used, unused), ['hard removed a /$defs/s']);
+  // A definition that holds itself is read once per place.
+  const tree = { $defs: { node: { properties: { kind: { enum: ['a'] }, child: { $ref: '#/$defs/node' } } } }, $ref: '#/$defs/node' };
+  assert.deepStrictEqual(schemaFindings(tree, tree), []);
 });
 
 test('diffSurfaces: a value dropped from one place while it stays at another it already had is still hard', () => {

@@ -318,9 +318,9 @@ The library version numbers in the SKF docs you're reading right now are checked
 1. **Confirms canonical truth.** Every anchor in `pinned.yaml` is cross-checked against the actual `metadata.json` in oh-my-skills: version, commit, tier, and authority must match. SKF's own version must also be the same in its five version places: `package.json`, `package-lock.json`, `.claude-plugin/marketplace.json`, the `skf_version` in `pinned.yaml` and the `version` of the module record, `skills/bmod-skf/bmod.toml`.
 2. **Scans docs for stale prose.** Every published `.md` page under `docs/` is searched for `<library> v?<x.y.z>` patterns, and any version that disagrees with `pinned.yaml` is flagged with its file and line number.
 
-CI does not run this check. It needs a local clone of oh-my-skills, so run it yourself before you merge any change to the docs or to `pinned.yaml`. It's the same "nothing is made up" contract SKF applies to skills, applied to the docs that describe SKF. When the anchor file is updated to reflect a new oh-my-skills release, the prose must update too, or `npm run docs:validate-drift` fails.
+CI checks the version files and the versions the docs cite, but not the comparison with oh-my-skills, which needs a local clone. So run the whole check yourself before you merge any change to the docs or to `pinned.yaml`. It's the same "nothing is made up" contract SKF applies to skills, applied to the docs that describe SKF. When the anchor file is updated to reflect a new oh-my-skills release, the prose must update too, or `npm run docs:validate-drift` fails.
 
-Run it from the SKF repo root. By default it reads oh-my-skills from `../oh-my-skills`, a clone next to your SKF checkout, and it fails if no clone is there:
+Run it from the SKF repo root. By default it uses `../oh-my-skills`, a clone next to your SKF checkout, and it fails if no clone is there. It reads the `origin/main` that clone last fetched, whatever branch is checked out, so run `git fetch` in the clone first:
 
 ```bash
 npm run docs:validate-drift
@@ -335,7 +335,7 @@ OMS=/path/to/your/oh-my-skills npm run docs:validate-drift
 Clean output looks like this:
 
 ```
-OK: the 5 version files hold x.y.z, as package.json does; 4 skills checked against /home/you/oh-my-skills, no drift.
+OK: the 5 version files hold x.y.z, as package.json does; 4 skills checked against /home/you/oh-my-skills at origin/main (1a2b3c4d5e6f), no drift.
 ```
 
 Dirty output lists each finding. A stale version in the docs is cited by file and line, and an anchor mismatch names the skill and the value its `metadata.json` holds, so the fix is mechanical.

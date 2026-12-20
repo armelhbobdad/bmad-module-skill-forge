@@ -834,10 +834,13 @@ Gap records (update-skill gap-spot-check.md §3b, §4 and §4a):
      or package entry whose file exists), `moved` (one definition line,
      not the recorded one: new_location), `missing` (no such file) or
      `unknown`, its unknown_reason `several-definitions` (several
-     definition lines, none the recorded one) or `no-definition` (none).
+     definition lines, none the recorded one, or one the verifier marks
+     `move_by_hand` beside the import-list line it left out) or
+     `no-definition` (none).
      A dotted name the map entry holds is moved only to a line its own
      class, or one it extends in the file, is seen to declare: the one
-     line of another class gives `no-definition`.
+     line of another class gives `no-definition`, or `several-definitions`
+     when the verifier marks it `move_by_hand`.
      A file the rules cover no language of takes the answered
      `declaring_line`: the recorded line is verified, another is moved,
      null is unknown (`unchecked-language`). With no --source-root every
@@ -3488,7 +3491,7 @@ def _spot_check(root: Path | None, path: str | None, name: str, line: int | None
     if report.get("line_is_definition"):
         return "verified", None, False, None, None
     defs = report.get("definition_lines") or []
-    if len(defs) == 1 and defs[0] != line:
+    if len(defs) == 1 and defs[0] != line and not report.get("move_by_hand"):
         return "moved", defs[0], False, None, None
     return "unknown", None, False, None, "several-definitions" if defs else "no-definition"
 

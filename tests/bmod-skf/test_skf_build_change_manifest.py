@@ -3617,6 +3617,22 @@ class TestGapRecords:
         # a name the map lacks has no entry to move: a blocking gap of it finishes, with the one line its file gives
         assert check(citation={"file": path, "line": 4}) == ("moved", f"{path}:9", None)
 
+    @pytest.mark.parametrize("change, category", [("MOVED_EXPORT", "provenance-line"),
+                                                  ("MODIFIED_EXPORT", "signature-mismatch")])
+    def test_an_indented_line_beside_an_import_of_the_name_is_no_move_target(self, tmp_path: Path, change: str,
+                                                                             category: str) -> None:
+        # the verifier lists the one line left without the import list's: a local here, so the entry stays
+        root = tmp_path / "src tree"
+        root.mkdir()
+        (root / "a.ts").write_text("import {\n  type Node,\n} from 'm';\nexport type * from 'm';\n"
+                                   "export function f() {\n  const Node = 1;\n}\n", encoding="utf-8")
+        entry = _gap_entry("GAP-001", "Node", change, category=category, severity="Low", match=_found("a.ts", 4, "type"))
+        records, summary = _records([entry], source_root=root, remediation=_remediation(("a.ts", [])))
+        assert summary["status"] == "written", summary
+        [record] = records["verification"]
+        assert (record["verification"], record["new_location"], record["unknown_reason"]) == \
+            ("unknown", None, "several-definitions")
+
     def test_a_member_left_out_says_which_lines_count(self, tmp_path: Path) -> None:
         # `no line of its file defines it` alone read as untrue beside the `close` of another class
         old = {"entries": [_entry("App.close", "pkg/app.py", 4), _entry("nothing", "pkg/app.py", 4)]}

@@ -1476,7 +1476,8 @@ def test_spot_check_reads_definition_lines_from_the_verifier(tmp_path, capsys):
     outcome = _gap_records_doc()
     for token in ("`verified` (the line is a definition line", "`moved` (one definition line, not the recorded one: "
                   "new_location)", "`missing` (no such file)", "`unknown`, its unknown_reason `several-definitions` "
-                  "(several definition lines, none the recorded one) or `no-definition` (none)",
+                  "(several definition lines, none the recorded one, or one the verifier marks `move_by_hand` beside "
+                  "the import-list line it left out) or `no-definition` (none)",
                   "a check the verifier fails on (a file it cannot read, or any error) is unknown"):
         assert token in outcome, token
     assert "never call it gone" in four
