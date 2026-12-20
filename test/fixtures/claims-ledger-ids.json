@@ -1,0 +1,234 @@
+{
+  "description": "Claim ids of real skills, frozen: a block as its published file holds it, the heading above it and the ids of its claims. The ids were worked out without claims-ledger.py, by a second reader of its rules that takes its blocks from a CommonMark parser. An id that moves orphans every saved ledger: a change that needs one gives the recipe a new name (c2).",
+  "rows": [
+    {
+      "skill": "oms-cocoindex 1.0.0",
+      "place": "SKILL.md:178",
+      "heading": "Key API Summary",
+      "lines": [
+        "| `LifespanFn` | type alias | `Callable[[EnvironmentBuilder], Iterator[None]] \\| Callable[[EnvironmentBuilder], AsyncIterator[None]]`. | [SRC:python/cocoindex/_internal/environment.py:L118] |"
+      ],
+      "ids": [
+        "c1-2c1cf0d913b2"
+      ]
+    },
+    {
+      "skill": "oms-cocoindex 1.0.0",
+      "place": "SKILL.md:347",
+      "heading": "Gotchas",
+      "lines": [
+        "- **`COCOINDEX_RUN_GPU_IN_SUBPROCESS=1`** opts the `GPU` runner into subprocess isolation; default is in-process: sync functions run on a dedicated single-worker thread, async functions are awaited directly on the event loop. [SRC:python/cocoindex/_internal/runner.py:L252] [:L265]"
+      ],
+      "ids": [
+        "c1-23037221981a"
+      ]
+    },
+    {
+      "skill": "oms-cognee 1.6.14",
+      "place": "references/pipelines-and-datapoints.md:146",
+      "heading": "Drop: filtering items out of the stream",
+      "lines": [
+        "`Drop` is a falsy singleton sentinel `[SRC:cognee/pipelines/types.py:L9-L48]`. Every `execute_*` method discards a returned or yielded `Drop` instead of passing it downstream. `[SRC:cognee/modules/pipelines/tasks/task.py:L336-L387]`"
+      ],
+      "ids": [
+        "c1-8391536d9916",
+        "c1-53c1612b71cd"
+      ]
+    },
+    {
+      "skill": "oms-cognee 1.6.14",
+      "place": "references/pipelines-and-datapoints.md:196",
+      "heading": "run_pipeline",
+      "lines": [
+        "   - Reads the data once the lock is held: `Data` rows and ids passed in `data` are re-read with `get_selected_dataset_data`; with `data=None` it loads the dataset's rows, only those this pipeline has not completed when `incremental_loading` or `data_cache` is set. Then awaits `before_run`, if given. `[SRC:cognee/modules/pipelines/operations/pipeline.py:L250-L262]`"
+      ],
+      "ids": [
+        "c1-8f675a1a13a6"
+      ]
+    },
+    {
+      "skill": "oms-cognee 1.6.14",
+      "place": "references/core-workflow.md:64",
+      "heading": "Parameters",
+      "lines": [
+        "| `node_set` | list[str] \\| None | None | no | NodeSet names to tag these documents with: cognify links their documents and chunks to those NodeSet nodes, so `search(query_text, node_name=...)` / `recall(query_text, node_name=...)` can scope retrieval to them. Not access control. Re-adding an existing document without `node_set` keeps its stored tags; `[]` clears them. `[SRC:cognee/api/v1/add/add.py:L204-L208]` |"
+      ],
+      "ids": [
+        "c1-d6c077a239da"
+      ]
+    },
+    {
+      "skill": "oms-storybook-react-vite 10.3.5",
+      "place": "SKILL.md:27",
+      "heading": "Overview",
+      "lines": [
+        "- **Source:** `github.com/storybookjs/storybook` @ tag `v10.3.5` (commit `e486d382`). `[SRC:code/frameworks/react-vite/src/preset.ts]` `[SRC:code/core/package.json:L48]`"
+      ],
+      "ids": [
+        "c1-1e9f385d7692"
+      ]
+    },
+    {
+      "skill": "oms-storybook-react-vite 10.3.5",
+      "place": "SKILL.md:104",
+      "heading": "Common Workflows",
+      "lines": [
+        "**Author a story with a mock action:**",
+        "`import { fn } from 'storybook/test'` → `args: { onClick: fn() }` → assert in `play` with `expect(args.onClick).toHaveBeenCalled()` `[AST:code/core/src/test/spy.ts:L48]` `[SRC:code/core/src/test/index.ts:L24]`"
+      ],
+      "ids": [
+        "c1-7e93e748f779"
+      ]
+    },
+    {
+      "skill": "oms-storybook-react-vite 10.3.5",
+      "place": "SKILL.md:131",
+      "heading": "Key API Summary",
+      "lines": [
+        "| `Meta<TCmpOrArgs = Args>` | `@storybook/react-vite` | Type of the default-export meta: `const meta = { component } satisfies Meta<typeof X>` | `[AST:code/renderers/react/src/public-types.ts:L29]` |"
+      ],
+      "ids": [
+        "c1-b2599cfe2776"
+      ]
+    },
+    {
+      "skill": "oms-uitripled 0.1.1",
+      "place": "references/setup.md:14",
+      "heading": "ThemeProvider",
+      "lines": [
+        "**Source:** `packages/components/react-shadcn/src/components/theme-provider.tsx`",
+        "**Provenance:** `[AST:packages/components/react-shadcn/src/components/theme-provider.tsx:L18]`"
+      ],
+      "ids": [
+        "c1-3d836537b381"
+      ]
+    },
+    {
+      "skill": "oms-uitripled 0.1.1",
+      "place": "references/blocks-and-sections.md:140",
+      "heading": "Sections and blocks",
+      "lines": [
+        "| `AboutUsSection` | `@uitripled/about-us-section-shadcnui` | About us section with value cards, icons, and animated reveal effects `[SRC:packages/registry/registry.json:L46]` | `[SRC:packages/components/react-shadcn/src/components/sections/about-us-section.tsx:L35]` |"
+      ],
+      "ids": [
+        "c1-a88c4ac02d0a"
+      ]
+    },
+    {
+      "skill": "agentskills-spec 0.1.0",
+      "place": "references/validator-behavior.md:21",
+      "heading": "Rule table",
+      "lines": [
+        "| 3 | `SKILL.md` or `skill.md` present | `Missing required file: SKILL.md` | [SRC:docs/specification.mdx:L8] | [SRC:skills-ref/src/skills_ref/validator.py:L167] |"
+      ],
+      "ids": [
+        "c1-8b9b5c11771e"
+      ]
+    },
+    {
+      "skill": "ast-grep-cli 0.51.3",
+      "place": "SKILL.md:17",
+      "heading": "Overview",
+      "lines": [
+        "`ast-grep` searches, lints and rewrites code by matching tree-sitter AST patterns instead of text [SRC:README.md:L19] [SRC:README.md:L22]."
+      ],
+      "ids": [
+        "c1-32aef695a83f"
+      ]
+    },
+    {
+      "skill": "ast-grep-cli 0.51.3",
+      "place": "references/json-output.md:84",
+      "heading": "Parsing checklist",
+      "lines": [
+        "1. Read stdout only; `--inspect` traces and the `sg` deprecation warning go to stderr [SRC:crates/cli/src/utils/args.rs:L178] [SRC:crates/cli/src/utils/inspect.rs:L51] [SRC:crates/cli/src/bin/alias.rs:L5]."
+      ],
+      "ids": [
+        "c1-0c31091b963e"
+      ]
+    },
+    {
+      "skill": "bmad-method-modules 7.2.1",
+      "place": "references/pattern-setup-and-config.md:92",
+      "heading": "Merge Rules",
+      "lines": [
+        "[SRC:docs/reference/configuration.md:L189] `structural_merge(base: Any, override: Any) -> Any` implements it [AST:skills/core-tools/bmad/scripts/config_utils.py:L905] and `merge_layers(layers: Iterable[dict[str, Any]]) -> dict[str, Any]` folds the layers in order [AST:skills/core-tools/bmad/scripts/config_utils.py:L917]. An override cannot delete an item from a base list [SRC:docs/reference/configuration.md:L198]."
+      ],
+      "ids": [
+        "c1-8afe6b992053",
+        "c1-1a62e0f4669f",
+        "c1-e6d6200c9873"
+      ]
+    },
+    {
+      "skill": "cocoindex-code-cli 0.2.44",
+      "place": "references/pattern-cli-commands.md:44",
+      "heading": "ccc init",
+      "lines": [
+        "   - `--litellm-model` given: provider `litellm` with that model [SRC:src/cocoindex_code/cli.py:L436]."
+      ],
+      "ids": [
+        "c1-c43c1ad05d49"
+      ]
+    },
+    {
+      "skill": "cocoindex-code-cli 0.2.44",
+      "place": "references/pattern-cli-commands.md:196",
+      "heading": "ccc daemon status, restart, stop",
+      "lines": [
+        "T2 history: one daemon when clients race on a cold start since v0.2.44 (PR #336) [QMD:cocoindex-code-cli-temporal:releases.md]. Closed issue #288: killing a stale daemon deleted the live daemon's socket [QMD:cocoindex-code-cli-temporal:issues.md]; v0.2.43 keeps a displaced daemon from deleting its replacement's socket (PR #300) [QMD:cocoindex-code-cli-temporal:releases.md]."
+      ],
+      "ids": [
+        "c1-32ca40ce833d",
+        "c1-f5b5a5484c0f",
+        "c1-c0e085b0a7f1"
+      ]
+    },
+    {
+      "skill": "gh-cli 2.107.0",
+      "place": "references/gh-api.md:19",
+      "heading": "Synopsis",
+      "lines": [
+        "`gh api <endpoint> [flags]`: one authenticated HTTP request to the GitHub API, printing the response [AST:pkg/cmd/api/api.go:L71]. `<endpoint>` is a REST v3 path or `graphql` for API v4, and exactly one argument is required [SRC:pkg/cmd/api/api.go:L90] [SRC:pkg/cmd/api/api.go:L236]. The options struct is `ApiOptions` [SRC:pkg/cmd/api/api.go:L38]."
+      ],
+      "ids": [
+        "c1-4e8befe96b06",
+        "c1-21e0345cd5d9",
+        "c1-f4b483df9f2f"
+      ]
+    },
+    {
+      "skill": "qmd-cli 2.9.0",
+      "place": "SKILL.md:57",
+      "heading": "Adoption Steps",
+      "lines": [
+        "1. **Install** the CLI (Node 22 or later, or Bun) [SRC:README.md:L32]."
+      ],
+      "ids": [
+        "c1-dc59be2bc8ab"
+      ]
+    },
+    {
+      "skill": "sg-mcp 0.1.0",
+      "place": "SKILL.md:129",
+      "heading": "Gotchas",
+      "lines": [
+        "- The language list in tool descriptions has 26 built-ins and no `hcl`, `markdown` or `zig`, which ast-grep supports [SRC:main.py:L316] [EXT:https://ast-grep.github.io/reference/languages.html]; `language` is a plain string passed to `--lang`, so those values still reach ast-grep"
+      ],
+      "ids": [
+        "c1-760f8c2eff46"
+      ]
+    },
+    {
+      "skill": "tessl-cli 0.129.0",
+      "place": "references/changelog.md:14",
+      "heading": "0.129.0",
+      "lines": [
+        "December 10, 2026 [EXT:https://docs.tessl.io/changelog-cli.md]"
+      ],
+      "ids": [
+        "c1-52ce23541307"
+      ]
+    }
+  ]
+}
