@@ -261,7 +261,11 @@ documentation errors a Deep-tier judge returns.
              `line`, else the first; with none, the mismatch's `line`) and
              before the next surface record in that file (a bound form's
              declaration line is its bound declaration's, and each bound
-             declaration counts as a surface record there); and, with
+             declaration counts as a surface record there; one that fails
+             there holds when it does at the plan's `declarations`, the
+             lines the judge read before surface.json was rebuilt, and
+             each declaration the rebuilt one lists in between is nested in
+             the body: _all_inside); and, with
              --source-root, that line of the file under it starts with
              `return`, or is the declaration line itself with its
              expression body after its parameters (an arrow function's
@@ -540,7 +544,8 @@ score write their result to that file and print only its summary):
           each export record and, with "internal": true, each internal
           declaration of a file a check names, its own, its candidates'
           or its bound forms', where score grades a name the rebuilt
-          surface lost; one line each with --output),
+          surface lost and checks an annotation-contradicted mismatch
+          again; one line each with --output),
           "documentedSignatures": {...}, "documentedAlternatives": {name:
           [{...}], for each name with alternatives}}
          or, with --output, the summary {"compared": N, "files": the
@@ -963,20 +968,20 @@ def load_plan_over_surface(path: str) -> bool:
     return isinstance(data, dict) and data.get("overSurface") is True
 
 
-def load_plan_declarations(path: str) -> list[dict]:
+def load_plan_declarations(path: str) -> list[dict] | None:
     """[{"name", "file", "line"}] of the surface plan was built over: its
-    `declarations` (an internal one with `internal` true), else (a surface
-    not marked for a rebuild, an older plan) load_plan_places', which leave
-    out a name the skill does not document."""
+    `declarations` (an internal one with `internal` true), None for a plan
+    with none (a surface not marked for a rebuild, an older plan)."""
     data = _read_json(path, "--plan")
     if isinstance(data, dict) and isinstance(data.get("declarations"), list):
         return [d for d in data["declarations"] if isinstance(d, dict)]
-    return load_plan_places(path)
+    return None
 
 
 def load_plan_places(path: str) -> list[dict]:
     """[{"name", "file", "line"}] of the declarations plan offered each check
-    at: its location, then its candidates'."""
+    at: its location, then its candidates'. They leave out a name the skill
+    does not document."""
     data = _read_json(path, "--plan")
     data = data if isinstance(data, dict) else {}
     found = []
@@ -2780,6 +2785,18 @@ def _parameter_difference(documented_sig: str, source_sig: str, extension: str =
     return _complete_difference(documented, source, stated, extension)
 
 
+def _all_inside(source_root: str | None, file: str, line: int, others: list[int]) -> bool:
+    """Whether each declaration at `others`, lines of `file` after `line`, is nested in the one at `line`: indented
+    deeper under `source_root`. False with no readable source, unless there is none to look at."""
+    if not others:
+        return True
+    lines = _source_lines(source_root, file) if source_root is not None else None
+    if lines is None or max(others) > len(lines):
+        return False
+    depth = [len(text) - len(text.lstrip()) for text in (lines[at - 1] for at in (line, *others))]
+    return min(depth[1:]) > depth[0]
+
+
 def _returns(lines: list[str], number: int, declaration_line: int) -> bool:
     """Whether line `number` (from 1) of `lines` returns: a line after the
     declaration whose text starts with the `return` keyword, or the
@@ -3163,8 +3180,13 @@ def score(inventory: list[dict], names: list[str], exports: list[dict], results:
     too, named in a warning of its own. One the plan holds a check of that the
     rebuilt surface lacks stays compared, as a method's does: its judge
     compared it, so its mismatch is a gap, its declaration and the next one
-    read from `declarations` (load_plan_declarations), never from the
-    rebuilt surface, whose lines are the map's. Left out too is a name whose
+    read from `declarations` (load_plan_declarations, else `places`), never
+    from the rebuilt surface, whose lines are the map's. One both hold is
+    read at the rebuilt surface's lines, and an annotation-contradicted
+    mismatch whose fact fails there is checked again at `declarations`',
+    the lines its judge read, where it holds when each declaration the
+    rebuilt one lists before its evidence line is nested in its body
+    (_all_inside). Left out too is a name whose
     check is at no file and whose bound forms are all unrecorded
     declarations, unless a
     result reports a mismatch of it at a bound file, or at no file it names,
@@ -3179,6 +3201,10 @@ def score(inventory: list[dict], names: list[str], exports: list[dict], results:
     bound = bound or {}
     by_name = _records_by_name(exports)
     methods = method_keys(inventory)
+    # The declarations the judges read: each the plan lists, else those it offered a check at.
+    planned_at = declarations if declarations is not None else places or []
+    planned_by = _records_or_internal([d for d in planned_at if not d.get("internal")],
+                                      [d for d in planned_at if d.get("internal")])
     # A name's records, a documented extra's declarations standing in for the surface records it lacks.
     records = _records_or_internal(exports, internal)
     # The records a mismatch's files are offered from with no plan: a method's are its owner's, a documented extra's
@@ -3207,9 +3233,7 @@ def score(inventory: list[dict], names: list[str], exports: list[dict], results:
     if over_surface and offered is not None:
         kept = (set(offered) & set(forms)) - set(methods) - compared
         compared |= kept
-        planned_at = _records_or_internal([d for d in declarations or [] if not d.get("internal")],
-                                          [d for d in declarations or [] if d.get("internal")])
-        records.update({name: planned_at.get(name, []) for name in kept})
+        records.update({name: planned_by.get(name, []) for name in kept})
     warnings = []
     for name in sorted(set(forms) & set(planned or {})):
         if planned[name] != forms[name]:
@@ -3266,11 +3290,21 @@ def score(inventory: list[dict], names: list[str], exports: list[dict], results:
     def failing(entry: dict, form: dict, file: str, line: int, own: bool) -> tuple[int, str | None]:
         """(the line its declaration is read at, the fact contradiction_fact found failing there) of an
         annotation-contradicted mismatch at `file`; `own` says `line` is its form's bound declaration's."""
-        name = entry["name"]
-        at_line = line if own else _declaration_line(records, name, file, line)
-        around = (declarations or []) + bound_at if name in kept else located
-        return at_line, contradiction_fact(entry, form, file, at_line, _next_declaration(around, file, at_line),
-                                           source_root)
+        def check(by: dict[str, list[dict]], around: list[dict]) -> tuple[int, str | None]:
+            at_line = line if own else _declaration_line(by, entry["name"], file, line)
+            return at_line, contradiction_fact(entry, form, file, at_line, _next_declaration(around, file, at_line),
+                                               source_root)
+
+        if entry["name"] in kept:
+            return check(records, planned_at + bound_at)
+        at_line, fact = check(records, located)
+        # The lines of a rebuilt surface are the map's: one it adds inside the body would fail a correct skill.
+        if fact is not None and _lines_in(declarations or [], file):
+            start, planned_fact = check(planned_by, planned_at + bound_at)
+            if planned_fact is None and _all_inside(source_root, file, start, [
+                    at for at in _lines_in(located, file) if start < at <= entry["evidence_line"]]):
+                fact = None
+        return at_line, fact
 
     def worse(entry: dict, form: dict, item: dict | None, here: str, there: str) -> bool:
         """Whether a mismatch read in the file `there` could be graded worse than `here`, its result's file, or at its

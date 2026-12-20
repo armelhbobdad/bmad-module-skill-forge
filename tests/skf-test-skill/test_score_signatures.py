@@ -6714,23 +6714,69 @@ def test_a_name_the_fold_drops_is_graded_where_its_judge_read_it(tmp_path, case,
         assert outs[0][key] == outs[1][key], key
 
 
-def test_a_name_the_rebuilt_surface_still_holds_is_graded_at_its_lines(tmp_path):
-    """1406r1-graded-2, case F: only a name the rebuilt surface lacks takes the plan's lines. One it still holds, with
-    a name nested in its body, is graded at the rebuilt surface's, as before `declarations`."""
+@pytest.mark.parametrize("entry, records, rebuild, older, gaps", [
+    (CREATE_APP, [APP_AT[0], _at("health", "wire.py", 6), APP_AT[1]], "provenance-fold", False, ["Info", "Info"]),
+    (CREATE_APP, [APP_AT[0], _at("health", "wire.py", 6), APP_AT[1]], "provenance-fold", True, ["Info", "Critical"]),
+    (CREATE_APP, [APP_AT[0], _at("health", "wire.py", 6), APP_AT[1]], None, False, ["Info", "Critical"]),
+    (CREATE_APP, [APP_AT[0]], "provenance-fold", False, ["Info", "Info"]),
+], ids=["a-name-nested-in-its-body", "an-older-plan", "a-plan-over-no-rebuilt-surface", "nothing-nested"])
+def test_a_contradicted_annotation_holds_at_the_lines_its_judge_read(tmp_path, entry, records, rebuild, older, gaps):
+    """1406r1-graded-1, case F: the provenance fold rebuilt surface.json after the plan, with `health`, a function
+    nested in create_app's body, at line 6. `create_app` is still on the surface, so its annotation-contradicted
+    mismatch was checked at the rebuilt lines alone: its evidence, at line 9, came after the next declaration, and
+    the Info became a Critical that failed a correct skill. The fact now holds when it does at the rebuilt surface's
+    lines or at the plan's `declarations`, the lines the judge read. A plan with none is read as before."""
     (tmp_path / "src").mkdir()
     (tmp_path / "src" / "wire.py").write_text(WIRE, encoding="utf-8")
-    inventory = _write(tmp_path / "inventory.json", {"exports": [CREATE_APP], "cross_check_mismatches": []})
+    inventory = _write(tmp_path / "inventory.json", {"exports": [entry], "cross_check_mismatches": []})
     results = _write(tmp_path / "s.txt", json.dumps([{"file": "wire.py", "signature_mismatches": [CONTRADICTED_APP]}]))
-    plan, gaps = tmp_path / "plan.json", []
-    for records, rebuild in ((APP_AT, "provenance-fold"), ([APP_AT[0], _at("health", "wire.py", 6), APP_AT[1]], None)):
-        surface = _write(tmp_path / "surface.json", {**_fold_surface([]), "exports": records, "sets": {
-            "all": sorted(r["name"] for r in records)}, "denominator": {"rebuild": rebuild}})
-        if rebuild:
+    plan, got = tmp_path / "plan.json", []
+    for held, mark in ((APP_AT, rebuild), (records, None)):
+        surface = _write(tmp_path / "surface.json", {**_fold_surface([]), "exports": held, "sets": {
+            "all": sorted(r["name"] for r in held)}, "denominator": {"rebuild": mark}})
+        if not got:
             assert _run("plan", "--inventory", inventory, "--surface", surface, "--output", plan).returncode == 0
+            if older:
+                _write(plan, {k: v for k, v in json.loads(plan.read_bytes()).items() if k != "declarations"})
         out = json.loads(_run("score", "--inventory", inventory, "--surface", surface, "--plan", plan, "--source-root",
                               tmp_path / "src", "--results", results).stdout)
-        gaps.append([(g["severity"], g["source"]) for g in out["gapRecords"]])
-    assert gaps == [[("Info", "wire.py:5")], [("Critical", "wire.py:5")]]
+        assert [g["source"] for g in out["gapRecords"]] == ["wire.py:5"]
+        got += [g["severity"] for g in out["gapRecords"]]
+        assert out["signatureAccuracy"] == (100 if got[-1] == "Info" else 0)
+    assert got == gaps
+
+
+@pytest.mark.parametrize("planned, rebuilt, evidence, cited, rooted, gaps", [
+    (APP_AT, [_at("health", "wire.py", 6)], 9, " [AST:wire.py:L5]", True, ["Info", "Info"]),
+    (APP_AT, [_at("health", "wire.py", 6)], 13, "", True, ["Critical", "Critical"]),
+    (APP_AT[:1], [APP_AT[1]], 13, "", True, ["Info", "Critical"]),
+    (APP_AT[:1], [APP_AT[1]], 9, "", True, ["Info", "Info"]),
+    (APP_AT, [_at("health", "wire.py", 6)], 9, "", False, ["Info", "Critical"]),
+    (APP_AT, [_at("health", "wire.py", 6), _at("gone", "wire.py", 99)], 9, "", True, ["Info", "Info"]),
+], ids=["a-bound-form", "in-the-next-function", "in-a-function-the-fold-adds", "before-a-function-the-fold-adds",
+        "with-no-source", "past-the-file-s-end"])
+def test_a_contradicted_annotation_s_evidence_stays_in_its_body(tmp_path, planned, rebuilt, evidence, cited, rooted,
+                                                                gaps):
+    """1406r1-graded-1, what the plan's lines may not settle: an `evidence_line` in the next function is in neither
+    body, and one in a function the fold adds after create_app, which the plan did not list, is that function's. Only
+    a declaration nested in the body, indented deeper in the source, is read past, so with no source nothing is."""
+    _write(tmp_path / "src" / "wire.py", WIRE)
+    _write(tmp_path / "skill" / "SKILL.md", f"# D\n\n`create_app(name: str) -> dict`{cited}\n")
+    inventory = _write(tmp_path / "inventory.json", {"exports": [CREATE_APP], "cross_check_mismatches": []})
+    results = _write(tmp_path / "s.txt", json.dumps([{"file": "wire.py", "signature_mismatches": [
+        {**CONTRADICTED_APP, "evidence_line": evidence}]}]))
+    plan, got = str(tmp_path / "plan.json"), []
+    root = ["--source-root", str(tmp_path / "src")] if rooted else []
+    for held, mark in ((planned, "provenance-fold"), ([*planned, *rebuilt], None)):
+        surface = _write(tmp_path / "surface.json", {**_fold_surface([]), "exports": held, "sets": {
+            "all": sorted({r["name"] for r in held})}, "denominator": {"rebuild": mark}})
+        if mark:
+            assert _run("plan", "--inventory", inventory, "--surface", surface, "--skill-dir", str(tmp_path / "skill"),
+                        "--output", plan).returncode == 0
+        proc = _run("score", "--inventory", inventory, "--surface", surface, "--plan", plan, *root, "--results", results)
+        assert proc.returncode == 0, proc.stderr
+        got += [g["severity"] for g in json.loads(proc.stdout)["gapRecords"]]
+    assert got == gaps
 
 
 def test_a_plan_lists_the_declarations_of_the_files_its_checks_read(tmp_path):
