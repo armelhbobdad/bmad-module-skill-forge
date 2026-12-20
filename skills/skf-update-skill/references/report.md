@@ -9,6 +9,8 @@ skillInventoryHelper: '{project-root}/_bmad/skf/scripts/skf-skill-inventory.py'
 # files and prints the line through it, and the warnings go to the run log
 # through it.
 emitEnvelopeHelper: '{project-root}/_bmad/skf/scripts/skf-emit-result-envelope.py'
+# `{buildChangeManifestHelper}`: §1's `shorten-paths`.
+buildChangeManifestHelper: '{project-root}/_bmad/skf/scripts/skf-build-change-manifest.py'
 # The customization helper §5b's post-finalization hook runs.
 resolveCustomizationHelper: '{project-root}/_bmad/skf/scripts/skf-resolve-customization.py'
 ---
@@ -21,7 +23,7 @@ Present a comprehensive change summary showing what was updated, [MANUAL] sectio
 
 ## Rules
 
-- Focus only on reporting: the skill's files are written. This step writes only the run's result files and prints its line, through the shared emitter (§5b, and §1's no-change exit), and changes no file of the skill
+- Focus only on reporting: the skill's files are written. This step writes only the run's result files and prints its line, through the shared emitter (§5b, and §1's no-change exit), and changes no file of the skill but through §1's `shorten-paths` call
 - Present clear, actionable summary with next step recommendations
 - Chains to the local health-check step via `{nextStepFile}` after completion: the user-facing summary is NOT the terminal step
 - **Warnings go to the run log.** Record each warning this step adds to `warnings[]` the moment it is raised: write its text to `{run_dir}/warning.txt` with a file write (a warning can hold quotes, `$` or backticks), then, from `{project-root}`, run `uv run {emitEnvelopeHelper} record --run-dir "{run_dir}" --warning "$(cat "{run_dir}/warning.txt")"`. The halt line and the result line read warnings only from `{run_dir}/warnings.jsonl`.
@@ -33,6 +35,20 @@ Present a comprehensive change summary showing what was updated, [MANUAL] sectio
 ### 1. Handle No-Change Shortcut
 
 **If routed here from step 2 (or gap-driven.md §2) with no changes detected:**
+
+First, from `{project-root}`, shorten the absolute source paths an older SKF recorded:
+
+```bash
+uv run {buildChangeManifestHelper} shorten-paths \
+    --metadata "{skill_package}/metadata.json" \
+    [--provenance-map "{provenance_map_path}"] \
+    --forge-data-folder "{forge_data_folder}" \
+    [--read-only] \
+    > "{run_dir}/source-paths.json" \
+    && uv run {emitEnvelopeHelper} record --run-dir "{run_dir}" --warnings-file "{run_dir}/source-paths.json"
+```
+
+Pass `--provenance-map` when load-baseline.md §4 bound one, and `--read-only` in a `--detect-only` or `--dry-run` run. It never halts this run: when the call fails, add `source-path-unchecked: {its first stderr line}` to `warnings[]` and go on. Then say:
 
 "**Update Skill Report: {skill_name}**
 
@@ -55,13 +71,15 @@ In gap-driven mode (gap-driven.md §1 translated none of the report's gaps), rep
 
 For a docs-only skill (`mode` is `docs-only` in `{run_dir}/change-manifest.json`), replace the sentence that starts "Source code matches provenance map exactly" with "{docs_unchanged} of {docs_tracked} tracked documents match their recorded hashes.", or, when `docs_not_checked` is above 0, with "{docs_unchanged} of {docs_tracked} tracked documents match their recorded hashes; {docs_not_checked} could not be checked (see Warnings).", each count from that file's `counts`.
 
-When `{source_moved}` is true, add before the recommendation: "Upstream moved to `{target_commit}`, but no file this skill tracks changed, so nothing was written and the skill stays pinned at `{source_commit}`." When `{local_drift_status}` is `overridden` (load-baseline.md §6b: a commit changed the folder's committed files, but none this skill tracks), add instead: "The folder moved to `{local_head_commit}`, but no file this skill tracks changed, so nothing was written and the skill stays pinned at `{source_commit}`. If test-skill stops with `workspace-drift`, re-run it with `--allow-workspace-drift` (a pass is then `pass-with-drift`), or check out `{source_commit}` in the folder first: that moves the whole repository the folder is in, so a skill committed to it after `{source_commit}` leaves the disk, and test-skill cannot find it, until `git -C "{source_root}" checkout -` returns the repository to where it was." With that sentence, leave out the recommendation "No action required. Run audit-skill periodically to monitor for drift.": the sentence says what to do. When `{local_drift_status}` is `ok` (the folder's committed files are the pinned commit's, so test-skill does not stop), keep that recommendation, and when `{local_head_commit}` does not start with `{source_commit}` (the `Source commit:` line shows an arrow to it), add before it, with no advice about a halt: "The skill stays pinned at `{source_commit}`: the folder's files are the same at `{local_head_commit}`." When `{target_ref_override}` is set and `{target_ref}` differs from `{source_ref}`, also add "**The re-pin to `{target_ref}` was not recorded**: an update records a new ref only when it writes, and `{target_ref}` changes no file this skill tracks." and add `target-ref-not-recorded: {target_ref} changes no file {skill_name} tracks; the skill still records {source_ref}` to `warnings[]`.
+When `{source_moved}` is true, add before the recommendation: "Upstream moved to `{target_commit}`, but no file this skill tracks changed, so nothing was written and the skill stays pinned at `{source_commit}`." When `{local_drift_status}` is `overridden` (load-baseline.md §6b: a commit changed the folder's committed files, but none this skill tracks), add instead: "The folder moved to `{local_head_commit}`, but no file this skill tracks changed, so nothing was written and the skill stays pinned at `{source_commit}`. If test-skill stops with `workspace-drift`, re-run it with `--allow-workspace-drift` (a pass is then `pass-with-drift`), or check out `{source_commit}` in the folder first: that moves the whole repository the folder is in, so a skill committed to it after `{source_commit}` leaves the disk, and test-skill cannot find it, until `git -C "{source_root}" checkout -` returns the repository to where it was. If git does not have `{source_commit}`, as after a squash merge, test-skill's message says what works instead." With that sentence, leave out the recommendation "No action required. Run audit-skill periodically to monitor for drift.": the sentence says what to do. When `{local_drift_status}` is `ok` (the folder's committed files are the pinned commit's, so test-skill does not stop), keep that recommendation, and when `{local_head_commit}` does not start with `{source_commit}` (the `Source commit:` line shows an arrow to it), add before it, with no advice about a halt: "The skill stays pinned at `{source_commit}`: the folder's files are the same at `{local_head_commit}`." When `{target_ref_override}` is set and `{target_ref}` differs from `{source_ref}`, also add "**The re-pin to `{target_ref}` was not recorded**: an update records a new ref only when it writes, and `{target_ref}` changes no file this skill tracks." and add `target-ref-not-recorded: {target_ref} changes no file {skill_name} tracks; the skill still records {source_ref}` to `warnings[]`.
 
 For a docs-only skill, when `{source_version_detected}` is set (load-baseline.md §6c bound it to the version `--target-version` or the skill brief named, above the skill's), add before the recommendation "**The move to `{source_version_detected}` was not recorded**: an update writes a new version only when a document it tracks changed, and none that it could check did." and add `target-version-not-recorded: no document {skill_name} tracks changed, so {source_version_detected} was not written; the skill stays at {version}` to `warnings[]`, with `{version}` the metadata.json `version`.
 
+When `files_written` in `{run_dir}/source-paths.json` names a file, the two sentences above that say "so nothing was written" say "so no new version was written" instead, and "No action required. Run audit-skill periodically to monitor for drift.", also where `overridden` leaves it out, becomes "**Recommendation:** Commit or publish the rewritten {each file it names}: it needs no new test and no new export." An unconsumed test report's recommendation and the gap-driven one stay as they are.
+
 List under **Warnings:** each warning the run recorded (`{run_dir}/warnings.jsonl`, one per line), so an interactive run, which prints no line, shows them too.
 
-**Result files, line and hook.** A normal or gap-driven run that found no change is a finished run: write its result contract and fire the hook as §5b does, with `status: "no-changes"` in the payload and `--result-dir "{forge_version}"`, the current version's forge folder (no version was written): `version` and `previous_version` both the metadata.json `version`, `files_written: []`, `error: null`, and in `result_contract` an empty `outputs` and `summary` `{"update_status": "no-changes", "exports_affected": 0, "files_modified": 0, "validation_status": "not-run"}`. The line carries `warnings[]` (`target-ref-not-recorded` and `target-version-not-recorded` among them). Then run `{onCompleteCommand}` as §5b says.
+**Result files, line and hook.** A normal or gap-driven run that found no change is a finished run: write its result contract and fire the hook as §5b does, with `status: "no-changes"` in the payload and `--result-dir "{forge_version}"`, the current version's forge folder (no version was written): `version` and `previous_version` both the metadata.json `version`, `files_written` from `{run_dir}/source-paths.json` (`files_written: []` when that call failed), `error: null`, and in `result_contract` an empty `outputs` and `summary` `{"update_status": "no-changes", "exports_affected": 0, "files_modified": 0, "validation_status": "not-run"}`, with `files_modified` the number of files `files_written` names. The line carries `warnings[]` (`target-ref-not-recorded` and `target-version-not-recorded` among them). Then run `{onCompleteCommand}` as §5b says.
 
 **A read-only run stays read-only here.** When `detect_only_mode` or `dry_run_mode` is true (detect-changes.md §4 and gap-driven.md §2 send a read-only run that finds no change here too), stage no `result_contract` and write no result file: in `{headless_mode}`, print the line as §1a does, with `status: "no-changes"` and no `--result-dir`, and never run `{onCompleteCommand}`. Those modes take no run lock, and the result files of the current version stay as the last finished run left them.
 
@@ -70,6 +88,8 @@ List under **Warnings:** each warning the run recorded (`{run_dir}/warnings.json
 ### 1a. Handle Detect-Only Mode
 
 **If `detect_only_mode` is true (routed here from detect-changes.md §5 or gap-driven.md §2):**
+
+When gap-driven.md translated no gap, run §1's `shorten-paths` call first, with `--read-only`.
 
 "**Update Skill Report: {skill_name} (Detect-Only Mode)**
 
@@ -247,7 +267,7 @@ Based on the update results:"
 - **export-skill**: Package the updated skill for distribution
 - **test-skill**: Run test suite against the updated skill"
 
-When `{run_dir}/warnings.jsonl` holds a `workspace-clone-not-updated:` line, add: "- test-skill stops with `workspace-drift` until `{workspace_clone}` holds `{target_commit}` (the clone was not moved: {the reason that warning names}). Another skill built from this repository may need the clone where it is; when none does, move it yourself with `git -C "{workspace_clone}" fetch --depth 1 origin {target_commit}` and then `git -C "{workspace_clone}" checkout --detach {target_commit}`, which stops rather than overwrite a local change, and re-run test-skill." Leave out the sentence that names the two commands when that reason is `not-a-clone` or `clone-failed`: there is no SKF clone to move. When that reason is `checkout-interrupted`, keep the fetch and name `git -C "{workspace_clone}" checkout --force --detach {target_commit}` in place of the plain checkout: the time limit stopped the update's own checkout part way, so the clone may hold files of both commits, which stop a plain checkout, and it had no local changes when that checkout began. The fetch stays because no ref keeps that commit in the clone, so git may have pruned it by the time the commands run. test-skill's own message suggests a checkout of `{source_ref}`, which does not reach a new commit of a branch or of `HEAD`.
+When `{run_dir}/warnings.jsonl` holds a `workspace-clone-not-updated:` line, add: "- test-skill stops with `workspace-drift` until `{workspace_clone}` holds `{target_commit}` (the clone was not moved: {the reason that warning names}). Another skill built from this repository may need the clone where it is; when none does, move it yourself with `git -C "{workspace_clone}" fetch --depth 1 origin {target_commit}` and then `git -C "{workspace_clone}" checkout --detach {target_commit}`, which stops rather than overwrite a local change, and re-run test-skill." Leave out the sentence that names the two commands when that reason is `not-a-clone` or `clone-failed`: there is no SKF clone to move. When that reason is `checkout-interrupted`, keep the fetch and name `git -C "{workspace_clone}" checkout --force --detach {target_commit}` in place of the plain checkout: the time limit stopped the update's own checkout part way, so the clone may hold files of both commits, which stop a plain checkout, and it had no local changes when that checkout began. The fetch stays because no ref keeps that commit in the clone, so git may have pruned it by the time the commands run. Name these commands even though test-skill's own message names some: that message does not say that another skill may need the clone where it is, and where the clone already holds `{target_commit}` it names a checkout of a branch `{source_ref}`, which does not reach that commit.
 
 **If validation warnings/failures exist:**
 "- **audit-skill**: Run to identify remaining issues

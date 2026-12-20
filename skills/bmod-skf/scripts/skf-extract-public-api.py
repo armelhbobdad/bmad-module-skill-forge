@@ -631,8 +631,16 @@ in camel case, without its scope, for the module the package's name loads
 (split2's `module.exports = function split() {}` is `split2` to its
 user). Its `members` are the module's names as a skill may write them,
 `split2.<name>`, less each one the file that declares the value shows on its
-instances too (a method of its class, `X.prototype.<name> =`): a member they
-inherit is not seen. The package's own name tells them apart (`semver.inc`
+instances too: a method or field of its class, a name set on `this`,
+`X.prototype.<name> =` or a key of `X.prototype = {...}`. A member they
+inherit or get in any other way (`Object.assign`, `Object.defineProperty`,
+another name for the prototype, a quoted key) is not seen, so it stays. Its
+`class_members` are the ones that file shows there, and the static ones of
+the class body, written the same way. A module with a `default` and no such
+value carries `default` as its `one_export`, since whoever imports it names it
+too, and the package's own name alone gives it `members`, unless
+`module.exports` is that value too: `exports.default = F` puts none of the
+module's names on F. The package's own name tells them apart (`semver.inc`
 from `SemVer.inc`), so it keeps them all, unless the source gives the value
 that name too. A name a
 `require` passes on has one record, at its declaration; the module that
@@ -757,8 +765,10 @@ Output JSON (stdout, or -o):
                                   | "conventional" | "package",
                                 "in_scope": bool,
                                 # only with --commonjs, when the module exports one function or class: its name,
-                                # and the module's other names as `<a name of that value>.<name>`
-                                "one_export": "<name>", "members": [...]}, ...],
+                                # what else it goes by, and, each as `<a name of that value>.<name>`, the module's
+                                # other names and the members the file that declares the value shows on the class
+                                "one_export": "<name>", "other_names": [...], "members": [...],
+                                "class_members": [...]}, ...],
                      "exports_maps": [{"package", "subpaths": [...],
                                        "non_root_subpaths": N,
                                        "wildcard_subpaths": N}, ...],
@@ -4221,11 +4231,14 @@ _CJS_LIST_RE = re.compile(r"(?<![\w$.])(?:const|let|var)\s+(?=[\w$\[{])")
 # The words before a member's name, and it, outside the brackets in its body.
 _CJS_INSTANCE_RE = re.compile(
     rf"(?:\A|(?<=[;,}}\n]))\s*((?:\w+[ \t]+)*)\*?\s*({_CJS_NAME})(?=\s*[(<?:=;,}}\n])")
+_CJS_ON_THIS_RE = re.compile(rf"(?<![\w$.])this\s*\.\s*({_CJS_NAME})\s*=(?![=>])")
+# A line end a class's field goes on over.
+_CJS_OVER_LINE_RE = re.compile(r"(=>|[=?:&|]|(?<!\+)\+)\s*\n")
 _CJS_BINDS_RE = re.compile(r"(?<![\w$.])(?:class|function\s*\*?|namespace)\s*$")
 _CJS_ES_RE = re.compile(_CJS_LEAD + r"(?P<at>export\b(?!\s+as\s+namespace\b)(?=\s*[\w$*{]))", re.M)
 # A column-0 line these end the line before goes on its statement, as one after `if (x)` does.
 _CJS_GOES_ON_RE = re.compile(r"(?:[=,?:&|>]|(?<![\w$.])(?:else|do))$")
-_CJS_CONTROL_RE = re.compile(r"(?<![\w$.])(?:if|for|while|with|switch|catch)\s*$")
+_CJS_CONTROL_RE = re.compile(r"(?<![\w$.])(?:if|for(?:\s+await)?|while|with|switch|catch)\s*$")
 # What a type goes on after, over a line end.
 _CJS_TYPE_GOES_ON_RE = re.compile(r"(?:[=,?:&|<]|=>|(?<![\w$.])(?:keyof|typeof|extends|is|readonly))[ \t]*\Z")
 _CJS_ENDED_RE = re.compile(_CJS_VALUE_END)
@@ -4666,22 +4679,36 @@ class _CjsModule:
                 value.names.setdefault(key, _CjsPlace(self, key, m.start("key") if m.group("key") else m.start("quote"),
                                                       pos, stop, given))
 
-    def instance_names(self, value: _CjsValue) -> set[str]:
+    def class_names(self, value: _CjsValue) -> tuple[set[str], set[str]]:
         """The members this file shows on the instances of the class or constructor function `value`: the ones of its
-        class body that are not static, the ones set on `this` in its body, and the ones its prototype is given. One
-        they inherit, or get any other way, is not seen."""
-        code = self.code
-        own = "|".join(re.escape(n) for n in {value.name, *(n for n, held in self.held.items() if held is value)} if n)
+        class body that are not static, the ones set on its own `this` in its body, not on the `this` of a function or
+        class in there, a function bound to it with `.bind(this)` or `.call(this)` included, and the ones its prototype
+        is given. One they inherit, or get any other way, is not seen. Then the static ones of its class body."""
+        code, static, this = self.code, set(), self._functions()[1]
+        own = ("|".join(re.escape(n) for n in {value.name, *(n for n, held in self.held.items() if held is value)} if n)
+               or r"(?:module\s*\.\s*)?exports\s*\.\s*default")  # `exports.default = class {}` has no name
         proto = rf"(?<![\w$.])(?:{own})\s*\.\s*prototype(?![\w$])"
         found = set(re.findall(rf"{proto}\s*\.\s*({_CJS_NAME})\s*=(?![=>])", code))
         for m in re.finditer(rf"{proto}\s*=\s*\{{|(?<![\w$.])(?:(?:class|function)\s+(?:{own})|(?:{own})\s*=\s*"
                              r"(?:class|function))(?![\w$])(?:[^{;(]|\((?:[^()]|\([^()]*\))*\))*\{", code):
             inner = [(0, m.end()), *self._children(m.end(), self.close[m.end() - 1]), (self.close[m.end() - 1], 0)]
-            found.update(re.findall(rf"(?<![\w$.])this\s*\.\s*({_CJS_NAME})\s*=(?![=>])", code[m.end():inner[-1][0]]))
-            if not re.search(r"(?<![\w$.])function(?![\w$])", m.group(0)):
-                flat = "".join(code[a[1]:b[0] + 1] for a, b in zip(inner, inner[1:]))
-                found.update(n for words, n in _CJS_INSTANCE_RE.findall(flat) if "static" not in words.split())
-        return found
+            kind = re.search(r"(?<![\w$.])(?:class|function)(?![\w$])", m.group(0))
+            # where its own `this` is: the body, unless it is an object, and each method at the top of one, unless it is
+            # a function's
+            tops = {self._this(this, m.end())} if kind else set()
+            if not kind or kind.group(0) == "class":
+                tops.update(opened for opened, _ in inner[1:-1] if code[opened] == "(")
+            found.update(n.group(1) for n in _CJS_ON_THIS_RE.finditer(code, m.end(), inner[-1][0])
+                         if self._this(this, n.start()) in tops)
+            if not kind or kind.group(0) == "class":
+                flat = _CJS_OVER_LINE_RE.sub(r"\1 ", "".join(code[a[1]:b[0] + 1] for a, b in zip(inner, inner[1:])))
+                for words, n in _CJS_INSTANCE_RE.findall(flat):
+                    (static if "static" in words.split() else found).add(n)
+        return found, static
+
+    def _this(self, own: dict[int, int], at: int) -> int | None:
+        """Where the class or function starts whose `this` an offset reads (`own`: _functions), None for the file's."""
+        return next((own[opened] for opened in self._outside(at) if opened in own), None)
 
     # -- what it leaves ----------------------------------------------------
 
@@ -4706,19 +4733,26 @@ class _CjsModule:
                 yield inner
             inner = self.around[inner]
 
-    def _hidden(self, found: list[tuple[int, int, str]]) -> tuple[set[int], dict[str, list[tuple[int, int]]]]:
-        """Of the (start, end, name) in `found`, the offsets that declare a name; and {name: the regions where it is
-        a function's own variable or parameter}, `this` hidden in each class and each function but an arrow."""
-        code, functions, hidden = self.code, {}, {"this": []}
+    def _functions(self) -> tuple[dict[int, int], dict[int, int]]:
+        """{the bracket a function's parameters open with: the function's end}; and, for each bracket in which `this` is
+        not the one around it, {it: the bracket its class or function starts with}: the body of a class, the parameters
+        and the body of each function but an arrow."""
+        code, functions, own = self.code, {}, {}
         for opened, closed in self.close.items():
             body = self._skip(closed + 1) if code[opened] == "(" else -1
             if code.startswith("=>", body):
                 functions[opened] = self._end(self._skip(body + 2))
             elif code.startswith("{", body) and not _CJS_CONTROL_RE.search(code[max(0, opened - 12):opened]):
                 functions[opened] = self.close[body]
-                hidden["this"].append((opened, self.close[body]))
-        for m in _CJS_CLASS_RE.finditer(code):
-            hidden["this"].append((m.end(), self.close[m.end() - 1]))
+                own[opened] = own[body] = opened
+        own.update((m.end() - 1, m.end() - 1) for m in _CJS_CLASS_RE.finditer(code))
+        return functions, own
+
+    def _hidden(self, found: list[tuple[int, int, str]]) -> tuple[set[int], dict[str, list[tuple[int, int]]]]:
+        """Of the (start, end, name) in `found`, the offsets that declare a name; and {name: the regions where it is
+        a function's own variable or parameter}, `this` hidden in each class and each function but an arrow."""
+        code, (functions, own) = self.code, self._functions()
+        hidden = {"this": [(start, self.close[opened]) for opened, start in own.items()]}
         listed = []  # the (start, end) of each name or pattern a `var a, { b } = c` declares
         for m in _CJS_LIST_RE.finditer(code):
             pos = m.end()
@@ -4939,9 +4973,11 @@ def _cjs_surface(root: Path, entries: list[dict], tree: set[str], surface: _Surf
     f`, or another name in the `.d.ts` of the same subpath): the first, the
     others being `others` rows of it, the package's own name in camel case
     among them, since whoever requires the module names its value. Its entry
-    points carry that public name as `one_export`, and the module's names as
-    `members` of it. Each entry point gives its names, a warning for what the
-    reader left, or both."""
+    points carry that public name as `one_export`, the names it goes by as
+    `other_names`, the module's names as `members` of it, and what its class
+    shows as `class_members`. A module with no such value has its `default`
+    there. Each entry point gives its names, a warning for what the reader
+    left, or both."""
     modules: dict[str, _CjsModule | None] = {}
     merged: dict[str, dict[str, tuple[_CjsPlace, str | None]]] = {}
     given: dict[tuple[str, str | None], str] = {}  # a subpath -> the public name of its one value
@@ -5047,23 +5083,41 @@ def _cjs_surface(root: Path, entries: list[dict], tree: set[str], surface: _Surf
             warnings.append(f"{file} {why}: read the names it exports, if any, by eye")
     warnings[:] = dict.fromkeys(warnings)
     for entry in entries:
-        name = given.get((entry["package"], entry["subpath"]))
+        key, read = (entry["package"], entry["subpath"]), module(entry["file"])
+        if key not in given and read is not None and "default" in names(read):
+            # whoever imports a `default` names it, as they name a function or class that is the whole module
+            given[key], end = "default", steps(names(read)["default"][0])[-1]
+            if end.value.name not in (*_CJS_UNNAMED, "_default"):
+                surface.add("default", entry["file"], "declaration", end.module.file, end.line(), None, end.value.name)
+        name = given.get(key)
         if name in surface.names:
             entry["one_export"] = name
             own = name if entry["subpath"] != "." else re.sub(r"[-.]+(\w)", lambda m: m.group(1).upper(), str(
                 _manifest(root, entry["package"]).get("name") or "").split("/")[-1])
-            if entry["subpath"] == "." and re.fullmatch(_CJS_NAME, own):
+            package_s = {own} if entry["subpath"] == "." and re.fullmatch(_CJS_NAME, own) else set()
+            if package_s:
                 held = surface.names[name]
                 surface.add(name, held["entry"], "declaration", held["file"], held["line"], None, own)  # no row for name
             reads = [r for e in entries if (e["package"], e["subpath"]) == (entry["package"], entry["subpath"])
                      and (r := module(e["file"])) is not None]
-            ends = [steps(r.whole)[-1] for r in reads]
-            called = {name, *(end.value.name for end in ends)}
-            instance = {n for end in ends for n in end.module.instance_names(end.value)}
+            ends = [steps(names(r)["default"][0] if name == "default" and name in names(r) else r.whole)[-1]
+                    for r in reads]
+            called = {name, *(end.value.name for end in ends)} - {*_CJS_UNNAMED, "_default"}
+            shown = [end.module.class_names(end.value) for end in ends]
+            instance = set().union(*(on_instances for on_instances, _ in shown))
+            entry["other_names"] = sorted((package_s | called) - {name})
             # a name its instances have is the module's under the package's own name alone, unless the source gives the
-            # value that name too
-            entry["members"] = sorted({f"{by}.{n}" for r in reads for n in names(r) for by in {own, *called}
+            # value that name too; what `exports.default = F` gives has none of the module's names on it, unless the
+            # module is that value as well (`module.exports = F`)
+            whole = {steps(r.whole)[-1].value.name for r in reads}
+            owners = {own, *called} if name != "default" or called & whole else {own} - called
+            entry["members"] = sorted({f"{by}.{n}" for r in reads for n in names(r) for by in owners
                                        if by and (by not in called or n not in instance)})
+            # its class goes by each name the module gives that very value too: `module.exports.LRU = Client`
+            held = {n for r, end in zip(reads, ends) for n, (place, _) in names(r).items()
+                    if steps(place)[-1].value is end.value}
+            entry["class_members"] = sorted({f"{by}.{n}" for both in shown for n in set().union(*both)
+                                             for by in (own, *called, *held) if by})
 
     declared = [p for p in places.values() if p.value.at is not None]
     files = {p.module.file: p.module for p in declared}

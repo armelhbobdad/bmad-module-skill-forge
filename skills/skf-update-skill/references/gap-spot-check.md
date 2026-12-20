@@ -73,6 +73,8 @@ Gaps that need the pinned tree:
 
 Fix one of the following, then re-run update-skill:
   a) Check out the pinned commit: git -C "{source_root}" checkout {source_commit}
+     If git lacks it and the remote still has it, first run: git -C "{source_root}" fetch origin {source_commit}
+     (git fetches only a full 40-digit commit id.)
      Then re-run --from-test-report without --allow-workspace-drift.
   b) Run a normal update (without --from-test-report), which records the commit
      it reads as the new pin when it writes the skill, then re-run test-skill.
@@ -184,7 +186,7 @@ Pass `--brief`, `--language` and `--scope-type` as write.md §3b passes them: th
 
 ### 4a. Targeted Re-Extraction Branch (Helper, Called from §4 Bullet 1)
 
-Runs only for the entries §4 bullet 1's plan lists in `reextract.entries` and `reextract.signatures`; a run that routes none here skips it. It produces source provenance for a gap with a blocking `severity` (§4 bullet 1) and no citation that pins a line, so step 5 §3 never writes `source_file: null` for a blocking finding, and reads the signature SKILL.md and the provenance map take for an export a spot-check located.
+Runs only for the entries §4 bullet 1's plan lists in `reextract.entries` and `reextract.signatures`; a run that routes none here skips it. It produces source provenance for a gap with a blocking `severity` (§4 bullet 1) and no citation that pins a line, so step 5 §3 never writes `source_file: null` for a blocking finding, and reads the signature SKILL.md and the provenance map take for an export a spot-check located, unless it is the form the gap rejects (the one its issue quotes as documented), where merge.md Priority 4 reads the declaration itself.
 
 **Procedure:**
 

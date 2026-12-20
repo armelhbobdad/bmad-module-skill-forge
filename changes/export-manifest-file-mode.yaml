@@ -1,0 +1,5 @@
+type: fixed
+scope: skf-export-skill, skf-drop-skill, skf-rename-skill, skf-analyze-source
+summary: |
+  Each write of `skills/.export-manifest.json` by Export Skill, Drop Skill or Rename Skill left the file readable by its owner only (mode 600), so another user or a container that mounts the project could not read it. The units file of Analyze Source (`analyze-source-units-<project>.json`) had the same fault. Both now keep the mode they had, and a new file gets the usual one. A file an earlier release left at 600 stays so until you change it once (`chmod 644 skills/.export-manifest.json`).
+prs: [1433]

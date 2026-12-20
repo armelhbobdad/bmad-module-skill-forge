@@ -4748,16 +4748,188 @@ class TestCommonJs:
          ["default", "theTool"]),
         ("the-tool", "exports.run = run;\nfunction run(a) {}\n", None, []),
         ("the-tool", "const run = { a: 1 };\nmodule.exports = run;\n", None, []),
+        ("the-tool", "exports.default = /a/;\nexports.run = run;\nfunction run(a) {}\n", "default", ["theTool"]),
+        ("the-tool", "var _default = exports.default = make((a) => a);\n", "default", ["theTool"]),
+        ("the-tool", "function run(a) {}\nexports.default = run;\nexports.a = 1;\n", "default", ["run", "theTool"]),
         ("the-tool", "module.exports = (a) => a;\n", None, []),
     ], ids=["function", "a-scope-and-a-class", "its-own-name", "no-identifier", "no-name-to-its-end", "no-string", "no-name",
             "with-members", "a-named-export",
-            "an-object", "anonymous"])
+            "an-object", "a-default-with-no-name", "a-default-a-build-names", "a-default", "anonymous"])
     def test_the_one_value_a_package_exports_goes_by_its_name_too(self, tmp_path, capsys, name, source, one, others):
         """halt-2: whoever requires split2 names what `module.exports = function split` gives, most often `split2`."""
         _, out = _cjs_full(capsys, _cjs_package(tmp_path, source, name=name))
         assert [e.get("one_export") for e in out["entry_points"]["files"]] == [one]
         assert [(o[0], o[1]) for o in _others(out)] == [(one, other) for other in others]
         assert out["counts"]["effective_denominator"] == len(_public(out))
+
+    def test_the_default_of_a_module_owns_its_other_names(self, tmp_path, capsys):
+        """Under the package's own name alone: `exports.default = Run` puts none of the module's names on `Run`, so an
+        invented `Run.b` counted as the export `b`. A module of another subpath has a `default` of its own."""
+        _, out = _cjs_full(capsys, _cjs_package(tmp_path, {
+            "index.js": "class Run { a() {} }\nexports.default = Run;\nexports.a = exports.b = 1;\n",
+            "lib.js": "exports.c = 1;\n", "sub.js": "exports.default = function sub(a) {};\n",
+            "built.js": "var _default = exports.default = make();\n"}, name="the-tool", exports={
+                ".": "./index.js", "./lib": "./lib.js", "./sub": "./sub.js", "./built": "./built.js"}))
+        assert {e["file"]: (e.get("one_export"), e.get("other_names"), e.get("members"))
+                for e in out["entry_points"]["files"]} == {
+            "index.js": ("default", ["Run", "theTool"], ["theTool.a", "theTool.b", "theTool.default"]),
+            "lib.js": (None, None, None), "sub.js": ("default", ["sub"], []), "built.js": ("default", [], [])}
+        assert sorted(_public(out)) == ["a", "b", "c", "default"]
+
+    def test_a_default_the_source_gives_the_package_s_name_owns_no_name(self, tmp_path, capsys):
+        """@babel/traverse: `traverse` is the function, so `traverse.Scope`, which it has not, is no export `Scope`."""
+        _, out = _cjs_full(capsys, _cjs_package(
+            tmp_path, "function traverse(a) {}\nexports.default = traverse;\nexports.Scope = 1;\n", name="@babel/traverse"))
+        assert [(e["one_export"], e.get("other_names"), e["members"]) for e in out["entry_points"]["files"]] == [
+            ("default", ["traverse"], [])]
+
+    @pytest.mark.parametrize("through", [False, True], ids=["itself", "through-a-require"])
+    def test_a_default_that_is_the_whole_module_owns_its_names(self, tmp_path, capsys, through):
+        """`delay`: the module is the value its `default` gives, though nothing shows that it is a function."""
+        held = "const delay = make();\ndelay.range = 1;\nmodule.exports = delay;\nmodule.exports.default = delay;\n"
+        files = {"index.js": "module.exports = require('./lib/delay');\n", "lib/delay.js": held} if through else held
+        _, out = _cjs_full(capsys, _cjs_package(tmp_path, files, name="delay"))
+        assert [(e["one_export"], e["members"]) for e in out["entry_points"]["files"]] == [
+            ("default", ["default.default", "default.range", "delay.default", "delay.range"])]
+
+    def test_a_function_that_only_its_own_member_names_owns_its_names(self, tmp_path, capsys):
+        """`module.exports.run = module.exports`: `run.a` is the module's export `a`."""
+        _, out = _cjs_full(capsys, _cjs_package(
+            tmp_path, "module.exports = function () {};\nmodule.exports.run = module.exports;\nmodule.exports.a = 1;\n",
+            name="the-tool"))
+        assert [(e["one_export"], e["members"]) for e in out["entry_points"]["files"]] == [
+            ("run", ["run.a", "run.run", "theTool.a", "theTool.run"])]
+
+    _OTHERS = ("\nconst Other = class { x() {} };\nconst more = function () { this.y = 1; };\nclass Third { z() {} }\n"
+               "Other.prototype.w = 1;\n")
+
+    @pytest.mark.parametrize("source, shown", [
+        ("class Run { a() { const b = 1; } async c() {} get d() { return 1; } e = 1; constructor() { this.f = 1; }\n"
+         "static g() {} static async h() {} }\nmodule.exports = Run;", "a c constructor d e f g h"),
+        ("function Run() { this.a = 1; }\nRun.prototype.b = Run.prototype.c = function () {};\nRun.d = 1;\n"
+         "module.exports = Run;", "a b c"),
+        ("class Run extends Base { a() {} }\nObject.assign(Run.prototype, mixin);\nmodule.exports = Run;", "a"),
+        ({"index.js": "module.exports = require('./lib/run');\n",
+          "lib/run.js": "class Run { a() {} }\nmodule.exports = Run;" + _OTHERS}, "a"),
+        ("function Run(a) {}\nRun.b = 1;\nmodule.exports = Run;", ""),
+    ], ids=["a-class", "a-constructor-function", "a-parent-and-a-mixin", "a-class-of-another-file", "a-plain-function"])
+    def test_the_class_members_are_the_ones_its_file_shows(self, tmp_path, capsys, source, shown):
+        """severity-and-members-3: a correct skill of `lru-cache` had a gap for each method it documents. One the class
+        inherits, or is given in another way, is not shown, nor is one of another class of the file."""
+        _, out = _cjs_full(capsys, _cjs_package(
+            tmp_path, source + self._OTHERS if isinstance(source, str) else source, name="the-tool"))
+        assert [e["class_members"] for e in out["entry_points"]["files"]] == [
+            [f"{by}.{name}" for by in ("Run", "theTool") for name in shown.split()]]
+
+    @pytest.mark.parametrize("source, shown", [
+        ("class Run {\n  constructor(s) { this.opts = s; }\n  start(a) { this.opts.on('x', function () { this.paused = 1; }); }\n"
+         "  list() { return { next() { this.cursor = 1; } }; }\n  make() { return class { constructor() { this.head = 1; } }; }\n}\n",
+         "constructor list make opts start"),
+        ("function Run(a) {\n  class Parser { constructor(i) { this.pos = 0; } next() {} }\n"
+         "  function Token(t) { this.type = t; }\n  this.own = new Parser(a);\n}\n", "own"),
+        ("class Run extends Agent {\n  dispatch(opts, handler) { return this.#replay(opts, handler); }\n"
+         "  #replay(snapshot, handler) {\n    try {\n      const controller = {\n        pause() { },\n"
+         "        abort(reason) {\n          this.aborted = true\n          this.reason = reason\n        },\n"
+         "        paused: false\n      }\n      handler.onRequestStart(controller)\n    } catch (e) { this.failed = e }\n  }\n}\n",
+         "dispatch failed"),
+        ("class Run {\n  select = (state) =>\n    merge(state, this.opts)\n  kept = this.a ||\n    other\n  last\n  start(a) {}\n}\n",
+         "kept last select start"),
+        ("class Run {\n  tick = () => { this.a = 1; };\n  late = function () { this.b = 1; };\n"
+         "  inline = class { go = () => { this.no = 1; } };\n  wait(s) { s.on('x', function (a = this.no = 1) {}); _this.no = 1; }\n"
+         "  each(s) { s.map((x) => { this.c = x; }); if (s) { this.d = 1; } }\n"
+         "  async read(s) { for await (const x of s) { this.e = x; } }\n}\n", "a b c d e each inline late read tick wait"),
+        ("class Run {\n  a =\n    one\n  b = x ?\n    two :\n    three\n  c = x &\n    four\n  d = x | // why\n    five\n"
+         "  e = x +\n    six\n  f = ids++\n  start() {}\n  static g = left--\n  stop() {}\n}\n", "a b c d e f g start stop"),
+        ("function Run() {}\nRun.prototype = {\n  on: function () { this.a = 1; each(function () { this.no = 1; }); },\n"
+         "  off() { this.b = 1; },\n  go: () => { this.no = 1; },\n  held: wrap(function () { this.no = 1; })\n};\n",
+         "a b go held off on"),
+    ], ids=["inner", "plainfn", "undici-snapshot-agent", "field-arrow", "its-own-this", "line-ends", "a-prototype"])
+    def test_a_name_on_the_this_of_something_else_is_no_member(self, tmp_path, capsys, source, shown):
+        """1425r0-hidden-or-wrong-1: `this.paused` in an event callback made `paused` a member of the class, so a skill
+        that invented `run.paused()` had no gap."""
+        _, out = _cjs_full(capsys, _cjs_package(tmp_path, source + "module.exports = Run;\n", name="run"))
+        assert [[m.removeprefix("Run.") for m in e["class_members"] if m.startswith("Run.")]
+                for e in out["entry_points"]["files"]] == [shown.split()]
+        assert [e["members"] for e in out["entry_points"]["files"]] == [[]]
+
+    _ALPHA = "Object.defineProperty(exports, '__esModule', { value: true });\nclass Alpha { start() {} }\nexports.default = Alpha;\n"
+    _BETA = _ALPHA.replace("Alpha", "Beta").replace("start", "stop")
+
+    @pytest.mark.parametrize("files, manifest, shown", [
+        ({"a.js": _ALPHA, "b.js": _BETA}, {"exports": {"./a": "./a.js", "./b": "./b.js"}},
+         ["Alpha.start default.start", "Beta.stop default.stop"]),
+        ({"index.js": _ALPHA, "b.js": _BETA}, {"exports": {".": "./index.js", "./b": "./b.js"}},
+         ["Alpha.start default.start theTool.start", "Beta.stop default.stop"]),
+        ({"package.json": '{"private": true, "workspaces": ["packages/*"]}',
+          "packages/a/package.json": '{"name": "a-a"}', "packages/a/index.js": _ALPHA,
+          "packages/b/package.json": '{"name": "b-b"}', "packages/b/index.js": _BETA}, {},
+         ["Alpha.start aA.start default.start", "Beta.stop bB.stop default.stop"]),
+        ({"a.js": _ALPHA, "b.js": _BETA, "c.js": _ALPHA.replace("Alpha", "Job").replace("start", "retry")},
+         {"exports": {"./a": "./a.js", "./b": "./b.js", "./c": "./c.js"}},
+         ["Alpha.start default.start", "Beta.stop default.stop", "Job.retry default.retry"]),
+        ({"a.js": "module.exports = class t { start() {} };\n", "a.d.ts": "declare class Alpha {}\nexport = Alpha;\n",
+          "b.js": "module.exports = class t { stop() {} };\n", "b.d.ts": "declare class Beta {}\nexport = Beta;\n"},
+         {"exports": {f"./{f}": {"types": f"./{f}.d.ts", "default": f"./{f}.js"} for f in "ab"}},
+         ["Alpha.start t.start"] * 2 + ["Beta.stop t.stop"] * 2),
+        ({"a.js": _ALPHA, "b.js": "exports.default = function helper() {};\n"}, {"exports": {"./a": "./a.js", "./b": "./b.js"}},
+         ["Alpha.start default.start", ""]),
+        ({"a.js": _ALPHA, "b.js": "class Beta extends Base {}\nexports.default = Beta;\n"},
+         {"exports": {"./a": "./a.js", "./b": "./b.js"}}, ["Alpha.start default.start", ""]),
+        ({"index.js": "class Client { open() {} }\nclass Other { no() {} }\nmodule.exports = Client;\n"
+                      "module.exports.LRU = Client;\nmodule.exports.default = Client;\nmodule.exports.Other = Other;\n"}, {},
+         ["Client.open LRU.open default.open theTool.open"]),
+        ({"index.js": "function E () {}\nE.prototype = {\n  on: function () {},\n  off: function () {}\n};\n"
+                      "module.exports = E;\nmodule.exports.TinyEmitter = E;\n"}, {},
+         ["E.off E.on TinyEmitter.off TinyEmitter.on theTool.off theTool.on"]),
+    ], ids=["two-defaults", "dot-and-sub", "mono", "c-three-defaults", "a-min", "a-function-beside", "a-class-with-none",
+            "v-alias", "t-tiny"])
+    def test_a_class_shows_its_members_under_each_of_its_own_names(self, tmp_path, capsys, files, manifest, shown):
+        """1425r0-names-texts-unchanged-3 and 1425r1-own-this-1: `LRU.open` of `module.exports.LRU = Client` had a gap,
+        and then each `default` class of a package had the members of the others."""
+        _, out = _cjs_full(capsys, _cjs_package(tmp_path, files, **{"name": "the-tool", **manifest}))
+        assert [" ".join(e["class_members"]) for e in out["entry_points"]["files"]] == shown
+
+    def test_a_class_the_typings_alone_name_shows_its_own_members_alone(self, tmp_path, capsys):
+        files = {"index.js": "module.exports = class { a() {} };" + self._OTHERS,
+                 "index.d.ts": "declare class Run {\n  b(): void;\n}\nexport = Run;\n"}
+        _, out = _cjs_full(capsys, _cjs_package(tmp_path, files, name=None, exports={
+            ".": {"types": "./index.d.ts", "default": "./index.js"}}))
+        assert [e["class_members"] for e in out["entry_points"]["files"]] == [["Run.a", "Run.b"]] * 2
+
+    @pytest.mark.parametrize("by, name", [("exports", ""), ("module.exports", ""), ("exports", " Run")],
+                             ids=["no-name", "no-name-on-the-module", "a-name"])
+    def test_the_class_a_default_gives_shows_its_own_members_alone(self, tmp_path, capsys, by, name):
+        """With no name to look for, each class the file gives a variable was read as the `default`."""
+        _, out = _cjs_full(capsys, _cjs_package(
+            tmp_path, f"{by}.default = class{name} {{ a() {{}} }};\nexports.open = 1;{self._OTHERS}", name="the-tool"))
+        assert [e["class_members"] for e in out["entry_points"]["files"]] == [
+            [*(["Run.a"] if name else []), "default.a", "theTool.a"]]
+        # a module with no such value has none, as it has no `members`
+        _, out = _cjs_full(capsys, _cjs_package(tmp_path / "none", "exports.Run = class Run { a() {} };\n"))
+        assert ["class_members" in e for e in out["entry_points"]["files"]] == [False]
+
+    def test_a_scoped_out_single_value_is_said_to_be_out_of_scope(self, tmp_path, capsys):
+        """members-and-text-4, from the runner to the stop: a package whose one function the brief leaves out, documented
+        under the package's own name, gave `0 exports discovered` with no word of the scope."""
+        scripts = SCRIPT.parents[2] / "skf-test-skill" / "scripts"
+        root = _cjs_package(tmp_path / "src", {"index.js": "module.exports = require('./lib/run');\n",
+                                               "lib/run.js": "module.exports = run;\nfunction run(a) {}\n"}, name="my-run")
+        files = {name: str(tmp_path / f"{name}.json") for name in ("extraction", "surface", "commands", "inventory", "choice")}
+        _tree(tmp_path, {"brief.yaml": "scope:\n  include: ['**']\n  exclude: ['lib/**']\n",
+                         "inventory.json": json.dumps({"exports": [{"name": "myRun", "kind": "function"}]})})
+        brief = ("--brief", str(tmp_path / "brief.yaml"))
+
+        def run(script: str, *args: str) -> None:
+            done = subprocess.run([sys.executable, str(scripts / script), *args], capture_output=True, text=True)
+            assert done.returncode == 0, done.stderr + done.stdout
+        assert mod.main(["--mode", "full", "--source-root", str(root), *brief, "--commonjs", "-o", files["extraction"]]) in (0, 1)
+        run("load-coverage-inputs.py", "surface", "--extraction", files["extraction"], *brief, "--output", files["surface"])
+        run("read-command-surface.py", "read", "--source-root", str(root), *brief, "--output", files["commands"])
+        run("read-command-surface.py", "select", "--commands", files["commands"], "--surface", files["surface"], "--extraction",
+            files["extraction"], "--inventory", files["inventory"], *brief, "--output", files["choice"])
+        choice = json.loads(Path(files["choice"]).read_text(encoding="utf-8"))
+        assert "The brief's `scope` leaves out `myRun`: change its `include` or `exclude`" in choice["commonjsStop"]
+        capsys.readouterr()
 
     def test_the_package_s_name_is_no_name_of_a_subpath(self, tmp_path, capsys):
         """`require('the-tool/lib')` loads another module."""
@@ -4882,6 +5054,36 @@ class TestCommonJs:
                                                                 "scores": {"externalValidation": 95}})))
             counted = json.loads(Path(files["coverage"]).read_text(encoding="utf-8"))["documented"]
             assert (counted, scored["totalScore"], scored["result"]) == score
+        capsys.readouterr()
+
+    @pytest.mark.parametrize("source, severity, why", [
+        ("", "Medium", "a module the run did not read may"),
+        ("\nexports['is' + type] = 1;\n", "Info", "the runner did not read all"),
+    ], ids=["no-sign", "a-name-built-from-pieces"])
+    def test_a_name_no_file_holds_has_its_own_gap(self, tmp_path, capsys, source, severity, why):
+        """From the runner to the ledger: an invented name was an Info among any other."""
+        scripts = SCRIPT.parents[2] / "skf-test-skill" / "scripts"
+        root = _cjs_package(tmp_path / "src", "exports.run = function run(a) {};\n" + source)
+        files = {name: str(tmp_path / f"{name}.json") for name in ("extraction", "surface", "coverage", "inventory", "ledger")}
+        _tree(tmp_path, {"inventory.json": json.dumps({"exports": [{"name": "run", "kind": "function", "at": "SKILL.md:1"},
+                                                                   {"name": "runAll", "kind": "function", "at": "SKILL.md:2"}]}),
+                         "skill/SKILL.md": "`run(a)`\n`runAll(a)`\n"})
+
+        def run(script: str, *args: str) -> None:
+            done = subprocess.run([sys.executable, str(scripts / script), *args], capture_output=True, text=True)
+            assert done.returncode == 0, done.stderr + done.stdout
+        assert mod.main(["--mode", "full", "--source-root", str(root), "--commonjs", "-o", files["extraction"]]) == 0
+        run("load-coverage-inputs.py", "surface", "--extraction", files["extraction"], "--output", files["surface"])
+        run("reconcile-coverage.py", "--denominator-source", "barrel", "--inventory", files["inventory"], "--surface",
+            files["surface"], "--output", files["coverage"])
+        run("gap-ledger.py", "append", "--ledger", files["ledger"], "--stage", "coverage-check", "--from", "coverage", "--input",
+            files["coverage"], "--surface", files["surface"], "--inventory", files["inventory"], "--skill-dir",
+            str(tmp_path / "skill"))
+        [record] = json.loads(Path(files["ledger"]).read_text(encoding="utf-8"))["records"]
+        assert (record["severity"], record["title"], record["source"]) == (
+            severity, "Not found in the source: runAll (CommonJS export)", "SKILL.md:2")
+        assert "None of the 1 JavaScript and TypeScript files searched holds the word (in or out of" in record["issue"]
+        assert record["issue"].split("left out)", 1)[1].startswith(f". That does not settle it: {why}")
         capsys.readouterr()
 
     def test_a_run_without_the_flag_never_reads_commonjs(self, tmp_path, capsys, monkeypatch):

@@ -855,8 +855,9 @@ def test_what_a_template_literal_holds_is_no_comment(tmp_path, text, was, now):
     assert _same(tmp_path / "changed", text + after, text.replace(was, now) + after) == ([], ["component"])
 
 
-def test_jsx_text_that_reads_as_a_comment_is_compared(tmp_path):
-    text = "export const Card = (a: string) => <p title={a}>\n  // {a}</p>;\nexport const after = 1;\n"
+@pytest.mark.parametrize("close", ["</p>", " />"])
+def test_jsx_text_that_reads_as_a_comment_is_compared(tmp_path, close):
+    text = f"export const Card = (a: string) => <p title={{a}}>\n  // {{a}}{close};\nexport const after = 1;\n"
     assert _same(tmp_path / "same", text, text) == ([{"name": "Card", "file": "src/Card.tsx"}], [])
     assert _same(tmp_path / "changed", text, text.replace("// {a}", "// {a.length}")) == ([], ["component"])
 
@@ -1390,8 +1391,11 @@ def test_a_name_the_source_need_not_hold_is_not_proven(tmp_path, then, now, wher
     ("pkg/more.py", "pkg/__init__.py", ["scripts/json.py"]),
     ("pkg/more.py", "pkg/__init__.py", ["json.py"]),
     ("tools/src/lib/more.py", "pkg/__init__.py", ["tools/src/lib/__init__.py", "tools/numpy/a.py"]),
+    ("src/pkg/more.py", "src/pkg/compat/numpy.py", ["src/pkg/__init__.py"]), ("pkg/more.py", "numpy.py", []),
+    ("more.py", "__init__.py", []), ("pkg/more.py", "pkg/__init__.py", ["numpy/README.md"]),
 ], ids=["in-a-package-of-its-name", "beside-a-folder-of-its-name", "in-no-package", "of-the-standard-library",
-        "a-test-folder", "an-example", "a-docs-folder", "a-script", "a-file-at-the-root", "above-a-source-root"])
+        "a-test-folder", "an-example", "a-docs-folder", "a-script", "a-file-at-the-root", "above-a-source-root",
+        "a-wrapper-of-its-name", "a-wrapper-at-the-root", "the-root-is-a-package", "a-folder-with-no-python"])
 @pytest.mark.parametrize("kept", [False, True], ids=["dropped", "kept"])
 def test_a_folder_or_a_file_of_a_packages_name_is_not_that_package(tmp_path, held, star, files, kept):
     """torch/multiprocessing takes its names from the standard library's module, not from itself, and a package never
@@ -1422,6 +1426,24 @@ def test_a_package_the_import_can_find_is_the_repositorys_own(tmp_path, held, st
     snap, _ = _fileless(tmp_path, {held: USE, **then, star: "from lib import *\n"}, {},
                         held=(_entry("lib", held, "function", 9),))
     assert (snap["unsourced"], snap["unseen_names"]) == ([{"name": "Chunk", "held_at_commit": False}], [])
+
+
+def test_a_package_that_passes_on_its_own_module_is_the_repositorys_own(tmp_path):
+    """A package does not take its names from itself, but it may from a module below it."""
+    files = {"compat/donn\u00e9e/core.py": USE}
+    for at, (line, own) in enumerate((("from donn\u00e9e import *\n", False), ("from donn\u00e9e.core import *\n", True))):
+        snap, _ = _fileless(tmp_path / str(at), {**files, "compat/donn\u00e9e/__init__.py": line}, {})
+        assert (snap["unseen_names"] == []) is own
+
+
+def test_the_list_of_files_is_read_at_the_first_python_star_import(tmp_path, monkeypatch):
+    seen, real = [], mod._Pinned._own_packages
+    monkeypatch.setattr(mod._Pinned, "_own_packages", lambda self, mapped: seen.append(1) or real(self, mapped))
+    _fileless(tmp_path / "none", {"src/index.ts": "export * from './api';\n", "pkg/all.py": "from .api import *\n"}, {})
+    assert seen == []
+    star = "from pkg.api import *\n"
+    snap, _ = _fileless(tmp_path / "two", {"pkg/__init__.py": "", "pkg/a.py": star, "pkg/b.py": star}, {})
+    assert seen == [1] and snap["unseen_names"] == []
 
 
 def test_the_maps_paths_may_start_below_the_repositorys_root(tmp_path):
@@ -2024,3 +2046,24 @@ def test_a_typescript_barrel_off_the_scan_list_still_marks_the_surface(tmp_path)
                           text=True, encoding="utf-8", timeout=120, check=False)
     result = json.loads(diff.stdout)
     assert (diff.returncode, result["added"], [n["name"] for n in result["not_public"]]) == (0, [], ["helper"])
+
+
+def test_an_audit_reads_a_signature_a_repair_read_by_eye_as_any_other(tmp_path):
+    """Update Skill keeps the runner's own reading of such an entry as `extracted_signature`. A snapshot gives a
+    signature as one string, so the audit lists the entry as not compared, with the key and without it, before the
+    repair and after it."""
+    file, line = "src/spy.ts", "export function onMockCall(callback: Listener): () => void {"
+    root = _tree(tmp_path / "src", {file: f"type Listener = (mock: Mock) => void;\n{line}\n  return () => {{}};\n}}\n"})
+    runner = {"status": "ok", "exports": [_export("onMockCall", file, 2, signature=line, signature_line=line,
+                                                  ast_node_type="export_statement")]}
+    read = {"params": ["callback: Listener"], "return_type": "() => void"}
+    entry = {"export_name": "onMockCall", "export_type": "function", "source_file": file, "source_line": 2,
+             "confidence": "T1", "extraction_method": "ast-grep", **read}
+    by_eye = {**entry, "params": ["callback: (mock: Mock) => void"], "signature_source": "T1-low"}
+    diffs = []
+    for held in (entry, by_eye, {**by_eye, "extracted_signature": read}):
+        snap = mod.build(root, "Forge", "t", {"skill_type": "single", "signature_format": 2, "entries": [held]}, runner,
+                         [], [])
+        diffs.append(diff_mod.diff_inventories([held], snap["exports"], signature_format=2))
+    assert diffs[0] == diffs[1] == diffs[2]
+    assert (diffs[0]["changed"], diffs[0]["summary"]["signature_unverified"]) == ([], 1)

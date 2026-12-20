@@ -1,0 +1,5 @@
+type: fixed
+scope: skf-update-skill
+summary: |
+  The [MANUAL] inventory of Update Skill took a `#` line in a code block, such as a shell comment, for the heading a block sits under, so a block could read as moved when only the code above it changed, or as unmoved when it did move. Lines in a fenced code block are no headings now. An inventory an earlier release wrote still matches, and whether a run passes does not change: a moved block never failed one.
+prs: [1433]

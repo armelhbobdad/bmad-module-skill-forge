@@ -509,6 +509,106 @@ class TestCheckoutTarget:
         assert "checkout main\n\nOr" in message
 
 
+class TestAPinTheRepositoryDoesNotHold:
+    """A squash merge and a shallow clone leave the pinned commit out, and a fork may never have had it: no checkout
+    can name it, so the message names what works. Where the commit is there, the text is what it was."""
+
+    @pytest.fixture
+    def squash(self, tmp_path) -> tuple[Path, str]:
+        """A remote that merged the branch with the pin by squash, and the pin. `main` changed the folder since."""
+        work, remote = tmp_path / "work", tmp_path / "remote.git"
+        _project_repo(work)
+        _git(work, "switch", "-q", "-c", "feat")
+        pin = _commit_file(work, "libs/tinylib/b.py", "x = 1\n")
+        _git(work, "switch", "-q", "main")
+        _git(work, "merge", "-q", "--squash", "feat")
+        _git(work, "commit", "-q", "-m", "squash")
+        _git(tmp_path, "clone", "-q", "--bare", str(work), str(remote))
+        _git(remote, "branch", "-q", "-D", "feat")
+        return remote, pin
+
+    @staticmethod
+    def _clone(remote: Path, *args: str) -> Path:
+        clone = remote.parent / f"clone{len(list(remote.parent.iterdir()))}"
+        _git(remote.parent, "clone", "-q", *args, remote.as_uri(), str(clone))
+        return clone
+
+    @staticmethod
+    def _run(message: str) -> list[int]:
+        """Each `git` line of the message, run as printed: its exit codes."""
+        env = {k: v for k, v in os.environ.items() if k not in mod.GIT_LOCATION_VARS}
+        return [subprocess.run(line, shell=True, capture_output=True, env=env).returncode
+                for line in message.splitlines() if line.startswith("  git -C ")]
+
+    @staticmethod
+    def _check(tree: Path, pin: str, ref="local", workflow="test-skill", **kw) -> dict:
+        return mod.check(tree, pinned_commit=pin, source_ref=ref, allow_drift=False, workflow=workflow, **kw)
+
+    @pytest.mark.parametrize("workflow", ["update-skill", "test-skill"])
+    @pytest.mark.parametrize("clone", [[], ["--depth", "1"]], ids=["squash", "squash-shallow"])
+    def test_a_folder_of_the_project_is_told_what_works(self, squash, workflow, clone):
+        remote, pin = squash
+        folder = self._clone(remote, *clone) / "libs" / "tinylib"
+        result = self._check(folder, pin, workflow=workflow)
+        message = result["halt_message"]
+        assert {k: v for k, v in result.items() if k not in ("halt_message", "head_sha", "head_short_sha")} == {
+            "status": "mismatch", "skip_reason": None, "pinned_commit": pin, "match_kind": None,
+            "log_message": f"workspace_drift_check: mismatch (pinned={pin}, head={result['head_sha']})"}
+        assert "That commit is not in this repository" in message and " checkout " not in message
+        assert f"re-run {workflow} with `--allow-workspace-drift`" in message and "{" not in message
+        assert ("Or run update-skill" in message) is (workflow == "test-skill"), "Update Skill does not name itself"
+        assert ("Or leave out `--from-test-report`" in message) is (workflow == "update-skill")
+        told = " ".join(message.split())
+        assert f"then re-run {workflow}:" in told and "finds no change keeps this pin" in told
+        assert max(len(line) for line in message.splitlines() if not set("/\\") & set(line)) <= 76, "but for paths"
+        assert "\u2014" not in message
+        # the folder has not changed since the pin, so once the commit is there the workflow goes on
+        assert self._run(message) == [0]
+        assert self._check(folder, pin, workflow=workflow)["match_kind"] == "tree-unchanged"
+
+    @pytest.mark.parametrize("workflow", ["update-skill", "test-skill"])
+    def test_a_clone_of_a_remote_skill_is_told_to_fetch_and_check_out_the_pin(self, tmp_path, workflow):
+        """SKF's own clones are shallow. The checkout names the pin, since the fetch brings no tag, and no update is
+        named: that of a remote skill leaves a clone at another commit where it is."""
+        work = tmp_path / "work"
+        pin = _init_repo(work)
+        _git(work, "tag", "v1.0.0")
+        _add_commit(work)
+        clone = self._clone(work, "--depth", "1")
+        message = self._check(clone, pin, "v1.0.0", workflow)["halt_message"]
+        assert "normal update" not in message and "Or run update-skill" not in message
+        assert self._run(message) == [0, 0]
+        assert self._check(clone, pin, "v1.0.0", workflow)["status"] == "ok"
+
+    def test_the_fetch_is_named_only_where_it_can_work(self, squash):
+        """It needs a remote and a full commit id; whether that remote has the commit, git says."""
+        remote, pin = squash
+        clone = self._clone(remote)
+        folder = clone / "libs" / "tinylib"
+        assert " fetch origin " not in self._check(folder, pin[:12])["halt_message"]
+        _git(clone, "remote", "remove", "origin")
+        message = self._check(folder, pin)["halt_message"]
+        assert " fetch origin " not in message and "Or run update-skill" in message
+        fork = self._clone(remote)
+        _git(remote, "reflog", "expire", "--expire=now", "--all")
+        _git(remote, "gc", "-q", "--prune=now")
+        message = self._check(fork / "libs" / "tinylib", pin)["halt_message"]
+        assert "If the remote still has it" in message and self._run(message) == [128]
+
+    def test_what_is_no_commit_id_keeps_the_checkout_line(self, tmp_path):
+        _init_repo(tmp_path / "repo")
+        assert "checkout v1.0.0\n" in self._check(tmp_path / "repo", "v1.0.0")["halt_message"]
+
+    def test_the_question_asks_no_remote(self, squash, monkeypatch):
+        """In a partial clone git would fetch a commit it misses, with no time limit and a password prompt."""
+        remote, pin = squash
+        seen = []
+        real = subprocess.run
+        monkeypatch.setattr(mod.subprocess, "run", lambda a, **k: seen.append((a, k["env"])) or real(a, **k))
+        self._check(self._clone(remote), pin, "main")
+        assert [env.get("GIT_NO_LAZY_FETCH") for args, env in seen if "cat-file" in args] == ["1"]
+
+
 # --------------------------------------------------------------------------
 # check(): a folder below its repository's top level
 # --------------------------------------------------------------------------

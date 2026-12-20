@@ -1476,7 +1476,8 @@ def test_spot_check_reads_definition_lines_from_the_verifier(tmp_path, capsys):
     outcome = _gap_records_doc()
     for token in ("`verified` (the line is a definition line", "`moved` (one definition line, not the recorded one: "
                   "new_location)", "`missing` (no such file)", "`unknown`, its unknown_reason `several-definitions` "
-                  "(several definition lines, none the recorded one) or `no-definition` (none)",
+                  "(several definition lines, none the recorded one, or one the verifier marks `move_by_hand` beside "
+                  "the import-list line it left out) or `no-definition` (none)",
                   "a check the verifier fails on (a file it cannot read, or any error) is unknown"):
         assert token in outcome, token
     assert "never call it gone" in four
@@ -2532,6 +2533,8 @@ def test_drift_gate_halts_before_merge_on_every_new_or_modified_export():
                   "pinned (metadata.source_commit): {source_commit}",
                   "{if source_ref is set: pinned ref (metadata.source_ref): {source_ref}}",
                   'a) Check out the pinned commit: git -C "{source_root}" checkout {source_commit}',
+                  'If git lacks it and the remote still has it, first run: git -C "{source_root}" fetch origin {source_commit}\n'
+                  "     (git fetches only a full 40-digit commit id.)\n",
                   "Run a normal update (without --from-test-report)"):
         assert token in message, token
     headless = _slice(gate, "The halt procedure takes", "\n")
@@ -7818,7 +7821,8 @@ FOUR_A_LEAD = ("Runs only for the entries §4 bullet 1's plan lists in `reextrac
                "run that routes none here skips it. It produces source provenance for a gap with a blocking `severity` "
                "(§4 bullet 1) and no citation that pins a line, so step 5 §3 never writes `source_file: null` for a "
                "blocking finding, and reads the signature SKILL.md and the provenance map take for an export a "
-               "spot-check located.\n")
+               "spot-check located, unless it is the form the gap rejects (the one its issue quotes as documented), where "
+               "merge.md Priority 4 reads the declaration itself.\n")
 
 
 def test_halt_procedures_leave_the_helper_its_work():

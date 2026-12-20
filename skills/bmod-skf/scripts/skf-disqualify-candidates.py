@@ -249,6 +249,7 @@ import json
 import os
 import posixpath
 import re
+import stat
 import sys
 import tempfile
 from pathlib import Path
@@ -1492,13 +1493,31 @@ def render_units_tables(units: list[dict], drops: list[dict]) -> str:
     return "\n".join([*identified, "", *language, "", *disqualified]) + "\n"
 
 
+def _keep_mode(tmp: str, path: Path) -> None:
+    """Give the temporary file the mode of the file it replaces, or the umask's
+    when there is none: mkstemp makes a file only its owner can read. A file
+    system that refuses the change does not stop the write."""
+    try:
+        mode = stat.S_IMODE(os.stat(path).st_mode)
+    except FileNotFoundError:
+        umask = os.umask(0)
+        os.umask(umask)
+        mode = 0o666 & ~umask
+    try:
+        os.chmod(tmp, mode)
+    except OSError:
+        pass
+
+
 def write_units_file(path: Path, data: dict) -> None:
-    """Write the units file through a temporary file beside it and os.replace."""
+    """Write the units file through a temporary file beside it and os.replace.
+    It keeps the mode it had (`_keep_mode`)."""
     path.parent.mkdir(parents=True, exist_ok=True)
     fd, tmp = tempfile.mkstemp(dir=path.parent, prefix=f".{path.name}.", suffix=".tmp")
     try:
         with os.fdopen(fd, "wb") as fh:
             fh.write((json.dumps(data, indent=2, ensure_ascii=False) + "\n").encode("utf-8", errors="replace"))
+        _keep_mode(tmp, path)
         os.replace(tmp, path)
     except BaseException:
         try:
