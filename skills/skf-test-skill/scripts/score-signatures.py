@@ -3397,12 +3397,14 @@ def score(inventory: list[dict], names: list[str], exports: list[dict], results:
                     and _path(judged_at) != _path(at["file"])):
                 # The lines of the name's surface records in the file the judge reports at: a file-less mismatch at
                 # one of them is the check's location's or a candidate's. So is one in a result for a candidate's file,
-                # where the check is not, unless it would be graded worse there.
+                # where the check is not, unless it would be graded worse there or the judge lists a declaration it
+                # found in that body at that line.
                 planned_lines = {r["line"] for r in records.get(name) or [] if _record_file(r)
                                  and _path(_record_file(r)) == _path(judged_at) and _is_line(r.get("line"))}
                 body = f"an unrecorded declaration in the body at {_path(at['file'])}:{at['line']}"
                 if _is_offered_file(files, judged_at) and (named is not None or line in planned_lines or (
                         _path(judged_at) != _path(files[0])
+                        and (_path(at["file"]), line) not in found.get(name, ())
                         and not worse(entry, forms[name][index], at, at["file"], judged_at))):
                     # The body the form cites declares no such name (a call of it there, say): the judge compared
                     # the form with the check's location or a candidate, as for a form bound to nothing, so it is

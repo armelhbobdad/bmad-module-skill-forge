@@ -7205,6 +7205,24 @@ def test_a_mismatch_in_the_result_for_the_cited_file_is_the_body_s_with_no_file_
     assert [(g["severity"], g["source"]) for g in out["gaps"]] == [("Low", "pkg/b.go:49"), ("Critical", "pkg/d.go:7")]
 
 
+@pytest.mark.parametrize("listed, named, gaps", [
+    ([8], True, [("Low", "pkg/b.go:49"), ("Critical", "pkg/d.go:8")]), ([], True, [("Low", "pkg/b.go:49")]),
+    ([6], False, [("Critical", "pkg/b.go:8")]),
+], ids=["listed", "none-listed", "another-line-listed"])
+def test_a_mismatch_at_a_listed_line_stands_in_the_result_for_a_candidate_s_file_too(tmp_path, listed, named, gaps):
+    """Re-check of PR #1438, case H3b: the judge lists a declaration it found at line 8 of the body `load(a)` cites and
+    gives its mismatch, with no file, in the result for pkg/b.go, a candidate. It was taken as pkg/b.go's, so the Low
+    there took the place of the Critical 14.1.6 gives. The line it lists says where the mismatch is; one at any other
+    line is the candidate's."""
+    exports = [_at("load", "pkg/a.go", 32), _at("load", "pkg/b.go", 49), _at("build", "pkg/d.go", 4)]
+    out = _method_run(tmp_path, [LOAD_FORM], exports, [
+        {"file": "pkg/a.go", "signature_mismatches": [_load_at(49, "pkg/b.go", difference="parameter-name")][:named],
+         "unrecorded": [{"name": "load", "file": "pkg/d.go", "line": n} for n in listed]},
+        {"file": "pkg/b.go", "signature_mismatches": [_load_at(8, source_sig="load(x, y)")]}],
+        tree={"SKILL.md": IN_THE_BODY.replace("d.py", "d.go")})
+    assert [(g["severity"], g["source"]) for g in out["gaps"]] == gaps
+
+
 def test_a_line_listed_in_the_body_of_another_form_says_nothing_of_this_one(tmp_path):
     """`load(a)` cites a call in pkg/d.go and `load(b, c)` a body in pkg/e.go that declares `load` at line 8. The judge
     gives the first form's mismatch at line 8 with no file: that line is listed in the other form's body, so the
