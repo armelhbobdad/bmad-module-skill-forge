@@ -451,10 +451,10 @@ def classify_manual_blocks(inv_blocks: list[dict], cur_blocks: list[dict]) -> di
                    changed (relocated with its logical section, clean)
 
     The parent heading an earlier release stored may be a `#` comment in
-    fenced code, so it matches a block's `fenced_heading` too: against an
-    inventory an earlier release stored, a block that stayed in place never
-    reads as moved. Against one this release stored it can, when a change to
-    the fences above it changes which lines are code.
+    fenced code, so it matches a block's `fenced_heading` too: a file that
+    did not change reads as preserved against an inventory an earlier
+    release stored. A block that stayed in place can still read as moved
+    when the `#` line or the fences above it changed.
 
     `ok = (modified empty AND missing empty)`; `moved` does not fail it.
     """

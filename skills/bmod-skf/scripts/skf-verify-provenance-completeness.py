@@ -541,13 +541,15 @@ Subcommands:
 
     `fabricated` is true, with reason `not-defined`, when the name has an
     entry and every entry's `line_check` is `file-missing`, or `checked`
-    with an empty `definition_lines`: the export is in neither the surface
-    nor the cited file, and no line elsewhere renames to it, directly or
-    through a chain of renames, the declaration a cited file holds. Such a
-    rename gives the reason `aliased` and `fabricated` false, and its line
-    is the `defined_at`: the first, per file of the name's declarations the
-    lookup below finds (its `declared_in`, else the cited file's) and per
-    candidate line of that file in order, that renames to NAME a name `L`
+    with an empty `definition_lines` (and the file does not hold it on an
+    import-list line either, see below): the export is in neither the
+    surface nor the cited file, and no line elsewhere renames to it,
+    directly or through a chain of renames, the declaration a cited file
+    holds. Such a rename gives the reason `aliased` and `fabricated` false,
+    and its line is the `defined_at`: the first, per file of the name's
+    declarations the lookup below finds (its `declared_in`, else the cited
+    file's) and per candidate line of that file in order, that renames to
+    NAME a name `L`
     which a file of a `checked` entry of the name declares by the same
     rule (no module or package so named counting; for `L` `default`, a
     column-0 `export default`, `export { X as default }` or
@@ -648,8 +650,8 @@ Subcommands:
     chain that leaves the files the resolver reads, loops or ends at
     another declaration.
     Otherwise the reason is `defined` (a cited file defines the name, or a
-    TS/JS one holds it only as a `type NAME` item that starts a line of an
-    import list, which `definition_lines` leaves out, so the list may be
+    TS/JS one holds it only on an import-list line that reads like a
+    declaration, which `definition_lines` leaves out, so the list may be
     empty),
     `unchecked` (no rule could check a cited file, and none defines it) or
     `no-entry` (the map has no entry for the name).
@@ -2808,7 +2810,7 @@ def _stale_line_check(
 ) -> tuple[str, list[int] | None, bool]:
     """(line_check, definition_lines, whether the file defines the name) of
     one provenance entry of a stale name. A TS/JS file that holds the name
-    only as a `type NAME` item that starts a line of an import list lists no
+    only on an import-list line that reads like a declaration lists no
     definition line, yet defines it for the verdict, as it did when that
     line was one.
 

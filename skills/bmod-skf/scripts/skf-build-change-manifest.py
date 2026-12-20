@@ -805,7 +805,8 @@ Gap records (update-skill gap-spot-check.md §3b, §4 and §4a):
      `no-definition` (none).
      A dotted name the map entry holds is moved only to a line its own
      class, or one it extends in the file, is seen to declare: the one
-     line of another class gives `no-definition`.
+     line of another class gives `no-definition`, or `several-definitions`
+     when the verifier marks it `move_by_hand`.
      A file the rules cover no language of takes the answered
      `declaring_line`: the recorded line is verified, another is moved,
      null is unknown (`unchecked-language`). With no --source-root every
