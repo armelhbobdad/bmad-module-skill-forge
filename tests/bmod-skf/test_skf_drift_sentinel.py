@@ -15,8 +15,10 @@ import contextlib
 import copy
 import importlib.util
 import io
+import itertools
 import json
 import random
+import re
 from pathlib import Path
 
 import pytest
@@ -82,6 +84,10 @@ def _names(result: dict, key: str) -> list[str]:
     return [item["name"] for item in result["names"][key]]
 
 
+def _news(result: dict) -> list[str]:
+    return [name for key in ("added", "removed", "changed") for name in _names(result, key)]
+
+
 TS_MANIFEST = json.dumps({"name": "demo", "exports": {".": "./src/index.ts"}})
 
 
@@ -113,7 +119,7 @@ PYTHON_PIN = _py(
         "def case_default(a='x, y'): return a\n"
         "constant = 1\n"
         "class fewer_bases(Base, Mixin): pass\n"
-        "def formatted(a: int, b: dict[str, int] = {}, *args, **kwargs) -> list[int]: return []\n"
+        "def formatted(a: int, b: dict[str, int] = {}, \\\n    *args, **kwargs) -> list[int]: return []\n"
         "def gone(): pass\n"
         "def grew_async(a): pass\n"
         "def hidden_later(): pass\n"
@@ -278,9 +284,11 @@ class TestWhatChanged:
         assert _names(result, "added") == ["brand_new", "shown_later"]
         assert _names(result, "removed") == ["gone", "hidden_later"]
         assert _names(result, "changed") == PYTHON_CHANGED
-        # unread: `constant` and `Private`, which no recipe records
+        # unread: no recipe records `constant` and `Private`
+        assert _names(result, "unread") == ["Private", "constant"]
         assert result["counts"] == {"new": 2, "new_outside_scope": 0, "documented_removed": 1,
-                                    "documented_changed": 1, "unread": 2}
+                                    "documented_changed": 1, "unread": 2, "unread_outside_scope": 0}
+        assert (result["not_followed"], result["unmatched_include"]) == ([], [])
 
     def test_typescript_lists_exactly_what_changed(self, typescript_pair, tmp_path) -> None:
         result, reason = mod.compare(*typescript_pair, _skill(tmp_path))
@@ -288,13 +296,14 @@ class TestWhatChanged:
         assert _names(result, "added") == ["brandNew", "hiddenEarlier", "shownLater"]
         assert _names(result, "removed") == ["gone", "hiddenLater"]
         assert _names(result, "changed") == TS_CHANGED
-        assert result["counts"]["unread"] == 0
+        # unread: one side has the rest of the declaration on lines an extraction does not hold
+        assert _names(result, "unread") == ["Grown", "Literal", "Reflow", "Reflowed", "State"]
 
     def test_an_entry_names_the_definition_on_each_side(self, python_pair, tmp_path) -> None:
         result, _ = mod.compare(*python_pair, _skill(tmp_path, "# demo\n\nCall `moved_and_changed()` or `gone`.\n"))
         assert result["names"]["added"][0] == {"name": "brand_new", "at": "demo/api.py:41"}
         assert result["names"]["removed"][0] == {"name": "gone", "covered": True, "documented": "SKILL.md:3",
-                                                 "pinned_at": "demo/api.py:8"}
+                                                 "pinned_at": "demo/api.py:9"}
         assert {"name": "moved_and_changed", "covered": True, "documented": "SKILL.md:3",
                 "pinned_at": "demo/old.py:2", "at": "demo/new.py:2"} in result["names"]["changed"]
 
@@ -302,7 +311,7 @@ class TestWhatChanged:
     def test_a_side_does_not_differ_from_itself(self, pair, request, tmp_path) -> None:
         for side in request.getfixturevalue(pair):
             result, _ = mod.compare(side, copy.deepcopy(side), _skill(tmp_path))
-            assert result["names"] == {"added": [], "removed": [], "changed": []}
+            assert not _news(result)
 
     @pytest.mark.parametrize("pair", ["python_pair", "typescript_pair"])
     def test_the_order_of_files_changes_nothing(self, pair, request, tmp_path) -> None:
@@ -323,7 +332,7 @@ class TestWhatChanged:
         manifest = "[package]\nname = 'demo'\nversion = '1.0.0'\n"
         result = _compare(tmp_path / "rust", {
             "Cargo.toml": manifest,
-            "src/lib.rs": "pub fn same<'a>(x: &'a str, y: u8) -> &'a str { x }\npub async fn sync() {}\n"
+            "src/lib.rs": "pub fn same<'a>(x: &'a str, mut y: u8) -> &'a str { x }\npub async fn sync() {}\n"
                           "pub fn typed(a: u8) {}\n",
         }, {
             "Cargo.toml": manifest,
@@ -350,6 +359,10 @@ class TestTypeScriptForms:
         ("export function f(a: { b: string; c: number }) {}", "export function f(a: {\n  b: string\n  c: number\n}) {}"),
         ("export const f: { a: string } = load();", "export const f: {\n  a: string;\n} = load();"),
         ("export const f: Handler = (a) => a;", "export const f: Handler =\n  (a) => a;"),
+        ("export const f: FC<Props> = ({ a }) => a;", "export const f: FC<Props> = memo(({ a, b }) => b);"),
+        ("export const f = function (a: string) {};", "export const f =\n  function (a: string) {};"),
+        ("export function f(a: { b: string, c: number }) {}", "export function f(a: { b: string; c: number }) {}"),
+        ("export type T = { b: string, c: number };", "export type T = { b: string; c: number };"),
         ("export function f(): Array<{ a: string }> {}", "export function f(): Array<{\n  a: string;\n}> {}"),
         ("export type T<A> = A extends One ? Two : never;", "export type T<A> = A extends One\n  ? Two\n  : never;"),
         ("export type T = One & { a: string };", "export type T = One & {\n  a: string;\n};"),
@@ -360,19 +373,39 @@ class TestTypeScriptForms:
     ])
     def test_written_otherwise(self, pinned, upstream, tmp_path) -> None:
         result = _compare(tmp_path, _ts(index=pinned + "\n"), _ts(index=upstream + "\n"))
-        assert result["names"]["changed"] == []
+        assert not _news(result)
+
+    @pytest.mark.parametrize(("pinned", "upstream"), [
+        ("export class T\n  extends One\n  implements A, B\n{\n}", "export class T\n  extends Two\n  implements A\n{\n}"),
+        ("export class T extends One<A> {\n}", "export class T\n  extends Two<A>\n{\n}"),
+        ("export class T\n  extends One\n{\n}", "export class T {\n}"),
+        ("export class T extends One {\n}", "export class T extends One\n  implements Two\n{\n}"),
+        ("export class T extends One\n  implements Two\n{\n}", "export class T extends One {\n}"),
+        ("export interface T\n  extends One,\n    Two {\n}", "export interface T\n  extends Three,\n    Four {\n}"),
+        ("export const T:\n  | One\n  | Two = load();", "export const T:\n  | One = load();"),
+        ("export type T = One", "export type T = One | Two;"),
+        ("function f({\n  a,\n}: One) {}\nexport { f as T };", "function f({\n  b,\n}: One) {}\nexport { f as T };"),
+    ])
+    def test_not_read_to_its_end(self, pinned, upstream, tmp_path) -> None:
+        result = _compare(tmp_path, _ts(index=pinned + "\n"), _ts(index=upstream + "\n"))
+        assert not _news(result)
+        assert "T" in _names(result, "unread")
 
     @pytest.mark.parametrize(("pinned", "upstream"), [
         ("export function f() {}", "export function* f() {}"),
         ("export const f: One = load();", "export const f: Two = load();"),
         ("export const f: Handler = (a) => a;", "export const f: Other = (a) => a;"),
+        ("export const f: Handler = (a) => a;", "export const f: HandlerOf = (a) => a;"),
         ("export const f = (a: 'x, y') => a;", "export const f = (a: 'x,y') => a;"),
         ("export function f(): Array<{\n  a: string;\n}> {}", "export function f(): Promise<{\n  a: string;\n}> {}"),
         ("export class T {}", "export abstract class T {}"),
+        ("export class T<A> extends One<\n  A\n> {\n}", "export class T<A> extends One<\n  B\n> {\n}"),
+        ("export const T: Pair<\n  One\n> = load();", "export const T: Pair<\n  Two\n> = load();"),
         ("export class T\n  extends One\n{}", "export abstract class T extends One {}"),
-        ("export class T\n  extends One\n{}", "export class T<A> extends One {}"),
+        ("export class T extends One {\n}", "export class T<A> extends One {\n}"),
         ("export type T = One;", "export type T = One | Two;"),
-        ("export type T = One", "export type T = One | Two"),
+        ("export type T = One", "export type T = Only"),
+        ("export type T = One", "export type T = OneMore"),
         ("export type T = One & {\n  a: string;\n};", "export type T = Two & {\n  a: string;\n};"),
         ("export enum T { A }", "export enum T { A, B }"),
         ("export interface T { a: string }", "export type T = { a: string };"),
@@ -380,6 +413,16 @@ class TestTypeScriptForms:
     def test_declared_otherwise(self, pinned, upstream, tmp_path) -> None:
         result = _compare(tmp_path, _ts(index=pinned + "\n"), _ts(index=upstream + "\n"))
         assert len(result["names"]["changed"]) == 1
+
+    @pytest.mark.parametrize(("pinned", "upstream"), [
+        ("export class T<A = 'x'> extends One {\n  a = 1;\n}", 'export class T<A = "x"> extends One {\n  b = 2;\n}'),
+        ("export interface T extends One {\n  a: 1;\n}", "export interface T extends One, {\n  b: 1;\n}"),
+        ("export const T: One = load();", "export const T: One =\n  (a) => a;"),
+        ("export function f(a: One, b = 1) {}", "export const f = (\n  a: One,\n  b = 1,\n) => {};"),
+    ])
+    def test_read_far_enough_to_say_nothing_changed(self, pinned, upstream, tmp_path) -> None:
+        result = _compare(tmp_path, _ts(index=pinned + "\n"), _ts(index=upstream + "\n"))
+        assert (_news(result), _names(result, "unread")) == ([], [])
 
     def test_a_list_of_names_is_read_at_each_declaration(self, tmp_path) -> None:
         pinned = "function f(a: string) {}\nfunction long({\n  a,\n}: One) {}\nexport { f, long };\n"
@@ -392,6 +435,12 @@ class TestTypeScriptForms:
         result = _compare(tmp_path, _ts(index="class Inner extends One {}\nexport { Inner as T };\n"),
                           _ts(index="class Other extends Two {}\nexport { Other as T };\n"))
         assert _names(result, "changed") == ["T"]
+
+    def test_another_name_of_the_file_is_not_the_one_exported(self, tmp_path) -> None:
+        pair = [_ts(index="export { a as b } from './m';\n", m=f"export let a;\nexport function b(x: {kind}) {{}}\n")
+                for kind in ("string", "number")]
+        result = _compare(tmp_path, *pair)
+        assert (_news(result), _names(result, "unread")) == ([], ["b"])
 
     def test_one_open_definition_leaves_a_name_open(self, tmp_path) -> None:
         manifest = json.dumps({"exports": {".": "./src/index.ts", "./more": "./src/more.ts"}})
@@ -431,14 +480,81 @@ class TestPublicNames:
         assert {name for name, held in names.items() if held["covered"]} == covered
         assert len(covered) == extraction["counts"]["effective_denominator"]
 
+    @pytest.mark.parametrize("flags", [(), ("--tier-a-include", "a.py"), ("--tier-a-include", "b.py")])
+    def test_the_same_with_no_entry_point(self, flags, tmp_path) -> None:
+        extraction = _extract(tmp_path, {"a.py": "def run(): pass\n", "b.py": "def run(): pass\ndef stop(): pass\n"}, *flags)
+        assert extraction["entry_points"]["by_language"] == {"python": "no-entry-point"}
+        names = mod.public_names(extraction)
+        assert names["run"]["definitions"] == {("a.py", "run"), ("b.py", "run")}
+        assert sum(held["covered"] for held in names.values()) == extraction["counts"]["effective_denominator"]
+
     def test_a_namespace_counts_as_its_members(self, tmp_path) -> None:
         extraction = _extract(tmp_path, _ts(index="export * as tools from './tools';\nexport * as other from 'other';\n",
                                             tools="export const a = 1;\nexport function b() {}\n"))
         names = mod.public_names(extraction)
-        assert set(names) == {"a", "b", "other"}
+        assert set(names) == {"a", "b", "other", "tools"}
         assert sum(held["covered"] for held in names.values()) == extraction["counts"]["effective_denominator"]
         assert names["b"]["at"] == "src/tools.ts:2"
         assert names["other"]["at"] is None
+        assert not names["tools"]["covered"]
+
+    @pytest.mark.parametrize(("pinned", "upstream"), [
+        ("import * as z from './m';\nexport * from './m';\nexport { z };\n", "export * from './m';\n"),
+        ("export * as z from './m';\n", "export * as tools from './m';\n"),
+        ("export * as z from './m';\n", "export * from './m';\n"),
+    ])
+    def test_a_namespace_that_goes_is_gone(self, pinned, upstream, tmp_path) -> None:
+        member = "export function string() {}\n"
+        result = _compare(tmp_path, _ts(index=pinned, m=member), _ts(index=upstream, m=member), skill="`z.string()`\n")
+        assert [(row["name"], row["covered"]) for row in result["names"]["removed"]] == [("z", False)]
+        assert (_names(result, "added"), _names(result, "changed"), _names(result, "unread")) == ([], [], [])
+
+    def test_a_namespace_that_stays_is_settled(self, tmp_path) -> None:
+        source = _ts(index="export * as tools from './m';\n", m="export function f() {}\n")
+        result = _compare(tmp_path / "other", source, source, skill="`tools`\n")
+        assert (result["counts"]["unread"], result["counts"]["unread_outside_scope"]) == (0, 0)
+        # a member of the namespace's own name is compared as any other, and this one is not read to its end
+        source = _ts(index="export * as tools from './m';\n", m="function f({\n  a,\n}: One) {}\nexport { f as tools };\n")
+        assert _names(_compare(tmp_path / "same", source, source), "unread") == ["tools"]
+
+    def test_one_definition_without_a_declaration_leaves_a_name_open(self, tmp_path) -> None:
+        """Though another package's definition of the name is compared."""
+        source = {"pkg_a/__init__.py": "from .m import run\n", "pkg_a/m.py": "run = 1\n",
+                  "pkg_b/__init__.py": "def run(): pass\n"}
+        result = _compare(tmp_path, source, source)
+        assert (_news(result), _names(result, "unread")) == ([], ["run"])
+
+    def test_a_name_imported_from_elsewhere_is_left_open(self, tmp_path) -> None:
+        def package(subpath: str) -> dict:
+            return {"package.json": json.dumps({"exports": {".": "./src/index.ts", subpath: "./src/x.ts"}}),
+                    "src/index.ts": "export const z = 1;\n", "src/x.ts": "export function f() {}\n"}
+
+        for n, pair in enumerate([(package("./x"), package("./y")),
+                                  ({"go.mod": "module d\n", "a/a.go": "package a\nfunc F() {}\n"},
+                                   {"go.mod": "module d\n", "b/a.go": "package b\nfunc F() {}\n"})]):
+            result = _compare(tmp_path / str(n), *pair)
+            assert (_news(result), [name.lower() for name in _names(result, "unread")]) == ([], ["f"])
+
+    def test_every_file_defines_a_name_where_there_is_no_entry_point(self, tmp_path) -> None:
+        one, two = "def run(a): pass\n", "def run(a, b): pass\n"
+        both = {"a.py": one, "b.py": one}
+        assert _names(_compare(tmp_path / "second", both, {**both, "b.py": two}), "changed") == ["run"]
+        result = _compare(tmp_path / "first gone", {"a.py": one, "b.py": two}, {"b.py": two})
+        assert (_news(result), _names(result, "unread")) == ([], [])
+
+    def test_covered_on_either_side_is_covered(self, tmp_path) -> None:
+        pinned = {"demo/__init__.py": "from .api import f, g\n", "demo/api.py": "def f(a): pass\ndef g(): pass\n"}
+        upstream = {"demo/__init__.py": "from .api import g\nfrom .core import f\n", "demo/api.py": "def g(): pass\n",
+                    "demo/core.py": "def f(a, b): pass\n"}
+        for n, pair in enumerate([(pinned, upstream), (upstream, pinned)]):
+            result = _compare(tmp_path / str(n), *pair, "--include", "demo/api.py")
+            assert [(row["name"], row["covered"]) for row in result["names"]["unread"]] == [("f", True)]
+
+    def test_unread_names_outside_the_scope_are_counted_apart(self, tmp_path) -> None:
+        result = _compare(tmp_path, self.SCOPED, self.SCOPED, "--include", "demo/api.py", skill="`extra`, `run`\n")
+        assert result["names"]["unread"] == []
+        # `extra`, which the skill writes: `check` is neither covered nor written
+        assert (result["counts"]["unread"], result["counts"]["unread_outside_scope"]) == (0, 1)
 
     def test_a_place_the_brief_covers_is_named_before_any_other(self) -> None:
         extraction = _plain_extraction(scope={"include": ["demo/b.py", "demo/c.py"], "exclude": [],
@@ -470,17 +586,81 @@ class TestPublicNames:
         sub = {"package.json": json.dumps({"exports": {".": "./src/index.ts", "./sub": "./src/sub.ts"}}), **files}
         lost = {"package.json": json.dumps({"exports": {".": "./src/index.ts", "./*": "./gen/*.ts"}}),
                 "src/index.ts": files["src/index.ts"]}
-        for n, (seen, unseen, unread) in enumerate([(star, other, 2), (space, other_space, 3), (sub, lost, 2)]):
+        for n, (seen, unseen) in enumerate([(star, other), (space, other_space), (sub, lost)]):
             seen, unseen = _pair(tmp_path / str(n), seen, unseen)
             for sides in ((seen, unseen), (unseen, seen)):
                 result, _ = mod.compare(*sides, _skill(tmp_path, "`a`, `b` and `tools`\n"))
-                assert result["names"] == {"added": [], "removed": [], "changed": []}, n
-                assert result["counts"]["unread"] == unread, n
+                assert not _news(result), n
+                assert _names(result, "unread") == ["a", "b"], n
+                assert [row["side"] for row in result["not_followed"]] == ["pinned" if sides[0] is unseen else "upstream"]
 
-    def test_what_neither_side_could_follow_hides_no_change(self, tmp_path) -> None:
+    def test_a_name_gone_from_an_entry_point_both_sides_read(self, tmp_path) -> None:
+        """Though another subpath of the package has no file upstream."""
+        def package(target: str, index: str) -> dict:
+            return {"package.json": json.dumps({"exports": {".": "./src/index.ts", "./x": target}}),
+                    "src/index.ts": index, "src/x.ts": "export const x = 1;\n"}
+
+        result = _compare(tmp_path, package("./src/x.ts", "export const z = 1;\nexport const q = 1;\n"),
+                          package("./gen/x.ts", "export const z = 1;\n"))
+        assert (_names(result, "removed"), _names(result, "unread")) == (["q"], ["x"])
+
+    def test_one_name_with_no_definition_is_no_place(self, tmp_path) -> None:
+        source = _ts(index="export { q } from './nowhere';\nexport const z = 1;\n")
+        result = _compare(tmp_path, source, source)
+        assert _extract(tmp_path / "pin", {})["entry_points"]["unresolved"]
+        assert result["not_followed"] == []
+
+    def test_what_neither_side_could_follow_is_named(self, tmp_path) -> None:
         both = "export * from 'other';\n"
         result = _compare(tmp_path, _ts(index=both + "export const a = 1;\n"), _ts(index=both + "export const b = 1;\n"))
         assert (_names(result, "added"), _names(result, "removed")) == (["b"], ["a"])
+        assert result["not_followed"] == [{"entry": "src/index.ts", "from": "other", "side": "both"}]
+
+    def test_a_package_one_side_did_not_read(self, tmp_path) -> None:
+        def packages(a: str, source: str = "src") -> dict:
+            files = {}
+            passed_on = "export function f() {}\nexport { g } from '../../../shared/g';\n"
+            for folder, where, text in ((a, source, passed_on), ("b", "src", "export const z = 1;\n")):
+                files[f"packages/{folder}/package.json"] = json.dumps({"exports": {".": f"./{where}/index.ts"}})
+                files[f"packages/{folder}/{where}/index.ts"] = text
+            return {**files, "shared/g.ts": "export function g() {}\n"}
+
+        include = ("--include", "packages/a/src/**", "--include", "packages/b/src/**", "--include", "packages/none/**")
+        for n, upstream in enumerate((packages("core"), packages("a", "lib"))):
+            pinned, upstream = _pair(tmp_path / str(n), packages("a"), upstream, *include)
+            for sides in ((pinned, upstream), (upstream, pinned)):
+                result, _ = mod.compare(*sides, _skill(tmp_path, "`f` and `g`\n"))
+                assert (_news(result), _names(result, "unread")) == ([], ["f"])
+                assert result["counts"]["unread_outside_scope"] == 1  # `g`, which that package passes on
+                assert result["unmatched_include"] == [{"pattern": "packages/a/src/**",
+                                                        "side": "pinned" if sides[0] is upstream else "upstream"}]
+
+    def test_a_folder_that_goes_from_a_package_both_sides_read(self, tmp_path) -> None:
+        pinned = {**_ts(index="export * from './a/x';\nexport * from './b/y';\n"),
+                  "src/a/x.ts": "export const x = 1;\n", "src/b/y.ts": "export const y = 1;\n"}
+        upstream = {**_ts(index="export * from './a/x';\n"), "src/a/x.ts": "export const x = 1;\n"}
+        result = _compare(tmp_path, pinned, upstream, "--include", "src/a/**", "--include", "src/b/**")
+        assert (_names(result, "removed"), _names(result, "unread")) == (["y"], [])
+        assert result["unmatched_include"] == [{"pattern": "src/b/**", "side": "upstream"}]
+
+    BARREL = {"index": "export { a, b, c } from './m';\nexport * from './n';\nexport const z = 1;\n",
+              "m": "export const a = 1;\nexport const b = 1;\nexport const c = 1;\n", "n": "export * from './deep';\n",
+              "deep": "export const d = 1;\nexport function e(a: string) {}\n"}
+
+    @pytest.mark.parametrize(("module", "text", "lost"), [
+        ("index", "<<<<<<< HEAD\nexport { a, b, c } from './m';\n=======\nexport { a, b } from './m';\n>>>>>>> next\n"
+                  "export * from './n';\nexport const z = 1;\n", {"a", "b", "c"}),
+        ("index", "export { a, b c } from './m';\nexport * from './n';\nexport const z = 1;\n", {"c"}),
+        ("deep", "export const d = 1;\nexport functio e(a: string) {}\n", {"e"}),
+        ("n", "<<<<<<< HEAD\nexport * from './deep';\n=======\n>>>>>>> next\n", {"d", "e"}),
+    ])
+    def test_a_broken_barrel_loses_names_it_still_exports(self, module, text, lost, tmp_path) -> None:
+        whole, broken = _pair(tmp_path, _ts(**self.BARREL), _ts(**{**self.BARREL, module: text}))
+        assert [item["issue"] for item in broken["file_issues"]] == ["syntax-errors"]
+        for sides in ((whole, broken), (broken, whole)):
+            result, _ = mod.compare(*sides, _skill(tmp_path, "`a`, `b`, `c`, `d` and `e`\n"))
+            assert not _news(result)
+            assert set(_names(result, "unread")) == lost
 
 
 # --------------------------------------------------------------------------
@@ -509,7 +689,7 @@ class TestRefusals:
         result, reason = mod.compare(_plain_extraction(), _plain_extraction(), _skill(tmp_path))
         assert reason is None
         assert result["counts"] == {"new": 0, "new_outside_scope": 0, "documented_removed": 0, "documented_changed": 0,
-                                    "unread": 1}  # the name has no record on either side
+                                    "unread": 1, "unread_outside_scope": 0}  # the name has no record on either side
 
     @pytest.mark.parametrize(("changes", "reason"), [
         ({"status": "incomplete"}, "extraction-failed"),
@@ -591,10 +771,77 @@ class TestTheStructuralDiff:
         assert result["names"]["changed"] == []
         assert result["counts"]["unread"] == 0
 
+    def test_the_scripts_the_answer_depends_on_are_named(self, monkeypatch, tmp_path) -> None:
+        loaded = {"skf-drift-sentinel.py"}
+        real = importlib.util.spec_from_file_location
+
+        def spec(name, path, *args, **kwargs):
+            loaded.add(Path(path).name)
+            return real(name, path, *args, **kwargs)
+
+        fresh = _script("skf_drift_sentinel_fresh", "skf-drift-sentinel.py")
+        monkeypatch.setattr(importlib.util, "spec_from_file_location", spec)
+        side = _plain_extraction(exports=[{"export_name": "a", "source_file": "demo/__init__.py", "source_line": 1,
+                                           "signature": "def a(b: int):", "language": "python", "export_type": "function",
+                                           "ast_node_type": "function_definition"}])
+        assert fresh.compare(side, copy.deepcopy(side), _skill(tmp_path, "`a`\n"))[1] is None
+        source = (SCRIPTS / "skf-drift-sentinel.py").read_text(encoding="utf-8")
+        loaded |= set(re.findall(r'_sibling\("([^"]+)"\)', source))
+        assert sorted(loaded) == list(mod.ANSWER_SCRIPTS)
+
 
 # --------------------------------------------------------------------------
 # What the skill documents
 # --------------------------------------------------------------------------
+
+
+def _marked(order: random.Random) -> tuple[str, list[list[str]]]:
+    """A Markdown text, and for each of its lines the words written there as
+    code: they start with `c`, and every other word with `p`."""
+    numbers, lines, code = itertools.count(), [], []
+
+    def words(kind: str, most: int = 3) -> list[str]:
+        return [f"{kind}{next(numbers)}" for _ in range(order.randint(1, most))]
+
+    def add(line: str, *inside: str) -> None:
+        lines.append(line)
+        code.append(list(inside))
+
+    def prose() -> None:
+        parts, inside = [order.choice(["", "# ", "- ", "1. ", "| "]) + " ".join(words("p"))], []
+        for _ in range(order.randrange(4)):
+            shape = order.choice(["plain", "escaped", "link", "span", "span", "longer span"])
+            if shape in ("span", "longer span"):
+                held = words("c")
+                inside += held
+                run = "`" * order.randint(2 if shape == "longer span" else 1, 3)
+                parts.append(run + (" ` " if shape == "longer span" else " ").join(held) + run)
+            else:
+                mark = {"plain": "{}", "escaped": "\\`{}", "link": "[{}](p.md)"}[shape]
+                parts.append(mark.format(" ".join(words("p"))))
+        add(" ".join([*parts, *words("p")]), *inside)
+
+    def span_over_lines() -> None:
+        (first, *_), (second, *_) = words("c"), words("c")
+        add(f"{words('p')[0]} `{first}", first)
+        add(f"{second}` {words('p')[0]}", second)
+
+    def fence(last: bool) -> None:
+        mark, size, indent = order.choice("`~"), order.randint(3, 5), " " * order.randrange(4)
+        add(indent + mark * size + order.choice(["", words("p")[0], " " + words("p")[0]]))
+        for _ in range(order.randrange(5)):
+            inner = order.choice(["words", "words", "blank", "other fence", "shorter fence", "lone mark"])
+            held = [] if inner in ("blank", "other fence", "shorter fence") else words("c")
+            add(indent + {"blank": "", "other fence": ("~" if mark == "`" else "`") * 3, "shorter fence": mark * (size - 1),
+                          "lone mark": "` " + " ".join(held)}.get(inner, " ".join(held)), *held)
+        if not (last and order.random() < 0.5):  # else it goes on to the end of the text
+            add(indent + mark * (size + order.randrange(2)))
+
+    count = order.randint(1, 6)
+    for n in range(count):
+        order.choice([prose, prose, span_over_lines, lambda last=n == count - 1: fence(last)])()
+        add("")
+    return "\n".join(lines), code
 
 
 class TestDocumented:
@@ -636,19 +883,40 @@ class TestDocumented:
         assert lookup("load") == "references/a.md:3"
         assert lookup("dump") is None
 
-    def test_a_skill_with_no_file_is_an_error(self, tmp_path) -> None:
-        with pytest.raises(FileNotFoundError):
-            mod.documented(tmp_path)
+    def test_a_byte_order_mark_is_no_text(self, tmp_path) -> None:
+        package = _write(_skill(tmp_path), {"references/a.md": b"\xef\xbb\xbf```python\nrun()\n```\n\nThen stop.\n"})
+        lookup = mod.documented(package)
+        assert (lookup("run"), lookup("stop")) == ("references/a.md:2", None)
 
-    def test_every_line_of_any_text_keeps_its_place(self) -> None:
-        """Code stays, all else is blanked, and no line moves, in texts made of
-        the marks that open and close code."""
+    def test_a_file_that_cannot_be_read_is_an_error(self, tmp_path) -> None:
+        def message(package: Path) -> str:
+            with pytest.raises(OSError) as caught:
+                mod.documented(package)
+            assert str(tmp_path) not in str(caught.value)
+            return str(caught.value)
+
+        assert message(tmp_path).startswith("cannot read SKILL.md of the skill: ")
+        package = _write(_skill(tmp_path), {"references/wide.md": "`f`\n".encode("utf-16"), "references/dir.md/x.txt": ""})
+        assert message(package) == "cannot read references/wide.md of the skill: it is not UTF-8"
+        (package / "references" / "wide.md").unlink()
+        assert mod.documented(package)("f") is None  # a folder is no reference
+        try:
+            (package / "references" / "gone.md").symlink_to(Path("nowhere.md"))
+        except OSError:
+            pytest.skip("no right to make a link")
+        assert message(package).startswith("cannot read references/gone.md of the skill: ")
+
+    def test_what_is_written_as_code_stays_and_nothing_else(self) -> None:
+        for seed in range(1500):
+            text, code = _marked(random.Random(seed))
+            kept = [re.findall(r"[cp]\d+", line) for line in mod._code(text).split("\n")]
+            assert kept == code, f"seed {seed}\n{text}"
+
+    def test_no_mix_of_marks_fails_or_moves_a_line(self) -> None:
         pieces = ["`", "``", "```", "~~~", "\\`", "\\", "x", " ", "\n", "\n\n", "    ", "- ", "> ", "|", "|---|", "<!--",
                   "-->", "<div>", "](", "://"]
-        for seed in range(3000):
+        for seed in range(1500):
             order = random.Random(seed)
             text = "".join(order.choice(pieces) for _ in range(order.randrange(1, 40)))
-            code = mod._code(text)
-            assert [len(line) for line in code.split("\n")] <= [len(line) for line in text.split("\n")]
-            assert len(code.split("\n")) == len(text.split("\n"))
-            assert code.count("x") <= text.count("x")
+            for kept, line in zip(mod._code(text).split("\n"), text.split("\n"), strict=True):
+                assert len(kept) <= len(line)

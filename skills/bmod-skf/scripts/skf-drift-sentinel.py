@@ -8,42 +8,58 @@ A skill documents a library at one commit. This file compares two full
 extractions of that library, one at that commit and one at a later one, both
 made by the installed skf-extract-public-api.py (--mode full --head-cap 0)
 with the skill's current brief, and says which public names are new, which
-are gone and which are declared differently, and which of the last two the
-skill documents. It reads two parsed extractions and the skill's folder: no
-network, no git, no model. It has no command yet and nothing calls it.
+are gone and which are declared differently, and which of them the skill
+documents. A caller extracts both sides without `--commonjs` first, and only
+when one has no public names extracts both once more with it. This file reads
+two parsed extractions and the skill's folder: no network, no git, no model.
+It has no command yet and nothing calls it.
 
   compare(pinned, upstream, package) -> (result, None) or (None, reason)
 
-`package` is the skill's folder, the one that holds SKILL.md. The result:
+`package` is the skill's folder, the one that holds SKILL.md; one of its files
+that is there and cannot be read is an OSError. The result:
 
-  {"counts": {"new": 8, "new_outside_scope": 1,
-              "documented_removed": 1, "documented_changed": 16, "unread": 4},
+  {"counts": {"new": 8, "new_outside_scope": 1, "documented_removed": 1,
+              "documented_changed": 16, "unread": 8, "unread_outside_scope": 6},
    "names": {
      "added":   [{"name", "at"}],
      "removed": [{"name", "covered", "documented", "pinned_at"}],
-     "changed": [{"name", "covered", "documented", "pinned_at", "at"}]}}
+     "changed": [{"name", "covered", "documented", "pinned_at", "at"}],
+     "unread":  [{"name", "covered", "documented", "pinned_at", "at"}]},
+   "not_followed": [{"entry", "from", "side"}],
+   "unmatched_include": [{"pattern", "side"}]}
+
+`added`, `removed` and `changed` hold only what both extractions show. A name
+they do not settle is in `unread`, and what a whole side did not follow or
+read is in the last two lists. So a result with every count 0 and every list
+empty says that nothing changed, less the limits under "Not compared".
 
 `at` and `pinned_at` are `<file>:<line>` upstream and at the pin, with `/` on
-every system, or null when the extractor found no definition (a name passed
-on from another package). `documented` is the `<file>:<line>` in the skill
-that first writes the name as code, or null. `covered` says the brief covers
-the name. `added` lists the covered new names and `new_outside_scope` counts
-the others. `removed` and `changed` list the names that are covered or
-documented. Every list is sorted by name, and the same two extractions and
-skill give the same result whatever order the extractions list files in.
+every system, null when the extractor found no definition (a name passed on
+from another package) and left out on a side without the name. `documented` is
+the `<file>:<line>` in the skill that first writes the name as code, or null.
+`covered` says the brief covers the name on a side that has it. `added` lists
+the covered new names and `new_outside_scope` counts the others. `removed`
+and `changed` list the names that are covered or documented. `unread` lists
+the covered ones, and `unread_outside_scope` counts the documented ones the
+brief leaves outside. A name that is neither covered nor documented, and is
+not new, is in no list and no count. `side` is `pinned`, `upstream` or `both`. Every list is sorted, and the same
+two extractions and skill give the same result whatever order the
+extractions list files in.
 
 Public names
 ------------
 
 The public names of a side are the `public` and `other_definitions` rows of
-its `entry_point_diff`, a namespace counted as its members when the extractor
-read them. A name is covered when one of its definitions is in a file the
-brief covers, by the rule of the extractor's own `effective_denominator`
-(scope.include less scope.exclude, narrowed by scope.tier_a_include when that
-is the count's basis), so the covered names are exactly that many. A name is
-new when only upstream has it, gone when only the pin has it: one that stays
-in its file but leaves the entry points is gone. A name that only moved to
-another file is neither, and is not listed.
+its `entry_point_diff`, with the members of each namespace the extractor read;
+in a language with no entry point, every record of `exports`. A name is
+covered when one of its definitions is in a file the brief covers, by the rule
+of the extractor's own `effective_denominator` (scope.include less
+scope.exclude, narrowed by scope.tier_a_include when that is the count's
+basis), so the covered names are exactly that many. A namespace's own name is
+compared too, and never covered: its members are what that number counts. A
+name is new when only upstream has it, gone when only the pin has it: one that
+stays in its file but leaves the entry points is gone.
 
 Changed
 -------
@@ -57,8 +73,9 @@ row whose field is `type`, `signature`, `params` or `return_type`. The rest:
 
   changed, field `line`   not counted: the declaration only stands elsewhere
   added, removed          not counted: the public names above say which came and went
-  moved                   not counted: its users import the name from the same entry point
-                          (a moved declaration is compared, so a change in it counts)
+  moved                   not counted: a declaration's file is not where its users import it
+                          from. A moved declaration is compared, so a change in it counts,
+                          and a name that left every entry point it had is in `unread`
   ambiguous_names         not counted: several definitions left their file, so none can be
                           paired. In `unread`, when no other definition of the name was paired
   label_changes           not counted: how the extraction was made, not what it says
@@ -72,37 +89,56 @@ how the source is written is no change: no comment, no body, no constant's
 value, no name of its own (`Old as Client` may become `New as Client`), no
 difference of spacing or of a last comma, `function f(a) {` and
 `const f = (a) =>` read alike, and an `export { a, b }` list is read at the
-declaration it names. A re-export has no declaration of its own and is left
-out: `'./constants'` becoming `'./constants.ts'` is no change.
-
-An extraction holds a declaration up to the line its parameter list closes
-on. Where the shorter of two declarations stops in the middle and the longer
-one starts with it, they agree as far as they were read, and that is no
-change.
-
-Not compared, so never reported: the members of a class, those of an
-interface, an enum or an object type written over several lines, the lines of
-a type after its first, overloads after the first, constant values, what a
-body does (a default set there included), Rust `where` clauses, deprecations
-and behavior.
+declaration it names. A constant that states its type is that type alone. A
+re-export has no declaration of its own and is left out: `'./constants'`
+becoming `'./constants.ts'` is no change.
 
 `unread`
 --------
 
-How many names, covered or documented, the two extractions do not hold enough
-of to settle, so that a result with no change does not read as more than it
-is. No list has them:
+  - a name public on both sides with no declaration on one of them, or with none
+    for a definition that stayed in its file: the file is out of the brief's
+    scope, another package gives the name, or no recipe records it, such as a
+    Python constant or a `_private` function under a public name;
+  - one whose declaration was not read to its end, with no difference in what
+    was: a function's parameters (an `export { f }` list gives one line of
+    them), what a class or an interface extends when its `{` is not on the
+    line, a constant's stated type, or a type one side goes on with;
+  - one that is a value on one side and a type on the other: a TypeScript file
+    may hold both under one name, and an extraction holds the first;
+  - one whose entry points all differ: its import path changed, or only the
+    folder of its package did;
+  - one that only one side has, while the other did not read what may give it:
+    an `export *` it could not follow and the first side could, a subpath with no
+    file, a namespace with its members unread, a file or barrel with
+    `syntax-errors`, or a package it read nothing of, where an include pattern
+    of the name's files matches on the first side alone.
 
-  - a name public on both sides with no declaration on one of them: its file is
-    out of the brief's scope, another package gives it, or no recipe records it,
-    such as a Python constant or a `_private` function under a public name;
-  - one whose declarations show no difference, but a function's parameters go on
-    past what was read (an `export { f }` list gives one line of it), or one
-    side has a value and the other a type (a TypeScript file may hold both
-    under one name, and an extraction holds the first);
-  - a name only one side has, while the other could not follow something in the
-    same place that may give it: an `export *` from another package in that entry
-    point, that subpath with no file, that namespace with its members unread.
+`not_followed` names each entry point and the module in it that a side could
+not follow (an `export *` or a namespace of another package, or null for a
+subpath with no file). Names behind one that neither side followed are in no
+other list, and a name that moved behind it is gone. `unmatched_include` names
+each include pattern that matches files on the other side alone. It asks for a
+correction of the brief.
+
+Not compared
+------------
+
+No list has a change of these: the members of a class, and of an interface, an
+enum or an object type written over several lines; the lines of a type after
+its first; a second definition in one file (an overload, the other arm of an
+`if` or a `cfg`); decorators; constant values; what a body does (a default set
+there included); Rust `where` clauses and the comma of a tuple of one; a
+TypeScript `this` parameter; one quote character for the other; an anonymous
+default export; deprecations and behavior.
+
+A name can look gone, or new, that is not: a Python package that begins to
+load names lazily, a star the extractor does not record (Python's, Rust's, one
+in a module of a namespace), a file out of scope that is not UTF-8, a broken
+barrel that is neither the entry point nor the module it names, or a package
+whose files all left the scope while the include pattern still matches those
+of another. When the tier A list matches files on one side only, the other
+side covers the whole scope. A code block in a quote is prose to `documented`.
 
 When it gives no counts
 -----------------------
@@ -116,25 +152,23 @@ when a whole side cannot be trusted:
                         missing, not-utf8 or unreadable), or one of its `warnings` says that
                         names were read in part or not at all (UNREAD_WARNINGS)
   no-public-names       for either side: `effective_denominator` is 0, or a language has the
-                        entry point status `empty-barrel` (a CommonJS package, for one)
+                        entry point status `empty-barrel`
   entry-points-differ   a language has entry points on one side and none on the other: there
                         every exported name is public, here those the entry points give, and
                         the two lists do not compare
 
 A file with `syntax-errors` is no reason to refuse: the parser goes on past
-what it could not read, the entry points are read all the same, and a
-declaration that was lost is in `unread`. Nor are the warnings about the
-brief (a pattern that matches no file, an entry point out of scope, a tier A
-list that counts nothing): they say what is covered, not that a name is
-missing.
+what it could not read, and valid source can have one. Nor are the warnings
+about the brief: `unmatched_include` has the one that can hide a name.
 """
 
 from __future__ import annotations
 
 import importlib.util
+import posixpath
 import re
 import sys
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from pathlib import Path
 from types import ModuleType
 
@@ -157,6 +191,17 @@ UNREAD_WARNINGS = (
     "read the names it exports, if any, by eye",  # CommonJS: an entry point that gave nothing
 )
 UNREAD_FILES = frozenset({"missing", "not-utf8", "unreadable"})
+
+# The scripts the answer depends on, beside the extractions and the skill: a saved result is out of date when one changes.
+ANSWER_SCRIPTS = (
+    "skf-detect-docs.py",
+    "skf-drift-sentinel.py",
+    "skf-extract-public-api.py",
+    "skf-extraction-inventory.py",
+    "skf-names-present.py",
+    "skf-resolve-authoritative-files.py",
+    "skf-structural-diff.py",
+)
 
 _SIBLINGS: dict[str, ModuleType] = {}
 
@@ -206,68 +251,138 @@ def _subpaths(extraction: dict) -> dict[str, set[tuple]]:
     return subpaths
 
 
+def _rows(extraction: dict) -> Iterator[tuple[int, dict]]:
+    """(rank, row) of each definition of a public name: the `public` rows, the
+    `other_definitions`, and in a language with no entry point, where `public`
+    holds one definition of a name and there are no others, the exports."""
+    for rank, key in enumerate(("public", "other_definitions")):
+        for row in extraction["entry_point_diff"][key]:
+            yield rank, row
+    statuses = extraction["entry_points"]["by_language"]
+    family_of = _sibling("skf-extract-public-api.py").FAMILY_OF
+    for export in extraction["exports"]:
+        if statuses.get(family_of.get(export["language"])) == "no-entry-point":
+            yield 2, {"name": export["export_name"], "entry": None, "file": export["source_file"],
+                      "line": export["source_line"]}
+
+
+_MODULE_RE = re.compile(r"(?:/index)?(?:\.(?:d\.)?[cm]?[jt]sx?)?$")
+
+
+def _module(path: str) -> tuple[str, str]:
+    """A JavaScript file as an import names it: `src/a.ts` and `src/a/index.ts` are both `src/a`."""
+    return "module", _MODULE_RE.sub("", posixpath.normpath(path), count=1)
+
+
 def public_names(extraction: dict) -> dict[str, dict]:
-    """{name: {covered, definitions, at, through}} of the names the entry points give.
+    """{name: {covered, definitions, at, through, namespace}} of the names the entry points give.
 
     `definitions` holds the (file, name there) of each; `at` is the first of them
     by file and line, a covered one before any other and the `public` row's
-    before those of `other_definitions`; `through` holds where the name comes
-    out: its entry point's file, package and subpath, and its namespace.
+    before the rest; `through` holds where the name comes out: its entry point's
+    file, package and subpath, the module that one takes it from, and its
+    namespace; `namespace` says the name is one. A namespace is never covered:
+    the extractor counts its members.
     """
     covers, subpaths = _covers(extraction), _subpaths(extraction)
     names: dict[str, dict] = {}
     best: dict[str, tuple] = {}
-    for rank, key in enumerate(("public", "other_definitions")):
-        for row in extraction["entry_point_diff"][key]:
-            through = {("entry", row["entry"]), *subpaths.get(row["entry"], ())}
-            items = [row]
-            if row.get("via") == "namespace":
-                through.add(("namespace", row["name"]))
-                items = row["members"] if isinstance(row.get("members"), list) else items
-            for item in items:
-                held = names.setdefault(item["name"], {"covered": False, "definitions": set(), "at": None,
-                                                       "through": set()})
-                held["through"] |= through
-                file = item.get("file")
-                if not file:
-                    continue
-                covered, line = covers(file), item.get("line") or 1
-                held["covered"] = held["covered"] or covered
-                held["definitions"].add((file, item.get("local") or item["name"]))
-                place = (not covered, rank, file, line)
-                if item["name"] not in best or place < best[item["name"]]:
-                    best[item["name"]] = place
-                    held["at"] = f"{file}:{line}"
+
+    def held(name: str, through: set[tuple], place: tuple | None) -> dict:
+        one = names.setdefault(name, {"covered": False, "definitions": set(), "at": None, "through": set(),
+                                      "namespace": False})
+        one["through"] |= through
+        if place and (name not in best or place < best[name]):
+            best[name] = place
+            one["at"] = f"{place[2]}:{place[3]}"
+        return one
+
+    for rank, row in _rows(extraction):
+        through = {("entry", row["entry"]), *subpaths.get(row["entry"], ())}
+        if re.match(r"\.\.?/", row.get("from") or ""):
+            through.add(_module(posixpath.join(posixpath.dirname(row["entry"]), row["from"])))
+        items = [row]
+        if row.get("via") == "namespace":
+            at = (True, 3, row["file"], row.get("line") or 1) if row.get("file") else None
+            held(row["name"], through, at)["namespace"] = True
+            if isinstance(row.get("members"), list):
+                items, through = row["members"], {*through, ("namespace", row["name"])}
+        for item in items:
+            file = item.get("file")
+            covered = bool(file) and covers(file)
+            one = held(item["name"], through, (not covered, rank, file, item.get("line") or 1) if file else None)
+            if file:
+                one["covered"] |= covered and rank < 2  # the extractor counts no other row
+                one["definitions"].add((file, item.get("local") or item["name"]))
     return names
 
 
-def _unseen(extraction: dict) -> set[tuple]:
-    """(a place names come out of, what the extractor could not follow there),
-    for each that may give more names than it found: a subpath with no file, a
-    namespace whose members it did not read, an `export *` from another package."""
+def _doors(held: dict) -> set[tuple]:
+    """Where a name is imported from: the packages and subpaths of its entry points, or their files."""
+    return {p for p in held["through"] if p[0] == "subpath"} or {p for p in held["through"] if p[0] == "entry"}
+
+
+# --------------------------------------------------------------------------
+# What a side did not read
+# --------------------------------------------------------------------------
+
+
+def _unfollowed(extraction: dict) -> dict[tuple, tuple]:
+    """{(a place names come out of, what the extractor could not follow there):
+    (entry, module) to show for it}, for each that may give more names than it
+    found: a subpath with no file, a namespace whose members it did not read, an
+    `export *` from another package."""
     subpaths = _subpaths(extraction)
-    unseen: set[tuple] = {(("namespace", row["name"]), None) for row in extraction["entry_point_diff"]["public"]
-                          if row.get("via") == "namespace" and not isinstance(row.get("members"), list)}
+    places: dict[tuple, tuple] = {}
+    for row in extraction["entry_point_diff"]["public"]:
+        if row.get("via") == "namespace" and not isinstance(row.get("members"), list):
+            places[("namespace", row["name"]), None] = (row["entry"], row.get("from"))
     for item in extraction["entry_points"]["unresolved"]:
         if "subpath" in item:
-            unseen.add((("subpath", item["package"], item["subpath"]), None))
+            shown = (posixpath.normpath(posixpath.join(item["package"], item["subpath"] or "")), None)
+            places[("subpath", item["package"], item["subpath"]), None] = shown
         elif item["name"] == "*":
-            places = {("entry", item["entry"]), *subpaths.get(item["entry"], ())}
-            unseen |= {(place, item["from"]) for place in places}
-    return unseen
+            for place in {("entry", item["entry"]), *subpaths.get(item["entry"], ())}:
+                places[place, item["from"]] = (item["entry"], item["from"])
+    return places
 
 
-def _hidden(through: set[tuple], unseen: set[tuple]) -> bool:
-    """Whether a name that came `through` these places on one side may still
-    come out of what the other side could not follow. A subpath with no file
-    may be a pattern (`./*`)."""
-    places = {place for place, _ in unseen}
-    if places & through:
-        return True
-    patterns = [(place[1], re.escape(place[2]).replace(r"\*", ".*")) for place in places
-                if place[0] == "subpath" and "*" in (place[2] or "")]
-    return any(place[0] == "subpath" and place[1] == package and re.fullmatch(pattern, place[2] or "")
-               for place in through for package, pattern in patterns)
+def _not_followed(pinned: dict, upstream: dict) -> list[dict]:
+    """Each entry and module that a side could not follow, with the side or sides."""
+    here, there = (set(_unfollowed(side).values()) for side in (pinned, upstream))
+    return [{"entry": entry, "from": source, "side": "both" if (entry, source) in here & there
+             else "pinned" if (entry, source) in here else "upstream"}
+            for entry, source in sorted(here | there, key=lambda shown: (shown[0] or "", shown[1] or ""))]
+
+
+def _lost_patterns(extraction: dict, other: dict) -> list[str]:
+    """The include patterns that match no file here and some on the other side."""
+    return sorted(set(extraction["scope"].get("unmatched_include") or ())
+                  - set(other["scope"].get("unmatched_include") or ()))
+
+
+def _may_hold(extraction: dict, other: dict) -> Callable[[dict], bool]:
+    """Whether a name that only `other` shows may be public in `extraction` too,
+    in what it did not read."""
+    glob_match = _sibling("skf-resolve-authoritative-files.py").glob_match
+    places = {place for place, _ in _unfollowed(extraction).keys() - _unfollowed(other).keys()}
+    half_read = {place[1] for place in places if place[0] == "subpath"}  # packages with a subpath, or a pattern, of no file
+    doors = {door for subpaths in _subpaths(extraction).values() for door in subpaths}
+    packages = {door[1] for door in doors}
+    lost = _lost_patterns(extraction, other)
+    broken = {item["file"] for item in extraction["file_issues"] if item["issue"] == "syntax-errors"}
+    behind = places | {place for file in broken for place in (("entry", file), _module(file))}
+
+    def may_hold(held: dict) -> bool:
+        through, files = held["through"], {file for file, _ in held["definitions"]}
+        inside = {place[1] for place in through if place[0] == "subpath"}
+        if through & behind or files & broken or (inside & half_read and not through & doors):
+            return True
+        # The extractor reads the entry points of a package only when it has a file in scope.
+        files |= {place[1] for place in through if place[0] == "entry" and place[1]}
+        return not inside & packages and any(glob_match(file, pattern) for file in files for pattern in lost)
+
+    return may_hold
 
 
 # --------------------------------------------------------------------------
@@ -288,13 +403,11 @@ _UNSEEN_WORDS = frozenset({"export", "default", "declare", "pub"})
 _FUNCTION_VALUE_RE = re.compile(
     r"(?:(?P<async>async)(?![\w$])\s*)?(?P<function>function(?![\w$])\s*(?P<many>\*)?\s*(?:[\w$]+)?)?")
 _NAMED = "f"  # the name _function gives the line it has the extractor's reader read
-# What may stand on the lines the extraction does not hold, after a declaration cut in the middle (anything), one cut
-# before its body's `{`, and a type that ends in no semicolon.
-_ANY_RE = re.compile("")
-_HERITAGE_RE = re.compile(r"\s?(?:extends\b|implements\b|\{)")
-_TYPE_RE = re.compile(r"\s?(?:[|&?:]|extends\b)")
-# A declaration that ends so is cut in the middle.
-_GOES_ON_RE = re.compile(r"(?:=>|[=|&?:,.]|\b(?:extends|implements|keyof|typeof|infer|readonly|is|in))$")
+# A function's header that ends so is cut in the middle.
+_GOES_ON_RE = re.compile(r"(?:=>|[=|&?:,.]|\b(?:extends|keyof|typeof|infer|readonly|is|in))\s*$")
+_WITHIN_WORD_RE = re.compile(r"(?<=[\w$])(?=[\w$])")
+# The others are JavaScript's family, where a header may go on over lines with no bracket open.
+_ONE_LINE_OR_BRACKETS = frozenset({"python", "go"})
 
 
 def _first(text: str, marks: tuple[str, ...], language: str) -> tuple[int, bool]:
@@ -332,41 +445,42 @@ def _first(text: str, marks: tuple[str, ...], language: str) -> tuple[int, bool]
 
 
 def _without_comments(text: str, language: str) -> str:
-    """`text` less its comments. The extractor drops Python's itself."""
+    """`text` less its comments. The extractor drops Python's itself, and leaves
+    the backslash of a line that goes on."""
     if language == "python":
-        return text
+        return text.replace("\\ ", " ")
     strings = _STRINGS.get(language, _JS_STRING)
     return re.sub(rf"({strings})|/\*.*?(?:\*/|$)|//.*$", lambda m: m.group(1) or " ", text)
 
 
 def _plain(text: str, language: str) -> str:
-    """`text` with no space beside a punctuation mark, no comma before a closing
-    bracket and a space for each semicolon (a type's members on lines of their
-    own may have none), outside its strings."""
+    """`text` with no space beside a punctuation mark and no comma before a
+    closing bracket, outside its strings. In JavaScript's family a comma and a
+    semicolon are a space: either may stand between a type's members, or neither
+    when each has a line of its own."""
     strings = _STRINGS.get(language, _JS_STRING)
-    text = re.sub(rf"({strings})|[\s;]*([\[\]{{}}()<>,:|&=?])[\s;]*|[\s;]+",
+    space, comma = (r"[\s;]", ",") if language in ("python", "go", "rust") else (r"[\s;,]", "")
+    text = re.sub(rf"({strings})|{space}*([\[\]{{}}()<>:|&=?{comma}]){space}*|{space}+",
                   lambda m: m.group(1) or m.group(2) or " ", text).strip()
     return re.sub(rf"({strings})|,(?=[\]}})>])", lambda m: m.group(1) or "", text)
 
 
-def _goes_on(text: str) -> bool:
-    return _GOES_ON_RE.search(text.rstrip()) is not None
+def _shown(kind: str, language: str, words: list[str], rest: str, cut: bool = False, open_: bool = False) -> dict:
+    """The declaration that reads `words` and `rest`. `cut`: it may go on past
+    what was read. `open_`: and what is missing is none of the limits the module
+    docstring lists."""
+    return {"type": kind, "language": language, "signature": _plain(" ".join([*words, rest]), language), "params": None,
+            "return_type": None, "text": _plain(" ".join([*words, kind, rest]), language).replace('"', "'"),
+            "cut": cut or open_, "open": open_}
 
 
-def _shown(kind: str, language: str, words: list[str], rest: str, cut: bool,
-           more: re.Pattern[str] | None = None) -> dict:
-    """The declaration that reads `words` and `rest`, cut in the middle, or with `more` able to follow it."""
-    text = _plain(" ".join([*words, rest]), language)
-    return {"type": kind, "language": language, "signature": text, "params": None, "return_type": None,
-            "text": text, "more": _ANY_RE if cut else more}
-
-
-def _function(language: str, form: str, words: list[str], given: str, rest: str) -> dict:
+def _function(language: str, form: str, words: list[str], rest: str) -> dict:
     """The declaration of a function: `rest` is what follows its name, or a
-    constant's `=`, from the type parameters on, `form` what makes a line of it
-    the extractor's signature_parts reads, and `given` the type the constant
-    states."""
+    constant's `=`, from the type parameters on, and `form` what makes a line of
+    it the extractor's signature_parts reads."""
     arrow = form.endswith("=")
+    if language == "rust":
+        rest = re.sub(r"\bmut\s+(?=\w+\s*:)", "", rest)  # `mut x: u8` says nothing to a caller
     at, _ = _first(rest, ("(", "=>") if arrow else ("(",), language)
     bare = rest.startswith("=>", at)  # x => ...
     if bare:
@@ -379,11 +493,11 @@ def _function(language: str, form: str, words: list[str], given: str, rest: str)
     if params is None:  # the list or the return type goes on past what was read, or has a form that reader does not parse
         stop, opened = _first(after, ("=>",) if arrow else ("{",), language)
         tail = after[:stop]
-        return _shown("function", language, words, given + head + listed + tail,
-                      not whole or opened or _goes_on(tail))
+        return _shown("function", language, words, head + listed + tail,
+                      open_=not whole or opened or _GOES_ON_RE.search(tail) is not None)
     before = {"python": "->", "rust": "->", "go": " "}.get(language, ":")
-    shown = _shown("function", language, words, given + head + listed + (before + returns if returns else ""), False)
-    return {**shown, "signature": _plain(" ".join([*words, given + head]), language),
+    shown = _shown("function", language, words, head + listed + (before + returns if returns else ""))
+    return {**shown, "signature": _plain(" ".join([*words, head]), language),
             "params": [{key: _plain(value, language) if isinstance(value, str) else value
                         for key, value in param.items()} for param in params],
             "return_type": _plain(returns or "", language)}
@@ -393,12 +507,11 @@ def _declaration(export: dict) -> dict | None:
     """What a user of the name sees of a record's declaration, or None when the
     record holds none: {type, signature, params, return_type, language}, as
     skf-structural-diff.py takes them, with `text`, all that was read of it, and
-    `more`, what may follow on lines that were not read, None when nothing does.
+    _shown's `cut` and `open`.
 
     A function whose parameters and return type the extractor's reader can read
     has in `signature` only what those two leave out (`async`, the type
-    parameters, the type a constant function is given); any other declaration
-    has its `text` there.
+    parameters); any other declaration has its `text` there.
     """
     language, kind = export["language"], export["export_type"]
     listed = export.get("ast_node_type") == "export_specifier"  # its own signature is the `export { ... }` list
@@ -413,29 +526,32 @@ def _declaration(export: dict) -> dict | None:
         return None
     keyword, rest = declares["keyword"], source[declares.end():]
     words = [word for word in declares["before"].split() if word.split("(")[0] not in _UNSEEN_WORDS]
+    may_go_on = language not in _ONE_LINE_OR_BRACKETS
     if keyword in ("const", "let", "var"):
-        at, opened = _first(rest, ("=", ";"), language)
-        given, value = rest[:at], rest[at + 1:].strip()
+        at, _ = _first(rest, ("=", ";"), language)
+        stated, value = rest[:at], rest[at + 1:].strip()
+        if stated.strip():  # its type says all a user sees, whatever the value is
+            return _shown("const", language, words, stated, open_=may_go_on and at == len(rest))
+        if at < len(rest) and not value:  # it stands on the next line, and may be a function
+            return None
         written = _FUNCTION_VALUE_RE.match(value)
         if kind != "function" and not written["function"]:
-            return _shown(kind, language, words, given, opened or (at == len(rest) and _goes_on(given)))
+            return _shown(kind, language, words, "")
         words += ["async"] if written["async"] else []
         words += ["*"] if written["many"] else []
-        form = f"function {_NAMED}" if written["function"] else f"const {_NAMED} ="
-        return _function(language, form, words, given, value[written.end():])
+        return _function(language, f"function {_NAMED}" if written["function"] else f"const {_NAMED} =", words,
+                         value[written.end():])
     if kind == "function":
         words += ["*"] if keyword.endswith("*") else []
-        return _function(language, f"{keyword} {_NAMED}", words, "", rest)
-    at, opened = _first(rest, ("{",) if kind == "class" else (), language)
-    if kind == "class":
-        heritage = rest[:at] if rest.strip() != "()" else ""  # Python's `class A():`
-        unread = language != "python" and at == len(rest)
-        return _shown(kind, language, words, heritage, opened or _goes_on(heritage), _HERITAGE_RE if unread else None)
-    if kind in ("interface", "enum"):
-        return _shown(kind, language, words, rest, opened or _goes_on(rest), None if "{" in rest else _HERITAGE_RE)
-    definition = rest[_first(rest, ("=",), language)[0]:]
-    cut = opened or _goes_on(rest) or (" extends " in definition and "?" not in definition)
-    return _shown(kind, language, words, rest.rstrip("; "), cut, None if rest.endswith(";") else _TYPE_RE)
+        return _function(language, f"{keyword} {_NAMED}", words, rest)
+    if kind in ("class", "interface", "enum"):
+        at, _ = _first(rest, ("{",), language)
+        open_ = may_go_on and at == len(rest)  # what it extends may stand on the next lines
+        if kind == "class":
+            return _shown(kind, language, words, rest[:at] if rest.strip() != "()" else "", open_=open_)  # `class A():`
+        return _shown(kind, language, words, rest, cut=_first(rest, (), language)[1], open_=open_)
+    return _shown(kind, language, words, rest,
+                  cut=_first(rest, (), language)[1] or (may_go_on and not rest.rstrip().endswith(";")))
 
 
 def _declarations(extraction: dict, names: dict[str, dict], wanted: set[str]) -> dict[tuple[str, str], dict]:
@@ -445,7 +561,9 @@ def _declarations(extraction: dict, names: dict[str, dict], wanted: set[str]) ->
     held: dict[tuple[str, str], dict] = {}
     for name in sorted(wanted):
         for file, local in sorted(names[name]["definitions"]):
-            export = exports.get((file, local)) or exports.get((file, name))
+            export = exports.get((file, local))
+            if export is None and f"{local} as {name}" in exports.get((file, name), {"signature": ""})["signature"]:
+                export = exports[file, name]  # `export { local as name }`
             declaration = _declaration(export) if export else None
             if declaration is not None:
                 held.setdefault((name, file), {"name": name, "file": file, "line": export["source_line"],
@@ -453,18 +571,14 @@ def _declarations(extraction: dict, names: dict[str, dict], wanted: set[str]) ->
     return held
 
 
-def _agree(a: dict, b: dict) -> bool:
-    """Whether two declarations are the same as far as both were read."""
+def _differ(a: dict, b: dict) -> bool:
+    """Whether what was read of two declarations shows them to differ: one that
+    was cut may go on as the other does."""
     if a["params"] is not None and b["params"] is not None:
-        return a["signature"] == b["signature"]
-    quotes = str.maketrans('"', "'")
-    short, long = sorted((a, b), key=lambda side: len(side["text"]))
-    start, text = short["text"].translate(quotes), long["text"].translate(quotes)
-    if start == text:
-        return True
-    # A code base that writes no semicolons ends no type in one, so a lack of it says nothing there.
-    more = None if short["more"] is _TYPE_RE and long["more"] is not None else short["more"]
-    return more is not None and text.startswith(start) and more.match(text, len(start)) is not None
+        return a["signature"] != b["signature"]
+    short, long = sorted((a["text"], b["text"]), key=len)
+    cut = any(side["cut"] and side["text"] == short for side in (a, b))
+    return short != long and not (cut and long.startswith(short) and not _WITHIN_WORD_RE.match(long, len(short)))
 
 
 def _two_of_one_name(a: dict, b: dict) -> bool:
@@ -474,18 +588,17 @@ def _two_of_one_name(a: dict, b: dict) -> bool:
     return len({kind in ("interface", "type") for kind in (a["type"], b["type"])}) == 2
 
 
-def _open_ended(a: dict, b: dict) -> bool:
-    """Whether two declarations that show no difference may still differ in
-    what the extractions do not hold: a function's parameters that go on past
-    what was read, or the other declaration of their name."""
-    return _two_of_one_name(a, b) or any(side["type"] == "function" and side["more"] is not None for side in (a, b))
+def _settled(a: dict, b: dict) -> bool:
+    """Whether two declarations that show no difference were read far enough to say that there is none."""
+    read = a["params"] is not None and b["params"] is not None
+    return read or (a["text"] == b["text"] and not a["open"] and not b["open"])
 
 
 def changed_definitions(pinned: dict, upstream: dict, pinned_names: dict[str, dict],
                         upstream_names: dict[str, dict]) -> tuple[set[str], set[str]]:
     """(the names public on both sides that are declared differently, those
-    the extractions do not settle: no definition has a declaration on both
-    sides, or the two that were compared may differ in what was not read)."""
+    the extractions do not settle: a definition has no declaration on both
+    sides, or two that were compared may differ in what was not read)."""
     both = pinned_names.keys() & upstream_names.keys()
     before = _declarations(pinned, pinned_names, both)
     after = _declarations(upstream, upstream_names, both)
@@ -495,16 +608,18 @@ def changed_definitions(pinned: dict, upstream: dict, pinned_names: dict[str, di
     pairs = {key: (before[key], after[key]) for key in before.keys() & after.keys()}
     pairs |= {(row["name"], row["current_file"]): (before[row["name"], row["previous_file"]],
                                                    after[row["name"], row["current_file"]]) for row in found["moved"]}
-    open_ended = {key for key, pair in pairs.items() if _open_ended(*pair)}
     changed = set()
     for row in found["changed"]:
-        key = (row["name"], row["file"])
-        if row["field"] not in DECLARATION_FIELDS or (row["field"] == "signature" and _agree(*pairs[key])):
-            continue
-        if not _two_of_one_name(*pairs[key]):
+        pair = pairs[row["name"], row["file"]] if row["field"] in DECLARATION_FIELDS else None
+        if pair and not _two_of_one_name(*pair) and (row["field"] != "signature" or _differ(*pair)):
             changed.add(row["name"])
-    settled = {name for name, _ in pairs.keys() - open_ended} - {name for name, _ in open_ended}
-    return changed, both - changed - settled
+    compared = {name for name, _ in pairs} - {name for (name, _), pair in pairs.items() if not _settled(*pair)}
+    compared -= {name for name in both for file, _ in pinned_names[name]["definitions"] & upstream_names[name]["definitions"]
+                 if (name, file) not in pairs}
+    # A namespace's members are compared, and it has no declaration of its own.
+    spaces = {name for name in both if all(side[name]["namespace"] and not side[name]["definitions"]
+                                           for side in (pinned_names, upstream_names))}
+    return changed, both - changed - compared - spaces
 
 
 # --------------------------------------------------------------------------
@@ -549,14 +664,20 @@ def _code(markdown: str) -> str:
 def documented(package: Path) -> Callable[[str], str | None]:
     """A lookup: the `<file>:<line>` that first writes a name as code, inline or
     in a fenced block, in SKILL.md and then references/*.md by file name, or
-    None. Prose does not count: "load-bearing" is not the function `load`."""
+    None. Prose does not count: "load-bearing" is not the function `load`. A
+    file that is there and cannot be read is an OSError, which names it inside
+    the package."""
     written = _sibling("skf-names-present.py").name_written
-    references = package / "references"
-    files = [package / "SKILL.md"]
-    if references.is_dir():
-        files += sorted((p for p in references.iterdir() if p.suffix == ".md" and p.is_file()), key=lambda p: p.name)
-    code = [(file.relative_to(package).as_posix(), _code(file.read_text(encoding="utf-8", errors="replace")))
-            for file in files]
+    code: list[tuple[str, str]] = []
+    file = "references"
+    try:
+        listed = (package / file).iterdir() if (package / file).is_dir() else ()
+        references = sorted(f"{file}/{path.name}" for path in listed if path.suffix == ".md" and not path.is_dir())
+        for file in ("SKILL.md", *references):
+            code.append((file, _code((package / file).read_text(encoding="utf-8-sig"))))
+    except (OSError, UnicodeDecodeError) as error:
+        why = error.strerror if isinstance(error, OSError) else "it is not UTF-8"
+        raise OSError(f"cannot read {file} of the skill: {why}") from None
 
     def lookup(name: str) -> str | None:
         for file, text in code:
@@ -607,39 +728,41 @@ def compare(pinned: dict, upstream: dict, package: Path) -> tuple[dict | None, s
         return None, reason
     before, after = public_names(pinned), public_names(upstream)
     changed, unread = changed_definitions(pinned, upstream, before, after)
+    unread |= {name for name in (before.keys() & after.keys()) - changed
+               if not _doors(before[name]) & _doors(after[name])}
     new, gone = after.keys() - before.keys(), before.keys() - after.keys()
-
-    # A module whose members only one side read is public on both.
-    for names, other in ((new, pinned), (gone, upstream)):
-        still = names & {row["name"] for row in other["entry_point_diff"]["public"] if row.get("via") == "namespace"}
-        names -= still
-        unread |= still
-    pin_unseen, up_unseen = _unseen(pinned), _unseen(upstream)
-    for names, held, unseen in ((new, after, pin_unseen - up_unseen), (gone, before, up_unseen - pin_unseen)):
-        hidden = {name for name in names if _hidden(held[name]["through"], unseen)}
+    for names, held, may_hold in ((new, after, _may_hold(pinned, upstream)), (gone, before, _may_hold(upstream, pinned))):
+        hidden = {name for name in names if may_hold(held[name])}
         names -= hidden
         unread |= hidden
 
     lookup = documented(Path(package))
 
-    def row(name: str) -> dict:
-        held = after.get(name) or before[name]
-        return {"name": name, "covered": held["covered"], "documented": lookup(name)}
-
     def listed(names: set[str]) -> list[dict]:
-        return [item for item in map(row, sorted(names)) if item["covered"] or item["documented"]]
+        """A row for each of `names` that the brief covers on a side that has it, or that the skill documents."""
+        rows = []
+        for name in sorted(names):
+            sides = {key: side[name] for key, side in (("pinned_at", before), ("at", after)) if name in side}
+            rows.append({"name": name, "covered": any(held["covered"] for held in sides.values()),
+                         "documented": lookup(name), **{key: held["at"] for key, held in sides.items()}})
+        return [row for row in rows if row["covered"] or row["documented"]]
 
     added = [{"name": name, "at": after[name]["at"]} for name in sorted(new) if after[name]["covered"]]
-    removed = [{**item, "pinned_at": before[item["name"]]["at"]} for item in listed(gone)]
-    different = [{**item, "pinned_at": before[item["name"]]["at"], "at": after[item["name"]]["at"]}
-                 for item in listed(changed)]
+    removed, different, unsettled = listed(gone), listed(changed), listed(unread)
+    inside = [row for row in unsettled if row["covered"]]
     return {
         "counts": {
             "new": len(added),
             "new_outside_scope": len(new) - len(added),
-            "documented_removed": sum(item["documented"] is not None for item in removed),
-            "documented_changed": sum(item["documented"] is not None for item in different),
-            "unread": len(listed(unread)),
+            "documented_removed": sum(row["documented"] is not None for row in removed),
+            "documented_changed": sum(row["documented"] is not None for row in different),
+            "unread": len(inside),
+            "unread_outside_scope": len(unsettled) - len(inside),
         },
-        "names": {"added": added, "removed": removed, "changed": different},
+        "names": {"added": added, "removed": removed, "changed": different, "unread": inside},
+        "not_followed": _not_followed(pinned, upstream),
+        "unmatched_include": [{"pattern": pattern, "side": side}
+                              for side, patterns in (("pinned", _lost_patterns(pinned, upstream)),
+                                                     ("upstream", _lost_patterns(upstream, pinned)))
+                              for pattern in patterns],
     }, None
