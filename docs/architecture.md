@@ -142,6 +142,7 @@ forge-data/{skill-name}/
     ├── test-findings-{run_id}.json            # Test Skill's gap ledger, which its hard gate reads
     ├── drift-report-{timestamp}.md            # Written by Audit Skill
     ├── .skf-audit/{timestamp}/                # The JSON each audit scored its drift from
+    ├── drift-sentinel-result-latest.json      # What the last drift sentinel check found upstream
     └── {workflow}-result-latest.json          # Machine-readable result of the last run whose emitter wrote this copy
 ```
 
