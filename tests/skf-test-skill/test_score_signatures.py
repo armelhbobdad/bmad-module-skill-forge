@@ -6730,6 +6730,121 @@ def test_a_fallback_plan_is_over_no_surface(tmp_path):
 
 
 # --------------------------------------------------------------------------
+# Where a mismatch stands (signature-places)
+# --------------------------------------------------------------------------
+
+# L35: `load` declared in three files, one of them of a language whose callers pass arguments by position, and a body
+# at pkg/d.py its form may cite.
+LOAD_AT = [_at("load", "pkg/a.py", 12), _at("load", "pkg/b.go", 9), _at("load", "pkg/c.py", 7), _at("build", "pkg/d.py", 4)]
+LOAD_FORM = {"name": "load", "kind": "function", "params": "a", "description": "Loads.", "at": "SKILL.md:3"}
+IN_THE_BODY = "# D\n\n`load(a)` [SRC:pkg/d.py:L6]\n"
+
+
+def _load_at(line: int, file: str | None = None, **more) -> dict:
+    return {"name": "load", "line": line, "source_sig": "load(x)", "documented_sig": "(a)", "issue": f"line {line}",
+            **({"file": file} if file else {}), **more}
+
+
+@pytest.mark.parametrize("skill, mismatches, more, gaps, read_as", [
+    (IN_THE_BODY, [_load_at(7)], {}, [("Critical", "pkg/c.py:7")], "pkg/c.py"),
+    ("# D\n\n`load(a)`\n", [_load_at(7)], {}, [("Critical", "pkg/c.py:7")], "pkg/c.py"),
+    (IN_THE_BODY, [_load_at(8)], {}, [("Critical", "pkg/d.py:8")], None),
+    (IN_THE_BODY, [_load_at(7, "pkg/d.py")], {}, [("Critical", "pkg/d.py:7")], None),
+    (IN_THE_BODY, [_load_at(7)], {"unrecorded": [{"name": "load", "file": "pkg/d.py", "line": 7}]},
+     [("Critical", "pkg/d.py:7")], None),
+    ("# D\n\n`load(a)`\n", [_load_at(12)], {}, [("Critical", "pkg/a.py:12")], None),
+    ("# D\n\n`load(a)`\n", [_load_at(7), _load_at(7, "pkg/c.py", documented_sig="load(a)")], {},
+     [("Critical", "pkg/a.py:7")], None),
+    ("# D\n\n`load(a)`\n", [_load_at(9, difference="parameter-name")], {}, [("Low", "pkg/b.go:9")], "pkg/b.go"),
+], ids=["a-form-bound-to-a-body", "a-form-bound-to-nothing", "no-declaration-at-the-line", "the-judge-names-the-body",
+        "the-judge-found-one-at-the-line-in-the-body", "the-result-s-own-declaration", "that-file-has-its-own",
+        "a-positional-language"])
+def test_a_mismatch_with_no_file_is_taken_at_the_one_declaration_offered_at_its_line(tmp_path, skill, mismatches,
+                                                                                     more, gaps, read_as):
+    """L35: the plan sends `load`'s check to pkg/a.py, with candidates in pkg/b.go and pkg/c.py, and the judge gives
+    one result, pkg/a.py's. A mismatch it found at line 7 and gave no `file` was recorded at line 7 of the body the
+    form cites, or of pkg/a.py, where no `load` stands: the gap sent its reader to a line of another function, and a
+    renamed Go parameter was graded as a Python one. It is taken at pkg/c.py, the one declaration offered at that
+    line, with a warning. A line no offered declaration, or the result's own, stands at moves nothing, and neither
+    does one the judge lists in `unrecorded` for the body, or one beside a mismatch that names the same file."""
+    out = _method_run(tmp_path, [LOAD_FORM], LOAD_AT, [{"file": "pkg/a.py", "signature_mismatches": mismatches, **more}],
+                      tree={"SKILL.md": skill})
+    assert [(g["severity"], g["source"]) for g in out["gaps"]] == gaps
+    said = [w for w in out["warnings"] if "names no file: read as" in w]
+    assert said == ([] if read_as is None else [
+        f"pkg/a.py:{mismatches[0]['line']}: a signature mismatch for `load` names no file: read as {read_as}'s, the one "
+        f"declaration offered for its form 0 at line {mismatches[0]['line']}"])
+
+
+def test_a_line_two_offered_declarations_stand_at_names_no_file(tmp_path):
+    """L35: two candidates at one line say nothing of the file, so the mismatch stays in its result's."""
+    out = _method_run(tmp_path, [LOAD_FORM], [*LOAD_AT, _at("load", "pkg/e.py", 7)],
+                      [{"file": "pkg/a.py", "signature_mismatches": [_load_at(7)]}], tree={"SKILL.md": "# D\n\n`load(a)`\n"})
+    assert [g["source"] for g in out["gaps"]] == ["pkg/a.py:7"]
+
+
+@pytest.mark.parametrize("exports, mismatches, gaps", [
+    ([_at("load", "pkg/a.go", 12), _at("load", "pkg/c.go", 7), _at("load", "pkg/e.go", 7)],
+     [(12, None, ""), (7, None, ""), (7, "parameter-name", "load(y)")], [("Low", "pkg/a.go:7")]),
+    ([_at("load", "pkg/a.go", 12), _at("load", "pkg/c.go", 7)],
+     [(12, "parameter-name", ""), (7, None, ""), (7, None, "load(y)")], [("Low", "pkg/a.go:12")]),
+    ([_at("load", "pkg/a.go", 12)], [(12, None, ""), (12, "parameter-name", "load(y)")], [("Critical", "pkg/a.go:12")]),
+], ids=["two-files-hold-the-line", "one-file-holds-it", "one-declaration-reported-twice"])
+def test_a_mismatch_of_another_declaration_is_no_second_report_of_the_one_it_stands_at(tmp_path, exports, mismatches,
+                                                                                      gaps):
+    """L35: a declaration reported twice keeps its most severe grade. Two mismatches with no `file` at line 7, where
+    pkg/c.go and pkg/e.go both declare `load`, are no such pair, though both stay in pkg/a.go's result: the least
+    severe stands, as it does when the judge names the files. One declaration reported twice is graded as before."""
+    reported = [{**_load_at(line, **({"difference": tag} if tag else {})), **({"source_sig": source} if source else {})}
+                for line, tag, source in mismatches]
+    out = _method_run(tmp_path, [LOAD_FORM], exports, [{"file": "pkg/a.go", "signature_mismatches": reported}],
+                      tree={"SKILL.md": "# D\n\n`load(a)`\n"})
+    assert [(g["severity"], g["source"]) for g in out["gaps"]] == gaps
+
+
+def test_a_caption_s_two_declarations_each_take_their_own_mismatch_with_no_file(tmp_path):
+    """The second half of only-adds-4 (#1424): the form is bound to pkg/b.go:9, and its caption offers pkg/a.py:12
+    beside it. The judge of pkg/a.py compared it with both and gave neither mismatch a `file`, so both were taken at
+    pkg/a.py, where a renamed parameter is Critical, though in the Go function its form is bound to it is Low. Each
+    now stands at its own declaration, and the least severe one is kept."""
+    skill = "# D\n\n`load` [AST:pkg/a.py:L12]\n\n```go\nfunc load(a)\n```\n\n[AST:pkg/b.go:L9]\n"
+    renamed = [_load_at(line, difference="parameter-name") for line in (12, 9)]
+    out = _method_run(tmp_path, [{**LOAD_FORM, "at": "SKILL.md:6"}], LOAD_AT[:2],
+                      [{"file": "pkg/a.py", "signature_mismatches": renamed}, {"file": "pkg/b.go", "signature_mismatches": []}],
+                      tree={"SKILL.md": skill})
+    assert [(g["severity"], g["source"]) for g in out["gaps"]] == [("Low", "pkg/b.go:9")]
+    assert out["signatureAccuracy"] == 100
+
+
+@pytest.mark.parametrize("a_line, gap", [(9, ("Info", "pkg/c.py:9")), (None, ("Critical", "pkg/a.py:9"))],
+                         ids=["the-body-line-holds-there", "it-does-not"])
+def test_a_mismatch_with_no_file_never_gets_worse_where_its_line_puts_it(tmp_path, a_line, gap):
+    """L35, only adds: a renamed parameter Low in pkg/b.go stays there though its line is pkg/c.py's, where it would
+    be Critical, and an annotation-contradicted mismatch moves only to a file whose body holds its evidence line."""
+    skill = {"SKILL.md": "# D\n\n`load(a)`\n"}
+    out = _method_run(tmp_path / "low", [LOAD_FORM], [_at("load", "pkg/b.go", 9), _at("load", "pkg/c.py", 7)],
+                      [{"file": "pkg/b.go", "signature_mismatches": [_load_at(7, difference="parameter-name")]}], tree=skill)
+    assert [(g["severity"], g["source"]) for g in out["gaps"]] == [("Low", "pkg/b.go:7")]
+    body = "def load(a: int) -> str:\n    return 1\n" if a_line else "def load(a: int) -> str:\n    pass\n"
+    _write(tmp_path / "src" / "pkg" / "c.py", "\n" * 8 + body)
+    _write(tmp_path / "src" / "pkg" / "a.py", "\n" * 11 + "def load(a: int) -> str:\n    pass\n")
+    records = [_at("load", "pkg/a.py", 12), _at("load", "pkg/c.py", 9)]
+    form = {**LOAD_FORM, "params": "a: int", "return_type": "int"}
+    _write(tmp_path / "skill" / "SKILL.md", skill["SKILL.md"])
+    inventory = _write(tmp_path / "inventory.json", {"exports": [form], "cross_check_mismatches": []})
+    surface = _write(tmp_path / "surface.json", {"exports": records, "sets": {"all": ["load"]}})
+    plan = tmp_path / "plan.json"
+    assert _run("plan", "--inventory", inventory, "--surface", surface, "--skill-dir", tmp_path / "skill", "--output",
+                plan).returncode == 0
+    entry = {**_load_at(9, difference="annotation-contradicted", evidence_line=10), "source_sig": "(a: int) -> str",
+             "documented_sig": "(a: int) -> int"}
+    results = _write(tmp_path / "s.txt", json.dumps([{"file": "pkg/a.py", "signature_mismatches": [entry]}]))
+    out = json.loads(_run("score", "--inventory", inventory, "--surface", surface, "--plan", plan, "--source-root",
+                          tmp_path / "src", "--results", results).stdout)
+    assert [(g["severity"], g["source"]) for g in out["gapRecords"]] == [gap]
+
+
+# --------------------------------------------------------------------------
 # A JavaScript export typed by a declaration file the package ships (Phase C PC-5, campaign C7 on lukeed/uid v2.0.2)
 # --------------------------------------------------------------------------
 

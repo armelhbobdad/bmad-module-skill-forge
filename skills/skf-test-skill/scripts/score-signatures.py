@@ -325,7 +325,17 @@ documentation errors a Deep-tier judge returns.
          offered that file for the name: the file of its check or one of the
          check's candidates, read from --plan, else every file the surface
          records for the name. Any other `file` is listed in `warnings`, and
-         the result's `file` stands, as it does when there is none. A
+         the result's `file` stands, as it does when there is none. With
+         none, though, a `line` that is the line of exactly one of the
+         declarations the plan offered the form, in a file other than the
+         result's, says which file the mismatch is of: it is read as if it
+         named that file, with a warning (_files_by_line), unless the
+         result's file holds a declaration of the name at that line, the
+         judge listed one there in `unrecorded`, another mismatch of the
+         form is already at that file, or its grade could get worse
+         there. One left in the result's file so, or since two other files
+         hold one at that line, is never read as a second report of the
+         declaration it is recorded at. A
          mismatch of a form the plan bound (`bound`, #918) is taken at its
          bound declaration's file and line instead, whatever file the judge
          names (at one of the bound item's `candidates` when the judge names
@@ -954,12 +964,19 @@ def load_plan_over_surface(path: str) -> bool:
 def load_plan_declarations(path: str) -> list[dict]:
     """[{"name", "file", "line"}] of the surface plan was built over: its
     `declarations` (an internal one with `internal` true), else (a surface
-    not marked for a rebuild, an older plan) each check's line and its
-    candidates', which leave out a name the skill does not document."""
+    not marked for a rebuild, an older plan) load_plan_places', which leave
+    out a name the skill does not document."""
+    data = _read_json(path, "--plan")
+    if isinstance(data, dict) and isinstance(data.get("declarations"), list):
+        return [d for d in data["declarations"] if isinstance(d, dict)]
+    return load_plan_places(path)
+
+
+def load_plan_places(path: str) -> list[dict]:
+    """[{"name", "file", "line"}] of the declarations plan offered each check
+    at: its location, then its candidates'."""
     data = _read_json(path, "--plan")
     data = data if isinstance(data, dict) else {}
-    if isinstance(data.get("declarations"), list):
-        return [d for d in data["declarations"] if isinstance(d, dict)]
     found = []
     for group in data.get("files") if isinstance(data.get("files"), list) else []:
         checks = group.get("checks") if isinstance(group, dict) else None
@@ -1130,16 +1147,17 @@ def load_results(paths: list[str]) -> tuple[list[dict], list[str], list[tuple[st
     return results, violations, responses
 
 
-def _found_unrecorded(results: list[dict], bound: dict[str, dict[int, dict]]) -> tuple[set[str], list[str]]:
-    """(the names a judge found an unrecorded declaration of, the notes on
-    each item it drops): each result's `unrecorded` items, {"name", "file",
+def _found_unrecorded(results: list[dict],
+                      bound: dict[str, dict[int, dict]]) -> tuple[dict[str, set[int]], list[str]]:
+    """({each name a judge found an unrecorded declaration of: its lines},
+    the notes on each item it drops): each result's `unrecorded` items, {"name", "file",
     "line"}, the place in a body a form of `name` is bound to (`bound`,
     read from --plan) where the judge found the name's declaration. An
     item that is no object, leaves `name` or `file` blank, gives no line
     number, or names a file no form of its name is bound to an unrecorded
     declaration in is dropped with a note, never a schema breach: it only
     keeps its name compared."""
-    found, notes = set(), []
+    found, notes = {}, []
     for result in results:
         items = result.get("unrecorded")
         if items is None:
@@ -1156,7 +1174,7 @@ def _found_unrecorded(results: list[dict], bound: dict[str, dict[int, dict]]) ->
                 notes.append(f"{where} names `{file}`, where no form of `{name}` is bound to an unrecorded "
                              "declaration: dropped")
             else:
-                found.add(name)
+                found.setdefault(name, set()).add(item["line"])
     return found, notes
 
 
@@ -2201,6 +2219,27 @@ def _is_offered_file(files: list[str], file: str) -> bool:
     return _path(file) in {_path(f) for f in files}
 
 
+def _files_by_line(entry: dict, result_file: str, item: dict | None, offered: list[dict],
+                   records: list[dict]) -> set[str]:
+    """The files, other than its result's, of the declarations a mismatch
+    `entry` with no `file` can be at. A judge that reads several files for a
+    check gives one result, so a mismatch it found in another file needs a
+    `file` of its own; left out, the `line` says which file it is when one
+    of the declarations its form was compared with stands there: those of
+    `offered` (the check's location and candidates) for a form bound to
+    nothing or to an unrecorded declaration, the bound `item`'s own for
+    another, and the item's `candidates`. None when the result's own file
+    holds one of them, or a record of the name (`records`), at that line."""
+    own = [] if item is None or item.get("unrecorded") else [item]
+    places = [*(own or offered), *((item or {}).get("candidates") or [])]
+
+    def at_line(declarations: list[dict]) -> set[str]:
+        return {_path(_record_file(d)) for d in declarations if _record_file(d) and d.get("line") == entry["line"]}
+
+    files = at_line(places)
+    return set() if _path(result_file) in files | at_line(records) else files
+
+
 def _is_line(value: object) -> bool:
     return isinstance(value, int) and not isinstance(value, bool) and value >= 1
 
@@ -3068,7 +3107,8 @@ def score(inventory: list[dict], names: list[str], exports: list[dict], results:
           bound: dict[str, dict[int, dict]] | None = None, not_compared: set[str] | None = None,
           internal: list[dict] | None = None, doc_places: dict[str, set[tuple[str, int]]] | None = None,
           over_surface: bool = False, declarations: list[dict] | None = None,
-          other_names: tuple[dict[str, list[str]] | None, list[str]] = (None, [])) -> dict:
+          other_names: tuple[dict[str, list[str]] | None, list[str]] = (None, []),
+          places: list[dict] | None = None) -> dict:
     """The two categories: Signature Accuracy over the signature universe of
     `names` (the `all` set), `exports` and `internal` (the surface's
     `internalDeclarations`, a name's records when `exports` holds none, as
@@ -3084,7 +3124,9 @@ def score(inventory: list[dict], names: list[str], exports: list[dict], results:
     documented_forms, or of `planned` (read from --plan) for a name it
     holds, with a warning where the two differ. `bound` (read from --plan,
     #918) gives the declaration each bound form of a name is compared with:
-    that form's mismatch is taken at its file and line (an unrecorded
+    that form's mismatch is taken at its file and line (a mismatch that
+    names no file first reading as one of the file its line gives among
+    `places`, load_plan_places', by _files_by_line; an unrecorded
     declaration's at the judge's line when the judge names its file or
     names none at a line no record of the name holds in the result's file;
     when the judge names a file the plan offered the check at instead, or
@@ -3188,7 +3230,7 @@ def score(inventory: list[dict], names: list[str], exports: list[dict], results:
     warnings.extend(found_notes)
     if offered is not None:
         reported = {entry["name"] for result in results for entry in result["signature_mismatches"]}
-        unfound = sorted(n for n in compared if n not in methods and bound.get(n) and n not in found | reported
+        unfound = sorted(n for n in compared if n not in methods and bound.get(n) and n not in found.keys() | reported
                          and all(at.get("unrecorded") for at in bound[n].values())
                          and not any(_path(f) for f in offered.get(n, [""])))
         if unfound:
@@ -3197,6 +3239,33 @@ def score(inventory: list[dict], names: list[str], exports: list[dict], results:
                             "file, whose judge found no declaration of it in the body its forms are bound to (it "
                             "listed none in `unrecorded` and reported no mismatch), so no judge compared it: "
                             + ", ".join(f"`{n}`" for n in unfound))
+
+    offered_at = _records_by_name(places or [])
+    # The files each form's mismatches stand in as the judges give them.
+    judged_in: dict[tuple[str, int], set[str]] = {}
+    for result in results:
+        for entry in (e for e in result["signature_mismatches"] if e["name"] in compared):
+            form = (entry["name"], _form_index(entry["name"], entry, forms[entry["name"]])[0])
+            judged_in.setdefault(form, set()).add(_path(entry.get("file") or result["file"]))
+
+    def failing(entry: dict, form: dict, file: str, line: int, own: bool) -> tuple[int, str | None]:
+        """(the line its declaration is read at, the fact contradiction_fact found failing there) of an
+        annotation-contradicted mismatch at `file`; `own` says `line` is its form's bound declaration's."""
+        name = entry["name"]
+        at_line = line if own else _declaration_line(records, name, file, line)
+        around = (declarations or []) + bound_at if name in kept else located
+        return at_line, contradiction_fact(entry, form, file, at_line, _next_declaration(around, file, at_line),
+                                           source_root)
+
+    def worse(entry: dict, form: dict, item: dict | None, here: str, there: str) -> bool:
+        """Whether a mismatch read in the file `there` could be graded worse than `here`, its result's file, or at its
+        form's bound `item`: a renamed parameter (Low in a file of POSITIONAL_EXTENSIONS alone), or a contradicted
+        annotation whose facts fail there."""
+        if entry.get("difference") == "parameter-name":
+            return _extension(there) not in POSITIONAL_EXTENSIONS and any(
+                _extension(f) in POSITIONAL_EXTENSIONS for f in (here, (item or {}).get("file") or ""))
+        own = item is not None and not item.get("unrecorded")
+        return entry.get("difference") == CONTRADICTED and failing(entry, form, there, entry["line"], own)[1] is not None
 
     graded: dict[tuple, dict] = {}
     seen = set()
@@ -3230,6 +3299,21 @@ def score(inventory: list[dict], names: list[str], exports: list[dict], results:
             # method's is its owner's, so the mismatch keeps the judge's file and line, the member's (#1088): the
             # bound file with the judge's line would cite a line of another file.
             at = bound.get(name, {}).get(index)
+            # A mismatch that names no file at the line of one declaration its form was offered, in a file the result
+            # is not for, is that declaration's (a method's line is its member's), unless the judge lists one it found
+            # in a body at that line.
+            apart = ""
+            others = _files_by_line(entry, result["file"], at, offered_at.get(name) or [], records.get(name) or []) if (
+                named is None and name not in methods and line not in found.get(name, ())) else set()
+            if len(others) == 1 and not others & judged_in[(name, index)] and not worse(
+                    entry, forms[name][index], at, result["file"], *others):
+                [named] = others
+                file = named
+                warnings.append(f"{result['file']}:{line}: a signature mismatch for `{name}` names no file: read as "
+                                f"{named}'s, the one declaration offered for its form {index} at line {line}")
+            elif others and (at is None or at.get("candidates")):
+                # Of another declaration, though not told which: never a second report of the one it is recorded at.
+                apart = entry["source_sig"]
             judged_at = named if named is not None else result["file"]
             taken = False
             if (at is not None and at.get("unrecorded") and not elsewhere
@@ -3296,7 +3380,7 @@ def score(inventory: list[dict], names: list[str], exports: list[dict], results:
                 # A text that quotes no form never earns that form's partial label (#919).
                 form = {f: v for f, v in form.items() if f != "signature_form"}
             # Each usage of a list is a form of its own: one key per documented text.
-            key = (name, file, line, index, _sig_text(entry["documented_sig"]))
+            key = (name, file, line, index, _sig_text(entry["documented_sig"]), apart)
             difference = entry.get("difference")
             # Graded at the file only when the plan offered it (a bound form its declaration's): never Low at a
             # namesake it did not offer.
@@ -3307,10 +3391,7 @@ def score(inventory: list[dict], names: list[str], exports: list[dict], results:
             # The facts of an annotation-contradicted mismatch, checked once and handed to grade().
             fact = None
             if difference == CONTRADICTED:
-                at_line = line if at is not None else _declaration_line(records, name, file, line)
-                around = (declarations or []) + bound_at if name in kept else located
-                fact = contradiction_fact(entry, form, file, at_line,
-                                          _next_declaration(around, file, at_line), source_root)
+                at_line, fact = failing(entry, form, file, line, at is not None)
                 warning = (f"{file}:{at_line}: the mismatch for `{name}` is tagged {CONTRADICTED}, but {fact}: "
                            "graded as an untagged mismatch (Critical)")
                 if fact is not None and warning not in warnings:
@@ -3328,17 +3409,17 @@ def score(inventory: list[dict], names: list[str], exports: list[dict], results:
     # whatever text the judge wrote it in at each (#1354); a bound form was offered its one declaration, or
     # several (its `candidates`, #1354, #1315), whose least severe stands too. Each form's mismatch stands on its own.
     def order(item: tuple) -> tuple:
-        (_, _, _, index, text), m = item
-        return m["file"], m["line"], m["name"], index, text
+        (_, _, _, index, text, apart), m = item
+        return m["file"], m["line"], m["name"], index, text, apart
 
     def captioned(item: tuple) -> bool:
         """Whether the mismatch is at a declaration that only a caption offered its form."""
-        (name, _, _, index, _), m = item
+        (name, _, _, index, _, _), m = item
         at = bound.get(name, {}).get(index) or {}
         here = [c for c in at.get("candidates") or [] if _path(c["file"]) == _path(m["file"])]
         return bool(here) and "caption" in _closest_candidate(here, m["line"])
 
-    kept, worst, closest = [], {}, {}
+    standing, worst, closest = [], {}, {}
     for key, m in sorted(graded.items(), key=order):
         # one per form, whatever text the judge wrote it in (its name or none, a `:` or a `=>` return): a usage of a
         # list is a form of its own, the one its text quotes, and so is a text that quotes no form of a name with
@@ -3352,18 +3433,18 @@ def score(inventory: list[dict], names: list[str], exports: list[dict], results:
         single = (at is not None and not at.get("candidates")) or (at is None and len(
             {_path(f) for f in _offered_files(offered, offer_by, m["name"])}) < 2)
         if single:
-            kept.append((key, m))
+            standing.append((key, m))
             continue
         # one declaration reported twice against one form, in two texts, keeps its most severe grade there
-        where = (bucket, m["file"], m["line"])
+        where = (bucket, m["file"], m["line"], key[5])
         if where not in worst or GRADES.index(m["severity"]) < GRADES.index(worst[where][1]["severity"]):
             worst[where] = (key, m)
     # on a tie, a declaration the form is compared with whatever its caption cites goes first (#1315)
-    for (bucket, _, _), (key, m) in sorted(worst.items(), key=lambda item: (captioned(item[1]), order(item[1]))):
+    for (bucket, *_), (key, m) in sorted(worst.items(), key=lambda item: (captioned(item[1]), order(item[1]))):
         if bucket not in closest or GRADES.index(m["severity"]) > GRADES.index(closest[bucket][1]["severity"]):
             closest[bucket] = (key, m)
-    kept = sorted(kept + list(closest.values()), key=order)
-    mismatches = [m for _, m in kept]
+    standing = sorted(standing + list(closest.values()), key=order)
+    mismatches = [m for _, m in standing]
 
     # A Low or an Info mismatch is a caller-invisible difference: it still matches.
     wrong = {m["name"] for m in mismatches if m["severity"] == "Critical"}
@@ -3426,7 +3507,7 @@ def score(inventory: list[dict], names: list[str], exports: list[dict], results:
         "totalTypes": len(types),
         "missingTypes": sorted(types - covered),
         "mismatches": mismatches,
-        "gapRecords": [_form_gap_record(m, key[3], forms[m["name"]]) for key, m in kept] + doc_records,
+        "gapRecords": [_form_gap_record(m, key[3], forms[m["name"]]) for key, m in standing] + doc_records,
         "warnings": warnings,
         "undecided": undecided,
     }
@@ -3497,7 +3578,8 @@ def _cmd_score(args: argparse.Namespace) -> tuple[dict, int]:
     declarations = load_plan_declarations(args.plan) if args.plan is not None else None
     out = score(inventory, names, exports, results, None if args.surface_set == "all" else chosen, offered,
                 args.source_root, planned, bound, not_compared, load_internal_declarations(args.surface), doc_places,
-                over_surface, declarations, load_other_names(args.surface))
+                over_surface, declarations, load_other_names(args.surface),
+                load_plan_places(args.plan) if args.plan is not None else None)
     if args.output:
         _write_json(args.output, out)
     if args.gaps_output:
