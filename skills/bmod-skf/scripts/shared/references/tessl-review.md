@@ -2,7 +2,7 @@
 
 Tessl Review scores a skill on Tessl's servers. It runs deterministic validation checks and two AI judges, one for the frontmatter `description` (specificity, completeness, trigger-term quality, distinctiveness) and one for the body and the files beside it (conciseness, actionability, workflow clarity, progressive disclosure), and weighs them into one review score from 0 to 100, with suggestions. It reads the whole skill folder, so a skill whose Tier 2 sections moved to `references/` is judged with them.
 
-create-skill (step 6 §6b) and test-skill (step 4b §3) run it through `skf-tessl-review.py`. No step file runs tessl itself, and neither workflow halts, asks the user anything or changes a file because of a review.
+create-skill (step 6 §6b) and test-skill (step 2b §3) run it through `skf-tessl-review.py`. No step file runs tessl itself, and neither workflow halts, asks the user anything or changes a file because of a review.
 
 ## When It Runs
 

@@ -41,7 +41,8 @@ Subcommands:
 
   translate --gaps <parse's output> --provenance-map <provenance-map.json>
             [--judgments <answers.json>] [--read-only dry-run|detect-only]
-            [--date YYYY-MM-DD] -o <change-manifest.json>
+            [--only <id>[,<id>...]] [--date YYYY-MM-DD]
+            -o <change-manifest.json>
 
   `parse`: at least one of --report and --ledger. --ext (repeatable, `kt`
   or `.vue`) adds a source file extension to the list below, and
@@ -238,6 +239,12 @@ of. `warnings` holds parse's warnings as `test-report:
 each gap not routed, and, with --read-only, `proposed-amendment: excluded
 <path> (scope-expansion); not written: --<mode>` for each rescope.
 
+--only names the gaps to repair (`GAP-003,GAP-007`): every other gap is
+dropped before any is routed, so it takes no entry, no answer and no
+warning of its own. A `written` summary then gives their number as
+`left_out`, with one warning for them all when there are any. An id the
+report does not hold is an error, as is a value that names none.
+
 Exit codes:
   0  the gaps (possibly none), the paths or the match were printed; the
      manifest was written, or the answers it needs were printed
@@ -246,7 +253,8 @@ Exit codes:
      folder, an --ext that is not a file extension, a --provenance-map
      that cannot be read as a JSON object, a --citation that is no
      `file:line`, a --gaps file that is not parse's output, a --judgments
-     answer of the wrong type, an -o that cannot be written)
+     answer of the wrong type, an --only id the report does not hold, an
+     -o that cannot be written)
   2  usage error (argparse: a missing or unknown argument, usage on stderr,
      no JSON)
 
@@ -1189,10 +1197,26 @@ def _answer_path(value: object) -> str | None:
     return text.rstrip("/") or None if text else None
 
 
+def only_ids(value: str, gaps: list[dict]) -> set[str]:
+    """The gap ids an --only value names. Raises ParseError (INVALID_INPUT) when it names none, or one `gaps` lacks."""
+    ids = [part.strip() for part in value.split(",") if part.strip()]
+    if not ids:
+        raise ParseError("INVALID_INPUT", "--only takes the ids of the gaps to repair, separated by commas")
+    held = {gap["id"] for gap in gaps}
+    unknown = [i for i in dict.fromkeys(ids) if i not in held]
+    if unknown:
+        raise ParseError("INVALID_INPUT", f"--only names {', '.join(unknown)}, which the report does not hold")
+    return set(ids)
+
+
 def translate_gaps(parsed: dict, map_entries: list, judgments: dict, *, read_only: str | None = None,
-                   today: str = "") -> tuple[dict | None, dict]:
+                   today: str = "", only: str | None = None) -> tuple[dict | None, dict]:
     """(the change manifest, or None while a gap needs an answer; the summary). See "Translate" in the module
     docstring."""
+    gaps = parsed["gaps"]
+    if only is not None:
+        ids = only_ids(only, gaps)
+        gaps = [gap for gap in gaps if gap["id"] in ids]
     root_text = parsed.get("source_root")
     root = Path(root_text) if isinstance(root_text, str) and Path(root_text).is_dir() else None
     suffixes = _SOURCE_SUFFIXES | {f".{ext}" for ext in map_extensions(map_entries)}
@@ -1200,6 +1224,10 @@ def translate_gaps(parsed: dict, map_entries: list, judgments: dict, *, read_onl
     needs: list[dict] = []
     entries: list[dict] = []
     not_routed: list[dict] = []
+    left_out = len(parsed["gaps"]) - len(gaps)
+    if left_out:
+        warnings.append(f"test-report: --only left {left_out} other gap{'' if left_out == 1 else 's'} of the report "
+                        f"out of this repair")
 
     def skip(gap: dict, category: str | None, reason: str | None = None) -> None:
         reason = reason or NOT_ROUTED_REASONS.get(category or "", NO_REPAIR)
@@ -1210,7 +1238,7 @@ def translate_gaps(parsed: dict, map_entries: list, judgments: dict, *, read_onl
         needs.append({"gap_id": gap["id"], "title": gap.get("title"), "category": category,
                       "issue": gap.get("issue"), "remediation": gap.get("remediation"), "needs": want})
 
-    for gap in parsed["gaps"]:
+    for gap in gaps:
         answers = judgments.get(gap["id"]) or {}
         want: list[str] = []
         export = _answer_text(gap.get("export"))
@@ -1308,7 +1336,8 @@ def translate_gaps(parsed: dict, map_entries: list, judgments: dict, *, read_onl
     if needs:
         return None, {"status": "needs-judgment", "needs_judgment": needs}
     return {"mode": "gap-driven", "entries": entries}, {
-        "status": "written", "gap_count": len(entries), "not_routed": not_routed, "warnings": warnings}
+        "status": "written", "gap_count": len(entries), **({} if only is None else {"left_out": left_out}),
+        "not_routed": not_routed, "warnings": warnings}
 
 
 def write_json_atomic(path: Path, value) -> None:
@@ -1461,7 +1490,7 @@ def _cmd_translate(args: argparse.Namespace) -> int:
         entries = map_entries_of(Path(args.provenance_map))
         judgments = load_judgments(Path(args.judgments)) if args.judgments else {}
         manifest, summary = translate_gaps(
-            parsed, entries, judgments, read_only=args.read_only,
+            parsed, entries, judgments, read_only=args.read_only, only=args.only,
             today=args.date or datetime.now(timezone.utc).date().isoformat())
         if manifest is not None:
             try:
@@ -1507,6 +1536,8 @@ def _build_parser() -> argparse.ArgumentParser:
     t.add_argument("--judgments", help="the answers to its needs_judgment[], keyed by gap id")
     t.add_argument("--read-only", choices=READ_ONLY_MODES,
                    help="the read-only flag of the run: each rescope is a proposed amendment")
+    t.add_argument("--only", metavar="ID[,ID...]",
+                   help="repair these gaps alone: the report's others are counted in left_out")
     t.add_argument("--date", help="the date of a rescope's amendment, YYYY-MM-DD (default: today, UTC)")
     t.add_argument("-o", "--output", required=True, help="where to write the change manifest")
     t.set_defaults(func=_cmd_translate)

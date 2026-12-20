@@ -316,8 +316,13 @@ def test_step_file_exists() -> None:
 
 
 class TestPipelineChain:
-    def test_external_validators_points_to_step_hard_gate(self) -> None:
-        assert _frontmatter(EXT_VALIDATORS_FILE)["nextStepFile"] == "step-hard-gate.md"
+    def test_coherence_check_points_to_step_hard_gate(self) -> None:
+        assert _frontmatter(COHERENCE_FILE)["nextStepFile"] == "step-hard-gate.md"
+
+    def test_the_validators_run_before_the_coverage_check(self) -> None:
+        assert _frontmatter(REFS / "detect-mode.md")["nextStepFile"] == "external-validators.md"
+        assert _frontmatter(EXT_VALIDATORS_FILE)["nextStepFile"] == "coverage-check.md"
+        assert _frontmatter(COVERAGE_FILE)["nextStepFile"] == "coherence-check.md"
 
     def test_step_hard_gate_points_to_score(self) -> None:
         assert _frontmatter(STEP_FILE)["nextStepFile"] == "score.md"
@@ -874,7 +879,7 @@ class TestStagesRecordTheirGaps:
         first class in method resolution order to declare or bind the member, nothing decides when that class is
         another package's, and a base's overloads in those languages make an overload set, which decides nothing."""
         text = _read(COVERAGE_FILE)
-        section1 = _flow(_slice(text, "### 1. Extract Documented Exports", "#### 1a."))
+        section1 = _flow(_read(REFS / "inventory-contract.md"))
         assert ("For each export two or more of the files it reads document, it compares the SKILL.md body with "
                 "each reference file, and two reference files with each other only when the body does not settle "
                 "them (it does not document the export, or agrees with both), by the rules of `{signatureRulesFile}`"
@@ -2327,9 +2332,11 @@ class TestStagesTable:
         row = next(line for line in rows if re.match(r"\|\s*4c\s*\|", line))
         assert re.search(r"\|\s*4c\s*\|\s*Hard Gate\s*\|\s*references/step-hard-gate\.md\s*\|\s*Yes\s*\|", row)
 
-    def test_step_4c_between_4b_and_5(self, rows: list[str]) -> None:
+    def test_step_4c_between_4_and_5(self, rows: list[str]) -> None:
         numbers = [re.match(r"\|\s*(\w+)\s*\|", line).group(1) for line in rows]
-        assert numbers.index("4b") < numbers.index("4c") < numbers.index("5")
+        assert numbers.index("2") < numbers.index("2b") < numbers.index("3") < numbers.index("4")
+        assert numbers.index("4") < numbers.index("4c") < numbers.index("5")
+        assert "4b" not in numbers
 
     def test_no_stage_waits_at_a_menu(self, rows: list[str]) -> None:
         """#599: the report step's one-option [C] Finish menu is gone; the run chains to the health check."""
