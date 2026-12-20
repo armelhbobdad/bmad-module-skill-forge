@@ -147,7 +147,7 @@ Each entry of `steps` has one shape, in the journal and in the pipeline result a
 {"code": "TS", "min": 90, "mode": null, "target": null, "flags": [], "status": "halted", "reason": "FAIL"}
 ```
 
-`min`, `mode` and `target` are the plan's bracket values (Bracket Syntax), a resumed chain's first step also taking the journal's skill as its `target`, and `flags` the flags a repair adds (`--from-test-report`, and in a repair loop `--only=<ids>` on US and `--no-health-check` on the TS after it), never a path. `status` is `pending` (not run yet), `completed`, `skipped` (a gate passed over it) or `halted`, and `reason` is the gate's or the workflow's halt reason, a gate's reason for a skip, or null.
+`min`, `mode` and `target` are the plan's bracket values (Bracket Syntax), a resumed chain's first step also taking the journal's skill as its `target`, and `flags` the flags a repair adds (`--from-test-report`, and in a repair loop `--only=<run_id>:<ids>` on US and `--no-health-check` on the TS after it), never a path. `status` is `pending` (not run yet), `completed`, `skipped` (a gate passed over it) or `halted`, and `reason` is the gate's or the workflow's halt reason, a gate's reason for a skip, or null.
 
 Every chained workflow's data context carries `pipeline_mode: true`, which marks pipeline context even for an ad-hoc sequence, and `pipeline_alias`, the journal's `alias`, which TS reads in init.md §1b for the per-pipeline threshold lookup.
 
@@ -180,7 +180,7 @@ Every chained workflow's data context carries `pipeline_mode: true`, which marks
 
 ## Repair Loop
 
-A chain that carries `--repair=gaps` does not stop at the first TS `FAIL` that blocking gaps caused (Critical or High, counted by Test Skill's hard gate). In the write that records the test, `pipeline-journal.py step` adds a US step before TS, with `--from-test-report` and `--only=<ids>`, the ids of the gaps it may edit, and sets TS back to `pending`, with `--no-health-check`, since the first test ran it. After that US, TS runs on the repaired package, unless nothing changed or an open gap needs a person. The forger's `repair-loop.py` makes each decision from the files Test Skill and Update Skill wrote, so a chain in one session, a split one and a resumed one decide alike. It repairs at most twice, edits each gap once, and judges no claim.
+A chain that carries `--repair=gaps` does not stop at the first TS `FAIL` that blocking gaps caused (Critical or High, counted by Test Skill's hard gate). In the write that records the test, `pipeline-journal.py step` adds a US step before TS, with `--from-test-report` and `--only=<run_id>:<ids>`, the run id of the test and the ids of the gaps it may edit, and sets TS back to `pending`, with `--no-health-check`, since the first test ran it. After that US, TS runs on the repaired package, unless nothing changed or an open gap needs a person. The forger's `repair-loop.py` makes each decision from the files Test Skill and Update Skill wrote, so a chain in one session, a split one and a resumed one decide alike. It repairs at most twice, edits each gap once, and judges no claim.
 
 The loop ends with one line, the `repair:` entry in the pipeline result's `warnings`:
 
@@ -190,7 +190,7 @@ The loop ends with one line, the `repair:` entry in the pipeline result's `warni
 | `score` (it failed with no blocking gap), `nothing-left`, `max-rounds`, `no-change`, `needs-person`, `update-unreadable` | the chain halts with the last test's `FAIL`, and the offer is `fix-by-hand` (Repair Routes) |
 | `halted` (a verdict that is neither PASS nor FAIL, with no line), `unreadable`, `not-repairable` | the halt and the offer of a chain with no repair loop |
 
-`status`, `halt_reason` and the offer's shape are those of any other chain. An Update Skill run that halts keeps its own reason and leaves the loop open, so a resume runs it again with the same ids. When the user accepts the offer of a chain whose loop is over, and the chain tests again, a new loop starts.
+`status`, `halt_reason` and the offer's shape are those of any other chain. An Update Skill run that halts keeps its own reason and leaves the loop open, so a resume runs it again with the same ids. When the skill was tested again in between, outside the chain, those ids belong to an older report: Update Skill then halts before it edits anything, and so does each later resume of that chain, so start a new one. When the user accepts the offer of a chain whose loop is over, and the chain tests again, a new loop starts.
 
 ## Resume and Repair
 

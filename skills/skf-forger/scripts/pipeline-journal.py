@@ -230,8 +230,10 @@ in the write that records the step, so a session that ends here loses nothing:
 
   after TS   `repair`: the halt goes to `history`, as a repair `reopen`
              applies does, a US step joins the plan right before TS, with
-             `--from-test-report --only=<ids>` as its `flags` (ids alone:
-             the pipeline result shows them), and TS is pending again, with
+             `--from-test-report --only=<run id>:<ids>` as its `flags` (no
+             path: the pipeline result shows them; the run id of the test, so
+             Update Skill refuses the ids once another test has run), and TS
+             is pending again, with
              `--no-health-check`, since the first test ran it. `recorded`
              still shows the test that failed. Any other answer leaves what
              the gate recorded.
@@ -1397,8 +1399,8 @@ def _after_step(journal: dict, index: int, envelope: dict | None, decision: dict
         journal["history"].append({"code": step["code"], "reason": step["reason"], "repair": repair, "at": now})
         step.update(status="pending", reason=None, flags=list(dict.fromkeys([*step["flags"], RETEST_FLAG])))
         # The skill that was tested, whatever name the journal holds.
-        steps.insert(index, _step_entry(code, target=envelope["skill_name"],
-                                        flags=(*flags, f"--only={','.join(answer['gaps'])}")))
+        only = f"--only={envelope['run_id']}:{','.join(answer['gaps'])}"
+        steps.insert(index, _step_entry(code, target=envelope["skill_name"], flags=(*flags, only)))
         journal["status"] = "running"
     elif answer["next"] == "stop" and step["code"] != "TS":
         # The test this repair was for does not run: the verdict of the last one stands.

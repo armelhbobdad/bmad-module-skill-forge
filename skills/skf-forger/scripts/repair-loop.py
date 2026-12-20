@@ -92,7 +92,8 @@ from pathlib import Path
 MAX_REPAIRS = 2
 # The categories the loop edits. Update Skill routes more of them, but not all to text that exists.
 REPAIRED = frozenset({"signature-mismatch", "fabricated-signature", "split-body-mismatch", "structural"})
-GAP_ID = re.compile(r"GAP-\d{3,}", re.ASCII)  # it goes into Update Skill's flags
+GAP_ID = re.compile(r"GAP-\d{3,}", re.ASCII)  # it goes into Update Skill's flags, and so does the run id
+RUN_ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9-]*")
 SEVERITIES = ("Critical", "High", "Medium", "Low", "Info")  # gap-ledger.py's
 BLOCKING = frozenset({"Critical", "High"})
 POST_GATE_STAGE = "report"  # gap-ledger.py's POST_GATE_STAGES
@@ -142,7 +143,8 @@ def blocking_gaps(envelope) -> list[dict] | None:
     """
     envelope = envelope if isinstance(envelope, dict) else {}
     run, name, report = (envelope.get(key) for key in ("run_id", "skill_name", "report_path"))
-    if not _text(report) or Path(report).name != f"test-report-{name}-{run}.md":
+    if not (_text(report) and isinstance(run, str) and RUN_ID.fullmatch(run)
+            and Path(report).name == f"test-report-{name}-{run}.md"):
         return None
     data = _read(Path(report).with_name(f"test-findings-{run}.json"))
     records = data.get("records")

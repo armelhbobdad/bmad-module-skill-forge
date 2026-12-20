@@ -41,7 +41,7 @@ Subcommands:
 
   translate --gaps <parse's output> --provenance-map <provenance-map.json>
             [--judgments <answers.json>] [--read-only dry-run|detect-only]
-            [--only <id>[,<id>...]] [--date YYYY-MM-DD]
+            [--only [<run_id>:]<id>[,<id>...]] [--date YYYY-MM-DD]
             -o <change-manifest.json>
 
   `parse`: at least one of --report and --ledger. --ext (repeatable, `kt`
@@ -243,7 +243,11 @@ each gap not routed, and, with --read-only, `proposed-amendment: excluded
 dropped before any is routed, so it takes no entry, no answer and no
 warning of its own. A `written` summary then gives their number as
 `left_out`, with one warning for them all when there are any. An id the
-report does not hold is an error, as is a value that names none.
+report does not hold is an error, as is a value that names none. The ids
+number the gaps of one test, so a caller that kept them, as Ferris's repair
+loop does, writes the run id of their test first
+(`20261001T120000Z-3f9a1c2e:GAP-003`): a report of another test is then an
+error, which says how to go on, before an id is read in it.
 
 Exit codes:
   0  the gaps (possibly none), the paths or the match were printed; the
@@ -253,8 +257,8 @@ Exit codes:
      folder, an --ext that is not a file extension, a --provenance-map
      that cannot be read as a JSON object, a --citation that is no
      `file:line`, a --gaps file that is not parse's output, a --judgments
-     answer of the wrong type, an --only id the report does not hold, an
-     -o that cannot be written)
+     answer of the wrong type, an --only id the report does not hold or a
+     run id that is not the report's, an -o that cannot be written)
   2  usage error (argparse: a missing or unknown argument, usage on stderr,
      no JSON)
 
@@ -1197,9 +1201,18 @@ def _answer_path(value: object) -> str | None:
     return text.rstrip("/") or None if text else None
 
 
-def only_ids(value: str, gaps: list[dict]) -> set[str]:
-    """The gap ids an --only value names. Raises ParseError (INVALID_INPUT) when it names none, or one `gaps` lacks."""
-    ids = [part.strip() for part in value.split(",") if part.strip()]
+def only_ids(value: str, gaps: list[dict], report: str | None = None) -> set[str]:
+    """The gap ids an --only value names. Raises ParseError (INVALID_INPUT) when it names none, or one `gaps` lacks,
+    or when the run id before them is not the one in the name of `report`, the file `gaps` was read from."""
+    run, of_a_run, listed = value.rpartition(":")
+    run = run.strip()
+    if of_a_run and not Path(report or "").name.endswith(f"-{run}.md"):
+        raise ParseError("INVALID_INPUT", (
+            f"--only names gaps of the test {run or '(no run id)'}, and the report read here is of another one, where "
+            "the same ids can name other gaps. Nothing was repaired. To go on, start a new chain that tests first, "
+            "such as TS[<skill>] EX --repair=gaps: resuming the same chain halts here again. To repair from this "
+            "report instead, run US <skill> --from-test-report without --only"))
+    ids = [part.strip() for part in listed.split(",") if part.strip()]
     if not ids:
         raise ParseError("INVALID_INPUT", "--only takes the ids of the gaps to repair, separated by commas")
     held = {gap["id"] for gap in gaps}
@@ -1215,7 +1228,7 @@ def translate_gaps(parsed: dict, map_entries: list, judgments: dict, *, read_onl
     docstring."""
     gaps = parsed["gaps"]
     if only is not None:
-        ids = only_ids(only, gaps)
+        ids = only_ids(only, gaps, parsed.get("report_path"))
         gaps = [gap for gap in gaps if gap["id"] in ids]
     root_text = parsed.get("source_root")
     root = Path(root_text) if isinstance(root_text, str) and Path(root_text).is_dir() else None
@@ -1536,8 +1549,9 @@ def _build_parser() -> argparse.ArgumentParser:
     t.add_argument("--judgments", help="the answers to its needs_judgment[], keyed by gap id")
     t.add_argument("--read-only", choices=READ_ONLY_MODES,
                    help="the read-only flag of the run: each rescope is a proposed amendment")
-    t.add_argument("--only", metavar="ID[,ID...]",
-                   help="repair these gaps alone: the report's others are counted in left_out")
+    t.add_argument("--only", metavar="[RUN_ID:]ID[,ID...]",
+                   help="repair these gaps alone: the report's others are counted in left_out. With the run id of "
+                        "their test first, a report of another test is refused")
     t.add_argument("--date", help="the date of a rescope's amendment, YYYY-MM-DD (default: today, UTC)")
     t.add_argument("-o", "--output", required=True, help="where to write the change manifest")
     t.set_defaults(func=_cmd_translate)

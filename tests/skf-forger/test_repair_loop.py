@@ -430,6 +430,15 @@ def _record(**fields):
     return lambda path: _edit(records=[{"id": "GAP-001", **gap(), **fields}])(path)
 
 
+@pytest.mark.parametrize("run_id", ["20261220T100001Z --x", "", "a;b", "-x"])
+def test_a_run_id_that_is_no_id_never_reaches_the_flags(world, run_id):
+    envelope = world.tested([gap()])
+    data = json.loads(world.findings(envelope).read_text(encoding="utf-8"))
+    envelope.update(run_id=run_id, report_path=str(world.forge / f"test-report-demo-{run_id}.md"))
+    world.findings(envelope).write_text(json.dumps({**data, "run_id": run_id}), encoding="utf-8")
+    assert world.after_test(envelope)["reason"] == "unreadable"
+
+
 @pytest.mark.parametrize("damage", [
     Path.unlink, lambda p: p.write_bytes(p.read_bytes()[:-40]), lambda p: p.write_bytes(b"[]"),
     lambda p: p.write_bytes(b"\xff"), lambda p: p.write_bytes(b"[" * 200_000),

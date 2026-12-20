@@ -1449,6 +1449,37 @@ def test_translate_only_refuses_an_id_the_report_does_not_hold(tmp_path: Path, o
     assert not path.exists()
 
 
+def test_translate_only_takes_the_run_id_of_its_test_and_refuses_another_report(tmp_path: Path):
+    """The ids number the gaps of one test: with its run id before them, a report of another test is an error."""
+    other = "20261003T090000Z-9c8b7a6d"
+    parsed = {}
+    for run_id in (RUN_ID, other):
+        write_ledger(tmp_path / f"test-findings-{run_id}.json", "coverage-check", LEDGER_RECORDS)
+        code, parsed[run_id] = parse("--report", str(write_report(tmp_path, LEGACY_GAP_REPORT, run_id=run_id,
+                                                                  name_run_id=run_id)))
+        assert code == 0 and parsed[run_id]["report_path"].endswith(f"-{run_id}.md"), parsed[run_id]
+    plain = _translate_cli(tmp_path, parsed[RUN_ID], "--only=GAP-002,GAP-003")
+    manifest = plain[2].read_bytes()
+    assert plain[0] == 0 and plain[1]["left_out"] == 1
+    for value in (f"{RUN_ID}:GAP-002,GAP-003", f" {RUN_ID} : GAP-003 , GAP-002"):
+        assert _translate_cli(tmp_path, parsed[RUN_ID], f"--only={value}")[:2] == plain[:2]
+        assert plain[2].read_bytes() == manifest
+    plain[2].unlink()
+    by_ledger = {**parsed[RUN_ID], "report_path": None}  # parse --ledger alone: no report to compare
+    for held, value, named in ((parsed[other], f"{RUN_ID}:GAP-001", RUN_ID), (by_ledger, f"{RUN_ID}:GAP-001", RUN_ID),
+                               (parsed[other], f"{RUN_ID}:GAP-099", RUN_ID), (parsed[other], f"{RUN_ID}:", RUN_ID),
+                               (parsed[RUN_ID], ":GAP-001", "(no run id)")):
+        code, out, path = _translate_cli(tmp_path, held, f"--only={value}")
+        assert (code, out["status"], out["code"]) == (1, "error", "INVALID_INPUT") and not path.exists()
+        assert out["error"] == (
+            f"--only names gaps of the test {named}, and the report read here is of another one, where the same ids "
+            "can name other gaps. Nothing was repaired. To go on, start a new chain that tests first, such as "
+            "TS[<skill>] EX --repair=gaps: resuming the same chain halts here again. To repair from this report "
+            "instead, run US <skill> --from-test-report without --only")
+    code, out, _ = _translate_cli(tmp_path, parsed[RUN_ID], f"--only={RUN_ID}:")
+    assert (code, out["error"]) == (1, "--only takes the ids of the gaps to repair, separated by commas")
+
+
 def test_translate_without_only_prints_and_writes_what_it_did(tmp_path: Path):
     """The exact keys of a run without the flag: `left_out` comes with `--only` alone."""
     parsed = _parsed(*_mixed_gaps()[:2], _mixed_gaps()[3])
@@ -1467,6 +1498,8 @@ def test_update_skill_takes_only_with_a_test_report_and_hands_it_to_translate():
     init = (skill / "references" / "init.md").read_text(encoding="utf-8")
     rule = init[init.index("**If `--only` was provided**"):].split("\n", 1)[0]
     for clause in ("`--only=GAP-003,GAP-007`", "set `{only_gaps}` to its value",
+                   "(`--only=20261001T120000Z-3f9a1c2e:GAP-003`): keep it in the value",
+                   "`translate` call then refuses a report of another test",
                    "when `update_mode` is not `gap-driven` after the lookup above",
                    'HALT (halt procedure: `status: "blocked"`, `phase: "init:only"`',
                    "input-invalid: --only needs --from-test-report and a finished test report"):

@@ -7,6 +7,7 @@ on disk, with a Test Skill and an Update Skill that are played:
   - a chain killed after any step, or in the middle of one, resumes to the end it had without the kill, and a split, a
     headless and an interactive chain decide alike
   - a repair is one write: the failed test in the history, the round, the US step and the TS step after it
+  - the ids an update gets are those of the test the loop read, so a test by hand in between stops it
   - each reason the loop ends for gives its route in ROUTES: fix by hand, or exactly what a chain without the loop does
   - an accepted offer starts a new loop; a chain that does not test again keeps the old one, and its line
   - a chain without the switch, and a journal an earlier version wrote, are left as they were
@@ -35,11 +36,17 @@ def load(name: str, path: Path):
 
 rule = load("skf_repair_loop_tests", HERE / "test_repair_loop.py")
 journal = load("skf_pipeline_journal_tests", HERE / "test_pipeline_journal.py")
+gaps = load("skf_parse_gaps", journal.REPO / "skills" / "bmod-skf" / "scripts" / "skf-parse-gaps.py")
 mod, gap, loop = journal.mod, rule.gap, rule.loop
 clock, cli = journal.clock, journal.cli  # its fixtures
 
 CHAIN = "maintain demo --repair=gaps"
 BY_HAND = mod.USER_ACTIONS["fix-by-hand"]
+
+
+def plain(flags: list) -> list:
+    """`flags` without the run id of the test in `--only=<run id>:<ids>`: a test that runs again has another."""
+    return [re.sub(r"^--only=[^:]+:", "--only=", flag) for flag in flags]
 
 
 class Run:
@@ -88,7 +95,10 @@ class Run:
         out = self.chain.cli(
             "step", "--journal", self.chain.journal, "--code", entry["code"], "--forge-data-folder", self.chain.forge,
             "--skills-output-folder", self.chain.skills, "--sidecar", self.chain.sidecar, "--envelope", stdin=line)
-        self.seen.append((entry["code"], entry["inputs"].get("flags", [])))
+        flags = entry["inputs"].get("flags", [])
+        if plain(flags) != flags:  # the ids are those of the test the round names
+            assert flags[-1].startswith(f"--only={self.chain.data()['repair']['rounds'][-1]['test']}:GAP-"), flags
+        self.seen.append((entry["code"], plain(flags)))
         if out.get("repair_line"):
             self.lines.append(out["repair_line"])
         return out
@@ -150,7 +160,8 @@ def ended(result: dict) -> dict:
     return {"status": result["summary"]["status"], "halt_reason": result["summary"]["halt_reason"],
             "warnings": result["warnings"], "loop": {**held["repair"], "rounds": [
                 {key: value for key, value in kept.items() if key != "test"} for kept in held["repair"]["rounds"]]},
-            "steps": [{key: step[key] for key in ("code", "flags", "status", "reason")} for step in held["steps"]],
+            "steps": [{key: step[key] for key in ("code", "status", "reason")} | {"flags": plain(step["flags"])}
+                      for step in held["steps"]],
             **{key: result["printed"][key] for key in mod.NEXT_ACTION_KEYS}}
 
 
@@ -197,7 +208,7 @@ def test_a_repair_is_one_write_of_the_round_the_update_and_the_test_after_it(run
     out = chain.record(updated["next"], chain.play(updated["next"]))
     assert writes == [mod.JOURNAL]
     assert (out["status"], out["journal"]) == ("ok", str(chain.chain.journal))
-    flags = ["--from-test-report", "--only=GAP-001"]
+    flags = ["--from-test-report", "--only=20261220T100001Z-0a1b2c3d:GAP-001"]
     assert (out["recorded"]["index"], out["recorded"]["code"], out["recorded"]["status"], out["recorded"]["reason"]) == (
         2, "TS", "halted", "FAIL")
     assert (out["gate"]["decision"], out["boundary"]) == ("halt", None)
@@ -231,7 +242,8 @@ def test_several_gaps_go_to_one_update_as_update_skill_reads_them(run):
     chain = run("a|?b|c|d", "")
     out = chain.start("TS[demo] EX --repair=gaps")
     out = chain.record(out["next"], chain.play(out["next"]))
-    assert out["next"]["inputs"]["flags"] == ["--from-test-report", "--only=GAP-001,GAP-003,GAP-004"]
+    assert out["next"]["inputs"]["flags"] == [
+        "--from-test-report", "--only=20261220T100001Z-0a1b2c3d:GAP-001,GAP-003,GAP-004"]
 
 
 def test_the_update_takes_the_skill_that_was_tested_and_the_threshold_stays(run):
@@ -311,9 +323,40 @@ def test_a_halted_update_keeps_its_halt_and_runs_again_with_the_same_ids(run):
     before = chain.chain.data()["repair"]
     out = chain.resume()
     assert chain.chain.data()["repair"] == before and "loop" not in chain.chain.data()["history"][-1]
-    assert out["next"]["inputs"]["flags"] == ["--from-test-report", "--only=GAP-001"]
+    assert out["next"]["inputs"]["flags"] == ["--from-test-report", "--only=20261220T100001Z-0a1b2c3d:GAP-001"]
     result = chain.go(out)
     assert (result["status"], result["journal"]["repair"]["stop"]) == ("success", "converged")
+
+
+@pytest.mark.parametrize("stopped", ["halted", "parked", "killed"])
+def test_a_test_by_hand_in_between_never_changes_what_the_update_edits(run, stopped):
+    """Its report is the newest then, and its GAP-001 is another gap: Update Skill's own helper refuses the ids."""
+    def ids_of(only: str, envelope: dict) -> set:
+        records = json.loads(chain.world.findings(envelope).read_text(encoding="utf-8"))["records"]
+        return gaps.only_ids(only, records, envelope["report_path"])
+
+    chain = run("a|b", edits=["halt"], sessions="split" if stopped == "parked" else "single")
+    out = chain.start("TS[demo] EX --repair=gaps" + (" --split-sessions" if stopped == "parked" else ""))
+    out = chain.record(out["next"], chain.play(out["next"]))
+    if stopped == "halted":
+        chain.record(out["next"], chain.play(out["next"]))
+    chain.chain.clock.tick()
+    by_hand = chain.world.tested([rule.gap("z"), rule.gap("y")])
+    journal._test_record(chain.chain.forge, "demo", "1.0.0",
+                         runId=chain.chain.clock.now.strftime("%Y%m%dT%H%M%SZ-0a1b2c3d"))
+    assert chain.chain.resume()["why"] == "tested-after"  # the plain offer is gone, the one by run id is not
+    held = chain.chain.data()
+    named = chain.chain.cli("resume", "--run-root", chain.chain.run_root, "--result-dir", chain.chain.sidecar,
+                            "--forge-data-folder", chain.chain.forge, "--run-id", held["run_id"])
+    assert (named["offer"], named["resume_at"]["code"]) == ("resume", "US")
+    [_, only] = chain.reopen()["next"]["inputs"]["flags"]
+    value = only.removeprefix("--only=")
+    first = {"run_id": held["repair"]["rounds"][0]["test"]}
+    first["report_path"] = by_hand["report_path"].replace(by_hand["run_id"], first["run_id"])
+    assert ids_of(value, first) == {"GAP-001", "GAP-002"}
+    with pytest.raises(gaps.ParseError, match="resuming the same chain halts here again"):
+        ids_of(value, by_hand)
+    assert ids_of(value.partition(":")[2], by_hand) == {"GAP-001", "GAP-002"}  # the ids alone would have passed
 
 
 # --- the route of each stop -------------------------------------------------
