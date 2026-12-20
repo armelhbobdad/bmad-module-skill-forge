@@ -2647,6 +2647,12 @@ test('pr: the base is origin/$GITHUB_BASE_REF, else origin/main; a missing base 
   const local = runPr(untagged);
   assert.strictEqual(local.status, 0, local.out);
   assert.match(local.out, /warning: No stable release tag found/);
+  // A removal is asked for as usual: with no release to compare with, every one counts and no fragment is known to be pending.
+  write(untagged, { [SCHEMA_FILE]: SCHEMA_WITHOUT_WRITE_FAILURE });
+  commitAll(untagged, 'fix: drop a status');
+  const removal = runPr(untagged);
+  assert.strictEqual(removal.status, 1, removal.out);
+  assert.match(removal.out, /names `write_failure` in backticks: add a breaking fragment that says what changed/);
 });
 
 test('pr: in GitHub Actions, annotations, and the verdict, fixes, surface changes and template in the step summary', () => {
