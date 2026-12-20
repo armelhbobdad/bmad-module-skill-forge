@@ -6595,7 +6595,7 @@ def test_a_name_the_fold_drops_after_the_plan_keeps_its_comparison(tmp_path, ove
     plan_path = _write(tmp_path / "signature-plan.json", plan)
     wrong = {"name": "alpha", "line": 1, "source_sig": "(x: str) -> int", "documented_sig": "(x: int) -> int",
              "issue": "x is a str"}
-    results = _write(tmp_path / "s.txt", json.dumps([{"file": "src/alpha.py", "signature_mismatches": [wrong]},
+    results = _write(tmp_path / "s.txt", json.dumps([{"file": "src/alpha.py", "signature_mismatches": [wrong, wrong]},
                                                      {"file": "src/beta.py", "signature_mismatches": []},
                                                      {"file": "src/gamma.py", "signature_mismatches": []}]))
     outs = {}
@@ -6609,7 +6609,7 @@ def test_a_name_the_fold_drops_after_the_plan_keeps_its_comparison(tmp_path, ove
     assert out["comparedNames"] == compared
     assert (out["signatureAccuracy"], [g["title"] for g in out["gapRecords"]]) == (accuracy, gaps)
     dropped = [w for w in out["warnings"] if "which is no documented signature on the source surface" in w]
-    assert bool(dropped) is (over_surface is None)
+    assert len(dropped) == (over_surface is None), "one warning for a mismatch given twice"
     if over_surface:
         assert out["gapRecords"] == outs["first"]["gapRecords"], "the gap is the one the first surface gives"
         assert out["gapRecords"][0]["severity"] == "Critical"
@@ -6795,11 +6795,17 @@ def test_a_contradicted_annotation_s_evidence_stays_in_its_body(tmp_path, planne
     ("app.ts", "function make(a) {\n  function one({\n    x,\n  }: Props) {\n    return x\n  }\n  return { one }\n}\n",
      [2], {5: "Critical", 7: "Info"}),
     ("flat.py", "def make(a):\n    def one(x): return x\n    return {}\n", [2], {3: "Info"}),
-], ids=["python", "typescript", "one-line"])
+    ("gap.py", "def make(a):\n    def one(x):\n        y = x\n\n        return y\n    return {}\n", [2],
+     {5: "Critical", 6: "Info"}),
+    ("cls.py", "def make(a):\n    class One:\n        pass\n    return dict(\n        a=1)\n", [2], {4: "Info"}),
+    ("beside.py", "def make(a):\n    return {}\n\ndef one(x):\n    return x\n\ndef two(y):\n    return y\n", [4],
+     {2: "Info", 8: "Critical"}),
+], ids=["python", "typescript", "one-line", "a-blank-line-in-it", "with-no-parameters", "one-beside-it"])
 def test_a_nested_function_s_return_is_no_evidence_for_the_one_around_it(tmp_path, file, source, nested, evidence):
     """what-it-hides-3 (review of PR #1438): after the fold lists the functions nested in `make`, a `return` of one of
     them passed as `make`'s own, so a wrong return type was an Info. A nested function has ended once a line after its
-    parameter list, which may take several, is indented no deeper than it; only then is a `return` `make`'s."""
+    parameter list, which may take several, is indented no deeper than it; only then is a `return` `make`'s. One that
+    is indented as `make` is stands beside it, and what comes after is not `make`'s."""
     _write(tmp_path / "src" / file, source)
     form = {"name": "make", "kind": "function", "params": "a", "return_type": "dict", "description": "", "at": "SKILL.md:3"}
     inventory = _write(tmp_path / "inventory.json", {"exports": [form], "cross_check_mismatches": []})
@@ -7024,19 +7030,22 @@ def test_a_mismatch_with_no_file_never_gets_worse_where_its_line_puts_it(tmp_pat
 
 def test_two_results_that_give_one_line_move_neither_mismatch(tmp_path):
     """only-adds-5: two result objects each give a mismatch at line 9 with no `file`. One declaration cannot be both,
-    so neither is read as pkg/b.go's, the one offered at that line, and the least severe stands where it was given.
-    Nor is one when the result of pkg/b.go gives a mismatch of its own, at whatever line."""
+    so neither is read as pkg/b.go's, the one offered at that line, and the least severe stands where it was given,
+    also when both results are for one file. Nor is one when the result of pkg/b.go gives a mismatch of its own, at
+    whatever line."""
     exports = [_at("load", "pkg/a.go", 12), _at("load", "pkg/b.go", 9), _at("load", "pkg/c.go", 20)]
     renamed = _load_at(9, difference="parameter-name", source_sig="load(y)")
-    out = _method_run(tmp_path, [LOAD_FORM], exports, [
-        {"file": "pkg/a.go", "signature_mismatches": [_load_at(9)]},
-        {"file": "pkg/c.go", "signature_mismatches": [renamed]}], tree={"SKILL.md": "# D\n\n`load(a)`\n"})
-    assert [(g["severity"], g["source"]) for g in out["gaps"]] == [("Low", "pkg/c.go:9")]
+    for file in ("pkg/a.go", "pkg/c.go"):
+        out = _method_run(tmp_path, [LOAD_FORM], exports, [
+            {"file": "pkg/a.go", "signature_mismatches": [_load_at(9)]},
+            {"file": file, "signature_mismatches": [renamed]}], tree={"SKILL.md": "# D\n\n`load(a)`\n"})
+        assert [(g["severity"], g["source"]) for g in out["gaps"]] == [("Low", f"{file}:9")]
+        assert not [w for w in out["warnings"] if "names no file: read as" in w]
     beside = _method_run(tmp_path, [LOAD_FORM], exports, [
         {"file": "pkg/a.go", "signature_mismatches": [_load_at(9)]},
         {"file": "pkg/b.go", "signature_mismatches": [_load_at(10)]}], tree={"SKILL.md": "# D\n\n`load(a)`\n"})
     assert [(g["severity"], g["source"]) for g in beside["gaps"]] == [("Critical", "pkg/a.go:9")]
-    assert not [w for w in out["warnings"] + beside["warnings"] if "names no file: read as" in w]
+    assert not [w for w in beside["warnings"] if "names no file: read as" in w]
 
 
 @pytest.mark.parametrize("folder, marked", [("dist", True), ("types", False)])
@@ -7074,41 +7083,51 @@ def test_a_form_that_cites_a_caller_has_one_gap_at_the_check_s_declarations(tmp_
     assert out["signatureAccuracy"] == 100
 
 
-@pytest.mark.parametrize("line, tag, gaps", [
-    (7, None, [("Low", "pkg/b.go:9")]), (8, None, [("Low", "pkg/b.go:9")]),
-    (8, "parameter-name", [("Low", "pkg/d.go:8")]),
-], ids=["at-its-line", "a-line-off", "worse-there"])
-def test_a_result_for_a_candidate_s_file_is_that_candidate_s(tmp_path, line, tag, gaps):
+@pytest.mark.parametrize("line, tag, gap", [
+    (7, None, ("Critical", "pkg/c.py:7")), (8, None, ("Critical", "pkg/c.py:8")),
+    (7, "parameter-name", ("Critical", "pkg/c.py:7")), (8, "parameter-name", ("Low", "pkg/d.go:8")),
+], ids=["at-its-line", "a-line-off", "renamed-at-its-line", "renamed-a-line-off"])
+def test_a_result_for_a_candidate_s_file_is_that_candidate_s(tmp_path, line, tag, gap):
     """only-adds-1: the judge of a form that cites a caller gives pkg/c.py, a candidate, a result object of its own and
-    names no `file` in it. The mismatch was recorded in the body the form cites, where each gap stands. It is the
-    candidate's, at whatever line, so the least severe of the check's stands. One that would be graded worse in
-    pkg/c.py than in the body, a renamed parameter, stays in the body, and is the form's one gap."""
+    names no `file` in it. The mismatch was recorded in the body the form cites. It is the candidate's, at whatever
+    line. One off its line that would be graded worse in pkg/c.py than in the body, a renamed parameter, stays in the
+    body, where 14.1.6 records it."""
     exports = [*LOAD_AT[:3], _at("build", "pkg/d.go", 4)]
     out = _method_run(tmp_path, [LOAD_FORM], exports, [
-        {"file": "pkg/a.py", "signature_mismatches": [_load_at(12, "pkg/a.py"),
-                                                      _load_at(9, "pkg/b.go", difference="parameter-name")]},
+        {"file": "pkg/a.py", "signature_mismatches": []},
         {"file": "pkg/c.py", "signature_mismatches": [_load_at(line, **({"difference": tag} if tag else {}))]}],
         tree={"SKILL.md": IN_THE_BODY.replace("d.py", "d.go")})
-    assert [(g["severity"], g["source"]) for g in out["gaps"]] == gaps
+    assert [(g["severity"], g["source"]) for g in out["gaps"]] == [gap]
 
 
-@pytest.mark.parametrize("stray, other, gaps", [
-    ("Low", "Critical", [("Low", "pkg/d.go:8")]), ("Low", "Low", [("Low", "pkg/d.go:8")]),
-    ("Critical", "Critical", [("Critical", "pkg/d.go:8")]),
-    ("Critical", "Low", [("Low", "pkg/b.go:9"), ("Critical", "pkg/d.go:8")]),
+@pytest.mark.parametrize("stray, other, gap", [
+    ("Low", "Critical", ("Low", "pkg/d.go:8")), ("Low", "Low", ("Low", "pkg/b.go:9")),
+    ("Critical", "Critical", ("Critical", "pkg/b.go:9")), ("Critical", "Low", ("Low", "pkg/b.go:9")),
 ])
-def test_a_mismatch_recorded_in_the_body_for_want_of_a_file_can_be_the_check_s_own(tmp_path, stray, other, gaps):
-    """only-adds-1, found by the generator: the judge names no file for the check's own declaration and is off by a few
-    lines, so the mismatch is recorded in the body the form cites, as on 14.1.6. Beside it the one at another
-    candidate, which 14.1.6 may not offer (a declaration file in dist/ the map cites), stood as a Critical of its own,
-    on a form the judge found closer to the check's. It stands only when it is the milder of the two."""
+def test_a_mismatch_recorded_in_the_body_for_want_of_a_file_can_be_the_check_s_own(tmp_path, stray, other, gap):
+    """only-adds-1, found by the generator: the judge names no file for a declaration of the check and is off by a few
+    lines, so the mismatch is recorded in the body the form cites, as on 14.1.6. Either of the two can be at one that
+    14.1.6 does not offer (a declaration file in dist/ the map cites), and stood as a Critical of its own beside the
+    Low the form has there. The judge compares a form with the body or with the check's declarations, never with both,
+    so the two are one gap, the least severe."""
     tag = {"Low": {"difference": "parameter-name"}, "Critical": {}}
     exports = [_at("load", "pkg/a.go", 12), _at("load", "pkg/b.go", 9), _at("build", "pkg/d.go", 4)]
     out = _method_run(tmp_path, [LOAD_FORM], exports, [
         {"file": "pkg/a.go", "signature_mismatches": [_load_at(8, **tag[stray])]},
         {"file": "pkg/b.go", "signature_mismatches": [_load_at(9, "pkg/b.go", **tag[other])]}],
         tree={"SKILL.md": IN_THE_BODY.replace("d.py", "d.go")})
-    assert [(g["severity"], g["source"]) for g in out["gaps"]] == gaps
+    assert [(g["severity"], g["source"]) for g in out["gaps"]] == [gap]
+
+
+@pytest.mark.parametrize("second", [8, 10], ids=["one-line", "two-lines"])
+def test_two_mismatches_recorded_in_the_body_for_want_of_a_file_are_one_gap(tmp_path, second):
+    """only-adds-1: as above, with no `file` in either mismatch and both lines off. The Critical one can be at a
+    declaration 14.1.6 does not offer, so it does not stand beside the Low one, nor take its place at one line."""
+    exports = [_at("load", "pkg/a.go", 12), _at("load", "pkg/b.go", 9), _at("build", "pkg/d.go", 4)]
+    out = _method_run(tmp_path, [LOAD_FORM], exports, [{"file": "pkg/a.go", "signature_mismatches": [
+        _load_at(8, difference="parameter-name"), _load_at(second, source_sig="load(x, y)")]}],
+        tree={"SKILL.md": IN_THE_BODY.replace("d.py", "d.go")})
+    assert [(g["severity"], g["source"]) for g in out["gaps"]] == [("Low", "pkg/d.go:8")]
 
 
 def test_a_mismatch_in_the_cited_body_stands_beside_the_one_at_the_check_s_declarations(tmp_path):

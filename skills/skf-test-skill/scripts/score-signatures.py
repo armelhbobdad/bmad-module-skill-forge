@@ -363,8 +363,9 @@ documentation errors a Deep-tier judge returns.
          that report one declaration (name, file and line) more than once
          keep its most severe grade: Critical, then Low, then Info. Of the
          mismatches of one unbound form of a check that offered several
-         files, or of a form bound with `candidates`, the least severe stands
-         (the closest candidate), the first by
+         files, or of a form bound with `candidates`, or of one bound to an
+         unrecorded declaration but those the judge gives in that one's file,
+         the least severe stands (the closest candidate), the first by
          file and line on a tie, one only a caption offered last, whatever text the judge wrote the form in at
          each (a declaration reported twice against the form, in two texts,
          keeps its most severe grade first; a text that quotes no form of a
@@ -2800,7 +2801,7 @@ def _all_inside(source_root: str | None, file: str, line: int, others: list[int]
     def ended(at: int) -> bool:
         opener = lines[at - 1].find("(")
         text = "\n".join(lines[at - 1:evidence])
-        closed = at + text.count("\n", 0, max(_after_parens(text, opener), 0)) if opener >= 0 else at
+        closed = at + text[:_after_parens(text, opener)].count("\n") if opener >= 0 else at
         return any(lines[n - 1].strip() and depth(n) <= depth(at) for n in range(closed + 1, evidence + 1))
 
     return all(depth(at) > depth(line) and ended(at) for at in others)
@@ -3340,8 +3341,6 @@ def score(inventory: list[dict], names: list[str], exports: list[dict], results:
         return len({_path(f) for f in _offered_files(offered, offer_by, name)}) < 2
 
     graded: dict[tuple, dict] = {}
-    # The mismatches recorded in the body a form cites for want of a `file`, in a result for another file.
-    unsure: set[tuple] = set()
     for result in results:
         for entry in result["signature_mismatches"]:
             name = entry["name"]
@@ -3431,6 +3430,7 @@ def score(inventory: list[dict], names: list[str], exports: list[dict], results:
                     # The judge found the unrecorded declaration in the file the form cites, or gave no file at a line
                     # no record of the name holds there: its line stands, in that file.
                     file = _path(at["file"])
+                    # A judge that gave no file may have read one of the check's declarations, at a line off by a few.
                     strayed = judged != file
                     if strayed:
                         warnings.append(f"{result['file']}:{entry['line']}: a signature mismatch for `{name}` names "
@@ -3457,12 +3457,10 @@ def score(inventory: list[dict], names: list[str], exports: list[dict], results:
                 form = {f: v for f, v in form.items() if f != "signature_form"}
             # Compared with several declarations, a mismatch with no file can be any one's: two that tell of another
             # line, signature or evidence are never one declaration reported twice.
-            apart = () if entry.get("file") is not None or alone(name, index, file) else (
+            apart = () if entry.get("file") is not None or (alone(name, index, file) and not strayed) else (
                 entry["line"], entry["source_sig"], json.dumps(entry.get("evidence_line")))
             # Each usage of a list is a form of its own: one key per documented text.
             key = (name, file, line, index, _sig_text(entry["documented_sig"]), apart)
-            if strayed:
-                unsure.add(key)
             difference = entry.get("difference")
             # Graded at the file only when the plan offered it (a bound form its declaration's): never Low at a
             # namesake it did not offer.
@@ -3490,8 +3488,8 @@ def score(inventory: list[dict], names: list[str], exports: list[dict], results:
     # A check that offered several files keeps one mismatch per form, its least severe (the closest candidate),
     # whatever text the judge wrote it in at each (#1354); a bound form was offered its one declaration, or
     # several (its `candidates`, #1354, #1315), whose least severe stands too, as at the check's declarations for one
-    # whose body declares no such name. Each form's mismatch stands on its own. One recorded in the body only for want
-    # of a `file` (`unsure`) can be the check's own: it stands, and at the check's declarations only a milder one does.
+    # whose body declares no such name. One recorded in the body only for want of a `file` can be at one of those, so it
+    # is one of them. Each form's mismatch stands on its own.
     def order(item: tuple) -> tuple:
         (_, _, _, index, text, apart), m = item
         return m["file"], m["line"], m["name"], index, text, apart
@@ -3504,7 +3502,6 @@ def score(inventory: list[dict], names: list[str], exports: list[dict], results:
         return bool(here) and "caption" in _closest_candidate(here, m["line"])
 
     standing, worst, closest = [], {}, {}
-    mildest: dict[tuple, int] = {}
     for key, m in sorted(graded.items(), key=order):
         # one per form, whatever text the judge wrote it in (its name or none, a `:` or a `=>` return): a usage of a
         # list is a form of its own, the one its text quotes, and so is a text that quotes no form of a name with
@@ -3514,10 +3511,8 @@ def score(inventory: list[dict], names: list[str], exports: list[dict], results:
         if usage is None and len(own) > 1 and not _quotes(m["documented_sig"], own[key[3]]):
             usage = ("text", key[4])
         bucket = (m["name"], key[3], usage)
-        if alone(m["name"], key[3], m["file"]):
+        if not key[5] and alone(m["name"], key[3], m["file"]):
             standing.append((key, m))
-            if key in unsure:
-                mildest[bucket] = max(mildest.get(bucket, 0), GRADES.index(m["severity"]))
             continue
         # one declaration reported twice against one form, in two texts, keeps its most severe grade there
         where = (bucket, m["file"], m["line"], key[5])
@@ -3527,8 +3522,7 @@ def score(inventory: list[dict], names: list[str], exports: list[dict], results:
     for (bucket, *_), (key, m) in sorted(worst.items(), key=lambda item: (captioned(item[1]), order(item[1]))):
         if bucket not in closest or GRADES.index(m["severity"]) > GRADES.index(closest[bucket][1]["severity"]):
             closest[bucket] = (key, m)
-    standing = sorted(standing + [kept for bucket, kept in closest.items() if bucket not in mildest
-                                  or GRADES.index(kept[1]["severity"]) > mildest[bucket]], key=order)
+    standing = sorted([*standing, *closest.values()], key=order)
     mismatches = [m for _, m in standing]
 
     # A Low or an Info mismatch is a caller-invisible difference: it still matches.
