@@ -67,7 +67,7 @@ uv run {emitEnvelopeHelper} record --run-dir "{run_dir}" --warning "skill-check-
 
 Tessl Review (`tessl review run`, which the helper below runs on a copy of `{skillDir}`) scores the skill on Tessl's servers with validation checks and two AI judges, one for the description and one for the content. It runs only when the user opted in by setting `tessl_review_workspace` in `{preferencesFile}` to a Tessl workspace name, because it needs a Tessl account, uploads the skill's files to that workspace's review history and spends Tessl credits. The helper applies that setting and every other condition, so run it whenever this section is reached and let it decide; `{tesslReviewRules}` explains what is uploaded and what each result means. It never halts the workflow.
 
-**When the review is on, it waits for the coverage and coherence checks**, so a run one of them halts uploads nothing and spends no credits. When `{preferencesFile}` gives `tessl_review_workspace` a value (not `~`, `false` or an empty one) and `stepsCompleted` lacks `'coherence-check'`, leave this step here: append nothing to `stepsCompleted`, and load and execute {nextStepFile}. The coherence check loads this file again (coherence-check.md §7), once both are done, to run §1 and go on from here.
+**When the review is on, it waits for the coverage and coherence checks**, so a run one of them halts uploads nothing and spends no credits. When `{preferencesFile}` gives `tessl_review_workspace` a value (not `~`, `false` or an empty one) and `stepsCompleted` lacks `'coherence-check'`, leave this step here: append nothing to `stepsCompleted`, and load and execute {nextStepFile}, or `references/coherence-check.md` when `stepsCompleted` holds `'coverage-check'`. The coherence check loads this file again (coherence-check.md §7), once both are done, to run §1 and go on from here.
 
 **Warnings.** Each line this section logs as a warning is recorded in the run sink as it is logged: write `tessl-review: {the line}` to `{run_dir}/warning.txt` with a file write, then, from `{project-root}`, run `uv run {emitEnvelopeHelper} record --run-dir "{run_dir}" --warning "$(cat "{run_dir}/warning.txt")"`.
 
@@ -165,5 +165,5 @@ Rely on its JSON:
 
 Report the external validation result to the user: SKF Skill Check's score out of 100, `{skill_check_score}` (or `skipped` when it is null), the line `Tessl Review: {tessl_summary}`, the combined external score, and each entry of `{tessl_warnings}` as a warning. Then proceed to the next stage.
 
-Append `'external-validators'` to `stepsCompleted` in the `{outputFile}` frontmatter. When it already holds `'coherence-check'`, load and execute `references/step-hard-gate.md`; otherwise load and execute {nextStepFile}.
+Append `'external-validators'` to `stepsCompleted` in the `{outputFile}` frontmatter. Then load and execute the first stage it lacks: {nextStepFile} when it lacks `'coverage-check'`, `references/coherence-check.md` when it lacks `'coherence-check'`, else `references/step-hard-gate.md`.
 

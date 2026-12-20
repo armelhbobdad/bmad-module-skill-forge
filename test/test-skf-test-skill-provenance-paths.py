@@ -836,7 +836,8 @@ def test_each_dispatch_renews_the_lock_for_180_minutes(tmp_path):
     renew_180 = RENEW + " --stale-after 180"
     for needle in ("right before each subagent dispatch (once for parallel calls sent in one message;",
                    "or, without subagents, before the main thread starts the work a step gives a subagent",
-                   "since nothing can renew the lock while one dispatch runs",
+                   "since nothing can renew the lock while it runs, and at each renewal while the inventory reader, the one "
+                   "subagent the run works beside, is at work",
                    "the next renewal that passes no `--stale-after` sets it back to 60"):
         assert needle in rule, needle
     # The plain renewal stays the rule's first command, the 180 one follows it, and the HALTs cover both.
@@ -896,12 +897,13 @@ def test_each_dispatch_renews_the_lock_for_180_minutes(tmp_path):
     docs = _flow(_slice(_read(REPO_ROOT / "docs" / "troubleshooting.md"),
                         "### Test Skill stops with `another-run-active`", "\n### "))
     for needle in ("(60 minutes after it was taken or renewed, 180 when it was renewed as a subagent started or, "
-                   "without subagents, as the main thread started a subagent's work)",
+                   "without subagents, as the main thread started a subagent's work, or while the subagent that reads the "
+                   "skill was at work)",
                    "just before each subagent starts or, without subagents, before the main thread starts a "
                    "subagent's work,",
                    "a renewal before a subagent or that work lasts 180 minutes, since nothing renews the lock "
-                   "while one runs, and so does each renewal while the subagent that reads the skill is still at "
-                   "work)",
+                   "while it runs, and so does each renewal while the subagent that reads the skill is at work, the one "
+                   "subagent the run works beside)",
                    "because one subagent ran 180 minutes, or the main thread's own work 60 minutes, past its last renewal"):
         assert needle in docs, needle
     init_comments = _flow(_read(INIT).replace("\n#", ""))

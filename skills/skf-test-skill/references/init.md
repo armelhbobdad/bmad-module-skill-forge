@@ -343,10 +343,10 @@ uv run {runLockHelper} acquire --lock "{forge_version}/.test-skill.lock" --owner
 When `floor` exits 1, it printed its error on stderr: HALT with it (`halt_reason: "helper-failed"`, phase `init:inventory`). A renewal that fails HALTs as SKILL.md Workflow Rules say. Then start the reader with one Agent call, whose whole prompt is this line, each path absolute:
 
 ```
-Read {skill-root}/references/inventory-contract.md and follow it. Skill package: {resolved_skill_package}. Run folder: {run_dir}. Skill root: {skill-root}. Write {run_dir}/inventory-response.txt, then return that path.
+Read {skill-root}/references/inventory-contract.md and follow it. Skill package: {resolved_skill_package}. Run folder: {run_dir}. Skill root: {skill-root}. Read each file whole, with the file-reading tool or, without one, from the shell in parts. Write {run_dir}/inventory-response.txt, then return that path.
 ```
 
-Note the time, and go on at the launch acknowledgement: coverage-check.md §1 waits for the reader. Without subagents, start nothing: coverage-check.md §1 builds the inventory in the main thread.
+Note the time, and go on at the launch acknowledgement: coverage-check.md §1 waits for the reader. A completion that arrives in an earlier stage counts: when it returned the JSON in place of the path, save it then, as it came back, to `{run_dir}/inventory-response.txt` with the Write tool. Without subagents, start nothing: coverage-check.md §1 builds the inventory in the main thread.
 
 ### 8. Report Initialization Status
 

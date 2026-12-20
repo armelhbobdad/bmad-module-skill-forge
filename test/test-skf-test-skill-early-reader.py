@@ -11,8 +11,10 @@ finding. So the suite shows that a rule is there and that losing it fails.
     folder, all in init.md, and no other step writes the floor or words a prompt of its own;
   - the reader's rules moved to the contract word for word;
   - the waiting point: the work that reads no inventory, then the wait, then §1a;
-  - a HALT while the reader works stops it, or waits for it, before the release and the envelope line;
-  - the order of the stages, with Tessl Review off and on, and from each place an older Skill Forge may have stopped.
+  - a HALT while the reader works stops it, or waits for it, before the release and the envelope line, and never past
+    an hour from its launch, so the HALT raised because the reader never finished ends too;
+  - the order of the stages, with Tessl Review off and on, and from each place a run may have stopped, each stage
+    recording its gaps once.
 """
 
 from __future__ import annotations
@@ -30,8 +32,9 @@ STAGES = ("init", "detect-mode", "external-validators", "coverage-check", "coher
 RECORDING = ("coverage-check", "coherence-check", "external-validators")
 
 PROMPT = ("Read {skill-root}/references/inventory-contract.md and follow it. Skill package: "
-          "{resolved_skill_package}. Run folder: {run_dir}. Skill root: {skill-root}. Write "
-          "{run_dir}/inventory-response.txt, then return that path.")
+          "{resolved_skill_package}. Run folder: {run_dir}. Skill root: {skill-root}. Read each file whole, with the "
+          "file-reading tool or, without one, from the shell in parts. Write {run_dir}/inventory-response.txt, then "
+          "return that path.")
 FLOOR = ('uv run {coverageInputsScript} floor --skill-dir "{resolved_skill_package}" '
          '--output "{run_dir}/inventory-floor.json"')
 RENEW_180 = ('uv run {runLockHelper} acquire --lock "{forge_version}/.test-skill.lock" --owner "{run_owner}" '
@@ -52,8 +55,15 @@ READER_RULES = (
 STOP_FIRST = "Before anything below, it stops an inventory reader still at work (SKILL.md Workflow Rules)."
 RELEASE_FIRST = "It releases the run lock first, whatever the release prints"
 HALT_RULE = ("From that dispatch until the reader's completion result or notification, every HALT, headless or not, "
-             "first stops the reader if the host can, and sees that it stopped, else waits for its completion. Only "
-             "then does it release the run lock and print its envelope, so the envelope stays the run's last line.")
+             "first stops the reader if the host can, and sees that it stopped, else waits for its completion, at most "
+             "until an hour after its launch: a reader silent by then has failed and is waited for no longer. Only then "
+             "does it release the run lock and print its envelope, so the envelope stays the run's last line.")
+# What bounds the wait of a HALT, in the rule and in the contract that repeats it.
+LIMIT = "at most until an hour after its launch"
+DEFERS = ("When `{preferencesFile}` gives `tessl_review_workspace` a value (not `~`, `false` or an empty one) and "
+          "`stepsCompleted` lacks `'coherence-check'`, leave this step here: append nothing to `stepsCompleted`, and "
+          "load and execute {nextStepFile}, or `references/coherence-check.md` when `stepsCompleted` holds "
+          "`'coverage-check'`.")
 
 
 def _texts() -> dict[str, str]:
@@ -85,6 +95,9 @@ def dispatch_findings(t: dict[str, str]) -> list[str]:
         found.append("init.md §7 does not give the floor, the renewal, the call, its prompt and the next stage in order")
     if 'HALT with it (`halt_reason: "helper-failed"`, phase `init:inventory`)' not in start:
         found.append("a failed floor has no HALT")
+    if ("A completion that arrives in an earlier stage counts: when it returned the JSON in place of the path, save it "
+            "then, as it came back, to `{run_dir}/inventory-response.txt` with the Write tool.") not in start:
+        found.append("a completion that arrives before the waiting point is lost")
     if "Without subagents, start nothing" not in start:
         found.append("a host without subagents is told to start a reader")
     if "HALT" in t["init"].partition("### 8. ")[2]:
@@ -113,12 +126,17 @@ def contract_findings(t: dict[str, str]) -> list[str]:
 def waiting_findings(t: dict[str, str]) -> list[str]:
     section = _flow(_between(t["coverage-check"], "### 1. Extract Documented Exports", "#### 1a."))
     found = []
-    order = ("While the reader works, do what needs no inventory",
+    order = ("Before you wait for the reader, whether or not it has finished, do what needs no inventory",
              "§2's surface, up to `{run_dir}/surface.json`",
              "The **Fallback Per-File Scan** reads the inventory, so it stays for §2.",
+             "For State 2's `--keep`, search SKILL.md for the variant.",
              "§2b's `metadata` call, then §4b's count check and §4c's line check.",
+             "After each of them come back here, whatever its section says to do next.",
              "their sections run them no second time. A docs-only run has none of them.",
-             "Then wait for the reader's completion result or notification, at most an hour from its launch, else HALT",
+             "Then wait for the reader's completion result or notification (one that came in an earlier stage counts), "
+             "at most an hour from its launch.",
+             "When that hour was over before this wait began, look for the completion once, the way the host gives it "
+             "(where it comes only in a later turn, end the turn once). With none, HALT",
              "A launch acknowledgement is no response and is never saved. Nor is a file that is there a completion",
              "save its response, as it came back, to `{run_dir}/inventory-response.txt`",
              "Without subagents, the parent loads `{inventoryContractFile}` and builds the same JSON")
@@ -144,7 +162,8 @@ def halt_findings(t: dict[str, str]) -> list[str]:
                  "next stage, and wait for it in coverage-check.md §1.",
                  "Where the call returns only when the reader is done, go on from there.",
                  "While the reader runs, every lock renewal passes `--stale-after 180`.",
-                 "- Read a step file with the file-reading tool, never a shell command"):
+                 "- Read a step file with the file-reading tool, never a shell command, since a shell cuts a long file; a "
+                 "host with no such tool reads it from the shell in parts."):
         if rule not in rules:
             found.append(f"SKILL.md does not say: {rule}")
     # The stages that run while the reader may be at work: from its dispatch to the waiting point.
@@ -157,31 +176,74 @@ def halt_findings(t: dict[str, str]) -> list[str]:
     return found
 
 
+def halt_wait(rule: str, *, raised: int, can_stop: bool) -> int | None:
+    """The minutes a HALT, raised `raised` minutes after the launch of a reader that never finishes, waits for it by
+    this text; None when the wait has no end."""
+    if can_stop:
+        return 0
+    return max(0, 60 - raised) if LIMIT in rule else None
+
+
+def silent_reader_findings(t: dict[str, str]) -> list[str]:
+    """The one HALT raised because the reader never finished: coverage-check.md §1 raises it an hour after the launch,
+    so there is nothing left to wait for, and the lock is released and the line printed on every host. A HALT an
+    earlier stage raises ends within that same hour."""
+    section = _flow(_between(t["coverage-check"], "### 1. Extract Documented Exports", "#### 1a."))
+    found = []
+    if "at most an hour from its launch" not in section or "the inventory subagent did not finish" not in section:
+        found.append("§1 does not halt an hour after the launch")
+    rules = {"SKILL.md": _between(t["SKILL"], "- From that dispatch until the reader's completion", "\n"),
+             "invocation-contract.md": _between(t["invocation-contract"], "While the inventory reader works (", "\n")}
+    for name, rule in rules.items():
+        for can_stop in (True, False):
+            for raised, ends in ((5, 60), (60, 60)):
+                wait = halt_wait(rule, raised=raised, can_stop=can_stop)
+                if wait is None or raised + wait > ends:
+                    found.append(f"{name}: a HALT {raised} minutes in never ends on a host that cannot stop the reader")
+    return found
+
+
 def _tail(text: str) -> str:
     """A stage's last non-blank line, which says what it loads next."""
     return [line for line in text.splitlines() if line.strip()][-1]
 
 
+def _next_step(text: str) -> str:
+    return Path(yaml.safe_load(text.split("\n---\n", 1)[0].removeprefix("---\n"))["nextStepFile"]).stem
+
+
 def _loads(text: str, completed: list[str]) -> str:
     """The stage `text` loads next once it appended its token, by its last line and its `nextStepFile`."""
-    default = yaml.safe_load(text.split("\n---\n", 1)[0].removeprefix("---\n"))["nextStepFile"]
-    branch = re.search(r"When it (already holds|lacks) `'([\w-]+)'`(?: \([^)]*\))?, load and execute "
-                       r"`references/([\w-]+)\.md`; otherwise load and execute \{nextStepFile\}\.", _tail(text))
-    if branch and (branch.group(2) in completed) == (branch.group(1) == "already holds"):
-        return branch.group(3)
-    return Path(default).stem
+    default, tail = _next_step(text), _tail(text)
+    target = r"(\{nextStepFile\}|`references/[\w-]+\.md`)"
+
+    def stage(name: str) -> str:
+        return default if name == "{nextStepFile}" else Path(name.strip("`")).stem
+
+    first = re.search(r"load and execute the first stage it lacks: (.+), else " + target + r"\.$", tail)
+    if first:
+        for name, token in re.findall(target + r" when it lacks `'([\w-]+)'`", first.group(1)):
+            if token not in completed:
+                return stage(name)
+        return stage(first.group(2))
+    lacks = re.search(r"When it lacks `'([\w-]+)'`(?: \([^)]*\))?, load and execute " + target
+                      + r"; otherwise load and execute \{nextStepFile\}\.$", tail)
+    return stage(lacks.group(2)) if lacks and lacks.group(1) not in completed else default
+
+
+def defers(t: dict[str, str]) -> bool:
+    """Whether the validators step leaves before it submits a Tessl review: the sentence, ahead of the command."""
+    text = _flow(t["external-validators"])
+    return -1 < text.find(DEFERS) < text.find("uv run {tesslReviewHelper} submit")
 
 
 def walk(t: dict[str, str], *, tessl: bool, completed: list[str], at: str) -> list[str]:
     """The stages a run visits from `at` until the hard gate, by the step texts alone. A deferred visit is `name*`."""
     completed, visits = list(completed), []
-    defers = ("When `{preferencesFile}` gives `tessl_review_workspace` a value (not `~`, `false` or an empty one) and "
-              "`stepsCompleted` lacks `'coherence-check'`, leave this step here: append nothing to `stepsCompleted`, and "
-              "load and execute {nextStepFile}.") in _flow(t["external-validators"])
     while at != "step-hard-gate" and len(visits) < 12:
-        if at == "external-validators" and tessl and defers and "coherence-check" not in completed:
+        if at == "external-validators" and tessl and defers(t) and "coherence-check" not in completed:
             visits.append(at + "*")
-            at = Path(yaml.safe_load(t[at].split("\n---\n", 1)[0].removeprefix("---\n"))["nextStepFile"]).stem
+            at = "coherence-check" if "coverage-check" in completed else _next_step(t[at])
             continue
         visits.append(at)
         if at not in completed:
@@ -202,12 +264,31 @@ WALKS = {
                                   [COVERAGE, COHERENCE, VALIDATORS]),
     "14.1.5, after coverage-check": (["init", DETECT, COVERAGE], COHERENCE, [COHERENCE, VALIDATORS],
                                      [COHERENCE, VALIDATORS]),
+    "14.1.5, after coverage-check, at the first stage the table shows as missing": (
+        ["init", DETECT, COVERAGE], VALIDATORS, [VALIDATORS, COHERENCE], [VALIDATORS + "*", COHERENCE, VALIDATORS]),
     "14.1.5, after coherence-check": (["init", DETECT, COVERAGE, COHERENCE], VALIDATORS, [VALIDATORS], [VALIDATORS]),
 }
 
 
+# Every list of completed stages a run can have stopped with: the old order, the new one, and the new one with Tessl
+# Review on, where the validators' token comes last.
+STOPS = {tuple(order[:n]) for order in (["init", DETECT, COVERAGE, COHERENCE, VALIDATORS],
+                                        ["init", DETECT, VALIDATORS, COVERAGE, COHERENCE]) for n in range(1, 6)}
+
+
 def order_findings(t: dict[str, str]) -> list[str]:
     found = []
+    # No step text says how to resume, so both ways are walked: after the last completed stage, and at the first one
+    # the stage table shows as missing.
+    for stop in sorted(STOPS):
+        missing = next((stage for stage in STAGES if stage not in stop), STAGES[-1])
+        for at in (_loads(t[stop[-1]], list(stop)), missing):
+            for tessl in (False, True):
+                done = [v for v in (*stop, *walk(t, tessl=tessl, completed=list(stop), at=at)) if v in RECORDING]
+                if sorted(done) != sorted(RECORDING):
+                    found.append(f"stopped with {stop}, resumed at {at}, Tessl Review {tessl}: records {done}")
+    if not defers(t):
+        found.append("the validators step submits a review before it can leave")
     for name, (completed, at, off, on) in WALKS.items():
         for tessl, expected in ((False, off), (True, on)):
             visits = walk(t, tessl=tessl, completed=completed, at=at)
@@ -226,7 +307,7 @@ def order_findings(t: dict[str, str]) -> list[str]:
     return found
 
 
-RULES = (dispatch_findings, contract_findings, waiting_findings, halt_findings, order_findings)
+RULES = (dispatch_findings, contract_findings, waiting_findings, halt_findings, silent_reader_findings, order_findings)
 
 
 # ─── The shipped texts ────────────────────────────────────────────────────
@@ -273,7 +354,8 @@ def test_the_first_halt_phase_of_the_reader_is_documented():
     row = next(line for line in contract.splitlines() if line.startswith("| `helper-failed` |"))
     assert "init.md §2, §4, §5, §6b and §7" in row
     assert ("While the inventory reader works (from init.md §7 to its completion, which coverage-check.md §1 waits for), "
-            "a HALT first stops it, or waits for it where the host cannot stop it") in contract
+            "a HALT first stops it, or waits for it where the host cannot stop it, at most until an hour after its "
+            "launch, so the line stays the run's last.") in contract
 
 
 # ─── Mutants ──────────────────────────────────────────────────────────────
@@ -290,7 +372,13 @@ MUTANTS = {
     "a host with no subagents starts one": (
         dispatch_findings, "init", "Without subagents, start nothing: ", "Without subagents, "),
     "the coverage check writes the floor again": (
-        dispatch_findings, "coverage-check", "While the reader works, do", FLOOR + "\n\nWhile the reader works, do"),
+        dispatch_findings, "coverage-check", "Before you wait for the reader,",
+        FLOOR + "\n\nBefore you wait for the reader,"),
+    "a completion that comes early is lost": (
+        dispatch_findings, "init", "A completion that arrives in an earlier stage counts: when", "When"),
+    "the prompt does not say how to read a long file": (
+        dispatch_findings, "init",
+        "Read each file whole, with the file-reading tool or, without one, from the shell in parts. ", ""),
     "a reader's rule reworded": (contract_findings, "inventory-contract", "a blank one is the reader's. For each",
                                  "a blank one is left out. For each"),
     "a reader's rule dropped": (
@@ -306,6 +394,15 @@ MUTANTS = {
         " Nor is a file that is there a completion: the reader may still be writing it.", ""),
     "the wait has no launch to count from": (
         waiting_findings, "coverage-check", "at most an hour from its launch", "at most an hour"),
+    "a reader that finished while the run worked is taken for lost": (
+        waiting_findings, "coverage-check",
+        "When that hour was over before this wait began, look for the completion once, the way the host gives it (where "
+        "it comes only in a later turn, end the turn once). ", ""),
+    "a finished reader skips the work": (
+        waiting_findings, "coverage-check", "Before you wait for the reader, whether or not it has finished, do",
+        "While the reader works, do"),
+    "a section run early leads past the wait": (
+        waiting_findings, "coverage-check", "After each of them come back here, whatever its section says to do next. ", ""),
     "the main thread reads the source first": (
         waiting_findings, "coverage-check", ", before it does the work above, so nothing it sees of the source shapes a "
         "reading", ""),
@@ -319,6 +416,15 @@ MUTANTS = {
         "Then it prints its envelope"),
     "a renewal shortens the window": (
         halt_findings, "SKILL", " While the reader runs, every lock renewal passes `--stale-after 180`.", ""),
+    "a HALT for a silent reader waits for it without end": (
+        silent_reader_findings, "SKILL",
+        ", at most until an hour after its launch: a reader silent by then has failed and is waited for no longer", ""),
+    "the contract lets a HALT wait without end": (
+        silent_reader_findings, "invocation-contract", ", at most until an hour after its launch", ""),
+    "§1 never gives the reader up": (
+        silent_reader_findings, "coverage-check", ", at most an hour from its launch", ""),
+    "a host with no file-reading tool has no way to read a step": (
+        halt_findings, "SKILL", "; a host with no such tool reads it from the shell in parts", ""),
     "detect-mode halts with the reader at work": (halt_findings, "detect-mode", STOP_FIRST + " ", ""),
     "the validators halt with the reader at work": (halt_findings, "external-validators", STOP_FIRST + " ", ""),
     "the coverage check halts with the reader at work": (halt_findings, "coverage-check", STOP_FIRST + " ", ""),
@@ -331,8 +437,14 @@ MUTANTS = {
         "nextStepFile: 'step-hard-gate.md'"),
     "an older run repeats the coverage check": (
         order_findings, "external-validators",
-        "When it already holds `'coherence-check'`, load and execute `references/step-hard-gate.md`; otherwise load "
-        "and execute {nextStepFile}.", "Load and execute {nextStepFile}."),
+        "`references/coherence-check.md` when it lacks `'coherence-check'`, else `references/step-hard-gate.md`.",
+        "else {nextStepFile}."),
+    "a run resumed at the validators repeats the coverage check": (
+        order_findings, "external-validators", "{nextStepFile} when it lacks `'coverage-check'`, `references",
+        "{nextStepFile} when it lacks `'coherence-check'`, `references"),
+    "a run that waits for Tessl Review repeats the coverage check": (
+        order_findings, "external-validators",
+        ", or `references/coherence-check.md` when `stepsCompleted` holds `'coverage-check'`", ""),
     "the coherence check skips the validators": (
         order_findings, "coherence-check",
         "When it lacks `'external-validators'` (Tessl Review waited for this step, or an older Skill Forge began the "
@@ -346,6 +458,18 @@ MUTANTS = {
     "the stage table keeps the old order": (
         order_findings, "SKILL", "| 2b | External Validators | references/external-validators.md | Yes |\n", ""),
 }
+
+
+def test_a_review_submitted_before_the_run_can_leave_is_found():
+    """The paragraph that leaves the step, moved to after the `submit` block, word for word."""
+    texts = _texts()
+    text = texts["external-validators"]
+    [paragraph] = [p for p in text.split("\n\n") if p.startswith("**When the review is on, it waits")]
+    submit = text[text.index("```bash\nuv run {tesslReviewHelper} submit"):].split("\n```\n", 1)[0] + "\n```\n"
+    moved = text.replace(paragraph + "\n\n", "").replace(submit, submit + "\n" + paragraph + "\n")
+    assert _flow(moved) != _flow(text) and sorted(moved.split()) == sorted(text.split())
+    texts["external-validators"] = moved
+    assert "the validators step submits a review before it can leave" in order_findings(texts)
 
 
 @pytest.mark.parametrize("name", MUTANTS)
