@@ -469,6 +469,7 @@ jobs:
           test/test-skf-legacy-brief.py
           test/test-skf-update-source-tree-prose.py
           tests/bmod-skf/test_skf_build_change_manifest.py
+          tests/bmod-skf/test_skf_drift_sentinel.py
           tests/bmod-skf/test_skf_extract_public_api.py
           tests/bmod-skf/test_skf_extraction_inventory.py
           tests/bmod-skf/test_skf_extraction_snapshot.py

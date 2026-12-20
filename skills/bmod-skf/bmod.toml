@@ -113,6 +113,7 @@ scripts = [
   "scripts/skf-detect-tools.py",
   "scripts/skf-detect-workspaces.py",
   "scripts/skf-disqualify-candidates.py",
+  "scripts/skf-drift-sentinel.py",
   "scripts/skf-emit-brief-result-envelope.py",
   "scripts/skf-emit-result-envelope.py",
   "scripts/skf-enumerate-stack-skills.py",
