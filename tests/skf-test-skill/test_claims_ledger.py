@@ -211,6 +211,7 @@ def test_the_form_of_a_letter_and_the_spaces_round_a_bar_move_no_id(tmp_path):
         ("- 1. the store opens at once", "* 2) the store opens at once", True),
         (".env files are read first", "env files are read first", False),
         (".NET 8 is the floor here", "NET 8 is the floor here", False),
+        ("._priv is read first here", "_priv is read first here", True),
         (".\u00e9t\u00e9 is the floor here", "\u00e9t\u00e9 is the floor here", False),
         ("../lib is searched first", "/lib is searched first", False),
         ("./lib is searched first", "/lib is searched first", False),
@@ -420,6 +421,8 @@ CASES = {
         "- ---\n  ```\n  no claim, but code [SRC:a.py:L1]\nand still no claim [SRC:a.py:L2]\n```\nThis one is a claim [SRC:a.py:L3]\n\n"
         "2. ---\n   The item goes on [SRC:a.py:L4]\n3. <!-- a --> ***",
         [(6, "This one is a claim", ["SRC:a.py:L3"]), (9, "The item goes on", ["SRC:a.py:L4"])], []),
+    "a line with a bar right under text": (
+        "The options are listed below\n| `ttl` | the life of a page [SRC:a.py:L1] |", [(2, "`ttl` | the life of a page", ["SRC:a.py:L1"])], [1]),
     "a citation in the heading": (
         "# One\n### Two [SRC:a.py:L1]\nA claim under two [SRC:a.py:L2]", [(3, "A claim under two", ["SRC:a.py:L2"])], []),
 }
@@ -435,6 +438,16 @@ def test_listing(tmp_path, case):
         want = [(line, text, want[0][2]) for line, text, _ in want]
     assert got == want
     assert [(file, line - offset) for file, line in uncited] == [("SKILL.md", line) for line in want_uncited]
+
+
+@pytest.mark.parametrize("under", ["|---|---|", "> |---|---|", "- > |---|---|"])
+@pytest.mark.parametrize("pad", ["  ", "    "], ids=["an item", "a nested item"])
+def test_a_separator_outside_the_item_of_a_table_drops_no_row(tmp_path, pad, under):
+    table = ["| Key | Meaning |", "|---|---|", "| `x` | does a thing twice [SRC:a.py:L2] |", "| `y` | does another thing [SRC:a.py:L3] |"]
+    items = ["- The options of the store [SRC:a.py:L1]", "  - The deeper options of it [SRC:a.py:L1]"][:len(pad) // 2]
+    claims, uncited = listed(tmp_path, "\n".join([*items, "", *(pad + line for line in table), under]))
+    assert [claim["text"] for claim in claims][-2:] == ["`x` | does a thing twice", "`y` | does another thing"]
+    assert (len(claims), uncited) == (len(items) + 2, [])
 
 
 def test_the_heading_of_a_claim_is_the_nearest_one_above(tmp_path):
@@ -511,6 +524,7 @@ def test_files_are_listed_in_package_order(tmp_path):
         pytest.param(b'---\n"name": pkg\ndescription: no claim here [SRC:a.py:L1]\n---\nAfter a quoted key [SRC:a.py:L1]\n', "After a quoted key", id="a quoted key"),
         pytest.param(b"---\n\n'a b' : pkg\n---\nAfter a blank line [SRC:a.py:L1]\n", "After a blank line", id="a blank line in the frontmatter"),
         pytest.param(b"---\nAfter a rule, no key [SRC:a.py:L1]\n\n---\n", "After a rule, no key", id="a rule on the first line"),
+        pytest.param(b"---\n#made by hand\nname: pkg\n---\nAfter a bare comment [SRC:a.py:L1]\n", "After a bare comment", id="a comment with no space"),
         pytest.param(b"---\n# a comment\n\n  # and: another\nname: pkg\n---\nAfter two comments [SRC:a.py:L1]\n", "After two comments", id="a comment in the frontmatter"),
     ],
 )
@@ -685,6 +699,12 @@ def test_an_error_names_the_home_folder_as_a_tilde(tmp_path, source, monkeypatch
         patch.setattr(led.os.path, "realpath", lambda path: str(tmp_path / "disk"))
         led._fail(1, "ANY", f"{home / 'a'} is {tmp_path / 'disk' / 'a'}")
     assert json.loads(capsys.readouterr().out)["error"].replace("\\", "/") == "~/a is ~/a"
+    # Such a folder may end in the path of the home folder: /home is a link to /var/home.
+    linked = f"{tmp_path.as_posix()}/var{home.as_posix().removeprefix(home.drive)}"
+    with monkeypatch.context() as patch:
+        patch.setattr(led.os.path, "realpath", lambda path: linked)
+        led._fail(1, "ANY", f"{linked}/a and {home.as_posix()}/b, not /mnt{linked}/c")
+    assert json.loads(capsys.readouterr().out)["error"] == f"~/a and ~/b, not /mnt{linked}/c"
     # A folder beside it whose name begins the same is another folder.
     assert "home-two" in error("--source-root", tmp_path / "home-two", "--commit", "v1")
     assert "~-two" not in error("--source-root", tmp_path / "home-two", "--commit", "v1")

@@ -331,7 +331,7 @@ def blocks_of(lines: list[str]) -> list[Block]:
         # Whether the line stands in the quote and the list items of the one above.
         same = found == depth and kept == len(items)
         inside = same and bool(current)
-        table = table and same
+        under, table = table, table and same
         while True:
             item = not RULE_RE.match(body) and bool((FIRST_ITEM_RE if inside else ITEM_RE).match(body))
             at = 0
@@ -371,7 +371,7 @@ def blocks_of(lines: list[str]) -> list[Block]:
             current.append((no, body))
             table = False
             continue
-        if separator and not table:  # the line above is the header row
+        if separator and not under:  # the line above is the header row
             if current and current[-1][0] == no - 1:
                 if BAR_RE.search(current[-1][1]) and not ITEM_RE.match(current[-1][1]):
                     current.pop()
@@ -701,7 +701,7 @@ def _fail(exit_code: int, code: str, message: str) -> int:
     home = os.path.expanduser("~").rstrip("/\\")
     for path in {home, os.path.realpath(home)} if os.path.isabs(home) else ():
         for form in {path, path.replace("\\", "/"), path.replace("\\", "\\\\")}:  # as Python, git and repr() write it
-            message = re.sub(re.escape(form) + r"(?![\w.-])", lambda _: "~", message)
+            message = re.sub(rf"(?<![\w.-]){re.escape(form)}(?![\w.-])", lambda _: "~", message)
     print(json.dumps({"error": " ".join(message.split())[:600], "code": code}, indent=2))
     return exit_code
 
