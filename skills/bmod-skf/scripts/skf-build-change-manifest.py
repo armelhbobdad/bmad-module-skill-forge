@@ -649,10 +649,12 @@ writes no version):
                            this metadata.json, so a change would read as
                            drift in that stack's audit, or a provenance
                            map there cannot be read and may be such a
-                           stack's (both files then stay as they are); or
-                           the file cannot be written
-    source-path-unchecked  a file it could not read, or a helper beside it
-                           it could not load
+                           stack's (both files then stay as they are); the
+                           file is a symbolic or hard link, which a rename
+                           would cut from the file it shares; or the file
+                           cannot be written
+    source-path-unchecked  a file it could not read, one that holds a key
+                           twice, or a helper beside it it could not load
   and metadata's own warning for a path that has no short form.
 
 Records (update-skill re-extract.md §4, and gap-spot-check.md §4a for the files
@@ -4374,6 +4376,16 @@ def _stacks_recording(forge_data: Path, digest: str) -> tuple[list[str], list[st
     return sorted(stacks), sorted(unread)
 
 
+def _unique_keys(pairs: list[tuple]) -> dict:
+    """json.loads's object_pairs_hook that refuses a repeated key: a reader takes its last value, an edit meets each."""
+    seen: set = set()
+    for key, _value in pairs:
+        if key in seen:
+            raise ValueError(f"it holds the key `{key}` more than once; remove the wrong one by hand")
+        seen.add(key)
+    return dict(pairs)
+
+
 def shorten_paths(metadata: Path, provenance_map: Path | None, forge_data: Path, project_root: str | Path,
                   read_only: bool = False) -> tuple[list[str], list[str]]:
     """Shorten the absolute source paths of a skill whose update found no change. Returns (the names of the files it
@@ -4382,6 +4394,7 @@ def shorten_paths(metadata: Path, provenance_map: Path | None, forge_data: Path,
     warnings: list[str] = []
     unshortened: list[str] = []
     edited: list[tuple] = []
+    linked: list[tuple] = []
     digest = None
     for path, prefix, record in ((metadata, "metadata", _record_metadata_paths),
                                  (provenance_map, "provenance", _record_map_paths)):
@@ -4390,9 +4403,10 @@ def shorten_paths(metadata: Path, provenance_map: Path | None, forge_data: Path,
         try:
             raw = path.read_bytes()
             text = raw.decode("utf-8")
-            doc = json.loads(text.removeprefix("\ufeff"))
+            doc = json.loads(text.removeprefix("\ufeff"), object_pairs_hook=_unique_keys)
             if not isinstance(doc, dict):
                 raise ValueError("not a JSON object")
+            link = path.is_symlink() or path.stat().st_nlink > 1
             if path is metadata:
                 digest = hashlib.sha256(raw).hexdigest()
             unshortened += _absolute_path_warning(prefix, record(doc, project_root))
@@ -4404,12 +4418,14 @@ def shorten_paths(metadata: Path, provenance_map: Path | None, forge_data: Path,
             for _field, start, end, short in reversed(edits):
                 text = text[:start] + short + text[end:]
             fields = ", ".join(dict.fromkeys(field.removesuffix("[]") for field, *_rest in edits))
-            edited.append((path, text.encode("utf-8"), f"{path.name} ({fields})"))
+            (linked if link else edited).append((path, text.encode("utf-8"), f"{path.name} ({fields})"))
 
     def kept(files: list[tuple], why: str) -> None:
         warnings.append(f"source-path-kept: {' and '.join(name for *_rest, name in files)} still "
                         f"name{'s' if len(files) == 1 else ''} a folder by its absolute path: {why}")
 
+    for item in linked:
+        kept([item], "the file is a symbolic or hard link, and a rewrite would cut it from the file it shares")
     stacks, unread = _stacks_recording(forge_data, digest) if edited else ([], [])
     if stacks:
         kept(edited, f"a compose-mode stack records the hash of this metadata.json ({', '.join(stacks)}), so a change "

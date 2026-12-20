@@ -319,6 +319,49 @@ class TestWhatStays:
         assert out["warnings"][0].startswith("source-path-unchecked: metadata.json: ")
         assert skill.home.as_posix() not in json.dumps(out)
 
+    @pytest.mark.parametrize("key, field", [
+        ("source_root", '"source_root": "{home}/b"'),
+        ("upstream_files", '"upstream_files": {{"license": "x"}}, "upstream_files": {{"source_repo": "{home}/c"}}'),
+        ("doc_sources", '"doc_sources": [], "doc_sources": [{{"url": "x"}}]'), ("a", '"exports": {{"a": 1, "a": 2}}')])
+    def test_a_file_that_holds_a_key_twice_is_left_alone(self, skill, key, field):
+        home = skill.home.as_posix()
+        before = ('{"source_root": "%s/a", %s}' % (home, field.format(home=home))).encode("utf-8")
+        skill.metadata.write_bytes(before)
+        skill.write(skill.map, skill.remote())
+        out = skill.run()
+        assert skill.metadata.read_bytes() == before and out["files_written"] == ["provenance-map.json"]
+        assert out["warnings"][0] == (f"source-path-unchecked: metadata.json: it holds the key `{key}` more than once; "
+                                      f"remove the wrong one by hand")
+
+    @pytest.mark.parametrize("kind", ["symbolic", "hard"])
+    @pytest.mark.parametrize("read_only", [False, True])
+    def test_a_file_that_is_a_link_is_left_alone(self, skill, tmp_path, kind, read_only):
+        """A rename would put a new file in the link's place, and the file it shares would keep the path."""
+        shared = tmp_path / "shared.json"
+        before = skill.write(shared, skill.remote())
+        try:
+            (skill.metadata.symlink_to if kind == "symbolic" else skill.metadata.hardlink_to)(shared)
+        except OSError:
+            pytest.skip("this user makes no link")
+        skill.write(skill.map, skill.remote())
+        out = skill.run(*(["--read-only"] if read_only else []))
+        assert skill.metadata.samefile(shared) and shared.read_bytes() == before
+        assert out["files_written"] == ([] if read_only else ["provenance-map.json"])
+        assert out["warnings"][0] == (
+            "source-path-kept: metadata.json (source_root) still names a folder by its absolute path: the file is a symbolic "
+            "or hard link, and a rewrite would cut it from the file it shares")
+
+    def test_a_package_reached_through_the_active_link_is_rewritten(self, skill):
+        skill.write(skill.metadata, skill.remote())
+        active = skill.project / "skills" / "demo" / "active"
+        try:
+            active.symlink_to("1.0.0", target_is_directory=True)
+        except OSError:
+            pytest.skip("this user makes no link")
+        target, skill.metadata = skill.metadata, active / "demo" / "metadata.json"
+        assert skill.run()["files_written"] == ["metadata.json"]
+        assert skill.doc(target)["source_root"] == f"~/{CLONE}" and active.is_symlink()
+
     def test_a_helper_it_cannot_load_is_a_warning(self, skill, monkeypatch):
         before = skill.write(skill.metadata, skill.remote())
 
@@ -462,6 +505,32 @@ class TestTheSteps:
         assert json.loads(line).startswith("source-path-kept: " if read_only else "source-path-shortened: ")
         assert (skill.doc()["source_root"] == f"~/{CLONE}") is not read_only
 
+    def test_the_report_says_what_to_do_with_a_rewritten_file(self):
+        """The sentences of a run that wrote nothing are false once it rewrote metadata.json: the path stays published
+        until the user commits the file."""
+        report = (STEPS / "report.md").read_text(encoding="utf-8")
+        one = report[report.index("### 1. Handle"):report.index("### 1a.")]
+        assert one.index("so nothing was written") < one.index("When `files_written` in `{run_dir}/source-paths.json` names "
+                                                              "a file") < one.index("List under **Warnings:**")
+        rule = next(line for line in one.splitlines() if line.startswith("When `files_written` in"))
+        assert 'say "so no new version was written" instead' in rule and "where `overridden` leaves it out" in rule
+        assert one.count("so nothing was written and the skill stays pinned") == 2, "the two sentences the rule names"
+        assert "Commit or publish the rewritten {each file it names}: it needs no new test and no new export." in rule
+
+    def test_the_docs_hand_edit_gives_what_a_run_writes(self, skill):
+        """docs/skill-model.md names the fields an older version's metadata.json can hold the path in."""
+        text = (REPO / "docs" / "skill-model.md").read_text(encoding="utf-8")
+        [rule] = [line for line in text.splitlines() if line.startswith("- **The version is not the active one.**")]
+        for field in ("`source_root`", "`source_repo`", "`upstream_files.source_repo`", "`doc_sources`"):
+            assert field in rule, field
+        home = skill.home.as_posix()
+        path = f"{home}/src/lib"
+        before = skill.write(skill.metadata, skill.remote(
+            source_repo=path, source_root=path, upstream_files={"source_repo": path},
+            doc_sources=[{"url": f"file://{path}/README.md", "detected_via": "readme_always"}]))
+        skill.run()
+        assert skill.metadata.read_bytes() == before.replace(home.encode("utf-8"), b"~")
+
     def test_the_report_and_the_schema_name_what_it_wrote(self):
         report = (STEPS / "report.md").read_text(encoding="utf-8")
         assert "`files_written` from `{run_dir}/source-paths.json`" in report
@@ -470,3 +539,4 @@ class TestTheSteps:
         assert {"metadata.json", "provenance-map.json"} <= set(fields["files_written"]["items"]["enum"])
         for kind in ("source-path-shortened", "source-path-kept", "source-path-unchecked"):
             assert kind in fields["warnings"]["description"]
+        assert "source-path-unchecked: entries (report.md §1 and §1a: " in fields["warnings"]["description"]
