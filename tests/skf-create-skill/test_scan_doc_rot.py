@@ -1569,11 +1569,11 @@ RARE_SEPARATORS = ["\x0b", "\x0c", "\x85", "\u2028"]  # what str.splitlines() al
 
 @pytest.mark.parametrize("sep", RARE_SEPARATORS, ids=ascii)
 def test_a_rare_separator_moves_no_line_number(sep):
-    text = f"---\nname: a{sep}---\n---\nx{sep}y\n## Migration & Deprecation Warnings\n\n`run` is deprecated.\n"
+    text = f"---\nname: a{sep}---\nversion: 1\n---\nx{sep}y\n## Migration & Deprecation Warnings\n\n`run` is deprecated.\n"
     plain = text.replace(sep, " ")
     assert [m["line_number"] for m in scan_text(text, "SKILL.md")] == [
         m["line_number"] for m in scan_text(plain, "SKILL.md")] != []
-    assert mod.frontmatter_range(text) == (1, 3)
+    assert mod.frontmatter_range(text) == (1, 4)
     assert migration_section_range(text) == migration_section_range(plain) is not None
 
 
