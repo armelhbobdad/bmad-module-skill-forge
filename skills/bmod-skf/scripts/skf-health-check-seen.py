@@ -1675,10 +1675,11 @@ _ESCAPE_RE = re.compile(_LETTER_CODES + r"""|\\([\\/"'])""")
 # Characters written as their codes in an address: %20 for a blank, %3A for a colon, %C3%A9 for \u00e9.
 _URL_CODES = r"(?:%[0-9a-fA-F]{2})+"
 _URL_CODE_RE = re.compile(_URL_CODES)
-# A web page up to its ?, # or end, or where the next address begins, else a run of codes. The page's own path is no
-# folder: undone, the %5D of https://example.com/%5Bid%5D/app/x would let /app start a path.
+# A web page up to its ?, # or end, or where something new begins: the next address, the target of a Markdown link, a
+# written line break or a path after a comma or semicolon. Else a run of codes. The page's own path is no folder:
+# undone, the %5D of https://example.com/%5Bid%5D/app/x would let /app start a path.
 _WEB_PAGE_OR_CODES_RE = re.compile(
-    r"""(https?:[\\/]+(?:(?!\w{1,20}:[\\/]{2})[^\s?#"'<>`|])*)|""" + _URL_CODES, re.IGNORECASE)
+    r"""(https?:[\\/]+(?:(?!\w{1,20}:[\\/]{2}|\]\(|\\[nrt]|[,;][\\/])[^\s?#"'<>`|])*)|""" + _URL_CODES, re.IGNORECASE)
 # How many times JSON quoted inside JSON is undone.
 _JSON_DEPTH = 4
 

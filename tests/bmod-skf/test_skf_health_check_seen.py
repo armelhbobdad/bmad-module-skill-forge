@@ -2977,10 +2977,22 @@ class TestCheckDraft:
         ("/srv/my work", "[page](https://example.com/a),[file](file:///srv/my%20work/x.md)"),
         ("/srv/my work", '{"page":"https://example.com/a","at":"/srv/my%20work/x.md"}'),
         ("/srv/proj", "https://example.com/open?url=vscode%3A%2F%2Ffile%2Fsrv%2Fproj"),
-        ("/srv/proj", "http://localhost:3000/open?file=%2Fsrv%2Fproj%2Fx.md")],
+        ("/srv/proj", "http://localhost:3000/open?file=%2Fsrv%2Fproj%2Fx.md"),
+        ("/srv/proj", "https://example.com/a#%2Fsrv%2Fproj"),
+        ("/srv/my work", "[![badge](https://example.com/b.svg)](/srv/my%20work/x.md)"),
+        ("/srv/my work", "[docs](https://example.com/docs)[notes](/srv/my%20work/x.md)"),
+        ("/srv/my work", '{"msg": "see https://example.com/docs\\n/srv/my%20work/x.md"}'),
+        ("/srv/my work", "https://example.com/a,/srv/my%20work/x.md"),
+        ("/srv/my work", "https://example.com/a;/srv/my%20work/x.md"),
+        ("/srv/my work", "{'page':'https://example.com/a','at':'/srv/my%20work/x.md'}"),
+        ("/srv/my work", "|https://example.com/a|/srv/my%20work/x.md|"),
+        ("/srv/my work", "`https://example.com/a`:`/srv/my%20work/x.md`"),
+        ("/srv/my work", "<https://example.com/a>(/srv/my%20work/x.md)")],
         ids=["blank", "accent", "editor", "editor-plain", "share", "share-old-name", "share-json", "share-address",
              "mounted-by-drive", "cygwin-by-drive", "mounted-address", "escaped-json", "colour-code", "page-before-in-json",
-             "page-right-before", "plain-folder-after-a-page", "link-in-a-query", "folder-in-a-query"])
+             "page-right-before", "plain-folder-after-a-page", "link-in-a-query", "folder-in-a-query",
+             "folder-in-a-fragment", "badge", "two-links", "written-line-break", "comma", "semicolon", "python-dict",
+             "table-row", "two-code-spans", "angle-brackets"])
     def test_a_folder_in_an_address_or_as_windows_reaches_it_is_found(self, tmp_path, posix, project, text):
         with pytest.raises(posix.UsageError, match="holds the project's folder"):
             posix.check_draft(_draft(tmp_path, rest=f"\n- {text}\n"), project)
@@ -2993,10 +3005,12 @@ class TestCheckDraft:
         ("/app", "https://example.com/blob/main/%5Bslug%5D/app/page.tsx"), ("/srv/proj", "<http://example.com/a%20/srv/proj>"),
         ("/app", '{"page": "HTTPS:\\/\\/example.com\\/%5Bslug%5D\\/app\\/x"}'),
         ("/app", "https://web.example.com/2026/https://example.com/%28group%29/app/x"), ("/srv/proj", "profile/srv/proj"),
-        ("/app", "https://example.com/w:/%5Bslug%5D/app/x"), ("/srv/my work", "/srv/my+work/a%20b"), ("/x/mnt/d/work", "D:\\work")],
+        ("/app", "https://example.com/w:/%5Bslug%5D/app/x"), ("/srv/my work", "/srv/my+work/a%20b"), ("/x/mnt/d/work", "D:\\work"),
+        ("/app", "https://example.com/(group),a;b/%5Bslug%5D/app/x"), ("/app", "[page](https://example.com/%5Bslug%5D/app/x)")],
         ids=["longer-name", "web-page", "inside-another-path", "another-share", "deeper-in-the-share", "another-drive",
              "a-whole-drive", "no-drive", "percent", "page-with-codes", "page-with-a-coded-blank", "page-in-json",
-             "page-in-a-page", "name-that-ends-in-file", "page-with-a-colon", "plus", "mounted-deeper"])
+             "page-in-a-page", "name-that-ends-in-file", "page-with-a-colon", "plus", "mounted-deeper",
+             "page-with-marks", "page-in-a-link"])
     def test_another_folder_in_an_address_is_no_match(self, tmp_path, posix, project, text):
         assert posix.check_draft(_draft(tmp_path, rest=f"\n- {text}\n"), project) == {"clean": True}
 
