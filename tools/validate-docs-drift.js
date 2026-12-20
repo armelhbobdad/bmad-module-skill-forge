@@ -13,7 +13,11 @@
  *   five in the release commit; tools/stamp-bmod.js lists and reads them
  *   (`node tools/stamp-bmod.js --check` runs this check alone)
  * - Every skill listed in `docs/_data/pinned.yaml` actually exists at the
- *   claimed version and commit in $OMS/skills/<name>/<version>/<name>/metadata.json
+ *   claimed version and commit in skills/<name>/<version>/<name>/metadata.json
+ *   of oh-my-skills, read from the checkout's origin/main: what the checkout
+ *   has checked out does not count. The branch is not fetched, so run
+ *   `git fetch` in it first for the newest main (in a partial clone, git
+ *   fetches each file it does not have yet as this reads it)
  * - The metadata.json `version` field matches the anchor `version`
  * - The metadata.json `source_commit` field matches the anchor `source_commit`
  * - Every `.md` file under `docs/` is grepped for `<library> v?<x.y.z>` strings;
@@ -28,10 +32,10 @@
  * Exit codes:
  *   0 — no drift detected
  *   1 — drift found; fix the docs or update docs/_data/pinned.yaml
- *   2 — infrastructure failure (anchors file missing, oh-my-skills path
- *       unreachable, yaml parse error)
+ *   2: infrastructure failure (anchors file missing, yaml parse error)
  */
 
+const { execFileSync } = require('node:child_process');
 const fs = require('node:fs');
 const path = require('node:path');
 const yaml = require('js-yaml');
@@ -84,6 +88,32 @@ function commitsMatch(anchorCommit, metadataCommit) {
   return a === b || a.startsWith(b) || b.startsWith(a);
 }
 
+// The branch the docs are checked against: what oh-my-skills publishes. Git is
+// given the full name, so a local branch or tag called origin/main is not read.
+const OMS_REF = 'origin/main';
+const OMS_FULL_REF = 'refs/remotes/origin/main';
+
+// A git hook exports its own repository's GIT_DIR, which would win over the
+// folder: leave every GIT_* variable out, since this reads another repository.
+function gitIn(dir, args) {
+  const env = Object.fromEntries(Object.entries(process.env).filter(([name]) => !name.toUpperCase().startsWith('GIT_')));
+  return execFileSync('git', args, { cwd: dir, env, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024, stdio: ['ignore', 'pipe', 'pipe'] });
+}
+
+/** What git says of a command that failed, or why it did not start. */
+function gitError(error) {
+  return String(error.stderr || error.message).trim();
+}
+
+/** The commit OMS_REF names in the checkout at `omsPath`, or why there is none: `problem` is null when git only lacks the ref. */
+function omsCommit(omsPath) {
+  try {
+    return { commit: gitIn(omsPath, ['rev-parse', '--verify', '--quiet', `${OMS_FULL_REF}^{commit}`]).trim() };
+  } catch (error) {
+    return { commit: null, problem: error.status === 1 ? null : gitError(error) };
+  }
+}
+
 function checkCanonicalFiles(anchors, omsPath) {
   const errors = [];
   if (!fs.existsSync(omsPath) || !fs.statSync(omsPath).isDirectory()) {
@@ -94,17 +124,35 @@ function checkCanonicalFiles(anchors, omsPath) {
     return errors;
   }
 
-  for (const [skillName, spec] of Object.entries(anchors.skills)) {
-    const metadataPath = path.join(omsPath, 'skills', skillName, spec.version, skillName, 'metadata.json');
+  const { commit, problem } = omsCommit(omsPath);
+  if (!commit) {
+    errors.push(
+      problem
+        ? `CRITICAL: git cannot read ${OMS_REF} in ${omsPath}: ${problem}`
+        : `CRITICAL: no ${OMS_REF} in ${omsPath}: the docs are checked against that branch, not the files as they stand`,
+      `  hint: OMS must be a git checkout of oh-my-skills with its remote named origin; run git fetch origin main:${OMS_FULL_REF} in it`,
+    );
+    return errors;
+  }
 
-    if (!fs.existsSync(metadataPath)) {
-      errors.push(`MISSING: ${skillName}@${spec.version} — expected ${metadataPath}`);
+  for (const [skillName, spec] of Object.entries(anchors.skills)) {
+    const metadataPath = `skills/${skillName}/${spec.version}/${skillName}/metadata.json`;
+
+    let text;
+    try {
+      if (!gitIn(omsPath, ['ls-tree', '--full-tree', '--name-only', commit, metadataPath]).trim()) {
+        errors.push(`MISSING: ${skillName}@${spec.version}: expected ${metadataPath} on ${OMS_REF} (${commit.slice(0, 12)})`);
+        continue;
+      }
+      text = gitIn(omsPath, ['cat-file', 'blob', `${commit}:${metadataPath}`]);
+    } catch (error) {
+      errors.push(`UNREADABLE: ${skillName}@${spec.version}: git cannot read ${metadataPath} on ${OMS_REF}: ${gitError(error)}`);
       continue;
     }
 
     let metadata;
     try {
-      metadata = JSON.parse(fs.readFileSync(metadataPath, 'utf8'));
+      metadata = JSON.parse(text);
     } catch (error) {
       errors.push(`UNPARSEABLE: ${metadataPath} — ${error.message}`);
       continue;
@@ -188,6 +236,12 @@ function checkDocsForStaleVersions(anchors) {
   return errors;
 }
 
+/** "<path> at origin/main (<commit>)", for the report. */
+function checkedAgainst(omsPath) {
+  const commit = fs.existsSync(omsPath) ? omsCommit(omsPath).commit : null;
+  return commit ? `${omsPath} at ${OMS_REF} (${commit.slice(0, 12)})` : omsPath;
+}
+
 function main() {
   const anchors = loadAnchors();
   const omsPath = resolveOmsPath(anchors);
@@ -201,16 +255,18 @@ function main() {
     }
     console.error(`\n${errors.length} drift finding(s). Fix the docs or update docs/_data/pinned.yaml.`);
     console.error('\nAnchors file: docs/_data/pinned.yaml');
-    console.error(`Checked against: ${omsPath}`);
+    console.error(`Checked against: ${checkedAgainst(omsPath)}`);
     process.exit(1);
   }
 
   const skillCount = Object.keys(anchors.skills).length;
   const files = new Set(VERSION_PLACES.map((place) => place.file)).size;
   console.log(
-    `OK: the ${files} version files hold ${anchors.skf_version}, as package.json does; ${skillCount} skills checked against ${omsPath}, no drift.`,
+    `OK: the ${files} version files hold ${anchors.skf_version}, as package.json does; ${skillCount} skills checked against ${checkedAgainst(omsPath)}, no drift.`,
   );
   process.exit(0);
 }
 
-main();
+if (require.main === module) main();
+
+module.exports = { OMS_REF, checkCanonicalFiles };

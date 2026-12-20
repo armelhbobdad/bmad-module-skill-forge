@@ -63,20 +63,27 @@
  *              commit messages, merge commits included; a covered item it
  *              removes is not named in backticks by a breaking fragment on
  *              the branch (a removal needs none, and the output lists it
- *              apart, when the last stable tag holds no covered item of the
- *              same kind and name anywhere; a flag's
- *              possible rename stays hard); a covered item it adds is not covered by an added
- *              or breaking fragment on the branch; a fragment it adds or
- *              edits fails the checks of `check`, or edits, renames or copies
- *              a released fragment. The line covers the whole branch, but
- *              never a removal or an addition. An added or breaking fragment
- *              the branch adds covers every addition; an unreleased fragment
- *              it only edits counts only for the items it names in backticks,
- *              and then also stands in for a fragment of its own. The rest of
- *              what the package ships (package.json, README.md, docs/) is not
- *              checked. A failure prints what is missing and a fragment to
- *              fill in, typed and scoped from the changes, which fails
- *              `check` until its marked sentences are rewritten; in GitHub
+ *              apart, when the diff the release gate makes, from the last
+ *              stable tag to HEAD, has no hard finding of the same kind and
+ *              name; a flag that tag's Markdown names only outside the flag
+ *              rows is listed under its own heading, to decide whether it
+ *              needs a note; a flag's possible rename, and every item of a
+ *              workflow that diff holds as renamed, stay hard; a hard finding
+ *              which that diff alone shows, and did not show at the merge
+ *              base, counts as the branch's own); a covered item it adds is
+ *              not covered by an added or breaking fragment on the branch; a
+ *              fragment it adds or edits fails the checks of `check`, or
+ *              edits, renames or copies a released fragment. The line covers
+ *              the whole branch, but never a removal or an addition. An added
+ *              or breaking fragment the branch adds covers every addition; an
+ *              unreleased fragment it only edits counts only for the items it
+ *              names in backticks, and then also stands in for a fragment of
+ *              its own. The rest of what the package ships (package.json,
+ *              README.md, docs/) is not checked. A failure prints what is
+ *              missing and a fragment to fill in, typed and scoped from the
+ *              changes, which fails `check` until its marked sentences are
+ *              rewritten (for an item that a pending breaking fragment already
+ *              names, it says to extend that fragment instead); in GitHub
  *              Actions the verdict and the surface changes to review also go
  *              to the step summary. A head ref under release/bot/
  *              (GITHUB_HEAD_REF: the release commit of release.yaml) passes
@@ -84,9 +91,10 @@
  *              the same repository; otherwise it is checked like any other
  *              branch. The released-fragment rule, and which removals need no
  *              breaking fragment, take the last stable tag reachable from the
- *              base (--tag <ref> replaces it for both). Exit 2 when
- *              the base or, in CI, the stable tag is missing, or when a
- *              shallow clone hides the merge base.
+ *              base (--tag <ref> replaces it for both). Exit 2 when the base
+ *              or, in CI, the stable tag is missing, when a shallow clone
+ *              hides the merge base, or, as for gate and preview, when a
+ *              schema is too large to compare.
  *   lint       Render the CHANGELOG.md a stable release would write, its
  *              block holding every valid fragment in changes/ (released ones
  *              too, and every lead's paragraph: no tag is read), and lint it
@@ -123,7 +131,7 @@ const path = require('node:path');
 // Dev-only tool: yaml and semver are devDependencies (release.yaml runs npm ci first).
 const semver = require('semver');
 const YAML = require('yaml');
-const { KINDS, compareRefs, extractSurfaces, lastStableTag, refTree, resolveCommit } = require('./covered-surfaces.js');
+const { KINDS, SurfaceError, compareRefs, flagKey, lastStableTag, resolveCommit } = require('./covered-surfaces.js');
 const { hasEmDash } = require('./validate-no-em-dash.js');
 
 const CHANGES_DIR = 'changes';
@@ -1404,9 +1412,17 @@ function coversFinding(fragment, group, finding) {
  * @param {{file: string, errors: string[]}[]} [input.problems] - Files it adds to changes/ that are not usable fragments
  * @param {{hard: object[], additive: object[], review: object[]}|null} [input.surfaces] - Covered-surface findings, merge base to HEAD
  * @param {{waivers: object[], malformed: object[]}} [input.trailers] - Its "Changelog:" commit-message lines
+ * @param {object[]} [input.pending] - The unreleased fragments it leaves alone (pendingFragments)
  * @returns {{failures: string[], missing: {fragment: boolean, hard: object[], additive: object[]}, template: string|null}}
  */
-function evaluatePullRequest({ touched, fragments, problems = [], surfaces = null, trailers = { waivers: [], malformed: [] } }) {
+function evaluatePullRequest({
+  touched,
+  fragments,
+  problems = [],
+  surfaces = null,
+  trailers = { waivers: [], malformed: [] },
+  pending = [],
+}) {
   const failures = [];
   for (const { file, errors } of [...problems, ...fragments]) {
     for (const error of errors) failures.push(`${file}: ${error}`);
@@ -1444,10 +1460,16 @@ function evaluatePullRequest({ touched, fragments, problems = [], surfaces = nul
   }
   const notWaived = trailers.waivers.length > 0 ? ' A Changelog: none line never covers a surface change.' : '';
   const named = andList(breaking.map((fragment) => fragment.file));
+  const announcing = (finding) => pending.filter((fragment) => coversFinding(fragment, 'hard', finding)).map((fragment) => fragment.file);
   for (const finding of missing.hard) {
+    const announced = announcing(finding);
+    const add = `${named ? `name it in ${named}, or add` : 'add'} a breaking fragment that says what changed and gives the migration.`;
+    const extend =
+      `${andList(announced)}, not released yet, already names it, so extend that fragment on this branch with what this ` +
+      'change does, and add no second one.';
     failures.push(
       `${finding.text}, and no breaking fragment on this branch names \`${finding.token}\` in backticks: ` +
-        `${named ? `name it in ${named}, or add` : 'add'} a breaking fragment that says what changed and gives the migration.${notWaived}`,
+        `${announced.length > 0 ? extend : add}${notWaived}`,
     );
   }
   const editedCovering = andList(
@@ -1459,11 +1481,13 @@ function evaluatePullRequest({ touched, fragments, problems = [], surfaces = nul
       `${finding.text}, and no added or breaking fragment on this branch covers it: add one that describes it${orName}.${notWaived}`,
     );
   }
-  const needed = missing.fragment || missing.hard.length > 0 || missing.additive.length > 0;
+  // The template is for a new fragment, so it leaves out what a pending one already names.
+  const hard = missing.hard.filter((finding) => announcing(finding).length === 0);
+  const needed = missing.fragment || hard.length > 0 || missing.additive.length > 0;
   return {
     failures,
     missing,
-    template: needed ? fragmentTemplate({ hard: missing.hard, additive: missing.additive, touched }) : null,
+    template: needed ? fragmentTemplate({ hard, additive: missing.additive, touched }) : null,
   };
 }
 
@@ -1667,6 +1691,15 @@ function branchFragments(root, changed, stableTag) {
   return { fragments, problems, deleted };
 }
 
+/** The fragments at HEAD that came after `stableTag` and that the branch does not change: another pull request's, not released yet. */
+function pendingFragments(root, changed, stableTag) {
+  if (!stableTag) return [];
+  const released = fragmentBlobsAtRef(root, stableTag);
+  const own = new Set(changed.map(({ file }) => file));
+  const files = [...fragmentBlobsAtRef(root, 'HEAD').keys()].filter((file) => !released.has(file) && !own.has(file));
+  return typedFragments(files.map((file) => parseFragment(file, git(root, ['show', `HEAD:${file}`]))));
+}
+
 /** A file name for the template, from the branch name, else <topic>. */
 function suggestedFile(root, env) {
   let branch = env.GITHUB_HEAD_REF || '';
@@ -1722,36 +1755,72 @@ function surfaceMark(group, finding, typed) {
 }
 
 /**
- * Split the branch's covered-surface findings (merge base to HEAD) into the
- * ones it must answer for and the removals of items the last stable release
- * does not hold.
- * A removed item counts as released when `tag`, the last stable tag, holds
- * an item of the same kind with the same name anywhere: the workflow and the
- * path are left out of that key on purpose, so an item that moved to another
- * pointer, schema owner, workflow or layout since the tag stays hard, and so
- * does a never-released item that shares its kind and name with a released
- * one. Only a removal of an item whose kind and name the tag holds nowhere
- * (one added since, even in a prerelease) is set aside: it breaks no
- * user of that release, so it needs no breaking fragment. Only removals are set
- * aside: a raised tool minimum, a flag's possible rename and a workflow
- * rename stay hard. The tag's own extraction decides, not a diff from the
- * tag: a diff pairs a released item removed at one pointer with a
- * same-named item added at another as a move, and would hide it. With no
- * tag, every finding stays.
+ * Let the last stable release decide which removals of the branch count, with
+ * the diff the release gate makes: from `tag` to HEAD. A removal on the branch
+ * stays hard when that diff holds a hard finding of the same kind and name.
+ * The place is not compared, so in doubt it stays hard. Any other removal
+ * takes nothing from a user of that release and is set aside: in `uncovered`
+ * when the tag's Markdown of the workflow, under the name it had then, names
+ * the flag (so outside the flag rows, which the contract,
+ * docs/_internal/STABILITY.md, does not cover), else in `unreleased`.
+ *
+ * A hard finding of that diff which the branch's own diff does not show as hard
+ * is added, unless the merge base already had it: main moved a released flag
+ * out of the rows, and the branch drops the last file that named it, or main
+ * brought the new name of a flag or a workflow, and the branch takes the old
+ * one away.
+ *
+ * Only removals are set aside, and none of a workflow that diff holds as
+ * renamed: it reads the old workflow's items under the new name, so it says
+ * nothing of them under the old one. A raised tool minimum, a flag's possible
+ * rename and a workflow rename stay hard. With no tag, every finding stays.
  *
  * @param {string} root
  * @param {string|null} tag - The last stable tag reachable from the base branch, or --tag (resolvePrTag)
- * @param {{hard: object[], additive: object[], review: object[]}|null} surfaces
- * @returns {{surfaces: object|null, unreleased: object[]}}
+ * @param {{hard: object[], additive: object[], review: object[]}|null} surfaces - The diff from `mergeBase` to HEAD
+ * @param {string} mergeBase
+ * @returns {{surfaces: object|null, unreleased: object[], uncovered: object[]}}
  */
-function setAsideUnreleasedRemovals(root, tag, surfaces) {
-  const removals = surfaces ? surfaces.hard.filter((finding) => finding.change === 'removed') : [];
-  if (!tag || removals.length === 0) return { surfaces, unreleased: [] };
-  const key = (entry) => `${entry.kind}\0${entry.token}`;
-  const released = new Set([...extractSurfaces(refTree(root, tag)).items.values()].map((item) => key(item)));
-  const unreleased = removals.filter((finding) => !released.has(key(finding)));
-  if (unreleased.length === 0) return { surfaces, unreleased };
-  return { surfaces: { ...surfaces, hard: surfaces.hard.filter((finding) => !unreleased.includes(finding)) }, unreleased };
+function setAsideUnreleasedRemovals(root, tag, surfaces, mergeBase) {
+  if (!tag || !surfaces) return { surfaces, unreleased: [], uncovered: [] };
+  const name = (finding) => `${finding.kind}\0${finding.token}`;
+  const release = compareRefs(root, tag, 'HEAD');
+  const gone = new Set(release.hard.map((finding) => name(finding)));
+  const renamed = new Set(release.hard.filter((finding) => finding.change === 'renamed').map((finding) => finding.token));
+  const namesOf = (workflow) => [
+    workflow,
+    ...(release.head.renames || []).filter((rename) => rename.to === workflow).map((rename) => rename.from),
+  ];
+  const mentioned = (finding) =>
+    finding.kind === 'flag' &&
+    namesOf(finding.workflow).some((workflow) => release.base.flagMentions.has(flagKey(workflow, finding.token)));
+  const setAside = surfaces.hard.filter(
+    (finding) => finding.change === 'removed' && !gone.has(name(finding)) && !renamed.has(finding.workflow),
+  );
+
+  const seen = new Set(surfaces.hard.map((finding) => name(finding)));
+  let unseen = release.hard.filter((finding) => !seen.has(name(finding)));
+  if (unseen.length > 0) {
+    const item = (finding) => `${name(finding)}\0${finding.where}`;
+    const before = new Set(compareRefs(root, tag, mergeBase).hard.map((finding) => item(finding)));
+    unseen = unseen
+      .filter((finding) => !before.has(item(finding)))
+      .map((finding) => ({
+        ...finding,
+        text: `${finding.text}; only the diff from ${tag} shows it, because part of the change was made before this branch`,
+      }));
+  }
+  return {
+    surfaces: { ...surfaces, hard: [...surfaces.hard.filter((finding) => !setAside.includes(finding)), ...unseen] },
+    // Without the end that asks for a breaking fragment: this list needs none.
+    unreleased: setAside.filter((finding) => !mentioned(finding)).map((finding) => ({ ...finding, text: finding.plain || finding.text })),
+    uncovered: setAside.filter((finding) => mentioned(finding)),
+  };
+}
+
+/** What the check says of `uncovered` flags: `tag` as it is to be printed. */
+function uncoveredTitle(tag) {
+  return `${tag} names them only outside the flag rows, which the contract does not cover: decide whether each one needs a note`;
 }
 
 const PR_GROUP_TITLES = {
@@ -1780,13 +1849,15 @@ function runPr(root, argv, env) {
   const changed = branchChanges(root, base.mergeBase);
   const touched = changed.map((entry) => entry.file).filter((file) => isShipped(file));
   const { fragments, problems, deleted } = branchFragments(root, changed, tag);
-  const { surfaces, unreleased } = setAsideUnreleasedRemovals(
+  const { surfaces, unreleased, uncovered } = setAsideUnreleasedRemovals(
     root,
     tag,
     changed.some((entry) => SURFACE_ROOTS.test(entry.file)) ? compareRefs(root, base.mergeBase, 'HEAD') : null,
+    base.mergeBase,
   );
   const trailers = changelogTrailers(branchCommits(root, base.mergeBase));
-  const result = evaluatePullRequest({ touched, fragments, problems, surfaces, trailers });
+  const pending = surfaces && surfaces.hard.length > 0 ? pendingFragments(root, changed, tag) : [];
+  const result = evaluatePullRequest({ touched, fragments, problems, surfaces, trailers, pending });
   const typed = typedFragments(fragments);
   const short = base.mergeBase.slice(0, 8);
 
@@ -1814,8 +1885,12 @@ function runPr(root, argv, env) {
       }
     }
     if (unreleased.length > 0) {
-      out.push(`  never released (${tag} does not hold them, so removing them needs no breaking fragment): ${unreleased.length}`);
+      out.push(`  never released (removing them takes nothing from ${tag}, so it needs no breaking fragment): ${unreleased.length}`);
       for (const finding of unreleased) out.push(`    - ${finding.text}`);
+    }
+    if (uncovered.length > 0) {
+      out.push(`  not covered (${uncoveredTitle(tag)}): ${uncovered.length}`);
+      for (const finding of uncovered) out.push(`    - ${finding.text}`);
     }
   } else {
     out.push('Covered surfaces: not compared (the branch changes nothing under src/ or skills/).');
@@ -1860,11 +1935,14 @@ function runPr(root, argv, env) {
     }
     if (unreleased.length > 0) {
       summary.push(
-        `Never released (\`${tag}\` does not hold them, so removing them needs no breaking fragment):`,
+        `Never released (removing them takes nothing from \`${tag}\`, so it needs no breaking fragment):`,
         '',
         ...unreleased.map((finding) => `- ${finding.text}`),
         '',
       );
+    }
+    if (uncovered.length > 0) {
+      summary.push(`Not covered (${uncoveredTitle(`\`${tag}\``)}):`, '', ...uncovered.map((finding) => `- ${finding.text}`), '');
     }
   } else {
     summary.push('Covered surfaces: not compared (the branch changes nothing under `src/` or `skills/`).', '');
@@ -1927,8 +2005,9 @@ function main(argv = process.argv.slice(2), env = process.env) {
   } catch (error) {
     // pr exits 2 on a git failure, so a broken checkout never reads as a branch that lacks a fragment.
     const gitFailure = command === 'pr' && error && error.stderr !== undefined;
-    if (!(error instanceof ToolError) && !gitFailure) throw error;
-    const message = error instanceof ToolError ? error.message : `git failed: ${String(error.stderr || error.message).trim()}`;
+    const known = error instanceof ToolError || error instanceof SurfaceError;
+    if (!known && !gitFailure) throw error;
+    const message = known ? error.message : `git failed: ${String(error.stderr || error.message).trim()}`;
     console.error(`error: ${message}`);
     annotate(env, 'error', message);
     return error instanceof ToolError ? error.exitCode : 2;

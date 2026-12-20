@@ -580,6 +580,15 @@ test('v13 placeholder: a {name} or <name> no file of the skill defines fails --s
   assert.match(out, /Prose-contract issues: 3/);
 });
 
+test('v13 placeholder: a shell ${VAR} is not a {placeholder}, with or without one beside it', () => {
+  const step = (command) => ({ 'skills/skf-init-forge/references/shell.md': placeholderStep('Run it:', command) });
+  const shell = runV13(step('echo "${TMPVAR}" "a${TMPVAR}b"'));
+  assert.strictEqual(shell.status, 0, shell.out);
+  const both = runV13(step('echo "${TMPVAR}" "{TMPVAR}"'));
+  assert.strictEqual(both.status, 1, both.out);
+  assert.match(both.out, /Prose-contract issues: 1/);
+});
+
 // --- Prose contracts: section-ref --------------------------------------------
 
 test('sectionsOf: numbered headings, bold leads and the section a file says it is; fences left out', () => {
@@ -688,6 +697,46 @@ test('v13 tier-words: a lead that names tiers its tools.* condition does not run
     ),
     out,
   );
+});
+
+/** A folder with one helper, and the ctx of checkHelperFlags for a page that runs it. */
+function helperFlagsCtx(python) {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'vfr-helper-'));
+  tmpRoots.push(root);
+  const script = path.join(root, 'skf-demo-é.py');
+  fs.writeFileSync(script, DEMO_CLI);
+  return { root, files: [{ file: path.join(root, 'run.md'), content: '`uv run {h} emit --zz`' }], python, resolveHelper: () => script };
+}
+
+test('readHelperSurfaces: the helper paths go through stdin, so the command line keeps its length', () => {
+  const { root } = helperFlagsCtx(null);
+  const echo = path.join(root, 'echo.js');
+  fs.writeFileSync(
+    echo,
+    "const chunks = [];\nprocess.stdin.on('data', (c) => chunks.push(c)).on('end', () => {\n" +
+      "  process.stdout.write(JSON.stringify({ argv: process.argv.slice(2), stdin: Buffer.concat(chunks).toString('utf8') }));\n});\n",
+  );
+  const scripts = Array.from({ length: 1000 }, (_, i) => path.join(root, `skf-helper-${i}.py`));
+  const seen = prose.readHelperSurfaces([process.execPath, echo], scripts);
+  assert.deepStrictEqual(seen.get('argv'), ['-I', '-c', prose.HELPER_SURFACE_PY]);
+  assert.deepStrictEqual(JSON.parse(seen.get('stdin')), scripts);
+});
+
+test('checkHelperFlags: a helper whose path is not ASCII is read; a Python that does not start, or fails, says why', () => {
+  const python = require(path.join(__dirname, '..', 'tools', 'cli', 'lib', 'python.js')).findPython();
+  const read = prose.checkHelperFlags(helperFlagsCtx(python));
+  assert.deepStrictEqual(
+    read.issues.map((issue) => issue.reason),
+    ['skf-demo-é.py emit does not accept --zz'],
+  );
+  const { root, ...ctx } = helperFlagsCtx(null);
+  const missing = prose.checkHelperFlags({ ...ctx, python: [path.join(root, 'no-such-python')] });
+  assert.deepStrictEqual(missing.issues, []);
+  assert.match(missing.skipped, /^the helper reader did not run: .*ENOENT/);
+  const failing = path.join(root, 'fail.js');
+  fs.writeFileSync(failing, "console.error('first line');\nconsole.error('no module named ast');\nprocess.exitCode = 1;\n");
+  const failed = prose.checkHelperFlags({ ...ctx, python: [process.execPath, failing] });
+  assert.deepStrictEqual(failed, { issues: [], skipped: 'the helper reader failed: no module named ast' });
 });
 
 if (process.platform !== 'win32') {
