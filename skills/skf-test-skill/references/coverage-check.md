@@ -29,7 +29,7 @@ detectWorkspacesHelper: '{project-root}/_bmad/skf/scripts/skf-detect-workspaces.
 
 Compare what SKILL.md documents (exports, functions, classes, types, interfaces) with the source API surface: missing documentation, undocumented exports, signature mismatches, at the forge tier's depth.
 
-**Halt envelope.** Every HALT in this step names its `halt_reason` and phase and carries exit code 1. It releases the run lock first, whatever the release prints: from `{project-root}`, run `uv run {runLockHelper} release --lock "{forge_version}/.test-skill.lock" --owner "{run_owner}"` (SKILL.md Workflow Rules). In headless mode it then writes `{"phase": "<phase>", "reason": "<the halt message>", "halt_reason": "<halt_reason>", "skill_name": "{skill_name}", "report_path": "{report_file}"}`, adding `"path"` when the halt names one, to `{run_dir}/halt.json` and runs:
+**Halt envelope.** Every HALT in this step names its `halt_reason` and phase and carries exit code 1. Before anything below, it stops an inventory reader still at work (SKILL.md Workflow Rules). It releases the run lock first, whatever the release prints: from `{project-root}`, run `uv run {runLockHelper} release --lock "{forge_version}/.test-skill.lock" --owner "{run_owner}"` (SKILL.md Workflow Rules). In headless mode it then writes `{"phase": "<phase>", "reason": "<the halt message>", "halt_reason": "<halt_reason>", "skill_name": "{skill_name}", "report_path": "{report_file}"}`, adding `"path"` when the halt names one, to `{run_dir}/halt.json` and runs:
 
 ```bash
 uv run {emitEnvelopeHelper} emit-halt --workflow skf-test-skill --run-dir "{run_dir}" --target stderr < "{run_dir}/halt.json"
@@ -75,17 +75,16 @@ A workspace whose members `scope.exclude` drops is no workspace. Bind `{source_i
 
 ### 1. Extract Documented Exports from SKILL.md
 
-First write the inventory's floor, the names the skill documents in a fixed form, which the inventory must keep:
+The inventory reader, which init.md §7 started, reads the skill under test by `{inventoryContractFile}`. A run that started none (an older Skill Forge began it, so `{run_dir}/inventory-floor.json` is missing) or lost it (its session was closed and resumed before the reader finished) follows init.md §7 now, once. While the reader works, do what needs no inventory, each call as its section gives it:
 
-```bash
-uv run {coverageInputsScript} floor --skill-dir "{resolved_skill_package}" --output "{run_dir}/inventory-floor.json"
-```
+- §2's surface, up to `{run_dir}/surface.json`, with the files it has you read by eye. The **Fallback Per-File Scan** reads the inventory, so it stays for §2.
+- §2b's `metadata` call, then §4b's count check and §4c's line check.
 
-Exit 1 printed its error on stderr: HALT with it (`halt_reason: "helper-failed"`, phase `coverage-check:inventory`).
+They are then done: their sections run them no second time. A docs-only run has none of them.
 
-Delegate the reading of the skill under test to a subagent, given `{run_dir}` and the path to SKILL.md and to its `references/` directory when one exists: it reads SKILL.md, and every `references/*.md` file too when SKILL.md's `## Full` headings are absent or stubs. It is given `{run_dir}/inventory-floor.json` too, and lists each name there with an origin in a file it reads, choosing its kind from the name's `kindLabel`, the skill's own label, when it has one. An origin's `signature` is that place's entry, at that place, its non-blank fields kept as given; a blank one is the reader's. For each export two or more of the files it reads document, it compares the SKILL.md body with each reference file, and two reference files with each other only when the body does not settle them (it does not document the export, or agrees with both), by the rules of `{signatureRulesFile}`, whose absolute path (under `{skill-root}`) it is given: parameters, the return type, and descriptions that contradict (brief against detailed is fine). That file alone says what a form may leave out. It writes only this JSON, with no prose and no commentary, to `{run_dir}/inventory-response.txt` with the Write tool, never a shell, and returns that path, or returns the JSON itself when it cannot write files. The JSON's shape and the contract the validator checks are in `{inventoryContractFile}`, whose absolute path (under `{skill-root}`) the subagent is given.
+Then wait for the reader's completion result or notification, at most an hour from its launch, else HALT (`halt_reason: "helper-failed"`, phase `coverage-check:inventory`): "coverage-check: the inventory subagent did not finish." A launch acknowledgement is no response and is never saved. Nor is a file that is there a completion: the reader may still be writing it. When the subagent returned the JSON rather than the path, or the file is absent or empty once it finished, save its response, as it came back, to `{run_dir}/inventory-response.txt` with the Write tool. The documented inventory is the one §1a validates: do not load SKILL.md or the reference files into the parent context.
 
-Wait for its completion result or notification, at most an hour, else HALT (`halt_reason: "helper-failed"`, phase `coverage-check:inventory`): "coverage-check: the inventory subagent did not finish." A launch acknowledgement is no response and is never saved. When the subagent returned the JSON rather than the path, or the file is absent or empty once it finished, save its response, as it came back, to `{run_dir}/inventory-response.txt` with the Write tool. The documented inventory is the one §1a validates: do not load SKILL.md or the reference files into the parent context. Without subagents, the parent loads `{inventoryContractFile}` and builds the same JSON from the same files and `inventory-floor.json` and saves it to that file; §1a's checks still run on it.
+Without subagents, the parent loads `{inventoryContractFile}` and builds the same JSON from the same files and `inventory-floor.json` and saves it to `{run_dir}/inventory-response.txt`, before it does the work above, so nothing it sees of the source shapes a reading; §1a's checks still run on it.
 
 #### 1a. Parent-Side Schema Validation + Spot-Check
 

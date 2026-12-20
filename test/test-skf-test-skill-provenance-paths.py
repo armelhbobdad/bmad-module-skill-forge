@@ -634,7 +634,7 @@ EMIT_HALT = ('uv run {emitEnvelopeHelper} emit-halt --workflow skf-test-skill --
 RUN_ID_RE = re.compile(r"^\d{8}T\d{6}Z-[0-9a-f]{8}$")
 # Step files after init.md §6a, in stage order. health-check.md is loaded
 # after report.md §7 released the lock.
-AFTER_THE_LOCK = ["detect-mode.md", "coverage-check.md", "coherence-check.md", "external-validators.md",
+AFTER_THE_LOCK = ["detect-mode.md", "external-validators.md", "coverage-check.md", "coherence-check.md",
                   "step-hard-gate.md", "score.md", "report.md"]
 
 
@@ -890,7 +890,8 @@ def test_each_dispatch_renews_the_lock_for_180_minutes(tmp_path):
     row = next(line for line in _read(CONTRACT).splitlines() if line.startswith("| **Concurrency** |"))
     for needle in ("right before each subagent dispatch (report.md §4b.2's discovery subagents among them)",
                    "or, without subagents, before the main thread starts the work a step gives a subagent",
-                   "passes `--stale-after 180`, a window the helper keeps in the lock"):
+                   "passes `--stale-after 180`, a window the helper keeps in the lock",
+                   "each renewal while the inventory reader of init.md §7 works passes it too"):
         assert needle in row, needle
     docs = _flow(_slice(_read(REPO_ROOT / "docs" / "troubleshooting.md"),
                         "### Test Skill stops with `another-run-active`", "\n### "))
@@ -899,7 +900,8 @@ def test_each_dispatch_renews_the_lock_for_180_minutes(tmp_path):
                    "just before each subagent starts or, without subagents, before the main thread starts a "
                    "subagent's work,",
                    "a renewal before a subagent or that work lasts 180 minutes, since nothing renews the lock "
-                   "while one runs)",
+                   "while one runs, and so does each renewal while the subagent that reads the skill is still at "
+                   "work)",
                    "because one subagent ran 180 minutes, or the main thread's own work 60 minutes, past its last renewal"):
         assert needle in docs, needle
     init_comments = _flow(_read(INIT).replace("\n#", ""))
@@ -1274,7 +1276,7 @@ def test_the_contract_names_the_new_halt_sites():
     assert "§4 (`skf-forge-tier-rw.py`, unless `--tier` was passed)" in rows["helper-missing"]
     assert rows["helper-failed"].startswith("a helper or a script that exits with an error the step cannot correct: "
                                             "SKILL.md On Activation step 1 (a config `skf-preflight.py` cannot load")
-    assert "was passed), §5, §5b and §6a" in rows["helper-missing"] and "§2, §4, §5 and §6b" in rows["helper-failed"]
+    assert "was passed), §5, §5b and §6a" in rows["helper-missing"] and "§2, §4, §5, §6b and §7" in rows["helper-failed"]
     assert rows["forge-tier-missing"].startswith("init.md §4: forge-tier.yaml is not there, or `skf-forge-tier-rw.py` "
                                                  "cannot read a tier from it")
 
@@ -2112,7 +2114,7 @@ def test_the_inventory_contract_gives_a_component_constant_a_usage_signature():
     assert [(e["kind"], e["params"]) for e in example if e["name"] == "Card"] == [
         ("function", "{ title }"), ("function", "{ title: string; footer?: ReactNode }")]
     section1 = _flow(_slice(_read(COVERAGE), "### 1. Extract Documented Exports", "#### 1a."))
-    assert "The JSON's shape and the contract the validator checks are in `{inventoryContractFile}`" in section1
+    assert "reads the skill under test by `{inventoryContractFile}`" in section1
     assert len(_read(COVERAGE)) < COVERAGE_CHAR_BUDGET
 
 
@@ -2720,12 +2722,11 @@ def test_the_inventory_subagent_writes_its_own_response():
     responses are still the parent's to save."""
     text = _read(COVERAGE)
     section1 = _flow(_slice(text, "### 1. Extract Documented Exports", "#### 1a."))
-    assert "Delegate the reading of the skill under test to a subagent, given `{run_dir}` and the path" in section1
-    # The subagent's side: the Write tool, or the JSON returned.
+    assert "The inventory reader, which init.md §7 started, reads the skill under test by `{inventoryContractFile}`." in section1
+    # The subagent's side, in the contract it reads: the Write tool, or the JSON returned.
     assert ("It writes only this JSON, with no prose and no commentary, to `{run_dir}/inventory-response.txt` with "
             "the Write tool, never a shell, and returns that path, or returns the JSON itself when it cannot write "
-            "files. The JSON's shape and the contract the validator checks are in `{inventoryContractFile}`, whose "
-            "absolute path (under `{skill-root}`) the subagent is given.") in section1
+            "files.") in _flow(_read(INVENTORY_CONTRACT))
     # The parent's side: a save only when there is no file to validate.
     assert ("When the subagent returned the JSON rather than the path, or the file is absent or empty once it "
             "finished, save its response, as it came back, to `{run_dir}/inventory-response.txt` with the Write "
@@ -2756,25 +2757,25 @@ def test_the_inventory_reader_reads_the_skill_alone():
     handed by absolute path and reads itself, so it reaches the reader whatever the parent's prompt says, and
     coverage-check.md stays under its budget."""
     text = _read(INVENTORY_CONTRACT)
-    scope = ("The reader in coverage-check.md §1 reads only the files that section hands it: SKILL.md, the "
-             "`references/*.md` files, `inventory-floor.json`, this contract and signature-comparison-rules.md. It "
+    scope = ("The reader of coverage-check.md §1, which init.md §7 starts, reads only the files it is handed: "
+             "SKILL.md, the `references/*.md` files, `inventory-floor.json`, this contract and signature-comparison-rules.md. It "
              "never opens another run's folder under `_bmad-output/.skf-run/`, a test report, a "
              "`test-findings-*.json` ledger or a `skf-test-skill-result-*.json` file, so its inventory reads the "
              "skill alone.")
-    [paragraph] = [p for p in text.split("\n\n") if p.startswith("The reader in coverage-check.md §1 reads only")]
+    [paragraph] = [p for p in text.split("\n\n") if p.startswith("The reader of coverage-check.md §1, which")]
     assert scope in _flow(paragraph)
     assert text.index(paragraph) < text.index("```json"), "before the JSON shape, the first thing the reader reads"
     assert "\u2014" not in paragraph and "\u2013" not in paragraph, "no em or en dash"
-    # The files it may read are the ones §1 hands it; the contract reaches the reader by absolute path, and without
-    # subagents the parent loads it and builds the inventory under the same rule.
+    # The files it may read are the ones the contract hands it; the contract reaches the reader by absolute path in
+    # init.md §7's prompt, and without subagents the parent loads it and builds the inventory under the same rule.
     coverage = _read(COVERAGE)
     section1 = _flow(_slice(coverage, "### 1. Extract Documented Exports", "#### 1a."))
-    for handed in ("given `{run_dir}` and the path to SKILL.md and to its `references/` directory",
+    for handed in ("Its prompt gives the skill package, the run folder `{run_dir}` and the skill root `{skill-root}`",
                    "It is given `{run_dir}/inventory-floor.json` too",
-                   "`{signatureRulesFile}`, whose absolute path (under `{skill-root}`) it is given",
-                   "in `{inventoryContractFile}`, whose absolute path (under `{skill-root}`) the subagent is given",
-                   "Without subagents, the parent loads `{inventoryContractFile}`"):
-        assert handed in section1, handed
+                   "`{signatureRulesFile}`, whose absolute path (under `{skill-root}`) it is given"):
+        assert handed in _flow(text), handed
+    assert "Read {skill-root}/references/inventory-contract.md and follow it." in _read(INIT)
+    assert "Without subagents, the parent loads `{inventoryContractFile}`" in section1
     assert f"signatureRulesFile: 'references/{SIGNATURE_RULES.name}'" in coverage
     # The earlier-run files it names are the ones a run leaves: its run folder, report, ledger and result record.
     assert 'mkdir -p "{project-root}/_bmad-output/.skf-run/skf-test-skill-{run_id}"' in _read(INIT)
@@ -2795,7 +2796,7 @@ def test_the_inventory_reader_runs_no_script_and_writes_one_file():
     limit = ("It runs no SKF script (coverage-check.md §1a runs `validate-inventory.py` on its response), reads no "
              "script's code, and writes or deletes no file but `{run_dir}/inventory-response.txt`: this contract and "
              "signature-comparison-rules.md alone decide its readings.")
-    [paragraph] = [p for p in text.split("\n\n") if p.startswith("The reader in coverage-check.md §1 reads only")]
+    [paragraph] = [p for p in text.split("\n\n") if p.startswith("The reader of coverage-check.md §1, which")]
     assert limit in _flow(paragraph)
     assert _flow(text).count("It runs no SKF script") == 1
     assert text.index(paragraph) < text.index("```json"), "before the JSON shape, the first thing the reader reads"
@@ -2809,8 +2810,8 @@ def test_the_inventory_reader_runs_no_script_and_writes_one_file():
     failures = _flow(_slice(_read(COVERAGE_BRANCHES), "## Inventory Failures", "## States 2 to 4"))
     assert "Re-dispatch the §1 subagent once" in failures
     # The one file it writes is the one §1 hands it, with the Write tool; run state stays in `{run_dir}`.
-    section1 = _flow(_slice(coverage, "### 1. Extract Documented Exports", "#### 1a."))
-    assert "to `{run_dir}/inventory-response.txt` with the Write tool, never a shell" in section1
+    assert "to `{run_dir}/inventory-response.txt` with the Write tool, never a shell" in _flow(text)
+    assert "Write {run_dir}/inventory-response.txt, then return that path." in _read(INIT)
     assert "Run state (the scripts' files, the emitter's payloads) lives in `{run_dir}`" in _read(SKILL_MD)
     assert f"signatureRulesFile: 'references/{SIGNATURE_RULES.name}'" in coverage
     assert len(coverage) < COVERAGE_CHAR_BUDGET
@@ -2830,7 +2831,7 @@ def test_an_inventory_file_left_absent_or_empty_is_saved_before_it_is_validated(
     if left == "empty":
         response.write_bytes(b"")
     values = {"{run_dir}": run.as_posix(), "{resolved_skill_package}": skill.as_posix()}
-    _exec(_command(COVERAGE, "uv run {coverageInputsScript} floor"), values, tmp_path)
+    _exec(_floor_command(), values, tmp_path)
     command = _command(COVERAGE, "uv run {validateInventoryScript}")
     rest = command.split("uv run {validateInventoryScript} ", 1)[1]
     for key, value in values.items():
@@ -2852,8 +2853,9 @@ def test_an_invalid_inventory_is_redispatched_once_then_halts_with_its_reason():
     assert ("- `valid` false (exit 2), or exit 1: load `{coverageBranchesFile}` and follow its **Inventory Failures** "
             "section. Invalid a second time: HALT") in section
     failures = _flow(_slice(_read(COVERAGE_BRANCHES), "## Inventory Failures", "## States 2 to 4"))
-    assert "Re-dispatch the §1 subagent once, with the script's `violations[]` appended" in failures
-    assert "(an absent name as a name the skill does not write, a floor name as one it must keep)" in failures
+    assert ("Re-dispatch the §1 subagent once, with init.md §7's prompt and the script's `violations[]` after it (an "
+            "absent name as a name the skill does not write, a floor name as one it must keep), and wait for it here"
+            ) in failures
     assert 'HALT (`halt_reason: "inventory-invalid"`, phase `coverage-check:inventory`)' in section
     assert "failed {schema validation | the ground-truth spot-check | the floor check} twice" in section
     assert "place (`at`) check" not in section, "a missing or bad place is a warning, never a halt (#918)"
@@ -2876,6 +2878,13 @@ FLOOR_COMMAND = ('uv run {coverageInputsScript} floor --skill-dir "{resolved_ski
                  '--output "{run_dir}/inventory-floor.json"')
 
 
+def _floor_command() -> str:
+    """init.md §7's `floor` command, without the `&&` that chains the lock renewal to it."""
+    line = _command(INIT, "uv run {coverageInputsScript} floor")
+    assert line.endswith(" &&"), "a renewal that follows a failed floor would hide its exit"
+    return line.removesuffix(" &&")
+
+
 def test_the_floor_runs_before_the_inventory_subagent():
     """#790: the floor, the names the skill documents in a fixed form, is written before the §1 reader is
     dispatched, and both paths read it: the subagent is given its path, the parent without subagents builds
@@ -2891,17 +2900,19 @@ def test_the_floor_runs_before_the_inventory_subagent():
     cells it leaves the reader, a prose-qualified one among them."""
     text = _read(COVERAGE)
     section1 = _slice(text, "### 1. Extract Documented Exports", "#### 1a.")
-    assert _command(COVERAGE, "uv run {coverageInputsScript} floor") == FLOOR_COMMAND
-    assert section1.index(FLOOR_COMMAND) < section1.index("Delegate the reading of the skill under test")
-    flow = _flow(section1)
-    assert ('Exit 1 printed its error on stderr: HALT with it (`halt_reason: "helper-failed"`, phase '
-            '`coverage-check:inventory`).') in flow
+    start = _slice(_read(INIT), "### 7. Start the Inventory Reader", "### 8.")
+    assert _floor_command() == FLOOR_COMMAND
+    assert start.index(FLOOR_COMMAND) < start.index("Then start the reader with one Agent call")
+    assert ('When `floor` exits 1, it printed its error on stderr: HALT with it (`halt_reason: "helper-failed"`, '
+            'phase `init:inventory`).') in _flow(start)
+    flow = _flow(section1) + " " + _flow(_read(INVENTORY_CONTRACT).split("```json", 1)[0])
     assert ("It is given `{run_dir}/inventory-floor.json` too, and lists each name there with an origin in a file "
             "it reads, choosing its kind from the name's `kindLabel`, the skill's own label, when it has one. "
             "An origin's `signature` is that place's entry, at that place, its non-blank fields kept as given; a "
             "blank one is the reader's.") in flow
     assert ("Without subagents, the parent loads `{inventoryContractFile}` and builds the same JSON from the same files and `inventory-floor.json` and "
-            "saves it to that file; §1a's checks still run on it.") in flow
+            "saves it to `{run_dir}/inventory-response.txt`, before it does the work above, so nothing it sees of the "
+            "source shapes a reading; §1a's checks still run on it.") in flow
     for rule in ("first cell", "public declaration", "Exports, Symbol"):
         assert rule not in flow, rule
     assert "first cell" in _flow(runpy_module(SCRIPTS_DIR / "load-coverage-inputs.py").__doc__)
@@ -2991,7 +3002,7 @@ def test_the_floor_and_validator_commands_run_from_the_prose(tmp_path):
     run = tmp_path / "run"
     run.mkdir()
     values = {"{run_dir}": run.as_posix(), "{resolved_skill_package}": skill.as_posix()}
-    floor = _exec(_command(COVERAGE, "uv run {coverageInputsScript} floor"), values, tmp_path)
+    floor = _exec(_floor_command(), values, tmp_path)
     signature = {"params": "url: string", "return_type": "Promise<string>"}
     assert [(n["name"], n["kindLabel"], n["origins"]) for n in floor["names"]] == [
         ("Options", None, [{"file": "SKILL.md", "line": 11, "form": "heading"}]),
@@ -3501,7 +3512,7 @@ def test_the_prose_scoring_chain_runs_end_to_end(tmp_path):
 
     census = _exec(_command(COVERAGE, "uv run {coverageInputsScript} census"), values, tmp_path)
     assert census["docsOnly"] is False
-    assert _exec(_command(COVERAGE, "uv run {coverageInputsScript} floor"), values, tmp_path)["names"] == []
+    assert _exec(_floor_command(), values, tmp_path)["names"] == []
     validated = _exec(_command(COVERAGE, "uv run {validateInventoryScript}"), values, tmp_path)
     assert validated["valid"] is True and (run / "inventory.json").is_file()
     surface = _exec(_choose(_command(COVERAGE, "surface --extraction")), values, tmp_path)
@@ -3677,7 +3688,7 @@ def test_the_prose_scalar_branch_counts_the_named_set(tmp_path):
     values = {"{run_dir}": run.as_posix(), "{resolved_skill_package}": skill.as_posix(),
               "{ledgerFile}": (tmp_path / "test-findings-20260101T000000Z-abcdef12.json").as_posix()}
 
-    _exec(_command(COVERAGE, "uv run {coverageInputsScript} floor"), values, tmp_path)
+    _exec(_floor_command(), values, tmp_path)
     assert _exec(_command(COVERAGE, "uv run {validateInventoryScript}"), values, tmp_path)["valid"] is True
     surface = _exec(_choose(_command(COVERAGE, "surface --extraction"), keep=("--monorepo", "--curated-subset")),
                     values, tmp_path)
@@ -3731,7 +3742,7 @@ def test_the_prose_numerator_and_stack_count_only_the_inventorys_names(tmp_path)
     values = {"{run_dir}": run.as_posix(), "{resolved_skill_package}": skill.as_posix(),
               "{forge_provenance_map}": provenance.as_posix()}
 
-    _exec(_command(COVERAGE, "uv run {coverageInputsScript} floor"), values, tmp_path)
+    _exec(_floor_command(), values, tmp_path)
     assert _exec(_command(COVERAGE, "uv run {validateInventoryScript}"), values, tmp_path)["valid"] is True
     inputs = _exec(_choose(_command(COVERAGE, "uv run {coverageInputsScript} metadata"), keep=("--provenance",)),
                    values, tmp_path)
@@ -3783,7 +3794,7 @@ def test_the_prose_fallback_scan_runs(tmp_path):
     }) + "\n```\n").encode("utf-8"))
     values = {"{run_dir}": run.as_posix(), "{resolved_skill_package}": skill.as_posix(), "<n>": "1"}
 
-    _exec(_command(COVERAGE, "uv run {coverageInputsScript} floor"), values, tmp_path)
+    _exec(_floor_command(), values, tmp_path)
     assert _exec(_command(COVERAGE, "uv run {validateInventoryScript}"), values, tmp_path)["valid"] is True
     plan = _exec(_command(COVERAGE_TIERS, "uv run {scoreSignaturesScript} plan"), values, tmp_path)
     assert (plan["files"], plan["documentedSignatures"]) == (
@@ -3946,7 +3957,7 @@ def test_a_star_from_another_package_adds_no_name(tmp_path):
         "file": "src/index.ts", "exports_found": ["spyOn", "z"], "types_found": [], "signature_mismatches": [],
         "unresolved_stars": [star],
     }) + "\n```\n").encode("utf-8"))
-    _exec(_command(COVERAGE, "uv run {coverageInputsScript} floor"), values, tmp_path)
+    _exec(_floor_command(), values, tmp_path)
     assert _exec(_command(COVERAGE, "uv run {validateInventoryScript}"), values, tmp_path)["valid"] is True
     _exec(_command(COVERAGE_TIERS, "uv run {scoreSignaturesScript} plan"), values, tmp_path)
     (run / "fallback-batches.json").write_bytes(json.dumps([["src/index.ts"]]).encode("utf-8"))
@@ -4172,7 +4183,7 @@ COVERAGE_CHAR_BUDGET = 36_500
 # The text coverage-check.md carved into coverage-check-branches.md, byte for byte as the step held it at
 # 3ac917ef (the surplus paragraph's guard sentence as #788 and #813 rewrote it; §1a's failures as #814 rewrote
 # them, the refused file deleted before the re-dispatch, and as #790 did, a floor name one the skill must keep and
-# a floor file exit 1 names written again;
+# a floor file exit 1 names written again, both by init.md §7 since the reader starts there;
 # §2c's scalar and stack commands, the scalar branch's
 # counted set and the surplus paragraph's subject as #791 and #792 moved, added and rewrote them; §5b's
 # split-body Source as #841 rewrote it, the other side of a pair of references and the default Source
@@ -4187,13 +4198,14 @@ CARVED_TO_BRANCHES = {
         "  rm -f \"{run_dir}/inventory-response.txt\"\n"
         "  ```\n"
         "\n"
-        "  Re-dispatch the §1 subagent once, with the script's `violations[]` appended to its instructions (an "
-        "absent name as a name the skill does not write, a floor name as one it must keep): it writes its new "
-        "response to that file, or returns it "
+        "  Re-dispatch the §1 subagent once, with init.md §7's prompt and the script's `violations[]` after it (an "
+        "absent name as a name the skill does not write, a floor name as one it must keep), and wait for it here: "
+        "it writes its new response to that file, or returns it "
         "for you to save there, as §1 says. Run the §1a command again.\n"
         "- **Exit 1** (no input, a file that cannot be read, or a package with no readable SKILL.md): correct the "
-        "file and run it again. An error that names `--floor` (the floor file missing or malformed): run §1's "
-        "`floor` command again, whose exit 1 halts the run `helper-failed` as §1 says, then the §1a command."
+        "file and run it again. An error that names `--floor` (the floor file missing or malformed): run init.md "
+        "§7's `floor` command again, whose exit 1 halts the run `helper-failed` (phase `coverage-check:inventory`), "
+        "then the §1a command."
     )],
     "States 2 to 4": [(
         "- **State 2** (`{forge_provenance_map}`, the provenance map init.md §2 bound): the union of its "

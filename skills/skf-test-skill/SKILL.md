@@ -29,6 +29,9 @@ These rules apply to every step in this workflow:
 - Zero hallucination: every finding must trace to actual code with file:line citations
 - Only load one step file at a time; never preload future steps
 - Agent calls: pass `run_in_background: false` where the tool offers it, parallel ones in one message. Read a subagent's output only after its completion result or notification, never at a launch acknowledgement; if that comes only in a later turn, end the turn and resume the step without dispatching again. Wait for each long-running command to exit; under `claude -p` or the SDK end no turn while either runs. A subagent silent an hour after launch failed: stop it if the host can, and wait no more.
+- The inventory reader (`references/init.md` §7) is the one Agent call the run does not wait for at once: after its launch acknowledgement go on to the next stage, and wait for it in coverage-check.md §1. Where the call returns only when the reader is done, go on from there. While the reader runs, every lock renewal passes `--stale-after 180`.
+- From that dispatch until the reader's completion result or notification, every HALT, headless or not, first stops the reader if the host can, and sees that it stopped, else waits for its completion. Only then does it release the run lock and print its envelope, so the envelope stays the run's last line.
+- Read a step file with the file-reading tool, never a shell command: a shell cuts a long file.
 - Update `stepsCompleted` in output file frontmatter before loading next step
 - No stage waits for an answer in headless mode: the one question, the skill name, halts `input-missing` there
 - Every HALT follows its stage's **Halt envelope** paragraph; once `references/init.md` §6a has taken the run lock, it first releases the lock, whatever the release prints (it never removes another run's lock): from `{project-root}`, run `uv run {runLockHelper} release --lock "{forge_version}/.test-skill.lock" --owner "{run_owner}"`.
@@ -43,9 +46,9 @@ These rules apply to every step in this workflow:
 |---|------|------|--------------|
 | 1 | Initialize & Load Skill | references/init.md | Yes |
 | 2 | Detect Mode | references/detect-mode.md | Yes |
+| 2b | External Validators | references/external-validators.md | Yes |
 | 3 | Coverage Check | references/coverage-check.md | Yes |
 | 4 | Coherence Check | references/coherence-check.md | Yes |
-| 4b | External Validators | references/external-validators.md | Yes |
 | 4c | Hard Gate | references/step-hard-gate.md | Yes |
 | 5 | Score | references/score.md | Yes |
 | 6 | Report | references/report.md | Yes |

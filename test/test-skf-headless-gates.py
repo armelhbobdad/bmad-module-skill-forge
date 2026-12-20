@@ -753,9 +753,10 @@ def test_test_skill_saves_the_inventory_only_once_its_subagent_finished():
     is never saved as `inventory-response.txt`, and a subagent that never finishes HALTs `helper-failed`."""
     text = _flat(SRC / "skf-test-skill" / "references" / "coverage-check.md")
     one = text.split("### 1. ", 1)[1].split("#### 1a. ", 1)[0]
-    wait = ("Wait for its completion result or notification, at most an hour, else HALT (`halt_reason: "
-            "\"helper-failed\"`, phase `coverage-check:inventory`): \"coverage-check: the inventory subagent did not "
-            "finish.\" A launch acknowledgement is no response and is never saved.")
+    wait = ("Then wait for the reader's completion result or notification, at most an hour from its launch, else "
+            "HALT (`halt_reason: \"helper-failed\"`, phase `coverage-check:inventory`): \"coverage-check: the "
+            "inventory subagent did not finish.\" A launch acknowledgement is no response and is never saved. Nor is "
+            "a file that is there a completion: the reader may still be writing it.")
     save = ("When the subagent returned the JSON rather than the path, or the file is absent or empty once it "
             "finished, save its response, as it came back, to `{run_dir}/inventory-response.txt` with the Write tool.")
     assert wait in one and save in one and one.index(wait) < one.index(save)

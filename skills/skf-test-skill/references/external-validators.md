@@ -1,5 +1,5 @@
 ---
-nextStepFile: 'step-hard-gate.md'
+nextStepFile: 'coverage-check.md'
 outputFile: '{report_file}'
 externalScoreScript: 'scripts/combine-external-scores.py'
 outputFormatsFile: 'assets/output-section-formats.md'
@@ -23,13 +23,13 @@ preferencesFile: '{sidecar_path}/preferences.yaml'
 skillCheckHelper: '{project-root}/_bmad/skf/scripts/skf-skill-check.py'
 ---
 
-# Step 4b: External Validators
+# Step 2b: External Validators
 
 ## STEP GOAL:
 
 Run the external validators (SKF Skill Check on every test, and Tessl Review when the user opted in) against the skill directory, capture their scores and findings, and write their results into the test report. These tools catch complementary issues that internal coverage and coherence checks miss: SKF Skill Check validates spec compliance, while Tessl Review's AI judges score the description and the content of the whole skill folder.
 
-**Halt envelope.** Every HALT in this step names its `halt_reason` and phase and carries exit code 1. It releases the run lock first, whatever the release prints: from `{project-root}`, run `uv run {runLockHelper} release --lock "{forge_version}/.test-skill.lock" --owner "{run_owner}"` (SKILL.md Workflow Rules). In headless mode it then writes `{"phase": "<phase>", "reason": "<the halt message>", "halt_reason": "<halt_reason>", "skill_name": "{skill_name}", "report_path": "{report_file}"}`, adding `"path"` when the halt names one, to `{run_dir}/halt.json` and runs:
+**Halt envelope.** Every HALT in this step names its `halt_reason` and phase and carries exit code 1. Before anything below, it stops an inventory reader still at work (SKILL.md Workflow Rules). It releases the run lock first, whatever the release prints: from `{project-root}`, run `uv run {runLockHelper} release --lock "{forge_version}/.test-skill.lock" --owner "{run_owner}"` (SKILL.md Workflow Rules). In headless mode it then writes `{"phase": "<phase>", "reason": "<the halt message>", "halt_reason": "<halt_reason>", "skill_name": "{skill_name}", "report_path": "{report_file}"}`, adding `"path"` when the halt names one, to `{run_dir}/halt.json` and runs:
 
 ```bash
 uv run {emitEnvelopeHelper} emit-halt --workflow skf-test-skill --run-dir "{run_dir}" --target stderr < "{run_dir}/halt.json"
@@ -42,6 +42,8 @@ Display the line it prints, as the run's last line, then stop. If the emitter ex
 Read {outputFile} frontmatter to get the skill directory path (`skillDir`), and bind `{skillDir}` ← `{project-root}/` followed by that value when it is relative (init.md writes it relative to the project root), or the value as it is when it is absolute (a report written before Skill Forge 14.1, or a package outside the project). report.md's claim checks use the same `{skillDir}`.
 
 ### 2. Run SKF Skill Check
+
+When the coherence check brought the run back here for §3, this section is done: go to §3. `{run_dir}/skill-check-not-run.txt`, or a `{run_dir}/skill-check.json` that starts with a JSON object, shows it; with neither, run it.
 
 Run SKF Skill Check fresh on every test: a score cached in an evidence report can predate the SKILL.md under test, so no earlier result is reused. `{skillCheckHelper}` is SKF's `skf-skill-check.py` helper under the module root, a Python port of skill-check 1.2.0 that ships with SKF, so no probe or download comes first; it runs no security scan. Run it on the skill folder under the skill's name (it writes its output to the run folder, never into this context):
 
@@ -64,6 +66,8 @@ uv run {emitEnvelopeHelper} record --run-dir "{run_dir}" --warning "skill-check-
 ### 3. Run Tessl Review (optional)
 
 Tessl Review (`tessl review run`, which the helper below runs on a copy of `{skillDir}`) scores the skill on Tessl's servers with validation checks and two AI judges, one for the description and one for the content. It runs only when the user opted in by setting `tessl_review_workspace` in `{preferencesFile}` to a Tessl workspace name, because it needs a Tessl account, uploads the skill's files to that workspace's review history and spends Tessl credits. The helper applies that setting and every other condition, so run it whenever this section is reached and let it decide; `{tesslReviewRules}` explains what is uploaded and what each result means. It never halts the workflow.
+
+**When the review is on, it waits for the coverage and coherence checks**, so a run one of them halts uploads nothing and spends no credits. When `{preferencesFile}` gives `tessl_review_workspace` a value (not `~`, `false` or an empty one) and `stepsCompleted` lacks `'coherence-check'`, leave this step here: append nothing to `stepsCompleted`, and load and execute {nextStepFile}. The coherence check loads this file again (coherence-check.md §7), once both are done, to run §1 and go on from here.
 
 **Warnings.** Each line this section logs as a warning is recorded in the run sink as it is logged: write `tessl-review: {the line}` to `{run_dir}/warning.txt` with a file write, then, from `{project-root}`, run `uv run {emitEnvelopeHelper} record --run-dir "{run_dir}" --warning "$(cat "{run_dir}/warning.txt")"`.
 
@@ -159,7 +163,7 @@ Rely on its JSON:
 
 ### 6. Report Results
 
-Report the external validation result to the user: SKF Skill Check's score out of 100, `{skill_check_score}` (or `skipped` when it is null), the line `Tessl Review: {tessl_summary}`, the combined external score, and each entry of `{tessl_warnings}` as a warning. Then proceed to the hard gate.
+Report the external validation result to the user: SKF Skill Check's score out of 100, `{skill_check_score}` (or `skipped` when it is null), the line `Tessl Review: {tessl_summary}`, the combined external score, and each entry of `{tessl_warnings}` as a warning. Then proceed to the next stage.
 
-Append `'external-validators'` to `stepsCompleted` in the `{outputFile}` frontmatter, then load and execute {nextStepFile}.
+Append `'external-validators'` to `stepsCompleted` in the `{outputFile}` frontmatter. When it already holds `'coherence-check'`, load and execute `references/step-hard-gate.md`; otherwise load and execute {nextStepFile}.
 

@@ -1151,7 +1151,7 @@ def test_the_split_body_cross_check_compares_what_both_forms_write():
     assert ("references/api-reference.md shows (tasks: Task[], data: unknown) => void, references/pipelines.md "
             "(tasks: Task[]) => void") in contract
     # §1 defers to this file for what a form may leave out, and states no omission rule of its own
-    section1 = _flow(_slice(_read(COVERAGE), "### 1. Extract Documented Exports", "#### 1a."))
+    section1 = _flow(_paragraph(_read(REFS / "inventory-contract.md"), "Its prompt gives the skill package"))
     assert ("descriptions that contradict (brief against detailed is fine). That file alone says what a form may "
             "leave out.") in section1
     assert "labels partial that leaves out only optional members" not in section1
@@ -1728,13 +1728,13 @@ def test_a_contradicted_return_annotation_is_a_visible_note_that_never_blocks():
 
 
 def test_every_coverage_check_judge_names_the_rules_file():
-    """§1's split-body cross-check and §2's judge are given the rules file's absolute path (a subagent runs from the
+    """§1's split-body cross-check (its reader's contract) and §2's judge are given the rules file's absolute path (a subagent runs from the
     project root); the main-thread compare and §5b's split-body Source load it. The frontmatter binds it; the
     overload rule is no longer in the step, and the `candidates` sentence stays."""
     assert _frontmatter(COVERAGE)["signatureRulesFile"] == "references/signature-comparison-rules.md"
     assert (TEST_SKILL / _frontmatter(COVERAGE)["signatureRulesFile"]).resolve() == RULES.resolve()
     text = _read(COVERAGE)
-    cross_check = _paragraph(text, "Delegate the reading of the skill under test to a subagent")
+    cross_check = _paragraph(_read(REFS / "inventory-contract.md"), "Its prompt gives the skill package")
     assert ("and two reference files with each other only when the body does not settle them (it does not "
             "document the export, or agrees with both), by the rules of `{signatureRulesFile}`, whose absolute path "
             "(under `{skill-root}`) it is given: parameters, the return type, and descriptions that contradict"
