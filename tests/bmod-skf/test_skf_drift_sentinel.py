@@ -656,6 +656,23 @@ class TestPublicNames:
             assert (_news(result), _names(result, "unread")) == ([], ["f"])
             assert (result["counts"]["new_outside_scope"], result["counts"]["unread_outside_scope"]) == (0, 2)
 
+    def test_a_name_of_two_packages_of_which_one_was_not_read(self, tmp_path) -> None:
+        """`f` left the package both sides read, and the other one, renamed, may give it still."""
+        def package(folder: str, text: str) -> dict:
+            return {f"packages/{folder}/package.json": json.dumps({"exports": {".": "./index.ts"}}),
+                    f"packages/{folder}/index.ts": text}
+
+        both = {**package("p", "export function f() {}\nexport function g() {}\nexport function h() {}\n"),
+                **package("q", "export function f() {}\n")}
+        less = package("p", "export function h() {}\n")
+        for other, lost in ((package("q2", "export function f() {}\n"), ["f"]), (package("q", "export const z = 1;\n"), [])):
+            pinned, upstream = _pair(tmp_path / str(len(lost)), both, {**less, **other},
+                                     "--include", "packages/p/**", "--include", "packages/q/**")
+            for sides in ((pinned, upstream), (upstream, pinned)):
+                result, _ = mod.compare(*sides, _skill(tmp_path))
+                gone = set(_names(result, "removed") + _names(result, "added")) - {"z"}
+                assert (gone, _names(result, "unread")) == ({"f", "g"} - set(lost), lost)
+
     def test_a_package_at_the_root_that_one_side_did_not_read(self, tmp_path) -> None:
         other = {"b/package.json": json.dumps({"exports": {".": "./index.ts"}}), "b/index.ts": "export const z = 1;\n"}
         pinned = {**_ts(index="export { f } from './f';\nexport { g } from './g';\n", f="export function f() {}\n",

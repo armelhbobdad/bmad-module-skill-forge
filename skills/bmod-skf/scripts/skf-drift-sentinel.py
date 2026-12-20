@@ -108,9 +108,9 @@ becoming `'./constants.ts'` is no change.
     an `export *` in the same entry point that only the first side could follow,
     a subpath with no file, a namespace with its members unread, a file or barrel
     with `syntax-errors`, or a package it read nothing of, where an include
-    pattern that matches files of that package does so on the first side alone
-    (in Go and in a language with no entry point, where only files in scope are
-    read, a file whose include pattern matches on the first side alone).
+    pattern that matches files in scope in that package's folder does so on the
+    first side alone (in Go and in a language with no entry point, where only files
+    in scope are read, a file whose include pattern matches on the first side alone).
 
 `not_followed` names each entry point and the module in it that a side could
 not follow (an `export *` or a namespace of another package, or null for a
@@ -141,9 +141,11 @@ behind such a star is not seen either; a Go function that moved to a file of
 its package the brief does not cover; a file out of scope that is broken or
 not UTF-8; a broken barrel that is neither the entry point nor the module it
 names, or that is reached by `..` or `.` alone; or a package whose files all
-left the scope while the include pattern still matches those of another. When
-the tier A list matches files on one side only, the other side covers the
-whole scope. A code block in a quote is prose to `documented`.
+left the scope while the include pattern still matches those of another. A name
+can look changed when one side did not read its package and another package
+gives the same name there. When the tier A list matches files on one side only,
+the other side covers the whole scope. A code block in a quote is prose to
+`documented`.
 
 When it gives no counts
 -----------------------
@@ -379,8 +381,7 @@ def _may_hold(extraction: dict, other: dict) -> Callable[[dict], bool]:
         if through & behind or files & broken or (inside & half_read and not through & doors):
             return True
         if inside:  # the extractor reads the entry points of a package only when it has a file in scope
-            return not inside & packages and any(package == "." or file.startswith(f"{package}/")
-                                                 for package in inside for file in missed)
+            return any(package == "." or file.startswith(f"{package}/") for package in inside - packages for file in missed)
         return bool(files & missed)
 
     return may_hold
