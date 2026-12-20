@@ -244,6 +244,15 @@ def test_a_line_ends_where_the_claim_check_ends_one(tmp_path, sep):
     assert (package / "SKILL.md").read_bytes().decode("utf-8") == text.replace("36", "78", 1)
 
 
+@pytest.mark.parametrize("end", ["\n", "\r\n", "\r"], ids=ascii)
+def test_every_line_end_ends_a_line(tmp_path, end):
+    text = end.join(["---", "name: d", "---", "```", "36 T1", "```", "36 T1", ""])
+    package = _write(tmp_path, "", {"t1": 78, "t1_low": 0, "t2": 0, "t3": 0})
+    (package / "SKILL.md").write_bytes(text.encode())
+    assert [c["line"] for c in json.loads(_sync(package).stdout)["rewritten"]] == [7]
+    assert (package / "SKILL.md").read_bytes().decode() == text[::-1].replace("63", "87", 1)[::-1]
+
+
 def test_the_patterns_are_the_claim_checks():
     """The rewrite reads a count exactly where the claim check's tier count rule reads one."""
     for name in ("DIGITS", "TIER", "MAX_LINE_CHARS"):

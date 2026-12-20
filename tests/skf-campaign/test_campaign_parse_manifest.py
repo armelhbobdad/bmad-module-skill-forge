@@ -482,3 +482,21 @@ RARE_SEPARATORS = [  # what str.splitlines() also ends a line at, and no editor 
 def test_a_rare_separator_in_a_comment_starts_no_entry(sep):
     text = f"# was:{sep}old,https://github.com/o/old,A\nnew,https://github.com/o/new,A\nbad\n"
     assert mod.parse_manifest_text(text) == mod.parse_manifest_text(text.replace(sep, " "))
+
+
+@pytest.mark.parametrize("sep", RARE_SEPARATORS, ids=ascii)
+@pytest.mark.parametrize("line", [
+    "a,https://github.com/o/a,B,{}b,https://github.com/o/b,B,", "a,https://github.com/o/a,B,v1{}b,https://github.com/o/b,B,v2",
+    "a,https://github.com/o/a,B;c{}b,https://github.com/o/b,B", "a,https://github.com/o/a,A{}b,https://github.com/o/b,A",
+    "a,https://github.com/o/a,B,{}# why"], ids=["empty-pins", "pins", "depends-on", "no-pins", "note"])
+def test_a_rare_separator_inside_an_entry_is_refused(line, sep):
+    """Read on, the entry would take what follows as its pin or its dependencies, and the second library be gone."""
+    out = mod.parse_manifest_text(f"c,https://github.com/o/c,A\n{line.format(sep)}\n")
+    assert [t["name"] for t in out["targets"]] == ["c"]
+    assert [(e["line"], f"U+{ord(sep):04X}" in e["message"]) for e in out["errors"]] == [(2, True)]
+
+
+@pytest.mark.parametrize("sep", RARE_SEPARATORS, ids=ascii)
+def test_a_rare_separator_around_an_entry_is_a_blank(sep):
+    out = mod.parse_manifest_text(f"{sep}a,https://github.com/o/a,B,v1{sep}\n{sep}\n")
+    assert (out["errors"], [(t["name"], t["pin"]) for t in out["targets"]]) == ([], [("a", "v1")])
