@@ -1791,8 +1791,8 @@ def _offer_neighboured(check: dict, file: str, places: list[list[tuple[str, int]
     check's name and its owner). Such a citation may still be the form's,
     so its binding stays; `bind` gives the bindings without it. None is
     offered to a form whose caption cites the bound declaration too
-    (`captioned`), nor in a check with no file."""
-    if not (file and check.get("bound")):
+    (`captioned`)."""
+    if not check.get("bound"):
         return
     bare = dict(texts)
     for path in {path for at in places for path, _ in at}:
@@ -2868,12 +2868,13 @@ def _parameter_difference(documented_sig: str, source_sig: str, extension: str =
 
 
 def _all_inside(source_root: str | None, file: str, line: int, others: list[int]) -> bool:
-    """Whether each declaration at `others`, lines of `file` after `line`, is nested in the one at `line`: indented
-    deeper under `source_root`. False with no readable source, unless there is none to look at."""
+    """Whether each declaration at `others`, lines of `file` after `line` and up to one read in it, is nested in the
+    one at `line`: indented deeper under `source_root`. False with no readable source, unless there is none to look
+    at."""
     if not others:
         return True
     lines = _source_lines(source_root, file) if source_root is not None else None
-    if lines is None or max(others) > len(lines):
+    if lines is None:
         return False
     depth = [len(text) - len(text.lstrip()) for text in (lines[at - 1] for at in (line, *others))]
     return min(depth[1:]) > depth[0]
