@@ -6473,25 +6473,32 @@ def test_a_private_namesake_a_judge_follows_is_not_the_name_s_declaration(tmp_pa
         "read `_search( q: str )` there: the source takes `q`"])
 
 
-@pytest.mark.parametrize("second, at, counted", [
-    ("`search(q: str)` is the short form [SRC:src/query.py:L12]", 5, True),
-    ("`search(q: str)` is the short form [SRC:src/query.py]", 5, True),
-    ("`search` [SRC:src/query.py:L12]\n\n```python\nsearch(q: str)\n```", 8, True),
-    ("`search(q: str)` is the short form [SRC:src/other.py:L12]", 5, False),
-    ("`search(q: str)` is the short form\n\nText.\n\n`find` [SRC:src/query.py:L12]", 5, False),
-], ids=["with-a-line", "the-whole-file", "in-its-caption", "another-file", "cited-for-another-name"])
+@pytest.mark.parametrize("second, at, counted, judged, formless", [
+    ("`search(q: str)` is the short form [SRC:src/query.py:L12]", 5, True, "src/query.py", False),
+    ("`search(q: str)` is the short form [SRC:src/query.py]", 5, True, "src/query.py", False),
+    ("`search` [SRC:src/query.py:L12]\n\n```python\nsearch(q: str)\n```", 8, True, "src/query.py", False),
+    ("`search(q: str)` is the short form [SRC:src/query.py]", 5, True, "/w/repo/src/query.py", False),
+    ("`search(q: str)` is the short form [SRC:src/query.py]", 5, True, "query.py", False),
+    ("`search` is also in [SRC:src/query.py:L12]", 5, True, "src/query.py", True),
+    ("`search` [SRC:src/query.py:L12]\n\n```python\nsearch\n```", 8, True, "src/query.py", True),
+    ("`search(q: str)` is the short form [SRC:src/other.py:L12]", 5, False, "src/query.py", False),
+    ("`search(q: str)` is the short form\n\nText.\n\n`find` [SRC:src/query.py:L12]", 5, False, "src/query.py", False),
+], ids=["with-a-line", "the-whole-file", "in-its-caption", "judged-by-an-absolute-path", "judged-by-a-bare-name",
+        "an-entry-with-no-form", "an-entry-with-no-form-under-its-caption", "another-file", "cited-for-another-name"])
 def test_a_mismatch_in_a_file_another_form_of_the_name_cites_keeps_the_name_in_the_count(tmp_path, second, at,
-                                                                                         counted):
+                                                                                         counted, judged, formless):
     """L39, re-check of PR #1438: `search` has no located declaration, its first form cites the body of
     create_mcp_server and its second one src/query.py, where no recorded declaration holds the line, so that form is
     bound to nothing and score did not know of its citation. A judge that compared the first form with the function in
     src/query.py read code the skill cites for `search`, so the name stays in the count with the gap 14.1.6 gives. In
-    a file no form of the name cites, it is a namesake's."""
+    a file no form of the name cites, it is a namesake's. The judge may name the file as written in the source tree
+    or by its basename, and an entry of the name with no form gives its citation and its caption too."""
     _write(tmp_path / "skill" / "SKILL.md",
            f"# Demo\n\n`search(query: str, limit: int = 5)` runs the query [SRC:{MCP_SERVER}:L74]\n\n{second}\n")
-    inventory = _write(tmp_path / "inventory.json", {"exports": [
-        {**MCP_FORM, "at": "SKILL.md:3"}, {**MCP_FORM, "params": "q: str", "at": f"SKILL.md:{at}"}],
-        "cross_check_mismatches": []})
+    other = ({"name": "search", "kind": "function", "description": "the search tool", "at": f"SKILL.md:{at}"}
+             if formless else {**MCP_FORM, "params": "q: str", "at": f"SKILL.md:{at}"})
+    inventory = _write(tmp_path / "inventory.json", {"exports": [{**MCP_FORM, "at": "SKILL.md:3"}, other],
+                                                     "cross_check_mismatches": []})
     surface = _write(tmp_path / "surface.json", {"exports": [NO_FILE_SEARCH, MCP_EXPORTS[2]],
                                                  "sets": {"all": ["search"]}, "otherDeclarations": [],
                                                  "internalDeclarations": []})
@@ -6501,7 +6508,7 @@ def test_a_mismatch_in_a_file_another_form_of_the_name_cites_keeps_the_name_in_t
     [group] = json.loads(plan.read_bytes())["files"]
     assert [b["form"] for b in group["checks"][0]["bound"]] == [0]
     results = _write(tmp_path / "signatures-1.txt", json.dumps([{"file": MCP_SERVER, "signature_mismatches": [
-        {**FOUND_MISMATCH, "line": 12, "file": "src/query.py", "source_sig": "(q: str)"}]}]))
+        {**FOUND_MISMATCH, "line": 12, "file": judged, "source_sig": "(q: str)"}]}]))
     out = json.loads(_run("score", "--inventory", inventory, "--surface", surface, "--plan", str(plan), "--results",
                           results).stdout)
     assert (out["comparedNames"], [(g["severity"], g["source"]) for g in out["gapRecords"]]) == (
@@ -7267,18 +7274,29 @@ def test_a_mismatch_at_a_listed_line_stands_in_the_result_for_a_candidate_s_file
     assert [(g["severity"], g["source"]) for g in out["gaps"]] == gaps
 
 
-def test_a_line_listed_in_the_body_of_another_form_says_nothing_of_this_one(tmp_path):
+@pytest.mark.parametrize("apart", [False, True], ids=["in-the-check-s-result", "in-a-candidate-s-result"])
+def test_a_line_listed_in_the_body_of_another_form_says_nothing_of_this_one(tmp_path, apart):
     """`load(a)` cites a call in pkg/d.go and `load(b, c)` a body in pkg/e.go that declares `load` at line 8. The judge
     gives the first form's mismatch at line 8 with no file: that line is listed in the other form's body, so the
-    mismatch can still be the check's own, and the closest stands."""
+    mismatch can still be the check's own, and the closest stands. In the result for a candidate's file, the warning
+    says it was taken there."""
     exports = [_at("load", "pkg/a.go", 32), _at("load", "pkg/b.go", 49), _at("build", "pkg/d.go", 4),
                _at("make", "pkg/e.go", 4)]
-    out = _method_run(tmp_path, [LOAD_FORM, {**LOAD_FORM, "params": "b, c", "at": "SKILL.md:5"}], exports, [
-        {"file": "pkg/a.go", "signature_mismatches": [
-            _load_at(8, source_sig="load(x, y)"), _load_at(49, "pkg/b.go", difference="parameter-name")],
-         "unrecorded": [{"name": "load", "file": "pkg/e.go", "line": 8}]}],
-        tree={"SKILL.md": "# D\n\n`load(a)` [SRC:pkg/d.go:L6]\n\n`load(b, c)` [SRC:pkg/e.go:L9]\n"})
+    bad, low = _load_at(8, source_sig="load(x, y)"), _load_at(49, "pkg/b.go", difference="parameter-name")
+    listed = {"unrecorded": [{"name": "load", "file": "pkg/e.go", "line": 8}]}
+    results = ([{"file": "pkg/a.go", "signature_mismatches": [low], **listed},
+                {"file": "pkg/b.go", "signature_mismatches": [bad]}] if apart
+               else [{"file": "pkg/a.go", "signature_mismatches": [bad, low], **listed}])
+    out = _method_run(tmp_path, [LOAD_FORM, {**LOAD_FORM, "params": "b, c", "at": "SKILL.md:5"}], exports, results,
+                      tree={"SKILL.md": "# D\n\n`load(a)` [SRC:pkg/d.go:L6]\n\n`load(b, c)` [SRC:pkg/e.go:L9]\n"})
     assert [(g["severity"], g["source"]) for g in out["gaps"]] == [("Low", "pkg/b.go:49")]
+    bound = "its form 0 is bound to an unrecorded declaration in the body at pkg/d.go:4"
+    taken = (f"a signature mismatch for `load` names `pkg/b.go`, though {bound}: taken at `pkg/b.go`, as for a body "
+             "that declares no `load`")
+    assert [w for w in out["warnings"] if bound in w] == (
+        [f"pkg/a.go:49: {taken}", f"pkg/b.go:8: {taken}"] if apart else
+        [f"pkg/a.go:8: a signature mismatch for `load` names no file, and {bound}: recorded at pkg/d.go:8",
+         f"pkg/a.go:49: {taken}"])
 
 
 def test_a_mismatch_in_the_cited_body_stands_beside_the_one_at_the_check_s_declarations(tmp_path):
