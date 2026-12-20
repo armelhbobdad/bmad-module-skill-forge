@@ -1773,7 +1773,8 @@ function setAsideUnreleasedRemovals(root, tag, surfaces, mergeBase) {
   }
   return {
     surfaces: { ...surfaces, hard: [...surfaces.hard.filter((finding) => !setAside.includes(finding)), ...unseen] },
-    unreleased: setAside.filter((finding) => !mentioned(finding)),
+    // Without the end that asks for a breaking fragment: this list needs none.
+    unreleased: setAside.filter((finding) => !mentioned(finding)).map((finding) => ({ ...finding, text: finding.plain || finding.text })),
     uncovered: setAside.filter((finding) => mentioned(finding)),
   };
 }

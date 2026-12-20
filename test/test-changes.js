@@ -2046,7 +2046,12 @@ test('pr: renaming or moving a never-released field takes nothing from a user, w
     const { status, out, gate } = prAndGate(root);
     assert.strictEqual(status, 0, `${name}:\n${out}`);
     assert.match(out, /\n {2}hard: 0\n/, name);
-    assert.match(out, /\n {2}never released /, name);
+    const [, apart] = /\n {2}never released [^\n]*\n((?: {4}- [^\n]*\n)+)/.exec(out);
+    assert.match(
+      apart,
+      /^(?: {4}- skf-tool: schema (?:enum value|property) `\w+` removed \([^)]*\)\n)+$/,
+      `${name}: no more than the item`,
+    );
     assert.strictEqual(gate.status, 0, `${name}:\n${gate.out}`);
   }
 });

@@ -1108,15 +1108,19 @@ function describe(item, change, before) {
   }
   if (change === 'moved') return `${text} from ${before} to #${item.pointer}`;
   if (item.schema) text += ` (${item.where}${viaRef(item) ? `, used at #${item.place}` : ''})`;
-  if (change !== 'removed' || !item.schema) return text;
-  if (before.unread) {
-    text += `; this check cannot read \`${before.unread}\` at that place, so it counts as removed: write that part another way, or name it in a breaking fragment`;
-  } else if (before.still.length > 0) {
-    text += `; still written at ${fileList(before.still, 'place')}, but the schema no longer accepts it at that place`;
-  } else if (before.entered.length > 0) {
-    text += `; the same name entered the schema at ${fileList(before.entered, 'place')}: a breaking fragment that names it says whether it moved there`;
-  }
   return text;
+}
+
+/** Why a schema item counts as removed, or what to say of it, as the end of its text; '' when there is nothing to add. */
+function whyRemoved({ unread, still, entered }) {
+  if (unread) {
+    return `; this check cannot read \`${unread}\` at that place, so it counts as removed: write that part another way, or name it in a breaking fragment`;
+  }
+  if (still.length > 0) return `; still written at ${fileList(still, 'place')}, but the schema no longer accepts it at that place`;
+  if (entered.length > 0) {
+    return `; the same name entered the schema at ${fileList(entered, 'place')}: a breaking fragment that names it says whether it moved there`;
+  }
+  return '';
 }
 
 /** True when a $ref elsewhere in the schema brings the item to its place. */
@@ -1224,7 +1228,8 @@ function placesByName(items, keyOf, show) {
  * one hard finding, and the base's items of it are compared under the new
  * name.
  *
- * @returns {{hard: object[], additive: object[], review: object[]}} findings per group
+ * @returns {{hard: object[], additive: object[], review: object[]}} findings per group, each with its `text`, and with
+ *   `plain`, the text without its end, when whyRemoved adds one
  */
 function diffSurfaces(extractedBase, head) {
   const findings = [];
@@ -1233,6 +1238,8 @@ function diffSurfaces(extractedBase, head) {
   const push = (item, change, before) => {
     const group = KINDS[item.kind][change];
     if (!group) return;
+    const text = describe(item, change, before);
+    const why = change === 'removed' && item.schema ? whyRemoved(before) : '';
     findings.push({
       group,
       kind: item.kind,
@@ -1240,7 +1247,8 @@ function diffSurfaces(extractedBase, head) {
       workflow: item.workflow,
       token: item.token,
       where: item.where,
-      text: describe(item, change, before),
+      text: text + why,
+      ...(why && { plain: text }),
     });
   };
   const { removed, moved } = leftPlaces(base, head);
