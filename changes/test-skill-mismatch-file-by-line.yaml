@@ -2,3 +2,4 @@ type: fixed
 scope: skf-test-skill
 summary: |
   When a name is declared in several files and the signature judge reports a mismatch without saying which file it is in, Test Skill now reads the file from the line: if exactly one of the declarations it handed the judge stands at that line, the gap is recorded there. It used to be recorded in the file the skill cites, or in the first one, at a line that belongs to another function. The gap then sent its reader to the wrong place, and a renamed parameter in a Go or TypeScript function could be rated Critical as if it were Python. A gap can move to another file. A score can only rise from this.
+prs: [1438]

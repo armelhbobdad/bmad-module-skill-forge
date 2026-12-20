@@ -2,3 +2,4 @@ type: fixed
 scope: skf-test-skill
 summary: |
   When a skill documents the type a function's body returns while the source annotates another one, Test Skill reports an Info observation. After it added declarations from the skill's provenance map to its list of exports, it could check that body at the wrong lines, when the map lists a function nested in it, and report a Critical gap on a skill that is right. It now also accepts the lines the signature judge read. Signature Accuracy can only rise from this, and a test that failed only on such a gap now passes.
+prs: [1438]
