@@ -484,14 +484,9 @@ otherwise no tier_a_include glob left in the list, since a name read by eye
 at Quick tier or State 4, and a quick name with no defined_in, carries its
 entry file, not the file that defines it). A stored 0 is deflation, not a
 denominator (`pct` null), and fires under its basis's condition when any
-name is re-derived. Under either basis it also fires, below DEFLATION_PCT
-too, when the stored count is larger than the set, the clause's ladder holds
-a stored count, and the extraction, read whole, lists packages it left out
-(`entry_points.left_out`): a count stored by a version that counted them
-includes their names. `leftOut` then lists them, for gap-ledger.py's
-wording, and is absent otherwise. The inflation guard compares the
-scope.include set with the provenance entry count (--provenance) and fires
-above INFLATION_PCT when there is no tier A list, as the scope.include basis
+name is re-derived. The inflation guard compares the scope.include set
+with the provenance entry count (--provenance) and fires above
+INFLATION_PCT when there is no tier A list, as the scope.include basis
 reads it; `guards.tierAInclude` lists the scope's
 tier_a_include globs ([] when it has none) for gap-ledger.py's wording;
 the umbrella ratio (an
@@ -1932,7 +1927,7 @@ def from_extraction(data: dict, language: str | None = None, brief: dict | None 
     extraction = _extraction_summary(data, language)
     if extraction["fallback"]["needed"]:
         return {"records": [], "nestedRecords": [], "declarations": [], "aliases": {}, "internal": [],
-                "packageRoots": [], "leftOut": [], "sets": {},
+                "packageRoots": [], "sets": {},
                 "outside": [], "nested": [],
                 "staleScope": {"unmatchedInclude": unmatched, "unmatchedTierAInclude": unmatched_tier_a,
                                "restored": []},
@@ -2044,7 +2039,6 @@ def from_extraction(data: dict, language: str | None = None, brief: dict | None 
         "aliases": aliases,
         "internal": internal,
         "packageRoots": package_roots,
-        "leftOut": _globs(entry_points.get("left_out")),
         "sets": sets,
         "outside": [_outside_row(o, scope) for o in outside],
         "nested": [{"entry": top, "within": nested[top], "names": nested_names[top]} for top in sorted(nested)],
@@ -2512,11 +2506,6 @@ def surface(args: argparse.Namespace) -> dict:
         elif deflation["applicable"]:
             # A stored 0 is deflation, not a denominator, once a name is re-derived.
             deflation["fires"] = (tier_a_basis or no_tier_a) and rederived > 0
-        # A stored count larger than the set: one made by a version that counted the packages the extraction now
-        # leaves out includes their names, so the set is counted, not the count.
-        if (deflation["applicable"] and whole and clause in CLAUSE_LADDERS and extracted is not None
-                and extracted["leftOut"] and 0 < rederived < stats_eff):
-            deflation.update(fires=True, leftOut=extracted["leftOut"])
         # An incomplete extraction can miss tier A names: a tier A set below the stored count is drift to report,
         # not a denominator to take.
         incomplete = runner and extracted["extraction"]["status"] == "incomplete"
