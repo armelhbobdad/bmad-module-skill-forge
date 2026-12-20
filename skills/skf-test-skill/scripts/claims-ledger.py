@@ -12,17 +12,21 @@ reading them and recording what was found come in later 14.x releases.
 A claim is the prose that one run of citations closes, inside one block:
 
   1. Files are read in package order, SKILL.md first. A linked file is not
-     listed, and `skipped` does not name it. Left out: frontmatter, fenced
-     lines, HTML comments, the separator row of a table and the header row
-     above it.
+     listed, and `skipped` names neither it nor a references folder that cannot
+     be read. Left out: frontmatter, fenced lines, HTML comments, the separator
+     row of a table and the header row above it. Frontmatter is a first line
+     `---` with a key under it, blank lines and `#` lines aside. So a file that
+     opens with a rule and whose first text begins like `Note: ` loses what
+     stands above the next `---`.
   2. A block is a paragraph, a list item at any depth or a table row. A blank
      line, a heading, a fence or a new item ends it, and so do a comment at the
      start of a line, a rule (`---`) and the start of a quote. The mark of a
      quote (`>`) is no text. Inside a paragraph, a number starts an item only
-     when it is 1. After its separator, a table's rows need no bar at the start.
-     A heading is a line of `#` or a paragraph underlined with `=` or `-`. A
-     heading, a fence or a comment in a quote ends with the quote, and a fence
-     or a comment in a list item ends with the item.
+     when it is 1. Each line right under a table's separator or rows is a row,
+     with or without a bar. A heading is a line of `#` or a paragraph underlined
+     with `=` or `-`; `#` on the line of a list marker is text. In a list item,
+     columns count from the item's text. A heading, a fence or a comment ends
+     with the quote or the list item it stands in.
   3. A citation is [SRC:x], [AST:x], [EXT:x], [QMD:x] or [DOC:x], each with an
      optional -low, with or without backticks. [:L12] and [:L12-L20] take the
      path of the SRC or AST citation before them in the block. A path may hold
@@ -45,15 +49,17 @@ list marker at the start, no comment, and one space for a whole run, with the
 backticks or parentheses that hold nothing else. Right before one of `,.;:)`
 and right after a `(`, a run leaves no space, so a citation may stand on either
 side of the mark. Each run of whitespace is one space, and so is the space on
-each side of a bar between cells. Neither end keeps any of ` .;,·|:()`, but a
-`.` before a digit stays. Letters are in Unicode form NFC. Case and Markdown
-marks stay.
+each side of a bar between cells. Neither end keeps any of ` .;,·|:()`. A `.`
+that begins a name is part of a word and none of these marks: before a letter,
+a digit or a `/`, as in `.env` and `.5`, or before `./`, as in `../lib`.
+Letters are in Unicode form NFC. Case and Markdown marks stay.
 
 So a claim keeps its id when its place, its citations or the text around it
-change, and gets a new one when a word, a number or a mark in it changes. Two
+change, and gets a new one when a word, a number or a mark in it changes. Three
 changes do not show: `main()` and `main` at an end are one text when no
-backticks hold them, and a label of rule 6 is in no id. "c1" names this recipe:
-a change that moves an id makes it "c2".
+backticks hold them, a label of rule 6 is in no id, and neither is text of
+under 25 characters after the last run of a block (rule 7). "c1" names this
+recipe: a change that moves an id makes it "c2".
 
 CLI:
   uv run claims-ledger.py list --skill-dir <package>
@@ -143,10 +149,13 @@ RUN_RE = re.compile(rf"\0(?:(?:{JOINER}|[()])*+\0)*+")
 GAP_RE = re.compile(rf"( ?){RUN_RE.pattern}( ?)")
 CODE_RUN_RE = re.compile(rf"(?<!`)(`+)(\0(?:(?:{JOINER}|[()])*+\0)*+)\1(?!`)")
 PAREN_RUN_RE = re.compile(rf"\(\s*(\0(?:(?:{JOINER})*+\0)*+)\s*\)")
-CLOSING_MARKS = (",", ".", ";", ":", ")")
-# What no text keeps at either end. A "." before a digit stays: .5 is not 5.
+# A "." that begins a name: .env, .5 or ../lib, and not the dots of "... then".
+NAME_DOT = r"\.(?=[^\W_]|/|\./)"
+CLOSING_MARK_RE = re.compile(rf"[,;:)]|(?!{NAME_DOT})\.")
+LONE_MARK_RE = re.compile(r"[,.;:)](?: |$)")
+# What no text keeps at either end. A "." that begins a name stays.
 EDGE_CHARS = " .;,·|:()"
-START_RE = re.compile(r"(?:[ ;,·|:()]|\.(?![0-9]))+")
+START_RE = re.compile(rf"(?:[ ;,·|:()]|(?!{NAME_DOT})\.|(?<=\.)\.)+")
 MARK_RE = re.compile(r"\\[\\`<]|`+|<!--")
 
 QUOTE_RE = re.compile(r" *> ?")
@@ -207,36 +216,47 @@ class Block(NamedTuple):
 
 
 class Held(NamedTuple):
-    """An open fence or comment: what closes it, and the quote depth and the
-    list item (its text column) it stands in."""
+    """An open fence or comment: what closes it, the quote depth it stands at
+    and the number of list items it stands in."""
     mark: str
     depth: int
-    column: int
+    items: int
 
 
 def _frontmatter_end(lines: list[str]) -> int:
     """The line number that closes the file's frontmatter, or 0 when it has
-    none. A file that opens with a rule (`---`) has no key under it."""
+    none. Only a key makes it one: a file may open with a rule (`---`)."""
     if not lines or lines[0].rstrip() != "---":
         return 0
-    first = next((line for line in lines[1:] if line.strip()), "")
-    if not re.match(r"""#|(?:[\w-]+|"[^"]*"|'[^']*')[ \t]*:""", first):
+    first = next((line for line in lines[1:] if line.strip() and not line.lstrip().startswith("#")), "")
+    if not re.match(r"""(?:[\w-]+|"[^"]*"|'[^']*')[ \t]*:""", first):
         return 0
     return next((no for no, line in enumerate(lines[1:], 2) if line.rstrip() == "---"), 0)
 
 
-def _unquote(line: str, most: int) -> tuple[str, int]:
-    """The line without its first quote marks, `most` at the most, and their
-    number."""
-    at = depth = 0
-    while depth < most and (mark := QUOTE_RE.match(line, at)):
+def _unquote(line: str, most: int) -> tuple[str, list[int]]:
+    """The line without its first quote marks, `most` at the most, and how far
+    each was indented."""
+    at = 0
+    marks: list[int] = []
+    while len(marks) < most and (mark := QUOTE_RE.match(line, at)):
+        marks.append(mark[0].index(">"))
         at = mark.end()
-        depth += 1
-    return line[at:], depth
+    return line[at:], marks
 
 
 def _indent(line: str) -> int:
     return len(line) - len(line.lstrip())
+
+
+def _still_open(items: list[tuple[int, int]], marks: list[int], body: str) -> int:
+    """How many of the open list items a line stands in. Each is (quote depth,
+    text column), outer ones first, so the list is sorted."""
+    for depth, indent in enumerate([*marks, _indent(body) if body.strip() else sys.maxsize]):
+        count = bisect_right(items, (depth, indent))
+        if count < len(items) and items[count][0] == depth:
+            break
+    return count
 
 
 def _is_separator(line: str) -> bool:
@@ -256,8 +276,10 @@ def blocks_of(lines: list[str]) -> list[Block]:
     max_chars = checks.coherence().MAX_LINE_CHARS
     blocks: list[Block] = []
     current: list[tuple[int, str]] = []  # the lines of the open paragraph or item
-    headings = [(0, "")]  # each with its quote depth; the last one is in force
-    columns: list[int] = []  # the text column of each open list item
+    # The headings, each with its quote depth and the number of list items it
+    # stands in. The last one is in force.
+    headings = [(0, 0, "")]
+    items: list[tuple[int, int]] = []  # see _still_open
     held: Held | None = None
     depth = 0
     table = False
@@ -265,27 +287,24 @@ def blocks_of(lines: list[str]) -> list[Block]:
     def end_block() -> None:
         if current:
             text = " ".join(part.strip() for _, part in current)
-            blocks.append(Block(current[0][0], current[-1][0], text, headings[-1][1], False))
+            blocks.append(Block(current[0][0], current[-1][0], text, headings[-1][2], False))
             current.clear()
 
-    def enter(found: int, body: str, item: bool) -> None:
-        """End the block, the quotes and the list items that a line does not
-        continue, and open the items it starts."""
+    def enter(found: int, kept: int, body: str, item: bool) -> None:
+        """End the block, go to the quote depth and the number of list items
+        that a line stands in, and open the items it starts."""
         nonlocal depth
         end_block()
-        if found != depth:
-            columns.clear()
+        del items[kept:]
         depth = found
-        while headings[-1][0] > depth:
+        while headings[-1][0] > depth or headings[-1][1] > len(items):
             headings.pop()
-        while body.strip() and columns and columns[-1] > _indent(body):
-            columns.pop()
         at = 0
         while item and (mark := ITEM_RE.match(body, at)):
             text_at = at + len(mark[0].rstrip()) + 1
             at = mark.end()
             # Text five or more spaces after its marker starts one after it.
-            columns.append(at if text_at <= at < text_at + 4 else text_at)
+            items.append((depth, at if text_at <= at < text_at + 4 else text_at))
 
     start = _frontmatter_end(lines)
     for no, line in enumerate(lines[start:], start + 1):
@@ -293,57 +312,62 @@ def blocks_of(lines: list[str]) -> list[Block]:
             end_block()
             continue
         line = line.expandtabs(4)
-        body, found = _unquote(line, held.depth if held else len(line))
-        if held and (found < held.depth or (body.strip() and _indent(body) < held.column)):
+        body, marks = _unquote(line, held.depth if held else len(line))
+        if held and (len(marks) < held.depth or _still_open(items, marks, body) < held.items):
             held = None  # the quote or the item that held it ended
-            body, found = _unquote(line, len(line))
+            body, marks = _unquote(line, len(line))
         if held and held.mark != "-->":
             closing = FENCE_END_RE.match(body)
             if closing and closing[1].startswith(held.mark):
                 held = None
             continue
         if held:
-            _, closed, body = body.partition("-->")
+            _, closed, rest = body.partition("-->")
             if not closed:
                 continue
             held = None
-        # Whether the line stands in the quote and the list item of the open block.
-        inside = bool(current) and found == depth and _indent(body) >= (columns[-1] if columns else 0)
-        rule = bool(RULE_RE.match(body))
-        item = not rule and bool((FIRST_ITEM_RE if inside else ITEM_RE).match(body))
-        at = 0
-        while item and (mark := ITEM_RE.match(body, at)):
-            at = mark.end()
-        rest, marks = _unquote(body[at:], len(line))
-        if marks:  # a quote on the line of an item: - > text
-            end_block()
-            inside = item = False
-            body, found, at = rest, found + marks, 0
+            body = body[:_indent(body)] + rest.lstrip()
+        found, kept = len(marks), _still_open(items, marks, body)
+        # Whether the line stands in the quote and the list items of the one above.
+        same = found == depth and kept == len(items)
+        inside = same and bool(current)
+        table = table and same
+        while True:
+            item = not RULE_RE.match(body) and bool((FIRST_ITEM_RE if inside else ITEM_RE).match(body))
+            at = 0
+            while item and (mark := ITEM_RE.match(body, at)):
+                at = mark.end()
+            rest, marks = _unquote(body[at:], len(line))
+            if not marks:
+                break
+            enter(found, kept, body, item)  # a quote on the line of an item: - > text
+            found, kept, body = found + len(marks), len(items), rest
+            inside = table = False
         rest = body[at:].lstrip()
         if rest.startswith("<!--"):
-            enter(found, body, item)
+            lead = body[:len(body) - len(rest)]
+            enter(found, kept, body, item)
             inside = table = False
             while rest.startswith("<!--"):
                 _, closed, rest = rest[2:].partition("-->")  # "<!-->" closes itself
                 if not closed:
-                    held = Held("-->", depth, columns[-1] if columns else 0)
+                    held = Held("-->", depth, len(items))
                     break
                 rest = rest.lstrip()
             if held:
                 continue
-            body = body[:at] + rest
-            rule = bool(RULE_RE.match(body))
+            body = lead + rest
         if inside and UNDERLINE_RE.match(body):
-            headings.append((depth, " ".join(part.strip() for _, part in current)))
+            headings.append((depth, len(items), " ".join(part.strip() for _, part in current)))
             current.clear()
             continue
         opening = FENCE_RE.match(body, at)
-        title = checks.HEADING_RE.match(body)
+        # Columns count from the item that a heading stands in.
+        title = checks.HEADING_RE.match(body[items[kept - 1][1] if kept and items[kept - 1][0] == found else 0:])
         separator = not item and _is_separator(body)
-        table = table and found == depth
-        row = not item and (body.lstrip().startswith("|") or (table and bool(BAR_RE.search(body))))
-        text = bool(body[at:].strip()) and not (opening or title or separator or row or rule)
-        if text and not item and current and found <= depth:
+        text = bool(body[at:].strip()) and not (opening or title or separator or RULE_RE.match(body, at))
+        row = text and not item and (table or body.lstrip().startswith("|"))
+        if text and not (item or row) and current and found <= depth:
             current.append((no, body))
             table = False
             continue
@@ -353,13 +377,13 @@ def blocks_of(lines: list[str]) -> list[Block]:
                     current.pop()
             elif blocks and blocks[-1].row and blocks[-1].last == no - 1:
                 blocks.pop()
-        enter(found, body, item)
+        enter(found, kept, body, item)
         if opening:
-            held = Held(opening[1], depth, columns[-1] if columns else 0)
+            held = Held(opening[1], depth, len(items))
         elif title:
-            headings.append((depth, checks._heading_text(title)))
-        elif row and not separator:
-            blocks.append(Block(no, no, body.strip(), headings[-1][1], True))
+            headings.append((depth, len(items), checks._heading_text(title)))
+        elif row:
+            blocks.append(Block(no, no, body.strip(), headings[-1][2], True))
         elif text:
             current.append((no, body))
         table = separator or (table and row)
@@ -443,18 +467,14 @@ def _left_by(run: re.Match) -> str:
         else:
             closing += 1
     inside = run.string.endswith("(", 0, run.start())
-    before_mark = run.string.startswith(CLOSING_MARKS, run.end())
     start = run[1] if inside else " "
-    end = run[2] if before_mark else " "
-    if closing and opening:
-        return f"{')' * closing} {'(' * opening}"
+    end = run[2] if CLOSING_MARK_RE.match(run.string, run.end()) else " "
+    own = run[2] if LONE_MARK_RE.match(run.string, run.end()) else ""
+    if opening:
+        return (")" * closing + " " if closing else start) + "(" * opening + own
     if closing:
         return ")" * closing + end
-    if opening:
-        return start + "(" * opening
-    if inside:
-        return run[1] or (run[2] if before_mark else "")
-    return end
+    return (start or own) if inside else end
 
 
 def tidy(text: str, row: bool = False) -> str:
@@ -583,8 +603,12 @@ def files_at(source_root: str, commit: str, paths) -> set[str]:
     The commit's trees say it, so a clone without the files' contents answers
     too. A link is no file, and neither is a path that ends in a slash."""
     folder = _git(source_root, "rev-parse", "--show-prefix").decode("utf-8", "surrogateescape").rstrip("\n")
+    try:
+        tree = _git(source_root, "ls-tree", "-r", "-z", "--full-tree", commit)
+    except ValueError as exc:
+        raise ValueError(f"git cannot list the files of {commit} in {source_root}. {exc}") from exc
     files = set()
-    for entry in _git(source_root, "ls-tree", "-r", "-z", "--full-tree", commit).split(b"\0"):
+    for entry in tree.split(b"\0"):
         mode, _, name = entry.partition(b"\t")
         if mode.startswith(b"100"):
             files.add(name.decode("utf-8", "surrogateescape"))
@@ -673,6 +697,11 @@ def _build_parser() -> argparse.ArgumentParser:
 
 
 def _fail(exit_code: int, code: str, message: str) -> int:
+    """Print the error as JSON, the home folder in it as `~`: git names paths in full."""
+    home = os.path.expanduser("~").rstrip("/\\")
+    for path in {home, os.path.realpath(home)} if os.path.isabs(home) else ():
+        for form in {path, path.replace("\\", "/"), path.replace("\\", "\\\\")}:  # as Python, git and repr() write it
+            message = re.sub(re.escape(form) + r"(?![\w.-])", lambda _: "~", message)
     print(json.dumps({"error": " ".join(message.split())[:600], "code": code}, indent=2))
     return exit_code
 

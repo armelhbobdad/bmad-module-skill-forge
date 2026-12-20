@@ -155,7 +155,15 @@ MOVED = {
     "one thing ( (with care) here)": ["one thing ( (with care) here) @", "one thing ( @ (@ with care) here)"],
     "one thing , with care": ["one thing , with care @", "one thing @ , with care", "one thing , @ with care"],
     "one thing ( with care ) here": ["one thing ( with care ) here @", "one thing ( @ with care ) here", "one thing ( with care @ ) here"],
-    "one thing in .env files": ["one thing in .env files @", "one thing in @ .env files", "one thing in .env @ files"],
+    "one thing in .env files": ["one thing in .env files @", "one thing in @ .env files", "one thing in@ .env files", "one thing in @.env files", "one thing in .env @ files"],
+    "one thing (.env wins) here": ["one thing (.env wins) here @", "one thing (@ .env wins) here", "one thing @ (@ .env wins) here"],
+    "one thing (.5 wins) here": ["one thing (.5 wins @) here", "one thing (@ .5 wins) here"],
+    "one thing (../lib wins) here": ["one thing (../lib wins) here @", "one thing (@ ../lib wins) here"],
+    "one thing (... then) here": ["one thing (... then) here @", "one thing (@ ... then) here", "one thing (... @ then) here"],
+    "one thing (:root wins) here": ["one thing (:root wins) here @", "one thing (@ :root wins) here"],
+    "one thing... then here": ["one thing... then here @", "one thing @... then here"],
+    "one thing ((, with care) here)": ["one thing ((, with care) here) @", "one thing (@ (@, with care) here)"],
+    "one thing (( , with care) here)": ["one thing (( , with care) here) @", "one thing (@ (@ , with care) here)"],
     "one thing ( , with care": ["one thing ( , with care @", "one thing ( @, with care", "one thing (@ , with care"],
     "one thing (, with care": ["one thing (, with care @", "one thing (@, with care"],
 }
@@ -171,6 +179,13 @@ def test_a_citation_may_stand_on_either_side_of_a_mark(tmp_path, text):
         claims, _ = listed(tmp_path / f"row{nth}", row.format(cited))
         assert [claim["text"] for claim in claims] == [f"`x` | {text} | a note"], written
         assert ids(tmp_path / f"heading{nth}", title.format(cited)) == in_heading, written
+
+
+@pytest.mark.parametrize("row", [False, True])
+def test_a_text_read_twice_stays_the_same(row):
+    for text in [*MOVED, *(written for lists in MOVED.values() for written in lists), "( ... .env | `a|b`|c ) ...", ". ../lib |", "|\u0065\u0301 (.", "...5 .. / ."]:
+        once = led.tidy(led.read_citations(text.replace("@", "[SRC:a.py:L1]"))[0], row)
+        assert led.tidy(once, row) == once, text
 
 
 def test_the_form_of_a_letter_and_the_spaces_round_a_bar_move_no_id(tmp_path):
@@ -194,8 +209,17 @@ def test_the_form_of_a_letter_and_the_spaces_round_a_bar_move_no_id(tmp_path):
         ("It runs at once [SRC:a.py:L1] - 5 seconds is the floor", "It runs at once [SRC:a.py:L1] 5 seconds is the floor", False),
         ("It runs at once [SRC:a.py:L1] 3. seconds is the floor", "It runs at once [SRC:a.py:L1] 7. seconds is the floor", False),
         ("- 1. the store opens at once", "* 2) the store opens at once", True),
+        (".env files are read first", "env files are read first", False),
+        (".NET 8 is the floor here", "NET 8 is the floor here", False),
+        (".\u00e9t\u00e9 is the floor here", "\u00e9t\u00e9 is the floor here", False),
+        ("../lib is searched first", "/lib is searched first", False),
+        ("./lib is searched first", "/lib is searched first", False),
+        ("(.env files are read first)", ".env files are read first", True),
+        ("... then it stops at once", "then it stops at once", True),
+        ("...then it stops at once", "then it stops at once", True),
+        (". then it stops at once", "then it stops at once", True),
         ("It holds up to 10\u00b2 items", "It holds up to 102 items", False),
-        # The two limits that the docstring names.
+        # The three limits that the docstring names.
         ("The default handler is main()", "The default handler is main", True),
         ("The default handler is `main()`", "The default handler is `main`", False),
         ("The call runs at once [SRC:a.py:L1], not async", "The call runs at once [SRC:a.py:L1], but async", True),
@@ -251,9 +275,12 @@ CASES = {
         [(3, "`x` | does a thing", ["SRC:a.py:L1"])], []),
     "a table without outer bars": (
         "Some text before it [SRC:a.py:L3]\nName of the thing | What it says of it\n--- | ---\n`x` | does a thing [SRC:a.py:L1]\n`y` | does another\n"
-        "And a closing sentence,\nwith a | b in it [SRC:a.py:L2]",
+        "The line right under it is a row [SRC:a.py:L2]\nand so is the next one\n---\n\nIt closes the store twice [SRC:a.py:L4]",
         [(1, "Some text before it", ["SRC:a.py:L3"]), (4, "`x` | does a thing", ["SRC:a.py:L1"]),
-         (6, "And a closing sentence, with a | b in it", ["SRC:a.py:L2"])], [5]),
+         (6, "The line right under it is a row", ["SRC:a.py:L2"]), (10, "It closes the store twice", ["SRC:a.py:L4"])], [5, 7]),
+    "a table that ends with its item": (
+        "- One\n\n  | a | b |\n  |---|---|\n  | `x` | does one thing [SRC:a.py:L1] |\nThe list has ended here and\nthe text goes on [SRC:a.py:L2]",
+        [(5, "`x` | does one thing", ["SRC:a.py:L1"]), (6, "The list has ended here and the text goes on", ["SRC:a.py:L2"])], [1]),
     "an item above what looks like a separator": (
         "- It reads a | b at once [SRC:a.py:L1]\n--- | ---", [(1, "It reads a | b at once", ["SRC:a.py:L1"])], []),
     "an escaped bar": (
@@ -371,12 +398,28 @@ CASES = {
     "a quote on the line of an item": (
         "- > The quoted words of one [SRC:a.py:L1]\n- > The quoted words of two\n  > and more of them [SRC:a.py:L2]\n- > ```\n  > no claim, but code [SRC:a.py:L3]",
         [(1, "The quoted words of one", ["SRC:a.py:L1"]), (2, "The quoted words of two and more of them", ["SRC:a.py:L2"])], []),
+    "a list in a quote on the line of an item": (
+        "- > 1. It opens the store once [SRC:a.py:L1]\n  > 2. It closes the store twice [SRC:a.py:L2]\n  >    and then it ends [SRC:a.py:L3]\n"
+        "- > - > 7. The inner quote says this [SRC:a.py:L4]\n  >   > 8. and that as well [SRC:a.py:L5]\n  > 30. The outer quote has the last word [SRC:a.py:L6]\n- > ---\n  > No text but this [SRC:a.py:L7]",
+        [(1, "It opens the store once", ["SRC:a.py:L1"]), (2, "It closes the store twice", ["SRC:a.py:L2"]), (2, "and then it ends", ["SRC:a.py:L3"]),
+         (4, "The inner quote says this", ["SRC:a.py:L4"]), (5, "and that as well", ["SRC:a.py:L5"]), (6, "The outer quote has the last word", ["SRC:a.py:L6"]),
+         (8, "No text but this", ["SRC:a.py:L7"])], []),
+    "a quote on an item's line after a table and after text": (
+        "| a | b |\n|---|---|\n| `x` | does one thing [SRC:a.py:L1] |\n- > The quoted text is no row\n  > and it goes on [SRC:a.py:L2]\n\n"
+        "Some text has no source\n- > 30. The first item of a list [SRC:a.py:L3]\n  > 31. and the second of it [SRC:a.py:L4]",
+        [(3, "`x` | does one thing", ["SRC:a.py:L1"]), (4, "The quoted text is no row and it goes on", ["SRC:a.py:L2"]),
+         (8, "The first item of a list", ["SRC:a.py:L3"]), (9, "and the second of it", ["SRC:a.py:L4"])], [7]),
+    "a # four columns in": (
+        "    # This line is text [SRC:a.py:L1]\n\n- One\n\n      # and so is this one [SRC:a.py:L2]\n\n  <!-- a --> a ## in the text is no heading [SRC:a.py:L3]",
+        [(1, "# This line is text", ["SRC:a.py:L1"]), (5, "# and so is this one", ["SRC:a.py:L2"]),
+         (7, "a ## in the text is no heading", ["SRC:a.py:L3"])], [3]),
     "a line of = that underlines nothing": (
         "- The item says this\n===\nand goes on [SRC:a.py:L1]\n> > The inner quote says\n> ===\n> > as much as this\n\n===",
         [(1, "The item says this === and goes on", ["SRC:a.py:L1"])], [4, 8]),
     "a rule that starts like an item": (
-        "- ---\n  ```\n  no claim, but code [SRC:a.py:L1]\nand still no claim [SRC:a.py:L2]\n```\nThis one is a claim [SRC:a.py:L3]",
-        [(6, "This one is a claim", ["SRC:a.py:L3"])], []),
+        "- ---\n  ```\n  no claim, but code [SRC:a.py:L1]\nand still no claim [SRC:a.py:L2]\n```\nThis one is a claim [SRC:a.py:L3]\n\n"
+        "2. ---\n   The item goes on [SRC:a.py:L4]\n3. <!-- a --> ***",
+        [(6, "This one is a claim", ["SRC:a.py:L3"]), (9, "The item goes on", ["SRC:a.py:L4"])], []),
     "a citation in the heading": (
         "# One\n### Two [SRC:a.py:L1]\nA claim under two [SRC:a.py:L2]", [(3, "A claim under two", ["SRC:a.py:L2"])], []),
 }
@@ -403,13 +446,13 @@ def test_an_underlined_heading_is_a_heading(tmp_path):
     body = (
         "First\n=====\n\nIt retries three times [SRC:a.py:L1]\n\nSecond\nof them\n--\nIt retries three times [SRC:b.py:L1]\n\n"
         "- An item and a rule here [SRC:c.py:L1]\n---\nIt is under the second [SRC:c.py:L1]\n<!-- a --> ---\nIt is still under it [SRC:c.py:L1]\n\n- Third\n  ---\n  It is under the third [SRC:c.py:L1]\n"
-        "> A quote and a rule here [SRC:c.py:L1]\n---\nIt is still under the third [SRC:c.py:L1]\n"
+        "> A quote and a rule here [SRC:c.py:L1]\n---\nIt is under the second again [SRC:c.py:L1]\n"
     )
     claims, uncited = listed(tmp_path, body)
     assert [(claim["heading"], claim["text"]) for claim in claims] == [
         ("First", "It retries three times"), ("Second of them", "It retries three times"), ("Second of them", "An item and a rule here"),
         ("Second of them", "It is under the second"), ("Second of them", "It is still under it"), ("Third", "It is under the third"),
-        ("Third", "A quote and a rule here"), ("Third", "It is still under the third"),
+        ("Second of them", "A quote and a rule here"), ("Second of them", "It is under the second again"),
     ]
     assert uncited == []
 
@@ -424,6 +467,32 @@ def test_a_heading_in_a_quote_ends_with_the_quote(tmp_path):
     assert [(claim["heading"], claim["text"]) for claim in claims] == [
         ("Note", "The quoted text is here"), ("Deep", "The deeper text is here"), ("Note", "The quoted text goes on"), ("Note", "and ends on a lazy line"),
         ("Alpha", "It retries three times"), ("Alpha", "Another quote is here"), ("Alpha", "The text right after it"),
+    ]
+
+
+def test_the_heading_of_an_item_holds_after_a_quote_and_a_comment(tmp_path):
+    body = (
+        "## Top\n\n- > The item opens with a quote [SRC:a.py:L1]\n\n  ### Inner\n\n  <!-- a --> Text after a comment [SRC:a.py:L1]\n\n"
+        "  <!-- a\n  note --> Text after a longer one [SRC:a.py:L1]\n\n  The item goes on [SRC:a.py:L1]\n\nThe list has ended here [SRC:a.py:L1]\n"
+    )
+    claims, _ = listed(tmp_path, body)
+    assert [(claim["heading"], claim["text"]) for claim in claims] == [
+        ("Top", "The item opens with a quote"), ("Inner", "Text after a comment"), ("Inner", "Text after a longer one"), ("Inner", "The item goes on"),
+        ("Top", "The list has ended here"),
+    ]
+
+
+@pytest.mark.parametrize("marker", ["-", "-   ", "10.", "1.  "])
+def test_a_heading_in_an_item_ends_with_the_item(tmp_path, marker):
+    pad = " " * (len(marker) + 1 if marker.strip() == marker else len(marker))
+    inner = ["Step one is here", "", "### Inner", "The text in the item [SRC:a.py:L1]", "", "> A quote in the item [SRC:a.py:L1]", "",
+             "The item goes on [SRC:a.py:L1]", "- A deeper item [SRC:a.py:L1]", "", "  Deeper", "  ---", "  The deeper text [SRC:a.py:L1]", "", "The item again [SRC:a.py:L1]", "> #### Said", "> The quoted text [SRC:a.py:L1]", "", "The item at last [SRC:a.py:L1]"]
+    lines = [marker.ljust(len(pad)) + inner[0], *(pad + line if line else "" for line in inner[1:])]
+    claims, _ = listed(tmp_path, "\n".join(["## Top", "", *lines, "", marker.ljust(len(pad)) + "The next item is here [SRC:a.py:L1]", "", "After the list is done [SRC:a.py:L1]"]))
+    assert [(claim["heading"], claim["text"]) for claim in claims] == [
+        ("Inner", "The text in the item"), ("Inner", "A quote in the item"), ("Inner", "The item goes on"), ("Inner", "A deeper item"),
+        ("Deeper", "The deeper text"), ("Inner", "The item again"), ("Said", "The quoted text"), ("Inner", "The item at last"),
+        ("Top", "The next item is here"), ("Top", "After the list is done"),
     ]
 
 
@@ -442,11 +511,24 @@ def test_files_are_listed_in_package_order(tmp_path):
         pytest.param(b'---\n"name": pkg\ndescription: no claim here [SRC:a.py:L1]\n---\nAfter a quoted key [SRC:a.py:L1]\n', "After a quoted key", id="a quoted key"),
         pytest.param(b"---\n\n'a b' : pkg\n---\nAfter a blank line [SRC:a.py:L1]\n", "After a blank line", id="a blank line in the frontmatter"),
         pytest.param(b"---\nAfter a rule, no key [SRC:a.py:L1]\n\n---\n", "After a rule, no key", id="a rule on the first line"),
+        pytest.param(b"---\n# a comment\n\n  # and: another\nname: pkg\n---\nAfter two comments [SRC:a.py:L1]\n", "After two comments", id="a comment in the frontmatter"),
     ],
 )
 def test_odd_files_are_read(tmp_path, raw, text):
     claims, uncited = listed(tmp_path, raw)
     assert [(claim["heading"], claim["text"], claim["cites"]) for claim in claims] == [("", text, ["SRC:a.py:L1"])]
+    assert uncited == []
+
+
+@pytest.mark.parametrize(
+    "opening",
+    ["---\n\n# Store\n\n", "---\n# Store\n", "---\n\n\n## Store ##\n"],
+)
+@pytest.mark.parametrize("later", ["---", "```yaml\n---\nname: x\n---\n```"], ids=["a rule", "a fenced example"])
+def test_a_title_under_a_rule_is_no_frontmatter(tmp_path, opening, later):
+    text = f"{opening}It opens the store once [SRC:a.py:L1]\n\n{later}\n\nIt closes the store twice [SRC:b.py:L2]\n"
+    claims, uncited = listed(tmp_path, "", a=text)
+    assert [(claim["heading"], claim["text"]) for claim in claims] == [("Store", "It opens the store once"), ("Store", "It closes the store twice")]
     assert uncited == []
 
 
@@ -487,12 +569,13 @@ def git(repo: Path, *args: str) -> str:
 
 @pytest.fixture
 def source(tmp_path) -> tuple[Path, str]:
-    """A repository whose folder `lib` is the source root; the working tree
-    has moved on since the commit."""
+    """A repository whose folder `lib` is the source root, and its first
+    commit; a second commit and the working tree have moved on since."""
     repo = tmp_path / "repo"
     (repo / "lib" / "src").mkdir(parents=True)
     (repo / "lib" / "src" / "a b.py").write_text("x = 1\n", encoding="utf-8")
     (repo / "lib" / "src" / "caf\u00e9.py").write_text("x = 2\n", encoding="utf-8")
+    (repo / "lib" / "run.py").write_text("x = 3\n", encoding="utf-8")
     (repo / "shared.py").write_text("y = 1\n", encoding="utf-8")
     git(repo, "init", "-q")
     git(repo, "config", "uploadpack.allowFilter", "true")
@@ -500,11 +583,16 @@ def source(tmp_path) -> tuple[Path, str]:
     # A link to a file and a submodule, written so that no file system has to hold one.
     git(repo, "update-index", "--add", "--cacheinfo", f"120000,{git(repo, 'rev-parse', ':shared.py')},lib/link.py")
     git(repo, "update-index", "--add", "--cacheinfo", f"160000,{'1' * 40},lib/module")
+    git(repo, "update-index", "--chmod=+x", "lib/run.py")
     git(repo, "commit", "-q", "-m", "one")
     git(repo, "tag", "v1")
+    first = git(repo, "rev-parse", "HEAD")
     (repo / "lib" / "src" / "a b.py").unlink()
+    (repo / "lib" / "new.py").write_text("x = 4\n", encoding="utf-8")
+    git(repo, "update-index", "--add", "--remove", "lib/src/a b.py", "lib/new.py")
+    git(repo, "commit", "-q", "-m", "two")
     (repo / "lib" / "later.py").write_text("z = 1\n", encoding="utf-8")
-    return repo / "lib", git(repo, "rev-parse", "HEAD")
+    return repo / "lib", first
 
 
 CITED = {
@@ -514,6 +602,9 @@ CITED = {
     "a file beside the source root": ("[SRC:../shared.py:L1]", "not-sampled"),
     "a file outside the repository": ("[SRC:../../../outside.py:L1]", "no-source"),
     "a file of the working tree": ("[SRC:later.py:L1]", "no-source"),
+    "a file of a later commit": ("[SRC:new.py:L1]", "no-source"),
+    "a file that can be run": ("[SRC:run.py:L1]", "not-sampled"),
+    "a file in another case": ("[SRC:SRC/a b.py:L1]", "no-source"),
     "a file with an accent": ("[SRC:src/caf\u00e9.py:L1]", "not-sampled"),
     "a path in another form": ("[SRC:./src/../src/a b.py:L1]", "not-sampled"),
     "a folder": ("[SRC:src]", "no-source"),
@@ -553,7 +644,7 @@ def test_a_clone_without_the_contents_gives_the_same_marks(tmp_path, source):
     # Without the folders either, git cannot say which files there are: refused, never guessed.
     git(tmp_path, *clone, "--filter=tree:0", root.parent.as_uri(), str(tmp_path / "treeless"))
     git(tmp_path / "treeless", "remote", "set-url", "origin", (tmp_path / "gone").as_uri())
-    with pytest.raises(ValueError):
+    with pytest.raises(ValueError, match=f"cannot list the files of {commit} in .*treeless. ."):
         led.build_ledger(skill, str(tmp_path / "treeless"), commit)
 
 
@@ -566,6 +657,37 @@ def test_the_refusal_of_a_commit_holds_what_git_said(tmp_path, source, monkeypat
         led.resolve_commit(str(root), "^v1")
     assert led.main(["list", "--skill-dir", str(package(tmp_path / "pkg", "")), "--source-root", str(tmp_path / "none"), "--commit", "v1"]) == 2
     assert "cannot change to" in json.loads(capsys.readouterr().out)["error"]
+
+
+def test_an_error_names_the_home_folder_as_a_tilde(tmp_path, source, monkeypatch, capsys):
+    home = tmp_path / "home"
+    home.mkdir()
+    (home / ".gitconfig").write_text("no config\n", encoding="utf-8")
+    skill = package(tmp_path / "pkg", "It opens the store once [SRC:a.py:L1]\n")
+    for name in ("HOME", "USERPROFILE"):
+        monkeypatch.setenv(name, str(home))
+    for name in ("GIT_CONFIG_GLOBAL", "XDG_CONFIG_HOME"):
+        monkeypatch.delenv(name, raising=False)
+
+    def error(*args) -> str:
+        assert led.main(["list", "--skill-dir", str(skill), *map(str, args)]) != 0
+        return json.loads(capsys.readouterr().out)["error"]
+
+    for message in (
+        error("--source-root", source[0], "--commit", "v1"),  # git names its broken settings file
+        error("--source-root", home / "none", "--commit", "v1"),
+        error("--output", home / "none" / "ledger.json"),
+    ):
+        assert "~" in message
+        assert not [form for form in (str(home), home.as_posix(), repr(str(home))[1:-1]) if form in message], message
+    # git may name the folder that a linked home folder leads to.
+    with monkeypatch.context() as patch:
+        patch.setattr(led.os.path, "realpath", lambda path: str(tmp_path / "disk"))
+        led._fail(1, "ANY", f"{home / 'a'} is {tmp_path / 'disk' / 'a'}")
+    assert json.loads(capsys.readouterr().out)["error"].replace("\\", "/") == "~/a is ~/a"
+    # A folder beside it whose name begins the same is another folder.
+    assert "home-two" in error("--source-root", tmp_path / "home-two", "--commit", "v1")
+    assert "~-two" not in error("--source-root", tmp_path / "home-two", "--commit", "v1")
 
 
 def test_the_commit_of_a_sha256_repository(tmp_path):
