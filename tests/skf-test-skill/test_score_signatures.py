@@ -6719,7 +6719,9 @@ def test_a_name_the_fold_drops_is_graded_where_its_judge_read_it(tmp_path, case,
     (CREATE_APP, [APP_AT[0], _at("health", "wire.py", 6), APP_AT[1]], "provenance-fold", True, ["Info", "Critical"]),
     (CREATE_APP, [APP_AT[0], _at("health", "wire.py", 6), APP_AT[1]], None, False, ["Info", "Critical"]),
     (CREATE_APP, [APP_AT[0]], "provenance-fold", False, ["Info", "Info"]),
-], ids=["a-name-nested-in-its-body", "an-older-plan", "a-plan-over-no-rebuilt-surface", "nothing-nested"])
+    (CREATE_APP, [_at("create_app", "wire.py", 10), APP_AT[1]], "provenance-fold", False, ["Info", "Info"]),
+], ids=["a-name-nested-in-its-body", "an-older-plan", "a-plan-over-no-rebuilt-surface", "nothing-nested",
+        "a-map-with-its-own-line-for-it"])
 def test_a_contradicted_annotation_holds_at_the_lines_its_judge_read(tmp_path, entry, records, rebuild, older, gaps):
     """1406r1-graded-1, case F: the provenance fold rebuilt surface.json after the plan, with `health`, a function
     nested in create_app's body, at line 6. `create_app` is still on the surface, so its annotation-contradicted
@@ -6750,11 +6752,13 @@ def test_a_contradicted_annotation_holds_at_the_lines_its_judge_read(tmp_path, e
     (APP_AT, [_at("health", "wire.py", 6)], 9, " [AST:wire.py:L5]", True, ["Info", "Info"]),
     (APP_AT, [_at("health", "wire.py", 6)], 13, "", True, ["Critical", "Critical"]),
     (APP_AT[:1], [APP_AT[1]], 13, "", True, ["Info", "Critical"]),
+    (APP_AT[:1], [_at("health", "wire.py", 6), APP_AT[1]], 13, "", True, ["Info", "Critical"]),
     (APP_AT[:1], [APP_AT[1]], 9, "", True, ["Info", "Info"]),
     (APP_AT, [_at("health", "wire.py", 6)], 9, "", False, ["Info", "Critical"]),
     (APP_AT, [_at("health", "wire.py", 6), _at("gone", "wire.py", 99)], 9, "", True, ["Info", "Info"]),
-], ids=["a-bound-form", "in-the-next-function", "in-a-function-the-fold-adds", "before-a-function-the-fold-adds",
-        "with-no-source", "past-the-file-s-end"])
+], ids=["a-bound-form", "in-the-next-function", "in-a-function-the-fold-adds",
+        "in-a-function-the-fold-adds-after-a-nested-one", "before-a-function-the-fold-adds", "with-no-source",
+        "past-the-file-s-end"])
 def test_a_contradicted_annotation_s_evidence_stays_in_its_body(tmp_path, planned, rebuilt, evidence, cited, rooted,
                                                                 gaps):
     """1406r1-graded-1, what the plan's lines may not settle: an `evidence_line` in the next function is in neither
@@ -6822,6 +6826,7 @@ def test_a_fallback_plan_is_over_no_surface(tmp_path):
 LOAD_AT = [_at("load", "pkg/a.py", 12), _at("load", "pkg/b.go", 9), _at("load", "pkg/c.py", 7), _at("build", "pkg/d.py", 4)]
 LOAD_FORM = {"name": "load", "kind": "function", "params": "a", "description": "Loads.", "at": "SKILL.md:3"}
 IN_THE_BODY = "# D\n\n`load(a)` [SRC:pkg/d.py:L6]\n"
+BOUND_TO_B = "# D\n\n`load(a)` [SRC:pkg/b.go:L9]\n\n`load` [SRC:pkg/a.py:L12] [SRC:pkg/c.py:L7]\n"
 
 
 def _load_at(line: int, file: str | None = None, **more) -> dict:
@@ -6840,9 +6845,12 @@ def _load_at(line: int, file: str | None = None, **more) -> dict:
     ("# D\n\n`load(a)`\n", [_load_at(7), _load_at(7, "pkg/c.py", documented_sig="load(a)")], {},
      [("Critical", "pkg/a.py:7")], None),
     ("# D\n\n`load(a)`\n", [_load_at(9, difference="parameter-name")], {}, [("Low", "pkg/b.go:9")], "pkg/b.go"),
+    (BOUND_TO_B, [_load_at(7)], {}, [("Critical", "pkg/b.go:9")], None),
+    (BOUND_TO_B, [_load_at(9, "pkg/b.go"), _load_at(9, source_sig="load(y)")], {},
+     [("Critical", "pkg/b.go:9")], None),
 ], ids=["a-form-bound-to-a-body", "a-form-bound-to-nothing", "no-declaration-at-the-line", "the-judge-names-the-body",
         "the-judge-found-one-at-the-line-in-the-body", "the-result-s-own-declaration", "that-file-has-its-own",
-        "a-positional-language"])
+        "a-positional-language", "a-candidate-its-form-is-not-compared-with", "a-second-report-of-its-one-declaration"])
 def test_a_mismatch_with_no_file_is_taken_at_the_one_declaration_offered_at_its_line(tmp_path, skill, mismatches,
                                                                                      more, gaps, read_as):
     """L35: the plan sends `load`'s check to pkg/a.py, with candidates in pkg/b.go and pkg/c.py, and the judge gives
@@ -6850,7 +6858,8 @@ def test_a_mismatch_with_no_file_is_taken_at_the_one_declaration_offered_at_its_
     form cites, or of pkg/a.py, where no `load` stands: the gap sent its reader to a line of another function, and a
     renamed Go parameter was graded as a Python one. It is taken at pkg/c.py, the one declaration offered at that
     line, with a warning. A line no offered declaration, or the result's own, stands at moves nothing, and neither
-    does one the judge lists in `unrecorded` for the body, or one beside a mismatch that names the same file."""
+    does one the judge lists in `unrecorded` for the body, or one beside a mismatch that names the same file. A form
+    bound to one declaration is compared with no other, so its mismatch stays there, once."""
     out = _method_run(tmp_path, [LOAD_FORM], LOAD_AT, [{"file": "pkg/a.py", "signature_mismatches": mismatches, **more}],
                       tree={"SKILL.md": skill})
     assert [(g["severity"], g["source"]) for g in out["gaps"]] == gaps
@@ -6858,6 +6867,24 @@ def test_a_mismatch_with_no_file_is_taken_at_the_one_declaration_offered_at_its_
     assert said == ([] if read_as is None else [
         f"pkg/a.py:{mismatches[0]['line']}: a signature mismatch for `load` names no file: read as {read_as}'s, the one "
         f"declaration offered for its form 0 at line {mismatches[0]['line']}"])
+
+
+def test_a_mismatch_with_no_file_stays_where_its_result_s_file_has_the_name(tmp_path):
+    """L35: the form is bound to pkg/b.go:9 and its caption offers pkg/c.py:12. pkg/a.py, whose judge gives the
+    mismatch, declares `load` at line 12 too, so the line does not say pkg/c.py. A method's line is its own, in its
+    class: line 9 of src/a.py is no mark of the other `Client`, declared at line 9 of src/b.py."""
+    skill = "# D\n\n`load` [AST:pkg/c.py:L12]\n\n```go\nfunc load(a)\n```\n\n[AST:pkg/b.go:L9]\n\n`load` [AST:pkg/a.py:L12]\n"
+    out = _method_run(tmp_path / "caption", [{**LOAD_FORM, "at": "SKILL.md:6"}],
+                      [*LOAD_AT[:2], _at("load", "pkg/c.py", 12)],
+                      [{"file": "pkg/a.py", "signature_mismatches": [_load_at(12)]}], tree={"SKILL.md": skill})
+    assert [(g["severity"], g["source"]) for g in out["gaps"]] == [("Critical", "pkg/b.go:9")]
+    method = {"name": "get", "kind": "method", "owner": "Client", "params": "url", "at": "SKILL.md:3"}
+    classes = [{**_at("Client", file, line), "kind": "class"} for file, line in (("src/a.py", 5), ("src/b.py", 9))]
+    wrong = {**_load_at(9), "name": "Client.get"}
+    method_out = _method_run(tmp_path / "method", [method], classes, [{"file": "src/a.py", "signature_mismatches": [wrong]}],
+                             tree={"SKILL.md": "# D\n\n`get(url)` reads\n"})
+    assert [g["source"] for g in method_out["gaps"]] == ["src/a.py:9"]
+    assert not [w for w in out["warnings"] + method_out["warnings"] if "names no file: read as" in w]
 
 
 def test_a_line_two_offered_declarations_stand_at_names_no_file(tmp_path):
@@ -6902,6 +6929,16 @@ def test_another_form_s_mismatch_in_a_file_leaves_this_one_s_line_its_meaning(tm
     assert [w for w in out["warnings"] if "names no file: read as" in w] == [
         "pkg/a.go:9: a signature mismatch for `load` names no file: read as pkg/b.go's, the one declaration offered for "
         "its form 1 at line 9"]
+
+
+def test_a_renamed_parameter_low_at_its_form_s_declaration_stays_there(tmp_path):
+    """L35, only adds: the form is bound to pkg/b.go:9, where a renamed parameter is Low, and its caption offers
+    pkg/c.py:7, where it is Critical. The judge of pkg/a.py gives line 7 and no `file`: the gap stays at pkg/b.go."""
+    skill = "# D\n\n`load` [AST:pkg/c.py:L7]\n\n```go\nfunc load(a)\n```\n\n[AST:pkg/b.go:L9]\n\n`load` [AST:pkg/a.py:L12]\n"
+    out = _method_run(tmp_path, [{**LOAD_FORM, "at": "SKILL.md:6"}], LOAD_AT, [
+        {"file": "pkg/a.py", "signature_mismatches": [_load_at(7, difference="parameter-name")]}],
+        tree={"SKILL.md": skill})
+    assert [(g["severity"], g["source"]) for g in out["gaps"]] == [("Low", "pkg/b.go:9")]
 
 
 def test_a_caption_s_two_declarations_each_take_their_own_mismatch_with_no_file(tmp_path):
@@ -6969,14 +7006,18 @@ def _foo_item(tmp_path: Path, text: str, at: int, bar_at: int, exports: list[dic
      ("src/b.py", 9, False, [("src/b.py", 9, False), A_AND_B[0]])),
     ("```python\nfoo(x)\n```\n\n### bar [AST:src/m.py:L10-L40]\n", 2, 5, ("src/m.py", 10, True, A_AND_B)),
     ("`foo(x)` loads\n[AST:src/m.py:L10-L40]\n\n`bar(y)`\n", 1, 4, ("src/m.py", 10, True, [])),
-    ("- `foo(x)` loads [SRC:src/b.py:L9]\n- `bar(y)` saves [SRC:src/b.py:L12]\n", 1, 2, ("src/b.py", 9, False, [])),
-    ("- `foo(x)` loads\n- `bar(y)` saves\n", 1, 2, None),
-    ("`foo` [SRC:src/b.py:L9]\n\n```python\nfoo(x)\n```\n\n`bar` saves [SRC:src/b.py:L12]\n", 4, 7,
+    ("- `foo(x)` loads [SRC:src/b.py:L9]\n- `bar(y)` saves [SRC:src/b.py:L12]\n\n`foo` [SRC:src/a.py:L5]\n", 1, 2,
      ("src/b.py", 9, False, [])),
+    ("- `foo(x)` loads\n- `bar(y)` saves\n", 1, 2, None),
+    ("`foo` [SRC:src/b.py:L9]\n\n```python\nfoo(x)\n```\n\n`bar` saves [SRC:src/b.py:L12]\n\n`foo` [SRC:src/a.py:L5]\n",
+     4, 7, ("src/b.py", 9, False, [])),
+    ("- `foo(x)` loads\n[SRC:src/b.py:L12]\n[SRC:src/b.py:L9]\n\n`foo` [SRC:src/a.py:L5]\n", 1, 2,
+     ("src/b.py", 9, False, [("src/b.py", 9, False), A_AND_B[0]])),
     ("`foo` [SRC:src/a.py:L5]\n\n```python\nfoo(x)\n```\n\n`bar` saves [SRC:src/b.py:L12]\n", 4, 7,
      ("src/b.py", 9, False, [("src/b.py", 9, False), A_AND_B[0]])),
 ], ids=["the-next-item-s-body", "the-next-item-s-file", "the-heading-after-the-block", "a-line-of-its-own",
-        "its-own-citation", "no-citation", "its-caption-says-the-same", "its-caption-says-another"])
+        "its-own-citation", "no-citation", "its-caption-says-the-same", "a-place-that-is-its-citation-alone",
+        "its-caption-says-another"])
 def test_a_form_bound_by_its_neighbour_s_citation_keeps_its_own_declarations(tmp_path, text, at, bar_at, expected):
     """L36: a form with no citation takes the one on the next non-blank line, which in a list is the next entry's,
     so `foo`, declared in src/a.py and src/b.py, was compared with the body of `bar`, or with the one file `bar`
@@ -7011,6 +7052,21 @@ def test_a_method_s_neighbour_is_another_class_s_entry(tmp_path, owner, added):
     [item] = check["bound"]
     assert (item["file"], item["line"]) == ("src/a.py", 5)
     assert [(c["file"], c["line"]) for c in item.get("candidates", []) if c.get("neighbour")] == added
+
+
+def test_a_method_s_caption_of_its_class_agrees_with_its_neighbour(tmp_path):
+    """L36: the caption of `client.get`'s block cites the class src/a.py declares, as the next entry's line does, so
+    its binding does not rest on that line and the other `Client` is not offered."""
+    classes = [{**_at("Client", "src/a.py", 5), "kind": "class"}, {**_at("Client", "src/b.py", 9), "kind": "class"},
+               {**_at("Server", "src/a.py", 60), "kind": "class"}]
+    methods = [{"name": "get", "kind": "method", "owner": "Client", "params": "url", "at": "SKILL.md:4"},
+               {"name": "set", "kind": "method", "owner": "Server", "params": "url", "at": "SKILL.md:7"}]
+    text = ("`Client` [AST:src/a.py:L5]\n\n```python\nget(url)\n```\n\n`set` writes [AST:src/a.py:L6]\n\n"
+            "`Client` [AST:src/b.py:L9]\n")
+    plan = _plan_in(tmp_path, {"SKILL.md": text}, methods, classes, names=["Client", "Server"])
+    [check] = [c for g in plan["files"] for c in g["checks"] if c["name"] == "Client.get"]
+    [item] = check["bound"]
+    assert (item["file"], item["line"]) == ("src/a.py", 5) and "candidates" not in item
 
 
 @pytest.mark.parametrize("reported, gaps, accuracy", [
