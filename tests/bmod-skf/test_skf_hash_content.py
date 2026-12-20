@@ -400,6 +400,16 @@ class TestParentHeadingAndFencedCode:
         result = mod.manual_verify(_write(tmp_path / "inv.json", json.dumps(stored)), target)
         assert result == {"preserved": ["notes"], "modified": [], "missing": [], "moved": [], "ok": True}
 
+    def test_a_block_under_the_same_heading_reads_as_preserved(self, tmp_path: Path) -> None:
+        """This version's own inventory: the file as it was, and one whose only change is the comment above."""
+        text = "## Setup\n\n```sh\n# c\n```\n" + _BLOCK
+        before = _write(tmp_path / "before.md", text)
+        inventory = _write(tmp_path / "inv.json", json.dumps(mod.manual_inventory(before)))
+        after = _write(tmp_path / "after.md", text.replace("# c", "# d"))
+        for target in (before, after):
+            result = mod.manual_verify(inventory, target)
+            assert (result["preserved"], result["moved"]) == (["notes"], []), target.name
+
     def test_a_block_that_moved_still_reads_as_moved(self, tmp_path: Path) -> None:
         code = "```sh\n# a comment\n```\n"
         before = _write(tmp_path / "before.md", "## Setup\n\n" + code + _BLOCK + "\n## Usage\n\n" + code)
