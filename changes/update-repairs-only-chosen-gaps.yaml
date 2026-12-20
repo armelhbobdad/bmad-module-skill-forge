@@ -1,0 +1,5 @@
+type: added
+scope: skf-update-skill
+summary: |
+  Update Skill can repair the gaps you choose: `--from-test-report --only=GAP-003,GAP-007` works from those gaps of the test report alone. The checks before publishing still correct a provenance line or a citation that has one answer, whichever gap names it. One warning counts the gaps left out; a gap you name that the repair does not route is still listed with its reason. An id the report does not hold stops the run before it changes the skill, and so does `--only` without `--from-test-report` (`blocked`, `init:only`). A run without `--only` repairs what it did before.
+prs: [1423]

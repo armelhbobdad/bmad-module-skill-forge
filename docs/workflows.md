@@ -239,7 +239,7 @@ Each workflow is also a skill you can run directly, without Ferris: `/skf-init-f
 
 **When to Use:** After creating or updating a skill, before exporting.
 
-**Key Steps:** Load skill → Detect mode → Coverage check → Coherence check → External validation (SKF Skill Check; Tessl Review when you opt in) → Hard gate → Score → Gap report
+**Key Steps:** Load skill → Detect mode → External validation (SKF Skill Check) → Coverage check → Coherence check → Tessl Review (when you opt in) → Hard gate → Score → Gap report
 
 **Scored Categories:** Export Coverage, Signature Accuracy, Type Coverage, Coherence and External Validation, weighted by the kind of skill. An individual skill (naive mode) does not score Coherence, and its weights are 45%, 25%, 20% and 10%. A stack skill (contextual mode) starts from 36%, 22%, 14%, 18% and 10%, but Signature Accuracy and Type Coverage are not scored for a stack, because they would grade other libraries' APIs, so their weight moves to the other three categories. At Quick tier, Signature Accuracy and Type Coverage are skipped for every skill in the same way.
 

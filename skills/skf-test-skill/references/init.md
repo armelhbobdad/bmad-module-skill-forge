@@ -47,13 +47,15 @@ sourceRootHelper: '{project-root}/_bmad/skf/scripts/skf-source-root.py'
 # §4c renews it before the result files, and every later HALT and
 # report.md §7 release it.
 runLockHelper: '{project-root}/_bmad/skf/scripts/skf-run-lock.py'
+# §7 writes the documented inventory's floor with its `floor` command.
+coverageInputsScript: 'scripts/load-coverage-inputs.py'
 ---
 
 # Step 1: Initialize Test
 
 ## STEP GOAL:
 
-Discover and validate the target skill, load forge tier state to determine analysis depth, and create the test report document from template.
+Discover and validate the target skill, load forge tier state to determine analysis depth, create the test report document from template, and start the inventory reader.
 
 **Halt envelope.** Every HALT in this step names its `halt_reason` and phase and carries exit code 1. Once §6a took the run lock, it releases the lock first, whatever the release prints: from `{project-root}`, run `uv run {runLockHelper} release --lock "{forge_version}/.test-skill.lock" --owner "{run_owner}"`. In headless mode it prints its envelope through `{emitEnvelopeHelper}` (§0). Until §6b has created the run folder, pass the payload on stdin, adding `"skill_name": "{skill_name}"` once §1 named the skill and `"path"` when the halt names one:
 
@@ -329,7 +331,24 @@ nextWorkflow: ''
 
 Replace the template's frontmatter with this block (the two hold the same keys). `{skill_dir_record}` is `{resolved_skill_package}` relative to `{project-root}`, written with `/`, when it sits inside `{project-root}`, and `{resolved_skill_package}` as it is when it does not: the report is committed with the forge data, so it names no folder of this machine it can avoid. Then replace `{{skillName}}` in the template's H1 with `{skill_name}`, so the report's title is `# Test Report: {skill_name}`: report.md §4c halts on a report without that line. `toolingStatus` is the `tooling_status` §3b set: score.md §3a reads it back for Cap 1. `threshold` and `thresholdSource` are the pass threshold §1b resolved and its source: score.md §1 reads them back, and score.md §6's `settle` rewrites `threshold` with the threshold the verdict was settled against. Coverage-check writes `analysisConfidence` once source-access-protocol.md resolves the source access (its Docs-Only Run writes `docs-only`), and score.md §7, or step-hard-gate.md §3 on a run the hard gate blocks, writes it again: `full`, `provenance-map`, `metadata-only`, `remote-only` or `docs-only`. report.md §4c halts on a report that holds none of them. `docsOnly` stays empty until coverage-check §0 writes it, and score.md §3a reads both back.
 
-### 7. Report Initialization Status
+### 7. Start the Inventory Reader
+
+Reading the skill under test is the run's longest wait, and the subagent that does it, the inventory reader, needs only the package, the run folder and the lock. So it starts here and works while the next stages run. First, in one shell call from `{project-root}`, write the inventory's floor, the names the skill documents in a fixed form, which the inventory must keep, and renew the lock for the dispatch (`{coverageInputsScript}` resolves relative to the skill root):
+
+```bash
+uv run {coverageInputsScript} floor --skill-dir "{resolved_skill_package}" --output "{run_dir}/inventory-floor.json" &&
+uv run {runLockHelper} acquire --lock "{forge_version}/.test-skill.lock" --owner "{run_owner}" --stale-after 180
+```
+
+When `floor` exits 1, it printed its error on stderr: HALT with it (`halt_reason: "helper-failed"`, phase `init:inventory`). A renewal that fails HALTs as SKILL.md Workflow Rules say. Then start the reader with one Agent call, whose whole prompt is this line, each path absolute:
+
+```
+Read {skill-root}/references/inventory-contract.md and follow it. Skill package: {resolved_skill_package}. Run folder: {run_dir}. Skill root: {skill-root}. Read each file whole, with the file-reading tool or, without one, from the shell in parts. Write {run_dir}/inventory-response.txt, then return that path.
+```
+
+Note the time, and go on at the launch acknowledgement: coverage-check.md §1 waits for the reader. A completion that arrives in an earlier stage counts: when it returned the JSON in place of the path, save it then, as it came back, to `{run_dir}/inventory-response.txt` with the Write tool. Without subagents, start nothing: coverage-check.md §1 builds the inventory in the main thread.
+
+### 8. Report Initialization Status
 
 Report initialization to the user: the resolved skill name, path, type, forge tier, and source path. Then proceed to mode detection.
 
