@@ -1,0 +1,897 @@
+#!/usr/bin/env python3
+"""Tests for skf-drift-sentinel.py's two commands, `check` and `line`.
+
+Each library is a bare repository under tmp_path, served as
+https://github.com/acme/<name> through a url.<file uri>.insteadOf entry of a
+per-test global git config, so every ls-remote and fetch runs git's own
+transport and none reaches the network. GIT_TRACE writes down each git command
+of a run, which is how the tests count requests and downloads. The comparison
+itself is in test_skf_drift_sentinel.py.
+"""
+
+from __future__ import annotations
+
+import contextlib
+import importlib.util
+import io
+import json
+import os
+import re
+import shutil
+import signal
+import subprocess
+import sys
+import tempfile
+import threading
+import time
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+from types import SimpleNamespace
+
+import pytest
+
+REPO = Path(__file__).resolve().parents[2]
+SCRIPTS = REPO / "skills" / "bmod-skf" / "scripts"
+SCRIPT = SCRIPTS / "skf-drift-sentinel.py"
+
+
+def _load(name: str, path: Path):
+    spec = importlib.util.spec_from_file_location(name, path)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+mod = _load("skf_drift_sentinel_commands", SCRIPT)
+inventory = _load("skf_skill_inventory_for_drift", SCRIPTS / "skf-skill-inventory.py")
+v7 = _load("v7_project_for_drift", REPO / "test" / "fixtures" / "bmad-v7" / "v7_project.py")
+_AST_GREP_PIN_SPEC = importlib.util.spec_from_file_location("ast_grep_pin", REPO / "test" / "ast_grep_pin.py")
+AST_GREP_PIN = importlib.util.module_from_spec(_AST_GREP_PIN_SPEC)
+_AST_GREP_PIN_SPEC.loader.exec_module(AST_GREP_PIN)
+needs_ast_grep = pytest.mark.skipif(AST_GREP_PIN.binary() is None,
+                                    reason="no ast-grep of the version package.json pins")
+
+ONE = {"lib/__init__.py": "from .api import run, stop, keep\n",
+       "lib/api.py": "def run(a): pass\ndef stop(): pass\ndef keep(): pass\n"}
+TWO = {"lib/__init__.py": "from .api import run, start, keep\n",
+       "lib/api.py": "def run(a, b): pass\ndef start(): pass\ndef keep(): pass\n"}
+FOUND = {"new": 1, "new_outside_scope": 0, "documented_removed": 1, "documented_changed": 1, "unread": 0,
+         "unread_outside_scope": 0}
+NEWS = "with 1 new name; 2 names this skill documents changed or went"
+
+
+# --------------------------------------------------------------------------
+# A project, its skills and their remotes
+# --------------------------------------------------------------------------
+
+
+def _git(cwd: Path, *args: str) -> str:
+    env = {key: value for key, value in os.environ.items() if key not in ("GIT_TRACE", "GIT_DIR", "GIT_INDEX_FILE",
+                                                                           "GIT_WORK_TREE")}
+    done = subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@t", "-C", str(cwd), *args], env=env,
+                          capture_output=True, encoding="utf-8", errors="replace", stdin=subprocess.DEVNULL)
+    assert done.returncode == 0, f"git {' '.join(args)}: {done.stderr}"
+    return done.stdout.strip()
+
+
+def _write(root: Path, files: dict[str, str]) -> None:
+    for name, text in files.items():
+        path = root / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(text.encode("utf-8"))
+
+
+class Remote:
+    """A library: a work folder that pushes to the bare repository the tests serve."""
+
+    def __init__(self, root: Path, name: str) -> None:
+        self.url = f"https://github.com/acme/{name}"
+        self.work, self.bare = root / "work" / name, root / "remotes" / name
+        self.work.mkdir(parents=True)
+        _git(self.work, "init", "-q", "-b", "main")
+        _git(root, "init", "-q", "--bare", "-b", "main", str(self.bare))
+
+    def push(self, files: dict[str, str], *tags: str, branch: str = "main") -> str:
+        _write(self.work, files)
+        _git(self.work, "add", "-A")
+        _git(self.work, "commit", "-q", "--allow-empty", "-m", "next")
+        for tag in tags:
+            _git(self.work, "tag", "-f", tag)
+        _git(self.work, "push", "-q", "-f", self.bare.as_uri(), f"HEAD:refs/heads/{branch}", "--tags")
+        return _git(self.work, "rev-parse", "HEAD")
+
+
+class Project:
+    def __init__(self, root: Path) -> None:
+        self.root, self.tmp = v7.make_v7_project(root / "project"), root
+        self.skills, self.forge = self.root / "skills", self.root / "forge-data"
+        self.workspace, self.trace = root / "ws", root / "trace.txt"
+        self.skills.mkdir()
+
+    def skill(self, name: str, remote: Remote | None, ref: str | None, commit: str | None,
+              text: str = "`run`, `stop`\n", version: str = "1.0.0",
+              brief: str | None = 'scope:\n  include: ["lib/**"]\n', **metadata: object) -> Path:
+        """A skill of SKF's at one version; its saved result's path."""
+        fields = {"name": name, "generated_by": "create-skill", "skill_type": "single", "version": version,
+                  "source_repo": remote.url if remote else None, "source_ref": ref, "source_commit": commit, **metadata}
+        _write(self.skills / name / version / name, {"SKILL.md": text, "metadata.json": json.dumps(fields)})
+        link = self.skills / name / "active"
+        if not link.is_symlink():
+            link.symlink_to(Path(version), target_is_directory=True)
+        if brief is not None:
+            _write(self.forge / name, {"skill-brief.yaml": brief})
+        return self.forge / name / version / mod.RESULT_FILE
+
+    def run(self, command: str, *flags: str) -> SimpleNamespace:
+        """One run of a command in this process: its exit code, its lines by skill, its stderr and git's commands."""
+        self.trace.unlink(missing_ok=True)
+        out, err = io.StringIO(), io.StringIO()
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            code = mod.main([command, "--project-root", str(self.root), *flags])
+        lines = [line.split(": ", 1) for line in out.getvalue().splitlines()]
+        return SimpleNamespace(code=code, lines=dict(lines), order=[name for name, _ in lines], err=err.getvalue(),
+                               git=self.commands())
+
+    def commands(self) -> list[str]:
+        """The git commands the run started itself, not those git or the remote's side started."""
+        text = self.trace.read_text(encoding="utf-8", errors="replace") if self.trace.is_file() else ""
+        return [name for name in re.findall(r"trace: built-in: git ([\w-]+)", text) if name in ("ls-remote", "fetch")]
+
+    def left(self) -> list[str]:
+        """What runs left behind: run folders and trees, and files that are no result beside one."""
+        trees = self.workspace / "trees"
+        beside = [path for path in self.forge.rglob("*") if ".skf-" in path.name]
+        return sorted(path.name for path in [*(trees.iterdir() if trees.is_dir() else ()), *(self.tmp / "t").iterdir(),
+                                             *beside])
+
+
+@pytest.fixture
+def project(tmp_path, monkeypatch) -> Project:
+    made = Project(tmp_path)
+    session = os.environ.get("GIT_CONFIG_GLOBAL")
+    config = tmp_path / "gitconfig"
+    served = (tmp_path / "remotes").as_uri()
+    config.write_bytes(((f'[include]\n\tpath = "{Path(session).as_posix()}"\n' if session else "")
+                        + f'[url "{served}/"]\n\tinsteadOf = https://github.com/acme/\n').encode())
+    (tmp_path / "t").mkdir()
+    for name, value in {"GIT_CONFIG_GLOBAL": config, "SKF_WORKSPACE": made.workspace, "GIT_TRACE": made.trace,
+                        **dict.fromkeys(("TMPDIR", "TEMP", "TMP"), tmp_path / "t")}.items():
+        monkeypatch.setenv(name, str(value))
+    monkeypatch.setattr(tempfile, "tempdir", None)
+    return made
+
+
+def _saved(path: Path) -> dict:
+    return json.loads(path.read_text(encoding="utf-8"))
+
+
+def _older(path: Path, days: int = 12) -> bytes:
+    """Make a saved result `days` old; its bytes."""
+    then = datetime.now(timezone.utc) - timedelta(days=days)
+    path.write_text(json.dumps(_saved(path) | {"checked_at": then.strftime("%Y-%m-%dT%H:%M:%SZ")}), encoding="utf-8")
+    return path.read_bytes()
+
+
+# --------------------------------------------------------------------------
+# Which ref is upstream, and which skills have one
+# --------------------------------------------------------------------------
+
+
+@needs_ast_grep
+@pytest.mark.parametrize(("pinned", "upstream", "says"), [
+    ("v1.0.0", "v1.1.0", "pinned to v1.0.0, upstream is v1.1.0"),
+    ("pkg@1.0.0", "pkg@1.2.0", "pinned to pkg@1.0.0, upstream is pkg@1.2.0"),
+    ("stable", "stable", "pinned to stable at {pin}, upstream is stable at {up}"),
+    ("HEAD", "HEAD", "pinned to the default branch at {pin}, upstream is the default branch at {up}"),
+    ("{commit}", "HEAD", "pinned to {pin}, upstream is the default branch at {up}"),
+])
+def test_the_upstream_of_each_kind_of_pin(pinned, upstream, says, project) -> None:
+    library = Remote(project.tmp, "lib")
+    first = library.push(ONE, "v1.0.0", "pkg@1.0.0")
+    library.push({}, branch="stable")
+    stable = library.push(TWO, "v1.1.0", "pkg@1.2.0", branch="stable")
+    tip = library.push({"later.py": "x = 1\n"}, "v2.0.0-rc.1", "other@9.0.0")
+    result = project.skill("demo", library, pinned.format(commit=first), first)
+    ran = project.run("check")
+    up = stable if upstream != "HEAD" else tip
+    assert (ran.code, ran.lines) == (0, {"demo": f"{says.format(pin=first[:8], up=up[:8])} {NEWS} (checked today)."})
+    assert _saved(result)["upstream"] == {"ref": upstream, "commit": up}
+    assert ran.git == ["ls-remote", "fetch", "fetch"]
+
+
+def test_a_ref_the_remote_lost_fails_the_check(project) -> None:
+    library = Remote(project.tmp, "lib")
+    first = library.push(ONE)
+    result = project.skill("demo", library, "gone", first)
+    ran = project.run("check")
+    assert (ran.code, ran.git, result.exists()) == (1, ["ls-remote"], False)
+    assert ran.lines["demo"] == ("not checked. Ask Ferris to check upstream. This check failed: the remote no longer "
+                                 "has gone")
+
+
+@pytest.mark.parametrize(("fields", "why"), [
+    ({"skill_type": "stack"}, "a stack has no single source"),
+    ({"scope_type": "docs-only", "source_repo": "https://docs.example.com"}, "the source is documentation only"),
+    ({"source_type": "docs-only"}, "the source is documentation only"),
+    ({"source_repo": "/home/me/lib", "source_ref": "local", "source_commit": "local"}, "the source is a local folder"),
+    ({"source_repo": "../lib"}, "the source is a local folder"),
+    ({"source_ref": "local", "source_commit": "local"}, "the source is a local folder"),
+    *((fields, "its metadata.json does not record the repository, ref and commit it was made from") for fields in (
+        {"source_ref": None}, {"source_commit": None}, {"source_commit": "unknown"}, {"source_repo": ["a", "b"]})),
+])
+def test_a_skill_with_no_upstream_asks_nothing(fields, why, project) -> None:
+    result = project.skill("demo", None, "v1", "a" * 40, **{"source_repo": "https://github.com/acme/lib", **fields})
+    for command in ("check", "line"):
+        ran = project.run(command)
+        assert (ran.code, ran.lines, ran.git) == (0, {"demo": f"not applicable, {why}."}, [])
+    assert not result.exists()
+
+
+@needs_ast_grep
+def test_a_short_commit_is_read_by_its_ref(project) -> None:
+    library = Remote(project.tmp, "lib")
+    first = library.push(ONE, "v1.0.0")
+    library.push(TWO, "v1.1.0")
+    result = project.skill("demo", library, "v1.0.0", first[:8])
+    assert project.run("check").lines["demo"] == f"pinned to v1.0.0, upstream is v1.1.0 {NEWS} (checked today)."
+    assert _saved(result)["pinned"] == {"ref": "v1.0.0", "commit": first[:8]}
+
+
+@needs_ast_grep
+def test_a_tree_of_another_commit_is_refused(project) -> None:
+    library = Remote(project.tmp, "lib")
+    first = library.push(ONE)
+    library.push(TWO)  # the branch is all that names the short commit, and it moved
+    result = project.skill("demo", library, "main", first[:8])
+    ran = project.run("check")
+    assert ran.code == 1
+    assert ran.lines["demo"].endswith("names not compared: the source could not be read (checked today). This check "
+                                      f"failed: main of the remote is no longer commit {first[:8]}")
+    assert (_saved(result)["status"], _saved(result)["reason"]) == ("not-compared", "source-unavailable")
+    assert project.left() == []
+
+
+# --------------------------------------------------------------------------
+# What is saved, and when nothing is downloaded
+# --------------------------------------------------------------------------
+
+
+def test_a_library_that_did_not_move_costs_one_request(project) -> None:
+    library = Remote(project.tmp, "lib")
+    first = library.push(ONE, "v1.0.0")
+    result = project.skill("demo", library, "v1.0.0", first)
+    ran = project.run("check")
+    assert (ran.code, ran.lines, ran.git) == (0, {"demo": "up to date with v1.0.0 (checked today)."}, ["ls-remote"])
+    saved = _saved(result)
+    assert datetime.fromisoformat(saved.pop("checked_at")).tzinfo is not None
+    pin = {"ref": "v1.0.0", "commit": first}
+    assert saved == {"schema_version": 1, "status": "up-to-date", "reason": None, "pinned": pin, "upstream": pin,
+                     "inputs_sha256": None, "commonjs": None, "counts": None, "names": None, "not_followed": None,
+                     "unmatched_include": None}
+    assert project.left() == []
+
+
+@needs_ast_grep
+def test_a_comparison_is_saved_and_used_until_something_it_rests_on_changes(project) -> None:
+    library = Remote(project.tmp, "lib")
+    first = library.push(ONE, "v1.0.0")
+    second = library.push(TWO, "v1.1.0")
+    result = project.skill("demo", library, "v1.0.0", first)
+    _write(result.parent, {"provenance-map.json": '{"entries": [{"export_name": "start"}]}'})  # never read
+    line = f"pinned to v1.0.0, upstream is v1.1.0 {NEWS}"
+    assert project.run("check").lines == {"demo": f"{line} (checked today)."}
+    saved = _saved(result)
+    assert (saved["status"], saved["commonjs"], saved["counts"]) == ("compared", False, FOUND)
+    assert saved["upstream"] == {"ref": "v1.1.0", "commit": second}
+    assert saved["names"] == {
+        "added": [{"name": "start", "at": "lib/api.py:2"}],
+        "removed": [{"name": "stop", "covered": True, "documented": "SKILL.md:1", "pinned_at": "lib/api.py:2"}],
+        "changed": [{"name": "run", "covered": True, "documented": "SKILL.md:1", "pinned_at": "lib/api.py:1",
+                     "at": "lib/api.py:1"}],
+        "unread": []}
+    assert (saved["not_followed"], saved["unmatched_include"]) == ([], [])
+
+    _older(result)
+    assert project.run("line").lines == {"demo": f"{line} (checked 12 days ago)."}
+    again = project.run("check")
+    assert (again.lines, again.git) == ({"demo": f"{line} (checked today)."}, ["ls-remote"])
+    now = _saved(result)
+    assert now | {"checked_at": None} == saved | {"checked_at": None}
+
+    package = project.skills / "demo" / "1.0.0" / "demo"
+    for folder, changed in ((package, {"SKILL.md": "`run`\r\n"}), (package, {"references/a.md": "`stop`\n"}),
+                            (project.forge / "demo", {"skill-brief.yaml": 'scope:\n  include: ["lib/*.py"]\n'})):
+        _write(folder, changed)
+        assert project.run("check").git == ["ls-remote", "fetch", "fetch"]
+        assert project.run("check").git == ["ls-remote"]
+    _write(package, {"SKILL.md": "`run`\n"})  # another line end is no change
+    assert project.run("check").git == ["ls-remote"]
+    library.push({}, "v1.2.0")
+    assert project.run("check").git == ["ls-remote", "fetch", "fetch"]
+    assert project.left() == []
+
+
+@needs_ast_grep
+def test_every_script_a_check_loads_is_in_the_hash_or_only_asks(project, monkeypatch) -> None:
+    library = Remote(project.tmp, "lib")
+    first = library.push(ONE, "v1.0.0")
+    library.push(TWO, "v1.1.0")
+    project.skill("demo", library, "v1.0.0", first)
+    loaded, real = set(), importlib.util.spec_from_file_location
+
+    def spec(name, path, *args, **kwargs):
+        loaded.add(Path(path).name)
+        return real(name, path, *args, **kwargs)
+
+    monkeypatch.setattr(importlib.util, "spec_from_file_location", spec)
+    fresh = _load("skf_drift_sentinel_hashed", SCRIPT)
+    with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+        assert fresh.main(["check", "--project-root", str(project.root)]) == 0
+    assert sorted(loaded - {"skf-preflight.py", "skf-skill-inventory.py", "skf-check-workspace-drift.py",
+                            "skf-source-tree.py", "skf-skill-check.py"}) == list(fresh.ANSWER_SCRIPTS)
+
+
+@needs_ast_grep
+def test_a_source_that_could_not_be_read_is_tried_again(project) -> None:
+    library = Remote(project.tmp, "lib")
+    first = library.push(ONE, "v1.0.0")
+    library.push(TWO, "v1.1.0")
+    away = library.work.parent / "other"
+    _git(project.tmp, "init", "-q", str(away))
+    _write(away, ONE)
+    _git(away, "add", "-A")
+    _git(away, "commit", "-q", "-m", "never pushed")
+    unknown = _git(away, "rev-parse", "HEAD")
+    result = project.skill("demo", library, "v1.0.0", unknown)
+    for _ in range(2):  # it is asked for again each time
+        ran = project.run("check")
+        assert (ran.code, ran.git) == (1, ["ls-remote", "fetch"])
+        assert ran.lines["demo"].startswith(
+            "pinned to v1.0.0, upstream is v1.1.0, names not compared: the source could not be read (checked today). "
+            f"This check failed: Could not fetch {unknown} from https://github.com/acme/lib")
+        assert (_saved(result)["reason"], _saved(result)["inputs_sha256"]) == ("source-unavailable", None)
+    _git(away, "push", "-q", library.bare.as_uri(), "HEAD:refs/heads/kept")
+    assert project.run("check").code == 0
+    assert (_saved(result)["status"], first != unknown, project.left()) == ("compared", True, [])
+
+
+@needs_ast_grep
+def test_a_failed_check_leaves_the_last_result(project) -> None:
+    results = {}
+    for name in ("a", "b", "c"):
+        library = Remote(project.tmp, name)
+        first = library.push(ONE, "v1.0.0")
+        library.push(TWO, "v1.1.0")
+        results[name] = project.skill(name, library, "v1.0.0", first)
+    assert project.run("check").code == 0
+    before = {name: _older(path) for name, path in results.items()}
+    shutil.move(library.bare, library.bare.with_name("away"))
+    ran = project.run("check")
+    assert ran.code == 1
+    assert (results["c"].read_bytes(), ran.git) == (before["c"], ["ls-remote"] * 3)
+    assert all(results[name].read_bytes() != before[name] for name in ("a", "b"))
+    assert ran.lines["c"].startswith(f"pinned to v1.0.0, upstream is v1.1.0 {NEWS} (checked 12 days ago). This check "
+                                     "failed: fatal: ")
+    for name in ("a", "b"):
+        assert ran.lines[name] == f"pinned to v1.0.0, upstream is v1.1.0 {NEWS} (checked today)."
+
+
+@needs_ast_grep
+def test_one_skill_that_cannot_be_read_does_not_stop_the_others(project, monkeypatch) -> None:
+    library = Remote(project.tmp, "lib")
+    first = library.push(ONE, "v1.0.0")
+    library.push(TWO, "v1.1.0")
+    for name in ("a", "b", "c", "d"):
+        project.skill(name, library, "v1.0.0", first)
+    (project.skills / "a" / "1.0.0" / "a" / "SKILL.md").write_bytes(b"\xff")
+    _write(project.forge / "b", {"skill-brief.yaml": "scope: ["})
+    real = mod.compare
+    monkeypatch.setattr(mod, "compare", lambda *sides: real(*sides) if sides[2].name != "c" else {}["no such key"])
+    ran = project.run("check")
+    assert ran.code == 1
+    assert ran.lines["a"].endswith("This check failed: cannot read SKILL.md of the skill: it is not UTF-8")
+    assert "names not compared: Skill Forge could not read the source whole (checked today). This check failed: " \
+        in ran.lines["b"]
+    assert ran.lines["c"].endswith("This check failed: KeyError: 'no such key'")
+    assert ran.lines["d"].endswith(f"{NEWS} (checked today).")
+    assert project.left() == []
+
+
+@needs_ast_grep
+def test_without_ast_grep_a_comparison_is_kept_and_nothing_is_downloaded(project, monkeypatch) -> None:
+    library = Remote(project.tmp, "lib")
+    first = library.push(ONE, "v1.0.0")
+    library.push(TWO, "v1.1.0")
+    result = project.skill("demo", library, "v1.0.0", first)
+    project.run("check")
+    before = result.read_bytes()
+    extractor = mod._sibling("skf-extract-public-api.py")
+    monkeypatch.setattr(extractor, "_ast_grep", lambda: (None, None, None))
+    ran = project.run("check")
+    assert (ran.code, ran.git, result.read_bytes()) == (1, ["ls-remote"], before)
+    assert ran.lines["demo"].endswith(
+        "This check failed: no ast-grep Skill Forge can run is on PATH, so no source can be read")
+    library.push({}, "v1.2.0")  # a newer upstream than the saved one is known now
+    ran = project.run("check")
+    assert (ran.code, ran.git, _saved(result)["upstream"]["ref"]) == (1, ["ls-remote"], "v1.2.0")
+    monkeypatch.undo()
+
+
+@needs_ast_grep
+def test_a_run_that_was_cut_short_is_no_answer(project, monkeypatch) -> None:
+    """ast-grep's time limit says nothing about the library, so the next check compares again."""
+    library = Remote(project.tmp, "lib")
+    first = library.push(ONE, "v1.0.0")
+    library.push(TWO, "v1.1.0")
+    result = project.skill("demo", library, "v1.0.0", first)
+    extractor = mod._sibling("skf-extract-public-api.py")
+    real = extractor.main
+    monkeypatch.setattr(extractor, "main", lambda argv: real([*argv, "--timeout", "0.000001"]))
+    ran = project.run("check")
+    assert (ran.code, _saved(result)["reason"], _saved(result)["inputs_sha256"]) == (1, "extraction-failed", None)
+    assert "This check failed: the source was not read to its end: the --timeout of" in ran.lines["demo"]
+    monkeypatch.setattr(extractor, "main", real)
+    assert (project.run("check").code, _saved(result)["status"]) == (0, "compared")
+
+
+def test_a_skill_without_a_brief_is_not_compared(project) -> None:
+    library = Remote(project.tmp, "lib")
+    first = library.push(ONE, "v1.0.0")
+    library.push(TWO, "v1.1.0")
+    result = project.skill("demo", library, "v1.0.0", first, brief=None)
+    ran = project.run("check")
+    assert (ran.code, ran.git, _saved(result)["reason"]) == (0, ["ls-remote"], "no-brief")
+    assert ran.lines["demo"] == ("pinned to v1.0.0, upstream is v1.1.0, names not compared: the skill has no brief "
+                                 "(checked today).")
+
+
+@needs_ast_grep
+@pytest.mark.parametrize(("pinned", "upstream", "says", "commonjs"), [
+    ({"lib/index.js": "exports.a = function (x) {};\nexports.b = function () {};\n"},
+     {"lib/index.js": "exports.a = function (x) {};\nexports.c = function () {};\n"}, "with 1 new name;", True),
+    ({"lib/index.js": "exports.a = function (x) {};\n"},  # upstream gives the same names with the flag and without
+     {"lib/index.js": "export function a(x) {}\nexport function c() {}\n"}, "with 1 new name;", True),
+    # An entry point that gives no name may hold one the extractor does not read.
+    ({"lib/index.js": "const a = 1;\n"}, {"lib/index.js": "const b = 1;\n"},
+     ", names not compared: Skill Forge could not read the source whole (", True),
+    ({"lib/a.py": "_a = 1\n"}, {"lib/a.py": "_b = 1\n"},  # no JavaScript: one reading of each side is enough
+     ", names not compared: the brief covers no public name Skill Forge can read (", False),
+])
+def test_both_sides_are_read_the_same_way(pinned, upstream, says, commonjs, project, monkeypatch) -> None:
+    manifest = {"package.json": json.dumps({"name": "lib", "main": "./lib/index.js"})}
+    library = Remote(project.tmp, "lib")
+    first = library.push({**(manifest if commonjs else {}), **pinned}, "v1.0.0")
+    library.push(upstream, "v1.1.0")
+    result = project.skill("demo", library, "v1.0.0", first, text="`a`\n")
+    ways, real = [], mod._extract
+    monkeypatch.setattr(mod, "_extract", lambda *asked: (ways.append(asked[2]), real(*asked))[1])
+    ran = project.run("check")
+    assert (ran.code, _saved(result)["commonjs"]) == (0, commonjs)
+    assert says in ran.lines["demo"]
+    assert ways == [False, False] + [True, True] * commonjs
+    assert project.run("check").git == ["ls-remote"]  # an answer, so nothing is read again
+
+
+@needs_ast_grep
+def test_skf_clone_is_read_and_never_moved(project) -> None:
+    library = Remote(project.tmp, "lib")
+    first = library.push(ONE, "v1.0.0")
+    clone = project.workspace / "repos" / "github.com" / "acme" / "lib"
+    _git(project.tmp, "clone", "-q", "--depth", "1", "--branch", "v1.0.0", library.bare.as_uri(), str(clone))
+    _git(clone, "remote", "set-url", "origin", library.url)
+    library.push(TWO, "v1.1.0")
+    _write(clone, {"lib/api.py": "# somebody's edit\n"})
+    project.skill("demo", library, "v1.0.0", first)
+
+    def state() -> dict:
+        return {path.relative_to(clone).as_posix(): path.read_bytes() for path in clone.rglob("*") if path.is_file()}
+
+    before = state()
+    ran = project.run("check")
+    assert ran.lines["demo"] == f"pinned to v1.0.0, upstream is v1.1.0 {NEWS} (checked today)."
+    assert state() == before
+    fetched = re.findall(r"built-in: git fetch .*", project.trace.read_text(encoding="utf-8"))
+    assert [library.url in fetch for fetch in fetched] == [False, True]  # the pinned side comes from the clone
+    assert sorted(path.name for path in project.workspace.iterdir()) == ["repos", "trees"]
+    assert project.left() == []
+
+
+# --------------------------------------------------------------------------
+# `line`
+# --------------------------------------------------------------------------
+
+
+def _result(**fields: object) -> dict:
+    """A saved comparison of v1 and v2."""
+    return {"schema_version": 1, "checked_at": "2026-12-18T11:40:00Z", "status": "compared", "reason": None,
+            "pinned": {"ref": "v1", "commit": "a" * 40}, "upstream": {"ref": "v2", "commit": "b" * 40},
+            "inputs_sha256": "c" * 64, "commonjs": False, "counts": FOUND, "names": {}, "not_followed": [],
+            "unmatched_include": [], **fields}
+
+
+def _counts(new: int = 0, removed: int = 0, changed: int = 0, unread: int = 0, outside: int = 0,
+            beyond: int = 0) -> dict:
+    return {"new": new, "new_outside_scope": outside, "documented_removed": removed, "documented_changed": changed,
+            "unread": unread, "unread_outside_scope": beyond}
+
+
+BEYOND = "of the names this check can compare"
+
+
+@pytest.mark.parametrize(("fields", "says"), [
+    ({"counts": _counts(8, 1, 16)}, "v2 with 8 new names; 17 names this skill documents changed or went ("),
+    ({"counts": _counts(1, 1)}, "v2 with 1 new name; 1 name this skill documents changed or went ("),
+    ({"counts": _counts()}, "v2 with no new name; no name this skill documents changed or went ("),
+    ({"counts": _counts(outside=5)},
+     "v2 with no new name in the brief's scope; no name this skill documents changed or went ("),
+    ({"counts": _counts(8, 32, 24, 81, 848, 120)},
+     "v2 with 8 new names; 56 names this skill documents changed or went; 201 others are beyond what this check can "
+     "compare ("),
+    ({"counts": _counts(0, 0, 1, 1)},
+     "v2 with no new name; 1 name this skill documents changed or went; 1 other is beyond what this check can "
+     "compare ("),
+    ({"counts": _counts(unread=8, beyond=7)},
+     f"v2: {BEYOND}, none is new and none this skill documents changed or went; 15 others are beyond it ("),
+    ({"counts": _counts(beyond=1, outside=4)},
+     f"v2: {BEYOND}, no new one is in the brief's scope and none this skill documents changed or went; 1 other is "
+     "beyond it ("),
+    *(({"status": "not-compared", "counts": None, "reason": reason}, f"v2, names not compared: {words} (")
+      for reason, words in (("no-public-names", "the brief covers no public name Skill Forge can read"),
+                            ("entry-points-differ", "one of the two declares its entry points and the other does not"),
+                            ("extraction-failed", "Skill Forge could not read the source whole"),
+                            ("no-brief", "the skill has no brief"),
+                            ("source-unavailable", "the source could not be read"))),
+])
+def test_the_words_of_each_state(fields, says) -> None:
+    assert describe(fields).startswith(f"pinned to v1, upstream is {says}checked ")
+
+
+def describe(fields: dict) -> str:
+    result = _result(**fields)
+    assert mod._is_result(result)
+    return mod.describe(result)
+
+
+def test_the_age_and_the_brief_to_correct() -> None:
+    now = datetime.now().astimezone()
+    for days, says in ((0, "checked today"), (1, "checked yesterday"), (2, "checked 2 days ago"),
+                       (400, "checked 400 days ago"), (-3, "checked today")):
+        assert f"({says})." in describe({"checked_at": (now - timedelta(days=days)).isoformat()})
+    lost = [{"pattern": f"src/{n}/**", "side": side} for n, side in enumerate(("upstream", "pinned", "upstream"))]
+    ends = "). 2 include patterns of its brief no longer match a file: correct the brief."
+    assert describe({"unmatched_include": lost}).endswith(ends)
+    assert describe({"unmatched_include": lost, "status": "not-compared", "reason": "no-public-names"}).endswith(ends)
+    assert describe({"unmatched_include": lost[:1]}).endswith(
+        "). 1 include pattern of its brief no longer matches a file: correct the brief.")
+    assert describe({"unmatched_include": lost[1:2]}).endswith(" ago).")
+
+
+def test_no_line_reads_as_no_change_where_a_name_was_left_unread() -> None:
+    for new in (0, 1):
+        for touched in (0, 1):
+            for outside in (0, 1):
+                for unread in (1, 2):
+                    says = describe({"counts": _counts(new, touched, 0, unread, outside)})
+                    assert f"{unread} other" in says, says
+
+
+def test_line_uses_no_git_and_shows_the_skills_in_need_first(project) -> None:
+    library = Remote(project.tmp, "lib")
+    first = library.push(ONE, "v1")
+    for name, fields in {"a": {"counts": _counts(50, 0, 1)}, "b": None, "c": {"counts": _counts(0, 2, 1)},
+                         "d": {"status": "up-to-date", "counts": None}}.items():
+        path = project.skill(name, library, "v1", first)
+        if fields:
+            path.parent.mkdir(parents=True)
+            path.write_text(json.dumps(_result(pinned={"ref": "v1", "commit": first}, **fields)), encoding="utf-8")
+    shutil.rmtree(library.bare)
+    project.trace.unlink(missing_ok=True)
+    ran = project.run("line")
+    assert (ran.code, ran.order, project.trace.exists()) == (0, ["c", "a", "b", "d"], False)
+    assert ran.lines["b"] == "not checked. Ask Ferris to check upstream."
+    assert list(project.run("line", "--skill", "d", "--skill", "a").lines) == ["a", "d"]
+
+
+@pytest.mark.parametrize("text", [
+    None, "", "{", "[]", "null", "[" * 100_000, "\ud800", json.dumps(_result(schema_version=2)),
+    *(json.dumps(_result(**fields)) for fields in (
+        {"pinned": {"ref": "v1", "commit": "d" * 40}}, {"pinned": {"ref": "v0", "commit": "a" * 40}}, {"pinned": "v1"},
+        {"upstream": None}, {"upstream": {"ref": 2, "commit": "b"}}, {"checked_at": "soon"}, {"checked_at": 5},
+        {"status": "fine"}, {"status": ["compared"]}, {"counts": None}, {"counts": {**FOUND, "new": -1}},
+        {"counts": {**FOUND, "new": "8"}}, {"counts": {**FOUND, "new": True}}, {"counts": {"new": 8}},
+        {"status": "not-compared", "reason": "because"}, {"status": "not-compared", "reason": ["no-brief"]},
+        {"unmatched_include": 3}, {"unmatched_include": [{"side": "upstream"}]}, {"not_followed": [None]})),
+])
+def test_a_result_that_cannot_be_read_is_not_checked(text, project) -> None:
+    path = project.skill("demo", None, "v1", "a" * 40, source_repo="https://github.com/acme/lib")
+    path.parent.mkdir(parents=True)
+    if text is not None:
+        path.write_bytes(text.encode("utf-8", "surrogatepass"))
+    ran = project.run("line")
+    assert (ran.code, ran.lines) == (0, {"demo": "not checked. Ask Ferris to check upstream."})
+
+
+def test_hostile_text_is_cleaned(project, monkeypatch) -> None:
+    path = project.skill("demo", None, "v1", "a" * 40, source_repo="https://github.com/acme/lib")
+    _write(path.parent, {path.name: json.dumps(_result(
+        upstream={"ref": "v2\x1b]0;x\x07\u202e\n\nok: up to date", "commit": "b" * 40},
+        not_followed=[{"entry": "a\x1b[2J", "from": "b\nc", "side": "both"}]))})
+    ran = project.run("line")
+    assert len(ran.lines) == 1
+    assert "upstream is v2\\x1b]0;x\\x07\\u202e ok: up to date with 1 new name" in ran.lines["demo"]
+
+    monkeypatch.setattr(Path, "home", lambda: Path("/home/somebody"))
+    said = mod._clean("fatal: unable to read 'https://me:pa@ss/w@rd@example.com/x.git'\x1b[31m in /home/somebody/lib, "
+                      "not /home/somebody-else")
+    assert said == "fatal: unable to read 'https://example.com/x.git'\\x1b[31m in ~/lib, not /home/somebody-else"
+
+
+@needs_ast_grep
+def test_no_address_and_no_home_folder_is_saved_or_printed(project, monkeypatch) -> None:
+    library = Remote(project.tmp, "lib")
+    first = library.push(ONE, "v1.0.0")
+    library.push(TWO, "v1.1.0")
+    monkeypatch.setattr(Path, "home", lambda: project.tmp)
+    with open(os.environ["GIT_CONFIG_GLOBAL"], "a", encoding="utf-8", newline="\n") as config:
+        config.write(f'[url "{library.bare.as_uri()}"]\n\tinsteadOf = https://me:secret@github.com/acme/lib\n')
+    result = project.skill("demo", library, "v1.0.0", first, source_repo="https://me:secret@github.com/acme/lib")
+    ran = project.run("check")
+    assert ran.code == 0, ran.lines
+    said = [result.read_text(encoding="utf-8"), ran.lines["demo"], ran.err]
+    shutil.rmtree(library.bare)
+    ran = project.run("check")
+    assert ran.code == 1
+    for text in (*said, ran.lines["demo"], ran.err):
+        assert "secret" not in text
+        assert str(project.tmp) not in text
+        assert project.tmp.as_posix() not in text
+
+
+def test_what_neither_side_followed_is_said_by_check_alone(project) -> None:
+    rows = [{"entry": f"src/{n}.ts", "from": "react" if n else None, "side": "both"} for n in range(5)]
+    assert mod._not_followed_text(_result(not_followed=rows)) == (
+        " Not followed: src/0.ts, react in src/1.ts, react in src/2.ts and 2 more entries of the saved result.")
+    assert mod._not_followed_text(_result()) == mod._not_followed_text(None) == ""
+    assert "react" not in describe({"not_followed": rows})
+
+
+# --------------------------------------------------------------------------
+# The project, and the file's place in it
+# --------------------------------------------------------------------------
+
+
+def test_usage_errors_exit_2(project, tmp_path) -> None:
+    project.skill("demo", None, "v1", "a" * 40, source_repo="https://github.com/acme/lib")
+    _write(project.skills / "theirs", {"SKILL.md": "# not one of SKF's\n"})
+    for command in ("check", "line"):
+        for name in ("no-such", "theirs"):
+            ran = project.run(command, "--skill", "demo", "--skill", name)
+            assert (ran.code, ran.lines, ran.git) == (2, {}, [])
+            assert f"no skill {name} with an active version" in ran.err
+    project.root = tmp_path / "empty"
+    project.root.mkdir()
+    ran = project.run("line")
+    assert (ran.code, "bmad setup skf" in ran.err) == (2, True)
+    with pytest.raises(SystemExit) as stopped, contextlib.redirect_stderr(io.StringIO()):
+        mod.main(["line"])
+    assert stopped.value.code == 2
+
+
+def test_a_project_with_no_skill_yet_prints_nothing(project) -> None:
+    project.skills.rmdir()
+    for command in ("check", "line"):
+        ran = project.run(command)
+        assert (ran.code, ran.lines, ran.git) == (0, {}, [])
+
+
+def test_a_flat_skill_keeps_its_result_in_its_forge_folder(project) -> None:
+    library = Remote(project.tmp, "lib")
+    first = library.push(ONE, "v1.0.0")
+    _write(project.skills / "flat", {"SKILL.md": "# flat\n", "metadata.json": json.dumps(
+        {"name": "flat", "generated_by": "create-skill", "skill_type": "single", "source_repo": library.url,
+         "source_ref": "v1.0.0", "source_commit": first})})
+    assert project.run("check").lines == {"flat": "up to date with v1.0.0 (checked today)."}
+    assert _saved(project.forge / "flat" / mod.RESULT_FILE)["status"] == "up-to-date"
+    assert project.run("line").lines == {"flat": "up to date with v1.0.0 (checked today)."}
+
+
+@pytest.mark.parametrize("beside", [(), ("provenance-map.json",)])
+@pytest.mark.parametrize("name", [mod.RESULT_FILE, f"{mod.RESULT_FILE}.skf-tmp-0a1b2c3d"])
+def test_rename_and_drop_take_the_file_for_skf_own(name, beside, project) -> None:
+    """Also when it is the only file of its folder, or the half a killed run left."""
+    path = project.skill("demo", None, "v1", "a" * 40, source_repo="https://github.com/acme/lib", brief=None)
+    _write(path.parent, dict.fromkeys((name, *beside), "{}"))
+    for check in (inventory.rename_check(project.skills, "demo", project.forge),
+                  inventory.purge_check(project.skills, "demo", project.forge, "1.0.0"),
+                  inventory.purge_check(project.skills, "demo", project.forge)):
+        assert check["verdict"] == "ok", check
+    group = inventory.classify_forge_group(project.forge / "demo", "demo")
+    assert (group["ownership"] in ("skf", "empty"), group["foreign_entries"]) == (True, [])
+
+
+def test_a_check_that_cannot_start_asks_nothing(project, monkeypatch) -> None:
+    library = Remote(project.tmp, "lib")
+    result = project.skill("demo", library, "v1.0.0", library.push(ONE, "v1.0.0"))
+    monkeypatch.setattr(mod._sibling("skf-source-tree.py"), "_new_run_dir", lambda warnings: None)
+    ran = project.run("check")
+    assert (ran.code, ran.lines, ran.git, result.exists()) == (1, {}, [], False)
+    assert ran.err.startswith("the check could not start: no folder could be made in Skill Forge's workspace")
+
+
+# --------------------------------------------------------------------------
+# A run that is stopped, and two at once
+# --------------------------------------------------------------------------
+
+# A check that stops at one step and says so: argv is the script, the step, then the command's own.
+HELD = """
+import importlib.util, os, sys, time
+spec = importlib.util.spec_from_file_location("held", sys.argv[1])
+held = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(held)
+owner, _, name = sys.argv[2].rpartition(":")
+place = held._sibling(owner) if owner.endswith(".py") else os if owner == "os" else held
+real, calls = getattr(place, name), []
+def wait(*args, **kwargs):
+    done = real(*args, **kwargs) if name not in ("replace", "compare") else None
+    calls.append(1)
+    if len(calls) == 1:
+        print("HERE", flush=True)
+        for _ in range(600):  # a signal just before one long sleep would wait for its end
+            time.sleep(0.1)
+    return done if done is not None else real(*args, **kwargs)
+setattr(place, name, wait)
+sys.exit(held.main(sys.argv[3:]))
+"""
+STEPS = ("_ask", "_inputs", "skf-source-tree.py:_make_tree", "_tree", "_extract",
+         "compare", "os:replace", "skf-source-tree.py:close")
+
+
+def _until(true, seconds: float = 30.0) -> bool:
+    end = time.monotonic() + seconds
+    while not true() and time.monotonic() < end:
+        time.sleep(0.05)
+    return bool(true())
+
+
+def _unblock() -> None:
+    """In the child, before it starts: an agent's shell blocks SIGTERM, and a job in the background ignores SIGINT."""
+    signal.pthread_sigmask(signal.SIG_UNBLOCK, {signal.SIGTERM, signal.SIGINT, signal.SIGHUP})
+    for number in (signal.SIGTERM, signal.SIGINT, signal.SIGHUP):
+        signal.signal(number, signal.SIG_DFL)
+
+
+def _nohup() -> None:
+    _unblock()
+    signal.signal(signal.SIGHUP, signal.SIG_IGN)
+
+
+@needs_ast_grep
+@pytest.mark.parametrize("step", STEPS)
+@pytest.mark.parametrize("how", ["SIGTERM", "SIGINT", "killed"])
+def test_a_run_stopped_at_any_step_leaves_nothing(step, how, project) -> None:
+    if how != "killed" and os.name == "nt":
+        pytest.skip("Windows has no signal to send: a process is killed there")
+    library = Remote(project.tmp, "lib")
+    first = library.push(ONE, "v1.0.0")
+    library.push(TWO, "v1.1.0")
+    result = project.skill("demo", library, "v1.0.0", first)
+    command = [sys.executable, "-c", HELD, str(SCRIPT), step, "check", "--project-root", str(project.root)]
+    running = subprocess.Popen(command, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                               **({} if os.name == "nt" else {"preexec_fn": _unblock}))
+    try:
+        assert running.stdout.readline().strip() == b"HERE", running.stderr.read()
+        assert project.left() != []
+        running.kill() if how == "killed" else running.send_signal(getattr(signal, how))
+        said = running.communicate(timeout=60)[1].decode()
+    finally:
+        running.kill()
+    if how != "killed":
+        assert running.returncode == 128 + getattr(signal, how), said
+        assert "stopped: 0 of 1 skills were checked" in said
+        assert project.left() == []  # already, when the command returns
+    assert _until(lambda: project.left() == []), project.left()
+    assert not result.exists()
+    assert project.run("check").code == 0
+
+
+@needs_ast_grep
+@pytest.mark.skipif(os.name == "nt", reason="Windows has no signal to send")
+def test_a_run_under_nohup_goes_on(project) -> None:
+    library = Remote(project.tmp, "lib")
+    first = library.push(ONE, "v1.0.0")
+    result = project.skill("demo", library, "v1.0.0", first)
+    command = [sys.executable, "-c", HELD.replace("range(600)", "range(10)"), str(SCRIPT), "_ask", "check",
+               "--project-root", str(project.root)]
+    running = subprocess.Popen(command, stdout=subprocess.PIPE, stderr=subprocess.PIPE, preexec_fn=_nohup)
+    assert running.stdout.readline().strip() == b"HERE", running.stderr.read()
+    running.send_signal(signal.SIGHUP)
+    running.communicate(timeout=60)
+    assert (running.returncode, _saved(result)["status"]) == (0, "up-to-date")
+
+
+@needs_ast_grep
+def test_an_extraction_that_wrote_nothing_is_not_the_other_side_s(project, monkeypatch) -> None:
+    library = Remote(project.tmp, "lib")
+    first = library.push(ONE, "v1.0.0")
+    library.push(TWO, "v1.1.0")
+    result = project.skill("demo", library, "v1.0.0", first)
+    extractor, calls = mod._sibling("skf-extract-public-api.py"), []
+    real = extractor.main
+    monkeypatch.setattr(extractor, "main", lambda argv: calls.append(1) or (real(argv) if len(calls) == 1 else 1))
+    assert (project.run("check").code, result.exists(), len(calls)) == (1, False, 2)
+
+
+@needs_ast_grep
+def test_a_signal_stops_the_git_it_waits_for(project) -> None:
+    """A remote that never answers, and the process group git runs in."""
+    if os.name == "nt":
+        pytest.skip("Windows has no signal to send: a process is killed there")
+    library = Remote(project.tmp, "lib")
+    first = library.push(ONE, "v1.0.0")
+    library.push(TWO, "v1.1.0")
+    project.skill("demo", library, "v1.0.0", first, source_repo="ssh://git@example.invalid/acme/lib")
+    slow, pids = project.tmp / "slow", project.tmp / "pids"
+    slow.write_text(f"#!/bin/sh\necho $$ >> '{pids}'\nexec sleep 60\n", encoding="utf-8")
+    slow.chmod(0o755)
+    env = {**os.environ, "GIT_CONFIG_COUNT": "1", "GIT_CONFIG_KEY_0": "core.sshCommand",
+           "GIT_CONFIG_VALUE_0": str(slow)}
+    running = subprocess.Popen([sys.executable, str(SCRIPT), "check", "--project-root", str(project.root)], env=env,
+                               preexec_fn=_unblock, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+    try:
+        assert _until(pids.is_file)
+        started = time.monotonic()
+        running.send_signal(signal.SIGTERM)
+        running.communicate(timeout=30)
+    finally:
+        running.kill()
+    assert (running.returncode, time.monotonic() - started < 15) == (143, True)
+
+    def alive(pid: str) -> bool:
+        with contextlib.suppress(ProcessLookupError):
+            os.kill(int(pid), 0)
+            return True
+        return False
+
+    assert _until(lambda: not any(map(alive, pids.read_text().split())), 5)
+    assert project.left() == []
+
+
+@needs_ast_grep
+def test_two_checks_of_one_skill_at_once(project) -> None:
+    library = Remote(project.tmp, "lib")
+    first = library.push(ONE, "v1.0.0")
+    library.push(TWO, "v1.1.0")
+    result = project.skill("demo", library, "v1.0.0", first)
+    command = [sys.executable, str(SCRIPT), "check", "--project-root", str(project.root)]
+    both = [subprocess.Popen(command, stdout=subprocess.PIPE, stderr=subprocess.PIPE) for _ in range(2)]
+    for one in both:
+        out = one.communicate(timeout=120)[0].decode()
+        assert out.strip() == f"demo: pinned to v1.0.0, upstream is v1.1.0 {NEWS} (checked today)."
+        assert one.returncode == 0
+    assert (_saved(result)["counts"], project.left()) == (FOUND, [])
+
+
+def test_a_result_is_whole_at_every_moment(project) -> None:
+    """Writers of a long and a short result side by side, and a reader that never sees a half."""
+    path = project.skill("demo", None, "v1", "a" * 40, source_repo="https://github.com/acme/lib")
+    skill = mod.skills_of(project.root, [])[0]
+    run = SimpleNamespace(will_leave=lambda path: None)
+    sizes = [_result(names={"added": [{"name": "n" * size, "at": None}]}) for size in (10, 200_000)]
+    mod._write_result(skill, sizes[0], run)
+    failed = []
+
+    def writes(result: dict) -> None:
+        try:
+            for _ in range(30):
+                mod._write_result(skill, result, run)
+        except Exception as error:  # noqa: BLE001 - a thread's error is the test's
+            failed.append(error)
+
+    writers = [threading.Thread(target=writes, args=(result,)) for result in sizes * 2]
+    for writer in writers:
+        writer.start()
+    while any(writer.is_alive() for writer in writers):
+        with contextlib.suppress(PermissionError):  # Windows, for the moment of the rename
+            assert _saved(path) in sizes
+        time.sleep(0.002)  # Windows renames onto a file only while nobody has it open
+    assert (failed, project.left()) == ([], [])

@@ -41,6 +41,9 @@ extractor = _script("skf_extract_public_api_for_drift", "skf-extract-public-api.
 _AST_GREP_PIN_SPEC = importlib.util.spec_from_file_location("ast_grep_pin", REPO / "test" / "ast_grep_pin.py")
 AST_GREP_PIN = importlib.util.module_from_spec(_AST_GREP_PIN_SPEC)
 _AST_GREP_PIN_SPEC.loader.exec_module(AST_GREP_PIN)
+# The scripts the commands find the skills, ask a remote, read a source and clean a text with.
+NO_ANSWER = {"skf-preflight.py", "skf-skill-inventory.py", "skf-check-workspace-drift.py", "skf-source-tree.py",
+             "skf-skill-check.py"}
 needs_ast_grep = pytest.mark.skipif(AST_GREP_PIN.binary() is None,
                                     reason="no ast-grep of the version package.json pins")
 
@@ -860,7 +863,8 @@ class TestTheStructuralDiff:
         assert fresh.compare(side, copy.deepcopy(side), _skill(tmp_path, "`a`\n"))[1] is None
         source = (SCRIPTS / "skf-drift-sentinel.py").read_text(encoding="utf-8")
         loaded |= set(re.findall(r'_sibling\("([^"]+)"\)', source))
-        assert sorted(loaded) == list(mod.ANSWER_SCRIPTS)
+        # An extraction loads the workspace script alone: test_skf_drift_sentinel_check.py runs one.
+        assert sorted(loaded - NO_ANSWER | {"skf-detect-workspaces.py"}) == list(mod.ANSWER_SCRIPTS)
 
 
 # --------------------------------------------------------------------------
