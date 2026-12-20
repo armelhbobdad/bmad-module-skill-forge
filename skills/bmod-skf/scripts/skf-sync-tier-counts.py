@@ -173,9 +173,13 @@ def _counts(text: str) -> list[tuple[int, int, int, str, str, str]]:
     return sorted(found)
 
 
+# A line with its end, ended where the claim check ends one: not at a form feed or a U+2028, as str.splitlines() does.
+LINE_RE = re.compile(r"[^\r\n]*(?:\r\n|\n|\r)|[^\r\n]+")
+
+
 def sync_text(text: str, dist: dict) -> tuple[str, list[dict], list[dict]]:
     """(the rewritten text, rewritten counts, counts left with their reason)."""
-    lines = text.splitlines(keepends=True)
+    lines = LINE_RE.findall(text)
     out, rewritten, left = [], [], []
     in_front = bool(lines) and lines[0].rstrip("\r\n") == "---"
     fence: str | None = None

@@ -994,7 +994,8 @@ def test_classification_rule_names_the_issue_intents(phrase):
         assert f"`{key}`" in section
 
 
-RARE_SEPARATORS = ["\x0b", "\x0c", "\x85", "\u2028"]  # what str.splitlines() also ends a line at, and no editor does
+RARE_SEPARATORS = [  # what str.splitlines() also ends a line at, and no editor does
+    "\x0b", "\x0c", "\x1c", "\x1d", "\x1e", "\x85", "\u2028", "\u2029"]
 
 
 @pytest.mark.parametrize("sep", RARE_SEPARATORS, ids=ascii)

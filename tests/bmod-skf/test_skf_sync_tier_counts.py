@@ -232,6 +232,18 @@ def test_a_missing_file_is_an_input_error(tmp_path):
     assert proc.returncode == 1 and json.loads(proc.stderr)["status"] == "error"
 
 
+@pytest.mark.parametrize("sep", [  # what str.splitlines() also ends a line at, and no editor does
+    "\x0b", "\x0c", "\x1c", "\x1d", "\x1e", "\x85", "\u2028", "\u2029"], ids=ascii)
+def test_a_line_ends_where_the_claim_check_ends_one(tmp_path, sep):
+    text = (f"a{sep}``` opens nothing\n**Confidence:** T1 (36 entries)\r\n<!-- [MANUAL:x] -->\n- T1 (36 entries)\n"
+            "<!-- [/MANUAL:x] -->")
+    package = _write(tmp_path, text, {"t1": 78, "t1_low": 0, "t2": 0, "t3": 0})
+    out = json.loads(_sync(package).stdout)
+    assert [c["line"] for c in out["rewritten"]] == [2]
+    assert [c["line"] for c in out["left"]] == [f["line"] for f in _tier_findings(package)] == [4]
+    assert (package / "SKILL.md").read_bytes().decode("utf-8") == text.replace("36", "78", 1)
+
+
 def test_the_patterns_are_the_claim_checks():
     """The rewrite reads a count exactly where the claim check's tier count rule reads one."""
     for name in ("DIGITS", "TIER", "MAX_LINE_CHARS"):

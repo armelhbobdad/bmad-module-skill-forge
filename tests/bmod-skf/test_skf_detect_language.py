@@ -1204,7 +1204,8 @@ def test_scope_patterns_include_the_extensions_the_family_count_reads(tree, lang
     assert mod.scope_patterns(tree, language)["include"] == include
 
 
-RARE_SEPARATORS = ["\x0b", "\x0c", "\x85", "\u2028"]  # what str.splitlines() also ends a line at, and no editor does
+RARE_SEPARATORS = [  # what str.splitlines() also ends a line at, and no editor does
+    "\x0b", "\x0c", "\x1c", "\x1d", "\x1e", "\x85", "\u2028", "\u2029"]
 
 
 @pytest.mark.parametrize("sep", RARE_SEPARATORS, ids=ascii)

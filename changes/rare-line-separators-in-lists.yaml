@@ -1,0 +1,5 @@
+type: fixed
+scope: skf-quick-skill, skf-campaign
+summary: |
+  In a Quick Skill batch file and in a campaign's library list, only a line end now ends an entry. A vertical tab, a form feed, a U+0085 or a Unicode separator such as U+2028 ended one too, so the rest of a comment after such a character was read as an entry of its own. Entries with nothing but such a character between them now count as one line, and the batch or the list is refused with that line's number: put each entry on its own line.
+prs: [1447]

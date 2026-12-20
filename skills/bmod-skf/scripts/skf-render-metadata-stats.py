@@ -423,7 +423,7 @@ def count_pattern_surfaces(skill_md: Path) -> int:
         text = scan._read_markdown(skill_md)
     except (OSError, UnicodeDecodeError) as exc:
         raise ValueError(f"cannot read {skill_md}: {exc}") from exc
-    headings = (scan._HEADING_RE.match(line) for line in text.splitlines())
+    headings = (scan._HEADING_RE.match(line) for line in scan._split_lines(scan._unix_ends(text)))
     if not any(m is not None and m.group(2).strip() == _PATTERN_SURFACE_HEADING for m in headings):
         raise ValueError(f"{skill_md} has no `{_PATTERN_SURFACE_HEADING}` heading to count the pattern "
                          "surfaces of")

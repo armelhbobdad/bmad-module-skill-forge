@@ -1115,7 +1115,8 @@ def test_create_skill_offers_the_briefs_when_none_is_named():
     assert "**Brief:** `{brief_path}`" in _create("load-brief.md")
 
 
-RARE_SEPARATORS = ["\x0b", "\x0c", "\x85", "\u2028"]  # what str.splitlines() also ends a line at, and no editor does
+RARE_SEPARATORS = [  # what str.splitlines() also ends a line at, and no editor does
+    "\x0b", "\x0c", "\x1c", "\x1d", "\x1e", "\x85", "\u2028", "\u2029"]
 
 
 @pytest.mark.parametrize("sep", RARE_SEPARATORS, ids=ascii)

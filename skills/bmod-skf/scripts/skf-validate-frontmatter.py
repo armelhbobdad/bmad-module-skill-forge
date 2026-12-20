@@ -175,9 +175,8 @@ def body_line_count(content: str) -> int | None:
     the frontmatter block) so a pre-commit gate keyed on this count agrees
     with the post-commit SKF Skill Check verdict. Returns None when the
     frontmatter delimiters are absent or unclosed: the body boundary is
-    then undefined and size cannot be assessed. Uses splitlines() to match
-    the line-counting convention used elsewhere in the SKF scripts (handles
-    LF/CRLF, no trailing-newline phantom line).
+    then undefined and size cannot be assessed. A line ends as _split_lines()
+    ends it, and a newline at the end of the file starts no further line.
     """
     if not content.startswith("---\n") and not content.startswith("---\r\n"):
         return None
