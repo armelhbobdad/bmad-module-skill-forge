@@ -17,7 +17,6 @@ import io
 import json
 import os
 import re
-import shutil
 import signal
 import subprocess
 import sys
@@ -99,6 +98,10 @@ class Remote:
             _git(self.work, "tag", "-f", tag)
         _git(self.work, "push", "-q", "-f", self.bare.as_uri(), f"HEAD:refs/heads/{branch}", "--tags")
         return _git(self.work, "rev-parse", "HEAD")
+
+    def vanish(self) -> None:
+        """No longer answer. Moved, not deleted: Windows refuses to delete git's object files, which are read-only."""
+        self.bare.rename(self.bare.with_name(f"{self.bare.name}-away"))
 
 
 class Project:
@@ -386,7 +389,7 @@ def test_a_failed_check_leaves_the_last_result(project) -> None:
         results[name] = project.skill(name, library, "v1.0.0", first)
     assert project.run("check").code == 0
     before = {name: _older(path) for name, path in results.items()}
-    shutil.move(library.bare, library.bare.with_name("away"))
+    library.vanish()
     ran = project.run("check")
     assert ran.code == 1
     assert (results["c"].read_bytes(), ran.git) == (before["c"], ["ls-remote"] * 3)
@@ -623,7 +626,7 @@ def test_line_uses_no_git_and_shows_the_skills_in_need_first(project) -> None:
         if fields:
             path.parent.mkdir(parents=True)
             path.write_text(json.dumps(_result(pinned={"ref": "v1", "commit": first}, **fields)), encoding="utf-8")
-    shutil.rmtree(library.bare)
+    library.vanish()
     project.trace.unlink(missing_ok=True)
     ran = project.run("line")
     assert (ran.code, ran.order, project.trace.exists()) == (0, ["c", "a", "b", "d"], False)
@@ -677,7 +680,7 @@ def test_no_address_and_no_home_folder_is_saved_or_printed(project, monkeypatch)
     ran = project.run("check")
     assert ran.code == 0, ran.lines
     said = [result.read_text(encoding="utf-8"), ran.lines["demo"], ran.err]
-    shutil.rmtree(library.bare)
+    library.vanish()
     ran = project.run("check")
     assert ran.code == 1
     for text in (*said, ran.lines["demo"], ran.err):
