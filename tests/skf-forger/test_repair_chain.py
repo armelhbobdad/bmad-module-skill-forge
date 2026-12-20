@@ -863,27 +863,141 @@ def test_the_documented_calls_run_a_repaired_chain(run, tmp_path):
         "repair: converged after 1 repair; claims were not judged, so only gaps were repaired"])
 
 
-def test_the_call_after_a_compaction_gives_the_step_the_journal_is_at(run):
-    """pipeline-mode.md sends a session that compacted to `reopen`: on a running chain it changes no step and drops
-    nothing."""
-    assert ("**After a context compaction,** take the next step of a chain with a repair loop from the journal, never "
-            "from memory") in journal._read(journal.PIPELINE_MODE)
+COMPACTION = (
+    "**After a context compaction,** in a chain with a repair loop, unless it made several skills, take the next step",
+    "run On Activation step 5's `resume` call with `--run-id \"<run_id>\"`, the run id in the `journal` path "
+    "(`skf-forger-<run_id>`); it only reads", "On an offer whose `kind` is `interrupted`, the chain is still running: "
+    "run Resume's `reopen` call below on this `journal`", "On a `handoff` offer, it is parked for a new session: go to "
+    "step 7", "On any other offer it stopped: go to step 5, whose result holds the offer's `route` and `user_action`",
+    "So does `status` `none`, unless its `message` says that the run ended with a pipeline result: then go to step 6")
 
+
+def after_compaction(chain: Run) -> tuple[str, dict | None, dict | None]:
+    """What a session does after a compaction, by pipeline-mode.md's calls: where it goes, the offer it read and the
+    answer of the call it made, if any."""
+    text = journal._read(journal.PIPELINE_MODE)
+    sentence = text[text.index("**After a context compaction,**"):].split("\n", 1)[0]
+    for clause in COMPACTION:
+        assert clause in sentence, clause
+    if chain.chain.journal.is_file() and isinstance(chain.chain.data()["data"].get("skill_name"), list):
+        return "step d", None, None  # several skills: the sentence is not for this chain
+    [call] = re.findall(r"^\s*(uv run \"\{skill-root\}/scripts/pipeline-journal\.py\" resume .+)$",
+                        journal._journal_step_of_activation(), re.M)
+    values = {"{project-root}": str(chain.chain.root), "{sidecar_path}": str(chain.chain.sidecar),
+              "{forge_data_folder}": str(chain.chain.forge), "{skills_output_folder}": str(chain.chain.skills),
+              "<journal>": str(chain.chain.journal), "{pipeline_sessions}": chain.sessions}
+    run_id = chain.chain.journal.parent.name.removeprefix("skf-forger-")
+    held = chain.chain.journal.read_bytes() if chain.chain.journal.is_file() else None
+    offer = chain.chain.cli(*journal._argv(call, values), "--run-id", run_id)
+    assert (chain.chain.journal.read_bytes() if chain.chain.journal.is_file() else None) == held  # it only reads
+    calls = journal._pipeline_mode_calls()
+    chain.chain.clock.tick()
+    if offer["status"] == "offer" and offer["kind"] == "interrupted":
+        return "reopen", offer, chain.chain.cli(*journal._argv(calls["reopen"], values))
+    if offer["status"] == "offer" and offer["kind"] == "handoff":
+        return "step 7", offer, None
+    if offer["status"] == "none" and "ended with the pipeline result" in offer["message"]:
+        return "step 6", offer, None
+    return "step 5", offer, chain.chain.cli(*journal._argv(calls["finish"], values), stdin="")
+
+
+def stopped(run, tests, invocation="TS[demo] EX --repair=gaps", first=None) -> tuple[Run, bytes]:
+    """A chain whose last recorded step stopped it: the result is not written yet."""
+    chain = run(*tests)
+    out = chain.start(invocation)
+    if first:
+        out = chain.record(out["next"], first)
+    while out["next"]:
+        out = chain.record(out["next"], chain.play(out["next"]))
+    return chain, chain.chain.journal.read_bytes()
+
+
+@pytest.mark.parametrize(("case", "tests", "repairs"), [("nothing-left", ["?a"], 0), ("two-repairs", ["a", "b", "c"], 2)])
+def test_after_a_compaction_a_chain_the_loop_stopped_writes_its_result(run, case, tests, repairs):
+    """The reviewer's s11 and s1 A: a reopen here would start a new loop and repair again, with nobody asked."""
+    chain, before = stopped(run, tests)
+    where, offer, result = after_compaction(chain)
+    assert where == "step 5"
+    assert (result["pipeline_status"], result["halt_reason"], result["repair"]) == (
+        "partial" if repairs else "failed", "FAIL", "fix-by-hand")
+    assert (result["route"], result["user_action"]) == (offer["route"], offer["user_action"])
+    assert result["user_action"].startswith("fix by hand what the last test report still lists (repair: stopped")
+    assert chain.chain.journal.read_bytes() == before  # nothing reopened, no repair added
+    assert [code for code, _ in chain.seen].count("US") == repairs
+
+
+def test_after_a_compaction_a_critical_audit_waits_for_its_review(run):
+    """The reviewer's s4 I: a reopen would pass the drift review and run Update Skill at once."""
+    critical = journal.envelope("AS", skill_name="demo", drift_score="CRITICAL", upstream_moved=True,
+                                upstream_ref="v2", next_workflow="update-skill")
+    chain, before = stopped(run, [], "maintain demo --repair=gaps", first=critical)
+    where, offer, result = after_compaction(chain)
+    assert where == "step 5"
+    assert (result["halt_reason"], result["repair"], result["user_action"]) == (
+        "CRITICAL", "review-drift-report", "review the drift report")
+    assert (result["route"], result["user_action"]) == (offer["route"], offer["user_action"])
+    assert chain.chain.journal.read_bytes() == before and [code for code, _ in chain.seen] == ["AS"]
+
+
+def test_after_a_compaction_a_chain_at_its_end_writes_its_result(run):
+    """Every step is done and step 5 has not run: the journal offers nothing, and step 5 writes the success."""
+    chain, before = stopped(run, ["a", ""])
+    where, offer, result = after_compaction(chain)
+    assert where == "step 5"
+    assert (offer["why"], result["pipeline_status"]) == ("nothing-to-resume", "success")
+    assert [code for code, _ in chain.seen] == ["TS", "US", "TS", "EX"]
+
+
+def test_after_a_compaction_a_finished_chain_keeps_its_result(run):
+    """The reviewer's s10 K2: the reopen of a chain that ended fails, and that failure was written over a success."""
+    chain = run("")
+    assert chain.go(chain.start("TS[demo] EX --repair=gaps"))["status"] == "success"
+    latest = chain.chain.sidecar / "pipeline-result-latest.json"
+    before = latest.read_bytes()
+    assert not chain.chain.journal.exists()
+    assert after_compaction(chain)[0] == "step 6"
+    assert latest.read_bytes() == before
+
+
+def test_after_a_compaction_a_chain_that_made_several_skills_goes_on_as_before(run):
+    """The reviewer's s1 B: reopen would write the first name into TS, and only that skill would be tested."""
+    chain = run("a")
+    out = chain.start("AN[proj] CS TS EX --repair=gaps")
+    out = chain.record(out["next"], journal.envelope("AN", brief_paths=["aa/skill-brief.yaml", "demo/skill-brief.yaml"]))
+    out = chain.record(out["next"], "\n".join(journal.envelope("CS", summary={"skill_name": name}) for name in ("aa", "demo")))
+    before = chain.chain.journal.read_bytes()
+    assert after_compaction(chain) == ("step d", None, None)
+    assert chain.chain.journal.read_bytes() == before
+    assert out["next"]["inputs"] == {"skill_name": ["aa", "demo"]}  # step d's last answer, as on main
+
+
+@pytest.mark.parametrize("sessions", ["single", "split"])
+def test_after_a_compaction_a_running_chain_goes_on_from_the_journal(run, sessions):
+    """The chain is running: `reopen` gives the step the journal is at, repair included, and changes no step. Parked
+    for a new session, it ends this one at step 7 and touches nothing."""
     def step(entry: dict) -> dict:  # `reopen` writes the skill into the step it starts on
         return {**entry, "target": None, "inputs": entry["inputs"].get("flags")}
 
-    chain = run("a", "b", "")
-    out, codes = chain.start("TS[demo] EX --repair=gaps"), []
+    def plan(data: dict) -> tuple:
+        return data["repair"], data["status"], [(s["code"], s["status"], s["flags"]) for s in data["steps"]]
+
+    switch = " --split-sessions" if sessions == "split" else ""
+    chain = run("a", "b", "", sessions=sessions)
+    out, codes, places = chain.start("TS[demo] EX --repair=gaps" + switch), [], []
     while out["next"]:
-        codes.append(out["next"]["code"])
         before = chain.chain.data()
-        again = chain.reopen()
-        assert (step(again["next"]), "repair_line" in again) == (step(out["next"]), False)
-        after = chain.chain.data()
-        assert (after["repair"], after["history"], len(after["steps"])) == (
-            before["repair"], before["history"], len(before["steps"]))
+        where, offer, again = after_compaction(chain)
+        places.append(where)
+        if where == "step 7":
+            assert out["boundary"] == "handoff" and chain.chain.data() == before
+            out = chain.resume()  # the new session
+            continue
+        assert (where, step(again["next"]), "repair_line" in again) == ("reopen", step(out["next"]), False)
+        assert plan(chain.chain.data()) == plan(before)
+        codes.append(out["next"]["code"])
         out = chain.record(out["next"], chain.play(out["next"]))
     assert codes == ["TS", "US", "TS", "US", "TS", "EX"]
+    assert places == (["reopen"] * 6 if sessions == "single" else ["reopen", "step 7"] * 5 + ["reopen"])
 
 
 def test_the_documents_say_what_the_loop_does():
