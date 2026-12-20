@@ -202,8 +202,10 @@ documentation errors a Deep-tier judge returns.
              less each name whose check is at no file and whose bound forms
              are all `unrecorded` when no result reports a mismatch of it
              or an `unrecorded` item of it at a bound file (its judge had
-             nothing else to compare with, so it compared nothing: named
-             in `warnings`), and
+             nothing else to compare with, so it compared nothing, or, when
+             each mismatch it reports names another file, such as a private
+             namesake's the body calls, another function: named in
+             `warnings`, with no gap), and
              matching those no result names in a Critical
              mismatch: a wrong signature is wrong whichever set the
              denominator counts
@@ -2219,6 +2221,13 @@ def _is_offered_file(files: list[str], file: str) -> bool:
     return _path(file) in {_path(f) for f in files}
 
 
+def _same_file(one: str, other: str) -> bool:
+    """Whether two paths may name one file: the same path, or one the end of
+    the other, as an absolute path or a bare file name a judge gives is."""
+    one, other = "/" + _path(one), "/" + _path(other)
+    return one.endswith(other) or other.endswith(one)
+
+
 def _files_by_line(entry: dict, result_file: str, item: dict | None, offered: list[dict],
                    records: list[dict]) -> set[str]:
     """The files, other than its result's, of the declarations a mismatch
@@ -3158,9 +3167,11 @@ def score(inventory: list[dict], names: list[str], exports: list[dict], results:
     rebuilt surface, whose lines are the map's. Left out too is a name whose
     check is at no file and whose bound forms are all unrecorded
     declarations, unless a
-    result reports a mismatch of it or lists it in `unrecorded` at a bound
+    result reports a mismatch of it at a bound file, or at no file it names,
+    or lists it in `unrecorded` at a bound
     file (_found_unrecorded): its judge had nothing else to compare with, so
-    without either it compared nothing. Each result's
+    without either it compared nothing, or a namesake in a file no form of
+    it cites, whose mismatch is named in a warning. Each result's
     `doc_errors` items become Info observations after the mismatch records
     (_doc_error_records), each at a place `doc_places` (read from --plan,
     #1084) gives its name, else of a documented name; they change no
@@ -3225,11 +3236,15 @@ def score(inventory: list[dict], names: list[str], exports: list[dict], results:
                             "the plan, as the provenance-fold rerun does), so no judge compared it: "
                             + ", ".join(f"`{n}`" for n in unplanned))
     # A check at no file whose forms are all bound to unrecorded declarations had nothing else to compare them with:
-    # unless its judge reported a mismatch of it or listed where it found it (`unrecorded`), it compared nothing.
+    # unless its judge reported a mismatch of it there or listed where it found it (`unrecorded`), it compared nothing.
+    # One that names a file no form of it cites (a private namesake the body calls, say) compared another function.
     found, found_notes = _found_unrecorded(results, bound)
     warnings.extend(found_notes)
+    unfound: list[str] = []
     if offered is not None:
-        reported = {entry["name"] for result in results for entry in result["signature_mismatches"]}
+        reported = {entry["name"] for result in results for entry in result["signature_mismatches"]
+                    if entry.get("file") is None or any(
+                        _same_file(at["file"], entry["file"]) for at in bound.get(entry["name"], {}).values())}
         unfound = sorted(n for n in compared if n not in methods and bound.get(n) and n not in found.keys() | reported
                          and all(at.get("unrecorded") for at in bound[n].values())
                          and not any(_path(f) for f in offered.get(n, [""])))
@@ -3237,7 +3252,7 @@ def score(inventory: list[dict], names: list[str], exports: list[dict], results:
             compared -= set(unfound)
             warnings.append("Signature Accuracy leaves out each documented name no surface record of which names a "
                             "file, whose judge found no declaration of it in the body its forms are bound to (it "
-                            "listed none in `unrecorded` and reported no mismatch), so no judge compared it: "
+                            "listed none in `unrecorded` and reported no mismatch there), so no judge compared it: "
                             + ", ".join(f"`{n}`" for n in unfound))
 
     offered_at = _records_by_name(places or [])
@@ -3286,10 +3301,10 @@ def score(inventory: list[dict], names: list[str], exports: list[dict], results:
             file = _path(named if named is not None and _is_offered_file(files, named) else result["file"])
             line = entry["line"]
             if name not in compared:
+                why = (f" names `{named}`, no file a form of it cites" if name in unfound
+                       else ", which is no documented signature on the source surface")
                 if (name, file, line) not in seen:
-                    warnings.append(f"{file}:{line}: a signature mismatch for "
-                                    f"`{name}`, which is no documented signature on the source surface: "
-                                    "not scored, no gap")
+                    warnings.append(f"{file}:{line}: a signature mismatch for `{name}`{why}: not scored, no gap")
                 seen.add((name, file, line))
                 continue
             # The documented form the mismatch is reported for: 0 is `documented`, n the check's nth alternative.

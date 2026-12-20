@@ -6431,6 +6431,44 @@ def test_an_unrecorded_declaration_no_judge_found_is_left_out(tmp_path, result, 
     assert note is None or any(note in w for w in out["warnings"]), out["warnings"]
 
 
+@pytest.mark.parametrize("named, more, compared, gap", [
+    ("src/cocoindex_code/query.py", {}, 0, None),
+    ("src/cocoindex_code/query.py", {"unrecorded": [{"name": "search", "file": MCP_SERVER, "line": 74}]}, 1,
+     f"{MCP_SERVER}:60"),
+    (MCP_SERVER, {}, 1, f"{MCP_SERVER}:12"),
+    (f"/work/repo/{MCP_SERVER}", {}, 1, f"{MCP_SERVER}:60"),
+    ("server.py", {}, 1, f"{MCP_SERVER}:60"),
+    (None, {}, 1, f"{MCP_SERVER}:12"),
+], ids=["a-namesake-elsewhere", "found-in-the-body-too", "the-cited-file", "its-absolute-path", "its-bare-name",
+        "no-file"])
+def test_a_private_namesake_a_judge_follows_is_not_the_name_s_declaration(tmp_path, named, more, compared, gap):
+    """L39: `search` has no declaration that names a file, and its form cites the body of create_mcp_server. A judge
+    that followed a call there to `_search` of query.py, a file no check offered, reported that function's parameters
+    as a mismatch, and score recorded a Critical at create_mcp_server's own line: the gap told its reader to copy a
+    private function's signature. Nobody compared `search`, so it leaves the count, as a name whose judge found
+    nothing does, with a warning that names the file. A mismatch at the cited file, however its path is written, or
+    one that names no file, still counts."""
+    _write(tmp_path / "skill" / "SKILL.md",
+           f"# Demo\n\n`search(query: str, limit: int = 5)` runs the query [SRC:{MCP_SERVER}:L74]\n")
+    inventory = _write(tmp_path / "inventory.json", {"exports": [{**MCP_FORM, "at": "SKILL.md:3"}],
+                                                     "cross_check_mismatches": []})
+    surface = _write(tmp_path / "surface.json", {"exports": [NO_FILE_SEARCH, MCP_EXPORTS[2]], "sets": {"all": ["search"]},
+                                                 "otherDeclarations": [], "internalDeclarations": []})
+    plan = tmp_path / "signature-plan.json"
+    assert _run("plan", "--inventory", inventory, "--surface", surface, "--skill-dir", str(tmp_path / "skill"),
+                "--output", str(plan)).returncode == 0
+    entry = {**FOUND_MISMATCH, "line": 12, "file": named}
+    results = _write(tmp_path / "signatures-1.txt", json.dumps([{"file": MCP_SERVER, "signature_mismatches": [entry],
+                                                                 **more}]))
+    proc = _run("score", "--inventory", inventory, "--surface", surface, "--plan", str(plan), "--results", results)
+    assert proc.returncode == 0, proc.stdout + proc.stderr
+    out = json.loads(proc.stdout)
+    assert (out["totalDocumented"], [g["source"] for g in out["gapRecords"]]) == (compared, [gap] if gap else [])
+    followed = [w for w in out["warnings"] if "no file a form of it cites: not scored, no gap" in w]
+    assert followed == ([] if compared else [f"{MCP_SERVER}:12: a signature mismatch for `search` names `{named}`, no "
+                                             "file a form of it cites: not scored, no gap"])
+
+
 def test_a_method_form_citing_another_file_is_not_bound_unrecorded(tmp_path):
     """cited-nested-declaration: a method is bound among its owner's declarations, and a member declared in a file
     no declaration of its owner is in (a base class, a Go method) is the judge's to find, so a method's form that
