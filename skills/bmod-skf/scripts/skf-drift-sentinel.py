@@ -13,7 +13,9 @@ CLI:
 the library there with the one the skill was made from, saves the result and
 prints one line for each skill. It alone uses the network, so a person or
 their scheduled job starts it, never a workflow. `line` prints the same lines
-from the saved results, with no git and no network. Neither reads with a
+from the saved results, with no git and no network, without what only a check
+says: why it failed, and the modules neither version followed (`Not
+followed:`). Neither reads with a
 model, or changes a score, a verdict or a step. Both take every skill of the
 project with a metadata.json of Skill Forge's and an active version, or the
 ones --skill names, and print first those with the most documented names gone
@@ -37,7 +39,8 @@ A check of one skill
      another commit is refused. skf-extract-public-api.py (--mode full
      --head-cap 0) extracts both with the skill's current brief, without
      --commonjs first, and only when one has no public names both once more
-     with it. compare() says what came, went or changed.
+     with it. compare() says what came, went or changed, unless only one side
+     was read as CommonJS: the extractor reads it only where it finds no export.
 
 Everything but the result stands in one folder of the run's own under SKF's
 workspace, which a second process removes once the run has ended, also when it
@@ -59,7 +62,8 @@ name Rename Skill and Drop Skill take for SKF's own:
   inputs_sha256      one hash of all else the answer depends on: the brief, the skill's
                      Markdown, ANSWER_SCRIPTS, the ast-grep recipes and the ast-grep version.
                      Null when no comparison was made, so the next check tries again
-  commonjs           whether both sides were read with --commonjs, null when not read
+  commonjs           whether both sides were read as CommonJS, null when not read; when only
+                     one was, false and the reason `commonjs-differs`
   counts, names, not_followed, unmatched_include
                      compare()'s, null unless `compared` (`unmatched_include`: unless read)
 
@@ -171,11 +175,13 @@ becoming `'./constants.ts'` is no change.
     first side alone (in Go and in a language with no entry point, where only files
     in scope are read, a file whose include pattern matches on the first side alone).
 
-`not_followed` names each entry point and the module in it that a side could
-not follow (an `export *` or a namespace of another package, or null for a
-subpath with no file). Names behind one that neither side followed are in no
-other list, and a name that moved behind it is gone. `unmatched_include` names
-each include pattern that only the other side's files match: correct the brief.
+`not_followed` names each entry point and the module in it that a side could not
+follow (an `export *` or a namespace of another package, or null for a subpath
+with no file), and each file a warning of MISSING_WARNINGS names, with null for
+its module, once for each file. Names behind one that neither side followed are
+in no other list, and a name that moved behind it is gone. `unmatched_include`
+names each include pattern that only the other side's files match: correct the
+brief.
 
 Not compared
 ------------
@@ -193,17 +199,20 @@ entry point, subpath or namespace and stays public through another is not seen,
 nor is a renamed subpath or package whose names stay public, nor, in a language
 with no entry point, a renamed file.
 
-A name can look gone, or new, that is not: a Python package that begins to
-load names lazily; a star the extractor does not record (Python's of another
-package, Rust's inside a module, one in a module of a namespace), and a change
-behind such a star is not seen either; a Go function that moved to a file of
-its package the brief does not cover; a file out of scope that is broken or
-not UTF-8; a broken barrel that is neither the entry point nor the module it
-names, or that is reached by `..` or `.` alone; or a package whose files all
-left the scope while the include pattern still matches those of another. A name
-can look changed when one side did not read its package and another package
-gives the same name there. When the tier A list matches files on one side only,
-the other side covers the whole scope. A code block in a quote is prose to
+A name can look gone, or new, that is not: a Python package that begins to load
+names lazily; a star the extractor does not record (Python's of another package,
+Rust's inside a module, one in a module of a namespace), and a change behind
+such a star is not seen either; a Go function that moved to a file of its
+package the brief does not cover; a file out of scope that is broken; a broken
+barrel that is neither the entry point nor the module it names, or that is
+reached by `..` or `.` alone; or a package whose files all left the scope while
+the include pattern still matches those of another. A name can look changed when
+one side did not read its package and another package gives the same name there.
+Where the extractor warns that a module may give names its list leaves out
+(MISSING_WARNINGS: a lazy load, a star of no file it finds, an `export default`
+with no name), `not_followed` names the file, so a line says that one version
+left a module unread. When the tier A list matches files on one side only, the
+other side covers the whole scope. A code block in a quote is prose to
 `documented`.
 
 When it gives no counts
@@ -217,8 +226,10 @@ when a whole side cannot be trusted:
                         `truncated`, a file in scope could not be read (`file_issues` of
                         missing, not-utf8 or unreadable), or one of its `warnings` says that
                         names were read in part or not at all (UNREAD_WARNINGS)
-  no-public-names       for either side: `effective_denominator` is 0, or a language has the
-                        entry point status `empty-barrel`
+  no-public-names       for either side: `effective_denominator` is 0
+  language-without-names
+                        else, for either side: a language has the entry point status
+                        `empty-barrel`
   entry-points-differ   a language has entry points on one side and none on the other, where
                         every exported name is public: the two lists do not compare
 
@@ -257,16 +268,20 @@ SCHEMA_VERSION = 1
 UP_TO_DATE, COMPARED, NOT_COMPARED = "up-to-date", "compared", "not-compared"
 EXTRACTION_FAILED = "extraction-failed"
 NO_PUBLIC_NAMES = "no-public-names"
+LANGUAGE_WITHOUT_NAMES = "language-without-names"
 ENTRY_POINTS_DIFFER = "entry-points-differ"
 NO_BRIEF = "no-brief"
 SOURCE_UNAVAILABLE = "source-unavailable"
+COMMONJS_DIFFERS = "commonjs-differs"
 # Why two commits were not compared, with the words of the line.
 REASONS = {
     NO_PUBLIC_NAMES: "the brief covers no public name Skill Forge can read",
+    LANGUAGE_WITHOUT_NAMES: "one of the brief's languages has no public name Skill Forge can read",
     ENTRY_POINTS_DIFFER: "only one of the two versions declares its entry points",
     EXTRACTION_FAILED: "Skill Forge could not read all of the source",
     NO_BRIEF: "the skill has no brief",
     SOURCE_UNAVAILABLE: "the source could not be read",
+    COMMONJS_DIFFERS: "only one of the two versions was read as CommonJS",
 }
 COUNTS = ("new", "new_outside_scope", "documented_removed", "documented_changed", "unread", "unread_outside_scope")
 # The extraction's languages that can hold CommonJS modules.
@@ -288,6 +303,13 @@ UNREAD_WARNINGS = (
     "read the names it exports, if any, by eye",  # CommonJS: an entry point that gave nothing
 )
 UNREAD_FILES = frozenset({"missing", "not-utf8", "unreadable"})
+# What the extractor's warnings say when an entry point may give names its list leaves out. Each names its file first.
+MISSING_WARNINGS = (
+    "`__getattr__` can give names at run time",
+    "names no file the trace finds",  # a star import or an `export *`
+    "`export default` exports a value with no name of its own",
+)
+_WARNED_FILE = re.compile(r"(?P<file>.+?) line \d+: ")
 
 # The scripts an extraction and a comparison load: a saved result is out of date when one changes.
 ANSWER_SCRIPTS = (
@@ -425,12 +447,16 @@ def _unfollowed(extraction: dict) -> dict[tuple, tuple]:
     """{(a place names come out of, what the extractor could not follow there):
     (entry, module) to show for it}, for each that may give more names than it
     found: a subpath with no file, a namespace whose members it did not read, an
-    `export *` from another package."""
+    `export *` from another package, and a file a warning names (MISSING_WARNINGS)."""
     subpaths = _subpaths(extraction)
     places: dict[tuple, tuple] = {}
     for row in extraction["entry_point_diff"]["public"]:
         if row.get("via") == "namespace" and not isinstance(row.get("members"), list):
             places[("namespace", row["name"]), None] = (row["entry"], row.get("from"))
+    for warning in extraction.get("warnings") or ():
+        named = _WARNED_FILE.match(warning) if any(sign in warning for sign in MISSING_WARNINGS) else None
+        if named:  # once for each file: the line of one may move
+            places[("warning", named["file"]), None] = (named["file"], None)
     for item in extraction["entry_points"]["unresolved"]:
         if "subpath" in item:
             shown = (posixpath.normpath(posixpath.join(item["package"], item["subpath"] or "")), None)
@@ -819,9 +845,10 @@ def _refusal(pinned: object, upstream: object) -> str | None:
     if any(_failed(side) for side in sides):
         return EXTRACTION_FAILED
     statuses = [side["entry_points"]["by_language"] for side in sides]
-    if any(not side["counts"]["effective_denominator"] for side in sides) or any(
-            "empty-barrel" in status.values() for status in statuses):
+    if any(not side["counts"]["effective_denominator"] for side in sides):
         return NO_PUBLIC_NAMES
+    if any("empty-barrel" in status.values() for status in statuses):
+        return LANGUAGE_WITHOUT_NAMES
     if any(statuses[0][language] != statuses[1][language] for language in statuses[0].keys() & statuses[1].keys()):
         return ENTRY_POINTS_DIFFER
     return None
@@ -1053,6 +1080,14 @@ def _compared(counts: dict) -> str:
             f"documents changed or went{limit}")
 
 
+def _one_sided(saved: dict) -> str:
+    """What one version alone could not follow: a name may have come or gone there unseen. What neither could
+    is `check`'s to say."""
+    rows = sum(row["side"] in ("pinned", "upstream") for row in saved.get("not_followed") or ())
+    return (f"; {_some(rows, 'module that one version takes names from', 'modules that one version takes names from')}"
+            " could not be read" if rows else "")
+
+
 def describe(saved: dict | None, why_not: str | None = None) -> str:
     """The line of one skill, after its name."""
     if why_not:
@@ -1065,7 +1100,7 @@ def describe(saved: dict | None, why_not: str | None = None) -> str:
         said = f"up to date with {_ref(pinned)}"
     else:
         said = f"pinned to {_ref(pinned, upstream)}, upstream is {_ref(upstream, pinned)}"
-        said += (_compared(saved["counts"]) if saved["status"] == COMPARED
+        said += (_compared(saved["counts"]) + _one_sided(saved) if saved["status"] == COMPARED
                  else f", names not compared: {REASONS[saved['reason']]}")
     lost = sum(row["side"] == "upstream" for row in saved.get("unmatched_include") or ())
     patterns = _some(lost, "include pattern of its brief no longer matches",
@@ -1129,9 +1164,11 @@ class _Run:
         return self
 
     def _stop(self, number: int, _frame: object) -> None:
-        """The first signal ends the run; none cuts its end short."""
+        """The first signal ends the run; none cuts its end short. A script may take it for a time limit of its
+        own and go on to its next step: no git call of skf-source-tree.py with a time limit starts after it."""
         if self.stopped is None:
             self.stopped = number
+            self.trees._start_clock(0)
             if not self.ending:
                 raise _Stopped("check", 0)
 
@@ -1273,11 +1310,15 @@ def _compare_commits(skill: Skill, source: dict, upstream: dict, run: _Run) -> d
             found, reason = compare(*sides, skill.package)
             if reason != NO_PUBLIC_NAMES or not any(JAVASCRIPT & side["files_by_language"].keys() for side in sides):
                 break
+        # The extractor reads CommonJS only on a side with no export at all, so the flag may read one side alone so.
+        read = [side["entry_points"].get("commonjs") is True for side in sides]
+        if read[0] != read[1]:
+            found, reason = None, COMMONJS_DIFFERS
     finally:
         for tree in trees:
             run.trees.close(argparse.Namespace(tree=str(tree)))
     run.go_on()
-    return {"status": COMPARED if found else NOT_COMPARED, "reason": reason, "commonjs": commonjs,
+    return {"status": COMPARED if found else NOT_COMPARED, "reason": reason, "commonjs": all(read),
             **(found or {"unmatched_include": _unmatched(*sides)})}
 
 
@@ -1299,6 +1340,7 @@ def check(skill: Skill, source: dict, saved: dict | None, run: _Run) -> tuple[di
     compared = saved is not None and saved["upstream"] == upstream and saved.get("inputs_sha256") is not None
     try:
         inputs = _inputs(skill)
+        run.go_on()  # ast-grep --version takes a signal for its own time limit
         if compared and saved["inputs_sha256"] == inputs:
             return _write_result(skill, saved | {"checked_at": result["checked_at"]}, run), None
         print(_clean(f"{skill.name}: reading {_ref(pin, upstream)} and {_ref(upstream, pin)}"), file=sys.stderr,

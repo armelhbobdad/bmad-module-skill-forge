@@ -17,6 +17,7 @@ import io
 import json
 import os
 import re
+import shutil
 import signal
 import subprocess
 import sys
@@ -356,6 +357,28 @@ def test_every_script_a_check_loads_is_in_the_hash_or_only_asks(project, monkeyp
 
 
 @needs_ast_grep
+@needs_ast_grep
+def test_each_part_of_skf_the_answer_rests_on_starts_a_new_comparison(project, monkeypatch, tmp_path) -> None:
+    library = Remote(project.tmp, "lib")
+    first = library.push(ONE, "v1.0.0")
+    library.push(TWO, "v1.1.0")
+    project.skill("demo", library, "v1.0.0", first)
+    scripts = shutil.copytree(SCRIPTS, tmp_path / "scripts", ignore=shutil.ignore_patterns("__pycache__"))
+    extractor = mod._sibling("skf-extract-public-api.py")
+    monkeypatch.setattr(mod, "__file__", str(scripts / SCRIPT.name))
+    monkeypatch.setattr(extractor, "RECIPES_FILE", scripts / extractor.RECIPES_FILE.relative_to(SCRIPTS))
+    assert project.run("check").git == ["ls-remote", "fetch", "fetch"]
+    assert project.run("check").git == ["ls-remote"]
+    for changed in (*(scripts / name for name in mod.ANSWER_SCRIPTS), extractor.RECIPES_FILE):
+        changed.write_bytes(changed.read_bytes() + b"\n# one more line\n")
+        assert project.run("check").git == ["ls-remote", "fetch", "fetch"], changed.name
+        assert project.run("check").git == ["ls-remote"], changed.name
+    executable, version, shim = extractor._ast_grep()
+    monkeypatch.setattr(extractor, "_ast_grep", lambda: (executable, f"{version}.1", shim))
+    assert project.run("check").git == ["ls-remote", "fetch", "fetch"]
+    assert project.run("check").git == ["ls-remote"]
+
+
 def test_a_source_that_could_not_be_read_is_tried_again(project) -> None:
     library = Remote(project.tmp, "lib")
     first = library.push(ONE, "v1.0.0")
@@ -487,12 +510,17 @@ def test_a_skill_without_a_brief_is_not_compared(project) -> None:
                                  "(checked today).")
 
 
+CJS = "exports.a = function (x) {};\nexports.b = function () {};\n"
+ONE_WAY = ", names not compared: only one of the two versions was read as CommonJS ("
+
+
 @needs_ast_grep
 @pytest.mark.parametrize(("pinned", "upstream", "says", "commonjs"), [
     ({"lib/index.js": "exports.a = function (x) {};\nexports.b = function () {};\n"},
      {"lib/index.js": "exports.a = function (x) {};\nexports.c = function () {};\n"}, "with 1 new name;", True),
-    ({"lib/index.js": "exports.a = function (x) {};\n"},  # upstream gives the same names with the flag and without
-     {"lib/index.js": "export function a(x) {}\nexport function c() {}\n"}, "with 1 new name;", True),
+    # Read with the flag, a side with an ES export is not read as CommonJS: names it still gives would look gone.
+    ({"lib/index.js": "exports.a = function (x) {};\n"},
+     {"lib/index.js": "export function a(x) {}\nexport function c() {}\n"}, ONE_WAY, False),
     # An entry point that gives no name may hold one the extractor does not read.
     ({"lib/index.js": "const a = 1;\n"}, {"lib/index.js": "const b = 1;\n"},
      ", names not compared: Skill Forge could not read all of the source (", True),
@@ -502,7 +530,7 @@ def test_a_skill_without_a_brief_is_not_compared(project) -> None:
 def test_both_sides_are_read_the_same_way(pinned, upstream, says, commonjs, project, monkeypatch) -> None:
     manifest = {"package.json": json.dumps({"name": "lib", "main": "./lib/index.js"})}
     library = Remote(project.tmp, "lib")
-    first = library.push({**(manifest if commonjs else {}), **pinned}, "v1.0.0")
+    first = library.push({**(manifest if "lib/index.js" in pinned else {}), **pinned}, "v1.0.0")
     library.push(upstream, "v1.1.0")
     result = project.skill("demo", library, "v1.0.0", first, text="`a`\n")
     ways, real = [], mod._extract
@@ -510,8 +538,134 @@ def test_both_sides_are_read_the_same_way(pinned, upstream, says, commonjs, proj
     ran = project.run("check")
     assert (ran.code, _saved(result)["commonjs"]) == (0, commonjs)
     assert says in ran.lines["demo"]
-    assert ways == [False, False] + [True, True] * commonjs
+    assert ways == [False, False] + [True, True] * (commonjs or says == ONE_WAY)
     assert project.run("check").git == ["ls-remote"]  # an answer, so nothing is read again
+
+
+@needs_ast_grep
+@pytest.mark.parametrize(("pinned", "upstream"), [
+    # Two CommonJS packages, and one of them turns into an ES module: the other is the same, byte for byte.
+    ({"package.json": json.dumps({"name": "root", "private": True, "workspaces": ["p/*"]}),
+      "p/x/package.json": json.dumps({"name": "x", "main": "./index.js"}), "p/x/index.js": CJS,
+      "p/y/package.json": json.dumps({"name": "y", "main": "./index.js"}), "p/y/index.js": "exports.y = 1;\n"},
+     {"p/y/index.js": "export const y = 1;\n"}),
+    # An ES module beside the CommonJS one that exports it as its default.
+    ({"package.json": json.dumps({"name": "lib", "main": "./p/index.js"}), "p/index.js": CJS},
+     {"package.json": json.dumps({"name": "lib", "main": "./p/index.js", "exports": {
+         "import": "./p/index.mjs", "require": "./p/index.js"}}),
+      "p/index.mjs": "import lib from './index.js';\nexport default lib;\n"}),
+    # Types for one of its two names.
+    ({"package.json": json.dumps({"name": "lib", "main": "./p/index.js"}), "p/index.js": CJS},
+     {"package.json": json.dumps({"name": "lib", "main": "./p/index.js", "types": "./p/index.d.ts"}),
+      "p/index.d.ts": "export declare function a(x: unknown): void;\n"}),
+])
+def test_a_library_read_as_commonjs_on_one_side_alone_is_not_compared(pinned, upstream, project) -> None:
+    library = Remote(project.tmp, "lib")
+    first = library.push(pinned, "v1.0.0")
+    library.push(upstream, "v1.1.0")
+    result = project.skill("demo", library, "v1.0.0", first, text="`a`, `b`\n", brief='scope:\n  include: ["p/**"]\n')
+    ran = project.run("check")
+    assert (ran.code, ran.lines["demo"]) == (0, f"pinned to v1.0.0, upstream is v1.1.0{ONE_WAY}checked today).")
+    assert (_saved(result)["commonjs"], _saved(result)["reason"]) == (False, "commonjs-differs")
+
+
+MAIN = {"package.json": json.dumps({"name": "lib", "main": "./lib/index.js"})}
+STAR = "export function f() {}\nexport * from '@acme/core';\n"
+NOTHING = "with no new name; no name this skill documents changed or went"
+ONE_MODULE = "; 1 module that one version takes names from could not be read"
+# Each place the extractor warns that names may be missing: the files without it, and the files with it.
+MAY_MISS = {
+    "lazy": ({"lib/__init__.py": "from .api import run\n", "lib/api.py": "def run(): pass\n"},
+             {"lib/__init__.py": "from .api import run\ndef __getattr__(name):\n    raise AttributeError(name)\n"}),
+    "star-import": ({"lib/__init__.py": "from .api import run\n", "lib/api.py": "def run(): pass\n"},
+                    {"lib/__init__.py": "from .api import run\nfrom numpy import *\n"}),
+    "default": ({**MAIN, "lib/index.js": "export function run() {}\n"},
+                {"lib/index.js": "export function run() {}\nexport default function () {}\n"}),
+    "namespace-star": ({**MAIN, "lib/index.js": "export function run() {}\nexport * as ns from './ns.js';\n",
+                        "lib/ns.js": "export function one() {}\n"},
+                       {"lib/ns.js": "export function one() {}\nexport * from '@acme/core';\n"}),
+}
+
+
+@needs_ast_grep
+@pytest.mark.parametrize("upstream_alone", [True, False])
+def test_a_module_one_version_alone_takes_names_from_is_said_by_both_commands(upstream_alone, project) -> None:
+    library = Remote(project.tmp, "lib")
+    sides = ({"lib/index.js": STAR}, {"lib/index.js": "export function f() {}\n"})
+    first = library.push(MAIN | sides[upstream_alone], "v1.0.0")
+    library.push(sides[not upstream_alone], "v1.1.0")
+    result = project.skill("demo", library, "v1.0.0", first, text="`f`, `createCore`\n")
+    said = f"pinned to v1.0.0, upstream is v1.1.0 {NOTHING}{ONE_MODULE} (checked today)."
+    assert project.run("check").lines["demo"] == f"{said} Not followed: @acme/core in lib/index.js."
+    assert project.run("line").lines["demo"] == said
+    side = "upstream" if upstream_alone else "pinned"
+    assert _saved(result)["not_followed"] == [{"entry": "lib/index.js", "from": "@acme/core", "side": side}]
+
+
+@needs_ast_grep
+def test_what_neither_version_followed_is_said_by_check_alone(project) -> None:
+    library = Remote(project.tmp, "lib")
+    first = library.push(MAIN | {"lib/index.js": STAR}, "v1.0.0")
+    library.push({"lib/index.js": STAR + "export function g() {}\n"}, "v1.1.0")
+    project.skill("demo", library, "v1.0.0", first, text="`f`\n")
+    said = "pinned to v1.0.0, upstream is v1.1.0 with 1 new name; no name this skill documents changed or went " \
+           "(checked today)."
+    assert project.run("check").lines["demo"] == f"{said} Not followed: @acme/core in lib/index.js."
+    assert project.run("line").lines["demo"] == said
+
+
+@needs_ast_grep
+@pytest.mark.parametrize("kind", MAY_MISS)
+@pytest.mark.parametrize("both", [False, True])
+def test_a_file_the_extractor_says_may_give_more_names_is_one_more_module(kind, both, project) -> None:
+    library = Remote(project.tmp, "lib")
+    without, with_it = MAY_MISS[kind]
+    first = library.push({**without, **(with_it if both else {})}, "v1.0.0")
+    library.push({name: "\n" + text for name, text in with_it.items()}, "v1.1.0")  # one line further down
+    result = project.skill("demo", library, "v1.0.0", first, text="`run`\n")
+    ran, line = project.run("check"), project.run("line")
+    rows = [row for row in _saved(result)["not_followed"] if row["from"] is None]
+    assert [row["side"] for row in rows] == ["both" if both else "upstream"], _saved(result)
+    assert line.lines["demo"] == f"pinned to v1.0.0, upstream is v1.1.0 {NOTHING}{'' if both else ONE_MODULE} " \
+                                 "(checked today).", _saved(result)
+    assert ran.lines["demo"].startswith(line.lines["demo"] + " Not followed: ")
+    assert rows[0]["entry"] in ran.lines["demo"]
+
+
+@needs_ast_grep
+def test_a_file_out_of_scope_that_is_not_utf8_stops_the_comparison(project) -> None:
+    library = Remote(project.tmp, "lib")
+    (library.work / "lib").mkdir()
+    (library.work / "lib" / "_c.py").write_bytes(b"def c(): return '\xe9'\n")  # Latin-1
+    first = library.push({"lib/__init__.py": "from .api import run\nfrom ._c import c\n",
+                          "lib/api.py": "def run(): pass\n"}, "v1.0.0")
+    library.push({"lib/api.py": "def run(a): pass\n"}, "v1.1.0")
+    project.skill("demo", library, "v1.0.0", first, text="`run`\n",
+                  brief='scope:\n  include: ["lib/**"]\n  exclude: ["lib/_c.py"]\n')
+    ran = project.run("check")
+    assert ran.lines["demo"] == ("pinned to v1.0.0, upstream is v1.1.0, names not compared: Skill Forge could not "
+                                 "read all of the source (checked today).")
+    assert ran.code == 0
+
+
+@needs_ast_grep
+@pytest.mark.parametrize("web", [{"web/package.json": json.dumps({"name": "web", "main": "./index.ts"}),
+                                  "web/index.ts": "export {};\n"},
+                                 {"web/package.json": json.dumps({"name": "web", "main": "./index.js"}),
+                                  "web/index.js": "exports.w = 1;\n"}])
+def test_a_language_with_names_beside_one_with_none_is_not_compared(web, project) -> None:
+    library = Remote(project.tmp, "lib")
+    first = library.push({"package.json": json.dumps({"name": "root", "private": True, "workspaces": ["web"]}),
+                          "lib/__init__.py": "from .api import one, f\n",
+                          "lib/api.py": "def one(): pass\ndef f(): pass\n", **web}, "v1.0.0")
+    library.push({"lib/__init__.py": "from .api import two, f\n", "lib/api.py": "def two(): pass\ndef f(): pass\n"},
+                 "v1.1.0")
+    result = project.skill("demo", library, "v1.0.0", first, text="`one`\n",
+                           brief='scope:\n  include: ["lib/**", "web/**"]\n')
+    assert project.run("check").lines["demo"] == (
+        "pinned to v1.0.0, upstream is v1.1.0, names not compared: one of the brief's languages has no public name "
+        "Skill Forge can read (checked today).")
+    assert (_saved(result)["reason"], _saved(result)["commonjs"]) == ("language-without-names", False)
 
 
 @needs_ast_grep
@@ -574,6 +728,9 @@ def _counts(new: int = 0, removed: int = 0, changed: int = 0, unread: int = 0, o
      "compared ("),
     *(({"status": "not-compared", "counts": None, "reason": reason}, f"v2, names not compared: {words} (")
       for reason, words in (("no-public-names", "the brief covers no public name Skill Forge can read"),
+                            ("language-without-names",
+                             "one of the brief's languages has no public name Skill Forge can read"),
+                            ("commonjs-differs", "only one of the two versions was read as CommonJS"),
                             ("entry-points-differ", "only one of the two versions declares its entry points"),
                             ("extraction-failed", "Skill Forge could not read all of the source"),
                             ("no-brief", "the skill has no brief"),
@@ -601,6 +758,19 @@ def test_the_age_and_the_brief_to_correct() -> None:
     assert describe({"unmatched_include": lost[:1]}).endswith(
         "). 1 include pattern of its brief no longer matches a file upstream: correct the brief.")
     assert describe({"unmatched_include": lost[1:2]}).endswith(" ago).")
+
+
+def test_the_modules_one_version_alone_takes_names_from_are_counted() -> None:
+    rows = [{"entry": f"src/{n}.ts", "from": "x", "side": side} for n, side in
+            enumerate(("pinned", "both", "upstream", "pinned", "elsewhere"))]
+    for shown, says in ((rows[:1], "; 1 module that one version takes names from could not be read ("),
+                        (rows, "; 3 modules that one version takes names from could not be read ("),
+                        (rows[1:2], " (")):
+        assert f"{NOTHING}{says}" in describe({"not_followed": shown, "counts": _counts()}), shown
+    assert f"{NOTHING}; 2 names could not be compared; 3 modules that one version takes names from could not be read " \
+           "(checked " in describe({"not_followed": rows, "counts": _counts(unread=2)})
+    for status in ("not-compared", "up-to-date"):
+        assert "module" not in describe({"status": status, "reason": "no-brief", "not_followed": rows})
 
 
 def test_no_line_reads_as_no_change_where_a_name_was_left_unread() -> None:
@@ -685,7 +855,7 @@ def test_no_address_and_no_home_folder_is_saved_or_printed(project, monkeypatch)
         assert project.tmp.as_posix() not in text
 
 
-def test_what_neither_side_followed_is_said_by_check_alone(project) -> None:
+def test_three_modules_not_followed_are_named_and_the_rest_counted() -> None:
     rows = [{"entry": f"src/{n}.ts", "from": "react" if n else None, "side": "both"} for n in range(5)]
     assert mod._not_followed_text(_result(not_followed=rows)) == (
         " Not followed: src/0.ts, react in src/1.ts, react in src/2.ts and 2 more, listed in the saved result.")
@@ -921,6 +1091,50 @@ def test_a_signal_stops_the_git_it_waits_for(project) -> None:
 
     assert _until(lambda: not any(map(alive, pids.read_text().split())), 5)
     assert project.left() == []
+
+
+# A git or an ast-grep that logs each start and holds one call: (what it is, the call it holds, as `case` matches it).
+HOLDS = {"fetch-from-clone": ("git", '*" fetch "*"-- {clone} "*'), "cat-file": ("git", '*" cat-file "*'),
+         "ast-grep-version": ("ast-grep", '--version')}
+
+
+@needs_ast_grep
+@pytest.mark.skipif(os.name == "nt", reason="Windows has no signal to send")
+@pytest.mark.parametrize("held", HOLDS)
+def test_a_signal_a_step_takes_for_its_time_limit_starts_nothing_more(held, project) -> None:
+    library = Remote(project.tmp, "lib")
+    first = library.push(ONE, "v1.0.0")
+    clone = project.workspace / "repos" / "github.com" / "acme" / "lib"
+    _git(project.tmp, "clone", "-q", "--depth", "1", "--branch", "v1.0.0", library.bare.as_uri(), str(clone))
+    _git(clone, "remote", "set-url", "origin", library.url)
+    library.push(TWO, "v1.1.0")
+    result = project.skill("demo", library, "v1.0.0", first)
+    tools, started, here = project.tmp / "tools", project.tmp / "started", project.tmp / "here"
+    tools.mkdir()
+    for tool, real in (("git", shutil.which("git")), ("ast-grep", AST_GREP_PIN.binary())):
+        hold = HOLDS[held][1].format(clone=clone) if HOLDS[held][0] == tool else "-"
+        (tools / tool).write_text(f"#!/bin/sh\necho \"{tool} $*\" >> '{started}'\n"
+                                  f"case \"$*\" in {hold}) : > '{here}'; exec sleep 30;; esac\n"
+                                  f"exec '{real}' \"$@\"\n", encoding="utf-8")
+        (tools / tool).chmod(0o755)
+    env = {**os.environ, "PATH": f"{tools}{os.pathsep}{os.environ['PATH']}"}
+    running = subprocess.Popen([sys.executable, str(SCRIPT), "check", "--project-root", str(project.root)], env=env,
+                               preexec_fn=_unblock, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+    try:
+        assert _until(here.is_file), started.read_text(encoding="utf-8") if started.is_file() else "nothing started"
+        before = started.read_text(encoding="utf-8")
+        stopped = time.monotonic()
+        running.send_signal(signal.SIGINT)
+        time.sleep(0.2)
+        running.send_signal(signal.SIGTERM)  # a second one does no harm
+        said = running.communicate(timeout=30)[1].decode()
+    finally:
+        running.kill()
+    assert (running.returncode, time.monotonic() - stopped < 10) == (130, True), said
+    assert started.read_text(encoding="utf-8") == before  # nothing started after the signal
+    assert "stopped: 0 of 1 skills were checked" in said
+    assert _until(lambda: project.left() == []), project.left()
+    assert not result.exists()
 
 
 @needs_ast_grep
