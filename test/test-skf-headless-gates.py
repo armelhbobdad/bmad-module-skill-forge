@@ -53,7 +53,8 @@ printed no result line. So:
   and is waited for no more; no file under skills/ still asks for the flag
   on every Agent call;
 - the steps that read what a subagent wrote repeat the rule where they
-  dispatch it: Test Skill's coverage-check.md §1 (the inventory) and §2
+  dispatch it or wait for it: Test Skill's init.md §7 starts the inventory
+  reader, and its coverage-check.md §1 (which waits for that reader) and §2
   (the signature judges) save a response only once it has finished and
   HALT `helper-failed` after an hour, Verify Stack's integrations.md
   merges the summaries only once every subagent of the batch has reported,
@@ -753,9 +754,13 @@ def test_test_skill_saves_the_inventory_only_once_its_subagent_finished():
     is never saved as `inventory-response.txt`, and a subagent that never finishes HALTs `helper-failed`."""
     text = _flat(SRC / "skf-test-skill" / "references" / "coverage-check.md")
     one = text.split("### 1. ", 1)[1].split("#### 1a. ", 1)[0]
-    wait = ("Wait for its completion result or notification, at most an hour, else HALT (`halt_reason: "
-            "\"helper-failed\"`, phase `coverage-check:inventory`): \"coverage-check: the inventory subagent did not "
-            "finish.\" A launch acknowledgement is no response and is never saved.")
+    wait = ("Then wait for the reader's completion result or notification (one that came in an earlier stage counts), "
+            "at most an hour from its launch. When that hour was over before this wait began, look for the completion "
+            "once, the way the host gives it (where it comes only in a later turn, end the turn once; never under "
+            "`claude -p` or the SDK). With none, "
+            "HALT (`halt_reason: \"helper-failed\"`, phase `coverage-check:inventory`): \"coverage-check: the "
+            "inventory subagent did not finish.\" A launch acknowledgement is no response and is never saved. Nor is "
+            "a file that is there a completion: the reader may still be writing it.")
     save = ("When the subagent returned the JSON rather than the path, or the file is absent or empty once it "
             "finished, save its response, as it came back, to `{run_dir}/inventory-response.txt` with the Write tool.")
     assert wait in one and save in one and one.index(wait) < one.index(save)
@@ -833,7 +838,10 @@ def test_stack_code_mode_stores_an_extraction_only_once_its_subagent_finished():
 
 # The call sites tool-resolution.md names as repeating the rule, each with the text that repeats it.
 WAIT_SITES = {
-    "Test Skill's coverage-check.md (§1 and §2)": ("skf-test-skill/references/coverage-check.md",
+    "Test Skill's init.md (§7, which starts its inventory reader)": (
+        "skf-test-skill/references/init.md", "go on at the launch acknowledgement: coverage-check.md §1 waits for the "
+                                             "reader."),
+    "coverage-check.md (§1, which waits for it, and §2)": ("skf-test-skill/references/coverage-check.md",
                                                    "A launch acknowledgement is no response and is never saved."),
     "Verify Stack's integrations.md": ("skf-verify-stack/references/integrations.md",
                                        "(a launch acknowledgement is no report)"),
@@ -856,7 +864,8 @@ def test_tool_resolution_says_how_to_wait_on_any_host():
                    "Count the hour from the launch (note the time when you dispatch)",
                    "failed and is no longer waited for, so stop it if the host can",
                    "Test Skill HALTs `helper-failed`",
-                   "renews it when a subagent finishes, never when it launches"):
+                   "renews it when a subagent finishes, never when it launches",
+                   "waits for it in coverage-check.md §1, which looks for its completion once even when the hour is over."):
         assert needle in text, needle
     # no reason that the dogfood contradicts, and no tool the current host has removed
     assert "work is lost" not in text and "waits for a task's output" not in text
