@@ -459,6 +459,11 @@ a star is its file and specifier, kept with its line), and [] with none.
 They join no record, set, count or guard: gap-ledger.py reads them, so a stale name the skill cites at such a file
 is an Info observation, not a Medium gap.
 
+Packages left out (surface `leftOut`, only when there is one): the extraction's `entry_points.left_out`, the packages
+that look not to be the project's own ({folder, kind, names}), passed on from a surface the runner read whole, with
+no --quick, --per-file or --name beside it. No set, count or guard changes: reconcile-coverage.py reads them, so a
+name only such a package gives is not missing when the skill does not document it.
+
 Candidates and guards (with an extraction, --brief or --metadata): each
 set's count, the metadata `stats.effective_denominator` (--metadata), and
 the extractor's own effective_denominator and its basis; for the
@@ -2048,6 +2053,7 @@ def from_extraction(data: dict, language: str | None = None, brief: dict | None 
         "gaps": [{"name": g.get("name"), "file": g.get("file"), "line": g.get("line")} for g in gaps],
         "scope": scope,
         "scopeType": recorded.get("type") if isinstance(recorded.get("type"), str) else None,
+        "leftOut": entry_points.get("left_out") or [],
         "umbrella": {
             "entries": sorted(f for f in root_files if f),
             "names": len(root_names),
@@ -2536,6 +2542,10 @@ def surface(args: argparse.Namespace) -> dict:
     out["denominator"] = pick_denominator(sets, stats_eff, swap, barrel, arms, scope_type, skill_type, monorepo,
                                           bool(args.pattern_reference_intent), curated, source_read,
                                           defining and whole)
+    # The packages the runner takes for none of the project's own, with the names only they give. Passed on from a
+    # surface it read whole and alone: in any other, a name read by eye or not read at all could be the project's.
+    if runner and whole and extracted["leftOut"] and not (args.quick or args.per_file or args.name):
+        out["leftOut"] = extracted["leftOut"]
 
     return {
         "inputs": {

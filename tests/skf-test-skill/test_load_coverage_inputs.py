@@ -4633,3 +4633,67 @@ def test_both_guards_on_an_umbrella_barrel_keep_the_scope_include_denominator(tm
     assert deflation["remediation"] == inflation["remediation"]
     assert inflation["remediation"].startswith("Add `scope.tier_a_include`")
     assert "Set `stats.effective_denominator`" not in inflation["remediation"]
+
+
+# --------------------------------------------------------------------------
+# The packages the runner lists as none of the project's own
+# --------------------------------------------------------------------------
+
+LEFT_OUT_ROWS = [{"folder": "examples/demo", "kind": "example", "names": ["shown"]}]
+
+
+@pytest.mark.parametrize("change", [None, "no-key", "incomplete", "truncated", "quick", "per-file", "name"])
+def test_the_packages_left_out_pass_on_from_a_surface_read_whole_and_alone(tmp_path, change):
+    extraction = _extraction()
+    if change != "no-key":
+        extraction["entry_points"]["left_out"] = LEFT_OUT_ROWS
+    if change == "incomplete":
+        extraction.update(status="incomplete", errors=[{"stage": "recipes", "detail": "x"}])
+    if change == "truncated":
+        extraction["truncated"] = True
+    flags = {"name": ["--name", "byEye"],
+             "quick": ["--quick", _write(tmp_path / "quick.json", {"exports": [{"name": "q", "type": "function"}]})],
+             "per-file": ["--per-file", _write(tmp_path / "per-file.json", {
+                 "file": "src/eye.ts", "exports_found": ["byEye"], "types_found": [], "signature_mismatches": []})],
+             }.get(change, [])
+    args = ["--extraction", _write(tmp_path / "extract-full.json", extraction), *flags]
+    out = _surface(tmp_path, *args)
+    assert out.get("leftOut") == (LEFT_OUT_ROWS if change is None else None)
+    # nothing else of the surface reads the key
+    extraction["entry_points"].pop("left_out", None)
+    plain = _surface(tmp_path, "--extraction", _write(tmp_path / "extract-full.json", extraction), *flags)
+    assert {k: v for k, v in out.items() if k != "leftOut"} == plain
+
+
+@pytest.mark.skipif(AST_GREP_PIN.binary() is None, reason=AST_GREP_PIN.skip_reason())
+@pytest.mark.parametrize(("scope_type", "stored", "branch"), [("full-library", None, "barrel"),
+                                                              ("specific-modules", 4, "scalar")])
+@pytest.mark.parametrize("named", [False, True])
+def test_a_skill_of_the_projects_own_names_is_whole_beside_an_example(tmp_path, scope_type, stored, branch, named):
+    """End to end: a source with an example package, and a skill that documents the project's own names alone."""
+    source = tmp_path / "src"
+    for rel, text in {"lib/__init__.py": "def a():\n    pass\n\n\ndef b():\n    pass\n",
+                      "examples/demo/__init__.py": "def c():\n    pass\n\n\ndef d():\n    pass\n"}.items():
+        _write(source / rel, text)
+    extraction = tmp_path / "extract-full.json"
+    proc = subprocess.run([sys.executable, str(EXTRACTOR), "--mode", "full", "--source-root", str(source),
+                           "--include", "**/*.py", *(["--include", "examples/demo/**"] if named else []),
+                           "--scope-type", scope_type, "--head-cap", "0", "--output", str(extraction)],
+                          capture_output=True, text=True, timeout=600)
+    if proc.returncode == 3:
+        pytest.skip("the extractor found no ast-grep it can run")
+    assert proc.returncode == 0, proc.stderr
+    stats = {**STORED, "effective_denominator": stored} if stored else {}
+    meta = _write(tmp_path / "metadata.json", {**METADATA, "stats": stats})
+    picked = _surface(tmp_path, "--extraction", str(extraction), "--metadata", meta)["denominator"]
+    assert picked["branch"] == branch
+    inventory = _write(tmp_path / "inventory.json", {"exports": [{"name": n, "kind": "function"} for n in "ab"]})
+    inputs = ["--coverage-inputs", _write(tmp_path / "inputs.json", {"effectiveDenominator": stored})] if stored else []
+    proc = subprocess.run([sys.executable, str(SCRIPTS / "reconcile-coverage.py"), "--denominator-source", branch,
+                           "--inventory", inventory, "--surface", str(tmp_path / "surface.json"),
+                           "--surface-set", picked["surfaceSet"], "--skill-dir", str(tmp_path),
+                           *inputs], capture_output=True, text=True, encoding="utf-8", timeout=600)
+    assert proc.returncode == 0, proc.stdout + proc.stderr
+    out = json.loads(proc.stdout)
+    assert (out["documented"], out["denominator"], out["missing"]) == ((2, 4, ["c", "d"]) if named else (2, 2, []))
+    assert ("leftOut" in out) == (not named)

@@ -1,0 +1,5 @@
+type: fixed
+scope: skf-test-skill
+summary: |
+  Test Skill counted every package in the source as part of the library's public API, so the names of an example project, a test fixture or an installed dependency (`examples/`, `tests/fixtures/`, `node_modules/`) were reported as missing from a skill that documents the whole library, and lowered its score. Test Skill no longer counts such a name when the skill does not document it; one the skill does document counts as before. A score can only go up, and Create, Update and Audit Skill work as before. The report's new **Not Counted:** line gives the number of names and their folders. To have a folder counted, name it in the brief's `scope.include`, for example `examples/starter/**`.
+prs: [1430]

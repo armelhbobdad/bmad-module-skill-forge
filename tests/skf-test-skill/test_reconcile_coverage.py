@@ -21,6 +21,7 @@ from __future__ import annotations
 import doctest
 import importlib.util
 import json
+import random
 import re
 import shlex
 import subprocess
@@ -2361,3 +2362,110 @@ def test_command_branch_from_the_file_flags_and_its_render(tmp_path):
     assert "| `check` | yes | name | src/cli/main.ts:972 | PASS |" in text
     assert "- **Documented Commands That Name No Declared Command:** `skill-check`" in text
     assert "| Export Coverage (command surface) | 100% |" in text
+
+
+# --------------------------------------------------------------------------
+# The names only a package left out gives (`leftOut`)
+# --------------------------------------------------------------------------
+
+OWN = ["core1", "core2", "core3", "core4"]
+SHOWN = ["shown1", "shown2", "shown3"]
+LEFT_OUT = [{"folder": "examples/demo", "kind": "example", "names": SHOWN}]
+
+
+def _both(documented, left_out, denominator=None, counted=None):
+    """Both branches' results over the set `counted` (default: all seven names), for a skill documenting `documented`."""
+    names = OWN + SHOWN if counted is None else counted
+    inp = {"exports": [{"name": n, "kind": "function"} for n in documented], "barrelSet": names, "allSet": OWN + SHOWN,
+           "surfaceSet": "scope.include", "sourceRead": True, "setCounted": True, "skillPackagePath": "/unused",
+           **({"leftOut": left_out} if left_out else {})}
+    return (reconcile({**inp, "denominatorSource": "barrel"}),
+            reconcile({**inp, "denominatorSource": "scalar", "denominatorValue": denominator or len(names)}, ""))
+
+
+def _counts(out):
+    return out["documented"], out["denominator"], out["exportCoverage"], out["missing"], out["missingCount"]
+
+
+@pytest.mark.parametrize(("documented", "expected", "not_counted"), [
+    (OWN, (4, 4, 100.0, [], 0), SHOWN),
+    (OWN[:3], (3, 4, 75.0, ["core4"], 1), SHOWN),
+    # a documented one counts as any other
+    (OWN[:3] + ["shown2"], (4, 5, 80.0, ["core4"], 1), ["shown1", "shown3"]),
+    (OWN + SHOWN, (7, 7, 100.0, [], 0), []),
+    ([], (0, 4, 0.0, OWN, 4), SHOWN),
+])
+def test_an_undocumented_name_of_a_package_left_out_is_not_missing(documented, expected, not_counted):
+    for out in _both(documented, LEFT_OUT):
+        assert _counts(out) == expected
+        assert out.get("leftOut", []) == ([{**LEFT_OUT[0], "names": not_counted}] if not_counted else [])
+
+
+def test_an_invented_name_stays_stale_beside_a_package_left_out():
+    for out in _both([*OWN, "phantom"], LEFT_OUT):
+        assert (out["stale"], out["documented"], out["denominator"]) == (["phantom"], 4, 4)
+
+
+@pytest.mark.parametrize("documented", [[], ["shown1"], ["core1"]])
+def test_a_set_with_no_name_of_the_project_is_counted_whole(documented):
+    for out, whole in zip(_both(documented, LEFT_OUT, counted=SHOWN), _both(documented, None, counted=SHOWN)):
+        assert out == whole
+
+
+@pytest.mark.parametrize(("stored", "denominator", "missing"), [
+    (7, 4, 1),
+    (10, 7, 4),  # larger than the set: names the set lacks stay counted
+    (5, 4, 1),   # smaller: never below the project's own names
+    (4, 4, 1), (3, 3, 0), (2, 2, 0),  # never up
+])
+def test_the_stored_count_goes_down_by_the_names_not_counted(stored, denominator, missing):
+    _, out = _both(OWN[:3], LEFT_OUT, stored)
+    assert (out["denominator"], out["missingCount"], out["missing"]) == (denominator, missing, ["core4"])
+    warning = " ".join(out["warnings"])
+    assert ("less the 3 names not counted" in warning) == (stored != 7)
+
+
+@pytest.mark.parametrize("overrides", [{"setCounted": False}, {"surfaceSet": "all"}, {"barrelSet": None}])
+def test_a_set_the_scalar_branch_does_not_count_changes_nothing(overrides):
+    assert _scalar_over_set(leftOut=LEFT_OUT, **overrides) == _scalar_over_set(**overrides)
+
+
+def test_packages_left_out_never_lower_a_result():
+    """Over made-up sets, skills and stored counts: the coverage never falls, the missing names that go are the
+    undocumented ones only such a package gives, and everything else is the result without the list."""
+    rng = random.Random(20261220)
+    changed = 0
+    for _ in range(4000):
+        own = [f"own{i}" for i in range(rng.randint(0, 6))]
+        folders = [[f"f{f}_{i}" for i in range(rng.randint(1, 4))] for f in range(rng.randint(0, 3))]
+        listed = [n for names in folders for n in names]
+        counted = [n for n in own + listed if rng.random() < 0.8]
+        if not counted:
+            continue
+        documented = [n for n in [*own, *listed, "phantom"] if rng.random() < rng.choice((0.2, 0.6, 1.0))]
+        rows = [{"folder": f"examples/{i}", "kind": "example", "names": names} for i, names in enumerate(folders)]
+        stored = max(1, len(counted) + rng.randint(-4, 4))
+        for out, main in zip(_both(documented, rows, stored, counted), _both(documented, None, stored, counted)):
+            gone = {n for row in out.get("leftOut", []) for n in row["names"]}
+            assert out["exportCoverage"] >= main["exportCoverage"] and out["missingCount"] <= main["missingCount"]
+            assert set(main["missing"]) - set(out["missing"]) == gone <= set(listed) - set(documented)
+            assert set(out["missing"]) & set(own) == set(main["missing"]) & set(own)
+            if len(counted) <= stored or out["branch"] == "enumerated":
+                assert out["denominator"] >= out["documented"] + len(out["missing"])
+            if not gone:
+                assert out == main
+            same = ("documented", "documentedNames", "stale", "staleCount", "branch")
+            assert [out[key] for key in same] == [main[key] for key in same]
+            changed += bool(gone)
+    assert changed > 1000
+
+
+def test_render_says_what_is_not_counted_and_how_to_count_it():
+    barrel, _ = _both(OWN, LEFT_OUT)
+    text = mod.render(barrel)
+    assert ("- **Not Counted:** 3 undocumented names of packages that look like dependencies, examples or test "
+            "fixtures: `examples/demo` (3). To count a folder, name it in the brief's `scope.include`.\n") in text
+    assert "Not Counted" not in mod.render(_both(OWN, None)[0]) and "| `shown1` |" not in text
+    many = [{"folder": f"node_modules/d{i:02}", "kind": "dependency", "names": ["x"]} for i in range(12)]
+    line = mod._not_counted(many)
+    assert line.startswith("- **Not Counted:** 1 undocumented name of") and "`node_modules/d09` (1) and 2 more." in line

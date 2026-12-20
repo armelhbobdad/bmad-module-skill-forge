@@ -151,6 +151,8 @@ total_score = sum(category_weight × category_score)
 
 Each category score is a percentage: `(items_passing / items_total) × 100`.
 
+**Export Coverage** does not count an undocumented name that only a dependency, an example or a test fixture exports: a package in a folder such as `node_modules`, under `docs`, `examples` or `benchmarks` at the root of the source, or in a test fixtures folder. The report's **Not Counted:** line gives their number and folders. A documented one counts. To count all of a folder's names, name the folder in the brief's `scope.include`, for example `examples/starter/**`.
+
 **Coherence** (contextual mode) combines two sub-scores:
 
 ```
