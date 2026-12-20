@@ -40,6 +40,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import stat
 import sys
 import tempfile
 from datetime import datetime, timezone
@@ -110,8 +111,25 @@ def _normalize_platforms_to_ides(data):
     return data
 
 
+def _keep_mode(tmp, path):
+    """Give the temporary file the mode of the file it replaces, or the umask's
+    when there is none: mkstemp makes a file only its owner can read. A file
+    system that refuses the change does not stop the write."""
+    try:
+        mode = stat.S_IMODE(os.stat(path).st_mode)
+    except FileNotFoundError:
+        umask = os.umask(0)
+        os.umask(umask)
+        mode = 0o666 & ~umask
+    try:
+        os.chmod(tmp, mode)
+    except OSError:
+        pass
+
+
 def write_manifest(manifest_path, data):
-    """Write manifest file atomically via write-to-temp-then-rename."""
+    """Write manifest file atomically via write-to-temp-then-rename. The file
+    keeps the mode it had (`_keep_mode`)."""
     data["updated_at"] = datetime.now(timezone.utc).isoformat()
     manifest_path = Path(manifest_path)
     tmp_fd, tmp_path = tempfile.mkstemp(dir=manifest_path.parent, suffix=".tmp")
@@ -119,6 +137,7 @@ def write_manifest(manifest_path, data):
         with os.fdopen(tmp_fd, "w", encoding="utf-8") as f:
             json.dump(data, f, indent=2)
             f.write("\n")
+        _keep_mode(tmp_path, manifest_path)
         os.replace(tmp_path, manifest_path)
     except Exception:
         os.unlink(tmp_path)
