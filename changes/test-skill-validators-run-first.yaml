@@ -1,0 +1,5 @@
+type: changed
+scope: skf-test-skill
+prs: [1436]
+summary: |
+  Test Skill runs SKF Skill Check before the coverage check instead of after the coherence check. The score, the verdict and the gaps stay the same. The gap ids follow the new order: unless Tessl Review is on, the external validation gaps come first in `test-findings-{run_id}.json`, so a gap can have another `GAP-` number than in an earlier report of the same skill, and within one severity the report can list gaps in another order. Tessl Review, when you turned it on, still waits for the coverage and coherence checks, so a run that one of them halts spends no Tessl credits, and the external validation gaps are recorded after theirs, as before. A test that an older Skill Forge began and left between two steps can be finished with this version.

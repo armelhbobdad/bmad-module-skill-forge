@@ -1,5 +1,5 @@
 ---
-nextStepFile: 'external-validators.md'
+nextStepFile: 'step-hard-gate.md'
 outputFile: '{report_file}'
 outputFormatsFile: 'assets/output-section-formats.md'
 coherenceNaiveFile: 'references/coherence-naive.md'
@@ -89,10 +89,10 @@ Rely on the JSON of each command:
 
 ### 7. Report Coherence Results
 
-Report the coherence result to the user, then proceed to external validation:
+Report the coherence result to the user, then proceed to the hard gate:
 
 - **Naive mode:** the count of structural issues found (the coherence category is not scored; its weight redistributes to coverage).
 - **Contextual mode:** the reference-validity ratio, the integration-completeness ratio, the combined coherence percentage, and the issue count; full details are in the Coherence Analysis section.
 
-Append `'coherence-check'` to `stepsCompleted` in the `{outputFile}` frontmatter, then load and execute {nextStepFile}.
+Append `'coherence-check'` to `stepsCompleted` in the `{outputFile}` frontmatter. When it lacks `'external-validators'` (Tessl Review waited for this step, or an older Skill Forge began the run), load and execute `references/external-validators.md`; otherwise load and execute {nextStepFile}.
 
