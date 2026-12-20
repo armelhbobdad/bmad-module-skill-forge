@@ -72,7 +72,9 @@ out later, from the saved `repair`. After `halted`, `unreadable` and
 loop. After `score`, `nothing-left`, `max-rounds`, `update-unreadable`,
 `no-change` and `needs-person` it has the fix-by-hand offer, which the journal
 is to make. `converged` has none, and a PASS goes on whatever the reason. A
-halted update leaves the loop open: a resume goes on with the same round.
+halted update leaves the loop open: a resume goes on with the same round. A
+loop that is over stays over: a later FAIL has the halt and the route of a
+chain without a loop, whatever the saved reason.
 
 `line` says why the loop ended (null for `halted`), or what a repair takes. It
 names exports, holds no path, and never says the skill is right.
@@ -153,8 +155,8 @@ def blocking_gaps(envelope) -> list[dict] | None:
 
 def map_entries(forge_version: Path) -> list | None:
     """The `entries` of the version's provenance map (the skill's flat one, as Update Skill falls back to), or None."""
-    path = next((p for p in (forge_version / PROVENANCE_MAP, forge_version.parent / PROVENANCE_MAP) if p.is_file()),
-                None)
+    maps = (forge_version / PROVENANCE_MAP, forge_version.parent / PROVENANCE_MAP)
+    path = next(filter(os.path.isfile, maps), None)  # Path.is_file raises on a closed folder before Python 3.14
     entries = _read(path).get("entries") if path else None
     return entries if isinstance(entries, list) else None
 
