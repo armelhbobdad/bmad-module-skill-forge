@@ -67,19 +67,23 @@
  *              stable tag to HEAD, has no hard finding of the same kind and
  *              name; a flag that tag's Markdown names only outside the flag
  *              rows is listed under its own heading, to decide whether it
- *              needs a note; a flag's possible rename stays hard); a covered
- *              item it adds is not covered by an added
- *              or breaking fragment on the branch; a fragment it adds or
- *              edits fails the checks of `check`, or edits, renames or copies
- *              a released fragment. The line covers the whole branch, but
- *              never a removal or an addition. An added or breaking fragment
- *              the branch adds covers every addition; an unreleased fragment
- *              it only edits counts only for the items it names in backticks,
- *              and then also stands in for a fragment of its own. The rest of
- *              what the package ships (package.json, README.md, docs/) is not
- *              checked. A failure prints what is missing and a fragment to
- *              fill in, typed and scoped from the changes, which fails
- *              `check` until its marked sentences are rewritten; in GitHub
+ *              needs a note; a flag's possible rename, and every item of a
+ *              workflow that diff holds as renamed, stay hard; a hard finding
+ *              which that diff alone shows, and did not show at the merge
+ *              base, counts as the branch's own); a covered item it adds is
+ *              not covered by an added or breaking fragment on the branch; a
+ *              fragment it adds or edits fails the checks of `check`, or
+ *              edits, renames or copies a released fragment. The line covers
+ *              the whole branch, but never a removal or an addition. An added
+ *              or breaking fragment the branch adds covers every addition; an
+ *              unreleased fragment it only edits counts only for the items it
+ *              names in backticks, and then also stands in for a fragment of
+ *              its own. The rest of what the package ships (package.json,
+ *              README.md, docs/) is not checked. A failure prints what is
+ *              missing and a fragment to fill in, typed and scoped from the
+ *              changes, which fails `check` until its marked sentences are
+ *              rewritten (for an item that a pending breaking fragment already
+ *              names, it says to extend that fragment instead); in GitHub
  *              Actions the verdict and the surface changes to review also go
  *              to the step summary. A head ref under release/bot/
  *              (GITHUB_HEAD_REF: the release commit of release.yaml) passes
@@ -87,10 +91,10 @@
  *              the same repository; otherwise it is checked like any other
  *              branch. The released-fragment rule, and which removals need no
  *              breaking fragment, take the last stable tag reachable from the
- *              base (--tag <ref> replaces it for both). Exit 2 when
- *              the base or, in CI, the stable tag is missing, when a
- *              shallow clone hides the merge base, or, as for gate and
- *              preview, when a schema is too large to compare.
+ *              base (--tag <ref> replaces it for both). Exit 2 when the base
+ *              or, in CI, the stable tag is missing, when a shallow clone
+ *              hides the merge base, or, as for gate and preview, when a
+ *              schema is too large to compare.
  *   lint       Render the CHANGELOG.md a stable release would write, its
  *              block holding every valid fragment in changes/ (released ones
  *              too, and every lead's paragraph: no tag is read), and lint it
@@ -1760,12 +1764,16 @@ function surfaceMark(group, finding, typed) {
  * the flag (so outside the flag rows, which the contract,
  * docs/_internal/STABILITY.md, does not cover), else in `unreleased`.
  *
- * A removal that diff holds and the branch's own diff does not see is added to
- * the hard ones, unless the merge base already had it: main moved a released
- * flag out of the rows, and the branch drops the last file that named it.
+ * A hard finding of that diff which the branch's own diff does not show as hard
+ * is added, unless the merge base already had it: main moved a released flag
+ * out of the rows, and the branch drops the last file that named it, or main
+ * brought the new name of a flag or a workflow, and the branch takes the old
+ * one away.
  *
- * Only removals are set aside: a raised tool minimum, a flag's possible rename
- * and a workflow rename stay hard. With no tag, every finding stays.
+ * Only removals are set aside, and none of a workflow that diff holds as
+ * renamed: it reads the old workflow's items under the new name, so it says
+ * nothing of them under the old one. A raised tool minimum, a flag's possible
+ * rename and a workflow rename stay hard. With no tag, every finding stays.
  *
  * @param {string} root
  * @param {string|null} tag - The last stable tag reachable from the base branch, or --tag (resolvePrTag)
@@ -1778,6 +1786,7 @@ function setAsideUnreleasedRemovals(root, tag, surfaces, mergeBase) {
   const name = (finding) => `${finding.kind}\0${finding.token}`;
   const release = compareRefs(root, tag, 'HEAD');
   const gone = new Set(release.hard.map((finding) => name(finding)));
+  const renamed = new Set(release.hard.filter((finding) => finding.change === 'renamed').map((finding) => finding.token));
   const namesOf = (workflow) => [
     workflow,
     ...(release.head.renames || []).filter((rename) => rename.to === workflow).map((rename) => rename.from),
@@ -1785,16 +1794,21 @@ function setAsideUnreleasedRemovals(root, tag, surfaces, mergeBase) {
   const mentioned = (finding) =>
     finding.kind === 'flag' &&
     namesOf(finding.workflow).some((workflow) => release.base.flagMentions.has(flagKey(workflow, finding.token)));
-  const setAside = surfaces.hard.filter((finding) => finding.change === 'removed' && !gone.has(name(finding)));
+  const setAside = surfaces.hard.filter(
+    (finding) => finding.change === 'removed' && !gone.has(name(finding)) && !renamed.has(finding.workflow),
+  );
 
   const seen = new Set(surfaces.hard.map((finding) => name(finding)));
-  let unseen = release.hard.filter((finding) => finding.change === 'removed' && !seen.has(name(finding)));
+  let unseen = release.hard.filter((finding) => !seen.has(name(finding)));
   if (unseen.length > 0) {
     const item = (finding) => `${name(finding)}\0${finding.where}`;
     const before = new Set(compareRefs(root, tag, mergeBase).hard.map((finding) => item(finding)));
     unseen = unseen
       .filter((finding) => !before.has(item(finding)))
-      .map((finding) => ({ ...finding, text: `${finding.text}; ${tag} holds it, and it had moved before this branch` }));
+      .map((finding) => ({
+        ...finding,
+        text: `${finding.text}; only the diff from ${tag} shows it, because part of the change was made before this branch`,
+      }));
   }
   return {
     surfaces: { ...surfaces, hard: [...surfaces.hard.filter((finding) => !setAside.includes(finding)), ...unseen] },

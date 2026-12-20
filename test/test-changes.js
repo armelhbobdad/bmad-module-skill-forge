@@ -58,9 +58,11 @@
  *   its place still accepts at another pointer is a move to review. A schema
  *   that opens out past the tool's limit stops it with exit 2;
  * - pr lets the diff from the last stable tag to HEAD decide which removals
- *   count, so it and the gate agree: one that diff does not hold is listed
- *   apart (under its own heading for a flag the tag names only outside the
- *   flag rows of its workflow), and one only that diff sees is hard;
+ *   count: one that diff does not hold is listed apart (under its own heading
+ *   for a flag the tag names only outside the flag rows of its workflow), and
+ *   a hard finding only that diff shows is hard in pr too, such as a flag or a
+ *   workflow renamed over two pull requests, in either order. So what the gate
+ *   refuses, the pull request that completes it is told of;
  * - tool minimums in src/shared/tool-requirements.yaml: a raised or new one
  *   is hard and needs a breaking fragment that names the tool, a lowered or
  *   removed one is additive and needs an added or breaking fragment (a
@@ -2147,6 +2149,9 @@ test("pr: another workflow's flag row does not make a flag released, and the wor
   }
 });
 
+// What pr adds to a finding that its own diff does not show as hard.
+const LATE = '; only the diff from v1.0.0 shows it, because part of the change was made before this branch';
+
 test('pr: a released name that main moved and the branch then drops is hard, as the gate says', () => {
   const init = 'src/skf-tool/references/init.md';
   const status = (schema, more = {}) => JSON.stringify({ properties: { status: schema }, ...more });
@@ -2181,10 +2186,80 @@ test('pr: a released name that main moved and the branch then drops is hard, as 
     const found = prAndGate(makeHistory({ base, main: { ...main, 'README.md': 'x\n' }, files }));
     assert.strictEqual(found.status, 1, `${name}:\n${found.out}`);
     assert.deepStrictEqual(found.hard, [hard], name);
-    assert.strictEqual(found.out.includes('v1.0.0 holds it, and it had moved before this branch'), late, `${name}:\n${found.out}`);
+    assert.strictEqual(found.out.includes(LATE), late, `${name}:\n${found.out}`);
     assert.match(found.out, new RegExp(`no breaking fragment on this branch names \`${hard}\` in backticks`), name);
     assert.strictEqual(found.gate.status, 1, `${name}:\n${found.gate.out}`);
   }
+});
+
+test('pr: a flag renamed over two pull requests is hard in the second, in either order, as the gate says', () => {
+  const tool = 'src/skf-tool/SKILL.md';
+  const init = { 'src/skf-tool/references/init.md': 'Pass `--dry-run` to write nothing.\n' };
+  const one = '`--headless` / `-H` (skip prompts)';
+  const fragment = (type, text) => `type: ${type}\nscope: skf-tool\nsummary: ${text}\n`;
+  const added = { 'changes/silent.yaml': fragment('added', 'New `--silent` flag.') };
+  const moved = { 'changes/row.yaml': fragment('fixed', 'The row is shorter.') };
+  const cases = [
+    {
+      name: 'the new name first',
+      main: { [tool]: toolSkill(`${ROW}; \`--silent\` (write nothing)`), ...added },
+      files: { [tool]: toolSkill(`${one}; \`--silent\` (write nothing)`), ...moved },
+    },
+    {
+      name: 'the old name first',
+      main: { [tool]: toolSkill(one), ...moved },
+      files: { [tool]: toolSkill(`${one}; \`--silent\` (write nothing)`), ...added },
+    },
+  ];
+  for (const { name, main, files } of cases) {
+    const found = prAndGate(makeHistory({ base: init, main, files }));
+    assert.strictEqual(found.status, 1, `${name}:\n${found.out}`);
+    assert.match(
+      found.out,
+      /\n {2}hard: 1\n {4}- skf-tool: flag `--dry-run` left every flag row as `--silent` entered one, a possible rename [^\n]*\[NOT NAMED/,
+      name,
+    );
+    assert.ok(found.out.includes(LATE), name);
+    assert.strictEqual(found.gate.status, 1, `${name}:\n${found.gate.out}`);
+    // With the old name in a breaking fragment, both let it through.
+    const told = {
+      'changes/quiet.yaml': `${fragment('breaking', 'The flag `--dry-run` is now `--silent`.')}migration: Pass \`--silent\`.\n`,
+    };
+    const root = makeHistory({ base: init, main, files: { ...files, ...told } });
+    const passes = runPr(root);
+    assert.strictEqual(passes.status, 0, `${name}:\n${passes.out}`);
+    const gate = runTool(CHANGES_TOOL, ['gate', '--bump', 'major', '--root', root]);
+    assert.strictEqual(gate.status, 0, `${name}:\n${gate.out}`);
+  }
+});
+
+test('pr: a workflow renamed over two pull requests is hard in the second, and its flags are not called uncovered', () => {
+  // main holds the copy under the new name (the one rename the tool knows without a retired.toml), and the branch deletes the old one.
+  const history = (files) =>
+    makeHistory({
+      base: { 'src/skf-setup/SKILL.md': toolSkill(ROW) },
+      main: {
+        'src/skf-init-forge/SKILL.md': toolSkill(ROW),
+        'changes/init-forge.yaml': 'type: added\nscope: skf-init-forge\nsummary: New `skf-init-forge`.\n',
+      },
+      files: { 'src/skf-setup/SKILL.md': null, ...files },
+    });
+  const found = prAndGate(history({ 'changes/clean.yaml': 'type: changed\nscope: skf-init-forge\nsummary: One folder less.\n' }));
+  assert.strictEqual(found.status, 1, found.out);
+  assert.deepStrictEqual(found.hard.sort(), ['--dry-run', '--headless', '-H', 'skf-setup']);
+  assert.ok(found.out.includes(`skf-setup: workflow \`skf-setup\` renamed to \`skf-init-forge\`${LATE}`), found.out);
+  assert.doesNotMatch(found.out, /\n {2}(?:not covered|never released)/);
+  assert.strictEqual(found.gate.status, 1, found.gate.out);
+  assert.match(found.gate.out, /no breaking fragment names `skf-setup`/);
+  // The template names each of them, and a fragment that does passes both.
+  const { data } = printedTemplate(found.out);
+  const told = history({
+    'changes/told.yaml': `type: breaking\nscope: ${data.scope}\nsummary: Here ${found.hard.map((name) => `\`${name}\``).join(', ')} moved.\nmigration: Call \`skf-init-forge\`.\n`,
+  });
+  const passes = runPr(told);
+  assert.strictEqual(passes.status, 0, passes.out);
+  const gate = runTool(CHANGES_TOOL, ['gate', '--bump', 'major', '--root', told]);
+  assert.strictEqual(gate.status, 0, gate.out);
 });
 
 test('pr: a removal a pending breaking fragment already names asks to extend that fragment, with no template for a second one', () => {
