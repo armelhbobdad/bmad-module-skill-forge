@@ -1,0 +1,4 @@
+type: fixed
+scope: skf-test-skill
+summary: |
+  Test Skill now compares a JavaScript function with its TypeScript declaration file (`.d.ts`) in `dist/`, `esm/` or a similar folder when the skill cites that file, in its text or in its provenance map. It used to leave such a file out, so a signature copied from it could be reported as a Critical mismatch against the untyped JavaScript. A `.d.ts` in such a folder that the skill does not cite is still left out. Signature Accuracy can only rise from this, and a test that failed only on such a mismatch can now pass.

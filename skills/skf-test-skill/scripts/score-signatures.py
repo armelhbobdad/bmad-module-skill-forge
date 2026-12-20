@@ -136,9 +136,11 @@ documentation errors a Deep-tier judge returns.
          surface record or an other declaration, that type it: the one
          beside the record (`src/index.d.ts` for `src/index.js`) when there
          is one, else one that types no other JavaScript declaration of the
-         name, an other declaration only when it lies in no folder the source
-         walk skips (classify-stale's lookup), one with the record's
-         basename first (_typed_declarations); each JavaScript candidate
+         name, one with the record's basename first; an other declaration in
+         a folder the source walk skips (classify-stale's lookup: `dist/`,
+         say) is listed, beside the rest, only when the surface marks it
+         `cited` (the provenance map cites it for the name) or a form's own
+         citations name its file (_typed_declarations); each JavaScript candidate
          takes the one beside it. A form whose own citations name a
          JavaScript declaration, alone or with the declaration file beside
          it, is bound to the pair, listed as the bound item's `candidates`
@@ -1495,7 +1497,8 @@ def _beside(record: dict, declarations: list[dict]) -> list[dict]:
     return [d for d in declarations if _record_file(d) and _declaration_file_stem(_record_file(d)) == stem]
 
 
-def _typed_declarations(record: dict, records: list[dict], others: list[dict]) -> list[dict]:
+def _typed_declarations(record: dict, records: list[dict], others: list[dict],
+                        cited: frozenset[str] | set[str] = frozenset()) -> list[dict]:
     """The declarations that type a JavaScript declaration of a name, the
     check's `record` or a candidate in a `.js`, `.jsx`, `.mjs` or `.cjs`
     file (JS_EXTENSIONS), of the name's surface `records` and its `others`
@@ -1512,7 +1515,10 @@ def _typed_declarations(record: dict, records: list[dict], others: list[dict]) -
     surface records (its types entry in `dist/` or `esm/`, say); of those
     left, the ones with the record's basename
     (`types/client.d.ts` for `lib/client.js`) when there are any, else each
-    one, such as a root `index.d.ts` that types `src/index.js`. A
+    one, such as a root `index.d.ts` that types `src/index.js`. After any of
+    these comes each one left out for its folder alone whose file the skill
+    cites for the name: its provenance map (the surface's `cited` mark) or a
+    form of the name (`cited`, the files their own citations give). A
     declaration file states the types and the optionality a caller is
     checked against, which an untyped JavaScript parameter list leaves out
     (`uid(length?: number): string` for `uid(len)`), so plan offers each as
@@ -1523,36 +1529,37 @@ def _typed_declarations(record: dict, records: list[dict], others: list[dict]) -
         return []
     declarations = [*records, *others]
     beside = _beside(record, declarations)
-    if beside:
-        return beside
     base = stem.rsplit("/", 1)[-1]
     typing_others = {s for s in (_javascript_stem(_record_file(d)) for d in declarations)
                      if s is not None and s != stem}
     taken = {s.rsplit("/", 1)[-1] for s in typing_others} - {base}
     lookup = _lookup()
-    typed = []
+    typed, cited_there = [], []
     for d in declarations:
         file = _record_file(d)
         typing = _declaration_file_stem(file) if file else None
-        if (typing is None or typing in typing_others or typing.rsplit("/", 1)[-1] in taken
-                or (any(d is o for o in others)
-                    and lookup.lookup_skips_declaration(d.get("name") or "", _path(file), [], []))):
+        if typing is None or typing in typing_others or typing.rsplit("/", 1)[-1] in taken:
             continue
-        typed.append(d)
+        name, path = d.get("name") or "", _path(file)
+        if not (any(d is o for o in others) and lookup.lookup_skips_declaration(name, path, [], [])):
+            typed.append(d)
+        elif ((d.get("cited") is True or path in cited) and not lookup.lookup_skips_declaration(
+                name, path, [{"export_name": name, "source_file": path}], [])):
+            cited_there.append(d)
     same = [d for d in typed if _declaration_file_stem(_record_file(d)).rsplit("/", 1)[-1] == base]
-    return same or typed
+    return (beside or same or typed) + cited_there
 
 
 def _with_typed_candidates(record: dict, candidates: list[dict] | None, records: list[dict],
-                           others: list[dict]) -> list[dict] | None:
+                           others: list[dict], cited: frozenset[str] | set[str] = frozenset()) -> list[dict] | None:
     """`candidates` (_check_at's, or None) with each declaration of the
     name's surface `records` and its `others` that types one of them
-    (_typed_declarations), the record itself when there were
-    none, added once per file and line: the record first when there were
-    none, so the judge reads both and a form matching either is no
-    mismatch."""
+    (_typed_declarations, `cited` the files the name's forms cite), the
+    record itself when there were none, added once per file and line: the
+    record first when there were none, so the judge reads both and a form
+    matching either is no mismatch."""
     offered = list(candidates) if candidates else [_candidate(record)]
-    typed = [d for c in offered for d in _typed_declarations(c, records, others)]
+    typed = [d for c in offered for d in _typed_declarations(c, records, others, cited)]
     if not typed:
         return candidates
     seen = {(_path(c["file"]), c.get("line")) for c in offered if c.get("file")}
@@ -1562,6 +1569,15 @@ def _with_typed_candidates(record: dict, candidates: list[dict] | None, records:
             seen.add(key)
             offered.append(_candidate(declaration))
     return offered
+
+
+def _form_cited_files(name: str, places: list[list[tuple[str, int]]], every: set[tuple[str, int]],
+                      texts: dict[str, list[str]]) -> set[str]:
+    """The files the own citations of the forms of `name` (form n written at
+    `places[n]`) name, read in the skill's `texts` beside `every` place of
+    the name, as _bindings reads them."""
+    return {file for at in places for path, line in at for file, _, _ in _inventory().form_citations(
+        texts.get(path) or [], line, name, {other for where, other in every if where == path and other != line})}
 
 
 def _span_end(located: list[dict], file: str, line: object) -> int | None:
@@ -1873,9 +1889,13 @@ def plan(inventory: list[dict], names: list[str] | None, exports: list[dict], sk
             # A method's check is its owner's (#1088): the owner's records, declarations and candidates.
             owner, member = methods.get(name, (name, name))
             record, candidates = _check_at(owner, by_name.get(owner) or [], skill_dir, lines)
-            # A JavaScript declaration the package types in a declaration file: that file's is a candidate too.
+            # A JavaScript declaration the package types in a declaration file: that file's is a candidate too, in a
+            # folder the source walk skips when the skill cites it.
+            typings = any(_declaration_file_stem(_record_file(d)) is not None for d in others_by_name.get(owner) or [])
+            cited = (_form_cited_files(member, [at for _, at in forms[name]], spots.get(name, set()), texts)
+                     if typings and texts is not None else set())
             candidates = _with_typed_candidates(record, candidates, by_name.get(owner) or [],
-                                                others_by_name.get(owner) or [])
+                                                others_by_name.get(owner) or [], cited)
             check = {"name": name, **({"member": member} if name in methods else {})}
             check.update({
                 "line": record.get("line"),

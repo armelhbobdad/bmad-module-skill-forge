@@ -7254,6 +7254,60 @@ def test_a_declaration_file_the_surface_exports_is_a_candidate_in_any_folder(tmp
     assert "bound" not in check
 
 
+UID_LIB = {**UID_JS, "file": "lib/index.js"}
+
+
+@pytest.mark.parametrize("folder", ["dist", "esm", "build"])
+@pytest.mark.parametrize("cited, marked, offered", [
+    ("", False, False),
+    ("[AST:lib/index.js:L4]", False, False),
+    ("[AST:lib/index.js:L4] [AST:{0}/index.d.ts:L6]", False, True),
+    ("[SRC:./{0}/index.d.ts]", False, True),
+    ("[AST:lib/index.js:L4]", True, True),
+    ("", True, True),
+], ids=["uncited", "only-the-javascript-cited", "both-cited", "the-whole-file-cited", "the-map-cites-it",
+        "only-the-map-cites-it"])
+def test_a_declaration_file_the_skill_cites_is_a_candidate_in_any_folder(tmp_path, folder, cited, marked, offered):
+    """L234: the types of a JavaScript package often lie in dist/ or esm/, which the source walk skips, and the
+    entry point may not export them. plan never offered such a declaration file, even when the skill cited it, so a
+    form copied from it was compared with the untyped JavaScript alone. A file a form's own citation names, or the
+    provenance map does (the surface's `cited`), is now a candidate beside the JavaScript one; any other file of
+    such a folder stays out."""
+    typed = {**UID_DTS, "file": f"{folder}/index.d.ts", **({"cited": True} if marked else {})}
+    stray = {**UID_DTS, "file": f"{folder}/legacy.d.ts", "line": 9}
+    skill = f"# lx\n\n## uid\n\n`uid(length?: number): string` {cited.format(folder)}\n"
+    plan = _plan_in(tmp_path, {"SKILL.md": skill}, [UID_FORM], [UID_LIB], [typed, stray])
+    file, check = _uid_check(plan)
+    assert file == "lib/index.js"
+    got = [(c["file"], c["line"]) for c in check.get("candidates", [])]
+    assert got == ([("lib/index.js", 4), (f"{folder}/index.d.ts", 6)] if offered else [])
+
+
+def test_a_cited_declaration_file_that_types_another_javascript_declaration_stays_out(tmp_path):
+    """L234: a citation lifts the folder rule alone. dist/server.d.ts types lib/server.js, another declaration of
+    the name, so it is no candidate for lib/client.js though the map cites it; a cited file comes after the one
+    beside the JavaScript declaration, which alone is offered when nothing cites the other; and a file another
+    name's entry cites is not this name's."""
+    client, server = {**UID_LIB, "file": "lib/client.js"}, {**UID_LIB, "file": "lib/server.js"}
+    typed = {**UID_DTS, "file": "dist/server.d.ts", "cited": True}
+    skill = "# lx\n\n## uid\n\n`uid(length?: number): string`\n\nImplemented in `uid` [AST:lib/client.js:L4]\n"
+    file, check = _uid_check(_plan_in(tmp_path / "a", {"SKILL.md": skill}, [UID_FORM], [client, server], [typed]))
+    assert file == "lib/client.js" and "candidates" not in check
+    beside, far = {**UID_DTS, "file": "lib/index.d.ts"}, {**UID_DTS, "file": "dist/index.d.ts"}
+    for mark, last in (({}, []), ({"cited": True}, ["dist/index.d.ts"])):
+        plain = {"SKILL.md": "# lx\n\n## uid\n\n`uid(length?: number): string`\n"}
+        _, check = _uid_check(_plan_in(tmp_path / f"b{len(last)}", plain, [UID_FORM], [UID_LIB],
+                                       [beside, {**far, **mark}]))
+        assert [c["file"] for c in check["candidates"]] == ["lib/index.js", "lib/index.d.ts", *last]
+    _, check = _uid_check(_plan_in(tmp_path / "own", plain, [UID_FORM], [{**UID_LIB, "file": "dist/index.js"}],
+                                   [{**far, "cited": True}]))
+    assert [c["file"] for c in check["candidates"]] == ["dist/index.js", "dist/index.d.ts"]  # beside it: once
+    other = "# lx\n\n## uid\n\n`uid(length?: number): string`\n\n## other\n\n`other()` [AST:dist/index.d.ts:L6]\n"
+    _, check = _uid_check(_plan_in(tmp_path / "c", {"SKILL.md": other}, [UID_FORM], [UID_LIB],
+                                   [{**UID_DTS, "file": "dist/index.d.ts"}]))
+    assert "candidates" not in check
+
+
 def test_a_deep_tier_doc_check_takes_the_declaration_file_candidate_too(tmp_path):
     """#1354 review prose F7: a Deep-tier check of a name documented only by its members, at a JavaScript class
     the declaration file beside it types, lists that file among its candidates, as a form's check does."""
