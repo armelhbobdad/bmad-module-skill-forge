@@ -5653,6 +5653,10 @@ LISTED = {
         ["a", "b"]),
     "star-under-a-whole-all": ({**_PY_SUB, "pkg/__init__.py": "from other import *\nfrom .a import a\n__all__ = ['a']\n"},
                                ["a"]),
+    "whole-all-of-a-star-imported-module": (
+        {**_PY_SUB, "pkg/__init__.py": "from .m import *\n",
+         "pkg/m.py": "from other import *\nfrom .a import a\n__all__ = ['a']\n\n\ndef __getattr__(name):\n    return name\n"},
+        ["a"]),
     "partial-all-of-bound-names": (
         {**_PY_SUB, "pkg/__init__.py": "from .a import a\nfrom .b import b\n_NAMES = ['a', 'b']\n__all__ = [*_NAMES]\n"},
         ["a", "b"]),
