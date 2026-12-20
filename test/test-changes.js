@@ -52,10 +52,10 @@
  *   hard, and so is one named only in a helper call, another program's
  *   command or a note that it was renamed; a flag that leaves the rows as a
  *   new name enters them is a possible rename, also hard;
- * - a schema value or property is hard when its place no longer accepts it,
- *   whether the name entered elsewhere, stayed where it was written beside a
- *   schema that refuses it, or went under a keyword the tool cannot read; one
- *   its place still accepts at another pointer is a move to review. A schema
+ * - a schema value or property is hard when its place no longer lists it or
+ *   refuses it, whether the name entered elsewhere, stayed where it was written
+ *   beside a schema that refuses it, or went where the tool cannot tell; one
+ *   its place still lists at another pointer is a move to review. A schema
  *   that opens out past the tool's limit stops it with exit 2;
  * - pr lets the diff from the last stable tag to HEAD decide which removals
  *   count: one that diff does not hold is listed apart (under its own heading

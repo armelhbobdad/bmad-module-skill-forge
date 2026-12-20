@@ -73,13 +73,16 @@
  *   or flag (a flag no Markdown file of its workflow names any more, or a
  *   possible rename), a renamed workflow, and a tool minimum raised or given
  *   to a tool that had none. A schema value or property is
- *   removed when the schema no longer accepts it at its place (askSchema),
- *   whether the same name entered the file elsewhere or is still written
- *   there beside a schema that refuses it. One that left its pointer under a
- *   keyword this tool does not read (`then`, a $ref to an $anchor or another
- *   file, $dynamicRef) counts as removed too. The finding says which of these
- *   it is. The release needs a major bump, and a breaking change fragment must
- *   name the item (a tool by its name, a renamed workflow by its old name).
+ *   removed when its place no longer lists it (an enum loosened to a plain
+ *   type counts too) or refuses it (askSchema), whether the same name entered
+ *   the file elsewhere or is still written there beside a schema that refuses
+ *   it. One that left its pointer to where this tool cannot tell (`then`, a
+ *   $ref to an $anchor or another file, $dynamicRef) counts as removed too,
+ *   and the finding names the keyword. A keyword that may refuse a value and
+ *   is not read (`minLength`, `pattern`) removes nothing: the value is a move
+ *   to review, or no finding when its pointer is the same. The release needs a
+ *   major bump, and a breaking change fragment must name the item (a tool by
+ *   its name, a renamed workflow by its old name).
  * - additive: one of those surfaces added, a new preference key or exit
  *   code, or a tool minimum lowered or removed. The release needs at least a
  *   minor bump. A flag that enters a flag row is added even when the
@@ -91,7 +94,7 @@
  *   flag whose text changed, an exit code removed or given another meaning,
  *   a required field added or removed, a pipeline alias deprecated, an
  *   install config key added, a preference or config key removed, a schema
- *   enum value or property its place still accepts at another pointer (an enum
+ *   enum value or property its place still lists at another pointer (an enum
  *   moved into $defs behind a $ref, properties wrapped in allOf).
  *   Listed for a person to judge, never a failure. Exit codes and required
  *   fields stay out of the hard group until the history shows they can be
