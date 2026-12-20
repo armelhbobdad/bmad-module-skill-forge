@@ -2,3 +2,4 @@ type: added
 scope: drift sentinel
 summary: |
   The drift sentinel says which skills' libraries have moved on since the skill was made, with no model. `uv run _bmad/skf/scripts/skf-drift-sentinel.py check --project-root .` asks each library's repository for a newer ref (the one Audit Skill would take), compares the public names at both refs and prints one line for each skill, such as `pinned to v1.6.2, upstream is v1.8.0 with 8 new names; 17 names this skill documents changed or went (checked today).` The result is saved as `drift-sentinel-result-latest.json` in the skill's version folder in `forge-data/`, and `line` in place of `check` prints the saved lines again with no network. Nothing starts a check by itself, and no score, verdict or workflow changes. The command, the saved file and the rule ids can still change in 14.x.
+prs: [1445]
