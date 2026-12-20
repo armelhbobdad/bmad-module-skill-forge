@@ -2,3 +2,4 @@ type: fixed
 scope: all workflows
 summary: |
   A vertical tab, a form feed, a U+0085 or a Unicode separator such as U+2028 in a text no longer ends a line in nine more of Skill Forge's readers. An editor shows no line end there, and these readers did: Test Skill's structure check could count three backticks after the character as a code fence, and its claim checks and Create Skill's scan for deprecations gave line numbers one too high; a path with one was cut in two where the language and the scope type are worked out; the rest of a comment after one was read as a target of a Quick Skill batch or a campaign's library list; the body line count could be too high; and a section moved to `references/` lost the character. Texts without these characters read as before. On a skill whose Markdown holds one, Test Skill's structural gaps can change.
+prs: [1447]
