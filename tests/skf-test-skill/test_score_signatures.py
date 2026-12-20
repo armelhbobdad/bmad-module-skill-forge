@@ -6959,6 +6959,51 @@ def test_a_mismatch_of_another_declaration_is_no_second_report_of_the_one_it_sta
     assert [(g["severity"], g["source"]) for g in out["gaps"]] == gaps
 
 
+def test_one_declaration_the_judge_names_twice_keeps_its_most_severe_grade(tmp_path):
+    """The other side of the test above: the judge names pkg/c.go in both mismatches at line 7, so they are two reports
+    of one declaration, in two texts, and the Critical one is its grade, however many declarations were offered."""
+    out = _method_run(tmp_path, [LOAD_FORM], [_at("load", "pkg/a.go", 12), _at("load", "pkg/c.go", 7)], [
+        {"file": "pkg/a.go", "signature_mismatches": [
+            _load_at(12, "pkg/a.go"), _load_at(7, "pkg/c.go"),
+            _load_at(7, "pkg/c.go", difference="parameter-name", source_sig="load(y)")]}],
+        tree={"SKILL.md": "# D\n\n`load(a)`\n"})
+    assert [(g["severity"], g["source"]) for g in out["gaps"]] == [("Critical", "pkg/a.go:12")]
+
+
+def test_two_lines_in_a_typed_pair_are_two_declarations(tmp_path):
+    """The form is bound to lib/index.js:4 and the declaration file that types it. The judge gives both mismatches with
+    no file and one `source_sig`, the second a line off, so both are recorded at lib/index.js:4. Their own lines tell
+    them apart, and the least severe stands. One key for the two kept the Critical one."""
+    exports = [_at("load", "lib/index.js", 4), _at("load", "lib/index.d.ts", 20)]
+    out = _method_run(tmp_path, [LOAD_FORM], exports, [{"file": "lib/index.js", "signature_mismatches": [
+        _load_at(4, difference="parameter-name"), _load_at(21)]}],
+        tree={"SKILL.md": "# D\n\n`load(a)` [SRC:lib/index.js:L4]\n"})
+    assert [(g["severity"], g["source"]) for g in out["gaps"]] == [("Low", "lib/index.js:4")]
+
+
+def test_two_contradicted_annotations_at_one_line_are_two_declarations(tmp_path):
+    """a.py and b.py both declare `make` at line 1, annotated None, and return a dict, at line 3 and at line 2. The
+    judge gives both with no file, in one text. Only the evidence line tells them apart: line 2 of a.py returns
+    nothing, so under one key the mismatch of b.py made a Critical of the Info that a.py's body proves."""
+    _write(tmp_path / "src" / "a.py", "def make(a) -> None:\n    b = {}\n    return b\n")
+    _write(tmp_path / "src" / "b.py", "def make(a) -> None:\n    return {}\n")
+    form = {"name": "make", "kind": "function", "params": "a", "return_type": "dict", "description": "", "at": "SKILL.md:3"}
+    inventory = _write(tmp_path / "inventory.json", {"exports": [form], "cross_check_mismatches": []})
+    surface = _write(tmp_path / "surface.json", {"exports": [_at("make", "a.py", 1), _at("make", "b.py", 1)],
+                                                 "sets": {"all": ["make"]}})
+    plan = str(tmp_path / "plan.json")
+    assert _run("plan", "--inventory", inventory, "--surface", surface, "--output", plan).returncode == 0
+    results = _write(tmp_path / "s.txt", json.dumps([{"file": "a.py", "signature_mismatches": [
+        {**CONTRADICTED_APP, "name": "make", "line": 1, "source_sig": "(a) -> None", "documented_sig": "(a) -> dict",
+         "evidence_line": line} for line in (3, 2)]}]))
+    proc = _run("score", "--inventory", inventory, "--surface", surface, "--plan", plan, "--source-root",
+                str(tmp_path / "src"), "--results", results)
+    assert proc.returncode == 0, proc.stdout + proc.stderr
+    out = json.loads(proc.stdout)
+    assert [(g["severity"], g["source"]) for g in out["gapRecords"]] == [("Info", "a.py:1")]
+    assert out["signatureAccuracy"] == 100
+
+
 def test_another_form_s_mismatch_in_a_file_leaves_this_one_s_line_its_meaning(tmp_path):
     """L35: the judge names pkg/b.go for the first form and leaves the file out for the second, compared with pkg/a.go
     and pkg/b.go as well. The second form's line 9 is still pkg/b.go's."""
@@ -7145,6 +7190,19 @@ def test_a_body_that_declares_the_name_twice_keeps_both_mismatches_at_the_lines_
         "unrecorded": [{"name": "load", "file": "./pkg/d.go", "line": n} for n in listed]}],
         tree={"SKILL.md": IN_THE_BODY.replace("d.py", "d.go")})
     assert [(g["severity"], g["source"]) for g in out["gaps"]] == gaps
+
+
+def test_a_mismatch_in_the_result_for_the_cited_file_is_the_body_s_with_no_file_and_none_listed(tmp_path):
+    """pkg/d.go has a check of its own, `build`, so its judge gives a result for it, and puts there what it found in
+    the body `load(a)` cites, with no file and nothing in `unrecorded`. The result's file says where it was found: it
+    stands beside the Low at the check's declaration, as on 14.1.6."""
+    exports = [_at("load", "pkg/a.go", 32), _at("load", "pkg/b.go", 49), _at("build", "pkg/d.go", 4)]
+    build = {"name": "build", "kind": "function", "params": "q", "description": "Builds.", "at": "SKILL.md:5"}
+    out = _method_run(tmp_path, [LOAD_FORM, build], exports, [
+        {"file": "pkg/a.go", "signature_mismatches": [_load_at(49, "pkg/b.go", difference="parameter-name")]},
+        {"file": "pkg/d.go", "signature_mismatches": [_load_at(7, source_sig="load(x, y)")]}],
+        tree={"SKILL.md": "# D\n\n`load(a)` [SRC:pkg/d.go:L6]\n\n`build(q)`\n"})
+    assert [(g["severity"], g["source"]) for g in out["gaps"]] == [("Low", "pkg/b.go:49"), ("Critical", "pkg/d.go:7")]
 
 
 def test_a_line_listed_in_the_body_of_another_form_says_nothing_of_this_one(tmp_path):
