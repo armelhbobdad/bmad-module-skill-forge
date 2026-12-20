@@ -72,9 +72,12 @@ out later, from the saved `repair`. After `halted`, `unreadable` and
 loop. After `score`, `nothing-left`, `max-rounds`, `update-unreadable`,
 `no-change` and `needs-person` it has the fix-by-hand offer, which the journal
 makes. `converged` has none, and a PASS goes on whatever the reason. A
-halted update leaves the loop open: a resume goes on with the same round. A
-loop that is over stays over: a later FAIL has the halt and the route of a
-chain without a loop, whatever the saved reason.
+halted update leaves the loop open: a resume goes on with the same round.
+After the second repair the journal makes the fix-by-hand offer for every
+FAIL, so no resume repairs a third time. A loop that is over stays over: for a
+later FAIL `after_test` answers halt-as-today, and the journal still makes its
+offer from the saved reason. Only a resume starts or goes on with one
+(new_loop, resumed).
 
 `line` says why the loop ended (null for `halted`), or what a repair takes. It
 names exports, holds no path, and never says the skill is right.
@@ -112,6 +115,15 @@ ROUTES = {"converged": "go-on", "halted": "halt-as-today", "unreadable": "halt-a
 
 def new_loop() -> dict:
     return {"rounds": [], "stop": None}
+
+
+def resumed(repair: dict, update: bool) -> dict:
+    """The loop of a chain that goes on after it was over, with no person asked: its repairs still count.
+
+    With `update` the resume repairs the skill first, which is one more. No test of the loop chose its gaps.
+    """
+    added = {"test": None, "verdict": "FAIL", "package": None, "open": [], "person": {}, "todo": []}
+    return {"rounds": [*repair["rounds"], *([added] if update else [])], "stop": None}
 
 
 def _read(path: Path) -> dict:

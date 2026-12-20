@@ -240,9 +240,21 @@ in the write that records the step, so a session that ends here loses nothing:
   after US   `stop`: TS halts with the last test's verdict and does not run.
              Any other answer leaves what the envelope recorded.
 
-`finish` adds the `line` to the pipeline result's `warnings`. A reopened chain
-that tests again starts a new loop when the old one is over: the old object
-goes into the `history` row, as `loop`. An open loop goes on where it was.
+`finish` adds the `line` to the pipeline result's `warnings`, and the
+fix-by-hand offer quotes it in its `user_action`.
+
+An open loop goes on where it was when `reopen` picks the chain up. One that
+is over and has a test ahead starts anew only after an offer with a
+`user_action`, since a person then went on: the old object goes into the
+`history` row, as `loop`. After any other offer the same loop goes on and its
+repairs still count, the one `reopen` adds included, so a script that resumes
+the chain again and again gets no more than MAX_REPAIRS.
+
+`resume` and `reopen` drop a repair not run yet when the skill's newest
+finished test is not the one it came from (_drop_replaced), and say so in
+`repair_line`. `step` refuses, with `retry`, a TS line of a test the loop
+already holds. A chain that made several skills repairs none: its first FAIL
+takes the `repair` object away and leaves a warning.
 
 The next entry. `start`, `step` and `reopen` print the plan entry to run
 next as `next`: its `index`, the step's fields, its code's `skill` and
@@ -347,7 +359,8 @@ CLI usage (from the skf-forger skill root):
   uv run scripts/pipeline-journal.py finish --result-dir <dir> --halt-reason <reason>
   uv run scripts/pipeline-journal.py resume --run-root <dir> --result-dir <dir> \\
       [--forge-data-folder <dir>] [--skills-output-folder <dir>] [--run-id <run_id>]
-  uv run scripts/pipeline-journal.py reopen --journal <file> [--sessions single|split|offer|advice] [--newest]
+  uv run scripts/pipeline-journal.py reopen --journal <file> [--sessions single|split|offer|advice] \\
+      [--forge-data-folder <dir>] [--skills-output-folder <dir>] [--newest]
   uv run scripts/pipeline-journal.py handoff --journal <file>
   uv run scripts/pipeline-journal.py discard --journal <file>
 
@@ -387,6 +400,9 @@ sys.dont_write_bytecode = True
 PARSER = Path(__file__).resolve().parent / "parse-pipeline.py"
 GATE = Path(__file__).resolve().parent / "pipeline-gate.py"
 REPAIR_LOOP = Path(__file__).resolve().parent / "repair-loop.py"
+# The script Update Skill finds its report with, in the record beside this skill's folder (forge-status.py's
+# SHARED_INVENTORY).
+FINDER = Path(__file__).resolve().parent.parent.parent / "bmod-skf" / "scripts" / "skf-find-test-report.py"
 
 JOURNAL = "pipeline-journal.json"
 RUN_PREFIX = "skf-forger-"
@@ -532,8 +548,7 @@ RETEST_FLAG = "--no-health-check"
 # Repair Routes table in pipeline-contracts.md shows the same texts.
 USER_ACTIONS = {
     "update-from-test-report": None,
-    "fix-by-hand": ("fix by hand what the last test report still lists (the pipeline result's repair: warning says why "
-                    "the repairs stopped)"),
+    "fix-by-hand": "fix by hand what the last test report still lists",
     "add-evidence": ("add evidence: fix what kept SKF Skill Check from scoring the skill, or move up a tier (the "
                      "tier's tools, then SF)"),
     "retest-at-pinned-commit": ("put the source back at the commit the skill pins, fetched first if git does not "
@@ -557,7 +572,7 @@ NEXT_ACTION_KEYS = ("offer", "kind", "repair", "user_action", "route", "halted_o
 # The errors a call causes by lacking something its message names: the same
 # call with it goes through, so a chain need not stop on them.
 RETRYABLE = frozenset({"bad-value", "gate-unreadable", "gate-mismatch", "gate-required", "reason-missing",
-                       "handoff-missing", "unfinished", "folders-missing"})
+                       "handoff-missing", "unfinished", "folders-missing", "line-of-an-earlier-test"})
 
 
 class JournalError(Exception):
@@ -736,10 +751,18 @@ def _repair_rule(journal: dict, index: int) -> tuple[str, str | None] | None:
     """The repair of the step halted at `index`, and where the chain picks up, or None for an error halt."""
     step = journal["steps"][index]
     halt = (step["code"].upper(), _reason_key(step.get("reason")))
-    ended = (_loop_of(journal) or {}).get("stop")
-    if halt == ("TS", "fail") and ended and _load_loop().ROUTES.get(ended) == "stop":
+    loop = _loop_of(journal)
+    if halt == ("TS", "fail") and loop and (
+            _load_loop().ROUTES.get(loop["stop"]) == "stop" or len(loop["rounds"]) >= _load_loop().MAX_REPAIRS):
         return BY_HAND
     return REPAIRS.get(halt)
+
+
+def _user_action(journal: dict, repair: str | None) -> str | None:
+    """What the user does before `repair`, with the line that says why the repairs stopped, or None."""
+    line = _loop_of(journal).get("line") if repair == BY_HAND[0] else None
+    action = USER_ACTIONS.get(repair) if repair else None
+    return f"{action} ({line})" if line else action
 
 
 def is_parked(journal: dict) -> bool:
@@ -762,7 +785,8 @@ def offer_for(journal: dict) -> dict | None:
         pending = _first(steps, "pending")
         if pending is None:
             return None
-        kind = PARKED if is_parked(journal) else "interrupted"
+        # Halted with no halted step: the step that halted was a repair a newer test replaced (_drop_replaced).
+        kind = PARKED if is_parked(journal) else "error" if journal.get("status") == "halted" else "interrupted"
         return {"offer": "resume", "kind": kind, "repair": None, "halted_on": pending, "resume_at": pending}
     rule = _repair_rule(journal, halted)
     if rule is None:
@@ -883,12 +907,12 @@ def next_action(journal: dict) -> dict:
         rule = None if halted is None else _repair_rule(journal, halted)
         if rule is None:
             return action
-        user = USER_ACTIONS.get(rule[0])
+        user = _user_action(journal, rule[0])
         action.update(kind="quality", repair=rule[0], user_action=user,
                       route=f"no resume: {user}" if user else "no resume", halted_on=_halted_on(steps, halted))
         return action
     at, repair = offer["resume_at"], offer["repair"]
-    user = USER_ACTIONS.get(repair) if repair else None
+    user = _user_action(journal, repair)
     run = " ".join(s["code"] for s in steps[at:])
     if repair in REPAIR_STEPS:
         code, flags = REPAIR_STEPS[repair]
@@ -1200,8 +1224,8 @@ def cmd_start(args) -> dict:
     if loop:
         result["repair_line"] = (
             f"This chain repairs the blocking gaps its test finds: at most {loop.MAX_REPAIRS} more Update Skill runs "
-            f"and {loop.MAX_REPAIRS} more Test Skill runs. A repaired chain in one session will compact: "
-            "--split-sessions gives each workflow a session of its own.")
+            f"and {loop.MAX_REPAIRS} more Test Skill runs." + ("" if sessions == "split" else
+            " A repaired chain in one session will compact: --split-sessions gives each workflow a session of its own."))
     return result
 
 
@@ -1384,6 +1408,13 @@ def _after_step(journal: dict, index: int, envelope: dict | None, decision: dict
     """
     steps, loop = journal["steps"], journal["repair"]
     step = steps[index]
+    made = journal["data"].get("skill_name")
+    if isinstance(made, list) and (step["code"], _reason_key(step["reason"])) == ("TS", "fail"):
+        del journal["repair"]  # from here on it is a chain without a loop
+        line = (f"repair: none, since this chain made {len(made)} skills and would go on with the repaired one alone: "
+                f"{', '.join(made)}")
+        journal["warnings"].append(line)
+        return line
     if step["code"] == "TS":
         settled = decision or {"decision": "halt", "reason": step["reason"]}
         answer, after = _load_loop().after_test(loop, envelope, settled, args.skills_output_folder)
@@ -1438,6 +1469,11 @@ def cmd_step(args) -> dict:
     if args.envelope:
         text = _read_result_text()
         results, problem = read_envelope(args.code, text)
+        test = _text(results[-1].get("run_id")) if looped and results else None  # US has none
+        if test and any(test == kept.get("test") for kept in journal["repair"]["rounds"]):
+            raise JournalError("line-of-an-earlier-test", (
+                f"This line is of the test {test}, which the chain recorded before its repair: pass the line this Test "
+                "Skill run printed, or leave the heredoc empty when it printed none."))
         if args.code in GATED:
             gate = _load_gate()  # before anything is recorded: a gate that cannot load records nothing
             plan_min = steps[index]["min"]
@@ -1498,7 +1534,7 @@ def cmd_step(args) -> dict:
     nxt = None if following is None else _entry(journal, following, skills=_load_parser().SKILLS, inputs=True)
     result = {"status": "ok", "journal": str(path), "recorded": recorded, "skipped": passed_over,
               "gate": decision, "next": nxt, "data": journal["data"], "boundary": boundary, "handoff": handoff}
-    if _loop_of(journal) is not None:
+    if line or _loop_of(journal) is not None:
         result["repair_line"] = line
     return result
 
@@ -1669,7 +1705,7 @@ def _chain(path: Path, journal: dict) -> dict:
             "updated_at": journal.get("updated_at"), "prompt": resume_prompt(journal)}
 
 
-def _offer(path: Path, journal: dict, parked: list, warnings: list) -> dict:
+def _offer(path: Path, journal: dict, parked: list, warnings: list, line: str | None = None) -> dict:
     action = next_action(journal)
     steps = journal["steps"]
     at = action["resume_at"]["index"]
@@ -1688,6 +1724,7 @@ def _offer(path: Path, journal: dict, parked: list, warnings: list) -> dict:
         "args": journal["args"],
         "data": journal["data"],
         "parked": parked,
+        **({"repair_line": line} if line else {}),
     }
     if warnings:
         result["warnings"] = warnings
@@ -1738,7 +1775,7 @@ def _resume_run(run_id: str, args) -> dict:
                          f"Run {run_id} ended with the pipeline result {record.get('status')} and left no journal.", [])
     if next_action(journal)["offer"] is None:
         return _no_offer("nothing-to-resume", "The journal's chain has nothing left to resume.", [], path)
-    return _offer(path, journal, [], [])
+    return _offer(path, journal, [], [], _drop_replaced(journal, args))
 
 
 def cmd_resume(args) -> dict:
@@ -1750,6 +1787,7 @@ def cmd_resume(args) -> dict:
         return _no_offer("no-journal", "No stopped pipeline left a journal.", warnings)
     # The newest journal's chain, as one chain alone is offered, and every parked one behind it.
     why = None
+    lines = {path: _drop_replaced(journal, args) for path, journal in found}
     offered = []
     for path, journal in [found[0], *(f for f in found[1:] if is_parked(f[1]))]:
         moved_on = _moved_on(journal, args)
@@ -1761,7 +1799,39 @@ def cmd_resume(args) -> dict:
         return _no_offer(why[0], why[1], warnings, why[2])
     if sum(is_parked(journal) for _, journal in offered) > 1:
         return _choose(offered, warnings)
-    return _offer(*offered[0], [_chain(*chain) for chain in offered[1:]], warnings)
+    return _offer(*offered[0], [_chain(*chain) for chain in offered[1:]], warnings, lines[offered[0][0]])
+
+
+def _drop_replaced(journal: dict, args) -> str | None:
+    """Drop the loop's Update Skill step a chain stopped at, with its round, when the skill's newest finished test is
+    not the one the repair came from: its gap ids are of another report. Returns the line that says so, or None.
+
+    The newest test is the one Update Skill would find, through the same script and for the version `active` names. The
+    Test Skill step after the dropped one then tests the skill as it is. One newest test drops one repair only, or a
+    report dated in the future would have the chain test for ever. The caller saves the journal.
+    """
+    steps, loop = journal["steps"], _loop_of(journal)
+    at = next((i for i, s in enumerate(steps) if s["status"] in ("pending", "halted")
+               and any(flag.startswith("--only=") for flag in s["flags"])), None)
+    if at is None or not (loop and loop["rounds"] and args.forge_data_folder and args.skills_output_folder):
+        return None
+    skill, test = str(steps[at]["target"]), loop["rounds"][-1].get("test")
+    active = Path(args.skills_output_folder) / skill / "active"
+    if not (FINDER.is_file() and os.path.lexists(active)):
+        return None  # a step that stays is still refused by Update Skill when its ids are of another test
+    version = Path(os.path.realpath(active)).name
+    newest = _load_sibling("skf_find_test_report", FINDER, "finder-missing").find_test_report(
+        Path(args.forge_data_folder), skill, version)["run_id"] or f"none of {version}"
+    if newest in (test, loop.get("replaced_by")):
+        return None
+    step = steps.pop(at)
+    if step["status"] == "halted":
+        journal["history"].append({"code": "US", "reason": step["reason"], "repair": None, "at": _stamp(_now())})
+    journal["repair"] = {**loop, "rounds": loop["rounds"][:-1], "replaced_by": newest}
+    why = ("the active version has no finished test yet" if newest.startswith("none") else
+           "a newer test replaced the one it came from" if newest > str(test) else
+           "the active version's newest test is not the one it came from")
+    return f"repair: dropped, since {why}; the skill is tested again first"
 
 
 def _left_parked(path: Path, journal: dict, now: str) -> str | None:
@@ -1779,6 +1849,7 @@ def _left_parked(path: Path, journal: dict, now: str) -> str | None:
 def cmd_reopen(args) -> dict:
     path = Path(args.journal)
     journal = load_journal(path)
+    line = _drop_replaced(journal, args)
     offer = offer_for(journal)
     if offer is None:
         raise JournalError("nothing-to-resume", "The journal's chain has nothing left to resume.")
@@ -1795,8 +1866,11 @@ def cmd_reopen(args) -> dict:
         else:
             step["status"] = "completed"  # AS CRITICAL: the review stands in for the audit's go-ahead
         loop = _loop_of(journal)
-        if loop and loop["stop"] and any(s["code"] == "TS" for s in steps[at:]):
-            row["loop"], journal["repair"] = loop, _load_loop().new_loop()  # no test runs on a loop that is over
+        if loop and loop["stop"] and any(s["code"] == "TS" for s in steps[at:]):  # no test runs on a loop that is over
+            if offer["repair"] and USER_ACTIONS[offer["repair"]]:
+                row["loop"], journal["repair"] = loop, _load_loop().new_loop()
+            else:  # no person went on: what it repaired still counts, so a script never gets a third repair
+                journal["repair"] = _load_loop().resumed(loop, offer["repair"] in REPAIR_STEPS)
     skill = _skill_name(journal)
     if offer["repair"] in REPAIR_STEPS:
         code, flags = REPAIR_STEPS[offer["repair"]]
@@ -1821,6 +1895,8 @@ def cmd_reopen(args) -> dict:
               "args": journal["args"], "data": journal["data"]}
     if warning:
         result["warnings"] = [warning]
+    if line:
+        result["repair_line"] = line
     return result
 
 
@@ -1894,11 +1970,14 @@ def _build_parser() -> argparse.ArgumentParser:
     step.add_argument("--output", action="append", metavar="PATH",
                       help="A result or report path the step's envelope names.")
     step.add_argument("--forge-data-folder",
-                      help="With --envelope after AS: the forge data folder (test and audit records), which the gate "
+                      help="With --envelope after TS and US in a chain with --repair=gaps, where the repair loop reads "
+                           "this folder and the next: the forge data folder. "
+                           "With --envelope after AS: the forge data folder (test and audit records), which the gate "
                            "reads with the next two and the journal's skill to skip `US TS EX` of a skill that is "
                            "current; each of those codes passes over the step it matches, in that order, while that "
                            "step works on the same skill.")
-    step.add_argument("--skills-output-folder", help="With --envelope after AS: the skills output folder.")
+    step.add_argument("--skills-output-folder", help="With --envelope after AS, and after TS and US in a chain with "
+                                                     "--repair=gaps: the skills output folder.")
     step.add_argument("--sidecar", help="With --envelope after AS: the forger's sidecar folder (forge-tier.yaml, "
                                         "preferences.yaml).")
     step.set_defaults(func=cmd_step, usage_error=step.error)
@@ -1923,6 +2002,9 @@ def _build_parser() -> argparse.ArgumentParser:
     reopen.add_argument("--journal", required=True, help="The journal `resume` named.")
     reopen.add_argument("--sessions", choices=SESSION_POLICIES, default="single",
                         help="How this session runs the rest of the chain (Sessions in the module docstring).")
+    reopen.add_argument("--forge-data-folder",
+                        help="With the next one: drop a repair whose test is no longer the newest, and test again first.")
+    reopen.add_argument("--skills-output-folder", help="The skills output folder, read with the one before.")
     reopen.add_argument("--newest", action="store_true",
                         help="The headless pick named no run id and took the newest chain: warn of each other chain "
                              "that waits parked, here and in the pipeline result.")

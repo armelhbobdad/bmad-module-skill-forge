@@ -7,9 +7,11 @@ on disk, with a Test Skill and an Update Skill that are played:
   - a chain killed after any step, or in the middle of one, resumes to the end it had without the kill, and a split, a
     headless and an interactive chain decide alike
   - a repair is one write: the failed test in the history, the round, the US step and the TS step after it
-  - the ids an update gets are those of the test the loop read, so a test by hand in between stops it
+  - the ids an update gets are those of the test the loop read; a resume drops the repair once another test is the newest
   - each reason the loop ends for gives its route in ROUTES: fix by hand, or exactly what a chain without the loop does
-  - an accepted offer starts a new loop; a chain that does not test again keeps the old one, and its line
+  - an offer that asks for a person starts a new loop; any other resume goes on with the same one, so a script never
+    gets a third repair; a chain that does not test again keeps the old one, and its line
+  - a chain that made several skills repairs none
   - a chain without the switch, and a journal an earlier version wrote, are left as they were
 """
 
@@ -41,7 +43,6 @@ mod, gap, loop = journal.mod, rule.gap, rule.loop
 clock, cli = journal.clock, journal.cli  # its fixtures
 
 CHAIN = "maintain demo --repair=gaps"
-BY_HAND = mod.USER_ACTIONS["fix-by-hand"]
 
 
 def plain(flags: list) -> list:
@@ -61,6 +62,36 @@ class Run:
         self.chain = journal.Chain(root, cli, clock)
         self.tests, self.edits, self.sessions = list(tests), list(edits), sessions
         self.lines, self.handoffs, self.seen = [], [], []
+        journal._link_active(self.world.skills / "demo" / "active", "1.0.0")
+
+    def test(self, keys) -> dict:
+        """What a Test Skill run leaves on disk, and its envelope: `keys` open, or the fields of a test that settles
+        another way."""
+        fields = self.world.tested(**keys) if isinstance(keys, dict) else self.world.tested(
+            [rule.gap(key) for key in keys.split("|") if key])
+        Path(fields["report_path"]).write_text(
+            f"---\ntestResult: '{fields['verdict'].lower()}'\nrunId: '{fields['run_id']}'\n---\n", encoding="utf-8")
+        journal._test_record(self.chain.forge, "demo", self.world.version,
+                             runId=self.chain.clock.now.strftime("%Y%m%dT%H%M%SZ-0a1b2c3d"))
+        return fields
+
+    def version(self, version: str, tested: str | None = None):
+        """Another version of the skill becomes the active one, with a finished test of the run id `tested`."""
+        world = self.world
+        for name in ("package", "forge"):
+            old = getattr(world, name)
+            new = Path(*(version if part == world.version else part for part in old.parts))
+            new.mkdir(parents=True)
+            for file in old.iterdir():
+                if file.is_file() and not file.name.startswith(("test-", "skf-test-")):
+                    (new / file.name).write_bytes(file.read_bytes())
+            setattr(world, name, new)
+        world.version = version
+        active = world.skills / "demo" / "active"
+        active.unlink() if active.is_symlink() else active.rmdir()  # a junction on Windows
+        journal._link_active(active, version)
+        if tested:
+            (world.forge / f"test-report-demo-{tested}.md").write_text("---\ntestResult: fail\n---\n", encoding="utf-8")
 
     def start(self, invocation: str = CHAIN) -> dict:
         out = self.chain.cli("start", "--run-root", self.chain.run_root, "--sessions", self.sessions,
@@ -73,20 +104,14 @@ class Run:
         code = entry["code"]
         if code == "TS":
             test = self.tests.pop(0)
-            if isinstance(test, dict):  # the fields of a test that settles another way
-                fields = self.world.tested(**test)
-            else:
-                fields = self.world.tested([rule.gap(key) for key in test.split("|") if key])
-            journal._test_record(self.chain.forge, "demo", "1.0.0",
-                                 runId=self.chain.clock.now.strftime("%Y%m%dT%H%M%SZ-0a1b2c3d"))
-            return journal.envelope("TS", **fields)
+            return "" if test is None else journal.envelope("TS", **self.test(test))  # None: it printed nothing
         if code == "US":
             edit = self.edits.pop(0) if self.edits else f"edit {len(self.seen)}"
             if edit == "halt":
                 return journal.envelope("US", skf_update={"status": "halted-for-write-failure", "skill_name": "demo"})
             if edit is not None:
                 self.world.write("SKILL.md", f"# demo\n{edit}\n")
-            return journal.envelope("US", skf_update={"skill_name": "demo", "version": "1.0.0"})
+            return journal.envelope("US", skf_update={"skill_name": "demo", "version": self.world.version})
         named = {"AS": {"skill_name": "demo"}, "CS": {"summary": {"skill_name": "demo"}}}
         return journal.envelope(code, **named.get(code, {}))
 
@@ -107,11 +132,12 @@ class Run:
         """A new session: the offer On Activation reads, then the documented `reopen`."""
         self.chain.clock.tick()
         offer = self.chain.resume()
-        assert (offer["status"], offer["offer"]) == ("offer", "resume"), offer
+        assert (offer["status"], offer["offer"], "repair_line" in offer) == ("offer", "resume", False), offer
         return self.reopen(*extra)
 
     def reopen(self, *extra) -> dict:
-        return self.chain.cli("reopen", "--journal", self.chain.journal, "--sessions", self.sessions, *extra)
+        return self.chain.cli("reopen", "--journal", self.chain.journal, "--sessions", self.sessions,
+                              "--forge-data-folder", self.chain.forge, "--skills-output-folder", self.chain.skills, *extra)
 
     def go(self, out: dict, kill: int | None = None, cut: bool = False) -> dict:
         """Run the chain from the `next` entry of `out` to its end, and write its result.
@@ -194,6 +220,8 @@ def test_a_repair_is_one_write_of_the_round_the_update_and_the_test_after_it(run
     assert started["repair_line"] == (
         "This chain repairs the blocking gaps its test finds: at most 2 more Update Skill runs and 2 more Test Skill "
         "runs. A repaired chain in one session will compact: --split-sessions gives each workflow a session of its own.")
+    split = run().start("maintain demo --repair=gaps --split-sessions")["repair_line"]
+    assert split == started["repair_line"].partition(" A repaired chain")[0]  # it has a session for each workflow
     assert chain.chain.data()["repair"] == loop.new_loop()
     audited = chain.record(started["next"], journal.envelope(
         "AS", skill_name="demo", drift_score="CRITICAL", upstream_moved=True, upstream_ref="v2",
@@ -328,35 +356,158 @@ def test_a_halted_update_keeps_its_halt_and_runs_again_with_the_same_ids(run):
     assert (result["status"], result["journal"]["repair"]["stop"]) == ("success", "converged")
 
 
-@pytest.mark.parametrize("stopped", ["halted", "parked", "killed"])
-def test_a_test_by_hand_in_between_never_changes_what_the_update_edits(run, stopped):
-    """Its report is the newest then, and its GAP-001 is another gap: Update Skill's own helper refuses the ids."""
-    def ids_of(only: str, envelope: dict) -> set:
-        records = json.loads(chain.world.findings(envelope).read_text(encoding="utf-8"))["records"]
-        return gaps.only_ids(only, records, envelope["report_path"])
+STOPPED = pytest.mark.parametrize("stopped", ["halted", "parked", "killed"])
 
-    chain = run("a|b", edits=["halt"], sessions="split" if stopped == "parked" else "single")
-    out = chain.start("TS[demo] EX --repair=gaps" + (" --split-sessions" if stopped == "parked" else ""))
+
+def stopped_before_the_update(run, stopped: str) -> Run:
+    """A chain whose first test found `a` and `b`, stopped before its Update Skill step repaired them."""
+    switch = " --split-sessions" if stopped == "parked" else ""
+    chain = run("a|b", edits=["halt"], sessions="split" if switch else "single")
+    out = chain.start("TS[demo] EX --repair=gaps" + switch)
     out = chain.record(out["next"], chain.play(out["next"]))
     if stopped == "halted":
         chain.record(out["next"], chain.play(out["next"]))
     chain.chain.clock.tick()
-    by_hand = chain.world.tested([rule.gap("z"), rule.gap("y")])
-    journal._test_record(chain.chain.forge, "demo", "1.0.0",
-                         runId=chain.chain.clock.now.strftime("%Y%m%dT%H%M%SZ-0a1b2c3d"))
-    assert chain.chain.resume()["why"] == "tested-after"  # the plain offer is gone, the one by run id is not
+    return chain
+
+
+def test_the_ids_of_a_repair_never_fit_another_report(run):
+    """The report of a test by hand is the newest then, and its GAP-001 is another gap."""
+    def ids_of(only: str, envelope: dict) -> set:
+        records = json.loads(chain.world.findings(envelope).read_text(encoding="utf-8"))["records"]
+        return gaps.only_ids(only, records, envelope["report_path"])
+
+    chain = stopped_before_the_update(run, "killed")
     held = chain.chain.data()
-    named = chain.chain.cli("resume", "--run-root", chain.chain.run_root, "--result-dir", chain.chain.sidecar,
-                            "--forge-data-folder", chain.chain.forge, "--run-id", held["run_id"])
-    assert (named["offer"], named["resume_at"]["code"]) == ("resume", "US")
-    [_, only] = chain.reopen()["next"]["inputs"]["flags"]
-    value = only.removeprefix("--only=")
+    by_hand = chain.test("z|y")
+    value = held["steps"][0]["flags"][-1].removeprefix("--only=")
     first = {"run_id": held["repair"]["rounds"][0]["test"]}
     first["report_path"] = by_hand["report_path"].replace(by_hand["run_id"], first["run_id"])
     assert ids_of(value, first) == {"GAP-001", "GAP-002"}
-    with pytest.raises(gaps.ParseError, match="resuming the same chain halts here again"):
+    with pytest.raises(gaps.ParseError, match="resume the chain that wrote the ids"):
         ids_of(value, by_hand)
     assert ids_of(value.partition(":")[2], by_hand) == {"GAP-001", "GAP-002"}  # the ids alone would have passed
+
+
+NEWER = {
+    "the-ids-moved": (lambda chain: chain.test("z|y"), "a newer test replaced the one it came from"),
+    "an-id-is-gone": (lambda chain: chain.test("b"), "a newer test replaced the one it came from"),
+    "it-passed": (lambda chain: chain.test(""), "a newer test replaced the one it came from"),
+    "a-new-version": (lambda chain: chain.version("1.1.0"), "the active version has no finished test yet"),
+    "an-older-version": (lambda chain: chain.version("0.9.0", tested="20261101T100000Z-0a1b2c3d"),
+                         "the active version's newest test is not the one it came from"),
+}
+
+
+@STOPPED
+@pytest.mark.parametrize("newer", NEWER)
+def test_a_repair_is_dropped_when_the_newest_test_is_another(run, stopped, newer):
+    chain = stopped_before_the_update(run, stopped)
+    make, why = NEWER[newer]
+    make(chain)
+    before = chain.chain.journal.read_bytes()
+    named = chain.chain.resume("--run-id", chain.chain.data()["run_id"])
+    line = f"repair: dropped, since {why}; the skill is tested again first"
+    assert (named["offer"], named["resume_at"]["code"], named["repair_line"]) == ("resume", "TS", line)
+    assert (named["kind"], named["route"]) == (
+        {"halted": "error", "parked": "handoff", "killed": "interrupted"}[stopped], "resume at TS: TS EX")
+    assert chain.chain.journal.read_bytes() == before  # `resume` writes nothing
+    out = chain.reopen()
+    held = chain.chain.data()
+    assert (out["repair_line"], [step["code"] for step in held["steps"]], held["repair"]["rounds"]) == (
+        line, ["TS", "EX"], [])
+    assert out["next"]["inputs"]["flags"] == ["--no-health-check"]  # the first test ran it
+    halts = [{**row, "at": None} for row in held["history"] if row["code"] == "US"]
+    assert halts == ([{"code": "US", "reason": "halted-for-write-failure", "repair": None, "at": None}]
+                     if stopped == "halted" else [])
+    # two repairs still follow: the dropped one changed nothing
+    chain.tests, chain.edits = ["c", "d", ""], []
+    result = chain.go(out)
+    assert (result["status"], len(result["journal"]["repair"]["rounds"])) == ("success", 2)
+    assert [code for code, _ in chain.seen].count("US") == 2 + (stopped == "halted")
+
+
+def test_only_the_round_of_the_dropped_repair_goes(run):
+    chain = run("a", "b", "c", "d")
+    out = chain.start("TS[demo] EX --repair=gaps")
+    for _ in range(3):
+        out = chain.record(out["next"], chain.play(out["next"]))
+    first, second = chain.chain.data()["repair"]["rounds"]
+    chain.chain.clock.tick()
+    chain.test("z")
+    out = chain.reopen()
+    assert (out["next"]["code"], chain.chain.data()["repair"]["rounds"]) == ("TS", [first])
+    result = chain.go(out)  # the first repair was made and counts: one more, then a person
+    assert [step["code"] for step in result["journal"]["steps"]] == ["US", "US", "TS", "EX"]
+
+
+def test_each_version_nobody_tested_drops_the_repair_of_the_one_before(run):
+    chain = stopped_before_the_update(run, "killed")
+    for version in ("1.1.0", "1.2.0", "1.3.0"):
+        chain.version(version)
+        out = chain.reopen()
+        assert (out["next"]["code"], "has no finished test yet" in out["repair_line"]) == ("TS", True), version
+        assert chain.chain.data()["repair"]["replaced_by"] == f"none of {version}"
+        chain.tests = ["a"]
+        assert chain.record(out["next"], chain.play(out["next"]))["next"]["code"] == "US"
+    assert chain.reopen()["next"]["code"] == "US"  # its own test is the newest of the active version
+
+
+@STOPPED
+def test_the_plain_resume_drops_a_repair_for_a_new_version_too(run, stopped):
+    """A test by hand ends the plain offer as before; a version nobody tested does not."""
+    chain = stopped_before_the_update(run, stopped)
+    chain.version("1.1.0")
+    offer = chain.chain.resume()
+    assert (offer["resume_at"]["code"], "has no finished test yet" in offer["repair_line"]) == ("TS", True)
+    chain.chain.clock.tick()
+    chain.test("z")
+    assert chain.chain.resume()["why"] == "tested-after"
+
+
+@STOPPED
+def test_a_repair_stays_when_nothing_replaced_its_test(run, stopped, monkeypatch, tmp_path):
+    def stays():
+        offer = chain.chain.resume("--run-id", chain.chain.data()["run_id"])
+        assert (offer["resume_at"]["code"], "repair_line" in offer) == ("US", False)
+        out = chain.reopen()
+        assert (out["next"]["code"], "repair_line" in out) == ("US", False)
+        assert len(chain.chain.data()["repair"]["rounds"]) == 1
+        chain.chain.journal.write_bytes(before)
+
+    chain = stopped_before_the_update(run, stopped)
+    before = chain.chain.journal.read_bytes()
+    stays()
+    unfinished = chain.world.forge / "test-report-demo-20261220T115900Z-0a1b2c3d.md"
+    unfinished.write_text("---\ntestResult: ''\n---\n", encoding="utf-8")
+    stays()
+    chain.test("z")
+    with monkeypatch.context() as patch:
+        patch.setattr(mod, "FINDER", tmp_path / "none.py")
+        stays()  # Update Skill's own helper still refuses the ids
+    for folder in ((), ("--forge-data-folder", chain.chain.forge), ("--skills-output-folder", chain.chain.skills)):
+        out = chain.chain.cli("reopen", "--journal", chain.chain.journal, *folder)  # an earlier SKF's call names none
+        assert (out["next"]["code"], "repair_line" in out) == ("US", False)
+        chain.chain.journal.write_bytes(before)
+    active = chain.world.skills / "demo" / "active"
+    active.rename(active.with_name("no-longer-active"))
+    stays()
+
+
+def test_one_newest_test_drops_one_repair_only(run):
+    """A report dated in the future stays the newest, so the chain would else test for ever and never repair."""
+    chain = stopped_before_the_update(run, "killed")
+    (chain.world.forge / "test-report-demo-20991231T000000Z-0a1b2c3d.md").write_text(
+        "---\ntestResult: fail\n---\n", encoding="utf-8")
+    out = chain.reopen()
+    assert (out["next"]["code"], "repair_line" in out) == ("TS", True)
+    chain.tests = ["a"]
+    out = chain.record(out["next"], chain.play(out["next"]))
+    assert out["next"]["code"] == "US"
+    for _ in range(3):
+        out = chain.reopen()
+        assert (out["next"]["code"], "repair_line" in out) == ("US", False)
+        chain.chain.step("US", "halted", reason="the ids are of another test")  # what Update Skill answers
 
 
 # --- the route of each stop -------------------------------------------------
@@ -417,8 +568,9 @@ def test_the_saved_reason_gives_the_route(run, reason):
     if loop.ROUTES[reason] == "stop":
         # a headless resume answers `user-action-required: <user_action>`, so a script's loop ends
         at = shown["resume_at"]["index"]
-        assert shown == {"offer": "repair", "kind": "quality", "repair": "fix-by-hand", "user_action": BY_HAND,
-                         "route": f"{BY_HAND}, then TS EX", "halted_on": {"index": at, "code": "TS", "reason": "FAIL"},
+        by_hand = f"fix by hand what the last test report still lists ({line})"
+        assert shown == {"offer": "repair", "kind": "quality", "repair": "fix-by-hand", "user_action": by_hand,
+                         "route": f"{by_hand}, then TS EX", "halted_on": {"index": at, "code": "TS", "reason": "FAIL"},
                          "resume_at": {"index": at, "code": "TS"}, "threshold": None}
         return
     # exactly the halt and the offer of a chain without a loop
@@ -430,9 +582,10 @@ def test_the_saved_reason_gives_the_route(run, reason):
     assert plain.chain.data()["steps"] == chain.chain.data()["steps"]
 
 
-@pytest.mark.parametrize("reason", [reason for reason, step in loop.ROUTES.items() if step != "go-on"])
-def test_an_accepted_offer_starts_a_new_loop(run, reason):
+@pytest.mark.parametrize("reason", ["halted", *(reason for reason, step in loop.ROUTES.items() if step == "stop")])
+def test_an_offer_that_asks_for_a_person_starts_a_new_loop(run, reason):
     chain, result = route(run, reason)
+    assert result["printed"]["user_action"]
     over = result["journal"]["repair"]
     chain.world.write("SKILL.md", "# demo\nfixed by hand\n")
     chain.world.map([{"export_name": "a"}])
@@ -446,6 +599,125 @@ def test_an_accepted_offer_starts_a_new_loop(run, reason):
     assert (again["status"], again["journal"]["repair"]["stop"], len(again["journal"]["repair"]["rounds"])) == (
         "success", "converged", 1)
     assert again["warnings"] == ["repair: converged after 1 repair; claims were not judged, so only gaps were repaired"]
+
+
+@pytest.mark.parametrize(("test", "update"), [(None, False), ({"verdict": None, "status": "error"}, False),
+                                              ("unreadable", True)], ids=["no-line", "error", "unreadable"])
+def test_any_other_resume_goes_on_with_the_same_loop(run, test, update):
+    """Nobody went on, so what was repaired still counts, with the repair the resume itself adds."""
+    chain = run("a", test, "b", "c")
+    if test == "unreadable":
+        chain.tests[1] = "a"
+    out = chain.start("TS[demo] EX --repair=gaps")
+    for _ in range(2):
+        out = chain.record(out["next"], chain.play(out["next"]))
+    line = chain.play(out["next"])
+    if update:
+        chain.world.findings(json.loads(line.partition(": ")[2])).unlink()
+    assert chain.record(out["next"], line)["next"] is None
+    result = chain.finish()
+    first = result["journal"]["repair"]["rounds"]
+    assert (result["printed"]["user_action"], len(first), result["journal"]["repair"]["stop"]) == (
+        None, 1, "unreadable" if update else "halted")
+    out = chain.reopen()
+    held = chain.chain.data()
+    assert (held["repair"]["rounds"][:1], len(held["repair"]["rounds"]), held["repair"]["stop"]) == (first, 1 + update, None)
+    assert "loop" not in held["history"][-1]
+    result = chain.go(out)
+    assert [code for code, _ in chain.seen].count("US") == 2
+    assert (result["journal"]["repair"]["stop"], result["printed"]["repair"]) == ("max-rounds", "fix-by-hand")
+
+
+def test_a_repair_a_resume_added_stops_like_any_other(run):
+    """The resume after `not-repairable` adds an Update Skill run the loop did not choose; its package cannot be read."""
+    chain, _ = route(run, "not-repairable")
+    out = chain.reopen()
+    assert out["next"]["inputs"]["flags"] == ["--from-test-report"]
+    result = chain.go(out)
+    assert (result["journal"]["repair"]["stop"], result["summary"]["halt_reason"], result["printed"]["repair"]) == (
+        "update-unreadable", "FAIL", "fix-by-hand")
+
+
+@pytest.mark.parametrize("last", ["EX", "TS"])
+def test_a_halt_that_is_no_failed_test_keeps_its_own_offer_after_two_repairs(run, last):
+    chain = run("a", "b", "" if last == "EX" else None, "")
+    out = chain.start("TS[demo] EX --repair=gaps")
+    for _ in range(5):
+        out = chain.record(out["next"], chain.play(out["next"]))
+    if last == "EX":
+        chain.chain.step("EX", "halted", reason="locked")
+    result = chain.finish()
+    assert len(result["journal"]["repair"]["rounds"]) == 2
+    assert (result["printed"]["kind"], result["printed"]["user_action"], result["printed"]["route"]) == (
+        "error", None, "resume at EX: EX" if last == "EX" else "resume at TS: TS EX")
+    assert chain.go(chain.reopen())["status"] == "success"
+
+
+@pytest.mark.parametrize("how", ["no-line", "error", "unreadable", "not-repairable"])
+def test_a_script_that_resumes_for_ever_gets_no_third_repair(run, how):
+    """Ten headless resumes, each after a test without a verdict, or after one the loop could not read."""
+    between = {"no-line": None, "error": {"verdict": None, "status": "error"}}
+    chain = run(*(test for n in range(12) for test in (f"k{n}", *([between[how]] if how in between else []))))
+    if how == "not-repairable":
+        chain.world.write("metadata.json", json.dumps({"skill_type": "stack", "version": "1.0.0"}))
+    out = chain.start("TS[demo] EX --repair=gaps")
+    for _ in range(10):
+        while out["next"]:
+            line = chain.play(out["next"])
+            if how == "unreadable" and out["next"]["code"] == "TS":
+                chain.world.findings(json.loads(line.partition(": ")[2])).unlink()
+            out = chain.record(out["next"], line)
+        chain.finish()
+        if chain.chain.resume()["user_action"]:
+            break  # a headless resume ends here: `user-action-required`
+        out = chain.reopen()
+    else:
+        pytest.fail("the script never reached an offer that asks for a person")
+    assert [code for code, _ in chain.seen].count("US") <= 2
+    assert chain.chain.resume()["repair"] == "fix-by-hand"
+
+
+def test_the_line_of_an_earlier_test_is_refused(run):
+    """After the repair the Test Skill run printed no line, and the session hands the first test's over again."""
+    chain = run("a", "")
+    out = chain.start("TS[demo] EX --repair=gaps")
+    first = chain.play(out["next"])
+    out = chain.record(out["next"], first)
+    out = chain.record(out["next"], chain.play(out["next"]))
+    before, folders = chain.chain.journal.read_bytes(), (
+        "--forge-data-folder", chain.chain.forge, "--skills-output-folder", chain.chain.skills)
+    refused = chain.chain.envelope("TS", first, *folders, rc=1)
+    assert (refused["error"], refused["retry"]) == ("line-of-an-earlier-test", True)
+    assert "leave the heredoc empty when it printed none" in refused["message"]
+    assert chain.chain.journal.read_bytes() == before
+    assert chain.go(out)["status"] == "success"
+
+
+def test_a_chain_that_made_several_skills_repairs_none(run):
+    """It would go on with the repaired skill alone and end in success, the others never exported."""
+    def tested(switch: str, keys="a"):
+        chain = run(keys)
+        out = chain.start("AN[proj] CS TS EX" + switch)
+        for code, line in (("AN", journal.envelope("AN", brief_paths=["aa/skill-brief.yaml", "demo/skill-brief.yaml"])),
+                           ("CS", "\n".join(journal.envelope("CS", summary={"skill_name": name})
+                                            for name in ("aa", "demo"))),
+                           ("TS", None)):
+            assert out["next"]["code"] == code
+            out = chain.record(out["next"], line or chain.play(out["next"]))
+        return chain, out, chain.go(out)
+
+    chain, out, result = tested(" --repair=gaps")
+    _, _, without = tested("")
+    line = "repair: none, since this chain made 2 skills and would go on with the repaired one alone: aa, demo"
+    assert (out["repair_line"], result["warnings"], without["warnings"]) == (line, [line], [])
+    assert (result["summary"], {key: result["printed"][key] for key in mod.NEXT_ACTION_KEYS}) == (
+        without["summary"], {key: without["printed"][key] for key in mod.NEXT_ACTION_KEYS})
+    assert result["journal"]["steps"] == without["journal"]["steps"] and "repair" not in result["journal"]
+    chain.tests = [""]
+    assert chain.go(chain.reopen())["warnings"] == [line]
+    _, out, result = tested(" --repair=gaps", "")  # a test that passed needs no repair, and the loop says so
+    assert (result["status"], result["warnings"]) == ("success", [out["repair_line"]])
+    assert out["repair_line"].startswith("repair: converged after 0 repairs")
 
 
 @pytest.mark.parametrize("how", ["halted", "cut-off"])
@@ -494,9 +766,13 @@ def test_a_chain_without_the_switch_is_left_as_it_was(run, monkeypatch, tmp_path
 
 def test_a_journal_14_1_wrote_mid_chain_goes_on_as_before(run):
     chain = run("a", "")
-    chain.start("TS[demo] EX")
+    out = chain.start("maintain demo")
+    for code in ("AS", "US"):
+        assert out["next"]["code"] == code
+        out = chain.record(out["next"], chain.play(out["next"]))
     held = chain.chain.data()
-    old = {key: value for key, value in held.items() if key not in ("warnings", "repair")}
+    assert "repair" not in held and [step["status"] for step in held["steps"]] == ["completed"] * 2 + ["pending"] * 2
+    old = {key: value for key, value in held.items() if key != "warnings"}
     chain.chain.journal.write_text(json.dumps(old, indent=2) + "\n", encoding="utf-8")
     result = chain.go(chain.resume())
     assert (result["summary"]["halt_reason"], result["printed"]["repair"]) == ("FAIL", "update-from-test-report")
@@ -512,6 +788,11 @@ def test_an_edited_loop_never_breaks_the_chain(run, value):
     chain.chain.journal.write_text(json.dumps(held), encoding="utf-8")
     result = chain.go(chain.resume())
     assert (result["summary"]["halt_reason"], result["printed"]["repair"]) == ("FAIL", "update-from-test-report")
+    chain = stopped_before_the_update(run, "killed")
+    chain.chain.journal.write_text(json.dumps({**chain.chain.data(), "repair": value}), encoding="utf-8")
+    chain.test("z")
+    out = chain.reopen()
+    assert (out["next"]["code"], "repair_line" in out) == ("US", False)  # no round to drop: Update Skill refuses the ids
 
 
 # --- what a call needs ------------------------------------------------------
@@ -582,21 +863,49 @@ def test_the_documented_calls_run_a_repaired_chain(run, tmp_path):
         "repair: converged after 1 repair; claims were not judged, so only gaps were repaired"])
 
 
+def test_the_call_after_a_compaction_gives_the_step_the_journal_is_at(run):
+    """pipeline-mode.md sends a session that compacted to `reopen`: on a running chain it changes no step and drops
+    nothing."""
+    assert ("**After a context compaction,** take the next step of a chain with a repair loop from the journal, never "
+            "from memory") in journal._read(journal.PIPELINE_MODE)
+
+    def step(entry: dict) -> dict:  # `reopen` writes the skill into the step it starts on
+        return {**entry, "target": None, "inputs": entry["inputs"].get("flags")}
+
+    chain = run("a", "b", "")
+    out, codes = chain.start("TS[demo] EX --repair=gaps"), []
+    while out["next"]:
+        codes.append(out["next"]["code"])
+        before = chain.chain.data()
+        again = chain.reopen()
+        assert (step(again["next"]), "repair_line" in again) == (step(out["next"]), False)
+        after = chain.chain.data()
+        assert (after["repair"], after["history"], len(after["steps"])) == (
+            before["repair"], before["history"], len(before["steps"]))
+        out = chain.record(out["next"], chain.play(out["next"]))
+    assert codes == ["TS", "US", "TS", "US", "TS", "EX"]
+
+
 def test_the_documents_say_what_the_loop_does():
     contracts = journal._read(journal.CONTRACTS)
     section = journal._section(contracts, "## Repair Loop")
     rows = [re.findall(r"`([a-z-]+)`", row[0]) for row in journal._table(section)]
     for route_of, reasons in zip(("go-on", "stop", "halt-as-today"), rows, strict=True):
         assert set(reasons) == {reason for reason, step in loop.ROUTES.items() if step == route_of}
-    assert "never says that the skill is right" in section and "judges no claim" in section
+    for token in ("never says that the skill is right", "judges no claim", "repairs none", "`user_action` quotes the line",
+                  "a dropped repair changed nothing, so it does not count", "gets no third repair"):
+        assert token in section, token
     mode = journal._read(journal.PIPELINE_MODE)
     for token in ("`repair_line`", "say `repair_refused` when it is set", "that leaves no `next` entry",
-                  "`--no-health-check`"):
+                  "`--no-health-check`", "a US that completed with a `repair_line` and no `next` entry",
+                  "A US that halted keeps its own reason", "null when the chain stops or ends"):
         assert token in mode, token
     [bullet] = [part for part in journal._read(journal.REPO / "docs" / "workflows.md").split("\n- ")
                 if part.startswith("**Repairs after a failed test")]
     for token in ("--repair=gaps --headless --split-sessions", "at most twice", "judges no claim",
                   "two more Update Skill runs and two more Test Skill runs", "not that the skill is right",
-                  "`user-action-required`", "QS or SS comes before TS"):
+                  "`user-action-required` with that line", "QS or SS comes before TS", "a new count starts",
+                  "Write a single test as `TS[<name>] EX --repair=gaps`", "gets no third one", "It keeps its own reason",
+                  "as `AN[<path>] CS TS EX` can", "Export Skill leaves the line of the test that passed"):
         assert token in bullet, token
     assert "recommend" not in bullet

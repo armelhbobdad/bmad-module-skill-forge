@@ -1040,18 +1040,32 @@ def test_the_repair_switch_is_on_where_update_skill_can_repair(raw):
     r = mod.parse_pipeline(raw)
     assert (r["valid"], r["repair"], r["repair_refused"], r["unexpected_args"]) == (True, "gaps", None, [])
     off = mod.parse_pipeline(raw.replace("--repair=gaps", ""))
-    assert {**r, "raw": "", "repair": None} == {**off, "raw": ""}  # nothing else in the plan depends on it
+    assert not {"repair", "repair_refused"} & set(off)  # a chain without it prints what it printed before
+    assert {**r, "raw": ""} == {**off, "raw": "", "repair": "gaps", "repair_refused": None}
 
 
 @pytest.mark.parametrize(("flag", "unexpected"), [
     ("--repair", ["--repair"]), ("--repair=", ["--repair="]), ("--repair=claims", ["--repair=claims"]),
-    ("--repair=GAPS", ["--repair=GAPS"]), ("--repair gaps", ["gaps", "--repair"]), ("--repair=2", ["--repair=2"]),
-    ("--repair --repair=gaps", ["--repair"])])
+    ("--repair=GAPS", ["--repair=GAPS"]), ("--repair gaps", ["gaps", "--repair"]), ("--repair=2", ["--repair=2"])])
 def test_repair_without_its_one_value_is_refused_and_named(flag, unexpected):
     r = mod.parse_pipeline(f"maintain cocoindex {flag}")
     assert (r["valid"], r["unexpected_args"], r["repair_refused"]) == (False, unexpected, ONE_VALUE)
+    assert r["repair"] is None
     assert mod.parse_pipeline(flag)["repair_refused"] == ONE_VALUE  # also with no chain at all
-    assert mod.parse_pipeline("maintain cocoindex --repairs=gaps")["repair_refused"] is None  # another flag
+
+
+@pytest.mark.parametrize("flags", ["--repair --repair=gaps", "--repair=gaps --repair", "--repair=gaps --repair=2"])
+def test_a_second_repair_is_refused_beside_the_right_one(flags):
+    r = mod.parse_pipeline(f"TS[a] EX {flags}")
+    [other] = [flag for flag in flags.split() if flag != "--repair=gaps"]
+    assert (r["valid"], r["repair"], r["unexpected_args"], r["repair_refused"]) == (
+        False, "gaps", [other], f"{ONE_VALUE}, and no other --repair")
+
+
+@pytest.mark.parametrize("flag", ["--repairs=gaps", "--REPAIR=gaps", "--repair-gaps"])
+def test_another_flag_is_no_repair_switch(flag):
+    r = mod.parse_pipeline(f"maintain cocoindex {flag}")
+    assert (r["valid"], r["unexpected_args"], "repair" in r, "repair_refused" in r) == (False, [flag], False, False)
 
 
 @pytest.mark.parametrize(("raw", "why"), [
@@ -1068,6 +1082,9 @@ def test_a_chain_the_loop_cannot_repair_refuses_the_switch(raw, why):
     r = mod.parse_pipeline(f"{raw} --repair=gaps")
     assert (r["valid"], r["unexpected_args"], r["repair_refused"], r["first_input"]) == (
         False, ["--repair=gaps"], why, None)
+    for flag in ("--repair", "--repair=2", "--repair=gaps --repair"):  # the right value would be refused next
+        r = mod.parse_pipeline(f"{raw} {flag}")
+        assert (r["valid"], r["unexpected_args"], r["repair_refused"]) == (False, [flag.split()[-1]], why)
     done = subprocess.run([sys.executable, str(SCRIPT), "--stdin"], input=f"{raw} --repair=gaps", text=True,
                           encoding="utf-8", capture_output=True)
     assert (done.returncode, json.loads(done.stdout)["repair_refused"]) == (3, why)
@@ -1075,18 +1092,22 @@ def test_a_chain_the_loop_cannot_repair_refuses_the_switch(raw, why):
 
 def test_the_value_gaps_of_another_flag_is_not_the_switch():
     pinned = mod.parse_pipeline("TS[a] EX --pin=gaps")
-    assert (pinned["valid"], pinned["repair"], pinned["args"]) == (True, None, {"pin": "gaps"})
-    other = mod.parse_pipeline("TS[a] EX --repairs=gaps")
-    assert (other["valid"], other["repair"], other["unexpected_args"]) == (False, None, ["--repairs=gaps"])
+    assert (pinned["valid"], "repair" in pinned, pinned["args"]) == (True, False, {"pin": "gaps"})
 
 
 def test_another_problem_is_named_before_the_chain_is_judged():
     """A code typed wrong may be the TS that seems to be missing."""
     r = mod.parse_pipeline("CS[a] TX EX --repair=gaps")
     assert (r["valid"], r["unknown_codes"], r["unexpected_args"], r["repair_refused"]) == (False, ["TX"], [], None)
+    for raw, found in (("CS[a] TX EX --repair", "unknown_codes"), ("TS[min:x] TS --repair", "malformed_brackets"),
+                       ("maintain --repair", "missing_args"), ("forge-quick --repair", "missing_args"), ("BS EX --other --repair", "unexpected_args")):
+        r = mod.parse_pipeline(raw)
+        assert r[found] and r["repair_refused"] == ONE_VALUE, raw
 
 
 def test_the_form_to_parse_again_keeps_the_repair_switch():
     r = mod.parse_pipeline("TS EX --repair=gaps --split-sessions --pin 1.2.0")
     assert r["first_input"]["form"] == "TS[<skill-name>] EX --pin 1.2.0 --split-sessions --repair=gaps"
     assert mod.parse_pipeline(r["first_input"]["form"].replace("<skill-name>", "qmd-cli"))["repair"] == "gaps"
+    r = mod.parse_pipeline("TS EX --repair=gaps")  # the switch alone
+    assert r["first_input"]["form"] == "TS[<skill-name>] EX --repair=gaps"

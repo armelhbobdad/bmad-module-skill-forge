@@ -1209,9 +1209,9 @@ def only_ids(value: str, gaps: list[dict], report: str | None = None) -> set[str
     if of_a_run and not Path(report or "").name.endswith(f"-{run}.md"):
         raise ParseError("INVALID_INPUT", (
             f"--only names gaps of the test {run or '(no run id)'}, and the report read here is of another one, where "
-            "the same ids can name other gaps. Nothing was repaired. To go on, start a new chain that tests first, "
-            "such as TS[<skill>] EX --repair=gaps: resuming the same chain halts here again. To repair from this "
-            "report instead, run US <skill> --from-test-report without --only"))
+            "the same ids can name other gaps. Nothing was repaired. To go on, resume the chain that wrote the ids: "
+            "it tests the skill again before it repairs anything. To repair from this report instead, run "
+            "US <skill> --from-test-report without --only"))
     ids = [part.strip() for part in listed.split(",") if part.strip()]
     if not ids:
         raise ParseError("INVALID_INPUT", "--only takes the ids of the gaps to repair, separated by commas")

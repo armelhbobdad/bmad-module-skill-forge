@@ -48,7 +48,7 @@ Pipeline-level arguments (e.g., `--pin <version>`) are passed to the first workf
 
 `--split-sessions` and `--one-session` are switches, not inputs: no workflow takes them. `--split-sessions` runs one workflow per session (Sessions, below). `--one-session` runs the whole chain in the session that starts it, which every chain already does unless it carries `--split-sessions`, and skips the fresh-session advice or question of an interactive chain; it wins when both are given. `parse-pipeline.py` returns them as `split` and `one_session`, never in `args`.
 
-`--repair=gaps` is a switch too, and returns as `repair`: the chain repairs the blocking gaps its test finds and tests again (Repair Loop, below). The value says what is repaired, so `--repair` alone and any other value stop the pipeline before any workflow runs, with a line that names the one value (`repair_refused`). So does the switch on a chain with no TS step or with several, and on one where QS or SS comes before TS, since Update Skill repairs neither a quick skill nor a stack skill from a test report.
+`--repair=gaps` is a switch too, and returns as `repair`: the chain repairs the blocking gaps its test finds and tests again (Repair Loop, below). The value says what is repaired, so `--repair` alone and any other value stop the pipeline before any workflow runs, with a line that names the one value (`repair_refused`, which like `repair` is in the parse's output only when a `--repair` was given). So does the switch on a chain with no TS step or with several, and on one where QS or SS comes before TS, since Update Skill repairs neither a quick skill nor a stack skill from a test report.
 
 ## Sessions
 
@@ -133,13 +133,13 @@ The forger keeps a chain's state on disk, never only in the conversation, so a c
 | `steps` | one entry per workflow, in plan order |
 | `data` | each value a workflow handed the next, by its Data Flow name (`skill_name`, `brief_path` ...); a name one call gave twice holds a list |
 | `outputs` | each result or report path a workflow's envelope named, with its code |
-| `history` | each stop a resume or repair picked up again, but a chain cut off mid-step: a halt with its code, reason, repair and time, and a session boundary with the code of the step the chain parked at, a null reason and repair, and the time; a FAIL the repair loop repaired has the row a repair by `resume` leaves, and a stop that ended a loop holds its `repair` object as `loop` once the chain tests again |
+| `history` | each stop a resume or repair picked up again, but a chain cut off mid-step: a halt with its code, reason, repair and time, and a session boundary with the code of the step the chain parked at, a null reason and repair, and the time; a FAIL the repair loop repaired has the row a repair by `resume` leaves, a repair that halted and was then dropped (Repair Loop, below) has one too, and a stop that ended a loop holds its `repair` object as `loop` once a person's go-ahead started a new one |
 | `sessions` | the session policy (Sessions) the current session runs the chain under: `split`, `advice`, `offer` or `single` |
 | `one_session` | true when the invocation carried `--one-session`, which keeps `single` at every resume |
 | `split` | true when the invocation carried `--split-sessions`, which keeps `split` at every resume unless `one_session` is true |
 | `handoffs` | each session boundary the chain crossed: the step it parked at (`index`, `code`) and when (`at`) |
 | `warnings` | what the last headless `resume` with no run id left parked when it took this chain, for the pipeline result's `warnings` |
-| `repair` | only in a chain that carries `--repair=gaps`: the state of its repair loop (Repair Loop, below), with one entry of `rounds` per repair, `stop`, the reason the loop ended or null while it is open, and once it is over the `line` that says why |
+| `repair` | only in a chain that carries `--repair=gaps`: the state of its repair loop (Repair Loop, below), with one entry of `rounds` per repair, `stop`, the reason the loop ended or null while it is open, once it is over the `line` that says why, and `replaced_by` once a resume dropped a repair: the run id of the test that replaced its own, or `none of <version>` when that active version had none |
 
 Each entry of `steps` has one shape, in the journal and in the pipeline result alike:
 
@@ -180,17 +180,21 @@ Every chained workflow's data context carries `pipeline_mode: true`, which marks
 
 ## Repair Loop
 
-A chain that carries `--repair=gaps` does not stop at the first TS `FAIL` that blocking gaps caused (Critical or High, counted by Test Skill's hard gate). In the write that records the test, `pipeline-journal.py step` adds a US step before TS, with `--from-test-report` and `--only=<run_id>:<ids>`, the run id of the test and the ids of the gaps it may edit, and sets TS back to `pending`, with `--no-health-check`, since the first test ran it. After that US, TS runs on the repaired package, unless nothing changed or an open gap needs a person. The forger's `repair-loop.py` makes each decision from the files Test Skill and Update Skill wrote, so a chain in one session, a split one and a resumed one decide alike. It repairs at most twice, edits each gap once, and judges no claim.
+A chain that carries `--repair=gaps` does not stop at the first TS `FAIL` that blocking gaps caused (Critical or High, counted by Test Skill's hard gate). In the write that records the test, `pipeline-journal.py step` adds a US step before TS, with `--from-test-report` and `--only=<run_id>:<ids>`, the run id of the test and the ids of the gaps it may edit, and sets TS back to `pending`, with `--no-health-check`, since the first test ran it. After that US, TS runs on the repaired package, unless nothing changed or an open gap needs a person. The forger's `repair-loop.py` makes each decision from the files Test Skill and Update Skill wrote, so a chain in one session, a split one and a resumed one decide alike. It repairs at most twice, edits each gap once, and judges no claim. A chain that made several skills (AN with several briefs) repairs none, since it would go on with the repaired one alone: its `FAIL` has the halt and the offer of a chain with no repair loop, and one `repair:` entry in `warnings` says why.
 
 The loop ends with one line, the `repair:` entry in the pipeline result's `warnings`:
 
 | Why it ended | What follows |
 | --- | --- |
 | `converged`: the test passed. The line never says that the skill is right | the chain goes on |
-| `score` (it failed with no blocking gap), `nothing-left`, `max-rounds`, `no-change`, `needs-person`, `update-unreadable` | the chain halts with the last test's `FAIL`, and the offer is `fix-by-hand` (Repair Routes) |
-| `halted` (a verdict that is neither PASS nor FAIL, with no line), `unreadable`, `not-repairable` | the halt and the offer of a chain with no repair loop |
+| `score` (it failed with no blocking gap), `nothing-left`, `max-rounds`, `no-change`, `needs-person`, `update-unreadable` | the chain halts with the last test's `FAIL`, and the offer is `fix-by-hand` (Repair Routes), whose `user_action` quotes the line |
+| `halted` (a verdict that is neither PASS nor FAIL, with no line), `unreadable`, `not-repairable` | the halt and the offer of a chain with no repair loop, but `fix-by-hand` after the second repair |
 
-`status`, `halt_reason` and the offer's shape are those of any other chain. An Update Skill run that halts keeps its own reason and leaves the loop open, so a resume runs it again with the same ids. When the skill was tested again in between, outside the chain, those ids belong to an older report: Update Skill then halts before it edits anything, and so does each later resume of that chain, so start a new one. When the user accepts the offer of a chain whose loop is over, and the chain tests again, a new loop starts.
+`status`, `halt_reason` and the offer's shape are those of any other chain. An Update Skill run that halts keeps its own reason and leaves the loop open, so a resume runs it again with the same ids.
+
+Those ids number the gaps of one test. When the skill's newest finished test is another by the time the chain is resumed (a test outside the chain, or a version nobody has tested yet), `resume` and `reopen` drop that repair, say so in `repair_line` and go on at TS: a dropped repair changed nothing, so it does not count. Update Skill refuses the ids too, for a report of another test, before it edits anything.
+
+The limit of two holds for one loop. When a loop is over and the chain tests again, a new one starts only after an offer with a `user_action`, since a person then went on, and its line counts its own repairs alone. After any other offer the same loop goes on, and its repairs still count, so a script that resumes a chain again and again gets no third repair.
 
 ## Resume and Repair
 
@@ -208,7 +212,7 @@ At activation the forger runs `pipeline-journal.py resume`, which reads the newe
 | Halted on | Reason | `repair` | `user_action` | The chain picks up at |
 | --- | --- | --- | --- | --- |
 | TS | `FAIL` | `update-from-test-report` | none: `US <skill> --from-test-report` joins the plan as the next step, repairs the gaps it routes and lists each other gap with the reason, such as a `missing-command` gap, which you document by hand outside the chain | TS, at the recorded threshold |
-| TS | `FAIL`, once a repair loop ended for `score`, `nothing-left`, `max-rounds`, `no-change`, `needs-person` or `update-unreadable` | `fix-by-hand` | fix by hand what the last test report still lists (the pipeline result's `repair:` warning says why the repairs stopped) | TS, at the recorded threshold |
+| TS | `FAIL`, once a repair loop ended for `score`, `nothing-left`, `max-rounds`, `no-change`, `needs-person` or `update-unreadable`, or after its second repair | `fix-by-hand` | fix by hand what the last test report still lists | TS, at the recorded threshold |
 | TS | `INCONCLUSIVE` | `add-evidence` | add evidence: fix what kept SKF Skill Check from scoring the skill, or move up a tier (the tier's tools, then `SF`) | TS |
 | TS | `pass-with-drift`, `workspace-drift` | `retest-at-pinned-commit` | put the source back at the commit the skill pins, fetched first if git does not have it (for a skill built from a folder of your project, that checkout moves the whole repository and takes a skill committed after the pin off the disk) or, for such a folder, run `US <skill>`, which records the folder's commit when it writes (one that finds no change keeps the pin) | TS, without `--allow-workspace-drift` |
 | AS | `CRITICAL` | `review-drift-report` | review the drift report | the step after AS |

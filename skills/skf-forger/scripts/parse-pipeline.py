@@ -75,7 +75,8 @@ Output (stdout, one object):
     "split": <bool>,                  # --split-sessions: one workflow per session
     "repair": "gaps" | null,          # --repair=gaps: repair what the test finds
     "repair_refused": "<why>" | null  # why a --repair among unexpected_args
-                                      # cannot stay
+                                      # cannot stay; both only when a --repair
+                                      # was given
   }
 
 A plan entry's `min`, `mode` and `target` are its bracket values, and its
@@ -315,6 +316,8 @@ def _split_flags(tokens):
         if name == REPAIR_FLAG and value in REPAIR_VALUES:
             switches["repair"] = value
             continue
+        if name == REPAIR_FLAG:
+            switches.setdefault("repair", None)
         if name not in VALUE_FLAGS:
             unexpected.append(tok)
             continue
@@ -492,21 +495,25 @@ def _form(result, index, token):
 
 
 def _repair_refused(result):
-    """Why `--repair` cannot stay in the invocation, or None when it can or is not there.
+    """Why the `--repair` in the invocation cannot stay, or None when it can.
 
-    The value first; then the chain, once nothing else in the invocation is wrong.
+    What the chain refuses comes first, once nothing else in the invocation is wrong: another value would not help it.
     """
-    if any(tok.partition("=")[0] == REPAIR_FLAG for tok in result["unexpected_args"]):
-        return f"{REPAIR_FLAG} takes one value: write {REPAIR_FLAG}=gaps"
-    if not result["repair"] or not result["valid"]:
+    flag, codes, unexpected = f"{REPAIR_FLAG}=gaps", result["codes"], result["unexpected_args"]
+    bad = [tok for tok in unexpected if tok.partition("=")[0] == REPAIR_FLAG]
+    if codes and len(bad) == len(unexpected) and not (
+            result["unknown_codes"] or result["missing_args"] or result["malformed_brackets"]):
+        tests = codes.count("TS")
+        if tests != 1:
+            return f"{flag} needs a chain with one TS step, and this one has {tests or 'none'}"
+        made = next((code for code in codes[:codes.index("TS")] if code in NOT_REPAIRED), None)
+        if made:
+            return f"{flag} takes no chain where {made} comes before TS: Update Skill cannot repair the skill {made} " \
+                   "makes from a test report"
+    if not bad:
         return None
-    flag, codes = f"{REPAIR_FLAG}={result['repair']}", result["codes"]
-    tests = codes.count("TS")
-    if tests != 1:
-        return f"{flag} needs a chain with one TS step, and this one has {tests or 'none'}"
-    made = next((code for code in codes[:codes.index("TS")] if code in NOT_REPAIRED), None)
-    return made and f"{flag} takes no chain where {made} comes before TS: Update Skill cannot repair the skill {made} " \
-                    "makes from a test report"
+    return f"{REPAIR_FLAG} takes one value: write {flag}" + (
+        f", and no other {REPAIR_FLAG}" if result["repair"] else "")
 
 
 def _with_pin(text, result):
@@ -605,16 +612,15 @@ def parse_pipeline(raw, *, forge_data_folder=None, skills_output_folder=None):
         "valid": False,
         "one_session": False,
         "split": False,
-        "repair": None,
-        "repair_refused": None,
     }
     tokens, args, unexpected, switches = _split_flags(_tokenize(raw))
     result["args"] = args
     result["unexpected_args"] = unexpected
     result["one_session"] = "one_session" in switches
     result["split"] = "split" in switches
-    result["repair"] = switches.get("repair")
-    result["repair_refused"] = _repair_refused(result)
+    if "repair" in switches:
+        result["repair"] = switches["repair"]
+        result["repair_refused"] = _repair_refused(result)
     if not tokens:
         return result
 
@@ -676,10 +682,11 @@ def parse_pipeline(raw, *, forge_data_folder=None, skills_output_folder=None):
         and not result["missing_args"]
         and not result["malformed_brackets"]
     )
-    result["repair_refused"] = _repair_refused(result)
-    if result["valid"] and result["repair_refused"]:
-        result["unexpected_args"] = [f"{REPAIR_FLAG}={result['repair']}"]
-        result["valid"] = False
+    if "repair" in switches:
+        result["repair_refused"] = _repair_refused(result)
+        if result["valid"] and result["repair_refused"]:
+            result["unexpected_args"] = [f"{REPAIR_FLAG}={result['repair']}"]
+            result["valid"] = False
     result["first_input"] = _first_input(result)
     return result
 

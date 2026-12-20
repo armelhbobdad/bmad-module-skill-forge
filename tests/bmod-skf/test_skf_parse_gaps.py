@@ -1473,9 +1473,9 @@ def test_translate_only_takes_the_run_id_of_its_test_and_refuses_another_report(
         assert (code, out["status"], out["code"]) == (1, "error", "INVALID_INPUT") and not path.exists()
         assert out["error"] == (
             f"--only names gaps of the test {named}, and the report read here is of another one, where the same ids "
-            "can name other gaps. Nothing was repaired. To go on, start a new chain that tests first, such as "
-            "TS[<skill>] EX --repair=gaps: resuming the same chain halts here again. To repair from this report "
-            "instead, run US <skill> --from-test-report without --only")
+            "can name other gaps. Nothing was repaired. To go on, resume the chain that wrote the ids: it tests the "
+            "skill again before it repairs anything. To repair from this report instead, run US <skill> "
+            "--from-test-report without --only")
     code, out, _ = _translate_cli(tmp_path, parsed[RUN_ID], f"--only={RUN_ID}:")
     assert (code, out["error"]) == (1, "--only takes the ids of the gaps to repair, separated by commas")
 

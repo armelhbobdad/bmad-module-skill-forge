@@ -205,9 +205,9 @@ class Chain:
         self.clock.tick()
         return self.cli("finish", "--journal", self.journal, "--result-dir", self.sidecar, *extra, code=code)
 
-    def resume(self) -> dict:
+    def resume(self, *extra) -> dict:
         return self.cli("resume", "--run-root", self.run_root, "--result-dir", self.sidecar,
-                        "--forge-data-folder", self.forge, "--skills-output-folder", self.skills)
+                        "--forge-data-folder", self.forge, "--skills-output-folder", self.skills, *extra)
 
     def reopen(self, code: int = 0) -> dict:
         self.clock.tick()
@@ -1049,6 +1049,12 @@ def test_a_headless_resume_with_no_offer_writes_its_failed_result(chain):
     assert (out["pipeline_status"], out["halt_reason"]) == ("failed", reason)
 
 
+def _reopen_values(chain, offer: dict) -> dict[str, str]:
+    """What fills the documented `reopen` call after a headless `offer`."""
+    return {"<journal>": offer["journal"], "{pipeline_sessions}": _resume_binding(headless=True),
+            "{forge_data_folder}": str(chain.forge), "{skills_output_folder}": str(chain.skills)}
+
+
 def test_a_headless_resume_whose_reopen_fails_writes_its_failed_result(chain):
     """#1169: a `reopen` that fails (here the run folder went between the offer and the pick) halts; headless, it
     first writes the failed pipeline result as step 1 does, with its `message`, so a `claude -p` caller does not
@@ -1060,7 +1066,7 @@ def test_a_headless_resume_whose_reopen_fails_writes_its_failed_result(chain):
     chain.ran("AN")
     offer = chain.resume()
     chain.cli("discard", "--journal", offer["journal"])
-    failed = chain.cli(*_argv(_pipeline_mode_calls()["reopen"], {"<journal>": offer["journal"], "{pipeline_sessions}": _resume_binding(headless=True)}), code=1)
+    failed = chain.cli(*_argv(_pipeline_mode_calls()["reopen"], _reopen_values(chain, offer)), code=1)
     assert failed["status"] == "error" and failed["message"]
     out = chain.cli(*_argv(_pipeline_mode_calls()["parse-halt"], {"{sidecar_path}": str(chain.sidecar)}),
                     stdin=failed["message"] + "\n")
@@ -1077,7 +1083,7 @@ def test_a_headless_resume_with_no_user_action_reopens_the_chain(chain):
     chain.ran("BS")
     offer = chain.resume()
     assert (offer["kind"], offer["user_action"]) == ("interrupted", None)
-    out = chain.cli(*_argv(_pipeline_mode_calls()["reopen"], {"<journal>": offer["journal"], "{pipeline_sessions}": _resume_binding(headless=True)}))
+    out = chain.cli(*_argv(_pipeline_mode_calls()["reopen"], _reopen_values(chain, offer)))
     assert [entry["code"] for entry in out["run"]] == ["CS", "TS", "EX"]
 
 
@@ -2577,7 +2583,7 @@ def test_a_headless_resume_of_a_chain_started_without_split_runs_to_its_end_in_o
     assert (offer["kind"], offer["user_action"], offer["resume_at"]["code"]) == ("interrupted", None, "BS")
     chain.clock.tick()
     out = chain.cli(*_argv(_pipeline_mode_calls()["reopen"],
-                           {"<journal>": offer["journal"], "{pipeline_sessions}": _resume_binding(headless=True)}))
+                           _reopen_values(chain, offer)))
     assert (out["sessions"], [entry["code"] for entry in out["run"]]) == ("single", ["BS", "CS", "TS", "EX"])
     for code in ("BS", "CS", "TS", "EX"):
         assert chain.ran(code)["boundary"] is None
@@ -3156,7 +3162,7 @@ def _headless_reopen(chain: Chain, offer: dict, prompt: str) -> dict:
     [extra] = re.findall(r"In `\{headless_mode\}`, when the pick named no run id, add `([^`]+)` to the call", _resume_section())
     chain.clock.tick()
     chain.journal = Path(offer["journal"])
-    argv = _argv(call, {"<journal>": offer["journal"], "{pipeline_sessions}": _resume_binding(headless=True)})
+    argv = _argv(call, _reopen_values(chain, offer))
     return chain.cli(*argv, *([extra] if prompt.split()[2:] == ["--headless"] else []))
 
 
