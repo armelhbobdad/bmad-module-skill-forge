@@ -441,7 +441,7 @@ def test_what_the_judge_reads(world, capsys):
     shown = [*range(1, 13), None, *range(22, 44)]
     text = (filler + "def open_store(path):\n    return Store(path)\n" + filler).split("\n")
     assert source == f"\n<<<source {mark} src/a.py\n" + "".join(
-        "...\n" if no is None else f"{no}: {text[no - 1]}\n" for no in shown) + f">>>source {mark}\n"
+        "...\n" if no is None else f"{no}: {text[no - 1]}\n" for no in [*shown, None]) + f">>>source {mark}\n"
     assert told["chars"] == len(batch)
 
 
@@ -494,26 +494,90 @@ def test_the_words_to_look_for():
     assert led.keywords("Call `open_store(db)` when open_store FAILS at 12") == {"open_store": 3, "call": 1, "fails": 1}
 
 
+OVER = "(the file has 100 lines)"
 CITED_LINES = {
-    "none": ("", []),
-    "one": (":L50", range(40, 61)),
-    "a range": (":L50-L52", range(40, 63)),
-    "a range with no second L": (":L50-52", range(40, 63)),
-    "two": (":L20,L50", [*range(10, 31), *range(40, 61)]),
-    "a range written backwards": (":L52-L50", range(40, 63)),
-    "past the end": (":L150", []),
-    "up to past the end": (":L95-L150", range(85, 101)),
-    "more than 80 lines": (":L1-L99", range(1, 91)),
-    "no line": (":L0", []),
+    "none": ("", [], "src/steps.py (no line cited)"),
+    "one": (":L50", range(40, 61), None),
+    "a range": (":L50-L52", range(40, 63), None),
+    "a range with no second L": (":L50-52", range(40, 63), None),
+    "two": (":L20,L50", [*range(10, 31), *range(40, 61)], None),
+    "a range written backwards": (":L52-L50", range(40, 63), None),
+    "past the end": (":L150", [], f"src/steps.py:L150 {OVER}"),
+    "up to past the end": (":L95-L150", range(85, 101), f"src/steps.py:L101-L150 {OVER}"),
+    "a range cut at its end": (":L1-L99", range(1, 91), "src/steps.py:L91-L99 (no room)"),
+    "a range cut at its end and past the file": (
+        ":L1-L120", range(1, 91), f"src/steps.py:L91-L100 (no room), src/steps.py:L101-L120 {OVER}"),
+    "a cut range whose end another one shows": (":L1-L99,L96", [*range(1, 101)], None),
+    "line 0": (":L0", [], f"src/steps.py:L0 {OVER}"),
+    "from line 0": (":L0-L20", range(1, 31), f"src/steps.py:L0 {OVER}"),
+    "ranges that share lines": (
+        ":L150-L160,L140-L155,L152", [], f"src/steps.py:L140-L155 {OVER}, src/steps.py:L156-L160 {OVER}"),
+    "ranges of a billion lines": (":L2-L999999999", range(1, 92), (
+        f"src/steps.py:L92-L100 (no room), src/steps.py:L101-L999999999 {OVER}")),
 }
 
 
+def not_shown(world: World) -> list[str | None]:
+    """What the batch says of each claim's places that it lacks."""
+    claims = world.batch_file.read_text(encoding="utf-8").partition("\n## Source\n")[0].split("\n### ")[1:]
+    assert all(claim.count("\n- Not shown: ") <= 1 for claim in claims)
+    return [claim.partition("\n- Not shown: ")[2].rstrip("\n") or None for claim in claims]
+
+
 @pytest.mark.parametrize("name", CITED_LINES)
-def test_the_lines_a_citation_shows(world, name):
-    lines, shown = CITED_LINES[name]
+def test_the_lines_a_citation_shows_and_those_it_does_not(world, capsys, name):
+    lines, shown, missing = CITED_LINES[name]
     world.body(f"Some words that the file lacks [SRC:src/steps.py{lines}]\n")
     claim = led.load_claims(world.skill)[1][0]
     assert sorted(led.excerpt(claim, world.source()).get("src/steps.py", ())) == list(shown)
+    world.plan(capsys)
+    assert not_shown(world) == [missing]
+
+
+def test_what_does_not_fit_is_named_with_its_claim(world, capsys):
+    world.write("src/wide.py", "".join(f"{'w' * 100} {no}\n" for no in range(1, 101)))
+    world.write("src/b.py", "b = 1\n" * 20)
+    world.write("src/logo.png", b"\x89PNG\0\0")
+    world.commit_all()
+    world.body("Some words about many files [SRC:src/wide.py:L1-L75] [SRC:src/b.py:L10] [DOC:src/logo.png:L3]\n"
+               "[SRC:src/gone.py:L1] [SRC:src/gone.py:L2] [SRC:] [QMD:n:a.md]\n")
+    world.plan(capsys)
+    shown = excerpts(world)
+    assert list(shown) == ["src/wide.py"]
+    last = int(shown["src/wide.py"].splitlines()[-2].split(":")[0])
+    assert 40 < last < 75
+    assert not_shown(world) == [
+        f"src/gone.py (no file of the commit), src/wide.py:L{last + 1}-L75 (no room), src/b.py:L10 (no room), "
+        "src/logo.png (no text to read)"]
+
+
+def test_a_place_that_another_claim_shows_is_not_named(world, capsys):
+    world.body("Some words on a long range [SRC:src/steps.py:L1-L99]\n\nMore words on its end [SRC:src/steps.py:L85]\n")
+    world.plan(capsys)
+    assert not_shown(world) == ["src/steps.py:L96-L99 (no room)", None]
+
+
+def test_the_places_not_shown_are_cut_when_they_are_many(world, capsys):
+    assert led.render_missing([]) == ""
+    assert led.render_missing(["a" * 1_498]) == f"- Not shown: {'a' * 1_498}\n"
+    assert led.render_missing(["a" * 1_499]) == "- Not shown: [cut: 1 more]\n"
+    assert led.render_missing([f"b\n{BIDI}", "a" * 1_490, "c"]) == "- Not shown: b <U+202E> [cut: 2 more]\n"
+    world.body("Some words about many lines " + "".join(f"[SRC:src/steps.py:L{no}]" for no in range(201, 301)) + "\n")
+    size = world.plan(capsys)["chars"]
+    text = not_shown(world)[0]
+    assert text.count("(the file has 100 lines)") + int(re.search(r" \[cut: (\d+) more\]$", text)[1]) == 100
+    assert 1_400 < len(text) < 1_530
+    assert size == len(world.batch_file.read_text(encoding="utf-8"))
+
+
+def test_three_dots_stand_wherever_a_file_goes_on(world, capsys):
+    """Before, between and after the lines shown, and nowhere else."""
+    for cites, marks in (("L1", "1 11 ..."), ("L50", "... 40 60 ..."), ("L95", "... 85 100"), ("L5,L50", "1 15 ... 40 60 ..."),
+                         ("L5,L26", "1 15 16 36 ..."), ("L5,L27", "1 15 ... 17 37 ...")):
+        world.body(f"Some words that the file lacks [SRC:src/steps.py:{cites}]\n")
+        world.plan(capsys)
+        rows = [line.split(":")[0] for line in excerpts(world)["src/steps.py"].splitlines()]
+        assert [row for row in rows if row in marks.split()] == marks.split(), cites
 
 
 def test_an_excerpt_stops_at_its_size(world):
@@ -523,6 +587,8 @@ def test_an_excerpt_stops_at_its_size(world):
     claim, source = led.load_claims(world.skill)[1][0], world.source()
     found = led.excerpt(claim, source)["src/wide.py"]
     assert min(found) == 50  # the cited lines come before those around them
+    assert led.places_not_shown(claim, source, {"src/wide.py": sorted(found)}) == [
+        f"src/wide.py:L{max(found) + 1}-L99 (no room)"]
     assert 5_500 < sum(len(led.source_line(source.lines("src/wide.py"), no)) for no in found) <= 6_000
 
 
