@@ -2810,12 +2810,14 @@ def test_two_entries_of_one_form_bind_it_by_all_their_places(tmp_path):
 
 
 def _plan_in(tmp_path: Path, tree: dict[str, str], inventory: list[dict], exports: list[dict],
-             others: list[dict] | None = None, names: list[str] | None = None) -> dict:
-    """mod.plan over `inventory`, the surface `exports` and `others`, with the skill `tree` as its skill_dir."""
+             others: list[dict] | None = None, names: list[str] | None = None,
+             internal: list[dict] | None = None) -> dict:
+    """mod.plan over `inventory`, the surface `exports`, `others` and `internal` (its `internalDeclarations`), with the
+    skill `tree` as its skill_dir."""
     for rel, text in tree.items():
         _write(tmp_path / "skill" / rel, text)
     names = names if names is not None else sorted({e["name"] for e in inventory})
-    return mod.plan(inventory, names, exports, str(tmp_path / "skill"), others)
+    return mod.plan(inventory, names, exports, str(tmp_path / "skill"), others, internal)
 
 
 def _bound(plan: dict, name: str) -> list[tuple]:
@@ -5527,6 +5529,475 @@ def test_a_place_that_writes_two_of_a_method_s_forms_binds_none_of_them(tmp_path
     plan = _plan_in(tmp_path, {"SKILL.md": f"# Demo\n\n{row}"}, inventory, exports, names=["ReactMeta"])
     [(_, check)] = _checks(plan).values()
     assert [(b["form"], b["file"], b["line"]) for b in check.get("bound", [])] == bound
+
+
+# cocoindex 1.4.0's two `FilePath` classes, each with a `resolve`: the surface records the exported one, and the base
+# class it extends is an other declaration. The skill documents both, each in a block of its own.
+LOCAL_PATH, BASE_PATH = "connectors/localfs/_common.py", "resources/file.py"
+LOCAL_RECORD = {"name": "FilePath", "kind": "class", "file": LOCAL_PATH, "line": 12,
+                "signatureLine": "class FilePath(file.FilePath[pathlib.Path]):", "origin": "extraction"}
+BASE_DECLARATION = {"name": "FilePath", "kind": "class", "file": BASE_PATH, "line": 319,
+                    "signatureLine": "class FilePath(Generic[ResolvedPathT]):"}
+PATH_SKILL = {
+    "references/files.md": f"# Files\n\n`FilePath` [AST:{LOCAL_PATH}:L12]\n\n```python\nclass FilePath:\n"
+                           "    def resolve(self) -> pathlib.Path\n```\n\nThe base class is `file.FilePath`. It adds "
+                           f"`path` and `name` [SRC:{BASE_PATH}:L330].\n",
+    "references/resources.md": "# Resources\n\n```python\nclass FilePath(Generic[ResolvedPathT]):\n"
+                               "    def resolve(self) -> ResolvedPathT: ...\n```\n"
+                               f"[AST:{BASE_PATH}:L319] \u00b7 `path` [SRC:{BASE_PATH}:L367] \u00b7 `resolve` "
+                               f"[SRC:{BASE_PATH}:L359]\n",
+    "SKILL.md": "# Demo\n"}
+RESOLVE = [{"name": "resolve", "kind": "method", "owner": "FilePath", "params": "", "return_type": returned,
+            "description": "", "at": at} for returned, at in (("pathlib.Path", "references/files.md:7"),
+                                                              ("ResolvedPathT", "references/resources.md:5"))]
+
+
+def _compared(plan: dict, name: str) -> dict[int, list[tuple]]:
+    """{form: the (file, line) of each declaration `name`'s check compares it with}."""
+    [(file, check)] = [(g["file"], c) for g in plan["files"] for c in g["checks"] if c["name"] == name]
+    items = {item["form"]: [item, *item.get("candidates", [])] for item in check.get("bound", [])}
+    offered = check.get("candidates") or [{"file": file, "line": check["line"]}] * bool(file)
+    return {form: list(dict.fromkeys((at["file"], at["line"]) for at in items.get(form, offered)))
+            for form in range(1 + len(check.get("alternatives", [])))}
+
+
+def _without_captions(monkeypatch) -> None:
+    """plan as it compared a form before its captions were read."""
+    monkeypatch.setattr(mod._inventory(), "form_captions", lambda *args: set())
+
+
+def test_two_classes_of_one_name_each_keep_their_own_method(tmp_path, monkeypatch):
+    """The strict test of oms-cocoindex 1.4.0 raised two false Criticals on `FilePath.resolve`, whose remediation would
+    have swapped two right signatures: the prose after the first block, about the base class, bound its form there,
+    and the second block's citation line, which writes `resolve`, was skipped, so that form was compared with the
+    exported class. Each is now compared with the class its caption cites too."""
+    def plan():
+        return _plan_in(tmp_path, PATH_SKILL, RESOLVE, [LOCAL_RECORD], [BASE_DECLARATION], names=["FilePath"])
+    local, base = (LOCAL_PATH, 12), (BASE_PATH, 319)
+    [(file, check)] = _checks(plan()).values()
+    assert (file, check["line"]) == local and "candidates" not in check
+    here, there = ({"file": record["file"], "line": record["line"], "signatureLine": record["signatureLine"]}
+                   for record in (LOCAL_RECORD, BASE_DECLARATION))
+    assert check["bound"] == [{"form": 0, **there, "candidates": [there, {**here, "caption": True}]},
+                              {"form": 1, **here, "candidates": [here, {**there, "caption": True}]}]
+    _without_captions(monkeypatch)
+    assert _compared(plan(), "FilePath.resolve") == {0: [base], 1: [local]}
+
+
+def _py(*lines: str) -> str:
+    return "```python\n" + "\n".join(lines) + "\n```"
+
+
+A, B, MCP = "pkg/a.py", "pkg/b.py", "pkg/mcp.py"
+
+
+def _form(text: str, needle: str, params: str, returned: str, owner: str | None = None, nth: int = 0) -> dict:
+    """The entry of the form whose line is the `nth` one of `text` that holds `needle`."""
+    line = [n for n, row in enumerate(text.split("\n"), 1) if needle in row][nth]
+    return {"name": needle.split()[-1], "kind": "method" if owner else "function", "params": params,
+            "return_type": returned, "description": "", "at": f"SKILL.md:{line}", **({"owner": owner} if owner else {})}
+
+
+def _record(name: str, file: str, line: int, signature: str) -> dict:
+    return {"name": name, "kind": "class" if signature.startswith("class") else "function", "file": file,
+            "line": line, "signatureLine": signature, "origin": "extraction"}
+
+
+PATHS = ([_record("FilePath", A, 12, "class FilePath:")], [_record("FilePath", B, 319, "class FilePath:")])
+CONNECTS = ([_record("connect", A, 12, "def connect(host: str, port: int) -> Socket:"),
+             _record("close", A, 40, "def close(sock: Socket) -> None:")],
+            [_record("connect", B, 9, "def connect(url: str) -> Pool:")])
+CONNS = ([_record("Conn", A, 12, "class Conn:"), _record("Conn", B, 319, "class Conn:")], [])
+SEARCHES = ([_record("search", A, 12, "def search(q: str, limit: int) -> list:"),
+             _record("search", B, 9, "def search(q: str) -> Hits:"),
+             _record("build_server", MCP, 40, "def build_server() -> Server:")], [])
+READ_BLOCK = _py("class FilePath:", "    def read(self) -> bytes")
+LOCAL_RESOLVE = _py("class FilePath:", "    def resolve(self) -> pathlib.Path")
+BASE_RESOLVE = _py("class FilePath:", "    def resolve(self) -> ResolvedPathT")
+STAT_BLOCK = _py("class FilePath:", "    def stat(self) -> A")
+CLOSE_BLOCK = _py("class Conn:", "    def close(self) -> None")
+OPEN_BLOCK = _py("class Conn:", "    def open(self) -> None")
+SOCKET = _py("def connect(host: str, port: int) -> Socket")
+POOL = _py("def connect(url: str) -> Pool")
+ONE_RESOLVE = [("def resolve", "", "pathlib.Path", "FilePath")]
+TWO_RESOLVES = [*ONE_RESOLVE, ("def resolve", "", "ResolvedPathT", "FilePath", 1)]
+READ_AND_RESOLVE = [("def read", "", "bytes", "FilePath"), ("def resolve", "", "ResolvedPathT", "FilePath")]
+TWO_CLOSES = [("def close", "", "None", "Conn"), ("def close", "", "None", "Conn", 1)]
+ONE_CONNECT = [("def connect", "host: str, port: int", "Socket")]
+TWO_CONNECTS = [*ONE_CONNECT, ("def connect", "url: str", "Pool", None, 1)]
+
+
+@pytest.mark.parametrize("text, forms, surface, name, added", [
+    (f"{READ_BLOCK}\n`FilePath` [AST:{A}:L12]\n\n{BASE_RESOLVE}\n`FilePath` [AST:{B}:L319]",
+     [("def read", "", "bytes", "FilePath"), ("def resolve", "", "ResolvedPathT", "FilePath")], PATHS,
+     "FilePath.resolve", {}),
+    (f"{_py('def close(sock: Socket) -> None')}\n`close` [AST:{A}:L40] closes what `connect` [AST:{A}:L12] opened.\n\n"
+     f"{POOL}\n[AST:{B}:L9]", [("def close", "sock: Socket", "None"), ("def connect", "url: str", "Pool")], CONNECTS,
+     "connect", {}),
+    (f"`Conn` [AST:{A}:L12]\n\n{CLOSE_BLOCK}\n\n## Other\n\n{CLOSE_BLOCK}\n`Conn` [AST:{B}:L319]", TWO_CLOSES, CONNS,
+     "Conn.close", {0: [(A, 12)]}),
+    (f"{CLOSE_BLOCK}\n`Conn` [AST:{A}:L12]\n\n## Other\n\n{CLOSE_BLOCK}\n`Conn` [AST:{B}:L319]", TWO_CLOSES, CONNS,
+     "Conn.close", {}),
+    (f"`Conn` [AST:{A}:L12]\n\n{CLOSE_BLOCK}\n\n## Other\n\n`Conn` [AST:{B}:L319]\n\n{CLOSE_BLOCK}", TWO_CLOSES, CONNS,
+     "Conn.close", {}),
+    (f"`FilePath` here extends the base `FilePath` [SRC:{B}:L319] for local files.\n\n{LOCAL_RESOLVE}", ONE_RESOLVE,
+     PATHS, "FilePath.resolve", {}),
+    (f"{LOCAL_RESOLVE}\n\nOverrides the base `FilePath` [AST:{B}:L319], whose `resolve` returns the backend's path.",
+     ONE_RESOLVE, PATHS, "FilePath.resolve", {}),
+    (f"Unlike `connect` [AST:{B}:L9], this one opens a single socket.\n\n{SOCKET}", ONE_CONNECT, CONNECTS,
+     "connect", {}),
+    (f"`search` [AST:{A}:L12] as an MCP tool:\n\n{_py('async def search(query: str) -> str')}\n[SRC:{MCP}:L60]",
+     [("def search", "query: str", "str")], SEARCHES, "search", {}),
+    (f"The MCP tool wraps `search` [AST:{A}:L12]:\n\n{_py('async def search(query: str) -> str')}\n[SRC:{MCP}:L60]",
+     [("def search", "query: str", "str")], SEARCHES, "search", {}),
+    (f"`search` [SRC:{MCP}:L60]\n\n{_py('async def search(query: str) -> str')}",
+     [("def search", "query: str", "str")], SEARCHES, "search", {}),
+    (f"`FilePath` [AST:{A}:L12]\n\n{LOCAL_RESOLVE}\n\n`FilePath` [AST:{B}:L319]\n\n{BASE_RESOLVE}", TWO_RESOLVES, PATHS,
+     "FilePath.resolve", {0: [(A, 12)], 1: [(B, 319)]}),
+    (f"`FilePath` [AST:{A}:L12]\n\n{LOCAL_RESOLVE}\n\n`FilePath`, the base class [AST:{B}:L319]\n\n{BASE_RESOLVE}",
+     TWO_RESOLVES, PATHS, "FilePath.resolve", {0: [(A, 12)]}),
+    (f"{READ_BLOCK}\n\n`FilePath` [AST:{B}:L319]\n\n{BASE_RESOLVE}",
+     [("def read", "", "bytes", "FilePath"), ("def resolve", "", "ResolvedPathT", "FilePath")], PATHS,
+     "FilePath.read", {}),
+    (f"`connect` [AST:{A}:L12]\n\n{SOCKET}\n\n`connect` [AST:{B}:L9]\n\n{POOL}", TWO_CONNECTS, CONNECTS,
+     "connect", {1: [(B, 9)]}),
+    (f"## A\n`connect` [AST:{A}:L12]\n\n{SOCKET}\n\n## B\n`connect` [AST:{B}:L9]\n\n{POOL}", TWO_CONNECTS, CONNECTS,
+     "connect", {1: [(B, 9)]}),
+    (f"`Conn` [AST:{A}:L12]\n\n{CLOSE_BLOCK}\n[AST:{B}:L319]\n\n## Other\n\n{CLOSE_BLOCK}\n`Conn` [AST:{B}:L319]",
+     TWO_CLOSES, CONNS, "Conn.close", {0: [(A, 12)]}),
+    (f"`Conn` [AST:{A}:L12]\n\n{CLOSE_BLOCK}\n[AST:{B}:L319]\n\n## Other\n\n`Conn` [AST:{B}:L319]\n\n{CLOSE_BLOCK}",
+     TWO_CLOSES, CONNS, "Conn.close", {0: [(A, 12)]}),
+    (f"`FilePath` [AST:pkg/c.py:L5]\n\n{READ_BLOCK}\n\n`FilePath` [AST:{B}:L319]\n\n{BASE_RESOLVE}",
+     [("def read", "", "bytes", "FilePath"), ("def resolve", "", "ResolvedPathT", "FilePath")], PATHS,
+     "FilePath.read", {}),
+    (f"`Conn` [AST:{A}:L12]\n\n{CLOSE_BLOCK}\n[AST:{A}:L12] [AST:{B}:L319]", TWO_CLOSES[:1], CONNS,
+     "Conn.close", {}),
+    (f"`search` [SRC:{MCP}:L60]\n\n{_py('async def search(query: str) -> str')}\nExample: [SRC:examples/demo.py]",
+     [("def search", "query: str", "str")], SEARCHES, "search", {}),
+    (f"{CLOSE_BLOCK}\n`Conn` [AST:{A}:L12]\n\n## Other\n\n{CLOSE_BLOCK}\n\n## Third\n\n{CLOSE_BLOCK}\n"
+     f"`Conn` [AST:{B}:L319]", [*TWO_CLOSES, ("def close", "", "None", "Conn", 2)], CONNS,
+     "Conn.close", {}),
+    (f"{CLOSE_BLOCK}\n[SRC:{MCP}:L60]", TWO_CLOSES[:1], ([*CONNS[0], SEARCHES[0][2]], []), "Conn.close", {}),
+    (f"{READ_BLOCK}\n\n`FilePath` [AST:{A}:L12]\n\n{BASE_RESOLVE}\n\n`FilePath` [AST:{B}:L319]", READ_AND_RESOLVE,
+     PATHS, "FilePath.resolve", {0: [(A, 12)]}),
+    (f"{READ_BLOCK}\n\n`FilePath` [AST:{A}:L12]\n\n{BASE_RESOLVE}\n\n`FilePath` [AST:{B}:L319]\n\n{STAT_BLOCK}\n\n"
+     f"`FilePath` [AST:{A}:L12]", [*READ_AND_RESOLVE, ("def stat", "", "A", "FilePath")], PATHS,
+     "FilePath.resolve", {0: [(A, 12)]}),
+    (f"{READ_BLOCK}\n\n`FilePath` [AST:{A}:L12]\n\n{LOCAL_RESOLVE}\n\n`FilePath` [AST:{B}:L319]\n\n{STAT_BLOCK}\n\n"
+     f"`FilePath` [AST:{A}:L12]", [READ_AND_RESOLVE[0], *ONE_RESOLVE, ("def stat", "", "A", "FilePath")], PATHS,
+     "FilePath.resolve", {0: [(A, 12)]}),
+    (f"{SOCKET}\n\n`connect` [AST:{A}:L12]\n\n{POOL}\n\n`connect` [AST:{B}:L9]", TWO_CONNECTS,
+     ([CONNECTS[0][0], *CONNECTS[1]], []), "connect", {}),
+    (f"`Conn` [AST:{A}:L12]\n\n{CLOSE_BLOCK}\n\n`Conn` [AST:{B}:L319]\n\n{CLOSE_BLOCK}", TWO_CLOSES, CONNS,
+     "Conn.close", {0: [(A, 12)]}),
+    (f"`Conn` [AST:{A}:L12]\n\n{CLOSE_BLOCK}\n\n`Conn` [AST:{B}:L319]\n\n{CLOSE_BLOCK}", TWO_CLOSES,
+     (CONNS[0][:1], CONNS[0][1:]), "Conn.close", {0: [(A, 12)]}),
+    (f"### `Conn` [AST:{A}:L12]\n\n{CLOSE_BLOCK}\n\n### `Conn` [AST:{B}:L319]\n\n{CLOSE_BLOCK}", TWO_CLOSES, CONNS,
+     "Conn.close", {0: [(A, 12)]}),
+    (f"`Conn` [AST:{A}:L12]\n\n{CLOSE_BLOCK}\n\n`Conn` [AST:{B}:L319]\n\n{OPEN_BLOCK}\n\n## Other\n\n{CLOSE_BLOCK}\n"
+     f"`Conn` [AST:{A}:L12]", [*TWO_CLOSES, ("def open", "", "None", "Conn")], CONNS,
+     "Conn.close", {}),
+    (f"`search` [AST:{A}:L12]\n\n{_py('def search(q: str) -> Hits')}\n\n`query` [SRC:{MCP}:L60]\n\n"
+     f"{_py('def query(q: str) -> str')}\n\n## Other\n\n`search` [AST:{B}:L9]\n\n{_py('def search(q: str) -> Hits')}",
+     [("def search", "q: str", "Hits"), ("def search", "q: str", "Hits", None, 1), ("def query", "q: str", "str")],
+     SEARCHES, "search", {}),
+    (f"`fetch` [AST:{A}:L10]\n\n{_py('def fetch(u: str) -> str')}\n[AST:{A}:L18]", [("def fetch", "u: str", "str")],
+     ([_record("fetch", B, 9, "def fetch(q: Q) -> R:")],
+      [_record("fetch", A, n, "def fetch(u)") for n in (10, 14, 18)]), "fetch", {0: [(A, 10)]}),
+    (f"{SOCKET}\n\nOpens it.\n\n`connect` [AST:{A}:L12]\n\n{POOL}\n\nOpens it.\n\n`connect` [AST:{B}:L9]",
+     TWO_CONNECTS, CONNECTS, "connect", {}),
+    (f"{_py('pool = connect(url)')}\n\n`connect` [AST:{B}:L9]\n\n{SOCKET}", ONE_CONNECT, CONNECTS, "connect",
+     {0: [(B, 9)]}),
+    (f"### `connect` [AST:{A}:L12]\n\n{SOCKET}\n\n`connect` [AST:{A}:L12]\n\n{POOL}\n\n`connect` [AST:{B}:L9]",
+     TWO_CONNECTS, CONNECTS, "connect", {}),
+    (f"{SOCKET}\n\n`Socket` [AST:{A}:L30]\n\n`connect` [AST:{A}:L12]\n\n{POOL}\n\n`Pool` [AST:{B}:L30]\n\n"
+     f"`connect` [AST:{B}:L9]", TWO_CONNECTS, CONNECTS, "connect", {1: [(A, 12)]}),
+    (f"`connect` [AST:{B}:L9]\n\n{SOCKET}\n\n## Other\n\n{POOL}\n[AST:{B}:L9]", TWO_CONNECTS, CONNECTS, "connect",
+     {0: [(B, 9)]}),
+    (f"`connect` [SRC:{B}:L12]\n\n{SOCKET}", ONE_CONNECT, CONNECTS, "connect", {0: [(B, 9)]}),
+    (f"`connect` [AST:{B}:L30]\n\n{SOCKET}", ONE_CONNECT,
+     ([*CONNECTS[0], _record("drain", B, 20, "def drain() -> None:")], CONNECTS[1]), "connect", {}),
+    (f"`connect` [AST:{B}:L30]\n\n{SOCKET}", ONE_CONNECT,
+     (CONNECTS[0], [*CONNECTS[1], _record("drain", B, 20, "def drain() -> None:")]), "connect", {}),
+    (f"`connect` [AST:{B}:L30]\n\n{SOCKET}", ONE_CONNECT,
+     (*CONNECTS, [_record("drain", B, 20, "def drain() -> None:")]), "connect", {}),
+    (f"`connect` [AST:{B}]\n\n{SOCKET}\n[AST:{A}:L12]", ONE_CONNECT,
+     ([*CONNECTS[0], *CONNECTS[1], {**CONNECTS[1][0], "line": None}], []), "connect", {0: [(B, 9)]}),
+    (f"`connect` [AST:{B}:L9]\n\n{POOL}\n[SRC:{MCP}:L60]", [("def connect", "url: str", "Pool")],
+     ([*CONNECTS[0], SEARCHES[0][2]], CONNECTS[1]), "connect", {0: [(B, 9)]}),
+    (f"`Conn` [AST:{B}:L319]\n\n{CLOSE_BLOCK}\n[SRC:{MCP}:L60]", TWO_CLOSES[:1],
+     ([CONNS[0][0], SEARCHES[0][2]], CONNS[0][1:]), "Conn.close", {0: [(B, 319)]}),
+], ids=["1a-the-citation-of-the-block-above", "1c-a-sentence-of-the-block-above",
+        "2a-another-place-keeps-its-binding", "2b-both-cited-below", "2c-both-cited-above", "3a-a-sentence-above",
+        "3b-a-sentence-below", "3c-a-sentence-about-the-other-function", "4-a-caption-beside-an-unrecorded-one",
+        "4-a-sentence-beside-one", "4-a-caption-of-an-unrecorded-one", "5a-two-classes-in-a-row",
+        "5a-words-between-the-name-and-its-citation", "one-caption-between-two-blocks-of-a-class",
+        "5b-two-functions-in-a-row", "5c-headings-between", "a-place-apart-and-one-that-binds",
+        "a-place-apart-and-a-caption", "a-caption-that-names-no-declaration", "a-caption-beside-both",
+        "a-caption-beside-a-file-that-declares-nothing", "a-place-that-cites-nothing",
+        "a-method-cited-in-another-declaration", "t1-each-cited-below-itself", "t2-three-cited-below-themselves",
+        "t2b-the-same-with-a-wrong-form", "t3-two-functions-cited-below-themselves",
+        "t9-one-form-under-two-captions", "t9b-one-of-them-not-exported", "t9c-as-headings",
+        "a-caption-and-a-place-that-agree", "under-the-caption-of-another-function",
+        "t5b-two-overloads-of-one-function", "h1-a-sentence-before-the-citation-below",
+        "h2b-under-a-usage-block-cited-below", "h3b-cited-above-and-below", "h13c-two-citations-below",
+        "a-caption-before-a-form-that-cites-its-own", "a-caption-of-a-line-in-the-body",
+        "a-caption-of-the-declaration-after-it", "a-caption-of-an-unexported-declaration-after-it",
+        "a-caption-of-an-internal-declaration-after-it",
+        "a-caption-with-no-line-beside-a-record-with-none",
+        "a-caption-of-a-function-exported-once-cited-in-another-declaration",
+        "a-caption-of-a-method-cited-in-another-declaration"])
+def test_a_caption_only_adds_to_what_a_form_is_compared_with(tmp_path, monkeypatch, text, forms, surface, name, added):
+    """The cases of #1424's reviews. A caption that bound a form failed a correct skill in one layout or another, since
+    the line above a block can also be the citation of the block before it. So it takes nothing away: each form is
+    compared with everything it was compared with before captions were read, and also with each recorded declaration
+    of its name that its caption cites (`added`). A check with nothing to add is the one it was, byte for byte."""
+    text = f"# Demo\n\n{text}\n"
+
+    def plan():
+        return _plan_in(tmp_path, {"SKILL.md": text}, [_form(text, *form) for form in forms], *surface[:2],
+                        internal=[record for records in surface[2:] for record in records])
+    now = plan()
+    _without_captions(monkeypatch)
+    was = plan()
+    assert _compared(now, name) == {form: [*before, *added.get(form, [])]
+                                    for form, before in _compared(was, name).items()}
+    [check] = [c for g in now["files"] for c in g["checks"] if c["name"] == name]
+    assert [item["form"] for item in check.get("bound", [])] == sorted(item["form"] for item in check.get("bound", []))
+    assert (json.dumps(now) == json.dumps(was)) == all(
+        _compared(now, c["name"]) == _compared(was, c["name"]) for g in was["files"] for c in g["checks"])
+
+
+@pytest.mark.parametrize("text, form, documented, right_for", [
+    (f"`connect` [AST:{B}:L9]\n\n{POOL}\n\n{POOL}\n\n`connect` [AST:{A}:L12]", ("url: str", "Pool"), (A, 12), (B, 9)),
+    (f"{SOCKET}\n\n`connect` [AST:{A}:L12]\n\n{SOCKET}\n[AST:{B}:L9]", ("host: str, port: int", "Socket"), (B, 9),
+     (A, 12)),
+], ids=["cited-above", "r1b-cited-below"])
+def test_known_limit_a_form_right_for_the_declaration_its_caption_cites_has_no_gap(
+        tmp_path, monkeypatch, text, form, documented, right_for):
+    """A known limit, held here so that a change of it is seen: one form, word for word at two places that cite
+    different functions, is judged once. A caption cites the function it is right for, so the mistake at the other
+    place has no gap. Without captions the form was compared with that place's function alone, and the mistake showed. The second
+    is what a skill becomes when a gap asks for the signature of the block above, so a gap must never ask for it
+    (test_a_tie_names_the_declaration_the_form_was_compared_with_before)."""
+    text = f"# Demo\n\n{text}\n"
+    forms = [_form(text, "def connect", *form), _form(text, "def connect", *form, None, 1)]
+    plan = _plan_in(tmp_path, {"SKILL.md": text}, forms, *CONNECTS)
+    assert _compared(plan, "connect") == {0: [documented, right_for]}
+    _without_captions(monkeypatch)
+    assert _compared(_plan_in(tmp_path, {"SKILL.md": text}, forms, *CONNECTS), "connect") == {0: [documented]}
+
+
+@pytest.mark.parametrize("text, forms, compared", [
+    (f"{POOL}\n[AST:{B}:L9]\n\n## Other\n\n`connect` [AST:{B}:L9]\n\n{SOCKET}",
+     [("def connect", "url: str", "Pool"), ("def connect", "host: str, port: int", "Socket", None, 1)],
+     {0: [(B, 9)], 1: []}),
+    (f"{_py('pool = connect(url)')}\n\n`connect` [AST:{B}:L9]\n\n{SOCKET}\n[SRC:{MCP}:L60]", ONE_CONNECT,
+     {0: [(MCP, 40)]}),
+    (f"`connect` [AST:{A}:L5]\n\n{POOL}\n[AST:{B}:L9]", [("def connect", "url: str", "Pool")], {0: [(B, 9), (A, 5)]}),
+], ids=["bound-to-nothing", "u1-cited-in-a-body-that-declares-no-such-name", "bound-to-a-declaration"])
+def test_a_form_compared_with_nothing_gets_nothing_from_its_caption(tmp_path, text, forms, compared):
+    """No surface record of `connect` names a file, so its check is the entry "" whose judge reads bound forms alone. A
+    form bound to nothing is compared with nothing there and cannot fail, and neither can one whose citation is in the
+    body of `build_server` when that body declares no `connect`; a caption must not change that. One bound to a
+    declaration is compared with it, so its caption adds to that as elsewhere."""
+    text = f"# Demo\n\n{text}\n"
+    plan = _plan_in(tmp_path, {"SKILL.md": text}, [_form(text, *form) for form in forms],
+                    [{"name": "connect"}, SEARCHES[0][2]],
+                    [*CONNECTS[1], _record("connect", A, 5, "def connect() -> None:")])
+    assert _compared(plan, "connect") == compared
+
+
+@pytest.mark.parametrize("caption, files", [
+    ("src/index.js", ["src/index.js", "src/index.d.ts"]),
+    ("src/index.d.ts", ["src/index.d.ts"]),
+], ids=["of-the-javascript-file", "of-the-declaration-file"])
+def test_a_caption_of_a_typed_pair_adds_nothing_the_check_offers(tmp_path, caption, files):
+    """The check of `uid` offers `src/index.js` with the `src/index.d.ts` that types it (#1354), or that file alone when
+    the skill cites no other, so a caption of either adds nothing. A form its own citation binds to the declaration
+    file alone is compared with the cited one too."""
+    records = [{"name": "uid", "kind": "function", "file": f"src/index{ext}", "line": 3, "signatureLine": "uid",
+                "origin": "extraction"} for ext in (".js", ".d.ts")]
+    entry = {"name": "uid", "kind": "function", "params": "length", "description": "", "at": "SKILL.md:6"}
+    text = f"# Demo\n\n`uid` [AST:{caption}:L3]\n\n```js\nuid(length)\n```\n"
+    assert _compared(_plan_in(tmp_path, {"SKILL.md": text}, [entry], records), "uid") == {0: [(f, 3) for f in files]}
+    plan = _plan_in(tmp_path, {"SKILL.md": text + "\n[AST:src/index.d.ts:L3]\n"}, [entry], records)
+    assert [f for f, _ in _compared(plan, "uid")[0]] == list(dict.fromkeys(["src/index.d.ts", caption]))
+
+
+def test_a_form_bound_to_a_typed_pair_keeps_both_beside_what_its_caption_adds(tmp_path):
+    records = [{"name": "uid", "kind": "function", "file": file, "line": 3, "signatureLine": "uid",
+                "origin": "extraction"} for file in ("src/index.js", "src/index.d.ts", "src/other.js")]
+    entry = {"name": "uid", "kind": "function", "params": "length", "description": "", "at": "SKILL.md:6"}
+    text = "# Demo\n\n`uid` [AST:src/other.js:L3]\n\n```js\nuid(length)\n```\n[AST:src/index.js:L3]\n"
+    plan = _plan_in(tmp_path, {"SKILL.md": text}, [entry], records)
+    assert [f for f, _ in _compared(plan, "uid")[0]] == ["src/index.js", "src/index.d.ts", "src/other.js"]
+
+
+@pytest.mark.parametrize("note", [
+    f"[AST:{ORCHESTRATOR}:L53] is the other `run_pipeline`.",
+    f"`run_pipeline` is also the orchestrator [AST:{ORCHESTRATOR}:L53].",
+    f"[AST:{ORCHESTRATOR}:L53] \u00b7 `run_pipeline`",
+], ids=["cited-before-the-name", "cited-after-the-name", "cited-as-a-method-s-class-is"])
+def test_a_note_after_a_function_s_block_that_writes_its_name_binds_nothing(tmp_path, note):
+    """Only a method reads the line after its block up to its own name: for a function, as in oms-uitripled's
+    `UILibrary` note, that line may be about the other declaration."""
+    tree = {"SKILL.md": f"# Demo\n\n{LIGHTWEIGHT_BLOCK}\n{note}\n"}
+    plan = json.loads(_homonym_plan(tmp_path, tree, inventory=[{**RUN_PIPELINE[1], "at": "SKILL.md:4"}]).stdout)
+    assert _bound(plan, "run_pipeline") == []
+
+
+def _score_captioned(tmp_path: Path, text: str, forms: list[dict], surface: tuple, results: list[dict]) -> dict:
+    """plan then score over a skill of one file `text`, with one results file per batch from `results`, its objects."""
+    out = {"exports": surface[0], "otherDeclarations": surface[1], "sets": {"all": [r["name"] for r in surface[0]]}}
+    _homonym_plan(tmp_path, {"SKILL.md": text}, out, forms, tmp_path / "plan.json")
+    plan = json.loads((tmp_path / "plan.json").read_text(encoding="utf-8"))
+    by_file = {r["file"]: r for r in results}
+    args = [arg for n, batch in enumerate(plan["batches"]) for arg in ("--results", _write(
+        tmp_path / f"r{n}.txt", [by_file.get(f, {"file": f, "signature_mismatches": []}) for f in batch["files"]]))]
+    proc = _run("score", "--inventory", str(tmp_path / "inventory.json"), "--surface", str(tmp_path / "surface.json"),
+                "--plan", str(tmp_path / "plan.json"), *args)
+    assert proc.returncode == 0, proc.stdout + proc.stderr
+    return json.loads(proc.stdout)
+
+
+def _differs(name: str, file: str | None, line: int, difference: str | None = None) -> dict:
+    return {"name": name, **({"file": file} if file else {}), "line": line, "source_sig": f"{name}(source)",
+            "documented_sig": f"{name}(documented)", "issue": "another signature", "form": 0,
+            **({"difference": difference} if difference else {})}
+
+
+def test_score_takes_a_mismatch_at_the_declaration_a_caption_cites(tmp_path):
+    """A form that differs from the exported function and from the one its caption cites is one gap, at the least severe
+    of the two, and no warning says the judge named a file it was not given. Right for either, it has no gap."""
+    text = f"# Demo\n\n`connect` [AST:{B}:L9]\n\n{POOL}\n"
+    forms, go = [_form(text, "def connect", "url: str", "Pool")], "pkg/b.go"
+    out = _score_captioned(tmp_path, text, forms, CONNECTS, [])
+    assert (out["signatureAccuracy"], out["mismatches"], out["warnings"][:-1]) == (100.0, [], [])
+    both = [{"file": A, "signature_mismatches": [_differs("connect", A, 12), _differs("connect", B, 9)]}]
+    out = _score_captioned(tmp_path, text, forms, CONNECTS, both)
+    assert [(m["file"], m["line"], m["severity"]) for m in out["mismatches"]] == [(A, 12, "Critical")]
+    assert out["signatureAccuracy"] == 0.0 and not [w for w in out["warnings"] if "a signature mismatch for" in w]
+    text = text.replace(B, go)
+    low = [{"file": A, "signature_mismatches": [_differs("connect", A, 12),
+                                                _differs("connect", go, 9, "parameter-name")]}]
+    out = _score_captioned(tmp_path, text, forms, (CONNECTS[0], [{**CONNECTS[1][0], "file": go}]), low)
+    assert [(m["file"], m["line"], m["severity"]) for m in out["mismatches"]] == [(go, 9, "Low")]
+    assert out["signatureAccuracy"] == 100.0
+
+
+UID = [{"name": "uid", "kind": "function", "file": file, "line": 3, "signatureLine": "uid", "origin": "extraction"}
+       for file in ("src/index.js", "src/index.d.ts", "src/a.js")]
+
+
+@pytest.mark.parametrize("text, forms, surface, judged, kept", [
+    (f"{SOCKET}\n\n`connect` [AST:{A}:L12]\n\n{POOL}\n[AST:{B}:L9]", TWO_CONNECTS, CONNECTS, [(A, 12), (B, 9)], (B, 9)),
+    (f"{OPEN_BLOCK}\n\n`Conn` [AST:{A}:L12]\n\n{CLOSE_BLOCK}\n\n`Conn` [AST:{B}:L319]",
+     [("def open", "", "None", "Conn"), TWO_CLOSES[0]], (CONNS[0][:1], CONNS[0][1:]), [(A, 20), (B, 340)], (B, 340)),
+    (f"`connect` [AST:{A}:L5]\n\n{SOCKET}", ONE_CONNECT,
+     (CONNECTS[0], [_record("connect", A, 5, "def connect(url: str) -> Pool:")]), [(A, 5), (A, 12)], (A, 12)),
+    (f"`Conn` [AST:{A}:L12]\n\n{CLOSE_BLOCK}\n[AST:{A}:L60]", TWO_CLOSES[:1],
+     ([CONNS[0][0], _record("Conn", A, 60, "class Conn:")], []), [(A, 20), (A, 70)], (A, 70)),
+    (f"{SOCKET}\n\n`connect` [AST:{A}:L12]\n\n{POOL}\n[AST:{B}:L9]", TWO_CONNECTS,
+     ([{**record, "file": "./" + A} for record in CONNECTS[0]], CONNECTS[1]), [(A, 12), (B, 9)], (B, 9)),
+    ("`uid` [AST:src/a.js:L3]\n\n```js\nuid(length)\n```\n[AST:src/index.js:L3]", [("uid(", "length", "string")],
+     (UID, []), [("src/index.js", 3), ("src/index.d.ts", 3), ("src/a.js", 3)], ("src/index.d.ts", 3)),
+    (f"`connect` [AST:{A}]\n\n{SOCKET}\n[AST:{B}:L9]", ONE_CONNECT,
+     (CONNECTS[1], [{**CONNECTS[0][0], "line": None}]), [(A, 12), (B, 9)], (B, 9)),
+], ids=["r1-a-function-under-the-citation-of-the-block-before", "r2-a-method-of-blocks-cited-below-themselves",
+        "two-functions-of-one-file", "two-classes-of-one-file", "a-file-spelled-another-way", "a-typed-pair", "a-record-with-no-line"])
+def test_a_tie_names_the_declaration_the_form_was_compared_with_before(tmp_path, text, forms, surface, judged, kept):
+    """Review round 3 of PR #1424. A form that matches none of its declarations is one gap, whose remediation asks for
+    the signature of the one it names. The line above a block can be the citation of the block before it, so when a
+    caption's declaration is as far from the form as the others, the gap names one of the others: after the other
+    class's signature is written, as the gap asked, the form matches what its caption cites and no gap is left."""
+    text = f"# Demo\n\n{text}\n"
+    entries = [_form(text, *form) for form in forms]
+    if forms[0][0] == "uid(":
+        entries = [{**entries[0], "name": "uid"}]
+    plan = _plan_in(tmp_path, {"SKILL.md": text}, entries, *surface)
+    name = entries[-1]["name"] if "owner" not in entries[-1] else "Conn.close"
+    [(file, check)] = [(g["file"], c) for g in plan["files"] for c in g["checks"] if c["name"] == name]
+    documented = [check["documented"], *check.get("alternatives", [])]
+    index = next(n for n, f in enumerate(documented) if f["params"] == entries[-1]["params"])
+    mismatches = [{"name": name, "file": f, "line": line, "source_sig": f"{name}(of {f}:{line})", "form": index,
+                   "documented_sig": f"({entries[-1]['params']}) -> {entries[-1]['return_type']}", "issue": "another"}
+                  for f, line in judged]
+    out = _score_captioned(tmp_path, text, entries, surface, [{"file": file, "signature_mismatches": mismatches}])
+    assert [(m["file"], m["line"], m["severity"]) for m in out["mismatches"]] == [(*kept, "Critical")]
+    [gap] = [g for g in out["gapRecords"] if g["severity"] == "Critical"]
+    assert gap["source"] == f"{kept[0]}:{kept[1]}" and f"{name}(of {kept[0]}:{kept[1]})" in gap["remediation"]
+
+
+@pytest.mark.parametrize("above, below, lines, kept", [
+    (55, "", (12, 55), 12), (55, "", (13, 56), 12), (55, "", (40, 70), 12), (55, "", (11, 55), 12),
+    (12, "[AST:pkg/a.go:L55]", (11,), 55),
+], ids=["exact", "one-past", "in-the-bodies", "before-both", "before-both-the-first-below"])
+def test_a_line_near_one_of_two_candidates_in_a_file_is_the_closest_one_s(tmp_path, above, below, lines, kept):
+    """L1 of the same review: the check's `load` and the one the caption cites are in one file, so a mismatch is told by
+    its line which of the two it is at. One with the line of a parameter or of the body is taken at the closest one
+    at or before it, as for a surface record, and one before both at the one the form was compared with before."""
+    go, text = "pkg/a.go", f"# Demo\n\n`load` [AST:pkg/a.go:L{above}]\n\n```go\nfunc load(path) A\n```\n{below}\n"
+    surface = ([_record("load", go, 12, "func load(p) A"), _record("load", go, 55, "func load(x, y) B")], [])
+    near = [{"file": go, "signature_mismatches": [
+        _differs("load", go, line, difference) for line, difference in zip(lines, ("parameter-name", None))]}]
+    out = _score_captioned(tmp_path, text, [_form(text, "func load", "path", "A")], surface, near)
+    assert [(m["file"], m["line"], m["severity"]) for m in out["mismatches"]] == [(go, kept, "Low")]
+    assert out["signatureAccuracy"] == 100.0
+
+
+def test_score_names_no_other_class_for_a_method_at_the_class_its_caption_cites(tmp_path):
+    """A method's mismatch stands at its member's line, at each class it is compared with, and the least severe is
+    kept. The judge names both classes because the plan gave it both: no warning says it named the wrong one."""
+    text = f"# Demo\n\n`Conn` [AST:{B}:L319]\n\n{CLOSE_BLOCK}\n[AST:{A}:L12]\n"
+    both = [{"file": B, "signature_mismatches": [_differs("Conn.close", A, 20), _differs("Conn.close", B, 340)]}]
+    out = _score_captioned(tmp_path, text, [_form(text, *TWO_CLOSES[0])], CONNS, both)
+    assert [(m["file"], m["line"], m["severity"]) for m in out["mismatches"]] == [(A, 20, "Critical")]
+    assert not [w for w in out["warnings"] if "a signature mismatch for" in w]
+
+
+HTTP, TCP, IMPL, APP = "src/http.ts", "src/tcp.ts", "src/impl.ts", "src/app.ts"
+IN_A_BODY = (f"`search` [AST:{A}:L12]\n\n{_py('async def search(query: str) -> str')}\n[SRC:{MCP}:L60]",
+             ("def search", "query: str", "str"), SEARCHES)
+
+
+@pytest.mark.parametrize("text, form, surface, judged, kept, warned", [
+    (*IN_A_BODY, [(MCP, 61, None)], [(MCP, 61, "Critical")], False),
+    (*IN_A_BODY, [(None, 61, None)], [(MCP, 61, "Critical")], True),
+    (*IN_A_BODY, [(A, 12, None)], [(A, 12, "Critical")], True),
+    (f"`connect` [AST:{HTTP}:L3]\n\n```ts\nconnect(url: string, tls: boolean): Pool\n```\n[SRC:{APP}:L3]\n\n"
+     f"`connect` [AST:{TCP}:L3] opens a socket.", ("connect(", "url: string, tls: boolean", "Pool"),
+     ([_record("connect", HTTP, 3, "connect(url: string): Pool"), _record("buildApp", APP, 2, "buildApp(): App"),
+       _record("connect", TCP, 3, "connect(host: string, port: number): Socket")], []),
+     [(HTTP, 3, None), (TCP, 3, None)], [(HTTP, 3, "Critical"), (TCP, 3, "Critical")], True),
+    (f"`createClient` [AST:{IMPL}:L7]\n\n```ts\ncreateClient(uri: string, cookies: object): Client\n```\n"
+     f"[SRC:{APP}:L3]", ("createClient(", "uri: string, cookies: object", "Client"),
+     ([_record("createClient", IMPL, 3, "createServerClient(url: string, cookies: object): Client"),
+       _record("createClient", IMPL, 7, "createBrowserClient(url: string): Client"),
+       _record("buildApp", APP, 2, "buildApp(): App")], []),
+     [(IMPL, 3, "parameter-name")], [(IMPL, 3, "Low")], True),
+], ids=["judged-in-the-body", "judged-at-no-file", "judged-at-the-one-the-caption-cites",
+        "e2e3-the-caption-cites-the-check-s-own", "e2e2-the-caption-cites-another-of-the-file"])
+def test_a_form_cited_in_another_declaration_s_body_gets_nothing_from_its_caption(
+        tmp_path, monkeypatch, text, form, surface, judged, kept, warned):
+    """About a function with several surface records: one with a single record, and a method, still get the declaration
+    their caption cites when cited so (rows of test_a_caption_only_adds_to_what_a_form_is_compared_with).
+    Here the form is compared with the name's declaration in that body or, when the body declares none, with the
+    check's own, and only the judge reads which. A caption's declaration beside either took the place of one of the
+    check's (review round 4 of PR #1424): the gap named the other module's `connect`, and a renamed parameter of
+    `createClient` was graded at the other function of the file. So it is planned and scored as without a caption."""
+    text = f"# Demo\n\n{text}\n"
+    entries = [{**_form(text, *form), "name": form[0].split()[-1].rstrip("(")}]
+    name = entries[0]["name"]
+    plan = _plan_in(tmp_path, {"SKILL.md": text}, entries, *surface)
+    [(file, check)] = [(g["file"], c) for g in plan["files"] for c in g["checks"]]
+    assert [(item["unrecorded"], "candidates" in item) for item in check["bound"]] == [(True, False)]
+    out = _score_captioned(tmp_path, text, entries, surface, [
+        {"file": file, "signature_mismatches": [_differs(name, *place) for place in judged]}])
+    assert [(m["file"], m["line"], m["severity"]) for m in out["mismatches"]] == kept
+    assert bool([w for w in out["warnings"] if "a signature mismatch for" in w]) == warned
+    _without_captions(monkeypatch)
+    assert json.dumps(_plan_in(tmp_path, {"SKILL.md": text}, entries, *surface)) == json.dumps(plan)
 
 
 # The next surface record in PREVIEW after `ReactMeta`: it ends the owner's span, as any declaration's.

@@ -551,14 +551,14 @@ def test_classify_turns_sigterm_into_system_exit():
 
 def _alive(pid: int) -> bool:
     """Whether `pid` still runs (a zombie waiting to be reaped counts as gone, and so does one reaped between the
-    two checks)."""
+    two checks; a process being collected reads as `X` for an instant, gone too)."""
     try:
         os.kill(pid, 0)
     except ProcessLookupError:
         return False
     stat = Path(f"/proc/{pid}/stat")
     try:
-        return stat.read_text(encoding="utf-8").rsplit(")", 1)[1].split()[0] != "Z"
+        return stat.read_text(encoding="utf-8").rsplit(")", 1)[1].split()[0] not in ("Z", "X")
     except (FileNotFoundError, ProcessLookupError):
         return False
     except OSError:
