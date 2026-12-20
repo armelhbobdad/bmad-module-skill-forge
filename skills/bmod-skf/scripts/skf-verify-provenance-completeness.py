@@ -152,6 +152,15 @@ follow the `source_file` extension:
     and brackets inside a string do not count toward a `module.exports`
     object's depth. Strings are followed within one line only, so a
     template literal spanning lines can hide or expose a comment marker.
+    A line of an import that names what it imports in a brace list
+    (`import { ... } from`, `import type { ... } from`,
+    `import X, { ... } from`) defines nothing: `type NAME,` on a line of its
+    own there reads like a declaration and a bare `NAME` like a class
+    member, but the name comes from another module. It is never listed as a
+    definition line, and beside it an indented match of an undotted name, a
+    local that shadows the import, is not listed either. An entry recorded
+    at such a line passes all the same, as it did when `fix` could move it
+    there.
 
 Declarator lists: a `const`, `let` or `var` list is split at its
 top-level commas, outside strings, regular expression literals and
@@ -478,9 +487,10 @@ Subcommands:
 
     With `--line`, a recorded line that is an indented match the column-0
     rule dropped joins `definition_lines`, and one that misses a Python
-    `@overload` group gives its first line alone, as in `verify`. A
-    bookkeeping variant the file never names is checked against its base,
-    as in `verify`, and only then does the key `folded_to` appear.
+    `@overload` group gives its first line alone, as in `verify`. A line of
+    a TS/JS import list is listed only when it is the recorded line and
+    passes. A bookkeeping variant the file never names is checked against
+    its base, as in `verify`, and only then does the key `folded_to` appear.
 
   classify-stale --names <coverage.json> --provenance <provenance-map.json>
                  --source-root <path> [--inventory <inventory.json>]
@@ -628,7 +638,9 @@ Subcommands:
     `default as NAME` whose module has only `module.exports =`, and a
     chain that leaves the files the resolver reads, loops or ends at
     another declaration.
-    Otherwise the reason is `defined` (a cited file defines the name),
+    Otherwise the reason is `defined` (a cited file defines the name, or a
+    TS/JS one holds it only on a line of an import list, which
+    `definition_lines` then leaves out, so the list may be empty),
     `unchecked` (no rule could check a cited file, and none defines it) or
     `no-entry` (the map has no entry for the name).
     An entry with no `source_file` (update-skill writes one for an
@@ -638,9 +650,9 @@ Subcommands:
     unless another entry defines it. `source` is the citation of the first
     entry with a `source_file` (the file alone when its line is not a
     number), null when no entry has one.
-    A `checked` entry with an empty `definition_lines` whose line, in a
-    TS/JS file, is an `export * from` or `export type * from` statement
-    gains `star`, the module that statement names: the line written at
+    A `checked` entry with an empty `definition_lines`, whatever the
+    reason, whose line, in a TS/JS file, is an `export * from` or
+    `export type * from` statement gains `star`, the module that statement names: the line written at
     column 0 (a comment may open it), and the whole statement on the line
     once its comments are removed (`export * as NS from`, an indented
     star and a star split over lines get none). Such a line passes on
@@ -662,9 +674,9 @@ Subcommands:
     `default`, any `export default` line. A plain or star import,
     an `as` that keeps the imported name (`from m import NAME as NAME`,
     `export { NAME as NAME }`), `export import NAME =`,
-    `export default NAME`, an export-list item without `as`, a
-    `module.exports` shorthand key, a binding whose value is an import
-    (`require(...)` or `(await) import(...)`, on its line or the next:
+    `export default NAME`, an export-list item without `as`, a line of an
+    import list, a `module.exports` shorthand key, a binding whose value is
+    an import (`require(...)` or `(await) import(...)`, on its line or the next:
     `const NAME = require(...)`, `const { NAME } = require(...)`,
     `exports.NAME = require(...)`, `{ NAME: require(...) }`), an
     indented line and any line of a Python
@@ -930,7 +942,7 @@ import tempfile
 import tokenize
 import warnings
 from pathlib import Path
-from typing import Callable
+from typing import Callable, NamedTuple
 
 # Shipped scripts are consumer files, not a place for interpreter caches.
 sys.dont_write_bytecode = True
@@ -2411,6 +2423,41 @@ def _tsjs_definition_lines(
     return found
 
 
+# An import whose brace list names what it imports, over the comment-free
+# lines of a file, the strings blanked: `import { ... } from`, `import type
+# { ... } from`, `import X, { ... } from`, broken over lines or not. The list
+# holds no bracket, `=` or `;`, so no declaration can sit in it.
+_JS_IMPORT_LIST_STATEMENT_RE = re.compile(
+    r"^[ \t]*import(?:\s+type)?(?:\s+[\w$]+\s*,)?\s*\{[^{}()=;]*\}\s*from(?![\w$])", re.M
+)
+
+
+def _js_import_list_lines(code_lines: list[str]) -> set[int]:
+    """The lines (from 1) of every import that names what it imports in a
+    brace list, its first line to its last. `type X,` on a line of its own
+    there reads like the declaration `type X`, and a bare `X` like a class
+    member, but the list only takes the name from another module."""
+    text = "\n".join(map(_js_blanked, code_lines))
+    held: set[int] = set()
+    for m in _JS_IMPORT_LIST_STATEMENT_RE.finditer(text):
+        first = text.count("\n", 0, m.start()) + 1
+        held.update(range(first, first + m.group(0).count("\n") + 1))
+    return held
+
+
+class _Matches(NamedTuple):
+    """What the definition-line rules find for one export in one file."""
+
+    # the definition lines to report, after the column-0 rule
+    lines: list[int]
+    # every defining line, the indented ones that rule dropped included
+    every: set[int]
+    # the recorded lines that pass: `lines`, and a line of a TS/JS import
+    # list that reads like a declaration of the name. Such a line is never
+    # reported as a definition, but an entry already recorded at one passes.
+    passes: set[int]
+
+
 def _prefer_module_level(found: list[tuple[int, bool]], dotted: bool) -> list[int]:
     """The definition lines to report. For an undotted name, a column-0
     match drops the indented ones, so a local shadow never outranks the
@@ -2439,15 +2486,13 @@ def _definition_matches(
     source_root: Path,
     cache: _SourceCache | None = None,
     declarations_only: bool = False,
-) -> tuple[list[int], set[int]] | None:
-    """(definition lines to report, every matching line) for an export.
-
-    The first item applies the column-0 rule; the second keeps the indented
-    matches that rule dropped. None when the file's extension has no
-    definition rule or the file cannot be read.
+) -> _Matches | None:
+    """The `_Matches` of an export in a file. None when the file's extension
+    has no definition rule or the file cannot be read.
 
     `declarations_only` (classify-stale's `defined_at` lookup) keeps the
-    lines that declare the name at column 0, both items alike: no plain
+    lines that declare the name at column 0, all three items alike but for
+    the import-list lines, which only `passes` holds: no plain
     import, star import or re-export (`_python_definition_lines` and
     `_tsjs_definition_lines` say which), and nothing in a Python file that
     does not tokenize.
@@ -2469,7 +2514,7 @@ def _folded_matches(
     export_name: str,
     source_root: Path,
     cache: _SourceCache | None = None,
-) -> tuple[tuple[list[int], set[int]] | None, str | None]:
+) -> tuple[_Matches | None, str | None]:
     """(`_definition_matches` of the name the line check judges, the base
     name a bookkeeping variant was folded to, else None).
 
@@ -2483,7 +2528,7 @@ def _folded_matches(
     """
     cache = cache if cache is not None else _SourceCache()
     matches = _definition_matches(source_file, export_name, source_root, cache)
-    if matches is None or matches[1]:
+    if matches is None or matches.passes:
         return matches, None
     base = fold_base(export_name)
     if base is None:
@@ -2495,7 +2540,7 @@ def _folded_matches(
     if not own or lines is None or any(named.search(text) for text in lines):
         return matches, None
     folded = _definition_matches(source_file, base, source_root, cache)
-    if folded is None or not folded[1]:
+    if folded is None or not folded.passes:
         return matches, None
     return folded, base
 
@@ -2507,19 +2552,20 @@ def _line_matches(
     export_name: str,
     cache: _SourceCache,
     declarations_only: bool = False,
-) -> tuple[list[int], set[int]]:
+) -> _Matches:
     """`_definition_matches` over the lines of a Python or TS/JS file already
     read: `suffix`, the cited file's extension, picks the rules, and `path`
     keys `cache`."""
     name = definition_name(export_name)
     if not name:
-        return [], set()
+        return _Matches([], set(), set())
     dotted = "." in export_name
+    imported: set[int] = set()
     if suffix in PYTHON_EXTENSIONS:
         starts = cache.py_statement_starts(path, lines)
         if declarations_only and starts is None:
             # every line would be a candidate, a docstring line included
-            return [], set()
+            return _Matches([], set(), set())
         found = _python_definition_lines(lines, name, starts, declarations_only)
     else:
         code_lines = cache.js_code_lines(path, lines)
@@ -2527,10 +2573,20 @@ def _line_matches(
             lines, code_lines, name, dotted, cache.js_declarators, declarations_only,
             cache.js_quiet_lines(path, code_lines), cache.js_destructured(path, code_lines),
         )
+        if found:
+            imported = cache.once(_js_import_list_lines, path, code_lines)
     if declarations_only:
-        top = {n for n, at_column_0 in found if at_column_0}
-        return sorted(top), top
-    return _prefer_module_level(found, dotted), {n for n, _ in found}
+        found = [(n, at_column_0) for n, at_column_0 in found if at_column_0]
+    defining = [(n, at_column_0) for n, at_column_0 in found if n not in imported]
+    reported = defining
+    if not dotted and len(defining) < len(found):
+        # the import binds the name for the whole module, so an indented
+        # match is a local that shadows it, never the export
+        reported = [(n, at_column_0) for n, at_column_0 in defining if at_column_0]
+    defs = _prefer_module_level(reported, dotted)
+    return _Matches(
+        defs, {n for n, _ in defining}, {*defs, *_prefer_module_level(found, dotted)}
+    )
 
 
 def find_definition_lines(
@@ -2540,13 +2596,13 @@ def find_definition_lines(
     cache: _SourceCache | None = None,
 ) -> list[int] | None:
     """Every line of `source_file` that defines `export_name`, in order,
-    after the column-0 rule.
+    after the column-0 rule. A line of an import list is none.
 
     Returns None when the file's extension has no definition rule or the
     file cannot be read.
     """
     matches = _definition_matches(source_file, export_name, source_root, cache)
-    return None if matches is None else matches[0]
+    return None if matches is None else matches.lines
 
 
 def _missed_definition_lines(
@@ -2559,8 +2615,9 @@ def _missed_definition_lines(
     every: set[int],
     own_class: bool = True,
 ) -> list[int]:
-    """The `definition_lines` a finding lists for a recorded `line` that is
-    not one of `defs` (`_definition_matches` over the same `cache`).
+    """The `definition_lines` a finding lists for a recorded `line` that
+    does not pass, given the `lines` and `every` of its `_Matches` over the
+    same `cache`.
 
     A recorded line that is an indented match the column-0 rule dropped
     joins them, so the finding carries several lines and nobody moves it.
@@ -2572,7 +2629,7 @@ def _missed_definition_lines(
     another class. `own_class=False` asks without that
     (`definition_lines_report` says who does).
     """
-    if line in every:
+    if defs and line in every:
         return sorted(set(defs) | {line})
     rel = source_file.strip().replace("\\", "/")
     path = (source_root / rel).resolve()
@@ -2605,7 +2662,9 @@ def definition_lines_report(
     definition line gets the lines `verify` would list
     (`_missed_definition_lines`): an indented match the column-0 rule
     dropped joins `definition_lines`, so the answer carries several lines,
-    and a Python `@overload` group gives its first line alone.
+    and a Python `@overload` group gives its first line alone. A line of a
+    TS/JS import list is listed only when it is the recorded `line` and
+    passes, as `verify` lets it.
 
     With `fold` (the default, as `verify` checks), a bookkeeping variant the
     file never names is checked against its base name (`_folded_matches`),
@@ -2619,6 +2678,21 @@ def definition_lines_report(
     a name), and gap-records for a name whose entry the map does not hold,
     where there is no entry to move.
     """
+    return _definition_report(source_file, export_name, source_root, line, export_type, fold, own_class)[0]
+
+
+def _definition_report(
+    source_file: str,
+    export_name: str,
+    source_root: Path,
+    line: int | None,
+    export_type: str | None,
+    fold: bool,
+    own_class: bool,
+) -> tuple[dict, bool]:
+    """(`definition_lines_report`'s report, whether the file holds a line at
+    which a recorded entry passes: one of `definition_lines`, or a line of
+    an import list, which the report leaves out)."""
     report: dict = {
         "source_file": source_file,
         "export_name": export_name,
@@ -2630,12 +2704,12 @@ def definition_lines_report(
     rel = source_file.strip().replace("\\", "/")
     if not rel or not (source_root / rel).is_file():
         report["line_check"] = "file-missing"
-        return report
+        return report, False
     if not line_rule_applies(source_file, export_type):
         suffix = Path(rel).suffix.lower()
         covered = suffix in PYTHON_EXTENSIONS or suffix in TSJS_EXTENSIONS
         report["line_check"] = "skipped-export-type" if covered else "skipped-language"
-        return report
+        return report, False
     cache = _SourceCache()
     if fold:
         matches, folded_to = _folded_matches(source_file, export_name, source_root, cache)
@@ -2646,15 +2720,17 @@ def definition_lines_report(
     if folded_to is not None:
         report["folded_to"] = folded_to
     judged = folded_to or export_name
-    defs, every = matches
+    defs = matches.lines
     if line is not None:
-        report["line_is_definition"] = line in defs
-        if line not in defs:
+        report["line_is_definition"] = line in matches.passes
+        if line not in matches.passes:
             defs = _missed_definition_lines(
-                source_file, judged, source_root, cache, line, defs, every, own_class=own_class
+                source_file, judged, source_root, cache, line, defs, matches.every, own_class=own_class
             )
+        elif line not in defs:
+            defs = sorted([*defs, line])
     report["definition_lines"] = defs
-    return report
+    return report, bool(matches.passes)
 
 
 # --------------------------------------------------------------------------
@@ -2698,19 +2774,23 @@ def _entry_citation(entry: dict) -> str | None:
 
 def _stale_line_check(
     entry: dict, name: str, source_root: Path
-) -> tuple[str, list[int] | None]:
-    """(line_check, definition_lines) of one provenance entry of a stale name.
+) -> tuple[str, list[int] | None, bool]:
+    """(line_check, definition_lines, whether the file defines the name) of
+    one provenance entry of a stale name. A TS/JS file that holds the name
+    only on a line of an import list lists no definition line, yet defines
+    it for the verdict: the name is in the cited file, so it is no
+    fabrication.
 
     The documented name is judged as written, with no bookkeeping-variant
     fold: a variant the cited file never defines stays fabricated."""
     source_file = _entry_file(entry)
     if source_file is None:
         # no file to check: it neither proves the name fabricated nor clears it
-        return "no-file", None
+        return "no-file", None, False
     line = _coerce_line(entry.get("source_line"))
     export_type = entry.get("export_type")
     try:
-        report = definition_lines_report(
+        report, defined = _definition_report(
             source_file,
             name,
             source_root,
@@ -2721,8 +2801,8 @@ def _stale_line_check(
         )
     except ValueError:
         # the file exists but cannot be read: nothing proves it
-        return "unreadable", None
-    return report["line_check"], report["definition_lines"]
+        return "unreadable", None, False
+    return report["line_check"], report["definition_lines"], defined
 
 
 # A TS/JS `export * from` or `export type * from` statement, comments removed
@@ -3015,6 +3095,7 @@ def declared_line(
     lines: list[str] | None = None,
     cache: _SourceCache | None = None,
     module_fallback: bool = True,
+    import_lists: bool = True,
 ) -> int | None:
     """The line at which one file declares `name`, by classify-stale's
     `defined_at` rule (see the module docstring): its first line at column
@@ -3034,8 +3115,10 @@ def declared_line(
     guards (`_readable_below`: no symlink on its path, its real path
     inside the root, not a file the lookup skips). Pass one `cache` for
     the names of one source root, and each file is read and parsed once.
-    None when no line declares the name, the name is empty or dotted, the
-    file is not a Python or TS/JS one, or it cannot be read.
+    When no line declares the name, a `type NAME` line of a TS/JS import
+    list written at column 0 still gives its line, unless `import_lists` is
+    False. None when no line declares the name, the name is empty or
+    dotted, the file is not a Python or TS/JS one, or it cannot be read.
     """
     parts = _cited_parts(source_file) if isinstance(source_file, str) else tuple(source_file)
     if not name or "." in name or not parts or _rule_family(parts[-1]) is None:
@@ -3050,7 +3133,8 @@ def declared_line(
         if lines is None:
             return None
     path = Path(*parts)
-    top, _ = _line_matches(path.suffix.lower(), path, lines, name, cache, True)
+    matches = _line_matches(path.suffix.lower(), path, lines, name, cache, True)
+    top = matches.lines or (sorted(matches.passes) if import_lists else [])
     if top:
         return top[0]
     return 1 if module_fallback and _module_name(parts) == name else None
@@ -3938,8 +4022,7 @@ class _Renames:
         if not name or "." in name:
             return []
         path = Path(*self.parts)
-        top, _ = _line_matches(path.suffix.lower(), path, self.lines, name, cache, True)
-        found = set(top)
+        found = set(_line_matches(path.suffix.lower(), path, self.lines, name, cache, True).lines)
         if not found and module_fallback and _module_name(self.parts) == name:
             found.add(1)
         esc = re.escape(name)
@@ -4370,7 +4453,8 @@ class _DeclarationLookup:
         file = "/".join(parts)
         if self._declaring is None:
             line = declared_line(
-                parts, name, lines=lines, cache=cache, module_fallback=module_fallback
+                parts, name, lines=lines, cache=cache, module_fallback=module_fallback,
+                import_lists=False,
             )
             return None if line is None else f"{file}:{line}"
         renames = self._declaring.get(file) or _Renames(parts, lines, cache)
@@ -4738,8 +4822,11 @@ def classify_stale(
     for name in names:
         mine = [e for e in entries if e.get("export_name") == name]
         checks: list[dict] = []
+        # for each check, whether its file defines the name
+        defining: list[bool] = []
         for entry in mine:
-            line_check, defs = _stale_line_check(entry, name, source_root)
+            line_check, defs, defined = _stale_line_check(entry, name, source_root)
+            defining.append(defined)
             check = {
                 "source_file": entry.get("source_file"),
                 "source_line": entry.get("source_line"),
@@ -4756,13 +4843,11 @@ def classify_stale(
             reason = STALE_NO_ENTRY
         elif all(
             c["line_check"] == "file-missing"
-            or (c["line_check"] == "checked" and not c["definition_lines"])
-            for c in checks
+            or (c["line_check"] == "checked" and not defined)
+            for c, defined in zip(checks, defining)
         ):
             reason = STALE_NOT_DEFINED
-        elif any(
-            c["line_check"] == "checked" and c["definition_lines"] for c in checks
-        ):
+        elif any(defining):
             reason = STALE_DEFINED
         else:
             reason = STALE_UNCHECKED
@@ -5524,14 +5609,14 @@ def verify(
                     continue
                 if folded_to is not None:
                     line_check_folded += 1
-                defs, every = matches
-                if line not in defs:
+                if line not in matches.passes:
                     # An indented match the column-0 rule dropped joins
                     # the lines, so nobody auto-moves it; an @overload
                     # group gives its first line alone, the move target.
                     item["reason"] = STALE_LINE_NOT_DEFINITION
                     item["definition_lines"] = _missed_definition_lines(
-                        sf, folded_to or name, source_root, cache, line, defs, every
+                        sf, folded_to or name, source_root, cache, line,
+                        matches.lines, matches.every,
                     )
                     if folded_to is not None:
                         item["folded_to"] = folded_to
