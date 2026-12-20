@@ -2970,9 +2970,17 @@ class TestCheckDraft:
         ("/srv/proj", "\\\\wsl.localhost\\Debian\\srv\\proj\\x.md"), ("/srv/proj", "//wsl$/Ubuntu-24.04/srv/proj"),
         ("/srv/proj", json.dumps("\\\\wsl$\\Debian\\srv\\proj")), ("/srv/proj", "file://wsl.localhost/Debian/srv/proj/x.md"),
         ("/mnt/d/work/proj", "D:\\work\\proj\\x.md"), ("/cygdrive/d/work/proj", "d:/work/proj"),
-        ("/mnt/d/work/proj", "file:///D%3A/work/proj")],
+        ("/mnt/d/work/proj", "file:///D%3A/work/proj"),
+        ("/srv/my work/proj", '{"uri": "file:\\/\\/\\/srv\\/my%20work\\/proj"}'),
+        ("/srv/my work/proj", "file:///srv/my%20\x1b[1mwork/proj"),
+        ("/srv/my work", '{"page":"https://example.com/a","file":"file:///srv/my%20work/x.md"}'),
+        ("/srv/my work", "[page](https://example.com/a),[file](file:///srv/my%20work/x.md)"),
+        ("/srv/my work", '{"page":"https://example.com/a","at":"/srv/my%20work/x.md"}'),
+        ("/srv/proj", "https://example.com/open?url=vscode%3A%2F%2Ffile%2Fsrv%2Fproj"),
+        ("/srv/proj", "http://localhost:3000/open?file=%2Fsrv%2Fproj%2Fx.md")],
         ids=["blank", "accent", "editor", "editor-plain", "share", "share-old-name", "share-json", "share-address",
-             "mounted-by-drive", "cygwin-by-drive", "mounted-address"])
+             "mounted-by-drive", "cygwin-by-drive", "mounted-address", "escaped-json", "colour-code", "page-before-in-json",
+             "page-right-before", "plain-folder-after-a-page", "link-in-a-query", "folder-in-a-query"])
     def test_a_folder_in_an_address_or_as_windows_reaches_it_is_found(self, tmp_path, posix, project, text):
         with pytest.raises(posix.UsageError, match="holds the project's folder"):
             posix.check_draft(_draft(tmp_path, rest=f"\n- {text}\n"), project)
@@ -2981,9 +2989,14 @@ class TestCheckDraft:
         ("/srv/my work", "file:///srv/my%20workshop/x.md"), ("/srv/proj", "https://example.com/srv/proj"),
         ("/srv/proj", "vscode://file/data/srv/proj"), ("/srv/proj", "\\\\server\\share\\srv\\proj"),
         ("/srv/proj", "\\\\wsl$\\Debian\\home\\srv\\proj"), ("/mnt/d/work/proj", "E:\\work\\proj"),
-        ("/mnt/d", "D:\\other"), ("/mnt/data/proj", "D:\\proj"), ("/srv/proj", "100% of srv, 50%20")],
+        ("/mnt/d", "D:\\other"), ("/mnt/data/proj", "D:\\proj"), ("/srv/proj", "100% of srv, 50%20"),
+        ("/app", "https://example.com/blob/main/%5Bslug%5D/app/page.tsx"), ("/srv/proj", "<http://example.com/a%20/srv/proj>"),
+        ("/app", '{"page": "HTTPS:\\/\\/example.com\\/%5Bslug%5D\\/app\\/x"}'),
+        ("/app", "https://web.example.com/2026/https://example.com/%28group%29/app/x"), ("/srv/proj", "profile/srv/proj"),
+        ("/app", "https://example.com/w:/%5Bslug%5D/app/x"), ("/srv/my work", "/srv/my+work/a%20b"), ("/x/mnt/d/work", "D:\\work")],
         ids=["longer-name", "web-page", "inside-another-path", "another-share", "deeper-in-the-share", "another-drive",
-             "a-whole-drive", "no-drive", "percent"])
+             "a-whole-drive", "no-drive", "percent", "page-with-codes", "page-with-a-coded-blank", "page-in-json",
+             "page-in-a-page", "name-that-ends-in-file", "page-with-a-colon", "plus", "mounted-deeper"])
     def test_another_folder_in_an_address_is_no_match(self, tmp_path, posix, project, text):
         assert posix.check_draft(_draft(tmp_path, rest=f"\n- {text}\n"), project) == {"clean": True}
 
@@ -3060,7 +3073,9 @@ class TestCheckDraft:
             windows.check_draft(_draft(tmp_path, rest=f"\n- `{text}`\n"), project)
 
     @pytest.mark.parametrize("text", ["/mnt/e/work/proj", "/media/d/work/proj", "/mnt/d/work/project", "/srv/mnt/d/work/proj",
-                                      "/mnt/d/work", "file:///E%3A/work/proj", "/mntd/work/proj"])
+                                      "/mnt/d/work", "file:///E%3A/work/proj", "/mntd/work/proj",
+                                      "https://example.com/%5Bslug%5D/d/work/proj",
+                                      '{"page": "https:\\/\\/example.com\\/%5Bslug%5D\\/d\\/work\\/proj"}'])
     def test_another_mounted_folder_is_no_match(self, tmp_path, windows, text):
         assert windows.check_draft(_draft(tmp_path, rest=f"\n- `{text}`\n"), "/d/work/proj") == {"clean": True}
 

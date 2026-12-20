@@ -377,8 +377,9 @@ Each line is read as it is written, and again as quoted output reads: with
 terminal colour codes taken out and the escapes of JSON undone (\\u00e9, \\\\,
 \\/, \\xe9), also in JSON quoted inside JSON. One reading that names a folder is
 enough. A folder also matches right after a written \\n or \\t, and an accented
-letter in one piece or as a letter and its mark; in a file:// address or an
-editor's link (vscode://file/), with the codes of an address undone (%20, %3A).
+letter in one piece or as a letter and its mark; after file:/// or in an
+editor's link (vscode://file/); and, anywhere but in the path of a web page,
+with the codes of an address undone (%20, %3A).
 On Windows Git Bash writes a folder on a drive its own way (D:\\work\\proj is
 /d/work/proj), so there each folder matches in both forms, whichever one
 --project-dir is in, with its separators mixed or doubled too, as JSON writes
@@ -1671,8 +1672,13 @@ _LETTER_CODES = r"((?:\\u[0-9a-fA-F]{4})+)|((?:\\x[0-9a-fA-F]{2})+)|\\U(000[0-9a
 _LETTER_CODE_RE = re.compile(_LETTER_CODES)
 # The escapes a path may hold in a JSON string, and Python's \'.
 _ESCAPE_RE = re.compile(_LETTER_CODES + r"""|\\([\\/"'])""")
-# A character written as its code in a web address: %20 for a blank, %3A for a colon, %C3%A9 for \u00e9.
-_URL_CODE_RE = re.compile(r"%[0-9a-fA-F]{2}")
+# Characters written as their codes in an address: %20 for a blank, %3A for a colon, %C3%A9 for \u00e9.
+_URL_CODES = r"(?:%[0-9a-fA-F]{2})+"
+_URL_CODE_RE = re.compile(_URL_CODES)
+# A web page up to its ?, # or end, or where the next address begins, else a run of codes. The page's own path is no
+# folder: undone, the %5D of https://example.com/%5Bid%5D/app/x would let /app start a path.
+_WEB_PAGE_OR_CODES_RE = re.compile(
+    r"""(https?:[\\/]+(?:(?!\w{1,20}:[\\/]{2})[^\s?#"'<>`|])*)|""" + _URL_CODES, re.IGNORECASE)
 # How many times JSON quoted inside JSON is undone.
 _JSON_DEPTH = 4
 
@@ -1691,10 +1697,15 @@ def _unescaped(match: re.Match) -> str:
     return chr(int(code, 16)) if kind == 3 else code
 
 
+def _codes_undone(text: str) -> str:
+    """text with the codes of an address undone, but for those in a web page's own path."""
+    return _WEB_PAGE_OR_CODES_RE.sub(lambda match: match[1] or urllib.parse.unquote(match[0]), text)
+
+
 def _readings(line: str) -> list[str]:
     """line as it is written, then as quoted output reads, each time composed (NFC): without its terminal codes, with
-    its escapes undone, until nothing changes or _JSON_DEPTH times over. A reading with the codes of a web address in it
-    (file:///D%3A/my%20work) is also read with them undone.
+    its escapes undone, until nothing changes or _JSON_DEPTH times over. A reading with the codes of an address in it
+    (file:///D%3A/my%20work) is also read with them undone (_codes_undone).
 
     A colour code is taken out, for one inside a path, and in a second pass left as a blank, for one between a word and
     a path. Letter codes are also undone alone: where a console cannot show a letter, Python prints D:\\work\\ren\u00e9
@@ -1708,7 +1719,7 @@ def _readings(line: str) -> list[str]:
             if undone == text:
                 break
             text = undone
-    readings += [urllib.parse.unquote(reading) for reading in readings if _URL_CODE_RE.search(reading)]
+    readings += [_codes_undone(reading) for reading in readings if _URL_CODE_RE.search(reading)]
     return list(dict.fromkeys([line, *(unicodedata.normalize("NFC", reading) for reading in readings)]))
 
 
