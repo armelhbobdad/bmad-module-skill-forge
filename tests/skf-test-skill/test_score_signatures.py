@@ -6886,6 +6886,24 @@ def test_a_mismatch_of_another_declaration_is_no_second_report_of_the_one_it_sta
     assert [(g["severity"], g["source"]) for g in out["gaps"]] == gaps
 
 
+def test_another_form_s_mismatch_in_a_file_leaves_this_one_s_line_its_meaning(tmp_path):
+    """L35: the judge names pkg/b.go for the first form and leaves the file out for the second, bound to pkg/a.go by
+    the next entry's citation with pkg/b.go beside it. The second form's line 9 is still pkg/b.go's."""
+    forms = [{**LOAD_FORM, "params": "p"}, {**LOAD_FORM, "params": "q", "at": "SKILL.md:4"},
+             {**LOAD_FORM, "name": "build", "params": "", "at": "SKILL.md:5"}]
+    exports = [_at("load", "pkg/a.go", 12), _at("load", "pkg/b.go", 9), _at("build", "pkg/a.go", 40)]
+    found = [_load_at(9, "pkg/b.go", documented_sig="(p)", form=0), _load_at(12, documented_sig="(p)", form=0),
+             _load_at(12, documented_sig="(q)", form=1, difference="parameter-name"),
+             _load_at(9, documented_sig="(q)", form=1)]
+    out = _method_run(tmp_path, forms, exports, [{"file": "pkg/a.go", "signature_mismatches": found}],
+                      tree={"SKILL.md": "# D\n\n- `load(p)`\n- `load(q)`\n- `build()` [SRC:pkg/a.go]\n"})
+    assert [(g["severity"], g["source"], g["title"][-13:]) for g in out["gaps"]] == [
+        ("Critical", "pkg/a.go:12", "(form 1 of 2)"), ("Low", "pkg/a.go:12", "(form 2 of 2)")]
+    assert [w for w in out["warnings"] if "names no file: read as" in w] == [
+        "pkg/a.go:9: a signature mismatch for `load` names no file: read as pkg/b.go's, the one declaration offered for "
+        "its form 1 at line 9"]
+
+
 def test_a_caption_s_two_declarations_each_take_their_own_mismatch_with_no_file(tmp_path):
     """The second half of only-adds-4 (#1424): the form is bound to pkg/b.go:9, and its caption offers pkg/a.py:12
     beside it. The judge of pkg/a.py compared it with both and gave neither mismatch a `file`, so both were taken at
@@ -6926,6 +6944,101 @@ def test_a_mismatch_with_no_file_never_gets_worse_where_its_line_puts_it(tmp_pat
     out = json.loads(_run("score", "--inventory", inventory, "--surface", surface, "--plan", plan, "--source-root",
                           tmp_path / "src", "--results", results).stdout)
     assert [(g["severity"], g["source"]) for g in out["gapRecords"]] == [gap]
+
+
+# L36: `foo` declared in two files, and `bar`, whose body at src/m.py may nest a `foo` of its own.
+FOO_AT = [_at("foo", "src/a.py", 5), _at("foo", "src/b.py", 9), _at("bar", "src/m.py", 10)]
+BAR = {"name": "bar", "kind": "function", "params": "y", "description": "Saves."}
+A_AND_B = [("src/a.py", 5, True), ("src/b.py", 9, True)]
+
+
+def _foo_item(tmp_path: Path, text: str, at: int, bar_at: int, exports: list[dict] = FOO_AT, **bar) -> tuple | None:
+    """(file, line, whether it is unrecorded, its candidates as (file, line, whether a neighbour's)) of the `bound`
+    item of `foo`'s one form, written at `at`, beside an entry of `bar` at `bar_at`, or None."""
+    form = {"name": "foo", "kind": "function", "params": "x", "description": "Loads.", "at": f"SKILL.md:{at}"}
+    plan = _plan_in(tmp_path, {"SKILL.md": text}, [form, {**BAR, "at": f"SKILL.md:{bar_at}", **bar}], exports)
+    [check] = [c for g in plan["files"] for c in g["checks"] if c["name"] == "foo"]
+    [item] = check.get("bound") or [None]
+    return item and (item["file"], item["line"], item.get("unrecorded", False), [
+        (c["file"], c["line"], c.get("neighbour", False)) for c in item.get("candidates", [])])
+
+
+@pytest.mark.parametrize("text, at, bar_at, expected", [
+    ("- `foo(x)` loads\n- `bar(y)` saves [AST:src/m.py:L10-L40]\n", 1, 2, ("src/m.py", 10, True, A_AND_B)),
+    ("- `foo(x)` loads\n\n- `bar(y)` saves [SRC:src/b.py]\n", 1, 3,
+     ("src/b.py", 9, False, [("src/b.py", 9, False), A_AND_B[0]])),
+    ("```python\nfoo(x)\n```\n\n### bar [AST:src/m.py:L10-L40]\n", 2, 5, ("src/m.py", 10, True, A_AND_B)),
+    ("`foo(x)` loads\n[AST:src/m.py:L10-L40]\n\n`bar(y)`\n", 1, 4, ("src/m.py", 10, True, [])),
+    ("- `foo(x)` loads [SRC:src/b.py:L9]\n- `bar(y)` saves [SRC:src/b.py:L12]\n", 1, 2, ("src/b.py", 9, False, [])),
+    ("- `foo(x)` loads\n- `bar(y)` saves\n", 1, 2, None),
+    ("`foo` [SRC:src/b.py:L9]\n\n```python\nfoo(x)\n```\n\n`bar` saves [SRC:src/b.py:L12]\n", 4, 7,
+     ("src/b.py", 9, False, [])),
+    ("`foo` [SRC:src/a.py:L5]\n\n```python\nfoo(x)\n```\n\n`bar` saves [SRC:src/b.py:L12]\n", 4, 7,
+     ("src/b.py", 9, False, [("src/b.py", 9, False), A_AND_B[0]])),
+], ids=["the-next-item-s-body", "the-next-item-s-file", "the-heading-after-the-block", "a-line-of-its-own",
+        "its-own-citation", "no-citation", "its-caption-says-the-same", "its-caption-says-another"])
+def test_a_form_bound_by_its_neighbour_s_citation_keeps_its_own_declarations(tmp_path, text, at, bar_at, expected):
+    """L36: a form with no citation takes the one on the next non-blank line, which in a list is the next entry's,
+    so `foo`, declared in src/a.py and src/b.py, was compared with the body of `bar`, or with the one file `bar`
+    cites, alone. The line may be the form's after all, so the binding stays, and the check's own declarations are
+    offered beside it, marked `neighbour`. A citation on a line that documents nothing else, or one the form's own
+    line gives too, adds none, and neither does one the form's caption agrees with, as in oms-cocoindex, where the
+    line after `topic_as_map`'s block documents the type it returns."""
+    assert _foo_item(tmp_path, text, at, bar_at) == expected
+
+
+def test_a_neighbour_s_citation_adds_nothing_where_the_form_has_one_declaration_or_shares_the_line(tmp_path):
+    """L36: nothing is added for a name declared once, whose bound declaration is the check's own, nor when the next
+    line documents `foo` as well as `bar` (a method `foo` of it here), so its citation may be either's."""
+    text = "- `foo(x)` loads\n- `bar(y)` saves [SRC:src/a.py]\n"
+    once = [_at("foo", "src/a.py", 5), _at("bar", "src/a.py", 40)]
+    assert _foo_item(tmp_path / "once", text, 1, 2, once) == ("src/a.py", 5, False, [])
+    shared = {"name": "foo", "kind": "method", "owner": "Bar", "params": "y"}
+    assert _foo_item(tmp_path / "shared", text, 1, 2, **shared) == ("src/a.py", 5, False, [])
+
+
+@pytest.mark.parametrize("owner, added", [("Client", []), ("Server", [("src/b.py", 9)])], ids=["its-own-class", "another"])
+def test_a_method_s_neighbour_is_another_class_s_entry(tmp_path, owner, added):
+    """L36: the next method of one class cites the class both are declared in, so its citation settles which of two
+    `Client` classes `client.get` is read in. A method of another class says nothing of it."""
+    classes = [{**_at("Client", "src/a.py", 5), "kind": "class"}, {**_at("Client", "src/b.py", 9), "kind": "class"},
+               {**_at("Server", "src/a.py", 60), "kind": "class"}]
+    methods = [{"name": "get", "kind": "method", "owner": "Client", "params": "url", "at": "SKILL.md:1"},
+               {"name": "set", "kind": "method", "owner": owner, "params": "url", "at": "SKILL.md:2"}]
+    plan = _plan_in(tmp_path, {"SKILL.md": "- `get(url)` reads\n- `set(url)` writes [AST:src/a.py:L6]\n"}, methods,
+                    classes, names=["Client", "Server"])
+    [check] = [c for g in plan["files"] for c in g["checks"] if c["name"] == "Client.get"]
+    [item] = check["bound"]
+    assert (item["file"], item["line"]) == ("src/a.py", 5)
+    assert [(c["file"], c["line"]) for c in item.get("candidates", []) if c.get("neighbour")] == added
+
+
+@pytest.mark.parametrize("reported, gaps, accuracy", [
+    ([], [], 100),
+    ([("src/m.py", 22, None)], [("Critical", "src/m.py:22")], 50),
+    ([("src/m.py", 22, None), ("src/a.py", 5, None), ("src/b.py", 9, None)], [("Critical", "src/m.py:22")], 50),
+    ([("src/m.py", 22, None), ("src/a.py", 5, None), ("src/b.py", 9, "omitted-optional")], [("Info", "src/b.py:9")], 100),
+    ([(None, 22, None)], [("Critical", "src/m.py:22")], 50),
+    ([(None, 9, None)], [("Critical", "src/b.py:9")], 50),
+], ids=["matches-one", "found-in-the-body", "matches-none", "closest-to-its-own", "no-file-in-the-body",
+        "no-file-at-its-own-line"])
+def test_a_mismatch_of_a_form_its_neighbour_binds_stands_at_the_closest_declaration(tmp_path, reported, gaps, accuracy):
+    """L36: `foo`, bound to `bar`'s body by the next entry's citation, with its own declarations beside it. The judge
+    reports a mismatch at each when the form matches none, and the least severe stands, the bound one on a tie, where
+    it stood before. A mismatch at a candidate raises no warning: the plan offered it there."""
+    foo = {"name": "foo", "kind": "function", "params": "x", "description": "Loads.", "at": "SKILL.md:1",
+           "signature_form": "partial"}
+    mismatches = [{"name": "foo", "line": line, "source_sig": "(z)", "documented_sig": "(x)", "issue": "differs",
+                   **({"file": file} if file else {}), **({"difference": tag} if tag else {})}
+                  for file, line, tag in reported]
+    out = _method_run(tmp_path, [foo, {**BAR, "at": "SKILL.md:2"}], FOO_AT,
+                      [{"file": "src/a.py", "signature_mismatches": mismatches},
+                       {"file": "src/m.py", "signature_mismatches": []}],
+                      tree={"SKILL.md": "- `foo(x)` loads\n- `bar(y)` saves [AST:src/m.py:L10-L40]\n"})
+    assert [(g["severity"], g["source"]) for g in out["gaps"]] == gaps
+    assert out["signatureAccuracy"] == accuracy
+    if all(file for file, _, _ in reported):
+        assert not any("a signature mismatch for `foo`" in w for w in out["warnings"]), out["warnings"]
 
 
 # --------------------------------------------------------------------------

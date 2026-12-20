@@ -742,7 +742,9 @@ def test_a_bound_form_is_compared_with_its_own_declaration_alone():
             "with its bound declaration alone, and its mismatch is reported there, at that declaration's file and "
             "line, whatever the check's location and candidates. A form whose `bound` item has `candidates` of its own "
             "is compared with each of those too, such as the declaration file beside a JavaScript declaration (above) "
-            "or a declaration the caption of its code block cites: it matches when it matches any, and when it matches "
+            "or a declaration the caption of its code block cites, or the check's own location and candidates, each "
+            "marked `neighbour`, when only a citation on a line that documents another name binds the form: it matches "
+            "when it matches any, and when it matches "
             "none its mismatch is reported at each, as with a check's `candidates`. A candidate such a caption added is "
             "marked `caption` and does not tie the form to a declaration. When a caption made the item (the "
             "form's own citations name no single declaration), neither do its own `file` and `line`: they are the "
@@ -2012,7 +2014,7 @@ def test_a_form_citing_an_unrecorded_declaration_is_compared_there_alone():
             "which the extraction does not record), is bound to an `unrecorded` declaration in that file, its "
             "`line` that enclosing declaration's: find the name's declaration in that span (from its `line` to the "
             "next declaration the surface records in that file, or the file's end) and compare the form with it "
-            "alone, never with the check's location or candidates; give its mismatch the line you found it at, and "
+            "and the item's `candidates` alone, never the check's; give its mismatch the line you found it at, and "
             "list each one you find, matching or not, in the result's `unrecorded` as `{\"name\", \"file\", "
             "\"line\"}`. When that span declares no such name (it calls or re-exports it), compare the form as one "
             "bound to nothing, with the check's location and candidates, and report its mismatch there; with "
@@ -2028,6 +2030,9 @@ def test_a_form_citing_an_unrecorded_declaration_is_compared_there_alone():
             "(from that line to the next declaration the surface records in that file, or the file's end), its "
             "mismatch is reported at the line where it is declared, and the result lists each one found, matching "
             "or not, in `unrecorded` as `{\"name\", \"file\", \"line\"}`") in rules
+    # L36: the one item that is both, a form bound to a body only by its neighbour's citation.
+    assert ("the bound `file` and the line the name is declared at. The `candidates` such an item has are compared "
+            "with beside it. When that span") in rules
     # The judge reads the rules file itself, so the case of a name with no file is spelled out there too.
     assert ("When that span declares no such name (it calls or re-exports it), the form is compared as one bound to "
             "nothing, with the check's location and candidates. When no surface record of the name names a file, "

@@ -154,7 +154,12 @@ documentation errors a Deep-tier judge returns.
          (validate-inventory.py's form_captions) is added to what the form
          is compared with, as the `candidates` of its `bound` item, marked
          `caption`, never in place of it (_offer_captioned, #1315); a form
-         bound to an unrecorded declaration gets none. A `method` entry that
+         bound to an unrecorded declaration gets none. A form bound only by
+         a citation on a line that documents another entry, such as the next
+         item of a list, keeps its binding and also gets the check's own
+         location or candidates as its item's `candidates`, each marked
+         `neighbour`, unless its caption cites the bound declaration too
+         (_offer_neighboured). A `method` entry that
          gives an `owner` (a non-empty string) is a form of
          `{owner}.{name}` (#1088), never merged with a function of its bare
          name, and is checked under that name, with its bare name as
@@ -346,7 +351,8 @@ documentation errors a Deep-tier judge returns.
          bound declaration's file and line instead, whatever file the judge
          names (at one of the bound item's `candidates` when the judge names
          its file, at its line: a JavaScript declaration and the declaration
-         file that types it, #1354, or one a caption cites, #1315; a
+         file that types it, #1354, one a caption cites, #1315, or the
+         check's own beside a neighbour's; a
          method's at the judge's file and
          `line`, the member's,
          since its bound declaration is its owner's, and an unrecorded
@@ -365,7 +371,8 @@ documentation errors a Deep-tier judge returns.
          mismatches of one unbound form of a check that offered several
          files, or of a form bound with `candidates`, the least severe stands
          (the closest candidate), the first by
-         file and line on a tie, one only a caption offered last, whatever text the judge wrote the form in at
+         file and line on a tie, one only a caption or a neighbour's citation added last, whatever text the judge
+         wrote the form in at
          each (a declaration reported twice against the form, in two texts,
          keeps its most severe grade first; a text that quotes no form of a
          name with several stands apart): one documented form, one gap. Each form's mismatch
@@ -520,7 +527,10 @@ score write their result to that file and print only its summary):
           "file", "line", "signatureLine", "candidates": [{"file", "line",
           "signatureLine"}] (only for a JavaScript declaration and the
           declaration file beside it, the pair, or with each declaration a
-          caption of the form cites, which has "caption": true)}] (only when a form's own
+          caption of the form cites, which has "caption": true, or with the
+          check's own for a form only another entry's citation binds, each
+          with "neighbour": true, the one case an unrecorded item has
+          any)}] (only when a form's own
           citations name one declaration of the name, or a JavaScript one
           with that declaration file, or a caption of it cites one the form
           was not compared with), "imports": [{"at",
@@ -621,6 +631,8 @@ import json
 import math
 import re
 import sys
+from collections.abc import Callable
+from functools import partial
 from pathlib import Path, PurePosixPath
 
 # Shipped scripts are consumer files, not a place for interpreter caches.
@@ -718,6 +730,9 @@ LITERAL_TYPES = (
 # documented parameters are props callers set by name.
 POSITIONAL_EXTENSIONS = frozenset({".ts", ".tsx", ".mts", ".cts", ".js", ".jsx", ".mjs", ".cjs", ".go", ".rs",
                                    ".java", ".c", ".h", ".cc", ".cpp", ".cxx", ".hpp"})
+# What marks a candidate of a `bound` item that plan added beside the declarations the form is compared with: one its
+# caption cites, or one of the check's own for a form only another entry's citation binds. On a tie the others go first.
+ADDED_MARKS = ("caption", "neighbour")
 # The builtin type names that start lowercase, by the source files of their language: Python, TS/JS (and the
 # script of a .vue, .svelte or .astro file), Go, Rust, the C family (Java, C, C++) and C#. A parenthesized,
 # bracketed or braced list of lowercase names writes a return type when one of them is a type name of the file's
@@ -935,7 +950,9 @@ def load_plan_bound(path: str) -> dict[str, dict[int, dict]]:
     JavaScript declaration bound with the declaration file that types it
     (_typing_pairs) or for a form whose caption cites a declaration, each
     one it added with "caption": true (_offer_captioned), the item of a form
-    no citation binds then being the check's location}} from each check's
+    no citation binds then being the check's location, or for a form only
+    another entry's citation binds, each one added with "neighbour": true
+    (_offer_neighboured)}} from each check's
     `bound` (#918); a name
     with none is left out, and so is an item with no form index or no
     file, and a candidate with no file."""
@@ -950,7 +967,7 @@ def load_plan_bound(path: str) -> dict[str, dict[int, dict]]:
                 form = item.get("form") if isinstance(item, dict) else None
                 if isinstance(form, int) and not isinstance(form, bool) and form >= 0 and _record_file(item):
                     pair = [{"file": _record_file(c), "line": c.get("line"),
-                             **({"caption": True} if c.get("caption") is True else {})}
+                             **{mark: True for mark in ADDED_MARKS if c.get(mark) is True}}
                             for c in (item.get("candidates") if isinstance(item.get("candidates"), list) else [])
                             if isinstance(c, dict) and _record_file(c)]
                     bound.setdefault(check["name"], {})[form] = {
@@ -1735,6 +1752,68 @@ def _bindings(name: str, records: list[dict], others: list[dict], places: list[l
     return bound
 
 
+def _neighbour_lines(texts: dict[str, list[str]],
+                     documented_at: dict[tuple[str, int], set[str]]) -> dict[str, dict[int, tuple[str, set[str]]]]:
+    """{path: {line: (the line less its citations, the names it documents)}}
+    of each place `documented_at` (the names each place of the inventory
+    documents) gives in the skill's `texts` whose line writes a citation."""
+    found: dict[str, dict[int, tuple[str, set[str]]]] = {}
+    for (path, line), names in documented_at.items():
+        text = texts[path][line - 1] if 0 < line <= len(texts.get(path) or []) else ""
+        bare = _inventory()._FORM_CITATION_RE.sub("", text)
+        if bare != text:
+            # a blank line would hand its place to the next one
+            found.setdefault(path, {})[line] = (bare if bare.strip() else "-", names)
+    return found
+
+
+def _captioned(at: list[tuple[str, int]], texts: dict[str, list[str]], located: list[dict], name: str,
+               owner: str | None) -> Callable[[str, int], bool]:
+    """Whether a caption of the form of `name`, a method's with its `owner`,
+    written at the places `at` cites the declaration at a file and line
+    (validate-inventory.py's form_captions)."""
+    cited = set().union(*(_inventory().form_captions(texts.get(path) or [], line, name, owner) for path, line in at))
+    return lambda file, line: _inventory().cites_declaration(cited, file, line, _span_end(located, file, line))
+
+
+def _offer_neighboured(check: dict, file: str, places: list[list[tuple[str, int]]], names: set[str],
+                       neighbours: dict[str, dict[int, tuple[str, set[str]]]], texts: dict[str, list[str]],
+                       bind: Callable[[dict[str, list[str]]], list[dict]],
+                       captioned: Callable[[list[tuple[str, int]]], Callable[[str, int], bool]]) -> None:
+    """Each form of `check` (form n written at `places[n]`) that only another
+    entry's citation binds offered the declarations the check compares an
+    unbound form with, its location in `file` or its candidates, beside the
+    bound one, as `candidates` of its `bound` item, each marked `neighbour`.
+    A form's own citations take in those of the next line and of the line
+    after its block (form_citations), and in a list whose entries each end
+    with their own citation, that line may open the next entry
+    (`neighbours`, _neighbour_lines: one that documents none of `names`, the
+    check's name and its owner). Such a citation may still be the form's,
+    so its binding stays; `bind` gives the bindings without it. None is
+    offered to a form whose caption cites the bound declaration too
+    (`captioned`), nor in a check with no file."""
+    if not (file and check.get("bound")):
+        return
+    bare = dict(texts)
+    for path in {path for at in places for path, _ in at}:
+        foreign = {line: text for line, (text, there) in neighbours.get(path, {}).items() if not there & names}
+        if foreign:
+            bare[path] = [foreign.get(n, text) for n, text in enumerate(texts[path], 1)]
+    if all(bare[path] is texts[path] for path in texts):
+        return
+    own = {(item["form"], item["file"], item["line"]) for item in bind(bare)}
+    for item in check["bound"]:
+        if ((item["form"], item["file"], item["line"]) in own
+                or captioned(places[item["form"]])(item["file"], item["line"])):
+            continue
+        compared = item.get("candidates") or ([] if item.get("unrecorded") else [_candidate(item)])
+        seen = {(_path(c["file"]), c["line"]) for c in compared}
+        added = [{**c, "neighbour": True} for c in check.get("candidates") or [_candidate({**check, "file": file})]
+                 if c.get("file") and (_path(c["file"]), c["line"]) not in seen]
+        if added:
+            item["candidates"] = [*compared, *added]
+
+
 def _offer_captioned(check: dict, file: str, places: list[list[tuple[str, int]]], declarations: list[dict],
                      texts: dict[str, list[str]], located: list[dict], name: str, owner: str | None) -> None:
     """Each form of `check` (form n written at `places[n]`) offered, beside
@@ -1761,11 +1840,9 @@ def _offer_captioned(check: dict, file: str, places: list[list[tuple[str, int]]]
         left = [d for d in declarations if (_path(_record_file(d)), d.get("line")) not in seen]
         if not left:
             continue
-        cited = set().union(*(_inventory().form_captions(texts.get(path) or [], line, name, owner)
-                              for path, line in at))
+        captioned = _captioned(at, texts, located, name, owner)
         added = {(_path(_record_file(d)), d.get("line")): {**_candidate(d), "caption": True}
-                 for d in left if _inventory().cites_declaration(
-                     cited, _record_file(d), d.get("line"), _span_end(located, _record_file(d), d.get("line")))}
+                 for d in left if captioned(_record_file(d), d.get("line"))}
         if added:
             item = item or {"form": form, **offered[0]}
             bound[form] = {**item, "candidates": [*compared, *added.values()]}
@@ -1907,6 +1984,8 @@ def plan(inventory: list[dict], names: list[str] | None, exports: list[dict], sk
         others_by_name = _records_by_name(others or [])
         texts = _inventory().skill_markdown_by_path(Path(skill_dir)) if skill_dir is not None else None
         lines = list(texts.values()) if texts is not None else None
+        neighbours = _neighbour_lines(texts, documented_at) if texts is not None else {}
+        located = exports + (others or []) + (internal or [])
         planned = ({name for name in signature_universe(names, exports, internal) & set(forms)
                     if name not in methods}
                    | {key for key, (owner, _) in methods.items() if by_name.get(owner)})
@@ -1931,13 +2010,16 @@ def plan(inventory: list[dict], names: list[str] | None, exports: list[dict], sk
                 check["alternatives"] = [fields for fields, _ in forms[name][1:]]
             if candidates:
                 check["candidates"] = candidates
-            bound = (_bindings(member, by_name.get(owner) or [], others_by_name.get(owner) or [],
-                               [at for _, at in forms[name]], spots.get(name, set()), texts,
-                               shared.get(name, set()), exports + (others or []) + (internal or []),
-                               unrecorded=name not in methods, documented_at=documented_at)
-                     if texts is not None else [])
+            bind = partial(_bindings, member, by_name.get(owner) or [], others_by_name.get(owner) or [],
+                           [at for _, at in forms[name]], spots.get(name, set()), shared=shared.get(name, set()),
+                           located=located, unrecorded=name not in methods, documented_at=documented_at)
+            bound = bind(texts) if texts is not None else []
             if bound:
                 check["bound"] = bound
+                _offer_neighboured(check, _record_file(record), [at for _, at in forms[name]], {name, owner},
+                                   neighbours, texts, bind, partial(
+                                       _captioned, texts=texts, located=located, name=member,
+                                       owner=owner if name in methods else None))
             # No surface record of the name names a file and no form of it is bound: no judge has a file to read, so
             # it gets no check, and score leaves it out of Signature Accuracy and names it (#1061).
             if not (_record_file(record) or bound):
@@ -1957,7 +2039,7 @@ def plan(inventory: list[dict], names: list[str] | None, exports: list[dict], sk
                 _offer_captioned(check, file, [at for _, at in forms.get(check["name"]) or []],
                                  [d for d in _lined_records(by_name.get(key) or []) + (others_by_name.get(key) or [])
                                   if _record_file(d)],
-                                 texts, exports + (others or []) + (internal or []), member, owner)
+                                 texts, located, member, owner)
     # The fallback scan's judges compare the names its files export: a method there would count as matching unjudged.
     named_forms = {name: [fields for fields, _ in fs] for name, fs in forms.items() if name not in methods}
     groups = [{"file": f, "checks": checks} for f, checks in sorted(files.items())]
@@ -3365,7 +3447,10 @@ def score(inventory: list[dict], names: list[str], exports: list[dict], results:
                 apart = entry["source_sig"]
             judged_at = named if named is not None else result["file"]
             taken = False
-            if (at is not None and at.get("unrecorded") and not elsewhere
+            # The bound item's own candidates in the file the judge names; one it names at a body's is at that body.
+            beside = [] if at is None or (at.get("unrecorded") and named is None) else [
+                c for c in at.get("candidates") or [] if _path(c["file"]) == _path(judged_at)]
+            if (at is not None and at.get("unrecorded") and not elsewhere and not beside
                     and _path(judged_at) != _path(at["file"])):
                 # The lines of the name's surface records in the file the judge reports at: a file-less mismatch at
                 # one of them is the check's location's or a candidate's.
@@ -3393,8 +3478,8 @@ def score(inventory: list[dict], names: list[str], exports: list[dict], results:
             if at is not None and not elsewhere:
                 judged = _path(named if named is not None else result["file"])
                 # A mismatch the judge reports at one of the bound item's candidates (a JavaScript declaration or the
-                # declaration file that types it, #1354, or one a caption cites, #1315) is taken there, at its line.
-                beside = [c for c in at.get("candidates") or [] if _path(c["file"]) == judged]
+                # declaration file that types it, #1354, or one a caption cites, #1315, or the check's own beside a
+                # neighbour's) is taken there, at its line.
                 among = [] if name in methods else beside
                 if among:
                     pick = _closest_candidate(among, line)
@@ -3461,12 +3546,12 @@ def score(inventory: list[dict], names: list[str], exports: list[dict], results:
         (_, _, _, index, text, apart), m = item
         return m["file"], m["line"], m["name"], index, text, apart
 
-    def captioned(item: tuple) -> bool:
-        """Whether the mismatch is at a declaration that only a caption offered its form."""
+    def extra(item: tuple) -> bool:
+        """Whether the mismatch is at a declaration added beside what its form is compared with (ADDED_MARKS)."""
         (name, _, _, index, _, _), m = item
         at = bound.get(name, {}).get(index) or {}
         here = [c for c in at.get("candidates") or [] if _path(c["file"]) == _path(m["file"])]
-        return bool(here) and "caption" in _closest_candidate(here, m["line"])
+        return bool(here) and any(mark in _closest_candidate(here, m["line"]) for mark in ADDED_MARKS)
 
     standing, worst, closest = [], {}, {}
     for key, m in sorted(graded.items(), key=order):
@@ -3488,8 +3573,8 @@ def score(inventory: list[dict], names: list[str], exports: list[dict], results:
         where = (bucket, m["file"], m["line"], key[5])
         if where not in worst or GRADES.index(m["severity"]) < GRADES.index(worst[where][1]["severity"]):
             worst[where] = (key, m)
-    # on a tie, a declaration the form is compared with whatever its caption cites goes first (#1315)
-    for (bucket, *_), (key, m) in sorted(worst.items(), key=lambda item: (captioned(item[1]), order(item[1]))):
+    # on a tie, a declaration the form is compared with whatever its caption or its neighbour cites goes first (#1315)
+    for (bucket, *_), (key, m) in sorted(worst.items(), key=lambda item: (extra(item[1]), order(item[1]))):
         if bucket not in closest or GRADES.index(m["severity"]) > GRADES.index(closest[bucket][1]["severity"]):
             closest[bucket] = (key, m)
     standing = sorted(standing + list(closest.values()), key=order)

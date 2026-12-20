@@ -1,0 +1,4 @@
+type: fixed
+scope: skf-test-skill
+summary: |
+  In a list where a function with no citation is followed by an item that has one, Test Skill read the next item's citation as the function's own. When the name is declared in several files, its signature was then compared only with whatever that citation points at, and a right signature could be a Critical gap. It is now also compared with the name's own declarations, and matches when it matches any of them. The same goes for a citation in the heading after a code block. Signature Accuracy can only rise from this, and a test that failed only on such a gap can now pass.
