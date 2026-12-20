@@ -364,8 +364,9 @@ documentation errors a Deep-tier judge returns.
          keep its most severe grade: Critical, then Low, then Info. Of the
          mismatches of one unbound form of a check that offered several
          files, or of a form bound with `candidates`, or of one bound to an
-         unrecorded declaration but those the judge gives in that one's file,
-         the least severe stands (the closest candidate), the first by
+         unrecorded declaration but those the judge gives in that one's file
+         or at a line it lists there in `unrecorded`, the least severe stands
+         (the closest candidate), the first by
          file and line on a tie, one only a caption offered last, whatever text the judge wrote the form in at
          each (a declaration reported twice against the form, in two texts,
          keeps its most severe grade first; a text that quotes no form of a
@@ -1156,9 +1157,9 @@ def load_results(paths: list[str]) -> tuple[list[dict], list[str], list[tuple[st
 
 
 def _found_unrecorded(results: list[dict],
-                      bound: dict[str, dict[int, dict]]) -> tuple[dict[str, set[int]], list[str]]:
-    """({each name a judge found an unrecorded declaration of: its lines},
-    the notes on each item it drops): each result's `unrecorded` items, {"name", "file",
+                      bound: dict[str, dict[int, dict]]) -> tuple[dict[str, set[tuple[str, int]]], list[str]]:
+    """({each name a judge found an unrecorded declaration of: the file and
+    line of each}, the notes on each item it drops): each result's `unrecorded` items, {"name", "file",
     "line"}, the place in a body a form of `name` is bound to (`bound`,
     read from --plan) where the judge found the name's declaration. An
     item that is no object, leaves `name` or `file` blank, gives no line
@@ -1182,7 +1183,7 @@ def _found_unrecorded(results: list[dict],
                 notes.append(f"{where} names `{file}`, where no form of `{name}` is bound to an unrecorded "
                              "declaration: dropped")
             else:
-                found.setdefault(name, set()).add(item["line"])
+                found.setdefault(name, set()).add((_path(file), item["line"]))
     return found, notes
 
 
@@ -3378,7 +3379,8 @@ def score(inventory: list[dict], names: list[str], exports: list[dict], results:
             # is not for, is that declaration's (a method's line is its member's), unless the judge lists one it found
             # in a body at that line, or two results each give one there.
             others = _files_by_line(entry, result["file"], at, offered_at.get(name) or [], records.get(name) or []) if (
-                named is None and name not in methods and line not in found.get(name, ())) else set()
+                named is None and name not in methods
+                and line not in {listed for _, listed in found.get(name, ())}) else set()
             if (len(others) == 1 and not others & judged_in[(name, index)] and len(unnamed[(name, index, line)]) == 1
                     and not worse(entry, forms[name][index], at, result["file"], *others)):
                 [named] = others
@@ -3430,9 +3432,10 @@ def score(inventory: list[dict], names: list[str], exports: list[dict], results:
                     # The judge found the unrecorded declaration in the file the form cites, or gave no file at a line
                     # no record of the name holds there: its line stands, in that file.
                     file = _path(at["file"])
-                    # A judge that gave no file may have read one of the check's declarations, at a line off by a few.
-                    strayed = judged != file
-                    if strayed:
+                    # A judge that gave no file may have read one of the check's declarations, at a line off by a few:
+                    # not at a line where it lists a declaration it found in that body.
+                    strayed = judged != file and (file, line) not in found.get(name, ())
+                    if judged != file:
                         warnings.append(f"{result['file']}:{entry['line']}: a signature mismatch for `{name}` names "
                                         f"no file, and its form {index} is bound to an unrecorded declaration in "
                                         f"the body at {file}:{at['line']}: recorded at {file}:{line}")
@@ -3489,7 +3492,8 @@ def score(inventory: list[dict], names: list[str], exports: list[dict], results:
     # whatever text the judge wrote it in at each (#1354); a bound form was offered its one declaration, or
     # several (its `candidates`, #1354, #1315), whose least severe stands too, as at the check's declarations for one
     # whose body declares no such name. One recorded in the body only for want of a `file` can be at one of those, so it
-    # is one of them. Each form's mismatch stands on its own.
+    # is one of them, unless the judge lists a declaration it found there at that line. Each form's mismatch stands on
+    # its own.
     def order(item: tuple) -> tuple:
         (_, _, _, index, text, apart), m = item
         return m["file"], m["line"], m["name"], index, text, apart

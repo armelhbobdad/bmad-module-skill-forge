@@ -7130,6 +7130,37 @@ def test_two_mismatches_recorded_in_the_body_for_want_of_a_file_are_one_gap(tmp_
     assert [(g["severity"], g["source"]) for g in out["gaps"]] == [("Low", "pkg/d.go:8")]
 
 
+@pytest.mark.parametrize("off, listed, gaps", [
+    (0, [6, 8], [("Critical", "pkg/d.go:6"), ("Low", "pkg/d.go:8")]),
+    (0, [], [("Low", "pkg/d.go:8")]), (1, [6, 8], [("Low", "pkg/d.go:9")]),
+], ids=["at-the-lines-it-lists", "none-listed", "a-line-off"])
+def test_a_body_that_declares_the_name_twice_keeps_both_mismatches_at_the_lines_listed(tmp_path, off, listed, gaps):
+    """The body the form cites declares `load` twice, the form is wrong for the first and has another parameter name
+    than the second, and the judge gives both mismatches with no file. Each is at a line where it lists a declaration
+    it found in that body, so each stands, as on 14.1.6. With none listed, or with the lines off, they can be at two
+    of the check's declarations, and the closest stands."""
+    exports = [_at("load", "pkg/a.go", 32), _at("load", "pkg/b.go", 49), _at("build", "pkg/d.go", 4)]
+    out = _method_run(tmp_path, [LOAD_FORM], exports, [{"file": "pkg/a.go", "signature_mismatches": [
+        _load_at(6 + off, source_sig="load(x, y)"), _load_at(8 + off, difference="parameter-name")],
+        "unrecorded": [{"name": "load", "file": "./pkg/d.go", "line": n} for n in listed]}],
+        tree={"SKILL.md": IN_THE_BODY.replace("d.py", "d.go")})
+    assert [(g["severity"], g["source"]) for g in out["gaps"]] == gaps
+
+
+def test_a_line_listed_in_the_body_of_another_form_says_nothing_of_this_one(tmp_path):
+    """`load(a)` cites a call in pkg/d.go and `load(b, c)` a body in pkg/e.go that declares `load` at line 8. The judge
+    gives the first form's mismatch at line 8 with no file: that line is listed in the other form's body, so the
+    mismatch can still be the check's own, and the closest stands."""
+    exports = [_at("load", "pkg/a.go", 32), _at("load", "pkg/b.go", 49), _at("build", "pkg/d.go", 4),
+               _at("make", "pkg/e.go", 4)]
+    out = _method_run(tmp_path, [LOAD_FORM, {**LOAD_FORM, "params": "b, c", "at": "SKILL.md:5"}], exports, [
+        {"file": "pkg/a.go", "signature_mismatches": [
+            _load_at(8, source_sig="load(x, y)"), _load_at(49, "pkg/b.go", difference="parameter-name")],
+         "unrecorded": [{"name": "load", "file": "pkg/e.go", "line": 8}]}],
+        tree={"SKILL.md": "# D\n\n`load(a)` [SRC:pkg/d.go:L6]\n\n`load(b, c)` [SRC:pkg/e.go:L9]\n"})
+    assert [(g["severity"], g["source"]) for g in out["gaps"]] == [("Low", "pkg/b.go:49")]
+
+
 def test_a_mismatch_in_the_cited_body_stands_beside_the_one_at_the_check_s_declarations(tmp_path):
     """only-adds-1: only a mismatch at the check's declarations is one of several the form was offered. One the judge
     reports in the body the form cites is that declaration's, and it stands whatever the others are."""
