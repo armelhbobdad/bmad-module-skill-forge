@@ -62,13 +62,19 @@ No target date yet: 14.2 follows 14.1. Nothing in 14.2 is breaking either: every
 - **A faster Test Skill.** Test Skill will start reading a skill sooner. Two more changes follow only if trials show that they find the same names: writing its list of documented names once, and, as an opt-in, reading a large skill in parallel. We dropped two earlier ideas after measuring. A script that lists what a skill documents gave a different list from today's reader on all six skills we tried, and a lower export coverage on every skill we scored. And our saved runs show no time to gain from giving each judge more to check. The health check that ends each headless workflow gets measured, and trimmed if it costs too much.
 - **A model-free drift sentinel.** Skill Forge will tell you when a library has moved on: "pinned to X, upstream is Y with N new names". It lists the added, removed and changed names, cited at both versions, as JSON or SARIF. The line shows in Export Skill, Test Skill and the forge status. No model is involved.
 
-**Should ship:**
-
-- **Provenance eval packs, emitted only.** Skill Forge knows each skill's real signatures and cited facts, so it can write eval cases that need no judge to grade. 14.2 writes them to `forge-data/` with Skill Forge's own schema version, and copies them into the package's `evals/` folder only if you opt in at Export. Until the Agent Skills spec settles the field name, each pack carries `assertions` and an `expectations` alias. Running the evals comes later, as an opt-in run at your own model cost.
-- **A discovery pre-flight.** A skill that never loads delivers nothing. An advisory check will test whether an agent picks the skill for the requests it serves, and passes it over for near misses that belong to sibling skills. The probe will not read the section Skill Forge manages in `CLAUDE.md`, which names the skill under test and could skew the result.
-- **Portable metadata.** Published metadata will record the source as a path inside the repository instead of an absolute local path, and will record the upstream license. A skill card and a provenance digest come as opt-in extras. The frontmatter `license` and `metadata` keys, which the validator already accepts, become an option.
-
 **Could ship in 14.2, or move to a later 14.x:** a light Layer 1 for the [persistent workspace](#persistent-workspace-skfworkspace), stack composition that understands the bridges between libraries, and a refresh of the public proof (the oh-my-skills reference skills rebuilt on 14, a published cost table, and a benchmark across three to five libraries).
+
+---
+
+## 14.3: evals, discovery and metadata
+
+No target date yet: 14.3 follows 14.2. Nothing in 14.3 is breaking either.
+
+These three were first planned for 14.2. They are not designed yet, so they move here and 14.2 does not wait for them.
+
+- **Provenance eval packs, emitted only.** Skill Forge knows each skill's real signatures and cited facts, so it can write eval cases that need no judge to grade. 14.3 writes them to `forge-data/` with Skill Forge's own schema version, and copies them into the package's `evals/` folder only if you opt in at Export. Until the Agent Skills spec settles the field name, each pack carries `assertions` and an `expectations` alias. Running the evals comes later, as an opt-in run at your own model cost.
+- **A discovery pre-flight.** A skill that never loads delivers nothing. An advisory check will test whether an agent picks the skill for the requests it serves, and passes it over for near misses that belong to sibling skills. The probe will not read the section Skill Forge manages in `CLAUDE.md`, which names the skill under test and could skew the result.
+- **Portable metadata.** Published metadata will record the upstream license. (Skills made or updated since 14.1.3 no longer record your home folder's path as their source.) A skill card and a provenance digest come as opt-in extras. The frontmatter `license` and `metadata` keys, which the validator already accepts, become an option.
 
 ---
 
@@ -90,7 +96,7 @@ No target date yet: 14.2 follows 14.1. Nothing in 14.2 is breaking either: every
 12. **The scripts that read YAML need PyYAML 6.0.4 or newer.** PyYAML is the library they use for it, and uv installs it for them. Reason: a crafted YAML file can keep an older version busy for a very long time. It waits for 15.0 because a machine that has only an older version, and cannot download a newer one, would stop at the start of most workflows.
 13. **CommonJS exports read by default in the full extraction.** Reason: Quick Skill already reads them, but above the Quick tier Create, Update, Audit and Test Skill read a JavaScript package's public names from its ES module exports only. In a package that has both styles, they miss the names that only the CommonJS entry point exports, and do not say so. 14.2 will have Test Skill read them in one more case: where it would otherwise stop because it found no export. Reading them everywhere changes the names a skill is scored on, so a skill that passes could fail. The score change will be measured first.
 
-The frontmatter `license` and `metadata` keys become a default only if users want them on; until then they stay an option from 14.2.
+The frontmatter `license` and `metadata` keys become a default only if users want them on; until then they stay an option from 14.3.
 
 ---
 
