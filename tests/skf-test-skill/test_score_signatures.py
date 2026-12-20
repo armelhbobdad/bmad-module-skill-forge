@@ -7783,6 +7783,25 @@ def test_a_declaration_file_the_skill_cites_is_a_candidate_in_any_folder(tmp_pat
     assert got == ([("lib/index.js", 4), (f"{folder}/index.d.ts", 6)] if offered else [])
 
 
+@pytest.mark.parametrize("folder, offered", [("dist", []), ("types", ["lib/client.js", "types/client.d.ts"])])
+def test_a_cited_declaration_file_in_a_build_folder_is_no_candidate_of_a_method(tmp_path, folder, offered):
+    """Re-check of PR #1438, case H8: the class of lib/client.js binds `get` at run time, so its judge leaves the
+    method uncompared, while dist/client.d.ts, which the map cites for `Client`, declares it. Offered there, a form
+    14.1.6 passes got a Critical gap. A method is planned as on 14.1.6, at the files its owner's check took there,
+    whether the map cites the file or a form of the method does. The class's own form takes the cited file."""
+    owner = {"name": "Client", "kind": "class", "file": "lib/client.js", "line": 4, "signatureLine": "class Client {"}
+    typed = {**owner, "file": f"{folder}/client.d.ts", "line": 3, "cited": True}
+    method = {"name": "get", "kind": "method", "owner": "Client", "params": "url: string, retries: number",
+              "return_type": "string", "at": "SKILL.md:3"}
+    made = {"name": "Client", "kind": "class", "params": "base: string", "at": "SKILL.md:5"}
+    plan = _plan_in(tmp_path, {"SKILL.md": "# D\n\n`client.get(url: string, retries: number): string` reads a page "
+                                           f"[AST:{folder}/client.d.ts:L90]\n\n`new Client(base: string)`\n"},
+                    [method, made], [owner], [typed, {"name": "zed", "file": f"{folder}/client.d.ts", "line": 80}])
+    checks = {c["name"]: [x["file"] for x in c.get("candidates", [])] for g in plan["files"] for c in g["checks"]}
+    assert checks == {"Client.get": offered, "Client": ["lib/client.js", f"{folder}/client.d.ts"]}
+    assert "citedFiles" not in plan  # for a name no record locates alone
+
+
 def test_a_cited_declaration_file_that_types_another_javascript_declaration_stays_out(tmp_path):
     """L234: a citation lifts the folder rule alone. dist/server.d.ts types lib/server.js, another declaration of
     the name, so it is no candidate for lib/client.js though the map cites it; a cited file comes after the one

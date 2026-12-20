@@ -140,7 +140,8 @@ documentation errors a Deep-tier judge returns.
          a folder the source walk skips (classify-stale's lookup: `dist/`,
          say) is listed, beside the rest, only when the surface marks it
          `cited` (the provenance map cites it for the name) or a form's own
-         citations name its file (_typed_declarations); each JavaScript candidate
+         citations name its file, and never for a method
+         (_typed_declarations); each JavaScript candidate
          takes the one beside it. A form whose own citations name a
          JavaScript declaration, alone or with the declaration file beside
          it, is bound to the pair, listed as the bound item's `candidates`
@@ -1525,7 +1526,7 @@ def _beside(record: dict, declarations: list[dict]) -> list[dict]:
 
 
 def _typed_declarations(record: dict, records: list[dict], others: list[dict],
-                        cited: frozenset[str] | set[str] = frozenset()) -> list[dict]:
+                        cited: frozenset[str] | set[str] | None = frozenset()) -> list[dict]:
     """The declarations that type a JavaScript declaration of a name, the
     check's `record` or a candidate in a `.js`, `.jsx`, `.mjs` or `.cjs`
     file (JS_EXTENSIONS), of the name's surface `records` and its `others`
@@ -1545,7 +1546,9 @@ def _typed_declarations(record: dict, records: list[dict], others: list[dict],
     one, such as a root `index.d.ts` that types `src/index.js`. After any of
     these comes each one left out for its place alone whose file the skill
     cites for the name: its provenance map (the surface's `cited` mark) or a
-    form of the name (`cited`, the files their own citations give). A
+    form of the name (`cited`, the files their own citations give; None for
+    a method's check, which takes none of these: its JavaScript class can
+    bind the member at run time, so the file could only add a gap). A
     declaration file states the types and the optionality a caller is
     checked against, which an untyped JavaScript parameter list leaves out
     (`uid(length?: number): string` for `uid(len)`), so plan offers each as
@@ -1570,14 +1573,14 @@ def _typed_declarations(record: dict, records: list[dict], others: list[dict],
         name, path = d.get("name") or "", _path(file)
         if not (any(d is o for o in others) and lookup.lookup_skips_declaration(name, path, [], [])):
             typed.append(d)
-        elif d.get("cited") is True or path in cited:
+        elif cited is not None and (d.get("cited") is True or path in cited):
             cited_there.append(d)
     same = [d for d in typed if _declaration_file_stem(_record_file(d)).rsplit("/", 1)[-1] == base]
     return (beside or same or typed) + cited_there
 
 
-def _with_typed_candidates(record: dict, candidates: list[dict] | None, records: list[dict],
-                           others: list[dict], cited: frozenset[str] | set[str] = frozenset()) -> list[dict] | None:
+def _with_typed_candidates(record: dict, candidates: list[dict] | None, records: list[dict], others: list[dict],
+                           cited: frozenset[str] | set[str] | None = frozenset()) -> list[dict] | None:
     """`candidates` (_check_at's, or None) with each declaration of the
     name's surface `records` and its `others` that types one of them
     (_typed_declarations, `cited` the files the name's forms cite), the
@@ -1916,10 +1919,11 @@ def plan(inventory: list[dict], names: list[str] | None, exports: list[dict], sk
             owner, member = methods.get(name, (name, name))
             record, candidates = _check_at(owner, by_name.get(owner) or [], skill_dir, lines)
             # A JavaScript declaration the package types in a declaration file: that file's is a candidate too, in a
-            # folder the source walk skips when the skill cites it.
+            # folder the source walk skips when the skill cites it (never for a method).
             typings = any(_declaration_file_stem(_record_file(d)) is not None for d in others_by_name.get(owner) or [])
-            cited = (_form_cited_files(member, [at for _, at in forms[name]], spots.get(name, set()), texts)
-                     if typings and texts is not None else set())
+            cited = None if name in methods else (
+                _form_cited_files(member, [at for _, at in forms[name]], spots.get(name, set()), texts)
+                if typings and texts is not None else set())
             candidates = _with_typed_candidates(record, candidates, by_name.get(owner) or [],
                                                 others_by_name.get(owner) or [], cited)
             check = {"name": name, **({"member": member} if name in methods else {})}
