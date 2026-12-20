@@ -5989,7 +5989,7 @@ IN_A_BODY = (f"`search` [AST:{A}:L12]\n\n{_py('async def search(query: str) -> s
      f"`connect` [AST:{TCP}:L3] opens a socket.", ("connect(", "url: string, tls: boolean", "Pool"),
      ([_record("connect", HTTP, 3, "connect(url: string): Pool"), _record("buildApp", APP, 2, "buildApp(): App"),
        _record("connect", TCP, 3, "connect(host: string, port: number): Socket")], []),
-     [(HTTP, 3, None), (TCP, 3, None)], [(HTTP, 3, "Critical"), (TCP, 3, "Critical")], True),
+     [(HTTP, 3, None), (TCP, 3, None)], [(HTTP, 3, "Critical")], True),
     (f"`createClient` [AST:{IMPL}:L7]\n\n```ts\ncreateClient(uri: string, cookies: object): Client\n```\n"
      f"[SRC:{APP}:L3]", ("createClient(", "uri: string, cookies: object", "Client"),
      ([_record("createClient", IMPL, 3, "createServerClient(url: string, cookies: object): Client"),
@@ -6005,7 +6005,8 @@ def test_a_form_cited_in_another_declaration_s_body_gets_nothing_from_its_captio
     Here the form is compared with the name's declaration in that body or, when the body declares none, with the
     check's own, and only the judge reads which. A caption's declaration beside either took the place of one of the
     check's (review round 4 of PR #1424): the gap named the other module's `connect`, and a renamed parameter of
-    `createClient` was graded at the other function of the file. So it is planned and scored as without a caption."""
+    `createClient` was graded at the other function of the file. So it is planned and scored as without a caption. A
+    form that matches neither of the check's own is one gap, as for a form bound to nothing."""
     text = f"# Demo\n\n{text}\n"
     entries = [{**_form(text, *form), "name": form[0].split()[-1].rstrip("(")}]
     name = entries[0]["name"]
@@ -6446,8 +6447,9 @@ def test_a_private_namesake_a_judge_follows_is_not_the_name_s_declaration(tmp_pa
     that followed a call there to `_search` of query.py, a file no check offered, reported that function's parameters
     as a mismatch, and score recorded a Critical at create_mcp_server's own line: the gap told its reader to copy a
     private function's signature. Nobody compared `search`, so it leaves the count, as a name whose judge found
-    nothing does, with a warning that names the file. A mismatch at the cited file, however its path is written, or
-    one that names no file, still counts."""
+    nothing does, with a warning at the judge's own file and line that gives what it read there, so its reader can
+    tell a private function from the one the skill documents. A mismatch at the cited file, however its path is
+    written, or one that names no file, still counts."""
     _write(tmp_path / "skill" / "SKILL.md",
            f"# Demo\n\n`search(query: str, limit: int = 5)` runs the query [SRC:{MCP_SERVER}:L74]\n")
     inventory = _write(tmp_path / "inventory.json", {"exports": [{**MCP_FORM, "at": "SKILL.md:3"}],
@@ -6457,7 +6459,8 @@ def test_a_private_namesake_a_judge_follows_is_not_the_name_s_declaration(tmp_pa
     plan = tmp_path / "signature-plan.json"
     assert _run("plan", "--inventory", inventory, "--surface", surface, "--skill-dir", str(tmp_path / "skill"),
                 "--output", str(plan)).returncode == 0
-    entry = {**FOUND_MISMATCH, "line": 12, "file": named}
+    entry = {**FOUND_MISMATCH, "line": 12, "file": named, "source_sig": "_search(\n  q: str\n)",
+             "issue": "the source takes\n`q`"}
     results = _write(tmp_path / "signatures-1.txt", json.dumps([{"file": MCP_SERVER, "signature_mismatches": [entry],
                                                                  **more}]))
     proc = _run("score", "--inventory", inventory, "--surface", surface, "--plan", str(plan), "--results", results)
@@ -6465,8 +6468,9 @@ def test_a_private_namesake_a_judge_follows_is_not_the_name_s_declaration(tmp_pa
     out = json.loads(proc.stdout)
     assert (out["totalDocumented"], [g["source"] for g in out["gapRecords"]]) == (compared, [gap] if gap else [])
     followed = [w for w in out["warnings"] if "no file a form of it cites: not scored, no gap" in w]
-    assert followed == ([] if compared else [f"{MCP_SERVER}:12: a signature mismatch for `search` names `{named}`, no "
-                                             "file a form of it cites: not scored, no gap"])
+    assert followed == ([] if compared else [
+        f"{named}:12: a signature mismatch for `search` names no file a form of it cites: not scored, no gap. The judge "
+        "read `_search( q: str )` there: the source takes `q`"])
 
 
 def test_a_method_form_citing_another_file_is_not_bound_unrecorded(tmp_path):
@@ -6756,14 +6760,16 @@ def test_a_contradicted_annotation_holds_at_the_lines_its_judge_read(tmp_path, e
     (APP_AT[:1], [APP_AT[1]], 9, "", True, ["Info", "Info"]),
     (APP_AT, [_at("health", "wire.py", 6)], 9, "", False, ["Info", "Critical"]),
     (APP_AT, [_at("health", "wire.py", 6), _at("gone", "wire.py", 99)], 9, "", True, ["Info", "Info"]),
+    (APP_AT, [_at("health", "wire.py", 6)], 7, "", True, ["Info", "Critical"]),
 ], ids=["a-bound-form", "in-the-next-function", "in-a-function-the-fold-adds",
         "in-a-function-the-fold-adds-after-a-nested-one", "before-a-function-the-fold-adds", "with-no-source",
-        "past-the-file-s-end"])
+        "past-the-file-s-end", "in-the-nested-function"])
 def test_a_contradicted_annotation_s_evidence_stays_in_its_body(tmp_path, planned, rebuilt, evidence, cited, rooted,
                                                                 gaps):
     """1406r1-graded-1, what the plan's lines may not settle: an `evidence_line` in the next function is in neither
     body, and one in a function the fold adds after create_app, which the plan did not list, is that function's. Only
-    a declaration nested in the body, indented deeper in the source, is read past, so with no source nothing is."""
+    a declaration nested in the body, indented deeper in the source, that has ended before the evidence line is read
+    past, so with no source nothing is, and neither is `health` for its own return."""
     _write(tmp_path / "src" / "wire.py", WIRE)
     _write(tmp_path / "skill" / "SKILL.md", f"# D\n\n`create_app(name: str) -> dict`{cited}\n")
     inventory = _write(tmp_path / "inventory.json", {"exports": [CREATE_APP], "cross_check_mismatches": []})
@@ -6781,6 +6787,40 @@ def test_a_contradicted_annotation_s_evidence_stays_in_its_body(tmp_path, planne
         assert proc.returncode == 0, proc.stderr
         got += [g["severity"] for g in json.loads(proc.stdout)["gapRecords"]]
     assert got == gaps
+
+
+@pytest.mark.parametrize("file, source, nested, evidence", [
+    ("app.py", "def make(a):\n    def one(x):\n        return x\n\n    def two(\n        y,\n    ):\n        return y\n"
+     "    if a:\n        return {}\n", [2, 5], {3: "Critical", 8: "Critical", 10: "Info"}),
+    ("app.ts", "function make(a) {\n  function one({\n    x,\n  }: Props) {\n    return x\n  }\n  return { one }\n}\n",
+     [2], {5: "Critical", 7: "Info"}),
+    ("flat.py", "def make(a):\n    def one(x): return x\n    return {}\n", [2], {3: "Info"}),
+], ids=["python", "typescript", "one-line"])
+def test_a_nested_function_s_return_is_no_evidence_for_the_one_around_it(tmp_path, file, source, nested, evidence):
+    """what-it-hides-3 (review of PR #1438): after the fold lists the functions nested in `make`, a `return` of one of
+    them passed as `make`'s own, so a wrong return type was an Info. A nested function has ended once a line after its
+    parameter list, which may take several, is indented no deeper than it; only then is a `return` `make`'s."""
+    _write(tmp_path / "src" / file, source)
+    form = {"name": "make", "kind": "function", "params": "a", "return_type": "dict", "description": "", "at": "SKILL.md:3"}
+    inventory = _write(tmp_path / "inventory.json", {"exports": [form], "cross_check_mismatches": []})
+    surfaces = []
+    for held, mark in (([_at("make", file, 1)], "provenance-fold"),
+                       ([_at("make", file, 1), *(_at(f"in{n}", file, n) for n in nested)], None)):
+        surfaces.append(_write(tmp_path / f"surface-{len(surfaces)}.json", {
+            **_fold_surface([]), "exports": held, "sets": {"all": sorted(r["name"] for r in held)},
+            "denominator": {"rebuild": mark}}))
+    plan = str(tmp_path / "plan.json")
+    assert _run("plan", "--inventory", inventory, "--surface", surfaces[0], "--output", plan).returncode == 0
+    got = {}
+    for line in evidence:
+        results = _write(tmp_path / "s.txt", json.dumps([{"file": file, "signature_mismatches": [
+            {**CONTRADICTED_APP, "name": "make", "line": 1, "source_sig": "(a) -> None", "documented_sig": "(a) -> dict",
+             "evidence_line": line}]}]))
+        proc = _run("score", "--inventory", inventory, "--surface", surfaces[1], "--plan", plan, "--source-root",
+                    str(tmp_path / "src"), "--results", results)
+        assert proc.returncode == 0, proc.stderr
+        [got[line]] = [g["severity"] for g in json.loads(proc.stdout)["gapRecords"]]
+    assert got == evidence
 
 
 def test_a_plan_lists_the_declarations_of_the_files_its_checks_read(tmp_path):
@@ -7014,7 +7054,7 @@ def _foo_item(tmp_path: Path, text: str, at: int, bar_at: int, exports: list[dic
     ("- `foo(x)` loads\n[SRC:src/b.py:L12]\n[SRC:src/b.py:L9]\n\n`foo` [SRC:src/a.py:L5]\n", 1, 2,
      ("src/b.py", 9, False, [("src/b.py", 9, False), A_AND_B[0]])),
     ("`foo` [SRC:src/a.py:L5]\n\n```python\nfoo(x)\n```\n\n`bar` saves [SRC:src/b.py:L12]\n", 4, 7,
-     ("src/b.py", 9, False, [("src/b.py", 9, False), A_AND_B[0]])),
+     ("src/b.py", 9, False, [("src/b.py", 9, False), ("src/a.py", 5, False)])),
 ], ids=["the-next-item-s-body", "the-next-item-s-file", "the-heading-after-the-block", "a-line-of-its-own",
         "its-own-citation", "no-citation", "its-caption-says-the-same", "a-place-that-is-its-citation-alone",
         "its-caption-says-another"])
@@ -7024,8 +7064,45 @@ def test_a_form_bound_by_its_neighbour_s_citation_keeps_its_own_declarations(tmp
     cites, alone. The line may be the form's after all, so the binding stays, and the check's own declarations are
     offered beside it, marked `neighbour`. A citation on a line that documents nothing else, or one the form's own
     line gives too, adds none, and neither does one the form's caption agrees with, as in oms-cocoindex, where the
-    line after `topic_as_map`'s block documents the type it returns."""
+    line after `topic_as_map`'s block documents the type it returns. One the caption cites is marked `caption`, as
+    it is without the next entry."""
     assert _foo_item(tmp_path, text, at, bar_at) == expected
+
+
+# `bar` is declared in src/b.py too, below its `foo`.
+FOO_AND_BAR = [*FOO_AT[:2], _at("bar", "src/b.py", 40)]
+
+
+@pytest.mark.parametrize("cite", ["SRC:src/b.py", "SRC:src/b.py:L12", "AST:src/b.py:L40-L60", "AST:src/b.py:L9-L60"])
+def test_the_next_entry_s_citation_never_chooses_the_declaration_a_form_is_compared_with(tmp_path, cite):
+    """what-it-hides-2 (review of PR #1438): the next entry's citation also chose the check's location, the one file
+    with a declaration of `foo` that the skill cites on a line that writes `foo` or on the next one, so with a line in
+    it the check had no candidates and nothing was left to offer. `foo(x)` is right for src/a.py and no gap, whether
+    that citation binds it or, in the span of `bar`, binds it to nothing. Cited by the form itself, it stays alone."""
+    text = "- `foo(x)` loads{}\n- `bar(y)` saves{}\n"
+    file, line, unrecorded, candidates = _foo_item(tmp_path / "next", text.format("", f" [{cite}]"), 1, 2, FOO_AND_BAR)
+    assert (file, line, unrecorded) == ("src/b.py", 9, False)
+    assert candidates == [("src/b.py", 9, False), ("src/a.py", 5, True)]
+    own = _foo_item(tmp_path / "own", text.format(f" [{cite}]", ""), 1, 2, FOO_AND_BAR)
+    assert own is None or own == ("src/b.py", 9, False, [])
+
+
+def test_another_place_s_own_citation_still_chooses_the_check_s_location(tmp_path):
+    """what-it-hides-2: only the next entry's citation is left out. `foo` cites src/b.py itself on another line, which
+    settles its check there, so nothing is added to the form with no citation."""
+    text = "- `foo(x)` loads\n- `bar(y)` saves [SRC:src/b.py:L40]\n\nCall `foo` first [SRC:src/b.py:L9].\n"
+    assert _foo_item(tmp_path, text, 1, 2, FOO_AND_BAR) is None
+
+
+def test_a_check_with_no_file_gets_nothing_from_its_neighbour(tmp_path):
+    """what-it-hides-2: `foo` has no record that names a file, so there is no location to add to the body the next
+    entry's citation binds it to, and with no citation it has no check at all."""
+    nowhere = [{**_at("foo", None, None), "kind": None}, _at("bar", "src/m.py", 10)]
+    text = "- `foo(x)` loads\n- `bar(y)` saves{}\n"
+    assert _foo_item(tmp_path, text.format(" [AST:src/m.py:L12]"), 1, 2, nowhere) == ("src/m.py", 10, True, [])
+    form = {"name": "foo", "kind": "function", "params": "x", "description": "Loads.", "at": "SKILL.md:1"}
+    plan = _plan_in(tmp_path / "bare", {"SKILL.md": text.format("")}, [form, {**BAR, "at": "SKILL.md:2"}], nowhere)
+    assert plan["notCompared"] == ["foo"]
 
 
 def test_a_neighbour_s_citation_adds_nothing_where_the_form_has_one_declaration_or_shares_the_line(tmp_path):
@@ -7095,6 +7172,174 @@ def test_a_mismatch_of_a_form_its_neighbour_binds_stands_at_the_closest_declarat
     assert out["signatureAccuracy"] == accuracy
     if all(file for file, _, _ in reported):
         assert not any("a signature mismatch for `foo`" in w for w in out["warnings"]), out["warnings"]
+
+
+def _foo_gaps(tmp_path: Path, a: tuple[str, int], b: tuple[str, int], reported: list[tuple], tag: str,
+              skill: str = "- `foo(x)` loads\n- `bar(y)` saves [SRC:{b}]\n", at: int = 1, more: tuple = ()) -> dict:
+    """The score run of `foo`, written at line `at` and declared at `a`, `b` (file, line) and `more`, bound to `b` by
+    the next item's citation: the judge of the file its check is at (`a`'s, or `b`'s when the citation gives a line)
+    reports each of `reported`, (file or None, line, whether it is of `b`, which the form matches but for a difference
+    tagged `tag`)."""
+    foo = {"name": "foo", "kind": "function", "params": "x", "description": "Loads.", "at": f"SKILL.md:{at}",
+           "signature_form": "partial"}
+    mismatches = [{"name": "foo", "line": line, "source_sig": "(x, y=1)" if right else "(url, timeout)",
+                   "documented_sig": "(x)", "issue": "differs", **({"file": file} if file else {}),
+                   **({"difference": tag} if right else {})} for file, line, right in reported]
+    bar = {**BAR, "at": f"SKILL.md:{skill.count(chr(10), 0, skill.index('`bar(y)`')) + 1}"}
+    judged = {a[0]: [], b[0]: []}
+    judged[b[0] if "{b}:L" in skill else a[0]] = mismatches
+    out = _method_run(tmp_path, [foo, bar], [
+        _at("foo", *a), _at("foo", *b), *(_at("foo", *place) for place in more), _at("bar", b[0], 60)],
+        [{"file": file, "signature_mismatches": found} for file, found in judged.items()],
+        tree={"SKILL.md": skill.format(a=a[0], b=b[0])})
+    return {**out, "places": [(g["severity"], g["source"]) for g in out["gaps"]]}
+
+
+@pytest.mark.parametrize("a, b, tag, severity", [
+    ("src/a.py", "src/b.py", "omitted-optional", "Info"), ("src/a.go", "src/b.go", "parameter-name", "Low"),
+    ("src/a.py", "src/b.go", "parameter-name", "Low")], ids=["python", "go", "python-and-go"])
+@pytest.mark.parametrize("a_line, other, right", [(5, 5, 8), (5, 5, 10), (9, 9, 9), (5, 6, 9), (5, 6, 10), (5, 6, 6)],
+                         ids=["the-decorator-line", "one-line-after", "the-same-line-in-both", "the-other-one-after",
+                              "both-one-after", "both-at-one-line"])
+def test_a_mismatch_with_no_file_stays_at_the_declaration_its_form_is_bound_to(tmp_path, a, b, tag, severity, a_line,
+                                                                               other, right):
+    """only-adds-2 and what-it-hides-1 (review of PR #1438): `foo`, bound to src/b by the next item's citation, is
+    right for it but for a difference its callers never meet, and wrong for src/a, offered beside it. A judge that
+    gives neither mismatch a `file` had the first one taken at src/a, the file of its result, unless its line was
+    src/b's to the letter, and merged with the other where both files hold the line: a Critical that names the wrong
+    function, where 14.1.6 gives an Info or a Low. A neighbour's declaration takes such a mismatch only at its own
+    line, and two that tell of different declarations are never one reported twice."""
+    out = _foo_gaps(tmp_path, (a, a_line), (b, 9), [(None, other, False), (None, right, True)], tag)
+    assert out["places"] == [(severity, f"{b}:9")] and out["signatureAccuracy"] == 100
+
+
+@pytest.mark.parametrize("a, b, tag, kept", [
+    ("src/a.py", "src/b.go", "parameter-name", ("Low", "src/b.go:9")),
+    ("src/a.go", "src/b.go", "parameter-name", ("Low", "src/a.go:8"))], ids=["worse-there", "no-worse-there"])
+def test_a_neighbour_s_declaration_takes_no_mismatch_it_would_grade_worse(tmp_path, a, b, tag, kept):
+    """only-adds-2: src/a declares `foo` one line above src/b, and the judge gives that line, with no `file`, for the
+    renamed parameter of src/b's Go function. In a Python file it would be Critical, so it stays at src/b."""
+    out = _foo_gaps(tmp_path, (a, 8), (b, 9), [(None, 8, True)], tag)
+    assert out["places"] == [kept] and out["signatureAccuracy"] == 100
+
+
+def test_a_mismatch_in_the_bound_file_is_the_bound_declaration_s_but_at_the_neighbour_s_line(tmp_path):
+    """only-adds-2: src/b.py declares `foo` at lines 9 and 20, and the citation names the first. A mismatch the judge
+    names src/b.py for, a line or two off, is the first one's as without the neighbour, and two such ones are never
+    merged; one in src/a.py, a file the bound declaration is not in, is that file's at any line near it."""
+    skill = "- `foo(x)` loads\n- `bar(y)` saves [SRC:{b}:L9]\n"
+
+    def run(folder, *reported):
+        return _foo_gaps(tmp_path / folder, ("src/a.py", 5), ("src/b.py", 9), list(reported), "omitted-optional", skill,
+                         more=(("src/b.py", 20),))["places"]
+    assert run("near", ("src/b.py", 22, True)) == [("Info", "src/b.py:9")]
+    assert run("both", ("src/b.py", 22, False), ("src/b.py", 10, True)) == [("Info", "src/b.py:9")]
+    assert run("its-own", ("src/b.py", 20, False), ("src/b.py", 10, True)) == [("Info", "src/b.py:9")]
+    assert run("other-file", ("src/a.py", 7, True), ("src/b.py", 9, False)) == [("Info", "src/a.py:5")]
+
+
+def test_a_declaration_the_caption_cites_takes_a_mismatch_at_any_line_near_it(tmp_path):
+    """only-adds-2: the caption of `foo`'s block cites src/a.go, which 14.1.6 already compares the form with, and the
+    next entry's citation binds it to src/b.py. src/a.go is marked as the caption's, not as the neighbour's, so a
+    renamed parameter one line off is still taken there, where it is Low."""
+    skill = "`foo` [AST:{a}:L5]\n\n```go\nfoo(x)\n```\n\n`bar(y)` saves [SRC:{b}]\n"
+    out = _foo_gaps(tmp_path, ("src/a.go", 5), ("src/b.py", 9), [(None, 6, True), ("src/b.py", 9, False)],
+                    "parameter-name", skill, at=4)
+    assert out["places"] == [("Low", "src/a.go:5")]
+
+
+def test_a_body_s_mismatch_at_the_line_of_a_neighbour_s_declaration_is_not_merged_with_it(tmp_path):
+    """what-it-hides-1: the body of `bar`, which the next item's citation binds `foo` to, nests a `foo` at line 22, the
+    line src/a.py declares another at. With no `file`, both mismatches stand at src/a.py:22, and the least severe one
+    is kept: the form is right for the nested one but for what it leaves out."""
+    foo = {"name": "foo", "kind": "function", "params": "x", "description": "Loads.", "at": "SKILL.md:1",
+           "signature_form": "partial"}
+    pair = [{"name": "foo", "line": 22, "source_sig": sig, "documented_sig": "(x)", "issue": "differs", **tag}
+            for sig, tag in (("(x, y=1)", {"difference": "omitted-optional"}), ("(url, timeout)", {}))]
+    out = _method_run(tmp_path, [foo, {**BAR, "at": "SKILL.md:2"}], [_at("foo", "src/a.py", 22), *FOO_AT[1:]],
+                      [{"file": "src/a.py", "signature_mismatches": pair}, {"file": "src/m.py", "signature_mismatches": []}],
+                      tree={"SKILL.md": "- `foo(x)` loads\n- `bar(y)` saves [AST:src/m.py:L10-L40]\n"})
+    assert [(g["severity"], g["source"]) for g in out["gaps"]] == [("Info", "src/a.py:22")]
+
+
+def test_two_results_that_give_one_line_move_neither_mismatch(tmp_path):
+    """only-adds-5: two result objects each give a mismatch at line 9 with no `file`. One declaration cannot be both,
+    so neither is read as pkg/b.go's, the one offered at that line, and the least severe stands where it was given.
+    Nor is one when the result of pkg/b.go gives a mismatch of its own, at whatever line."""
+    exports = [_at("load", "pkg/a.go", 12), _at("load", "pkg/b.go", 9), _at("load", "pkg/c.go", 20)]
+    renamed = _load_at(9, difference="parameter-name", source_sig="load(y)")
+    out = _method_run(tmp_path, [LOAD_FORM], exports, [
+        {"file": "pkg/a.go", "signature_mismatches": [_load_at(9)]},
+        {"file": "pkg/c.go", "signature_mismatches": [renamed]}], tree={"SKILL.md": "# D\n\n`load(a)`\n"})
+    assert [(g["severity"], g["source"]) for g in out["gaps"]] == [("Low", "pkg/c.go:9")]
+    beside = _method_run(tmp_path, [LOAD_FORM], exports, [
+        {"file": "pkg/a.go", "signature_mismatches": [_load_at(9)]},
+        {"file": "pkg/b.go", "signature_mismatches": [_load_at(10)]}], tree={"SKILL.md": "# D\n\n`load(a)`\n"})
+    assert [(g["severity"], g["source"]) for g in beside["gaps"]] == [("Critical", "pkg/a.go:9")]
+    assert not [w for w in out["warnings"] + beside["warnings"] if "names no file: read as" in w]
+
+
+@pytest.mark.parametrize("folder, marked", [("dist", True), ("types", False)])
+@pytest.mark.parametrize("cite", ["", " [SRC:lib/app.js:L14]"], ids=["uncited", "cites-a-caller"])
+@pytest.mark.parametrize("named, dts_line", [(True, 3), (False, 3), (False, 4)],
+                         ids=["files-named", "no-file", "no-file-at-one-line"])
+def test_a_form_that_cites_a_caller_has_one_gap_at_the_check_s_declarations(tmp_path, folder, marked, cite, named,
+                                                                            dts_line):
+    """only-adds-1 (review of PR #1438): `uid(size)` cites the place that calls `uid`, a body that declares none, so the
+    judge compares it with the check's declarations, two JavaScript ones and the declaration file the map cites in
+    dist/ (or one in types/, which 14.1.6 offers too and got wrong). Each mismatch there was a gap of its own: the form
+    is Low against the JavaScript, and the declaration file it differs from more was a Critical beside it. The least
+    severe stands, as for the same form with no citation."""
+    typed = {**_at("uid", f"{folder}/index.d.ts", dts_line), **({"cited": True} if marked else {})}
+    js = [_at("uid", "lib/index.js", 4), _at("uid", "lib/secure.js", 6), _at("app", "lib/app.js", 10)]
+    form = {"name": "uid", "kind": "function", "params": "size: number", "return_type": "string", "description": "",
+            "at": "SKILL.md:3"}
+    _write(tmp_path / "skill" / "SKILL.md", f"# D\n\n`uid(size: number): string` makes an id{cite}\n")
+    inventory = _write(tmp_path / "inventory.json", {"exports": [form], "cross_check_mismatches": []})
+    surface = _write(tmp_path / "surface.json", {"exports": js, "sets": {"all": ["app", "uid"]}, "otherDeclarations": [typed],
+                                                 "internalDeclarations": []})
+    plan = str(tmp_path / "plan.json")
+    assert _run("plan", "--inventory", inventory, "--surface", surface, "--skill-dir", str(tmp_path / "skill"), "--output",
+                plan).returncode == 0
+    found = [{"name": "uid", "line": r["line"], "documented_sig": "uid(size: number): string", "issue": "differs",
+              "source_sig": sig, **({"file": r["file"]} if named else {}), **tag}
+             for r, sig, tag in ((js[0], "uid(len)", {"difference": "parameter-name"}),
+                                 (js[1], "uid(n)", {"difference": "parameter-name"}),
+                                 (typed, "uid(length: number, prefix: string): string", {}))]
+    results = _write(tmp_path / "s.txt", json.dumps([{"file": "lib/index.js", "signature_mismatches": found}]))
+    proc = _run("score", "--inventory", inventory, "--surface", surface, "--plan", plan, "--results", results)
+    assert proc.returncode == 0, proc.stdout + proc.stderr
+    out = json.loads(proc.stdout)
+    assert [(g["severity"], g["source"]) for g in out["gapRecords"]] == [("Low", "lib/index.js:4")]
+    assert out["signatureAccuracy"] == 100
+
+
+@pytest.mark.parametrize("line, tag, gaps", [
+    (7, None, [("Low", "pkg/b.go:9")]), (8, None, [("Low", "pkg/b.go:9")]),
+    (8, "parameter-name", [("Low", "pkg/b.go:9"), ("Low", "pkg/d.go:8")]),
+], ids=["at-its-line", "a-line-off", "worse-there"])
+def test_a_result_for_a_candidate_s_file_is_that_candidate_s(tmp_path, line, tag, gaps):
+    """only-adds-1: the judge of a form that cites a caller gives pkg/c.py, a candidate, a result object of its own and
+    names no `file` in it. The mismatch was recorded in the body the form cites, where each gap stands. It is the
+    candidate's, at whatever line, so the least severe of the check's stands. One that would be graded worse in
+    pkg/c.py than in the body, a renamed parameter, stays in the body."""
+    exports = [*LOAD_AT[:3], _at("build", "pkg/d.go", 4)]
+    out = _method_run(tmp_path, [LOAD_FORM], exports, [
+        {"file": "pkg/a.py", "signature_mismatches": [_load_at(12, "pkg/a.py"),
+                                                      _load_at(9, "pkg/b.go", difference="parameter-name")]},
+        {"file": "pkg/c.py", "signature_mismatches": [_load_at(line, **({"difference": tag} if tag else {}))]}],
+        tree={"SKILL.md": IN_THE_BODY.replace("d.py", "d.go")})
+    assert [(g["severity"], g["source"]) for g in out["gaps"]] == gaps
+
+
+def test_a_mismatch_in_the_cited_body_stands_beside_the_one_at_the_check_s_declarations(tmp_path):
+    """only-adds-1: only a mismatch at the check's declarations is one of several the form was offered. One the judge
+    reports in the body the form cites is that declaration's, and it stands whatever the others are."""
+    renamed = _load_at(9, "pkg/b.go", difference="parameter-name")
+    out = _method_run(tmp_path, [LOAD_FORM], LOAD_AT, [
+        {"file": "pkg/a.py", "signature_mismatches": [_load_at(7, "pkg/d.py"), _load_at(12, "pkg/a.py"), renamed]}],
+        tree={"SKILL.md": IN_THE_BODY})
+    assert [(g["severity"], g["source"]) for g in out["gaps"]] == [("Low", "pkg/b.go:9"), ("Critical", "pkg/d.py:7")]
 
 
 # --------------------------------------------------------------------------
@@ -7674,6 +7919,18 @@ def test_a_cited_declaration_file_that_types_another_javascript_declaration_stay
     _, check = _uid_check(_plan_in(tmp_path / "c", {"SKILL.md": other}, [UID_FORM], [UID_LIB],
                                    [{**UID_DTS, "file": "dist/index.d.ts"}]))
     assert "candidates" not in check
+
+
+def test_a_citation_lifts_the_folder_rule_for_its_own_form_s_declaration_file_alone(tmp_path):
+    """L234: only a form's own citation lifts the folder rule. One that heads a block of two forms of the name is
+    neither's, as for the declaration a form is bound to; over a block of one it is that form's."""
+    typed = [{**UID_DTS, "file": "dist/index.d.ts"}]
+    heads = ("# lx\n\n```ts\n// [AST:dist/index.d.ts:L6]\n\nuid(length?: number): string\n{}\n```\n")
+    for folder, last, files in (("two", "uid(n: number): string", []), ("one", "", ["lib/index.js", "dist/index.d.ts"])):
+        forms = [{**UID_FORM, "at": "SKILL.md:6"}, {**UID_FORM, "params": "n: number", "at": "SKILL.md:7"}]
+        _, check = _uid_check(_plan_in(tmp_path / folder, {"SKILL.md": heads.format(last)}, forms[:1 + bool(last)],
+                                       [UID_LIB], typed))
+        assert [c["file"] for c in check.get("candidates", [])] == files
 
 
 def test_a_deep_tier_doc_check_takes_the_declaration_file_candidate_too(tmp_path):

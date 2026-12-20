@@ -1558,7 +1558,7 @@ def _typed_declarations(record: dict, records: list[dict], others: list[dict],
     left, the ones with the record's basename
     (`types/client.d.ts` for `lib/client.js`) when there are any, else each
     one, such as a root `index.d.ts` that types `src/index.js`. After any of
-    these comes each one left out for its folder alone whose file the skill
+    these comes each one left out for its place alone whose file the skill
     cites for the name: its provenance map (the surface's `cited` mark) or a
     form of the name (`cited`, the files their own citations give). A
     declaration file states the types and the optionality a caller is
@@ -1585,8 +1585,7 @@ def _typed_declarations(record: dict, records: list[dict], others: list[dict],
         name, path = d.get("name") or "", _path(file)
         if not (any(d is o for o in others) and lookup.lookup_skips_declaration(name, path, [], [])):
             typed.append(d)
-        elif ((d.get("cited") is True or path in cited) and not lookup.lookup_skips_declaration(
-                name, path, [{"export_name": name, "source_file": path}], [])):
+        elif d.get("cited") is True or path in cited:
             cited_there.append(d)
     same = [d for d in typed if _declaration_file_stem(_record_file(d)).rsplit("/", 1)[-1] == base]
     return (beside or same or typed) + cited_there
@@ -1611,6 +1610,15 @@ def _with_typed_candidates(record: dict, candidates: list[dict] | None, records:
             seen.add(key)
             offered.append(_candidate(declaration))
     return offered
+
+
+def _check_places(name: str, records: list[dict], others: list[dict], skill_dir: str | None,
+                  cited: frozenset[str] | set[str], texts: list[list[str]] | None) -> tuple[dict, list[dict] | None]:
+    """(the surface record the check of `name` is planned at, its candidates
+    or None): _check_at's by the citations of the skill's Markdown `texts`,
+    with the declarations that type them (_with_typed_candidates)."""
+    record, candidates = _check_at(name, records, skill_dir, texts)
+    return record, _with_typed_candidates(record, candidates, records, others, cited)
 
 
 def _form_cited_files(name: str, places: list[list[tuple[str, int]]], every: set[tuple[str, int]],
@@ -1779,39 +1787,50 @@ def _captioned(at: list[tuple[str, int]], texts: dict[str, list[str]], located: 
 def _offer_neighboured(check: dict, file: str, places: list[list[tuple[str, int]]], names: set[str],
                        neighbours: dict[str, dict[int, tuple[str, set[str]]]], texts: dict[str, list[str]],
                        bind: Callable[[dict[str, list[str]]], list[dict]],
+                       locate: Callable[[list[list[str]]], tuple[dict, list[dict] | None]],
                        captioned: Callable[[list[tuple[str, int]]], Callable[[str, int], bool]]) -> None:
-    """Each form of `check` (form n written at `places[n]`) that only another
-    entry's citation binds offered the declarations the check compares an
-    unbound form with, its location in `file` or its candidates, beside the
-    bound one, as `candidates` of its `bound` item, each marked `neighbour`.
-    A form's own citations take in those of the next line and of the line
-    after its block (form_citations), and in a list whose entries each end
-    with their own citation, that line may open the next entry
-    (`neighbours`, _neighbour_lines: one that documents none of `names`, the
-    check's name and its owner). Such a citation may still be the form's,
-    so its binding stays; `bind` gives the bindings without it. None is
-    offered to a form whose caption cites the bound declaration too
-    (`captioned`)."""
-    if not check.get("bound"):
-        return
-    bare = dict(texts)
-    for path in {path for at in places for path, _ in at}:
-        foreign = {line: text for line, (text, there) in neighbours.get(path, {}).items() if not there & names}
-        if foreign:
-            bare[path] = [foreign.get(n, text) for n, text in enumerate(texts[path], 1)]
-    if all(bare[path] is texts[path] for path in texts):
-        return
-    own = {(item["form"], item["file"], item["line"]) for item in bind(bare)}
-    for item in check["bound"]:
-        if ((item["form"], item["file"], item["line"]) in own
-                or captioned(places[item["form"]])(item["file"], item["line"])):
+    """Each form of `check` (form n written at `places[n]`) whose declaration
+    another entry's citation settles offered the ones the check would give
+    it without that citation too, as `candidates` of its `bound` item, each
+    marked `neighbour` (`caption` for one the form's caption cites, as
+    _offer_captioned adds it). A form's own citations take in those of the
+    next line and of the line after its block (form_citations), and in a
+    list whose entries each end with their own citation, that line may open
+    the next entry (`neighbours`, _neighbour_lines: one that documents none
+    of `names`, the check's name and its owner). Such a citation may still
+    be the form's, so what it gives stays: the binding (`bind` gives the
+    bindings without it) and the check's location in `file` (`locate`,
+    _check_places, gives the candidates without it). So a form only that
+    citation binds is offered the check's location or candidates and the
+    ones `locate` gives, and a form bound to nothing the last ones, in an
+    item at the check's location as _offer_captioned's. None is offered to
+    a form whose caption cites the bound declaration too (`captioned`)."""
+    bare = {path: list(lines) for path, lines in texts.items()}
+    for path, found in neighbours.items():
+        for line, (text, there) in found.items():
+            if not there & names:
+                bare[path][line - 1] = text
+    bound = {item["form"]: item for item in check.get("bound") or []}
+    own = {(item["form"], item["file"], item["line"]) for item in bind(bare)} if bound else set()
+    # One location alone is never new: the citations left are some of those the check was planned with.
+    candidates = locate(list(bare.values()))[1] or []
+    offered = check.get("candidates") or [_candidate({**check, "file": file})]
+    for form, at in enumerate(places):
+        item, cites = bound.get(form), captioned(at)
+        if item is not None and (
+                (form, item["file"], item["line"]) in own or cites(item["file"], item["line"])):
             continue
-        compared = item.get("candidates") or ([] if item.get("unrecorded") else [_candidate(item)])
+        compared = offered if item is None else item.get("candidates") or (
+            [] if item.get("unrecorded") else [_candidate(item)])
         seen = {(_path(c["file"]), c["line"]) for c in compared}
-        added = [{**c, "neighbour": True} for c in check.get("candidates") or [_candidate({**check, "file": file})]
-                 if c.get("file") and (_path(c["file"]), c["line"]) not in seen]
+        added = {(_path(c["file"]), c["line"]): c for c in [*offered, *candidates]
+                 if c["file"] and (_path(c["file"]), c["line"]) not in seen}
         if added:
-            item["candidates"] = [*compared, *added]
+            item = item or {"form": form, **offered[0]}
+            bound[form] = {**item, "candidates": [*compared, *(
+                {**c, "caption" if cites(c["file"], c["line"]) else "neighbour": True} for c in added.values())]}
+    if bound:
+        check["bound"] = [bound[form] for form in sorted(bound)]
 
 
 def _offer_captioned(check: dict, file: str, places: list[list[tuple[str, int]]], declarations: list[dict],
@@ -1992,14 +2011,14 @@ def plan(inventory: list[dict], names: list[str] | None, exports: list[dict], sk
         for name in sorted(planned):
             # A method's check is its owner's (#1088): the owner's records, declarations and candidates.
             owner, member = methods.get(name, (name, name))
-            record, candidates = _check_at(owner, by_name.get(owner) or [], skill_dir, lines)
             # A JavaScript declaration the package types in a declaration file: that file's is a candidate too, in a
             # folder the source walk skips when the skill cites it.
             typings = any(_declaration_file_stem(_record_file(d)) is not None for d in others_by_name.get(owner) or [])
             cited = (_form_cited_files(member, [at for _, at in forms[name]], spots.get(name, set()), texts)
                      if typings and texts is not None else set())
-            candidates = _with_typed_candidates(record, candidates, by_name.get(owner) or [],
-                                                others_by_name.get(owner) or [], cited)
+            locate = partial(_check_places, owner, by_name.get(owner) or [], others_by_name.get(owner) or [],
+                             skill_dir, cited)
+            record, candidates = locate(lines)
             check = {"name": name, **({"member": member} if name in methods else {})}
             check.update({
                 "line": record.get("line"),
@@ -2016,8 +2035,9 @@ def plan(inventory: list[dict], names: list[str] | None, exports: list[dict], sk
             bound = bind(texts) if texts is not None else []
             if bound:
                 check["bound"] = bound
+            if texts is not None:
                 _offer_neighboured(check, _record_file(record), [at for _, at in forms[name]], {name, owner},
-                                   neighbours, texts, bind, partial(
+                                   neighbours, texts, bind, locate, partial(
                                        _captioned, texts=texts, located=located, name=member,
                                        owner=owner if name in methods else None))
             # No surface record of the name names a file and no form of it is bound: no judge has a file to read, so
@@ -2867,17 +2887,26 @@ def _parameter_difference(documented_sig: str, source_sig: str, extension: str =
     return _complete_difference(documented, source, stated, extension)
 
 
-def _all_inside(source_root: str | None, file: str, line: int, others: list[int]) -> bool:
-    """Whether each declaration at `others`, lines of `file` after `line` and up to one read in it, is nested in the
-    one at `line`: indented deeper under `source_root`. False with no readable source, unless there is none to look
-    at."""
-    if not others:
-        return True
-    lines = _source_lines(source_root, file) if source_root is not None else None
+def _all_inside(source_root: str | None, file: str, line: int, others: list[int], evidence: int) -> bool:
+    """Whether the line `evidence` of `file` is the own one of the declaration at `line`: each declaration of `others`
+    (lines of the file) between the two is nested in it, indented deeper under `source_root`, and has ended, a line
+    after its parameter list and up to `evidence`, a blank one aside, being indented no deeper than it. False with no
+    readable source, unless none stands between them."""
+    others = [at for at in others if line < at <= evidence]
+    lines = _source_lines(source_root, file) if others and source_root is not None else None
     if lines is None:
-        return False
-    depth = [len(text) - len(text.lstrip()) for text in (lines[at - 1] for at in (line, *others))]
-    return min(depth[1:]) > depth[0]
+        return not others
+
+    def depth(number: int) -> int:
+        return len(lines[number - 1]) - len(lines[number - 1].lstrip())
+
+    def ended(at: int) -> bool:
+        opener = lines[at - 1].find("(")
+        text = "\n".join(lines[at - 1:evidence])
+        closed = at + text.count("\n", 0, max(_after_parens(text, opener), 0)) if opener >= 0 else at
+        return any(lines[n - 1].strip() and depth(n) <= depth(at) for n in range(closed + 1, evidence + 1))
+
+    return all(depth(at) > depth(line) and ended(at) for at in others)
 
 
 def _returns(lines: list[str], number: int, declaration_line: int) -> bool:
@@ -3363,12 +3392,16 @@ def score(inventory: list[dict], names: list[str], exports: list[dict], results:
                             + ", ".join(f"`{n}`" for n in unfound))
 
     offered_at = _records_by_name(places or [])
-    # The files each form's mismatches stand in as the judges give them.
+    # The files each form's mismatches stand in as the judges give them, and the result objects that give one at a line
+    # with no file.
     judged_in: dict[tuple[str, int], set[str]] = {}
-    for result in results:
+    unnamed: dict[tuple[str, int, int], set[int]] = {}
+    for number, result in enumerate(results):
         for entry in (e for e in result["signature_mismatches"] if e["name"] in compared):
             form = (entry["name"], _form_index(entry["name"], entry, forms[entry["name"]])[0])
             judged_in.setdefault(form, set()).add(_path(entry.get("file") or result["file"]))
+            if entry.get("file") is None:
+                unnamed.setdefault((*form, entry["line"]), set()).add(number)
 
     def failing(entry: dict, form: dict, file: str, line: int, own: bool) -> tuple[int, str | None]:
         """(the line its declaration is read at, the fact contradiction_fact found failing there) of an
@@ -3384,8 +3417,8 @@ def score(inventory: list[dict], names: list[str], exports: list[dict], results:
         # The lines of a rebuilt surface are the map's: one it adds inside the body would fail a correct skill.
         if fact is not None and _lines_in(declarations or [], file):
             start, planned_fact = check(planned_by, planned_at + bound_at)
-            if planned_fact is None and _all_inside(source_root, file, start, [
-                    at for at in _lines_in(located, file) if start < at <= entry["evidence_line"]]):
+            if planned_fact is None and _all_inside(source_root, file, start, _lines_in(located, file),
+                                                    entry["evidence_line"]):
                 fact = None
         return at_line, fact
 
@@ -3397,10 +3430,19 @@ def score(inventory: list[dict], names: list[str], exports: list[dict], results:
             return _extension(there) not in POSITIONAL_EXTENSIONS and any(
                 _extension(f) in POSITIONAL_EXTENSIONS for f in (here, (item or {}).get("file") or ""))
         own = item is not None and not item.get("unrecorded")
-        return entry.get("difference") == CONTRADICTED and failing(entry, form, there, entry["line"], own)[1] is not None
+        return (entry.get("difference") == CONTRADICTED
+                and failing(entry, form, there, entry["line"], own)[1] is not None)
+
+    def alone(name: str, index: int, file: str) -> bool:
+        """Whether form `index` of `name`, with a mismatch taken at `file`, was compared with one declaration: its
+        bound one with no `candidates`, or the one file its check was offered at, for a form bound to nothing and for
+        one at the check's declarations since the body it cites declares no `name`."""
+        at = bound.get(name, {}).get(index)
+        if at is not None and (at.get("candidates") or not at.get("unrecorded") or file == _path(at["file"])):
+            return not at.get("candidates")
+        return len({_path(f) for f in _offered_files(offered, offer_by, name)}) < 2
 
     graded: dict[tuple, dict] = {}
-    seen = set()
     for result in results:
         for entry in result["signature_mismatches"]:
             name = entry["name"]
@@ -3418,11 +3460,14 @@ def score(inventory: list[dict], names: list[str], exports: list[dict], results:
             file = _path(named if named is not None and _is_offered_file(files, named) else result["file"])
             line = entry["line"]
             if name not in compared:
-                why = (f" names `{named}`, no file a form of it cites" if name in unfound
-                       else ", which is no documented signature on the source surface")
-                if (name, file, line) not in seen:
-                    warnings.append(f"{file}:{line}: a signature mismatch for `{name}`{why}: not scored, no gap")
-                seen.add((name, file, line))
+                # A namesake's at the judge's own file, with what it read there: a reader can tell it from the function.
+                warning = (f"{_path(named)}:{line}: a signature mismatch for `{name}` names no file a form of it "
+                           f"cites: not scored, no gap. The judge read `{' '.join(entry['source_sig'].split())}` "
+                           f"there: {' '.join(entry['issue'].split())}" if name in unfound else
+                           f"{file}:{line}: a signature mismatch for `{name}`, which is no documented signature on "
+                           "the source surface: not scored, no gap")
+                if warning not in warnings:
+                    warnings.append(warning)
                 continue
             # The documented form the mismatch is reported for: 0 is `documented`, n the check's nth alternative.
             # A form's own label lowers a grade only for the form the mismatch quotes as `documented_sig`.
@@ -3433,32 +3478,36 @@ def score(inventory: list[dict], names: list[str], exports: list[dict], results:
             at = bound.get(name, {}).get(index)
             # A mismatch that names no file at the line of one declaration its form was offered, in a file the result
             # is not for, is that declaration's (a method's line is its member's), unless the judge lists one it found
-            # in a body at that line.
-            apart = ""
+            # in a body at that line, or two results each give one there.
             others = _files_by_line(entry, result["file"], at, offered_at.get(name) or [], records.get(name) or []) if (
                 named is None and name not in methods and line not in found.get(name, ())) else set()
-            if len(others) == 1 and not others & judged_in[(name, index)] and not worse(
-                    entry, forms[name][index], at, result["file"], *others):
+            if (len(others) == 1 and not others & judged_in[(name, index)] and len(unnamed[(name, index, line)]) == 1
+                    and not worse(entry, forms[name][index], at, result["file"], *others)):
                 [named] = others
                 file = named
                 warnings.append(f"{result['file']}:{line}: a signature mismatch for `{name}` names no file: read as "
                                 f"{named}'s, the one declaration offered for its form {index} at line {line}")
-            elif others and (at is None or at.get("candidates")):
-                # Of another declaration, though not told which: never a second report of the one it is recorded at.
-                apart = entry["source_sig"]
             judged_at = named if named is not None else result["file"]
             taken = False
-            # The bound item's own candidates in the file the judge names; one it names at a body's is at that body.
+            # The bound item's own candidates in the file the judge names; one it names at a body's is at that body. A
+            # `neighbour` one only when the judge names a file the bound declaration is not in, or else by its line,
+            # never where it would be graded worse: any other is the bound declaration's, as without it.
             beside = [] if at is None or (at.get("unrecorded") and named is None) else [
-                c for c in at.get("candidates") or [] if _path(c["file"]) == _path(judged_at)]
+                c for c in at.get("candidates") or [] if _path(c["file"]) == _path(judged_at) and (
+                    not c.get("neighbour") or (named is not None and _path(named) != _path(at["file"]))
+                    or (line == c["line"] != at["line"] and not worse(
+                        entry, forms[name][index], at, judged_at, c["file"])))]
             if (at is not None and at.get("unrecorded") and not elsewhere and not beside
                     and _path(judged_at) != _path(at["file"])):
                 # The lines of the name's surface records in the file the judge reports at: a file-less mismatch at
-                # one of them is the check's location's or a candidate's.
+                # one of them is the check's location's or a candidate's. So is one in a result for a candidate's file,
+                # where the check is not, unless it would be graded worse there.
                 planned_lines = {r["line"] for r in records.get(name) or [] if _record_file(r)
                                  and _path(_record_file(r)) == _path(judged_at) and _is_line(r.get("line"))}
                 body = f"an unrecorded declaration in the body at {_path(at['file'])}:{at['line']}"
-                if _is_offered_file(files, judged_at) and (named is not None or line in planned_lines):
+                if _is_offered_file(files, judged_at) and (named is not None or line in planned_lines or (
+                        _path(judged_at) != _path(files[0])
+                        and not worse(entry, forms[name][index], at, at["file"], judged_at))):
                     # The body the form cites declares no such name (a call of it there, say): the judge compared
                     # the form with the check's location or a candidate, as for a form bound to nothing, so it is
                     # taken there, and named, since a judge that never read that body reports the same way.
@@ -3514,6 +3563,11 @@ def score(inventory: list[dict], names: list[str], exports: list[dict], results:
             if not quoted:
                 # A text that quotes no form never earns that form's partial label (#919).
                 form = {f: v for f, v in form.items() if f != "signature_form"}
+            # Compared with several declarations, a mismatch with no file, or at another line than the one it is
+            # recorded at, can be any one's: two that tell of another line, signature or evidence are never one
+            # declaration reported twice.
+            apart = () if (entry.get("file") is not None and entry["line"] == line) or alone(name, index, file) else (
+                abs(entry["line"] - line), entry["line"], entry["source_sig"], json.dumps(entry.get("evidence_line")))
             # Each usage of a list is a form of its own: one key per documented text.
             key = (name, file, line, index, _sig_text(entry["documented_sig"]), apart)
             difference = entry.get("difference")
@@ -3542,7 +3596,8 @@ def score(inventory: list[dict], names: list[str], exports: list[dict], results:
                 graded[key]["evidence_line"] = entry.get("evidence_line")
     # A check that offered several files keeps one mismatch per form, its least severe (the closest candidate),
     # whatever text the judge wrote it in at each (#1354); a bound form was offered its one declaration, or
-    # several (its `candidates`, #1354, #1315), whose least severe stands too. Each form's mismatch stands on its own.
+    # several (its `candidates`, #1354, #1315), whose least severe stands too, as at the check's declarations for one
+    # whose body declares no such name. Each form's mismatch stands on its own.
     def order(item: tuple) -> tuple:
         (_, _, _, index, text, apart), m = item
         return m["file"], m["line"], m["name"], index, text, apart
@@ -3564,10 +3619,7 @@ def score(inventory: list[dict], names: list[str], exports: list[dict], results:
         if usage is None and len(own) > 1 and not _quotes(m["documented_sig"], own[key[3]]):
             usage = ("text", key[4])
         bucket = (m["name"], key[3], usage)
-        at = bound.get(m["name"], {}).get(key[3])
-        single = (at is not None and not at.get("candidates")) or (at is None and len(
-            {_path(f) for f in _offered_files(offered, offer_by, m["name"])}) < 2)
-        if single:
+        if alone(m["name"], key[3], m["file"]):
             standing.append((key, m))
             continue
         # one declaration reported twice against one form, in two texts, keeps its most severe grade there

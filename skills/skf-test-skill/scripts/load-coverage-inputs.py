@@ -1620,7 +1620,7 @@ def _provenance_cites(declarations: list[dict], provenance: dict | None) -> None
     """Mark `cited` each of `declarations` (other_declarations) whose file a provenance entry of its name gives (both
     paths `_norm`ed); no other one changes."""
     cited = {(e.get("export_name"), _norm(e["source_file"])) for e in _entries(provenance)
-             if isinstance(e.get("source_file"), str)}
+             if isinstance(e.get("export_name"), str) and isinstance(e.get("source_file"), str)}
     for declaration in declarations:
         if (declaration["name"], declaration["file"]) in cited:
             declaration["cited"] = True
