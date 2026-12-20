@@ -3,15 +3,18 @@
 
   - each line of the two tables in its docstring, with the verdict decided by pipeline-gate.py as the journal does
   - each stop line, word for word; none holds a path
+  - each reason the script can give leaves one route, so the saved reason alone says which
   - the 21 recorded chains the design replayed (keys and verdicts only) stop where it says
   - generated loops, with a random Test Skill and a random Update Skill: each ends, makes at most two repairs, edits
-    no key twice, starts no test on an unchanged package, stops no PASS and writes no file
+    no key twice, starts no test on an unchanged package and stops no PASS
+  - no call changes a byte on disk, in any of these
   - the blocking gaps are the ones hard-gate.py counts, and a findings file it would refuse ends the loop
   - the package hash: one value on every platform, what it sees and what it leaves out
 """
 
 from __future__ import annotations
 
+import ast
 import importlib.util
 import json
 import os
@@ -42,6 +45,10 @@ hard_gate = load("skf_hard_gate_for_loop", "skf-test-skill/scripts/hard-gate.py"
 parser = load("skf_parse_gaps_for_loop", "bmod-skf/scripts/skf-parse-gaps.py")
 
 UNSETTLED = "No source settled it: edit SKILL.md:12."
+# The step each reason leaves, as the review of the rule settled it. A PASS goes on whatever the reason.
+ROUTES = {"halted": "halt-as-today", "unreadable": "halt-as-today", "not-repairable": "halt-as-today",
+          "score": "stop", "nothing-left": "stop", "max-rounds": "stop", "update-unreadable": "stop",
+          "no-change": "stop", "needs-person": "stop", "converged": "go-on"}
 
 
 def gap(name: str | None = "search", category="signature-mismatch", severity="High", stage="coverage-check", **more):
@@ -56,15 +63,15 @@ def gap(name: str | None = "search", category="signature-mismatch", severity="Hi
 class World:
     """One skill on disk, its tests and its updates."""
 
-    def __init__(self, root: Path, name="demo", version="1.0.0"):
+    def __init__(self, root: Path, name="demo", version="1.0.0", folder="1.0.0"):
         self.root, self.name, self.version = root, name, version
         self.skills, self.data = root / "skills", root / "forge-data"
-        self.package = self.skills / name / version / name
-        self.forge = self.data / name / version
+        self.package = self.skills / name / folder / name
+        self.forge = self.data / name / folder
         (self.package / "references").mkdir(parents=True)
         self.forge.mkdir(parents=True)
         self.write("SKILL.md", "# demo\n")
-        self.write("metadata.json", '{"skill_type": "single"}')
+        self.write("metadata.json", json.dumps({"skill_type": "single", "version": version}))
         self.map([{"export_name": "search"}])
         self.runs = 0
         self.repair = loop.new_loop()
@@ -95,17 +102,25 @@ class World:
             ensure_ascii=False), encoding="utf-8")
         return envelope
 
+    def call(self, function, *args) -> dict:
+        """The step `function` returns. It leaves each file on disk as it was."""
+        def files():
+            return {path: path.read_bytes() if path.is_file() else None for path in self.root.rglob("*")}
+
+        before = files()
+        step, self.repair = function(self.repair, *args)
+        assert files() == before
+        return step
+
     def after_test(self, envelope) -> dict:
         line = "" if envelope is None else f"SKF_TEST_RESULT_JSON: {json.dumps(envelope)}"
-        step, self.repair = loop.after_test(self.repair, envelope, gate.gate("TS", line), self.skills)
-        return step
+        return self.call(loop.after_test, envelope, gate.gate("TS", line), self.skills)
 
     def after_update(self, edit: str | None = "edited", status="completed", **fields) -> dict:
         if edit is not None:
             self.write("SKILL.md", f"# demo\n{edit}\n")
         envelope = {"skf_update": {"status": "success", "skill_name": self.name, "version": self.version, **fields}}
-        step, self.repair = loop.after_update(self.repair, envelope, status, self.data, self.skills)
-        return step
+        return self.call(loop.after_update, envelope, status, self.data, self.skills)
 
 
 @pytest.fixture
@@ -174,7 +189,7 @@ def test_the_line_of_a_repair(world, names, line):
 def test_a_skill_update_skill_cannot_repair_stops_before_any_repair(world, change, why):
     change(world)
     step = world.after_test(world.tested([gap("search"), gap("?add")]))
-    assert (step["next"], step["reason"], step["gaps"]) == ("stop", "not-repairable", [])
+    assert (step["next"], step["reason"], step["gaps"]) == ("halt-as-today", "not-repairable", [])
     assert step["line"] == f"repair: stopped not-repairable after 0 repairs: Update Skill {why}; open: search, add"
     assert world.repair == {"rounds": [], "stop": "not-repairable"}
 
@@ -249,14 +264,74 @@ def test_a_line_shows_no_path_and_no_more_than_ten_names(world):
     paths = [gap("./button"), gap("C:\\lib"), gap(None, title="Broken: /home/me/SKILL.md:3"),
              gap(None, title="Open fence")]
     world.after_test(world.tested(paths))
-    assert world.after_update(None)["line"].endswith("after 1 repair: Update Skill changed nothing; open: 4 gaps")
+    assert world.after_update(None)["line"].endswith("after 1 repair: Update Skill changed nothing; open: unnamed gaps")
     world.repair = loop.new_loop()
     world.after_test(world.tested([*paths, *(gap(f"name{n}") for n in range(12))]))
     names = ", ".join(f"name{n}" for n in range(10))
     assert world.after_update(None)["line"].endswith(f"; open: {names} and 6 more")
 
 
+# --- one route per reason ---------------------------------------------------
+
+
+def endings(world: World):
+    """Each way a loop ends, as (whether the last test passed, the last step)."""
+    def test(gaps=(), damage=None, **fields):
+        envelope = {**world.tested(gaps), **fields}
+        if damage:
+            damage(world.findings(envelope))
+        return envelope["verdict"] == "PASS", world.after_test(envelope)
+
+    yield test(verdict="INCONCLUSIVE")
+    yield test([gap()], Path.unlink)
+    yield test([], Path.unlink)
+    yield test()
+    yield test(verdict="FAIL", next_workflow="update-skill")
+    yield test([gap("?add")])
+    for after, edit, fields in (([gap()], None, {}), ([gap()], "a", {"version": "9.9.9"}),
+                                ([gap(), gap("?add")], "b", {})):
+        assert test(after)[1]["next"] == "repair"
+        yield False, world.after_update(edit, **fields)
+    yield False, drive(world, [[gap(name)] for name in "abc"])
+    world.repair = loop.new_loop()
+    world.write("metadata.json", '{"skill_type": "stack"}')
+    yield test([gap()])
+    world.write("metadata.json", "{}")
+    (world.package / "SKILL.md").unlink()
+    yield test([gap()])
+
+
+def test_each_reason_leaves_one_route(world):
+    """`finish` and `resume` see the saved reason alone, so no reason may stand for two routes."""
+    seen = set()
+    for passed, step in endings(world):
+        assert world.repair["stop"] == step["reason"]
+        assert step["next"] == ("go-on" if passed else ROUTES[step["reason"]]), step
+        seen.add(step["reason"])
+        world.repair = loop.new_loop()
+    # each reason the code holds was reached above, and has its route in the script and in its docstring
+    calls = [node for node in ast.walk(ast.parse(Path(loop.__file__).read_text(encoding="utf-8")))
+             if isinstance(node, ast.Call) and getattr(node.func, "id", "") in ("_end", "_unreadable")]
+    held = {node.value for call in calls for node in ast.walk(call.args[1]) if isinstance(node, ast.Constant)}
+    assert seen == held == set(ROUTES)
+    assert loop.ROUTES == ROUTES
+    table = re.findall(r" (go-on|stop|halt-as-today|as the verdict) +([a-z-]+)$", loop.__doc__, re.MULTILINE)
+    assert {reason for _, reason in table} == set(ROUTES)
+    assert all(step in (ROUTES[reason], "as the verdict") for step, reason in table)
+
+
 # --- after an update --------------------------------------------------------
+
+
+@pytest.mark.parametrize(("version", "folder"), [("1.0.0+build.5", "1.0.0"), ("1.0.0-rc.2+build.456", "1.0.0-rc.2")])
+def test_a_version_with_build_metadata_is_read_in_its_folder(tmp_path, version, folder):
+    """Update Skill's envelope holds the version of metadata.json, and a folder leaves its build metadata out."""
+    world = World(tmp_path, version=version, folder=folder)
+    assert drive(world, [[gap("a")], [gap("b")], []])["reason"] == "converged"
+    assert len(world.repair["rounds"]) == 2
+    world.repair = loop.new_loop()
+    world.after_test(world.tested([gap()]))
+    assert world.after_update(None)["reason"] == "no-change"
 
 
 def test_after_an_update(world):
@@ -290,10 +365,11 @@ def test_a_package_that_cannot_be_read_ends_the_loop(world):
     world.repair = loop.new_loop()
     world.write("SKILL.md", "# demo\n")
     world.after_test(world.tested([gap()]))
-    for fields in ({"version": "9.9.9"}, {"version": None}, {"skill_name": 3}, {"version": "a\0b"}):
+    shutil.copy(world.forge / "provenance-map.json", world.forge.parent)  # the flat map any version falls back to
+    for fields in ({"version": "9.9.9"}, {"version": None}, {"skill_name": 3}, {"version": "a\0b"}, {"version": "+b"}):
         kept = world.repair
         step = world.after_update(**fields)
-        assert (step["next"], step["reason"], world.repair["stop"]) == ("stop", "unreadable", "unreadable")
+        assert (step["next"], step["reason"], world.repair["stop"]) == ("stop", "update-unreadable", step["reason"])
         assert step["line"] == "repair: stopped, the package after the update could not be read"
         world.repair = kept
 
@@ -443,10 +519,10 @@ def run_loop(world: World, rng: random.Random) -> list[str]:
             envelope.update(status="error", verdict=None, halt_reason="helper-failed")
         if rng.random() < 0.05:
             world.findings(envelope).unlink()
-        files = sorted(world.root.rglob("*"))
         step = world.after_test(envelope)
         steps.append(step["next"])
         assert (step["next"] == "go-on") == (envelope["verdict"] == "PASS")
+        assert step["next"] in ("go-on", ROUTES.get(step["reason"], "repair"))
         assert step["line"] is None or not re.search(r"[/\\]|right|correct", step["line"])
         if step["next"] != "repair":
             break
@@ -463,9 +539,8 @@ def run_loop(world: World, rng: random.Random) -> list[str]:
                 break
             assert step["next"] == "halt-as-today"
         assert (step["reason"] == "no-change") == (act == "nothing")
-        assert sorted(p for p in world.root.rglob("*")) == files
         if step["next"] != "test":
-            assert step["next"] == "stop"
+            assert step["next"] == ROUTES[step["reason"]] == "stop"
             break
     else:
         raise AssertionError(steps)
@@ -525,6 +600,11 @@ def test_what_the_hash_sees_and_what_it_leaves_out(world):
         seen.add(now())
 
 
+def test_a_file_that_is_gone_is_never_hashed_as_an_empty_one(world, monkeypatch):
+    monkeypatch.setattr(os, "walk", lambda top, onerror: [(os.fspath(top), [], ["gone.md"])])
+    assert loop.package_hash(world.package, []) is None
+
+
 def test_links_and_what_cannot_be_opened(world, tmp_path):
     outside = tmp_path / "outside"
     outside.mkdir()
@@ -542,15 +622,31 @@ def test_links_and_what_cannot_be_opened(world, tmp_path):
     (outside / "b.md").write_bytes(b"b")  # behind the linked folder: not seen
     assert loop.package_hash(world.package, []) == linked
     (outside / "a.md").write_bytes(b"A")  # the linked file's own bytes
-    assert loop.package_hash(world.package, []) != linked
-    (os.rmdir if os.name == "nt" else os.unlink)(references / "folder")
+    edited = loop.package_hash(world.package, [])
+    assert edited != linked
+    unlink_folder = os.rmdir if os.name == "nt" else os.unlink
+    unlink_folder(references / "folder")
     without = loop.package_hash(world.package, [])
     (references / "gone.md").unlink()
-    assert len({linked, without, loop.package_hash(world.package, [])}) == 3
+    assert len({edited, without, loop.package_hash(world.package, [])}) == 3
+    scripts = world.package / "scripts"  # a link at the folder itself is followed
+    scripts.symlink_to(outside, target_is_directory=True)
+    followed = loop.package_hash(world.package, [])
+    (outside / "b.md").write_bytes(b"B")
+    assert loop.package_hash(world.package, []) not in (None, followed)
+    unlink_folder(scripts)
+    scripts.symlink_to(tmp_path / "none", target_is_directory=True)
+    assert loop.package_hash(world.package, []) is None
+    unlink_folder(scripts)
     if sys.platform == "linux":  # a name that is not UTF-8
         was = loop.package_hash(world.package, [])
         (references / os.fsdecode(b"\xff.md")).write_bytes(b"")
         assert loop.package_hash(world.package, []) not in (None, was)
+    if os.name == "posix":
+        for make in (os.mkfifo, lambda path: os.symlink(path, path)):  # no file, and a link to itself
+            make(references / "odd")
+            assert loop.package_hash(world.package, []) is None
+            (references / "odd").unlink()
     if os.name == "posix" and os.geteuid() != 0:
         for path in (references, outside / "a.md"):
             mode = path.stat().st_mode

@@ -9,9 +9,8 @@ Test Skill again, at most MAX_REPAIRS times. Each test finds gaps the last one
 missed, so a loop that runs until a test passes may never end. When this one
 ends has one correct answer per state on disk, so it is worked out here, from
 files scripts wrote. Only one phrase of a gap's text decides anything
-(UNSETTLED). No workflow runs this script yet. It has no command line: the
-pipeline journal is to load it by path, as it loads pipeline-gate.py, and to
-write what it returns. It reads files and writes none.
+(UNSETTLED). It reads files and writes none, and has no command line: the
+pipeline journal is to load it by path and to write what it returns.
 
 The loop's state is the journal's `repair` object, new_loop() at the start:
 
@@ -25,8 +24,9 @@ One round per repair started. `open` holds the key of each blocking gap,
 `person` each open key the loop does not edit, with why, and `todo` the rest,
 which the repair gets. A key is `export:<name>`, or the gap's title without
 its digits when it names no export: a GAP-nnn numbers one run only, so no two
-tests are compared by it. Each key gets one edit per loop, so one that is
-still open after its edit is in `person`.
+tests are compared by it. Two gaps that name no export and whose titles differ
+only in digits (`md4`, `md5`) count as one. Each key gets one edit per loop,
+so one that is still open after its edit is in `person`.
 
 A blocking gap is one skf-test-skill's hard-gate.py counted: Critical or High,
 in the run's `test-findings-{run_id}.json` beside its report. The gate runs
@@ -41,16 +41,17 @@ after_test and after_update each return (step, repair): the new `repair`, and
   go-on          the chain goes on as planned
   repair         run Update Skill on `gaps` (their `keys`), then test again
   test           run Test Skill on the repaired package
-  stop           the chain halts as a FAIL does, and the loop is over
+  stop           the chain halts, and a person goes on by hand
   halt-as-today  the halt and the route a chain without a loop has
 
-After a test, the first line that fits:
+After a test, the first line that fits (as the verdict: a PASS goes on):
 
+  the loop is over                             as the verdict
   neither PASS nor FAIL by the gate            halt-as-today  halted
   its findings cannot be read                  as the verdict unreadable
   PASS                                         go-on          converged
   FAIL with no blocking gap                    stop           score
-  a stack skill, or no provenance map          stop           not-repairable
+  a stack skill, or no provenance map          halt-as-today  not-repairable
   nothing in `todo`                            stop           nothing-left
   MAX_REPAIRS repairs done                     stop           max-rounds
   the package cannot be read                   halt-as-today  unreadable
@@ -60,15 +61,21 @@ After an update, the first line that fits:
 
   it halted                                    halt-as-today
   the loop is over, or had no round            go-on
-  the package cannot be read                   stop           unreadable
+  the package cannot be read                   stop           update-unreadable
   the package is what the last test read       stop           no-change
   an open key is in `person`                   stop           needs-person
   otherwise                                    test
 
-A PASS never stops the chain. A halted update leaves the loop open, so a
-resume that runs the step again goes on with the same round. `line` says why
-the loop ended, or what a repair takes. It names exports, holds no path, and
-never says the skill is right.
+The reason alone says the route (ROUTES), since the journal works its offer
+out later, from the saved `repair`. After `halted`, `unreadable` and
+`not-repairable` the chain has the halt and the route of a chain without a
+loop. After `score`, `nothing-left`, `max-rounds`, `update-unreadable`,
+`no-change` and `needs-person` it has the fix-by-hand offer, which the journal
+is to make. `converged` has none, and a PASS goes on whatever the reason. A
+halted update leaves the loop open: a resume goes on with the same round.
+
+`line` says why the loop ended (null for `halted`), or what a repair takes. It
+names exports, holds no path, and never says the skill is right.
 """
 
 from __future__ import annotations
@@ -94,6 +101,10 @@ EDITED = "still open after its one edit"
 PACKAGE_FOLDERS = ("references", "scripts", "assets")
 PROVENANCE_MAP = "provenance-map.json"
 NAMES_SHOWN = 10
+# Each reason a loop ends for, and the step it leaves unless the test passed.
+ROUTES = {"converged": "go-on", "halted": "halt-as-today", "unreadable": "halt-as-today",
+          "not-repairable": "halt-as-today", "score": "stop", "nothing-left": "stop", "max-rounds": "stop",
+          "update-unreadable": "stop", "no-change": "stop", "needs-person": "stop"}
 
 
 def new_loop() -> dict:
@@ -153,16 +164,20 @@ def _fail(error: OSError):
 
 
 def _bytes(path: Path) -> bytes:
-    """The file's bytes: none for a link to a folder or to nothing."""
+    """The file's bytes: none for a link to a folder or to a missing file."""
     try:
-        regular = stat.S_ISREG(path.stat().st_mode)
+        mode = path.stat().st_mode
     except FileNotFoundError:
+        mode = 0
+    if stat.S_ISREG(mode):
+        return path.read_bytes()
+    if os.path.islink(path):
         return b""
-    return path.read_bytes() if regular else b""
+    raise OSError(f"no file to read: {path}")
 
 
 def package_hash(package: Path, entries: list | None) -> str | None:
-    """One SHA-256 over what Test Skill reads of a skill, or None when part of it cannot be read.
+    """One SHA-256 over what a repair can change of what Test Skill reads, or None when part of it cannot be read.
 
     In it: the path and the bytes of SKILL.md and of each file under references/, scripts/ and assets/, and the
     `entries` of the provenance map, as values in their order. A repair can close a gap by the map alone.
@@ -171,9 +186,9 @@ def package_hash(package: Path, entries: list | None) -> str | None:
 
     Paths are written with `/` and sorted, so the same bytes give the same hash on Windows and Linux. Bytes are taken
     as they are: a checkout that turns line ends into CRLF between the two reads is a changed package, and costs one
-    test. A link to a file counts by the file's bytes, and a link to a folder, or to nothing, by its name alone, so an
-    edit behind a linked folder is not seen. A file or a folder that cannot be opened gives None, never a hash
-    without it.
+    test. A link to a file counts by the file's bytes, one to a folder or to a missing file by its name alone, so an
+    edit behind a linked folder is not seen. A link at references/, scripts/ or assets/ itself is followed. When that
+    one leads nowhere, or a file or a folder cannot be opened, the answer is None, never a hash without it.
     """
     if entries is None:
         return None
@@ -186,7 +201,7 @@ def package_hash(package: Path, entries: list | None) -> str | None:
                 links = [name for name in subfolders if os.path.islink(os.path.join(folder, name))]
                 for path in (Path(folder, name) for name in names + links):
                     files[path.relative_to(package).as_posix()] = _bytes(path)
-    except OSError:
+    except (OSError, ValueError):  # ValueError: a NUL in the version
         return None
     files[PROVENANCE_MAP] = json.dumps(entries, sort_keys=True).encode()
     digest = hashlib.sha256()
@@ -223,14 +238,13 @@ def _count(number: int, noun: str) -> str:
     return f"{number} {noun}" + ("" if number == 1 else "s")
 
 
-def _names(keys) -> str:
-    """The exports `keys` name. One that could be read as a path, or names no export, is counted, not shown."""
-    keys = list(keys)
+def _names(keys: list) -> str:
+    """The exports `keys` name. One that could be read as a path, or names no export, is not shown."""
     shown = [k.removeprefix("export:") for k in keys if k.startswith("export:") and not re.search(r"[/\\]", k)]
+    if not shown:
+        return "unnamed gaps"  # no number: gaps can share a key
     shown = shown[:NAMES_SHOWN]
     left = len(keys) - len(shown)
-    if not shown:
-        return _count(left, "gap")
     return ", ".join(shown) + (f" and {left} more" if left else "")
 
 
@@ -249,37 +263,36 @@ def _step(next_step: str, reason: str | None = None, line: str | None = None, ga
     return {"next": next_step, "reason": reason, "gaps": list(gaps), "keys": list(keys), "line": line}
 
 
-def _end(repair: dict, next_step: str, reason: str, text: str | None = None) -> tuple[dict, dict]:
+def _end(repair: dict, reason: str, text: str | None = None) -> tuple[dict, dict]:
     """The loop is over. `text` follows the reason and the number of repairs in the line."""
     word = "converged" if reason == "converged" else f"stopped {reason}"
     line = text and f"repair: {word} after {_count(len(repair['rounds']), 'repair')}{text}"
-    return _step(next_step, reason, line), {**repair, "stop": reason}
+    return _step(ROUTES[reason], reason, line), {**repair, "stop": reason}
 
 
-def _unreadable(repair: dict, next_step: str, what: str) -> tuple[dict, dict]:
-    return (_step(next_step, "unreadable", f"repair: stopped, the {what} could not be read"),
-            {**repair, "stop": "unreadable"})
+def _unreadable(repair: dict, reason: str, what: str, passed: bool = False) -> tuple[dict, dict]:
+    step = _step("go-on" if passed else ROUTES[reason], reason, f"repair: stopped, the {what} could not be read")
+    return step, {**repair, "stop": reason}
 
 
 def after_test(repair: dict, envelope: dict | None, decision: dict, skills_output_folder) -> tuple[dict, dict]:
     """The step after a Test Skill run, from its envelope and the decision pipeline-gate.py made on it."""
     passed = decision["decision"] == "continue"
-    as_today = "go-on" if passed else "halt-as-today"
     if repair["stop"] is not None:
-        return _step(as_today), repair
+        return _step("go-on" if passed else "halt-as-today"), repair
     if not passed and decision["reason"] != "FAIL":
-        return _end(repair, as_today, "halted")
+        return _end(repair, "halted")
     gaps = blocking_gaps(envelope)
     if gaps is None:
-        return _unreadable(repair, as_today, "findings of this test")
+        return _unreadable(repair, "unreadable", "findings of this test", passed)
     rounds = repair["rounds"]
     if passed:
-        return _end(repair, as_today, "converged", "; claims were not judged, so only gaps were repaired" if rounds
-                    else ": the test found no blocking gap; claims were not judged")
+        return _end(repair, "converged", "; claims were not judged, so only gaps were repaired" if rounds else
+                    ": the test found no blocking gap; claims were not judged")
     if not gaps:
         score, threshold = envelope.get("score"), envelope.get("threshold")
         under = all(isinstance(n, (int, float)) for n in (score, threshold)) and score < threshold
-        return _end(repair, "stop", "score", f": {score} is under {threshold} and no blocking gap says what to change"
+        return _end(repair, "score", f": {score} is under {threshold} and no blocking gap says what to change"
                     if under else ": the test failed and no blocking gap says what to change")
 
     forge_version = Path(envelope["report_path"]).parent
@@ -290,7 +303,7 @@ def after_test(repair: dict, envelope: dict | None, decision: dict, skills_outpu
     stack = _read(package / "metadata.json").get("skill_type") == "stack"
     if stack or entries is None:
         why = "repairs no stack skill" if stack else "can read no provenance map of this version"
-        return _end(repair, "stop", "not-repairable", f": Update Skill {why}; open: {_names(keys)}")
+        return _end(repair, "not-repairable", f": Update Skill {why}; open: {_names(keys)}")
     edited = {key for done in rounds for key in done["todo"]}
     person: dict[str, str] = {}
     for gap in gaps:
@@ -300,10 +313,10 @@ def after_test(repair: dict, envelope: dict | None, decision: dict, skills_outpu
             person.setdefault(key, why)
     todo = [key for key in keys if key not in person]
     if not todo or len(rounds) >= MAX_REPAIRS:
-        return _end(repair, "stop", "max-rounds" if todo else "nothing-left", f": {_whose(todo, person)}")
+        return _end(repair, "max-rounds" if todo else "nothing-left", f": {_whose(todo, person)}")
     digest = package_hash(package, entries)
     if digest is None:
-        return _unreadable(repair, as_today, "package of this test")
+        return _unreadable(repair, "unreadable", "package of this test")
     ids = [gap["id"] for gap in gaps if gap_key(gap) in todo]
     left = len(gaps) - len(ids)
     line = f"Repair {len(rounds) + 1} of at most {MAX_REPAIRS}: {_count(len(gaps), 'blocking gap')}. Update Skill " \
@@ -325,13 +338,13 @@ def after_update(repair: dict, envelope: dict | None, status: str, forge_data_fo
     name, version = (update.get(k) if isinstance(update, dict) else None for k in ("skill_name", "version"))
     digest = None
     if _text(name) and _text(version):
-        digest = package_hash(Path(skills_output_folder) / name / version / name,
-                              map_entries(Path(forge_data_folder) / name / version))
+        folder = version.partition("+")[0]  # it leaves the build metadata out (knowledge/version-paths.md)
+        digest = package_hash(Path(skills_output_folder) / name / folder / name,
+                              map_entries(Path(forge_data_folder) / name / folder))
     if digest is None:
-        return _unreadable(repair, "stop", "package after the update")
+        return _unreadable(repair, "update-unreadable", "package after the update")
     if digest == last["package"]:
-        return _end(repair, "stop", "no-change", f": Update Skill changed nothing; open: {_names(last['open'])}")
+        return _end(repair, "no-change", f": Update Skill changed nothing; open: {_names(last['open'])}")
     if last["person"]:
-        text = f": {_whose([], last['person'])}; the edited text is not tested yet"
-        return _end(repair, "stop", "needs-person", text)
+        return _end(repair, "needs-person", f": {_whose([], last['person'])}; the edited text is not tested yet")
     return _step("test"), repair
