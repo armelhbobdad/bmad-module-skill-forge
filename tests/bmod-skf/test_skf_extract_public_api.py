@@ -7875,6 +7875,16 @@ class TestPackagesLeftOut:
         _, out = _full(capsys, root)
         assert _listed(out) == {"examples/demo": ["other"]}
 
+    def test_a_name_the_diff_does_not_count_is_not_listed(self, tmp_path, capsys) -> None:
+        # two examples give a `tools` namespace and the diff keeps one of them: only its members are public names
+        root = _tree(tmp_path, {"lib/__init__.py": "def mine():\n    pass\n", **{
+            f"examples/{folder}/{rel}": text for folder, name in (("one", "first"), ("two", "second"))
+            for rel, text in {"__init__.py": "from . import tools\n",
+                              "tools.py": f"def {name}():\n    pass\n"}.items()}})
+        _, out = _full(capsys, root)
+        row, = [p for p in out["entry_point_diff"]["public"] if p["name"] == "tools"]
+        assert _listed(out) == {posixpath.dirname(row["entry"]): [m["name"] for m in row["members"]]}
+
     @pytest.mark.parametrize("files", [
         {},
         # the core package gives no name the run reads
