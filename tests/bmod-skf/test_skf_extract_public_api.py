@@ -5732,7 +5732,11 @@ class TestUnlistedNames:
         ({**_PY_SUB, "pkg/__init__.py": "from .m import *\nfrom .n import *\n", "pkg/m.py": "from .x import *\n",
           "pkg/n.py": "from .x import *\n", "pkg/x.py": "from .a import a\nfrom other import *\n"},
          [f"pkg/x.py line 2: `from other import *` {_NO_FILE}"]),
-    ], ids=["two-namespaces", "two-star-imports"])
+        ({**_PY_SUB, "pkg/__init__.py": "from .m import *\nfrom .n import *\n", "pkg/m.py": "from .x import *\n",
+          "pkg/n.py": "from .x import *\n",
+          "pkg/x.py": "from .a import a\n__all__ = ['a', *names()]\n\n\ndef __getattr__(name):\n    return name\n"},
+         [f"pkg/x.py line 5: {_AT_RUN_TIME}"]),
+    ], ids=["two-namespaces", "two-star-imports", "two-star-imports-of-a-getattr"])
     def test_a_module_two_paths_lead_to_is_warned_once(self, tmp_path, capsys, files, warnings) -> None:
         assert self._run(capsys, tmp_path, files)["warnings"] == warnings
 
