@@ -25,8 +25,9 @@
 # File ignored by Astro/Starlight content collections because the parent
 # directory starts with `_`. Nothing reads it at build time:
 # tools/validate-docs-drift.js checks it, test/test-version-sync.js checks
-# skf_version, and release.yaml rewrites skf_version. CI does not run the
-# drift check, and the check needs a local oh-my-skills checkout, so run
+# skf_version, and release.yaml rewrites skf_version. CI checks the version
+# files and the versions the docs cite (test/test-validate-docs-drift.js), not
+# the comparison with oh-my-skills, which needs a local checkout, so run
 # `npm run docs:validate-drift` yourself.
 
 # SKF package version: matches the `version` field in package.json.

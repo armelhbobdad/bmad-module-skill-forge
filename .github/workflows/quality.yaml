@@ -295,8 +295,9 @@ jobs:
 
       # validate:refs runs with --strict in this job, so its rules get their
       # own tests against fixture trees, like the docs link guard above. The
-      # same script runs the tests of the docs drift check, which CI itself
-      # does not run.
+      # same script runs the tests of the docs drift check. One of them runs
+      # the check on this repository, so CI checks the version files and the
+      # versions the docs cite, not the comparison with oh-my-skills.
       - name: Test the file reference validator
         run: npm run test:file-refs-tool
 

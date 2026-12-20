@@ -1,13 +1,15 @@
 /**
  * Tests for tools/validate-docs-drift.js
  *
- * `npm run test:file-refs-tool` runs this file. CI does not run the check
- * itself, which needs a clone of oh-my-skills, so these tests drive its
- * oh-my-skills part against throwaway git repositories: the anchors are
- * compared, field by field, with the clone's origin/main, whatever it has
- * checked out or calls origin/main itself, and a folder with no origin/main is
- * an error, never a pass. The tool itself then runs against a clone that holds
- * what this repository's docs/_data/pinned.yaml says, and one that does not.
+ * `npm run test:file-refs-tool` runs this file, in CI too. CI has no clone of
+ * oh-my-skills, so these tests drive that part of the check against throwaway
+ * git repositories: the anchors are compared, field by field, with the clone's
+ * origin/main, whatever it has checked out or calls origin/main itself, and a
+ * folder with no origin/main is an error, never a pass. The tool itself then
+ * runs against a clone that holds what this repository's docs/_data/pinned.yaml
+ * says, and one that does not. That run reads this repository's own version
+ * files and docs, so CI does check those: a doc that cites another version of a
+ * pinned library fails here.
  */
 
 const assert = require('node:assert');
