@@ -744,6 +744,16 @@ def test_a_script_that_resumes_for_ever_gets_no_third_repair(run, how):
     assert chain.chain.resume()["repair"] == "fix-by-hand"
 
 
+def refuses(chain: Run, line: str):
+    """`step` refuses `line`, a TS line of a test the chain has recorded, and writes nothing."""
+    before = chain.chain.journal.read_bytes()
+    refused = chain.chain.envelope("TS", line, "--forge-data-folder", chain.chain.forge, "--skills-output-folder",
+                                   chain.chain.skills, rc=1)
+    assert (refused["error"], refused["retry"]) == ("line-of-an-earlier-test", True)
+    assert "leave the heredoc empty when it printed none" in refused["message"]
+    assert chain.chain.journal.read_bytes() == before
+
+
 def test_the_line_of_an_earlier_test_is_refused(run):
     """After the repair the Test Skill run printed no line, and the session hands the first test's over again."""
     chain = run("a", "")
@@ -751,13 +761,42 @@ def test_the_line_of_an_earlier_test_is_refused(run):
     first = chain.play(out["next"])
     out = chain.record(out["next"], first)
     out = chain.record(out["next"], chain.play(out["next"]))
-    before, folders = chain.chain.journal.read_bytes(), (
-        "--forge-data-folder", chain.chain.forge, "--skills-output-folder", chain.chain.skills)
-    refused = chain.chain.envelope("TS", first, *folders, rc=1)
-    assert (refused["error"], refused["retry"]) == ("line-of-an-earlier-test", True)
-    assert "leave the heredoc empty when it printed none" in refused["message"]
-    assert chain.chain.journal.read_bytes() == before
+    refuses(chain, first)
     assert chain.go(out)["status"] == "success"
+
+
+def test_the_line_of_a_dropped_test_is_refused(run):
+    """With the dropped round went the run id, so its line was a new test's, and Update Skill refused its ids on
+    every resume after it (#1441's review)."""
+    chain = run("a|b")
+    out = chain.start("TS[demo] EX --repair=gaps")
+    dropped = []
+    for keys in ("c|d", "e|f"):
+        dropped.append(chain.play(out["next"]))
+        assert chain.record(out["next"], dropped[-1])["next"]["code"] == "US"
+        chain.chain.clock.tick()
+        chain.test("z")
+        out = chain.reopen()
+        assert (out["next"]["code"], chain.chain.data()["repair"]["rounds"]) == ("TS", [])
+        for line in dropped:
+            refuses(chain, line)
+        chain.tests = [keys]
+    out = chain.record(out["next"], chain.play(out["next"]))
+    assert out["next"]["inputs"]["flags"][-1].startswith(f"--only={chain.chain.data()['repair']['rounds'][-1]['test']}:")
+
+
+def test_a_journal_that_named_no_dropped_test_still_resumes(run):
+    """The first code of the loop kept `replaced_by` alone."""
+    chain = stopped_before_the_update(run, "killed")
+    chain.test("z")
+    chain.reopen()
+    held = chain.chain.data()
+    held["repair"].pop("dropped", None)
+    assert held["repair"]["replaced_by"]
+    chain.chain.journal.write_text(json.dumps(held, indent=2) + "\n", encoding="utf-8")
+    chain.tests, chain.edits = ["a", ""], []
+    result = chain.go(chain.resume())
+    assert (result["status"], len(result["journal"]["repair"]["rounds"])) == ("success", 1)
 
 
 def test_a_chain_that_made_several_skills_repairs_none(run):

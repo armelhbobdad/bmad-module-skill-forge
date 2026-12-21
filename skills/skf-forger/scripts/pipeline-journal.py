@@ -254,9 +254,10 @@ the chain again and again gets no more than MAX_REPAIRS.
 finished test is not the one it came from (_drop_replaced), and say so in
 `repair_line`. The repair still counts when the package is no longer the one
 its test read: it ran, and its session ended before `step` recorded it. `step`
-refuses, with `retry`, a TS line of a test the loop already holds. A chain
-that made several skills repairs none: its first FAIL takes the `repair`
-object away and leaves a warning.
+refuses, with `retry`, a TS line of a test the loop already holds, or held
+for a repair it dropped (`dropped`, their run ids). A chain that made
+several skills repairs none: its first FAIL takes the `repair` object away
+and leaves a warning.
 
 The next entry. `start`, `step` and `reopen` print the plan entry to run
 next as `next`: its `index`, the step's fields, its code's `skill` and
@@ -1472,10 +1473,11 @@ def cmd_step(args) -> dict:
         text = _read_result_text()
         results, problem = read_envelope(args.code, text)
         test = _text(results[-1].get("run_id")) if looped and results else None  # US has none
-        if test and any(test == kept.get("test") for kept in journal["repair"]["rounds"]):
+        if test and test in (*(kept.get("test") for kept in journal["repair"]["rounds"]),
+                             *journal["repair"].get("dropped", ())):
             raise JournalError("line-of-an-earlier-test", (
-                f"This line is of the test {test}, which the chain recorded before its repair: pass the line this Test "
-                "Skill run printed, or leave the heredoc empty when it printed none."))
+                f"This line is of the test {test}, which the chain has recorded already: pass the line this Test Skill "
+                "run printed, or leave the heredoc empty when it printed none."))
         if args.code in GATED:
             gate = _load_gate()  # before anything is recorded: a gate that cannot load records nothing
             plan_min = steps[index]["min"]
@@ -1834,7 +1836,9 @@ def _drop_replaced(journal: dict, args) -> str | None:
         journal["history"].append({"code": "US", "reason": step["reason"], "repair": None, "at": _stamp(_now())})
     package = _load_loop().tested_hash(skill, test, args.forge_data_folder, args.skills_output_folder)
     ran = package is None or package != loop["rounds"][-1].get("package")
-    journal["repair"] = {**loop, "rounds": loop["rounds"] if ran else loop["rounds"][:-1], "replaced_by": newest}
+    journal["repair"] = {**loop, "replaced_by": newest}
+    if not ran:  # `step` still refuses the line of its test
+        journal["repair"].update(rounds=loop["rounds"][:-1], dropped=[*loop.get("dropped", ()), test])
     why = ("the active version has no finished test yet" if newest.startswith("none") else
            "a newer test replaced the one it came from" if newest > str(test) else
            "the active version's newest test is not the one it came from")
