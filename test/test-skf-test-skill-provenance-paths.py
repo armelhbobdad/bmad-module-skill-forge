@@ -4675,7 +4675,8 @@ WARNING_RECORD = 'uv run {emitEnvelopeHelper} record --run-dir "{run_dir}" --war
 SKILL_CHECK_RECORD = ('uv run {emitEnvelopeHelper} record --run-dir "{run_dir}" --warning '
                       '"skill-check-unavailable: $(cat "{run_dir}/skill-check-not-run.txt")"')
 WARNING_CODES = ("run-lock-replaced", "flat-skill-migrated", "metadata-missing", "workspace-drift-not-checked",
-                 "test-mode-defaulted-naive", "skill-check-unavailable", "tessl-review", "claim-check")
+                 "test-mode-defaulted-naive", "skill-check-unavailable", "tessl-review", "claim-check",
+                 "signature-judge")
 SKILL_CHECK_RUN = ('uv run {skillCheckHelper} check "{skillDir}" --format json --profile parity --skill-dir-name '
                    '{skill_name} > "{run_dir}/skill-check.json" 2> "{run_dir}/skill-check.stderr"; '
                    'echo "skill-check exited $?"')
@@ -4923,6 +4924,14 @@ RECORD_SITES = [
      ("Each line this section logs as a warning is recorded in the run sink as it is logged: write "
       "`tessl-review: {the line}` to `{run_dir}/warning.txt` with a file write",),
      WARNING_RECORD, "warning.txt", ""),
+    # A batch whose batch file plan did not write, or its judge could not read, is given in the judge's prompt.
+    ("signature-judge", COVERAGE, "**Compare the signatures.**", "### 2b.",
+     ("For a batch whose file it did not write (its `judgeFiles` entry is null), or whose judge answers that it "
+      "cannot read that file, dispatch the judge (again, once) with the batch's `files[]` entries from the plan after "
+      "`Batch:` in place of the path, write `signature-judge: batch <n> given in its prompt` to `{run_dir}/warning.txt` "
+      "with a file write and record it with",
+      "a `record` that exits non-zero is shown and the run goes on."),
+     WARNING_RECORD, "warning.txt", ""),
     ("claim-check", REPORT, "**Run the claim checks (advisory).**", "**Enforce step completeness.**",
      ("write `claim-check: not run: {the same reason}` to `{run_dir}/warning.txt` with a file write",
       "Any other exit, a timeout, or no JSON never halts the run"),
@@ -4940,7 +4949,7 @@ def test_each_degradation_is_recorded_where_it_is_met(tmp_path, site, path, star
     for needle in kept:
         assert needle in _flow(section), needle
     assert command in section, command
-    if site in ("tessl-review", "claim-check"):
+    if site in ("tessl-review", "claim-check", "signature-judge"):
         # the section's fenced commands are its own: the record is written inline
         assert f"`{command}`" in section
     if site == "init":
