@@ -4116,7 +4116,18 @@ def test_signatures_and_the_fallback_scan_are_judged_in_batches():
             "its batch's) once, a signature judge with its same prompt, each with its `violations[]` appended (or "
             "correct a result the main thread wrote, or the response files passed: one per batch, in batch order), "
             "save each new response over the old one, a signature judge's by the save rule of **Compare the "
-            "signatures** below, and run the command again") in section2
+            "signatures** below, and run the command again; a second failure HALTs the same way.") in section2
+    # Whatever file has its name then is the new judge's, and a path it cannot read is not sent to it twice.
+    assert ("Before you re-dispatch a signature judge, remove its `{run_dir}/signatures-<n>.txt`, so that a file of "
+            "that name is the new judge's; when you cannot, do as **Compare the signatures** says for an old one `plan` "
+            "could not remove. When its response named none of its batch's files (`[]`, say), give it the batch's "
+            "entries in its prompt, as **Compare the signatures** says for a batch file it cannot read.") in section2
+    # `plan` removes the answers to an earlier plan; one still there is written over, as before batch files.
+    assert ("beside the plan, and removed each `signatures-<n>.txt` that answered an earlier plan; display each "
+            "`warnings` entry of its summary.") in section2
+    assert ("For a batch whose old `signatures-<n>.txt` is still there (a `warnings` entry says `plan` could not remove "
+            "it), end the prompt with `Return the JSON array and write no file.` in place of its last sentence, and save "
+            "whatever that judge returns over the old file.") in section2
     # That rule comes after this paragraph, in Compare the signatures.
     assert section2.index("by the save rule of **Compare the signatures** below") < section2.index(
         "**Compare the signatures.**") < section2.index("A judge writes its response to")
@@ -4905,6 +4916,13 @@ def test_the_warning_codes_are_named_in_the_contract_and_the_schema():
         assert f"`{code}` (" in contract, code
     assert "`capReason` when a cap fired" in contract
     rules = _flow(_read(SKILL_MD))
+    # The batch file's code is no gap and no cap, in each place that names it.
+    assert ("signature-judge (a batch given in its judge's prompt because its batch file was not written or not read; it "
+            "moves no score)") in description
+    assert ("`signature-judge` (coverage-check.md §2 gave a batch's checks in its judge's prompt because its batch file "
+            "was not written or not read; it moves no score)") in contract
+    assert ("a signature batch given in its judge's prompt because its batch file was not written or not read, which "
+            "moves no score.") in rules
     assert "a `record` that exits non-zero is shown and the run goes on" in rules
     assert "the emitter adds each warning to the envelope and to both result files" in rules
 
@@ -4931,8 +4949,8 @@ RECORD_SITES = [
     # A batch whose batch file plan did not write, or its judge could not read, is given in the judge's prompt.
     ("signature-judge", COVERAGE, "**Compare the signatures.**", "### 2b.",
      ("For a batch whose file it did not write (its `judgeFiles` entry is null), or whose judge answers that it "
-      "cannot read that file, dispatch the judge (again, once) with the batch's `files[]` entries from the plan after "
-      "`Batch:` in place of the path, write `signature-judge: batch <n> given in its prompt` to `{run_dir}/warning.txt` "
+      "cannot read that file (an answer you do not save), dispatch the judge (again, once) with the batch's `files[]` "
+      "entries from the plan after `Batch:` in place of the path, write `signature-judge: batch <n> given in its prompt` to `{run_dir}/warning.txt` "
       "with a file write and record it with",
       "a `record` that exits non-zero is shown and the run goes on."),
      WARNING_RECORD, "warning.txt", ""),

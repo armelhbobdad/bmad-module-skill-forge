@@ -194,7 +194,17 @@ MOVED = ("For each check it reads the full declaration at `{file}:{line}` (all o
          "`bound` entries are its owner's declarations. Compare its forms with its owner's `member`, as "
          "`{signatureRulesFile}` says, and report each mismatch under the check's `name`, at the member's `file` "
          "and `line`, a bound form's and a candidate's too.")
-# The only new text there: where the judge's array goes.
+# The paragraph before them, which binds what they name.
+BIND = ("This is the signature judge of coverage-check.md §2, the subagent that compares one batch of its signature "
+        "plan. Its prompt gives `Batch:`, the batch file or its entries themselves: a JSON list of the plan's `files[]` "
+        "entries for this batch, each with its checks; `Source:`, the source tree, under which each entry's `file` "
+        "lies; and `Rules:`, the rules file, which is `{signatureRulesFile}` below, and \"that file\" in the next "
+        "paragraph only. `{file}` is the entry's `file` and `{line}` the check's `line`, and `{owner}` and `{member}` "
+        "are a method check's owner and `member`. `{validateInventoryScript}` is `scripts/validate-inventory.py` beside "
+        "the `references/` folder that holds this file, and §2b is coverage-check.md's step 2b, where `score` checks "
+        "each judge's response. A judge that cannot read its batch file writes nothing and returns one sentence that "
+        "says so, in place of all that follows.")
+# The only new text after them: where the judge's array goes.
 WRITE = ("Rather than return that array, it writes it, and nothing else, to the path its prompt gives, with the Write "
          "tool, and returns only that path. When it cannot write that file, it returns the array as above.")
 # The whole prompt of a coverage-check.md §2 judge, its braces filled with absolute paths.
@@ -374,7 +384,7 @@ def test_a_methods_item_is_found_as_a_method_s_form_finds_its_member():
             "member (below: through an instance's class or an annotated const's type, along the method resolution "
             "order, or declared outside the owner's body), its parameters left to a method's own check.") in paragraph
     assert "each `methods` item names a member it declares or binds" not in paragraph
-    method = _paragraph(_read(RULES), "A method's form (a check that gives `member`, coverage-check.md §2)")
+    method = _paragraph(_read(RULES), "A method's form (a check that gives `member`, signature-judge.md)")
     for held in ("An owner bound to an instance of a class, or a const annotated with a type, is read as that class "
                  "or type", "else the member the first class in its method resolution order to declare or bind it "
                  "gives", "or a method declared for it outside that body"):
@@ -1129,10 +1139,10 @@ def test_a_method_form_is_compared_with_its_owner_s_member():
     after `bound`'s, and the contract says a method's form is compared when
     the surface records its owner, so its `at` is asked for as any compared form's is."""
     rules = _read(RULES)
-    opening = "A method's form (a check that gives `member`, coverage-check.md §2)"
+    opening = "A method's form (a check that gives `member`, signature-judge.md)"
     method = _paragraph(rules, opening)
     for sentence in (
-            "A method's form (a check that gives `member`, coverage-check.md §2) is compared with the member of that "
+            "A method's form (a check that gives `member`, signature-judge.md) is compared with the member of that "
             "name its owner declares: a method, or a field or property holding a function, in the owner's body, or a "
             "method declared for it outside that body (a Go method of its receiver type, one in a Rust `impl` block or "
             "a Kotlin or Swift extension, a function assigned to its `prototype`); for an owner that binds the name to "
@@ -1246,7 +1256,7 @@ def test_the_split_body_cross_check_compares_what_both_forms_write():
                 "its `internalDeclarations` entries) or one `surface.json` lists in `otherDeclarations` (each judge "
                 "reads the signals it has).")
     each = ("Each is compared only with the forms attributed to its own declaration, a form attributed to neither is "
-            "a mismatch only when it contradicts the forms of both, and §2 holds a bound form to its bound "
+            "a mismatch only when it contradicts the forms of both, and signature-judge.md holds a bound form to its bound "
             "declaration alone and an unbound one to the check's candidates (below).")
     # the section 1 reader has no surface: its default is to compare as before unless the skill shows two things
     reader = ("A judge without the surface (coverage-check.md §1's reader) counts two declarations only when the two "
@@ -1818,7 +1828,8 @@ def test_the_judge_instructions_moved_word_for_word_to_one_place():
     assert ("each judge returns the JSON its step gives (coverage-check.md §2's judge, the JSON signature-judge.md "
             "gives).") in rules
     for stale in ("The example in coverage-check.md §2", "coverage-check.md §2's `bound`",
-                  "in coverage-check.md §2, \"its bound declaration alone\""):
+                  "in coverage-check.md §2, \"its bound declaration alone\"",
+                  "`member`, coverage-check.md §2", "and §2 holds a bound form"):
         assert stale not in rules, stale
     title, bind, rest = _read(JUDGE).split("\n\n", 2)
     assert (title, rest) == ("# Signature Judge", f"{MOVED}\n\n{WRITE}\n")
@@ -1838,7 +1849,9 @@ def test_the_judge_instructions_moved_word_for_word_to_one_place():
 def test_the_judge_file_binds_every_name_it_uses():
     """A judge reads only its prompt and signature-judge.md: every `{placeholder}` and section mark of the file is
     bound in its first paragraph, or is a part of the prompt the step gives (`Batch:`, `Source:`, `Rules:`), and each
-    binding agrees with coverage-check.md's frontmatter."""
+    binding agrees with coverage-check.md's frontmatter. The paragraph is held whole, so no name in it is bound to
+    another thing: `file` is a key of a `files[]` entry and `line` one of a check, and "that file" is the rules file
+    in the paragraph after it alone."""
     text = _read(JUDGE)
     bind = text.split("\n\n", 2)[1]
     names = set(re.findall(r"\{[A-Za-z_-]+\}", text)) | set(re.findall(r"§\w+", text))
@@ -1850,7 +1863,8 @@ def test_the_judge_file_binds_every_name_it_uses():
     for part in ("Batch:", "Source:", "Rules:"):
         assert f"`{part}`" in bind and f" {part} " in prompt, part
     assert "Rules: {skill-root}/{signatureRulesFile}." in prompt
-    assert "which `{signatureRulesFile}` and \"that file\" name below" in bind
+    assert bind == BIND
+    assert "by the rules of that file" in text.split("\n\n")[2]
     front = _frontmatter(COVERAGE)
     script = front["validateInventoryScript"]
     assert f"`{{validateInventoryScript}}` is `{script}` beside the `references/` folder" in bind

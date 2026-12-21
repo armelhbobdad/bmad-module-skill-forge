@@ -781,8 +781,9 @@ def test_test_skill_saves_a_signature_judge_only_once_it_finished():
     # A judge that returned its path but left no file, or an empty one, has its response saved, so `score` exits 2
     # and the retry runs (exit 1 halts); one that wrote its file and replied anything else keeps that file.
     assert ("as it came, when that file is absent or empty, or when the response is the JSON itself (a judge that "
-            "could not write the file returns the JSON); any other response leaves the file the judge wrote. A saved "
-            "response that is not the JSON fails `score` with exit 2, and **Exits** re-dispatches that judge.") in two
+            "could not write the file returns the JSON); any other response leaves the file the judge wrote, never an "
+            "old one that is still there. A saved response that is not the JSON fails `score` with exit 2, and "
+            "**Exits** re-dispatches that judge.") in two
     assert "save any other response" not in two
     # `score` reads those files after §2 waited for each judge, and saved what one returned instead of its path.
     assert text.index(rule) < text.index('--results "{run_dir}/signatures-<n>.txt"')
