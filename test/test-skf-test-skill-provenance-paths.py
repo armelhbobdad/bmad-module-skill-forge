@@ -4123,8 +4123,10 @@ def test_signatures_and_the_fallback_scan_are_judged_in_batches():
             "could not remove. When its response named none of its batch's files (`[]`, say), give it the batch's "
             "entries in its prompt, as **Compare the signatures** says for a batch file it cannot read.") in section2
     # `plan` removes the answers to an earlier plan; one still there is written over, as before batch files.
-    assert ("beside the plan, and removed each `signatures-<n>.txt` that answered an earlier plan; display each "
-            "`warnings` entry of its summary.") in section2
+    # A run that plans again after its judges answered would else go to `score` with no answer: exit 1, a halt.
+    assert ("beside the plan, and removed each `signatures-<n>.txt` that answered an earlier plan, so a plan that is run "
+            "again leaves no answer, and every judge is dispatched again after it; display each `warnings` entry of its "
+            "summary.") in section2
     assert ("For a batch whose old `signatures-<n>.txt` is still there (a `warnings` entry says `plan` could not remove "
             "it), end the prompt with `Return the JSON array and write no file.` in place of its last sentence, and save "
             "whatever that judge returns over the old file.") in section2
