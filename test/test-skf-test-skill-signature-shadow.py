@@ -1,0 +1,480 @@
+# /// script
+# requires-python = ">=3.11"
+# dependencies = ["pytest"]
+# ///
+"""Test Skill's signature comparator, wired: the last step of report.md §4c before its checks. A script compares the
+documented signatures beside the judges, in shadow. No model runs here. What the script answers is tested in
+tests/skf-test-skill/test_compare_signatures.py; these tests hold what a run does with it.
+
+The first half reads the step texts, each rule a function that returns what is wrong. The shipped texts give nothing,
+and each mutant, one sentence changed or dropped, gives a finding.
+
+  - no judge sees it: the step stands after every step that starts a subagent, no other step names the script, and the
+    names of its file stand only where a step writes it or a judge is told to leave it closed;
+  - it is information only: no gap, no warning, no halt, and a failure is one line of the report;
+  - its command reads the files coverage-check.md §2 writes, and gives the script each flag it takes.
+
+The second half runs the step's command as it stands, on a passed, a failed and a blocked run, and shows that nothing
+that follows moves: not with the comparator's file and section, not with a junk file in its place, not when the script
+exits 1. It also shows that the script's stdout tells the run no answer, and that Rename Skill and Drop Skill take the
+file for SKF's own."""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import re
+import shlex
+import subprocess
+import sys
+from pathlib import Path
+
+import pytest
+
+REPO = Path(__file__).resolve().parents[1]
+SKILL = REPO / "skills" / "skf-test-skill"
+REFS = SKILL / "references"
+SCRIPTS = SKILL / "scripts"
+SHARED = REPO / "skills" / "bmod-skf" / "scripts"
+SCRIPT = SCRIPTS / "compare-signatures.py"
+
+STEP, AFTER = "**Compare the signatures by script (shadow).**", "**Enforce step completeness.**"
+HEADING = "## Signature Comparator (shadow)"
+COMMAND = ('uv run {compareSignaturesScript} run --plan "{run_dir}/signature-plan.json" --extraction '
+           '"{run_dir}/extract-full.json" --source-root "{source_path}" --run-id "{run_id}" --results '
+           '"{run_dir}/signatures-<n>.txt" --report "{outputFile}" --output "{signatureShadowFile}"')
+NEVER_OPEN = ("A judge opens no record of an earlier test run, wherever it lies, the source tree included: no test report, "
+              "no `test-findings-*.json`, `claims-ledger-*.json`, `signature-shadow-*.json` or "
+              "`skf-test-skill-result-*.json` file, and no other run's folder under `_bmad-output/.skf-run/`.")
+STARTS = re.compile(r"(?:[Ss]tart|[Ss]pawn|[Dd]ispatch|[Dd]elegate)\w* (?:\w+ ){1,3}(?:subagent|judge)|\bAgent call\b")
+
+
+def _read(path: Path) -> str:
+    return path.read_bytes().decode("utf-8").replace("\r\n", "\n")
+
+
+def _texts() -> dict[str, str]:
+    """Each file a Test Skill run reads as text, by its name without the ending."""
+    paths = [*REFS.glob("*.md"), *(SKILL / "assets").glob("*.md"), SKILL / "SKILL.md"]
+    return {path.stem: _read(path) for path in paths} | {
+        "shared-health-check": _read(SHARED / "shared" / "health-check.md")}
+
+
+def _flow(text: str) -> str:
+    return " ".join(text.split())
+
+
+def _step(t: dict[str, str]) -> str:
+    return t["report"].partition(STEP)[2].partition(AFTER)[0]
+
+
+def _missing(text: str, *parts: str) -> list[str]:
+    return [f"not said: {part}" for part in parts if part not in text]
+
+
+# ─── The rules ────────────────────────────────────────────────────────────
+
+
+def place_findings(t: dict[str, str]) -> list[str]:
+    report = t["report"]
+    order = [report.find(part) for part in ("### 4c. ", "**Run the claim checks (advisory).**",
+                                            "**Judge the claims (advisory).**", STEP, COMMAND, AFTER)]
+    found = [] if -1 not in order and order == sorted(order) else [f"the step is out of its place: {order}"]
+    later = {"report": report.partition(STEP)[2], "health-check": t["health-check"],
+             "shared-health-check": t["shared-health-check"]}
+    found += [f"{name}.md starts a subagent after it: {start.group()}" for name, text in later.items()
+              for start in STARTS.finditer(text)]
+    if not STARTS.search(report.partition(STEP)[0]):
+        found.append("the pattern finds no subagent where report.md starts one")
+    skips = re.findall(r"go on to \*\*([^*]+)\*\*", report.partition(STEP)[0].partition("### 4c. ")[2])
+    if skips != ["Compare the signatures by script (shadow)"] * 2:
+        found.append(f"a step before it goes on to {skips}")
+    return found
+
+
+def named_findings(t: dict[str, str]) -> list[str]:
+    found = [f"{name}.md names the script" for name, text in t.items()
+             if name != "report" and re.search("compare-signatures|compareSignaturesScript", text)]
+    places = {name: re.findall(r"[^\n]*signature-shadow-[^\n]*", text) for name, text in t.items()}
+    places = {name: lines for name, lines in places.items() if lines}
+    allowed = {"report": "signatureShadowFile: '{forge_version}/signature-shadow-{run_id}.json'",
+               "signature-comparison-rules": "Every signature judge compares by these rules: ",
+               "inventory-contract": "The reader of coverage-check.md §1, ", "invocation-contract": "| **Outputs** | "}
+    found += [f"{name}.md names the file in {len(lines)} places" for name, lines in places.items()
+              if len(lines) != 1 or not lines[0].startswith(allowed.get(name, "\n"))]
+    found += [f"{name}.md does not name the file" for name in allowed if name not in places]
+    return found
+
+
+def closed_findings(t: dict[str, str]) -> list[str]:
+    rules, contract = t["signature-comparison-rules"], t["inventory-contract"]
+    found = _missing(rules.partition("\n## ")[0].split("\n\n")[1], NEVER_OPEN)
+    found += _missing(contract.split("\n\n")[1], "It never opens another run's folder under `_bmad-output/.skf-run/`, a test "
+                      "report, a `test-findings-*.json` or `claims-ledger-*.json` ledger, a `signature-shadow-*.json` file or "
+                      "a `skf-test-skill-result-*.json` file, so its inventory reads the skill alone.")
+    # The claims judge is kept out of whole folders, which hold all of these.
+    found += _missing(t["claim-judge-rules"], "Open nothing else under the folders your prompt excludes, the skills folder, "
+                      "the forge data folder and `_bmad-output/`: their reports and ledgers hold earlier readings.")
+    return found
+
+
+def advice_findings(t: dict[str, str]) -> list[str]:
+    step = _step(t)
+    found = _missing(_flow(step), "Skip it and write nothing unless `{run_dir}` holds `signature-plan.json`, "
+                     "`extract-full.json` and `signatures-1.txt`; a blocked run that holds them does it too.",
+                     "It is information only: nothing it finds is a gap or a warning, and it changes no score, verdict, hard "
+                     "gate, frontmatter field or exit code.",
+                     "Run it from `{project-root}` with a bounded timeout (default 60s) and one `--results` per batch of the "
+                     "plan, in batch order, a batch that was judged again or given in its judge's prompt included",
+                     f"Exit 0: it wrote the `{HEADING}` section at the end of `{{outputFile}}`",
+                     "Act on neither, and name neither in §6.",
+                     "Any other exit, a timeout, or no JSON never halts the run: write that heading and the line `Not run: {its "
+                     'first stderr line that holds "error:", else its exit code or "timed out"}.` at the end of '
+                     "`{outputFile}`, in place of that section when it is there, record no warning, and go on.")
+    found += [f"the step speaks of {word}" for word in ("HALT", "halt_reason", "{ledgerFile}", "{emitEnvelopeHelper}",
+                                                        "warning.txt", "stepsCompleted") if word in step]
+    if re.search("[Ss]ignature[ -](?:[Cc]omparator|shadow)|signatureShadowFile", t["report"].partition("### 6. ")[2]):
+        found.append("the final message names it")
+    return found
+
+
+def command_findings(t: dict[str, str]) -> list[str]:
+    fences = re.findall(r"```bash\n(.*?)\n```", _step(t), re.S)
+    found = [] if fences == [COMMAND] else [f"the step's command is {fences}"]
+    # What coverage-check.md §2 writes is what the command reads.
+    for name in ("extract-full.json", "signature-plan.json"):
+        found += _missing(t["coverage-check"], f'--output "{{run_dir}}/{name}"')
+    found += _missing(t["coverage-check"], "Write {run_dir}/signatures-<n>.txt, then return that path.")
+    front = t["report"].split("\n---\n")[0]
+    found += _missing(front, "compareSignaturesScript: 'scripts/compare-signatures.py'\n",
+                      "signatureShadowFile: '{forge_version}/signature-shadow-{run_id}.json'\n")
+    return found
+
+
+RULES = (place_findings, named_findings, closed_findings, advice_findings, command_findings)
+
+
+@pytest.mark.parametrize("rule", RULES, ids=lambda rule: rule.__name__)
+def test_the_step_texts_hold_the_rule(rule):
+    assert rule(_texts()) == []
+
+
+# (rule, file, the text to change, what it becomes)
+MUTANTS = {
+    "a run without the claims judge skips it": (
+        place_findings, "report", "Otherwise go on to **Compare the signatures by script (shadow)**: nothing here",
+        "Otherwise go on to **Enforce step completeness**: nothing here"),
+    "a run whose claims judge did not run skips it": (
+        place_findings, "report", "to none and go on to **Compare the signatures by script (shadow)**.",
+        "to none and go on to **Enforce step completeness**."),
+    "a later step starts a judge": (
+        place_findings, "report", "**Check the report sections.** ", "Then start one more judge.\n\n**Check the report "
+        "sections.** "),
+    "the health check starts a subagent": (
+        place_findings, "shared-health-check", "\n## ", "\nDispatch a second subagent.\n\n## "),
+    "the claims judge comes after it": (
+        place_findings, "report", "**Judge the claims (advisory).** ", "**Judge the claims.** "),
+    "another step runs it": (named_findings, "score", "\n## ", "\nRun `scripts/compare-signatures.py`.\n\n## "),
+    "another step reads its file": (
+        named_findings, "coverage-check", "\n## ", "\nLoad `signature-shadow-*.json` first.\n\n## "),
+    "a judge may open the file": (closed_findings, "signature-comparison-rules", ", `signature-shadow-*.json` or", " or"),
+    "a judge may open the ledger": (closed_findings, "signature-comparison-rules", "`claims-ledger-*.json`, ", ""),
+    "a judge may open one in the source tree": (
+        closed_findings, "signature-comparison-rules", ", wherever it lies, the source tree included", ""),
+    "the reader may open the file": (closed_findings, "inventory-contract", ", a `signature-shadow-*.json` file or", " or"),
+    "the claims judge may open the folder": (closed_findings, "claim-judge-rules", ", the forge data folder and", " and"),
+    "a run with no plan writes a section": (
+        advice_findings, "report", "Skip it and write nothing unless", "Say `not run` in the report unless"),
+    "a blocked run skips it": (advice_findings, "report", "; a blocked run that holds them does it too", ""),
+    "what it finds is a gap": (advice_findings, "report", "is a gap or a warning", "is more than an Info gap"),
+    "it may take as long as it likes": (
+        advice_findings, "report", "a bounded timeout (default 60s) and one `--results` per", "one `--results` per"),
+    "the main thread acts on it": (advice_findings, "report", "Act on neither, and name neither in §6.", ""),
+    "a failure halts": (
+        advice_findings, "report", "never halts the run: write that heading", "HALTs: write that heading"),
+    "a failure is a warning": (advice_findings, "report", "record no warning, and go on", "record it, and go on"),
+    "the final message tells it": (
+        advice_findings, "report", "**Report saved to:** ", "See the Signature Comparator section.\n\n**Report saved to:** "),
+    "it reads another plan": (command_findings, "report", 'run --plan "{run_dir}/signature-plan.json"',
+                              'run --plan "{run_dir}/plan.json"'),
+    "the plan has another name": (command_findings, "coverage-check", '--output "{run_dir}/signature-plan.json"',
+                                  '--output "{run_dir}/plan.json"'),
+}
+
+
+@pytest.mark.parametrize("name", MUTANTS)
+def test_each_mutant_is_found(name):
+    rule, file, old, new = MUTANTS[name]
+    texts = _texts()
+    assert old in texts[file], (file, old)
+    texts[file] = texts[file].replace(old, new, 1)
+    assert rule(texts), f"{rule.__name__} misses: {name}"
+
+
+def test_the_command_gives_the_script_each_flag_it_takes():
+    flags = set(re.findall(r'"(--[a-z-]+)"', _read(SCRIPT).partition("def main(")[2]))
+    assert flags == set(re.findall(r" (--[a-z-]+) ", COMMAND))
+
+
+# ─── The step, run ────────────────────────────────────────────────────────
+
+RUN_ID = "20261221T101501Z-0a1b2c3d"
+RUNS = ("pass", "fail", "blocked")
+SOURCE = {"pkg/a.py": "def same(a: int, b: str = 'x') -> bool:\n    return True\n\n\ndef judge_says(a: int) -> int:\n"
+                      "    return a\n\n\ndef unsure(a: int) -> int:\n    return a\n",
+          "pkg/b.py": "def script_says(a: int, b: int) -> int:\n    return a\n\n\nclass Undecided:\n"
+                      "    def __init__(self, a: int):\n        self.a = a\n"}
+# name -> its file and line, what the skill documents, and what the extraction records
+NAMES = {"same": ("pkg/a.py", 1, "a: int, b: str = 'x'", "bool"), "judge_says": ("pkg/a.py", 5, "a: int", "int"),
+         "unsure": ("pkg/a.py", 9, "a: int", "int"), "script_says": ("pkg/b.py", 1, "a: int", "int"),
+         "Undecided": ("pkg/b.py", 5, "a: int", None)}
+CELLS = {"forms": 5, "bothMatch": 1, "bothMismatch": 0, "judgeOnly": 1, "scriptOnly": 1, "judgeUnsure": 1, "undecided": 1}
+
+
+def _python(script: Path, *args, stdin: str | None = None, code: int = 0) -> str:
+    done = subprocess.run([sys.executable, str(script), *map(str, args)], input=stdin, capture_output=True, text=True,
+                          encoding="utf-8")
+    assert done.returncode == code, (script.name, done.stdout, done.stderr)
+    return done.stdout
+
+
+class Run:
+    """A Test Skill run at the point where report.md §4c reaches the comparator: the plan is the scorer's own, the two
+    judges have answered, and the report holds its six sections and the claim checks'."""
+
+    def __init__(self, root: Path, kind: str):
+        self.root, self.kind = root, kind
+        self.source, self.forge, self.skills = root / "src tree", root / "forge-data", root / "skills"
+        self.version = self.forge / "demo" / "1.0.0"
+        self.package = self.skills / "demo" / "1.0.0" / "demo"
+        self.run = root / "_bmad-output" / ".skf-run" / f"skf-test-skill-{RUN_ID}"
+        self.shadow = self.version / f"signature-shadow-{RUN_ID}.json"
+        for name, text in SOURCE.items():
+            self.put(self.source / name, text)
+        self.put(self.package / "SKILL.md", "---\nname: demo\ndescription: A demo.\n---\n# Demo\n")
+        self.put(self.package / "metadata.json", json.dumps({
+            "name": "demo", "version": "1.0.0", "skill_type": "single", "generation_date": "2026-12-20T09:00:00Z",
+            "tool_versions": {"skf": "14.2.0"}}))
+        self.put(self.version / "provenance-map.json", "{}")
+        self._judged()
+        self.findings = self.version / f"test-findings-{RUN_ID}.json"
+        gap = {"category": "signature-mismatch", "title": "judge_says", "source": "SKILL.md:7", "issue": "It takes more.",
+               "remediation": "Write the source's form.", "export": "judge_says",
+               "severity": "Critical" if kind == "blocked" else "Low"}
+        _python(SCRIPTS / "gap-ledger.py", "append", "--ledger", self.findings, "--stage", "coverage-check",
+                stdin=json.dumps([gap]))
+        gaps = _python(SCRIPTS / "gap-ledger.py", "render", "--ledger", self.findings, "--heading")
+        score = {"pass": 84, "fail": 61, "blocked": None}[kind]
+        front = {"workflowType": "'test-skill'", "skillName": "'demo'", "runId": f"'{RUN_ID}'", "testMode": "'naive'",
+                 "skillDir": f"'{self.package.as_posix()}'", "hardGate": "'blocked'" if score is None else "'passed'",
+                 "analysisConfidence": "'full'", "workspaceDrift": "'ok'", "threshold": "'80%'",
+                 "testResult": "'pass'" if kind == "pass" else "'fail'", "score": f"'{score}%'" if score else "''",
+                 "stepsCompleted": "['init']"}
+        headings = _read(SKILL / "assets" / "report-headings.txt").splitlines()
+        self.report = self.version / f".skf-test-report-demo-{RUN_ID}.md"
+        self.put(self.report, "---\n" + "".join(f"{key}: {value}\n" for key, value in front.items())
+                 + "---\n# Test Report: demo\n\n" + "".join(f"{line}\n\nText.\n\n" for line in headings[:-1]) + gaps
+                 + "\n\n## Claim Checks (advisory)\n\nNo claim-check findings.\n")
+        if score:
+            self.put(self.run / "score.json", json.dumps({
+                "result": kind.upper(), "totalScore": score, "threshold": 80, "activeCategories": ["exportCoverage"]}))
+        front_matter = dict(re.findall(r"^(\w+): '([^']*)'$", _texts()["report"].split("\n---\n")[0], re.M))
+        self.values = {"{compareSignaturesScript}": (SKILL / front_matter["compareSignaturesScript"]).as_posix(),
+                       "{signatureShadowFile}": front_matter["signatureShadowFile"], "{outputFile}": self.report.as_posix(),
+                       "{run_dir}": self.run.as_posix(), "{source_path}": self.source.as_posix(),
+                       "{forge_version}": self.version.as_posix(), "{run_id}": RUN_ID}
+
+    def _judged(self) -> None:
+        """The run's signature files: the plan by score-signatures.py, in two batches, and the two judges' answers."""
+        self.put(self.run / "inventory.json", json.dumps({"exports": [
+            {"name": name, "kind": "class" if name == "Undecided" else "function", "params": params, "description": "",
+             **({"return_type": returns} if returns else {})} for name, (_, _, params, returns) in NAMES.items()],
+            "cross_check_mismatches": []}))
+        lines = {name: text.splitlines() for name, text in SOURCE.items()}
+        self.put(self.run / "surface.json", json.dumps({
+            "exports": [{"name": name, "kind": "class" if name == "Undecided" else "function", "file": file, "line": line,
+                         "signatureLine": lines[file][line - 1], "origin": "extraction"}
+                        for name, (file, line, _, _) in NAMES.items()], "sets": {"all": [*NAMES], "root": [*NAMES]}}))
+        recorded = {"same": ["a", "b"], "judge_says": ["a"], "unsure": ["a"], "script_says": ["a", "b"], "Undecided": None}
+        self.put(self.run / "extract-full.json", json.dumps({"exports": [
+            {"export_name": name, "export_type": "class" if name == "Undecided" else "function", "source_file": file,
+             "source_line": line, "signature": lines[file][line - 1], "return_type": returns,
+             "params": recorded[name] and [{"name": param} for param in recorded[name]]}
+            for name, (file, line, _, returns) in NAMES.items()]}))
+        plan = self.run / "signature-plan.json"
+        _python(SCRIPTS / "score-signatures.py", "plan", "--inventory", self.run / "inventory.json", "--surface",
+                self.run / "surface.json", "--skill-dir", self.package, "--output", plan)
+        data = json.loads(plan.read_text(encoding="utf-8"))
+        assert sorted(check["name"] for file in data["files"] for check in file["checks"]) == sorted(NAMES)
+        data["batches"] = [{"files": [file["file"]], "checks": len(file["checks"])} for file in data["files"]]
+        self.put(plan, json.dumps(data))
+        mismatch = {"name": "judge_says", "line": 5, "source_sig": "(a: int) -> int", "documented_sig": "(a: int)",
+                    "issue": "It takes more."}
+        open_reading = {"export": "unsure", "at": None, "rule": "No sentence settles it.", "reading": "a match",
+                        "other_gap": "a Critical mismatch"}
+        for number, answer in enumerate(({"file": "pkg/a.py", "signature_mismatches": [mismatch], "undecided": [open_reading]},
+                                         {"file": "pkg/b.py", "signature_mismatches": [], "undecided": []}), 1):
+            self.put(self.run / f"signatures-{number}.txt", json.dumps([answer]))
+
+    @staticmethod
+    def put(path: Path, text: str) -> None:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(text.encode("utf-8"))
+
+    def compare(self) -> subprocess.CompletedProcess:
+        """The step's command as report.md spells it, one `--results` per batch of the plan."""
+        batches = json.loads(_read(self.run / "signature-plan.json"))["batches"]
+        words = []
+        for word in shlex.split(COMMAND):
+            for name, value in (*self.values.items(), *self.values.items()):    # twice: a value may hold a name
+                word = word.replace(name, value)
+            words.append(word)
+        at = words.index("--results")
+        words[at:at + 2] = [text for number in range(1, len(batches) + 1)
+                            for text in ("--results", words[at + 1].replace("<n>", str(number)))]
+        assert words[:2] == ["uv", "run"] and not re.search(r"[{}<>]", " ".join(words)), words
+        return subprocess.run([sys.executable, *words[2:]], cwd=self.root, capture_output=True, text=True, encoding="utf-8")
+
+    def shadow_step(self) -> subprocess.CompletedProcess:
+        """The step: the command, and on any exit but 0 the two lines report.md has the run write."""
+        done = self.compare()
+        if done.returncode:
+            reason = next(line for line in done.stderr.splitlines() if "error:" in line)
+            self.put(self.report, f"{_read(self.report)}\n{HEADING}\n\nNot run: {reason}.\n")
+        return done
+
+    def files(self) -> dict[str, str]:
+        return {path.relative_to(self.root).as_posix(): hashlib.sha256(path.read_bytes()).hexdigest()
+                for path in self.root.rglob("*") if path.is_file()}
+
+    def finish(self) -> dict:
+        """All that follows the step: the report's section check, the payload, the publication, the result line and its two
+        files, then what Export Skill and Update Skill read of the run. Each command must exit 0."""
+        lines = _read(self.report).splitlines()
+        counts = {line: lines.count(line) for line in _read(SKILL / "assets" / "report-headings.txt").splitlines()}
+        assert set(counts.values()) == {1} and lines.count("# Test Report: demo") == 1, counts
+        assert not [line for line in lines if line.startswith("<!-- Populated by")]
+        published, context = self.version / f"test-report-demo-{RUN_ID}.md", self.run / "result-context.json"
+        gate = _python(SCRIPTS / "hard-gate.py", "check", "--ledger", self.findings, "--skill-name", "demo", "--report-path",
+                       self.report, "--require-stage", "coverage-check")
+        score = [] if self.kind == "blocked" else ["--score", self.run / "score.json"]
+        built = json.loads(_python(SCRIPTS / "build-result-context.py", "--report", self.report, "--report-path", published,
+                                   "--ledger", self.findings, *score, "--output", context))
+        self.report.rename(published)
+        emitted = subprocess.run(
+            [sys.executable, str(SHARED / "skf-emit-result-envelope.py"), "emit", "--workflow", "skf-test-skill",
+             "--run-dir", str(self.run), "--result-dir", str(self.version), "--target", built["target"]],
+            input=_read(context), capture_output=True, text=True, encoding="utf-8")
+        assert emitted.returncode == 0, emitted.stderr
+        [line] = [line for line in (emitted.stdout + emitted.stderr).splitlines() if line.startswith("SKF_TEST_RESULT_JSON: ")]
+        results = sorted(self.version.glob("skf-test-skill-result-*.json"))
+        assert len(results) == 2
+        found = _python(SHARED / "skf-find-test-report.py", "find", "--forge-data-folder", self.forge, "--skill-name", "demo",
+                        "--version", "1.0.0")
+        parse = [_python(SHARED / "skf-parse-gaps.py", "parse", "--report", published, *more)
+                 for more in (("--ledger", self.findings), ())]
+        given = {"gate": json.loads(gate), "payload": json.loads(_read(context)), "built": built,
+                 "line": json.loads(line.partition(": ")[2]), "results": [json.loads(_read(path)) for path in results],
+                 "ledger": json.loads(_read(self.findings)), "found": json.loads(found),
+                 "gaps": [json.loads(text) for text in parse]}
+        return self.named(given)
+
+    def named(self, value):
+        """The value with this run's folder as `<root>` and no time of day, so that two runs compare."""
+        if isinstance(value, dict):
+            return {key: self.named(item) for key, item in value.items() if key not in ("timestamp", "result_path", "cost")}
+        if isinstance(value, list):
+            return [self.named(item) for item in value]
+        if isinstance(value, str):
+            return value.replace(str(self.root), "<root>").replace(self.root.as_posix(), "<root>").replace("\\", "/")
+        return value
+
+
+def _junk(run: Run) -> None:
+    run.put(run.shadow, "]{ no JSON\n## Gap Report\n### GAP-009: [Critical] fake\ntestResult: fail\n")
+
+
+def _with_it(run: Run) -> None:
+    done = run.shadow_step()
+    assert (done.returncode, done.stderr) == (0, "")
+    data = json.loads(_read(run.shadow))
+    assert data["counts"] == CELLS, "every cell but one holds a form, so the section has all it can say"
+    section = _read(run.report).partition(f"\n{HEADING}\n")[2]
+    assert "\n- `judge_says` (pkg/a.py:5): only the judge says mismatch: It takes more.\n" in section
+    assert "\n- `script_says` (pkg/b.py:1): only the script says mismatch: " in section
+
+
+def _exits_1(run: Run) -> None:
+    """The second judge's answer is no JSON: score-signatures.py would have refused it, and the comparator does too."""
+    run.put(run.run / "signatures-2.txt", "I could not compare them.")
+    done = run.shadow_step()
+    assert (done.returncode, done.stdout) == (1, "")
+    [line] = done.stderr.splitlines()
+    assert line.startswith("error: ")
+    assert _read(run.report).endswith(f"\n{HEADING}\n\nNot run: {line}.\n") and not run.shadow.exists()
+
+
+SHADOWS = {"with it": _with_it, "a junk file in its place": _junk, "the script exits 1": _exits_1}
+
+
+@pytest.mark.parametrize("shadow", SHADOWS)
+@pytest.mark.parametrize("kind", RUNS)
+def test_the_step_moves_nothing(tmp_path, kind, shadow):
+    """The design's third test: the payload, the result line, both result files, the gap ledger, the gate and what the
+    next workflows read are those of a run without the step."""
+    without, given = Run(tmp_path / "a", kind), Run(tmp_path / "b", kind)
+    before = given.files()
+    SHADOWS[shadow](given)
+    after = given.files()
+    names = [path.relative_to(given.root).as_posix() for path in (given.report, given.shadow, given.run / "signatures-2.txt")]
+    changed = {name for name in after if after[name] != before.get(name)}
+    assert set(before) <= set(after)
+    assert changed == {"with it": {names[0], names[1]}, "a junk file in its place": {names[1]},
+                       "the script exits 1": {names[0], names[2]}}[shadow], "the last is the test's own doing"
+    expected = without.finish()
+    assert given.finish() == expected
+    assert (expected["line"]["verdict"], expected["line"]["exit_code"]) == {
+        "pass": ("PASS", 0), "fail": ("FAIL", 2), "blocked": ("FAIL", 2)}[kind]
+    assert expected["line"].get("halt_reason") == ("hard-gate-blocked" if kind == "blocked" else None)
+    assert "warnings" not in expected["line"]
+    assert [len(gaps["gaps"]) for gaps in expected["gaps"]] == [1, 1]
+
+
+def test_stdout_tells_the_run_no_answer(tmp_path):
+    """The design's fifth test, second half: a session with no subagents may judge another skill next, so the script prints
+    the same three keys whatever it found, here a mismatch on every form."""
+    run = Run(tmp_path, "pass")
+    everything = [{"name": name, "line": line, "source_sig": "x", "documented_sig": "y", "issue": "z"}
+                  for name, (_, line, _, _) in NAMES.items()]
+    for number, (file, lines) in enumerate((("pkg/a.py", everything[:3]), ("pkg/b.py", everything[3:])), 1):
+        run.put(run.run / f"signatures-{number}.txt", json.dumps([{"file": file, "signature_mismatches": lines}]))
+    done = run.shadow_step()
+    assert json.loads(done.stdout) == {"status": "ok", "forms": 5, "output": run.shadow.as_posix()}
+    counts = json.loads(_read(run.shadow))["counts"]
+    assert (counts["bothMatch"], counts["bothMismatch"], counts["judgeOnly"]) == (0, 1, 3)
+
+
+def test_a_batch_left_out_is_not_read_as_agreement(tmp_path):
+    """A main thread that forgets the second `--results` gets one line, not a run in which the judge agrees."""
+    run = Run(tmp_path, "pass")
+    plan = json.loads(_read(run.run / "signature-plan.json"))
+    run.put(run.run / "signature-plan.json", json.dumps(plan | {"batches": plan["batches"][:1]}))
+    done = run.compare()
+    assert done.returncode == 1 and "no judge result names `pkg/b.py`" in done.stderr
+    assert not run.shadow.exists()
+
+
+def test_rename_and_drop_answer_the_same_with_the_file(tmp_path):
+    """The design's sixth test, on the file the step itself wrote."""
+    run = Run(tmp_path, "pass")
+
+    def answers() -> list[str]:
+        common = (SHARED / "skf-skill-inventory.py", run.skills, "--forge-data-folder", run.forge)
+        return [_python(*common, "--skill", "demo", *more) for more in (
+            ("--rename-check",), ("--purge-check",), ("--purge-check", "--purge-version", "1.0.0"), ())]
+
+    before = answers()
+    assert run.shadow_step().returncode == 0 and run.shadow.is_file()
+    assert answers() == before
+    assert [json.loads(text)[key]["verdict"] for text, key in zip(before, ("rename_check", "purge_check", "purge_check"))
+            ] == ["ok"] * 3
