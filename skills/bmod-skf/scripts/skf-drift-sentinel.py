@@ -21,7 +21,8 @@ every skill of the project with a metadata.json of Skill Forge's and an active
 version, or the ones --skill names, and print first those with the most
 documented names gone or changed. Exit codes: 0 every skill has an answer,
 whatever it says; 1 at least one check failed (`This check failed:` ends its
-line); 2 a usage error, an unknown --skill and a project that is not set up
+line), or stdout could not take the lines, though not when its reader closed
+it; 2 a usage error, an unknown --skill and a project that is not set up
 included; 128 and the signal's number when one stops a check, whose finished
 skills stay saved.
 
@@ -61,15 +62,16 @@ name Rename Skill and Drop Skill take for SKF's own:
   reason             null, or for `not-compared` a key of REASONS
   pinned, upstream   {"ref", "commit"}, as metadata.json and `upstream` name them
   inputs_sha256      one hash of all else the answer depends on: the brief, the skill's
-                     Markdown, ANSWER_SCRIPTS, the ast-grep recipes and the ast-grep version.
-                     Null when no comparison was made, so the next check tries again
+                     Markdown, ANSWER_SCRIPTS, the ast-grep recipes and the ast-grep version,
+                     and the Python version when a side holds a module this Python could not
+                     parse. Null when no comparison was made, so the next check tries again
   commonjs           whether both sides were read as CommonJS, null when not read; when only
                      one was, false and the reason `commonjs-differs`
   counts, names, not_followed, unmatched_include
                      compare()'s, null unless `compared` (`unmatched_include`: unless read)
 
-`line` takes a file that is missing, broken, of another schema or of another pin
-as `not checked`. The command, the file and its fields can still change in 14.x.
+`line` takes a file that is missing, broken, of another schema or of another pin,
+or whose counts are not those of its names, as `not checked`. The command, the file and its fields can still change in 14.x.
 
 The comparison
 --------------
@@ -261,7 +263,7 @@ import subprocess
 import sys
 import time
 from collections.abc import Callable, Iterator
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from types import ModuleType
 from typing import NamedTuple
@@ -291,6 +293,8 @@ REASONS = {
     COMMONJS_DIFFERS: "only one of the two versions was read as CommonJS",
 }
 COUNTS = ("new", "new_outside_scope", "documented_removed", "documented_changed", "unread", "unread_outside_scope")
+NAME_LISTS = ("added", "removed", "changed", "unread")
+MOST = 10**9  # more of anything than a saved result can hold
 # The extraction's languages that can hold CommonJS modules.
 JAVASCRIPT = frozenset({"javascript", "typescript", "tsx"})
 CLEAN_UP = "_clean-up"  # the second process of a check
@@ -311,9 +315,12 @@ _MARKS_RE = re.compile("[\u061c\u200b-\u200f\u2060-\u2064\ufeff]")
 # differently. A closed list: a field or a list it gains later counts for nothing here.
 DECLARATION_FIELDS = frozenset({"type", "signature", "params", "return_type"})
 
+# The warning of a module this Python could not parse, which another Python may: the answer then depends on it.
+PARSED_IN_PART = "this Python cannot parse it"
+PYTHON = f"{sys.version_info.major}.{sys.version_info.minor}"
 # What the extractor's warnings say when names may be missing from the entry points' list.
 UNREAD_WARNINGS = (
-    "this Python cannot parse it",  # a module read from its text, where an assigned name is not seen
+    PARSED_IN_PART,  # a module read from its text, where an assigned name is not seen
     "its entry points are the index files",  # a package.json that cannot be read
     "full mode does not read",  # CommonJS: a use, a value or a module it did not follow
     "gives no name for it",  # CommonJS: a function or class exported with no name
@@ -980,9 +987,12 @@ def source_of(metadata: dict) -> tuple[dict | None, str | None]:
         return None, "a stack has no single source"
     if "docs-only" in (metadata.get("scope_type"), metadata.get("source_type")):
         return None, "the source is documentation only"
-    if "local" in (ref.lower(), commit.lower()) or (
-            repo and _sibling("skf-source-tree.py").parse_remote(repo) is None):
+    if "local" in (ref.lower(), commit.lower()):
         return None, "the source is a local folder"
+    if repo and _sibling("skf-source-tree.py").parse_remote(repo) is None:
+        # A scheme (but file:), a transport or `user@host:` says that the address is a remote's, of a form not read.
+        remote = re.match(r"(?!file:)[A-Za-z][A-Za-z0-9+.-]*://|[^/\\:@\s]+@[^/\\:\s]+:|\w+::", repo, re.IGNORECASE)
+        return None, "Skill Forge cannot read its repository address" if remote else "the source is a local folder"
     if not repo or ref.lower() in ("", "null", "none") or not re.fullmatch(r"[0-9A-Fa-f]{7,40}", commit):
         return None, "its metadata.json does not record which repository and commit it was made from"
     return {"repo": repo, "ref": ref, "commit": commit}, None
@@ -997,9 +1007,25 @@ def _pin(source: dict) -> dict:
     return {"ref": source["ref"], "commit": source["commit"]}
 
 
+def _names_hold(names: object, counts: dict) -> bool:
+    """Whether a comparison's `names` has its four lists, of rows whose places are text or null, and the counts
+    that compare() takes from them."""
+    if not isinstance(names, dict) or not all(isinstance(names.get(key), list) for key in NAME_LISTS):
+        return False
+    for row in (row for key in NAME_LISTS for row in names[key]):
+        if not isinstance(row, dict) or not isinstance(row.get("name"), str) or not all(
+                isinstance(row.get(part), (str, type(None))) for part in ("documented", "at", "pinned_at")):
+            return False
+    documented = [sum(row.get("documented") is not None for row in names[key]) for key in ("removed", "changed")]
+    return [counts["new"], counts["unread"], *documented] == [
+        len(names["added"]), len(names["unread"]), counts["documented_removed"], counts["documented_changed"]]
+
+
 def _is_result(saved: object) -> bool:
-    """Whether a value read from a file has all that a line reads in it. Anyone may have written the file."""
-    if not isinstance(saved, dict) or saved.get("schema_version") != SCHEMA_VERSION:
+    """Whether a value read from a file has all that a line or the SARIF file reads in it, as compare() and
+    check() write it. Anyone may have written the file."""
+    if not isinstance(saved, dict) or type(saved.get("schema_version")) is not int or (
+            saved["schema_version"] != SCHEMA_VERSION):
         return False
     for key in ("pinned", "upstream"):
         ref = saved.get(key)
@@ -1015,8 +1041,9 @@ def _is_result(saved: object) -> bool:
         return False
     counts, reason = saved.get("counts"), saved.get("reason")
     if saved.get("status") == COMPARED:
-        return isinstance(counts, dict) and all(type(counts.get(key)) is int and counts[key] >= 0 for key in COUNTS)
-    return saved.get("status") == UP_TO_DATE or (
+        return (isinstance(counts, dict) and all(type(counts.get(key)) is int and 0 <= counts[key] < MOST
+                                                 for key in COUNTS) and _names_hold(saved.get("names"), counts))
+    return (saved.get("status") == UP_TO_DATE and saved["upstream"] == saved["pinned"]) or (
         saved.get("status") == NOT_COMPARED and isinstance(reason, str) and reason in REASONS)
 
 
@@ -1060,12 +1087,15 @@ def _write_result(skill: Skill, result: dict, run: _Run) -> dict:
 
 
 def _days_since(checked_at: object) -> int | None:
-    """Days by the calendar here, 0 for a time still to come, or None when `checked_at` is no time."""
+    """Days by the calendar here, 0 for a time up to a day ahead (another machine's clock), or None when
+    `checked_at` is no time, or one later than that."""
     try:
-        then = datetime.fromisoformat(checked_at).astimezone().date()
+        then, now = datetime.fromisoformat(checked_at).astimezone(), datetime.now().astimezone()
+        if then > now + timedelta(days=1):
+            return None
     except (TypeError, ValueError, OverflowError):
         return None
-    return max(0, (datetime.now().astimezone().date() - then).days)
+    return max(0, (now.date() - then.date()).days)
 
 
 def _without_user(text: str) -> str:
@@ -1109,8 +1139,8 @@ def _ref(one: dict, other: dict | None = None) -> str:
     ref, at = one["ref"], one["commit"][:8]
     if ref.lower() == "head":
         return f"the default branch at {at}"
-    if re.fullmatch(r"[0-9A-Fa-f]{7,40}", ref):
-        return ref[:8]
+    if re.fullmatch(r"[0-9A-Fa-f]{7,40}", ref) and one["commit"].lower().startswith(ref.lower()):
+        return ref[:8]  # the commit itself, and not a tag of hex digits such as 20241220120000
     return f"{ref} at {at}" if other and other["ref"] == ref else ref
 
 
@@ -1157,14 +1187,41 @@ def describe(saved: dict | None, why_not: str | None = None) -> str:
     return f"{said} (checked {age})." + (f" {patterns} a file upstream: correct the brief." if lost else "")
 
 
-def _print_lines(shown: list[tuple[str, dict | None, str]]) -> None:
-    """Print (skill, its saved result, its line), the ones with the most documented names gone or changed first."""
+def _drop(stream: object) -> None:
+    """Point a stream that cannot be written at the null device, so that the interpreter's last flush of it at
+    exit raises nothing (an exit code of 120)."""
+    with contextlib.suppress(OSError, ValueError, AttributeError):
+        null = os.open(os.devnull, os.O_WRONLY)
+        os.dup2(null, stream.fileno())
+        os.close(null)
+
+
+def _say(text: str) -> None:
+    """Tell the user on stderr, if it can be written: the run's work does not depend on it."""
+    if sys.stderr is None:  # closed: print would write on stdout
+        return
+    try:
+        print(_clean(text), file=sys.stderr, flush=True)
+    except (OSError, ValueError):
+        _drop(sys.stderr)
+
+
+def _print_lines(shown: list[tuple[str, dict | None, str]]) -> int:
+    """Print (skill, its saved result, its line), the ones with the most documented names gone or changed first.
+    0, or 1 when stdout could not take them, but for a reader that closed it, as `| head -1` does."""
     def order(one: tuple[str, dict | None, str]) -> tuple[int, str]:
         counts = one[1]["counts"] if one[1] and one[1]["status"] == COMPARED else {}
         return -counts.get("documented_removed", 0) - counts.get("documented_changed", 0), one[0]
 
-    for name, _, text in sorted(shown, key=order):
-        print(_clean(f"{name}: {text}"))
+    try:
+        for name, _, text in sorted(shown, key=order):
+            print(_clean(f"{name}: {text}"))
+        if sys.stdout is not None:
+            sys.stdout.flush()
+    except (OSError, ValueError) as error:
+        _drop(sys.stdout)
+        return 0 if isinstance(error, BrokenPipeError) else 1
+    return 0
 
 
 # --------------------------------------------------------------------------
@@ -1366,8 +1423,15 @@ def _inputs(skill: Skill) -> str:
     return digest.hexdigest()
 
 
-def _compare_commits(skill: Skill, source: dict, upstream: dict, run: _Run) -> dict:
-    """The fields of the result that a comparison of the two commits gives."""
+def _with_python(inputs: str) -> str:
+    """The hash of the inputs of a comparison of which a side holds a module this Python could not parse: on
+    another Python, the answer may be another one."""
+    return hashlib.sha256(f"{inputs}\0python {PYTHON}".encode()).hexdigest()
+
+
+def _compare_commits(skill: Skill, source: dict, upstream: dict, run: _Run) -> tuple[dict, bool]:
+    """(The fields of the result that a comparison of the two commits gives, whether a side holds a module this
+    Python could not parse)."""
     trees: list[Path] = []
     try:
         for ref, commit in ((source["ref"], source["commit"]), (upstream["ref"], upstream["commit"])):
@@ -1385,8 +1449,9 @@ def _compare_commits(skill: Skill, source: dict, upstream: dict, run: _Run) -> d
         for tree in trees:
             run.trees.close(argparse.Namespace(tree=str(tree)))
     run.go_on()
+    parsed_in_part = any(PARSED_IN_PART in warning for side in sides for warning in side.get("warnings") or ())
     return {"status": COMPARED if found else NOT_COMPARED, "reason": reason, "commonjs": all(read),
-            **(found or {"unmatched_include": _unmatched(*sides)})}
+            **(found or {"unmatched_include": _unmatched(*sides)})}, parsed_in_part
 
 
 def check(skill: Skill, source: dict, saved: dict | None, run: _Run) -> tuple[dict, str | None]:
@@ -1408,11 +1473,11 @@ def check(skill: Skill, source: dict, saved: dict | None, run: _Run) -> tuple[di
     try:
         inputs = _inputs(skill)
         run.go_on()  # ast-grep --version takes a signal for its own time limit
-        if compared and saved["inputs_sha256"] == inputs:
+        if compared and saved["inputs_sha256"] in (inputs, _with_python(inputs)):
             return _write_result(skill, saved | {"checked_at": result["checked_at"]}, run), None
-        print(_clean(f"{skill.name}: reading {_ref(pin, upstream)} and {_ref(upstream, pin)}"), file=sys.stderr,
-              flush=True)
-        result |= _compare_commits(skill, source, upstream, run) | {"inputs_sha256": inputs}
+        _say(f"{skill.name}: reading {_ref(pin, upstream)} and {_ref(upstream, pin)}")
+        compared_now, parsed_in_part = _compare_commits(skill, source, upstream, run)
+        result |= compared_now | {"inputs_sha256": _with_python(inputs) if parsed_in_part else inputs}
     except _CheckFailed as failure:
         if compared:
             raise
@@ -1449,8 +1514,7 @@ def run_line(skills: list[Skill]) -> int:
         source, why_not = source_of(skill.metadata)
         saved = read_result(skill, source) if source else None
         shown.append((skill.name, saved, describe(saved, why_not)))
-    _print_lines(shown)
-    return 0
+    return _print_lines(shown)
 
 
 def run_check(skills: list[Skill]) -> int:
@@ -1475,14 +1539,12 @@ def run_check(skills: list[Skill]) -> int:
     except _Stopped:
         pass  # run.stopped says so, also when the signal came while the run was ending
     except OSError as error:
-        print(_clean(f"the check could not start: {error}"), file=sys.stderr)
+        _say(f"the check could not start: {error}")
         return 1
     if run.stopped is not None:
-        print(f"stopped: {len(shown)} of {len(skills)} skills were checked, and their results are saved",
-              file=sys.stderr)
+        _say(f"stopped: {len(shown)} of {len(skills)} skills were checked, and their results are saved")
         return 128 + run.stopped
-    _print_lines(shown)
-    return int(failed)
+    return _print_lines(shown) or int(failed)
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -1505,7 +1567,7 @@ def main(argv: list[str] | None = None) -> int:
     try:
         skills = skills_of(args.project_root, args.skill)
     except _UsageError as error:
-        print(_clean(str(error)), file=sys.stderr)
+        _say(str(error))
         return 2
     return run_check(skills) if args.command == "check" else run_line(skills)
 

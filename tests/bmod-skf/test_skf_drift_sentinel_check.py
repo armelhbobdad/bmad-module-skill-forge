@@ -220,6 +220,10 @@ def test_a_ref_the_remote_lost_fails_the_check(project) -> None:
     ({"source_repo": "/home/me/lib", "source_ref": "local", "source_commit": "local"}, "the source is a local folder"),
     ({"source_repo": "../lib"}, "the source is a local folder"),
     ({"source_ref": "local", "source_commit": "local"}, "the source is a local folder"),
+    *(({"source_repo": repo}, "the source is a local folder") for repo in ("file:///srv/lib", "C:\\src\\lib", "lib")),
+    *(({"source_repo": repo}, "Skill Forge cannot read its repository address") for repo in (
+        "https://git.zx2c4.com/wireguard-tools", "git+https://github.com/acme/lib.git", "me@host.example:",
+        "ext::ssh -o x example.com %S lib")),
     *((fields, "its metadata.json does not record which repository and commit it was made from") for fields in (
         {"source_ref": None}, {"source_commit": None}, {"source_commit": "unknown"}, {"source_repo": ["a", "b"]})),
 ])
@@ -770,12 +774,27 @@ def test_skf_clone_is_read_and_never_moved(project) -> None:
 # --------------------------------------------------------------------------
 
 
+def _names(counts: dict | None) -> dict | None:
+    """The names of a comparison with these counts, as compare() lists them (none for counts it cannot give)."""
+    if not isinstance(counts, dict) or not all(type(counts.get(key)) is int and 0 <= counts[key] < 10**6
+                                               for key in mod.COUNTS):
+        return None
+    gone = [{"name": f"gone{n}", "covered": True, "documented": f"SKILL.md:{n + 1}", "pinned_at": f"lib/a.py:{n + 1}"}
+            for n in range(counts["documented_removed"])]
+    changed = [{"name": f"changed{n}", "covered": True, "documented": f"references/b.md:{n + 1}",
+                "pinned_at": "lib/a.py:1", "at": None} for n in range(counts["documented_changed"])]
+    return {"added": [{"name": f"new{n}", "at": f"lib/b.py:{n + 1}"} for n in range(counts["new"])],
+            "removed": gone, "changed": changed,
+            "unread": [{"name": f"unread{n}", "covered": True, "documented": None, "pinned_at": None, "at": None}
+                       for n in range(counts["unread"])]}
+
+
 def _result(**fields: object) -> dict:
     """A saved comparison of v1 and v2."""
     return {"schema_version": 1, "checked_at": "2026-12-18T11:40:00Z", "status": "compared", "reason": None,
             "pinned": {"ref": "v1", "commit": "a" * 40}, "upstream": {"ref": "v2", "commit": "b" * 40},
-            "inputs_sha256": "c" * 64, "commonjs": False, "counts": FOUND, "names": {}, "not_followed": [],
-            "unmatched_include": [], **fields}
+            "inputs_sha256": "c" * 64, "commonjs": False, "counts": FOUND,
+            "names": _names(fields.get("counts", FOUND)), "not_followed": [], "unmatched_include": [], **fields}
 
 
 def _counts(new: int = 0, removed: int = 0, changed: int = 0, unread: int = 0, outside: int = 0,
@@ -823,8 +842,9 @@ def describe(fields: dict) -> str:
 def test_the_age_and_the_brief_to_correct() -> None:
     now = datetime.now().astimezone()
     for days, says in ((0, "checked today"), (1, "checked yesterday"), (2, "checked 2 days ago"),
-                       (400, "checked 400 days ago"), (-3, "checked today")):
+                       (400, "checked 400 days ago"), (-0.9, "checked today")):  # another machine's clock
         assert f"({says})." in describe({"checked_at": (now - timedelta(days=days)).isoformat()})
+    assert not mod._is_result(_result(checked_at=(now + timedelta(days=1, minutes=1)).isoformat()))
     lost = [{"pattern": f"src/{n}/**", "side": side} for n, side in enumerate(("upstream", "pinned", "upstream"))]
     ends = "). 2 include patterns of its brief no longer match a file upstream: correct the brief."
     assert describe({"unmatched_include": lost}).endswith(ends)
@@ -843,8 +863,10 @@ def test_the_modules_one_version_alone_takes_names_from_are_counted() -> None:
         assert f"{NOTHING}{says}" in describe({"not_followed": shown, "counts": _counts()}), shown
     assert f"{NOTHING}; 2 names could not be compared; 3 modules that one version takes names from could not be read " \
            "(checked " in describe({"not_followed": rows, "counts": _counts(unread=2)})
-    for status in ("not-compared", "up-to-date"):
-        assert "module" not in describe({"status": status, "reason": "no-brief", "not_followed": rows})
+    for status, upstream in (("not-compared", {"ref": "v2", "commit": "b" * 40}),
+                             ("up-to-date", {"ref": "v1", "commit": "a" * 40})):
+        assert "module" not in describe({"status": status, "reason": "no-brief", "not_followed": rows,
+                                         "upstream": upstream})
 
 
 def test_no_line_reads_as_no_change_where_a_name_was_left_unread() -> None:
@@ -882,7 +904,12 @@ def test_line_uses_no_git_and_shows_the_skills_in_need_first(project) -> None:
         {"status": "fine"}, {"status": ["compared"]}, {"counts": None}, {"counts": {**FOUND, "new": -1}},
         {"counts": {**FOUND, "new": "8"}}, {"counts": {**FOUND, "new": True}}, {"counts": {"new": 8}},
         {"status": "not-compared", "reason": "because"}, {"status": "not-compared", "reason": ["no-brief"]},
-        {"unmatched_include": 3}, {"unmatched_include": [{"side": "upstream"}]}, {"not_followed": [None]})),
+        {"unmatched_include": 3}, {"unmatched_include": [{"side": "upstream"}]}, {"not_followed": [None]},
+        {"schema_version": True}, {"schema_version": 1.0}, {"checked_at": "2099-01-01T00:00:00Z"},
+        {"status": "up-to-date", "counts": None, "names": None}, {"names": None}, {"names": {"added": []}},
+        {"names": _names(_counts(77))}, {"names": {**_names(FOUND), "removed": [{"name": "stop", "documented": 3}]}},
+        {"names": {**_names(FOUND), "changed": [{"name": "run", "documented": None}]}},
+        {"counts": {**FOUND, "unread_outside_scope": 10**4000}}, {"counts": {**FOUND, "new_outside_scope": 10**9}})),
 ])
 def test_a_result_that_cannot_be_read_is_not_checked(text, project) -> None:
     path = project.skill("demo", None, "v1", "a" * 40, source_repo="https://github.com/acme/lib")
@@ -1017,6 +1044,102 @@ def test_usage_errors_exit_2(project, tmp_path) -> None:
     with pytest.raises(SystemExit) as stopped, contextlib.redirect_stderr(io.StringIO()):
         mod.main(["line"])
     assert stopped.value.code == 2
+
+
+def test_usage_errors_and_a_check_that_cannot_start_are_cleaned(project, monkeypatch) -> None:
+    project.skill("demo", None, "v1", "a" * 40, source_repo="https://github.com/acme/lib")
+    ran = project.run("line", "--skill", "a\x1b[2Jb")
+    assert (ran.code, "no skill a\\x1b[2Jb with" in ran.err, "\x1b" in ran.err) == (2, True, False)
+
+    def refuse(self):
+        raise OSError("cannot start\x1b[2J")
+
+    monkeypatch.setattr(mod._Run, "__enter__", refuse)
+    ran = project.run("check")
+    assert (ran.code, ran.err) == (1, "the check could not start: cannot start\\x1b[2J\n")
+
+
+def _line_through(stdout: int, *flags: str, project: Project, stderr: int = subprocess.PIPE) -> tuple[int, str]:
+    """(exit code, stderr) of `line` as a process of its own, writing to `stdout`."""
+    done = subprocess.run([sys.executable, str(SCRIPT), "line", "--project-root", str(project.root), *flags],
+                          stdout=stdout, stderr=stderr, timeout=60)
+    return done.returncode, (done.stderr or b"").decode()
+
+
+def test_a_reader_that_closed_stdout_changes_no_exit_code_and_a_full_one_is_1(project) -> None:
+    project.skill("demo", None, "v1", "a" * 40, source_repo="https://github.com/acme/lib")
+    read, write = os.pipe()
+    os.close(read)  # `| head -1` that has read its line
+    try:
+        assert _line_through(write, project=project) == (0, "")
+    finally:
+        os.close(write)
+    if not os.path.exists("/dev/full"):
+        return
+    with open("/dev/full", "wb") as full:
+        assert _line_through(full.fileno(), project=project) == (1, "")
+        assert _line_through(subprocess.DEVNULL, "--skill", "nope", project=project, stderr=full.fileno())[0] == 2
+
+
+@needs_ast_grep
+@pytest.mark.parametrize("stderr", ["closed", "full"])
+def test_a_stderr_that_cannot_be_written_fails_no_check(stderr, project, monkeypatch) -> None:
+    library = Remote(project.tmp, "lib")
+    first = library.push(ONE, "v1.0.0")
+    library.push(TWO, "v1.1.0")
+    result = project.skill("demo", library, "v1.0.0", first)
+
+    class Full(io.StringIO):
+        def write(self, text: str) -> int:
+            raise OSError(28, "No space left on device")
+
+    out = io.StringIO()
+    with contextlib.redirect_stdout(out):
+        monkeypatch.setattr(sys, "stderr", None if stderr == "closed" else Full())
+        code = mod.main(["check", "--project-root", str(project.root)])
+        monkeypatch.undo()
+    assert (code, out.getvalue()) == (0, f"demo: pinned to v1.0.0, upstream is v1.1.0 {NEWS} (checked today).\n")
+    assert _saved(result)["counts"] == FOUND
+
+
+def test_a_tag_of_hex_digits_is_no_commit() -> None:
+    assert mod._ref({"ref": "20241220180000", "commit": "c" * 40}) == "20241220180000"
+    assert mod._ref({"ref": "C8668F44", "commit": "c8668f44" + "0" * 32}) == "C8668F44"
+    assert mod._ref({"ref": "c8668f44a1", "commit": "c8668f44a1" + "0" * 30}) == "c8668f44"
+    said = describe({"pinned": {"ref": "20241220120000", "commit": "a" * 40},
+                     "upstream": {"ref": "20241220180000", "commit": "b" * 40}})
+    assert said.startswith("pinned to 20241220120000, upstream is 20241220180000 with ")
+
+
+@needs_ast_grep
+def test_a_module_this_python_could_not_parse_makes_the_python_part_of_the_hash(project, monkeypatch) -> None:
+    library = Remote(project.tmp, "lib")
+    first = library.push(ONE, "v1.0.0")
+    library.push(TWO, "v1.1.0")
+    result = project.skill("demo", library, "v1.0.0", first)
+    extractor = mod._sibling("skf-extract-public-api.py")
+    real = extractor.main
+
+    def parsed_in_part(argv: list[str]) -> int:
+        code = real(argv)
+        out = Path(argv[argv.index("-o") + 1])
+        extraction = json.loads(out.read_text(encoding="utf-8"))
+        extraction["warnings"].append("lib/api.py: this Python cannot parse it; read from its text")
+        out.write_text(json.dumps(extraction), encoding="utf-8")
+        return code
+
+    monkeypatch.setattr(extractor, "main", parsed_in_part)
+    assert project.run("check").git == ["ls-remote", "fetch", "fetch"]
+    assert (_saved(result)["status"], _saved(result)["reason"]) == ("not-compared", "extraction-failed")
+    assert project.run("check").git == ["ls-remote"]
+    monkeypatch.setattr(mod, "PYTHON", "3.99")  # another Python may parse it
+    assert project.run("check").git == ["ls-remote", "fetch", "fetch"]
+    monkeypatch.setattr(extractor, "main", real)
+    monkeypatch.setattr(mod, "PYTHON", "3.98")
+    assert project.run("check").git == ["ls-remote", "fetch", "fetch"]
+    assert _saved(result)["counts"] == FOUND
+    monkeypatch.setattr(mod, "PYTHON", "3.97")  # parsed whole: the Python is no part of the answer
+    assert project.run("check").git == ["ls-remote"]
 
 
 def test_a_project_with_no_skill_yet_prints_nothing(project) -> None:
