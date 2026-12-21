@@ -629,7 +629,7 @@ def _py_def(head: str) -> ast.FunctionDef | None:
     text = re.sub(r"\r\n?", "\n", head) + ": pass"
     body = _py_parse(text) or [None]
     fn, lines = body[0], text.split("\n")
-    whole = len(body) == 1 and isinstance(fn, ast.FunctionDef) and [type(n) for n in fn.body] == [ast.Pass]
+    whole = isinstance(fn, ast.FunctionDef) and [type(n) for n in fn.body] == [ast.Pass]
     return fn if whole and (fn.end_lineno, fn.end_col_offset) == (len(lines), len(lines[-1].encode())) else None
 
 
@@ -714,7 +714,7 @@ def _py_binds(text: str) -> SimpleNamespace | None:
     bound, renamed, aside, typing, own = set(), set(), set(), set(), set()
     for node in ast.walk(ast.Module(body, [])):         # a node comes before those inside it
         if isinstance(node, ast.Import):
-            typing |= {a.asname or a.name for a in node.names if a.name in TYPING}
+            typing |= {a.asname for a in node.names if a.name in TYPING and a.asname}     # TYPING itself is known
         elif isinstance(node, ast.ImportFrom) and node.module in TYPING and not node.level:
             own |= {id(a) for a in node.names if a.asname in (None, a.name) and a.name != "*"}
         if isinstance(node, ast.alias):
@@ -767,7 +767,7 @@ def _ts_binds(name: str, text: str, how: str) -> bool:
     if how == "renamed":
         return bool(re.search(rf"\btype\s+{e}\s*[<=]|\bimport\s+(?:type\s+)?{e}\s*="
                               rf"|\b(?:import|export)\b{clause}(?:\*\s*|\{{{inside}\b)as\s+{e}(?![\w$])", text))
-    return bool(re.search(rf"\b(?:class|interface|type|enum|namespace|module)\s+{e}(?![\w$])"
+    return bool(re.search(rf"\b(?:class|interface|enum|namespace|module)\s+{e}(?![\w$])"    # `type` is "renamed"
                           rf"|\bimport\b{clause}(?:{e}(?![\w$])|\*\s*as\s+{e}(?![\w$])"
                           rf"|\{{{inside}(?<![\w$]){e}(?![\w$]))", text))
 
@@ -806,8 +806,7 @@ def _spelled_apart(documented: str, source: str, text: str, ext: str) -> str:
     odd = {n for n in one ^ two if n.rpartition(".")[2] in builtin} | {
         n for x in one for y in two if x != y and ss._types_match(ss._type_key(x, ext), ss._type_key(y, ext))
         for n in (x, y)}                                # both on both sides may still change places
-    bare = {n for n in odd if "." not in n}
-    return _no_builtin(odd, text, ext) or _rebound(bare & builtin, text, ext, "builtin") or _rebound(
+    return _no_builtin(odd, text, ext) or _rebound(odd & builtin, text, ext, "builtin") or _rebound(
         {n.rpartition(".")[2] for n in odd} - builtin, text, ext, "declared")
 
 
@@ -867,8 +866,7 @@ def _types(documented: str, source: str, ext: str, subset: bool, text: str, raw:
             or not subset and any(all(_apart(m, n, kinds) for m in d) for n in s)):
         return "undecided", ""
     both = f"{documented} {source}"
-    other = _no_builtin({m[0] for m in LAST_PART.finditer(both)}, text, ext) or _rebound(
-        set(LAST_PART.findall(both)), text, ext, "builtin")
+    other = _rebound(set(LAST_PART.findall(both)), text, ext, "builtin")    # a path is no name of KINDS
     return ("undecided", other) if other else ("mismatch", "")
 
 
@@ -1270,8 +1268,6 @@ def _second_name(path: Path, second: Path) -> None:
         except OSError:                                 # a file system with no hard links
             shutil.copy2(path, second)
     except OSError:                                     # a link this account may not make: moved aside, as it has to be
-        with contextlib.suppress(OSError):
-            second.unlink()
         os.replace(path, second)
 
 
