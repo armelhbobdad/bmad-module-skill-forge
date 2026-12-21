@@ -103,6 +103,7 @@ The following surfaces are explicitly excluded from this contract. Changes to an
 - **The module root's file list under `_bmad/skf/scripts/`** (helpers, `shared/`, `knowledge/`, `forger/`), apart from `schemas/`: what a workflow runs or reads there can change in any release.
 - **Knowledge-base contents under `skills/bmod-skf/scripts/knowledge/`**: evolving reference material, not a schema.
 - **The claims ledger, `claims-ledger-{run_id}.json` in a version's forge folder**: an advisory working file of Test Skill. Its format, and the recipe of the claim ids in it (`c1-...`), can change in any release. Test Skill writes one only on a run with `--judge-claims=on` or `--judge-claims=changed`.
+- **The signature comparator's file, `signature-shadow-{run_id}.json` in a version's forge folder, and its section of the test report**: what a script made of the signatures the judges compared, beside them and on trial. The file's format, its codes and the section's text can change in any release. No score or verdict reads them.
 - **Test fixtures and test file layout under `test/` and `tests/`**: test organization is internal.
 - **Build and docs tooling (`tools/build-docs.js`, `website/`)**: internal build pipeline for the Starlight docs site; not a consumer surface.
 - **`_bmad-output/` planning-artifact layout**: gitignored and never distributed; not shipped in the npm package.

@@ -212,6 +212,17 @@ def test_each_mutant_is_found(name):
     assert rule(texts), f"{rule.__name__} misses: {name}"
 
 
+def test_the_knowledge_file_and_the_inventory_say_who_writes_the_file():
+    """A run whose judges compared signatures writes it, so neither says that a later release will."""
+    paths = _read(SHARED / "knowledge" / "version-paths.md")
+    inventory = _read(SHARED / "skf-skill-inventory.py")
+    comment = inventory.partition("TEST_FINDINGS_RE = ")[2].partition("LATER_TEST_FILES_RE = ")[0]
+    assert ("`signature-shadow-{run_id}.json` is what test-skill's signature comparator, a script on trial, made of the "
+            "signatures the run's judges compared: a run with such judges writes it there, and no workflow reads it.") in paths
+    assert "what its signature comparator made of the signatures the run's judges\n# compared" in comment
+    assert "later 14.x" not in paths + comment
+
+
 def test_the_command_gives_the_script_each_flag_it_takes():
     flags = set(re.findall(r'"(--[a-z-]+)"', _read(SCRIPT).partition("def main(")[2]))
     assert flags == set(re.findall(r" (--[a-z-]+) ", COMMAND))

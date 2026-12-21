@@ -78,6 +78,7 @@ Every file in the per-skill output carries a specific job. Here's the lookup tab
 | How was the skill scoped, and what was deliberately left out? | `forge-data/{name}/skill-brief.yaml` |
 | Does the package contradict itself, cite unpinned docs or state old changelog behavior as current? | the test report's Claim Checks (advisory) section (see [Claim checks](#claim-checks-advisory)) |
 | Does the source say what the skill's cited sentences say? | `forge-data/{name}/{version}/claims-ledger-{run_id}.json`, for the claims that a run with `--judge-claims=on` read (see [Judged checks](#judged-checks-opt-in)) |
+| Does a script read the signatures as the judges did? | the test report's Signature Comparator (shadow) section (see [Signatures compared by script](#signatures-compared-by-script-shadow)) |
 
 Everything a reader needs to reconstruct the compilation is in the two sibling directories: `skills/` ships to consumers, `forge-data/` is the audit trail.
 
@@ -338,6 +339,18 @@ A claim that was read is `confirmed` (the judge found that the source says all o
 - **It costs money.** A run's judge cost $0.78 on average on those two skills, and $2.00 in the dearest run of the trial, a loaded batch of another skill. These are Claude Code's own estimates, with claude-opus-5-5 at effort high. The text the judge is given is capped at twice the characters of the skill, within 25,000 and 100,000. What it looks up by itself comes on top.
 
 The rulings are our own review, on skills whose mistakes were already listed, and with one model. A skill that nobody has checked, or another model, may give other numbers.
+
+---
+
+## Signatures compared by script (shadow)
+
+Subagents judge whether the signatures a skill documents match its source, and their answers go into the score. Since 14.2 a script compares the same signatures after them. It is on trial: the judges still decide.
+
+**What you see.** When a run's judges compared signatures from its plan, the test report has a **Signature Comparator (shadow)** section. It counts the documented forms the script decided: those on which the judge and the script agree, match or mismatch, and those on which only one of them says mismatch. It lists up to 10 of the second kind, each with its place in the source. The script decides plain functions in Python, TypeScript and JavaScript. It leaves the rest undecided, such as a class, a method, a component with props or a form it cannot read whole, and the section counts those by reason. When the script cannot run, the section says `Not run` and why, and the run goes on.
+
+**What it does not mean.** Nothing in the section is a gap, and it changes no score, verdict, warning, hard gate or exit code. Agreement is no proof that a signature is right: the script starts from the declaration that Test Skill picked for the judge, so a wrong pick misleads both. And most signatures are right, so a script that always said match would agree nearly every time. When only one of the two says mismatch, read the declaration before you change the skill: either can be wrong.
+
+**Where it is kept.** `forge-data/{name}/{version}/signature-shadow-{run_id}.json` holds the counts, one row for each form, and the forms where either says mismatch or the judge was unsure. The file is internal, so its format can change in any release. Nothing is sent anywhere: the file stays on your machine, and no workflow reads it.
 
 ---
 

@@ -514,7 +514,7 @@ def test_the_schema_and_the_knowledge_file_know_the_flag_and_its_ledger():
             "beside the gap ledger, and the next such run reads it.") in paths
     comment = _between(_read(SHARED / "skf-skill-inventory.py"), "TEST_FINDINGS_RE = ", "LATER_TEST_FILES_RE = ")
     assert "test-skill's claims ledger, on a\n# run that asks for its judge" in comment
-    assert "No workflow of this\n# version writes or reads the second:" in comment
+    assert "(skf-test-skill scripts/claims-ledger.py), and\n# what its signature comparator made" in comment
 
 
 def test_no_other_script_reads_the_ledger():
