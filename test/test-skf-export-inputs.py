@@ -262,11 +262,13 @@ def test_no_step_resolves_an_activation_helper_again():
     assert "### 2. Stage Folder" in update and "### 2. Resolve the Helpers" not in update
     assert "manifest-write-failed\"`): \"`skf-manifest-ops.py` is missing" not in update
     assert "`{countTokensHelper}` candidate" not in _read(SNIPPET)
-    # The two helpers a step resolves itself, both in step 1: the advisory test-report lookup, and the flip helper
-    # only a `--version` run needs, which §1 resolves before the skill-selection prompt.
+    # The three helpers a step resolves itself: in step 1, the advisory test-report lookup, and the flip helper
+    # only a `--version` run needs, which §1 resolves before the skill-selection prompt; in step 5, the drift
+    # sentinel, whose upstream line is advice too, so a missing one shows no line and halts nothing.
     orders = {key for path in (EXPORT / "references").glob("*.md")
               for key in re.findall(r"^(\w+Helper):", path.read_text(encoding="utf-8"), re.M)}
-    assert orders == {"findTestReportHelper", "atomicWriteHelper"}, orders
+    assert orders == {"findTestReportHelper", "atomicWriteHelper", "driftSentinelHelper"}, orders
+    assert re.findall(r"^(\w+Helper):", _read("references/summary.md"), re.M) == ["driftSentinelHelper"]
     early = _read(LOAD).split("**Skill Path Discovery", 1)[0]
     assert ("use `{atomicWriteHelper}` (SKF's `skf-atomic-write.py` helper under the module root) now, before the "
             "skill-selection prompt below") in early and "only a `--version` run needs it" in early
