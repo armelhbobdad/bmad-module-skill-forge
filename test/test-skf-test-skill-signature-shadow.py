@@ -9,15 +9,19 @@ tests/skf-test-skill/test_compare_signatures.py; these tests hold what a run doe
 The first half reads the step texts, each rule a function that returns what is wrong. The shipped texts give nothing,
 and each mutant, one sentence changed or dropped, gives a finding.
 
-  - no judge sees it: the step stands after every step that starts a subagent, no other step names the script, and the
-    names of its file stand only where a step writes it or a judge is told to leave it closed;
+  - no judge sees it: the step stands after every step that starts a subagent, no other step names the script, its
+    file, its binding or its section, and the names of its file stand only where a step writes it or a judge is told
+    to leave it closed;
   - it is information only: no gap, no warning, no halt, and a failure is one line of the report;
-  - its command reads the files coverage-check.md §2 writes, and gives the script each flag it takes.
+  - its command reads the files coverage-check.md §2 writes, and gives the script each flag it takes;
+  - what the docs promise of it: the judges decide, agreement proves nothing, nothing leaves the machine, and the
+    file is internal.
 
 The second half runs the step's command as it stands, on a passed, a failed and a blocked run, and shows that nothing
 that follows moves: not with the comparator's file and section, not with a junk file in its place, not when the script
-exits 1. It also shows that the script's stdout tells the run no answer, and that Rename Skill and Drop Skill take the
-file for SKF's own."""
+exits 1. It also shows that the script's stdout tells the run no answer, that a batch left out or given twice is no
+agreement, that a failed later pass leaves one section and no file, and that Rename Skill and Drop Skill take the file
+for SKF's own."""
 
 from __future__ import annotations
 
@@ -47,7 +51,13 @@ COMMAND = ('uv run "{compareSignaturesScript}" run --plan "{run_dir}/signature-p
 NEVER_OPEN = ("A judge opens no record of an earlier test run, wherever it lies, the source tree included: no test report, "
               "no `test-findings-*.json`, `claims-ledger-*.json`, `signature-shadow-*.json` or "
               "`skf-test-skill-result-*.json` file, and no other run's folder under `_bmad-output/.skf-run/`.")
-STARTS = re.compile(r"(?:[Ss]tart|[Ss]pawn|[Dd]ispatch|[Dd]elegate)\w* (?:\w+ ){1,3}(?:subagent|judge)|\bAgent call\b")
+# A step that starts a subagent or a judge, however it says so.
+STARTS = re.compile(r"\b(?:[Ss]tart|[Ss]pawn|[Dd]ispatch|[Rr]e-?dispatch|[Dd]elegate|[Ll]aunch|[Hh]and)\w*\b[^.\n]{0,100}?"
+                    r"\b(?:subagents?|judges?)\b|\b[Aa] subagent\b|\bAgent call\b")
+# Each name of the comparator a step could use: its script, its file, their bindings and its section.
+ITS_NAMES = re.compile(r"compare-signatures|compareSignaturesScript|signatureShadowFile|Signature Comparator")
+DOCS = {"doc:verifying-a-skill": REPO / "docs" / "verifying-a-skill.md", "doc:STABILITY": REPO / "docs" / "_internal" / "STABILITY.md",
+        "doc:architecture": REPO / "docs" / "architecture.md", "doc:ROADMAP": REPO / "ROADMAP.md"}
 
 
 def _read(path: Path) -> str:
@@ -55,10 +65,15 @@ def _read(path: Path) -> str:
 
 
 def _texts() -> dict[str, str]:
-    """Each file a Test Skill run reads as text, by its name without the ending."""
+    """Each file a Test Skill run reads as text, by its name without the ending, and the docs that tell users of the
+    comparator (`doc:`), which no run reads."""
     paths = [*REFS.glob("*.md"), *(SKILL / "assets").glob("*.md"), SKILL / "SKILL.md"]
     return {path.stem: _read(path) for path in paths} | {
-        "shared-health-check": _read(SHARED / "shared" / "health-check.md")}
+        "shared-health-check": _read(SHARED / "shared" / "health-check.md")} | {key: _read(path) for key, path in DOCS.items()}
+
+
+def _run_texts(t: dict[str, str]) -> dict[str, str]:
+    return {name: text for name, text in t.items() if not name.startswith("doc:")}
 
 
 def _flow(text: str) -> str:
@@ -94,8 +109,17 @@ def place_findings(t: dict[str, str]) -> list[str]:
 
 
 def named_findings(t: dict[str, str]) -> list[str]:
+    t = _run_texts(t)
     found = [f"{name}.md names the script" for name, text in t.items()
              if name != "report" and re.search("compare-signatures|compareSignaturesScript", text)]
+    # Outside its step, report.md binds the two names in its frontmatter and nothing else; the contract's Outputs row
+    # names the section as users see it.
+    elsewhere = {name: text for name, text in t.items() if name != "invocation-contract"} | {
+        "invocation-contract": re.sub(r"(?m)^\| \*\*Outputs\*\* \|.*$", "", t["invocation-contract"]),
+        "report": re.sub(r"(?m)^(?:compareSignaturesScript|signatureShadowFile): '[^'\n]*'$", "",
+                         t["report"].partition(STEP)[0] + t["report"].partition(STEP)[2].partition(AFTER)[2])}
+    found += [f"{name}.md names it outside its step: {sorted(set(names))}" for name, text in elsewhere.items()
+              if (names := ITS_NAMES.findall(text))]
     places = {name: re.findall(r"[^\n]*signature-shadow-[^\n]*", text) for name, text in t.items()}
     places = {name: lines for name, lines in places.items() if lines}
     allowed = {"report": "signatureShadowFile: '{forge_version}/signature-shadow-{run_id}.json'",
@@ -122,22 +146,66 @@ def closed_findings(t: dict[str, str]) -> list[str]:
 
 def advice_findings(t: dict[str, str]) -> list[str]:
     step = _step(t)
-    found = _missing(_flow(step), "Skip it and write nothing unless `{run_dir}` holds `signature-plan.json`, "
+    found = _missing(_flow(step), "Every subagent of the run has answered, or was given up on as SKILL.md's Workflow Rules "
+                     "say, and none reads its result.",
+                     "Skip it and write nothing unless `{run_dir}` holds `signature-plan.json`, "
                      "`extract-full.json` and `signatures-1.txt`; a blocked run that holds them does it too.",
+                     "A script compares each documented signature with the extracted one, beside what the judges answered.",
                      "It is information only: nothing it finds is a gap or a warning, and it changes no score, verdict, hard "
                      "gate, frontmatter field or exit code.",
+                     "It compares for 30 seconds at most and leaves the forms it did not reach undecided, so it ends on its "
+                     "own even where a timeout cannot stop it.",
                      "Run it from `{project-root}` with a bounded timeout (default 60s) and one `--results` per batch of the "
-                     "plan, in batch order, a batch that was judged again or given in its judge's prompt included",
-                     f"Exit 0: it wrote the `{HEADING}` section at the end of `{{outputFile}}`",
+                     "plan, in batch order, a batch that was judged again or given in its judge's prompt included "
+                     "(`{compareSignaturesScript}` resolves relative to the skill root):",
+                     f"Exit 0: it wrote the `{HEADING}` section at the end of `{{outputFile}}` (in place of one an earlier "
+                     "pass wrote) and `{signatureShadowFile}`.",
                      "Act on neither, and name neither in §6.",
                      "Any other exit, a timeout, or no JSON never halts the run: write that heading and the line `Not run: {its "
                      'first stderr line that holds "error:", else its exit code or "timed out"}.` at the end of '
                      "`{outputFile}`, in place of that section when it is there, remove `{signatureShadowFile}` when it is "
                      "there, record no warning, and go on.")
+    # What a reader of the step's file sees first: its goal and the binding's comment.
+    goal = _flow(t["report"].partition("## STEP GOAL:")[2].partition("\n## ")[0])
+    found += _missing(goal, "compares the signatures by script beside the judges, checks that every stage ran")
+    found += _missing(t["report"].split("\n---\n")[0], "# §4c's last script before its checks: it compares the documented "
+                      "signatures\n# beside the judges, who decide, and keeps what it found for the maintainers.\n"
+                      "compareSignaturesScript: ")
     found += [f"the step speaks of {word}" for word in ("HALT", "halt_reason", "{ledgerFile}", "{emitEnvelopeHelper}",
                                                         "warning.txt", "stepsCompleted") if word in step]
     if re.search("[Ss]ignature[ -](?:[Cc]omparator|shadow)|signatureShadowFile", t["report"].partition("### 6. ")[2]):
         found.append("the final message names it")
+    return found
+
+
+def promise_findings(t: dict[str, str]) -> list[str]:
+    """What the docs promise users of it, each where its reader looks: the judges decide, agreement proves nothing,
+    nothing leaves the machine, and the file and section are internal."""
+    guide = _flow(t["doc:verifying-a-skill"].partition("\n## Signatures compared by script (shadow)\n")[2].partition("\n## ")[0])
+    found = _missing(guide, "It is on trial: the judges still decide.",
+                     "Nothing in the section is a gap, and it changes no score, verdict, warning, hard gate or exit code.",
+                     "Agreement is no proof that a signature is right: the script starts from the declaration that Test Skill "
+                     "picked for the judge, so a wrong pick misleads both.",
+                     "When only one of the two says mismatch, read the declaration before you change the skill: either can be "
+                     "wrong.",
+                     "The file is internal, so its format can change in any release.",
+                     "Nothing is sent anywhere: the file stays on your machine, and no workflow reads it.")
+    outputs = "".join(re.findall(r"(?m)^\| \*\*Outputs\*\* \|.*$", t["invocation-contract"]))
+    found += _missing(outputs, "on a run whose signature judges compared the batches of its plan (coverage-check.md §2, not "
+                      "the fallback per-file scan), `signature-shadow-{run_id}.json` in `{forge_version}/`, what a script made "
+                      "of the same signatures, an internal file whose format can change in any release (none when the "
+                      "report's Signature Comparator (shadow) section says `Not run`: the run removes it then, and a script "
+                      "that outlives its killed `uv` writes nothing, save in the instant before its last renames or on "
+                      "Windows, where it cannot tell);")
+    internal = t["doc:STABILITY"].partition("\n## @internal")[2].partition("\n## ")[0]
+    found += _missing(internal, "\n- **The signature comparator's file, `signature-shadow-{run_id}.json` in a version's forge "
+                      "folder, and its section of the test report**: what a script made of the signatures the judges "
+                      "compared, beside them and on trial. The file's format, its codes and the section's text can change in "
+                      "any release. No score or verdict reads them.\n")
+    found += _missing(t["doc:architecture"], "\n    ├── signature-shadow-{run_id}.json         # What a script made of the "
+                      "signatures the judges compared; no score reads it\n")
+    found += _missing(t["doc:ROADMAP"], "In 14.2 it runs beside the judges and the report says how often they agree. The "
+                      "judges still decide the score.")
     return found
 
 
@@ -154,7 +222,7 @@ def command_findings(t: dict[str, str]) -> list[str]:
     return found
 
 
-RULES = (place_findings, named_findings, closed_findings, advice_findings, command_findings)
+RULES = (place_findings, named_findings, closed_findings, advice_findings, promise_findings, command_findings)
 
 
 @pytest.mark.parametrize("rule", RULES, ids=lambda rule: rule.__name__)
@@ -162,7 +230,17 @@ def test_the_step_texts_hold_the_rule(rule):
     assert rule(_texts()) == []
 
 
-# (rule, file, the text to change, what it becomes)
+def _claims_judge_after_it(text: str) -> str:
+    """report.md with the claims judge's whole block moved after the step, as a later lane could put it."""
+    claims = "**Judge the claims (advisory).** "
+    head, rest = text.split(claims, 1)
+    block, rest = rest.split(STEP, 1)
+    step, tail = rest.split(AFTER, 1)
+    return f"{head}{STEP}{step}{claims}{block}{AFTER}{tail}"
+
+
+LATER = "**Check the report sections.** "
+# (rule, file, the text to change, what it becomes), or (rule, file, None, a change of the whole text)
 MUTANTS = {
     "a run without the claims judge skips it": (
         place_findings, "report", "Otherwise go on to **Compare the signatures by script (shadow)**: nothing here",
@@ -175,8 +253,21 @@ MUTANTS = {
         "sections.** "),
     "the health check starts a subagent": (
         place_findings, "shared-health-check", "\n## ", "\nDispatch a second subagent.\n\n## "),
-    "the claims judge comes after it": (
+    "the claims judge comes after it": (place_findings, "report", None, _claims_judge_after_it),
+    "the claims judge's heading changes": (
         place_findings, "report", "**Judge the claims (advisory).** ", "**Judge the claims.** "),
+    **{f"a later step says: {words}": (place_findings, "report", LATER, f"{words}\n\n{LATER}") for words in (
+        "Start subagents to read each gap again.", "Spawn subagents in parallel.", "Delegate the gaps to a subagent.",
+        "Delegate the gaps §1 found, in one batch, to a subagent.", "Re-dispatch the §2 judges once.",
+        "Launch one subagent.", "A subagent reads each gap again.", "Hand the gaps to a judge.")},
+    "a later step reads its file by its binding": (
+        named_findings, "report", LATER, f"Read `{{signatureShadowFile}}` and add each `scriptOnly` item to the gap "
+        f"ledger.\n\n{LATER}"),
+    "the claims judge is told its section": (
+        named_findings, "report", "**Judge the claims (advisory).** ", "**Judge the claims (advisory).** Tell it what the "
+        "Signature Comparator (shadow) section says. "),
+    "another reference binds the script": (
+        named_findings, "coverage-check", "\n## ", "\nBind `{compareSignaturesScript}` first.\n\n## "),
     "another step runs it": (named_findings, "score", "\n## ", "\nRun `scripts/compare-signatures.py`.\n\n## "),
     "another step reads its file": (
         named_findings, "coverage-check", "\n## ", "\nLoad `signature-shadow-*.json` first.\n\n## "),
@@ -184,6 +275,9 @@ MUTANTS = {
     "a judge may open the ledger": (closed_findings, "signature-comparison-rules", "`claims-ledger-*.json`, ", ""),
     "a judge may open one in the source tree": (
         closed_findings, "signature-comparison-rules", ", wherever it lies, the source tree included", ""),
+    "a judge may search the source tree's records": (
+        closed_findings, "signature-comparison-rules", " Where the source tree holds such a file or folder, leave it out "
+        "of your searches.", ""),
     "the reader may open the file": (closed_findings, "inventory-contract", ", a `signature-shadow-*.json` file or", " or"),
     "the claims judge may open the folder": (closed_findings, "claim-judge-rules", ", the forge data folder and", " and"),
     "a run with no plan writes a section": (
@@ -193,6 +287,65 @@ MUTANTS = {
     "it may take as long as it likes": (
         advice_findings, "report", "a bounded timeout (default 60s) and one `--results` per", "one `--results` per"),
     "the main thread acts on it": (advice_findings, "report", "Act on neither, and name neither in §6.", ""),
+    "a judge may still be at work": (
+        advice_findings, "report", "Every subagent of the run has answered, or was given up on as SKILL.md's Workflow Rules "
+        "say, and none reads its result. ", ""),
+    "a judge given up on may read it": (
+        advice_findings, "report", ", or was given up on as SKILL.md's Workflow Rules say, and none reads its result",
+        " by now, so no judge can read its result"),
+    "the step says not what it does": (
+        advice_findings, "report", "A script compares each documented signature with the extracted one, beside what the "
+        "judges answered. ", ""),
+    "it may compare for as long as it likes": (
+        advice_findings, "report", "It compares for 30 seconds at most and leaves the forms it did not reach undecided, so "
+        "it ends on its own even where a timeout cannot stop it. ", ""),
+    "the script's path is not said to be the skill's": (
+        advice_findings, "report", " (`{compareSignaturesScript}` resolves relative to the skill root)", ""),
+    "an earlier pass's section is kept": (
+        advice_findings, "report", "`{outputFile}` (in place of one an earlier pass wrote) and `{signatureShadowFile}`",
+        "`{outputFile}` and `{signatureShadowFile}`"),
+    "the run does not know it wrote the file": (
+        advice_findings, "report", " and `{signatureShadowFile}`. Act on neither", ". Act on neither"),
+    "a failed pass keeps the earlier file": (
+        advice_findings, "report", "remove `{signatureShadowFile}` when it is there, ", ""),
+    "the goal says it replaces the judges": (
+        advice_findings, "report", "compares the signatures by script beside the judges, checks",
+        "compares the signatures by script in place of the judges, checks"),
+    "its binding's comment says it decides": (
+        advice_findings, "report", "# beside the judges, who decide, and keeps", "# in place of the judges, and keeps"),
+    "agreement is proof": (
+        promise_findings, "doc:verifying-a-skill", "Agreement is no proof that a signature is right",
+        "Agreement is proof that a signature is right"),
+    "the file is sent": (
+        promise_findings, "doc:verifying-a-skill", "Nothing is sent anywhere: the file stays on your machine",
+        "The file is sent to the maintainers"),
+    "the script decides": (
+        promise_findings, "doc:verifying-a-skill", "It is on trial: the judges still decide.", "The script decides the score."),
+    "the section is a gap": (
+        promise_findings, "doc:verifying-a-skill", "Nothing in the section is a gap, and it", "It"),
+    "either cannot be wrong": (
+        promise_findings, "doc:verifying-a-skill", "read the declaration before you change the skill: either can be wrong.",
+        "trust the script."),
+    "the file's format is kept": (
+        promise_findings, "doc:verifying-a-skill", "The file is internal, so its format can change in any release. Nothing is "
+        "sent", "Its format is stable. Nothing is sent"),
+    "the contract calls the file stable": (
+        promise_findings, "invocation-contract", "what a script made of the same signatures, an internal file whose format "
+        "can change in any release", "what a script made of the same signatures, a stable contract file"),
+    "every run writes the file": (
+        promise_findings, "invocation-contract", "on a run whose signature judges compared the batches of its plan "
+        "(coverage-check.md §2, not the fallback per-file scan), `signature-shadow", "on every run, `signature-shadow"),
+    "a killed uv may write it": (
+        promise_findings, "invocation-contract", ", and a script that outlives its killed `uv` writes nothing, save in the "
+        "instant before its last renames or on Windows, where it cannot tell", ""),
+    "the file is covered by SemVer": (
+        promise_findings, "doc:STABILITY", "\n- **The signature comparator's file, `signature-shadow-{run_id}.json`",
+        "\n- **The comparator's file, `signature-shadow-{run_id}.json`"),
+    "the tree leaves the file out": (
+        promise_findings, "doc:architecture", "\n    ├── signature-shadow-{run_id}.json         # What a script made of the "
+        "signatures the judges compared; no score reads it", ""),
+    "the roadmap says the script decides": (
+        promise_findings, "doc:ROADMAP", "The judges still decide the score.", "The script decides the score."),
     "a failure halts": (
         advice_findings, "report", "never halts the run: write that heading", "HALTs: write that heading"),
     "a failure is a warning": (advice_findings, "report", "record no warning, and go on", "record it, and go on"),
@@ -209,8 +362,13 @@ MUTANTS = {
 def test_each_mutant_is_found(name):
     rule, file, old, new = MUTANTS[name]
     texts = _texts()
-    assert old in texts[file], (file, old)
-    texts[file] = texts[file].replace(old, new, 1)
+    if old is None:
+        changed = new(texts[file])
+        assert changed != texts[file], name
+        texts[file] = changed
+    else:
+        assert old in texts[file], (file, old)
+        texts[file] = texts[file].replace(old, new, 1)
     assert rule(texts), f"{rule.__name__} misses: {name}"
 
 
@@ -224,6 +382,14 @@ def test_the_knowledge_file_and_the_inventory_say_who_writes_the_file():
             "there (the fallback per-file scan does not), and no workflow reads it.") in paths
     assert "what its signature comparator made of the signatures the run's judges\n# compared" in comment
     assert "later 14.x" not in paths + comment
+
+
+def test_the_step_and_the_guide_say_the_script_s_budget():
+    """The script stops comparing after BUDGET seconds: the step's sentence and the guide's say the same number."""
+    budget = re.search(r"(?m)^BUDGET = (\d+) ", _read(SCRIPT))[1]
+    assert f"It compares for {budget} seconds at most" in _step(_texts())
+    assert f"one it did not reach in {budget} seconds" in _read(DOCS["doc:verifying-a-skill"])
+    assert int(budget) <= 60 // 2, "the step's timeout (60s) leaves it room to read and write"
 
 
 def test_the_command_gives_the_script_each_flag_it_takes():
