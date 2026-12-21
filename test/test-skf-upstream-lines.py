@@ -299,7 +299,7 @@ def test_each_file_binds_the_helper_and_makes_one_call_where_it_shows_the_line()
     assert calls == {
         "ws": 'uv run "{driftSentinelHelper}" line --project-root "{project-root}"',
         "test": 'uv run "{driftSentinelHelper}" line --project-root "{project-root}" --skill "{skill_name}"',
-        "export": 'uv run "{driftSentinelHelper}" line --project-root "{project-root}"'}
+        "export": 'uv run "{driftSentinelHelper}" line --project-root "{project-root}" --skill "<name>"...'}
     # One call each in the whole file, fenced or inline, and none in any other file: none in a section that writes a
     # report or a result.
     assert Counter(call.rel for call in _tree_calls()) == {
@@ -307,14 +307,16 @@ def test_each_file_binds_the_helper_and_makes_one_call_where_it_shows_the_line()
         "skf-forger/SKILL.md": 2}
 
 
-def _run_call(call: str, root: Path, helper: Path, skill: str = "beta",
+def _run_call(call: str, root: Path, helper: Path, skill: str = "beta", batch: tuple[str, ...] = ("beta", "gamma", "local"),
               env: dict[str, str] | None = None) -> subprocess.CompletedProcess:
     """Run a documented call from the project root as a shell splits it. Its placeholders are filled first: the
     helper with its installed path under the project root, the root and the skill's name, each escaped for the
     double quotes the call may write around it, so a Windows path keeps its backslashes. The call is split after:
-    a placeholder the call leaves bare splits at a blank in the root. `uv run` itself is not run: `python` runs
-    `helper`, the repository's sentinel or a path that does not exist, with the words after the installed path."""
+    a placeholder the call leaves bare splits at a blank in the root. Export Skill's `--skill "<name>"...` is one
+    `--skill` for each skill of `batch`, its `skill_batch`. `uv run` itself is not run: `python` runs `helper`, the
+    repository's sentinel or a path that does not exist, with the words after the installed path."""
     installed = INSTALLED.replace("{project-root}", str(root))
+    call = call.replace(' --skill "<name>"...', "".join(f' --skill "{name}"' for name in batch))
     for placeholder, value in (("{driftSentinelHelper}", installed), ("{project-root}", str(root)),
                                ("{skill_name}", skill)):
         call = call.replace(placeholder, value.replace("\\", "\\\\").replace('"', '\\"'))
@@ -349,6 +351,15 @@ def test_the_calls_run_as_written(project, state, lines):
     assert (p.returncode, p.stdout.splitlines(), p.stderr) == (0, [lines[0]], "")
     p = _run_call(calls["test"], project, SENTINEL, skill="local")
     assert (p.returncode, p.stdout.splitlines()) == (0, [LOCAL])
+
+
+def test_export_skill_asks_for_the_skills_of_its_batch_alone(project):
+    """One `--skill` for each skill of `skill_batch`: the lines of the others never reach Export Skill's context."""
+    set_results(project, "saved")
+    export = documented_calls()["export"]
+    for batch, lines in ((("gamma",), [GAMMA]), (("gamma", "beta"), [BETA, GAMMA])):
+        p = _run_call(export, project, SENTINEL, batch=batch)
+        assert (p.returncode, p.stdout.splitlines(), p.stderr) == (0, lines, ""), (batch, p.stderr)
 
 
 def test_the_line_s_age_is_what_the_offer_reads(project):
@@ -515,7 +526,7 @@ def test_test_skill_shows_the_line_in_its_message_alone():
 def test_export_skill_shows_each_line_and_names_audit_skill_when_documented_names_moved():
     summary = _read(SUMMARY)
     first = _slice(summary, "### 1. Compile Export Summary", "### 2.")
-    assert "Keep the lines of the skills in `skill_batch`." in first
+    assert "with one `--skill` for each skill in `skill_batch`" in first and "Keep the lines" not in first
     assert "A missing helper, a non-zero exit or no output keeps none, and the run goes on." in first
     assert first.rstrip().endswith("**Upstream:** {the line as printed; with one skill in `skill_batch`, the text "
                                    "after `{skill-name}: `}\"")
