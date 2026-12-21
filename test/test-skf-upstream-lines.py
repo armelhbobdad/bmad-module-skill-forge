@@ -500,6 +500,25 @@ def test_ws_shows_each_line_by_its_stage_and_offers_once():
     assert "then end with the recommended codes, one next action per skill: its `recommended` list" in ws
 
 
+def test_the_script_not_uv_is_what_reads_with_no_network():
+    """`line` reads the saved results with no network and no git; `uv run` may still fetch the script's PyYAML once,
+    so the words name the script, and make no claim about uv."""
+    report, summary = _read(REPORT), _read(SUMMARY)
+    assert "The script reads the saved results with no network and no git, and prints one line per skill" in _ws()
+    assert "the script reads the skill's saved result with no network and no git." in _slice(
+        report, "### 6. Present Final Report", "### 6b.")
+    assert "the script reads their saved results with no network and no git, and prints one line per skill" in \
+        _slice(summary, "### 1. Compile Export Summary", "### 2.")
+    assert "# §1 shows each skill's upstream line with it: the script reads the saved results with no network and " \
+           "no git." in summary.split("---\n", 2)[1]
+    assert "which the script reads from the saved results with no network and no git" in _slice(
+        _read(WORKFLOWS_DOC), "**With Ferris:**", "\n")
+    assert "which the script reads from the saved result with no network and no git" in _read(FRAGMENT)
+    for text in (_ws(), _slice(report, "### 6. Present Final Report", "\n\n\""),
+                 _slice(summary, "### 1. Compile Export Summary", "\n\n\""), _read(FRAGMENT)):
+        assert not re.search(r"(?i)\buv\b(?! run)", text), "a claim about uv"
+
+
 def test_old_is_one_number_in_ws_alone():
     days = re.compile(r"check is more than (\d+) days old")
     in_skills = [(path.relative_to(SRC).as_posix(), number) for path in sorted(SRC.rglob("*.md"))

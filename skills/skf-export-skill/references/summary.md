@@ -1,6 +1,6 @@
 ---
 nextStepFile: 'health-check.md'
-# §1 shows each skill's saved upstream line with it, with no network and no git.
+# §1 shows each skill's upstream line with it: the script reads the saved results with no network and no git.
 driftSentinelHelper: '{project-root}/_bmad/skf/scripts/skf-drift-sentinel.py'
 ---
 
@@ -19,7 +19,7 @@ To present a complete export summary showing all files written, token counts, an
 
 ### 1. Compile Export Summary
 
-First, from `{project-root}`, run `uv run "{driftSentinelHelper}" line --project-root "{project-root}" --skill "<name>"...`, with one `--skill` for each skill in `skill_batch`: it reads their saved upstream checks, with no network and no git, and prints one line per skill, `<name>: <line>`. A missing helper, a non-zero exit or no output keeps none, and the run goes on. Those lines are for this message alone, never for the result contract.
+First, from `{project-root}`, run `uv run "{driftSentinelHelper}" line --project-root "{project-root}" --skill "<name>"...`, with one `--skill` for each skill in `skill_batch`: the script reads their saved results with no network and no git, and prints one line per skill, `<name>: <line>`. A missing helper, a non-zero exit or no output keeps none, and the run goes on. Those lines are for this message alone, never for the result contract.
 
 "**Export summary{if dry-run: ' (Dry Run)'}**
 

@@ -300,7 +300,7 @@ Run it from `{project-root}` with a bounded timeout (default 60s). On success: l
 
 ### 6. Present Final Report
 
-First, from `{project-root}`, run `uv run "{driftSentinelHelper}" line --project-root "{project-root}" --skill "{skill_name}"`: it reads the skill's saved upstream check, with no network and no git. Bind `{upstream_line}` ← the text after `{skill_name}: ` on the line it prints, else empty: a missing helper, a non-zero exit or no line leaves it empty, and the run goes on. That line is for this message alone, never for the report, the score or §4c's result files.
+First, from `{project-root}`, run `uv run "{driftSentinelHelper}" line --project-root "{project-root}" --skill "{skill_name}"`: the script reads the skill's saved result with no network and no git. Bind `{upstream_line}` ← the text after `{skill_name}: ` on the line it prints, else empty: a missing helper, a non-zero exit or no line leaves it empty, and the run goes on. That line is for this message alone, never for the report, the score or §4c's result files.
 
 "**Test summary for {skill_name}**
 
