@@ -426,6 +426,7 @@ def test_a_reading_is_carried_for_the_same_words_and_citations_alone(opened, cap
     {"reading": "fine"}, {"why": None}, {"read_in": 3}, {"cites": "SRC"}, {"evidence": None}, {"evidence": {"file": "a"}},
     {"evidence": {"file": "a", "line": True, "quote": "b"}}, {"reading": "refuted"},
     {"picked": 7}, {"evidence": {"file": "a", "line": -1, "quote": "b"}}, {"reading": "cannot-tell", "evidence": None},
+    {"reading": "refuted", "wrong": 7}, {"evidence": {"file": 7, "line": 1, "quote": "b"}},
 ])  # fmt: skip
 def test_a_reading_in_another_shape_is_not_carried(opened, capsys, spoil):
     """It is read again. Carried, it would make a plan that record refuses, and since no ledger is then written, each
@@ -436,6 +437,35 @@ def test_a_reading_in_another_shape_is_not_carried(opened, capsys, spoil):
     row |= spoil
     world.ledger.write_text(json.dumps(ledger), encoding="utf-8")
     assert world.round(capsys, mode="changed") == (1, wrong)
+
+
+@pytest.mark.parametrize("key, read_again", [("read_in", 1), ("why", 1), ("cites", 1), ("evidence", 1), ("reading", 0)])
+def test_a_reading_that_lacks_a_field_is_not_carried(opened, capsys, key, read_again):
+    """Without `reading` the row is one of a claim no run has read, which this mode leaves for a later sample."""
+    world, wrong = opened
+    ledger = json.loads(world.ledger.read_text(encoding="utf-8"))
+    del next(row for row in ledger["claims"] if row.get("reading") == "confirmed")[key]
+    world.ledger.write_text(json.dumps(ledger), encoding="utf-8")
+    assert world.round(capsys, mode="changed") == (read_again, wrong)
+    counts = json.loads(world.ledger.read_text(encoding="utf-8"))["counts"]
+    assert (counts["carried"], counts["read"]) == (39, 39 + read_again)
+
+
+@pytest.mark.parametrize("odd", [
+    {"heading": None}, {"text": 7}, {"unread": 7}, {"last_read": 7}, {"places": None}, {"places": [{"file": 7, "line": -1}]},
+])  # fmt: skip
+def test_a_reading_is_carried_beside_an_odd_field_the_plan_writes_itself(opened, capsys, odd):
+    """The plan takes the place, the heading and the text of a claim from the package. A judge for a sound reading beside
+    an odd one of them would be paid for nothing."""
+    world, wrong = opened
+    ledger = json.loads(world.ledger.read_text(encoding="utf-8"))
+    row = next(row for row in ledger["claims"] if row.get("reading") == "confirmed")
+    was = dict(row)
+    row |= odd
+    world.ledger.write_text(json.dumps(ledger), encoding="utf-8")
+    assert world.round(capsys, mode="changed") == (0, wrong)
+    again = json.loads(world.ledger.read_text(encoding="utf-8"))
+    assert next(row for row in again["claims"] if row["id"] == was["id"]) == was
 
 
 @pytest.mark.parametrize("reading, read_again", [("cannot-tell", 0), ("confirmed", 1), ("unsupported", 1)])
@@ -1174,6 +1204,8 @@ def test_the_docstring_says_how_a_character_is_written_and_counted(world, capsys
     assert ("A line break inside a line is written as a space, and so are U+000B, U+000C, U+001C to U+001F and U+0085. Each "
             "other control character but the tab, each format character and each character Unicode 16 calls "
             "default-ignorable is written as <U+202E>, but U+FE0E and U+FE0F") in text
+    assert ("In its trial one run of the judge alone took almost a quarter of the new tokens of that skill's Test Skill run, "
+            "and over a quarter with the main thread's share.") in text
     spaces = {0x0A, 0x0D, 0x0B, 0x0C, *range(0x1C, 0x20), 0x85}
     controls = [code for code in range(0x100) if unicodedata.category(chr(code)) == "Cc"]
     assert {code: led.shown(chr(code)) for code in controls} == {

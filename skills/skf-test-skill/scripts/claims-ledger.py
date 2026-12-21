@@ -97,8 +97,9 @@ package, source and earlier ledger give the same plan on every system. It stops
 after 40 claims, or at the first claim that would make the judge's text longer
 than `max_chars`: twice the characters of the package, at least 25,000 and at
 most 100,000. That cap stands in for the cost of the judge, which no script can
-count: what the judge looks up by itself comes on top. In its trial one run took
-almost a quarter of the tokens of that skill's Test Skill run. The plan and the
+count: what the judge looks up by itself comes on top. In its trial one run of
+the judge alone took almost a quarter of the new tokens of that skill's Test
+Skill run, and over a quarter with the main thread's share. The plan and the
 ledger carry the number that was used.
 
 For each claim the judge gets the cited lines, two windows of 13 lines around the
@@ -1049,11 +1050,14 @@ def has_good_fields(row: dict) -> bool:
 
 def is_kept_reading(row: dict) -> bool:
     """Whether the row of an earlier ledger holds a reading as record writes it.
-    Any other is read again: plan_is_whole would refuse a plan that carries it."""
+    Any other is read again: plan_is_whole would refuse a plan that carries it.
+    Only the reading and its citations count, as the plan takes no other field
+    from the row but `last_read`."""
     needed = {"reading", "read_in", "why", "cites"}
     needed |= {"wrong"} if row.get("reading") == "refuted" else set()
     needed |= {"evidence"} if row.get("reading") != "cannot-tell" else set()
-    return needed <= row.keys() and has_good_fields(row)
+    kept = {key: row[key] for key in (*READING_KEYS, "cites") if key in row}
+    return needed <= kept.keys() and has_good_fields(kept)
 
 
 def newest_ledger(folder: Path, run_id: str) -> dict | None:
