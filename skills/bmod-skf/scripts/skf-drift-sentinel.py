@@ -46,7 +46,9 @@ A check of one skill
 
 Everything but the result stands in one folder of the run's own under SKF's
 workspace, which a second process removes once the run has ended, also when it
-was killed. A check that fails leaves the saved result as it is, but for one
+was killed. On Windows, where git runs in a process group of its own, Ctrl-C
+stops the run only once the git call it waits for has ended, within that call's
+time limit. A check that fails leaves the saved result as it is, but for one
 thing: when a newer upstream is known and could not be read, `not-compared` is
 saved for it, unless a comparison with that same commit is there.
 
@@ -261,6 +263,7 @@ import secrets
 import signal
 import subprocess
 import sys
+import tempfile
 import time
 from collections.abc import Callable, Iterator
 from datetime import datetime, timedelta, timezone
@@ -817,6 +820,12 @@ def _code(markdown: str) -> str:
     return "\n".join(out)
 
 
+def _name(path: Path) -> str:
+    """A file's name as its bytes say in UTF-8, whatever the locale decoded them as: the same in a citation and in
+    the hash on every system."""
+    return os.fsencode(path.name).decode("utf-8", "surrogateescape")
+
+
 def _markdown(package: Path) -> list[tuple[str, str]]:
     """(file, text) of SKILL.md and then references/*.md by file name. A file
     that is there and cannot be read is an OSError, which names it inside the
@@ -824,9 +833,10 @@ def _markdown(package: Path) -> list[tuple[str, str]]:
     texts, file = [], "references"
     try:
         listed = (package / file).iterdir() if (package / file).is_dir() else ()
-        references = sorted(f"{file}/{path.name}" for path in listed if path.suffix == ".md" and not path.is_dir())
-        for file in ("SKILL.md", *references):
-            texts.append((file, (package / file).read_text(encoding="utf-8-sig")))
+        references = sorted((f"{file}/{_name(path)}", path) for path in listed
+                            if path.suffix == ".md" and not path.is_dir())
+        for file, path in (("SKILL.md", package / "SKILL.md"), *references):
+            texts.append((file, path.read_text(encoding="utf-8-sig")))
     except (OSError, UnicodeDecodeError) as error:
         why = error.strerror if isinstance(error, OSError) else "it is not UTF-8"
         raise OSError(f"cannot read {file} of the skill: {why}") from None
@@ -1058,7 +1068,10 @@ def read_result(skill: Skill, source: dict) -> dict | None:
 
 
 def _write_result(skill: Skill, result: dict, run: _Run) -> dict:
-    """Save `result` in one step: another run of the same skill sees it whole, or the one before it."""
+    """Save `result` in one step: another run of the same skill sees it whole, or the one before it. Not for a
+    skill that is no longer there: its forge folder would come back, and stop a rename to its name."""
+    if not skill.package.is_dir():
+        raise _CheckFailed("the skill is no longer there: it was dropped or renamed while the check ran")
     skill.result.parent.mkdir(parents=True, exist_ok=True)
     temporary = skill.result.with_name(f"{RESULT_FILE}.skf-tmp-{secrets.token_hex(4)}")  # two runs never share one
     run.will_leave(temporary)
@@ -1243,6 +1256,14 @@ class _Stopped(subprocess.TimeoutExpired):
     through stop a command, and all it started, on a TimeoutExpired."""
 
 
+def _apart() -> dict:
+    """How the second process starts: a process group of its own, which Ctrl-C does not reach, and on Windows no
+    console, whose closing would end it with this one."""
+    if os.name == "nt":
+        return {"creationflags": subprocess.CREATE_NEW_PROCESS_GROUP | subprocess.CREATE_NO_WINDOW}
+    return {"start_new_session": True}
+
+
 class _Run:
     """The folder that holds all a check makes but the saved results, with a
     second process that removes it, and a result left half written, once this
@@ -1250,15 +1271,14 @@ class _Run:
 
     def __init__(self) -> None:
         self.trees = _sibling("skf-source-tree.py")
+        self.extractor_trees: ModuleType | None = None  # the extractor's own skf-source-tree.py
         self.stopped: int | None = None  # the signal that stopped the run
         self.ending = False
 
     def __enter__(self) -> _Run:
-        own_group = ({"creationflags": subprocess.CREATE_NEW_PROCESS_GROUP} if os.name == "nt"
-                     else {"start_new_session": True})  # Ctrl-C is not for it
         self.cleaner = subprocess.Popen(
             [sys.executable, str(Path(__file__).resolve()), CLEAN_UP], stdin=subprocess.PIPE,
-            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, **own_group)
+            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, **_apart())
         # Should the second process fail too, any later run of a workflow removes a folder of this name after a week.
         self.folder = self.trees._new_run_dir([])
         if self.folder is None:
@@ -1271,11 +1291,12 @@ class _Run:
 
     def _stop(self, number: int, _frame: object) -> None:
         """The first signal ends the run; none cuts its end short. A script may take it for a time limit of its
-        own and go on to its next step: after it, no git call with a time limit of skf-source-tree.py starts, and
-        none of upstream() (_Asking)."""
+        own and go on to its next step: after it, no git call with a time limit of skf-source-tree.py starts,
+        none of upstream() (_Asking), and nothing of the extractor's (_stoppable)."""
         if self.stopped is None:
             self.stopped = number
-            self.trees._start_clock(0)
+            for trees in filter(None, (self.trees, self.extractor_trees)):
+                trees._start_clock(0)
             if not self.ending:
                 raise _Stopped("check", 0)
 
@@ -1299,7 +1320,9 @@ class _Run:
         if os.path.lexists(self.folder):
             self.trees._rmtree(self.folder)
         for number, handler in self.before.items():
-            signal.signal(number, handler)
+            # After a stop, a later signal does nothing to the process's exit, interpreter's shutdown included: it
+            # puts back the default of a signal a Python function handles, and leaves one ignored as it is.
+            signal.signal(number, handler if self.stopped is None else signal.SIG_IGN)
 
 
 def _clean_up() -> int:
@@ -1363,16 +1386,25 @@ def _ask(source: dict, run: _Run) -> dict:
 
 
 def _tree(repo: str, ref: str, commit: str, run: _Run) -> Path:
-    """A tree of `repo` at `commit`, read by `ref` when the commit is a short one."""
+    """A tree of `repo` at `commit`, read by `ref` when the commit is a short one, or when the remote does not give
+    a commit by its id: a server of git protocol 0 gives only the tips of its refs, and the commit an annotated tag
+    names is none."""
     trees = run.trees
     wanted = commit.lower()
+    if len(wanted) < 40 and (ref.lower().startswith(wanted) or wanted.startswith(ref.lower())):
+        raise _CheckFailed(f"metadata.json records only the short commit {commit}, which a remote cannot be asked for",
+                           SOURCE_UNAVAILABLE)
     clone = trees.clone_path(trees.parse_remote(repo))  # Skill Forge's own, which resolve only reads
-    asked = ["resolve", f"--source-repo={repo}", f"--source-root={clone}", "--timeout=600",
-             f"--target-ref={wanted if len(wanted) == 40 else ref}"]
     workspace = os.environ.get("SKF_WORKSPACE")
     os.environ["SKF_WORKSPACE"] = str(run.folder)  # where resolve makes its trees
     try:
-        answer = trees.resolve(trees._build_parser().parse_args(asked))[1]
+        for target in dict.fromkeys([wanted if len(wanted) == 40 else ref, ref]):
+            answer = trees.resolve(trees._build_parser().parse_args(
+                ["resolve", f"--source-repo={repo}", f"--source-root={clone}", "--timeout=600",
+                 f"--target-ref={target}"]))[1]
+            run.go_on()
+            if answer["status"] == "ready" or answer["reason"] != "fetch-failed" or ref.lower() == "head":
+                break
     finally:
         if workspace is None:
             del os.environ["SKF_WORKSPACE"]
@@ -1393,8 +1425,9 @@ def _extract(tree: Path, brief: Path, commonjs: bool, run: _Run) -> dict:
     out, said = run.folder / "extraction.json", io.StringIO()
     out.unlink(missing_ok=True)  # the other side's is never read for this one
     asked = ["--mode", "full", "--source-root", str(tree), "--brief", str(brief), "--head-cap", "0", "-o", str(out)]
-    with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(said):
-        code = _sibling("skf-extract-public-api.py").main([*asked, *(["--commonjs"] if commonjs else [])])
+    extractor = _sibling("skf-extract-public-api.py")
+    with _stoppable(extractor, run), contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(said):
+        code = extractor.main([*asked, *(["--commonjs"] if commonjs else [])])
     run.go_on()
     if code == 2:
         raise _CheckFailed(said.getvalue().strip() or "the extractor failed", EXTRACTION_FAILED)
@@ -1403,6 +1436,29 @@ def _extract(tree: Path, brief: Path, commonjs: bool, run: _Run) -> dict:
         error = (extraction["errors"] or [{"detail": extraction["status"]}])[0]
         raise _CheckFailed(f"the source was not read to its end: {error['detail']}", EXTRACTION_FAILED)
     return extraction
+
+
+@contextlib.contextmanager
+def _stoppable(extractor: ModuleType, run: _Run) -> Iterator[None]:
+    """The extractor as a stop ends it, which reads a signal in a call as that call's time limit and would go on to
+    the next: once the run is stopped, its clock has no time left, so no ast-grep scan starts, and no ast-grep
+    --version and no git call of its own either. Its scratch folder stands in the run's folder, which the second
+    process removes also after a kill."""
+    clock, ast_grep, before = extractor._Clock, extractor._ast_grep, tempfile.tempdir
+
+    class Stoppable(clock):
+        def left(self) -> float:
+            return 0.0 if run.stopped is not None else super().left()
+
+    run.extractor_trees = extractor._sibling("skf-source-tree.py")
+    run.extractor_trees._start_clock(None)
+    extractor._Clock = Stoppable
+    extractor._ast_grep = lambda: (None, None, None) if run.stopped is not None else ast_grep()
+    tempfile.tempdir = str(run.folder)
+    try:
+        yield
+    finally:
+        extractor._Clock, extractor._ast_grep, tempfile.tempdir = clock, ast_grep, before
 
 
 def _inputs(skill: Skill) -> str:

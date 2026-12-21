@@ -394,12 +394,12 @@ def test_a_source_that_could_not_be_read_is_tried_again(project) -> None:
     _git(away, "commit", "-q", "-m", "never pushed")
     unknown = _git(away, "rev-parse", "HEAD")
     result = project.skill("demo", library, "v1.0.0", unknown)
-    for _ in range(2):  # it is asked for again each time
+    for _ in range(2):  # it is asked for again each time, by its id and then by its ref
         ran = project.run("check")
-        assert (ran.code, ran.git) == (1, ["ls-remote", "fetch"])
-        assert ran.lines["demo"].startswith(
+        assert (ran.code, ran.git) == (1, ["ls-remote", "fetch", "ls-remote", "fetch"])
+        assert ran.lines["demo"] == (
             "pinned to v1.0.0, upstream is v1.1.0, names not compared: the source could not be read (checked today). "
-            f"This check failed: Could not fetch {unknown} from https://github.com/acme/lib")
+            f"This check failed: v1.0.0 of the remote is no longer commit {unknown}")
         assert (_saved(result)["reason"], _saved(result)["inputs_sha256"]) == ("source-unavailable", None)
     _git(away, "push", "-q", library.bare.as_uri(), "HEAD:refs/heads/kept")
     assert project.run("check").code == 0
@@ -1351,20 +1351,28 @@ def test_a_signal_stops_the_git_it_waits_for(project) -> None:
 # A git or an ast-grep that logs each start and holds one call: (what it is, the call it holds, as `case` matches it).
 HOLDS = {"fetch-from-clone": ("git", '*" fetch "*"-- {clone} "*'), "cat-file": ("git", '*" cat-file "*'),
          "ast-grep-version": ("ast-grep", '--version'),
-         "upstream-rev-parse": ("git", '*"/asking rev-parse --verify "*')}
+         "upstream-rev-parse": ("git", '*"/asking rev-parse --verify "*'),
+         "fetch-from-remote": ("git", '*" fetch "*"-- https://github.com/acme/lib "*'),
+         "checkout": ("git", '*" checkout "*'), "extractor-ls-files": ("git", '*" ls-files "*'),
+         "ast-grep-scan": ("ast-grep", 'scan" "*')}
 
 
 @needs_ast_grep
 @pytest.mark.skipif(os.name == "nt", reason="Windows has no signal to send")
 @pytest.mark.parametrize("held", HOLDS)
 def test_a_signal_a_step_takes_for_its_time_limit_starts_nothing_more(held, project) -> None:
+    """Also when a step takes it for its own time limit and goes on: nothing starts after it, the saved result stays
+    byte for byte, and signals after the first end nothing sooner nor otherwise."""
     library = Remote(project.tmp, "lib")
     first = library.push(ONE, "v1.0.0")
-    clone = project.workspace / "repos" / "github.com" / "acme" / "lib"
-    _git(project.tmp, "clone", "-q", "--depth", "1", "--branch", "v1.0.0", library.bare.as_uri(), str(clone))
-    _git(clone, "remote", "set-url", "origin", library.url)
-    library.push(TWO, "v1.1.0")
     result = project.skill("demo", library, "v1.0.0", first)
+    assert project.run("check").code == 0
+    kept, clone = _older(result), None
+    if held != "fetch-from-remote":
+        clone = project.workspace / "repos" / "github.com" / "acme" / "lib"
+        _git(project.tmp, "clone", "-q", "--depth", "1", "--branch", "v1.0.0", library.bare.as_uri(), str(clone))
+        _git(clone, "remote", "set-url", "origin", library.url)
+    library.push(TWO, "v1.1.0")
     tools, started, here = project.tmp / "tools", project.tmp / "started", project.tmp / "here"
     tools.mkdir()
     for tool, real in (("git", shutil.which("git")), ("ast-grep", AST_GREP_PIN.binary())):
@@ -1381,16 +1389,107 @@ def test_a_signal_a_step_takes_for_its_time_limit_starts_nothing_more(held, proj
         before = started.read_text(encoding="utf-8")
         stopped = time.monotonic()
         running.send_signal(signal.SIGINT)
-        time.sleep(0.2)
-        running.send_signal(signal.SIGTERM)  # a second one does no harm
+        while running.poll() is None and time.monotonic() - stopped < 10:  # more of them do no harm
+            time.sleep(0.01)
+            running.send_signal(signal.SIGTERM if time.monotonic() - stopped > 0.05 else signal.SIGINT)
         said = running.communicate(timeout=30)[1].decode()
     finally:
         running.kill()
     assert (running.returncode, time.monotonic() - stopped < 10) == (130, True), said
     assert started.read_text(encoding="utf-8") == before  # nothing started after the signal
-    assert "stopped: 0 of 1 skills were checked" in said
+    assert said.endswith("stopped: 0 of 1 skills were checked, and their results are saved\n"), said
     assert _until(lambda: project.left() == []), project.left()
-    assert not result.exists()
+    assert result.read_bytes() == kept
+
+
+@needs_ast_grep
+@pytest.mark.skipif(os.name == "nt", reason="Windows has no process group to kill")
+def test_a_run_killed_in_an_ast_grep_scan_leaves_nothing(project) -> None:
+    """The extractor's scratch folder stands in the run's folder, which the second process removes."""
+    library = Remote(project.tmp, "lib")
+    first = library.push(ONE, "v1.0.0")
+    library.push(TWO, "v1.1.0")
+    project.skill("demo", library, "v1.0.0", first)
+    tools, here = project.tmp / "tools", project.tmp / "here"
+    tools.mkdir()
+    (tools / "ast-grep").write_text(f"#!/bin/sh\ncase \"$*\" in scan*) : > '{here}'; exec sleep 30;; esac\n"
+                                    f"exec '{AST_GREP_PIN.binary()}' \"$@\"\n", encoding="utf-8")
+    (tools / "ast-grep").chmod(0o755)
+    env = {**os.environ, "PATH": f"{tools}{os.pathsep}{os.environ['PATH']}"}
+    running = subprocess.Popen([sys.executable, str(SCRIPT), "check", "--project-root", str(project.root)], env=env,
+                               stdout=subprocess.PIPE, stderr=subprocess.PIPE, start_new_session=True)
+    try:
+        assert _until(here.is_file)
+        assert any(path.name.startswith("skf-extract-") for path in project.workspace.rglob("*"))
+        os.kill(running.pid, signal.SIGKILL)
+        running.communicate(timeout=30)
+    finally:
+        with contextlib.suppress(ProcessLookupError):
+            os.killpg(running.pid, signal.SIGKILL)
+    assert _until(lambda: project.left() == []), project.left()
+
+
+@needs_ast_grep
+def test_a_server_of_protocol_0_gives_an_annotated_tag_by_its_name(project) -> None:
+    library = Remote(project.tmp, "lib")
+    first = library.push(ONE)
+    _git(library.work, "tag", "-a", "v1.0.0", "-m", "one")
+    library.push(TWO)
+    _git(library.work, "tag", "-a", "v1.1.0", "-m", "two")
+    _git(library.work, "push", "-q", "-f", library.bare.as_uri(), "--tags")
+    result = project.skill("demo", library, "v1.0.0", first)
+    with open(os.environ["GIT_CONFIG_GLOBAL"], "a", encoding="utf-8", newline="\n") as config:
+        config.write("[protocol]\n\tversion = 0\n")
+    ran = project.run("check")
+    assert (ran.code, ran.lines["demo"]) == (0, f"pinned to v1.0.0, upstream is v1.1.0 {NEWS} (checked today).")
+    assert _saved(result)["counts"] == FOUND
+
+
+def test_a_pin_of_a_short_commit_alone_fails_before_any_download(project) -> None:
+    library = Remote(project.tmp, "lib")
+    first = library.push(ONE, "v1.0.0")
+    library.push(TWO, "v1.1.0")
+    project.skill("demo", library, first[:8], first[:8])
+    ran = project.run("check")
+    assert (ran.code, "fetch" in ran.git) == (1, False)
+    assert ran.lines["demo"].endswith(f"This check failed: metadata.json records only the short commit {first[:8]}, "
+                                      "which a remote cannot be asked for")
+
+
+def test_a_skill_dropped_while_its_check_runs_gets_no_folder_back(project, monkeypatch) -> None:
+    library = Remote(project.tmp, "lib")
+    result = project.skill("demo", library, "v1.0.0", library.push(ONE, "v1.0.0"))
+    ask = mod._ask
+
+    def drop_then_ask(source: dict, run) -> dict:
+        shutil.rmtree(project.skills / "demo")
+        shutil.rmtree(project.forge / "demo")
+        return ask(source, run)
+
+    monkeypatch.setattr(mod, "_ask", drop_then_ask)
+    ran = project.run("check")
+    assert (ran.code, ran.lines["demo"].endswith("This check failed: the skill is no longer there: it was dropped or "
+                                                 "renamed while the check ran")) == (1, True)
+    assert not (project.forge / "demo").exists() and not result.exists()
+
+
+def test_a_reference_is_named_by_its_bytes_whatever_the_locale(tmp_path, monkeypatch) -> None:
+    """A locale of ISO-8859-1 reads the UTF-8 name été.md as Ã©tÃ©.md: the citation and the hash take the bytes."""
+    package = tmp_path / "demo"
+    _write(package, {"SKILL.md": "x\n", "references/\u00e9t\u00e9.md": "`run`\n"})
+    assert [file for file, _ in mod._markdown(package)] == ["SKILL.md", "references/\u00e9t\u00e9.md"]
+    latin = SimpleNamespace(name="\u00c3\u00a9t\u00c3\u00a9.md")
+    monkeypatch.setattr(mod.os, "fsencode", lambda name: name.encode("latin-1"))
+    assert mod._name(latin) == "\u00e9t\u00e9.md"
+
+
+def test_the_second_process_has_no_console_on_windows(monkeypatch) -> None:
+    monkeypatch.setattr(mod, "os", SimpleNamespace(name="nt"))
+    monkeypatch.setattr(mod.subprocess, "CREATE_NEW_PROCESS_GROUP", 0x200, raising=False)
+    monkeypatch.setattr(mod.subprocess, "CREATE_NO_WINDOW", 0x8000000, raising=False)
+    assert mod._apart() == {"creationflags": 0x8000200}
+    monkeypatch.setattr(mod, "os", SimpleNamespace(name="posix"))
+    assert mod._apart() == {"start_new_session": True}
 
 
 @needs_ast_grep
