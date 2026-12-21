@@ -22,7 +22,8 @@ order, an optionality, or two different builtin types. When signature-comparison
 answer is `undecided`: the script never adds a rule.
 
 The file: {"schema_version", "run_id", "comparator", "rules", "counts", "forms": [[key, kind, cell(, code)]],
-"items": [each form where either side says mismatch, and each judgeUnsure form]}. `key` is the first 16 hex digits of
+"items": [each form where either side says mismatch, an undecided one the judge calls a mismatch included (with
+the script's code and why), and each judgeUnsure form]}. `key` is the first 16 hex digits of
 the SHA-256 of the form text, the extracted declaration and the file extension; `rules` the first 12 of the SHA-256
 of signature-comparison-rules.md (with references/signature-judge.md after it once that file exists), read with
 `\n` line ends whatever the checkout wrote; `comparator`
@@ -418,10 +419,11 @@ def compare(plan: dict, exports: list[dict], results: list[dict], root: str) -> 
                 text = ss._form_text(form)
                 key = hashlib.sha256("\0".join([text, ss._compact(source), ext]).encode()).hexdigest()[:16]
                 forms.append([key, _kind(form, ext), cell] + ([code] if cell == "undecided" else []))
-                if cell in ("bothMismatch", "judgeOnly", "scriptOnly", "judgeUnsure"):
+                if cell in ("bothMismatch", "judgeOnly", "scriptOnly", "judgeUnsure") or cell == "undecided" and j:
                     items.append({"key": key, "name": c["name"], "form": i, "cell": cell,
+                                  "code": code if cell == "undecided" else "",
                                   "at": f"{places[0]['file']}:{places[0].get('line')}", "documented": text,
-                                  "source": source, "script": why if answer == "mismatch" else "",
+                                  "source": source, "script": why if answer != "match" else "",
                                   "judge": " | ".join(rules) if cell == "judgeUnsure" else (j or {}).get("issue") or "",
                                   "difference": (j or {}).get("difference")})
     return forms, items
@@ -445,7 +447,8 @@ def section(out: dict) -> str:
              "nothing here changes a score, a gap or the verdict.", "",
              f"Decided {n['forms'] - n['undecided']} of {n['forms']} forms. Judge and script both say match on "
              f"{n['bothMatch']} and mismatch on {n['bothMismatch']}. Only the judge says mismatch on {n['judgeOnly']}, "
-             f"only the script on {n['scriptOnly']}. The judge left {n['judgeUnsure']} of them open."]
+             f"only the script on {n['scriptOnly']}. The judge left {n['judgeUnsure']} of them open, and says mismatch on "
+             f"{sum(i['cell'] == 'undecided' for i in out['items'])} the script did not decide."]
     if und:
         lines.append("Not decided: " + ", ".join(f"{code} {count}" for code, count in
                                                   sorted(und.items(), key=lambda kv: (-kv[1], kv[0]))) + ".")

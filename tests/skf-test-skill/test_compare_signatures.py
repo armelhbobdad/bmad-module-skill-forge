@@ -477,7 +477,7 @@ def test_a_mismatch_only_the_judge_reports_is_judge_only(tmp_path):
     _write_sources(tmp_path, exports)
     forms, items = cs.compare(plan, exports, [{"file": "pkg/m.py", "signature_mismatches": [_mismatch()]}], str(tmp_path))
     assert forms[0][2] == "judgeOnly"
-    assert items == [{"key": forms[0][0], "name": "f", "form": 0, "cell": "judgeOnly", "at": "pkg/m.py:1",
+    assert items == [{"key": forms[0][0], "name": "f", "form": 0, "cell": "judgeOnly", "code": "", "at": "pkg/m.py:1",
                       "documented": '(a: int, b: str = "x")', "source": PY_SOURCE, "script": "",
                       "judge": "the judge's reason", "difference": None}]
 
@@ -527,12 +527,14 @@ def test_the_section_says_the_counts_the_codes_and_at_most_ten_disagreements():
     forms += [["k", "py/signature", "bothMatch"]] * 3 + [["k", "py/signature", "scriptOnly"]] * 11 + [["k", "py/call", "judgeOnly"]]
     items = [{"cell": "judgeOnly", "name": "j", "at": "a.py:1", "judge": "judge says", "script": ""}]
     items += [{"cell": "scriptOnly", "name": f"s{i}", "at": "a.py:2", "judge": "", "script": "script says"} for i in range(11)]
-    items += [{"cell": "judgeUnsure", "name": "u", "at": "a.py:3", "judge": "open", "script": ""}]
+    items += [{"cell": "judgeUnsure", "name": "u", "at": "a.py:3", "judge": "open", "script": ""},
+              {"cell": "undecided", "code": "type-name", "name": "t", "at": "a.py:4", "judge": "j", "script": "s"}]
     text = cs.section({"counts": cs.tally(forms), "forms": forms, "items": items})
     lines = text.splitlines()
     assert lines[0] == cs.HEADING and text.endswith("\n")
     assert lines[4] == ("Decided 15 of 19 forms. Judge and script both say match on 3 and mismatch on 0. Only the judge "
-                        "says mismatch on 1, only the script on 11. The judge left 0 of them open.")
+                        "says mismatch on 1, only the script on 11. The judge left 0 of them open, and says mismatch "
+                        "on 1 the script did not decide.")
     assert lines[5] == "Not decided: type-name 2, class 1, method 1."
     assert lines[7] == "- `j` (a.py:1): only the judge says mismatch: judge says"
     assert lines[8] == "- `s0` (a.py:2): only the script says mismatch: script says"
@@ -592,3 +594,19 @@ def test_a_source_root_that_is_no_folder_exits_1(tmp_path):
         done = _cli(args)
         assert done.returncode == 1 and "is no folder: pass the local source tree the judges read" in done.stderr
         assert report.read_bytes() == old and not list(version.glob("signature-shadow-*"))
+
+
+def test_a_judge_s_mismatch_on_an_undecided_form_keeps_an_item(tmp_path):
+    exports = [_fn("run_tasks_parallel", "pkg/m.py", "def run_tasks_parallel(tasks: list[Task]) -> Callable[[Any], Any]:",
+                   ["tasks"], "Callable[[Any], Any]")]
+    plan = _plan({"name": "run_tasks_parallel", "line": 1, "documented": {"params": "tasks: list[Task]", "return_type": "Task"}},
+                 {"name": "other", "line": 9, "documented": {"params": "a"}})
+    judge = _mismatch(name="run_tasks_parallel", issue="annotation-contradicted: it returns a function")
+    _write_sources(tmp_path, exports)
+    forms, items = cs.compare(plan, exports, [{"file": "pkg/m.py", "signature_mismatches": [judge]}], str(tmp_path))
+    assert [f[2:] for f in forms] == [["undecided", "type-name"], ["undecided", "no-declaration"]]
+    assert len(items) == 1 and {k: items[0][k] for k in ("cell", "code", "judge")} == {
+        "cell": "undecided", "code": "type-name", "judge": "annotation-contradicted: it returns a function"}
+    assert items[0]["script"].startswith("returns `Task` documented")
+    line = cs.section({"counts": cs.tally(forms), "forms": forms, "items": items}).splitlines()[4]
+    assert line.endswith("and says mismatch on 1 the script did not decide.")
