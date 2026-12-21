@@ -8,7 +8,7 @@ claims against the source, as advice. No model runs here.
 The first half reads the step texts. Each rule is a function over them that returns what is wrong: the shipped texts
 give nothing, and each mutant, one sentence changed or dropped, gives a finding.
 
-  - the flag: its three values, its refusal, and that nothing else names it before its trial;
+  - the flag: its three values, its refusal, and its row in the invocation contract;
   - the place and the order of the step: the claim checks, the reasons not to run, `plan`, one subagent, `record`, the
     run sink, then the step completeness check;
   - what stops it: each reason is written as "Not run", and nothing of the step halts;
@@ -109,8 +109,13 @@ def flag_findings(t: dict[str, str]) -> list[str]:
                      '<first> and <second>". Given twice with one value, it counts once.')
     if bullet not in _between(t["init"], "**Recognized flags on the invocation:**", "**No skill name given.**"):
         found.append("the flag is not among the recognized ones")
-    found += [f"{name}.md names the flag" for name, text in t.items()
-              if "judge-claims" in text and name not in ("init", "report")]
+    [inputs] = [line for line in t["invocation-contract"].splitlines() if line.startswith("| **Inputs** |")]
+    found += _missing(inputs, "`--judge-claims=<on\\|off\\|changed>` (off by default; `on` has a subagent read up to "
+                      f"{led.MAX_CLAIMS} of the skill's cited claims against the source, as advice that moves no score, gap, "
+                      "verdict or exit code; `changed` reads only the changed ones, for the later rounds of a repair loop; "
+                      "any other value, no value or two different ones halt `input-invalid`)")
+    found += _missing(t["invocation-contract"], "or a `--judge-claims` with no value, an unknown one or two different ones;",
+                      "the claims ledger `claims-ledger-{run_id}.json` in `{forge_version}/`, an internal file")
     return found
 
 
@@ -267,8 +272,9 @@ MUTANTS = {
     "a bare flag runs": (flag_findings, "init", "(case-sensitive), and the flag with no value, HALTs", "(case-sensitive) HALTs"),
     "the refusal names no value": (
         flag_findings, "init", "--judge-claims=<value> is not one of on, off, changed", "--judge-claims=<value> is unknown"),
-    "the contract lists the flag": (
-        flag_findings, "invocation-contract", "`--no-discovery` (skip", "`--judge-claims=<on>`, `--no-discovery` (skip"),
+    "the contract says it is on by default": (
+        flag_findings, "invocation-contract", "`--judge-claims=<on\\|off\\|changed>` (off by default; `on`",
+        "`--judge-claims=<on\\|off\\|changed>` (on by default; it"),
     "it runs without the flag": (
         order_findings, "report", "Only when `judge_claims` is `on` or `changed` (init.md §1, `--judge-claims`). ", ""),
     "a blocked run skips it": (order_findings, "report", "A run the hard gate blocked does it too. ", ""),
@@ -395,16 +401,34 @@ def test_the_judge_is_told_what_the_trial_told_it():
     assert hashlib.sha256(text.encode("utf-8")).hexdigest() == TOLD.get(led.RULES)
 
 
-def test_nothing_else_names_the_flag_before_its_trial():
-    """A name in the contract, the docs or a change fragment is one Skill Forge keeps until 15.0, and the trial of the
-    judge decides whether it stays. The pull request that announces the flag takes this test out."""
-    tracked = [REPO / name for name in ("README.md", "ROADMAP.md", "CHANGELOG.md", "AGENTS.md")]
-    for folder in ("skills", "docs", "changes", "tools", "website"):
-        tracked += [path for path in (REPO / folder).rglob("*") if "node_modules" not in path.parts]
-    named = {path.relative_to(REPO).as_posix() for path in tracked
-             if path.suffix in (".md", ".mdx", ".yaml", ".json", ".js", ".mjs", ".py", ".toml") and path.is_file()
-             and "judge-claims" in path.read_text(encoding="utf-8", errors="replace")}
-    assert named == {"skills/skf-test-skill/references/init.md", "skills/skf-test-skill/references/report.md"}
+def test_the_docs_say_what_the_judge_does_and_what_its_trial_showed():
+    """docs/verifying-a-skill.md and ROADMAP.md give the script's own limits, and the numbers of the trial that TOLD
+    names. The trial's folder is not in the repository, so its numbers stand here a second time."""
+    page = _flow(_between(_read(REPO / "docs" / "verifying-a-skill.md"), "### Judged checks (opt-in)\n", "\n---\n"))
+    roadmap = _read(REPO / "ROADMAP.md")
+    [bullet] = [line for line in roadmap.splitlines() if line.startswith("- **Claim Check, with an advisory judge")]
+    [flag] = [line for line in _read(REPO / "docs" / "workflows.md").splitlines() if line.startswith("- `--judge-claims")]
+    assert led.PACKAGE_TIMES == 2
+    cap = f"at most twice the characters of the skill, within {led.MIN_CHARS:,} and {led.MAX_CHARS:,}"
+    found = _missing(page, "It is off by default, and a run without the flag starts no judge.",
+                     f"picks up to {led.MAX_CLAIMS}.", *(f"`{reading}`" for reading in led.READINGS),
+                     f"The report's **{led.SECTION_HEADING.removeprefix('## ')}** section",
+                     "`forge-data/{name}/{version}/claims-ledger-{run_id}.json`", f"`{led.WARNING_CODE}` warning",
+                     "It changes no score, gap, verdict, hard gate or exit code.",
+                     "capped at " + cap.removeprefix("at most "), "What it looks up by itself comes on top.",
+                     "it read 436 claims. It found 13 of the 18 mistakes we knew of. It called 1 of 389 right claims wrong as "
+                     "we settled them, or 5 of 389 if four borderline rulings go the other way.", "it found 31 of 69.",
+                     "So a `confirmed` claim is not a proven one.", "look at the page yourself before you change a claim",
+                     "$0.78 on average", "$2.00", "claude-opus-5-5 at effort high", "The rulings are our own review",
+                     "with one model")
+    found += _missing(bullet, "`--judge-claims=on`", "stays off by default", f"at most {led.MAX_CLAIMS} claims a run, and {cap}",
+                      "13 of 18 known mistakes and called 1 of 389 right claims wrong, or 5 if four borderline rulings go the "
+                      "other way", "151,322 new tokens for the judge alone")
+    found += _missing(flag, "`--judge-claims=<on|off|changed>`", f"up to {led.MAX_CLAIMS} of the skill's cited claims",
+                      "advice that moves no score, gap, verdict or exit code", "It is off by default",
+                      "(/docs/verifying-a-skill.md#judged-checks-opt-in)")
+    assert found == []
+    assert "The cost is capped at a quarter" not in roadmap
 
 
 def test_no_other_script_reads_the_ledger():

@@ -96,10 +96,10 @@ The SHA-256 of "1:" + id settles the order within each group, so the same
 package, source and earlier ledger give the same plan on every system. It stops
 after 40 claims, or at the first claim that would make the judge's text longer
 than `max_chars`: twice the characters of the package, at least 25,000 and at
-most 100,000. That cap is a stand-in. What it should hold is the cost of the
-judge, to a quarter of the tokens a Test Skill run takes, which no script can
-count. The trial of the judge measures it. The plan and the ledger carry the
-number that was used.
+most 100,000. That cap stands in for the cost of the judge, which no script can
+count: what the judge looks up by itself comes on top. In its trial one run took
+almost a quarter of the tokens of that skill's Test Skill run. The plan and the
+ledger carry the number that was used.
 
 For each claim the judge gets the cited lines, two windows of 13 lines around the
 claim's words in each of the first three cited files, and ten lines around the
