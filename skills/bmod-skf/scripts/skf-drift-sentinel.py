@@ -365,7 +365,8 @@ _LOGIN_RE = re.compile(r"\s*(?P<scheme>[A-Za-z][A-Za-z0-9+.-]*://)?+(?P<user>[^/
 _AFTER_PATH_RE = re.compile(r"[?#;].{3,}", re.DOTALL)
 _SECRETS: set[str] = set()  # what _remember found in the addresses of the run's skills, cut wherever it stands
 # Characters of no width or no mark of their own, beside those of the category Cf, that hide text.
-_HIDDEN_RE = re.compile("[\u034f\u115f\u1160\u17b4\u17b5\u180b-\u180f\u3164\ufe00-\ufe0f\uffa0\U000e0000-\U000e0fff]")
+_HIDDEN_RE = re.compile("[\u034f\u115f\u1160\u17b4\u17b5\u180b-\u180f\u2065\u3164\ufe00-\ufe0f\uffa0\ufff0-\ufff8"
+                        "\U000e0000-\U000e0fff]")
 
 # The fields of the structural diff's changed rows that say a name is declared
 # differently. A closed list: a field or a list it gains later counts for nothing here.
@@ -1056,10 +1057,10 @@ def skills_of(project_root: Path, wanted: list[str]) -> list[Skill]:
 
 def _remember(repo: str) -> None:
     """Have the secrets of a skill's repository address cut from all that is shown: a login that _USER_RE would not
-    find (with no scheme before it, or with a quote, a blank or a `/` in it), and a token after the path. git may show
-    either as the address writes it or with its %XX decoded."""
+    find (with no scheme before it, or with a quote, a blank, a `/`, a `?` or a `#` in it), and a token after the path.
+    git may show either as the address writes it or with its %XX decoded."""
     login = _LOGIN_RE.match(repo)
-    if login and re.search(r"[:\s'\"]" if login["scheme"] else ":", urllib.parse.unquote(login["user"])):
+    if login and re.search(r"[:\s'\"/?#]" if login["scheme"] else ":", urllib.parse.unquote(login["user"])):
         _SECRETS.update((login["user"], urllib.parse.unquote(login["user"])))
     if token := _AFTER_PATH_RE.search(repo, login.end() if login else 0):
         _SECRETS.update((token[0], urllib.parse.unquote(token[0])))
@@ -1227,11 +1228,16 @@ def _homes() -> list[str]:
     return sorted(forms - {"", "/", "\\", r"\\"}, key=len, reverse=True)
 
 
-def _clean(text: str) -> str:
+def _one_line(text: str) -> str:
     """Text from git, a remote or a file as one line to print: no control character and no mark that turns or hides
-    text, no `user:password@`, and `~` for the user's home folder."""
+    text, and no `user:password@`. A result names paths of the library alone, so no home folder of the user's."""
     text = _sibling("skf-skill-check.py").safe_text(" ".join(_without_user(text).split()))
-    text = _without_user("".join(map(_shown_character, text)))
+    return _without_user("".join(map(_shown_character, text)))
+
+
+def _clean(text: str) -> str:
+    """_one_line, for a text that may name a path of this machine: with `~` for the user's home folder."""
+    text = _one_line(text)
     for form in _homes():
         # Only where a path starts: a home of /root is no part of `cmd/root.go`. One with a drive starts there anyway.
         start = r"(?:(?<![\w.~/\\-])|(?<=://))" if form[0] in "/\\" else r"(?<!\w)"
@@ -1349,7 +1355,7 @@ def _print_lines(shown: list[tuple[str, dict | None, str]]) -> int:
 
     try:
         for name, _, text in sorted(shown, key=order):
-            print(_clean(f"{name}: {text}"))
+            print(_one_line(f"{name}: {text}"))
         if sys.stdout is not None:
             sys.stdout.flush()
     except (OSError, ValueError) as error:
@@ -1759,11 +1765,20 @@ def _some_of(texts: list[str]) -> str:
 
 def _written(skill: Skill) -> Callable[[dict], str | None]:
     """Where the skill now writes the name of a saved row, or None when it does not: after a failed check, the text may
-    be a later one than the saved result's. When it cannot be read, the row's own place."""
+    be a later one than the saved result's. When it cannot be read, the row's own place, or line 1 of SKILL.md when
+    that file or line is gone."""
+    def saved_place(row: dict) -> str | None:
+        file, _, line = (row.get("documented") or "").rpartition(":")
+        try:
+            gone = file and len((skill.package / file).read_bytes().splitlines()) < int(line)
+        except OSError:
+            gone = not os.path.isfile(skill.package / file)
+        return "SKILL.md:1" if gone else row.get("documented")
+
     try:
         lookup = documented(skill.package)
     except OSError:
-        return lambda row: row.get("documented")
+        return saved_place
     return lambda row: lookup(row["name"])
 
 
@@ -1784,7 +1799,7 @@ def _sarif_results(skill: Skill, saved: dict | None, root: Path, failure: str | 
             text += "" if uri else f" The skill writes it at {place}."
             text += "" if failure is None else f" Checked {_age(saved)}."
         level = next(level for rule_id, level, *_ in SARIF_RULES if rule_id == rule)
-        return {"ruleId": rule, "level": level, "message": {"text": _clean(f"{skill.name}: {text}")}, **where,
+        return {"ruleId": rule, "level": level, "message": {"text": _one_line(f"{skill.name}: {text}")}, **where,
                 "partialFingerprints": _fingerprint(skill.name, rule, name)}
 
     def at(row: dict) -> str:
@@ -1816,7 +1831,7 @@ def _sarif_results(skill: Skill, saved: dict | None, root: Path, failure: str | 
 def to_sarif(checked: list[tuple[Skill, dict | None, str | None]], root: Path) -> dict:
     """The SARIF 2.1.0 log of a check: its three rules, the results of each skill's saved result, and whether every
     check went well, with why each of the others failed (a skill, its saved result, its failure)."""
-    failed = [_clean(f"{skill.name}:{_failure_text(failure)}") for skill, _, failure in checked if failure is not None]
+    failed = [_one_line(f"{skill.name}:{_failure_text(failure)}") for skill, _, failure in checked if failure is not None]
     return {
         "version": "2.1.0",
         "$schema": "https://json.schemastore.org/sarif-2.1.0.json",
@@ -1844,9 +1859,9 @@ def _same_file(one: Path, other: Path) -> bool:
     return os.path.normcase(os.path.realpath(one)) == os.path.normcase(os.path.realpath(other))
 
 
-def _is_stream(target: Path, stream: object) -> bool:
+def _is_stream(path: Path, stream: object) -> bool:
     with contextlib.suppress(OSError, ValueError, AttributeError):  # closed, or no file of the system's
-        return os.path.samestat(os.stat(target), os.fstat(stream.fileno()))
+        return os.path.samestat(os.stat(path), os.fstat(stream.fileno()))
     return False
 
 
@@ -1857,14 +1872,14 @@ def _sarif_target(path: Path, skills: list[Skill]) -> Path:
     try:
         target = Path(os.path.realpath(path))
         try:
-            mode = target.stat().st_mode
+            mode = os.stat(path).st_mode  # not target's: /dev/stdout leads to no path when it is a pipe
         except FileNotFoundError:
             mode = None
         if mode is not None and stat.S_ISDIR(mode):
             raise _UsageError(f"--sarif {path} is a folder")
         if mode is not None and not stat.S_ISREG(mode):
             raise _UsageError(f"--sarif {path} is no regular file")
-        if any(_is_stream(target, stream) for stream in (sys.stdout, sys.stderr)):
+        if any(_is_stream(path, stream) for stream in (sys.stdout, sys.stderr)):
             raise _UsageError(f"--sarif {path} is where this command's own lines go")
         if not target.parent.is_dir():
             raise _UsageError(f"--sarif {path}: no folder {target.parent} to write it in")
@@ -1874,9 +1889,11 @@ def _sarif_target(path: Path, skills: list[Skill]) -> Path:
                 raise _UsageError(f"--sarif {path} is a file of the skill {skill.name}")
         # Not one of tempfile's: before Python 3.14 it tries again for hours when Windows refuses the folder.
         probe = _temporary(target)
-        with open(probe, "xb"):
-            pass
-        probe.unlink()
+        try:
+            with open(probe, "xb"):
+                pass
+        finally:
+            probe.unlink(missing_ok=True)
     except OSError as error:
         raise _UsageError(f"--sarif {path} cannot be written: {error.strerror or error}") from None
     return target
@@ -1911,7 +1928,7 @@ def _error_text(error: Exception) -> str:
 
 def _failure_text(failure: str | None) -> str:
     """What `check` says at the end of the line of a skill whose check failed."""
-    return "" if failure is None else f" This check failed: {failure}"
+    return "" if failure is None else f" This check failed: {_clean(failure)}"
 
 
 def run_line(skills: list[Skill]) -> int:

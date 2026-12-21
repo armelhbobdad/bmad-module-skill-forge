@@ -274,11 +274,26 @@ def test_what_the_file_says_of_a_failed_check_is_clean(project) -> None:
     assert said.endswith("no https://h.example/x") and not re.search("[\x00-\x1f\u202e]", said), said
 
 
+def test_a_place_in_the_library_is_shown_whole_whatever_the_home_folder_is(project, monkeypatch) -> None:
+    """A container's home is /app, and `src/(g)/app/y.js` a library's file."""
+    monkeypatch.setattr(mod, "_homes", lambda: ["/app"])
+    project.skill("demo", None, "v1", "a" * 40, text="`r` `c`\n", source_repo="https://github.com/acme/lib")
+    place = {"covered": True, "documented": "SKILL.md:1", "pinned_at": "src/(g)/app/y.js:1"}
+    saved = _saved_with(added=[{"name": "n", "at": "c++/app/n.js:2"}], removed=[{"name": "r", **place}],
+                        changed=[{"name": "c", **place, "at": "[slug]/app/y.js:3"}])
+    saved["not_followed"] = [{"entry": "(g)/app/i.js", "from": "react", "side": "both"}]
+    log = mod.to_sarif([(_skill(project), saved, "cannot read /app/lib")], project.root)
+    texts = [r["message"]["text"] for r in _valid(log)]
+    assert "`n` (c++/app/n.js:2)." in texts[0] and "`react` in `(g)/app/i.js`." in texts[0]
+    assert "(src/(g)/app/y.js:1)" in texts[1]
+    assert "in v2 ([slug]/app/y.js:3) than in v1 (src/(g)/app/y.js:1)." in texts[2]
+    assert _failures(log) == ["demo: This check failed: cannot read ~/lib"]
+
+
 def test_hostile_text_reaches_no_message(project, monkeypatch) -> None:
     project.skill("demo", None, "v1", "a" * 40, text="`r\\n\\nok`\n", source_repo="https://github.com/acme/lib")
-    monkeypatch.setattr(Path, "home", lambda: Path("/home/somebody"))
     saved = _saved_with(
-        added=[{"name": "a\x1b]0;x\x07\u202e`b` [c](http://d)", "at": "/home/somebody/lib/a.py:1"}],
+        added=[{"name": "a\x1b]0;x\x07\u202e`b` [c](http://d)", "at": "lib/a.py:1"}],
         removed=[{"name": "r\n\nok", "covered": True, "documented": "SKILL.md:2",
                   "pinned_at": "https://me:s3cret@h.example/x:1"}])
     monkeypatch.setattr(mod, "documented", lambda package: lambda name: "SKILL.md:2")
@@ -287,8 +302,8 @@ def test_hostile_text_reaches_no_message(project, monkeypatch) -> None:
     texts = [r["message"]["text"] for r in _valid(log)]
     for text in texts:
         assert not re.search("[\x00-\x1f\x7f\u200e\u200f\u202a-\u202e]", text), text
-        assert "s3cret" not in text and "/home/somebody" not in text
-    assert "`a\\x1b]0;x\\x07\\u202e'b' [c](http://d)` (~/lib/a.py:1)" in texts[0]
+        assert "s3cret" not in text
+    assert "`a\\x1b]0;x\\x07\\u202e'b' [c](http://d)` (lib/a.py:1)" in texts[0]
     assert texts[1] == "demo: `r ok` is gone in v2\\u200f\\x1b[2J: it was public in v1 (https://h.example/x:1)."
 
 
@@ -364,6 +379,20 @@ def test_a_skill_that_cannot_be_read_keeps_the_places_of_its_saved_result(projec
         ("upstream-moved", 1), ("api-removed", 3), ("api-changed", 3)]
     assert "changed or went (checked 3 days ago)." in results[0]["message"]["text"]
     assert all(r["message"]["text"].endswith(" Checked 3 days ago.") for r in results[1:])
+
+
+@needs_ast_grep
+@pytest.mark.parametrize("text", [None, b"one line\n\n", b"\xff\r\n\r\n`stop`"])
+def test_a_saved_place_stays_only_while_its_file_and_line_are_there(text, project) -> None:
+    """Else the alert stands at line 1 of SKILL.md, and is not closed."""
+    _, package = _edited(project)
+    (package / "references" / "z.md").write_bytes(b"\xff")  # the skill cannot be read
+    io_md = package / "references" / "io.md"
+    io_md.unlink() if text is None else io_md.write_bytes(text)
+    ran, log = _sarif(project)
+    removed = ("io.md", 3) if text and text.endswith(b"`stop`") else ("SKILL.md", 1)
+    assert (ran.code, [(r["ruleId"], (_where(r)[0].rsplit("/", 1)[1], _where(r)[1])) for r in _valid(log)]) == (
+        1, [("upstream-moved", ("SKILL.md", 1)), ("api-removed", removed), ("api-changed", ("SKILL.md", 3))])
 
 
 @needs_ast_grep
@@ -565,6 +594,20 @@ def test_a_refusal_is_asked_for_once_on_windows_too(project, monkeypatch) -> Non
     assert len(tries) == 1 and Path(tries[0]).name.startswith("x.sarif.skf-tmp-")
 
 
+def test_a_target_check_that_is_interrupted_leaves_no_file(project, monkeypatch) -> None:
+    def interrupted(path: object, mode: str) -> None:
+        open(path, mode).close()
+        assert len(list(folder.iterdir())) == 1
+        raise KeyboardInterrupt
+
+    folder = project.tmp / "out"
+    folder.mkdir()
+    monkeypatch.setattr(mod, "open", interrupted, raising=False)
+    with pytest.raises(KeyboardInterrupt):
+        mod._sarif_target(folder / "x.sarif", [])
+    assert list(folder.iterdir()) == []
+
+
 @pytest.mark.parametrize("target", ["SKILL.md", "new.sarif", "references", "active", "brief", "result", "left-out"])
 def test_a_file_of_a_skill_is_no_target(target, project) -> None:
     """Also one of a skill that --skill leaves out, and one that is not there yet: a check would write it."""
@@ -652,6 +695,24 @@ def test_the_file_the_lines_go_to_is_no_target(stream, project) -> None:
                                "--sarif", str(out)], timeout=60, **{"stdout": rest, "stderr": rest, stream: lines})
     said = (out if stream == "stderr" else other).read_text(encoding="utf-8")
     assert (done.returncode, said.endswith("out.txt is where this command's own lines go\n")) == (2, True), said
+
+
+@pytest.mark.skipif(not sys.platform.startswith("linux"), reason="only Linux names an open file by a path of /proc")
+@pytest.mark.parametrize("stdout", ["pipe", "file with no name"])
+def test_dev_stdout_is_no_target_whatever_it_leads_to(stdout, project) -> None:
+    library = Remote(project.tmp, "lib")
+    project.skill("demo", library, "v1.0.0", library.push(ONE, "v1.0.0"))
+    folder = project.tmp / "out"
+    folder.mkdir()
+    with tempfile.TemporaryFile(dir=folder) as unnamed:
+        done = subprocess.run([sys.executable, str(checks.SCRIPT), "check", "--project-root", str(project.root),
+                               "--sarif", "/dev/stdout"], stdout=subprocess.PIPE if stdout == "pipe" else unnamed,
+                              stderr=subprocess.PIPE, timeout=60, encoding="utf-8")
+        unnamed.seek(0)
+        said = "is no regular file" if stdout == "pipe" else "is where this command's own lines go"
+        assert (done.returncode, done.stderr, done.stdout or "", unnamed.read()) == (
+            2, f"--sarif /dev/stdout {said}\n", "", b"")
+        assert list(folder.iterdir()) == []
 
 
 def test_a_closed_stdout_does_not_stop_the_file(project, monkeypatch) -> None:

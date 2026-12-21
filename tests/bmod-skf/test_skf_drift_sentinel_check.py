@@ -1025,6 +1025,11 @@ def test_a_password_is_cut_wherever_git_prints_it(monkeypatch) -> None:
      "remote error: no such repository: /a/b"),
     ("me:s3cret@h/a/b", "Could not fetch v1 from me:s3cret@h/a/b: no", "Could not fetch v1 from h/a/b: no"),
     ("https://t0'ken@h/a/b", "Could not fetch v1 from https://t0'ken@h/a/b: no", "Could not fetch v1 from https://h/a/b: no"),
+    # A token as the user name: some versions of git decode it in the question for its password.
+    *((f"{scheme}://t0k{code}s3cret@h/a/b", printed.format(f"t0k{char}s3cret@"), printed.format(""))
+      for code, char in (("%2F", "/"), ("%3F", "?"), ("%23", "#"))
+      for scheme, printed in (("https", "could not read Password for 'https://{}h': terminal prompts disabled"),
+                              ("git", "unable to look up {}h (port 9418)"))),
     ("https://me:1/s3 cret@h/a/b", "unable to access 'https://me:1/s3 cret@h/a/b/': no",
      "unable to access 'https://h/a/b/': no"),
     # What stands behind a `?` of the login is no token of its own: cut first, it would leave the login's begin.
@@ -1054,8 +1059,8 @@ def test_a_login_with_a_backtick_is_cut_before_the_backtick_is_changed() -> None
 
 
 def test_no_character_that_hides_text_is_shown() -> None:
-    hidden = "\u00ad\u034f\u061c\u115f\u1160\u17b4\u180b\u180e\u200b\u200d\u200f\u2060\u206a\u3164\ufe0f\ufeff" \
-             "\uffa0\U000e0001\U000e0041\U000e0100"
+    hidden = "\u00ad\u034f\u061c\u115f\u1160\u17b4\u180b\u180e\u200b\u200d\u200f\u2060\u2065\u206a\u3164\ufe0f\ufeff" \
+             "\uffa0\ufff0\ufff8\U000e0001\U000e0041\U000e0100"
     said = mod._clean(f"a{hidden}b")
     assert said == "a" + "".join(f"\\u{ord(ch):04x}" if ord(ch) < 0x10000 else f"\\U{ord(ch):08x}" for ch in hidden) + "b"
     assert mod._clean("d\u00e9j\u00e0 \u4e2d \U0001f600") == "d\u00e9j\u00e0 \u4e2d \U0001f600"
@@ -1190,6 +1195,23 @@ def test_the_home_folder_is_cut_only_where_a_path_starts(monkeypatch) -> None:
     for text, shown in (("file:///C:/Users/me/lib", "file:///~/lib"), ("\\\\?\\C:\\Users\\me\\lib", "\\\\?\\~\\lib"),
                         ("abC:/Users/me", "abC:/Users/me")):
         assert mod._clean(text) == shown
+
+
+def test_a_folder_of_the_library_named_as_the_home_folder_is_shown_as_it_is(project, monkeypatch) -> None:
+    """A container's home is /app, and `src/(g)/app/i.ts` a library's file. Why a check failed can still name the home."""
+    monkeypatch.setattr(mod, "_homes", lambda: ["/app"])
+    path = project.skill("demo", None, "v1", "a" * 40, source_repo="https://github.com/acme/lib")
+    path.parent.mkdir(parents=True)
+    path.write_text(json.dumps(_result(pinned={"ref": "v1", "commit": "a" * 40}, not_followed=[
+        {"entry": "src/(g)/app/i.ts", "from": "react", "side": "both"}])), encoding="utf-8")
+
+    def fails(*args: object) -> None:
+        raise mod._CheckFailed("cannot read /app/lib")
+
+    monkeypatch.setattr(mod, "_ask", fails)
+    ran = project.run("check")
+    assert (ran.code, ran.lines["demo"].split(" Not followed: ")[1]) == (
+        1, "`react` in `src/(g)/app/i.ts`. This check failed: cannot read ~/lib")
 
 
 def test_three_modules_not_followed_are_named_and_the_rest_counted() -> None:
