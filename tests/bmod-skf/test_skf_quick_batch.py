@@ -1123,3 +1123,12 @@ RARE_SEPARATORS = [  # what str.splitlines() also ends a line at, and no editor 
 def test_a_rare_separator_starts_no_target(sep):
     """The rest of a comment after one was read as a target of its own."""
     assert [t["target"] for t in mod.parse_text(f"react # old{sep}vue\nlodash\n")] == ["react", "lodash"]
+
+
+@pytest.mark.parametrize("sep", RARE_SEPARATORS, ids=ascii)
+def test_a_rare_separator_parts_words_and_counts_as_no_line(sep):
+    """A `language=` after one was read as a target, and each one before a bad line made its number too high."""
+    [target] = mod.parse_text(f"hono{sep}language=typescript{sep}scope=src\n")
+    assert (target["target"], target["language_hint"], target["scope_hint"]) == ("hono", "typescript", "src")
+    [bad] = mod.parse_text(f"# old{sep}# older\nhono language\n")
+    assert bad["error"].startswith("line 2: ")
