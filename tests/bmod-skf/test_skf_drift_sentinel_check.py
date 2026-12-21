@@ -1033,6 +1033,24 @@ def test_what_a_library_names_is_shown_as_code_and_saved_without_a_password() ->
         " Not followed: `export default` of entry point 3 in `lib/a.js`.")
 
 
+@needs_ast_grep
+def test_every_module_is_saved_without_a_password_however_the_source_names_it(project) -> None:
+    """A star and a namespace of an entry point, and a star behind a namespace, which the extractor only warns of."""
+    library = Remote(project.tmp, "lib")
+    index = "export function run() {}\nexport * as own from './own.js';\n"
+    first = library.push({**MAIN, "lib/index.js": index, "lib/own.js": "export function one() {}\n"}, "v1.0.0")
+    library.push({"lib/index.js": index + "export * from 'https://me:s3cret@h.example/star';\n"
+                                          "export * as ns from 'https://me:s3cret@h.example/space';\n",
+                  "lib/own.js": "export function one() {}\nexport * from 'https://me:s3cret@h.example/warned';\n"},
+                 "v1.1.0")
+    result = project.skill("demo", library, "v1.0.0", first, text="`run`\n")
+    ran = project.run("check")
+    assert (ran.code, "s3cret" in result.read_text(encoding="utf-8") + str(ran.lines)) == (0, False)
+    assert [(row["entry"], row["from"], row["side"]) for row in _saved(result)["not_followed"]] == [
+        ("lib/index.js", "https://h.example/space", "upstream"), ("lib/index.js", "https://h.example/star", "upstream"),
+        ("lib/own.js", "https://h.example/warned", "upstream")]
+
+
 def test_the_home_folder_is_cut_in_every_form_and_none_is_no_error(tmp_path, monkeypatch) -> None:
     real, link = (tmp_path / "realhome").resolve(), tmp_path / "home"
     real.mkdir()

@@ -520,7 +520,7 @@ def _unfollowed(extraction: dict) -> dict[tuple, tuple]:
             places[("namespace", row["name"]), None] = (row["entry"], row.get("from"))
     for warning in extraction.get("warnings") or ():
         for named in filter(None, (form.match(warning) for form in MISSING_WARNINGS)):
-            what = _without_user(named["module"]) if "module" in named.re.groupindex else named["tag"]
+            what = named["module"] if "module" in named.re.groupindex else named["tag"]
             for number in range(2, int(named.groupdict().get("count") or 1) + 1):
                 places[("warning", named["file"], number), what] = (named["file"], f"{what} of entry point {number}")
             places[("warning", named["file"]), what] = (named["file"], what)
@@ -530,7 +530,7 @@ def _unfollowed(extraction: dict) -> dict[tuple, tuple]:
             places[("subpath", item["package"], item["subpath"]), None] = shown
         elif item["name"] == "*":
             for place in {("entry", item["entry"]), *subpaths.get(item["entry"], ())}:
-                places[place, item["from"]] = (item["entry"], _without_user(item["from"]))
+                places[place, item["from"]] = (item["entry"], item["from"])
     return places
 
 
@@ -541,7 +541,8 @@ def _not_followed(pinned: dict, upstream: dict) -> list[dict]:
     """Each entry and module that a side could not follow, with the side or sides. The extractor names the first
     entry point whose `export default` has no name and counts the others, so those rows pair by their number and
     not by the file, which changes with the first: the first rows of the side with more are `both` with upstream's
-    place, and the rest are that side's own."""
+    place, and the rest are that side's own. The sides pair by the module as the source writes it, and here alone,
+    where every row is made, it loses the password of an address."""
     here, there = (set(_unfollowed(side).values()) for side in (pinned, upstream))
     rows = [(entry, source, "both" if (entry, source) in here & there else "pinned" if (entry, source) in here
              else "upstream") for entry, source in here | there if not _DEFAULT_RE.fullmatch(source or "")]
@@ -551,7 +552,7 @@ def _not_followed(pinned: dict, upstream: dict) -> list[dict]:
     rows += [(*shown, "both") for shown in defaults[1][:paired]]
     rows += [(*shown, side) for side, shown_rows in zip(("pinned", "upstream"), defaults, strict=True)
              for shown in shown_rows[paired:]]
-    return [{"entry": entry, "from": source, "side": side}
+    return [{"entry": entry, "from": source and _without_user(source), "side": side}
             for entry, source, side in sorted(rows, key=lambda row: (row[0] or "", row[1] or ""))]
 
 
