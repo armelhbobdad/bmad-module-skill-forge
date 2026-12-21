@@ -563,6 +563,20 @@ def test_after_two_repairs_nobody_recorded_the_line_claims_no_edit(run):
     assert chain.finish()["printed"]["repair"] == "fix-by-hand"
 
 
+def test_one_repair_nobody_recorded_is_enough_for_the_line_to_claim_no_edit(run):
+    chain = stopped_before_the_update(run, "killed")
+    chain.world.write("SKILL.md", "# demo\nan edit, not recorded\n")
+    chain.chain.clock.tick()
+    chain.test("a|b")
+    out = chain.reopen()
+    chain.tests, chain.edits = ["a|b", "c"], []  # the second repair is recorded, and leaves a gap no round names
+    for code in ("US", "TS", None):
+        out = chain.record(out["next"], chain.play(out["next"]))
+        assert (out["next"] and out["next"]["code"]) == code
+    assert [bool(kept["todo"]) for kept in chain.chain.data()["repair"]["rounds"]] == [False, True]
+    assert out["repair_line"] == "repair: stopped max-rounds after 2 repairs: open, with no edit recorded: c"
+
+
 def test_each_version_nobody_tested_drops_the_repair_of_the_one_before(run):
     chain = stopped_before_the_update(run, "killed")
     for version in ("1.1.0", "1.2.0", "1.3.0"):
@@ -872,6 +886,15 @@ def test_the_line_of_an_earlier_test_is_refused(run):
             refuses(chain, line)
     assert len(chain.chain.data()["repair"]["rounds"]) == 2
     assert chain.go(out)["status"] == "success"
+
+
+def test_only_a_test_of_the_chain_records_its_line():
+    """An update may name the report it repaired, which a test outside the chain wrote."""
+    report = {"path": "forge-data/demo/1.0.0/test-report-demo-20261220T100001Z-0a1b2c3d.md"}
+    for code, recorded in (("TS", True), ("US", False)):
+        chain = {"outputs": [{"code": code, **report}]}
+        assert mod._has_recorded(chain, "20261220T100001Z-0a1b2c3d") is recorded, code
+        assert not mod._has_recorded(chain, "20261220T100002Z-0a1b2c3d")
 
 
 def test_the_line_of_a_dropped_test_is_refused(run):

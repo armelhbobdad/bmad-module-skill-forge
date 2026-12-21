@@ -1239,7 +1239,8 @@ class TestApplyGapDriven:
         """#1456's review: no map is written there, so the map on disk holds the number of an earlier update."""
         report = (REPO_ROOT / "skills" / "skf-update-skill" / "references" / "report.md").read_text(encoding="utf-8")
         detect_only = report.partition("### 1a. Handle Detect-Only Mode")[2].partition("### 1b.")[0]
-        assert ("`| **Exports planned to change** | {the number of distinct `name` values in the manifest's `entries[]`, "
+        assert ("In gap-driven mode, the last row of that table is "
+                "`| **Exports planned to change** | {the number of distinct `name` values in the manifest's `entries[]`, "
                 "null left out} |`") in detect_only
         assert "the provenance map still holds the number of an earlier update" in detect_only
         # both keys are what translate writes: an entry per gap, under the export's name, or null
