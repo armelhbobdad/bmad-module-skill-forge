@@ -435,6 +435,7 @@ def _exits_1(run: Run) -> None:
     [line] = done.stderr.splitlines()
     assert line.startswith("error: ")
     assert _read(run.report).endswith(f"\n{HEADING}\n\nNot run: {line}.\n") and not run.shadow.exists()
+    assert str(run.root) not in line and run.root.as_posix() not in line, "the report names no folder of this machine"
 
 
 SHADOWS = {"with it": _with_it, "a junk file in its place": _junk, "the script exits 1": _exits_1}

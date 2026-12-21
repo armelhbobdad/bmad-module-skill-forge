@@ -68,7 +68,7 @@ gives no orphan another parent, so there the check finds nothing). A value of a 
 plan's check, an extraction row or a judge result's `undecided` ends no run: it touches its own form alone. It writes
 nothing else, appends the section to the report or replaces its own earlier section, and changes no score, gap, verdict,
 warning or exit code of the run. stdout is {"status": "ok", "forms": N, "output": FILE}, with no verdict or count per
-cell. Any error exits 1 with one line on stderr, the report as it was.
+cell. Any error exits 1 with one line on stderr, the report as it was, naming no folder of this machine (_error_line).
 Among them: other than one `--results` per batch of the plan, a result that leaves out a file of its batch
 (score-signatures.py's plan_left_out), or no judge result for a planned check, so a judge left out never reads as
 agreement.
@@ -1381,8 +1381,23 @@ def cmd_run(a) -> None:
     print(json.dumps({"status": "ok", "forms": len(forms), "output": a.output}))
 
 
-def _error_line(exc: Exception) -> str:
-    return " ".join(f"error: {type(exc).__name__}: {exc}".split())[:500] + "\n"
+def _error_line(exc: Exception, source_root: str = "") -> str:
+    """One line, which the report may quote: it names no folder of this machine. A path in the folder the script runs
+    in, the project root, is named from there (`./`), the source tree as `{source_path}`, the skill's own folder as
+    `{skill-root}` and the home folder as `~`, each as the system spells it, its links followed or not."""
+    line = " ".join(f"error: {type(exc).__name__}: {exc}".split())
+    shell = os.environ.get("PWD", "")                   # the shell's spelling of the folder, through a link
+    roots = {}
+    for path, label in ((Path.home(), "~"), (Path.cwd(), "."), (HERE.parent, "{skill-root}"),
+                        (source_root, "{source_path}"),
+                        (shell if shell and os.path.realpath(shell) == os.path.realpath(Path.cwd()) else "", ".")):
+        for spelled in {os.path.abspath(path), os.path.realpath(path)} if str(path).strip() else ():
+            if len(Path(spelled).parts) > 1:            # never a bare `/`
+                roots[spelled] = roots[spelled.replace("\\", "\\\\")] = label   # repr() doubles a Windows `\`
+    for root in sorted(roots, key=len, reverse=True):
+        line = re.sub(r"(?<![\w.\-/\\])" + re.escape(root) + r"(?=[/\\'\"\s:,;)]|$)", lambda _: roots[root], line,
+                      flags=re.I if os.name == "nt" else 0)  # Windows names a folder in any case
+    return line[:500] + "\n"
 
 
 class _Parser(argparse.ArgumentParser):
@@ -1401,7 +1416,7 @@ def main(argv: list[str] | None = None) -> int:
     try:
         cmd_run(args)
     except Exception as exc:                            # nothing it meets may stop the run: one line, exit 1
-        sys.stderr.write(_error_line(exc))
+        sys.stderr.write(_error_line(exc, args.source_root))
         return 1
     return 0
 

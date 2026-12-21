@@ -190,8 +190,8 @@ def _args(run, src, version, report, results=None):
             "--report", str(report), "--output", str(version / SHADOW)]
 
 
-def _cli(args):
-    return subprocess.run([sys.executable, "-I", str(SCRIPT), *args], capture_output=True, text=True, timeout=120)
+def _cli(args, cwd=None):
+    return subprocess.run([sys.executable, "-I", str(SCRIPT), *args], capture_output=True, text=True, timeout=120, cwd=cwd)
 
 
 def _mismatch(**more):
@@ -1461,3 +1461,37 @@ def test_a_script_whose_uv_was_killed_writes_nothing(tmp_path):
     assert _tree(tmp_path) == before
 
 
+def test_an_error_names_no_folder_of_this_machine(tmp_path, monkeypatch):
+    """Its line goes into the report, which is committed with the forge data: a path is named from the project root,
+    the source tree or the skill's folder, as init.md §6c names the skill's folder."""
+    project, src = tmp_path / "project", tmp_path / "elsewhere" / "src"
+    for folder in (project, src):
+        folder.mkdir(parents=True)
+    monkeypatch.chdir(project)
+    sep = os.sep
+    cases = [(f"--plan {project / 'a.json'} cannot be read", f"--plan .{sep}a.json cannot be read"),
+             (f"in {src / 'pkg' / 'm.py'}: no", f"in {{source_path}}{sep}pkg{sep}m.py: no"),
+             (f"at {cs.HERE / 'x.py'}", f"at {{skill-root}}{sep}scripts{sep}x.py")]
+    link = tmp_path / "link"
+    try:
+        link.symlink_to(project, target_is_directory=True)
+    except OSError:                                     # Windows without the right to make links
+        pass
+    else:
+        monkeypatch.setenv("PWD", str(link))            # a shell started in the link spells the folder so
+        cases.append((f"under {link / 'b.json'}", f"under .{sep}b.json"))
+    for given, said in cases:
+        assert cs._error_line(ValueError(given), str(src)) == f"error: ValueError: {said}\n"
+    near = cs._error_line(ValueError(f"{project}-old{sep}a.json and {project}"), str(src))
+    assert near.endswith(" and .\n") and f".-old{sep}" not in near, "a folder named like the root is another folder"
+    quoted = cs._error_line(FileNotFoundError(2, "No such file", str(project / "a.json")), "")
+    assert str(project) not in quoted and str(project).replace("\\", "\\\\") not in quoted, quoted
+    assert cs._error_line(ValueError("/ and / again"), "/") == "error: ValueError: / and / again\n", "never a bare root"
+
+
+def test_a_failed_run_says_where_from_the_project_root(tmp_path):
+    run, src, version, report = _run_dir(tmp_path)
+    report.unlink()
+    done = _cli(_args(run, src, version, report), cwd=tmp_path)
+    assert done.returncode == 1 and str(tmp_path) not in done.stderr and tmp_path.as_posix() not in done.stderr
+    assert done.stderr.startswith(f"error: ValueError: --report .{os.sep}forge{os.sep}"), done.stderr
