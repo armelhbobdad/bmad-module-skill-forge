@@ -7892,6 +7892,8 @@ CLIENT_FORM = {"name": "Client", "kind": "class", "params": "url: string", "desc
      [], []),
     ({"name": "Client", "kind": "class", "signatureLine": "class Client extends EventEmitter {}"}, "dist", "", True,
      [], []),
+    ({"name": "Client", "kind": "class", "signatureLine": "export class Client extends mixin(EventEmitter) {"}, "dist",
+     "", True, [], []),
     ({"name": "uid", "kind": "const", "signatureLine": "export const uid = nanoid.uid;"}, "dist", "", True, [], []),
     ({"name": "uid", "kind": "variable", "signatureLine": "export var uid = nanoid.uid;"}, "dist", "", True, [], []),
     ({"name": "uid", "kind": "const", "signatureLine": "export const uid = nanoid.uid;"}, "types", "", True,
@@ -7913,7 +7915,8 @@ CLIENT_FORM = {"name": "Client", "kind": "class", "params": "url: string", "desc
     ({"name": "uid", "kind": "const", "signatureLine": None}, "dist", "", False,
      ["lib/index.js", "dist/index.d.ts"], []),
 ], ids=["a-class-that-extends-another-the-judge-keeps-the-rules", "the-same-the-judge-reports-the-d-ts",
-        "a-class-that-extends-another-with-an-empty-body", "a-const-bound-to-another-value", "the-same-as-a-variable",
+        "a-class-that-extends-another-with-an-empty-body", "a-class-that-extends-a-call",
+        "a-const-bound-to-another-value", "the-same-as-a-variable",
         "in-types-as-14-1-6-does", "its-own-citation-names-the-d-ts", "a-class-that-extends-nothing",
         "an-arrow-function", "a-function-expression", "an-arrow-function-with-no-brackets", "a-function",
         "a-function-whose-parameters-start-on-the-next-line", "no-signature-line"])
