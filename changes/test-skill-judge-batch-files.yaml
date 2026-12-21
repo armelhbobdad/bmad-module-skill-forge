@@ -1,0 +1,5 @@
+type: changed
+scope: skf-test-skill
+prs: [1451]
+summary: |
+  Each signature judge of Test Skill now reads its own batch of checks from a file in the run folder (`judge-<n>.json`, which `score-signatures.py plan` writes beside the plan) and its instructions from `references/signature-judge.md`, then writes its answer to `signatures-<n>.txt` itself. The main thread no longer types each judge's checks into its prompt. The judges get the same checks and the same instructions, and no score changes. A batch file that cannot be written, or that a judge cannot read, falls back to a prompt that carries the batch, with a warning.
