@@ -5958,6 +5958,230 @@
    "expected": "mismatch",
    "code": "",
    "cause": "review of #1452, tests-and-evidence-6: a decided row for the extension"
+  },
+  {
+   "case": "a Python union with one wider member",
+   "form": {
+    "params": "a: int | str"
+   },
+   "declaration": {
+    "export_name": "f",
+    "source_file": "a.py",
+    "export_type": "function",
+    "signature": "def f(a: float | str):",
+    "params": [
+     {
+      "name": "a"
+     }
+    ],
+    "return_type": null
+   },
+   "source": null,
+   "expected": "undecided",
+   "code": "type-name",
+   "cause": "review of #1452, decided-answers-8: a type the source accepts, or whose value the documented one covers, is left open by the rules"
+  },
+  {
+   "case": "a Python return union documented with one wider member",
+   "form": {
+    "params": "a: str",
+    "return_type": "float | str"
+   },
+   "declaration": {
+    "export_name": "f",
+    "source_file": "a.py",
+    "export_type": "function",
+    "signature": "def f(a: str) -> int | str:",
+    "params": [
+     {
+      "name": "a"
+     }
+    ],
+    "return_type": "int | str"
+   },
+   "source": null,
+   "expected": "undecided",
+   "code": "type-name",
+   "cause": "review of #1452, decided-answers-8: a type the source accepts, or whose value the documented one covers, is left open by the rules"
+  },
+  {
+   "case": "a Python None for a required int",
+   "form": {
+    "params": "a: None"
+   },
+   "declaration": {
+    "export_name": "f",
+    "source_file": "a.py",
+    "export_type": "function",
+    "signature": "def f(a: int):",
+    "params": [
+     {
+      "name": "a"
+     }
+    ],
+    "return_type": null
+   },
+   "source": null,
+   "expected": "mismatch",
+   "code": "",
+   "cause": "the rules: two different builtin types"
+  },
+  {
+   "case": "a Python call that ends in a one-character ellipsis",
+   "form": {
+    "usage_signature": "f(a, …)"
+   },
+   "declaration": {
+    "export_name": "f",
+    "source_file": "a.py",
+    "export_type": "function",
+    "signature": "def f(a, b):",
+    "params": [
+     {
+      "name": "a"
+     }
+    ],
+    "return_type": null
+   },
+   "source": null,
+   "expected": "match",
+   "code": "",
+   "cause": "the rules: an ellipsis leaves out no parameter"
+  },
+  {
+   "case": "a Python call whose first value is elided",
+   "form": {
+    "usage_signature": "f(a=..., b=1)"
+   },
+   "declaration": {
+    "export_name": "f",
+    "source_file": "a.py",
+    "export_type": "function",
+    "signature": "def f(a, b, c):",
+    "params": [
+     {
+      "name": "a"
+     }
+    ],
+    "return_type": null
+   },
+   "source": null,
+   "expected": "match",
+   "code": "",
+   "cause": "the rules: an elided value stands for the arguments the call does not show too"
+  },
+  {
+   "case": "a Python call with blanks around it",
+   "form": {
+    "usage_signature": "  f(1)  "
+   },
+   "declaration": {
+    "export_name": "f",
+    "source_file": "a.py",
+    "export_type": "function",
+    "signature": "def f(a):",
+    "params": [
+     {
+      "name": "a"
+     }
+    ],
+    "return_type": null
+   },
+   "source": null,
+   "expected": "match",
+   "code": "",
+   "cause": "a mutant of round 1 gave another answer here with every test green"
+  },
+  {
+   "case": "a TS call with blanks around it",
+   "form": {
+    "usage_signature": "  f(1);  "
+   },
+   "declaration": {
+    "export_name": "f",
+    "source_file": "a.ts",
+    "export_type": "function",
+    "signature": "export function f(a: number): void {",
+    "params": [
+     {
+      "name": "a"
+     }
+    ],
+    "return_type": "void"
+   },
+   "source": null,
+   "expected": "match",
+   "code": "",
+   "cause": "a mutant of round 1 gave another answer here with every test green"
+  },
+  {
+   "case": "a bracketed pair before a TS argument",
+   "form": {
+    "usage_signature": "f([a, b] c)"
+   },
+   "declaration": {
+    "export_name": "f",
+    "source_file": "a.ts",
+    "export_type": "function",
+    "signature": "export function f(c: number): void {",
+    "params": [
+     {
+      "name": "a"
+     }
+    ],
+    "return_type": "void"
+   },
+   "source": null,
+   "expected": "undecided",
+   "code": "unreadable-form",
+   "cause": "the rules: a bracketed argument is optional; the count is not known"
+  },
+  {
+   "case": "a bracketed optional last TS argument",
+   "form": {
+    "usage_signature": "f(a, [b,])"
+   },
+   "declaration": {
+    "export_name": "f",
+    "source_file": "a.ts",
+    "export_type": "function",
+    "signature": "export function f(a: number, b: number): void {",
+    "params": [
+     {
+      "name": "a"
+     }
+    ],
+    "return_type": "void"
+   },
+   "source": null,
+   "expected": "undecided",
+   "code": "unreadable-form",
+   "cause": "the rules: a bracketed argument is optional; the count is not known"
+  },
+  {
+   "case": "a bracketed optional TS argument that starts with its comma",
+   "form": {
+    "usage_signature": "f(a, [, b])"
+   },
+   "declaration": {
+    "export_name": "f",
+    "source_file": "a.ts",
+    "export_type": "function",
+    "signature": "export function f(a: number, b: number): void {",
+    "params": [
+     {
+      "name": "a"
+     },
+     {
+      "name": "b"
+     }
+    ],
+    "return_type": "void"
+   },
+   "source": null,
+   "expected": "undecided",
+   "code": "unreadable-form",
+   "cause": "the rules: a bracketed argument is optional; the count is not known"
   }
  ]
 }

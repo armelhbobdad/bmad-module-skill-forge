@@ -127,16 +127,14 @@ def _names(key) -> set[str]:
 
 def _builtins(ext: str) -> frozenset:
     """The builtin type names of the file's own language."""
-    lang = "py" if ext in PY else "ts" if ext in ss.TS_JS_EXTENSIONS else ""
-    return ss.LOWERCASE_TYPES.get(ext, frozenset()) | EXTRA_BUILTINS.get(lang, frozenset())
+    return ss.LOWERCASE_TYPES.get(ext, frozenset()) | EXTRA_BUILTINS["py" if ext in PY else "ts"]
 
 
 def _taken(given, wanted, back: bool = False) -> bool:
     """Whether each member of `given` is one of `wanted` or a type one of them takes (WIDER); with `back`, whether
     each of `wanted` is so met by one of `given`."""
     def takes(g, w) -> bool:
-        return any(ss._types_match(frozenset({(base, g[1])}), frozenset({w}), subset=True)
-                   for base in (g[0], *WIDER.get(g[0], ())))
+        return any(ss._types_match(frozenset({(base, g[1])}), frozenset({w})) for base in (g[0], *WIDER.get(g[0], ())))
     return all(any(takes(g, w) for g in given) for w in wanted) if back else \
         all(any(takes(g, w) for w in wanted) for g in given)
 
@@ -152,9 +150,8 @@ def _types(documented: str, source: str, ext: str, subset: bool) -> str:
         return "undecided"
     if not subset:
         return "undecided" if _taken(s, d) and _taken(s, d, back=True) else "mismatch"
-    # `a?: string | undefined` for `a?: string`: the rules are silent there too
-    d2, s2 = [m for m in d if m[0] not in NULLISH], [m for m in s if m[0] not in NULLISH]
-    return "undecided" if _taken(d, s) or d2 and s2 and _taken(d2, s2) else "mismatch"
+    given = [m for m in d if m[0] not in NULLISH]       # `a?: string | undefined` for `a?: string`: left open too
+    return "undecided" if given and _taken(given, s) else "mismatch"
 
 
 def _py_call(text: str, source: str, name: str):
@@ -230,7 +227,7 @@ def _ts_call(text: str, source: str, ext: str, name: str):
     t = re.sub(r"^(?:(?:const|let|var)\s+)?(?:[\w$]+|\[[^\]]*\]|\{[^}]*\})\s*=\s*(?!>)", "", text.strip().rstrip(";"))
     t = re.sub(r"^(?:await|new)\s+", "", t)
     group, params = ss._group(t, ext), ss._parameters(source, ext)
-    if group is None or params is None or t[group[1] + 1:].strip() or not re.fullmatch(
+    if group is None or t[group[1] + 1:].strip() or not re.fullmatch(
             rf"(?:[\w$]+\.)*{re.escape(name)}\s*(?:<.*>)?\s*", t[:group[0]], re.S):
         return False
     args = [x.strip() for x in ss._split(t[group[0] + 1:group[1]], ",", ext) if x.strip()]
