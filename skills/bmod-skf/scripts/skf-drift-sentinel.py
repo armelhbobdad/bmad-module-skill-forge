@@ -16,15 +16,15 @@ scheduled job starts it, never a workflow. `line` prints the same lines from the
 saved results, with no git and no network, without what only a check says: why
 it failed, and the names of the modules a version did not follow (`Not
 followed:`), of which a line keeps the count of those only one version has.
-Neither reads with a model, or changes a score, a verdict or a step. Both take
-every skill of the project with a metadata.json of Skill Forge's and an active
-version, or the ones --skill names, and print first those with the most
-documented names gone or changed. Exit codes: 0 every skill has an answer,
-whatever it says; 1 at least one check failed (`This check failed:` ends its
-line), or stdout could not take the lines, though not when its reader closed
-it; 2 a usage error, an unknown --skill and a project that is not set up
-included; 128 and the signal's number when one stops a check, whose finished
-skills stay saved.
+Neither reads with a model, or changes a score, a verdict or an exit code;
+Export Skill names the skills to audit in its next steps. Both take every skill
+of the project with a metadata.json of Skill Forge's and an active version, or
+the ones --skill names, and print first those with the most documented names
+gone or changed. Exit codes: 0 every skill has an answer, whatever it says; 1 at
+least one check failed (`This check failed:` ends its line), or stdout could not
+take the lines, though not when its reader closed it; 2 a usage error, an
+unknown --skill and a project that is not set up included; 128 and the signal's
+number when one stops a check, whose finished skills stay saved.
 
 A check of one skill
 --------------------

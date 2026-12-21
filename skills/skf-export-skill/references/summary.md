@@ -1,5 +1,7 @@
 ---
 nextStepFile: 'health-check.md'
+# §1 shows each skill's upstream line with it: the script reads the saved results with no network and no git.
+driftSentinelHelper: '{project-root}/_bmad/skf/scripts/skf-drift-sentinel.py'
 ---
 
 # Step 5: Summary
@@ -16,6 +18,8 @@ To present a complete export summary showing all files written, token counts, an
 ## MANDATORY SEQUENCE
 
 ### 1. Compile Export Summary
+
+First, from `{project-root}`, run `uv run "{driftSentinelHelper}" line --project-root "{project-root}" --skill "<name>"...`, with one `--skill` for each skill in `skill_batch` whose `active` link names the version this run exports: the script reads their saved results with no network and no git, and prints one line per skill, `<name>: <line>`. A skill's link names that version when step 1 §2's `resolve` object names its `{resolved_version}` as its `symlink_target`, or when step 3 §9b pointed the link at it (a `--version` run that is not a dry run): `line` reads the version the link names, so no other version's line is shown. With no such skill, run nothing. A missing helper, a non-zero exit or no output keeps none, and the run goes on. Those lines are for this message alone, never for the result contract.
 
 "**Export summary{if dry-run: ' (Dry Run)'}**
 
@@ -38,7 +42,10 @@ To present a complete export summary showing all files written, token counts, an
 | Package structure | ✅ validated | ~{t} total |
 | Security re-scan | {✅ pass / ⚠️ warn ({the number of findings}, advice only) / ⚠️ skipped ({rescan_note}) / 👁️ not run (dry run)} | n/a |
 
-**Total context cost:** ~{always-on-tokens} tokens always-on, ~{on-trigger-tokens} tokens on-trigger"
+**Total context cost:** ~{always-on-tokens} tokens always-on, ~{on-trigger-tokens} tokens on-trigger
+
+{For each kept upstream line, one line each:}
+**Upstream:** {the line as printed; with one skill in `skill_batch`, the text after `{skill-name}: `}"
 
 ### 2. Distribution Instructions
 
@@ -115,6 +122,8 @@ No context file, snippet, export manifest or result file was written, and no `on
 **Re-run without `--dry-run`** to write all files."
 
 ### 5. Recommended Next Steps
+
+When a kept upstream line counts names the skill documents that changed or went (a number before `this skill documents changed or went`, not `no name`), Audit Skill comes next for that skill: in place of the audit-skill line below, show first `- **audit-skill** {those skills}: upstream changed or removed names the skill documents, and Audit Skill says what to fix`.
 
 "### Next Steps
 

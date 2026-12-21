@@ -32,6 +32,8 @@ healthCheckHelper: '{project-root}/_bmad/skf/scripts/shared/health-check.md'
 # `{skillInventoryHelper}` is SKF's `skf-skill-inventory.py`. §4b.0 reads the
 # inventory to count the folders that hold a skill.
 skillInventoryHelper: '{project-root}/_bmad/skf/scripts/skf-skill-inventory.py'
+# §6 shows the skill's saved upstream line with it, with no network and no git.
+driftSentinelHelper: '{project-root}/_bmad/skf/scripts/skf-drift-sentinel.py'
 # The customization helper §4c's post-finalization hook runs.
 resolveCustomizationHelper: '{project-root}/_bmad/skf/scripts/skf-resolve-customization.py'
 ---
@@ -298,6 +300,8 @@ Run it from `{project-root}` with a bounded timeout (default 60s). On success: l
 
 ### 6. Present Final Report
 
+First, when init.md §2's `resolve` object names `{resolved_version}` as its `symlink_target` (`line` reads the version the `active` link names, so the line is this run's), from `{project-root}`, run `uv run "{driftSentinelHelper}" line --project-root "{project-root}" --skill "{skill_name}"`: the script reads the skill's saved result with no network and no git. Bind `{upstream_line}` ← the text after `{skill_name}: ` on the line it prints, else empty: another `symlink_target`, a missing helper, a non-zero exit or no line leaves it empty, and the run goes on. That line is for this message alone, never for the report, the score or §4c's result files.
+
 "**Test summary for {skill_name}**
 
 ---
@@ -330,6 +334,8 @@ Run it from `{project-root}` with a bounded timeout (default 60s). On success: l
 **Claims ledger (advisory):** {claims_ledger_counts.read} of {claims_ledger_counts.claims} cited claims read against the source: refuted {claims_ledger_counts.refuted}, unsupported {claims_ledger_counts.unsupported}, cannot-tell {claims_ledger_counts.cannot-tell}, confirmed {claims_ledger_counts.confirmed}. The report's Claims Ledger (advisory) section gives each refuted and unsupported one, and it changes nothing above. {When `{claims_ledger_counts}` is none, in place of the line above: **Claims ledger (advisory):** not run.}
 
 **Report saved to:** `{outputFile}`
+{If `{upstream_line}` is not empty:}
+**Upstream:** {upstream_line}
 {If the on_complete hook failed:}
 **on_complete hook failed:** {its reason}. The verdict and the result files stand.
 

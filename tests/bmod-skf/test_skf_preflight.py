@@ -1620,7 +1620,10 @@ class TestForgerMenu:
         # After KI/WS and ahead of the described goal, which would answer it with a menu code.
         ki_ws = next(line for line in bullets if line.startswith("- **`KI` or `WS`**"))
         goal = next(line for line in bullets if line.startswith("- **A described goal**"))
-        assert bullets.index(ki_ws) + 1 == bullets.index(health) == bullets.index(goal) - 1
+        # A request to check upstream stands beside it, for the same reason (test-skf-upstream-lines.py).
+        upstream = next(line for line in bullets if line.startswith("- **A request to check upstream**"))
+        assert bullets.index(ki_ws) + 1 == bullets.index(health) == bullets.index(upstream) - 1
+        assert bullets.index(upstream) == bullets.index(goal) - 1
         assert "`please run the workflow health check for this session`" in health
         assert ("→ load `shared/health-check.md`, read it fully, then execute it for the workflow this session last "
                 "ran, as if that workflow had reached its natural end.") in health
@@ -1629,8 +1632,9 @@ class TestForgerMenu:
         # An invocation that carries the request is no described goal: step 6 sends it to this bullet.
         picks = _step("Greet, then dispatch or wait.").split("When the invocation carries a pick", 1)[1]
         picks = picks.split("greet in one line", 1)[0]
-        assert ("a request to run the workflow health check, which goes to Dispatch's health-check bullet, a goal it "
-                "describes") in picks
+        assert ("a request to run the workflow health check, which goes to Dispatch's health-check bullet, a request "
+                "to check upstream, such as `has any library moved on?`, which goes to Dispatch's upstream bullet, a "
+                "goal it describes") in picks
         assert picks.index("Dispatch's health-check bullet") < picks.index("Dispatch's described-goal bullet")
         # The path resolves from the SKF module root, as Conventions says, and the docs promise this route.
         assert (REPO / "skills" / "bmod-skf" / "scripts" / "shared" / "health-check.md").is_file()
@@ -1675,8 +1679,11 @@ class TestForgerMenu:
         (test-skf-forge-status.py runs the call as written), so WS globs and
         reads none of them itself."""
         ws = _inline("WS")
-        [call] = re.findall(r"`(uv run [^`]+)`", ws)
+        # The second call prints the saved upstream lines, which the status call does not read
+        # (test-skf-upstream-lines.py runs it as written).
+        call, upstream = re.findall(r"`(uv run [^`]+)`", ws)
         assert call.startswith('uv run "{skill-root}/scripts/forge-status.py" ')
+        assert upstream == 'uv run "{driftSentinelHelper}" line --project-root "{project-root}"'
         # The script finds the inventory under the project root: WS resolves no path itself.
         assert '--project-root "{project-root}"' in call
         assert "<inventory>" not in ws and "skf-skill-inventory.py" not in ws
