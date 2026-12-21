@@ -4738,6 +4738,1226 @@
    "expected": "undecided",
    "code": "type-name",
    "cause": "the scorer's type key writes `Set` as Python's `set`, no builtin of a TS file"
+  },
+  {
+   "case": "a TS call after `const x =`",
+   "form": {
+    "usage_signature": "const x = f(1)"
+   },
+   "declaration": {
+    "export_name": "f",
+    "source_file": "a.ts",
+    "export_type": "function",
+    "signature": "export function f(a: number): void {",
+    "params": [
+     {
+      "name": "a"
+     }
+    ],
+    "return_type": "void"
+   },
+   "source": null,
+   "expected": "match",
+   "code": "",
+   "cause": "review of #1452, tests-and-evidence-6: a call shape of TS/JS, read by its argument count"
+  },
+  {
+   "case": "a TS call after `let x =`",
+   "form": {
+    "usage_signature": "let x = f(1)"
+   },
+   "declaration": {
+    "export_name": "f",
+    "source_file": "a.ts",
+    "export_type": "function",
+    "signature": "export function f(a: number): void {",
+    "params": [
+     {
+      "name": "a"
+     }
+    ],
+    "return_type": "void"
+   },
+   "source": null,
+   "expected": "match",
+   "code": "",
+   "cause": "review of #1452, tests-and-evidence-6: a call shape of TS/JS, read by its argument count"
+  },
+  {
+   "case": "a TS call after `var x =`",
+   "form": {
+    "usage_signature": "var x = f(1)"
+   },
+   "declaration": {
+    "export_name": "f",
+    "source_file": "a.ts",
+    "export_type": "function",
+    "signature": "export function f(a: number): void {",
+    "params": [
+     {
+      "name": "a"
+     }
+    ],
+    "return_type": "void"
+   },
+   "source": null,
+   "expected": "match",
+   "code": "",
+   "cause": "review of #1452, tests-and-evidence-6: a call shape of TS/JS, read by its argument count"
+  },
+  {
+   "case": "a TS call after `x =`",
+   "form": {
+    "usage_signature": "x = f(1)"
+   },
+   "declaration": {
+    "export_name": "f",
+    "source_file": "a.ts",
+    "export_type": "function",
+    "signature": "export function f(a: number): void {",
+    "params": [
+     {
+      "name": "a"
+     }
+    ],
+    "return_type": "void"
+   },
+   "source": null,
+   "expected": "match",
+   "code": "",
+   "cause": "review of #1452, tests-and-evidence-6: a call shape of TS/JS, read by its argument count"
+  },
+  {
+   "case": "a TS call after `[a] =`",
+   "form": {
+    "usage_signature": "[a] = f(1)"
+   },
+   "declaration": {
+    "export_name": "f",
+    "source_file": "a.ts",
+    "export_type": "function",
+    "signature": "export function f(a: number): void {",
+    "params": [
+     {
+      "name": "a"
+     }
+    ],
+    "return_type": "void"
+   },
+   "source": null,
+   "expected": "match",
+   "code": "",
+   "cause": "review of #1452, tests-and-evidence-6: a call shape of TS/JS, read by its argument count"
+  },
+  {
+   "case": "a TS call after `const [a, b] =`",
+   "form": {
+    "usage_signature": "const [a, b] = f(1)"
+   },
+   "declaration": {
+    "export_name": "f",
+    "source_file": "a.ts",
+    "export_type": "function",
+    "signature": "export function f(a: number): void {",
+    "params": [
+     {
+      "name": "a"
+     }
+    ],
+    "return_type": "void"
+   },
+   "source": null,
+   "expected": "match",
+   "code": "",
+   "cause": "review of #1452, tests-and-evidence-6: a call shape of TS/JS, read by its argument count"
+  },
+  {
+   "case": "a TS call after `{a} =`",
+   "form": {
+    "usage_signature": "{a} = f(1)"
+   },
+   "declaration": {
+    "export_name": "f",
+    "source_file": "a.ts",
+    "export_type": "function",
+    "signature": "export function f(a: number): void {",
+    "params": [
+     {
+      "name": "a"
+     }
+    ],
+    "return_type": "void"
+   },
+   "source": null,
+   "expected": "match",
+   "code": "",
+   "cause": "review of #1452, tests-and-evidence-6: a call shape of TS/JS, read by its argument count"
+  },
+  {
+   "case": "a TS call after `const { a, b } =`",
+   "form": {
+    "usage_signature": "const { a, b } = f(1)"
+   },
+   "declaration": {
+    "export_name": "f",
+    "source_file": "a.ts",
+    "export_type": "function",
+    "signature": "export function f(a: number): void {",
+    "params": [
+     {
+      "name": "a"
+     }
+    ],
+    "return_type": "void"
+   },
+   "source": null,
+   "expected": "match",
+   "code": "",
+   "cause": "review of #1452, tests-and-evidence-6: a call shape of TS/JS, read by its argument count"
+  },
+  {
+   "case": "a TS call after `await`",
+   "form": {
+    "usage_signature": "await f(1)"
+   },
+   "declaration": {
+    "export_name": "f",
+    "source_file": "a.ts",
+    "export_type": "function",
+    "signature": "export function f(a: number): void {",
+    "params": [
+     {
+      "name": "a"
+     }
+    ],
+    "return_type": "void"
+   },
+   "source": null,
+   "expected": "match",
+   "code": "",
+   "cause": "review of #1452, tests-and-evidence-6: a call shape of TS/JS, read by its argument count"
+  },
+  {
+   "case": "a TS call after `const x = await`",
+   "form": {
+    "usage_signature": "const x = await f(1)"
+   },
+   "declaration": {
+    "export_name": "f",
+    "source_file": "a.ts",
+    "export_type": "function",
+    "signature": "export function f(a: number): void {",
+    "params": [
+     {
+      "name": "a"
+     }
+    ],
+    "return_type": "void"
+   },
+   "source": null,
+   "expected": "match",
+   "code": "",
+   "cause": "review of #1452, tests-and-evidence-6: a call shape of TS/JS, read by its argument count"
+  },
+  {
+   "case": "a TS call after `const x =` with an argument too many",
+   "form": {
+    "usage_signature": "const x = f(1, 2)"
+   },
+   "declaration": {
+    "export_name": "f",
+    "source_file": "a.ts",
+    "export_type": "function",
+    "signature": "export function f(a: number): void {",
+    "params": [
+     {
+      "name": "a"
+     }
+    ],
+    "return_type": "void"
+   },
+   "source": null,
+   "expected": "mismatch",
+   "code": "",
+   "cause": "review of #1452, tests-and-evidence-6: a call shape of TS/JS, read by its argument count"
+  },
+  {
+   "case": "a TS call after `const [a, b] =` with an argument too many",
+   "form": {
+    "usage_signature": "const [a, b] = f(1, 2)"
+   },
+   "declaration": {
+    "export_name": "f",
+    "source_file": "a.ts",
+    "export_type": "function",
+    "signature": "export function f(a: number): void {",
+    "params": [
+     {
+      "name": "a"
+     }
+    ],
+    "return_type": "void"
+   },
+   "source": null,
+   "expected": "mismatch",
+   "code": "",
+   "cause": "review of #1452, tests-and-evidence-6: a call shape of TS/JS, read by its argument count"
+  },
+  {
+   "case": "a TS call after `const { a, b } =` with an argument too many",
+   "form": {
+    "usage_signature": "const { a, b } = f(1, 2)"
+   },
+   "declaration": {
+    "export_name": "f",
+    "source_file": "a.ts",
+    "export_type": "function",
+    "signature": "export function f(a: number): void {",
+    "params": [
+     {
+      "name": "a"
+     }
+    ],
+    "return_type": "void"
+   },
+   "source": null,
+   "expected": "mismatch",
+   "code": "",
+   "cause": "review of #1452, tests-and-evidence-6: a call shape of TS/JS, read by its argument count"
+  },
+  {
+   "case": "a TS call after `await` with an argument too many",
+   "form": {
+    "usage_signature": "await f(1, 2)"
+   },
+   "declaration": {
+    "export_name": "f",
+    "source_file": "a.ts",
+    "export_type": "function",
+    "signature": "export function f(a: number): void {",
+    "params": [
+     {
+      "name": "a"
+     }
+    ],
+    "return_type": "void"
+   },
+   "source": null,
+   "expected": "mismatch",
+   "code": "",
+   "cause": "review of #1452, tests-and-evidence-6: a call shape of TS/JS, read by its argument count"
+  },
+  {
+   "case": "a TS call after new",
+   "form": {
+    "usage_signature": "new Foo(1)"
+   },
+   "declaration": {
+    "export_name": "Foo",
+    "source_file": "a.ts",
+    "export_type": "function",
+    "signature": "export function Foo(a: number): void {",
+    "params": [
+     {
+      "name": "a"
+     }
+    ],
+    "return_type": "void"
+   },
+   "source": null,
+   "expected": "match",
+   "code": "",
+   "cause": "review of #1452, tests-and-evidence-6: a call shape of TS/JS, read by its argument count"
+  },
+  {
+   "case": "a TS function whose name starts with new",
+   "form": {
+    "usage_signature": "newClient(1)"
+   },
+   "declaration": {
+    "export_name": "newClient",
+    "source_file": "a.ts",
+    "export_type": "function",
+    "signature": "export function newClient(a: number): void {",
+    "params": [
+     {
+      "name": "a"
+     }
+    ],
+    "return_type": "void"
+   },
+   "source": null,
+   "expected": "match",
+   "code": "",
+   "cause": "review of #1452, tests-and-evidence-6: a call shape of TS/JS, read by its argument count"
+  },
+  {
+   "case": "a TS function whose name starts with new, one argument short",
+   "form": {
+    "usage_signature": "newClient()"
+   },
+   "declaration": {
+    "export_name": "newClient",
+    "source_file": "a.ts",
+    "export_type": "function",
+    "signature": "export function newClient(a: number): void {",
+    "params": [
+     {
+      "name": "a"
+     }
+    ],
+    "return_type": "void"
+   },
+   "source": null,
+   "expected": "mismatch",
+   "code": "",
+   "cause": "review of #1452, tests-and-evidence-6: a call shape of TS/JS, read by its argument count"
+  },
+  {
+   "case": "a TS function whose name starts with await",
+   "form": {
+    "usage_signature": "awaitAll(1)"
+   },
+   "declaration": {
+    "export_name": "awaitAll",
+    "source_file": "a.ts",
+    "export_type": "function",
+    "signature": "export function awaitAll(a: number): void {",
+    "params": [
+     {
+      "name": "a"
+     }
+    ],
+    "return_type": "void"
+   },
+   "source": null,
+   "expected": "match",
+   "code": "",
+   "cause": "review of #1452, tests-and-evidence-6: a call shape of TS/JS, read by its argument count"
+  },
+  {
+   "case": "a TS call that ends in a semicolon",
+   "form": {
+    "usage_signature": "f(1);"
+   },
+   "declaration": {
+    "export_name": "f",
+    "source_file": "a.ts",
+    "export_type": "function",
+    "signature": "export function f(a: number): void {",
+    "params": [
+     {
+      "name": "a"
+     }
+    ],
+    "return_type": "void"
+   },
+   "source": null,
+   "expected": "match",
+   "code": "",
+   "cause": "review of #1452, tests-and-evidence-6: a call shape of TS/JS, read by its argument count"
+  },
+  {
+   "case": "a TS call with a blank before its group",
+   "form": {
+    "usage_signature": "f (1)"
+   },
+   "declaration": {
+    "export_name": "f",
+    "source_file": "a.ts",
+    "export_type": "function",
+    "signature": "export function f(a: number): void {",
+    "params": [
+     {
+      "name": "a"
+     }
+    ],
+    "return_type": "void"
+   },
+   "source": null,
+   "expected": "match",
+   "code": "",
+   "cause": "review of #1452, tests-and-evidence-6: a call shape of TS/JS, read by its argument count"
+  },
+  {
+   "case": "a TS call through a receiver",
+   "form": {
+    "usage_signature": "lib.f(1)"
+   },
+   "declaration": {
+    "export_name": "f",
+    "source_file": "a.ts",
+    "export_type": "function",
+    "signature": "export function f(a: number): void {",
+    "params": [
+     {
+      "name": "a"
+     }
+    ],
+    "return_type": "void"
+   },
+   "source": null,
+   "expected": "match",
+   "code": "",
+   "cause": "review of #1452, tests-and-evidence-6: a call shape of TS/JS, read by its argument count"
+  },
+  {
+   "case": "a TS call through a longer path",
+   "form": {
+    "usage_signature": "lib.sub.f(1, 2)"
+   },
+   "declaration": {
+    "export_name": "f",
+    "source_file": "a.ts",
+    "export_type": "function",
+    "signature": "export function f(a: number): void {",
+    "params": [
+     {
+      "name": "a"
+     }
+    ],
+    "return_type": "void"
+   },
+   "source": null,
+   "expected": "mismatch",
+   "code": "",
+   "cause": "review of #1452, tests-and-evidence-6: a call shape of TS/JS, read by its argument count"
+  },
+  {
+   "case": "a TS call with type arguments",
+   "form": {
+    "usage_signature": "f<string>(1)"
+   },
+   "declaration": {
+    "export_name": "f",
+    "source_file": "a.ts",
+    "export_type": "function",
+    "signature": "export function f(a: number): void {",
+    "params": [
+     {
+      "name": "a"
+     }
+    ],
+    "return_type": "void"
+   },
+   "source": null,
+   "expected": "match",
+   "code": "",
+   "cause": "review of #1452, tests-and-evidence-6: a call shape of TS/JS, read by its argument count"
+  },
+  {
+   "case": "a TS call with nested type arguments and an argument too many",
+   "form": {
+    "usage_signature": "f<Map<string, number>>(1, 2)"
+   },
+   "declaration": {
+    "export_name": "f",
+    "source_file": "a.ts",
+    "export_type": "function",
+    "signature": "export function f(a: number): void {",
+    "params": [
+     {
+      "name": "a"
+     }
+    ],
+    "return_type": "void"
+   },
+   "source": null,
+   "expected": "mismatch",
+   "code": "",
+   "cause": "review of #1452, tests-and-evidence-6: a call shape of TS/JS, read by its argument count"
+  },
+  {
+   "case": "a TS call over two lines",
+   "form": {
+    "usage_signature": "f(\n  1,\n)"
+   },
+   "declaration": {
+    "export_name": "f",
+    "source_file": "a.ts",
+    "export_type": "function",
+    "signature": "export function f(a: number): void {",
+    "params": [
+     {
+      "name": "a"
+     }
+    ],
+    "return_type": "void"
+   },
+   "source": null,
+   "expected": "match",
+   "code": "",
+   "cause": "review of #1452, tests-and-evidence-6: a call shape of TS/JS, read by its argument count"
+  },
+  {
+   "case": "a TS call with a callback argument",
+   "form": {
+    "usage_signature": "f((x) => { return x + 1 })"
+   },
+   "declaration": {
+    "export_name": "f",
+    "source_file": "a.ts",
+    "export_type": "function",
+    "signature": "export function f(a: number): void {",
+    "params": [
+     {
+      "name": "a"
+     }
+    ],
+    "return_type": "void"
+   },
+   "source": null,
+   "expected": "match",
+   "code": "",
+   "cause": "review of #1452, tests-and-evidence-6: a call shape of TS/JS, read by its argument count"
+  },
+  {
+   "case": "a TS call with an object argument that holds a type-like key",
+   "form": {
+    "usage_signature": "f({ a: 1, b: 2 })"
+   },
+   "declaration": {
+    "export_name": "f",
+    "source_file": "a.ts",
+    "export_type": "function",
+    "signature": "export function f(a: number): void {",
+    "params": [
+     {
+      "name": "a"
+     }
+    ],
+    "return_type": "void"
+   },
+   "source": null,
+   "expected": "match",
+   "code": "",
+   "cause": "review of #1452, tests-and-evidence-6: a call shape of TS/JS, read by its argument count"
+  },
+  {
+   "case": "a TS call with a string that holds a comma",
+   "form": {
+    "usage_signature": "f('a, b')"
+   },
+   "declaration": {
+    "export_name": "f",
+    "source_file": "a.ts",
+    "export_type": "function",
+    "signature": "export function f(a: number): void {",
+    "params": [
+     {
+      "name": "a"
+     }
+    ],
+    "return_type": "void"
+   },
+   "source": null,
+   "expected": "match",
+   "code": "",
+   "cause": "review of #1452, tests-and-evidence-6: a call shape of TS/JS, read by its argument count"
+  },
+  {
+   "case": "a TS call with no argument for a required parameter",
+   "form": {
+    "usage_signature": "f()"
+   },
+   "declaration": {
+    "export_name": "f",
+    "source_file": "a.ts",
+    "export_type": "function",
+    "signature": "export function f(a: number): void {",
+    "params": [
+     {
+      "name": "a"
+     }
+    ],
+    "return_type": "void"
+   },
+   "source": null,
+   "expected": "mismatch",
+   "code": "",
+   "cause": "review of #1452, tests-and-evidence-6: a call shape of TS/JS, read by its argument count"
+  },
+  {
+   "case": "a TS call that leaves out an optional parameter",
+   "form": {
+    "usage_signature": "f(1)"
+   },
+   "declaration": {
+    "export_name": "f",
+    "source_file": "a.ts",
+    "export_type": "function",
+    "signature": "export function f(a: number, b?: string, c = 2): void {",
+    "params": [
+     {
+      "name": "a"
+     }
+    ],
+    "return_type": "void"
+   },
+   "source": null,
+   "expected": "match",
+   "code": "",
+   "cause": "review of #1452, tests-and-evidence-6: a call shape of TS/JS, read by its argument count"
+  },
+  {
+   "case": "a JS list of bare names",
+   "form": {
+    "params": "text, width, fill"
+   },
+   "declaration": {
+    "export_name": "pad",
+    "source_file": "src/pad.js",
+    "export_type": "function",
+    "signature": "export function pad(text, width, fill = ' ') {",
+    "params": [
+     {
+      "name": "text"
+     },
+     {
+      "name": "width"
+     },
+     {
+      "name": "fill"
+     }
+    ],
+    "return_type": null
+   },
+   "source": null,
+   "expected": "match",
+   "code": "",
+   "cause": "review of #1452, tests-and-evidence-6: a decided row for the extension"
+  },
+  {
+   "case": "a JS list that leaves out an optional last name",
+   "form": {
+    "params": "text, width"
+   },
+   "declaration": {
+    "export_name": "pad",
+    "source_file": "src/pad.js",
+    "export_type": "function",
+    "signature": "export function pad(text, width, fill = ' ') {",
+    "params": [
+     {
+      "name": "text"
+     },
+     {
+      "name": "width"
+     },
+     {
+      "name": "fill"
+     }
+    ],
+    "return_type": null
+   },
+   "source": null,
+   "expected": "match",
+   "code": "",
+   "cause": "review of #1452, tests-and-evidence-6: a decided row for the extension"
+  },
+  {
+   "case": "a JS list with a renamed parameter",
+   "form": {
+    "params": "text, size"
+   },
+   "declaration": {
+    "export_name": "pad",
+    "source_file": "src/pad.js",
+    "export_type": "function",
+    "signature": "export function pad(text, width, fill = ' ') {",
+    "params": [
+     {
+      "name": "text"
+     },
+     {
+      "name": "width"
+     },
+     {
+      "name": "fill"
+     }
+    ],
+    "return_type": null
+   },
+   "source": null,
+   "expected": "mismatch",
+   "code": "",
+   "cause": "review of #1452, tests-and-evidence-6: a decided row for the extension"
+  },
+  {
+   "case": "a JS list in another order",
+   "form": {
+    "params": "width, text"
+   },
+   "declaration": {
+    "export_name": "pad",
+    "source_file": "src/pad.js",
+    "export_type": "function",
+    "signature": "export function pad(text, width, fill = ' ') {",
+    "params": [
+     {
+      "name": "text"
+     },
+     {
+      "name": "width"
+     },
+     {
+      "name": "fill"
+     }
+    ],
+    "return_type": null
+   },
+   "source": null,
+   "expected": "mismatch",
+   "code": "",
+   "cause": "review of #1452, tests-and-evidence-6: a decided row for the extension"
+  },
+  {
+   "case": "a JS typed list",
+   "form": {
+    "params": "text: string, width: number, fill?: string"
+   },
+   "declaration": {
+    "export_name": "pad",
+    "source_file": "src/pad.js",
+    "export_type": "function",
+    "signature": "export function pad(text, width, fill = ' ') {",
+    "params": [
+     {
+      "name": "text"
+     },
+     {
+      "name": "width"
+     },
+     {
+      "name": "fill"
+     }
+    ],
+    "return_type": null
+   },
+   "source": null,
+   "expected": "match",
+   "code": "",
+   "cause": "review of #1452, tests-and-evidence-6: a decided row for the extension"
+  },
+  {
+   "case": "a JS typed list against a literal default's type",
+   "form": {
+    "params": "text: string, width: number, fill?: number"
+   },
+   "declaration": {
+    "export_name": "pad",
+    "source_file": "src/pad.js",
+    "export_type": "function",
+    "signature": "export function pad(text, width, fill = ' ') {",
+    "params": [
+     {
+      "name": "text"
+     },
+     {
+      "name": "width"
+     },
+     {
+      "name": "fill"
+     }
+    ],
+    "return_type": null
+   },
+   "source": null,
+   "expected": "mismatch",
+   "code": "",
+   "cause": "review of #1452, tests-and-evidence-6: a decided row for the extension"
+  },
+  {
+   "case": "a JS call",
+   "form": {
+    "usage_signature": "pad('a', 3)"
+   },
+   "declaration": {
+    "export_name": "pad",
+    "source_file": "src/pad.js",
+    "export_type": "function",
+    "signature": "export function pad(text, width, fill = ' ') {",
+    "params": [
+     {
+      "name": "text"
+     },
+     {
+      "name": "width"
+     },
+     {
+      "name": "fill"
+     }
+    ],
+    "return_type": null
+   },
+   "source": null,
+   "expected": "match",
+   "code": "",
+   "cause": "review of #1452, tests-and-evidence-6: a decided row for the extension"
+  },
+  {
+   "case": "a JS call one argument short",
+   "form": {
+    "usage_signature": "pad('a')"
+   },
+   "declaration": {
+    "export_name": "pad",
+    "source_file": "src/pad.js",
+    "export_type": "function",
+    "signature": "export function pad(text, width, fill = ' ') {",
+    "params": [
+     {
+      "name": "text"
+     },
+     {
+      "name": "width"
+     },
+     {
+      "name": "fill"
+     }
+    ],
+    "return_type": null
+   },
+   "source": null,
+   "expected": "mismatch",
+   "code": "",
+   "cause": "review of #1452, tests-and-evidence-6: a decided row for the extension"
+  },
+  {
+   "case": "a JS call with an argument too many",
+   "form": {
+    "usage_signature": "pad('a', 3, '-', true)"
+   },
+   "declaration": {
+    "export_name": "pad",
+    "source_file": "src/pad.js",
+    "export_type": "function",
+    "signature": "export function pad(text, width, fill = ' ') {",
+    "params": [
+     {
+      "name": "text"
+     },
+     {
+      "name": "width"
+     },
+     {
+      "name": "fill"
+     }
+    ],
+    "return_type": null
+   },
+   "source": null,
+   "expected": "mismatch",
+   "code": "",
+   "cause": "review of #1452, tests-and-evidence-6: a decided row for the extension"
+  },
+  {
+   "case": "a JS arrow const",
+   "form": {
+    "params": "text, width"
+   },
+   "declaration": {
+    "export_name": "pad",
+    "source_file": "src/pad.js",
+    "export_type": "function",
+    "signature": "export const pad = (text, width, fill = ' ') => {",
+    "params": [
+     {
+      "name": "text"
+     },
+     {
+      "name": "width"
+     },
+     {
+      "name": "fill"
+     }
+    ],
+    "return_type": null
+   },
+   "source": null,
+   "expected": "match",
+   "code": "",
+   "cause": "review of #1452, tests-and-evidence-6: a decided row for the extension"
+  },
+  {
+   "case": "a .mjs list of bare names",
+   "form": {
+    "params": "text, width"
+   },
+   "declaration": {
+    "export_name": "pad",
+    "source_file": "src/pad.mjs",
+    "export_type": "function",
+    "signature": "export function pad(text, width, fill = ' ') {",
+    "params": [
+     {
+      "name": "text"
+     },
+     {
+      "name": "width"
+     },
+     {
+      "name": "fill"
+     }
+    ],
+    "return_type": null
+   },
+   "source": null,
+   "expected": "match",
+   "code": "",
+   "cause": "review of #1452, tests-and-evidence-6: a decided row for the extension"
+  },
+  {
+   "case": "a .cjs list of bare names",
+   "form": {
+    "params": "text, width"
+   },
+   "declaration": {
+    "export_name": "pad",
+    "source_file": "src/pad.cjs",
+    "export_type": "function",
+    "signature": "export function pad(text, width, fill = ' ') {",
+    "params": [
+     {
+      "name": "text"
+     },
+     {
+      "name": "width"
+     },
+     {
+      "name": "fill"
+     }
+    ],
+    "return_type": null
+   },
+   "source": null,
+   "expected": "match",
+   "code": "",
+   "cause": "review of #1452, tests-and-evidence-6: a decided row for the extension"
+  },
+  {
+   "case": "a .jsx list of bare names",
+   "form": {
+    "params": "text, width"
+   },
+   "declaration": {
+    "export_name": "pad",
+    "source_file": "src/pad.jsx",
+    "export_type": "function",
+    "signature": "export function pad(text, width, fill = ' ') {",
+    "params": [
+     {
+      "name": "text"
+     },
+     {
+      "name": "width"
+     },
+     {
+      "name": "fill"
+     }
+    ],
+    "return_type": null
+   },
+   "source": null,
+   "expected": "match",
+   "code": "",
+   "cause": "review of #1452, tests-and-evidence-6: a decided row for the extension"
+  },
+  {
+   "case": "a .mjs call one argument short",
+   "form": {
+    "usage_signature": "pad('a')"
+   },
+   "declaration": {
+    "export_name": "pad",
+    "source_file": "src/pad.mjs",
+    "export_type": "function",
+    "signature": "export function pad(text, width, fill = ' ') {",
+    "params": [
+     {
+      "name": "text"
+     },
+     {
+      "name": "width"
+     },
+     {
+      "name": "fill"
+     }
+    ],
+    "return_type": null
+   },
+   "source": null,
+   "expected": "mismatch",
+   "code": "",
+   "cause": "review of #1452, tests-and-evidence-6: a decided row for the extension"
+  },
+  {
+   "case": "a .cjs call one argument short",
+   "form": {
+    "usage_signature": "pad('a')"
+   },
+   "declaration": {
+    "export_name": "pad",
+    "source_file": "src/pad.cjs",
+    "export_type": "function",
+    "signature": "export function pad(text, width, fill = ' ') {",
+    "params": [
+     {
+      "name": "text"
+     },
+     {
+      "name": "width"
+     },
+     {
+      "name": "fill"
+     }
+    ],
+    "return_type": null
+   },
+   "source": null,
+   "expected": "mismatch",
+   "code": "",
+   "cause": "review of #1452, tests-and-evidence-6: a decided row for the extension"
+  },
+  {
+   "case": "a .jsx call one argument short",
+   "form": {
+    "usage_signature": "pad('a')"
+   },
+   "declaration": {
+    "export_name": "pad",
+    "source_file": "src/pad.jsx",
+    "export_type": "function",
+    "signature": "export function pad(text, width, fill = ' ') {",
+    "params": [
+     {
+      "name": "text"
+     },
+     {
+      "name": "width"
+     },
+     {
+      "name": "fill"
+     }
+    ],
+    "return_type": null
+   },
+   "source": null,
+   "expected": "mismatch",
+   "code": "",
+   "cause": "review of #1452, tests-and-evidence-6: a decided row for the extension"
+  },
+  {
+   "case": "a .mts typed list",
+   "form": {
+    "params": "text: string, width?: number"
+   },
+   "declaration": {
+    "export_name": "pad",
+    "source_file": "src/pad.mts",
+    "export_type": "function",
+    "signature": "export function pad(text: string, width?: number): string {",
+    "params": [
+     {
+      "name": "text"
+     },
+     {
+      "name": "width"
+     },
+     {
+      "name": "fill"
+     }
+    ],
+    "return_type": null
+   },
+   "source": null,
+   "expected": "match",
+   "code": "",
+   "cause": "review of #1452, tests-and-evidence-6: a decided row for the extension"
+  },
+  {
+   "case": "a .cts typed list",
+   "form": {
+    "params": "text: string, width?: number"
+   },
+   "declaration": {
+    "export_name": "pad",
+    "source_file": "src/pad.cts",
+    "export_type": "function",
+    "signature": "export function pad(text: string, width?: number): string {",
+    "params": [
+     {
+      "name": "text"
+     },
+     {
+      "name": "width"
+     },
+     {
+      "name": "fill"
+     }
+    ],
+    "return_type": null
+   },
+   "source": null,
+   "expected": "match",
+   "code": "",
+   "cause": "review of #1452, tests-and-evidence-6: a decided row for the extension"
+  },
+  {
+   "case": "a .mts list of another type",
+   "form": {
+    "params": "text: number, width?: number"
+   },
+   "declaration": {
+    "export_name": "pad",
+    "source_file": "src/pad.mts",
+    "export_type": "function",
+    "signature": "export function pad(text: string, width?: number): string {",
+    "params": [
+     {
+      "name": "text"
+     },
+     {
+      "name": "width"
+     },
+     {
+      "name": "fill"
+     }
+    ],
+    "return_type": null
+   },
+   "source": null,
+   "expected": "mismatch",
+   "code": "",
+   "cause": "review of #1452, tests-and-evidence-6: a decided row for the extension"
+  },
+  {
+   "case": "a .cts list of another type",
+   "form": {
+    "params": "text: number, width?: number"
+   },
+   "declaration": {
+    "export_name": "pad",
+    "source_file": "src/pad.cts",
+    "export_type": "function",
+    "signature": "export function pad(text: string, width?: number): string {",
+    "params": [
+     {
+      "name": "text"
+     },
+     {
+      "name": "width"
+     },
+     {
+      "name": "fill"
+     }
+    ],
+    "return_type": null
+   },
+   "source": null,
+   "expected": "mismatch",
+   "code": "",
+   "cause": "review of #1452, tests-and-evidence-6: a decided row for the extension"
   }
  ]
 }
