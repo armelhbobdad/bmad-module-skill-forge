@@ -1345,7 +1345,7 @@ class TestWorkflowWiring:
             assert all(part in text for part in measured)
         for text in (verifying, reference):
             assert "checking on it with `tessl review view`" in text and "counted none" in text
-        assert "calls Skill Review free" in verifying and "but a review still counts them" in verifying
+        assert "calls Skill Review free" in verifying and "; in our test a review still counted them." in verifying
         tested = yaml.safe_load(_read(SCRIPTS / "shared" / "tool-requirements.yaml"))["tools"]["tessl"]["tested"]
         newest = max(tested, key=lambda version: tuple(int(part) for part in version.split(".")))
         assert newest == "0.130.0" and (FIXTURES / f"view-reviewed-v{newest}.json").is_file()
