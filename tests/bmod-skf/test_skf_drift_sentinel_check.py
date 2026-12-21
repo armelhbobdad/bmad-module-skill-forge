@@ -224,7 +224,7 @@ def test_a_ref_the_remote_lost_fails_the_check(project) -> None:
     *(({"source_repo": repo}, "the source is a local folder") for repo in ("file:///srv/lib", "C:\\src\\lib", "lib")),
     *(({"source_repo": repo}, "Skill Forge cannot read its repository address") for repo in (
         "https://git.zx2c4.com/wireguard-tools", "git+https://github.com/acme/lib.git", "me@host.example:",
-        "ext::ssh -o x example.com %S lib")),
+        "me:pw@host.example:acme/lib", "ext::ssh -o x example.com %S lib")),
     *((fields, "its metadata.json does not record which repository and commit it was made from") for fields in (
         {"source_ref": None}, {"source_commit": None}, {"source_commit": "unknown"}, {"source_repo": ["a", "b"]})),
 ])
@@ -1014,6 +1014,48 @@ def test_a_password_is_cut_wherever_git_prints_it(monkeypatch) -> None:
         assert mod._clean(printed) == shown
 
 
+@pytest.mark.parametrize(("repo", "printed", "shown"), [
+    # git decodes the user part of a git:// address before it looks the host up.
+    *((f"git://me:s3{code}cret@h:1/a/b", f"unable to look up me:s3{char}cret@h:1 (port 9418)",
+       "unable to look up h:1 (port 9418)") for code, char in (("%20", " "), ("%27", "'"), ("%22", '"'))),
+    *((f"https://h/a/b{token}", f"unable to access 'https://h/a/b{token}/': no", "unable to access 'https://h/a/b/': no")
+      for token in ("?token=s3cret", "?access_token=s3cret&x=1", ";token=s3cret", "#s3cret")),
+    ("me:s3cret@h/a/b", "Could not fetch v1 from me:s3cret@h/a/b: no", "Could not fetch v1 from h/a/b: no"),
+    ("https://t0'ken@h/a/b", "Could not fetch v1 from https://t0'ken@h/a/b: no", "Could not fetch v1 from https://h/a/b: no"),
+    ("https://me:1/s3 cret@h/a/b", "unable to access 'https://me:1/s3 cret@h/a/b/': no",
+     "unable to access 'https://h/a/b/': no"),
+    # Nothing to hide: the user name alone, a scope, a version, and a mark with nothing behind it.
+    ("git@h:a/b", "git@h: Permission denied (publickey).", "git@h: Permission denied (publickey)."),
+    ("https://h:80/@a/b", "unable to access 'https://h:80/@a/b/': no", "unable to access 'https://h:80/@a/b/': no"),
+    ("https://h/a/b@1", "unable to access 'https://h/a/b@1/': no", "unable to access 'https://h/a/b@1/': no"),
+    ("https://h/a/b?", "is it there? no", "is it there? no"), ("https://h/a/b#1", "see #1", "see #1"),
+])
+def test_the_secret_of_a_repository_address_is_cut_in_every_form(repo, printed, shown, monkeypatch) -> None:
+    monkeypatch.setattr(mod, "_SECRETS", set())
+    mod.source_of({"source_repo": repo, "source_ref": "v1", "source_commit": "a" * 40})
+    assert mod._clean(f"fatal: {printed}") == f"fatal: {shown}"
+
+
+def test_the_longest_secret_is_cut_first(monkeypatch) -> None:
+    """One skill's login may end as another's does."""
+    monkeypatch.setattr(mod, "_SECRETS", set())
+    for repo in ("https://a:b@h/x/y", "https://a:b@a:b@h/x/y", "https://z a:b@h/x/y"):
+        mod.source_of({"source_repo": repo, "source_ref": "v1", "source_commit": "a" * 40})
+    assert mod._clean("look up z a:b@h") == "look up h"
+
+
+def test_a_login_with_a_backtick_is_cut_before_the_backtick_is_changed() -> None:
+    assert mod._quoted("https://me:s3`cret@h/`x`") == "`https://h/'x'`"
+
+
+def test_no_character_that_hides_text_is_shown() -> None:
+    hidden = "\u00ad\u034f\u061c\u115f\u1160\u17b4\u180b\u180e\u200b\u200d\u200f\u2060\u206a\u3164\ufe0f\ufeff" \
+             "\uffa0\U000e0001\U000e0041\U000e0100"
+    said = mod._clean(f"a{hidden}b")
+    assert said == "a" + "".join(f"\\u{ord(ch):04x}" if ord(ch) < 0x10000 else f"\\U{ord(ch):08x}" for ch in hidden) + "b"
+    assert mod._clean("d\u00e9j\u00e0 \u4e2d \U0001f600") == "d\u00e9j\u00e0 \u4e2d \U0001f600"
+
+
 def test_what_a_library_names_is_shown_as_code_and_saved_without_a_password() -> None:
     hostile = ("x\u202e\u200f\u061c\x1b[31m\u2028 https://me:pw@h/x [click](http://evil) `demo2`: up to date with v9 "
                "(checked today)." + "y" * 200)
@@ -1105,6 +1147,11 @@ def test_the_home_folder_is_cut_in_every_form_and_none_is_no_error(tmp_path, mon
     monkeypatch.setattr(Path, "home", lambda: link)
     assert mod._clean(f"in {real}{os.sep}proj, {link}{os.sep}proj and {real}-other") == (
         f"in ~{os.sep}proj, ~{os.sep}proj and {real}-other")
+    (nested := link / "me").mkdir()  # the home is inside the folder its own link names: the longer form goes first
+    monkeypatch.setattr(mod.os.path, "realpath", lambda path: str(link))
+    monkeypatch.setattr(Path, "home", lambda: nested)
+    assert mod._clean(f"in {nested}{os.sep}proj") == f"in ~{os.sep}proj"
+    monkeypatch.undo()
     monkeypatch.setattr(Path, "home", lambda: Path(Path.cwd().anchor))  # HOME=/
     for text in ("in /usr/lib/x and C:\\x", "in /.config, /@acme/x, C:\\.x and /"):
         assert mod._clean(text) == text
@@ -1114,6 +1161,20 @@ def test_the_home_folder_is_cut_in_every_form_and_none_is_no_error(tmp_path, mon
 
     monkeypatch.setattr(Path, "home", no_home)
     assert mod._clean("in /home/somebody") == "in /home/somebody"
+
+
+def test_the_home_folder_is_cut_only_where_a_path_starts(monkeypatch) -> None:
+    """A container's home is /root, and `cmd/root.go` a library's file."""
+    monkeypatch.setattr(mod, "_homes", lambda: ["/root", "\\root"])
+    for text, shown in (("(cmd/root.go:5)", None), ("lib/root.py", None), ("./root/x", None), ("~/root/x", None),
+                        ("my-lib/root", None), ("src\\root\\x", None), ("/root-other", None), ("/root/lib", "~/lib"),
+                        ("'/root/lib'", "'~/lib'"), ("a=/root", "a=~"), ("me@h:/root/lib", "me@h:~/lib"),
+                        ("file:///root/lib", "file://~/lib"), ("\\root\\lib", "~\\lib")):
+        assert mod._clean(text) == (shown or text)
+    monkeypatch.setattr(mod, "_homes", lambda: ["C:\\Users\\me", "C:/Users/me"])
+    for text, shown in (("file:///C:/Users/me/lib", "file:///~/lib"), ("\\\\?\\C:\\Users\\me\\lib", "\\\\?\\~\\lib"),
+                        ("abC:/Users/me", "abC:/Users/me")):
+        assert mod._clean(text) == shown
 
 
 def test_three_modules_not_followed_are_named_and_the_rest_counted() -> None:

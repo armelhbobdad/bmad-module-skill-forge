@@ -304,6 +304,7 @@ import subprocess
 import sys
 import tempfile
 import time
+import unicodedata
 import urllib.parse
 from collections.abc import Callable, Iterator
 from datetime import datetime, timedelta, timezone
@@ -348,12 +349,13 @@ SHOWN_CHARACTERS = 100  # the most of one module or file a line shows
 # A remote's `user:password@`: after a scheme, and where git names a host it could not look up (git://). It ends
 # before the first `/`, `?` or `#`, as git ends it: https://esm.sh/react@18.2.0 holds none.
 _USER_RE = re.compile(r"(://|\blook up )[^\s'\"/?#]*@")
-# The `user:password` of a skill's own repository address: cut wherever it stands, also where a quote, a blank or a
-# `/` in it hides it from _USER_RE.
-_ADDRESS_USER_RE = re.compile(r"\s*[A-Za-z][A-Za-z0-9+.-]*://([^/]*:[^/]*(?=@)|[^/]*:.*[^/](?=@))")
-_SECRETS: set[str] = set()
-# Marks that change the direction or hide text, which skf-skill-check.py's safe_text leaves.
-_MARKS_RE = re.compile("[\u061c\u200b-\u200f\u2060-\u2064\ufeff]")
+# The user part of a skill's own repository address, with or without a scheme, and what may follow its path. A
+# password may hold a `/`: the part then ends at the last `@` that no `/` stands before, as one of a scope does.
+_LOGIN_RE = re.compile(r"\s*(?P<scheme>[A-Za-z][A-Za-z0-9+.-]*://)?+(?P<user>[^/]*@|[^/]*:.*[^/]@)", re.DOTALL)
+_AFTER_PATH_RE = re.compile(r"[?#;].{3,}", re.DOTALL)
+_SECRETS: set[str] = set()  # what _remember found in the addresses of the run's skills, cut wherever it stands
+# Characters of no width or no mark of their own, beside those of the category Cf, that hide text.
+_HIDDEN_RE = re.compile("[\u034f\u115f\u1160\u17b4\u17b5\u180b-\u180f\u3164\ufe00-\ufe0f\uffa0\U000e0000-\U000e0fff]")
 
 # The fields of the structural diff's changed rows that say a name is declared
 # differently. A closed list: a field or a list it gains later counts for nothing here.
@@ -1041,13 +1043,23 @@ def skills_of(project_root: Path, wanted: list[str]) -> list[Skill]:
     return [skills[name] for name in sorted(set(wanted) or skills)]
 
 
+def _remember(repo: str) -> None:
+    """Have the secrets of a skill's repository address cut from all that is shown: a login that _USER_RE would not
+    find (with no scheme before it, or with a quote, a blank or a `/` in it), and a token after the path. git may show
+    either as the address writes it or with its %XX decoded."""
+    login = _LOGIN_RE.match(repo)
+    if login and re.search(r"[:\s'\"]" if login["scheme"] else ":", urllib.parse.unquote(login["user"])):
+        _SECRETS.update((login["user"], urllib.parse.unquote(login["user"])))
+    if token := _AFTER_PATH_RE.search(repo, login.end() if login else 0):
+        _SECRETS.update((token[0], urllib.parse.unquote(token[0])))
+
+
 def source_of(metadata: dict) -> tuple[dict | None, str | None]:
     """({"repo", "ref", "commit"} the skill was made from, None), or (None,
     why no upstream can be asked for it)."""
     repo, ref, commit = (value.strip() if isinstance(value := metadata.get(f"source_{key}"), str) else ""
                          for key in ("repo", "ref", "commit"))
-    if user := _ADDRESS_USER_RE.match(repo):
-        _SECRETS.add(user[1])
+    _remember(repo)
     if metadata.get("skill_type") == "stack":
         return None, "a stack has no single source"
     if "docs-only" in (metadata.get("scope_type"), metadata.get("source_type")):
@@ -1056,7 +1068,7 @@ def source_of(metadata: dict) -> tuple[dict | None, str | None]:
         return None, "the source is a local folder"
     if repo and _sibling("skf-source-tree.py").parse_remote(repo) is None:
         # A scheme (but file:), a transport or `user@host:` says that the address is a remote's, of a form not read.
-        remote = re.match(r"(?!file:)[A-Za-z][A-Za-z0-9+.-]*://|[^/\\:@\s]+@[^/\\:\s]+:|\w+::", repo, re.IGNORECASE)
+        remote = re.match(r"(?!file:)[A-Za-z][A-Za-z0-9+.-]*://|[^/\\@\s]+@[^/\\:\s]+:|\w+::", repo, re.IGNORECASE)
         return None, "Skill Forge cannot read its repository address" if remote else "the source is a local folder"
     if not repo or ref.lower() in ("", "null", "none") or not re.fullmatch(r"[0-9A-Fa-f]{7,40}", commit):
         return None, "its metadata.json does not record which repository and commit it was made from"
@@ -1186,9 +1198,9 @@ def _days_since(checked_at: object) -> int | None:
 
 
 def _without_user(text: str) -> str:
-    """`text` with no `user:password@` of an address."""
-    for secret in _SECRETS:
-        text = text.replace(f"{secret}@", "")
+    """`text` with no `user:password@` of an address, and no secret of a skill's own."""
+    for secret in sorted(_SECRETS, key=len, reverse=True):
+        text = text.replace(secret, "")
     return _USER_RE.sub(r"\1", text)
 
 
@@ -1208,10 +1220,19 @@ def _clean(text: str) -> str:
     """Text from git, a remote or a file as one line to print: no control character and no mark that turns or hides
     text, no `user:password@`, and `~` for the user's home folder."""
     text = _sibling("skf-skill-check.py").safe_text(" ".join(_without_user(text).split()))
-    text = _without_user(_MARKS_RE.sub(lambda mark: f"\\u{ord(mark.group()):04x}", text))
+    text = _without_user("".join(map(_shown_character, text)))
     for form in _homes():
-        text = re.sub(re.escape(form) + r"(?![\w-])", "~", text, flags=re.IGNORECASE if os.name == "nt" else 0)
+        # Only where a path starts: a home of /root is no part of `cmd/root.go`. One with a drive starts there anyway.
+        start = r"(?:(?<![\w.~/\\-])|(?<=://))" if form[0] in "/\\" else r"(?<!\w)"
+        text = re.sub(start + re.escape(form) + r"(?![\w-])", "~", text, flags=re.IGNORECASE if os.name == "nt" else 0)
     return text
+
+
+def _shown_character(ch: str) -> str:
+    """A character, or its escape when it turns or hides text."""
+    if unicodedata.category(ch) != "Cf" and not _HIDDEN_RE.match(ch):
+        return ch
+    return f"\\u{ord(ch):04x}" if ord(ch) < 0x10000 else f"\\U{ord(ch):08x}"
 
 
 def _cut(text: str) -> str:
@@ -1221,9 +1242,9 @@ def _cut(text: str) -> str:
 
 
 def _quoted(text: str) -> str:
-    """A module, a file or a name a library writes, as code in a line: _cut, and no backtick of its own, so that
+    """A module, a file or a name a library writes, as code in a line: _cut, then no backtick of its own, so that
     Markdown reads no link and no emphasis in it."""
-    return "`" + _cut(text.replace("`", "'")) + "`"
+    return "`" + _cut(text).replace("`", "'") + "`"
 
 
 def _ref(one: dict, other: dict | None = None) -> str:
