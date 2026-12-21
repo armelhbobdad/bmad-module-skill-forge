@@ -418,9 +418,10 @@ def test_a_repair_is_dropped_when_the_newest_test_is_another(run, stopped, newer
     assert (out["repair_line"], [step["code"] for step in held["steps"]], held["repair"]["rounds"]) == (
         line, ["TS", "EX"], [])
     assert out["next"]["inputs"]["flags"] == ["--no-health-check"]  # the first test ran it
-    halts = [{**row, "at": None} for row in held["history"] if row["code"] == "US"]
-    assert halts == ([{"code": "US", "reason": "halted-for-write-failure", "repair": None, "at": None}]
-                     if stopped == "halted" else [])
+    # after the row of the repaired FAIL: the halt that was dropped, or the boundary, and no boundary beside the halt
+    rows = [(row["code"], row["reason"], row["repair"]) for row in held["history"]]
+    assert rows == [("TS", "FAIL", "update-from-test-report")] + {
+        "halted": [("US", "halted-for-write-failure", None)], "parked": [("TS", None, None)], "killed": []}[stopped]
     # two repairs still follow: the dropped one changed nothing
     chain.tests, chain.edits = ["c", "d", ""], []
     result = chain.go(out)
@@ -1167,7 +1168,7 @@ def test_the_documents_say_what_the_loop_does():
         assert set(reasons) == {reason for reason, step in loop.ROUTES.items() if step == route_of}
     for token in ("never says that the skill is right", "judges no claim", "repairs none", "`user_action` quotes the line",
                   "A dropped repair that changed nothing does not count", "it ran, and its session ended before `step` recorded it",
-                  "gets no third repair"):
+                  "gets no third repair", "but a `FAIL` after the second repair has `fix-by-hand` |"):
         assert token in section, token
     mode = journal._read(journal.PIPELINE_MODE)
     for token in ("`repair_line`", "say `repair_refused` when it is set", "that leaves no `next` entry",

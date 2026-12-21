@@ -1883,8 +1883,8 @@ def cmd_reopen(args) -> dict:
     steps = journal["steps"]
     now = _stamp(_now())
     halted, at = offer["halted_on"], offer["resume_at"]
-    if offer["kind"] != "interrupted":
-        step = steps[halted]
+    step = steps[halted]
+    if step["status"] == "halted" or is_parked(journal):  # not one cut off, nor a halt _drop_replaced took off the plan
         row = {"code": step["code"], "reason": step["reason"], "repair": offer["repair"], "at": now}
         journal["history"].append(row)
         if at == halted:

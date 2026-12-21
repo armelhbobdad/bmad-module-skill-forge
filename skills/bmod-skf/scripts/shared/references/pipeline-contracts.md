@@ -188,7 +188,7 @@ The loop ends with one line, the `repair:` entry in the pipeline result's `warni
 | --- | --- |
 | `converged`: the test passed. The line never says that the skill is right | the chain goes on |
 | `score` (it failed with no blocking gap), `nothing-left`, `max-rounds`, `no-change`, `needs-person`, `update-unreadable` | the chain halts with the last test's `FAIL`, and the offer is `fix-by-hand` (Repair Routes), whose `user_action` quotes the line |
-| `halted` (a verdict that is neither PASS nor FAIL, with no line), `unreadable`, `not-repairable` | the halt and the offer of a chain with no repair loop, but `fix-by-hand` after the second repair |
+| `halted` (a verdict that is neither PASS nor FAIL, with no line), `unreadable`, `not-repairable` | the halt and the offer of a chain with no repair loop, but a `FAIL` after the second repair has `fix-by-hand` |
 
 `status`, `halt_reason` and the offer's shape are those of any other chain. An Update Skill run that halts keeps its own reason and leaves the loop open, so a resume runs it again with the same ids.
 
