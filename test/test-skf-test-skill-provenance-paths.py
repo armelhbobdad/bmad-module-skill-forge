@@ -4084,7 +4084,8 @@ def test_signatures_and_the_fallback_scan_are_judged_in_batches():
     for sentence in ("For each `batches[]` entry, delegate one subagent, its judge, with this prompt alone, `<n>` "
                      "counting the batches from 1 and the braces filled with absolute paths:",
                      "Wait for each judge's completion result or notification, never a launch acknowledgement;",
-                     "save any other response to `{run_dir}/signatures-<n>.txt` with the Write tool, as it came",
+                     "Once it finished, save its response to `{run_dir}/signatures-<n>.txt` with the Write tool, as "
+                     "it came, when that file is absent or empty, or when the response is the JSON itself",
                      # Review loop 2: one response file per batch, the main thread's too, so each answers for its
                      # own batch alone.
                      "save the same JSON, one array per batch in its own `signatures-<n>.txt`."):

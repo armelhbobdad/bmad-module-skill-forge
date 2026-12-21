@@ -774,9 +774,16 @@ def test_test_skill_saves_a_signature_judge_only_once_it_finished():
     two = text.split("### 2. Analyze Source Code", 1)[1].split("### 2b.", 1)[0]
     rule = ("Wait for each judge's completion result or notification, never a launch acknowledgement; none within "
             "an hour HALTs (`halt_reason: \"helper-failed\"`, phase `coverage-check:surface`): \"coverage-check: the "
-            "signature judge of batch <n> did not finish.\" A judge that returns its path wrote its response there; "
-            "save any other response to `{run_dir}/signatures-<n>.txt` with the Write tool, as it came")
+            "signature judge of batch <n> did not finish.\" A judge writes its response to "
+            "`{run_dir}/signatures-<n>.txt` and returns that path. Once it finished, save its response to "
+            "`{run_dir}/signatures-<n>.txt` with the Write tool, as it came")
     assert rule in two
+    # A judge that returned its path but left no file, or an empty one, has its response saved, so `score` exits 2
+    # and the retry runs (exit 1 halts); one that wrote its file and replied anything else keeps that file.
+    assert ("as it came, when that file is absent or empty, or when the response is the JSON itself (a judge that "
+            "could not write the file returns the JSON); any other response leaves the file the judge wrote. A saved "
+            "response that is not the JSON fails `score` with exit 2, and **Exits** re-dispatches that judge.") in two
+    assert "save any other response" not in two
     # `score` reads those files after §2 waited for each judge, and saved what one returned instead of its path.
     assert text.index(rule) < text.index('--results "{run_dir}/signatures-<n>.txt"')
 
