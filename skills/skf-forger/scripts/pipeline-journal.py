@@ -218,7 +218,7 @@ chains wait parked, the call then leaves one warning, `resume_took_newest`,
 that names the chain taken and each chain parked at that time with its
 `prompt`. It prints the warning in its `warnings` and keeps it in the
 journal's, which `finish` copies into the pipeline result's `warnings`; each
---newest call sets the journal's anew.
+--newest call sets that entry anew, and leaves any other in place.
 
 Only text of a run id's shape is read as one: --run-id refuses any other, and
 a journal whose `run_id` has another shape does not read, so no printed
@@ -417,6 +417,7 @@ EXPORT_MANIFEST = ".export-manifest.json"
 JOURNAL_VERSION = 1
 
 STEP_STATUSES = ("pending", "completed", "skipped", "halted")
+TOOK_NEWEST = "resume_took_newest"  # what the warning of a headless pick that named no run id starts with
 PARKED = "handoff"  # the journal status, and the offer's kind, of a chain parked at a session boundary
 # How a chain spreads over sessions (SESSION_POLICIES below); `start` and `reopen` take one with --sessions.
 SESSION_POLICIES = ("single", "split", "offer", "advice")
@@ -1867,7 +1868,7 @@ def _left_parked(path: Path, journal: dict, now: str) -> str | None:
     if not others:
         return None
     waiting = ", ".join(f"{_label(other)}: `{resume_prompt(other)}`" for other in others)
-    return (f"resume_took_newest: no run id was given, so `resume` took the chain on offer that started last, "
+    return (f"{TOOK_NEWEST}: no run id was given, so `resume` took the chain on offer that started last, "
             f"{journal['run_id']} ({_label(journal)}); parked at that time, {now}: {waiting}")
 
 
@@ -1910,7 +1911,9 @@ def cmd_reopen(args) -> dict:
                                           journal.get("split") is True)
     warning = _left_parked(path, journal, now) if args.newest else None
     if args.newest:
-        journal["warnings"] = [warning] if warning else []  # what an earlier pick left parked may have ended since
+        # what an earlier pick left parked may have ended since; the line of a chain that made several skills stays
+        journal["warnings"] = [*([warning] if warning else []),
+                               *(text for text in journal["warnings"] if not str(text).startswith(TOOK_NEWEST))]
     _save(path, journal)
     run = [i for i in range(at, len(steps)) if steps[i]["status"] == "pending"]
     result = {"status": "ok", "journal": str(path), "offer": offer["offer"], "repair": offer["repair"],

@@ -832,7 +832,23 @@ def test_a_chain_that_made_several_skills_repairs_none(run):
         without["summary"], {key: without["printed"][key] for key in mod.NEXT_ACTION_KEYS})
     assert result["journal"]["steps"] == without["journal"]["steps"] and "repair" not in result["journal"]
     chain.tests = [""]
+    halted = chain.chain.journal.read_bytes()
     assert chain.go(chain.reopen())["warnings"] == [line]
+    # a headless `resume` with no run id sets anew what it left parked, and nothing else
+    for parked in (False, True):
+        chain.tests = [""]
+        chain.chain.journal.parent.mkdir(exist_ok=True)
+        chain.chain.journal.write_bytes(halted)
+        if parked:
+            other = journal.Chain(chain.chain.root, chain.chain.cli, chain.chain.clock)
+            other.cli("start", "--run-root", other.run_root, stdin="QS[cognee] TS --split-sessions\n")
+            other.journal = max(other.run_root.glob("*/pipeline-journal.json"),
+                                key=lambda path: path != chain.chain.journal)
+            other.ran("QS")
+            chain.reopen("--newest")
+        result = chain.go(chain.reopen("--newest"))
+        assert (result["status"], result["warnings"][-1]) == ("success", line)
+        assert [text.split(":")[0] for text in result["warnings"]] == ["resume_took_newest"] * parked + ["repair"]
     _, out, result = tested(" --repair=gaps", "")  # a test that passed needs no repair, and the loop says so
     assert (result["status"], result["warnings"]) == ("success", [out["repair_line"]])
     assert out["repair_line"].startswith("repair: converged after 0 repairs")
