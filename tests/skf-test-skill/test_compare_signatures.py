@@ -595,6 +595,13 @@ def test_a_declaration_with_no_signature_or_an_unreadable_form_stops_nothing(tmp
     assert items == []
 
 
+def test_an_export_that_is_no_record_or_names_no_file_is_passed_over(tmp_path):
+    exports = [5, None, {"export_name": "f", "source_file": None}, _fn("f", "pkg/m.py", "def f(a: int):", ["a"])]
+    _write_sources(tmp_path, exports[3:])
+    plan = _plan({"name": "f", "line": 1, "documented": {"params": "a: int"}})
+    assert cs.compare(plan, exports, [], str(tmp_path))[0][0][2] == "bothMatch"
+
+
 def test_a_rule_the_judge_left_out_is_blank(tmp_path):
     exports = [_fn("f", "pkg/m.py", "def f(a: int):", ["a"])]
     _write_sources(tmp_path, exports)
@@ -782,11 +789,12 @@ def test_a_failed_write_leaves_no_file_of_its_own_and_the_report_as_it_was(call,
 
 def test_both_temporary_files_are_synced_before_either_target_changes(tmp_path, monkeypatch):
     run, src, version, report = _run_dir(tmp_path)
-    order, sync, replace = [], cs.os.fsync, cs.os.replace
-    monkeypatch.setattr(cs.os, "fsync", lambda fd: (order.append("fsync"), sync(fd))[1])
+    order, sync, replace, sizes = [], cs.os.fsync, cs.os.replace, []
+    monkeypatch.setattr(cs.os, "fsync", lambda fd: (order.append("fsync"), sizes.append(cs.os.fstat(fd).st_size), sync(fd))[2])
     monkeypatch.setattr(cs.os, "replace", lambda a, b: (order.append(Path(b).name), replace(a, b))[1])
     assert cs.main(_args(run, src, version, report)) == 0
     assert order == ["fsync", "fsync", SHADOW, report.name]
+    assert sizes == [(version / SHADOW).stat().st_size, report.stat().st_size], "synced before all of it was written"
 
 
 def test_an_invalid_escape_in_a_call_or_a_default_raises_no_warning(tmp_path):

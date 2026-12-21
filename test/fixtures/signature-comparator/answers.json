@@ -6889,6 +6889,94 @@
    "expected": "mismatch",
    "code": "",
    "cause": "a mutant of round 1 gave another answer here, or stopped the run, with every test green"
+  },
+  {
+   "case": "a mapping for a source that takes **kwargs alone",
+   "form": {
+    "usage_signature": "f(**options)"
+   },
+   "declaration": {
+    "export_name": "f",
+    "source_file": "a.py",
+    "export_type": "function",
+    "signature": "def f(**kwargs):",
+    "params": [
+     {
+      "name": "kwargs"
+     }
+    ],
+    "return_type": null
+   },
+   "source": null,
+   "expected": "match",
+   "code": "",
+   "cause": "the rules: `**kwargs` takes what a mapping passes"
+  },
+  {
+   "case": "a TS cast to a literal type is no import alias",
+   "form": {
+    "params": "mode: 'a' | 'b'"
+   },
+   "declaration": {
+    "export_name": "f",
+    "source_file": "a.ts",
+    "export_type": "function",
+    "signature": "export function f(mode: 'a' | 'b'): void {",
+    "params": [
+     {
+      "name": "mode"
+     }
+    ],
+    "return_type": "void"
+   },
+   "source": "export function f(mode: 'a' | 'b'): void {\n  g(mode as 'a')\n}\n",
+   "expected": "match",
+   "code": "",
+   "cause": "a mutant of round 1 gave another answer here with every test green"
+  },
+  {
+   "case": "a TS array literal that holds a bracket in a string",
+   "form": {
+    "usage_signature": "f(['[', 1])"
+   },
+   "declaration": {
+    "export_name": "f",
+    "source_file": "a.ts",
+    "export_type": "function",
+    "signature": "export function f(a: unknown[]): void {",
+    "params": [
+     {
+      "name": "a"
+     }
+    ],
+    "return_type": "void"
+   },
+   "source": null,
+   "expected": "undecided",
+   "code": "unreadable-form",
+   "cause": "the script does not read strings there, so it does not decide"
+  },
+  {
+   "case": "an arrow whose body declares a const",
+   "form": {
+    "params": "a: number"
+   },
+   "declaration": {
+    "export_name": "f",
+    "source_file": "a.ts",
+    "export_type": "function",
+    "signature": "export const f = (a: number) => { const x: number = a; return x }",
+    "params": [
+     {
+      "name": "a"
+     }
+    ],
+    "return_type": null
+   },
+   "source": null,
+   "expected": "match",
+   "code": "",
+   "cause": "a mutant of round 1 gave another answer here with every test green"
   }
  ]
 }
