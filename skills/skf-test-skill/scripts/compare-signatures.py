@@ -297,8 +297,8 @@ def _decide_one(form: dict, decl: dict, root: str) -> tuple[str, str, str]:
         return _undecided("unreadable-form", "a module function whose first parameter is named as a receiver")
     if ANNOTATED_CONST.match(sig):
         return _undecided("annotated-const", "the const's annotation declares the parameters, not the arrow")
-    if ext in (".tsx", ".jsx") and name[:1].isupper() and own:
-        return _undecided("component", "a component is compared by its props")
+    if name[:1].isupper() and own and (ext in (".tsx", ".jsx") or ext in (".js", ".mjs", ".cjs") and len(own) == 1):
+        return _undecided("component", "a component is compared by its props")     # a `.js` file may hold JSX too
     if any(p["name"].startswith(("{", "[")) for p in own):
         return _undecided("destructured", "the source destructures a parameter, whose members its type declares")
     if ext in PY and any(p["default"] and FRAMEWORK.match(p["default"]) for p in own):

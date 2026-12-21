@@ -2898,6 +2898,141 @@
    "expected": "undecided",
    "code": "type-name",
    "cause": "review of #1452, decided-answers-3: a usage's `return_type` states a return, which the rules compare; cognee 1.6.16's form, where the script said match without comparing it"
+  },
+  {
+   "case": "a .js component documented by its props",
+   "form": {
+    "params": "variant: string, size?: string"
+   },
+   "declaration": {
+    "export_name": "Button",
+    "source_file": "src/Button.js",
+    "export_type": "function",
+    "signature": "export function Button(props) {",
+    "params": [
+     {
+      "name": "props"
+     }
+    ],
+    "return_type": null
+   },
+   "source": "export function Button(props) {\n  return <button className={props.variant} />;\n}\n",
+   "expected": "undecided",
+   "code": "component",
+   "cause": "review of #1452, decided-answers-5: the rules define a component by its declaration, not by the file's extension"
+  },
+  {
+   "case": "a .js component documented by bare prop names",
+   "form": {
+    "params": "variant, size"
+   },
+   "declaration": {
+    "export_name": "Button",
+    "source_file": "src/Button.js",
+    "export_type": "function",
+    "signature": "export function Button(props) {",
+    "params": [
+     {
+      "name": "props"
+     }
+    ],
+    "return_type": null
+   },
+   "source": "export function Button(props) {\n  return <button className={props.variant} />;\n}\n",
+   "expected": "undecided",
+   "code": "component",
+   "cause": "review of #1452, decided-answers-5: the rules define a component by its declaration, not by the file's extension"
+  },
+  {
+   "case": "a .mjs component",
+   "form": {
+    "params": "variant"
+   },
+   "declaration": {
+    "export_name": "Button",
+    "source_file": "src/Button.mjs",
+    "export_type": "function",
+    "signature": "export function Button(props) {",
+    "params": [
+     {
+      "name": "props"
+     }
+    ],
+    "return_type": null
+   },
+   "source": "export function Button(props) {\n  return <button className={props.variant} />;\n}\n",
+   "expected": "undecided",
+   "code": "component",
+   "cause": "review of #1452, decided-answers-5: the rules define a component by its declaration, not by the file's extension"
+  },
+  {
+   "case": "a .cjs component",
+   "form": {
+    "params": "variant"
+   },
+   "declaration": {
+    "export_name": "Button",
+    "source_file": "src/Button.cjs",
+    "export_type": "function",
+    "signature": "function Button(props) {",
+    "params": [
+     {
+      "name": "props"
+     }
+    ],
+    "return_type": null
+   },
+   "source": "export function Button(props) {\n  return <button className={props.variant} />;\n}\n",
+   "expected": "undecided",
+   "code": "component",
+   "cause": "review of #1452, decided-answers-5: the rules define a component by its declaration, not by the file's extension"
+  },
+  {
+   "case": "a .jsx component",
+   "form": {
+    "params": "variant"
+   },
+   "declaration": {
+    "export_name": "Button",
+    "source_file": "src/Button.jsx",
+    "export_type": "function",
+    "signature": "export function Button(props) {",
+    "params": [
+     {
+      "name": "props"
+     }
+    ],
+    "return_type": null
+   },
+   "source": "export function Button(props) {\n  return <button className={props.variant} />;\n}\n",
+   "expected": "undecided",
+   "code": "component",
+   "cause": "a component is compared by its props"
+  },
+  {
+   "case": "a capitalised .js function of two parameters",
+   "form": {
+    "params": "x, y"
+   },
+   "declaration": {
+    "export_name": "Point",
+    "source_file": "src/point.js",
+    "export_type": "function",
+    "signature": "export function Point(x, y) {",
+    "params": [
+     {
+      "name": "x"
+     },
+     {
+      "name": "y"
+     }
+    ],
+    "return_type": null
+   },
+   "source": null,
+   "expected": "match",
+   "code": "",
+   "cause": "a component takes one props object, so two parameters make a plain function"
   }
  ]
 }
