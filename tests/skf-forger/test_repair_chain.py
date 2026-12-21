@@ -494,13 +494,18 @@ def test_a_chain_cut_off_after_each_edit_gets_no_third_repair(run):
     assert chain.finish()["printed"]["repair"] == "fix-by-hand"
 
 
-@pytest.mark.parametrize("gone", ["package", "report"])
+@pytest.mark.parametrize("gone", ["package", "report", "forge-folder"])
 def test_a_dropped_repair_whose_package_cannot_be_read_counts(run, gone):
     """Nothing shows that it did not run, and the limit of two must hold."""
     chain = stopped_before_the_update(run, "killed")
     [kept] = chain.chain.data()["repair"]["rounds"]
     if gone == "package":
         (chain.world.package / "SKILL.md").unlink()
+    elif gone == "forge-folder":  # no folder of the skill is left to look for the report in
+        chain.world.forge.parent.rename(chain.world.forge.parent.with_name("moved-away"))
+        assert "the active version has no finished test yet; the package cannot be compared" in chain.reopen()["repair_line"]
+        assert chain.chain.data()["repair"]["rounds"] == [{**kept, "todo": []}]
+        return
     else:
         (chain.world.forge / f"test-report-demo-{kept['test']}.md").unlink()
     chain.test("z|y")
@@ -1269,7 +1274,11 @@ def test_the_documents_say_what_the_loop_does():
                   "its `user_action` names that report",
                   "gets no third repair", "but a `FAIL` after the second repair has `fix-by-hand` |"):
         assert token in section, token
-    assert "refuses the TS line of a test whose report `outputs` lists" in contracts
+    for token in ("refuses the TS line of a test whose report `outputs` lists",
+                  "the `repair:` line of a chain that made several skills (Repair Loop, below), for the pipeline result",
+                  "once a resume dropped a repair: the run id of the test that replaced its own, or `none of <version>`",
+                  "TS for a repair dropped at the boundary, the step the chain goes on at"):
+        assert token in contracts, token
     mode = journal._read(journal.PIPELINE_MODE)
     for token in ("`repair_line`", "say `repair_refused` when it is set", "that leaves no `next` entry",
                   "`--no-health-check`", "a US that completed with a `repair_line` and no `next` entry",
