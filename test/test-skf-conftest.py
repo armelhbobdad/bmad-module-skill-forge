@@ -113,7 +113,8 @@ def test_git_ignores_developer_ignore_and_attributes(tmp_path: Path) -> None:
 
 
 def test_conftest_scrubs_a_hook_environment(tmp_path: Path) -> None:
-    """A child pytest started with a hook's environment still runs hermetic."""
+    """A child pytest started with a hook's environment still runs hermetic. It has a base temp folder of its own: without
+    one it removes every numbered temp folder but the last three when it ends, so the whole folder of an earlier run."""
     leaked = {var: str(tmp_path / "leaked" / var.lower()) for var in conftest.SCRUBBED_GIT_VARS}
     leaked["GIT_CONFIG_PARAMETERS"] = "'commit.gpgsign'='true'"
     leaked["GIT_CONFIG_COUNT"] = "1"
@@ -146,11 +147,17 @@ def test_conftest_scrubs_a_hook_environment(tmp_path: Path) -> None:
         **leaked,
         "GIT_CONFIG_GLOBAL": str(developer_config),
         "XDG_CONFIG_HOME": str(xdg),
+        "PYTEST_DEBUG_TEMPROOT": str(tmp_path / "temproot"),
+        "LOGNAME": "skf",
     }
     env.pop("GIT_CONFIG_NOSYSTEM", None)
+    earlier = tmp_path / "temproot" / "pytest-of-skf"
+    for number in range(3):
+        (earlier / f"pytest-{number}").mkdir(parents=True)
     proc = _run(
         [
             sys.executable, "-m", "pytest", "-q", "-p", "no:cacheprovider",
+            f"--basetemp={tmp_path / 'basetemp'}",
             f"{THIS_FILE}::test_git_environment_is_hermetic",
             f"{THIS_FILE}::test_git_ignores_developer_ignore_and_attributes",
         ],
@@ -160,6 +167,8 @@ def test_conftest_scrubs_a_hook_environment(tmp_path: Path) -> None:
     assert proc.returncode == 0, proc.stdout + proc.stderr
     expected = "2 passed" if shutil.which("git") else "1 passed, 1 skipped"
     assert expected in proc.stdout, proc.stdout
+    assert sorted(path.name for path in earlier.iterdir()) == ["pytest-0", "pytest-1", "pytest-2"]
+    assert list((tmp_path / "temproot").iterdir()) == [earlier]
 
 
 def test_git_discovery_stops_at_the_base_temp_folder(tmp_path: Path, tmp_path_factory) -> None:
