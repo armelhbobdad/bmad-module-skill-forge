@@ -173,8 +173,9 @@ def _files(tmp_path: Path) -> tuple[str, str]:
     return _write(tmp_path / "inventory.json", INVENTORY), _write(tmp_path / "surface.json", SURFACE)
 
 
-def _run(*args: str) -> subprocess.CompletedProcess:
-    return subprocess.run([sys.executable, str(SCRIPT), *args], capture_output=True, text=True, encoding="utf-8")
+def _run(*args: str, cwd: Path | None = None, timeout: float | None = None) -> subprocess.CompletedProcess:
+    return subprocess.run([sys.executable, str(SCRIPT), *args], capture_output=True, text=True, encoding="utf-8",
+                          cwd=cwd, timeout=timeout)
 
 
 # --------------------------------------------------------------------------
@@ -472,6 +473,37 @@ def test_a_rerun_removes_the_batch_files_a_smaller_plan_no_longer_has(tmp_path):
     assert proc.returncode == 0, proc.stderr
     assert (json.loads(proc.stdout)["judgeFiles"], _batch_files(run)) == ([], [])
 
+
+
+def test_a_stale_link_plan_cannot_follow_is_removed_and_the_plan_stands(tmp_path):
+    """No stat error of the stale scan ends plan: a stale `judge-<n>.json` link into a folder plan may not search,
+    or to a name too long to look up (Python 3.11 to 3.13 raise either error from is_dir), is removed like any stale
+    link, and its target is untouched."""
+    if os.name == "nt":
+        pytest.skip("no search permission to take away, and no link without a privilege, on Windows")
+    inventory, surface = _many_files(tmp_path / "five", 5)
+    run, locked = tmp_path / "run", tmp_path / "locked"
+    _write(locked / "x.json", "keep")
+    run.mkdir()
+    (run / "judge-9.json").symlink_to(locked / "x.json")
+    (run / "judge-8.json").symlink_to("x" * 300)
+    locked.chmod(0o600)
+    try:
+        try:
+            (run / "judge-9.json").stat()
+        except PermissionError:
+            pass
+        else:
+            pytest.skip("this user may search any folder")
+        proc = _run("plan", "--inventory", inventory, "--surface", surface,
+                    "--output", str(run / "signature-plan.json"))
+    finally:
+        locked.chmod(0o700)
+    assert proc.returncode == 0, proc.stderr
+    summary = json.loads(proc.stdout)
+    assert (summary["judgeFiles"], summary["warnings"]) == ([str(run / "judge-1.json")], [])
+    assert not (run / "judge-9.json").is_symlink() and not (run / "judge-8.json").is_symlink()
+    assert (locked / "x.json").read_text(encoding="utf-8") == "keep"
 
 def test_a_batch_file_that_cannot_be_written_is_a_warning_and_the_plan_stands(tmp_path, monkeypatch):
     """Nothing that finished before halts now: a batch file plan cannot write is null in `judgeFiles` with a

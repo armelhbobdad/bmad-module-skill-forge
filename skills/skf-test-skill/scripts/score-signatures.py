@@ -3716,9 +3716,9 @@ def write_judge_files(output: str, planned: dict) -> tuple[list[str | None], lis
     except OSError as error:
         return paths, [*warnings, f"{folder}: not read ({error}): a batch file of an earlier plan may be left"]
     for child in stale:
-        if _is_file(child, plan_file) or (child.is_dir() and not child.is_symlink()):
-            continue
-        try:
+        try:  # a link is tested first (lstat), so a target that cannot be read cannot end plan
+            if _is_file(child, plan_file) or (not child.is_symlink() and child.is_dir()):
+                continue
             child.unlink()
         except OSError as error:
             warnings.append(f"{child}: not removed ({error}): no batch of this plan has that number")
