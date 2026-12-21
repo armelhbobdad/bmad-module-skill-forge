@@ -214,9 +214,12 @@ one side did not read its package and another package gives the same name there.
 Where the extractor warns that a module may give names its list leaves out
 (MISSING_WARNINGS: a lazy load, a star of no file it finds, an `export default`
 with no name), `not_followed` names the file and what it names there, so a line
-says when one version alone has it. When the tier A list matches files on one
-side only, the other side covers the whole scope. A code block in a quote is
-prose to `documented`.
+counts such a warning that one version alone has. The `export default` warning
+names the first such entry point alone and counts the others: an entry point
+after the first swapped for another, with the same first file and count, gives
+the same rows on both sides. When the tier A list matches files on one side
+only, the other side covers the whole scope. A code block in a quote is prose to
+`documented`.
 
 When it gives no counts
 -----------------------
@@ -279,7 +282,8 @@ COMMONJS_DIFFERS = "commonjs-differs"
 # Why two commits were not compared, with the words of the line.
 REASONS = {
     NO_PUBLIC_NAMES: "the brief covers no public name Skill Forge can read",
-    ENTRY_POINT_WITHOUT_NAMES: "an entry point of the brief's languages gives no public name Skill Forge can read",
+    ENTRY_POINT_WITHOUT_NAMES:
+        "the entry points of one of the brief's languages give no public name Skill Forge can read",
     ENTRY_POINTS_DIFFER: "only one of the two versions declares its entry points",
     EXTRACTION_FAILED: "Skill Forge could not read all of the source",
     NO_BRIEF: "the skill has no brief",

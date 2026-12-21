@@ -585,6 +585,9 @@ MAY_MISS = {
                         "lib/ns.js": "export function one() {}\n"},
                        {"lib/ns.js": "export function one() {}\nexport * from '@acme/core';\n"}),
 }
+# The file and what each of them names there, as a row saves them.
+MAY_MISS_ROW = {"lazy": ("lib/__init__.py", "__getattr__"), "star-import": ("lib/__init__.py", "numpy"),
+                "default": ("lib/index.js", "export default"), "namespace-star": ("lib/ns.js", "@acme/core")}
 
 
 @needs_ast_grep
@@ -614,24 +617,42 @@ def test_what_neither_version_followed_is_said_by_check_alone(project) -> None:
     assert project.run("line").lines["demo"] == said
 
 
-# One version keeps a warning that the other has for something else in the same file: (the pin's files, upstream's).
+# One version keeps a warning that the other has for something else in the same file: (the pin's files, upstream's,
+# the rows saved as (entry, from, side), and what `check` says after `Not followed: `).
 BESIDE = {
     "two-stars": ({"lib/__init__.py": "from .api import run\nfrom numpy import *\nfrom scipy import *\n",
                    "lib/api.py": "def run(): pass\n"},
-                  {"lib/__init__.py": "from .api import run\nfrom scipy import *\n"}),
+                  {"lib/__init__.py": "from .api import run\nfrom scipy import *\n"},
+                  [("lib/__init__.py", "numpy", "pinned"), ("lib/__init__.py", "scipy", "both")],
+                  "numpy in lib/__init__.py, scipy in lib/__init__.py"),
     "star-beside-lazy": ({"lib/__init__.py": "from .api import run\nfrom numpy import *\n"
                                              "def __getattr__(name):\n    raise AttributeError(name)\n",
                           "lib/api.py": "def run(): pass\n"},
                          {"lib/__init__.py": "from .api import run\n"
-                                             "def __getattr__(name):\n    raise AttributeError(name)\n"}),
+                                             "def __getattr__(name):\n    raise AttributeError(name)\n"},
+                         [("lib/__init__.py", "__getattr__", "both"), ("lib/__init__.py", "numpy", "pinned")],
+                         "__getattr__ in lib/__init__.py, numpy in lib/__init__.py"),
     "namespace-two-stars": ({**MAIN, "lib/index.js": "export function run() {}\nexport * as ns from './ns.js';\n",
                              "lib/ns.js": "export * from '@acme/a';\nexport * from '@acme/b';\n"},
-                            {"lib/ns.js": "export * from '@acme/b';\n"}),
+                            {"lib/ns.js": "export * from '@acme/b';\n"},
+                            [("lib/ns.js", "@acme/a", "pinned"), ("lib/ns.js", "@acme/b", "both")],
+                            "@acme/a in lib/ns.js, @acme/b in lib/ns.js"),
     "second-default": ({"package.json": json.dumps({"name": "lib", "exports": {".": "./lib/index.js"}}),
                         "lib/index.js": "export function run() {}\nexport default function () {}\n"},
                        {"package.json": json.dumps({"name": "lib",
                                                     "exports": {".": "./lib/index.js", "./z": "./lib/z.js"}}),
-                        "lib/z.js": "export default function () {}\n"}),
+                        "lib/z.js": "export default function () {}\n"},
+                       [("lib/index.js", "export default", "both"),
+                        ("lib/index.js", "export default of entry point 2", "upstream")],
+                       "export default in lib/index.js, export default of entry point 2 in lib/index.js"),
+}
+# A star of no file the trace finds, upstream alone, for each shape of module: its file, then the module.
+SHAPES = {
+    "python-dotted": ("lib/__init__.py", "numpy.linalg"),
+    "python-own-dotted": ("lib/__init__.py", "lib._core"),
+    "javascript-relative": ("lib/ns.js", "./generated/client"),
+    "javascript-dotted": ("lib/ns.js", "lodash.merge"),
+    "javascript-scoped": ("lib/ns.js", "@acme/core"),
 }
 
 
@@ -642,8 +663,28 @@ def test_a_warning_one_version_alone_has_counts_beside_another_on_its_file(kind,
     first = library.push(BESIDE[kind][0], "v1.0.0")
     library.push(BESIDE[kind][1], "v1.1.0")
     result = project.skill("demo", library, "v1.0.0", first, text="`run`\n")
-    rows = _saved(result)["not_followed"] if project.run("check").code == 0 else None
-    assert sum(row["side"] != "both" for row in rows) == 1, rows
+    ran, line = project.run("check"), project.run("line")
+    rows = sorted((row["entry"], row["from"], row["side"]) for row in _saved(result)["not_followed"])
+    assert (ran.code, rows) == (0, BESIDE[kind][2])
+    assert ONE_MODULE in line.lines["demo"]
+    assert ran.lines["demo"] == f"{line.lines['demo']} Not followed: {BESIDE[kind][3]}."
+
+
+@needs_ast_grep
+@pytest.mark.parametrize("kind", SHAPES)
+def test_the_module_a_star_names_is_saved_as_it_is_written(kind, project) -> None:
+    library = Remote(project.tmp, "lib")
+    entry, module = SHAPES[kind]
+    if entry.endswith(".py"):
+        first = library.push({"lib/__init__.py": "from .api import run\n", "lib/api.py": "def run(): pass\n"}, "v1.0.0")
+        library.push({entry: f"from .api import run\nfrom {module} import *\n"}, "v1.1.0")
+    else:
+        first = library.push({**MAIN, "lib/index.js": "export function run() {}\nexport * as ns from './ns.js';\n",
+                              "lib/ns.js": "export function one() {}\n"}, "v1.0.0")
+        library.push({entry: f"export function one() {{}}\nexport * from '{module}';\n"}, "v1.1.0")
+    result = project.skill("demo", library, "v1.0.0", first, text="`run`\n")
+    assert project.run("check").code == 0
+    assert _saved(result)["not_followed"] == [{"entry": entry, "from": module, "side": "upstream"}]
     assert ONE_MODULE in project.run("line").lines["demo"]
 
 
@@ -657,12 +698,11 @@ def test_a_file_the_extractor_says_may_give_more_names_is_one_more_module(kind, 
     library.push({name: "\n" + text for name, text in with_it.items()}, "v1.1.0")  # one line further down
     result = project.skill("demo", library, "v1.0.0", first, text="`run`\n")
     ran, line = project.run("check"), project.run("line")
-    rows = _saved(result)["not_followed"]
-    assert [row["side"] for row in rows] == ["both" if both else "upstream"], _saved(result)
+    entry, what = MAY_MISS_ROW[kind]
+    assert _saved(result)["not_followed"] == [{"entry": entry, "from": what, "side": "both" if both else "upstream"}]
     assert line.lines["demo"] == f"pinned to v1.0.0, upstream is v1.1.0 {NOTHING}{'' if both else ONE_MODULE} " \
                                  "(checked today).", _saved(result)
-    assert ran.lines["demo"].startswith(line.lines["demo"] + " Not followed: ")
-    assert rows[0]["entry"] in ran.lines["demo"]
+    assert ran.lines["demo"] == f"{line.lines['demo']} Not followed: {what} in {entry}."
 
 
 @needs_ast_grep
@@ -696,9 +736,8 @@ def test_an_entry_point_with_no_name_beside_names_is_not_compared(web, project) 
     result = project.skill("demo", library, "v1.0.0", first, text="`one`\n",
                            brief='scope:\n  include: ["lib/**", "web/**"]\n')
     assert project.run("check").lines["demo"] == (
-        "pinned to v1.0.0, upstream is v1.1.0, names not compared: an entry point of the brief's languages gives no "
-        "public name "
-        "Skill Forge can read (checked today).")
+        "pinned to v1.0.0, upstream is v1.1.0, names not compared: the entry points of one of the brief's languages "
+        "give no public name Skill Forge can read (checked today).")
     assert (_saved(result)["reason"], _saved(result)["commonjs"]) == ("entry-point-without-names", False)
 
 
@@ -763,7 +802,8 @@ def _counts(new: int = 0, removed: int = 0, changed: int = 0, unread: int = 0, o
     *(({"status": "not-compared", "counts": None, "reason": reason}, f"v2, names not compared: {words} (")
       for reason, words in (("no-public-names", "the brief covers no public name Skill Forge can read"),
                             ("entry-point-without-names",
-                             "an entry point of the brief's languages gives no public name Skill Forge can read"),
+                             "the entry points of one of the brief's languages give no public name Skill Forge "
+                             "can read"),
                             ("commonjs-differs", "only one of the two versions was read as CommonJS"),
                             ("entry-points-differ", "only one of the two versions declares its entry points"),
                             ("extraction-failed", "Skill Forge could not read all of the source"),
