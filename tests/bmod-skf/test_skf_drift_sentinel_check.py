@@ -970,7 +970,7 @@ def test_hostile_text_is_cleaned(project, monkeypatch) -> None:
     assert "upstream is v2\\x1b]0;x\\x07\\u202e ok: up to date with 1 new name" in ran.lines["demo"]
 
     monkeypatch.setattr(Path, "home", lambda: Path("/home/somebody"))
-    said = mod._clean("fatal: unable to read 'https://me:pa@ss/w@rd@example.com/x.git'\x1b[31m in /home/somebody/lib, "
+    said = mod._clean("fatal: unable to read 'https://me:pa@ssw@rd@example.com/x.git'\x1b[31m in /home/somebody/lib, "
                       "not /home/somebody-else")
     assert said == "fatal: unable to read 'https://example.com/x.git'\\x1b[31m in ~/lib, not /home/somebody-else"
 
@@ -1001,7 +1001,8 @@ def test_a_password_is_cut_wherever_git_prints_it(monkeypatch) -> None:
     which end no pattern: the address of a skill is enough to cut its password from any text."""
     monkeypatch.setattr(mod, "_SECRETS", set())
     for repo in ("git://me:s3cret@127.0.0.1:1/acme/lib", "https://me:s3'cret@github.com/acme/lib",
-                 'https://me:s3"cret@github.com/acme/lib', "https://me:s3 cr  et@github.com/acme/lib"):
+                 'https://me:s3"cret@github.com/acme/lib', "https://me:s3 cr  et@github.com/acme/lib",
+                 "https://me:1/s3c@ret@github.com/acme/lib"):
         mod.source_of({"source_repo": repo, "source_ref": "v1", "source_commit": "a" * 40})
     fetch = "Could not fetch ddd from https://github.com/acme/lib: the commit could not be fetched"
     for printed, shown in (("fatal: unable to look up me:s3cret@127.0.0.1:1 (port 9418)",
@@ -1009,7 +1010,7 @@ def test_a_password_is_cut_wherever_git_prints_it(monkeypatch) -> None:
                            ("fatal: unable to look up you:pw@example.invalid (port 9418)",
                             "fatal: unable to look up example.invalid (port 9418)"),
                            *((fetch.replace("https://", f"https://me:{word}@"), fetch)
-                             for word in ("s3'cret", 's3"cret', "s3 cr  et"))):
+                             for word in ("s3'cret", 's3"cret', "s3 cr  et", "1/s3c@ret"))):
         assert mod._clean(printed) == shown
 
 
@@ -1049,6 +1050,49 @@ def test_every_module_is_saved_without_a_password_however_the_source_names_it(pr
     assert [(row["entry"], row["from"], row["side"]) for row in _saved(result)["not_followed"]] == [
         ("lib/index.js", "https://h.example/space", "upstream"), ("lib/index.js", "https://h.example/star", "upstream"),
         ("lib/own.js", "https://h.example/warned", "upstream")]
+
+
+SWAPPED = {
+    "one-version": ("https://esm.sh/react@18.2.0", "https://esm.sh/preact@18.2.0"),
+    "path": ("https://deno.land/x/oak@v12.0.0/mod.ts", "https://deno.land/x/hono@v12.0.0/mod.ts"),
+    "scope": ("https://esm.sh/@acme/core", "https://cdn.skypack.dev/@acme/core"),
+    "query": ("https://esm.sh/core?deps=react@18", "https://esm.sh/other?deps=react@18"),
+    "login": ("https://me:old@h.example/x", "https://me:new@h.example/x"),
+}
+
+
+@needs_ast_grep
+@pytest.mark.parametrize("kind", SWAPPED)
+def test_a_module_address_swapped_for_another_is_two_modules(kind, project) -> None:
+    library, (old, new) = Remote(project.tmp, "lib"), SWAPPED[kind]
+    first = library.push({**MAIN, "lib/index.js": f"export function f() {{}}\nexport * from '{old}';\n"}, "v1.0.0")
+    library.push({"lib/index.js": f"export function f() {{}}\nexport * from '{new}';\n"}, "v1.1.0")
+    result = project.skill("demo", library, "v1.0.0", first, text="`f`\n")
+    project.run("check")
+    rows = {(row["from"], row["side"]) for row in _saved(result)["not_followed"]}
+    assert rows == {(old.replace("me:old@", ""), "pinned"), (new.replace("me:new@", ""), "upstream")}
+    assert "; 2 modules that one version takes names from could not be read" in project.run("line").lines["demo"]
+
+
+@needs_ast_grep
+def test_a_module_added_beside_another_of_its_version_is_one_module(project) -> None:
+    library = Remote(project.tmp, "lib")
+    star = "export function f() {}\nexport * from 'https://esm.sh/a@1.0.0';\n"
+    first = library.push({**MAIN, "lib/index.js": star}, "v1.0.0")
+    library.push({"lib/index.js": star + "export * from 'https://esm.sh/b@1.0.0';\n"}, "v1.1.0")
+    project.skill("demo", library, "v1.0.0", first, text="`f`\n")
+    assert project.run("check").lines["demo"].endswith(
+        f"{ONE_MODULE} (checked today). Not followed: `https://esm.sh/a@1.0.0` in `lib/index.js`, "
+        "`https://esm.sh/b@1.0.0` in `lib/index.js`.")
+
+
+def test_only_the_login_of_an_address_is_cut() -> None:
+    for text, shown in (("https://me:pw@host/x", "https://host/x"), ("https://me:p@w@host/@acme/x", "https://host/@acme/x"),
+                        ("ssh://git@host", "ssh://host"), ("fatal: unable to look up me:pw@host (port 9418)",
+                                                          "fatal: unable to look up host (port 9418)"),
+                        *((same, same) for same in ("https://esm.sh/a@1.0.0", "https://esm.sh/@acme/core",
+                                                    "https://h?x=a@b", "https://h#a@b", "look up a/b@c"))):
+        assert mod._without_user(text) == shown
 
 
 def test_the_home_folder_is_cut_in_every_form_and_none_is_no_error(tmp_path, monkeypatch) -> None:

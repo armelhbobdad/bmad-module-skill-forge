@@ -341,11 +341,12 @@ CLEAN_UP_SECONDS = 60
 STOP_SIGNALS = [getattr(signal, name) for name in ("SIGINT", "SIGTERM", "SIGHUP", "SIGBREAK") if hasattr(signal, name)]
 SHOWN_CHARACTERS = 100  # the most of one module or file a line shows
 
-# A remote's `user:password@`: after a scheme, and where git names a host it could not look up (git://).
-_USER_RE = re.compile(r"(://|\blook up )[^\s'\"]*@")
-# The `user:password` of a repository address: cut wherever it stands, also where a quote or a blank in it hides it
-# from _USER_RE.
-_ADDRESS_USER_RE = re.compile(r"\s*[A-Za-z][A-Za-z0-9+.-]*://([^/]*:[^/]*)@")
+# A remote's `user:password@`: after a scheme, and where git names a host it could not look up (git://). It ends
+# before the first `/`, `?` or `#`, as git ends it: https://esm.sh/react@18.2.0 holds none.
+_USER_RE = re.compile(r"(://|\blook up )[^\s'\"/?#]*@")
+# The `user:password` of a skill's own repository address: cut wherever it stands, also where a quote, a blank or a
+# `/` in it hides it from _USER_RE.
+_ADDRESS_USER_RE = re.compile(r"\s*[A-Za-z][A-Za-z0-9+.-]*://([^/]*:[^/]*(?=@)|[^/]*:.*[^/](?=@))")
 _SECRETS: set[str] = set()
 # Marks that change the direction or hide text, which skf-skill-check.py's safe_text leaves.
 _MARKS_RE = re.compile("[\u061c\u200b-\u200f\u2060-\u2064\ufeff]")
