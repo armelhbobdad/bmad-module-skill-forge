@@ -21,6 +21,9 @@ _form_index), at any severity; silence is a match.
 
 The script lists what it can read, and everything else is `undecided`: it never adds a rule to
 signature-comparison-rules.md, and never decides on text it reads only in part.
+- A usage is one call read whole as it is written, an assignment and `await` (or `new`) before it allowed: one
+  statement, and no comment with anything after it, since a comment may say what the text beside it means. JavaScript
+  has no type arguments, so `f(a < b, c > (d))` there passes two comparisons, which are no values.
 - A call's argument is a value: a name, a number, a string, a call or `new` of a name, a function, an object or an array
   (_Reader.value; _py_value for Python). An array that holds only names (`[options]`) may mark optional arguments, so it
   is none. A TS/JS usage that writes a type or a `?` is read as a parameter list.
@@ -66,11 +69,13 @@ import contextlib
 import functools
 import hashlib
 import importlib.util
+import io
 import json
 import os
 import re
 import secrets
 import sys
+import tokenize
 import unicodedata
 import warnings
 from pathlib import Path
@@ -92,6 +97,7 @@ HERE = Path(__file__).resolve().parent
 RULES_FILES = (HERE.parent / "references" / "signature-comparison-rules.md",
                HERE.parent / "references" / "signature-judge.md")
 PY = frozenset({".py", ".pyi"})
+JS = frozenset({".js", ".jsx", ".mjs", ".cjs"})
 ANNOTATED_CONST = re.compile(r"(?:export\s+)?(?:default\s+)?const\s+[\w$]+\s*:")
 FRAMEWORK = re.compile(r"(?:\w+\.)*(?:Field|Option|Argument|Query|Path|Body|Header|Cookie|Form|File|Depends|Security)"
                        r"\s*\(")
@@ -110,13 +116,12 @@ GENERIC = frozenset({"list", "dict", "tuple", "set", "frozenset", "type"})      
 DECLARES = frozenset({"class", "interface", "type", "function", "namespace", "module"})
 # A name's last part, wherever a type writes one: `models.User` is `User`.
 LAST_PART = re.compile(r"(?:[A-Za-z_$][\w$]*\.)*([A-Za-z_$][\w$]*)")
-# What may stand before a TS/JS call: an assignment, then `await` or `new`.
-ASSIGNED = r"(?:(?:const|let|var)\s+)?(?:[\w$]+|\[[^\]]*\]|\{[^}]*\})\s*=\s*(?!>)"
 # The tokens _Reader reads. A comment, a regular expression, a template that holds another one and any other sign match
 # none, so the text is not read.
 TOKEN = re.compile(r"""\s*(?:(?P<text>'(?:[^'\\\n]|\\.)*'|"(?:[^"\\\n]|\\.)*"|"""
                    r"""`(?:[^`\\$]|\\.|\$(?!\{)|\$\{[^`{}]*\})*`)"""
-                   r"""|(?P<number>(?:0[xXoObB][\da-fA-F_]+|(?:\d[\d_]*(?:\.\d+)?|\.\d+)(?:[eE][-+]?\d+)?)n?)"""
+                   r"""|(?P<number>(?:0[xXoObB][0-9a-fA-F_]+|(?:[0-9][0-9_]*(?:\.[0-9]+)?|\.[0-9]+)"""
+                   r"""(?:[eE][-+]?[0-9]+)?)n?)"""
                    r"""|(?P<name>[A-Za-z_$][\w$]*)|(?P<sign>=>|\.{3}|…|[][(){}<>,:;=?|&.+*!%-]|/(?![/*])))""")
 PAIRS = {"(": ")", "[": "]", "{": "}"}
 CONSTANTS = frozenset({"true", "false", "null", "undefined"})
@@ -159,14 +164,16 @@ class _Reader:
     """TS/JS text read token by token by the closed grammar below: a call's values, a parameter list and its types.
     Each method reads one thing and steps past it, or raises _Unread at the first token that has no place in it."""
 
-    def __init__(self, text: str):
-        self.text, self.end = text, 0
+    def __init__(self, text: str, ext: str = ""):
+        self.text, self.ext, self.end, self.table = text, ext, 0, True    # `table`: a `/` may join a union's members
         self.step()
 
     def step(self) -> None:
         m = TOKEN.match(self.text, self.end)
         self.kind, self.word, self.start = (m.lastgroup, m[m.lastgroup], m.start(m.lastgroup)) if m else (
             "unread" if self.text[self.end:].strip() else "end", "", self.end)
+        if self.kind == "name" and not self.word.replace("$", "_").isidentifier():
+            self.kind, self.word = "unread", ""         # `path²`: `\w` takes a footnote's digit, the language does not
         self.end = m.end() if m else self.end
 
     def take(self, word: str) -> bool:
@@ -274,8 +281,31 @@ class _Reader:
         return True
 
     def type_arguments(self) -> None:
-        if self.take("<") and not self.items(">", self.type):
+        """Those of a call. JavaScript has none: `f(a < b, c > (d))` passes two comparisons there."""
+        if self.take("<") and (self.ext in JS or not self.items(">", self.type)):
             raise _Unread
+
+    def before_call(self) -> bool:
+        """What may stand before a call, an assignment and then `await` or `new`; whether `await` does."""
+        self.attempt(self.target)
+        return self.take("await") or self.take("new") and False
+
+    def target(self) -> None:
+        """`const x =`, `{ a, b: c } =` or `[a, b] =`: a default in it could hold a call that is not looked at."""
+        self.take("const") or self.take("let") or self.take("var")
+        if self.word in ("{", "["):
+            close = PAIRS[self.word]
+            self.step()
+            self.items(close, self.bound_name)
+        elif self.of("name") in NO_WORD:
+            raise _Unread
+        self.need("=")
+
+    def bound_name(self) -> None:
+        self.take("...")
+        self.of("name")
+        if self.take(":"):
+            self.of("name")
 
     def argument(self) -> str:
         """An argument of a call inside a value, whose count nothing rests on: a spread is let through."""
@@ -312,6 +342,13 @@ class _Reader:
         return True
 
     def function(self) -> None:
+        table, self.table = self.table, False           # a value's types are the language's: `string / 1` is none
+        try:
+            self.function_body()
+        finally:
+            self.table = table
+
+    def function_body(self) -> None:
         self.take("async")
         if self.take("function"):
             self.take("*")
@@ -355,7 +392,7 @@ class _Reader:
             raise _Unread
         name, typ = self.text[begin:self.start], ""
         optional = asked = self.take("?")
-        if name == "this" and asked:
+        if name == "...this" or name == "this" and asked:
             raise _Unread
         if self.take(":"):
             at = self.start
@@ -379,7 +416,7 @@ class _Reader:
             return False
         self.take("|")
         plain = self.union_member()
-        while self.take("|") or self.take("/"):         # a table writes `string / null`
+        while self.take("|") or self.table and self.take("/"):     # a table writes `string / null`
             plain = self.union_member() and plain
         return plain
 
@@ -401,7 +438,10 @@ class _Reader:
             self.need(")")
         elif self.take("{"):
             while not self.take("}"):
-                self.member_of_type()
+                if self.member_of_type() == "mapped":   # `{ [K in T]: U }` holds that member alone
+                    self.take(";")
+                    self.need("}")
+                    break
                 if not (self.take(";") or self.take(",")):
                     self.need("}")
                     break
@@ -411,9 +451,11 @@ class _Reader:
             self.step()
         elif self.take("-"):
             self.of("number")
+        elif keyword:
+            self.step()                                 # `null.a` is no type
         else:
             self.dotted(RESERVED | {"this"})
-            if not keyword and self.take("<"):
+            if self.take("<"):
                 held = self.items(">", self.type)
                 if not held:
                     raise _Unread
@@ -438,15 +480,18 @@ class _Reader:
         self.type()
         return True
 
-    def member_of_type(self) -> None:
-        """`x?: T`, `[key: string]: T`, `[K in T]: U`, `run(a: A): T` or `(a: A): T`"""
+    def member_of_type(self) -> str:
+        """`x?: T`, `[key: string]: T`, `[K in T]: U`, `run(a: A): T` or `(a: A): T`; "mapped" for the third."""
         self.attempt(self.readonly)
+        kind = "member"
         if self.take("["):
             if self.of("name") in NO_WORD:
                 raise _Unread
-            self.take(":") or self.need("in")
+            kind = "index" if self.take(":") else self.need("in") or "mapped"
             self.type()
             self.need("]")
+            if kind == "index" and self.word == "?":
+                raise _Unread                           # an index signature is never optional
         elif self.kind in ("name", "text", "number"):
             self.step()
         elif self.word != "(":
@@ -456,6 +501,7 @@ class _Reader:
             self.items(")", self.declared)
         self.need(":")
         self.type()
+        return kind
 
     def readonly(self) -> None:
         self.need("readonly")
@@ -474,9 +520,9 @@ class _Reader:
         self.need(":")
 
 
-def _ts_read(text: str, read) -> object | None:
+def _ts_read(text: str, read, ext: str = "") -> object | None:
     """What `read` gives for the whole of `text`, None when some of it is on no list."""
-    reader = _Reader(text)
+    reader = _Reader(text, ext)
     got = reader.attempt(read, reader)
     return got if reader.kind == "end" else None
 
@@ -540,14 +586,52 @@ def _py_parse(text: str, mode: str = "exec"):
         return None
 
 
+def _py_comments(text: str) -> list[bool] | None:
+    """For each comment of Python text, whether anything but blanks comes after it; None when the text is no tokens."""
+    out = []
+    try:
+        for token in tokenize.generate_tokens(io.StringIO(text).readline):
+            if out and token.string.strip():
+                out[-1] = True
+            if token.type == tokenize.COMMENT:
+                out.append(False)
+    except (tokenize.TokenError, SyntaxError):
+        return None
+    return out
+
+
+def _py_expression(text: str):
+    """The expression Python text is, None when it is none, holds a comment (a newline would end it inside the type), or
+    closes a bracket it did not open (`A) | (B`)."""
+    node = _py_parse(f"({text}\n)", "eval")
+    return node if node and (node.lineno, node.col_offset) != (1, 0) and _py_comments(text) == [] else None
+
+
+def _py_def(head: str) -> ast.FunctionDef | None:
+    """The function that `head`, a `def` up to its colon, declares, None when it holds more than that: the `pass`
+    written after it must be its only statement and end the text, so no comment or colon of `head` hides some of it."""
+    text = re.sub(r"\r\n?", "\n", head) + ": pass"
+    body = _py_parse(text) or [None]
+    fn, lines = body[0], text.split("\n")
+    whole = len(body) == 1 and isinstance(fn, ast.FunctionDef) and [type(n) for n in fn.body] == [ast.Pass]
+    return fn if whole and (fn.end_lineno, fn.end_col_offset) == (len(lines), len(lines[-1].encode())) else None
+
+
+def _py_statement(text: str):
+    """The one statement Python text is, read as it is written. None when it holds more than one, or a comment with
+    anything after it: the tree shows no comment, and one may say what the text beside it means."""
+    body, comments = _py_parse(text), _py_comments(text)
+    return body[0] if body and len(body) == 1 and comments is not None and not any(comments) else None
+
+
 def _py_parameter(item: str) -> tuple[str, bool] | None:
     """(name with its stars, whether a default marks it optional) of one item of a documented list."""
     if item in ss.ELLIPSES:
         return item, False
-    body = _py_parse(f"def f({item}): pass")            # on one line, so a comment would end it
-    if not body or body[0].returns:
+    fn = _py_def(f"def f({item})") if _py_comments(item) == [] else None     # a comment could hide some of the list
+    if not fn or fn.returns:
         return None
-    a = body[0].args
+    a = fn.args
     held = [*a.args, *filter(None, (a.vararg, a.kwarg))]
     if len(held) != 1 or held[0].annotation and not _py_type(held[0].annotation) or not all(
             _py_value(d, True) for d in a.defaults):
@@ -562,7 +646,7 @@ def _plain(text: str, ext: str) -> bool:
     """Whether score-signatures.py's _type_key reads this type as the language does."""
     if ext not in PY:
         return bool(_ts_read(text, _Reader.type))
-    return _py_type(_py_parse(f"({text})", "eval"))
+    return _py_type(_py_expression(text))
 
 
 def _list_read(text: str, ext: str) -> list[dict] | None:
@@ -574,7 +658,7 @@ def _list_read(text: str, ext: str) -> list[dict] | None:
         same = got is not None and [g[:3] for g in got] == [
             (p["name"], p["optional"], p["type"]) for p in params or ()]
         return params if same else None
-    items = [" ".join(item.split()) for item in ss._split(text, ",", ext)]
+    items = [item.strip() for item in ss._split(text, ",", ext)]
     if items[-1] == "":                                 # no item at all, or the comma after the last
         items.pop()
     got = [_py_parameter(item) for item in items if item not in ("*", "/")]
@@ -583,7 +667,7 @@ def _list_read(text: str, ext: str) -> list[dict] | None:
     # the order of the markers is Python's to say: `*, ` alone, or a `/` with nothing before it, is no list
     names = [item if item in ("*", "/") else f"_{n}" if item in ss.ELLIPSES else _py_parameter(item)[0]
              for n, item in enumerate(items)]
-    return params if _py_parse(f"def f({', '.join(names)}): pass") else None
+    return params if _py_def(f"def f({', '.join(names)})") else None
 
 
 def _source_read(decl: dict, sig: str, ext: str) -> list[dict] | None:
@@ -695,15 +779,17 @@ def _types(documented: str, source: str, ext: str, subset: bool, text: str) -> t
 
 def _py_call(text: str, source: str, name: str):
     """Why a Python call does not fit `source`, None when it does, False when the script cannot read it."""
-    text = " ".join(text.split()).replace("…", "...")   # on one line, so a comment inside the call would end it
-    call = _py_parse(re.sub(r"^(?:\w+\s*=\s*)?(?:await\s+)?", "", text), "eval")
-    source = re.sub(r"^async\s+", "", source.strip())
-    fn = _py_parse(source.rstrip(":") + ": pass")
-    if not isinstance(call, ast.Call) or not _dotted(call.func) or not fn or not isinstance(fn[0], ast.FunctionDef):
+    call = _py_statement(text.strip().replace("…", "..."))
+    if isinstance(call, ast.Expr) or isinstance(call, ast.Assign) and [type(t) for t in call.targets] == [ast.Name]:
+        call = call.value                               # `x = f(1)`
+    if isinstance(call, ast.Await):
+        call = call.value
+    fn = _py_def(re.sub(r"^async\s+", "", source.strip()).removesuffix(":"))
+    if not isinstance(call, ast.Call) or not _dotted(call.func) or not fn:
         return False
     if _last(call.func) != name:
         return False                                    # `asyncio.run(add("x"))` is no call of `add`'s own list
-    a = fn[0].args
+    a = fn.args
 
     def dots(node):
         return isinstance(node, ast.Constant) and node.value is Ellipsis
@@ -744,23 +830,25 @@ def _py_call(text: str, source: str, name: str):
     return f"the required `{sorted(left)[0]}` is not passed" if left else None
 
 
-def _ts_call(text: str, params: list[dict], name: str):
+def _ts_call(t: str, params: list[dict], name: str, ext: str):
     """The same for TS/JS, by the count of the arguments, each a value on the list; ("list", text of the group) when an
     argument writes a type or a `?` (`parse(src: string, opts?)`): no call writes one, so the group is a parameter
     list."""
-    t = re.sub(r"^(?:await|new)\s+", "", re.sub(rf"^{ASSIGNED}", "", text.strip().rstrip(";")))
-
     def group(reader: _Reader, read) -> tuple[list, int]:
+        reader.before_call()
         if reader.dotted(frozenset()) != name:
             raise _Unread
         reader.type_arguments()
         begin = reader.end
         reader.need("(")
-        return reader.items(")", read), begin
+        held = reader.items(")", read)
+        while reader.take(";"):
+            pass
+        return held, begin
 
-    args = _ts_read(t, lambda r: group(r, r.value))
+    args = _ts_read(t, lambda r: group(r, r.value), ext)
     if args is None:
-        listed = _ts_read(t, lambda r: group(r, r.parameter))
+        listed = _ts_read(t, lambda r: group(r, r.parameter), ext)
         return ("list", t[listed[1]:t.rindex(")")]) if listed and any(p[3] for p in listed[0]) else False
     count, params = len(args[0]), [p for p in params if not p["receiver"]]
     if count > len(params) and not (params and params[-1]["variadic"]):
@@ -860,8 +948,8 @@ def _decide_one(form: dict, decl: dict, root: str) -> tuple[str, str, str]:
     if not usages and params is None and not ss._states_return(ret, ext):
         return _undecided("unreadable-form", "the form states nothing")
     for u in usages:
-        why = _py_call(u, sig, name) if ext in PY else _ts_call(u, own, name)
-        awaited = awaited or ext not in PY and bool(re.match(rf"(?:{ASSIGNED})?await\s", u.strip()))
+        why = _py_call(u, sig, name) if ext in PY else _ts_call(u, own, name, ext)
+        awaited = awaited or ext not in PY and _Reader(u).before_call()
         if isinstance(why, tuple):                      # TS/JS text that writes a type or a `?` is a list, not a call
             answer = _compare_list(why[1], sig, own, ext, text)
             if answer:
