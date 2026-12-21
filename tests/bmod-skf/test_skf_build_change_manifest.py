@@ -1183,6 +1183,30 @@ class TestApplyGapDriven:
             again = _verification("fresh", "unknown", "NEW_EXPORT", severity="Low")
             assert self._affected(record, again, files=extracted) == 1
 
+    @pytest.mark.parametrize("how", ["moved", "rescoped", "re-extracted", "pinned", "located"])
+    def test_one_name_in_two_files_is_two_exports_however_it_changed(self, how) -> None:
+        def record(at: str, line: int) -> dict:
+            if how == "moved":
+                return self._held("read", at, line, "moved", new_location=f"{at}:{line + 3}")
+            if how == "rescoped":
+                return self._held("read", at, line, "rescoped", "DELETED_EXPORT")
+            if how == "pinned":
+                return _verification("fresh", "verified", "NEW_EXPORT", source_citation={"file": at, "line": line})
+            return _verification("fresh", "re-extracted" if how == "re-extracted" else "moved", "NEW_EXPORT",
+                                 new_location=f"{at}:{line}")
+
+        files = [{"file_path": at, "exports": [{"name": "fresh", "type": "function", "location": f"{at}:{line}",
+                                                "confidence": "T1", "extraction_method": "ast-grep"}]}
+                 for at, line in (("pkg/a.py", 1), ("pkg/other.py", 5))]
+        one, other = record("pkg/a.py", 1), record("pkg/other.py", 5)
+        assert [self._affected(*records, files=files) for records in ((one,), (one, one), (one, other))] == [1, 1, 2]
+
+    def test_a_new_export_located_in_a_file_with_no_line_is_not_counted(self) -> None:
+        """No entry is pinned at a file alone, so nothing changed."""
+        for record in (_verification("fresh", "verified", "NEW_EXPORT", source_citation={"file": "pkg/n.py"}),
+                       _verification("fresh", "moved", "NEW_EXPORT", new_location="pkg/n.py")):
+            assert self._affected(record) == 0
+
     def test_exports_affected_counts_by_the_name_a_gap_gives(self) -> None:
         """The two limits the module docstring states."""
         old = _entry("ButtonImpl", "pkg/button.tsx", 3, reexported_as="Button")
