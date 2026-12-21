@@ -1149,6 +1149,11 @@ class TestApplyGapDriven:
         ({"outcome": "unknown", "category": "MOVED_EXPORT", "unknown_reason": "drift-override"}, 0),
         ({"outcome": "rescoped", "category": "DELETED_EXPORT"}, 1),
         ({"outcome": "verified", "category": "NEW_EXPORT", "reachability": "public"}, 1),
+        ({"outcome": "verified", "category": "NEW_EXPORT", "reachability": "internal-unreachable"}, 0),
+        ({"outcome": "moved", "category": "NEW_EXPORT", "reachability": "public", "new_location": "pkg/a.py:4"}, 1),
+        # its map entry takes the line, and nothing of the export is documented
+        ({"outcome": "moved", "category": "NEW_EXPORT", "reachability": "internal-unreachable",
+          "new_location": "pkg/a.py:4"}, 0),
         ({"outcome": "moved", "category": "MODIFIED_EXPORT", "new_location": "pkg/a.py:4"}, 1),
         ({"outcome": "missing", "category": "MODIFIED_EXPORT"}, 0),
         ({"outcome": "unknown", "category": "NEW_EXPORT", "unknown_reason": "cited-elsewhere"}, 0),
@@ -1177,6 +1182,19 @@ class TestApplyGapDriven:
         if count:  # a second gap of it, which found no line, is the same export
             again = _verification("fresh", "unknown", "NEW_EXPORT", severity="Low")
             assert self._affected(record, again, files=extracted) == 1
+
+    def test_exports_affected_counts_by_the_name_a_gap_gives(self) -> None:
+        """The two limits the module docstring states."""
+        old = _entry("ButtonImpl", "pkg/button.tsx", 3, reexported_as="Button")
+        doc, _ = mod.apply_update(
+            update_type="gap-driven", provenance={"skill_name": "lib", "entries": [old]}, skill_name="lib",
+            test_report_run_id="r", manifest={"mode": "gap-driven", "entries": []},
+            records={"mode": "gap-driven", "verification": [self._held(name, "pkg/button.tsx", 3)
+                                                            for name in ("Button", "ButtonImpl")]}, **BLOCK)
+        assert doc["exports_affected"] == 2
+        split = {"name": "read.add", "gap_id": "GAP-013", "category": "split-body-mismatch",
+                 "change_category": "STRUCTURAL_FIX"}
+        assert self._affected(self._held("read", "pkg/a.py"), entries=[split]) == 2
 
     def test_the_reports_give_the_count_the_map_holds(self) -> None:
         """One repair, one number: the result file gave the gaps, and the evidence report whatever it counted."""

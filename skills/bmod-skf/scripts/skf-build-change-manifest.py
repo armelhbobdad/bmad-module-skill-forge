@@ -536,7 +536,13 @@ Apply (update-skill write.md §3):
   one a verification record documents, moves or removes, and each one a
   STRUCTURAL_FIX entry of --manifest names. An export it leaves as it was
   (a MOVED_EXPORT recorded verified, a missing one, an unknown one that
-  takes no placeholder, an internal-unreachable one) does not count.
+  takes no placeholder) does not count, nor does an internal-unreachable
+  one, which no document takes: not even when its map entry took a new
+  line. The count goes by the name and the file a gap gives, before merge:
+  an edit merge leaves out (a [MANUAL] block, documentation of another
+  declaration) still counts, one export named by its declared name in one
+  gap and by its public name in another counts twice, and a method whose
+  body two documents split (`read.add`) counts by itself.
 
   Lists. With --metadata-in (the skill's metadata.json as the update
   found it) and --lists-out, it also writes the lists metadata.json takes,
@@ -2558,6 +2564,7 @@ def _apply_gap_driven(pmap: _Map, records: dict, merge_records: dict | None, dri
         name, outcome, category = _name_of(r), r.get("verification"), r.get("gap_category")
         entry_file, entry_line = _location(r.get("map_entry"))
         index = pmap.find(name, entry_file, entry_line, reexport=True) if r.get("map_entry") else None
+        internal = r.get("reachability") == "internal-unreachable"  # not public API: no document takes it
         lines = r.get("pinned_definition_lines")
         # rule R5's lines, only when the test report listed any (a citation that did not resolve lists none)
         r5 = f"; definition lines per the test report: {lines}" if category == "MOVED_EXPORT" and lines else ""
@@ -2566,18 +2573,20 @@ def _apply_gap_driven(pmap: _Map, records: dict, merge_records: dict | None, dri
             if index is not None:
                 pmap.remove([index])
         elif outcome == "verified" and index is not None:
-            if category != "MOVED_EXPORT":  # a line that was right stays
+            if category == "MOVED_EXPORT":  # a line that was right stays
+                if drift:
+                    warnings.append(f"provenance: {name}: verified at HEAD only ({note}{r5})")
+            elif not internal:
                 changed.setdefault(name, set()).add(entry_file)
-            elif drift:
-                warnings.append(f"provenance: {name}: verified at HEAD only ({note}{r5})")
             resign(r, index, {})
         elif outcome == "moved" and index is not None:
-            changed.setdefault(name, set()).add(entry_file)
+            if not internal:  # its entry takes the line all the same
+                changed.setdefault(name, set()).add(entry_file)
             path, line = _location(r.get("new_location"))
             resign(r, index, {"source_file": path, "source_line": line} if path and line is not None else {})
         elif outcome == "re-extracted":
-            if r.get("reachability") == "internal-unreachable":
-                continue  # not public API: merge queued it as a metadata update
+            if internal:
+                continue  # merge queued it as a metadata update
             path, line = _location(r.get("new_location"))
             record = reextracted.record(name, path) if path else None
             if record is None:
@@ -2598,7 +2607,7 @@ def _apply_gap_driven(pmap: _Map, records: dict, merge_records: dict | None, dri
             else:
                 pmap.update(existing, _without_none(record, keep=("ast_node_type",)), signed=True)
         elif outcome in ("verified", "moved") and not in_map(r) and category in ("NEW_EXPORT", "MODIFIED_EXPORT"):
-            if r.get("reachability") == "internal-unreachable":
+            if internal:
                 continue
             where = r.get("source_citation") if outcome == "verified" else r.get("new_location")
             path, line = _location(where)
