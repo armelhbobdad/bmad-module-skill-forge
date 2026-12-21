@@ -13,7 +13,10 @@
     "signature": "export function Badge(props: BadgeProps) {",
     "params": [
      {
-      "name": "props"
+      "name": "props",
+      "type": "BadgeProps",
+      "default": null,
+      "optional": false
      }
     ],
     "return_type": null
@@ -35,10 +38,16 @@
     "signature": "def find(q: str = Field(description='x'), n: int = 5) -> str:",
     "params": [
      {
-      "name": "q"
+      "name": "q",
+      "type": "str",
+      "default": "Field(description='x')",
+      "optional": true
      },
      {
-      "name": "n"
+      "name": "n",
+      "type": "int",
+      "default": "5",
+      "optional": true
      }
     ],
     "return_type": "str"
@@ -60,10 +69,16 @@
     "signature": "async def add(a: str, b: str) -> None:",
     "params": [
      {
-      "name": "a"
+      "name": "a",
+      "type": "str",
+      "default": null,
+      "optional": false
      },
      {
-      "name": "b"
+      "name": "b",
+      "type": "str",
+      "default": null,
+      "optional": false
      }
     ],
     "return_type": "None"
@@ -103,7 +118,10 @@
     "signature": "def f(a) -> None:",
     "params": [
      {
-      "name": "a"
+      "name": "a",
+      "type": null,
+      "default": null,
+      "optional": false
      }
     ],
     "return_type": "None"
@@ -125,10 +143,16 @@
     "signature": "def f(a, **kwargs) -> None:",
     "params": [
      {
-      "name": "a"
+      "name": "a",
+      "type": null,
+      "default": null,
+      "optional": false
      },
      {
-      "name": "kwargs"
+      "name": "**kwargs",
+      "type": null,
+      "default": null,
+      "optional": true
      }
     ],
     "return_type": "None"
@@ -150,10 +174,16 @@
     "signature": "async def search(query_text: str, node_name: list[str] | None = None):",
     "params": [
      {
-      "name": "query_text"
+      "name": "query_text",
+      "type": "str",
+      "default": null,
+      "optional": false
      },
      {
-      "name": "node_name"
+      "name": "node_name",
+      "type": "list[str] | None",
+      "default": "None",
+      "optional": true
      }
     ],
     "return_type": null
@@ -175,10 +205,16 @@
     "signature": "async def search(query_text: str, node_name: list[str] | None = None):",
     "params": [
      {
-      "name": "query_text"
+      "name": "query_text",
+      "type": "str",
+      "default": null,
+      "optional": false
      },
      {
-      "name": "node_name"
+      "name": "node_name",
+      "type": "list[str] | None",
+      "default": "None",
+      "optional": true
      }
     ],
     "return_type": null
@@ -189,7 +225,7 @@
    "cause": "synth.py of the design: the source takes no node_type"
   },
   {
-   "case": "TS call, one argument short",
+   "case": "TS call, one argument short, whose argument is a sum",
    "form": {
     "usage_signature": "run(coreRules + plugins)"
    },
@@ -200,21 +236,30 @@
     "signature": "export async function run(s: S[], rules: R[], config: C): Promise<D[]> {",
     "params": [
      {
-      "name": "s"
+      "name": "s",
+      "type": "S[]",
+      "default": null,
+      "optional": false
      },
      {
-      "name": "rules"
+      "name": "rules",
+      "type": "R[]",
+      "default": null,
+      "optional": false
      },
      {
-      "name": "config"
+      "name": "config",
+      "type": "C",
+      "default": null,
+      "optional": false
      }
     ],
     "return_type": "Promise<D[]>"
    },
    "source": null,
-   "expected": "mismatch",
-   "code": "",
-   "cause": "synth.py of the design: required parameters not passed"
+   "expected": "undecided",
+   "code": "unreadable-form",
+   "cause": "synth.py of the design; a sum is no value on the list of _Reader.value"
   },
   {
    "case": "TS chained call",
@@ -228,10 +273,16 @@
     "signature": "export function object(a: A, b: B): C {",
     "params": [
      {
-      "name": "a"
+      "name": "a",
+      "type": "A",
+      "default": null,
+      "optional": false
      },
      {
-      "name": "b"
+      "name": "b",
+      "type": "B",
+      "default": null,
+      "optional": false
      }
     ],
     "return_type": "C"
@@ -253,13 +304,22 @@
     "signature": "export function slice(str: string, start?: number, end?: number): string {",
     "params": [
      {
-      "name": "str"
+      "name": "str",
+      "type": "string",
+      "default": null,
+      "optional": false
      },
      {
-      "name": "start"
+      "name": "start",
+      "type": "number",
+      "default": null,
+      "optional": true
      },
      {
-      "name": "end"
+      "name": "end",
+      "type": "number",
+      "default": null,
+      "optional": true
      }
     ],
     "return_type": "string"
@@ -281,10 +341,16 @@
     "signature": "def connect(host: str, port: int = 5432) -> None:",
     "params": [
      {
-      "name": "host"
+      "name": "host",
+      "type": "str",
+      "default": null,
+      "optional": false
      },
      {
-      "name": "port"
+      "name": "port",
+      "type": "int",
+      "default": "5432",
+      "optional": true
      }
     ],
     "return_type": "None"
@@ -306,7 +372,10 @@
     "signature": "def scan(p: Annotated[str, typer.Argument()]) -> None:",
     "params": [
      {
-      "name": "p"
+      "name": "p",
+      "type": "Annotated[str, typer.Argument()]",
+      "default": null,
+      "optional": false
      }
     ],
     "return_type": "None"
@@ -397,7 +466,10 @@
     "signature": "def f(a: int) -> int:",
     "params": [
      {
-      "name": "a"
+      "name": "a",
+      "type": "int",
+      "default": null,
+      "optional": false
      }
     ],
     "return_type": "int"
@@ -419,10 +491,16 @@
     "signature": "def f(self, x):",
     "params": [
      {
-      "name": "self"
+      "name": "self",
+      "type": null,
+      "default": null,
+      "optional": false
      },
      {
-      "name": "x"
+      "name": "x",
+      "type": null,
+      "default": null,
+      "optional": false
      }
     ],
     "return_type": null
@@ -444,7 +522,10 @@
     "signature": "export const Thing: Handler<P> = (props) => {",
     "params": [
      {
-      "name": "props"
+      "name": "props",
+      "type": null,
+      "default": null,
+      "optional": false
      }
     ],
     "return_type": null
@@ -466,7 +547,10 @@
     "signature": "export function Card({ a, b }: CardProps) {",
     "params": [
      {
-      "name": "{ a, b }"
+      "name": "{ a, b }",
+      "type": "CardProps",
+      "default": null,
+      "optional": false
      }
     ],
     "return_type": null
@@ -488,7 +572,10 @@
     "signature": "export function make({ a, b }: Options): void {",
     "params": [
      {
-      "name": "{ a, b }"
+      "name": "{ a, b }",
+      "type": "Options",
+      "default": null,
+      "optional": false
      }
     ],
     "return_type": "void"
@@ -510,7 +597,10 @@
     "signature": "def route(q: str = Query(None)):",
     "params": [
      {
-      "name": "q"
+      "name": "q",
+      "type": "str",
+      "default": "Query(None)",
+      "optional": true
      }
     ],
     "return_type": null
@@ -532,10 +622,16 @@
     "signature": "def f(dataset: str, user: User):",
     "params": [
      {
-      "name": "dataset"
+      "name": "dataset",
+      "type": "str",
+      "default": null,
+      "optional": false
      },
      {
-      "name": "user"
+      "name": "user",
+      "type": "User",
+      "default": null,
+      "optional": false
      }
     ],
     "return_type": null
@@ -557,7 +653,10 @@
     "signature": "def f(x: Bar) -> None:",
     "params": [
      {
-      "name": "x"
+      "name": "x",
+      "type": "Bar",
+      "default": null,
+      "optional": false
      }
     ],
     "return_type": "None"
@@ -579,10 +678,16 @@
     "signature": "def forget(data_id: str, memory_only: bool = False):",
     "params": [
      {
-      "name": "data_id"
+      "name": "data_id",
+      "type": "str",
+      "default": null,
+      "optional": false
      },
      {
-      "name": "memory_only"
+      "name": "memory_only",
+      "type": "bool",
+      "default": "False",
+      "optional": true
      }
     ],
     "return_type": null
@@ -605,7 +710,10 @@
     "signature": "def run_tasks_parallel(tasks: list[Task]) -> Callable[[Any], Generator[Any, Any, Any]]:",
     "params": [
      {
-      "name": "tasks"
+      "name": "tasks",
+      "type": "list[Task]",
+      "default": null,
+      "optional": false
      }
     ],
     "return_type": "Callable[[Any], Generator[Any, Any, Any]]"
@@ -627,10 +735,16 @@
     "signature": "def f(a: int, b: str) -> None:",
     "params": [
      {
-      "name": "a"
+      "name": "a",
+      "type": "int",
+      "default": null,
+      "optional": false
      },
      {
-      "name": "b"
+      "name": "b",
+      "type": "str",
+      "default": null,
+      "optional": false
      }
     ],
     "return_type": "None"
@@ -652,7 +766,10 @@
     "signature": "def f(a: str) -> None:",
     "params": [
      {
-      "name": "a"
+      "name": "a",
+      "type": "str",
+      "default": null,
+      "optional": false
      }
     ],
     "return_type": "None"
@@ -675,7 +792,10 @@
     "signature": "def f(a: int) -> int:",
     "params": [
      {
-      "name": "a"
+      "name": "a",
+      "type": "int",
+      "default": null,
+      "optional": false
      }
     ],
     "return_type": "int"
@@ -697,7 +817,10 @@
     "signature": "def f(a: dict[str, Any]) -> None:",
     "params": [
      {
-      "name": "a"
+      "name": "a",
+      "type": "dict[str, Any]",
+      "default": null,
+      "optional": false
      }
     ],
     "return_type": "None"
@@ -719,13 +842,22 @@
     "signature": "def f(tasks, data, dataset=None):",
     "params": [
      {
-      "name": "tasks"
+      "name": "tasks",
+      "type": null,
+      "default": null,
+      "optional": false
      },
      {
-      "name": "data"
+      "name": "data",
+      "type": null,
+      "default": null,
+      "optional": false
      },
      {
-      "name": "dataset"
+      "name": "dataset",
+      "type": null,
+      "default": "None",
+      "optional": true
      }
     ],
     "return_type": null
@@ -748,7 +880,10 @@
     "signature": "export function useThemeParameters(context?: StoryContext): ThemesParameters {",
     "params": [
      {
-      "name": "context"
+      "name": "context",
+      "type": "StoryContext",
+      "default": null,
+      "optional": true
      }
     ],
     "return_type": "ThemesParameters"
@@ -770,7 +905,10 @@
     "signature": "export function AutoRevealingHeading({ text = \"Auto Revealing Heading\", splitBy = \"word\", delay = 0.1, className = \"\" }: AutoRevealingHeadingProps) {",
     "params": [
      {
-      "name": "{ text = \"Auto Revealing Heading\", splitBy = \"word\", delay = 0.1, className = \"\" }"
+      "name": "{ text = \"Auto Revealing Heading\", splitBy = \"word\", delay = 0.1, className = \"\" }",
+      "type": "AutoRevealingHeadingProps",
+      "default": null,
+      "optional": false
      }
     ],
     "return_type": null
@@ -792,7 +930,10 @@
     "signature": "export function MoodGradientButton({ children = \"Hover Me\", onClick, className = \"\" }: MoodGradientButtonProps) {",
     "params": [
      {
-      "name": "{ children = \"Hover Me\", onClick, className = \"\" }"
+      "name": "{ children = \"Hover Me\", onClick, className = \"\" }",
+      "type": "MoodGradientButtonProps",
+      "default": null,
+      "optional": false
      }
     ],
     "return_type": null
@@ -815,10 +956,16 @@
     "signature": "export const create = (vars: ThemeVarsPartial = { base: preferredColorScheme }, rest?: Rest): ThemeVars => {",
     "params": [
      {
-      "name": "vars"
+      "name": "vars",
+      "type": "ThemeVarsPartial",
+      "default": "{ base: preferredColorScheme }",
+      "optional": true
      },
      {
-      "name": "rest"
+      "name": "rest",
+      "type": "Rest",
+      "default": null,
+      "optional": true
      }
     ],
     "return_type": "ThemeVars"
@@ -841,7 +988,10 @@
     "signature": "export const format = (value: NumberValue) => (value != null ? String(value) : '');",
     "params": [
      {
-      "name": "value"
+      "name": "value",
+      "type": "NumberValue",
+      "default": null,
+      "optional": false
      }
     ],
     "return_type": null
@@ -863,7 +1013,10 @@
     "signature": "export const anchorBlockIdFromId = (storyId: string) => `anchor--${storyId}`;",
     "params": [
      {
-      "name": "storyId"
+      "name": "storyId",
+      "type": "string",
+      "default": null,
+      "optional": false
      }
     ],
     "return_type": null
@@ -886,13 +1039,22 @@
     "signature": "def dump_syntax_tree(code: str = Field(description=\"The code you need\"), language: str = Field(description=\"The language of the code.\"), format: DumpFormat = Field(description=\"Code dump format. Available values: pattern, ast, cst\", default=\"cst\")) -> str:",
     "params": [
      {
-      "name": "code"
+      "name": "code",
+      "type": "str",
+      "default": "Field(description=\"The code you need\")",
+      "optional": true
      },
      {
-      "name": "language"
+      "name": "language",
+      "type": "str",
+      "default": "Field(description=\"The language of the code.\")",
+      "optional": true
      },
      {
-      "name": "format"
+      "name": "format",
+      "type": "DumpFormat",
+      "default": "Field(description=\"Code dump format. Available values: pattern, ast, cst\", default=\"cst\")",
+      "optional": true
      }
     ],
     "return_type": "str"
@@ -914,100 +1076,202 @@
     "signature": "async def recall(query_text: str, query_type: SearchType | None = None, *, datasets: list[str] | None = None, dataset_ids: list[UUID] | None = None, top_k: int = 15, auto_route: bool = True, scope: str | list[str] | None = None, system_prompt: str | None = None, system_prompt_path: str = \"answer_simple_question.txt\", node_type: type | None = NodeSet, node_name: list[str] | None = None, node_name_filter_operator: str = \"OR\", only_context: bool = False, session_id: str | None = None, context_profile: str = \"qa\", record_context_usage: bool = False, wide_search_top_k: int | None = None, triplet_distance_penalty: float | None = None, feedback_influence: float = get_base_config().default_feedback_influence, verbose: bool = False, retriever_specific_config: dict | None = None, response_model: type | None = None, neighborhood_depth: int | None = None, neighborhood_seed_top_k: int | None = None, include_references: bool = False, tool_connections: list[str] | None = None, tools_trigger: str = \"always\", code_query: dict | None = None, user: object | None = None, llm_config: LLMConfig | None = None, embedding_config: EmbeddingConfig | None = None, max_routed_datasets: int | None = None) -> list[RecallResponse]:",
     "params": [
      {
-      "name": "query_text"
+      "name": "query_text",
+      "type": "str",
+      "default": null,
+      "optional": false
      },
      {
-      "name": "query_type"
+      "name": "query_type",
+      "type": "SearchType | None",
+      "default": "None",
+      "optional": true
      },
      {
-      "name": "datasets"
+      "name": "*",
+      "type": null,
+      "default": null,
+      "optional": false
      },
      {
-      "name": "dataset_ids"
+      "name": "datasets",
+      "type": "list[str] | None",
+      "default": "None",
+      "optional": true
      },
      {
-      "name": "top_k"
+      "name": "dataset_ids",
+      "type": "list[UUID] | None",
+      "default": "None",
+      "optional": true
      },
      {
-      "name": "auto_route"
+      "name": "top_k",
+      "type": "int",
+      "default": "15",
+      "optional": true
      },
      {
-      "name": "scope"
+      "name": "auto_route",
+      "type": "bool",
+      "default": "True",
+      "optional": true
      },
      {
-      "name": "system_prompt"
+      "name": "scope",
+      "type": "str | list[str] | None",
+      "default": "None",
+      "optional": true
      },
      {
-      "name": "system_prompt_path"
+      "name": "system_prompt",
+      "type": "str | None",
+      "default": "None",
+      "optional": true
      },
      {
-      "name": "node_type"
+      "name": "system_prompt_path",
+      "type": "str",
+      "default": "\"answer_simple_question.txt\"",
+      "optional": true
      },
      {
-      "name": "node_name"
+      "name": "node_type",
+      "type": "type | None",
+      "default": "NodeSet",
+      "optional": true
      },
      {
-      "name": "node_name_filter_operator"
+      "name": "node_name",
+      "type": "list[str] | None",
+      "default": "None",
+      "optional": true
      },
      {
-      "name": "only_context"
+      "name": "node_name_filter_operator",
+      "type": "str",
+      "default": "\"OR\"",
+      "optional": true
      },
      {
-      "name": "session_id"
+      "name": "only_context",
+      "type": "bool",
+      "default": "False",
+      "optional": true
      },
      {
-      "name": "context_profile"
+      "name": "session_id",
+      "type": "str | None",
+      "default": "None",
+      "optional": true
      },
      {
-      "name": "record_context_usage"
+      "name": "context_profile",
+      "type": "str",
+      "default": "\"qa\"",
+      "optional": true
      },
      {
-      "name": "wide_search_top_k"
+      "name": "record_context_usage",
+      "type": "bool",
+      "default": "False",
+      "optional": true
      },
      {
-      "name": "triplet_distance_penalty"
+      "name": "wide_search_top_k",
+      "type": "int | None",
+      "default": "None",
+      "optional": true
      },
      {
-      "name": "feedback_influence"
+      "name": "triplet_distance_penalty",
+      "type": "float | None",
+      "default": "None",
+      "optional": true
      },
      {
-      "name": "verbose"
+      "name": "feedback_influence",
+      "type": "float",
+      "default": "get_base_config().default_feedback_influence",
+      "optional": true
      },
      {
-      "name": "retriever_specific_config"
+      "name": "verbose",
+      "type": "bool",
+      "default": "False",
+      "optional": true
      },
      {
-      "name": "response_model"
+      "name": "retriever_specific_config",
+      "type": "dict | None",
+      "default": "None",
+      "optional": true
      },
      {
-      "name": "neighborhood_depth"
+      "name": "response_model",
+      "type": "type | None",
+      "default": "None",
+      "optional": true
      },
      {
-      "name": "neighborhood_seed_top_k"
+      "name": "neighborhood_depth",
+      "type": "int | None",
+      "default": "None",
+      "optional": true
      },
      {
-      "name": "include_references"
+      "name": "neighborhood_seed_top_k",
+      "type": "int | None",
+      "default": "None",
+      "optional": true
      },
      {
-      "name": "tool_connections"
+      "name": "include_references",
+      "type": "bool",
+      "default": "False",
+      "optional": true
      },
      {
-      "name": "tools_trigger"
+      "name": "tool_connections",
+      "type": "list[str] | None",
+      "default": "None",
+      "optional": true
      },
      {
-      "name": "code_query"
+      "name": "tools_trigger",
+      "type": "str",
+      "default": "\"always\"",
+      "optional": true
      },
      {
-      "name": "user"
+      "name": "code_query",
+      "type": "dict | None",
+      "default": "None",
+      "optional": true
      },
      {
-      "name": "llm_config"
+      "name": "user",
+      "type": "object | None",
+      "default": "None",
+      "optional": true
      },
      {
-      "name": "embedding_config"
+      "name": "llm_config",
+      "type": "LLMConfig | None",
+      "default": "None",
+      "optional": true
      },
      {
-      "name": "max_routed_datasets"
+      "name": "embedding_config",
+      "type": "EmbeddingConfig | None",
+      "default": "None",
+      "optional": true
+     },
+     {
+      "name": "max_routed_datasets",
+      "type": "int | None",
+      "default": "None",
+      "optional": true
      }
     ],
     "return_type": "list[RecallResponse]"
@@ -1029,88 +1293,172 @@
     "signature": "async def search(query_text: str, query_type: SearchType = SearchType.HYBRID_COMPLETION, user: User | None = None, datasets: list[str] | str | None = None, dataset_ids: list[UUID] | UUID | None = None, system_prompt_path: str = \"answer_simple_question.txt\", system_prompt: str | None = None, top_k: int = 15, node_type: type | None = NodeSet, node_name: list[str] | None = None, node_name_filter_operator: str = \"OR\", only_context: bool = False, session_id: str | None = None, wide_search_top_k: int | None = None, triplet_distance_penalty: float | None = None, feedback_influence: float = get_base_config().default_feedback_influence, verbose: bool = False, retriever_specific_config: dict | None = None, neighborhood_depth: int | None = None, neighborhood_seed_top_k: int | None = None, skills: list[str | Skill] | None = None, tools: list[str] | None = None, max_iter: int | None = None, include_references: bool = False, llm_config: LLMConfig | None = None, embedding_config: EmbeddingConfig | None = None, code_query: dict[str, Any] | None = None, max_routed_datasets: int | None = None) -> list[SearchResult]:",
     "params": [
      {
-      "name": "query_text"
+      "name": "query_text",
+      "type": "str",
+      "default": null,
+      "optional": false
      },
      {
-      "name": "query_type"
+      "name": "query_type",
+      "type": "SearchType",
+      "default": "SearchType.HYBRID_COMPLETION",
+      "optional": true
      },
      {
-      "name": "user"
+      "name": "user",
+      "type": "User | None",
+      "default": "None",
+      "optional": true
      },
      {
-      "name": "datasets"
+      "name": "datasets",
+      "type": "list[str] | str | None",
+      "default": "None",
+      "optional": true
      },
      {
-      "name": "dataset_ids"
+      "name": "dataset_ids",
+      "type": "list[UUID] | UUID | None",
+      "default": "None",
+      "optional": true
      },
      {
-      "name": "system_prompt_path"
+      "name": "system_prompt_path",
+      "type": "str",
+      "default": "\"answer_simple_question.txt\"",
+      "optional": true
      },
      {
-      "name": "system_prompt"
+      "name": "system_prompt",
+      "type": "str | None",
+      "default": "None",
+      "optional": true
      },
      {
-      "name": "top_k"
+      "name": "top_k",
+      "type": "int",
+      "default": "15",
+      "optional": true
      },
      {
-      "name": "node_type"
+      "name": "node_type",
+      "type": "type | None",
+      "default": "NodeSet",
+      "optional": true
      },
      {
-      "name": "node_name"
+      "name": "node_name",
+      "type": "list[str] | None",
+      "default": "None",
+      "optional": true
      },
      {
-      "name": "node_name_filter_operator"
+      "name": "node_name_filter_operator",
+      "type": "str",
+      "default": "\"OR\"",
+      "optional": true
      },
      {
-      "name": "only_context"
+      "name": "only_context",
+      "type": "bool",
+      "default": "False",
+      "optional": true
      },
      {
-      "name": "session_id"
+      "name": "session_id",
+      "type": "str | None",
+      "default": "None",
+      "optional": true
      },
      {
-      "name": "wide_search_top_k"
+      "name": "wide_search_top_k",
+      "type": "int | None",
+      "default": "None",
+      "optional": true
      },
      {
-      "name": "triplet_distance_penalty"
+      "name": "triplet_distance_penalty",
+      "type": "float | None",
+      "default": "None",
+      "optional": true
      },
      {
-      "name": "feedback_influence"
+      "name": "feedback_influence",
+      "type": "float",
+      "default": "get_base_config().default_feedback_influence",
+      "optional": true
      },
      {
-      "name": "verbose"
+      "name": "verbose",
+      "type": "bool",
+      "default": "False",
+      "optional": true
      },
      {
-      "name": "retriever_specific_config"
+      "name": "retriever_specific_config",
+      "type": "dict | None",
+      "default": "None",
+      "optional": true
      },
      {
-      "name": "neighborhood_depth"
+      "name": "neighborhood_depth",
+      "type": "int | None",
+      "default": "None",
+      "optional": true
      },
      {
-      "name": "neighborhood_seed_top_k"
+      "name": "neighborhood_seed_top_k",
+      "type": "int | None",
+      "default": "None",
+      "optional": true
      },
      {
-      "name": "skills"
+      "name": "skills",
+      "type": "list[str | Skill] | None",
+      "default": "None",
+      "optional": true
      },
      {
-      "name": "tools"
+      "name": "tools",
+      "type": "list[str] | None",
+      "default": "None",
+      "optional": true
      },
      {
-      "name": "max_iter"
+      "name": "max_iter",
+      "type": "int | None",
+      "default": "None",
+      "optional": true
      },
      {
-      "name": "include_references"
+      "name": "include_references",
+      "type": "bool",
+      "default": "False",
+      "optional": true
      },
      {
-      "name": "llm_config"
+      "name": "llm_config",
+      "type": "LLMConfig | None",
+      "default": "None",
+      "optional": true
      },
      {
-      "name": "embedding_config"
+      "name": "embedding_config",
+      "type": "EmbeddingConfig | None",
+      "default": "None",
+      "optional": true
      },
      {
-      "name": "code_query"
+      "name": "code_query",
+      "type": "dict[str, Any] | None",
+      "default": "None",
+      "optional": true
      },
      {
-      "name": "max_routed_datasets"
+      "name": "max_routed_datasets",
+      "type": "int | None",
+      "default": "None",
+      "optional": true
      }
     ],
     "return_type": "list[SearchResult]"
@@ -1133,91 +1481,184 @@
     "signature": "async def recall(query_text: str, query_type: SearchType | None = None, *, datasets: list[str] | None = None, dataset_ids: list[UUID] | None = None, top_k: int = 15, auto_route: bool = True, scope: str | list[str] | None = None, system_prompt: str | None = None, system_prompt_path: str = \"answer_simple_question.txt\", node_name: list[str] | None = None, node_name_filter_operator: str = \"OR\", only_context: bool = False, session_id: str | None = None, context_profile: str = \"qa\", wide_search_top_k: int | None = None, triplet_distance_penalty: float | None = None, feedback_influence: float = get_base_config().default_feedback_influence, verbose: bool = False, retriever_specific_config: dict | None = None, response_model: type | None = None, neighborhood_depth: int | None = None, neighborhood_seed_top_k: int | None = None, include_references: bool = False, tool_connections: list[str] | None = None, tools_trigger: str = \"always\", code_query: dict | None = None, user: object | None = None, llm_config: LLMConfig | None = None, embedding_config: EmbeddingConfig | None = None) -> list[RecallResponse]:",
     "params": [
      {
-      "name": "query_text"
+      "name": "query_text",
+      "type": "str",
+      "default": null,
+      "optional": false
      },
      {
-      "name": "query_type"
+      "name": "query_type",
+      "type": "SearchType | None",
+      "default": "None",
+      "optional": true
      },
      {
-      "name": "datasets"
+      "name": "*",
+      "type": null,
+      "default": null,
+      "optional": false
      },
      {
-      "name": "dataset_ids"
+      "name": "datasets",
+      "type": "list[str] | None",
+      "default": "None",
+      "optional": true
      },
      {
-      "name": "top_k"
+      "name": "dataset_ids",
+      "type": "list[UUID] | None",
+      "default": "None",
+      "optional": true
      },
      {
-      "name": "auto_route"
+      "name": "top_k",
+      "type": "int",
+      "default": "15",
+      "optional": true
      },
      {
-      "name": "scope"
+      "name": "auto_route",
+      "type": "bool",
+      "default": "True",
+      "optional": true
      },
      {
-      "name": "system_prompt"
+      "name": "scope",
+      "type": "str | list[str] | None",
+      "default": "None",
+      "optional": true
      },
      {
-      "name": "system_prompt_path"
+      "name": "system_prompt",
+      "type": "str | None",
+      "default": "None",
+      "optional": true
      },
      {
-      "name": "node_name"
+      "name": "system_prompt_path",
+      "type": "str",
+      "default": "\"answer_simple_question.txt\"",
+      "optional": true
      },
      {
-      "name": "node_name_filter_operator"
+      "name": "node_name",
+      "type": "list[str] | None",
+      "default": "None",
+      "optional": true
      },
      {
-      "name": "only_context"
+      "name": "node_name_filter_operator",
+      "type": "str",
+      "default": "\"OR\"",
+      "optional": true
      },
      {
-      "name": "session_id"
+      "name": "only_context",
+      "type": "bool",
+      "default": "False",
+      "optional": true
      },
      {
-      "name": "context_profile"
+      "name": "session_id",
+      "type": "str | None",
+      "default": "None",
+      "optional": true
      },
      {
-      "name": "wide_search_top_k"
+      "name": "context_profile",
+      "type": "str",
+      "default": "\"qa\"",
+      "optional": true
      },
      {
-      "name": "triplet_distance_penalty"
+      "name": "wide_search_top_k",
+      "type": "int | None",
+      "default": "None",
+      "optional": true
      },
      {
-      "name": "feedback_influence"
+      "name": "triplet_distance_penalty",
+      "type": "float | None",
+      "default": "None",
+      "optional": true
      },
      {
-      "name": "verbose"
+      "name": "feedback_influence",
+      "type": "float",
+      "default": "get_base_config().default_feedback_influence",
+      "optional": true
      },
      {
-      "name": "retriever_specific_config"
+      "name": "verbose",
+      "type": "bool",
+      "default": "False",
+      "optional": true
      },
      {
-      "name": "response_model"
+      "name": "retriever_specific_config",
+      "type": "dict | None",
+      "default": "None",
+      "optional": true
      },
      {
-      "name": "neighborhood_depth"
+      "name": "response_model",
+      "type": "type | None",
+      "default": "None",
+      "optional": true
      },
      {
-      "name": "neighborhood_seed_top_k"
+      "name": "neighborhood_depth",
+      "type": "int | None",
+      "default": "None",
+      "optional": true
      },
      {
-      "name": "include_references"
+      "name": "neighborhood_seed_top_k",
+      "type": "int | None",
+      "default": "None",
+      "optional": true
      },
      {
-      "name": "tool_connections"
+      "name": "include_references",
+      "type": "bool",
+      "default": "False",
+      "optional": true
      },
      {
-      "name": "tools_trigger"
+      "name": "tool_connections",
+      "type": "list[str] | None",
+      "default": "None",
+      "optional": true
      },
      {
-      "name": "code_query"
+      "name": "tools_trigger",
+      "type": "str",
+      "default": "\"always\"",
+      "optional": true
      },
      {
-      "name": "user"
+      "name": "code_query",
+      "type": "dict | None",
+      "default": "None",
+      "optional": true
      },
      {
-      "name": "llm_config"
+      "name": "user",
+      "type": "object | None",
+      "default": "None",
+      "optional": true
      },
      {
-      "name": "embedding_config"
+      "name": "llm_config",
+      "type": "LLMConfig | None",
+      "default": "None",
+      "optional": true
+     },
+     {
+      "name": "embedding_config",
+      "type": "EmbeddingConfig | None",
+      "default": "None",
+      "optional": true
      }
     ],
     "return_type": "list[RecallResponse]"
@@ -1240,28 +1681,58 @@
     "signature": "async def register_sql_connection(name: str, connection_string: str, *, provider: str | None = None, allowed_tables: list[str] | None = None, max_rows: int | None = None, description: str | None = None, allow_writes: bool = False, user: object | None = None) -> dict[str, Any]:",
     "params": [
      {
-      "name": "name"
+      "name": "name",
+      "type": "str",
+      "default": null,
+      "optional": false
      },
      {
-      "name": "connection_string"
+      "name": "connection_string",
+      "type": "str",
+      "default": null,
+      "optional": false
      },
      {
-      "name": "provider"
+      "name": "*",
+      "type": null,
+      "default": null,
+      "optional": false
      },
      {
-      "name": "allowed_tables"
+      "name": "provider",
+      "type": "str | None",
+      "default": "None",
+      "optional": true
      },
      {
-      "name": "max_rows"
+      "name": "allowed_tables",
+      "type": "list[str] | None",
+      "default": "None",
+      "optional": true
      },
      {
-      "name": "description"
+      "name": "max_rows",
+      "type": "int | None",
+      "default": "None",
+      "optional": true
      },
      {
-      "name": "allow_writes"
+      "name": "description",
+      "type": "str | None",
+      "default": "None",
+      "optional": true
      },
      {
-      "name": "user"
+      "name": "allow_writes",
+      "type": "bool",
+      "default": "False",
+      "optional": true
+     },
+     {
+      "name": "user",
+      "type": "object | None",
+      "default": "None",
+      "optional": true
      }
     ],
     "return_type": "dict[str, Any]"
@@ -1284,7 +1755,10 @@
     "signature": "async def list_sql_connections(user: object | None = None) -> list[dict[str, Any]]:",
     "params": [
      {
-      "name": "user"
+      "name": "user",
+      "type": "object | None",
+      "default": "None",
+      "optional": true
      }
     ],
     "return_type": "list[dict[str, Any]]"
@@ -1307,16 +1781,34 @@
     "signature": "async def propose_sql_write(connection: str, instruction: str, *, evidence: dict[str, Any] | None = None, user: object | None = None) -> dict[str, Any]:",
     "params": [
      {
-      "name": "connection"
+      "name": "connection",
+      "type": "str",
+      "default": null,
+      "optional": false
      },
      {
-      "name": "instruction"
+      "name": "instruction",
+      "type": "str",
+      "default": null,
+      "optional": false
      },
      {
-      "name": "evidence"
+      "name": "*",
+      "type": null,
+      "default": null,
+      "optional": false
      },
      {
-      "name": "user"
+      "name": "evidence",
+      "type": "dict[str, Any] | None",
+      "default": "None",
+      "optional": true
+     },
+     {
+      "name": "user",
+      "type": "object | None",
+      "default": "None",
+      "optional": true
      }
     ],
     "return_type": "dict[str, Any]"
@@ -1339,13 +1831,28 @@
     "signature": "async def propose_corrections(connection: str, *, limit: int = 10, user: object | None = None) -> list[dict[str, Any]]:",
     "params": [
      {
-      "name": "connection"
+      "name": "connection",
+      "type": "str",
+      "default": null,
+      "optional": false
      },
      {
-      "name": "limit"
+      "name": "*",
+      "type": null,
+      "default": null,
+      "optional": false
      },
      {
-      "name": "user"
+      "name": "limit",
+      "type": "int",
+      "default": "10",
+      "optional": true
+     },
+     {
+      "name": "user",
+      "type": "object | None",
+      "default": "None",
+      "optional": true
      }
     ],
     "return_type": "list[dict[str, Any]]"
@@ -1368,10 +1875,16 @@
     "signature": "async def list_write_proposals(status: str | None = None, user: object | None = None) -> list[dict[str, Any]]:",
     "params": [
      {
-      "name": "status"
+      "name": "status",
+      "type": "str | None",
+      "default": "None",
+      "optional": true
      },
      {
-      "name": "user"
+      "name": "user",
+      "type": "object | None",
+      "default": "None",
+      "optional": true
      }
     ],
     "return_type": "list[dict[str, Any]]"
@@ -1394,10 +1907,16 @@
     "signature": "async def apply_write_proposal(proposal_id, user: object | None = None) -> dict[str, Any]:",
     "params": [
      {
-      "name": "proposal_id"
+      "name": "proposal_id",
+      "type": null,
+      "default": null,
+      "optional": false
      },
      {
-      "name": "user"
+      "name": "user",
+      "type": "object | None",
+      "default": "None",
+      "optional": true
      }
     ],
     "return_type": "dict[str, Any]"
@@ -1420,10 +1939,16 @@
     "signature": "async def reject_write_proposal(proposal_id, user: object | None = None) -> dict[str, Any]:",
     "params": [
      {
-      "name": "proposal_id"
+      "name": "proposal_id",
+      "type": null,
+      "default": null,
+      "optional": false
      },
      {
-      "name": "user"
+      "name": "user",
+      "type": "object | None",
+      "default": "None",
+      "optional": true
      }
     ],
     "return_type": "dict[str, Any]"
@@ -1445,91 +1970,184 @@
     "signature": "async def recall(query_text: str, query_type: SearchType | None = None, *, datasets: list[str] | None = None, dataset_ids: list[UUID] | None = None, top_k: int = 15, auto_route: bool = True, scope: str | list[str] | None = None, system_prompt: str | None = None, system_prompt_path: str = \"answer_simple_question.txt\", node_name: list[str] | None = None, node_name_filter_operator: str = \"OR\", only_context: bool = False, session_id: str | None = None, context_profile: str = \"qa\", wide_search_top_k: int | None = None, triplet_distance_penalty: float | None = None, feedback_influence: float = get_base_config().default_feedback_influence, verbose: bool = False, retriever_specific_config: dict | None = None, response_model: type | None = None, neighborhood_depth: int | None = None, neighborhood_seed_top_k: int | None = None, include_references: bool = False, tool_connections: list[str] | None = None, tools_trigger: str = \"always\", code_query: dict | None = None, user: object | None = None, llm_config: LLMConfig | None = None, embedding_config: EmbeddingConfig | None = None) -> list[RecallResponse]:",
     "params": [
      {
-      "name": "query_text"
+      "name": "query_text",
+      "type": "str",
+      "default": null,
+      "optional": false
      },
      {
-      "name": "query_type"
+      "name": "query_type",
+      "type": "SearchType | None",
+      "default": "None",
+      "optional": true
      },
      {
-      "name": "datasets"
+      "name": "*",
+      "type": null,
+      "default": null,
+      "optional": false
      },
      {
-      "name": "dataset_ids"
+      "name": "datasets",
+      "type": "list[str] | None",
+      "default": "None",
+      "optional": true
      },
      {
-      "name": "top_k"
+      "name": "dataset_ids",
+      "type": "list[UUID] | None",
+      "default": "None",
+      "optional": true
      },
      {
-      "name": "auto_route"
+      "name": "top_k",
+      "type": "int",
+      "default": "15",
+      "optional": true
      },
      {
-      "name": "scope"
+      "name": "auto_route",
+      "type": "bool",
+      "default": "True",
+      "optional": true
      },
      {
-      "name": "system_prompt"
+      "name": "scope",
+      "type": "str | list[str] | None",
+      "default": "None",
+      "optional": true
      },
      {
-      "name": "system_prompt_path"
+      "name": "system_prompt",
+      "type": "str | None",
+      "default": "None",
+      "optional": true
      },
      {
-      "name": "node_name"
+      "name": "system_prompt_path",
+      "type": "str",
+      "default": "\"answer_simple_question.txt\"",
+      "optional": true
      },
      {
-      "name": "node_name_filter_operator"
+      "name": "node_name",
+      "type": "list[str] | None",
+      "default": "None",
+      "optional": true
      },
      {
-      "name": "only_context"
+      "name": "node_name_filter_operator",
+      "type": "str",
+      "default": "\"OR\"",
+      "optional": true
      },
      {
-      "name": "session_id"
+      "name": "only_context",
+      "type": "bool",
+      "default": "False",
+      "optional": true
      },
      {
-      "name": "context_profile"
+      "name": "session_id",
+      "type": "str | None",
+      "default": "None",
+      "optional": true
      },
      {
-      "name": "wide_search_top_k"
+      "name": "context_profile",
+      "type": "str",
+      "default": "\"qa\"",
+      "optional": true
      },
      {
-      "name": "triplet_distance_penalty"
+      "name": "wide_search_top_k",
+      "type": "int | None",
+      "default": "None",
+      "optional": true
      },
      {
-      "name": "feedback_influence"
+      "name": "triplet_distance_penalty",
+      "type": "float | None",
+      "default": "None",
+      "optional": true
      },
      {
-      "name": "verbose"
+      "name": "feedback_influence",
+      "type": "float",
+      "default": "get_base_config().default_feedback_influence",
+      "optional": true
      },
      {
-      "name": "retriever_specific_config"
+      "name": "verbose",
+      "type": "bool",
+      "default": "False",
+      "optional": true
      },
      {
-      "name": "response_model"
+      "name": "retriever_specific_config",
+      "type": "dict | None",
+      "default": "None",
+      "optional": true
      },
      {
-      "name": "neighborhood_depth"
+      "name": "response_model",
+      "type": "type | None",
+      "default": "None",
+      "optional": true
      },
      {
-      "name": "neighborhood_seed_top_k"
+      "name": "neighborhood_depth",
+      "type": "int | None",
+      "default": "None",
+      "optional": true
      },
      {
-      "name": "include_references"
+      "name": "neighborhood_seed_top_k",
+      "type": "int | None",
+      "default": "None",
+      "optional": true
      },
      {
-      "name": "tool_connections"
+      "name": "include_references",
+      "type": "bool",
+      "default": "False",
+      "optional": true
      },
      {
-      "name": "tools_trigger"
+      "name": "tool_connections",
+      "type": "list[str] | None",
+      "default": "None",
+      "optional": true
      },
      {
-      "name": "code_query"
+      "name": "tools_trigger",
+      "type": "str",
+      "default": "\"always\"",
+      "optional": true
      },
      {
-      "name": "user"
+      "name": "code_query",
+      "type": "dict | None",
+      "default": "None",
+      "optional": true
      },
      {
-      "name": "llm_config"
+      "name": "user",
+      "type": "object | None",
+      "default": "None",
+      "optional": true
      },
      {
-      "name": "embedding_config"
+      "name": "llm_config",
+      "type": "LLMConfig | None",
+      "default": "None",
+      "optional": true
+     },
+     {
+      "name": "embedding_config",
+      "type": "EmbeddingConfig | None",
+      "default": "None",
+      "optional": true
      }
     ],
     "return_type": "list[RecallResponse]"
@@ -1551,85 +2169,166 @@
     "signature": "async def search(query_text: str, query_type: SearchType = SearchType.HYBRID_COMPLETION, user: User | None = None, datasets: list[str] | str | None = None, dataset_ids: list[UUID] | UUID | None = None, system_prompt_path: str = \"answer_simple_question.txt\", system_prompt: str | None = None, top_k: int = 15, node_type: type | None = NodeSet, node_name: list[str] | None = None, node_name_filter_operator: str = \"OR\", only_context: bool = False, session_id: str | None = None, wide_search_top_k: int | None = None, triplet_distance_penalty: float | None = None, feedback_influence: float = get_base_config().default_feedback_influence, verbose: bool = False, retriever_specific_config: dict | None = None, neighborhood_depth: int | None = None, neighborhood_seed_top_k: int | None = None, skills: list[str | Skill] | None = None, tools: list[str] | None = None, max_iter: int | None = None, include_references: bool = False, llm_config: LLMConfig | None = None, embedding_config: EmbeddingConfig | None = None, code_query: dict[str, Any] | None = None) -> list[SearchResult]:",
     "params": [
      {
-      "name": "query_text"
+      "name": "query_text",
+      "type": "str",
+      "default": null,
+      "optional": false
      },
      {
-      "name": "query_type"
+      "name": "query_type",
+      "type": "SearchType",
+      "default": "SearchType.HYBRID_COMPLETION",
+      "optional": true
      },
      {
-      "name": "user"
+      "name": "user",
+      "type": "User | None",
+      "default": "None",
+      "optional": true
      },
      {
-      "name": "datasets"
+      "name": "datasets",
+      "type": "list[str] | str | None",
+      "default": "None",
+      "optional": true
      },
      {
-      "name": "dataset_ids"
+      "name": "dataset_ids",
+      "type": "list[UUID] | UUID | None",
+      "default": "None",
+      "optional": true
      },
      {
-      "name": "system_prompt_path"
+      "name": "system_prompt_path",
+      "type": "str",
+      "default": "\"answer_simple_question.txt\"",
+      "optional": true
      },
      {
-      "name": "system_prompt"
+      "name": "system_prompt",
+      "type": "str | None",
+      "default": "None",
+      "optional": true
      },
      {
-      "name": "top_k"
+      "name": "top_k",
+      "type": "int",
+      "default": "15",
+      "optional": true
      },
      {
-      "name": "node_type"
+      "name": "node_type",
+      "type": "type | None",
+      "default": "NodeSet",
+      "optional": true
      },
      {
-      "name": "node_name"
+      "name": "node_name",
+      "type": "list[str] | None",
+      "default": "None",
+      "optional": true
      },
      {
-      "name": "node_name_filter_operator"
+      "name": "node_name_filter_operator",
+      "type": "str",
+      "default": "\"OR\"",
+      "optional": true
      },
      {
-      "name": "only_context"
+      "name": "only_context",
+      "type": "bool",
+      "default": "False",
+      "optional": true
      },
      {
-      "name": "session_id"
+      "name": "session_id",
+      "type": "str | None",
+      "default": "None",
+      "optional": true
      },
      {
-      "name": "wide_search_top_k"
+      "name": "wide_search_top_k",
+      "type": "int | None",
+      "default": "None",
+      "optional": true
      },
      {
-      "name": "triplet_distance_penalty"
+      "name": "triplet_distance_penalty",
+      "type": "float | None",
+      "default": "None",
+      "optional": true
      },
      {
-      "name": "feedback_influence"
+      "name": "feedback_influence",
+      "type": "float",
+      "default": "get_base_config().default_feedback_influence",
+      "optional": true
      },
      {
-      "name": "verbose"
+      "name": "verbose",
+      "type": "bool",
+      "default": "False",
+      "optional": true
      },
      {
-      "name": "retriever_specific_config"
+      "name": "retriever_specific_config",
+      "type": "dict | None",
+      "default": "None",
+      "optional": true
      },
      {
-      "name": "neighborhood_depth"
+      "name": "neighborhood_depth",
+      "type": "int | None",
+      "default": "None",
+      "optional": true
      },
      {
-      "name": "neighborhood_seed_top_k"
+      "name": "neighborhood_seed_top_k",
+      "type": "int | None",
+      "default": "None",
+      "optional": true
      },
      {
-      "name": "skills"
+      "name": "skills",
+      "type": "list[str | Skill] | None",
+      "default": "None",
+      "optional": true
      },
      {
-      "name": "tools"
+      "name": "tools",
+      "type": "list[str] | None",
+      "default": "None",
+      "optional": true
      },
      {
-      "name": "max_iter"
+      "name": "max_iter",
+      "type": "int | None",
+      "default": "None",
+      "optional": true
      },
      {
-      "name": "include_references"
+      "name": "include_references",
+      "type": "bool",
+      "default": "False",
+      "optional": true
      },
      {
-      "name": "llm_config"
+      "name": "llm_config",
+      "type": "LLMConfig | None",
+      "default": "None",
+      "optional": true
      },
      {
-      "name": "embedding_config"
+      "name": "embedding_config",
+      "type": "EmbeddingConfig | None",
+      "default": "None",
+      "optional": true
      },
      {
-      "name": "code_query"
+      "name": "code_query",
+      "type": "dict[str, Any] | None",
+      "default": "None",
+      "optional": true
      }
     ],
     "return_type": "list[SearchResult]"
@@ -1652,13 +2351,22 @@
     "signature": "export const filterArgTypes = (argTypes: StrictArgTypes, include?: PropDescriptor, exclude?: PropDescriptor) => {",
     "params": [
      {
-      "name": "argTypes"
+      "name": "argTypes",
+      "type": "StrictArgTypes",
+      "default": null,
+      "optional": false
      },
      {
-      "name": "include"
+      "name": "include",
+      "type": "PropDescriptor",
+      "default": null,
+      "optional": true
      },
      {
-      "name": "exclude"
+      "name": "exclude",
+      "type": "PropDescriptor",
+      "default": null,
+      "optional": true
      }
     ],
     "return_type": null
@@ -1680,7 +2388,10 @@
     "signature": "def f(a):",
     "params": [
      {
-      "name": "a"
+      "name": "a",
+      "type": null,
+      "default": null,
+      "optional": false
      }
     ],
     "return_type": null
@@ -1702,10 +2413,22 @@
     "signature": "def f(a, *, key):",
     "params": [
      {
-      "name": "a"
+      "name": "a",
+      "type": null,
+      "default": null,
+      "optional": false
      },
      {
-      "name": "key"
+      "name": "*",
+      "type": null,
+      "default": null,
+      "optional": false
+     },
+     {
+      "name": "key",
+      "type": null,
+      "default": null,
+      "optional": false
      }
     ],
     "return_type": null
@@ -1727,10 +2450,22 @@
     "signature": "def f(a, *, key=None):",
     "params": [
      {
-      "name": "a"
+      "name": "a",
+      "type": null,
+      "default": null,
+      "optional": false
      },
      {
-      "name": "key"
+      "name": "*",
+      "type": null,
+      "default": null,
+      "optional": false
+     },
+     {
+      "name": "key",
+      "type": null,
+      "default": "None",
+      "optional": true
      }
     ],
     "return_type": null
@@ -1752,10 +2487,16 @@
     "signature": "def f(a, b):",
     "params": [
      {
-      "name": "a"
+      "name": "a",
+      "type": null,
+      "default": null,
+      "optional": false
      },
      {
-      "name": "b"
+      "name": "b",
+      "type": null,
+      "default": null,
+      "optional": false
      }
     ],
     "return_type": null
@@ -1777,10 +2518,16 @@
     "signature": "def f(a, b):",
     "params": [
      {
-      "name": "a"
+      "name": "a",
+      "type": null,
+      "default": null,
+      "optional": false
      },
      {
-      "name": "b"
+      "name": "b",
+      "type": null,
+      "default": null,
+      "optional": false
      }
     ],
     "return_type": null
@@ -1802,7 +2549,10 @@
     "signature": "def f(a):",
     "params": [
      {
-      "name": "a"
+      "name": "a",
+      "type": null,
+      "default": null,
+      "optional": false
      }
     ],
     "return_type": null
@@ -1824,7 +2574,10 @@
     "signature": "def f(*args):",
     "params": [
      {
-      "name": "args"
+      "name": "*args",
+      "type": null,
+      "default": null,
+      "optional": true
      }
     ],
     "return_type": null
@@ -1846,10 +2599,16 @@
     "signature": "def f(a, b=1):",
     "params": [
      {
-      "name": "a"
+      "name": "a",
+      "type": null,
+      "default": null,
+      "optional": false
      },
      {
-      "name": "b"
+      "name": "b",
+      "type": null,
+      "default": "1",
+      "optional": true
      }
     ],
     "return_type": null
@@ -1871,7 +2630,10 @@
     "signature": "def f(a):",
     "params": [
      {
-      "name": "a"
+      "name": "a",
+      "type": null,
+      "default": null,
+      "optional": false
      }
     ],
     "return_type": null
@@ -1896,10 +2658,16 @@
     "signature": "def f(a, b):",
     "params": [
      {
-      "name": "a"
+      "name": "a",
+      "type": null,
+      "default": null,
+      "optional": false
      },
      {
-      "name": "b"
+      "name": "b",
+      "type": null,
+      "default": null,
+      "optional": false
      }
     ],
     "return_type": null
@@ -1921,7 +2689,10 @@
     "signature": "export function parse(text: string): Node | null {",
     "params": [
      {
-      "name": "text"
+      "name": "text",
+      "type": "string",
+      "default": null,
+      "optional": false
      }
     ],
     "return_type": "Node | null"
@@ -1943,10 +2714,16 @@
     "signature": "export function f(a: number, b: number): void {",
     "params": [
      {
-      "name": "a"
+      "name": "a",
+      "type": "number",
+      "default": null,
+      "optional": false
      },
      {
-      "name": "b"
+      "name": "b",
+      "type": "number",
+      "default": null,
+      "optional": false
      }
     ],
     "return_type": "void"
@@ -1968,10 +2745,16 @@
     "signature": "export function f(a: number, b: number): void {",
     "params": [
      {
-      "name": "a"
+      "name": "a",
+      "type": "number",
+      "default": null,
+      "optional": false
      },
      {
-      "name": "b"
+      "name": "b",
+      "type": "number",
+      "default": null,
+      "optional": false
      }
     ],
     "return_type": "void"
@@ -1993,7 +2776,10 @@
     "signature": "def f(a: int) -> bool:",
     "params": [
      {
-      "name": "a"
+      "name": "a",
+      "type": "int",
+      "default": null,
+      "optional": false
      }
     ],
     "return_type": "bool"
@@ -2015,7 +2801,10 @@
     "signature": "def f(a: int) -> int:",
     "params": [
      {
-      "name": "a"
+      "name": "a",
+      "type": "int",
+      "default": null,
+      "optional": false
      }
     ],
     "return_type": "int"
@@ -2037,7 +2826,10 @@
     "signature": "def f(v: Vector) -> None:",
     "params": [
      {
-      "name": "v"
+      "name": "v",
+      "type": "Vector",
+      "default": null,
+      "optional": false
      }
     ],
     "return_type": "None"
@@ -2060,7 +2852,10 @@
     "signature": "def f(v: int) -> Result:",
     "params": [
      {
-      "name": "v"
+      "name": "v",
+      "type": "int",
+      "default": null,
+      "optional": false
      }
     ],
     "return_type": "Result"
@@ -2082,7 +2877,10 @@
     "signature": "export function f(a: number): void {",
     "params": [
      {
-      "name": "a"
+      "name": "a",
+      "type": "number",
+      "default": null,
+      "optional": false
      }
     ],
     "return_type": "void"
@@ -2104,7 +2902,10 @@
     "signature": "def f(a):",
     "params": [
      {
-      "name": "a"
+      "name": "a",
+      "type": null,
+      "default": null,
+      "optional": false
      }
     ],
     "return_type": null
@@ -2126,10 +2927,16 @@
     "signature": "def f(a: int, b: str = \"x\"):",
     "params": [
      {
-      "name": "a"
+      "name": "a",
+      "type": "int",
+      "default": null,
+      "optional": false
      },
      {
-      "name": "b"
+      "name": "b",
+      "type": "str",
+      "default": "\"x\"",
+      "optional": true
      }
     ],
     "return_type": null
@@ -2151,7 +2958,10 @@
     "signature": "export function f(opts: Options): void {",
     "params": [
      {
-      "name": "opts"
+      "name": "opts",
+      "type": "Options",
+      "default": null,
+      "optional": false
      }
     ],
     "return_type": "void"
@@ -2173,10 +2983,16 @@
     "signature": "def f(a, b):",
     "params": [
      {
-      "name": "a"
+      "name": "a",
+      "type": null,
+      "default": null,
+      "optional": false
      },
      {
-      "name": "b"
+      "name": "b",
+      "type": null,
+      "default": null,
+      "optional": false
      }
     ],
     "return_type": null
@@ -2198,10 +3014,16 @@
     "signature": "def f(a, *args):",
     "params": [
      {
-      "name": "a"
+      "name": "a",
+      "type": null,
+      "default": null,
+      "optional": false
      },
      {
-      "name": "args"
+      "name": "*args",
+      "type": null,
+      "default": null,
+      "optional": true
      }
     ],
     "return_type": null
@@ -2223,7 +3045,10 @@
     "signature": "def f(a):",
     "params": [
      {
-      "name": "a"
+      "name": "a",
+      "type": null,
+      "default": null,
+      "optional": false
      }
     ],
     "return_type": null
@@ -2264,7 +3089,10 @@
     "signature": "def f(a: int) -> Bar:",
     "params": [
      {
-      "name": "a"
+      "name": "a",
+      "type": "int",
+      "default": null,
+      "optional": false
      }
     ],
     "return_type": "Bar"
@@ -2286,7 +3114,10 @@
     "signature": "def f(name: str):",
     "params": [
      {
-      "name": "name"
+      "name": "name",
+      "type": "str",
+      "default": null,
+      "optional": false
      }
     ],
     "return_type": null
@@ -2309,7 +3140,10 @@
     "signature": "def f(name: str) -> str:",
     "params": [
      {
-      "name": "name"
+      "name": "name",
+      "type": "str",
+      "default": null,
+      "optional": false
      }
     ],
     "return_type": "str"
@@ -2331,7 +3165,10 @@
     "signature": "export function f(limit: number): void {",
     "params": [
      {
-      "name": "limit"
+      "name": "limit",
+      "type": "number",
+      "default": null,
+      "optional": false
      }
     ],
     "return_type": "void"
@@ -2353,7 +3190,10 @@
     "signature": "def f(flag: bool = False):",
     "params": [
      {
-      "name": "flag"
+      "name": "flag",
+      "type": "bool",
+      "default": "False",
+      "optional": true
      }
     ],
     "return_type": null
@@ -2375,7 +3215,10 @@
     "signature": "def f(a: Any):",
     "params": [
      {
-      "name": "a"
+      "name": "a",
+      "type": "Any",
+      "default": null,
+      "optional": false
      }
     ],
     "return_type": null
@@ -2397,7 +3240,10 @@
     "signature": "export function f(a: string): void {",
     "params": [
      {
-      "name": "a"
+      "name": "a",
+      "type": "string",
+      "default": null,
+      "optional": false
      }
     ],
     "return_type": "void"
@@ -2419,7 +3265,10 @@
     "signature": "def f(a: Any):",
     "params": [
      {
-      "name": "a"
+      "name": "a",
+      "type": "Any",
+      "default": null,
+      "optional": false
      }
     ],
     "return_type": null
@@ -2441,7 +3290,10 @@
     "signature": "def f(a: Iterable[str]):",
     "params": [
      {
-      "name": "a"
+      "name": "a",
+      "type": "Iterable[str]",
+      "default": null,
+      "optional": false
      }
     ],
     "return_type": null
@@ -2463,7 +3315,10 @@
     "signature": "export function f(a: unknown): void {",
     "params": [
      {
-      "name": "a"
+      "name": "a",
+      "type": "unknown",
+      "default": null,
+      "optional": false
      }
     ],
     "return_type": "void"
@@ -2485,7 +3340,10 @@
     "signature": "export function f(a?: string): void {",
     "params": [
      {
-      "name": "a"
+      "name": "a",
+      "type": "string",
+      "default": null,
+      "optional": true
      }
     ],
     "return_type": "void"
@@ -2508,7 +3366,10 @@
     "signature": "def f(a: int) -> str | None:",
     "params": [
      {
-      "name": "a"
+      "name": "a",
+      "type": "int",
+      "default": null,
+      "optional": false
      }
     ],
     "return_type": "str | None"
@@ -2530,10 +3391,16 @@
     "signature": "export function parse(src: string, options?: MarkedOptions | null): string {",
     "params": [
      {
-      "name": "src"
+      "name": "src",
+      "type": "string",
+      "default": null,
+      "optional": false
      },
      {
-      "name": "options"
+      "name": "options",
+      "type": "MarkedOptions | null",
+      "default": null,
+      "optional": true
      }
     ],
     "return_type": "string"
@@ -2555,10 +3422,16 @@
     "signature": "export function parse(src: string, options?: MarkedOptions | null): string {",
     "params": [
      {
-      "name": "src"
+      "name": "src",
+      "type": "string",
+      "default": null,
+      "optional": false
      },
      {
-      "name": "options"
+      "name": "options",
+      "type": "MarkedOptions | null",
+      "default": null,
+      "optional": true
      }
     ],
     "return_type": "string"
@@ -2580,10 +3453,16 @@
     "signature": "export async function render(md: string, opts: Options): Promise<string> {",
     "params": [
      {
-      "name": "md"
+      "name": "md",
+      "type": "string",
+      "default": null,
+      "optional": false
      },
      {
-      "name": "opts"
+      "name": "opts",
+      "type": "Options",
+      "default": null,
+      "optional": false
      }
     ],
     "return_type": "Promise<string>"
@@ -2605,10 +3484,16 @@
     "signature": "export async function render(md: string, opts: Options): Promise<string> {",
     "params": [
      {
-      "name": "md"
+      "name": "md",
+      "type": "string",
+      "default": null,
+      "optional": false
      },
      {
-      "name": "opts"
+      "name": "opts",
+      "type": "Options",
+      "default": null,
+      "optional": false
      }
     ],
     "return_type": "Promise<string>"
@@ -2630,10 +3515,16 @@
     "signature": "export function paginate(items, pageSize = 20) {",
     "params": [
      {
-      "name": "items"
+      "name": "items",
+      "type": null,
+      "default": null,
+      "optional": false
      },
      {
-      "name": "pageSize"
+      "name": "pageSize",
+      "type": null,
+      "default": "20",
+      "optional": true
      }
     ],
     "return_type": null
@@ -2644,7 +3535,7 @@
    "cause": "review of #1452, decided-answers-1: no call writes a type or a `?`, so the text is a typed list and its types and optionality are compared; a literal default gives its parameter that literal's type"
   },
   {
-   "case": "a TS call with a conditional argument stays a call",
+   "case": "a TS call with a conditional argument",
    "form": {
     "usage_signature": "f(ready ? 1 : 2)"
    },
@@ -2655,15 +3546,18 @@
     "signature": "export function f(x: number): void {",
     "params": [
      {
-      "name": "x"
+      "name": "x",
+      "type": "number",
+      "default": null,
+      "optional": false
      }
     ],
     "return_type": "void"
    },
    "source": null,
-   "expected": "match",
-   "code": "",
-   "cause": "a call by argument count: `a ? b : c` writes no type"
+   "expected": "undecided",
+   "code": "unreadable-form",
+   "cause": "a conditional is no value on the list"
   },
   {
    "case": "a TS call with a leading optional-argument mark",
@@ -2677,7 +3571,10 @@
     "signature": "export async function mount(processFn: Fn): Promise<void> {",
     "params": [
      {
-      "name": "processFn"
+      "name": "processFn",
+      "type": "Fn",
+      "default": null,
+      "optional": false
      }
     ],
     "return_type": "Promise<void>"
@@ -2699,10 +3596,16 @@
     "signature": "export function f(b, c) {",
     "params": [
      {
-      "name": "b"
+      "name": "b",
+      "type": null,
+      "default": null,
+      "optional": false
      },
      {
-      "name": "c"
+      "name": "c",
+      "type": null,
+      "default": null,
+      "optional": false
      }
     ],
     "return_type": null
@@ -2724,10 +3627,16 @@
     "signature": "export function f(xs, n) {",
     "params": [
      {
-      "name": "xs"
+      "name": "xs",
+      "type": null,
+      "default": null,
+      "optional": false
      },
      {
-      "name": "n"
+      "name": "n",
+      "type": null,
+      "default": null,
+      "optional": false
      }
     ],
     "return_type": null
@@ -2749,7 +3658,10 @@
     "signature": "def f(a):",
     "params": [
      {
-      "name": "a"
+      "name": "a",
+      "type": null,
+      "default": null,
+      "optional": false
      }
     ],
     "return_type": null
@@ -2771,10 +3683,16 @@
     "signature": "def f(path, options=None):",
     "params": [
      {
-      "name": "path"
+      "name": "path",
+      "type": null,
+      "default": null,
+      "optional": false
      },
      {
-      "name": "options"
+      "name": "options",
+      "type": null,
+      "default": "None",
+      "optional": true
      }
     ],
     "return_type": null
@@ -2797,7 +3715,10 @@
     "signature": "async def mount(fn) -> str:",
     "params": [
      {
-      "name": "fn"
+      "name": "fn",
+      "type": null,
+      "default": null,
+      "optional": false
      }
     ],
     "return_type": "str"
@@ -2820,7 +3741,10 @@
     "signature": "async def mount(fn) -> str:",
     "params": [
      {
-      "name": "fn"
+      "name": "fn",
+      "type": null,
+      "default": null,
+      "optional": false
      }
     ],
     "return_type": "str"
@@ -2843,7 +3767,10 @@
     "signature": "export function count(items: Item[]): number {",
     "params": [
      {
-      "name": "items"
+      "name": "items",
+      "type": "Item[]",
+      "default": null,
+      "optional": false
      }
     ],
     "return_type": "number"
@@ -2866,7 +3793,10 @@
     "signature": "def mount(fn) -> Foo:",
     "params": [
      {
-      "name": "fn"
+      "name": "fn",
+      "type": null,
+      "default": null,
+      "optional": false
      }
     ],
     "return_type": "Foo"
@@ -2889,7 +3819,10 @@
     "signature": "def get_errored_run_info(run) -> PipelineRunErrored | None:",
     "params": [
      {
-      "name": "run"
+      "name": "run",
+      "type": null,
+      "default": null,
+      "optional": false
      }
     ],
     "return_type": "PipelineRunErrored | None"
@@ -2911,7 +3844,10 @@
     "signature": "export function Button(props) {",
     "params": [
      {
-      "name": "props"
+      "name": "props",
+      "type": null,
+      "default": null,
+      "optional": false
      }
     ],
     "return_type": null
@@ -2933,7 +3869,10 @@
     "signature": "export function Button(props) {",
     "params": [
      {
-      "name": "props"
+      "name": "props",
+      "type": null,
+      "default": null,
+      "optional": false
      }
     ],
     "return_type": null
@@ -2955,7 +3894,10 @@
     "signature": "export function Button(props) {",
     "params": [
      {
-      "name": "props"
+      "name": "props",
+      "type": null,
+      "default": null,
+      "optional": false
      }
     ],
     "return_type": null
@@ -2999,7 +3941,10 @@
     "signature": "export function Button(props) {",
     "params": [
      {
-      "name": "props"
+      "name": "props",
+      "type": null,
+      "default": null,
+      "optional": false
      }
     ],
     "return_type": null
@@ -3021,18 +3966,24 @@
     "signature": "export function Point(x, y) {",
     "params": [
      {
-      "name": "x"
+      "name": "x",
+      "type": null,
+      "default": null,
+      "optional": false
      },
      {
-      "name": "y"
+      "name": "y",
+      "type": null,
+      "default": null,
+      "optional": false
      }
     ],
     "return_type": null
    },
    "source": null,
-   "expected": "match",
-   "code": "",
-   "cause": "a component takes one props object, so two parameters make a plain function"
+   "expected": "undecided",
+   "code": "component",
+   "cause": "a capitalised function that takes a parameter may be a component, whatever its file"
   },
   {
    "case": "a Python alias of a builtin name",
@@ -3046,7 +3997,10 @@
     "signature": "def f(a: Path):",
     "params": [
      {
-      "name": "a"
+      "name": "a",
+      "type": "Path",
+      "default": null,
+      "optional": false
      }
     ],
     "return_type": null
@@ -3068,7 +4022,10 @@
     "signature": "export function f(a: Date): void {",
     "params": [
      {
-      "name": "a"
+      "name": "a",
+      "type": "Date",
+      "default": null,
+      "optional": false
      }
     ],
     "return_type": "void"
@@ -3091,7 +4048,10 @@
     "signature": "def f(a: int) -> Path:",
     "params": [
      {
-      "name": "a"
+      "name": "a",
+      "type": "int",
+      "default": null,
+      "optional": false
      }
     ],
     "return_type": "Path"
@@ -3102,7 +4062,7 @@
    "cause": "review of #1452, decided-answers-6: an alias the source declares and the type it names are one type"
   },
   {
-   "case": "a pathlib Path stays a builtin",
+   "case": "a pathlib Path for a str",
    "form": {
     "params": "a: str"
    },
@@ -3113,15 +4073,18 @@
     "signature": "def f(a: Path):",
     "params": [
      {
-      "name": "a"
+      "name": "a",
+      "type": "Path",
+      "default": null,
+      "optional": false
      }
     ],
     "return_type": null
    },
    "source": "from pathlib import Path\n\n\ndef f(a: Path):\n    pass\n",
-   "expected": "mismatch",
-   "code": "",
-   "cause": "the rules: two different builtin types; the file binds no alias"
+   "expected": "undecided",
+   "code": "type-name",
+   "cause": "files bind other types to Path, so it is not in KINDS"
   },
   {
    "case": "a .d.ts declaration ending in a semicolon",
@@ -3136,7 +4099,10 @@
     "signature": "export function uid(length?: number): string;",
     "params": [
      {
-      "name": "length"
+      "name": "length",
+      "type": "number",
+      "default": null,
+      "optional": true
      }
     ],
     "return_type": "string"
@@ -3158,7 +4124,10 @@
     "signature": "export function uid(length?: number): string;",
     "params": [
      {
-      "name": "length"
+      "name": "length",
+      "type": "number",
+      "default": null,
+      "optional": true
      }
     ],
     "return_type": "string"
@@ -3180,7 +4149,10 @@
     "signature": "def f(*items):",
     "params": [
      {
-      "name": "items"
+      "name": "*items",
+      "type": null,
+      "default": null,
+      "optional": true
      }
     ],
     "return_type": null
@@ -3202,10 +4174,16 @@
     "signature": "def f(a, **kwargs):",
     "params": [
      {
-      "name": "a"
+      "name": "a",
+      "type": null,
+      "default": null,
+      "optional": false
      },
      {
-      "name": "kwargs"
+      "name": "**kwargs",
+      "type": null,
+      "default": null,
+      "optional": true
      }
     ],
     "return_type": null
@@ -3227,7 +4205,10 @@
     "signature": "export function f(...args: string[]): void {",
     "params": [
      {
-      "name": "args"
+      "name": "...args",
+      "type": "string[]",
+      "default": null,
+      "optional": true
      }
     ],
     "return_type": "void"
@@ -3249,7 +4230,10 @@
     "signature": "def f(a: float):",
     "params": [
      {
-      "name": "a"
+      "name": "a",
+      "type": "float",
+      "default": null,
+      "optional": false
      }
     ],
     "return_type": null
@@ -3271,15 +4255,18 @@
     "signature": "def f(a: int):",
     "params": [
      {
-      "name": "a"
+      "name": "a",
+      "type": "int",
+      "default": null,
+      "optional": false
      }
     ],
     "return_type": null
    },
    "source": null,
-   "expected": "mismatch",
-   "code": "",
-   "cause": "the rules: two different builtin types, and the source takes no such value"
+   "expected": "undecided",
+   "code": "type-name",
+   "cause": "one kind: an int is a valid float"
   },
   {
    "case": "a Python bool for an int or None",
@@ -3293,7 +4280,10 @@
     "signature": "def f(a: int | None):",
     "params": [
      {
-      "name": "a"
+      "name": "a",
+      "type": "int | None",
+      "default": null,
+      "optional": false
      }
     ],
     "return_type": null
@@ -3315,7 +4305,10 @@
     "signature": "def f(a: complex):",
     "params": [
      {
-      "name": "a"
+      "name": "a",
+      "type": "complex",
+      "default": null,
+      "optional": false
      }
     ],
     "return_type": null
@@ -3337,7 +4330,10 @@
     "signature": "def f(a: complex):",
     "params": [
      {
-      "name": "a"
+      "name": "a",
+      "type": "complex",
+      "default": null,
+      "optional": false
      }
     ],
     "return_type": null
@@ -3359,7 +4355,10 @@
     "signature": "def f(a: float):",
     "params": [
      {
-      "name": "a"
+      "name": "a",
+      "type": "float",
+      "default": null,
+      "optional": false
      }
     ],
     "return_type": null
@@ -3381,7 +4380,10 @@
     "signature": "def f(a: complex):",
     "params": [
      {
-      "name": "a"
+      "name": "a",
+      "type": "complex",
+      "default": null,
+      "optional": false
      }
     ],
     "return_type": null
@@ -3403,15 +4405,18 @@
     "signature": "def f(a: list[float]):",
     "params": [
      {
-      "name": "a"
+      "name": "a",
+      "type": "list[float]",
+      "default": null,
+      "optional": false
      }
     ],
     "return_type": null
    },
    "source": null,
-   "expected": "mismatch",
-   "code": "",
-   "cause": "the rules: written type arguments are compared, as `dict[str, int]` against `dict[str, str]`"
+   "expected": "undecided",
+   "code": "type-name",
+   "cause": "one kind: an int is a valid float"
   },
   {
    "case": "a Python return documented as the wider float",
@@ -3426,7 +4431,10 @@
     "signature": "def f(a: str) -> int:",
     "params": [
      {
-      "name": "a"
+      "name": "a",
+      "type": "str",
+      "default": null,
+      "optional": false
      }
     ],
     "return_type": "int"
@@ -3449,15 +4457,18 @@
     "signature": "def f(a: str) -> float:",
     "params": [
      {
-      "name": "a"
+      "name": "a",
+      "type": "str",
+      "default": null,
+      "optional": false
      }
     ],
     "return_type": "float"
    },
    "source": null,
-   "expected": "mismatch",
-   "code": "",
-   "cause": "the rules: a documented return type covers what the source returns"
+   "expected": "undecided",
+   "code": "type-name",
+   "cause": "one kind: an int is a valid float"
   },
   {
    "case": "a Python return that adds None to a wider type",
@@ -3472,7 +4483,10 @@
     "signature": "def f(a: str) -> int:",
     "params": [
      {
-      "name": "a"
+      "name": "a",
+      "type": "str",
+      "default": null,
+      "optional": false
      }
     ],
     "return_type": "int"
@@ -3494,7 +4508,10 @@
     "signature": "export function f(a: readonly string[]): void {",
     "params": [
      {
-      "name": "a"
+      "name": "a",
+      "type": "readonly string[]",
+      "default": null,
+      "optional": false
      }
     ],
     "return_type": "void"
@@ -3516,15 +4533,18 @@
     "signature": "export function f(a: string[]): void {",
     "params": [
      {
-      "name": "a"
+      "name": "a",
+      "type": "string[]",
+      "default": null,
+      "optional": false
      }
     ],
     "return_type": "void"
    },
    "source": null,
-   "expected": "mismatch",
-   "code": "",
-   "cause": "the rules: two different builtin types, and the source takes no such value"
+   "expected": "undecided",
+   "code": "type-name",
+   "cause": "one kind: an array is a valid readonly array"
   },
   {
    "case": "a TS array of another type for a readonly array",
@@ -3538,7 +4558,10 @@
     "signature": "export function f(a: readonly string[]): void {",
     "params": [
      {
-      "name": "a"
+      "name": "a",
+      "type": "readonly string[]",
+      "default": null,
+      "optional": false
      }
     ],
     "return_type": "void"
@@ -3561,7 +4584,10 @@
     "signature": "export function f(a: string): string[] {",
     "params": [
      {
-      "name": "a"
+      "name": "a",
+      "type": "string",
+      "default": null,
+      "optional": false
      }
     ],
     "return_type": "string[]"
@@ -3583,7 +4609,16 @@
     "signature": "export function f(cb: () => void, n: number): void {",
     "params": [
      {
-      "name": "a"
+      "name": "cb",
+      "type": "() => void",
+      "default": null,
+      "optional": false
+     },
+     {
+      "name": "n",
+      "type": "number",
+      "default": null,
+      "optional": false
      }
     ],
     "return_type": "void"
@@ -3605,7 +4640,10 @@
     "signature": "def f(x=None):",
     "params": [
      {
-      "name": "a"
+      "name": "x",
+      "type": null,
+      "default": "None",
+      "optional": true
      }
     ],
     "return_type": null
@@ -3627,7 +4665,16 @@
     "signature": "def f(x: dict = {}, n: int = 0):",
     "params": [
      {
-      "name": "a"
+      "name": "x",
+      "type": "dict",
+      "default": "{}",
+      "optional": true
+     },
+     {
+      "name": "n",
+      "type": "int",
+      "default": "0",
+      "optional": true
      }
     ],
     "return_type": null
@@ -3649,7 +4696,10 @@
     "signature": "def f(x: int):",
     "params": [
      {
-      "name": "a"
+      "name": "x",
+      "type": "int",
+      "default": null,
+      "optional": false
      }
     ],
     "return_type": null
@@ -3671,7 +4721,16 @@
     "signature": "def f(a, /):",
     "params": [
      {
-      "name": "a"
+      "name": "a",
+      "type": null,
+      "default": null,
+      "optional": false
+     },
+     {
+      "name": "/",
+      "type": null,
+      "default": null,
+      "optional": false
      }
     ],
     "return_type": null
@@ -3693,7 +4752,10 @@
     "signature": "export function f(a: number): void {",
     "params": [
      {
-      "name": "a"
+      "name": "a",
+      "type": "number",
+      "default": null,
+      "optional": false
      }
     ],
     "return_type": "void"
@@ -3716,7 +4778,10 @@
     "signature": "export function f(a: number): string | null {",
     "params": [
      {
-      "name": "a"
+      "name": "a",
+      "type": "number",
+      "default": null,
+      "optional": false
      }
     ],
     "return_type": "string | null"
@@ -3738,7 +4803,10 @@
     "signature": "def f(a: Foo):",
     "params": [
      {
-      "name": "a"
+      "name": "a",
+      "type": "Foo",
+      "default": null,
+      "optional": false
      }
     ],
     "return_type": null
@@ -3760,7 +4828,10 @@
     "signature": "def f(a: Foo):",
     "params": [
      {
-      "name": "a"
+      "name": "a",
+      "type": "Foo",
+      "default": null,
+      "optional": false
      }
     ],
     "return_type": null
@@ -3782,7 +4853,10 @@
     "signature": "def f(a: Foo):",
     "params": [
      {
-      "name": "a"
+      "name": "a",
+      "type": "Foo",
+      "default": null,
+      "optional": false
      }
     ],
     "return_type": null
@@ -3804,7 +4878,10 @@
     "signature": "def f(a: Foo):",
     "params": [
      {
-      "name": "a"
+      "name": "a",
+      "type": "Foo",
+      "default": null,
+      "optional": false
      }
     ],
     "return_type": null
@@ -3826,7 +4903,10 @@
     "signature": "export function f(a: Foo): void {",
     "params": [
      {
-      "name": "a"
+      "name": "a",
+      "type": "Foo",
+      "default": null,
+      "optional": false
      }
     ],
     "return_type": "void"
@@ -3848,7 +4928,10 @@
     "signature": "def f(a: T):",
     "params": [
      {
-      "name": "a"
+      "name": "a",
+      "type": "T",
+      "default": null,
+      "optional": false
      }
     ],
     "return_type": null
@@ -3870,7 +4953,10 @@
     "signature": "def f(a: Foo):",
     "params": [
      {
-      "name": "a"
+      "name": "a",
+      "type": "Foo",
+      "default": null,
+      "optional": false
      }
     ],
     "return_type": null
@@ -3892,7 +4978,10 @@
     "signature": "def f(x: int = Field(1)):",
     "params": [
      {
-      "name": "a"
+      "name": "x",
+      "type": "int",
+      "default": "Field(1)",
+      "optional": true
      }
     ],
     "return_type": null
@@ -3914,7 +5003,10 @@
     "signature": "def f(x: int = Option(1)):",
     "params": [
      {
-      "name": "a"
+      "name": "x",
+      "type": "int",
+      "default": "Option(1)",
+      "optional": true
      }
     ],
     "return_type": null
@@ -3936,7 +5028,10 @@
     "signature": "def f(x: int = Argument(1)):",
     "params": [
      {
-      "name": "a"
+      "name": "x",
+      "type": "int",
+      "default": "Argument(1)",
+      "optional": true
      }
     ],
     "return_type": null
@@ -3958,7 +5053,10 @@
     "signature": "def f(x: int = Query(1)):",
     "params": [
      {
-      "name": "a"
+      "name": "x",
+      "type": "int",
+      "default": "Query(1)",
+      "optional": true
      }
     ],
     "return_type": null
@@ -3980,7 +5078,10 @@
     "signature": "def f(x: int = Path(1)):",
     "params": [
      {
-      "name": "a"
+      "name": "x",
+      "type": "int",
+      "default": "Path(1)",
+      "optional": true
      }
     ],
     "return_type": null
@@ -4002,7 +5103,10 @@
     "signature": "def f(x: int = Body(1)):",
     "params": [
      {
-      "name": "a"
+      "name": "x",
+      "type": "int",
+      "default": "Body(1)",
+      "optional": true
      }
     ],
     "return_type": null
@@ -4024,7 +5128,10 @@
     "signature": "def f(x: int = Header(1)):",
     "params": [
      {
-      "name": "a"
+      "name": "x",
+      "type": "int",
+      "default": "Header(1)",
+      "optional": true
      }
     ],
     "return_type": null
@@ -4046,7 +5153,10 @@
     "signature": "def f(x: int = Cookie(1)):",
     "params": [
      {
-      "name": "a"
+      "name": "x",
+      "type": "int",
+      "default": "Cookie(1)",
+      "optional": true
      }
     ],
     "return_type": null
@@ -4068,7 +5178,10 @@
     "signature": "def f(x: int = Form(1)):",
     "params": [
      {
-      "name": "a"
+      "name": "x",
+      "type": "int",
+      "default": "Form(1)",
+      "optional": true
      }
     ],
     "return_type": null
@@ -4090,7 +5203,10 @@
     "signature": "def f(x: int = File(1)):",
     "params": [
      {
-      "name": "a"
+      "name": "x",
+      "type": "int",
+      "default": "File(1)",
+      "optional": true
      }
     ],
     "return_type": null
@@ -4112,7 +5228,10 @@
     "signature": "def f(x: int = Depends(1)):",
     "params": [
      {
-      "name": "a"
+      "name": "x",
+      "type": "int",
+      "default": "Depends(1)",
+      "optional": true
      }
     ],
     "return_type": null
@@ -4134,7 +5253,10 @@
     "signature": "def f(x: int = Security(1)):",
     "params": [
      {
-      "name": "a"
+      "name": "x",
+      "type": "int",
+      "default": "Security(1)",
+      "optional": true
      }
     ],
     "return_type": null
@@ -4156,7 +5278,10 @@
     "signature": "def f(x: int = typer.Option(1)):",
     "params": [
      {
-      "name": "a"
+      "name": "x",
+      "type": "int",
+      "default": "typer.Option(1)",
+      "optional": true
      }
     ],
     "return_type": null
@@ -4178,7 +5303,10 @@
     "signature": "def f(x: int = Optional(1)):",
     "params": [
      {
-      "name": "a"
+      "name": "x",
+      "type": "int",
+      "default": "Optional(1)",
+      "optional": true
      }
     ],
     "return_type": null
@@ -4200,7 +5328,16 @@
     "signature": "def f(a: int, b: str = \"x\"):",
     "params": [
      {
-      "name": "a"
+      "name": "a",
+      "type": "int",
+      "default": null,
+      "optional": false
+     },
+     {
+      "name": "b",
+      "type": "str",
+      "default": "\"x\"",
+      "optional": true
      }
     ],
     "return_type": null
@@ -4222,7 +5359,10 @@
     "signature": "def f(a: list[int]):",
     "params": [
      {
-      "name": "a"
+      "name": "a",
+      "type": "list[int]",
+      "default": null,
+      "optional": false
      }
     ],
     "return_type": null
@@ -4244,7 +5384,10 @@
     "signature": "export function f(this: Window, a: number): void {",
     "params": [
      {
-      "name": "a"
+      "name": "a",
+      "type": "number",
+      "default": null,
+      "optional": false
      }
     ],
     "return_type": "void"
@@ -4266,7 +5409,16 @@
     "signature": "export function f(a: number, ...rest: number[]): void {",
     "params": [
      {
-      "name": "a"
+      "name": "a",
+      "type": "number",
+      "default": null,
+      "optional": false
+     },
+     {
+      "name": "...rest",
+      "type": "number[]",
+      "default": null,
+      "optional": true
      }
     ],
     "return_type": "void"
@@ -4288,7 +5440,10 @@
     "signature": "export function f(a: number): void {",
     "params": [
      {
-      "name": "a"
+      "name": "a",
+      "type": "number",
+      "default": null,
+      "optional": false
      }
     ],
     "return_type": "void"
@@ -4310,7 +5465,10 @@
     "signature": "export function f([a, b]: number[]): void {",
     "params": [
      {
-      "name": "a"
+      "name": "[a, b]",
+      "type": "number[]",
+      "default": null,
+      "optional": false
      }
     ],
     "return_type": "void"
@@ -4332,7 +5490,16 @@
     "signature": "def f(a, b):",
     "params": [
      {
-      "name": "a"
+      "name": "a",
+      "type": null,
+      "default": null,
+      "optional": false
+     },
+     {
+      "name": "b",
+      "type": null,
+      "default": null,
+      "optional": false
      }
     ],
     "return_type": null
@@ -4354,7 +5521,16 @@
     "signature": "def f(a, b=1):",
     "params": [
      {
-      "name": "a"
+      "name": "a",
+      "type": null,
+      "default": null,
+      "optional": false
+     },
+     {
+      "name": "b",
+      "type": null,
+      "default": "1",
+      "optional": true
      }
     ],
     "return_type": null
@@ -4376,7 +5552,22 @@
     "signature": "def f(a, b, *args):",
     "params": [
      {
-      "name": "a"
+      "name": "a",
+      "type": null,
+      "default": null,
+      "optional": false
+     },
+     {
+      "name": "b",
+      "type": null,
+      "default": null,
+      "optional": false
+     },
+     {
+      "name": "*args",
+      "type": null,
+      "default": null,
+      "optional": true
      }
     ],
     "return_type": null
@@ -4398,7 +5589,10 @@
     "signature": "def f(a: int) -> str:",
     "params": [
      {
-      "name": "a"
+      "name": "a",
+      "type": "int",
+      "default": null,
+      "optional": false
      }
     ],
     "return_type": "str"
@@ -4420,7 +5614,10 @@
     "signature": "def f(a: int) -> str:",
     "params": [
      {
-      "name": "a"
+      "name": "a",
+      "type": "int",
+      "default": null,
+      "optional": false
      }
     ],
     "return_type": "str"
@@ -4443,7 +5640,10 @@
     "signature": "def f(a) -> None:",
     "params": [
      {
-      "name": "a"
+      "name": "a",
+      "type": null,
+      "default": null,
+      "optional": false
      }
     ],
     "return_type": "None"
@@ -4454,7 +5654,7 @@
    "cause": "review of #1452, tests-and-evidence-4: two different builtin types of the file's language"
   },
   {
-   "case": "a builtin Callable",
+   "case": "a type outside KINDS: Callable",
    "form": {
     "params": "a: str"
    },
@@ -4465,15 +5665,18 @@
     "signature": "def f(a: Callable):",
     "params": [
      {
-      "name": "a"
+      "name": "a",
+      "type": "Callable",
+      "default": null,
+      "optional": false
      }
     ],
     "return_type": null
    },
    "source": null,
-   "expected": "mismatch",
-   "code": "",
-   "cause": "review of #1452, tests-and-evidence-4: two different builtin types of the file's language"
+   "expected": "undecided",
+   "code": "type-name",
+   "cause": "Callable is not in KINDS: it takes other types, or a file may bind it"
   },
   {
    "case": "a builtin Path",
@@ -4487,7 +5690,10 @@
     "signature": "def f(a: pathlib.Path):",
     "params": [
      {
-      "name": "a"
+      "name": "a",
+      "type": "pathlib.Path",
+      "default": null,
+      "optional": false
      }
     ],
     "return_type": null
@@ -4498,7 +5704,7 @@
    "cause": "a dotted name is no builtin the script knows"
   },
   {
-   "case": "a builtin UUID",
+   "case": "a type outside KINDS: UUID",
    "form": {
     "params": "a: str"
    },
@@ -4509,15 +5715,18 @@
     "signature": "def f(a: UUID):",
     "params": [
      {
-      "name": "a"
+      "name": "a",
+      "type": "UUID",
+      "default": null,
+      "optional": false
      }
     ],
     "return_type": null
    },
    "source": null,
-   "expected": "mismatch",
-   "code": "",
-   "cause": "review of #1452, tests-and-evidence-4: two different builtin types of the file's language"
+   "expected": "undecided",
+   "code": "type-name",
+   "cause": "UUID is not in KINDS: it takes other types, or a file may bind it"
   },
   {
    "case": "a builtin Array",
@@ -4531,7 +5740,10 @@
     "signature": "export function f(a: Array<number>): void {",
     "params": [
      {
-      "name": "a"
+      "name": "a",
+      "type": "Array<number>",
+      "default": null,
+      "optional": false
      }
     ],
     "return_type": "void"
@@ -4553,7 +5765,10 @@
     "signature": "export function f(a: ReadonlyArray<number>): void {",
     "params": [
      {
-      "name": "a"
+      "name": "a",
+      "type": "ReadonlyArray<number>",
+      "default": null,
+      "optional": false
      }
     ],
     "return_type": "void"
@@ -4564,7 +5779,7 @@
    "cause": "review of #1452, tests-and-evidence-4: two different builtin types of the file's language"
   },
   {
-   "case": "a builtin Promise",
+   "case": "a type outside KINDS: Promise",
    "form": {
     "params": "a: number"
    },
@@ -4575,18 +5790,21 @@
     "signature": "export function f(a: Promise<number>): void {",
     "params": [
      {
-      "name": "a"
+      "name": "a",
+      "type": "Promise<number>",
+      "default": null,
+      "optional": false
      }
     ],
     "return_type": "void"
    },
    "source": null,
-   "expected": "mismatch",
-   "code": "",
-   "cause": "review of #1452, tests-and-evidence-4: two different builtin types of the file's language"
+   "expected": "undecided",
+   "code": "type-name",
+   "cause": "Promise is not in KINDS: it takes other types, or a file may bind it"
   },
   {
-   "case": "a builtin Record",
+   "case": "a type outside KINDS: Record",
    "form": {
     "params": "a: number"
    },
@@ -4597,18 +5815,21 @@
     "signature": "export function f(a: Record<string, number>): void {",
     "params": [
      {
-      "name": "a"
+      "name": "a",
+      "type": "Record<string, number>",
+      "default": null,
+      "optional": false
      }
     ],
     "return_type": "void"
    },
    "source": null,
-   "expected": "mismatch",
-   "code": "",
-   "cause": "review of #1452, tests-and-evidence-4: two different builtin types of the file's language"
+   "expected": "undecided",
+   "code": "type-name",
+   "cause": "Record is not in KINDS: it takes other types, or a file may bind it"
   },
   {
-   "case": "a builtin Partial",
+   "case": "a type outside KINDS: Partial",
    "form": {
     "params": "a: number"
    },
@@ -4619,15 +5840,18 @@
     "signature": "export function f(a: Partial<Record<string, number>>): void {",
     "params": [
      {
-      "name": "a"
+      "name": "a",
+      "type": "Partial<Record<string, number>>",
+      "default": null,
+      "optional": false
      }
     ],
     "return_type": "void"
    },
    "source": null,
-   "expected": "mismatch",
-   "code": "",
-   "cause": "review of #1452, tests-and-evidence-4: two different builtin types of the file's language"
+   "expected": "undecided",
+   "code": "type-name",
+   "cause": "Partial is not in KINDS: it takes other types, or a file may bind it"
   },
   {
    "case": "a builtin Map",
@@ -4641,7 +5865,10 @@
     "signature": "export function f(a: Map<string, number>): void {",
     "params": [
      {
-      "name": "a"
+      "name": "a",
+      "type": "Map<string, number>",
+      "default": null,
+      "optional": false
      }
     ],
     "return_type": "void"
@@ -4652,7 +5879,7 @@
    "cause": "review of #1452, tests-and-evidence-4: two different builtin types of the file's language"
   },
   {
-   "case": "a builtin Date",
+   "case": "a type outside KINDS: Date",
    "form": {
     "params": "a: number"
    },
@@ -4663,18 +5890,21 @@
     "signature": "export function f(a: Date): void {",
     "params": [
      {
-      "name": "a"
+      "name": "a",
+      "type": "Date",
+      "default": null,
+      "optional": false
      }
     ],
     "return_type": "void"
    },
    "source": null,
-   "expected": "mismatch",
-   "code": "",
-   "cause": "review of #1452, tests-and-evidence-4: two different builtin types of the file's language"
+   "expected": "undecided",
+   "code": "type-name",
+   "cause": "Date is not in KINDS: it takes other types, or a file may bind it"
   },
   {
-   "case": "a builtin RegExp",
+   "case": "a type outside KINDS: RegExp",
    "form": {
     "params": "a: number"
    },
@@ -4685,18 +5915,21 @@
     "signature": "export function f(a: RegExp): void {",
     "params": [
      {
-      "name": "a"
+      "name": "a",
+      "type": "RegExp",
+      "default": null,
+      "optional": false
      }
     ],
     "return_type": "void"
    },
    "source": null,
-   "expected": "mismatch",
-   "code": "",
-   "cause": "review of #1452, tests-and-evidence-4: two different builtin types of the file's language"
+   "expected": "undecided",
+   "code": "type-name",
+   "cause": "RegExp is not in KINDS: it takes other types, or a file may bind it"
   },
   {
-   "case": "a builtin Error",
+   "case": "a type outside KINDS: Error",
    "form": {
     "params": "a: number"
    },
@@ -4707,15 +5940,18 @@
     "signature": "export function f(a: Error): void {",
     "params": [
      {
-      "name": "a"
+      "name": "a",
+      "type": "Error",
+      "default": null,
+      "optional": false
      }
     ],
     "return_type": "void"
    },
    "source": null,
-   "expected": "mismatch",
-   "code": "",
-   "cause": "review of #1452, tests-and-evidence-4: two different builtin types of the file's language"
+   "expected": "undecided",
+   "code": "type-name",
+   "cause": "Error is not in KINDS: it takes other types, or a file may bind it"
   },
   {
    "case": "a TS Set",
@@ -4729,7 +5965,10 @@
     "signature": "export function f(a: Set<number>): void {",
     "params": [
      {
-      "name": "a"
+      "name": "a",
+      "type": "Set<number>",
+      "default": null,
+      "optional": false
      }
     ],
     "return_type": "void"
@@ -4751,7 +5990,10 @@
     "signature": "export function f(a: number): void {",
     "params": [
      {
-      "name": "a"
+      "name": "a",
+      "type": "number",
+      "default": null,
+      "optional": false
      }
     ],
     "return_type": "void"
@@ -4773,7 +6015,10 @@
     "signature": "export function f(a: number): void {",
     "params": [
      {
-      "name": "a"
+      "name": "a",
+      "type": "number",
+      "default": null,
+      "optional": false
      }
     ],
     "return_type": "void"
@@ -4795,7 +6040,10 @@
     "signature": "export function f(a: number): void {",
     "params": [
      {
-      "name": "a"
+      "name": "a",
+      "type": "number",
+      "default": null,
+      "optional": false
      }
     ],
     "return_type": "void"
@@ -4817,7 +6065,10 @@
     "signature": "export function f(a: number): void {",
     "params": [
      {
-      "name": "a"
+      "name": "a",
+      "type": "number",
+      "default": null,
+      "optional": false
      }
     ],
     "return_type": "void"
@@ -4839,7 +6090,10 @@
     "signature": "export function f(a: number): void {",
     "params": [
      {
-      "name": "a"
+      "name": "a",
+      "type": "number",
+      "default": null,
+      "optional": false
      }
     ],
     "return_type": "void"
@@ -4861,7 +6115,10 @@
     "signature": "export function f(a: number): void {",
     "params": [
      {
-      "name": "a"
+      "name": "a",
+      "type": "number",
+      "default": null,
+      "optional": false
      }
     ],
     "return_type": "void"
@@ -4883,7 +6140,10 @@
     "signature": "export function f(a: number): void {",
     "params": [
      {
-      "name": "a"
+      "name": "a",
+      "type": "number",
+      "default": null,
+      "optional": false
      }
     ],
     "return_type": "void"
@@ -4905,7 +6165,10 @@
     "signature": "export function f(a: number): void {",
     "params": [
      {
-      "name": "a"
+      "name": "a",
+      "type": "number",
+      "default": null,
+      "optional": false
      }
     ],
     "return_type": "void"
@@ -4927,7 +6190,10 @@
     "signature": "export function f(a: number): void {",
     "params": [
      {
-      "name": "a"
+      "name": "a",
+      "type": "number",
+      "default": null,
+      "optional": false
      }
     ],
     "return_type": "void"
@@ -4949,7 +6215,10 @@
     "signature": "export function f(a: number): void {",
     "params": [
      {
-      "name": "a"
+      "name": "a",
+      "type": "number",
+      "default": null,
+      "optional": false
      }
     ],
     "return_type": "void"
@@ -4971,7 +6240,10 @@
     "signature": "export function f(a: number): void {",
     "params": [
      {
-      "name": "a"
+      "name": "a",
+      "type": "number",
+      "default": null,
+      "optional": false
      }
     ],
     "return_type": "void"
@@ -4993,7 +6265,10 @@
     "signature": "export function f(a: number): void {",
     "params": [
      {
-      "name": "a"
+      "name": "a",
+      "type": "number",
+      "default": null,
+      "optional": false
      }
     ],
     "return_type": "void"
@@ -5015,7 +6290,10 @@
     "signature": "export function f(a: number): void {",
     "params": [
      {
-      "name": "a"
+      "name": "a",
+      "type": "number",
+      "default": null,
+      "optional": false
      }
     ],
     "return_type": "void"
@@ -5037,7 +6315,10 @@
     "signature": "export function f(a: number): void {",
     "params": [
      {
-      "name": "a"
+      "name": "a",
+      "type": "number",
+      "default": null,
+      "optional": false
      }
     ],
     "return_type": "void"
@@ -5059,15 +6340,18 @@
     "signature": "export function Foo(a: number): void {",
     "params": [
      {
-      "name": "a"
+      "name": "a",
+      "type": "number",
+      "default": null,
+      "optional": false
      }
     ],
     "return_type": "void"
    },
    "source": null,
-   "expected": "match",
-   "code": "",
-   "cause": "review of #1452, tests-and-evidence-6: a call shape of TS/JS, read by its argument count"
+   "expected": "undecided",
+   "code": "component",
+   "cause": "a capitalised function that takes a parameter may be a component"
   },
   {
    "case": "a TS function whose name starts with new",
@@ -5081,7 +6365,10 @@
     "signature": "export function newClient(a: number): void {",
     "params": [
      {
-      "name": "a"
+      "name": "a",
+      "type": "number",
+      "default": null,
+      "optional": false
      }
     ],
     "return_type": "void"
@@ -5103,7 +6390,10 @@
     "signature": "export function newClient(a: number): void {",
     "params": [
      {
-      "name": "a"
+      "name": "a",
+      "type": "number",
+      "default": null,
+      "optional": false
      }
     ],
     "return_type": "void"
@@ -5125,7 +6415,10 @@
     "signature": "export function awaitAll(a: number): void {",
     "params": [
      {
-      "name": "a"
+      "name": "a",
+      "type": "number",
+      "default": null,
+      "optional": false
      }
     ],
     "return_type": "void"
@@ -5147,7 +6440,10 @@
     "signature": "export function f(a: number): void {",
     "params": [
      {
-      "name": "a"
+      "name": "a",
+      "type": "number",
+      "default": null,
+      "optional": false
      }
     ],
     "return_type": "void"
@@ -5169,7 +6465,10 @@
     "signature": "export function f(a: number): void {",
     "params": [
      {
-      "name": "a"
+      "name": "a",
+      "type": "number",
+      "default": null,
+      "optional": false
      }
     ],
     "return_type": "void"
@@ -5191,7 +6490,10 @@
     "signature": "export function f(a: number): void {",
     "params": [
      {
-      "name": "a"
+      "name": "a",
+      "type": "number",
+      "default": null,
+      "optional": false
      }
     ],
     "return_type": "void"
@@ -5213,7 +6515,10 @@
     "signature": "export function f(a: number): void {",
     "params": [
      {
-      "name": "a"
+      "name": "a",
+      "type": "number",
+      "default": null,
+      "optional": false
      }
     ],
     "return_type": "void"
@@ -5235,7 +6540,10 @@
     "signature": "export function f(a: number): void {",
     "params": [
      {
-      "name": "a"
+      "name": "a",
+      "type": "number",
+      "default": null,
+      "optional": false
      }
     ],
     "return_type": "void"
@@ -5257,7 +6565,10 @@
     "signature": "export function f(a: number): void {",
     "params": [
      {
-      "name": "a"
+      "name": "a",
+      "type": "number",
+      "default": null,
+      "optional": false
      }
     ],
     "return_type": "void"
@@ -5279,7 +6590,10 @@
     "signature": "export function f(a: number): void {",
     "params": [
      {
-      "name": "a"
+      "name": "a",
+      "type": "number",
+      "default": null,
+      "optional": false
      }
     ],
     "return_type": "void"
@@ -5301,7 +6615,10 @@
     "signature": "export function f(a: number): void {",
     "params": [
      {
-      "name": "a"
+      "name": "a",
+      "type": "number",
+      "default": null,
+      "optional": false
      }
     ],
     "return_type": "void"
@@ -5323,7 +6640,10 @@
     "signature": "export function f(a: number): void {",
     "params": [
      {
-      "name": "a"
+      "name": "a",
+      "type": "number",
+      "default": null,
+      "optional": false
      }
     ],
     "return_type": "void"
@@ -5345,7 +6665,10 @@
     "signature": "export function f(a: number): void {",
     "params": [
      {
-      "name": "a"
+      "name": "a",
+      "type": "number",
+      "default": null,
+      "optional": false
      }
     ],
     "return_type": "void"
@@ -5367,7 +6690,10 @@
     "signature": "export function f(a: number): void {",
     "params": [
      {
-      "name": "a"
+      "name": "a",
+      "type": "number",
+      "default": null,
+      "optional": false
      }
     ],
     "return_type": "void"
@@ -5389,7 +6715,22 @@
     "signature": "export function f(a: number, b?: string, c = 2): void {",
     "params": [
      {
-      "name": "a"
+      "name": "a",
+      "type": "number",
+      "default": null,
+      "optional": false
+     },
+     {
+      "name": "b",
+      "type": "string",
+      "default": null,
+      "optional": true
+     },
+     {
+      "name": "c",
+      "type": null,
+      "default": "2",
+      "optional": true
      }
     ],
     "return_type": "void"
@@ -5411,13 +6752,22 @@
     "signature": "export function pad(text, width, fill = ' ') {",
     "params": [
      {
-      "name": "text"
+      "name": "text",
+      "type": null,
+      "default": null,
+      "optional": false
      },
      {
-      "name": "width"
+      "name": "width",
+      "type": null,
+      "default": null,
+      "optional": false
      },
      {
-      "name": "fill"
+      "name": "fill",
+      "type": null,
+      "default": "' '",
+      "optional": true
      }
     ],
     "return_type": null
@@ -5439,13 +6789,22 @@
     "signature": "export function pad(text, width, fill = ' ') {",
     "params": [
      {
-      "name": "text"
+      "name": "text",
+      "type": null,
+      "default": null,
+      "optional": false
      },
      {
-      "name": "width"
+      "name": "width",
+      "type": null,
+      "default": null,
+      "optional": false
      },
      {
-      "name": "fill"
+      "name": "fill",
+      "type": null,
+      "default": "' '",
+      "optional": true
      }
     ],
     "return_type": null
@@ -5467,13 +6826,22 @@
     "signature": "export function pad(text, width, fill = ' ') {",
     "params": [
      {
-      "name": "text"
+      "name": "text",
+      "type": null,
+      "default": null,
+      "optional": false
      },
      {
-      "name": "width"
+      "name": "width",
+      "type": null,
+      "default": null,
+      "optional": false
      },
      {
-      "name": "fill"
+      "name": "fill",
+      "type": null,
+      "default": "' '",
+      "optional": true
      }
     ],
     "return_type": null
@@ -5495,13 +6863,22 @@
     "signature": "export function pad(text, width, fill = ' ') {",
     "params": [
      {
-      "name": "text"
+      "name": "text",
+      "type": null,
+      "default": null,
+      "optional": false
      },
      {
-      "name": "width"
+      "name": "width",
+      "type": null,
+      "default": null,
+      "optional": false
      },
      {
-      "name": "fill"
+      "name": "fill",
+      "type": null,
+      "default": "' '",
+      "optional": true
      }
     ],
     "return_type": null
@@ -5523,13 +6900,22 @@
     "signature": "export function pad(text, width, fill = ' ') {",
     "params": [
      {
-      "name": "text"
+      "name": "text",
+      "type": null,
+      "default": null,
+      "optional": false
      },
      {
-      "name": "width"
+      "name": "width",
+      "type": null,
+      "default": null,
+      "optional": false
      },
      {
-      "name": "fill"
+      "name": "fill",
+      "type": null,
+      "default": "' '",
+      "optional": true
      }
     ],
     "return_type": null
@@ -5551,13 +6937,22 @@
     "signature": "export function pad(text, width, fill = ' ') {",
     "params": [
      {
-      "name": "text"
+      "name": "text",
+      "type": null,
+      "default": null,
+      "optional": false
      },
      {
-      "name": "width"
+      "name": "width",
+      "type": null,
+      "default": null,
+      "optional": false
      },
      {
-      "name": "fill"
+      "name": "fill",
+      "type": null,
+      "default": "' '",
+      "optional": true
      }
     ],
     "return_type": null
@@ -5579,13 +6974,22 @@
     "signature": "export function pad(text, width, fill = ' ') {",
     "params": [
      {
-      "name": "text"
+      "name": "text",
+      "type": null,
+      "default": null,
+      "optional": false
      },
      {
-      "name": "width"
+      "name": "width",
+      "type": null,
+      "default": null,
+      "optional": false
      },
      {
-      "name": "fill"
+      "name": "fill",
+      "type": null,
+      "default": "' '",
+      "optional": true
      }
     ],
     "return_type": null
@@ -5607,13 +7011,22 @@
     "signature": "export function pad(text, width, fill = ' ') {",
     "params": [
      {
-      "name": "text"
+      "name": "text",
+      "type": null,
+      "default": null,
+      "optional": false
      },
      {
-      "name": "width"
+      "name": "width",
+      "type": null,
+      "default": null,
+      "optional": false
      },
      {
-      "name": "fill"
+      "name": "fill",
+      "type": null,
+      "default": "' '",
+      "optional": true
      }
     ],
     "return_type": null
@@ -5635,13 +7048,22 @@
     "signature": "export function pad(text, width, fill = ' ') {",
     "params": [
      {
-      "name": "text"
+      "name": "text",
+      "type": null,
+      "default": null,
+      "optional": false
      },
      {
-      "name": "width"
+      "name": "width",
+      "type": null,
+      "default": null,
+      "optional": false
      },
      {
-      "name": "fill"
+      "name": "fill",
+      "type": null,
+      "default": "' '",
+      "optional": true
      }
     ],
     "return_type": null
@@ -5663,13 +7085,22 @@
     "signature": "export const pad = (text, width, fill = ' ') => {",
     "params": [
      {
-      "name": "text"
+      "name": "text",
+      "type": null,
+      "default": null,
+      "optional": false
      },
      {
-      "name": "width"
+      "name": "width",
+      "type": null,
+      "default": null,
+      "optional": false
      },
      {
-      "name": "fill"
+      "name": "fill",
+      "type": null,
+      "default": "' '",
+      "optional": true
      }
     ],
     "return_type": null
@@ -5691,13 +7122,22 @@
     "signature": "export function pad(text, width, fill = ' ') {",
     "params": [
      {
-      "name": "text"
+      "name": "text",
+      "type": null,
+      "default": null,
+      "optional": false
      },
      {
-      "name": "width"
+      "name": "width",
+      "type": null,
+      "default": null,
+      "optional": false
      },
      {
-      "name": "fill"
+      "name": "fill",
+      "type": null,
+      "default": "' '",
+      "optional": true
      }
     ],
     "return_type": null
@@ -5719,13 +7159,22 @@
     "signature": "export function pad(text, width, fill = ' ') {",
     "params": [
      {
-      "name": "text"
+      "name": "text",
+      "type": null,
+      "default": null,
+      "optional": false
      },
      {
-      "name": "width"
+      "name": "width",
+      "type": null,
+      "default": null,
+      "optional": false
      },
      {
-      "name": "fill"
+      "name": "fill",
+      "type": null,
+      "default": "' '",
+      "optional": true
      }
     ],
     "return_type": null
@@ -5747,13 +7196,22 @@
     "signature": "export function pad(text, width, fill = ' ') {",
     "params": [
      {
-      "name": "text"
+      "name": "text",
+      "type": null,
+      "default": null,
+      "optional": false
      },
      {
-      "name": "width"
+      "name": "width",
+      "type": null,
+      "default": null,
+      "optional": false
      },
      {
-      "name": "fill"
+      "name": "fill",
+      "type": null,
+      "default": "' '",
+      "optional": true
      }
     ],
     "return_type": null
@@ -5775,13 +7233,22 @@
     "signature": "export function pad(text, width, fill = ' ') {",
     "params": [
      {
-      "name": "text"
+      "name": "text",
+      "type": null,
+      "default": null,
+      "optional": false
      },
      {
-      "name": "width"
+      "name": "width",
+      "type": null,
+      "default": null,
+      "optional": false
      },
      {
-      "name": "fill"
+      "name": "fill",
+      "type": null,
+      "default": "' '",
+      "optional": true
      }
     ],
     "return_type": null
@@ -5803,13 +7270,22 @@
     "signature": "export function pad(text, width, fill = ' ') {",
     "params": [
      {
-      "name": "text"
+      "name": "text",
+      "type": null,
+      "default": null,
+      "optional": false
      },
      {
-      "name": "width"
+      "name": "width",
+      "type": null,
+      "default": null,
+      "optional": false
      },
      {
-      "name": "fill"
+      "name": "fill",
+      "type": null,
+      "default": "' '",
+      "optional": true
      }
     ],
     "return_type": null
@@ -5831,13 +7307,22 @@
     "signature": "export function pad(text, width, fill = ' ') {",
     "params": [
      {
-      "name": "text"
+      "name": "text",
+      "type": null,
+      "default": null,
+      "optional": false
      },
      {
-      "name": "width"
+      "name": "width",
+      "type": null,
+      "default": null,
+      "optional": false
      },
      {
-      "name": "fill"
+      "name": "fill",
+      "type": null,
+      "default": "' '",
+      "optional": true
      }
     ],
     "return_type": null
@@ -5859,13 +7344,16 @@
     "signature": "export function pad(text: string, width?: number): string {",
     "params": [
      {
-      "name": "text"
+      "name": "text",
+      "type": "string",
+      "default": null,
+      "optional": false
      },
      {
-      "name": "width"
-     },
-     {
-      "name": "fill"
+      "name": "width",
+      "type": "number",
+      "default": null,
+      "optional": true
      }
     ],
     "return_type": null
@@ -5887,13 +7375,16 @@
     "signature": "export function pad(text: string, width?: number): string {",
     "params": [
      {
-      "name": "text"
+      "name": "text",
+      "type": "string",
+      "default": null,
+      "optional": false
      },
      {
-      "name": "width"
-     },
-     {
-      "name": "fill"
+      "name": "width",
+      "type": "number",
+      "default": null,
+      "optional": true
      }
     ],
     "return_type": null
@@ -5915,13 +7406,16 @@
     "signature": "export function pad(text: string, width?: number): string {",
     "params": [
      {
-      "name": "text"
+      "name": "text",
+      "type": "string",
+      "default": null,
+      "optional": false
      },
      {
-      "name": "width"
-     },
-     {
-      "name": "fill"
+      "name": "width",
+      "type": "number",
+      "default": null,
+      "optional": true
      }
     ],
     "return_type": null
@@ -5943,13 +7437,16 @@
     "signature": "export function pad(text: string, width?: number): string {",
     "params": [
      {
-      "name": "text"
+      "name": "text",
+      "type": "string",
+      "default": null,
+      "optional": false
      },
      {
-      "name": "width"
-     },
-     {
-      "name": "fill"
+      "name": "width",
+      "type": "number",
+      "default": null,
+      "optional": true
      }
     ],
     "return_type": null
@@ -5971,7 +7468,10 @@
     "signature": "def f(a: float | str):",
     "params": [
      {
-      "name": "a"
+      "name": "a",
+      "type": "float | str",
+      "default": null,
+      "optional": false
      }
     ],
     "return_type": null
@@ -5994,7 +7494,10 @@
     "signature": "def f(a: str) -> int | str:",
     "params": [
      {
-      "name": "a"
+      "name": "a",
+      "type": "str",
+      "default": null,
+      "optional": false
      }
     ],
     "return_type": "int | str"
@@ -6016,7 +7519,10 @@
     "signature": "def f(a: int):",
     "params": [
      {
-      "name": "a"
+      "name": "a",
+      "type": "int",
+      "default": null,
+      "optional": false
      }
     ],
     "return_type": null
@@ -6038,7 +7544,16 @@
     "signature": "def f(a, b):",
     "params": [
      {
-      "name": "a"
+      "name": "a",
+      "type": null,
+      "default": null,
+      "optional": false
+     },
+     {
+      "name": "b",
+      "type": null,
+      "default": null,
+      "optional": false
      }
     ],
     "return_type": null
@@ -6060,7 +7575,22 @@
     "signature": "def f(a, b, c):",
     "params": [
      {
-      "name": "a"
+      "name": "a",
+      "type": null,
+      "default": null,
+      "optional": false
+     },
+     {
+      "name": "b",
+      "type": null,
+      "default": null,
+      "optional": false
+     },
+     {
+      "name": "c",
+      "type": null,
+      "default": null,
+      "optional": false
      }
     ],
     "return_type": null
@@ -6082,7 +7612,10 @@
     "signature": "def f(a):",
     "params": [
      {
-      "name": "a"
+      "name": "a",
+      "type": null,
+      "default": null,
+      "optional": false
      }
     ],
     "return_type": null
@@ -6104,7 +7637,10 @@
     "signature": "export function f(a: number): void {",
     "params": [
      {
-      "name": "a"
+      "name": "a",
+      "type": "number",
+      "default": null,
+      "optional": false
      }
     ],
     "return_type": "void"
@@ -6126,7 +7662,10 @@
     "signature": "export function f(c: number): void {",
     "params": [
      {
-      "name": "a"
+      "name": "c",
+      "type": "number",
+      "default": null,
+      "optional": false
      }
     ],
     "return_type": "void"
@@ -6148,7 +7687,16 @@
     "signature": "export function f(a: number, b: number): void {",
     "params": [
      {
-      "name": "a"
+      "name": "a",
+      "type": "number",
+      "default": null,
+      "optional": false
+     },
+     {
+      "name": "b",
+      "type": "number",
+      "default": null,
+      "optional": false
      }
     ],
     "return_type": "void"
@@ -6170,10 +7718,16 @@
     "signature": "export function f(a: number, b: number): void {",
     "params": [
      {
-      "name": "a"
+      "name": "a",
+      "type": "number",
+      "default": null,
+      "optional": false
      },
      {
-      "name": "b"
+      "name": "b",
+      "type": "number",
+      "default": null,
+      "optional": false
      }
     ],
     "return_type": "void"
@@ -6195,7 +7749,10 @@
     "signature": "def f(a):  ",
     "params": [
      {
-      "name": "a"
+      "name": "a",
+      "type": null,
+      "default": null,
+      "optional": false
      }
     ],
     "return_type": null
@@ -6217,15 +7774,18 @@
     "signature": "export function f(a: number): void {",
     "params": [
      {
-      "name": "a"
+      "name": "a",
+      "type": "number",
+      "default": null,
+      "optional": false
      }
     ],
     "return_type": "void"
    },
    "source": null,
-   "expected": "match",
-   "code": "",
-   "cause": "a mutant of round 1 gave another answer here, or stopped the run, with every test green"
+   "expected": "undecided",
+   "code": "unreadable-form",
+   "cause": "an indexed name is no value on the list: a bracket after a name may mark an optional argument"
   },
   {
    "case": "a TS usage that is no call",
@@ -6239,7 +7799,10 @@
     "signature": "export function f(a: number): void {",
     "params": [
      {
-      "name": "a"
+      "name": "a",
+      "type": "number",
+      "default": null,
+      "optional": false
      }
     ],
     "return_type": "void"
@@ -6261,7 +7824,10 @@
     "signature": "export function f(a: number): void {",
     "params": [
      {
-      "name": "a"
+      "name": "a",
+      "type": "number",
+      "default": null,
+      "optional": false
      }
     ],
     "return_type": "void"
@@ -6301,7 +7867,16 @@
     "signature": "export function f(a: number, ...rest: number[]): void {",
     "params": [
      {
-      "name": "a"
+      "name": "a",
+      "type": "number",
+      "default": null,
+      "optional": false
+     },
+     {
+      "name": "...rest",
+      "type": "number[]",
+      "default": null,
+      "optional": true
      }
     ],
     "return_type": "void"
@@ -6323,7 +7898,10 @@
     "signature": "export function f(a: string): void {",
     "params": [
      {
-      "name": "a"
+      "name": "a",
+      "type": "string",
+      "default": null,
+      "optional": false
      }
     ],
     "return_type": "void"
@@ -6345,7 +7923,10 @@
     "signature": "def f(fn: Callable[P, int]):",
     "params": [
      {
-      "name": "a"
+      "name": "fn",
+      "type": "Callable[P, int]",
+      "default": null,
+      "optional": false
      }
     ],
     "return_type": null
@@ -6367,7 +7948,16 @@
     "signature": "export function f(opts: Options, n: number): void {",
     "params": [
      {
-      "name": "a"
+      "name": "opts",
+      "type": "Options",
+      "default": null,
+      "optional": false
+     },
+     {
+      "name": "n",
+      "type": "number",
+      "default": null,
+      "optional": false
      }
     ],
     "return_type": "void"
@@ -6389,7 +7979,10 @@
     "signature": "export function f(xs: number[]): void {",
     "params": [
      {
-      "name": "a"
+      "name": "xs",
+      "type": "number[]",
+      "default": null,
+      "optional": false
      }
     ],
     "return_type": "void"
@@ -6411,7 +8004,10 @@
     "signature": "def f(a):",
     "params": [
      {
-      "name": "a"
+      "name": "a",
+      "type": null,
+      "default": null,
+      "optional": false
      }
     ],
     "return_type": null
@@ -6433,7 +8029,10 @@
     "signature": "def f(a):",
     "params": [
      {
-      "name": "a"
+      "name": "a",
+      "type": null,
+      "default": null,
+      "optional": false
      }
     ],
     "return_type": null
@@ -6458,7 +8057,16 @@
     "signature": "def f(a: int, b: str):",
     "params": [
      {
-      "name": "a"
+      "name": "a",
+      "type": "int",
+      "default": null,
+      "optional": false
+     },
+     {
+      "name": "b",
+      "type": "str",
+      "default": null,
+      "optional": false
      }
     ],
     "return_type": null
@@ -6480,7 +8088,16 @@
     "signature": "def f(a: int, b: str):",
     "params": [
      {
-      "name": "a"
+      "name": "a",
+      "type": "int",
+      "default": null,
+      "optional": false
+     },
+     {
+      "name": "b",
+      "type": "str",
+      "default": null,
+      "optional": false
      }
     ],
     "return_type": null
@@ -6502,7 +8119,16 @@
     "signature": "def f(tasks, data):",
     "params": [
      {
-      "name": "a"
+      "name": "tasks",
+      "type": null,
+      "default": null,
+      "optional": false
+     },
+     {
+      "name": "data",
+      "type": null,
+      "default": null,
+      "optional": false
      }
     ],
     "return_type": null
@@ -6524,7 +8150,10 @@
     "signature": "def f(a: str):",
     "params": [
      {
-      "name": "a"
+      "name": "a",
+      "type": "str",
+      "default": null,
+      "optional": false
      }
     ],
     "return_type": null
@@ -6608,7 +8237,10 @@
     "signature": "export function f(x = Query(1)): void {",
     "params": [
      {
-      "name": "a"
+      "name": "x",
+      "type": null,
+      "default": "Query(1)",
+      "optional": true
      }
     ],
     "return_type": "void"
@@ -6630,7 +8262,10 @@
     "signature": "def f(a: Config = Config(Path(\".\"))):",
     "params": [
      {
-      "name": "a"
+      "name": "a",
+      "type": "Config",
+      "default": "Config(Path(\".\"))",
+      "optional": true
      }
     ],
     "return_type": null
@@ -6653,7 +8288,10 @@
     "signature": "def f(a) -> tuple[list, list]:",
     "params": [
      {
-      "name": "a"
+      "name": "a",
+      "type": null,
+      "default": null,
+      "optional": false
      }
     ],
     "return_type": "tuple[list, list]"
@@ -6676,7 +8314,10 @@
     "signature": "def f(a) -> dict[str, Foo]:",
     "params": [
      {
-      "name": "a"
+      "name": "a",
+      "type": null,
+      "default": null,
+      "optional": false
      }
     ],
     "return_type": "dict[str, Foo]"
@@ -6701,7 +8342,10 @@
     "signature": "def f(a):",
     "params": [
      {
-      "name": "a"
+      "name": "a",
+      "type": null,
+      "default": null,
+      "optional": false
      }
     ],
     "return_type": null
@@ -6726,7 +8370,10 @@
     "signature": "def f(a):",
     "params": [
      {
-      "name": "a"
+      "name": "a",
+      "type": null,
+      "default": null,
+      "optional": false
      }
     ],
     "return_type": null
@@ -6748,7 +8395,16 @@
     "signature": "export function f(a: number, ...rest: number[]): void {",
     "params": [
      {
-      "name": "a"
+      "name": "a",
+      "type": "number",
+      "default": null,
+      "optional": false
+     },
+     {
+      "name": "...rest",
+      "type": "number[]",
+      "default": null,
+      "optional": true
      }
     ],
     "return_type": "void"
@@ -6770,7 +8426,10 @@
     "signature": "export function f(a: any): void {",
     "params": [
      {
-      "name": "a"
+      "name": "a",
+      "type": "any",
+      "default": null,
+      "optional": false
      }
     ],
     "return_type": "void"
@@ -6792,7 +8451,10 @@
     "signature": "export function f(a: object): void {",
     "params": [
      {
-      "name": "a"
+      "name": "a",
+      "type": "object",
+      "default": null,
+      "optional": false
      }
     ],
     "return_type": "void"
@@ -6814,7 +8476,10 @@
     "signature": "def f(a: object):",
     "params": [
      {
-      "name": "a"
+      "name": "a",
+      "type": "object",
+      "default": null,
+      "optional": false
      }
     ],
     "return_type": null
@@ -6836,7 +8501,10 @@
     "signature": "def f(a: str = None):",
     "params": [
      {
-      "name": "a"
+      "name": "a",
+      "type": "str",
+      "default": "None",
+      "optional": true
      }
     ],
     "return_type": null
@@ -6858,7 +8526,10 @@
     "signature": "export function f(a?: string): void {",
     "params": [
      {
-      "name": "a"
+      "name": "a",
+      "type": "string",
+      "default": null,
+      "optional": true
      }
     ],
     "return_type": "void"
@@ -6880,7 +8551,10 @@
     "signature": "def f(a: str):",
     "params": [
      {
-      "name": "a"
+      "name": "a",
+      "type": "str",
+      "default": null,
+      "optional": false
      }
     ],
     "return_type": null
@@ -6902,7 +8576,10 @@
     "signature": "def f(**kwargs):",
     "params": [
      {
-      "name": "kwargs"
+      "name": "**kwargs",
+      "type": null,
+      "default": null,
+      "optional": true
      }
     ],
     "return_type": null
@@ -6924,7 +8601,10 @@
     "signature": "export function f(mode: 'a' | 'b'): void {",
     "params": [
      {
-      "name": "mode"
+      "name": "mode",
+      "type": "'a' | 'b'",
+      "default": null,
+      "optional": false
      }
     ],
     "return_type": "void"
@@ -6946,15 +8626,18 @@
     "signature": "export function f(a: unknown[]): void {",
     "params": [
      {
-      "name": "a"
+      "name": "a",
+      "type": "unknown[]",
+      "default": null,
+      "optional": false
      }
     ],
     "return_type": "void"
    },
    "source": null,
-   "expected": "undecided",
-   "code": "unreadable-form",
-   "cause": "the script does not read strings there, so it does not decide"
+   "expected": "match",
+   "code": "",
+   "cause": "the bracket stands in a string, so the argument is one whole array"
   },
   {
    "case": "an arrow whose body declares a const",
@@ -6968,7 +8651,10 @@
     "signature": "export const f = (a: number) => { const x: number = a; return x }",
     "params": [
      {
-      "name": "a"
+      "name": "a",
+      "type": "number",
+      "default": null,
+      "optional": false
      }
     ],
     "return_type": null
@@ -6977,6 +8663,2757 @@
    "expected": "match",
    "code": "",
    "cause": "a mutant of round 1 gave another answer here with every test green"
+  },
+  {
+   "case": "a TS typed usage with a bracketed optional parameter",
+   "form": {
+    "usage_signature": "lib.f(a: string[, b: number])"
+   },
+   "declaration": {
+    "export_name": "f",
+    "source_file": "a.ts",
+    "export_type": "function",
+    "signature": "export function f(a: string): void {",
+    "params": [
+     {
+      "name": "a",
+      "type": "string",
+      "default": null,
+      "optional": false
+     }
+    ],
+    "return_type": "void"
+   },
+   "source": null,
+   "expected": "undecided",
+   "code": "unreadable-form",
+   "cause": "a bracket after a type or a default is the mark of an optional parameter, so the item is no one parameter"
+  },
+  {
+   "case": "a TS typed usage with a bracketed optional parameter the source takes",
+   "form": {
+    "usage_signature": "lib.f(a: string[, b: number])"
+   },
+   "declaration": {
+    "export_name": "f",
+    "source_file": "a.ts",
+    "export_type": "function",
+    "signature": "export function f(a: string, b?: number): void {",
+    "params": [
+     {
+      "name": "a",
+      "type": "string",
+      "default": null,
+      "optional": false
+     },
+     {
+      "name": "b",
+      "type": "number",
+      "default": null,
+      "optional": true
+     }
+    ],
+    "return_type": "void"
+   },
+   "source": null,
+   "expected": "undecided",
+   "code": "unreadable-form",
+   "cause": "a bracket after a type or a default is the mark of an optional parameter, so the item is no one parameter"
+  },
+  {
+   "case": "a TS typed usage with two marks of an optional parameter",
+   "form": {
+    "usage_signature": "lib.f(a?: string[, b?: number])"
+   },
+   "declaration": {
+    "export_name": "f",
+    "source_file": "a.ts",
+    "export_type": "function",
+    "signature": "export function f(a?: string): void {",
+    "params": [
+     {
+      "name": "a",
+      "type": "string",
+      "default": null,
+      "optional": true
+     }
+    ],
+    "return_type": "void"
+   },
+   "source": null,
+   "expected": "undecided",
+   "code": "unreadable-form",
+   "cause": "a bracket after a type or a default is the mark of an optional parameter, so the item is no one parameter"
+  },
+  {
+   "case": "a JS typed usage with a bracketed optional name",
+   "form": {
+    "usage_signature": "f(a: string[, b])"
+   },
+   "declaration": {
+    "export_name": "f",
+    "source_file": "a.js",
+    "export_type": "function",
+    "signature": "export function f(a) {",
+    "params": [
+     {
+      "name": "a",
+      "type": null,
+      "default": null,
+      "optional": false
+     }
+    ],
+    "return_type": null
+   },
+   "source": null,
+   "expected": "undecided",
+   "code": "unreadable-form",
+   "cause": "a bracket after a type or a default is the mark of an optional parameter, so the item is no one parameter"
+  },
+  {
+   "case": "a .mts typed usage with a bracketed optional parameter",
+   "form": {
+    "usage_signature": "f(a: Foo, b: string[, c: number])"
+   },
+   "declaration": {
+    "export_name": "f",
+    "source_file": "a.mts",
+    "export_type": "function",
+    "signature": "export function f(a: Foo, b: string): void {",
+    "params": [
+     {
+      "name": "a",
+      "type": "Foo",
+      "default": null,
+      "optional": false
+     },
+     {
+      "name": "b",
+      "type": "string",
+      "default": null,
+      "optional": false
+     }
+    ],
+    "return_type": "void"
+   },
+   "source": null,
+   "expected": "undecided",
+   "code": "unreadable-form",
+   "cause": "a bracket after a type or a default is the mark of an optional parameter, so the item is no one parameter"
+  },
+  {
+   "case": "a TS list with a bracketed optional parameter",
+   "form": {
+    "params": "a: string[, b: number]"
+   },
+   "declaration": {
+    "export_name": "f",
+    "source_file": "a.ts",
+    "export_type": "function",
+    "signature": "export function f(a: string): void {",
+    "params": [
+     {
+      "name": "a",
+      "type": "string",
+      "default": null,
+      "optional": false
+     }
+    ],
+    "return_type": "void"
+   },
+   "source": null,
+   "expected": "undecided",
+   "code": "unreadable-form",
+   "cause": "a bracket after a type or a default is the mark of an optional parameter, so the item is no one parameter"
+  },
+  {
+   "case": "a TS list with a bracketed name after a default",
+   "form": {
+    "params": "a = 1[, b]"
+   },
+   "declaration": {
+    "export_name": "f",
+    "source_file": "a.ts",
+    "export_type": "function",
+    "signature": "export function f(a = 1): void {",
+    "params": [
+     {
+      "name": "a",
+      "type": null,
+      "default": "1",
+      "optional": true
+     }
+    ],
+    "return_type": "void"
+   },
+   "source": null,
+   "expected": "undecided",
+   "code": "unreadable-form",
+   "cause": "a bracket after a type or a default is the mark of an optional parameter, so the item is no one parameter"
+  },
+  {
+   "case": "a TS type that indexes a builtin",
+   "form": {
+    "params": "a: string[b]"
+   },
+   "declaration": {
+    "export_name": "f",
+    "source_file": "a.ts",
+    "export_type": "function",
+    "signature": "export function f(a: string): void {",
+    "params": [
+     {
+      "name": "a",
+      "type": "string",
+      "default": null,
+      "optional": false
+     }
+    ],
+    "return_type": "void"
+   },
+   "source": null,
+   "expected": "undecided",
+   "code": "unreadable-form",
+   "cause": "`string[b]` is no type of the language"
+  },
+  {
+   "case": "a Python list with a bracketed optional parameter",
+   "form": {
+    "params": "a: str[, b: int]"
+   },
+   "declaration": {
+    "export_name": "f",
+    "source_file": "a.py",
+    "export_type": "function",
+    "signature": "def f(a: str):",
+    "params": [
+     {
+      "name": "a",
+      "type": "str",
+      "default": null,
+      "optional": false
+     }
+    ],
+    "return_type": null
+   },
+   "source": null,
+   "expected": "undecided",
+   "code": "unreadable-form",
+   "cause": "a bracket after a type or a default is the mark of an optional parameter, so the item is no one parameter"
+  },
+  {
+   "case": "a .pyi list with a bracketed optional parameter",
+   "form": {
+    "params": "a: str[, b: int]"
+   },
+   "declaration": {
+    "export_name": "f",
+    "source_file": "a.pyi",
+    "export_type": "function",
+    "signature": "def f(a: str):",
+    "params": [
+     {
+      "name": "a",
+      "type": "str",
+      "default": null,
+      "optional": false
+     }
+    ],
+    "return_type": null
+   },
+   "source": null,
+   "expected": "undecided",
+   "code": "unreadable-form",
+   "cause": "a bracket after a type or a default is the mark of an optional parameter, so the item is no one parameter"
+  },
+  {
+   "case": "a Python list with a bracketed parameter after a typed default",
+   "form": {
+    "params": "a: str, b: int = 1[, c: int]"
+   },
+   "declaration": {
+    "export_name": "f",
+    "source_file": "a.py",
+    "export_type": "function",
+    "signature": "def f(a: str, b: int = 1):",
+    "params": [
+     {
+      "name": "a",
+      "type": "str",
+      "default": null,
+      "optional": false
+     },
+     {
+      "name": "b",
+      "type": "int",
+      "default": "1",
+      "optional": true
+     }
+    ],
+    "return_type": null
+   },
+   "source": null,
+   "expected": "undecided",
+   "code": "unreadable-form",
+   "cause": "a bracket after a type or a default is the mark of an optional parameter, so the item is no one parameter"
+  },
+  {
+   "case": "a Python list with a bracketed name after a default",
+   "form": {
+    "params": "a=None[, b]"
+   },
+   "declaration": {
+    "export_name": "f",
+    "source_file": "a.py",
+    "export_type": "function",
+    "signature": "def f(a=None):",
+    "params": [
+     {
+      "name": "a",
+      "type": null,
+      "default": "None",
+      "optional": true
+     }
+    ],
+    "return_type": null
+   },
+   "source": null,
+   "expected": "undecided",
+   "code": "unreadable-form",
+   "cause": "a bracket after a type or a default is the mark of an optional parameter, so the item is no one parameter"
+  },
+  {
+   "case": "a Python type that indexes a builtin",
+   "form": {
+    "params": "a: str[b]"
+   },
+   "declaration": {
+    "export_name": "f",
+    "source_file": "a.py",
+    "export_type": "function",
+    "signature": "def f(a: str):",
+    "params": [
+     {
+      "name": "a",
+      "type": "str",
+      "default": null,
+      "optional": false
+     }
+    ],
+    "return_type": null
+   },
+   "source": null,
+   "expected": "undecided",
+   "code": "unreadable-form",
+   "cause": "`str[b]` is no type of the language"
+  },
+  {
+   "case": "a TS usage that types a destructured parameter",
+   "form": {
+    "usage_signature": "lib.render({ title, size }: Props)"
+   },
+   "declaration": {
+    "export_name": "render",
+    "source_file": "a.ts",
+    "export_type": "function",
+    "signature": "export function render(opts: number): string {",
+    "params": [
+     {
+      "name": "opts",
+      "type": "number",
+      "default": null,
+      "optional": false
+     }
+    ],
+    "return_type": "string"
+   },
+   "source": null,
+   "expected": "undecided",
+   "code": "destructured",
+   "cause": "no call writes a type or a `?`, so the text is a parameter list, and a destructured parameter is compared by its members"
+  },
+  {
+   "case": "a TS usage that types a destructured parameter in place",
+   "form": {
+    "usage_signature": "lib.render({ title }: { title: string })"
+   },
+   "declaration": {
+    "export_name": "render",
+    "source_file": "a.ts",
+    "export_type": "function",
+    "signature": "export function render(opts: Options): string {",
+    "params": [
+     {
+      "name": "opts",
+      "type": "Options",
+      "default": null,
+      "optional": false
+     }
+    ],
+    "return_type": "string"
+   },
+   "source": null,
+   "expected": "undecided",
+   "code": "destructured",
+   "cause": "no call writes a type or a `?`, so the text is a parameter list, and a destructured parameter is compared by its members"
+  },
+  {
+   "case": "a .mjs usage that types a destructured parameter beside another",
+   "form": {
+    "usage_signature": "lib.render({ title }: Props, cb)"
+   },
+   "declaration": {
+    "export_name": "render",
+    "source_file": "a.mjs",
+    "export_type": "function",
+    "signature": "export function render(opts, cb) {",
+    "params": [
+     {
+      "name": "opts",
+      "type": null,
+      "default": null,
+      "optional": false
+     },
+     {
+      "name": "cb",
+      "type": null,
+      "default": null,
+      "optional": false
+     }
+    ],
+    "return_type": null
+   },
+   "source": null,
+   "expected": "undecided",
+   "code": "destructured",
+   "cause": "no call writes a type or a `?`, so the text is a parameter list, and a destructured parameter is compared by its members"
+  },
+  {
+   "case": "a TS usage whose destructured parameter has a `?`",
+   "form": {
+    "usage_signature": "lib.render({ title }?)"
+   },
+   "declaration": {
+    "export_name": "render",
+    "source_file": "a.ts",
+    "export_type": "function",
+    "signature": "export function render(opts: number): string {",
+    "params": [
+     {
+      "name": "opts",
+      "type": "number",
+      "default": null,
+      "optional": false
+     }
+    ],
+    "return_type": "string"
+   },
+   "source": null,
+   "expected": "undecided",
+   "code": "destructured",
+   "cause": "no call writes a type or a `?`, so the text is a parameter list, and a destructured parameter is compared by its members"
+  },
+  {
+   "case": "a TS usage whose destructured parameter has a `?` and a type",
+   "form": {
+    "usage_signature": "lib.render({ title }?: Options)"
+   },
+   "declaration": {
+    "export_name": "render",
+    "source_file": "a.ts",
+    "export_type": "function",
+    "signature": "export function render(opts: number): string {",
+    "params": [
+     {
+      "name": "opts",
+      "type": "number",
+      "default": null,
+      "optional": false
+     }
+    ],
+    "return_type": "string"
+   },
+   "source": null,
+   "expected": "undecided",
+   "code": "destructured",
+   "cause": "no call writes a type or a `?`, so the text is a parameter list, and a destructured parameter is compared by its members"
+  },
+  {
+   "case": "an awaited TS usage returned as the awaited string",
+   "form": {
+    "usage_signature": "const html = await render(md)",
+    "return_type": "string"
+   },
+   "declaration": {
+    "export_name": "render",
+    "source_file": "a.ts",
+    "export_type": "function",
+    "signature": "export async function render(md: string): Promise<string> {",
+    "params": [
+     {
+      "name": "md",
+      "type": "string",
+      "default": null,
+      "optional": false
+     }
+    ],
+    "return_type": "Promise<string>"
+   },
+   "source": null,
+   "expected": "undecided",
+   "code": "type-name",
+   "cause": "no rule says whether the return beside an awaited call is the awaited value or the declared return"
+  },
+  {
+   "case": "an awaited TS usage returned as void",
+   "form": {
+    "usage_signature": "await lib.save(md)",
+    "return_type": "void"
+   },
+   "declaration": {
+    "export_name": "save",
+    "source_file": "a.mts",
+    "export_type": "function",
+    "signature": "export async function save(md: string): Promise<void> {",
+    "params": [
+     {
+      "name": "md",
+      "type": "string",
+      "default": null,
+      "optional": false
+     }
+    ],
+    "return_type": "Promise<void>"
+   },
+   "source": null,
+   "expected": "undecided",
+   "code": "type-name",
+   "cause": "no rule says whether the return beside an awaited call is the awaited value or the declared return"
+  },
+  {
+   "case": "an awaited TS usage returned as another type",
+   "form": {
+    "usage_signature": "await render(md)",
+    "return_type": "number"
+   },
+   "declaration": {
+    "export_name": "render",
+    "source_file": "a.ts",
+    "export_type": "function",
+    "signature": "export async function render(md: string): Promise<string> {",
+    "params": [
+     {
+      "name": "md",
+      "type": "string",
+      "default": null,
+      "optional": false
+     }
+    ],
+    "return_type": "Promise<string>"
+   },
+   "source": null,
+   "expected": "undecided",
+   "code": "type-name",
+   "cause": "no rule says whether the return beside an awaited call is the awaited value or the declared return"
+  },
+  {
+   "case": "an awaited TS usage returned as declared",
+   "form": {
+    "usage_signature": "await render(md)",
+    "return_type": "Promise<string>"
+   },
+   "declaration": {
+    "export_name": "render",
+    "source_file": "a.ts",
+    "export_type": "function",
+    "signature": "export async function render(md: string): Promise<string> {",
+    "params": [
+     {
+      "name": "md",
+      "type": "string",
+      "default": null,
+      "optional": false
+     }
+    ],
+    "return_type": "Promise<string>"
+   },
+   "source": null,
+   "expected": "match",
+   "code": "",
+   "cause": "the two types are one text"
+  },
+  {
+   "case": "an awaited TS usage whose declared return cannot be read",
+   "form": {
+    "usage_signature": "await render(md)",
+    "return_type": "string"
+   },
+   "declaration": {
+    "export_name": "render",
+    "source_file": "a.ts",
+    "export_type": "function",
+    "signature": "export function render(md: string): A extends B ? string : number {",
+    "params": [
+     {
+      "name": "md",
+      "type": "string",
+      "default": null,
+      "optional": false
+     }
+    ],
+    "return_type": "A extends B ? string : number"
+   },
+   "source": null,
+   "expected": "undecided",
+   "code": "type-name",
+   "cause": "no rule says whether the return beside an awaited call is the awaited value or the declared return"
+  },
+  {
+   "case": "an awaited TS usage of a function that returns no promise",
+   "form": {
+    "usage_signature": "await render(md)",
+    "return_type": "number"
+   },
+   "declaration": {
+    "export_name": "render",
+    "source_file": "a.ts",
+    "export_type": "function",
+    "signature": "export function render(md: string): string {",
+    "params": [
+     {
+      "name": "md",
+      "type": "string",
+      "default": null,
+      "optional": false
+     }
+    ],
+    "return_type": "string"
+   },
+   "source": null,
+   "expected": "mismatch",
+   "code": "",
+   "cause": "neither side writes a promise, so the two types are compared"
+  },
+  {
+   "case": "a TS usage with no await returned as the promised type",
+   "form": {
+    "usage_signature": "render(md)",
+    "return_type": "string"
+   },
+   "declaration": {
+    "export_name": "render",
+    "source_file": "a.ts",
+    "export_type": "function",
+    "signature": "export async function render(md: string): Promise<string> {",
+    "params": [
+     {
+      "name": "md",
+      "type": "string",
+      "default": null,
+      "optional": false
+     }
+    ],
+    "return_type": "Promise<string>"
+   },
+   "source": null,
+   "expected": "undecided",
+   "code": "type-name",
+   "cause": "Promise is not in KINDS"
+  },
+  {
+   "case": "an awaited Python usage returned as another type",
+   "form": {
+    "usage_signature": "await render(md)",
+    "return_type": "int"
+   },
+   "declaration": {
+    "export_name": "render",
+    "source_file": "a.py",
+    "export_type": "function",
+    "signature": "async def render(md: str) -> str:",
+    "params": [
+     {
+      "name": "md",
+      "type": "str",
+      "default": null,
+      "optional": false
+     }
+    ],
+    "return_type": "str"
+   },
+   "source": null,
+   "expected": "mismatch",
+   "code": "",
+   "cause": "the return an `async def` writes is the awaited one"
+  },
+  {
+   "case": "a component declared in a .d.ts",
+   "form": {
+    "params": "variant: string, size?: string"
+   },
+   "declaration": {
+    "export_name": "Button",
+    "source_file": "src/B.d.ts",
+    "export_type": "function",
+    "signature": "export declare function Button(props: ButtonProps): JSX.Element;",
+    "params": [
+     {
+      "name": "props",
+      "type": "ButtonProps",
+      "default": null,
+      "optional": false
+     }
+    ],
+    "return_type": "JSX.Element"
+   },
+   "source": null,
+   "expected": "undecided",
+   "code": "component",
+   "cause": "a capitalised function that takes a parameter may be a component, whatever its file and its parameters"
+  },
+  {
+   "case": "a .js component that takes a ref",
+   "form": {
+    "params": "variant, size"
+   },
+   "declaration": {
+    "export_name": "Button",
+    "source_file": "a.js",
+    "export_type": "function",
+    "signature": "export function Button(props, ref) {",
+    "params": [
+     {
+      "name": "props",
+      "type": null,
+      "default": null,
+      "optional": false
+     },
+     {
+      "name": "ref",
+      "type": null,
+      "default": null,
+      "optional": false
+     }
+    ],
+    "return_type": null
+   },
+   "source": null,
+   "expected": "undecided",
+   "code": "component",
+   "cause": "a capitalised function that takes a parameter may be a component, whatever its file and its parameters"
+  },
+  {
+   "case": "a .ts component with a body",
+   "form": {
+    "params": "variant: string"
+   },
+   "declaration": {
+    "export_name": "Button",
+    "source_file": "a.ts",
+    "export_type": "function",
+    "signature": "export function Button(props: ButtonProps): ReactElement {",
+    "params": [
+     {
+      "name": "props",
+      "type": "ButtonProps",
+      "default": null,
+      "optional": false
+     }
+    ],
+    "return_type": "ReactElement"
+   },
+   "source": null,
+   "expected": "undecided",
+   "code": "component",
+   "cause": "a capitalised function that takes a parameter may be a component, whatever its file and its parameters"
+  },
+  {
+   "case": "a component that takes nothing, documented with nothing",
+   "form": {
+    "params": ""
+   },
+   "declaration": {
+    "export_name": "Hero",
+    "source_file": "a.tsx",
+    "export_type": "function",
+    "signature": "export function Hero(): JSX.Element {",
+    "params": [],
+    "return_type": "JSX.Element"
+   },
+   "source": null,
+   "expected": "match",
+   "code": "",
+   "cause": "both lists are empty"
+  },
+  {
+   "case": "a component that takes nothing, documented with a prop",
+   "form": {
+    "params": "title: string"
+   },
+   "declaration": {
+    "export_name": "Hero",
+    "source_file": "a.tsx",
+    "export_type": "function",
+    "signature": "export function Hero(): JSX.Element {",
+    "params": [],
+    "return_type": "JSX.Element"
+   },
+   "source": null,
+   "expected": "mismatch",
+   "code": "",
+   "cause": "the source takes no prop to give"
+  },
+  {
+   "case": "a component that takes nothing, documented with another return",
+   "form": {
+    "params": "",
+    "return_type": "string"
+   },
+   "declaration": {
+    "export_name": "Hero",
+    "source_file": "a.tsx",
+    "export_type": "function",
+    "signature": "export function Hero(): number {",
+    "params": [],
+    "return_type": "number"
+   },
+   "source": null,
+   "expected": "undecided",
+   "code": "component",
+   "cause": "a component's return is not compared"
+  },
+  {
+   "case": "a component that takes nothing, documented with its return",
+   "form": {
+    "params": "",
+    "return_type": "JSX.Element"
+   },
+   "declaration": {
+    "export_name": "Hero",
+    "source_file": "a.tsx",
+    "export_type": "function",
+    "signature": "export function Hero(): JSX.Element {",
+    "params": [],
+    "return_type": "JSX.Element"
+   },
+   "source": null,
+   "expected": "match",
+   "code": "",
+   "cause": "both write the same"
+  },
+  {
+   "case": "a TS argument written as name = value",
+   "form": {
+    "usage_signature": "f(x, timeout = 5)"
+   },
+   "declaration": {
+    "export_name": "f",
+    "source_file": "a.ts",
+    "export_type": "function",
+    "signature": "export function f(a: string, b?: number): void {",
+    "params": [
+     {
+      "name": "a",
+      "type": "string",
+      "default": null,
+      "optional": false
+     },
+     {
+      "name": "b",
+      "type": "number",
+      "default": null,
+      "optional": true
+     }
+    ],
+    "return_type": "void"
+   },
+   "source": null,
+   "expected": "undecided",
+   "code": "unreadable-form",
+   "cause": "the text is no value on the list of _Reader.value"
+  },
+  {
+   "case": "a JS argument written as name=value",
+   "form": {
+    "usage_signature": "f(x, timeout=5)"
+   },
+   "declaration": {
+    "export_name": "f",
+    "source_file": "a.js",
+    "export_type": "function",
+    "signature": "export function f(a, b) {",
+    "params": [
+     {
+      "name": "a",
+      "type": null,
+      "default": null,
+      "optional": false
+     },
+     {
+      "name": "b",
+      "type": null,
+      "default": null,
+      "optional": false
+     }
+    ],
+    "return_type": null
+   },
+   "source": null,
+   "expected": "undecided",
+   "code": "unreadable-form",
+   "cause": "the text is no value on the list of _Reader.value"
+  },
+  {
+   "case": "TS arguments written with a type before the name",
+   "form": {
+    "usage_signature": "lib.render(string src, number n)"
+   },
+   "declaration": {
+    "export_name": "render",
+    "source_file": "a.ts",
+    "export_type": "function",
+    "signature": "export function render(src: number, n: string): string {",
+    "params": [
+     {
+      "name": "src",
+      "type": "number",
+      "default": null,
+      "optional": false
+     },
+     {
+      "name": "n",
+      "type": "string",
+      "default": null,
+      "optional": false
+     }
+    ],
+    "return_type": "string"
+   },
+   "source": null,
+   "expected": "undecided",
+   "code": "unreadable-form",
+   "cause": "the text is no value on the list of _Reader.value"
+  },
+  {
+   "case": "a TS argument with a trailing ellipsis",
+   "form": {
+    "usage_signature": "f(a, args...)"
+   },
+   "declaration": {
+    "export_name": "f",
+    "source_file": "a.ts",
+    "export_type": "function",
+    "signature": "export function f(a: string, b?: string): void {",
+    "params": [
+     {
+      "name": "a",
+      "type": "string",
+      "default": null,
+      "optional": false
+     },
+     {
+      "name": "b",
+      "type": "string",
+      "default": null,
+      "optional": true
+     }
+    ],
+    "return_type": "void"
+   },
+   "source": null,
+   "expected": "undecided",
+   "code": "unreadable-form",
+   "cause": "the text is no value on the list of _Reader.value"
+  },
+  {
+   "case": "a TS call with a comment for an argument",
+   "form": {
+    "usage_signature": "f(a, /* options */)"
+   },
+   "declaration": {
+    "export_name": "f",
+    "source_file": "a.ts",
+    "export_type": "function",
+    "signature": "export function f(a: string, b?: string): void {",
+    "params": [
+     {
+      "name": "a",
+      "type": "string",
+      "default": null,
+      "optional": false
+     },
+     {
+      "name": "b",
+      "type": "string",
+      "default": null,
+      "optional": true
+     }
+    ],
+    "return_type": "void"
+   },
+   "source": null,
+   "expected": "undecided",
+   "code": "unreadable-form",
+   "cause": "the text is no value on the list of _Reader.value"
+  },
+  {
+   "case": "a TS call with a comment that holds a comma",
+   "form": {
+    "usage_signature": "f(a /* id, or slug */)"
+   },
+   "declaration": {
+    "export_name": "f",
+    "source_file": "a.ts",
+    "export_type": "function",
+    "signature": "export function f(a: string): void {",
+    "params": [
+     {
+      "name": "a",
+      "type": "string",
+      "default": null,
+      "optional": false
+     }
+    ],
+    "return_type": "void"
+   },
+   "source": null,
+   "expected": "undecided",
+   "code": "unreadable-form",
+   "cause": "the text is no value on the list of _Reader.value"
+  },
+  {
+   "case": "a TS call with a comment at its end",
+   "form": {
+    "usage_signature": "f(a // the id\n)"
+   },
+   "declaration": {
+    "export_name": "f",
+    "source_file": "a.ts",
+    "export_type": "function",
+    "signature": "export function f(a: string): void {",
+    "params": [
+     {
+      "name": "a",
+      "type": "string",
+      "default": null,
+      "optional": false
+     }
+    ],
+    "return_type": "void"
+   },
+   "source": null,
+   "expected": "undecided",
+   "code": "unreadable-form",
+   "cause": "the text is no value on the list of _Reader.value"
+  },
+  {
+   "case": "a TS argument that is a regular expression",
+   "form": {
+    "usage_signature": "f(/a,b/)"
+   },
+   "declaration": {
+    "export_name": "f",
+    "source_file": "a.ts",
+    "export_type": "function",
+    "signature": "export function f(re: RegExp): void {",
+    "params": [
+     {
+      "name": "re",
+      "type": "RegExp",
+      "default": null,
+      "optional": false
+     }
+    ],
+    "return_type": "void"
+   },
+   "source": null,
+   "expected": "undecided",
+   "code": "unreadable-form",
+   "cause": "the text is no value on the list of _Reader.value"
+  },
+  {
+   "case": "a TS call whose arguments are type words",
+   "form": {
+    "usage_signature": "f(string, number)"
+   },
+   "declaration": {
+    "export_name": "f",
+    "source_file": "a.ts",
+    "export_type": "function",
+    "signature": "export function f(a: number, b: string): void {",
+    "params": [
+     {
+      "name": "a",
+      "type": "number",
+      "default": null,
+      "optional": false
+     },
+     {
+      "name": "b",
+      "type": "string",
+      "default": null,
+      "optional": false
+     }
+    ],
+    "return_type": "void"
+   },
+   "source": null,
+   "expected": "undecided",
+   "code": "unreadable-form",
+   "cause": "the text is no value on the list of _Reader.value"
+  },
+  {
+   "case": "a TS argument that spreads an array",
+   "form": {
+    "usage_signature": "f(...args)"
+   },
+   "declaration": {
+    "export_name": "f",
+    "source_file": "a.ts",
+    "export_type": "function",
+    "signature": "export function f(a: string): void {",
+    "params": [
+     {
+      "name": "a",
+      "type": "string",
+      "default": null,
+      "optional": false
+     }
+    ],
+    "return_type": "void"
+   },
+   "source": null,
+   "expected": "undecided",
+   "code": "unreadable-form",
+   "cause": "the text is no value on the list of _Reader.value"
+  },
+  {
+   "case": "a Python call with a comment inside",
+   "form": {
+    "usage_signature": "f(a  # the id, or slug\n)"
+   },
+   "declaration": {
+    "export_name": "f",
+    "source_file": "a.py",
+    "export_type": "function",
+    "signature": "def f(a):",
+    "params": [
+     {
+      "name": "a",
+      "type": null,
+      "default": null,
+      "optional": false
+     }
+    ],
+    "return_type": null
+   },
+   "source": null,
+   "expected": "undecided",
+   "code": "unreadable-form",
+   "cause": "a comment is no part of a value"
+  },
+  {
+   "case": "a Python call with a comment after it",
+   "form": {
+    "usage_signature": "f(a)  # returns the id"
+   },
+   "declaration": {
+    "export_name": "f",
+    "source_file": "a.py",
+    "export_type": "function",
+    "signature": "def f(a):",
+    "params": [
+     {
+      "name": "a",
+      "type": null,
+      "default": null,
+      "optional": false
+     }
+    ],
+    "return_type": null
+   },
+   "source": null,
+   "expected": "match",
+   "code": "",
+   "cause": "the call ends before the comment"
+  },
+  {
+   "case": "a Python argument that is a condition",
+   "form": {
+    "usage_signature": "f(a or b)"
+   },
+   "declaration": {
+    "export_name": "f",
+    "source_file": "a.py",
+    "export_type": "function",
+    "signature": "def f(a):",
+    "params": [
+     {
+      "name": "a",
+      "type": null,
+      "default": null,
+      "optional": false
+     }
+    ],
+    "return_type": null
+   },
+   "source": null,
+   "expected": "undecided",
+   "code": "unreadable-form",
+   "cause": "the text is no value on the list of _py_value"
+  },
+  {
+   "case": "a Python keyword argument that is a condition",
+   "form": {
+    "usage_signature": "f(a=x or y)"
+   },
+   "declaration": {
+    "export_name": "f",
+    "source_file": "a.py",
+    "export_type": "function",
+    "signature": "def f(a):",
+    "params": [
+     {
+      "name": "a",
+      "type": null,
+      "default": null,
+      "optional": false
+     }
+    ],
+    "return_type": null
+   },
+   "source": null,
+   "expected": "undecided",
+   "code": "unreadable-form",
+   "cause": "the text is no value on the list of _py_value"
+  },
+  {
+   "case": "a Python argument that is a list of one name",
+   "form": {
+    "usage_signature": "f([b])"
+   },
+   "declaration": {
+    "export_name": "f",
+    "source_file": "a.py",
+    "export_type": "function",
+    "signature": "def f(a):",
+    "params": [
+     {
+      "name": "a",
+      "type": null,
+      "default": null,
+      "optional": false
+     }
+    ],
+    "return_type": null
+   },
+   "source": null,
+   "expected": "undecided",
+   "code": "unreadable-form",
+   "cause": "`[b]` may mark an argument that may be left out"
+  },
+  {
+   "case": "a Python keyword argument that is a list of one name",
+   "form": {
+    "usage_signature": "f(a=[b])"
+   },
+   "declaration": {
+    "export_name": "f",
+    "source_file": "a.py",
+    "export_type": "function",
+    "signature": "def f(a):",
+    "params": [
+     {
+      "name": "a",
+      "type": null,
+      "default": null,
+      "optional": false
+     }
+    ],
+    "return_type": null
+   },
+   "source": null,
+   "expected": "match",
+   "code": "",
+   "cause": "after a `=` the brackets mark nothing"
+  },
+  {
+   "case": "a documented undefined for void",
+   "form": {
+    "params": "a: undefined"
+   },
+   "declaration": {
+    "export_name": "f",
+    "source_file": "a.ts",
+    "export_type": "function",
+    "signature": "export function f(a: void): void {",
+    "params": [
+     {
+      "name": "a",
+      "type": "void",
+      "default": null,
+      "optional": false
+     }
+    ],
+    "return_type": "void"
+   },
+   "source": null,
+   "expected": "undecided",
+   "code": "type-name",
+   "cause": "the source may take the documented type"
+  },
+  {
+   "case": "a documented never for string",
+   "form": {
+    "params": "a: never"
+   },
+   "declaration": {
+    "export_name": "f",
+    "source_file": "a.ts",
+    "export_type": "function",
+    "signature": "export function f(a: string): void {",
+    "params": [
+     {
+      "name": "a",
+      "type": "string",
+      "default": null,
+      "optional": false
+     }
+    ],
+    "return_type": "void"
+   },
+   "source": null,
+   "expected": "undecided",
+   "code": "type-name",
+   "cause": "the source may take the documented type"
+  },
+  {
+   "case": "a documented Error for Partial<Error>",
+   "form": {
+    "params": "a: Error"
+   },
+   "declaration": {
+    "export_name": "f",
+    "source_file": "a.ts",
+    "export_type": "function",
+    "signature": "export function f(a: Partial<Error>): void {",
+    "params": [
+     {
+      "name": "a",
+      "type": "Partial<Error>",
+      "default": null,
+      "optional": false
+     }
+    ],
+    "return_type": "void"
+   },
+   "source": null,
+   "expected": "undecided",
+   "code": "type-name",
+   "cause": "the source may take the documented type"
+  },
+  {
+   "case": "a documented Record<string, string> for Partial<Record<string, string>>",
+   "form": {
+    "params": "a: Record<string, string>"
+   },
+   "declaration": {
+    "export_name": "f",
+    "source_file": "a.ts",
+    "export_type": "function",
+    "signature": "export function f(a: Partial<Record<string, string>>): void {",
+    "params": [
+     {
+      "name": "a",
+      "type": "Partial<Record<string, string>>",
+      "default": null,
+      "optional": false
+     }
+    ],
+    "return_type": "void"
+   },
+   "source": null,
+   "expected": "undecided",
+   "code": "type-name",
+   "cause": "the source may take the documented type"
+  },
+  {
+   "case": "a documented type for Callable",
+   "form": {
+    "params": "a: type"
+   },
+   "declaration": {
+    "export_name": "f",
+    "source_file": "a.py",
+    "export_type": "function",
+    "signature": "def f(a: Callable):",
+    "params": [
+     {
+      "name": "a",
+      "type": "Callable",
+      "default": null,
+      "optional": false
+     }
+    ],
+    "return_type": null
+   },
+   "source": null,
+   "expected": "undecided",
+   "code": "type-name",
+   "cause": "the source may take the documented type"
+  },
+  {
+   "case": "a return documented as void for undefined",
+   "form": {
+    "params": "a",
+    "return_type": "void"
+   },
+   "declaration": {
+    "export_name": "f",
+    "source_file": "a.ts",
+    "export_type": "function",
+    "signature": "export function f(a: string): undefined {",
+    "params": [
+     {
+      "name": "a",
+      "type": "string",
+      "default": null,
+      "optional": false
+     }
+    ],
+    "return_type": "undefined"
+   },
+   "source": null,
+   "expected": "undecided",
+   "code": "type-name",
+   "cause": "one kind: nothing is returned"
+  },
+  {
+   "case": "a return documented as void for never",
+   "form": {
+    "params": "a",
+    "return_type": "void"
+   },
+   "declaration": {
+    "export_name": "f",
+    "source_file": "a.ts",
+    "export_type": "function",
+    "signature": "export function f(a: string): never {",
+    "params": [
+     {
+      "name": "a",
+      "type": "string",
+      "default": null,
+      "optional": false
+     }
+    ],
+    "return_type": "never"
+   },
+   "source": null,
+   "expected": "undecided",
+   "code": "type-name",
+   "cause": "never is not in KINDS"
+  },
+  {
+   "case": "a TS alias with export",
+   "form": {
+    "params": "a: string"
+   },
+   "declaration": {
+    "export_name": "f",
+    "source_file": "a.ts",
+    "export_type": "function",
+    "signature": "export function f(a: Date): void {",
+    "params": [
+     {
+      "name": "a",
+      "type": "Date",
+      "default": null,
+      "optional": false
+     }
+    ],
+    "return_type": "void"
+   },
+   "source": "export type Date = string;\n\n\nexport function f(a: Date): void {\n}\n",
+   "expected": "undecided",
+   "code": "type-name",
+   "cause": "Date is not in KINDS"
+  },
+  {
+   "case": "an alias annotated with typing.TypeAlias",
+   "form": {
+    "params": "a: str"
+   },
+   "declaration": {
+    "export_name": "f",
+    "source_file": "a.py",
+    "export_type": "function",
+    "signature": "def f(a: Path):",
+    "params": [
+     {
+      "name": "a",
+      "type": "Path",
+      "default": null,
+      "optional": false
+     }
+    ],
+    "return_type": null
+   },
+   "source": "import typing\nPath: typing.TypeAlias = str\n\n\ndef f(a: Path):\n    pass\n",
+   "expected": "undecided",
+   "code": "type-name",
+   "cause": "Path is not in KINDS"
+  },
+  {
+   "case": "an indented alias",
+   "form": {
+    "params": "a: str"
+   },
+   "declaration": {
+    "export_name": "f",
+    "source_file": "a.py",
+    "export_type": "function",
+    "signature": "def f(a: UUID):",
+    "params": [
+     {
+      "name": "a",
+      "type": "UUID",
+      "default": null,
+      "optional": false
+     }
+    ],
+    "return_type": null
+   },
+   "source": "try:\n    from uuid import UUID\nexcept ImportError:\n    UUID = str\n\n\ndef f(a: UUID):\n    pass\n",
+   "expected": "undecided",
+   "code": "type-name",
+   "cause": "UUID is not in KINDS"
+  },
+  {
+   "case": "a dotted name of a type the file renames",
+   "form": {
+    "params": "a: models.User"
+   },
+   "declaration": {
+    "export_name": "f",
+    "source_file": "a.py",
+    "export_type": "function",
+    "signature": "def f(a: User):",
+    "params": [
+     {
+      "name": "a",
+      "type": "User",
+      "default": null,
+      "optional": false
+     }
+    ],
+    "return_type": null
+   },
+   "source": "from db import Account as User\n\n\ndef f(a: User):\n    pass\n",
+   "expected": "undecided",
+   "code": "type-name",
+   "cause": "the file imports Account as User"
+  },
+  {
+   "case": "a builtin name a Python file imports from its own module",
+   "form": {
+    "params": "a: str"
+   },
+   "declaration": {
+    "export_name": "f",
+    "source_file": "a.py",
+    "export_type": "function",
+    "signature": "def f(a: dict):",
+    "params": [
+     {
+      "name": "a",
+      "type": "dict",
+      "default": null,
+      "optional": false
+     }
+    ],
+    "return_type": null
+   },
+   "source": "from ._types import dict\n\n\ndef f(a: dict):\n    pass\n",
+   "expected": "undecided",
+   "code": "type-name",
+   "cause": "the file binds the name, so it is not the builtin of that name"
+  },
+  {
+   "case": "a builtin name a Python file imports as another name",
+   "form": {
+    "params": "a: str"
+   },
+   "declaration": {
+    "export_name": "f",
+    "source_file": "a.py",
+    "export_type": "function",
+    "signature": "def f(a: dict):",
+    "params": [
+     {
+      "name": "a",
+      "type": "dict",
+      "default": null,
+      "optional": false
+     }
+    ],
+    "return_type": null
+   },
+   "source": "from ._types import Table as dict\n\n\ndef f(a: dict):\n    pass\n",
+   "expected": "undecided",
+   "code": "type-name",
+   "cause": "the file binds the name, so it is not the builtin of that name"
+  },
+  {
+   "case": "a builtin name a Python file assigns",
+   "form": {
+    "params": "a: str"
+   },
+   "declaration": {
+    "export_name": "f",
+    "source_file": "a.py",
+    "export_type": "function",
+    "signature": "def f(a: dict):",
+    "params": [
+     {
+      "name": "a",
+      "type": "dict",
+      "default": null,
+      "optional": false
+     }
+    ],
+    "return_type": null
+   },
+   "source": "dict = str\n\n\ndef f(a: dict):\n    pass\n",
+   "expected": "undecided",
+   "code": "type-name",
+   "cause": "the file binds the name, so it is not the builtin of that name"
+  },
+  {
+   "case": "a builtin name a Python file assigns in a branch",
+   "form": {
+    "params": "a: str"
+   },
+   "declaration": {
+    "export_name": "f",
+    "source_file": "a.py",
+    "export_type": "function",
+    "signature": "def f(a: dict):",
+    "params": [
+     {
+      "name": "a",
+      "type": "dict",
+      "default": null,
+      "optional": false
+     }
+    ],
+    "return_type": null
+   },
+   "source": "if True:\n    dict = str\n\n\ndef f(a: dict):\n    pass\n",
+   "expected": "undecided",
+   "code": "type-name",
+   "cause": "the file binds the name, so it is not the builtin of that name"
+  },
+  {
+   "case": "a builtin name a Python file annotates as an alias",
+   "form": {
+    "params": "a: str"
+   },
+   "declaration": {
+    "export_name": "f",
+    "source_file": "a.py",
+    "export_type": "function",
+    "signature": "def f(a: dict):",
+    "params": [
+     {
+      "name": "a",
+      "type": "dict",
+      "default": null,
+      "optional": false
+     }
+    ],
+    "return_type": null
+   },
+   "source": "dict: TypeAlias = str\n\n\ndef f(a: dict):\n    pass\n",
+   "expected": "undecided",
+   "code": "type-name",
+   "cause": "the file binds the name, so it is not the builtin of that name"
+  },
+  {
+   "case": "a builtin name a Python file declares as a class",
+   "form": {
+    "params": "a: str"
+   },
+   "declaration": {
+    "export_name": "f",
+    "source_file": "a.py",
+    "export_type": "function",
+    "signature": "def f(a: dict):",
+    "params": [
+     {
+      "name": "a",
+      "type": "dict",
+      "default": null,
+      "optional": false
+     }
+    ],
+    "return_type": null
+   },
+   "source": "class dict:\n    pass\n\n\ndef f(a: dict):\n    pass\n",
+   "expected": "undecided",
+   "code": "type-name",
+   "cause": "the file binds the name, so it is not the builtin of that name"
+  },
+  {
+   "case": "a builtin name a Python file may import with a star",
+   "form": {
+    "params": "a: str"
+   },
+   "declaration": {
+    "export_name": "f",
+    "source_file": "a.py",
+    "export_type": "function",
+    "signature": "def f(a: dict):",
+    "params": [
+     {
+      "name": "a",
+      "type": "dict",
+      "default": null,
+      "optional": false
+     }
+    ],
+    "return_type": null
+   },
+   "source": "from ._types import *\n\n\ndef f(a: dict):\n    pass\n",
+   "expected": "undecided",
+   "code": "type-name",
+   "cause": "the file binds the name, so it is not the builtin of that name"
+  },
+  {
+   "case": "a builtin name that is a Python type variable",
+   "form": {
+    "params": "a: str"
+   },
+   "declaration": {
+    "export_name": "f",
+    "source_file": "a.py",
+    "export_type": "function",
+    "signature": "def f(a: dict):",
+    "params": [
+     {
+      "name": "a",
+      "type": "dict",
+      "default": null,
+      "optional": false
+     }
+    ],
+    "return_type": null
+   },
+   "source": "class A:\n    def g[dict](self): ...\n\n\ndef f(a: dict):\n    pass\n",
+   "expected": "undecided",
+   "code": "type-name",
+   "cause": "the file binds the name, so it is not the builtin of that name"
+  },
+  {
+   "case": "a builtin name a Python file only annotates",
+   "form": {
+    "params": "a: str"
+   },
+   "declaration": {
+    "export_name": "f",
+    "source_file": "a.py",
+    "export_type": "function",
+    "signature": "def f(a: dict):",
+    "params": [
+     {
+      "name": "a",
+      "type": "dict",
+      "default": null,
+      "optional": false
+     }
+    ],
+    "return_type": null
+   },
+   "source": "dict: int\n\n\ndef f(a: dict):\n    pass\n",
+   "expected": "undecided",
+   "code": "type-name",
+   "cause": "the file binds the name, so it is not the builtin of that name"
+  },
+  {
+   "case": "a builtin beside imports of other names",
+   "form": {
+    "params": "a: str"
+   },
+   "declaration": {
+    "export_name": "f",
+    "source_file": "a.py",
+    "export_type": "function",
+    "signature": "def f(a: dict):",
+    "params": [
+     {
+      "name": "a",
+      "type": "dict",
+      "default": null,
+      "optional": false
+     }
+    ],
+    "return_type": null
+   },
+   "source": "import os\nfrom typing import Any as A\n\nx = dict(a=str(1))\n\n\ndef f(a: dict):\n    pass\n",
+   "expected": "mismatch",
+   "code": "",
+   "cause": "nothing in the file binds either name"
+  },
+  {
+   "case": "a builtin name a TS file imports",
+   "form": {
+    "params": "a: string"
+   },
+   "declaration": {
+    "export_name": "f",
+    "source_file": "a.ts",
+    "export_type": "function",
+    "signature": "export function f(a: Map<string, number>): void {",
+    "params": [
+     {
+      "name": "a",
+      "type": "Map<string, number>",
+      "default": null,
+      "optional": false
+     }
+    ],
+    "return_type": "void"
+   },
+   "source": "import { Map } from 'immutable';\n\n\nexport function f(a: Map<string, number>): void {\n}\n",
+   "expected": "undecided",
+   "code": "type-name",
+   "cause": "the file binds the name, so it is not the builtin of that name"
+  },
+  {
+   "case": "a builtin name a TS file imports by default",
+   "form": {
+    "params": "a: string"
+   },
+   "declaration": {
+    "export_name": "f",
+    "source_file": "a.ts",
+    "export_type": "function",
+    "signature": "export function f(a: Map<string, number>): void {",
+    "params": [
+     {
+      "name": "a",
+      "type": "Map<string, number>",
+      "default": null,
+      "optional": false
+     }
+    ],
+    "return_type": "void"
+   },
+   "source": "import Map from './map';\n\n\nexport function f(a: Map<string, number>): void {\n}\n",
+   "expected": "undecided",
+   "code": "type-name",
+   "cause": "the file binds the name, so it is not the builtin of that name"
+  },
+  {
+   "case": "a builtin name a TS file imports as another name",
+   "form": {
+    "params": "a: string"
+   },
+   "declaration": {
+    "export_name": "f",
+    "source_file": "a.ts",
+    "export_type": "function",
+    "signature": "export function f(a: Map<string, number>): void {",
+    "params": [
+     {
+      "name": "a",
+      "type": "Map<string, number>",
+      "default": null,
+      "optional": false
+     }
+    ],
+    "return_type": "void"
+   },
+   "source": "import { Table as Map } from './map';\n\n\nexport function f(a: Map<string, number>): void {\n}\n",
+   "expected": "undecided",
+   "code": "type-name",
+   "cause": "the file binds the name, so it is not the builtin of that name"
+  },
+  {
+   "case": "a builtin name a TS file declares as a class",
+   "form": {
+    "params": "a: string"
+   },
+   "declaration": {
+    "export_name": "f",
+    "source_file": "a.ts",
+    "export_type": "function",
+    "signature": "export function f(a: Map<string, number>): void {",
+    "params": [
+     {
+      "name": "a",
+      "type": "Map<string, number>",
+      "default": null,
+      "optional": false
+     }
+    ],
+    "return_type": "void"
+   },
+   "source": "class Map<K, V> {}\n\n\nexport function f(a: Map<string, number>): void {\n}\n",
+   "expected": "undecided",
+   "code": "type-name",
+   "cause": "the file binds the name, so it is not the builtin of that name"
+  },
+  {
+   "case": "a builtin name a TS file declares as an interface",
+   "form": {
+    "params": "a: string"
+   },
+   "declaration": {
+    "export_name": "f",
+    "source_file": "a.ts",
+    "export_type": "function",
+    "signature": "export function f(a: Map<string, number>): void {",
+    "params": [
+     {
+      "name": "a",
+      "type": "Map<string, number>",
+      "default": null,
+      "optional": false
+     }
+    ],
+    "return_type": "void"
+   },
+   "source": "  interface Map<K, V> { size: string }\n\n\nexport function f(a: Map<string, number>): void {\n}\n",
+   "expected": "undecided",
+   "code": "type-name",
+   "cause": "the file binds the name, so it is not the builtin of that name"
+  },
+  {
+   "case": "a builtin name a TS file declares as an exported alias",
+   "form": {
+    "params": "a: string"
+   },
+   "declaration": {
+    "export_name": "f",
+    "source_file": "a.ts",
+    "export_type": "function",
+    "signature": "export function f(a: Map<string, number>): void {",
+    "params": [
+     {
+      "name": "a",
+      "type": "Map<string, number>",
+      "default": null,
+      "optional": false
+     }
+    ],
+    "return_type": "void"
+   },
+   "source": "export type Map<K, V> = [K, V][];\n\n\nexport function f(a: Map<string, number>): void {\n}\n",
+   "expected": "undecided",
+   "code": "type-name",
+   "cause": "the file binds the name, so it is not the builtin of that name"
+  },
+  {
+   "case": "a builtin name a TS file declares for the module",
+   "form": {
+    "params": "a: string"
+   },
+   "declaration": {
+    "export_name": "f",
+    "source_file": "a.ts",
+    "export_type": "function",
+    "signature": "export function f(a: Map<string, number>): void {",
+    "params": [
+     {
+      "name": "a",
+      "type": "Map<string, number>",
+      "default": null,
+      "optional": false
+     }
+    ],
+    "return_type": "void"
+   },
+   "source": "declare class Map<K, V> {}\n\n\nexport function f(a: Map<string, number>): void {\n}\n",
+   "expected": "undecided",
+   "code": "type-name",
+   "cause": "the file binds the name, so it is not the builtin of that name"
+  },
+  {
+   "case": "a builtin name a TS file assigns",
+   "form": {
+    "params": "a: string"
+   },
+   "declaration": {
+    "export_name": "f",
+    "source_file": "a.ts",
+    "export_type": "function",
+    "signature": "export function f(a: Map<string, number>): void {",
+    "params": [
+     {
+      "name": "a",
+      "type": "Map<string, number>",
+      "default": null,
+      "optional": false
+     }
+    ],
+    "return_type": "void"
+   },
+   "source": "const { Map } = Immutable;\n\n\nexport function f(a: Map<string, number>): void {\n}\n",
+   "expected": "undecided",
+   "code": "type-name",
+   "cause": "the file binds the name, so it is not the builtin of that name"
+  },
+  {
+   "case": "a builtin name that is a TS type parameter",
+   "form": {
+    "params": "a: string"
+   },
+   "declaration": {
+    "export_name": "f",
+    "source_file": "a.ts",
+    "export_type": "function",
+    "signature": "export function f<Map>(a: Map): void {",
+    "params": [
+     {
+      "name": "a",
+      "type": "Map",
+      "default": null,
+      "optional": false
+     }
+    ],
+    "return_type": "void"
+   },
+   "source": null,
+   "expected": "undecided",
+   "code": "type-name",
+   "cause": "the file binds the name, so it is not the builtin of that name"
+  },
+  {
+   "case": "a builtin a TS file only uses",
+   "form": {
+    "params": "a: string"
+   },
+   "declaration": {
+    "export_name": "f",
+    "source_file": "a.ts",
+    "export_type": "function",
+    "signature": "export function f(a: Map<string, number>): void {",
+    "params": [
+     {
+      "name": "a",
+      "type": "Map<string, number>",
+      "default": null,
+      "optional": false
+     }
+    ],
+    "return_type": "void"
+   },
+   "source": "const seen = new Map<string, Array<number>>();\nconst all = Array.from(seen);\nconst none = Array(3);\n\n\nexport function f(a: Map<string, number>): void {\n}\n",
+   "expected": "mismatch",
+   "code": "",
+   "cause": "the file writes Map and Array only as the builtins"
+  },
+  {
+   "case": "a return written as a list of one text",
+   "form": {
+    "params": "a",
+    "return_type": [
+     "str"
+    ]
+   },
+   "declaration": {
+    "export_name": "f",
+    "source_file": "a.py",
+    "export_type": "function",
+    "signature": "def f(a) -> bytes:",
+    "params": [
+     {
+      "name": "a",
+      "type": null,
+      "default": null,
+      "optional": false
+     }
+    ],
+    "return_type": "bytes"
+   },
+   "source": null,
+   "expected": "mismatch",
+   "code": "",
+   "cause": "a list is read as _form_text reads it"
+  },
+  {
+   "case": "a return written as a list of one right text",
+   "form": {
+    "params": "a",
+    "return_type": [
+     "bytes"
+    ]
+   },
+   "declaration": {
+    "export_name": "f",
+    "source_file": "a.py",
+    "export_type": "function",
+    "signature": "def f(a) -> bytes:",
+    "params": [
+     {
+      "name": "a",
+      "type": null,
+      "default": null,
+      "optional": false
+     }
+    ],
+    "return_type": "bytes"
+   },
+   "source": null,
+   "expected": "match",
+   "code": "",
+   "cause": "a list is read as _form_text reads it"
+  },
+  {
+   "case": "a usage beside a parameter list",
+   "form": {
+    "usage_signature": "f(1)",
+    "params": "a: str, zz: int"
+   },
+   "declaration": {
+    "export_name": "f",
+    "source_file": "a.py",
+    "export_type": "function",
+    "signature": "def f(a: int):",
+    "params": [
+     {
+      "name": "a",
+      "type": "int",
+      "default": null,
+      "optional": false
+     }
+    ],
+    "return_type": null
+   },
+   "source": null,
+   "expected": "undecided",
+   "code": "unreadable-form",
+   "cause": "the script reads one of the two at a time"
+  },
+  {
+   "case": "a parameter list that is no text",
+   "form": {
+    "params": {
+     "a": "int"
+    }
+   },
+   "declaration": {
+    "export_name": "f",
+    "source_file": "a.py",
+    "export_type": "function",
+    "signature": "def f(a: int):",
+    "params": [
+     {
+      "name": "a",
+      "type": "int",
+      "default": null,
+      "optional": false
+     }
+    ],
+    "return_type": null
+   },
+   "source": null,
+   "expected": "undecided",
+   "code": "unreadable-form",
+   "cause": "the form is no text"
+  },
+  {
+   "case": "a TS argument that is an object that holds an array",
+   "form": {
+    "usage_signature": "f({ ids: [1, 2] })"
+   },
+   "declaration": {
+    "export_name": "f",
+    "source_file": "a.ts",
+    "export_type": "function",
+    "signature": "export function f(a: unknown): void {",
+    "params": [
+     {
+      "name": "a",
+      "type": "unknown",
+      "default": null,
+      "optional": false
+     }
+    ],
+    "return_type": "void"
+   },
+   "source": null,
+   "expected": "match",
+   "code": "",
+   "cause": "the brackets stand inside one whole value"
+  },
+  {
+   "case": "a TS argument that is a string beside an object that holds an array",
+   "form": {
+    "usage_signature": "f('x', { tags: ['a', 'b'] })"
+   },
+   "declaration": {
+    "export_name": "f",
+    "source_file": "a.ts",
+    "export_type": "function",
+    "signature": "export function f(a: unknown): void {",
+    "params": [
+     {
+      "name": "a",
+      "type": "unknown",
+      "default": null,
+      "optional": false
+     }
+    ],
+    "return_type": "void"
+   },
+   "source": null,
+   "expected": "mismatch",
+   "code": "",
+   "cause": "the brackets stand inside one whole value"
+  },
+  {
+   "case": "a TS argument that is an arrow function that returns an array",
+   "form": {
+    "usage_signature": "f(() => [1, 2])"
+   },
+   "declaration": {
+    "export_name": "f",
+    "source_file": "a.ts",
+    "export_type": "function",
+    "signature": "export function f(a: unknown): void {",
+    "params": [
+     {
+      "name": "a",
+      "type": "unknown",
+      "default": null,
+      "optional": false
+     }
+    ],
+    "return_type": "void"
+   },
+   "source": null,
+   "expected": "match",
+   "code": "",
+   "cause": "the brackets stand inside one whole value"
+  },
+  {
+   "case": "a TS argument that is a string that holds a pair of brackets",
+   "form": {
+    "usage_signature": "f('[data-x], y')"
+   },
+   "declaration": {
+    "export_name": "f",
+    "source_file": "a.ts",
+    "export_type": "function",
+    "signature": "export function f(a: unknown): void {",
+    "params": [
+     {
+      "name": "a",
+      "type": "unknown",
+      "default": null,
+      "optional": false
+     }
+    ],
+    "return_type": "void"
+   },
+   "source": null,
+   "expected": "match",
+   "code": "",
+   "cause": "the brackets stand inside one whole value"
+  },
+  {
+   "case": "a TS argument that is an object that holds an array of one name",
+   "form": {
+    "usage_signature": "f({ ids: [id] })"
+   },
+   "declaration": {
+    "export_name": "f",
+    "source_file": "a.ts",
+    "export_type": "function",
+    "signature": "export function f(a: unknown): void {",
+    "params": [
+     {
+      "name": "a",
+      "type": "unknown",
+      "default": null,
+      "optional": false
+     }
+    ],
+    "return_type": "void"
+   },
+   "source": null,
+   "expected": "match",
+   "code": "",
+   "cause": "the brackets stand inside one whole value"
+  },
+  {
+   "case": "a TS argument that is a template literal that holds a value",
+   "form": {
+    "usage_signature": "f(`[${id}], y`)"
+   },
+   "declaration": {
+    "export_name": "f",
+    "source_file": "a.ts",
+    "export_type": "function",
+    "signature": "export function f(a: unknown): void {",
+    "params": [
+     {
+      "name": "a",
+      "type": "unknown",
+      "default": null,
+      "optional": false
+     }
+    ],
+    "return_type": "void"
+   },
+   "source": null,
+   "expected": "match",
+   "code": "",
+   "cause": "the brackets stand inside one whole value"
+  },
+  {
+   "case": "a TS argument that is an array of spreads",
+   "form": {
+    "usage_signature": "f([...a, ...b])"
+   },
+   "declaration": {
+    "export_name": "f",
+    "source_file": "a.ts",
+    "export_type": "function",
+    "signature": "export function f(a: unknown): void {",
+    "params": [
+     {
+      "name": "a",
+      "type": "unknown",
+      "default": null,
+      "optional": false
+     }
+    ],
+    "return_type": "void"
+   },
+   "source": null,
+   "expected": "match",
+   "code": "",
+   "cause": "the brackets stand inside one whole value"
+  },
+  {
+   "case": "a TS argument that is a function",
+   "form": {
+    "usage_signature": "f(async function (a, b) { return [a, b]; })"
+   },
+   "declaration": {
+    "export_name": "f",
+    "source_file": "a.ts",
+    "export_type": "function",
+    "signature": "export function f(a: unknown): void {",
+    "params": [
+     {
+      "name": "a",
+      "type": "unknown",
+      "default": null,
+      "optional": false
+     }
+    ],
+    "return_type": "void"
+   },
+   "source": null,
+   "expected": "match",
+   "code": "",
+   "cause": "the brackets stand inside one whole value"
+  },
+  {
+   "case": "a TS argument that is a call that holds a call",
+   "form": {
+    "usage_signature": "f(z.object({ a: z.string() }))"
+   },
+   "declaration": {
+    "export_name": "f",
+    "source_file": "a.ts",
+    "export_type": "function",
+    "signature": "export function f(a: unknown): void {",
+    "params": [
+     {
+      "name": "a",
+      "type": "unknown",
+      "default": null,
+      "optional": false
+     }
+    ],
+    "return_type": "void"
+   },
+   "source": null,
+   "expected": "match",
+   "code": "",
+   "cause": "the brackets stand inside one whole value"
+  },
+  {
+   "case": "a TS argument that is a negative number",
+   "form": {
+    "usage_signature": "f(-1.5)"
+   },
+   "declaration": {
+    "export_name": "f",
+    "source_file": "a.ts",
+    "export_type": "function",
+    "signature": "export function f(a: unknown): void {",
+    "params": [
+     {
+      "name": "a",
+      "type": "unknown",
+      "default": null,
+      "optional": false
+     }
+    ],
+    "return_type": "void"
+   },
+   "source": null,
+   "expected": "match",
+   "code": "",
+   "cause": "the brackets stand inside one whole value"
+  },
+  {
+   "case": "a TS argument that is this",
+   "form": {
+    "usage_signature": "f(this)"
+   },
+   "declaration": {
+    "export_name": "f",
+    "source_file": "a.ts",
+    "export_type": "function",
+    "signature": "export function f(a: unknown): void {",
+    "params": [
+     {
+      "name": "a",
+      "type": "unknown",
+      "default": null,
+      "optional": false
+     }
+    ],
+    "return_type": "void"
+   },
+   "source": null,
+   "expected": "match",
+   "code": "",
+   "cause": "the brackets stand inside one whole value"
+  },
+  {
+   "case": "a TS argument that calls a method of an array",
+   "form": {
+    "usage_signature": "f([1, 2].map(String))"
+   },
+   "declaration": {
+    "export_name": "f",
+    "source_file": "a.ts",
+    "export_type": "function",
+    "signature": "export function f(a: unknown): void {",
+    "params": [
+     {
+      "name": "a",
+      "type": "unknown",
+      "default": null,
+      "optional": false
+     }
+    ],
+    "return_type": "void"
+   },
+   "source": null,
+   "expected": "undecided",
+   "code": "unreadable-form",
+   "cause": "a call of a dotted name is on the list, one of an array is not"
+  },
+  {
+   "case": "a list of usages whose first is typed and second is wrong",
+   "form": {
+    "usage_signature": [
+     "f(a: string)",
+     "f(1, 2, 3)"
+    ]
+   },
+   "declaration": {
+    "export_name": "f",
+    "source_file": "a.ts",
+    "export_type": "function",
+    "signature": "export function f(a: string): void {",
+    "params": [
+     {
+      "name": "a",
+      "type": "string",
+      "default": null,
+      "optional": false
+     }
+    ],
+    "return_type": "void"
+   },
+   "source": null,
+   "expected": "mismatch",
+   "code": "",
+   "cause": "the second takes three arguments"
+  },
+  {
+   "case": "a TS array with nothing before its comma",
+   "form": {
+    "usage_signature": "f([ , a])"
+   },
+   "declaration": {
+    "export_name": "f",
+    "source_file": "a.ts",
+    "export_type": "function",
+    "signature": "export function f(a: unknown[]): void {",
+    "params": [
+     {
+      "name": "a",
+      "type": "unknown[]",
+      "default": null,
+      "optional": false
+     }
+    ],
+    "return_type": "void"
+   },
+   "source": null,
+   "expected": "undecided",
+   "code": "unreadable-form",
+   "cause": "a comma at the edge of a bracket marks an optional argument"
+  },
+  {
+   "case": "a TS array with a comma at its end",
+   "form": {
+    "usage_signature": "f([a, b , ])"
+   },
+   "declaration": {
+    "export_name": "f",
+    "source_file": "a.ts",
+    "export_type": "function",
+    "signature": "export function f(a: unknown[]): void {",
+    "params": [
+     {
+      "name": "a",
+      "type": "unknown[]",
+      "default": null,
+      "optional": false
+     }
+    ],
+    "return_type": "void"
+   },
+   "source": null,
+   "expected": "undecided",
+   "code": "unreadable-form",
+   "cause": "a comma at the edge of a bracket marks an optional argument"
+  },
+  {
+   "case": "a usage whose return the file aliases",
+   "form": {
+    "usage_signature": "f(1)",
+    "return_type": "Result"
+   },
+   "declaration": {
+    "export_name": "f",
+    "source_file": "a.ts",
+    "export_type": "function",
+    "signature": "export function f(a: number): Result {",
+    "params": [
+     {
+      "name": "a",
+      "type": "number",
+      "default": null,
+      "optional": false
+     }
+    ],
+    "return_type": "Result"
+   },
+   "source": "import { Foo as Result } from './foo';\n\n\nexport function f(a: number): Result {\n}\n",
+   "expected": "undecided",
+   "code": "type-name",
+   "cause": "the file imports Foo as Result"
+  },
+  {
+   "case": "a Python call after x =",
+   "form": {
+    "usage_signature": "x = f(1)"
+   },
+   "declaration": {
+    "export_name": "f",
+    "source_file": "a.py",
+    "export_type": "function",
+    "signature": "def f(a):",
+    "params": [
+     {
+      "name": "a",
+      "type": null,
+      "default": null,
+      "optional": false
+     }
+    ],
+    "return_type": null
+   },
+   "source": null,
+   "expected": "match",
+   "code": "",
+   "cause": "the call is read without what stands before it"
+  },
+  {
+   "case": "a Python call after x = await",
+   "form": {
+    "usage_signature": "x = await f(1)"
+   },
+   "declaration": {
+    "export_name": "f",
+    "source_file": "a.py",
+    "export_type": "function",
+    "signature": "async def f(a):",
+    "params": [
+     {
+      "name": "a",
+      "type": null,
+      "default": null,
+      "optional": false
+     }
+    ],
+    "return_type": null
+   },
+   "source": null,
+   "expected": "match",
+   "code": "",
+   "cause": "the call is read without what stands before it"
+  },
+  {
+   "case": "a Python call after x = with an argument too many",
+   "form": {
+    "usage_signature": "x = await f(1, 2)"
+   },
+   "declaration": {
+    "export_name": "f",
+    "source_file": "a.py",
+    "export_type": "function",
+    "signature": "async def f(a):",
+    "params": [
+     {
+      "name": "a",
+      "type": null,
+      "default": null,
+      "optional": false
+     }
+    ],
+    "return_type": null
+   },
+   "source": null,
+   "expected": "mismatch",
+   "code": "",
+   "cause": "the source takes one"
+  },
+  {
+   "case": "a bodiless signature with a blank after its semicolon",
+   "form": {
+    "params": "a: string",
+    "return_type": "void"
+   },
+   "declaration": {
+    "export_name": "f",
+    "source_file": "a.d.ts",
+    "export_type": "function",
+    "signature": "export declare function f(a: string): void; ",
+    "params": [
+     {
+      "name": "a",
+      "type": "string",
+      "default": null,
+      "optional": false
+     }
+    ],
+    "return_type": "void"
+   },
+   "source": null,
+   "expected": "match",
+   "code": "",
+   "cause": "the `;` ends the declaration"
+  },
+  {
+   "case": "a TS parameter whose type holds a semicolon",
+   "form": {
+    "params": "p: { x: number; y: string }"
+   },
+   "declaration": {
+    "export_name": "f",
+    "source_file": "a.ts",
+    "export_type": "function",
+    "signature": "export function f(p: { x: number; y: string }): void {",
+    "params": [
+     {
+      "name": "p",
+      "type": "{ x: number; y: string }",
+      "default": null,
+      "optional": false
+     }
+    ],
+    "return_type": "void"
+   },
+   "source": null,
+   "expected": "match",
+   "code": "",
+   "cause": "the `;` stands inside the type"
+  },
+  {
+   "case": "a Python list that names types, not parameters",
+   "form": {
+    "params": "Path, User"
+   },
+   "declaration": {
+    "export_name": "f",
+    "source_file": "a.py",
+    "export_type": "function",
+    "signature": "def f(a: Path, b: User):",
+    "params": [
+     {
+      "name": "a",
+      "type": "Path",
+      "default": null,
+      "optional": false
+     },
+     {
+      "name": "b",
+      "type": "User",
+      "default": null,
+      "optional": false
+     }
+    ],
+    "return_type": null
+   },
+   "source": null,
+   "expected": "undecided",
+   "code": "unreadable-form",
+   "cause": "a type stands where a name does"
+  },
+  {
+   "case": "a TS list that names builtin types, not parameters",
+   "form": {
+    "params": "string, number"
+   },
+   "declaration": {
+    "export_name": "f",
+    "source_file": "a.ts",
+    "export_type": "function",
+    "signature": "export function f(a: string, b: number): void {",
+    "params": [
+     {
+      "name": "a",
+      "type": "string",
+      "default": null,
+      "optional": false
+     },
+     {
+      "name": "b",
+      "type": "number",
+      "default": null,
+      "optional": false
+     }
+    ],
+    "return_type": "void"
+   },
+   "source": null,
+   "expected": "undecided",
+   "code": "unreadable-form",
+   "cause": "a type stands where a name does"
   }
  ]
 }

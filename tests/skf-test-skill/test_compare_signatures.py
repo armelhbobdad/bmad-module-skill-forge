@@ -457,6 +457,137 @@ def test_generated_forms_follow_the_oracle(lang, tmp_path):
     assert false_mismatch == [] and false_match == []
 
 
+# --------------------------------------------------------------------------
+# The rule itself: what is on no list of the script is undecided, whatever source it might fit
+# --------------------------------------------------------------------------
+
+VALUES = {
+    "py": ["a", "1", "-2.5", "'x'", "f'{a}, b'", "None", "True", "a.b", "g(1, [b])", "lambda x: x", "[1, 2]", "[a, 1]", "[]",
+           "{'k': [b]}", "{}", "(a, b)", "'a[, b]'", "g(x or y)"],
+    "ts": ["a", "1", "-2.5", "'x'", "`${a}, b`", "null", "true", "undefined", "this", "a.b", "g(1, { b })", "x => x.id",
+           "(a, b) => { return a[b, 1]; }", "async (x: string): Promise<A> => g(x)", "function (a) { return [a]; }", "[1, 2]",
+           "['a', b]", "[]", "{ k: [b], ...c }", "{}", "new Foo(1)", "g<string>()", "'a[, b]'", '"// b"'],
+}
+VALUES["js"] = [v for v in VALUES["ts"] if "string" not in v]
+# An argument spoiled in one place: {v} a value, {n} a name. No line of a language is a value there.
+SPOILED = ["[{v}", "{v}]", "({v}", "{v})", "{v}[", "]{v}", "{v}[, b]", "{v}[, b", "[, {v}]", "[{n}]", "[{n}, b]", "[b, ...{n}]",
+           "[{n},] b", "{n}[0]", "{n}[b]", "[b] {n}", "{v} the", "the {v}", "string {n}", "{v} if", "{v} + 1", "+ {v}", "{v} * 2",
+           "{v} % 2", "{v} && b", "{v} ^ 2", "~ {v}", "{v} == 2", "{v} @", "@ {n}", "{v} $", "{v} ;", "{v} \\", "` {n}", "' {n}",
+           "{v} >", "< {n}", "{v} : : b", "{v} !", "{v}, , b", ", {v}", "{n} = = 1", "{v} ? ?"]
+SPOILED_BY = {
+    "py": ["{v}  # one, two\n", "# one\n{v}", "{v} or b", "{v} and b", "not {v}", "{v} if b else c", "[x for x in {n}]",
+           "(x for x in {n})", "{v} // 2", "{v} < 2", "{n}: str", "int", "str, {v}", "await {n}", "{n}?", "?{n}", "{n} := 1",
+           "{n}=1 or 2", "{n}=b[0]", "{n}=None[, b]"],
+    "ts": ["{v} /* one, two */", "/* one */ {v}", "{v} // one, two\n", "// one\n{v}", "/{n},b/", "/{n}/g", "{v} || b", "{v} ?? b",
+           "! {v}", "{v} ? b : c", "{v} < 2", "{n} = 1", "{n} = {v}", "...{n}", "{n}...", "{n}, ...", "{n}, …", "{n}?.b", "{n}!",
+           "typeof {n}", "await {n}", "{v} as Foo", "string", "number, {v}", "({v})", "<b>{n}</b>", "[{n}, , b]", "[ , {v}]",
+           "[{v}, ]", "{n}: string[, b: number]", "{n}: string[, b", "{n}?: string[, b?: number]", "{n}: [string", "{n}: string string",
+           "{n}: string = ", "{n}: string /* one */", "{n}: string // one\n", "{n}: string; b: number", "{n}: { x: string",
+           "{ {n} }: Props[, b]", "{ {n} }?[, b]", "{n}: string == 1", ": string", "{n} string", "{n}: string[b]", "{n}: string+",
+           "{n}: ", "{n}?, {n}: "],
+}
+SPOILED_BY["js"] = SPOILED_BY["ts"]
+PARAMETERS = {"py": ["a", "a: int", "a=1", "a: int = 1", "a: Foo", "a: list[int]", "a: 'int'"],
+              "ts": ["a", "a: string", "a?: string", "a = 1", "a: string = 'x'", "a: Foo", "a: Foo<string>", "a: string[]"]}
+PARAMETERS["js"] = PARAMETERS["ts"]
+# The same for one item of a documented list, {p} a parameter.
+SPOILED_ITEM = ["[{p}", "{p}]", "({p}", "{p})", "{p}[", "{p}[, b]", "{p}[, b: int]", "{p}[, b", "{p} [, b=1]", "[, {p}]", "[{p}]",
+                "[{p},] b", "<{p}>", "{p} b", "the {p}", "{p} + 1", "+ {p}", "@{p}", "#{p}", "{p}!", "{p} ..", "{p}, , b", ", {p}",
+                "{p}; b", "{p} = = 2", "{p}: : b", "{p} =>", "`{p}", "'{p}", "\\{p}", "{p} if b", "{p} ? ?", "b.{p}", "2 {p}",
+                "{p}) -> (b", "{p}): (b", "a: ", "a = ", "a: list<int", "a: [int", "a: int int"]
+SPOILED_ITEM_BY = {
+    "py": ["{p}  # one, two\n", "# one\n{p}", "a?", "a?: int", "a: list<int>", "a: int[b]", "a: {int}", "a: int = 1 or 2",
+           "a=b[0]", "a: int & b", "a: Foo()", "*a, *b", "a, /, /", "/, a", "**a, b"],
+    "ts": ["{p} /* one, two */", "/* one */ {p}", "{p} // one, two\n", "// one\n{p}", "a: string[b]", "a: dict[str, int]", "*a",
+           "a = 1 + 2", "a = b[0]", "a: () =>", "a: string, ,", "[a]", "a: Foo[b", "a: string = b ? 1 : 2"],
+}
+SPOILED_ITEM_BY["js"] = SPOILED_ITEM_BY["ts"]
+SOURCES = {"py": ["a: int", "a: int, b: int = 1", "a: int, b: int", "a: int = 1", "a: Foo", "a: list[int]", "a, *args, **kwargs"],
+           "ts": ["a: string", "a: string, b?: number", "a: string, b: number", "a?: string", "a: Foo", "a: string[]",
+                  "a: string, ...rest: number[]"],
+           "js": ["a", "a, b = 1", "a, b", "a = 1", "a, ...rest"]}
+
+
+def _taking(lang, params):
+    """The declaration of a function `f` with this list, its parameters as the scorer reads them, with nothing to say
+    about the types beside them (the extraction's own records are in the table's rows)."""
+    sig = {"py": f"def f({params}):", "ts": f"export function f({params}): void {{", "js": f"export function f({params}) {{"}[lang]
+    names = [{"name": p["name"]} for p in cs.ss._parameters(sig, Path(EXTS[lang]).suffix)]
+    return {"export_name": "f", "source_file": EXTS[lang], "export_type": "function", "signature": sig, "params": names,
+            "return_type": None}
+
+
+def _fill(template, **texts):
+    for key, text in texts.items():
+        template = template.replace("{%s}" % key, text)
+    return template
+
+
+@pytest.mark.parametrize("lang", ["py", "ts", "js"])
+def test_text_on_no_list_is_undecided_whatever_source_it_might_fit(lang, tmp_path):
+    # what follows a lambda is its body, and a word before a tuple calls it, so neither is spoiled
+    values = [v for v in VALUES[lang] if not v.startswith(("lambda", "(a, b)")) or "=>" in v]
+    calls = {_fill(template, v=v, n=n) for template in SPOILED + SPOILED_BY[lang] for v in values for n in ("a", "opts.b")}
+    beside = random.Random(f"beside-{lang}")
+    forms = [{"usage_signature": beside.choice(["f(%s)", "lib.f(%s)", "f(%s, 2)", "f(1, %s)", "x = f(%s)"]) % text}
+             for text in sorted(calls)]
+    lists = {_fill(template, p=p) for template in SPOILED_ITEM + SPOILED_ITEM_BY[lang] for p in PARAMETERS[lang]}
+    forms += [{"params": text} for text in sorted(lists)] + [{"params": f"{text}, c"} for text in sorted(lists)]
+    assert len({str(form) for form in forms}) >= 1200
+    sources = [_taking(lang, params) for params in SOURCES[lang]]
+    (tmp_path / EXTS[lang]).write_text("\n", encoding="utf-8")
+    decided = [(form, source["signature"], answer[0]) for form in forms
+               for source in (sources if "params" in form else [*sources[:2], sources[-1]])
+               if (answer := cs.decide(form, [dict(source)], str(tmp_path)))[0] != "undecided"]
+    assert decided == []
+
+
+@pytest.mark.parametrize("lang", ["py", "ts", "js"])
+def test_values_on_the_list_are_counted(lang, tmp_path):
+    (tmp_path / EXTS[lang]).write_text("\n", encoding="utf-8")
+    one, two = (_taking(lang, params) for params in ("a", "a, b"))
+    wrong = []
+    for v in VALUES[lang]:
+        for w in VALUES[lang]:
+            for source, expected in ((one, "mismatch"), (two, "match")):
+                answer = cs.decide({"usage_signature": f"f({v}, {w})"}, [dict(source)], str(tmp_path))
+                if answer[0] != expected:
+                    wrong.append((v, w, source["signature"], answer))
+    assert wrong == []
+
+
+@pytest.mark.parametrize("lang,ext", [("py", ".py"), ("ts", ".ts")])
+def test_two_builtin_types_are_a_mismatch_only_when_their_kinds_differ(lang, ext, tmp_path):
+    kinds = cs.KINDS[lang]
+    (tmp_path / EXTS[lang]).write_text("\n", encoding="utf-8")
+    wrong = []
+    for source in kinds:
+        decl = dict(_taking(lang, f"a: {source}"), return_type=source)
+        for documented in kinds:
+            expected = "match" if documented == source else "undecided" if kinds[documented] == kinds[source] else "mismatch"
+            for form in ({"params": f"a: {documented}"}, {"params": "a", "return_type": documented}):
+                answer = cs.decide(form, [dict(decl)], str(tmp_path))
+                if answer[0] != expected or answer[1] not in ("", "type-name"):
+                    wrong.append((form, decl["signature"], answer))
+    assert wrong == []
+    assert set(cs.KINDS) == {"py", "ts"} and all(cs.ss.TYPE_NAME_RE.fullmatch(name) for name in kinds)
+
+
+def test_a_source_list_the_extraction_reads_otherwise_is_not_read(tmp_path):
+    """The two readers of the source, the scorer's of the text and the extraction's of the syntax tree, must agree."""
+    decl = {"export_name": "f", "source_file": "a.ts", "export_type": "function", "return_type": None,
+            "signature": "export function f(a: string, b?: number): void {"}
+    a = {"name": "a", "type": "string", "default": None, "optional": False}
+    b = {"name": "b", "type": "number", "default": None, "optional": True}
+    form = {"params": "a: string, b?: number"}
+    assert _decide(form, [dict(decl, params=[a, b])], tmp_path)[0] == "match"
+    assert _decide(form, [dict(decl, params=[{"name": "a"}, {"name": "b"}])], tmp_path)[0] == "match"
+    for params in ([a], [b, a], [a, b, b], [a, dict(b, name="c")], [a, dict(b, type="string")], [a, dict(b, type=None)],
+                   [a, dict(b, optional=False)], ["a", "b"], "a, b", {"a": 1}):
+        assert _decide(form, [dict(decl, params=params)], tmp_path) == (
+            "undecided", "unreadable-form", "the script cannot read the source's parameter list"), params
+
+
 HOSTILE_NAME = "f\n## Injected\n<!-- `x` \u202e"
 
 
@@ -726,6 +857,31 @@ def test_a_source_root_that_is_no_folder_exits_1(tmp_path):
         assert report.read_bytes() == old and not list(version.glob("signature-shadow-*"))
 
 
+def test_an_empty_source_root_exits_1(tmp_path, monkeypatch):
+    run, src, version, report = _run_dir(tmp_path)
+    old = report.read_bytes()
+    monkeypatch.chdir(src)                              # where `Path("")` would be a folder that holds the sources
+    for root in ("", "  "):
+        args = _args(run, src, version, report)
+        args[args.index("--source-root") + 1] = root
+        done = _cli(args)
+        assert done.returncode == 1 and "is no folder: pass the local source tree the judges read" in done.stderr
+        assert report.read_bytes() == old and not list(version.glob("signature-shadow-*"))
+
+
+def test_a_judge_that_is_unsure_keeps_the_mismatch_it_reports(tmp_path):
+    exports = [_fn("f", "pkg/m.py", "def f(a: int):", ["a"]), _fn("g", "pkg/m.py", "def g(a: int):", ["a"])]
+    plan = _plan(*({"name": n, "line": 1, "documented": {"params": "a: int"}} for n in ("f", "g")))
+    _write_sources(tmp_path, exports)
+    result = {"file": "pkg/m.py", "signature_mismatches": [_mismatch(name="f", issue="a is gone")],
+              "undecided": [{"export": n, "rule": "the import rule"} for n in ("f", "g")]}
+    _, items = cs.compare(plan, exports, [result], str(tmp_path))
+    assert [(i["cell"], i["judge"], i["judge_issue"]) for i in items] == [
+        ("judgeUnsure", "the import rule", "a is gone"), ("judgeUnsure", "the import rule", "")]
+    _, items = cs.compare(plan, exports, [dict(result, undecided=[])], str(tmp_path))
+    assert [(i["cell"], i["judge"], "judge_issue" in i) for i in items] == [("judgeOnly", "a is gone", False)]
+
+
 def test_a_judge_s_mismatch_on_an_undecided_form_keeps_an_item(tmp_path):
     exports = [_fn("run_tasks_parallel", "pkg/m.py", "def run_tasks_parallel(tasks: list[Task]) -> Callable[[Any], Any]:",
                    ["tasks"], "Callable[[Any], Any]")]
@@ -787,6 +943,38 @@ def test_a_failed_write_leaves_no_file_of_its_own_and_the_report_as_it_was(call,
     assert _tree(tmp_path) == before
 
 
+@pytest.mark.parametrize("name", ["output", "report"])
+@pytest.mark.parametrize("link", [False, True])
+def test_a_failed_second_run_puts_the_first_run_s_file_back(name, link, tmp_path, monkeypatch, capsys):
+    run, src, version, report = _run_dir(tmp_path)
+    assert cs.main(_args(run, src, version, report)) == 0
+    shadow = version / SHADOW
+    if link:
+        shadow.rename(tmp_path / "elsewhere.json")
+        try:
+            shadow.symlink_to(tmp_path / "elsewhere.json")
+        except OSError:
+            pytest.skip("this account may not make a link")
+    first, before, real, failed = shadow.read_bytes(), _tree(tmp_path), cs.os.replace, []
+    (run / "extract-full.json").write_text(json.dumps({"exports": []}), encoding="utf-8")     # another answer
+    before[str(run / "extract-full.json")] = _tree(run)[str(run / "extract-full.json")]
+
+    def failing(source, target):
+        if not failed and Path(target).name == {"output": SHADOW, "report": report.name}[name]:
+            failed.append(target)
+            raise PermissionError("held open by another program")
+        return real(source, target)
+
+    monkeypatch.setattr(cs.os, "replace", failing)
+    capsys.readouterr()
+    assert cs.main(_args(run, src, version, report)) == 1 and failed
+    assert capsys.readouterr().err == "error: PermissionError: held open by another program\n"
+    assert _tree(tmp_path) == before and shadow.read_bytes() == first and shadow.is_symlink() is link
+    monkeypatch.setattr(cs.os, "replace", real)
+    assert cs.main(_args(run, src, version, report)) == 0
+    assert shadow.read_bytes() != first and not list(version.glob("*.skf-tmp"))
+
+
 def test_both_temporary_files_are_synced_before_either_target_changes(tmp_path, monkeypatch):
     run, src, version, report = _run_dir(tmp_path)
     order, sync, replace, sizes = [], cs.os.fsync, cs.os.replace, []
@@ -811,7 +999,7 @@ def test_half_a_character_pair_is_written_as_an_escape(where, tmp_path):
     """A judge that writes half a pair, or a file name that is no UTF-8, loses no run."""
     half = "\ud83d"
     form = {"params": f'c: int = "{half}"' if where == "form" else "c: int"}
-    run, src, version, report = _run_dir(tmp_path, forms=[form], mismatches=[_mismatch(issue=half)] if where == "issue" else ())
+    run, src, version, report = _run_dir(tmp_path, forms=[form], mismatches=[_mismatch(issue=half)] if where in ("issue", "form") else ())
     extraction = json.loads((run / "extract-full.json").read_text(encoding="utf-8"))
     plan = json.loads((run / "signature-plan.json").read_text(encoding="utf-8"))
     if where == "signature":
