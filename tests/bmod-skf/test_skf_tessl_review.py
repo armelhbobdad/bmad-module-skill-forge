@@ -9,11 +9,11 @@ skill, a skill whose description holds an XML tag, and a run with
 review runs, and the stderr of `tessl review view` for a run id Tessl does
 not know. The `*-v0.129.0.*` fixtures are real tessl 0.129.0 outputs, signed
 out, which prints a failed `--json` command as an `{"error": {...}}` document
-on stdout. view-reviewed-v0.130.0.json is tessl 0.130.0's `tessl review view
-<run id> --json`, signed in, for a review the helper submitted and collected
-live: tessl's output byte for byte but for its em dashes, written as the JSON
-escape `\\u2014` (the repository's em-dash check reads every added line),
-which parses to the same document. No test runs the real tessl: FakeTessl
+on stdout. view-reviewed-v0.130.0.json is a later `tessl review view <run id>
+--json` from tessl 0.130.0, signed in, of a review the helper submitted and
+collected live: tessl's output byte for byte but for its em dashes, written as
+the JSON escape `\\u2014` (the repository's em-dash check reads every added
+line), which parses to the same document. No test runs the real tessl: FakeTessl
 stands in for `_run` and keeps a fake clock, and the subprocess tests use a
 Python stand-in.
 TestResolveTessl runs the real tessl lookup against stub commands on PATH.
@@ -100,6 +100,38 @@ def _error_doc(message: str | None = None, **fields) -> str:
     return json.dumps({"error": error}, indent=2) + "\n"
 
 
+# The result `skf-tessl-review.py collect` printed in the live run of 2026-12-22 on tessl 0.130.0 (recorded
+# in pull request 1458), for the review view-reviewed-v0.130.0.json shows. Its workspace is written as the
+# example name the other tests use.
+LIVE_RUN_ID = "01a29a58-df6f-7049-8ac4-ce80718e0818"
+LIVE_COLLECT_V0_130_0 = {
+    "status": "reviewed",
+    "summary": "reviewed: score 94% (description 100%, content 86%, validation passed: 0 errors, 0 warnings)",
+    "detail": None,
+    "workspace": "skill-forge",
+    "tessl_version": "0.130.0",
+    "exit_code": 0,
+    "run_id": LIVE_RUN_ID,
+    "review_score": 94,
+    "description_score": 100,
+    "content_score": 86,
+    "validation": {"passed": True, "errors": 0, "warnings": 0, "findings": []},
+    "description_suggestions": [],
+    "content_suggestions": [
+        ("Trim duplication of the @coco.fn.as_async rules (batching, max_batch_size, runner) that "
+         "currently appear in three places \u2014 Common Workflows, the Key API Summary 'fn' row, and "
+         "Gotchas \u2014 by stating them once and cross-referencing."),
+        ("Add a short 'When an update fails' workflow that chains the existing pieces into an explicit"
+         " validate→fix→retry loop (e.g. run with --preview, inspect exit status 1 and the logged "
+         "component failure, fix, re-run), building on the documented exception_handler semantics."),
+        ("Consider moving the per-row provenance citations ([AST:...]/[SRC:...]) in the Key API "
+         "Summary table to the reference files to reduce inline token cost without losing "
+         "traceability."),
+    ],
+    "warnings": [],
+}
+
+
 def _completed(run_id: str = RUN_ID) -> str:
     """demo-skill.json as `tessl review view <run_id> --json` prints it once the review finished."""
     data = json.loads(_fixture("demo-skill.json"))
@@ -142,29 +174,28 @@ class TestParseCapturedReviews:
         assert [f["name"] for f in r["validation"]["findings"]] == ["relative_links", "referenced_paths_exist"]
         assert len(r["warnings"]) == 3
 
-    def test_signed_in_view_of_tessl_0_130_0(self):
-        """The view the live run of 2026-12-22 collected reads as its collect did.
+    def test_signed_in_view_of_tessl_0_130_0(self, monkeypatch):
+        """A later view of the review the live run of 2026-12-22 collected reads as its collect did.
 
-        tessl 0.130.0 adds `model` and `review-plugin` beside the keys 0.111.0
-        printed, and the helper reads the rest as before.
+        Beside the keys tessl 0.111.0's review printed, `review-plugin` among
+        them, tessl 0.130.0 adds `model` (shown since 0.127.0) and names review
+        plugin 0.3.0 where 0.111.0 named 0.2.0; the helper reads the rest as
+        before. The parse, with the version and exit code collect adds, and a
+        collect that gets this view both equal the live collect's result.
         """
-        run_id = "01a29a58-df6f-7049-8ac4-ce80718e0818"
         stdout = _fixture("view-reviewed-v0.130.0.json")
         assert "\u2014" not in stdout and "\\u2014" in stdout
-        assert {"model", "review-plugin"} <= set(json.loads(stdout))
-        r = mod.classify(stdout, "", 0, run_id=run_id, workspace="skill-forge")
-        assert (r["status"], r["run_id"], r["workspace"]) == ("reviewed", run_id, "skill-forge")
-        assert (r["review_score"], r["description_score"], r["content_score"]) == (94, 100, 86)
-        assert r["validation"] == {"passed": True, "errors": 0, "warnings": 0, "findings": []}
-        assert r["summary"] == (
-            "reviewed: score 94% (description 100%, content 86%, validation passed: 0 errors, 0 warnings)"
-        )
-        assert r["description_suggestions"] == [] and len(r["content_suggestions"]) == 3
-        # the escaped em dash reads back as the character tessl printed
-        assert r["content_suggestions"][0].startswith("Trim duplication of the @coco.fn.as_async rules")
-        assert "rules (batching, max_batch_size, runner) that currently appear in three places \u2014 Common" in (
-            r["content_suggestions"][0])
-        assert r["warnings"] == [] and r["detail"] is None
+        new, old = json.loads(stdout), json.loads(_fixture("demo-skill.json"))
+        assert "model" in new and "model" not in old
+        assert (new["review-plugin"], old["review-plugin"]) == ("tessl/default-skill-review@0.3.0",
+                                                                "tessl/default-skill-review@0.2.0")
+        r = mod.classify(stdout, "", 0, run_id=LIVE_RUN_ID, workspace="skill-forge")
+        r.update(tessl_version="0.130.0", exit_code=0)
+        assert r == LIVE_COLLECT_V0_130_0
+        # the escaped em dashes read back as the characters tessl printed
+        assert r["content_suggestions"][0].count("\u2014") == 2
+        fake = FakeTessl(views=[(0, stdout, "")])
+        assert _collect(monkeypatch, fake, run_id=LIVE_RUN_ID, tessl_version="0.130.0") == LIVE_COLLECT_V0_130_0
 
     def test_threshold_miss_still_reviewed(self):
         r = mod.classify(_fixture("below-threshold.json"), _fixture("below-threshold.stderr"), 1)
