@@ -581,6 +581,16 @@ def test_the_script_not_uv_is_what_reads_with_no_network():
         assert not re.search(r"(?i)\buv\b(?! run)", text), "a claim about uv"
 
 
+def test_ws_without_forge_status_still_shows_the_lines_and_the_offer():
+    """The two calls are apart: with no JSON from forge-status.py there is no stage to place a line beside, and WS
+    shows the tier and each upstream line alone, and may still offer the check."""
+    ws = _ws()
+    assert "If forge-status.py prints no JSON object, say so and show the tier and each upstream line alone; the " \
+           "offer below still applies." in ws
+    assert "show the tier alone" not in ws
+    assert ws.index("the offer below still applies") < ws.index(OFFER)
+
+
 def test_old_is_one_number_in_ws_alone():
     days = re.compile(r"check is more than (\d+) days old")
     in_skills = [(path.relative_to(SRC).as_posix(), number) for path in sorted(SRC.rglob("*.md"))
