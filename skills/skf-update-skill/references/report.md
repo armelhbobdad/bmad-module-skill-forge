@@ -100,6 +100,8 @@ The change manifest below describes what would be updated. No artifact was modif
 
 {render the change manifest, read from `{run_dir}/change-manifest.json`: §2's Changes Applied table, plus the per-file detail section}
 
+In gap-driven mode, the last row of that table is `| **Exports planned to change** | {the number of distinct `name` values in the manifest's `entries[]`, null left out} |` instead: this run wrote no map, and the provenance map still holds the number of an earlier update.
+
 {the warnings the run recorded, read from `{run_dir}/warnings.jsonl`: **Proposed skill brief amendments (not written):** each `proposed-amendment:` one, as the decision that would amend `skill-brief.yaml`; **Warnings:** each other one}
 
 **Recommendation:** Review the manifest; if it matches expectations, re-run `skf-update-skill` without `--detect-only` to perform the actual update."
@@ -178,7 +180,7 @@ In `{headless_mode}`, print the line as §5b says, with `status: "dry-run"` and 
 | Files added | {count} |
 | Files deleted | {count} |
 | Files moved/renamed | {count} |
-| **Total exports affected** | {count, in gap-driven mode the map's `exports_affected`} |
+| **Total exports affected** | {count; when this run wrote the map, in gap-driven mode the `exports_affected` it holds} |
 
 {when the change manifest's `category_d` lists a document: **Tracked documents changed upstream:** each `docs_modified` path (modified) and `docs_deleted` path (deleted)}
 

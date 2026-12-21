@@ -1225,14 +1225,29 @@ class TestApplyGapDriven:
         folder = REPO_ROOT / "skills" / "skf-update-skill" / "references"
         texts = {name: (folder / name).read_text(encoding="utf-8") for name in ("report.md", "write.md")}
         assert "gap count" not in texts["report.md"]
-        assert ("in gap-driven mode the `exports_affected` that `{forge_version}/provenance-map.json` holds, which "
-                "write.md §3 wrote") in texts["report.md"]
-        assert '"exports_affected": <total_export_changes, or in gap-driven mode the map\'s exports_affected>' \
-            in texts["report.md"]
-        assert "| **Total exports affected** | {count, in gap-driven mode the map's `exports_affected`} |" \
-            in texts["report.md"]
-        assert "- Exports affected: {total, in gap-driven mode the `exports_affected` §3 wrote to the map}" \
-            in texts["write.md"]
+        assert ("in gap-driven mode the `exports_affected` that "
+                "`{forge_version}/provenance-map.json` holds, which write.md §3 wrote") in texts["report.md"]
+        assert ('"exports_affected": <total_export_changes, or in gap-driven mode the map\'s '
+                'exports_affected>') in texts["report.md"]
+        assert ("| **Total exports affected** | {count; when this run wrote the map, in gap-driven mode "
+                "the `exports_affected` it holds} |") in texts["report.md"]
+        assert ("- Exports affected: {total, in gap-driven mode the `exports_affected` §3 "
+                "wrote to the map}") in texts["write.md"]
+
+    def test_a_detect_only_repair_shows_what_it_plans_and_not_the_last_updates_number(self) -> None:
+        """#1456's review: no map is written there, so the map on disk holds the number of an earlier update."""
+        report = (REPO_ROOT / "skills" / "skf-update-skill" / "references" / "report.md").read_text(encoding="utf-8")
+        detect_only = report.partition("### 1a. Handle Detect-Only Mode")[2].partition("### 1b.")[0]
+        assert ("`| **Exports planned to change** | {the number of distinct `name` values in the manifest's `entries[]`, "
+                "null left out} |`") in detect_only
+        assert "the provenance map still holds the number of an earlier update" in detect_only
+        # both keys are what translate writes: an entry per gap, under the export's name, or null
+        gaps = [{"id": f"GAP-00{n}", "title": "t", "severity": "High", "category": category, "export": name,
+                 "issue": "i", "remediation": "r"} for n, (name, category) in enumerate((
+                     ("read", "signature-mismatch"), ("read", "split-body-mismatch"), ("prompt", "signature-mismatch"),
+                     (None, "structural")), 1)]
+        manifest, _ = parse_gaps.translate_gaps({"gaps": gaps}, [{"export_name": "read"}], {})
+        assert [entry["name"] for entry in manifest["entries"]] == ["read", "read", "prompt", None]
 
     def test_a_moved_export_whose_file_is_gone_names_the_file(self) -> None:
         """#832: rule R5 moves a line, never a file. A provenance-line gap whose map entry's file the pinned source
