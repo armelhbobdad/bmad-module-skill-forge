@@ -1364,16 +1364,22 @@ class TestWorkflowWiring:
     def test_docs_give_the_credits_a_review_counted(self):
         """The live run of 2026-12-22 on tessl 0.130.0: one review counted 10 credits, a view of it none.
 
-        Each doc that explains what a review spends gives that measure, and
-        the user guide says what tessl's "free" Skill Review means. The newest
-        tessl tool-requirements.yaml names as tested has a captured signed-in
-        review among the fixtures.
+        Verifying a Skill, Troubleshooting and the shared Tessl Review
+        reference give that measure, the plan's 1,000 a month included; the
+        user guide and the reference add the view, and the user guide says
+        what tessl's "free" Skill Review means. The short texts (the Getting
+        Started preference cell, the preferences.yaml comment, Test Skill's
+        external-validators step, the helper's docstring) keep the plain
+        "spends Tessl credits". The texts name the tessl they measured, so the
+        newest tested tessl stays 0.130.0, with its captured signed-in review
+        among the fixtures, until someone measures again and updates them.
         """
-        measured = "on tessl 0.130.0", "one review counted 10 credits, on a Free plan of 1,000"
+        measured = re.compile(r"on tessl 0\.130\.0\b.*?\bone review counted 10 credits, "
+                              r"on a Free plan of 1,000 (credits )?a month\b")
         verifying = _read(REPO / "docs" / "verifying-a-skill.md")
         reference = _read(REFERENCE)
         for text in (verifying, _read(REPO / "docs" / "troubleshooting.md"), reference):
-            assert all(part in text for part in measured)
+            assert measured.search(text)
         for text in (verifying, reference):
             assert "checking on it with `tessl review view`" in text and "counted none" in text
         assert "calls Skill Review free" in verifying and "; in our test a review still counted them." in verifying
