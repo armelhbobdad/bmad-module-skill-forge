@@ -22,7 +22,7 @@ create-skill reviews the staged skill, which holds no `scripts/` or `assets/` un
 
 ## Cost and Time
 
-Each fresh review spends credits from the Tessl account's plan, and each workflow run with the review on can spend one. Re-reviewing a skill folder Tessl has already reviewed can return Tessl's cached result without spending credits. A review takes Tessl about two minutes, and no helper call waits for all of it, so every call ends within two minutes, inside a shell tool's default time limit: `submit` returns as soon as Tessl has accepted the review, and each `collect` checks it for up to 90 seconds, then returns `pending` again or the result. The calling step collects at most six times, about ten minutes in all, and its sixth call passes `--final`, which turns a review still running into `timeout`.
+Each fresh review spends credits from the Tessl account's plan, and each workflow run with the review on can spend one. In SKF's test on tessl 0.130.0, one review counted 10 credits, on a Free plan of 1,000 a month, and checking on it with `tessl review view`, the only command `collect` runs, counted none. Re-reviewing a skill folder Tessl has already reviewed can return Tessl's cached result without spending credits. A review takes Tessl about two minutes, and no helper call waits for all of it, so every call ends within two minutes, inside a shell tool's default time limit: `submit` returns as soon as Tessl has accepted the review, and each `collect` checks it for up to 90 seconds, then returns `pending` again or the result. The calling step collects at most six times, about ten minutes in all, and its sixth call passes `--final`, which turns a review still running into `timeout`.
 
 ## Results
 
