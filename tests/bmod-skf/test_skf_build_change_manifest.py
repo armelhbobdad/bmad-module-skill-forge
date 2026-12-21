@@ -1226,12 +1226,11 @@ class TestApplyGapDriven:
         texts = {name: (folder / name).read_text(encoding="utf-8") for name in ("report.md", "write.md")}
         assert "gap count" not in texts["report.md"]
         # a docs-only manifest has no `total_export_changes` (test_which_modes_the_map_counts_as_the_change_manifest_does)
-        assert ("in gap-driven mode and for a docs-only skill the `exports_affected` that "
-                "`{forge_version}/provenance-map.json` holds, which write.md §3 wrote") in texts["report.md"]
-        assert ('"exports_affected": <total_export_changes, or in gap-driven mode and for a docs-only skill the map\'s '
-                'exports_affected>') in texts["report.md"]
-        assert ("| **Total exports affected** | {count; when this run wrote the map, in gap-driven mode and for a "
-                "docs-only skill the `exports_affected` it holds} |") in texts["report.md"]
+        assert ("(`{run_dir}/change-manifest.json` for the counts, but `exports_affected` from "
+                "`{forge_version}/provenance-map.json` in gap-driven mode and for a docs-only skill;") in texts["report.md"]
+        assert ('"exports_affected": <total_export_changes, or the map\'s number as said above>') in texts["report.md"]
+        assert ("| **Total exports affected** | {count; in gap-driven mode and for a docs-only skill, the "
+                "`exports_affected` of the map this run wrote} |") in texts["report.md"]
         assert ("- Exports affected: {total, in gap-driven mode and for a docs-only skill the `exports_affected` §3 "
                 "wrote to the map}") in texts["write.md"]
 
@@ -1242,7 +1241,7 @@ class TestApplyGapDriven:
         assert ("In gap-driven mode, the last row of that table is "
                 "`| **Exports planned to change** | {the number of distinct `name` values in the manifest's `entries[]`, "
                 "null left out} |`") in detect_only
-        assert "the provenance map still holds the number of an earlier update" in detect_only
+        assert "instead: the map on disk holds an earlier update's number." in detect_only
         # both keys are what translate writes: an entry per gap, under the export's name, or null
         gaps = [{"id": f"GAP-00{n}", "title": "t", "severity": "High", "category": category, "export": name,
                  "issue": "i", "remediation": "r"} for n, (name, category) in enumerate((
