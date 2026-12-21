@@ -13280,6 +13280,163 @@
    "expected": "undecided",
    "code": "type-name",
    "cause": "the file binds the name, so it is not the builtin of that name"
+  },
+  {
+   "case": "a TS list that writes the source's this",
+   "form": {
+    "params": "this: Window, a: number, b: string"
+   },
+   "declaration": {
+    "export_name": "f",
+    "source_file": "a.ts",
+    "export_type": "function",
+    "signature": "export function f(this: Window, a: number, b = 's'): void {",
+    "params": [
+     {
+      "name": "a",
+      "type": "number",
+      "default": null,
+      "optional": false
+     },
+     {
+      "name": "b",
+      "type": null,
+      "default": "'s'",
+      "optional": true
+     }
+    ],
+    "return_type": "void"
+   },
+   "source": null,
+   "expected": "match",
+   "code": "",
+   "cause": "this is no parameter of a call, and both lists write it"
+  },
+  {
+   "case": "a TS list that writes the source's this and another name",
+   "form": {
+    "params": "this: Window, c: number"
+   },
+   "declaration": {
+    "export_name": "f",
+    "source_file": "a.ts",
+    "export_type": "function",
+    "signature": "export function f(this: Window, a: number = 1): void {",
+    "params": [
+     {
+      "name": "a",
+      "type": "number",
+      "default": "1",
+      "optional": true
+     }
+    ],
+    "return_type": "void"
+   },
+   "source": null,
+   "expected": "mismatch",
+   "code": "",
+   "cause": "the parameter after this has another name"
+  },
+  {
+   "case": "a TS list whose callback declares its this",
+   "form": {
+    "params": "a: (this: Window) => void, b: string"
+   },
+   "declaration": {
+    "export_name": "f",
+    "source_file": "a.ts",
+    "export_type": "function",
+    "signature": "export function f(a: (this: Window) => void, b = 's'): void {",
+    "params": [
+     {
+      "name": "a",
+      "type": "(this: Window) => void",
+      "default": null,
+      "optional": false
+     },
+     {
+      "name": "b",
+      "type": null,
+      "default": "'s'",
+      "optional": true
+     }
+    ],
+    "return_type": "void"
+   },
+   "source": null,
+   "expected": "match",
+   "code": "",
+   "cause": "the two types are one text"
+  },
+  {
+   "case": "a return of a list of str or a str, the source's list bare",
+   "form": {
+    "params": "a",
+    "return_type": "list[str] | str"
+   },
+   "declaration": {
+    "export_name": "f",
+    "source_file": "a.py",
+    "export_type": "function",
+    "signature": "def f(a) -> list | str | int:",
+    "params": [
+     {
+      "name": "a",
+      "type": null,
+      "default": null,
+      "optional": false
+     }
+    ],
+    "return_type": "list | str | int"
+   },
+   "source": null,
+   "expected": "mismatch",
+   "code": "",
+   "cause": "an int is among the source's returns and not the documented ones"
+  },
+  {
+   "case": "a return of a bare list or a str, the source's list of str",
+   "form": {
+    "params": "a",
+    "return_type": "list | str"
+   },
+   "declaration": {
+    "export_name": "f",
+    "source_file": "a.py",
+    "export_type": "function",
+    "signature": "def f(a) -> list[str] | str | int:",
+    "params": [
+     {
+      "name": "a",
+      "type": null,
+      "default": null,
+      "optional": false
+     }
+    ],
+    "return_type": "list[str] | str | int"
+   },
+   "source": null,
+   "expected": "mismatch",
+   "code": "",
+   "cause": "an int is among the source's returns and not the documented ones"
+  },
+  {
+   "case": "a Python call against a function written on one line",
+   "form": {
+    "usage_signature": "f(1)"
+   },
+   "declaration": {
+    "export_name": "f",
+    "source_file": "a.py",
+    "export_type": "function",
+    "signature": "def f(a: int) -> int: ...",
+    "params": null,
+    "return_type": null
+   },
+   "source": null,
+   "expected": "undecided",
+   "code": "no-parameter-list",
+   "cause": "the extraction records the body with the signature, and no parameters"
   }
  ]
 }

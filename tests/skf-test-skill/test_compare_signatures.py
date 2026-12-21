@@ -510,7 +510,7 @@ SPOILED_ITEM_BY = {
            "a: Literal[int or b]", "a: Literal['x', int or b]", "a: 'int / str'", "a: 'int or b'", "a: 'int[b]'", "*a, *b", "a, /, /", "/, a", "**a, b"],
     "ts": ["{p} /* one, two */", "/* one */ {p}", "{p} // one, two\n", "// one\n{p}", "a: string[b]", "a: dict[str, int]", "*a",
            "a = 1 + 2", "a = b[0]", "a: () =>", "a: string, ,", "[a]", "a: Foo[b", "a: string = b ? 1 : 2", "a? = 1", "a?: string = 'x'", "a: readonly string", "a: { [null: string]: b }",
-           "a: { +: string }", "a: { +b: string }", "a: typeof string", "a: typeof null", "a: typeof class", "a: [string, ]",
+           "a: { +: string }", "a: { : string }", "a: { ?: string }", "a: { +b: string }", "a: typeof string", "a: typeof null", "a: typeof class", "a: [string, ]",
            "a: string<b>", "a: Foo<>", "a: string /", "a: | "],
 }
 SPOILED_ITEM_BY["js"] = SPOILED_ITEM_BY["ts"]
@@ -626,7 +626,8 @@ def test_types_the_scorer_splits_in_the_wrong_place_match_only_as_written(one, o
         decl = dict(_taking("ts", f"a: {source}"), return_type=source)
         for form in ({"params": f"a: {documented}"}, {"params": "a", "return_type": documented}):
             expected = ("match", "") if documented == source else ("undecided", "type-name")
-            assert cs.decide(form, [dict(decl)], str(tmp_path))[:2] == expected, (documented, source)
+            answer = cs.decide(form, [dict(decl)], str(tmp_path))
+            assert answer[:2] == expected and bool(answer[2]) == (documented != source), (documented, source)
 
 
 def test_the_table_of_kinds_is_exactly_this():
@@ -704,9 +705,16 @@ def test_a_source_list_the_extraction_reads_otherwise_is_not_read(tmp_path):
     assert _decide(form, [dict(decl, params=[a, b])], tmp_path)[0] == "match"
     assert _decide(form, [dict(decl, params=[{"name": "a"}, {"name": "b"}])], tmp_path)[0] == "match"
     for params in ([a], [b, a], [a, b, b], [a, dict(b, name="c")], [a, dict(b, type="string")], [a, dict(b, type=None)],
-                   [a, dict(b, optional=False)], ["a", "b"], "a, b", {"a": 1}):
+                   [a, dict(b, optional=False)], ["a", "b"], "a, b", {"a": 1}, 5):
         assert _decide(form, [dict(decl, params=params)], tmp_path) == (
             "undecided", "unreadable-form", "the script cannot read the source's parameter list"), params
+
+
+@pytest.mark.parametrize("sig", ["def f(a, b) -> int int:", "class f(a, b):"])
+def test_a_python_signature_that_is_no_function_s_is_not_read(sig, tmp_path):
+    decl = {"export_name": "f", "source_file": "a.py", "export_type": "function", "return_type": None, "signature": sig,
+            "params": [{"name": "a"}, {"name": "b"}]}
+    assert _decide({"usage_signature": "f(1, 2)"}, [decl], tmp_path) == ("undecided", "unreadable-form", "f(1, 2)")
 
 
 HOSTILE_NAME = "f\n## Injected\n<!-- `x` \u202e"

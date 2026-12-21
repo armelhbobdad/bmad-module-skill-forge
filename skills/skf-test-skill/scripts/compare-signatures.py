@@ -698,7 +698,7 @@ def _py_call(text: str, source: str, name: str):
     text = " ".join(text.split()).replace("…", "...")   # on one line, so a comment inside the call would end it
     call = _py_parse(re.sub(r"^(?:\w+\s*=\s*)?(?:await\s+)?", "", text), "eval")
     source = re.sub(r"^async\s+", "", source.strip())
-    fn = _py_parse(source.rstrip(":") + ": pass") or _py_parse(source)
+    fn = _py_parse(source.rstrip(":") + ": pass")
     if not isinstance(call, ast.Call) or not _dotted(call.func) or not fn or not isinstance(fn[0], ast.FunctionDef):
         return False
     if _last(call.func) != name:
