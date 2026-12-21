@@ -569,7 +569,8 @@ def test_the_report_step_runs_the_checks_after_the_gap_counts_and_outside_the_le
     text = REPORT_STEP.read_text(encoding="utf-8")
     front = text.split("\n---\n", 1)[0]
     assert "claimCheckScript: 'scripts/check-claims.py'" in front
-    step = _section(text, "**Run the claim checks (advisory).**", "**Enforce step completeness.**")
+    # The step ends where the judge of the claims begins, whose lock renewals may halt.
+    step = _section(text, "**Run the claim checks (advisory).**", "**Judge the claims (advisory).**")
     assert text.index('summary --ledger "{ledgerFile}"') < text.index("**Run the claim checks (advisory).**")
     assert ('uv run {claimCheckScript} --skill-dir "{skillDir}" --report "{outputFile}" '
             '--warnings-file "{run_dir}/claim-check-warnings.json" --output "{run_dir}/claim-checks.json"') in step

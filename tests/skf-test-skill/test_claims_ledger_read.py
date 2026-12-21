@@ -13,6 +13,7 @@ import random
 import re
 import subprocess
 import sys
+import unicodedata
 from pathlib import Path
 
 import pytest
@@ -91,8 +92,12 @@ class World:
                 str(self.ledger), "--plan", str(self.plan_file), "--batch", str(self.batch_file), "--mode", mode]
 
     def record_args(self, answers: Path, *more) -> list[str]:
-        return ["record", "--plan", str(self.plan_file), "--readings", str(answers), "--source-root", str(self.lib),
-                "--ledger", str(self.ledger), *map(str, more)]
+        return ["record", "--plan", str(self.plan_file), "--plan-sha256", self.plan_sha256, "--readings", str(answers),
+                "--source-root", str(self.lib), "--ledger", str(self.ledger), *map(str, more)]
+
+    def seal(self) -> None:
+        """Take the plan file as it now stands for the one plan wrote."""
+        self.plan_sha256 = hashlib.sha256(self.plan_file.read_bytes()).hexdigest()
 
     def plan(self, capsys, mode: str = "on") -> dict:
         """What plan prints, for a new run. `rows` are its claims by id."""
@@ -100,6 +105,8 @@ class World:
         self.plan_file.parent.mkdir(exist_ok=True)
         assert led.main(self.plan_args(mode)) == 0, capsys.readouterr().out
         told = json.loads(capsys.readouterr().out)
+        self.plan_sha256 = told["plan_sha256"]
+        assert self.plan_sha256 == hashlib.sha256(self.plan_file.read_bytes()).hexdigest()
         self.rows = {row["id"]: row for row in json.loads(self.plan_file.read_text(encoding="utf-8"))["claims"]}
         self.picked = [row for row in self.rows.values() if row.get("unread") == "no-answer"]
         assert told["judge"] == bool(self.picked) == self.batch_file.exists()
@@ -533,7 +540,7 @@ def test_what_the_judge_reads(world, capsys):
     claims, _, source = batch.partition("\n## Source\n")
     block = "Call `open_store` first [SRC:src/a.py:L2]. It returns a Store [AST:src/a.py:L32-L33] [QMD:n:a.md]."
     ids = list(world.rows)
-    assert claims == led.BATCH_HEAD.format(commit=world.commit, mark=mark) + f"""
+    assert claims == led.BATCH_HEAD.format(commit=world.commit, mark=mark, line_chars=led.LINE_CHARS) + f"""
 ## Claims
 
 ### {ids[0]}
@@ -556,7 +563,7 @@ def test_what_the_judge_reads(world, capsys):
     assert source == f"\n<<<source {mark} src/a.py\n" + "".join(
         "...\n" if no is None else f"{no}: {text[no - 1]}\n" for no in [*shown, None]) + f">>>source {mark}\n"
     assert told["chars"] == len(batch)
-    assert "Cited lines that are not here stand after a claim's\n`Not shown`, with the reason.\n" in batch
+    assert "Cited lines that are not here stand after a claim's `Not shown`, with the reason." in " ".join(batch.split())
 
 
 def test_a_claim_that_is_its_whole_block_is_given_once(world, capsys):
@@ -616,6 +623,8 @@ CITED_LINES = {
     "a range with no second L": (":L50-52", range(40, 63), None),
     "two": (":L20,L50", [*range(10, 31), *range(40, 61)], None),
     "two with a space": (":L20, L50-L52", [*range(10, 31), *range(40, 63)], None),
+    "two after a semicolon": (":L20;L50", [*range(10, 31), *range(40, 61)], None),
+    "two after a space alone": (":L20 L50-L52", [*range(10, 31), *range(40, 63)], None),
     "a comma with no second L": (":L10,200", range(1, 21), "src/steps.py:L10,200 (not read)"),
     "a range with another dash": (
         ":L20\u2013L60", [*range(10, 31), *range(50, 71)], "src/steps.py:L20\u2013L60 (not read)"),
@@ -657,6 +666,12 @@ def test_the_lines_a_citation_shows_and_those_it_does_not(world, capsys, name):
 
 def test_a_line_part_that_is_not_read_is_named_once(world, capsys):
     world.body("Some words on lines it names twice [SRC:src/steps.py:L10,200] [AST:src/steps.py:L10,200]\n")
+    world.plan(capsys)
+    assert not_shown(world) == ["src/steps.py:L10,200 (not read)"]
+
+
+def test_a_line_part_that_is_not_read_is_named_by_the_file_s_one_path(world, capsys):
+    world.body("Some words on lines it names [SRC:./src/../src/steps.py:L10,200]\n")
     world.plan(capsys)
     assert not_shown(world) == ["src/steps.py:L10,200 (not read)"]
 
@@ -849,23 +864,44 @@ def test_hostile_source_stays_between_its_markers(world, capsys):
     assert len(re.findall("^(?:>>>|<<<)source ", batch, re.M)) == 2
 
 
-# The characters that show nothing or reorder others, but for the three that stay.
-HIDDEN = (
-    (0x00, 0x08), (0x0E, 0x1B), (0x7F, 0x84), (0x86, 0x9F), 0xAD, 0x034F, 0x061C, 0x115F, 0x1160, 0x17B4, 0x17B5,
-    (0x180B, 0x180F), (0x200B, 0x200F), (0x202A, 0x202E), (0x2060, 0x206F), 0x3164, (0xD800, 0xDFFF), (0xFE00, 0xFE0D),
-    0xFEFF, 0xFFA0, (0xFFF9, 0xFFFB), (0xE0000, 0xE0FFF),
+# The control and format characters and the default-ignorable code points of Unicode 16, but the tab, the line breaks
+# and U+FE0E and U+FE0F. The format characters, from Unicode 16's UnicodeData.txt:
+FORMAT = (
+    0xAD, (0x0600, 0x0605), 0x061C, 0x06DD, 0x070F, 0x0890, 0x0891, 0x08E2, 0x180E, (0x200B, 0x200F), (0x202A, 0x202E),
+    (0x2060, 0x2064), (0x2066, 0x206F), 0xFEFF, (0xFFF9, 0xFFFB), 0x110BD, 0x110CD, (0x13430, 0x1343F), (0x1BCA0, 0x1BCA3),
+    (0x1D173, 0x1D17A), 0xE0001, (0xE0020, 0xE007F),
 )  # fmt: skip
+# Default_Ignorable_Code_Point, from Unicode 16's DerivedCoreProperties.txt:
+IGNORABLE = (
+    0xAD, 0x034F, 0x061C, (0x115F, 0x1160), (0x17B4, 0x17B5), (0x180B, 0x180F), (0x200B, 0x200F), (0x202A, 0x202E),
+    (0x2060, 0x206F), 0x3164, (0xFE00, 0xFE0F), 0xFEFF, 0xFFA0, (0xFFF0, 0xFFF8), (0x1BCA0, 0x1BCA3), (0x1D173, 0x1D17A),
+    (0xE0000, 0xE0FFF),
+)  # fmt: skip
+HIDDEN = ((0x00, 0x08), (0x0E, 0x1B), (0x7F, 0x84), (0x86, 0x9F), (0xD800, 0xDFFF), *FORMAT, *IGNORABLE)
+
+
+def _codes(items) -> set[int]:
+    return {code for item in items for code in (range(item[0], item[1] + 1) if isinstance(item, tuple) else (item,))}
+
+
+def test_the_hidden_characters_are_unicode_s_own():
+    """The lists above against the Unicode of this Python: each control and format character it knows is in them. A
+    later Unicode may add one, which this test then names."""
+    known = {code for code in range(0x110000) if unicodedata.category(chr(code)) in ("Cc", "Cf")}
+    assert known - _codes(HIDDEN) - {0x09, 0x0A, 0x0B, 0x0C, 0x0D, *range(0x1C, 0x20), 0x85} == set()
+    assert {code for code in _codes(FORMAT) if unicodedata.unidata_version >= "16"
+            and unicodedata.category(chr(code)) != "Cf"} == set()
 
 
 def test_a_character_that_shows_nothing_is_written_out(world, capsys):
-    codes = {code for item in HIDDEN for code in (range(item[0], item[1] + 1) if isinstance(item, tuple) else (item,))}
+    codes = _codes(HIDDEN) - {0xFE0E, 0xFE0F}
     assert set(map(ord, led.HIDDEN_RE.findall("".join(map(chr, range(0x110000)))))) == codes
     assert led.shown("a\ufe0e\ufe0f\u2800b\u034f\U000e0100") == "a\ufe0e\ufe0f\u2800b<U+034F><U+E0100>"
     # A quote of such a line is kept, as it is or as the judge read it.
-    hidden = [chr(code) for code in (0x034F, 0x1160, 0x180B, 0x3164, 0xFE00, 0xE0100, 0xE0FFF)]
+    hidden = [chr(code) for code in (0x034F, 0x1160, 0x180B, 0x3164, 0xFE00, 0xE0100, 0xE0FFF, 0x1D173, 0xFFF0, 0x13430)]
     world.write("src/odd.py", "".join(f"hidden_{no} = {mark}1\n" for no, mark in enumerate(hidden)))
     world.commit_all()
-    world.body("Every line of it hides a character [SRC:src/odd.py:L1-L9]\n")
+    world.body("Every line of it hides a character [SRC:src/odd.py:L1-L12]\n")
     for no, mark in enumerate(hidden):
         for quote in (f"hidden_{no} = {mark}1", f"hidden_{no} = <U+{ord(mark):04X}>1"):
             world.plan(capsys)
@@ -1057,6 +1093,77 @@ def test_a_quote_goes_on_for_as_many_lines_as_it_has(world, capsys):
             world.ledger.unlink()
 
 
+def test_a_quote_goes_on_for_all_its_line_ends(world, capsys):
+    """However many: a long stretch that is mostly blank is quoted as it stands. Its end is still where its line ends
+    take it."""
+    world.write("src/sparse.py", "".join(f"{chr(97 + no % 26)}\n\n\n\n" for no in range(400)))
+    world.commit_all()
+    world.body("A sparse file holds the letters [SRC:src/sparse.py:L1]\n")
+    lines = (world.lib / "src" / "sparse.py").read_text(encoding="utf-8").split("\n")
+    for quote, kept in (("\n".join(lines[:1197]), True), (" \n".join(lines[:1197:4]), False)):
+        world.plan(capsys)
+        answer = {"id": world.picked[0]["id"], "reading": "confirmed", "why": "",
+                  "evidence": {"file": "src/sparse.py", "line": 1, "quote": quote}}
+        row = world.record(capsys, [answer])["claims"][0]
+        assert row.get("unread") == (None if kept else "rejected: the quote is not at that line")
+        world.ledger.unlink()
+
+
+def test_the_letters_of_a_written_out_character_do_not_count(world, capsys):
+    world.write("src/odd.py", "a = 1  # \u3164\u3164 here\nb = 2  # \u3164 eight letters\nc = 3  # \U0001d173\U0001d173 ab\n")
+    world.commit_all()
+    world.body("Three lines hide a character [SRC:src/odd.py:L1-L3]\n")
+    for line, quote, kept in ((1, "\u3164\u3164", False), (1, "<U+3164><U+3164>", False), (1, "\u3164\u3164 here", False),
+                              (2, "<U+3164> eight letters", True), (2, "\u3164 eight letters", True),
+                              (3, "<U+1D173><U+1D173> ab", False), (3, "\U0001d173\U0001d173 ab", False)):
+        world.plan(capsys)
+        answer = {"id": world.picked[0]["id"], "reading": "confirmed", "why": "",
+                  "evidence": {"file": "src/odd.py", "line": line, "quote": quote}}
+        row = world.record(capsys, [answer])["claims"][0]
+        assert row.get("unread") == (None if kept else "rejected: the quote is too short"), quote
+        world.ledger.unlink()
+
+
+def test_a_line_that_shows_nothing_before_its_cut_is_left_out_of_a_quote(world, capsys):
+    """The batch shows a line cut at QUOTED_LINE_CHARS, so a line whose first ones are blank shows no text. A quote
+    goes over it as over an empty line."""
+    world.write("src/wide.py", "alpha beta gamma delta\n" + " " * led.QUOTED_LINE_CHARS + "far words\nepsilon zeta eta\n")
+    world.commit_all()
+    world.body("A quote over a blank start [SRC:src/wide.py:L1-L3]\n")
+    world.plan(capsys)
+    answer = {"id": world.picked[0]["id"], "reading": "confirmed", "why": "",
+              "evidence": {"file": "src/wide.py", "line": 1, "quote": "gamma delta epsilon zeta"}}
+    row = world.record(capsys, [answer])["claims"][0]
+    assert (row["reading"], row["evidence"]["line"]) == ("confirmed", 1)
+
+
+def test_the_sum_plan_prints_is_the_sum_of_the_file_it_writes(tmp_path):
+    """Half of a character pair, as in a source path that is no UTF-8, is written as a JSON escape: the sum is of
+    those bytes too."""
+    for text in ("plain", "caf\u00e9 \U0001f600", "a\udcff b\ud800"):
+        led.write_file(tmp_path / "plan.json", text)
+        assert hashlib.sha256((tmp_path / "plan.json").read_bytes()).hexdigest() == led.sha256_of(text), repr(text)
+
+
+def test_the_judge_is_told_that_a_cut_line_ends_in_a_mark_the_source_lacks(world, capsys):
+    start = "value_long = [" + ", ".join(f"'item_{no}'" for no in range(120)) + "]"
+    world.write("src/long.py", start + "\n")
+    world.commit_all()
+    world.body("The long list has items [SRC:src/long.py:L1]\n")
+    world.plan(capsys)
+    batch = world.batch_file.read_text(encoding="utf-8")
+    assert f"A line longer than {led.LINE_CHARS} characters is cut, and the ` [cut]` that ends it is not in the source: " \
+           "quote what stands before it, or open the file." in " ".join(batch.split())
+    shown_line = next(line for line in batch.splitlines() if line.startswith("1: value_long"))
+    assert shown_line.endswith(" [cut]") and len(shown_line) == len("1: ") + led.LINE_CHARS + len(" [cut]")
+    for quote, kept in ((shown_line[-120:].removesuffix(" [cut]").partition(", ")[2], True), (shown_line[-120:], False)):
+        world.plan(capsys)
+        answer = {"id": world.picked[0]["id"], "reading": "confirmed", "why": "",
+                  "evidence": {"file": "src/long.py", "line": 1, "quote": quote}}
+        assert ("reading" in world.record(capsys, [answer])["claims"][0]) == kept, quote
+        world.ledger.unlink()
+
+
 def test_a_word_of_any_letters_is_not_cut(world, capsys):
     world.write("src/menu.py", "def my_caf\u00e9_au(lait): return lait\n")
     world.commit_all()
@@ -1223,16 +1330,120 @@ def test_what_the_judge_says_is_one_short_line(asked, capsys, monkeypatch):
 def test_a_plan_of_another_run_is_refused(asked, capsys):
     world, _ = asked
     plan = json.loads(world.plan_file.read_text(encoding="utf-8"))
-    for text in ("{", "[]", "{}", json.dumps(plan | {"run_id": "20261220T101502Z-0a1b2c3d"}), json.dumps(plan | {"rules": 0}),
-                 json.dumps(plan | {"schema_version": 2}), json.dumps(plan | {"claims": None}),
-                 json.dumps({key: value for key, value in plan.items() if key != "source_folder"})):
+    unread, other = "is no plan that can be read", "is no plan of this script for run"
+    for text, why in (("{", unread), ("[]", unread), ("{}", unread),
+                      (json.dumps(plan | {"run_id": "20261220T101502Z-0a1b2c3d"}), other), (json.dumps(plan | {"rules": 0}), other),
+                      (json.dumps(plan | {"schema_version": 2}), other), (json.dumps(plan | {"claims": None}), other),
+                      (json.dumps({key: value for key, value in plan.items() if key != "source_folder"}), unread)):
         world.plan_file.write_text(text, encoding="utf-8")
+        world.seal()
         assert led.main(world.record_args(world.root / "none.json")) == 2
-        assert json.loads(capsys.readouterr().out)["code"] == "INVALID_INPUT"
+        told = json.loads(capsys.readouterr().out)
+        assert told["code"] == "INVALID_INPUT" and why in told["error"], (text[:80], told)
     world.plan_file.unlink()
     assert led.main(world.record_args(world.root / "none.json")) == 2
     capsys.readouterr()
     assert not world.ledger.exists()
+
+
+def _spoiled(plan: dict, where: str, value) -> dict:
+    """The plan with one field of a row, of its counts or of itself set to `value`."""
+    plan = json.loads(json.dumps(plan))
+    row = next(row for row in plan["claims"] if row.get("unread") == "no-answer")
+    carried = next((row for row in plan["claims"] if "reading" in row), None)
+    part, _, key = where.partition(".")
+    target = {"row": row, "carried": carried, "counts": plan["counts"], "plan": plan}[part]
+    if key.startswith("places[0]."):
+        target["places"][0][key.removeprefix("places[0].")] = value
+    elif value is DROP:
+        del target[key]
+    else:
+        target[key] = value
+    return plan
+
+
+DROP = object()
+SPOILED = {
+    "a count that is text": ("counts.uncited", "0\n\n## Gap Report\n\n<!-- Populated by the judge -->"),
+    "a count that is true": ("counts.uncited", True),
+    "a count below zero": ("counts.uncited", -1),
+    "an id that is a number": ("row.id", 7),
+    "no id": ("row.id", DROP),
+    "a place marked by hand with text": ("row.places[0].manual", "yes"),
+    "a line of a place that is text": ("row.places[0].line", "12"),
+    "places that are text": ("row.places", "SKILL.md:12"),
+    "no places": ("row.places", DROP),
+    "a reason that is a list": ("row.unread", ["no-answer"]),
+    "a reading and a reason": ("row.reading", "confirmed"),
+    "neither a reading nor a reason": ("row.unread", DROP),
+    "citations that are no list of text": ("row.cites", [1]),
+    "a carried reading that is none of the four": ("carried.reading", "true"),
+    "a carried why that is a number": ("carried.why", 3),
+    "carried evidence with no quote": ("carried.evidence", {"file": "src/a.py", "line": 4}),
+    "carried evidence that is text": ("carried.evidence", "src/a.py:4"),
+    "left out files that are text": ("plan.skipped", "SKILL.md"),
+    "a source that is no text": ("plan.source", None),
+}
+
+
+@pytest.mark.parametrize("name", SPOILED)
+def test_a_plan_whose_fields_changed_type_is_refused(opened, capsys, name):
+    """As a judge that found its way to the sum, or an earlier ledger that is spoiled, would leave it."""
+    world, _ = opened
+    world.claims({**world.lines, 61: claim_line(61)})
+    world.plan(capsys)
+    plan = json.loads(world.plan_file.read_text(encoding="utf-8"))
+    assert any("reading" in row for row in plan["claims"]) and led.plan_is_whole(plan)
+    world.plan_file.write_text(json.dumps(_spoiled(plan, *SPOILED[name])), encoding="utf-8")
+    world.seal()
+    before = world.ledger.exists()
+    assert led.main(world.record_args(world.root / "none.json")) == 2
+    assert json.loads(capsys.readouterr().out)["error"] == "the plan changed after it was made"
+    assert world.ledger.exists() == before
+
+
+def test_a_plan_that_changed_after_it_was_made_is_refused(asked, capsys):
+    world, answer = asked
+    (world.root / "answers.json").write_text(json.dumps([answer]), encoding="utf-8")
+    written = world.plan_file.read_bytes()
+    report = world.root / "report.md"
+    report.write_text(REPORT, encoding="utf-8")
+    for data, given in ((written.replace(b'"uncited": ', b'"uncited":  '), world.plan_sha256),
+                        (written, "0" * 64), (written, world.plan_sha256[:-1]), (written, "")):
+        world.plan_file.write_bytes(data)
+        args = world.record_args(world.root / "answers.json", "--report", report)
+        args[args.index("--plan-sha256") + 1] = given
+        assert led.main(args) == 2
+        assert json.loads(capsys.readouterr().out) == {
+            "code": "INVALID_INPUT", "error": "the plan changed after it was made"}
+        assert not world.ledger.exists() and report.read_text(encoding="utf-8") == REPORT
+    # The sum as plan printed it, in either case, is the plan's.
+    world.plan_sha256 = world.plan_sha256.upper()
+    assert world.record(capsys, [answer])["counts"]["refuted"] == 1
+
+
+def test_a_source_at_the_top_of_its_repository_keeps_its_folder_apart(world, capsys):
+    """An earlier ledger and a plan of the format before `source_folder` belong to no folder, the top included."""
+    world.lib = world.repo
+    world.write("src/steps.py", "".join(f"def step_{no}(): return value_{no}\n" for no in range(1, 101)))
+    world.commit_all()
+    assert world.round(capsys)[0] == 40
+    first = world.ledger
+    assert json.loads(first.read_text(encoding="utf-8"))["source_folder"] == ""
+    assert world.plan(capsys)["counts"]["carried"] == 40
+    # A ledger without it is no base.
+    ledger = json.loads(first.read_text(encoding="utf-8"))
+    first.write_text(json.dumps({key: value for key, value in ledger.items() if key != "source_folder"}),
+                            encoding="utf-8")
+    told = world.plan(capsys)
+    assert (told["base"], told["counts"]["carried"]) == (None, 0)
+    # A plan without it is refused.
+    plan = json.loads(world.plan_file.read_text(encoding="utf-8"))
+    world.plan_file.write_text(json.dumps({key: value for key, value in plan.items() if key != "source_folder"}),
+                               encoding="utf-8")
+    world.seal()
+    assert led.main(world.record_args(world.root / "none.json")) == 2
+    assert "is no plan that can be read" in json.loads(capsys.readouterr().out)["error"]
 
 
 @pytest.mark.parametrize("name", ["claims-ledger-x.json", "ledger.json", "claims-ledger-20261220T101500Z.json"])
