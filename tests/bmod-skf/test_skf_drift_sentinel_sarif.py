@@ -373,14 +373,26 @@ def test_a_target_that_cannot_be_written_stops_the_check_before_any_request(proj
         ran = project.run("check", "--sarif", str(target))
         assert (ran.code, ran.lines, ran.git, result.exists()) == (2, {}, [], False)
         assert mod._clean(f"--sarif {target}") in ran.err and says in ran.err  # ~ for a home folder, as on Windows
-    if os.name == "nt" or os.geteuid() == 0:
-        return
-    folder.chmod(stat.S_IRUSR | stat.S_IXUSR)
+    ran = project.run("check", "--sarif", str(folder / ("n" * 300)))
+    assert (ran.code, ran.lines, ran.git, "cannot be written: " in ran.err) == (2, {}, [], True), ran.err
+    assert list(folder.iterdir()) == []
+
+
+@pytest.mark.skipif(os.name == "nt" or os.geteuid() == 0, reason="the mode of a folder stops no one here")
+@pytest.mark.parametrize("mode", [0, stat.S_IRUSR | stat.S_IXUSR, stat.S_IRUSR | stat.S_IWUSR])
+def test_a_folder_the_user_may_not_write_or_search_is_a_usage_error(mode, project, monkeypatch) -> None:
+    library = Remote(project.tmp, "lib")
+    project.skill("demo", library, "v1.0.0", library.push(ONE, "v1.0.0"))
+    monkeypatch.setattr(Path, "home", lambda: project.tmp)
+    folder = project.tmp / "out"
+    folder.mkdir()
+    folder.chmod(mode)
     try:
         ran = project.run("check", "--sarif", str(folder / "x.sarif"))
     finally:
         folder.chmod(stat.S_IRWXU)
-    assert (ran.code, ran.git, "cannot be written: Permission denied" in ran.err) == (2, [], True)
+    assert (ran.code, ran.lines, ran.git) == (2, {}, [])
+    assert ran.err == "--sarif ~/out/x.sarif cannot be written: Permission denied\n"
     assert list(folder.iterdir()) == []
 
 

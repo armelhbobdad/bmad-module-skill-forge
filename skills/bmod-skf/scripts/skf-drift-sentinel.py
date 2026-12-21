@@ -1748,13 +1748,13 @@ def to_sarif(checked: list[tuple[Skill, dict | None, str | None]], root: Path) -
 
 def _sarif_target(path: Path) -> Path:
     """The --sarif file, once it is sure that it can be written: a usage error otherwise, before any remote is
-    asked."""
-    target = Path(os.path.abspath(path))
-    if target.is_dir():
-        raise _UsageError(f"--sarif {path} is a folder")
-    if not target.parent.is_dir():
-        raise _UsageError(f"--sarif {path}: no folder {target.parent} to write it in")
+    asked, whatever the system says of it (is_dir() raises for a folder that may not be searched)."""
     try:
+        target = Path(os.path.abspath(path))
+        if target.is_dir():
+            raise _UsageError(f"--sarif {path} is a folder")
+        if not target.parent.is_dir():
+            raise _UsageError(f"--sarif {path}: no folder {target.parent} to write it in")
         tempfile.NamedTemporaryFile(dir=target.parent, prefix=f"{target.name}.skf-tmp-").close()
     except OSError as error:
         raise _UsageError(f"--sarif {path} cannot be written: {error.strerror or error}") from None
