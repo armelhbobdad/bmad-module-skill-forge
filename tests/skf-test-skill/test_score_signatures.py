@@ -454,6 +454,7 @@ def test_a_rerun_removes_the_batch_files_a_smaller_plan_no_longer_has(tmp_path):
     for name in [*keep, "judge-7.json"]:
         _write(run / name, "[]")
     (run / "judge-9.json").mkdir()
+    (run / "judge-10.json").mkdir()  # sorts before every stale name: the scan goes on past a name it skips
     _write(tmp_path / "judge-3.json", "elsewhere")
     assert _run("plan", "--inventory", inventory, "--surface", surface,
                 "--output", str(run / "signature-plan.json")).returncode == 0
@@ -463,7 +464,7 @@ def test_a_rerun_removes_the_batch_files_a_smaller_plan_no_longer_has(tmp_path):
     assert proc.returncode == 0, proc.stderr
     planned = json.loads((run / "signature-plan.json").read_text(encoding="utf-8"))
     assert _batch_files(run) == [planned["files"]]
-    assert sorted(f.name for f in run.iterdir()) == sorted([*keep, "judge-1.json", "judge-9.json",
+    assert sorted(f.name for f in run.iterdir()) == sorted([*keep, "judge-1.json", "judge-9.json", "judge-10.json",
                                                             "signature-plan.json"])
     assert all((run / name).read_text(encoding="utf-8") == "[]" for name in keep)
     assert (tmp_path / "judge-3.json").read_text(encoding="utf-8") == "elsewhere"
@@ -611,6 +612,58 @@ def test_a_batch_file_replaces_whatever_had_its_name_and_never_the_plan(tmp_path
         assert summary["warnings"] == [f"{Path(output).parent / 'judge-1.json'}: not written (it is the --output "
                                        "file): batch 1's judge is given its entries in its prompt"]
         assert "batches" in json.loads((folder / "judge-1.json").read_text(encoding="utf-8"))
+
+
+def test_a_batch_file_goes_beside_the_output_path_as_given(tmp_path, monkeypatch):
+    """The batch files go in the folder of --output as given and `judgeFiles` names them that way: a relative path
+    stays relative and a linked run folder stays linked. An --output that is itself a link into another folder
+    leaves that folder's `judge-<n>.json` alone, and a judge file linked to the plan is kept, with a warning. Where
+    the file system gives no inode, the plan is still known by its resolved path."""
+    inventory, surface = _many_files(tmp_path / "forty", 40)
+    names = [f"judge-{n}.json" for n in range(1, 5)]
+    run = tmp_path / "run"
+    proc = _run("plan", "--inventory", inventory, "--surface", surface,
+                "--output", str(Path("run") / "signature-plan.json"), cwd=tmp_path)
+    assert proc.returncode == 0, proc.stderr
+    assert json.loads(proc.stdout)["judgeFiles"] == [str(Path("run") / name) for name in names]
+    linked, elsewhere = tmp_path / "linked", tmp_path / "elsewhere"
+    try:
+        linked.symlink_to(run, target_is_directory=True)
+        (tmp_path / "probe").symlink_to(inventory)
+    except OSError:
+        pytest.skip("no symlinks here")
+    proc = _run("plan", "--inventory", inventory, "--surface", surface, "--output", str(linked / "signature-plan.json"))
+    assert proc.returncode == 0, proc.stderr
+    assert json.loads(proc.stdout)["judgeFiles"] == [str(linked / name) for name in names]
+    # --output a link into another folder, which holds a batch file of no batch of this plan.
+    other = tmp_path / "other"
+    other.mkdir()
+    _write(elsewhere / "judge-5.json", "theirs")
+    (other / "signature-plan.json").symlink_to(elsewhere / "judge-1.json")
+    proc = _run("plan", "--inventory", inventory, "--surface", surface, "--output", str(other / "signature-plan.json"))
+    assert proc.returncode == 0, proc.stderr
+    assert json.loads(proc.stdout)["judgeFiles"] == [str(other / name) for name in names]
+    assert sorted(f.name for f in elsewhere.iterdir()) == ["judge-1.json", "judge-5.json"]
+    assert (elsewhere / "judge-5.json").read_text(encoding="utf-8") == "theirs"
+    assert "batches" in json.loads((elsewhere / "judge-1.json").read_text(encoding="utf-8"))
+    # A judge file that links to the plan is kept: the plan is never replaced.
+    (run / "judge-1.json").unlink()
+    (run / "judge-1.json").symlink_to(run / "signature-plan.json")
+    proc = _run("plan", "--inventory", inventory, "--surface", surface, "--output", str(run / "signature-plan.json"))
+    assert proc.returncode == 0, proc.stderr
+    assert json.loads(proc.stdout)["judgeFiles"][0] is None
+    assert (run / "judge-1.json").is_symlink() and "batches" in json.loads(
+        (run / "signature-plan.json").read_text(encoding="utf-8"))
+    # No inode: the plan named judge-1.json and given by a relative path is still the plan.
+    monkeypatch.setattr(mod, "_identity", lambda path: None)
+    monkeypatch.chdir(run)
+    (run / "judge-1.json").unlink()
+    _write(run / "judge-1.json", "{\"batches\": []}")
+    paths, warnings = mod.write_judge_files("judge-1.json", {
+        "files": [{"file": "a.ts", "checks": []}], "batches": [{"files": ["a.ts"], "checks": 0}]})
+    assert (paths, warnings) == ([None], ["judge-1.json: not written (it is the --output file): batch 1's judge is "
+                                          "given its entries in its prompt"])
+    assert (run / "judge-1.json").read_text(encoding="utf-8") == "{\"batches\": []}"
 
 def test_a_batch_file_is_written_in_the_folder_never_through_a_link(tmp_path):
     """A `judge-<n>.json` that is a link is replaced by the batch file: the file it pointed at keeps its bytes."""
