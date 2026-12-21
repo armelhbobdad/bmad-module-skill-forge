@@ -226,6 +226,26 @@ def package_hash(package: Path, entries: list | None) -> str | None:
     return f"sha256:{digest.hexdigest()}"
 
 
+def _version_hash(skill: str, version: str, forge_data_folder, skills_output_folder) -> str | None:
+    """package_hash of one version of the skill, by the name of its folder."""
+    return package_hash(Path(skills_output_folder) / skill / version / skill,
+                        map_entries(Path(forge_data_folder) / skill / version))
+
+
+def tested_hash(skill: str, test: str, forge_data_folder, skills_output_folder) -> str | None:
+    """package_hash, as the files are now, of the package the run `test` tested, or None when it cannot be read.
+
+    The version is the one whose folder holds the report of that run: another one may be active by now.
+    """
+    report = f"test-report-{skill}-{test}.md"
+    try:
+        versions = [folder.name for folder in (Path(forge_data_folder) / skill).iterdir()
+                    if os.path.isfile(folder / report)]
+    except OSError:
+        return None
+    return _version_hash(skill, versions[0], forge_data_folder, skills_output_folder) if versions else None
+
+
 def gap_key(gap: dict) -> str:
     """What names a gap in two tests: its export, else its title without digits."""
     if _text(gap.get("export")):
@@ -354,9 +374,8 @@ def after_update(repair: dict, envelope: dict | None, status: str, forge_data_fo
     name, version = (update.get(k) if isinstance(update, dict) else None for k in ("skill_name", "version"))
     digest = None
     if _text(name) and _text(version):
-        folder = version.partition("+")[0]  # it leaves the build metadata out (knowledge/version-paths.md)
-        digest = package_hash(Path(skills_output_folder) / name / folder / name,
-                              map_entries(Path(forge_data_folder) / name / folder))
+        # the folder's name leaves the build metadata out (knowledge/version-paths.md)
+        digest = _version_hash(name, version.partition("+")[0], forge_data_folder, skills_output_folder)
     if digest is None:
         return _unreadable(repair, "update-unreadable", "package after the update")
     if digest == last["package"]:
