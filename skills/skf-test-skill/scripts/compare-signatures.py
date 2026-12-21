@@ -268,6 +268,13 @@ def _compare_list(t: str, sig: str, ext: str, text: str) -> tuple[str, str, str]
         m = re.search(r"is typed `(.*)` in the documented list, `(.*)` in the source", why)
         if "is typed" in why and (not m or _types(m[1], m[2], ext, True) != "mismatch"):
             return _undecided("type-name", why)
+        if m:
+            alias = _bound_here(_names(ss._type_key(m[1], ext)) | _names(ss._type_key(m[2], ext)), text, ext)
+            if alias:                                   # `Path = str`: an alias and its type are one type
+                return _undecided("type-name", f"the source file binds `{alias}` itself")
+        variadic = {p["name"].lstrip("*.") for p in ss._parameters(sig, ext) or [] if p["variadic"]}
+        if any(not p["variadic"] and p["name"] in variadic for p in dst):
+            return _undecided("unreadable-form", "a variadic parameter is written without its marker")
         if dst and all(p["default"] is not None and not p["type"] for p in dst):
             return _undecided("call-or-signature", why)         # `forget(memory_only=True)`: only the reader can tell
         return "mismatch", "", why
@@ -278,6 +285,7 @@ def _compare_list(t: str, sig: str, ext: str, text: str) -> tuple[str, str, str]
 def _decide_one(form: dict, decl: dict, root: str) -> tuple[str, str, str]:
     """(answer, code, why) for one declaration: the code is that of CODES for `undecided`, else empty."""
     ext, sig, kind = ss._extension(decl.get("source_file") or ""), decl.get("signature") or "", decl.get("export_type")
+    sig = re.sub(r";\s*$", "", sig)                     # a bodiless declaration (`.d.ts`, ambient) ends in `;`
     name = decl.get("export_name") or ""
     if ext not in PY | ss.TS_JS_EXTENSIONS:
         return _undecided("language", ext)
@@ -330,6 +338,10 @@ def _decide_one(form: dict, decl: dict, root: str) -> tuple[str, str, str]:
         alias = _bound_here(_names(ss._type_key(ret, ext)) & _names(ss._type_key(returns, ext)), text, ext)
         if answer == "match" and alias:
             return _undecided("type-name", f"the source file binds `{alias}` itself")
+        if answer == "mismatch":
+            alias = _bound_here(_names(ss._type_key(ret, ext)) | _names(ss._type_key(returns, ext)), text, ext)
+            if alias:
+                return _undecided("type-name", f"the source file binds `{alias}` itself")
         if answer != "match":
             return answer, "" if answer == "mismatch" else "type-name", \
                 f"returns `{ret}` documented, `{returns}` declared"

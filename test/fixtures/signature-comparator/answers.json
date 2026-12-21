@@ -847,9 +847,9 @@
     "return_type": null
    },
    "source": null,
-   "expected": "undecided",
-   "code": "unreadable-form",
-   "cause": "the design's replay: the source text has no group _parameters reads as the parameter list"
+   "expected": "match",
+   "code": "",
+   "cause": "the design's replay, where the script could not read the line; the `;` that ends it is no parameter text (review of #1452, decided-answers-7), and read without it the form matches, as the judge and the design's B said; an unannotated return is not compared"
   },
   {
    "case": "storybook anchorBlockIdFromId: an arrow returning a template",
@@ -869,9 +869,9 @@
     "return_type": null
    },
    "source": null,
-   "expected": "undecided",
-   "code": "unreadable-form",
-   "cause": "the design's replay: the source text has no group _parameters reads as the parameter list"
+   "expected": "match",
+   "code": "",
+   "cause": "the design's replay, where the script could not read the line; the `;` that ends it is no parameter text (review of #1452, decided-answers-7), and read without it the form matches, as the judge and the design's B said; an unannotated return is not compared"
   },
   {
    "case": "sg-mcp dump_syntax_tree: Field(description=...) defaults",
@@ -3033,6 +3033,209 @@
    "expected": "match",
    "code": "",
    "cause": "a component takes one props object, so two parameters make a plain function"
+  },
+  {
+   "case": "a Python alias of a builtin name",
+   "form": {
+    "params": "a: str"
+   },
+   "declaration": {
+    "export_name": "f",
+    "source_file": "a.py",
+    "export_type": "function",
+    "signature": "def f(a: Path):",
+    "params": [
+     {
+      "name": "a"
+     }
+    ],
+    "return_type": null
+   },
+   "source": "Path = str\n\n\ndef f(a: Path):\n    pass\n",
+   "expected": "undecided",
+   "code": "type-name",
+   "cause": "review of #1452, decided-answers-6: an alias the source declares and the type it names are one type"
+  },
+  {
+   "case": "a TS alias of a builtin name",
+   "form": {
+    "params": "a: string"
+   },
+   "declaration": {
+    "export_name": "f",
+    "source_file": "a.ts",
+    "export_type": "function",
+    "signature": "export function f(a: Date): void {",
+    "params": [
+     {
+      "name": "a"
+     }
+    ],
+    "return_type": "void"
+   },
+   "source": "type Date = string;\n\nexport function f(a: Date): void {\n}\n",
+   "expected": "undecided",
+   "code": "type-name",
+   "cause": "review of #1452, decided-answers-6: an alias the source declares and the type it names are one type"
+  },
+  {
+   "case": "a Python return the file aliases under a builtin name",
+   "form": {
+    "params": "a: int",
+    "return_type": "str"
+   },
+   "declaration": {
+    "export_name": "f",
+    "source_file": "a.py",
+    "export_type": "function",
+    "signature": "def f(a: int) -> Path:",
+    "params": [
+     {
+      "name": "a"
+     }
+    ],
+    "return_type": "Path"
+   },
+   "source": "Path = str\n\n\ndef f(a: int) -> Path:\n    pass\n",
+   "expected": "undecided",
+   "code": "type-name",
+   "cause": "review of #1452, decided-answers-6: an alias the source declares and the type it names are one type"
+  },
+  {
+   "case": "a pathlib Path stays a builtin",
+   "form": {
+    "params": "a: str"
+   },
+   "declaration": {
+    "export_name": "f",
+    "source_file": "a.py",
+    "export_type": "function",
+    "signature": "def f(a: Path):",
+    "params": [
+     {
+      "name": "a"
+     }
+    ],
+    "return_type": null
+   },
+   "source": "from pathlib import Path\n\n\ndef f(a: Path):\n    pass\n",
+   "expected": "mismatch",
+   "code": "",
+   "cause": "the rules: two different builtin types; the file binds no alias"
+  },
+  {
+   "case": "a .d.ts declaration ending in a semicolon",
+   "form": {
+    "params": "length?: number",
+    "return_type": "string"
+   },
+   "declaration": {
+    "export_name": "uid",
+    "source_file": "index.d.ts",
+    "export_type": "function",
+    "signature": "export function uid(length?: number): string;",
+    "params": [
+     {
+      "name": "length"
+     }
+    ],
+    "return_type": "string"
+   },
+   "source": null,
+   "expected": "match",
+   "code": "",
+   "cause": "review of #1452, decided-answers-7: the rules' `uid` example; a bodiless declaration's `;` is no parameter text"
+  },
+  {
+   "case": "a .d.ts declaration with another builtin",
+   "form": {
+    "params": "length?: string"
+   },
+   "declaration": {
+    "export_name": "uid",
+    "source_file": "index.d.ts",
+    "export_type": "function",
+    "signature": "export function uid(length?: number): string;",
+    "params": [
+     {
+      "name": "length"
+     }
+    ],
+    "return_type": "string"
+   },
+   "source": null,
+   "expected": "mismatch",
+   "code": "",
+   "cause": "two different builtin types, read from a bodiless declaration"
+  },
+  {
+   "case": "a Python *items written bare",
+   "form": {
+    "params": "items"
+   },
+   "declaration": {
+    "export_name": "f",
+    "source_file": "a.py",
+    "export_type": "function",
+    "signature": "def f(*items):",
+    "params": [
+     {
+      "name": "items"
+     }
+    ],
+    "return_type": null
+   },
+   "source": null,
+   "expected": "undecided",
+   "code": "unreadable-form",
+   "cause": "review of #1452, decided-answers-8: the rules do not say whether a bare name stands for a variadic"
+  },
+  {
+   "case": "a Python **kwargs written bare",
+   "form": {
+    "params": "a, kwargs"
+   },
+   "declaration": {
+    "export_name": "f",
+    "source_file": "a.py",
+    "export_type": "function",
+    "signature": "def f(a, **kwargs):",
+    "params": [
+     {
+      "name": "a"
+     },
+     {
+      "name": "kwargs"
+     }
+    ],
+    "return_type": null
+   },
+   "source": null,
+   "expected": "undecided",
+   "code": "unreadable-form",
+   "cause": "review of #1452, decided-answers-8: the rules do not say whether a bare name stands for a variadic"
+  },
+  {
+   "case": "a TS rest parameter written bare",
+   "form": {
+    "params": "args"
+   },
+   "declaration": {
+    "export_name": "f",
+    "source_file": "a.ts",
+    "export_type": "function",
+    "signature": "export function f(...args: string[]): void {",
+    "params": [
+     {
+      "name": "args"
+     }
+    ],
+    "return_type": "void"
+   },
+   "source": null,
+   "expected": "undecided",
+   "code": "unreadable-form",
+   "cause": "review of #1452, decided-answers-8: the rules do not say whether a bare name stands for a variadic"
   }
  ]
 }
