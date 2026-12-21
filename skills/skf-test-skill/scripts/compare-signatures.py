@@ -214,9 +214,9 @@ class _Reader:
         while stack:
             if self.kind in ("end", "unread") or self.take("/"):
                 raise _Unread
-            if self.kind == "sign" and self.word in PAIRS:
+            if self.word in PAIRS:
                 stack.append(PAIRS[self.word])
-            elif self.kind == "sign" and self.word in PAIRS.values() and self.word != stack.pop():
+            elif self.word in PAIRS.values() and self.word != stack.pop():
                 raise _Unread
             self.step()
 
@@ -347,8 +347,7 @@ class _Reader:
         begin, mark = self.start, self.word
         if self.take("…") or self.take("...") and self.word in (",", ")"):
             return mark, False, "", False
-        array = self.word == "["
-        if self.kind == "sign" and self.word in ("{", "["):
+        if self.word in ("{", "[") and mark != "...":
             close = PAIRS[self.word]
             self.step()
             self.balanced(close)
@@ -362,8 +361,6 @@ class _Reader:
             at = self.start
             self.type()
             typ = self.text[at:self.start]
-        elif array:
-            raise _Unread                               # `[options]` marks an argument that may be left out
         if not optional and self.take("="):
             optional = True
             self.given()
@@ -461,11 +458,10 @@ class _Reader:
         self.need(":")
         self.type()
 
-    def readonly(self) -> bool:
+    def readonly(self) -> None:
         self.need("readonly")
         if self.word in (":", "?", "("):
             raise _Unread                               # a member of that name
-        return True
 
     def tuple_member(self) -> None:
         self.take("...")
@@ -473,11 +469,10 @@ class _Reader:
         self.type()
         self.take("?")
 
-    def label(self) -> bool:
+    def label(self) -> None:
         self.of("name")
         self.take("?")
         self.need(":")
-        return True
 
 
 def _ts_read(text: str, read) -> object | None:
@@ -858,7 +853,7 @@ def _decide_one(form: dict, decl: dict, root: str) -> tuple[str, str, str]:
     component = name[:1].isupper() and ext not in PY
     if component and own:
         return _undecided("component", "a component is compared by its props")
-    if any(p["name"].startswith(("{", "[")) for p in own):
+    if any(p["name"].lstrip(".").startswith(("{", "[")) for p in own):
         return _undecided("destructured", "the source destructures a parameter, whose members its type declares")
     if ext in PY and any(p["default"] and FRAMEWORK.match(p["default"]) for p in own):
         return _undecided("framework-default", "a framework call is the default: it says whether the parameter is required")

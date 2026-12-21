@@ -11776,6 +11776,252 @@
    "expected": "match",
    "code": "",
    "cause": "the return is compared"
+  },
+  {
+   "case": "a JS call with a bracketed name between two arguments",
+   "form": {
+    "usage_signature": "f(path, [options], cb)"
+   },
+   "declaration": {
+    "export_name": "f",
+    "source_file": "a.js",
+    "export_type": "function",
+    "signature": "export function f(path, options, cb) {",
+    "params": [
+     {
+      "name": "path",
+      "type": null,
+      "default": null,
+      "optional": false
+     },
+     {
+      "name": "options",
+      "type": null,
+      "default": null,
+      "optional": false
+     },
+     {
+      "name": "cb",
+      "type": null,
+      "default": null,
+      "optional": false
+     }
+    ],
+    "return_type": null
+   },
+   "source": null,
+   "expected": "undecided",
+   "code": "unreadable-form",
+   "cause": "`[options]` may mark an argument that may be left out"
+  },
+  {
+   "case": "a TS argument written as the name = value of no parameter",
+   "form": {
+    "usage_signature": "f(1, zz = 2)"
+   },
+   "declaration": {
+    "export_name": "f",
+    "source_file": "a.ts",
+    "export_type": "function",
+    "signature": "export function f(a: number, c?: string): void {",
+    "params": [
+     {
+      "name": "a",
+      "type": "number",
+      "default": null,
+      "optional": false
+     },
+     {
+      "name": "c",
+      "type": "string",
+      "default": null,
+      "optional": true
+     }
+    ],
+    "return_type": "void"
+   },
+   "source": null,
+   "expected": "undecided",
+   "code": "unreadable-form",
+   "cause": "the text is no value on the list of _Reader.value"
+  },
+  {
+   "case": "a .tsx typed usage with a bracketed optional name",
+   "form": {
+    "usage_signature": "f(a: Foo[, b])"
+   },
+   "declaration": {
+    "export_name": "f",
+    "source_file": "a.tsx",
+    "export_type": "function",
+    "signature": "export function f(a: Foo): void {",
+    "params": [
+     {
+      "name": "a",
+      "type": "Foo",
+      "default": null,
+      "optional": false
+     }
+    ],
+    "return_type": "void"
+   },
+   "source": null,
+   "expected": "undecided",
+   "code": "unreadable-form",
+   "cause": "a bracket after a type is the mark of an optional parameter"
+  },
+  {
+   "case": "a list of two typed usages whose second is wrong",
+   "form": {
+    "usage_signature": [
+     "f(a: number)",
+     "f(a?: number)"
+    ]
+   },
+   "declaration": {
+    "export_name": "f",
+    "source_file": "a.ts",
+    "export_type": "function",
+    "signature": "export function f(a: number): void {",
+    "params": [
+     {
+      "name": "a",
+      "type": "number",
+      "default": null,
+      "optional": false
+     }
+    ],
+    "return_type": "void"
+   },
+   "source": null,
+   "expected": "mismatch",
+   "code": "",
+   "cause": "the second makes a required parameter optional"
+  },
+  {
+   "case": "a TS call cut short",
+   "form": {
+    "usage_signature": "f(1"
+   },
+   "declaration": {
+    "export_name": "f",
+    "source_file": "a.ts",
+    "export_type": "function",
+    "signature": "export function f(a: number): void {",
+    "params": [
+     {
+      "name": "a",
+      "type": "number",
+      "default": null,
+      "optional": false
+     }
+    ],
+    "return_type": "void"
+   },
+   "source": null,
+   "expected": "undecided",
+   "code": "unreadable-form",
+   "cause": "the text ends before the call does"
+  },
+  {
+   "case": "a TS call cut short inside a function",
+   "form": {
+    "usage_signature": "f(() => { return 1"
+   },
+   "declaration": {
+    "export_name": "f",
+    "source_file": "a.ts",
+    "export_type": "function",
+    "signature": "export function f(a: unknown): void {",
+    "params": [
+     {
+      "name": "a",
+      "type": "unknown",
+      "default": null,
+      "optional": false
+     }
+    ],
+    "return_type": "void"
+   },
+   "source": null,
+   "expected": "undecided",
+   "code": "unreadable-form",
+   "cause": "the text ends before the call does"
+  },
+  {
+   "case": "a TS list that destructures an array without a type",
+   "form": {
+    "params": "[a, b]"
+   },
+   "declaration": {
+    "export_name": "f",
+    "source_file": "a.ts",
+    "export_type": "function",
+    "signature": "export function f(a: string[]): void {",
+    "params": [
+     {
+      "name": "a",
+      "type": "string[]",
+      "default": null,
+      "optional": false
+     }
+    ],
+    "return_type": "void"
+   },
+   "source": null,
+   "expected": "undecided",
+   "code": "destructured",
+   "cause": "the members are compared by the type the source gives them"
+  },
+  {
+   "case": "a TS source that destructures its rest parameter",
+   "form": {
+    "params": "...rest"
+   },
+   "declaration": {
+    "export_name": "f",
+    "source_file": "a.ts",
+    "export_type": "function",
+    "signature": "export function f(...[a, b]: number[]): void {",
+    "params": [
+     {
+      "name": "...[a, b]",
+      "type": "number[]",
+      "default": null,
+      "optional": true
+     }
+    ],
+    "return_type": "void"
+   },
+   "source": null,
+   "expected": "undecided",
+   "code": "destructured",
+   "cause": "the members are compared by the type the source gives them"
+  },
+  {
+   "case": "a TS list that destructures its rest parameter",
+   "form": {
+    "params": "...[a, b]: number[]"
+   },
+   "declaration": {
+    "export_name": "f",
+    "source_file": "a.ts",
+    "export_type": "function",
+    "signature": "export function f(...rest: number[]): void {",
+    "params": [
+     {
+      "name": "...rest",
+      "type": "number[]",
+      "default": null,
+      "optional": true
+     }
+    ],
+    "return_type": "void"
+   },
+   "source": null,
+   "expected": "undecided",
+   "code": "unreadable-form",
+   "cause": "a rest parameter is read by its name alone"
   }
  ]
 }

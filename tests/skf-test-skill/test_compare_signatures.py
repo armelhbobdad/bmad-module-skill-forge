@@ -488,6 +488,7 @@ SPOILED_BY = {
            "{n}: string = ", "{n}: string /* one */", "{n}: string // one\n", "{n}: string; b: number", "{n}: { x: string",
            "{ {n} }: Props[, b]", "{ {n} }?[, b]", "{n}: string == 1", ": string", "{n} string", "{n}: string[b]", "{n}: string+",
            "{n}: ", "{n}?, {n}: ", "() => { return {n}", "() => { return /}/; }", "() => { return [1); }", "this?: Foo",
+           "() => { return /x/; }", "() => { return b", "(...) => 1", "(b, …) => 1", "{n}: (...) => void",
            "function ({n}", "function g { }", "{ [{n}: 1 }", "{ {n}: 1", "{ : 1 }", "new Foo(1", "g<>()", "() =>", "x =>"],
 }
 SPOILED_BY["js"] = SPOILED_BY["ts"]
@@ -602,6 +603,21 @@ def test_a_type_on_the_list_is_read_whole(lang, typ, tmp_path):
     assert cs.decide({"params": documented}, [dict(decl)], str(tmp_path)) == ("match", "", "")
     wrong = documented.replace("a:", "c:", 1) + (", zz: int" if lang == "py" else ", zz: number")
     assert cs.decide({"params": wrong}, [dict(decl)], str(tmp_path))[0] == "mismatch"
+
+
+@pytest.mark.parametrize("one,other", [("A & B[]", "(A & B)[]"), ("B", "() => A | B"), ("() => A", "() => A | B"), ("A", "A['b']"),
+                                       ("A[]", "A['b'][]"), ("A", "A<keyof B>"), ("A<B>", "A<B['c']>"), ("keyof A", "keyof A | B"),
+                                       ("typeof a", "typeof a | B"), ("(A & B)[]", "(A & B)[] | C"), ("(() => A)[]", "(() => A)[] | B")])
+def test_types_the_scorer_splits_in_the_wrong_place_match_only_as_written(one, other, tmp_path):
+    """score-signatures.py's _type_key reads `() => A | B` as a union and `A['b']` as `A`."""
+    (tmp_path / "a.ts").write_text("\n", encoding="utf-8")
+    match = cs.ss._types_match
+    assert any(match(cs.ss._type_key(x, ".ts"), cs.ss._type_key(y, ".ts"), subset=True) for x, y in ((one, other), (other, one)))
+    for documented, source in ((one, other), (other, one), (one, one), (other, other)):
+        decl = dict(_taking("ts", f"a: {source}"), return_type=source)
+        for form in ({"params": f"a: {documented}"}, {"params": "a", "return_type": documented}):
+            expected = ("match", "") if documented == source else ("undecided", "type-name")
+            assert cs.decide(form, [dict(decl)], str(tmp_path))[:2] == expected, (documented, source)
 
 
 def test_the_table_of_kinds_is_exactly_this():
