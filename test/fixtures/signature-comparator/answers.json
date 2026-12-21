@@ -15788,6 +15788,56 @@
    "expected": "match",
    "code": "",
    "cause": "a table writes `/` between the members of a union"
+  },
+  {
+   "case": "a Python type with both spellings swapped, in a file that binds List to another thing",
+   "form": {
+    "params": "a: List[int] | list"
+   },
+   "declaration": {
+    "export_name": "f",
+    "source_file": "a.py",
+    "export_type": "function",
+    "signature": "def f(a: list[int] | List):",
+    "params": [
+     {
+      "name": "a",
+      "type": "list[int] | List",
+      "default": null,
+      "optional": false
+     }
+    ],
+    "return_type": null
+   },
+   "source": "from pony.orm import List\n\n\ndef f(a: list[int] | List):\n    pass\n",
+   "expected": "undecided",
+   "code": "type-name",
+   "cause": "round 3 mutants: the two spellings change places"
+  },
+  {
+   "case": "a Python type with both spellings, written alike, in a file that binds List to another thing",
+   "form": {
+    "params": "a: List[int] | list"
+   },
+   "declaration": {
+    "export_name": "f",
+    "source_file": "a.py",
+    "export_type": "function",
+    "signature": "def f(a: List[int] | list):",
+    "params": [
+     {
+      "name": "a",
+      "type": "List[int] | list",
+      "default": null,
+      "optional": false
+     }
+    ],
+    "return_type": null
+   },
+   "source": "from pony.orm import List\n\n\ndef f(a: List[int] | list):\n    pass\n",
+   "expected": "match",
+   "code": "",
+   "cause": "round 3 mutants: two types written alike are one"
   }
  ]
 }

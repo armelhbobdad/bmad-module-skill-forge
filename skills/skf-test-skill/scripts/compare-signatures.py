@@ -804,8 +804,8 @@ def _spelled_apart(documented: str, source: str, text: str, ext: str) -> str:
     one, two = ({m[0] for m in LAST_PART.finditer(t)} for t in (documented, source))
     builtin = SPELLINGS["py" if ext in PY else "ts"]
     odd = {n for n in one ^ two if n.rpartition(".")[2] in builtin} | {
-        n for x in one for y in two if x != y and not (x in two and y in one)
-        and ss._types_match(ss._type_key(x, ext), ss._type_key(y, ext)) for n in (x, y)}
+        n for x in one for y in two if x != y and ss._types_match(ss._type_key(x, ext), ss._type_key(y, ext))
+        for n in (x, y)}                                # both on both sides may still change places
     bare = {n for n in odd if "." not in n}
     return _no_builtin(odd, text, ext) or _rebound(bare & builtin, text, ext, "builtin") or _rebound(
         {n.rpartition(".")[2] for n in odd} - builtin, text, ext, "declared")
