@@ -409,8 +409,21 @@ def test_check_on_a_project_with_only_a_brief_is_not_a_missing_helper(tmp_path):
                                               **dict.fromkeys(("TMPDIR", "TEMP", "TMP"), str(temp))})
     assert (p.returncode, p.stdout, p.stderr) == (0, "", ""), p
     assert EMPTY in bullet and "or say that the helper is missing" not in bullet
-    assert bullet.index(EMPTY) < bullet.index("stderr line")
-    assert "say that the helper is missing when `{driftSentinelHelper}` does not exist" in bullet
+    assert bullet.index(EMPTY) < bullet.index("When it exits non-zero and prints no line")
+    assert "say that the helper is missing when `{driftSentinelHelper}` does not exist, else show its last stderr " \
+           "line." in bullet
+
+
+def test_check_runs_with_the_longest_timeout_and_a_stopped_run_keeps_what_it_finished():
+    """A check of many moved skills can outlast a shell tool's default timeout. A run stopped before its end keeps
+    each skill it finished (it saves each one as it goes), and on a signal its last stderr line, after the progress
+    lines, says how many."""
+    bullet = _dispatch_bullet()
+    assert f"run `{DISPATCH_CALL}` with the longest timeout your shell tool takes, with one `--skill` for each " \
+           "skill the request names, none for every skill." in bullet
+    assert "A run stopped before its end keeps the results of the skills it finished; when a signal stopped it, its " \
+           "last stderr line says how many." in bullet
+    assert "first stderr line" not in bullet
 
 
 # --------------------------------------------------------------------------
