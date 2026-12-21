@@ -1225,13 +1225,14 @@ class TestApplyGapDriven:
         folder = REPO_ROOT / "skills" / "skf-update-skill" / "references"
         texts = {name: (folder / name).read_text(encoding="utf-8") for name in ("report.md", "write.md")}
         assert "gap count" not in texts["report.md"]
-        assert ("in gap-driven mode the `exports_affected` that "
+        # a docs-only manifest has no `total_export_changes` (test_which_modes_the_map_counts_as_the_change_manifest_does)
+        assert ("in gap-driven mode and for a docs-only skill the `exports_affected` that "
                 "`{forge_version}/provenance-map.json` holds, which write.md §3 wrote") in texts["report.md"]
-        assert ('"exports_affected": <total_export_changes, or in gap-driven mode the map\'s '
+        assert ('"exports_affected": <total_export_changes, or in gap-driven mode and for a docs-only skill the map\'s '
                 'exports_affected>') in texts["report.md"]
-        assert ("| **Total exports affected** | {count; when this run wrote the map, in gap-driven mode "
-                "the `exports_affected` it holds} |") in texts["report.md"]
-        assert ("- Exports affected: {total, in gap-driven mode the `exports_affected` §3 "
+        assert ("| **Total exports affected** | {count; when this run wrote the map, in gap-driven mode and for a "
+                "docs-only skill the `exports_affected` it holds} |") in texts["report.md"]
+        assert ("- Exports affected: {total, in gap-driven mode and for a docs-only skill the `exports_affected` §3 "
                 "wrote to the map}") in texts["write.md"]
 
     def test_a_detect_only_repair_shows_what_it_plans_and_not_the_last_updates_number(self) -> None:
@@ -1862,6 +1863,28 @@ class TestApplyOtherModes:
         # an unchanged URL's entry is left alone but for the signature_source it lacked (#802)
         assert by_name["other"] == {**old["entries"][2], "signature_source": "T3"}
         assert (doc["files_changed"], doc["exports_affected"]) == (1, 2)
+
+
+    def test_which_modes_the_map_counts_as_the_change_manifest_does(self) -> None:
+        """The result file takes the manifest's `total_export_changes` in an incremental and a degraded update. The map
+        gives the same number for the first. It does not for the second: a degraded run has no map to compare with, so
+        its manifest lists no export. A docs-only manifest has no such number at all, so that update takes the map's."""
+        exports = [_runner_export(name, "pkg/a.py", line) for line, name in enumerate(("new", "kept", "to"), 1)]
+        payload = {"category_a": {"modified": ["pkg/a.py"]}, "category_b": {
+            "new_exports": [{"file": "pkg/a.py", "name": "new", "new_line": 1}],
+            "deleted_exports": [{"file": "pkg/a.py", "name": "gone", "old_line": 9}]}}
+        old = {"skill_name": "lib", "entries": [_entry("kept", "pkg/a.py", 2), _entry("gone", "pkg/a.py", 9)]}
+
+        def both(update_type: str, payload: dict, provenance: dict | None) -> tuple[int, int]:
+            manifest = mod.build_manifest(payload)
+            doc, _ = mod.apply_update(update_type=update_type, provenance=provenance, skill_name="lib",
+                                      manifest=manifest, extraction={"exports": exports}, test_report_run_id=None,
+                                      **BLOCK)
+            return manifest["total_export_changes"], doc["exports_affected"]
+
+        assert both("incremental", payload, old) == (2, 2)
+        assert both("full", {"degraded_mode": True, "category_a": payload["category_a"]}, None) == (0, 3)
+        assert "total_export_changes" not in mod.docs_only_manifest({"changed": [{"url": "https://d/a"}]})
 
 
 # #808: a new entry takes the source_library of its file's entries, else its folder's, in a map naming several

@@ -1,0 +1,5 @@
+type: fixed
+scope: skf-update-skill
+prs: [1456]
+summary: |
+  A docs-only update now writes the number of records it applied as `exports_affected` in its result file, the number the provenance map already held. Before, Update Skill was told to read it from the change manifest, which gives none for a docs-only skill, so the result file could hold any number.
