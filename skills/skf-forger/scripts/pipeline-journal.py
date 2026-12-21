@@ -255,7 +255,9 @@ the chain again and again gets no more than MAX_REPAIRS.
 `resume` and `reopen` drop a repair not run yet when the skill's newest
 finished test is not the one it came from (_drop_replaced), and say so in
 `repair_line`. The repair still counts when the package is no longer the one
-its test read: it ran, and its session ended before `step` recorded it. `step`
+its test read, or cannot be compared with it: it may have run, in a session
+that ended before `step` recorded it. Its round then holds no `todo`, since
+nobody recorded what it edited, and the next repair may take those gaps. `step`
 refuses, with `retry`, a TS line of a test the loop already holds, or held
 for a repair it dropped (`dropped`, their run ids). A chain that made
 several skills repairs none: its first FAIL takes the `repair` object away
@@ -1824,10 +1826,11 @@ def _drop_replaced(journal: dict, args) -> str | None:
 
     The newest test is the one Update Skill would find, through the same script and for the version `active` names. The
     Test Skill step after the dropped one then tests the skill as it is. The step's round goes with it, unless the
-    package its test read has changed since, or cannot be read: the repair ran then, in a session that ended before
-    `step` recorded it, or nothing shows that it did not, so it counts, or a chain cut off each time would never reach
-    MAX_REPAIRS. One newest test drops one repair only, or a report dated in the future would have the chain test for
-    ever. The caller saves the journal.
+    package its test read has changed since, or cannot be read: the repair may have run then, in a session that ended
+    before `step` recorded it, so it counts, or a chain cut off each time would never reach MAX_REPAIRS. Which gaps it
+    edited is not known (none, when a person changed the package), so the round loses its `todo` and bars no gap from
+    the next repair. One newest test drops one repair only, or a report dated in the future would have the chain test
+    for ever. The caller saves the journal.
     """
     steps, loop = journal["steps"], _loop_of(journal)
     at = next((i for i, s in enumerate(steps) if s["status"] in ("pending", "halted")
@@ -1847,14 +1850,15 @@ def _drop_replaced(journal: dict, args) -> str | None:
     if step["status"] == "halted":
         journal["history"].append({"code": "US", "reason": step["reason"], "repair": None, "at": _stamp(_now())})
     package = _load_loop().tested_hash(skill, test, args.forge_data_folder, args.skills_output_folder)
-    ran = package is None or package != loop["rounds"][-1].get("package")
-    journal["repair"] = {**loop, "replaced_by": newest}
-    if not ran:  # `step` still refuses the line of its test
-        journal["repair"].update(rounds=loop["rounds"][:-1], dropped=[*loop.get("dropped", ()), test])
+    *before, last = loop["rounds"]
+    counts = package is None or package != last.get("package")
+    journal["repair"] = {**loop, "replaced_by": newest, "rounds": [*before, *([{**last, "todo": []}] if counts else [])]}
+    if not counts:  # `step` still refuses the line of its test
+        journal["repair"]["dropped"] = [*loop.get("dropped", ()), test]
     why = ("the active version has no finished test yet" if newest.startswith("none") else
            "a newer test replaced the one it came from" if newest > str(test) else
            "the active version's newest test is not the one it came from")
-    if ran:
+    if counts:
         why += (f"; the package {'changed since' if package else 'cannot be compared with the one of'} that test, so it "
                 "counts as a repair")
     return f"repair: dropped, since {why}; the skill is tested again first"

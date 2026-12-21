@@ -26,7 +26,9 @@ which the repair gets. A key is `export:<name>`, or the gap's title without
 its digits when it names no export: a GAP-nnn numbers one run only, so no two
 tests are compared by it. Two gaps that name no export and whose titles differ
 only in digits (`md4`, `md5`) count as one. Each key gets one edit per loop,
-so one that is still open after its edit is in `person`.
+so one that is still open after its edit is in `person`. A round whose repair
+nobody recorded has an empty `todo` (the journal dropped its step, or a resume
+added it): it counts, and bars no key from the next repair.
 
 A blocking gap is one skf-test-skill's hard-gate.py counted: Critical or High,
 in the run's `test-findings-{run_id}.json` beside its report. The gate runs
@@ -286,11 +288,11 @@ def _names(keys: list) -> str:
     return ", ".join(shown) + (f" and {left} more" if left else "")
 
 
-def _whose(todo: list, person: dict) -> str:
-    """Each open key, under what stands in its way."""
+def _whose(todo: list, person: dict, known: bool = True) -> str:
+    """Each open key, under what stands in its way. Not `known`: a round does not say which keys its repair edited."""
     reasons = {why: [k for k in person if person[k] == why] for why in person.values()}
     edited = reasons.pop(EDITED, [])
-    parts = [f"open and never edited: {_names(todo)}"] if todo else []
+    parts = [f"open{' and never edited' if known else ', with no edit recorded'}: {_names(todo)}"] if todo else []
     parts += [f"{EDITED}: {_names(edited)}"] if edited else []
     if reasons:
         parts.append("for a person: " + ", ".join(f"{_names(keys)} ({why})" for why, keys in reasons.items()))
@@ -351,7 +353,8 @@ def after_test(repair: dict, envelope: dict | None, decision: dict, skills_outpu
             person.setdefault(key, why)
     todo = [key for key in keys if key not in person]
     if not todo or len(rounds) >= MAX_REPAIRS:
-        return _end(repair, "max-rounds" if todo else "nothing-left", f": {_whose(todo, person)}")
+        known = all(done["todo"] for done in rounds)
+        return _end(repair, "max-rounds" if todo else "nothing-left", f": {_whose(todo, person, known)}")
     digest = package_hash(package, entries)
     if digest is None:
         return _unreadable(repair, "unreadable", "package of this test")

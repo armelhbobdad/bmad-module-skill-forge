@@ -8,7 +8,7 @@ on disk, with a Test Skill and an Update Skill that are played:
     headless and an interactive chain decide alike
   - a repair is one write: the failed test in the history, the round, the US step and the TS step after it
   - the ids an update gets are those of the test the loop read; a resume drops the repair once another test is the
-    newest, and still counts it when the package changed: it ran, and its session died before `step`
+    newest, and still counts it when the package changed: it may have run, in a session that died before `step`
   - each reason the loop ends for gives its route in ROUTES: fix by hand, or exactly what a chain without the loop does
   - an offer that asks for a person starts a new loop; any other resume goes on with the same one, so a script never
     gets a third repair; a chain that does not test again keeps the old one, and its line
@@ -453,7 +453,8 @@ def cut_off_after_its_edit(run, stopped: str) -> Run:
 @STOPPED
 @pytest.mark.parametrize("newer", ["the-ids-moved", "a-new-version", "an-older-version"])
 def test_a_dropped_repair_that_ran_counts(run, stopped, newer):
-    """The package is not the one its test read, so the repair ran: only its step goes, and its round still counts."""
+    """The package is not the one its test read, so the repair may have run: only its step goes, and its round counts.
+    Nobody recorded what it edited, so the round holds no `todo`."""
     chain = cut_off_after_its_edit(run, stopped)
     [kept] = chain.chain.data()["repair"]["rounds"]
     make, why = NEWER[newer]
@@ -464,7 +465,7 @@ def test_a_dropped_repair_that_ran_counts(run, stopped, newer):
     out = chain.reopen()
     held = chain.chain.data()
     assert (out["repair_line"], [step["code"] for step in held["steps"]], held["repair"]["rounds"]) == (
-        line, ["TS", "EX"], [kept])
+        line, ["TS", "EX"], [{**kept, "todo": []}])
     chain.tests, chain.edits = ["c", "d"], []
     out = chain.record(out["next"], chain.play(out["next"]))
     assert out["repair_line"].startswith("Repair 2 of at most 2: ")
@@ -506,7 +507,55 @@ def test_a_dropped_repair_whose_package_cannot_be_read_counts(run, gone):
     assert chain.reopen()["repair_line"] == (
         "repair: dropped, since a newer test replaced the one it came from; the package cannot be compared with the one "
         "of that test, so it counts as a repair; the skill is tested again first")
-    assert chain.chain.data()["repair"]["rounds"] == [kept]
+    assert chain.chain.data()["repair"]["rounds"] == [{**kept, "todo": []}]
+
+
+@pytest.mark.parametrize("case", ["a-hand-edit", "cut-off-between-two-gaps", "the-first-report-is-gone"])
+@pytest.mark.parametrize("last", ["", "b"], ids=["passes", "fails-again"])
+def test_a_repair_nobody_recorded_leaves_its_gaps_to_the_next_one(run, case, last):
+    """#1456's review: the counted round barred each of its gaps as edited, so the next test that found them again
+    stopped the chain, with a line that said the loop had edited what no Update Skill run touched."""
+    chain = stopped_before_the_update(run, "killed")
+    [kept] = chain.chain.data()["repair"]["rounds"]
+    still = "a|b"
+    if case == "a-hand-edit":
+        chain.world.write("SKILL.md", "# demo\na typo fixed by hand\n")
+    elif case == "cut-off-between-two-gaps":
+        chain.world.write("SKILL.md", "# demo\nthe text of a\n")
+        still = "b"
+    else:
+        (chain.world.forge / f"test-report-demo-{kept['test']}.md").unlink()
+    chain.test(still)
+    out = chain.reopen()
+    assert (out["next"]["code"], "so it counts as a repair" in out["repair_line"]) == ("TS", True)
+    chain.tests, chain.edits = [still, last], []
+    out = chain.record(out["next"], chain.play(out["next"]))
+    number = len(still.split("|"))
+    assert out["repair_line"] == (f"Repair 2 of at most 2: {number} blocking gap{'s' if number > 1 else ''}. Update "
+                                  f"Skill takes {number}.")
+    result = chain.go(out)
+    assert [code for code, _ in chain.seen].count("US") == 1
+    assert (result["status"], len(result["journal"]["repair"]["rounds"]), result["warnings"]) == (
+        ("success", 2, ["repair: converged after 2 repairs; claims were not judged, so only gaps were repaired"])
+        if not last else
+        # the repair that was recorded edited it, so its line may say so
+        ("partial", 2, ["repair: stopped nothing-left after 2 repairs: still open after its one edit: b"]))
+
+
+def test_after_two_repairs_nobody_recorded_the_line_claims_no_edit(run):
+    """Nobody can say that a gap was `never edited` then, nor that it was."""
+    chain = stopped_before_the_update(run, "killed")
+    for n in range(2):
+        chain.world.write("SKILL.md", f"# demo\nedit {n}, not recorded\n")
+        chain.chain.clock.tick()
+        chain.test("a|b")
+        out = chain.reopen()
+        chain.tests = ["a|b"]
+        out = chain.record(out["next"], chain.play(out["next"]))
+        chain.chain.clock.tick()
+    assert (out["next"], out["repair_line"]) == (
+        None, "repair: stopped max-rounds after 2 repairs: open, with no edit recorded: a, b")
+    assert chain.finish()["printed"]["repair"] == "fix-by-hand"
 
 
 def test_each_version_nobody_tested_drops_the_repair_of_the_one_before(run):
@@ -1172,7 +1221,8 @@ def test_the_documents_say_what_the_loop_does():
     for route_of, reasons in zip(("go-on", "stop", "halt-as-today"), rows, strict=True):
         assert set(reasons) == {reason for reason, step in loop.ROUTES.items() if step == route_of}
     for token in ("never says that the skill is right", "judges no claim", "repairs none", "`user_action` quotes the line",
-                  "A dropped repair that changed nothing does not count", "it ran, and its session ended before `step` recorded it",
+                  "A dropped repair that changed nothing does not count", "the repair counts, since it may have run",
+                  "Nobody recorded which gaps it edited, so the next repair may take them again",
                   "gets no third repair", "but a `FAIL` after the second repair has `fix-by-hand` |"):
         assert token in section, token
     mode = journal._read(journal.PIPELINE_MODE)
