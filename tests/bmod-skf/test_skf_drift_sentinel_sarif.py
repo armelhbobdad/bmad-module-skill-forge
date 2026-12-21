@@ -19,6 +19,8 @@ import os
 import re
 import signal
 import stat
+import subprocess
+import sys
 import tempfile
 import urllib.parse
 from datetime import datetime, timezone
@@ -541,8 +543,84 @@ def test_a_refusal_is_asked_for_once_on_windows_too(project, monkeypatch) -> Non
     monkeypatch.setattr(tempfile, "TMP_MAX", Windows.TMP_MAX)
     monkeypatch.setattr(mod, "open", refuse, raising=False)
     with pytest.raises(mod._UsageError, match="x.sarif cannot be written: Permission denied"):
-        mod._sarif_target(project.tmp / "x.sarif")
+        mod._sarif_target(project.tmp / "x.sarif", [])
     assert len(tries) == 1 and Path(tries[0]).name.startswith("x.sarif.skf-tmp-")
+
+
+@pytest.mark.parametrize("target", ["SKILL.md", "new.sarif", "references", "active", "brief", "result", "left-out"])
+def test_a_file_of_a_skill_is_no_target(target, project) -> None:
+    """Also one of a skill that --skill leaves out, and one that is not there yet: a check would write it."""
+    library = Remote(project.tmp, "lib")
+    first = library.push(ONE, "v1.0.0")
+    result = project.skill("demo", library, "v1.0.0", first)
+    project.skill("other", library, "v1.0.0", first)
+    package = project.skills / "demo" / "1.0.0" / "demo"
+    (package / "references").mkdir()
+    path = {"SKILL.md": package / "SKILL.md", "new.sarif": package / "new.sarif",
+            "references": package / "references" / "io.md", "active": project.skills / "demo" / "active" / "demo" / "SKILL.md",
+            "brief": project.forge / "demo" / "skill-brief.yaml", "result": result,
+            "left-out": project.skills / "other" / "1.0.0" / "other" / "metadata.json"}[target]
+    result.parent.mkdir(parents=True)
+
+    def files() -> dict[str, bytes]:
+        return {str(one): one.read_bytes() for one in project.root.rglob("*") if one.is_file()}
+
+    before = files()
+    ran = project.run("check", "--skill", "demo", "--sarif", str(path))
+    assert (ran.code, ran.lines, ran.git, files() == before) == (2, {}, [], True)
+    assert ran.err.endswith(f" is a file of the skill {'other' if target == 'left-out' else 'demo'}\n"), ran.err
+
+
+def test_a_file_beside_the_saved_results_is_a_target(project) -> None:
+    library = Remote(project.tmp, "lib")
+    result = project.skill("demo", library, "v1.0.0", library.push(ONE, "v1.0.0"))
+    result.parent.mkdir(parents=True)
+    ran, log = _sarif(project, target=result.with_name("drift.sarif"))
+    assert (ran.code, _valid(log)) == (0, [])
+
+
+@pytest.mark.parametrize("there", [True, False])
+def test_a_link_stays_and_the_file_it_names_is_written(there, project) -> None:
+    library = Remote(project.tmp, "lib")
+    project.skill("demo", library, "v1.0.0", library.push(ONE, "v1.0.0"))
+    (project.tmp / "reports").mkdir()
+    real, link = project.tmp / "reports" / "real.sarif", project.tmp / "x.sarif"
+    if there:
+        real.write_text("an old report", encoding="utf-8")
+    try:
+        link.symlink_to(real)
+    except OSError:
+        pytest.skip("no symbolic link can be made here")
+    ran, log = _sarif(project, target=link)
+    assert (ran.code, link.is_symlink(), real.is_symlink(), _valid(log)) == (0, True, False, [])
+    assert [path.name for path in real.parent.iterdir()] == ["real.sarif"]
+
+
+@pytest.mark.skipif(os.name == "nt", reason="Windows has no such files in a folder")
+def test_what_is_no_regular_file_is_no_target(project) -> None:
+    library = Remote(project.tmp, "lib")
+    project.skill("demo", library, "v1.0.0", library.push(ONE, "v1.0.0"))
+    pipe, loop = project.tmp / "pipe", project.tmp / "loop"
+    os.mkfifo(pipe)
+    loop.symlink_to(loop)
+    for target, says in ((pipe, "is no regular file"), (Path(os.devnull), "is no regular file"),
+                         (loop, "cannot be written: ")):
+        ran = project.run("check", "--sarif", str(target))
+        assert (ran.code, ran.lines, ran.git, says in ran.err) == (2, {}, [], True), ran.err
+    assert stat.S_ISFIFO(pipe.stat().st_mode) and loop.is_symlink()
+
+
+@pytest.mark.parametrize("stream", ["stdout", "stderr"])
+def test_the_file_the_lines_go_to_is_no_target(stream, project) -> None:
+    """The one write would take the place of the other: `--sarif out.txt > out.txt`, or /dev/stdout."""
+    library = Remote(project.tmp, "lib")
+    project.skill("demo", library, "v1.0.0", library.push(ONE, "v1.0.0"))
+    out, other = project.tmp / "out.txt", project.tmp / "other.txt"
+    with open(out, "wb") as lines, open(other, "wb") as rest:
+        done = subprocess.run([sys.executable, str(checks.SCRIPT), "check", "--project-root", str(project.root),
+                               "--sarif", str(out)], timeout=60, **{"stdout": rest, "stderr": rest, stream: lines})
+    said = (out if stream == "stderr" else other).read_text(encoding="utf-8")
+    assert (done.returncode, said.endswith("out.txt is where this command's own lines go\n")) == (2, True), said
 
 
 def test_a_file_that_could_not_be_written_at_the_end_keeps_the_results(project, monkeypatch) -> None:

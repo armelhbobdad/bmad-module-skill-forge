@@ -82,20 +82,24 @@ file and its fields can still change in 14.x.
 SARIF
 -----
 
-`check --sarif <file>` also writes one SARIF 2.1.0 file with the results of every
-skill of the run whose library moved, from its saved result. A file with no
-result is a whole file too, and a scanner closes the alerts it does not hold: so
-a skill the run leaves out loses its alerts, and one whose check failed can lose
-them until the next good check: its
-saved comparison gives way to a newer upstream that could not be read, or there
-is none. The file then says that the run failed, with `executionSuccessful` false
-and one `toolExecutionNotifications` entry for each such skill, and the command
-exits 1. Upload only the file of a full run that exits 0. It is written in one step, like a saved result, once every skill is checked,
-and not when a signal stops the run. A file that cannot be written (a folder,
-a missing folder, no right to write there) is a usage error before any remote
-is asked; one that could not be written at the end leaves the saved results,
-and the check exits 1. Its rules, never `error`, which could fail a pipeline
-over somebody else's release:
+`check --sarif <file>` also writes one SARIF 2.1.0 file with the results of
+every skill of the run whose library moved, from its saved result. A file with
+no result is a whole file too, and a scanner closes the alerts it does not hold:
+so a skill the run leaves out loses its alerts, and one whose check failed can
+lose them until the next good check: its saved comparison gives way to a newer
+upstream that could not be read, or there is none. The file then says that the
+run failed, with `executionSuccessful` false and one
+`toolExecutionNotifications` entry for each such skill, and the command exits 1.
+Upload only the file of a full run that exits 0.
+
+It is written in one step, like a saved result, once every skill is checked, and
+not when a signal stops the run; when the path is a link, at the file the link
+names. A path that cannot be written (a folder, a missing folder, no right to
+write there), one that is no regular file, a file of one of the project's skills
+(all in its package, its brief, its saved result) and the file stdout or stderr
+goes to are a usage error before any remote is asked; a file that could not be
+written at the end leaves the saved results, and the check exits 1. Its rules,
+never `error`, which could fail a pipeline over somebody else's release:
 
   api-removed     warning  a name the skill documents that is gone
   api-changed     warning  a name the skill documents that is declared differently
@@ -305,6 +309,7 @@ import posixpath
 import re
 import secrets
 import signal
+import stat
 import subprocess
 import sys
 import tempfile
@@ -1832,18 +1837,44 @@ def to_sarif(checked: list[tuple[Skill, dict | None, str | None]], root: Path) -
     }
 
 
-def _sarif_target(path: Path) -> Path:
-    """The --sarif file, once it is sure that it can be written: a usage error otherwise, before any remote is
-    asked, whatever the system says of it (is_dir() raises for a folder that may not be searched)."""
+def _same_file(one: Path, other: Path) -> bool:
+    """Whether two paths name one file, or would when it is there."""
+    with contextlib.suppress(OSError):
+        return os.path.samefile(one, other)
+    return os.path.normcase(os.path.realpath(one)) == os.path.normcase(os.path.realpath(other))
+
+
+def _is_stream(target: Path, stream: object) -> bool:
+    with contextlib.suppress(OSError, ValueError, AttributeError):  # closed, or no file of the system's
+        return os.path.samestat(os.stat(target), os.fstat(stream.fileno()))
+    return False
+
+
+def _sarif_target(path: Path, skills: list[Skill]) -> Path:
+    """The --sarif file, or the one its link names, once it is sure that it can be written: a usage error otherwise,
+    before any remote is asked, whatever the system says of it (is_dir() raises for a folder that may not be searched).
+    A file of one of the project's `skills`, or the one the lines go to, would be lost."""
     try:
-        target = Path(os.path.abspath(path))
-        if target.is_dir():
+        target = Path(os.path.realpath(path))
+        try:
+            mode = target.stat().st_mode
+        except FileNotFoundError:
+            mode = None
+        if mode is not None and stat.S_ISDIR(mode):
             raise _UsageError(f"--sarif {path} is a folder")
+        if mode is not None and not stat.S_ISREG(mode):
+            raise _UsageError(f"--sarif {path} is no regular file")
+        if any(_is_stream(target, stream) for stream in (sys.stdout, sys.stderr)):
+            raise _UsageError(f"--sarif {path} is where this command's own lines go")
         if not target.parent.is_dir():
             raise _UsageError(f"--sarif {path}: no folder {target.parent} to write it in")
+        for skill in skills:
+            if any(_same_file(folder, skill.package) for folder in target.parents) or any(
+                    _same_file(target, own) for own in (skill.brief, skill.result)):
+                raise _UsageError(f"--sarif {path} is a file of the skill {skill.name}")
         # Not one of tempfile's: before Python 3.14 it tries again for hours when Windows refuses the folder.
         probe = _temporary(target)
-        with open(probe, "x"):
+        with open(probe, "xb"):
             pass
         probe.unlink()
     except OSError as error:
@@ -1955,8 +1986,9 @@ def main(argv: list[str] | None = None) -> int:
         if hasattr(stream, "reconfigure"):
             stream.reconfigure(errors="backslashreplace")  # a name may hold what the console cannot show
     try:
-        sarif = _sarif_target(args.sarif) if getattr(args, "sarif", None) is not None else None
-        skills = skills_of(args.project_root, args.skill)
+        skills, sarif = skills_of(args.project_root, args.skill), None
+        if getattr(args, "sarif", None) is not None:
+            sarif = _sarif_target(args.sarif, skills_of(args.project_root, []))
     except _UsageError as error:
         _say(str(error))
         return 2
