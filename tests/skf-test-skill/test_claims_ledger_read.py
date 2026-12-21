@@ -180,6 +180,21 @@ def test_a_loop_on_an_unchanged_package_asks_for_no_judge(opened, capsys):
         assert again["counts"] == first["counts"] | {"carried": 40}
 
 
+@pytest.mark.parametrize("folder, base, carried", [("forge", "20261220T101501Z-0a1b2c3d", 38), ("next", None, 0)])
+def test_another_version_folder_starts_afresh(opened, capsys, folder, base, carried):
+    """docs/verifying-a-skill.md: the changed claims come first, and a reading is kept, in the runs of one version. A
+    normal Update Skill run writes a new version folder, where neither holds."""
+    world, wrong = opened
+    world.forge = world.root / folder
+    world.forge.mkdir(exist_ok=True)
+    rewritten = sorted(wrong)[:2]
+    world.claims(world.lines | {no: claim_line(no, "returns") for no in rewritten})
+    told = world.plan(capsys)
+    assert (told["base"], told["counts"]["carried"]) == (base, carried)
+    changed = {number(row) for row in world.picked if row["picked"] == "changed"}
+    assert changed == (set(rewritten) if base else set())
+
+
 def test_a_loop_reads_the_open_claims_that_were_rewritten(opened, capsys):
     world, wrong = opened
     world.claims({no: claim_line(no, "returns" if no in wrong else "gives") for no in world.lines})

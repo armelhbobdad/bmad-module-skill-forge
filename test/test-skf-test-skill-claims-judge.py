@@ -411,6 +411,11 @@ def test_the_docs_say_what_the_judge_does_and_what_its_trial_showed():
     assert led.PACKAGE_TIMES == 2
     cap = f"at most twice the characters of the skill, within {led.MIN_CHARS:,} and {led.MAX_CHARS:,}"
     found = _missing(page, "It is off by default, and a run without the flag starts no judge.",
+                     "Claims that are new or changed since the last judged run of the same version come first, such as after "
+                     "a repair with `--from-test-report` or an edit by hand.",
+                     "The next run of the same version keeps a reading while the claim, its citations and the pinned commit "
+                     "stay the same,", "A normal Update Skill run makes a new version in a folder of its own, and there the "
+                     "judge starts afresh: no reading is kept, and no claim counts as changed.",
                      f"picks up to {led.MAX_CLAIMS}.", *(f"`{reading}`" for reading in led.READINGS),
                      f"The report's **{led.SECTION_HEADING.removeprefix('## ')}** section",
                      "`forge-data/{name}/{version}/claims-ledger-{run_id}.json`", f"`{led.WARNING_CODE}` warning",
