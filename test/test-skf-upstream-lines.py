@@ -609,6 +609,56 @@ def test_the_docs_say_a_skill_with_no_saved_result_shows_not_checked():
     assert "no saved result shows no line" not in with_ferris
 
 
+# The paragraphs that hold the rules, whole: a sentence added beside one that overrides it fails the test, as
+# a headless WS that takes the offer's default yes, or a HALT on a missing helper, would.
+WS_UPSTREAM_BULLET = (
+    '- Upstream: in the same message, from `{project-root}`, run `uv run "{driftSentinelHelper}" line '
+    '--project-root "{project-root}"`, with the helper Dispatch\'s upstream bullet binds. The script reads '
+    'the saved results with no network and no git, and prints one line per skill: its name, a colon and '
+    'its line. A missing helper, a failure or no output gives no line, and WS goes on.'
+)
+WS_UPSTREAM_GROUP = (
+    'If forge-status.py prints no JSON object, say so and show the tier and each upstream line alone; the '
+    "offer below still applies. When a skill's upstream line reads `not checked` or its check is more "
+    'than 30 days old (`checked <n> days ago`), end with one offer: "Want me to check upstream? It asks '
+    'each library\'s repository over the network." A yes runs Dispatch\'s upstream bullet. A headless WS '
+    '(`{headless_mode}` true) shows the lines and never offers or checks.'
+)
+TEST_SKILL_OPENING = (
+    "First, when init.md §2's `resolve` object names `{resolved_version}` as its `symlink_target` (`line` "
+    "reads the version the `active` link names, so the line is this run's), from `{project-root}`, run "
+    '`uv run "{driftSentinelHelper}" line --project-root "{project-root}" --skill "{skill_name}"`: the '
+    "script reads the skill's saved result with no network and no git. Bind `{upstream_line}` ← the text "
+    'after `{skill_name}: ` on the line it prints, else empty: another `symlink_target`, a missing '
+    'helper, a non-zero exit or no line leaves it empty, and the run goes on. That line is for this '
+    "message alone, never for the report, the score or §4c's result files."
+)
+EXPORT_SKILL_OPENING = (
+    'First, from `{project-root}`, run `uv run "{driftSentinelHelper}" line --project-root '
+    '"{project-root}" --skill "<name>"...`, with one `--skill` for each skill in `skill_batch` whose '
+    '`active` link names the version this run exports: the script reads their saved results with no '
+    "network and no git, and prints one line per skill, `<name>: <line>`. A skill's link names that "
+    "version when step 1 §2's `resolve` object names its `{resolved_version}` as its `symlink_target`, or "
+    'when step 3 §9b pointed the link at it (a `--version` run that is not a dry run): `line` reads the '
+    "version the link names, so no other version's line is shown. With no such skill, run nothing. A "
+    'missing helper, a non-zero exit or no output keeps none, and the run goes on. Those lines are for '
+    'this message alone, never for the result contract.'
+)
+
+
+def test_the_paragraphs_that_hold_the_rules_are_pinned_whole():
+    ws = _ws()
+    assert WS_UPSTREAM_BULLET + "\n" in ws
+    assert ws.rstrip().endswith(WS_UPSTREAM_GROUP)
+    assert _slice(_read(REPORT), "### 6. Present Final Report", "\n\n\"").endswith("\n\n" + TEST_SKILL_OPENING)
+    assert _slice(_read(SUMMARY), "### 1. Compile Export Summary", "\n\n\"").endswith("\n\n" + EXPORT_SKILL_OPENING)
+    for paragraph in (WS_UPSTREAM_BULLET, WS_UPSTREAM_GROUP, TEST_SKILL_OPENING, EXPORT_SKILL_OPENING):
+        assert "halt" not in paragraph.lower(), paragraph
+    assert [p for p in (WS_UPSTREAM_BULLET, WS_UPSTREAM_GROUP) if "headless" in p.lower()] == [WS_UPSTREAM_GROUP]
+    assert [sentence for sentence in re.split(r"(?<=\.) ", WS_UPSTREAM_GROUP) if "headless" in sentence.lower()] == [
+        "A headless WS (`{headless_mode}` true) shows the lines and never offers or checks."]
+
+
 def test_test_skill_shows_the_line_in_its_message_alone():
     report = _read(REPORT)
     final = _slice(report, "### 6. Present Final Report", "### 6b.")
@@ -620,7 +670,9 @@ def test_test_skill_shows_the_line_in_its_message_alone():
     contract = _slice(report, "### 4c. Result Contract", "### 6. Present Final Report")
     assert report.index(contract) < report.index(final)
     for word in ("upstream_line", "driftSentinelHelper", "**Upstream:**"):
-        assert word not in contract and report.count(word) == final.count(word) + (word == "driftSentinelHelper"), word
+        assert report.count(word) == final.count(word) + (word == "driftSentinelHelper"), word
+    # Nor in other words: 4c writes the report and the result files.
+    assert not re.search(r"(?i)upstream|sentinel", contract), re.search(r"(?i)[^\n]*(upstream|sentinel)[^\n]*", contract)
     others = [path.relative_to(SRC).as_posix() for path in (SRC / "skf-test-skill").rglob("*")
               if path.is_file() and path != REPORT and "upstream_line" in path.read_text(encoding="utf-8",
                                                                                           errors="replace")]
@@ -632,14 +684,16 @@ def test_export_skill_shows_each_line_and_names_audit_skill_when_documented_name
     first = _slice(summary, "### 1. Compile Export Summary", "### 2.")
     assert "with one `--skill` for each skill in `skill_batch`" in first and "Keep the lines" not in first
     assert "A missing helper, a non-zero exit or no output keeps none, and the run goes on." in first
-    assert first.rstrip().endswith("**Upstream:** {the line as printed; with one skill in `skill_batch`, the text "
-                                   "after `{skill-name}: `}\"")
+    assert first.rstrip().endswith("\n{For each kept upstream line, one line each:}\n**Upstream:** {the line as printed; "
+                                   "with one skill in `skill_batch`, the text after `{skill-name}: `}\"")
     nxt = _slice(summary, "### 5. Recommended Next Steps", "### 6.")
     assert "(a number before `this skill documents changed or went`, not `no name`), Audit Skill comes next" in nxt
     assert nxt.index("Audit Skill comes next") < nxt.index("\"### Next Steps")
     # The payload and the result contract of section 6 never hold the line.
     contract = _slice(summary, "### 6. Result Contract and Envelope", "### 7.")
-    assert "upstream" not in contract.lower()
+    assert not re.search(r"(?i)upstream|sentinel", contract)
+    # Nor a word back to section 1's lines: the one `section 1` there is the on_complete disclosure's.
+    assert not re.search(r"(?i)§ ?1\b|section 1\b", contract.replace("on-complete-disclosure.md section 1", ""))
 
 
 def test_the_words_the_steps_read_are_the_lines_words():
