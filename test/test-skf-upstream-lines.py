@@ -21,6 +21,7 @@ line` prints, from the saved result, in three places. These tests run no model:
 
 from __future__ import annotations
 
+import functools
 import importlib.util
 import json
 import os
@@ -28,8 +29,10 @@ import re
 import shlex
 import subprocess
 import sys
+from collections import Counter
 from datetime import date, datetime, time, timedelta, timezone
 from pathlib import Path
+from typing import NamedTuple
 
 import pytest
 
@@ -206,10 +209,64 @@ def test_forge_status_and_the_gate_print_the_same_with_or_without_a_saved_result
 # --------------------------------------------------------------------------
 
 
-def _calls(text: str) -> list[str]:
-    """The code spans of `text` that run the sentinel."""
-    return [span for span in re.findall(r"`([^`\n]+)`", text)
-            if span.startswith("uv run ") and "{driftSentinelHelper}" in span.split()[2]]
+contract = _load("helper_call_contract_for_upstream_lines", REPO / "test" / "test-skf-helper-call-contract.py")
+RUNS_THE_PATH = re.compile(r"(?:uv run|python3?)\s+\"?[^\s\"`]*skf-drift-sentinel\.py\"?(?=[ \t])")
+
+
+class SentinelCall(NamedTuple):
+    rel: str  # the file, under skills/
+    line: int
+    code: str  # the fenced line or the inline code span that holds the call
+    command: str  # the word after the script
+    through: str  # the placeholder's name, or `path`
+
+
+def sentinel_calls(files: dict[str, str] | None = None) -> list[SentinelCall]:
+    """Every call of skf-drift-sentinel.py in skills/**/*.md, or in `files` (a path under skills/ -> its text).
+
+    Found as test-skf-helper-call-contract.py finds a helper's calls, with its own functions: in the fenced code
+    and the inline code spans of a file's body, a placeholder followed by an argument, bound to the script by the
+    file's frontmatter, by a SKILL.md line that resolves it for every stage, or else by the one binding the other
+    files agree on. A call that writes the script's path after `uv run` or `python` counts too."""
+    if files is None:
+        files = {md.relative_to(SRC).as_posix(): _read(md) for md in sorted(SRC.rglob("*.md"))}
+    parsed, agreed = {}, {}
+    for rel, text in files.items():
+        frontmatter, body, first = contract._split_frontmatter(text)
+        binds = contract._bindings(f"skills/{rel}", frontmatter)
+        if rel.endswith("SKILL.md"):
+            binds.update(contract._activation_bindings(body))
+        parsed[rel] = binds, body, first
+        for name, script in binds.items():
+            agreed.setdefault(name, set()).add(script)
+    found = []
+    for rel, (binds, body, first) in parsed.items():
+        for line, code in contract._code(body, first):
+            for m in contract.PLACEHOLDER_RE.finditer(code):
+                name, rest = m.group(1), code[m.end():]
+                script = binds.get(name) or (next(iter(agreed[name])) if len(agreed.get(name, ())) == 1 else None)
+                if code[:m.start()].endswith('uv run "') and rest[:1] == '"':
+                    rest = rest[1:]  # a quoted helper path, as the contract reads it
+                if script == SENTINEL and rest[:1] in (" ", "\t") and rest.strip():
+                    found.append(SentinelCall(rel, line, code.strip(), rest.split()[0], name))
+            for m in RUNS_THE_PATH.finditer(code):
+                words = code[m.end():].split()
+                if words:
+                    found.append(SentinelCall(rel, line, code.strip(), words[0], "path"))
+    return found
+
+
+@functools.lru_cache(maxsize=None)
+def _tree_calls() -> tuple[SentinelCall, ...]:
+    return tuple(sentinel_calls())
+
+
+def _calls_in(path: Path, start: str, end: str) -> list[str]:
+    """The sentinel calls, as written, in the part of `path` from `start` to `end`."""
+    text, rel = _read(path), path.relative_to(SRC).as_posix()
+    first = text[:text.index(start)].count("\n") + 1
+    last = first + _slice(text, start, end).count("\n")
+    return [call.code for call in _tree_calls() if call.rel == rel and first <= call.line <= last]
 
 
 def _ws() -> str:
@@ -220,11 +277,15 @@ def _dispatch_bullet() -> str:
     return _slice(_read(FORGER), "- **A request to check upstream**", "\n")
 
 
+def _dispatch_call() -> str:
+    [call] = _calls_in(FORGER, "- **A request to check upstream**", "\n")
+    return call
+
+
 def documented_calls() -> dict[str, str]:
-    report, summary = _read(REPORT), _read(SUMMARY)
-    [ws] = _calls(_ws())
-    [test] = _calls(_slice(report, "### 6. Present Final Report", "### 6b."))
-    [export] = _calls(_slice(summary, "### 1. Compile Export Summary", "### 2."))
+    [ws] = _calls_in(FORGER, "- **WS**:", "## Pipeline Mode")
+    [test] = _calls_in(REPORT, "### 6. Present Final Report", "### 6b.")
+    [export] = _calls_in(SUMMARY, "### 1. Compile Export Summary", "### 2.")
     return {"ws": ws, "test": test, "export": export}
 
 
@@ -238,9 +299,11 @@ def test_each_file_binds_the_helper_and_makes_one_call_where_it_shows_the_line()
         "ws": 'uv run "{driftSentinelHelper}" line --project-root "{project-root}"',
         "test": 'uv run {driftSentinelHelper} line --project-root "{project-root}" --skill "{skill_name}"',
         "export": 'uv run {driftSentinelHelper} line --project-root "{project-root}"'}
-    # One call each in the whole file: none elsewhere, in a section that writes a report or a result.
-    assert len(_calls(_read(REPORT))) == len(_calls(_read(SUMMARY))) == 1
-    assert len(_calls(_read(FORGER))) == 2
+    # One call each in the whole file, fenced or inline, and none in any other file: none in a section that writes a
+    # report or a result.
+    assert Counter(call.rel for call in _tree_calls()) == {
+        "skf-test-skill/references/report.md": 1, "skf-export-skill/references/summary.md": 1,
+        "skf-forger/SKILL.md": 2}
 
 
 def _run_call(call: str, root: Path, helper: Path, skill: str = "beta",
@@ -323,7 +386,7 @@ def test_check_on_a_project_with_only_a_brief_is_not_a_missing_helper(tmp_path):
     root = v7.make_v7_project(tmp_path / "briefed")
     _write(root / "forge-data" / "alpha" / "skill-brief.yaml", "name: alpha\n")
     bullet = _dispatch_bullet()
-    [call] = _calls(bullet)
+    call = _dispatch_call()
     every = call.replace(' [--skill "<name>"]...', "")
     assert every != call, call
     temp = tmp_path / "t"
@@ -341,17 +404,19 @@ def test_check_on_a_project_with_only_a_brief_is_not_a_missing_helper(tmp_path):
 # --------------------------------------------------------------------------
 
 
+DISPATCH_CALL = 'uv run "{driftSentinelHelper}" check --project-root "{project-root}" [--skill "<name>"]...'
+
+
 def test_only_a_person_s_request_runs_check():
-    """No step file runs `check`; Ferris's Dispatch bullet does, for a request or a yes to WS's offer. (A knowledge
-    file may name the command in its prose: only a `uv run` span is a call.)"""
-    runs_check = []
-    for path in sorted(SRC.rglob("*.md")):
-        for span in re.findall(r"`([^`\n]+)`", _read(path)):
-            if span.startswith("uv run ") and re.search(r"(skf-drift-sentinel\.py|\{driftSentinelHelper\})\"? check\b",
-                                                        span):
-                runs_check.append((path.relative_to(SRC).as_posix(), span))
-    assert runs_check == [("skf-forger/SKILL.md", 'uv run "{driftSentinelHelper}" check --project-root '
-                                                  '"{project-root}" [--skill "<name>"]...')]
+    """No step file runs `check`, in fenced code or inline, through any name a file binds the script to or through
+    its path; Ferris's Dispatch bullet does, for a request or a yes to WS's offer. (A knowledge file may name the
+    command in its prose: only a call runs it.)"""
+    runs_check = [(call.rel, call.code) for call in _tree_calls() if call.command == "check"]
+    assert runs_check == [("skf-forger/SKILL.md", DISPATCH_CALL)]
+    # The helper-call contract finds the same calls through a placeholder, and parses each with the sentinel's own
+    # argparse.
+    assert sorted((call.rel, call.line) for call in contract.CALLS if call.script == SENTINEL) == sorted(
+        (f"skills/{call.rel}", call.line) for call in _tree_calls() if call.through != "path")
     bullet = _dispatch_bullet()
     assert runs_check[0][1] in bullet
     assert "only this request or a yes to WS's offer runs it, never a workflow" in bullet
@@ -360,6 +425,34 @@ def test_only_a_person_s_request_runs_check():
            "bullet" in step6
     health = _slice(_read(FORGER), "- **A request to run the workflow health check**", "\n- **")
     assert _read(FORGER).index(health) < _read(FORGER).index(bullet)
+
+
+PLANTS = {
+    "fenced, in Test Skill's section 6": [(
+        "skf-test-skill/references/report.md", "### 6. Present Final Report\n",
+        '### 6. Present Final Report\n\n```bash\nuv run {driftSentinelHelper} check --project-root "{project-root}" '
+        '--skill "{skill_name}"\n```\n')],
+    "under another name, inline, in Test Skill's 4c": [
+        ("skf-test-skill/references/report.md", f"driftSentinelHelper: '{INSTALLED}'\n",
+         f"driftSentinelHelper: '{INSTALLED}'\nsentinelHelper: '{INSTALLED}'\n"),
+        ("skf-test-skill/references/report.md", "### 4c. Result Contract\n",
+         '### 4c. Result Contract\n\nRun `uv run {sentinelHelper} check --project-root "{project-root}"`.\n')],
+    "its path, fenced, in Update Skill": [(
+        "skf-update-skill/SKILL.md", "## On Activation\n",
+        f'## On Activation\n\n```bash\nuv run "{INSTALLED}" check --project-root "{{project-root}}"\n```\n')],
+}
+
+
+@pytest.mark.parametrize("plant", list(PLANTS.values()), ids=list(PLANTS))
+def test_a_check_planted_in_a_step_file_is_found(plant):
+    """The finder the test above counts on sees a `check` call in fenced code, under a name of its own and through
+    the script's path."""
+    files = {md.relative_to(SRC).as_posix(): _read(md) for md in sorted(SRC.rglob("*.md"))}
+    for rel, old, new in plant:
+        assert files[rel].count(old) == 1, (rel, old)
+        files[rel] = files[rel].replace(old, new)
+    planted = [call.rel for call in sentinel_calls(files) if call.command == "check" and call.code != DISPATCH_CALL]
+    assert planted == [plant[0][0]]
 
 
 def test_no_other_script_reads_the_saved_result():
