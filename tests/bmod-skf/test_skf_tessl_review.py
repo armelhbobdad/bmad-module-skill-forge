@@ -1383,9 +1383,11 @@ class TestWorkflowWiring:
         for text in (verifying, reference):
             assert "checking on it with `tessl review view`" in text and "counted none" in text
         assert "calls Skill Review free" in verifying and "; in our test a review still counted them." in verifying
-        tested = yaml.safe_load(_read(SCRIPTS / "shared" / "tool-requirements.yaml"))["tools"]["tessl"]["tested"]
-        newest = max(tested, key=lambda version: tuple(int(part) for part in version.split(".")))
+        tessl = yaml.safe_load(_read(SCRIPTS / "shared" / "tool-requirements.yaml"))["tools"]["tessl"]
+        newest = max(tessl["tested"], key=lambda version: tuple(int(part) for part in version.split(".")))
         assert newest == "0.130.0" and (FIXTURES / f"view-reviewed-v{newest}.json").is_file()
+        # the run's record, as Getting Started's Tested on asks for one
+        assert "on tessl 0.130.0 (recorded in pull request 1458)" in tessl["basis"]
 
     def test_every_call_fits_a_two_minute_shell_limit(self):
         """Hosts whose shell tool stops a command after two minutes must get every result.
