@@ -43,6 +43,9 @@ signature-comparison-rules.md, and never decides on text it reads only in part.
   overload: the extraction records one of them.
 - Any other `mismatch` is a fact of two lists read whole: a count, a name, an order or an optionality.
 
+It compares for BUDGET seconds at most, each file's bindings and declarations read once: a form not reached by then is
+`undecided` (`out-of-time`), so the script ends on its own where a timeout cannot stop it (SIGTERM blocked).
+
 The file: {"schema_version", "run_id", "comparator", "rules", "counts", "forms": [[key, kind, cell(, code)]],
 "items": [each form where either side says mismatch, an undecided one the judge calls a mismatch included (with
 the script's code and why), and each judgeUnsure form, `judge` the rule left open and `judge_issue` the mismatch
@@ -89,6 +92,7 @@ import re
 import secrets
 import shutil
 import sys
+import time
 import tokenize
 import unicodedata
 import warnings
@@ -101,12 +105,13 @@ COMPARATOR = 1
 HEADING = "## Signature Comparator (shadow)"
 CELLS = ("bothMatch", "bothMismatch", "judgeOnly", "scriptOnly", "judgeUnsure", "undecided")
 # the undecided codes, in the order they are checked; the list is closed and the table test holds one row for each
-CODES = ("method", "no-declaration", "language", "class", "no-parameter-list", "overload", "unreadable-form",
-         "annotated-const", "component", "destructured", "framework-default", "shared-text", "type-name",
+CODES = ("method", "out-of-time", "no-declaration", "language", "class", "no-parameter-list", "overload",
+         "unreadable-form", "annotated-const", "component", "destructured", "framework-default", "shared-text", "type-name",
          "call-or-signature")
 IMPORTED = ("load_results", "plan_left_out", "_form_index", "_form_text", "_parameters", "_parameter_difference",
             "_type_key", "_types_match", "TS_JS_EXTENSIONS", "LOWERCASE_TYPES", "TYPE_NAME_RE", "ELLIPSES", "_group", "_split",
             "_source_lines", "_extension", "_path", "_compact", "_states_return", "_gives_usage")
+BUDGET = 30                                     # seconds of comparing, after which every form left is `out-of-time`
 HERE = Path(__file__).resolve().parent
 RULES_FILES = (HERE.parent / "references" / "signature-comparison-rules.md",
                HERE.parent / "references" / "signature-judge.md")
@@ -144,6 +149,10 @@ TOKEN = re.compile(r"""\s*(?:(?P<text>'(?:[^'\\\n]|\\.)*'|"(?:[^"\\\n]|\\.)*"|""
                    r"""|(?P<number>(?:0[xXoObB][0-9a-fA-F_]+|(?:[0-9][0-9_]*(?:\.[0-9]+)?|\.[0-9]+)"""
                    r"""(?:[eE][-+]?[0-9]+)?)n?)"""
                    r"""|(?P<name>[A-Za-z_$][\w$]*)|(?P<sign>=>|\.{3}|…|[][(){}<>,:;=?|&.+*!%-]|/(?![/*])))""")
+INSIDE = re.compile(r"""(?:[^{}'"]|'[^'\n]*'|"[^"\n]*")*""")     # the braces of an import or export
+QUOTED = re.compile(r''''[^'\n]*'|"[^"\n]*"''')
+DECLARED = (r"(?m)^{indent}(?:export\s+)?(?:default\s+)?(?:declare\s+)?(?:async\s+)?(?:def|function)\s+"
+            r"{name}(?![\w$])")                          # a function's declaration, at the start of a line
 PAIRS = {"(": ")", "[": "]", "{": "}"}
 CONSTANTS = frozenset({"true", "false", "null", "undefined"})
 TYPE_WORDS = frozenset({"string", "number", "boolean", "bigint", "symbol", "object", "any", "unknown", "never", "void"})
@@ -762,19 +771,37 @@ def _ts_texts(text: str) -> tuple[str, str]:
 def _ts_binds(name: str, text: str, how: str) -> bool:
     """Whether the file binds `name`: in any way ("builtin", for a name of KINDS), to something else ("renamed": an
     alias, an import or export `as` it), or as a type or an import of its own ("declared")."""
-    e = re.escape(name)
-    if how == "builtin":                                # any other name of KINDS is a word of the language
-        return name in ("Array", "ReadonlyArray", "Map") and any(
-            m[2] not in ("<", ".", "(") or m[1] in DECLARES
-            for m in re.finditer(rf"(?:\b(\w+)\s+)?(?<![\w$]){e}(?![\w$])\s*(.?)", text))
-    inside = r"""(?:[^{}'"]|'[^'\n]*'|"[^"\n]*")*"""       # of the braces of an import, whose names may be quoted
-    clause = r"\s*(?:type\b\s*)?(?:[\w$]+\s*,\s*)?"
-    if how == "renamed":
-        return bool(re.search(rf"\btype\s+{e}\s*[<=]|\bimport\s+(?:type\s+)?{e}\s*="
-                              rf"|\b(?:import|export)\b{clause}(?:\*\s*|\{{{inside}\b)as\s+{e}(?![\w$])", text))
-    return bool(re.search(rf"\b(?:class|interface|enum|namespace|module)\s+{e}(?![\w$])"    # `type` is "renamed"
-                          rf"|\bimport\b{clause}(?:{e}(?![\w$])|\*\s*as\s+{e}(?![\w$])"
-                          rf"|\{{{inside}(?<![\w$]){e}(?![\w$]))", text))
+    return name in _ts_bound(text)[how]
+
+
+@functools.lru_cache(maxsize=512)
+def _ts_bound(text: str) -> dict[str, set[str]]:
+    """Each name _ts_binds finds in a file, by how, from one reading of it however many names its forms hold. Every
+    pattern is tried at every place (a lookahead), and each way an import's clause may be read (`import type A, {`) is
+    a pattern of its own, so no name hides behind another its pattern took first. Inside the braces of an import or
+    export, whose names may be quoted, a quoted text holds no name."""
+    found = {"builtin": {n for n in ("Array", "ReadonlyArray", "Map") if any(     # any other name of KINDS is a word
+        m[2] not in ("<", ".", "(") or m[1] in DECLARES                            # of the language
+        for m in re.finditer(rf"(?:\b(\w+)\s+)?(?<![\w$]){n}(?![\w$])\s*(.?)", text))},
+        "renamed": set(), "declared": set()}
+
+    def every(how: str, pattern: str) -> None:
+        found[how].update(m[1] for m in re.finditer(f"(?={pattern})", text))
+
+    every("renamed", r"\btype\s+([\w$]+)\s*[<=]")
+    every("renamed", r"\bimport\s+([\w$]+)\s*=")
+    every("renamed", r"\bimport\s+type\s+([\w$]+)\s*=")
+    every("declared", r"\b(?:class|interface|enum|namespace|module)\s+([\w$]+)")  # `type N =` is "renamed"
+    for clause in (r"\s*", r"\s*type\b\s*", r"\s*[\w$]+\s*,\s*", r"\s*type\b\s*[\w$]+\s*,\s*"):
+        every("renamed", rf"\b(?:import|export)\b{clause}\*\s*as\s+([\w$]+)")
+        every("declared", rf"\bimport\b{clause}\*\s*as\s+([\w$]+)")
+        every("declared", rf"\bimport\b{clause}([\w$]+)")
+        for m in re.finditer(rf"(?=\b(import|export)\b{clause}\{{())", text):
+            braces = QUOTED.sub(lambda q: "#" * len(q[0]), text[m.end(2):INSIDE.match(text, m.end(2)).end()])
+            found["renamed"].update(re.findall(r"(?=\bas\s+([\w$]+))", braces))
+            if m[1] == "import":
+                found["declared"].update(re.findall(r"[\w$]+", braces))
+    return found
 
 
 def _rebound(names: set[str], text: str, ext: str, how: str) -> str:
@@ -955,6 +982,12 @@ def _ts_call(t: str, params: list[dict], name: str, ext: str):
     return f"the required `{left[0]}` is not passed" if left else None
 
 
+@functools.lru_cache(maxsize=512)
+def _declared(text: str, indent: str) -> collections.Counter:
+    """How often the file declares each name at the start of a line, read once for all its forms."""
+    return collections.Counter(re.findall(DECLARED.format(indent=indent, name=r"([\w$]+)"), text))
+
+
 def _text(decl: dict, root: str) -> str | None:
     """The declaration's source file under `root`, None when it cannot be read (gone, unreadable or outside root)."""
     if "_text" not in decl:
@@ -1023,9 +1056,9 @@ def _decide_one(form: dict, decl: dict, root: str) -> tuple[str, str, str]:
         return _undecided("no-declaration", "the source file cannot be read")
     binds = _py_binds(text) if ext in PY else None
     indent = r"[ \t]*" if ext in PY and binds is None else ""     # under an `if` too, when Python cannot count them
-    declared = (rf"(?m)^{indent}(?:export\s+)?(?:default\s+)?(?:declare\s+)?(?:async\s+)?(?:def|function)\s+"
-                rf"{re.escape(name)}(?![\w$])")
-    if len(re.findall(declared, text)) > 1 or binds and binds.defined[name] > 1:
+    declared = DECLARED.format(indent=indent, name=re.escape(name))
+    count = _declared(text, indent)[name] if re.fullmatch(r"[\w$]+", name) else len(re.findall(declared, text))
+    if count > 1 or binds and binds.defined[name] > 1:
         return _undecided("overload", "the file declares the name more than once; the extraction records the first")
     own = _source_read(decl, sig, ext)
     if own is None:
@@ -1143,7 +1176,7 @@ def compare(plan: dict, exports: list[dict], results: list[dict], root: str) -> 
         for u in _dicts(r.get("undecided")):
             if isinstance(u.get("export"), str):
                 unsure.append((u["export"].strip(), str(u.get("rule") or "")))
-    forms, items = [], []
+    forms, items, deadline = [], [], time.monotonic() + BUDGET
     for group in _dicts(plan["files"]):
         for c in _dicts(group.get("checks")):
             if not c.get("documented"):
@@ -1162,7 +1195,12 @@ def compare(plan: dict, exports: list[dict], results: list[dict], root: str) -> 
                     {"file": _str(group.get("file")), "line": c.get("line")}]
                 decls = [d for p in {ss._path(p["file"]): p for p in places}.values()
                          for d in at[(ss._path(p["file"]), name)]]
-                answer, code, why = _undecided("method") if c.get("member") else decide(form, decls, root)
+                if c.get("member"):
+                    answer, code, why = _undecided("method")
+                elif time.monotonic() > deadline:
+                    answer, code, why = _undecided("out-of-time", f"the script compares for {BUDGET} seconds at most")
+                else:
+                    answer, code, why = decide(form, decls, root)
                 j = judged.get(i)
                 if answer == "undecided":
                     cell = "undecided"

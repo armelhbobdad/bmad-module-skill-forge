@@ -19,6 +19,7 @@ import re
 import shutil
 import subprocess
 import sys
+import time
 import warnings
 from pathlib import Path
 
@@ -101,9 +102,10 @@ def test_a_decided_answer_has_no_code_and_says_the_fact(tmp_path):
     assert _decide({"params": "a, b"}, [dict(decl)], tmp_path) == ("match", "", "")
 
 
-def test_the_table_holds_a_row_for_each_undecided_code_but_method():
+def test_the_table_holds_a_row_for_each_undecided_code_but_the_two_no_form_gives():
+    """`method` comes from the plan's check and `out-of-time` from the clock, so a row cannot give either."""
     codes = {row["code"] for row in _rows() if row["expected"] == "undecided"}
-    assert set(cs.CODES) - codes == {"method"}
+    assert set(cs.CODES) - codes == {"method", "out-of-time"}
     assert codes <= set(cs.CODES)
 
 
@@ -1353,5 +1355,43 @@ def test_a_plan_of_no_batches_is_the_fallback_scan_s_and_is_not_counted(tmp_path
     (run / "signature-plan.json").write_text(json.dumps(plan), encoding="utf-8")
     done = _cli(_args(run, src, version, report))
     assert done.returncode == 1 and "no `batches` list of file lists" in done.stderr
+
+
+def test_a_form_past_the_budget_is_left_undecided_and_the_run_still_writes(tmp_path, monkeypatch, capsys):
+    run, src, version, report = _run_dir(tmp_path, forms=[{"params": "a"}, {"return_type": "bool"}])
+    monkeypatch.setattr(cs, "BUDGET", -1)
+    assert cs.main(_args(run, src, version, report)) == 0
+    assert [form[2:] for form in json.loads((version / SHADOW).read_text(encoding="utf-8"))["forms"]] == [
+        ["undecided", "out-of-time"]] * 2
+    assert "out-of-time" in report.read_text(encoding="utf-8").partition(cs.HEADING)[2]
+    assert json.loads(capsys.readouterr().out)["forms"] == 2
+
+
+def test_the_budget_leaves_the_step_s_timeout_room_to_read_and_write():
+    assert 0 < cs.BUDGET <= 30, "half of the step's 60 s at most: the rest reads the files and writes"
+
+
+def test_a_big_file_is_read_once_for_all_its_forms(tmp_path):
+    """The review's file: many types, then many functions, no semicolons. Each form once read the whole file for each
+    of its names, so the time grew with the square of the file; now the file's names are read once."""
+    n = 300
+    sig = [f"export function fn{k}(a: string, b: Map<string, number>, c?: Array<Item>): Promise<Result>" for k in range(n)]
+    text = "".join(f"import {{ T{k} as U{k} }} from './t{k}'\nexport interface I{k} {{\n  field: string\n}}\n" for k in range(n))
+    (tmp_path / "pkg").mkdir()
+    (tmp_path / "pkg" / "big.ts").write_text(text + "".join(f"{s} {{\n  return x\n}}\n" for s in sig), encoding="utf-8")
+    params = [{"name": "a", "type": "string"}, {"name": "b", "type": "Map<string, number>"},
+              {"name": "c", "type": "Array<Item>", "optional": True}]
+    exports = [{**_fn(f"fn{k}", "pkg/big.ts", sig[k] + " {", "abc", "Promise<Result>"), "params": params} for k in range(n)]
+    plan = _plan(*[{"name": f"fn{k}", "line": 1, "documented": {"params": "a: string, b: Map<string, number>, c?: Item[]",
+                                                               "return_type": "Promise<Result>"}} for k in range(n)],
+                 file="pkg/big.ts")
+    cs._ts_bound.cache_clear()
+    cs._declared.cache_clear()
+    began = time.monotonic()
+    forms, _ = cs.compare(plan, exports, [], str(tmp_path))
+    took = time.monotonic() - began
+    assert len(forms) == n and {form[2] for form in forms} == {"bothMatch"}
+    assert cs._ts_bound.cache_info().misses <= 2 and cs._declared.cache_info().misses == 1
+    assert took < 15, f"{took:.1f} s for {n} forms of one file"
 
 
