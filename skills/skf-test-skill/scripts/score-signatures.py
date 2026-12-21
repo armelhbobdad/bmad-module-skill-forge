@@ -559,19 +559,23 @@ score write their result to that file and print only its summary):
          "batches": the number of batches, "documented": the number of
          documentedSignatures entries, "output": the --output path,
          "judgeFiles": [each batch's file, below, or null for one not
-         written], "warnings": [one for each batch file not written or not
-         removed]}. With --output, plan also writes each batch's file
-         beside it, `judge-<n>.json`, <n> from 1 as coverage-check.md
-         section 2 numbers `signatures-<n>.txt`: a JSON list of that
+         written], "warnings": [one for each batch file not written, and
+         one for each old file, below, not removed]}. With --output,
+         plan also writes each batch's file beside it, `judge-<n>.json`,
+         <n> from 1 as coverage-check.md section 2 numbers
+         `signatures-<n>.txt`: a JSON list of that
          batch's files[] entries, unchanged, the entry "" alone in its own,
          which its judge reads. It removes each `judge-<n>.json` there
-         whose <n> the plan no longer has, and no other file. Each is
-         written to a temporary name and moved onto its name, so a link, a
-         hard link or a FIFO of that name is replaced, never written
-         through, and the plan itself is never one. A batch file it cannot
+         whose <n> the plan no longer has, and every `signatures-<n>.txt`,
+         a judge's answer to an earlier plan, and no other file: a link of
+         such a name is removed and never followed, a folder is left. Each
+         batch file is written to a temporary name and moved onto its
+         name, so a link, a hard link or a FIFO of that name is replaced,
+         never written through, and the plan itself is never one. A batch file it cannot
          write (a folder has its name, or on Windows a read-only file), or
-         a stale one it cannot remove, is a warning, never an error: the
-         step gives that batch's judge its entries in its prompt instead
+         an old file it cannot remove, is a warning, never an error: the
+         step gives that batch's judge its entries in its prompt instead,
+         and saves a judge's answer over an old one that is still there
          `line` and `signatureLine` are null on a check, a candidate or a
          `bound` entry whose surface record has no line: a name read by eye
          alone in its file, whose per-file result lists names only, or a
@@ -657,6 +661,8 @@ BATCH_FILES = 10
 # The batch file of batch <n> that plan writes beside --output, <n> from 1 with no leading zero, as coverage-check.md
 # section 2 numbers the batches' `signatures-<n>.txt`.
 JUDGE_FILE = re.compile(r"judge-([1-9][0-9]*)\.json")
+# The answer of batch <n>'s judge, which the judge or the step writes there. One plan finds is another plan's.
+ANSWER_FILE = re.compile(r"signatures-([1-9][0-9]*)\.txt")
 MISMATCH_FIELDS = ("name", "line", "source_sig", "documented_sig", "issue")
 # The optional `difference` a judge tags a mismatch with, defined in
 # references/signature-comparison-rules.md (Difference tags): only the
@@ -3698,9 +3704,10 @@ def _identity(path) -> tuple[int, int] | None:
 def write_judge_files(output: str, planned: dict) -> tuple[list[str | None], list[str]]:
     """Write each `batches[]` entry's `files[]` entries, unchanged, as a JSON list in `judge-<n>.json` beside
     `output`, <n> from 1, the batch file its judge reads, and remove each `judge-<n>.json` there whose <n> the plan no
-    longer has, and nothing else. Returns each batch's file, None for one not written (a file of that name left by an
-    earlier plan removed with it), and a warning for each file not written or not removed: the plan stands, and the
-    step gives such a batch's judge its entries as it did before batch files.
+    longer has and every `signatures-<n>.txt`, an answer to an earlier plan that must not stand for this one's, and
+    nothing else. Returns each batch's file, None for one not written (a file of that name left by an earlier plan
+    removed with it), and a warning for each file not written or not removed: the plan stands, and the step gives such
+    a batch's judge its entries, or saves its answer over the old one, as it did before batch files.
 
     Each is written to a temporary name beside it, then moved onto its name, so whatever file had that name (a
     link, a hard link, a FIFO, a read-only file) is replaced and never written through; Windows refuses to replace a
@@ -3740,11 +3747,23 @@ def write_judge_files(output: str, planned: dict) -> tuple[list[str | None], lis
                     target.unlink(missing_ok=True)
                 except OSError:
                     pass
+    for n in range(1, len(paths) + 1):  # by name, so also in a folder that cannot be listed
+        answer = folder / f"signatures-{n}.txt"
+        try:
+            if is_plan(answer):
+                raise OSError("it is the --output file")
+            if not answer.is_symlink() and answer.is_dir():
+                raise OSError("it is a folder")
+            answer.unlink(missing_ok=True)
+        except OSError as error:
+            warnings.append(f"{answer}: not removed ({error}): it is no answer to this plan, so batch {n}'s judge "
+                            "returns its array, to be saved over it")
     try:
-        stale = sorted(child for child in folder.iterdir() if (m := JUDGE_FILE.fullmatch(child.name))
-                       and int(m.group(1)) > len(planned["batches"]))
+        stale = sorted(child for child in folder.iterdir()
+                       if (m := JUDGE_FILE.fullmatch(child.name) or ANSWER_FILE.fullmatch(child.name))
+                       and int(m.group(1)) > len(paths))
     except OSError as error:
-        return paths, [*warnings, f"{folder}: not read ({error}): a batch file of an earlier plan may be left"]
+        return paths, [*warnings, f"{folder}: not read ({error}): a file of an earlier plan's batch may be left"]
     for child in stale:
         try:  # a link is tested first (lstat), so a target that cannot be read cannot end plan
             if is_plan(child) or (not child.is_symlink() and child.is_dir()):
