@@ -175,8 +175,8 @@ def _ts_call(text: str, source: str, ext: str, name: str):
             rf"(?:[\w$]+\.)*{re.escape(name)}\s*(?:<.*>)?\s*", t[:group[0]], re.S):
         return False
     args = [x.strip() for x in ss._split(t[group[0] + 1:group[1]], ",", ext) if x.strip()]
-    if any(x.startswith("...") or x in ss.ELLIPSES or x.endswith(",]") for x in args):
-        return False                                    # a spread, an elision or an optional argument hides the count
+    if any(x.startswith("...") or x in ss.ELLIPSES or re.search(r"\[\s*,", x) for x in args):
+        return False                                    # a spread, an elision or an optional `[, b]` hides the count
     params = [p for p in params if not p["receiver"]]
     if len(args) > len(params) and not (params and params[-1]["variadic"]):
         return f"the call passes {len(args)} arguments, the source takes {len(params)}"
@@ -258,8 +258,6 @@ def _decide_one(form: dict, decl: dict, root: str | None) -> tuple[str, str, str
                 return _undecided("destructured", why)
             if not all(PLAIN_NAME.fullmatch(p["name"]) or p["ellipsis"] for p in dst):
                 return _undecided("unreadable-form", why)
-            if "type parameters" in why:
-                return _undecided("type-name", why)
             m = re.search(r"is typed `(.*)` in the documented list, `(.*)` in the source", why)
             if "is typed" in why and (not m or _types(m[1], m[2], ext, True) != "mismatch"):
                 return _undecided("type-name", why)
@@ -297,7 +295,7 @@ def _kind(form: dict, ext: str) -> str:
         return f"{lang}/call"
     if form.get("params") is None:
         return f"{lang}/return"
-    params = ss._parameters(ss._form_text(form)) or []
+    params = ss._parameters(ss._form_text(form), ext) or []
     return f"{lang}/{'names' if not any(p['type'] or p['optional'] for p in params) else 'signature'}"
 
 

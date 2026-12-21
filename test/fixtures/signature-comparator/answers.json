@@ -1667,6 +1667,612 @@
    "expected": "match",
    "code": "",
    "cause": "an old disagreement of the design (section 8), settled for the script: an unannotated return is not compared (rule of 4 Nov)"
+  },
+  {
+   "case": "a Python usage that is no call",
+   "form": {
+    "usage_signature": "f"
+   },
+   "declaration": {
+    "export_name": "f",
+    "source_file": "a.py",
+    "export_type": "function",
+    "signature": "def f(a):",
+    "params": [
+     {
+      "name": "a"
+     }
+    ],
+    "return_type": null
+   },
+   "source": null,
+   "expected": "undecided",
+   "code": "unreadable-form",
+   "cause": "a case a mutant showed untested: the script reads only a call of the name"
+  },
+  {
+   "case": "a required keyword-only parameter left out",
+   "form": {
+    "usage_signature": "f(1)"
+   },
+   "declaration": {
+    "export_name": "f",
+    "source_file": "a.py",
+    "export_type": "function",
+    "signature": "def f(a, *, key):",
+    "params": [
+     {
+      "name": "a"
+     },
+     {
+      "name": "key"
+     }
+    ],
+    "return_type": null
+   },
+   "source": null,
+   "expected": "mismatch",
+   "code": "",
+   "cause": "a case a mutant showed untested: a keyword-only parameter with no default is required"
+  },
+  {
+   "case": "an optional keyword-only parameter left out",
+   "form": {
+    "usage_signature": "f(1)"
+   },
+   "declaration": {
+    "export_name": "f",
+    "source_file": "a.py",
+    "export_type": "function",
+    "signature": "def f(a, *, key=None):",
+    "params": [
+     {
+      "name": "a"
+     },
+     {
+      "name": "key"
+     }
+    ],
+    "return_type": null
+   },
+   "source": null,
+   "expected": "match",
+   "code": "",
+   "cause": "a case a mutant showed untested: a call need not pass an optional parameter"
+  },
+  {
+   "case": "an ellipsis argument",
+   "form": {
+    "usage_signature": "f(...)"
+   },
+   "declaration": {
+    "export_name": "f",
+    "source_file": "a.py",
+    "export_type": "function",
+    "signature": "def f(a, b):",
+    "params": [
+     {
+      "name": "a"
+     },
+     {
+      "name": "b"
+     }
+    ],
+    "return_type": null
+   },
+   "source": null,
+   "expected": "match",
+   "code": "",
+   "cause": "a case a mutant showed untested: an ellipsis claims nothing"
+  },
+  {
+   "case": "*args filling the list",
+   "form": {
+    "usage_signature": "f(*args)"
+   },
+   "declaration": {
+    "export_name": "f",
+    "source_file": "a.py",
+    "export_type": "function",
+    "signature": "def f(a, b):",
+    "params": [
+     {
+      "name": "a"
+     },
+     {
+      "name": "b"
+     }
+    ],
+    "return_type": null
+   },
+   "source": null,
+   "expected": "match",
+   "code": "",
+   "cause": "a case a mutant showed untested: unpacked arguments may fill every parameter left"
+  },
+  {
+   "case": "*rest past the last parameter",
+   "form": {
+    "usage_signature": "f(1, *rest)"
+   },
+   "declaration": {
+    "export_name": "f",
+    "source_file": "a.py",
+    "export_type": "function",
+    "signature": "def f(a):",
+    "params": [
+     {
+      "name": "a"
+     }
+    ],
+    "return_type": null
+   },
+   "source": null,
+   "expected": "mismatch",
+   "code": "",
+   "cause": "a case a mutant showed untested: `*items` with nothing left is a mismatch"
+  },
+  {
+   "case": "*items into *args",
+   "form": {
+    "usage_signature": "f(*items)"
+   },
+   "declaration": {
+    "export_name": "f",
+    "source_file": "a.py",
+    "export_type": "function",
+    "signature": "def f(*args):",
+    "params": [
+     {
+      "name": "args"
+     }
+    ],
+    "return_type": null
+   },
+   "source": null,
+   "expected": "match",
+   "code": "",
+   "cause": "a case a mutant showed untested: a variadic parameter takes them"
+  },
+  {
+   "case": "**options filling the keywords",
+   "form": {
+    "usage_signature": "f(**options)"
+   },
+   "declaration": {
+    "export_name": "f",
+    "source_file": "a.py",
+    "export_type": "function",
+    "signature": "def f(a, b=1):",
+    "params": [
+     {
+      "name": "a"
+     },
+     {
+      "name": "b"
+     }
+    ],
+    "return_type": null
+   },
+   "source": null,
+   "expected": "match",
+   "code": "",
+   "cause": "a case a mutant showed untested: unpacked keywords may fill every named parameter"
+  },
+  {
+   "case": "one argument passed twice",
+   "form": {
+    "usage_signature": "f(1, a=2)"
+   },
+   "declaration": {
+    "export_name": "f",
+    "source_file": "a.py",
+    "export_type": "function",
+    "signature": "def f(a):",
+    "params": [
+     {
+      "name": "a"
+     }
+    ],
+    "return_type": null
+   },
+   "source": null,
+   "expected": "mismatch",
+   "code": "",
+   "cause": "a case a mutant showed untested: a call cannot pass a parameter twice"
+  },
+  {
+   "case": "a blank usage beside a call",
+   "form": {
+    "usage_signature": [
+     "f(1, 'x')",
+     "  "
+    ]
+   },
+   "declaration": {
+    "export_name": "f",
+    "source_file": "a.py",
+    "export_type": "function",
+    "signature": "def f(a, b):",
+    "params": [
+     {
+      "name": "a"
+     },
+     {
+      "name": "b"
+     }
+    ],
+    "return_type": null
+   },
+   "source": null,
+   "expected": "match",
+   "code": "",
+   "cause": "a case a mutant showed untested: a blank entry says nothing"
+  },
+  {
+   "case": "a TS call with a non-null mark after it",
+   "form": {
+    "usage_signature": "parse(text)!"
+   },
+   "declaration": {
+    "export_name": "parse",
+    "source_file": "a.ts",
+    "export_type": "function",
+    "signature": "export function parse(text: string): Node | null {",
+    "params": [
+     {
+      "name": "text"
+     }
+    ],
+    "return_type": "Node | null"
+   },
+   "source": null,
+   "expected": "undecided",
+   "code": "unreadable-form",
+   "cause": "a case a mutant showed untested: text after the call is no call of the name alone"
+  },
+  {
+   "case": "a TS spread argument",
+   "form": {
+    "usage_signature": "f(...args)"
+   },
+   "declaration": {
+    "export_name": "f",
+    "source_file": "a.ts",
+    "export_type": "function",
+    "signature": "export function f(a: number, b: number): void {",
+    "params": [
+     {
+      "name": "a"
+     },
+     {
+      "name": "b"
+     }
+    ],
+    "return_type": "void"
+   },
+   "source": null,
+   "expected": "undecided",
+   "code": "unreadable-form",
+   "cause": "a case a mutant showed untested: a spread hides the count"
+  },
+  {
+   "case": "a TS ellipsis argument",
+   "form": {
+    "usage_signature": "f(1, …)"
+   },
+   "declaration": {
+    "export_name": "f",
+    "source_file": "a.ts",
+    "export_type": "function",
+    "signature": "export function f(a: number, b: number): void {",
+    "params": [
+     {
+      "name": "a"
+     },
+     {
+      "name": "b"
+     }
+    ],
+    "return_type": "void"
+   },
+   "source": null,
+   "expected": "undecided",
+   "code": "unreadable-form",
+   "cause": "a case a mutant showed untested: an elision hides the count"
+  },
+  {
+   "case": "a return-only form that matches",
+   "form": {
+    "return_type": "bool"
+   },
+   "declaration": {
+    "export_name": "f",
+    "source_file": "a.py",
+    "export_type": "function",
+    "signature": "def f(a: int) -> bool:",
+    "params": [
+     {
+      "name": "a"
+     }
+    ],
+    "return_type": "bool"
+   },
+   "source": null,
+   "expected": "match",
+   "code": "",
+   "cause": "a case a mutant showed untested: a form with no parameters is compared by its return"
+  },
+  {
+   "case": "a return-only form with another builtin",
+   "form": {
+    "return_type": "str"
+   },
+   "declaration": {
+    "export_name": "f",
+    "source_file": "a.py",
+    "export_type": "function",
+    "signature": "def f(a: int) -> int:",
+    "params": [
+     {
+      "name": "a"
+     }
+    ],
+    "return_type": "int"
+   },
+   "source": null,
+   "expected": "mismatch",
+   "code": "",
+   "cause": "a case a mutant showed untested: a return must cover all, and two builtin types differ"
+  },
+  {
+   "case": "a parameter type the file aliases",
+   "form": {
+    "params": "v: Vector"
+   },
+   "declaration": {
+    "export_name": "f",
+    "source_file": "a.py",
+    "export_type": "function",
+    "signature": "def f(v: Vector) -> None:",
+    "params": [
+     {
+      "name": "v"
+     }
+    ],
+    "return_type": "None"
+   },
+   "source": "Vector = list[float]\n\n\ndef f(v: Vector) -> None:\n    pass\n",
+   "expected": "undecided",
+   "code": "type-name",
+   "cause": "a case a mutant showed untested: the source file binds the documented type name itself"
+  },
+  {
+   "case": "a return type the file aliases",
+   "form": {
+    "params": "v: int",
+    "return_type": "Result"
+   },
+   "declaration": {
+    "export_name": "f",
+    "source_file": "a.py",
+    "export_type": "function",
+    "signature": "def f(v: int) -> Result:",
+    "params": [
+     {
+      "name": "v"
+     }
+    ],
+    "return_type": "Result"
+   },
+   "source": "Result = dict[str, int]\n\n\ndef f(v: int) -> Result:\n    return {}\n",
+   "expected": "undecided",
+   "code": "type-name",
+   "cause": "a case a mutant showed untested: the source file binds the return's type name itself"
+  },
+  {
+   "case": "a TS optional-argument mark naming a parameter the source lacks",
+   "form": {
+    "usage_signature": "f(1[, b])"
+   },
+   "declaration": {
+    "export_name": "f",
+    "source_file": "a.ts",
+    "export_type": "function",
+    "signature": "export function f(a: number): void {",
+    "params": [
+     {
+      "name": "a"
+     }
+    ],
+    "return_type": "void"
+   },
+   "source": null,
+   "expected": "undecided",
+   "code": "unreadable-form",
+   "cause": "a wrong answer met: the design's prototype read `1[, b]` as one argument and said match, though `b` does not exist"
+  },
+  {
+   "case": "a documented list with an unclosed group",
+   "form": {
+    "params": "(a"
+   },
+   "declaration": {
+    "export_name": "f",
+    "source_file": "a.py",
+    "export_type": "function",
+    "signature": "def f(a):",
+    "params": [
+     {
+      "name": "a"
+     }
+    ],
+    "return_type": null
+   },
+   "source": null,
+   "expected": "undecided",
+   "code": "unreadable-form",
+   "cause": "a case a mutant showed untested: _parameters cannot read the documented list"
+  },
+  {
+   "case": "a documented list in its own parentheses",
+   "form": {
+    "params": "(a: int, b: str)"
+   },
+   "declaration": {
+    "export_name": "f",
+    "source_file": "a.py",
+    "export_type": "function",
+    "signature": "def f(a: int, b: str = \"x\"):",
+    "params": [
+     {
+      "name": "a"
+     },
+     {
+      "name": "b"
+     }
+    ],
+    "return_type": null
+   },
+   "source": null,
+   "expected": "match",
+   "code": "",
+   "cause": "a case a mutant showed untested: the parentheses are the group itself"
+  },
+  {
+   "case": "a destructured documented list",
+   "form": {
+    "params": "{ a, b }: Options"
+   },
+   "declaration": {
+    "export_name": "f",
+    "source_file": "a.ts",
+    "export_type": "function",
+    "signature": "export function f(opts: Options): void {",
+    "params": [
+     {
+      "name": "opts"
+     }
+    ],
+    "return_type": "void"
+   },
+   "source": null,
+   "expected": "undecided",
+   "code": "destructured",
+   "cause": "a case a mutant showed untested: the documented list destructures what the source names"
+  },
+  {
+   "case": "values in place of names",
+   "form": {
+    "params": "'x', 2"
+   },
+   "declaration": {
+    "export_name": "f",
+    "source_file": "a.py",
+    "export_type": "function",
+    "signature": "def f(a, b):",
+    "params": [
+     {
+      "name": "a"
+     },
+     {
+      "name": "b"
+     }
+    ],
+    "return_type": null
+   },
+   "source": null,
+   "expected": "undecided",
+   "code": "unreadable-form",
+   "cause": "a case a mutant showed untested: a value is no parameter name"
+  },
+  {
+   "case": "extra positional arguments into *args",
+   "form": {
+    "usage_signature": "f(1, 2, 3)"
+   },
+   "declaration": {
+    "export_name": "f",
+    "source_file": "a.py",
+    "export_type": "function",
+    "signature": "def f(a, *args):",
+    "params": [
+     {
+      "name": "a"
+     },
+     {
+      "name": "args"
+     }
+    ],
+    "return_type": null
+   },
+   "source": null,
+   "expected": "match",
+   "code": "",
+   "cause": "a case a mutant showed untested: a variadic parameter takes them"
+  },
+  {
+   "case": "a keyword the source lacks",
+   "form": {
+    "usage_signature": "f(1, c=2)"
+   },
+   "declaration": {
+    "export_name": "f",
+    "source_file": "a.py",
+    "export_type": "function",
+    "signature": "def f(a):",
+    "params": [
+     {
+      "name": "a"
+     }
+    ],
+    "return_type": null
+   },
+   "source": null,
+   "expected": "mismatch",
+   "code": "",
+   "cause": "a case a mutant showed untested: a keyword no parameter names, with no **kwargs"
+  },
+  {
+   "case": "a function record with no parameter list",
+   "form": {
+    "params": "a"
+   },
+   "declaration": {
+    "export_name": "f",
+    "source_file": "a.js",
+    "export_type": "function",
+    "signature": "export function f(a) {",
+    "params": null,
+    "return_type": null
+   },
+   "source": null,
+   "expected": "undecided",
+   "code": "no-parameter-list",
+   "cause": "a case a mutant showed untested: the extraction records no params"
+  },
+  {
+   "case": "a return with two non-builtin types",
+   "form": {
+    "params": "a: int",
+    "return_type": "Foo"
+   },
+   "declaration": {
+    "export_name": "f",
+    "source_file": "a.py",
+    "export_type": "function",
+    "signature": "def f(a: int) -> Bar:",
+    "params": [
+     {
+      "name": "a"
+     }
+    ],
+    "return_type": "Bar"
+   },
+   "source": null,
+   "expected": "undecided",
+   "code": "type-name",
+   "cause": "a case a mutant showed untested: two type names may be one type"
   }
  ]
 }

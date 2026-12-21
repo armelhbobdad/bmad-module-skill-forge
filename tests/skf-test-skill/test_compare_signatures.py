@@ -358,3 +358,148 @@ def test_generated_forms_follow_the_oracle(lang, tmp_path):
             if cs.decide(form, [dict(decl)], str(tmp_path))[0] == "match":
                 false_match.append((decl["signature"], form))
     assert false_mismatch == [] and false_match == []
+
+
+HOSTILE_NAME = "f\n## Injected\n<!-- `x` \u202e"
+
+
+def test_a_hostile_declaration_cannot_break_the_section_or_the_file(tmp_path):
+    run, src, version, report = _run_dir(tmp_path, forms=[{"params": "c: int"}])
+    plan = json.loads((run / "signature-plan.json").read_text(encoding="utf-8"))
+    plan["files"][0]["checks"][0]["name"] = HOSTILE_NAME
+    (run / "signature-plan.json").write_text(json.dumps(plan), encoding="utf-8")
+    hostile_sig = 'def f(a: int, b: str = "x\n## Not A Heading\n<!-- `tick` \u202e\x00") -> bool:'
+    extraction = {"exports": [{**_decl("pkg/m.py", hostile_sig, ["a", "b"], "bool"), "export_name": HOSTILE_NAME}]}
+    (run / "extract-full.json").write_text(json.dumps(extraction), encoding="utf-8")
+    done = _cli(_args(run, src, version, report))
+    assert done.returncode == 0, done.stderr
+    text = report.read_text(encoding="utf-8")
+    tail = text[text.index(cs.HEADING):]
+    assert [line for line in tail.splitlines() if line.startswith("#")] == [cs.HEADING]
+    assert "<!--" not in tail and "\u202e" not in tail and "\x00" not in tail
+    data = json.loads((version / "signature-shadow-20261221T000000Z-abcd1234.json").read_text(encoding="utf-8"))
+    assert data["forms"][0][2] == "scriptOnly" and data["items"][0]["name"] == HOSTILE_NAME
+    assert data["items"][0]["source"] == hostile_sig
+
+
+# --------------------------------------------------------------------------
+# compare() and the section, without a run
+# --------------------------------------------------------------------------
+
+
+def _fn(name, file, sig, names, ret=None, kind="function"):
+    return {"export_name": name, "source_file": file, "export_type": kind, "signature": sig,
+            "params": [{"name": n} for n in names], "return_type": ret}
+
+
+def test_a_form_takes_the_best_answer_over_its_declarations(tmp_path):
+    form = {"params": "a: int"}
+    wrong, right = _fn("f", "a.py", "def f(b: int):", ["b"]), _fn("f", "b.py", "def f(a: int):", ["a"])
+    odd = _fn("f", "c.py", "def f(a: Foo):", ["a"])
+    assert cs.decide(form, [dict(wrong), dict(right)], str(tmp_path))[0] == "match"
+    assert cs.decide(form, [dict(right), dict(wrong)], str(tmp_path))[0] == "match"
+    assert cs.decide(form, [dict(wrong), dict(odd)], str(tmp_path))[:2] == ("undecided", "type-name")
+
+
+def _plan(*checks, file="pkg/m.py"):
+    return {"files": [{"file": file, "checks": list(checks)}]}
+
+
+def test_each_form_gets_its_kind_and_its_key(tmp_path):
+    exports = [_fn("f", "pkg/m.py", "def f(a: int) -> bool:", ["a"], "bool"),
+               _fn("g", "pkg/w.ts", "export function g(a: number): void {", ["a"], "void"),
+               _fn("h", "pkg/x.go", "func h(a int) error {", ["a"], "error")]
+    plan = {"files": [
+        {"file": "pkg/m.py", "checks": [{"name": "f", "line": 1, "documented": {"params": "a: int"},
+                                         "alternatives": [{"params": "a"}, {"return_type": "bool"}, {"usage_signature": "f(1)"}]}]},
+        {"file": "pkg/w.ts", "checks": [{"name": "g", "line": 1, "documented": {"usage_signature": "g(1)"}}]},
+        {"file": "pkg/x.go", "checks": [{"name": "h", "line": 1, "documented": {"params": "a int"}}]}]}
+    forms, _ = cs.compare(plan, exports, [], str(tmp_path))
+    assert [f[1] for f in forms] == ["py/signature", "py/names", "py/return", "py/call", "ts/call", "other/names"]
+    assert forms[-1][2:] == ["undecided", "language"]
+    text = cs.ss._form_text({"params": "a: int"})
+    assert forms[0][0] == hashlib.sha256("\0".join([text, cs.ss._compact("def f(a: int) -> bool:"), ".py"]).encode()).hexdigest()[:16]
+
+
+def test_a_mismatch_only_the_judge_reports_is_judge_only(tmp_path):
+    exports = [_fn("f", "pkg/m.py", PY_SOURCE, ["a", "b"], "bool")]
+    plan = _plan({"name": "f", "line": 1, "documented": {"params": 'a: int, b: str = "x"'}})
+    forms, items = cs.compare(plan, exports, [{"file": "pkg/m.py", "signature_mismatches": [_mismatch()]}], str(tmp_path))
+    assert forms[0][2] == "judgeOnly"
+    assert items == [{"key": forms[0][0], "name": "f", "form": 0, "cell": "judgeOnly", "at": "pkg/m.py:1",
+                      "documented": '(a: int, b: str = "x")', "source": PY_SOURCE, "script": "",
+                      "judge": "the judge's reason", "difference": None}]
+
+
+def test_a_re_export_and_a_check_with_no_form_are_left_out(tmp_path):
+    exports = [_fn("f", "pkg/m.py", "def f(a: int):", ["a"]), {**_fn("f", "pkg/m.py", "from x import f", []), "export_type": "re-export"}]
+    plan = _plan({"name": "f", "line": 1, "documented": {"params": "b: int"}}, {"name": "g", "line": 2, "documented": None})
+    forms, _ = cs.compare(plan, exports, [], str(tmp_path))
+    assert [f[2] for f in forms] == ["scriptOnly"]
+
+
+def test_a_blank_name_the_judge_left_open_says_nothing(tmp_path):
+    exports = [_fn("f", "pkg/m.py", "def f(a: int):", ["a"])]
+    plan = _plan({"name": "f", "line": 1, "documented": {"params": "a: int"}})
+    results = [{"file": "pkg/m.py", "signature_mismatches": [], "undecided": [{"export": "  ", "rule": "r"}, {"export": "Owner.f", "rule": "s"}]}]
+    forms, items = cs.compare(plan, exports, results, str(tmp_path))
+    assert forms[0][2] == "judgeUnsure" and items[0]["judge"] == "s"
+    results[0]["undecided"] = [{"export": "  ", "rule": "r"}, {"export": "other", "rule": "s"}]
+    assert cs.compare(plan, exports, results, str(tmp_path))[0][0][2] == "bothMatch"
+
+
+def test_a_bound_form_is_compared_at_its_bound_file_and_its_candidates(tmp_path):
+    exports = [_fn("f", "pkg/m.py", "def f(b: int):", ["b"]), _fn("f", "pkg/n.py", "def f(a: int):", ["a"])]
+    check = {"name": "f", "line": 1, "documented": {"params": "a: int"}, "alternatives": [{"params": "a: int"}],
+             "bound": [{"form": 0, "file": "pkg/o.py", "line": 1, "candidates": [{"file": "pkg/n.py", "line": 1}]},
+                       {"form": 1, "file": "pkg/m.py", "line": 1}]}
+    forms, items = cs.compare(_plan(check, file=""), exports, [], str(tmp_path))
+    assert [f[2] for f in forms] == ["bothMatch", "scriptOnly"]
+    assert items[0]["at"] == "pkg/m.py:1" and items[0]["source"] == "def f(b: int):"
+
+
+def test_a_missing_judge_names_the_file_and_a_group_of_no_record_names_its_bound_file():
+    check = {"name": "f", "line": 1, "documented": {"params": "a"}, "bound": [{"form": 0, "file": "pkg/n.py", "line": 1}]}
+    plan = {"files": [{"file": "", "checks": [check]}, {"file": "pkg/q.py", "checks": [{"name": "g", "documented": None}]}]}
+    assert cs._missing_judge(plan, [{"file": "pkg/n.py"}]) is None
+    assert cs._missing_judge(plan, [{"file": "pkg/other.py"}]) == "pkg/n.py"
+    assert cs._missing_judge({"files": [{"file": "pkg/m.py", "checks": [check]}]}, [{"file": "pkg/n.py"}]) is None
+    assert cs._missing_judge({"files": [{"file": "pkg/m.py", "checks": [check]}]}, []) == "pkg/m.py"
+
+
+def test_the_section_says_the_counts_the_codes_and_at_most_ten_disagreements():
+    forms = [["k", "py/names", "undecided", "type-name"]] * 2 + [["k", "py/names", "undecided", c] for c in ("method", "class")]
+    forms += [["k", "py/signature", "bothMatch"]] * 3 + [["k", "py/signature", "scriptOnly"]] * 11 + [["k", "py/call", "judgeOnly"]]
+    items = [{"cell": "judgeOnly", "name": "j", "at": "a.py:1", "judge": "judge says", "script": ""}]
+    items += [{"cell": "scriptOnly", "name": f"s{i}", "at": "a.py:2", "judge": "", "script": "script says"} for i in range(11)]
+    items += [{"cell": "judgeUnsure", "name": "u", "at": "a.py:3", "judge": "open", "script": ""}]
+    text = cs.section({"counts": cs.tally(forms), "forms": forms, "items": items})
+    lines = text.splitlines()
+    assert lines[0] == cs.HEADING and text.endswith("\n")
+    assert lines[4] == ("Decided 15 of 19 forms. Judge and script both say match on 3 and mismatch on 0. Only the judge "
+                        "says mismatch on 1, only the script on 11. The judge left 0 of them open.")
+    assert lines[5] == "Not decided: type-name 2, class 1, method 1."
+    assert lines[7] == "- `j` (a.py:1): only the judge says mismatch: judge says"
+    assert lines[8] == "- `s0` (a.py:2): only the script says mismatch: script says"
+    assert lines[16:] == ["- `s8` (a.py:2): only the script says mismatch: script says", "- 2 more are in the file."]
+    quiet = cs.section({"counts": cs.tally(forms[4:7]), "forms": forms[4:7], "items": []}).splitlines()
+    assert len(quiet) == 5 and not any(line.startswith(("Not decided", "- ")) for line in quiet)
+
+
+def test_a_long_or_odd_text_becomes_one_short_line():
+    assert cs._safe("x" * 250) == "x" * 197 + "..."
+    assert cs._safe("x" * 200) == "x" * 200
+    assert cs._safe("a\r\n\tb\u2028c `d` <e>") == "a b c 'd' &lt;e>"
+
+
+@pytest.mark.parametrize("old,new", [
+    ("", "S\n"),
+    ("x", "x\n\nS\n"),
+    ("x\n", "x\n\nS\n"),
+    ("x\n\n", "x\n\nS\n"),
+    (f"x\n\n{cs.HEADING}\nold\n### kept inside\nold\n", "x\n\nS\n"),
+    (f"x\n\n{cs.HEADING}\nold\n# Next\ny\n", "x\n\nS\n\n# Next\ny\n"),
+    (f"x\n\n{cs.HEADING}\r\nold\r\n## Next\r\n", "x\n\nS\n\n## Next\r\n"),
+])
+def test_the_section_is_appended_or_replaces_its_own(old, new):
+    assert cs.with_section(old, "S\n") == new
