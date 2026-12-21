@@ -190,6 +190,22 @@ def _py_call(text: str, source: str, name: str):
     return f"the required `{sorted(left)[0]}` is not passed" if left else None
 
 
+def _optional_mark(argument: str) -> bool:
+    """Whether a TS/JS argument writes the rules' optional-argument notation (`[subpath,] fn`, `a[, b]`, `[a,]`): a
+    bracketed group with a comma that is not the whole argument, or a comma at its edge. A whole array literal
+    (`[1, 2]`) is one argument."""
+    if re.search(r"\[\s*,|,\s*\]", argument):
+        return True
+    if "[" not in argument or "," not in argument:
+        return False
+    depth = 0
+    for i, ch in enumerate(argument):
+        depth += (ch == "[") - (ch == "]")
+        if depth == 0:
+            return not (argument.startswith("[") and i == len(argument) - 1)
+    return True
+
+
 def _ts_call(text: str, source: str, ext: str, name: str):
     """The same for TS/JS, by argument count; ("list", text of the group) when an argument writes a type or a `?`
     (`parse(src: string, opts?)`): no call writes one, so the group is a parameter list."""
@@ -202,8 +218,8 @@ def _ts_call(text: str, source: str, ext: str, name: str):
     args = [x.strip() for x in ss._split(t[group[0] + 1:group[1]], ",", ext) if x.strip()]
     if any(TYPED_ARGUMENT.match(x) for x in args):
         return "list", t[group[0] + 1:group[1]]
-    if any(x.startswith("...") or x in ss.ELLIPSES or re.search(r"\[\s*,", x) for x in args):
-        return False                                    # a spread, an elision or an optional `[, b]` hides the count
+    if any(x.startswith("...") or x in ss.ELLIPSES or _optional_mark(x) for x in args):
+        return False                                    # a spread, an elision or an optional `[a,] b` hides the count
     params = [p for p in params if not p["receiver"]]
     if len(args) > len(params) and not (params and params[-1]["variadic"]):
         return f"the call passes {len(args)} arguments, the source takes {len(params)}"

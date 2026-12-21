@@ -2664,6 +2664,125 @@
    "expected": "match",
    "code": "",
    "cause": "a call by argument count: `a ? b : c` writes no type"
+  },
+  {
+   "case": "a TS call with a leading optional-argument mark",
+   "form": {
+    "usage_signature": "await coco.mount([subpath,] processFn)"
+   },
+   "declaration": {
+    "export_name": "mount",
+    "source_file": "src/m.ts",
+    "export_type": "function",
+    "signature": "export async function mount(processFn: Fn): Promise<void> {",
+    "params": [
+     {
+      "name": "processFn"
+     }
+    ],
+    "return_type": "Promise<void>"
+   },
+   "source": null,
+   "expected": "undecided",
+   "code": "unreadable-form",
+   "cause": "review of #1452, decided-answers-2: the rules' `[x,] y` notation is an optional argument, not one argument; the script does not expand it"
+  },
+  {
+   "case": "a JS call with a leading optional-argument mark",
+   "form": {
+    "usage_signature": "f([a,] b, c)"
+   },
+   "declaration": {
+    "export_name": "f",
+    "source_file": "src/f.js",
+    "export_type": "function",
+    "signature": "export function f(b, c) {",
+    "params": [
+     {
+      "name": "b"
+     },
+     {
+      "name": "c"
+     }
+    ],
+    "return_type": null
+   },
+   "source": null,
+   "expected": "undecided",
+   "code": "unreadable-form",
+   "cause": "review of #1452, decided-answers-2: the rules' `[x,] y` notation is an optional argument, not one argument; the script does not expand it"
+  },
+  {
+   "case": "a JS call with an array literal argument",
+   "form": {
+    "usage_signature": "f([1, 2], 3)"
+   },
+   "declaration": {
+    "export_name": "f",
+    "source_file": "src/f.js",
+    "export_type": "function",
+    "signature": "export function f(xs, n) {",
+    "params": [
+     {
+      "name": "xs"
+     },
+     {
+      "name": "n"
+     }
+    ],
+    "return_type": null
+   },
+   "source": null,
+   "expected": "match",
+   "code": "",
+   "cause": "a whole array literal is one argument"
+  },
+  {
+   "case": "a Python call with an optional-argument mark",
+   "form": {
+    "usage_signature": "f(1[, b])"
+   },
+   "declaration": {
+    "export_name": "f",
+    "source_file": "a.py",
+    "export_type": "function",
+    "signature": "def f(a):",
+    "params": [
+     {
+      "name": "a"
+     }
+    ],
+    "return_type": null
+   },
+   "source": null,
+   "expected": "undecided",
+   "code": "unreadable-form",
+   "cause": "review of #1452, decided-answers-2: the rules' `[x,] y` notation is an optional argument, not one argument; the script does not expand it; in Python the text does not parse"
+  },
+  {
+   "case": "a Python call in prose",
+   "form": {
+    "usage_signature": "f(the path, then options)"
+   },
+   "declaration": {
+    "export_name": "f",
+    "source_file": "a.py",
+    "export_type": "function",
+    "signature": "def f(path, options=None):",
+    "params": [
+     {
+      "name": "path"
+     },
+     {
+      "name": "options"
+     }
+    ],
+    "return_type": null
+   },
+   "source": null,
+   "expected": "undecided",
+   "code": "unreadable-form",
+   "cause": "text that does not parse as a call is no call the script can read"
   }
  ]
 }
