@@ -1,0 +1,739 @@
+{
+ "comparator": 1,
+ "rows": [
+  {
+   "case": "component, all props optional, documented ()",
+   "form": {
+    "params": ""
+   },
+   "declaration": {
+    "export_name": "Badge",
+    "source_file": "a.tsx",
+    "export_type": "function",
+    "signature": "export function Badge(props: BadgeProps) {",
+    "params": [
+     {
+      "name": "props"
+     }
+    ],
+    "return_type": null
+   },
+   "source": null,
+   "expected": "undecided",
+   "code": "component",
+   "cause": "synth.py of the design: compared by its props, so the script must not say mismatch"
+  },
+  {
+   "case": "framework default, documented required",
+   "form": {
+    "params": "q: str, n: int = 5"
+   },
+   "declaration": {
+    "export_name": "find",
+    "source_file": "a.py",
+    "export_type": "function",
+    "signature": "def find(q: str = Field(description='x'), n: int = 5) -> str:",
+    "params": [
+     {
+      "name": "q"
+     },
+     {
+      "name": "n"
+     }
+    ],
+    "return_type": "str"
+   },
+   "source": null,
+   "expected": "undecided",
+   "code": "framework-default",
+   "cause": "synth.py of the design: no rule; the judges said match"
+  },
+  {
+   "case": "call of another function around it",
+   "form": {
+    "usage_signature": "asyncio.run(add('x'))"
+   },
+   "declaration": {
+    "export_name": "add",
+    "source_file": "a.py",
+    "export_type": "function",
+    "signature": "async def add(a: str, b: str) -> None:",
+    "params": [
+     {
+      "name": "a"
+     },
+     {
+      "name": "b"
+     }
+    ],
+    "return_type": "None"
+   },
+   "source": null,
+   "expected": "undecided",
+   "code": "unreadable-form",
+   "cause": "synth.py of the design: not a call of add's own list"
+  },
+  {
+   "case": "*items with nothing left",
+   "form": {
+    "usage_signature": "f(*items)"
+   },
+   "declaration": {
+    "export_name": "f",
+    "source_file": "a.py",
+    "export_type": "function",
+    "signature": "def f() -> None:",
+    "params": [],
+    "return_type": "None"
+   },
+   "source": null,
+   "expected": "mismatch",
+   "code": "",
+   "cause": "synth.py of the design: the rules say mismatch"
+  },
+  {
+   "case": "**options with nothing left",
+   "form": {
+    "usage_signature": "f(a, **options)"
+   },
+   "declaration": {
+    "export_name": "f",
+    "source_file": "a.py",
+    "export_type": "function",
+    "signature": "def f(a) -> None:",
+    "params": [
+     {
+      "name": "a"
+     }
+    ],
+    "return_type": "None"
+   },
+   "source": null,
+   "expected": "mismatch",
+   "code": "",
+   "cause": "synth.py of the design: the rules say mismatch"
+  },
+  {
+   "case": "keyword over **kwargs",
+   "form": {
+    "usage_signature": "f(a, typo=1)"
+   },
+   "declaration": {
+    "export_name": "f",
+    "source_file": "a.py",
+    "export_type": "function",
+    "signature": "def f(a, **kwargs) -> None:",
+    "params": [
+     {
+      "name": "a"
+     },
+     {
+      "name": "kwargs"
+     }
+    ],
+    "return_type": "None"
+   },
+   "source": null,
+   "expected": "match",
+   "code": "",
+   "cause": "synth.py of the design: a keyword no parameter names exists when it takes **kwargs"
+  },
+  {
+   "case": "elided value",
+   "form": {
+    "usage_signature": "search(node_name=...)"
+   },
+   "declaration": {
+    "export_name": "search",
+    "source_file": "a.py",
+    "export_type": "function",
+    "signature": "async def search(query_text: str, node_name: list[str] | None = None):",
+    "params": [
+     {
+      "name": "query_text"
+     },
+     {
+      "name": "node_name"
+     }
+    ],
+    "return_type": null
+   },
+   "source": null,
+   "expected": "match",
+   "code": "",
+   "cause": "synth.py of the design: an ellipsis value leaves out no parameter"
+  },
+  {
+   "case": "elided value, unknown name",
+   "form": {
+    "usage_signature": "search(node_type=...)"
+   },
+   "declaration": {
+    "export_name": "search",
+    "source_file": "a.py",
+    "export_type": "function",
+    "signature": "async def search(query_text: str, node_name: list[str] | None = None):",
+    "params": [
+     {
+      "name": "query_text"
+     },
+     {
+      "name": "node_name"
+     }
+    ],
+    "return_type": null
+   },
+   "source": null,
+   "expected": "mismatch",
+   "code": "",
+   "cause": "synth.py of the design: the source takes no node_type"
+  },
+  {
+   "case": "TS call, one argument short",
+   "form": {
+    "usage_signature": "run(coreRules + plugins)"
+   },
+   "declaration": {
+    "export_name": "run",
+    "source_file": "a.ts",
+    "export_type": "function",
+    "signature": "export async function run(s: S[], rules: R[], config: C): Promise<D[]> {",
+    "params": [
+     {
+      "name": "s"
+     },
+     {
+      "name": "rules"
+     },
+     {
+      "name": "config"
+     }
+    ],
+    "return_type": "Promise<D[]>"
+   },
+   "source": null,
+   "expected": "mismatch",
+   "code": "",
+   "cause": "synth.py of the design: required parameters not passed"
+  },
+  {
+   "case": "TS chained call",
+   "form": {
+    "usage_signature": "z.object(a).strict()"
+   },
+   "declaration": {
+    "export_name": "object",
+    "source_file": "a.ts",
+    "export_type": "function",
+    "signature": "export function object(a: A, b: B): C {",
+    "params": [
+     {
+      "name": "a"
+     },
+     {
+      "name": "b"
+     }
+    ],
+    "return_type": "C"
+   },
+   "source": null,
+   "expected": "undecided",
+   "code": "unreadable-form",
+   "cause": "synth.py of the design: not this function's call alone"
+  },
+  {
+   "case": "TS optional left out before a written one",
+   "form": {
+    "params": "str, end?"
+   },
+   "declaration": {
+    "export_name": "slice",
+    "source_file": "a.ts",
+    "export_type": "function",
+    "signature": "export function slice(str: string, start?: number, end?: number): string {",
+    "params": [
+     {
+      "name": "str"
+     },
+     {
+      "name": "start"
+     },
+     {
+      "name": "end"
+     }
+    ],
+    "return_type": "string"
+   },
+   "source": null,
+   "expected": "mismatch",
+   "code": "",
+   "cause": "synth.py of the design: a shifted position in a language without keyword arguments"
+  },
+  {
+   "case": "no optionality stated",
+   "form": {
+    "params": "host: str, port: int"
+   },
+   "declaration": {
+    "export_name": "connect",
+    "source_file": "a.py",
+    "export_type": "function",
+    "signature": "def connect(host: str, port: int = 5432) -> None:",
+    "params": [
+     {
+      "name": "host"
+     },
+     {
+      "name": "port"
+     }
+    ],
+    "return_type": "None"
+   },
+   "source": null,
+   "expected": "match",
+   "code": "",
+   "cause": "synth.py of the design: a list that states optionality for none states none"
+  },
+  {
+   "case": "Annotated",
+   "form": {
+    "params": "p: str"
+   },
+   "declaration": {
+    "export_name": "scan",
+    "source_file": "a.py",
+    "export_type": "function",
+    "signature": "def scan(p: Annotated[str, typer.Argument()]) -> None:",
+    "params": [
+     {
+      "name": "p"
+     }
+    ],
+    "return_type": "None"
+   },
+   "source": null,
+   "expected": "undecided",
+   "code": "type-name",
+   "cause": "synth.py of the design: no rule for Annotated"
+  },
+  {
+   "case": "no declaration at the place",
+   "form": {
+    "params": "a"
+   },
+   "declaration": null,
+   "source": null,
+   "expected": "undecided",
+   "code": "no-declaration",
+   "cause": "one row per undecided code"
+  },
+  {
+   "case": "a Go function",
+   "form": {
+    "params": "a int"
+   },
+   "declaration": {
+    "export_name": "F",
+    "source_file": "a.go",
+    "export_type": "function",
+    "signature": "func F(a int) error {",
+    "params": [
+     {
+      "name": "a"
+     }
+    ],
+    "return_type": "error"
+   },
+   "source": null,
+   "expected": "undecided",
+   "code": "language",
+   "cause": "one row per undecided code"
+  },
+  {
+   "case": "a class",
+   "form": {
+    "usage_signature": "Client(host)"
+   },
+   "declaration": {
+    "export_name": "Client",
+    "source_file": "a.py",
+    "export_type": "class",
+    "signature": "class Client:",
+    "params": null,
+    "return_type": null
+   },
+   "source": null,
+   "expected": "undecided",
+   "code": "class",
+   "cause": "one row per undecided code"
+  },
+  {
+   "case": "a const",
+   "form": {
+    "params": "a"
+   },
+   "declaration": {
+    "export_name": "handler",
+    "source_file": "a.ts",
+    "export_type": "const",
+    "signature": "export const handler = createHandler()",
+    "params": null,
+    "return_type": null
+   },
+   "source": null,
+   "expected": "undecided",
+   "code": "no-parameter-list",
+   "cause": "one row per undecided code"
+  },
+  {
+   "case": "two top-level declarations",
+   "form": {
+    "params": "a: int"
+   },
+   "declaration": {
+    "export_name": "f",
+    "source_file": "a.py",
+    "export_type": "function",
+    "signature": "def f(a: int) -> int:",
+    "params": [
+     {
+      "name": "a"
+     }
+    ],
+    "return_type": "int"
+   },
+   "source": "def f(a: int) -> int:\n    return a\n\n\ndef f(a: str) -> str:\n    return a\n",
+   "expected": "undecided",
+   "code": "overload",
+   "cause": "one row per undecided code"
+  },
+  {
+   "case": "a module function whose first parameter is self",
+   "form": {
+    "params": "x"
+   },
+   "declaration": {
+    "export_name": "f",
+    "source_file": "a.py",
+    "export_type": "function",
+    "signature": "def f(self, x):",
+    "params": [
+     {
+      "name": "self"
+     },
+     {
+      "name": "x"
+     }
+    ],
+    "return_type": null
+   },
+   "source": null,
+   "expected": "undecided",
+   "code": "unreadable-form",
+   "cause": "one row per undecided code"
+  },
+  {
+   "case": "an annotated const",
+   "form": {
+    "params": "props"
+   },
+   "declaration": {
+    "export_name": "Thing",
+    "source_file": "a.ts",
+    "export_type": "function",
+    "signature": "export const Thing: Handler<P> = (props) => {",
+    "params": [
+     {
+      "name": "props"
+     }
+    ],
+    "return_type": null
+   },
+   "source": null,
+   "expected": "undecided",
+   "code": "annotated-const",
+   "cause": "one row per undecided code"
+  },
+  {
+   "case": "a component",
+   "form": {
+    "params": "a, b"
+   },
+   "declaration": {
+    "export_name": "Card",
+    "source_file": "a.tsx",
+    "export_type": "function",
+    "signature": "export function Card({ a, b }: CardProps) {",
+    "params": [
+     {
+      "name": "{ a, b }"
+     }
+    ],
+    "return_type": null
+   },
+   "source": null,
+   "expected": "undecided",
+   "code": "component",
+   "cause": "one row per undecided code"
+  },
+  {
+   "case": "a destructured parameter",
+   "form": {
+    "params": "a, b"
+   },
+   "declaration": {
+    "export_name": "make",
+    "source_file": "a.ts",
+    "export_type": "function",
+    "signature": "export function make({ a, b }: Options): void {",
+    "params": [
+     {
+      "name": "{ a, b }"
+     }
+    ],
+    "return_type": "void"
+   },
+   "source": null,
+   "expected": "undecided",
+   "code": "destructured",
+   "cause": "one row per undecided code"
+  },
+  {
+   "case": "a framework default",
+   "form": {
+    "params": "q"
+   },
+   "declaration": {
+    "export_name": "route",
+    "source_file": "a.py",
+    "export_type": "function",
+    "signature": "def route(q: str = Query(None)):",
+    "params": [
+     {
+      "name": "q"
+     }
+    ],
+    "return_type": null
+   },
+   "source": null,
+   "expected": "undecided",
+   "code": "framework-default",
+   "cause": "one row per undecided code"
+  },
+  {
+   "case": "shared text before the members",
+   "form": {
+    "params": "dataset: str; user: User"
+   },
+   "declaration": {
+    "export_name": "f",
+    "source_file": "a.py",
+    "export_type": "function",
+    "signature": "def f(dataset: str, user: User):",
+    "params": [
+     {
+      "name": "dataset"
+     },
+     {
+      "name": "user"
+     }
+    ],
+    "return_type": null
+   },
+   "source": null,
+   "expected": "undecided",
+   "code": "shared-text",
+   "cause": "one row per undecided code"
+  },
+  {
+   "case": "two non-builtin types",
+   "form": {
+    "params": "x: Foo"
+   },
+   "declaration": {
+    "export_name": "f",
+    "source_file": "a.py",
+    "export_type": "function",
+    "signature": "def f(x: Bar) -> None:",
+    "params": [
+     {
+      "name": "x"
+     }
+    ],
+    "return_type": "None"
+   },
+   "source": null,
+   "expected": "undecided",
+   "code": "type-name",
+   "cause": "one row per undecided code"
+  },
+  {
+   "case": "only name=value items",
+   "form": {
+    "params": "memory_only=True"
+   },
+   "declaration": {
+    "export_name": "forget",
+    "source_file": "a.py",
+    "export_type": "function",
+    "signature": "def forget(data_id: str, memory_only: bool = False):",
+    "params": [
+     {
+      "name": "data_id"
+     },
+     {
+      "name": "memory_only"
+     }
+    ],
+    "return_type": null
+   },
+   "source": null,
+   "expected": "undecided",
+   "code": "call-or-signature",
+   "cause": "one row per undecided code"
+  },
+  {
+   "case": "cognee run_tasks_parallel, return type",
+   "form": {
+    "params": "tasks: list[Task]",
+    "return_type": "Task"
+   },
+   "declaration": {
+    "export_name": "run_tasks_parallel",
+    "source_file": "cognee/modules/pipelines/tasks/run_tasks_parallel.py",
+    "export_type": "function",
+    "signature": "def run_tasks_parallel(tasks: list[Task]) -> Callable[[Any], Generator[Any, Any, Any]]:",
+    "params": [
+     {
+      "name": "tasks"
+     }
+    ],
+    "return_type": "Callable[[Any], Generator[Any, Any, Any]]"
+   },
+   "source": null,
+   "expected": "undecided",
+   "code": "type-name",
+   "cause": "the cognee run of 2026-11-08: the judges said mismatch (annotation-contradicted); the script cannot read the body"
+  },
+  {
+   "case": "a renamed parameter",
+   "form": {
+    "params": "a: int, c: str"
+   },
+   "declaration": {
+    "export_name": "f",
+    "source_file": "a.py",
+    "export_type": "function",
+    "signature": "def f(a: int, b: str) -> None:",
+    "params": [
+     {
+      "name": "a"
+     },
+     {
+      "name": "b"
+     }
+    ],
+    "return_type": "None"
+   },
+   "source": null,
+   "expected": "mismatch",
+   "code": "",
+   "cause": "the rules: a name differs"
+  },
+  {
+   "case": "two builtin types",
+   "form": {
+    "params": "a: int"
+   },
+   "declaration": {
+    "export_name": "f",
+    "source_file": "a.py",
+    "export_type": "function",
+    "signature": "def f(a: str) -> None:",
+    "params": [
+     {
+      "name": "a"
+     }
+    ],
+    "return_type": "None"
+   },
+   "source": null,
+   "expected": "mismatch",
+   "code": "",
+   "cause": "the rules: int against str"
+  },
+  {
+   "case": "a builtin return",
+   "form": {
+    "params": "a: int",
+    "return_type": "str"
+   },
+   "declaration": {
+    "export_name": "f",
+    "source_file": "a.py",
+    "export_type": "function",
+    "signature": "def f(a: int) -> int:",
+    "params": [
+     {
+      "name": "a"
+     }
+    ],
+    "return_type": "int"
+   },
+   "source": null,
+   "expected": "mismatch",
+   "code": "",
+   "cause": "the rules: the return types differ"
+  },
+  {
+   "case": "left-out type arguments",
+   "form": {
+    "params": "a: dict"
+   },
+   "declaration": {
+    "export_name": "f",
+    "source_file": "a.py",
+    "export_type": "function",
+    "signature": "def f(a: dict[str, Any]) -> None:",
+    "params": [
+     {
+      "name": "a"
+     }
+    ],
+    "return_type": "None"
+   },
+   "source": null,
+   "expected": "match",
+   "code": "",
+   "cause": "the rules: type arguments the form leaves out are not compared"
+  },
+  {
+   "case": "an ellipsis member",
+   "form": {
+    "params": "tasks, ..."
+   },
+   "declaration": {
+    "export_name": "f",
+    "source_file": "a.py",
+    "export_type": "function",
+    "signature": "def f(tasks, data, dataset=None):",
+    "params": [
+     {
+      "name": "tasks"
+     },
+     {
+      "name": "data"
+     },
+     {
+      "name": "dataset"
+     }
+    ],
+    "return_type": null
+   },
+   "source": null,
+   "expected": "match",
+   "code": "",
+   "cause": "the rules: an ellipsis stands for members it does not show"
+  }
+ ]
+}
