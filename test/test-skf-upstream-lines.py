@@ -414,6 +414,15 @@ def test_check_on_a_project_with_only_a_brief_is_not_a_missing_helper(tmp_path):
            "line." in bullet
 
 
+def test_the_upstream_bullet_has_its_neighbours_guard():
+    """A request that names Audit Skill plainly, or a described goal, keeps its own route: the network bullet, which
+    Dispatch reads before both, takes neither."""
+    assert _dispatch_bullet().startswith(
+        "- **A request to check upstream**, such as `has any library moved on?` or `check upstream` (no menu code, no "
+        "request that names one workflow plainly, such as `audit cocoindex against upstream`, and no described goal) "
+        "→ bind")
+
+
 def test_check_runs_with_the_longest_timeout_and_a_stopped_run_keeps_what_it_finished():
     """A check of many moved skills can outlast a shell tool's default timeout. A run stopped before its end keeps
     each skill it finished (it saves each one as it goes), and on a signal its last stderr line, after the progress
