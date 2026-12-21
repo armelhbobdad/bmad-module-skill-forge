@@ -413,9 +413,11 @@ FORGE_VERSION_FILES = FORGE_VERSION_ANCHORS | frozenset({
 FORGE_REPORT_RE = re.compile(r"^(test-report|drift-report)(-.+)?\.md$")
 # test-skill's gap ledger, one per run (skf-test-skill scripts/gap-ledger.py).
 TEST_FINDINGS_RE = re.compile(r"^test-findings-.+\.json$")
-# Names a later 14.x test-skill writes beside its gap ledger, one per run.
-# No workflow of this version writes or reads them: a project whose skills
-# a newer SKF tested must still let this one rename and drop them.
+# Files beside the gap ledger, one per run: test-skill's claims ledger, on a
+# run that asks for its judge (skf-test-skill scripts/claims-ledger.py), and a
+# name a later 14.x test-skill writes, signature-shadow. No workflow of this
+# version writes or reads the second: a project whose skills a newer SKF tested
+# must still let this one rename and drop them.
 LATER_TEST_FILES_RE = re.compile(r"^(claims-ledger|signature-shadow)-.+\.json$")
 
 

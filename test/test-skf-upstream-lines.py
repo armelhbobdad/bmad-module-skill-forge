@@ -604,8 +604,9 @@ def test_the_docs_say_a_skill_with_no_saved_result_shows_not_checked():
     """`line` prints `not checked` for a skill with no saved result, and WS offers on that line: only a missing
     script or a failure shows no line."""
     with_ferris = _slice(_read(WORKFLOWS_DOC), "**With Ferris:**", "\n")
-    assert with_ferris.endswith("A missing script or a failure shows no line and stops nothing; a skill with no saved "
-                                "result shows `not checked`.")
+    assert with_ferris.endswith("A missing script or a failure shows no line and stops nothing; a skill never checked for "
+                                "its present pin shows `not checked`, and one with nothing to ask upstream, such as a "
+                                "stack skill or one made from a local folder, shows `not applicable`.")
     assert "no saved result shows no line" not in with_ferris
 
 
@@ -710,8 +711,15 @@ def test_the_docs_and_the_fragment_say_what_runs():
            "(never checked for its present pin) or its check is more than 30 days old." in " ".join(fragment.split())
     assert "was never checked" not in doc + fragment
     docstring = " ".join(_read(SENTINEL).split('"""', 2)[1].split())
-    assert "Neither reads with a model, or changes a score, a verdict or an exit code; Export Skill only reorders its " \
-           "next-step advice from them." in docstring
+    assert "Neither reads with a model, or changes a score, a verdict or an exit code; Export Skill names the skills to " \
+           "audit in its next steps." in docstring
+    active = "a skill's line{} when the version they worked on is the one its `active` link names"
+    nothing_to_ask = ("one with nothing to ask upstream, such as a stack skill or one made from a local folder, {}"
+                      "`not applicable`.")
+    for text, saved, shows in ((doc, ", also from the saved result,", "shows "), (" ".join(fragment.split()), "", "")):
+        assert active.format(saved) in text and nothing_to_ask.format(shows) in text
+        assert "ever checked for its present pin shows `not checked`" in text
+        assert "the line of each skill they worked on" not in text
 
 
 def test_the_ferris_page_s_ws_row_names_the_line():

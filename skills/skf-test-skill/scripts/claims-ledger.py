@@ -96,10 +96,11 @@ The SHA-256 of "1:" + id settles the order within each group, so the same
 package, source and earlier ledger give the same plan on every system. It stops
 after 40 claims, or at the first claim that would make the judge's text longer
 than `max_chars`: twice the characters of the package, at least 25,000 and at
-most 100,000. That cap is a stand-in. What it should hold is the cost of the
-judge, to a quarter of the tokens a Test Skill run takes, which no script can
-count. The trial of the judge measures it. The plan and the ledger carry the
-number that was used.
+most 100,000. That cap stands in for the cost of the judge, which no script can
+count: what the judge looks up by itself comes on top. In its trial one run of
+the judge alone took almost a quarter of the new tokens of that skill's Test
+Skill run, and over a quarter with the main thread's share. The plan and the
+ledger carry the number that was used.
 
 For each claim the judge gets the cited lines, two windows of 13 lines around the
 claim's words in each of the first three cited files, and ten lines around the
@@ -108,11 +109,12 @@ cut at 400 characters, which the text marks and says. Cited lines that the text
 lacks are named with the claim, with the reason, and so are lines cited in another
 form than L12, L12-L20, or such ranges after a comma, a semicolon or a space.
 `...` stands wherever a file goes on. Source text is data: it stands between
-markers with a random number the text does not hold, and each control character
-but the tab, each format character and each character Unicode 16 calls
-default-ignorable is written as <U+202E>, but U+FE0E and U+FE0F, which choose how
-an emoji looks. Other characters that show nothing, such as the empty braille
-pattern U+2800, stay as they are.
+markers with a random number the text does not hold. A line break inside a line
+is written as a space, and so are U+000B, U+000C, U+001C to U+001F and U+0085.
+Each other control character but the tab, each format character and each
+character Unicode 16 calls default-ignorable is written as <U+202E>, but U+FE0E
+and U+FE0F, which choose how an emoji looks. Other characters that show nothing,
+such as the empty braille pattern U+2800, stay as they are.
 
 What record takes is a JSON list, one object for each claim:
   {"id": "c1-...", "reading": "confirmed | refuted | unsupported | cannot-tell",
@@ -123,8 +125,8 @@ What record takes is a JSON list, one object for each claim:
 A reading is kept only when the evidence is there: the file can be read at the
 commit, and the quote begins within 3 lines of the line named. It may go on for
 as many lines as it has line ends. It has 8 or more letters and digits, not
-counting those of a <U+202E> that stands for a character, and at most 1,000
-characters, and is looked for in the first 100,000 characters of a
+counting those of any <U+202E> in it, also one that the source spells out, and at
+most 1,000 characters, and is looked for in the first 100,000 characters of a
 line. Whitespace aside it is compared character by character. The evidence of
 `unsupported` must also be within 3 lines of a cited place, and the wrong words
 of `refuted` must be in the claim. Neither the quote nor the wrong words may
@@ -1013,17 +1015,49 @@ def cite_of(text: str) -> tuple[str, str, str]:
     return kind, path, target[len(path) + 1:]
 
 
+def is_text(value) -> bool:
+    return isinstance(value, str)
+
+
+def is_number(value) -> bool:
+    return type(value) is int and value >= 0
+
+
+def are_texts(value) -> bool:
+    return isinstance(value, list) and all(map(is_text, value))
+
+
+def are_places(value) -> bool:
+    return isinstance(value, list) and all(
+        isinstance(place, dict) and is_text(place.get("file")) and is_number(place.get("line"))
+        and place.get("manual", False) in (True, False) for place in value)
+
+
+def is_evidence(value) -> bool:
+    return (isinstance(value, dict) and is_text(value.get("file")) and is_number(value.get("line"))
+            and is_text(value.get("quote")))
+
+
+# What plan and record write in each field of a claim's row.
+ROW_FIELDS = {**dict.fromkeys(("heading", "text", "picked", "unread", "last_read", "read_in", "wrong", "why"), is_text),
+              "reading": lambda value: value in READINGS, "cites": are_texts, "evidence": is_evidence,
+              "places": are_places}
+
+
+def has_good_fields(row: dict) -> bool:
+    return all(ROW_FIELDS[key](value) for key, value in row.items() if key in ROW_FIELDS)
+
+
 def is_kept_reading(row: dict) -> bool:
-    """Whether the row of an earlier ledger holds a reading as record writes it."""
-    evidence = row.get("evidence")
-    return (
-        row.get("reading") in READINGS
-        and isinstance(row.get("read_in"), str) and isinstance(row.get("why"), str)
-        and isinstance(row.get("cites"), list) and all(isinstance(cite, str) for cite in row["cites"])
-        and (row["reading"] != "refuted" or isinstance(row.get("wrong"), str))
-        and (row["reading"] == "cannot-tell" or isinstance(evidence, dict)
-             and [type(evidence.get(key)) for key in ("file", "line", "quote")] == [str, int, str])
-    )
+    """Whether the row of an earlier ledger holds a reading as record writes it.
+    Any other is read again: plan_is_whole would refuse a plan that carries it.
+    Only the reading and its citations count, as the plan takes no other field
+    from the row but `last_read`."""
+    needed = {"reading", "read_in", "why", "cites"}
+    needed |= {"wrong"} if row.get("reading") == "refuted" else set()
+    needed |= {"evidence"} if row.get("reading") != "cannot-tell" else set()
+    kept = {key: row[key] for key in (*READING_KEYS, "cites") if key in row}
+    return needed <= kept.keys() and has_good_fields(kept)
 
 
 def newest_ledger(folder: Path, run_id: str) -> dict | None:
@@ -1430,7 +1464,8 @@ def render_section(ledger: dict) -> str:
     lines += [
         "A judge reads some of the claims that cite the source, each beside excerpts of it at the pinned commit. "
         "This is advice: no reading here changes the score, the verdict, the hard gate or the exit code, and none is "
-        "in the Gap Report. A claim that was not read was not checked.",
+        "in the Gap Report. A claim that was not read was not checked. A confirmed claim is not proven: the judge can "
+        "miss a mistake.",
         "",
         f"- **Read:** {counts['read']} of {counts['claims']} cited claims{earlier}: "
         + ", ".join(f"{reading} {counts[reading]}" for reading in READINGS),
@@ -1592,31 +1627,12 @@ PLAN_CHANGED = "the plan changed after it was made"
 def plan_is_whole(plan: dict) -> bool:
     """Whether each field of the plan that record keeps or shows has the type
     plan gives it. The sum already says the file is the one plan wrote: this is
-    for a judge that found a way to the sum, and for the readings a plan carries
-    from an earlier ledger."""
-    def text(value) -> bool:
-        return isinstance(value, str)
-
-    def number(value) -> bool:
-        return type(value) is int and value >= 0
-
-    def evidence(value) -> bool:
-        return isinstance(value, dict) and text(value.get("file")) and number(value.get("line")) \
-            and text(value.get("quote"))
-
-    checks = {"heading": text, "text": text, "picked": text, "unread": text, "last_read": text,
-              "read_in": text, "wrong": text, "why": text, "reading": lambda value: value in READINGS,
-              "cites": lambda value: isinstance(value, list) and all(map(text, value)), "evidence": evidence,
-              "places": lambda value: isinstance(value, list) and all(
-                  isinstance(place, dict) and text(place.get("file")) and number(place.get("line"))
-                  and place.get("manual", False) in (True, False) for place in value)}
-    rows = plan["claims"]
-    return bool(text(plan.get("run_id")) and text(plan.get("source")) and number(plan["counts"].get("uncited"))
-                and isinstance(plan.get("skipped", []), list) and all(map(text, plan.get("skipped", [])))
-                and all(isinstance(row, dict) and text(row.get("id")) and "places" in row
-                        and ("reading" in row) != ("unread" in row)
-                        and all(checks.get(key, lambda value: True)(value) for key, value in row.items())
-                        for row in rows))
+    for a judge that found a way to the sum."""
+    return bool(is_text(plan.get("run_id")) and is_text(plan.get("source")) and is_number(plan["counts"].get("uncited"))
+                and are_texts(plan.get("skipped", []))
+                and all(isinstance(row, dict) and is_text(row.get("id")) and "places" in row
+                        and ("reading" in row) != ("unread" in row) and has_good_fields(row)
+                        for row in plan["claims"]))
 
 
 def cmd_record(args) -> str:
