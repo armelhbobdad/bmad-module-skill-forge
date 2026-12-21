@@ -734,6 +734,939 @@
    "expected": "match",
    "code": "",
    "cause": "the rules: an ellipsis stands for members it does not show"
+  },
+  {
+   "case": "storybook useThemeParameters: the file binds ThemesParameters itself",
+   "form": {
+    "params": "context?: StoryContext",
+    "return_type": "ThemesParameters"
+   },
+   "declaration": {
+    "export_name": "useThemeParameters",
+    "source_file": "code/addons/themes/src/decorators/helpers.ts",
+    "export_type": "function",
+    "signature": "export function useThemeParameters(context?: StoryContext): ThemesParameters {",
+    "params": [
+     {
+      "name": "context"
+     }
+    ],
+    "return_type": "ThemesParameters"
+   },
+   "source": "import type { StoryContext } from 'storybook/internal/types';\nimport type { ThemesParameters as Parameters } from '../types';\n\ntype ThemesParameters = Parameters['themes'];\n\nexport function useThemeParameters(context?: StoryContext): ThemesParameters {\n  return {};\n}\n",
+   "expected": "undecided",
+   "code": "type-name",
+   "cause": "the design's A, section 1: a local alias of another type; the judge was right, so the script must not say match"
+  },
+  {
+   "case": "uitripled AutoRevealingHeading: the source's destructured list copied",
+   "form": {
+    "params": "{ text = \"Auto Revealing Heading\", splitBy = \"word\", delay = 0.1, className = \"\" }: AutoRevealingHeadingProps"
+   },
+   "declaration": {
+    "export_name": "AutoRevealingHeading",
+    "source_file": "packages/components/react-shadcn/src/components/motion-core/auto-revealing-heading.tsx",
+    "export_type": "function",
+    "signature": "export function AutoRevealingHeading({ text = \"Auto Revealing Heading\", splitBy = \"word\", delay = 0.1, className = \"\" }: AutoRevealingHeadingProps) {",
+    "params": [
+     {
+      "name": "{ text = \"Auto Revealing Heading\", splitBy = \"word\", delay = 0.1, className = \"\" }"
+     }
+    ],
+    "return_type": null
+   },
+   "source": null,
+   "expected": "undecided",
+   "code": "component",
+   "cause": "the design's A, section 1: the props type requires `text`, which the list defaults; the judge was right, so the script must not say match"
+  },
+  {
+   "case": "uitripled MoodGradientButton: the source's destructured list copied",
+   "form": {
+    "params": "{ children = \"Hover Me\", onClick, className = \"\" }: MoodGradientButtonProps"
+   },
+   "declaration": {
+    "export_name": "MoodGradientButton",
+    "source_file": "packages/components/react-shadcn/src/components/motion-core/mood-gradient-button.tsx",
+    "export_type": "function",
+    "signature": "export function MoodGradientButton({ children = \"Hover Me\", onClick, className = \"\" }: MoodGradientButtonProps) {",
+    "params": [
+     {
+      "name": "{ children = \"Hover Me\", onClick, className = \"\" }"
+     }
+    ],
+    "return_type": null
+   },
+   "source": null,
+   "expected": "undecided",
+   "code": "component",
+   "cause": "the design's A, section 1: the props type requires `children`, which the list defaults; the judge was right"
+  },
+  {
+   "case": "storybook create: the source gives vars a default",
+   "form": {
+    "params": "vars: ThemeVarsPartial, rest?: Rest",
+    "return_type": "ThemeVars"
+   },
+   "declaration": {
+    "export_name": "create",
+    "source_file": "code/core/src/theming/create.ts",
+    "export_type": "function",
+    "signature": "export const create = (vars: ThemeVarsPartial = { base: preferredColorScheme }, rest?: Rest): ThemeVars => {",
+    "params": [
+     {
+      "name": "vars"
+     },
+     {
+      "name": "rest"
+     }
+    ],
+    "return_type": "ThemeVars"
+   },
+   "source": null,
+   "expected": "mismatch",
+   "code": "",
+   "cause": "the design's table: a judge error; a typed list that marks rest optional states optionality, and vars is optional in the source"
+  },
+  {
+   "case": "storybook format: an arrow whose body opens a parenthesis",
+   "form": {
+    "params": "value: NumberValue",
+    "return_type": "string"
+   },
+   "declaration": {
+    "export_name": "format",
+    "source_file": "code/addons/docs/src/blocks/controls/Number.tsx",
+    "export_type": "function",
+    "signature": "export const format = (value: NumberValue) => (value != null ? String(value) : '');",
+    "params": [
+     {
+      "name": "value"
+     }
+    ],
+    "return_type": null
+   },
+   "source": null,
+   "expected": "undecided",
+   "code": "unreadable-form",
+   "cause": "the design's replay: the source text has no group _parameters reads as the parameter list"
+  },
+  {
+   "case": "storybook anchorBlockIdFromId: an arrow returning a template",
+   "form": {
+    "params": "storyId: string"
+   },
+   "declaration": {
+    "export_name": "anchorBlockIdFromId",
+    "source_file": "code/addons/docs/src/blocks/blocks/Anchor.tsx",
+    "export_type": "function",
+    "signature": "export const anchorBlockIdFromId = (storyId: string) => `anchor--${storyId}`;",
+    "params": [
+     {
+      "name": "storyId"
+     }
+    ],
+    "return_type": null
+   },
+   "source": null,
+   "expected": "undecided",
+   "code": "unreadable-form",
+   "cause": "the design's replay: the source text has no group _parameters reads as the parameter list"
+  },
+  {
+   "case": "sg-mcp dump_syntax_tree: Field(description=...) defaults",
+   "form": {
+    "params": "code: str, language: str, format: DumpFormat = \"cst\"",
+    "return_type": "str"
+   },
+   "declaration": {
+    "export_name": "dump_syntax_tree",
+    "source_file": "main.py",
+    "export_type": "function",
+    "signature": "def dump_syntax_tree(code: str = Field(description=\"The code you need\"), language: str = Field(description=\"The language of the code.\"), format: DumpFormat = Field(description=\"Code dump format. Available values: pattern, ast, cst\", default=\"cst\")) -> str:",
+    "params": [
+     {
+      "name": "code"
+     },
+     {
+      "name": "language"
+     },
+     {
+      "name": "format"
+     }
+    ],
+    "return_type": "str"
+   },
+   "source": null,
+   "expected": "undecided",
+   "code": "framework-default",
+   "cause": "ast-grep-mcp main.py:111: Field(...) says whether the parameter is required; the rules do not"
+  },
+  {
+   "case": "oms-cognee/1.6.14 recall: recall(node_name=...)",
+   "form": {
+    "usage_signature": "recall(node_name=...)"
+   },
+   "declaration": {
+    "export_name": "recall",
+    "source_file": "cognee/api/v1/recall/recall.py",
+    "export_type": "function",
+    "signature": "async def recall(query_text: str, query_type: SearchType | None = None, *, datasets: list[str] | None = None, dataset_ids: list[UUID] | None = None, top_k: int = 15, auto_route: bool = True, scope: str | list[str] | None = None, system_prompt: str | None = None, system_prompt_path: str = \"answer_simple_question.txt\", node_type: type | None = NodeSet, node_name: list[str] | None = None, node_name_filter_operator: str = \"OR\", only_context: bool = False, session_id: str | None = None, context_profile: str = \"qa\", record_context_usage: bool = False, wide_search_top_k: int | None = None, triplet_distance_penalty: float | None = None, feedback_influence: float = get_base_config().default_feedback_influence, verbose: bool = False, retriever_specific_config: dict | None = None, response_model: type | None = None, neighborhood_depth: int | None = None, neighborhood_seed_top_k: int | None = None, include_references: bool = False, tool_connections: list[str] | None = None, tools_trigger: str = \"always\", code_query: dict | None = None, user: object | None = None, llm_config: LLMConfig | None = None, embedding_config: EmbeddingConfig | None = None, max_routed_datasets: int | None = None) -> list[RecallResponse]:",
+    "params": [
+     {
+      "name": "query_text"
+     },
+     {
+      "name": "query_type"
+     },
+     {
+      "name": "datasets"
+     },
+     {
+      "name": "dataset_ids"
+     },
+     {
+      "name": "top_k"
+     },
+     {
+      "name": "auto_route"
+     },
+     {
+      "name": "scope"
+     },
+     {
+      "name": "system_prompt"
+     },
+     {
+      "name": "system_prompt_path"
+     },
+     {
+      "name": "node_type"
+     },
+     {
+      "name": "node_name"
+     },
+     {
+      "name": "node_name_filter_operator"
+     },
+     {
+      "name": "only_context"
+     },
+     {
+      "name": "session_id"
+     },
+     {
+      "name": "context_profile"
+     },
+     {
+      "name": "record_context_usage"
+     },
+     {
+      "name": "wide_search_top_k"
+     },
+     {
+      "name": "triplet_distance_penalty"
+     },
+     {
+      "name": "feedback_influence"
+     },
+     {
+      "name": "verbose"
+     },
+     {
+      "name": "retriever_specific_config"
+     },
+     {
+      "name": "response_model"
+     },
+     {
+      "name": "neighborhood_depth"
+     },
+     {
+      "name": "neighborhood_seed_top_k"
+     },
+     {
+      "name": "include_references"
+     },
+     {
+      "name": "tool_connections"
+     },
+     {
+      "name": "tools_trigger"
+     },
+     {
+      "name": "code_query"
+     },
+     {
+      "name": "user"
+     },
+     {
+      "name": "llm_config"
+     },
+     {
+      "name": "embedding_config"
+     },
+     {
+      "name": "max_routed_datasets"
+     }
+    ],
+    "return_type": "list[RecallResponse]"
+   },
+   "source": null,
+   "expected": "match",
+   "code": "",
+   "cause": "an old disagreement of the design (section 8), settled for the script: an ellipsis claims nothing, and an elided value leaves out no parameter (rule of 17 Dec)"
+  },
+  {
+   "case": "oms-cognee/1.6.14 search: search(node_name=...)",
+   "form": {
+    "usage_signature": "search(node_name=...)"
+   },
+   "declaration": {
+    "export_name": "search",
+    "source_file": "cognee/api/v1/search/search.py",
+    "export_type": "function",
+    "signature": "async def search(query_text: str, query_type: SearchType = SearchType.HYBRID_COMPLETION, user: User | None = None, datasets: list[str] | str | None = None, dataset_ids: list[UUID] | UUID | None = None, system_prompt_path: str = \"answer_simple_question.txt\", system_prompt: str | None = None, top_k: int = 15, node_type: type | None = NodeSet, node_name: list[str] | None = None, node_name_filter_operator: str = \"OR\", only_context: bool = False, session_id: str | None = None, wide_search_top_k: int | None = None, triplet_distance_penalty: float | None = None, feedback_influence: float = get_base_config().default_feedback_influence, verbose: bool = False, retriever_specific_config: dict | None = None, neighborhood_depth: int | None = None, neighborhood_seed_top_k: int | None = None, skills: list[str | Skill] | None = None, tools: list[str] | None = None, max_iter: int | None = None, include_references: bool = False, llm_config: LLMConfig | None = None, embedding_config: EmbeddingConfig | None = None, code_query: dict[str, Any] | None = None, max_routed_datasets: int | None = None) -> list[SearchResult]:",
+    "params": [
+     {
+      "name": "query_text"
+     },
+     {
+      "name": "query_type"
+     },
+     {
+      "name": "user"
+     },
+     {
+      "name": "datasets"
+     },
+     {
+      "name": "dataset_ids"
+     },
+     {
+      "name": "system_prompt_path"
+     },
+     {
+      "name": "system_prompt"
+     },
+     {
+      "name": "top_k"
+     },
+     {
+      "name": "node_type"
+     },
+     {
+      "name": "node_name"
+     },
+     {
+      "name": "node_name_filter_operator"
+     },
+     {
+      "name": "only_context"
+     },
+     {
+      "name": "session_id"
+     },
+     {
+      "name": "wide_search_top_k"
+     },
+     {
+      "name": "triplet_distance_penalty"
+     },
+     {
+      "name": "feedback_influence"
+     },
+     {
+      "name": "verbose"
+     },
+     {
+      "name": "retriever_specific_config"
+     },
+     {
+      "name": "neighborhood_depth"
+     },
+     {
+      "name": "neighborhood_seed_top_k"
+     },
+     {
+      "name": "skills"
+     },
+     {
+      "name": "tools"
+     },
+     {
+      "name": "max_iter"
+     },
+     {
+      "name": "include_references"
+     },
+     {
+      "name": "llm_config"
+     },
+     {
+      "name": "embedding_config"
+     },
+     {
+      "name": "code_query"
+     },
+     {
+      "name": "max_routed_datasets"
+     }
+    ],
+    "return_type": "list[SearchResult]"
+   },
+   "source": null,
+   "expected": "match",
+   "code": "",
+   "cause": "an old disagreement of the design (section 8), settled for the script: an elided value leaves out no parameter (rule of 17 Dec)"
+  },
+  {
+   "case": "oms-cognee/1.6.2 recall: recall(query_text, query_type=None, *, datasets=None, datase",
+   "form": {
+    "params": "query_text, query_type=None, *, datasets=None, dataset_ids=None, top_k=15, auto_route=True, scope=None, node_name=None, session_id=None, context_profile='qa', only_context=False, response_model=None, include_references=False, tool_connections=None, tools_trigger='always', code_query=None, llm_config=None, embedding_config=None, ...",
+    "return_type": "list[RecallResponse]"
+   },
+   "declaration": {
+    "export_name": "recall",
+    "source_file": "cognee/api/v1/recall/recall.py",
+    "export_type": "function",
+    "signature": "async def recall(query_text: str, query_type: SearchType | None = None, *, datasets: list[str] | None = None, dataset_ids: list[UUID] | None = None, top_k: int = 15, auto_route: bool = True, scope: str | list[str] | None = None, system_prompt: str | None = None, system_prompt_path: str = \"answer_simple_question.txt\", node_name: list[str] | None = None, node_name_filter_operator: str = \"OR\", only_context: bool = False, session_id: str | None = None, context_profile: str = \"qa\", wide_search_top_k: int | None = None, triplet_distance_penalty: float | None = None, feedback_influence: float = get_base_config().default_feedback_influence, verbose: bool = False, retriever_specific_config: dict | None = None, response_model: type | None = None, neighborhood_depth: int | None = None, neighborhood_seed_top_k: int | None = None, include_references: bool = False, tool_connections: list[str] | None = None, tools_trigger: str = \"always\", code_query: dict | None = None, user: object | None = None, llm_config: LLMConfig | None = None, embedding_config: EmbeddingConfig | None = None) -> list[RecallResponse]:",
+    "params": [
+     {
+      "name": "query_text"
+     },
+     {
+      "name": "query_type"
+     },
+     {
+      "name": "datasets"
+     },
+     {
+      "name": "dataset_ids"
+     },
+     {
+      "name": "top_k"
+     },
+     {
+      "name": "auto_route"
+     },
+     {
+      "name": "scope"
+     },
+     {
+      "name": "system_prompt"
+     },
+     {
+      "name": "system_prompt_path"
+     },
+     {
+      "name": "node_name"
+     },
+     {
+      "name": "node_name_filter_operator"
+     },
+     {
+      "name": "only_context"
+     },
+     {
+      "name": "session_id"
+     },
+     {
+      "name": "context_profile"
+     },
+     {
+      "name": "wide_search_top_k"
+     },
+     {
+      "name": "triplet_distance_penalty"
+     },
+     {
+      "name": "feedback_influence"
+     },
+     {
+      "name": "verbose"
+     },
+     {
+      "name": "retriever_specific_config"
+     },
+     {
+      "name": "response_model"
+     },
+     {
+      "name": "neighborhood_depth"
+     },
+     {
+      "name": "neighborhood_seed_top_k"
+     },
+     {
+      "name": "include_references"
+     },
+     {
+      "name": "tool_connections"
+     },
+     {
+      "name": "tools_trigger"
+     },
+     {
+      "name": "code_query"
+     },
+     {
+      "name": "user"
+     },
+     {
+      "name": "llm_config"
+     },
+     {
+      "name": "embedding_config"
+     }
+    ],
+    "return_type": "list[RecallResponse]"
+   },
+   "source": null,
+   "expected": "match",
+   "code": "",
+   "cause": "an old disagreement of the design (section 8), settled for the script: an ellipsis claims nothing, and an elided value leaves out no parameter (rule of 17 Dec)"
+  },
+  {
+   "case": "oms-cognee/1.6.2 register_sql_connection: (name: str, connection_string: str, *, provider=None, allowe",
+   "form": {
+    "params": "name: str, connection_string: str, *, provider=None, allowed_tables=None, max_rows=None, description=None, allow_writes: bool = False, user=None",
+    "return_type": "dict"
+   },
+   "declaration": {
+    "export_name": "register_sql_connection",
+    "source_file": "cognee/api/v1/sql/register_sql_connection.py",
+    "export_type": "function",
+    "signature": "async def register_sql_connection(name: str, connection_string: str, *, provider: str | None = None, allowed_tables: list[str] | None = None, max_rows: int | None = None, description: str | None = None, allow_writes: bool = False, user: object | None = None) -> dict[str, Any]:",
+    "params": [
+     {
+      "name": "name"
+     },
+     {
+      "name": "connection_string"
+     },
+     {
+      "name": "provider"
+     },
+     {
+      "name": "allowed_tables"
+     },
+     {
+      "name": "max_rows"
+     },
+     {
+      "name": "description"
+     },
+     {
+      "name": "allow_writes"
+     },
+     {
+      "name": "user"
+     }
+    ],
+    "return_type": "dict[str, Any]"
+   },
+   "source": null,
+   "expected": "match",
+   "code": "",
+   "cause": "an old disagreement of the design (section 8), settled for the script: type arguments the form leaves out are not compared (rule of 4 Nov)"
+  },
+  {
+   "case": "oms-cognee/1.6.2 list_sql_connections: (user=None) -> list[dict]",
+   "form": {
+    "params": "user=None",
+    "return_type": "list[dict]"
+   },
+   "declaration": {
+    "export_name": "list_sql_connections",
+    "source_file": "cognee/api/v1/sql/list_sql_connections.py",
+    "export_type": "function",
+    "signature": "async def list_sql_connections(user: object | None = None) -> list[dict[str, Any]]:",
+    "params": [
+     {
+      "name": "user"
+     }
+    ],
+    "return_type": "list[dict[str, Any]]"
+   },
+   "source": null,
+   "expected": "match",
+   "code": "",
+   "cause": "an old disagreement of the design (section 8), settled for the script: type arguments the form leaves out are not compared (rule of 4 Nov)"
+  },
+  {
+   "case": "oms-cognee/1.6.2 propose_sql_write: (connection: str, instruction: str, *, evidence=None, user=N",
+   "form": {
+    "params": "connection: str, instruction: str, *, evidence=None, user=None",
+    "return_type": "dict"
+   },
+   "declaration": {
+    "export_name": "propose_sql_write",
+    "source_file": "cognee/api/v1/sql/propose_sql_write.py",
+    "export_type": "function",
+    "signature": "async def propose_sql_write(connection: str, instruction: str, *, evidence: dict[str, Any] | None = None, user: object | None = None) -> dict[str, Any]:",
+    "params": [
+     {
+      "name": "connection"
+     },
+     {
+      "name": "instruction"
+     },
+     {
+      "name": "evidence"
+     },
+     {
+      "name": "user"
+     }
+    ],
+    "return_type": "dict[str, Any]"
+   },
+   "source": null,
+   "expected": "match",
+   "code": "",
+   "cause": "an old disagreement of the design (section 8), settled for the script: type arguments the form leaves out are not compared (rule of 4 Nov)"
+  },
+  {
+   "case": "oms-cognee/1.6.2 propose_corrections: (connection: str, *, limit: int = 10, user=None) -> list[dic",
+   "form": {
+    "params": "connection: str, *, limit: int = 10, user=None",
+    "return_type": "list[dict]"
+   },
+   "declaration": {
+    "export_name": "propose_corrections",
+    "source_file": "cognee/api/v1/sql/propose_corrections.py",
+    "export_type": "function",
+    "signature": "async def propose_corrections(connection: str, *, limit: int = 10, user: object | None = None) -> list[dict[str, Any]]:",
+    "params": [
+     {
+      "name": "connection"
+     },
+     {
+      "name": "limit"
+     },
+     {
+      "name": "user"
+     }
+    ],
+    "return_type": "list[dict[str, Any]]"
+   },
+   "source": null,
+   "expected": "match",
+   "code": "",
+   "cause": "an old disagreement of the design (section 8), settled for the script: type arguments the form leaves out are not compared (rule of 4 Nov)"
+  },
+  {
+   "case": "oms-cognee/1.6.2 list_write_proposals: (status=None, user=None) -> list[dict]",
+   "form": {
+    "params": "status=None, user=None",
+    "return_type": "list[dict]"
+   },
+   "declaration": {
+    "export_name": "list_write_proposals",
+    "source_file": "cognee/api/v1/sql/list_write_proposals.py",
+    "export_type": "function",
+    "signature": "async def list_write_proposals(status: str | None = None, user: object | None = None) -> list[dict[str, Any]]:",
+    "params": [
+     {
+      "name": "status"
+     },
+     {
+      "name": "user"
+     }
+    ],
+    "return_type": "list[dict[str, Any]]"
+   },
+   "source": null,
+   "expected": "match",
+   "code": "",
+   "cause": "an old disagreement of the design (section 8), settled for the script: type arguments the form leaves out are not compared (rule of 4 Nov)"
+  },
+  {
+   "case": "oms-cognee/1.6.2 apply_write_proposal: (proposal_id, user=None) -> dict",
+   "form": {
+    "params": "proposal_id, user=None",
+    "return_type": "dict"
+   },
+   "declaration": {
+    "export_name": "apply_write_proposal",
+    "source_file": "cognee/api/v1/sql/apply_write_proposal.py",
+    "export_type": "function",
+    "signature": "async def apply_write_proposal(proposal_id, user: object | None = None) -> dict[str, Any]:",
+    "params": [
+     {
+      "name": "proposal_id"
+     },
+     {
+      "name": "user"
+     }
+    ],
+    "return_type": "dict[str, Any]"
+   },
+   "source": null,
+   "expected": "match",
+   "code": "",
+   "cause": "an old disagreement of the design (section 8), settled for the script: type arguments the form leaves out are not compared (rule of 4 Nov)"
+  },
+  {
+   "case": "oms-cognee/1.6.2 reject_write_proposal: (proposal_id, user=None) -> dict",
+   "form": {
+    "params": "proposal_id, user=None",
+    "return_type": "dict"
+   },
+   "declaration": {
+    "export_name": "reject_write_proposal",
+    "source_file": "cognee/api/v1/sql/reject_write_proposal.py",
+    "export_type": "function",
+    "signature": "async def reject_write_proposal(proposal_id, user: object | None = None) -> dict[str, Any]:",
+    "params": [
+     {
+      "name": "proposal_id"
+     },
+     {
+      "name": "user"
+     }
+    ],
+    "return_type": "dict[str, Any]"
+   },
+   "source": null,
+   "expected": "match",
+   "code": "",
+   "cause": "an old disagreement of the design (section 8), settled for the script: type arguments the form leaves out are not compared (rule of 4 Nov)"
+  },
+  {
+   "case": "oms-cognee/1.6.2 recall: recall(query_type=...)",
+   "form": {
+    "usage_signature": "recall(query_type=...)"
+   },
+   "declaration": {
+    "export_name": "recall",
+    "source_file": "cognee/api/v1/recall/recall.py",
+    "export_type": "function",
+    "signature": "async def recall(query_text: str, query_type: SearchType | None = None, *, datasets: list[str] | None = None, dataset_ids: list[UUID] | None = None, top_k: int = 15, auto_route: bool = True, scope: str | list[str] | None = None, system_prompt: str | None = None, system_prompt_path: str = \"answer_simple_question.txt\", node_name: list[str] | None = None, node_name_filter_operator: str = \"OR\", only_context: bool = False, session_id: str | None = None, context_profile: str = \"qa\", wide_search_top_k: int | None = None, triplet_distance_penalty: float | None = None, feedback_influence: float = get_base_config().default_feedback_influence, verbose: bool = False, retriever_specific_config: dict | None = None, response_model: type | None = None, neighborhood_depth: int | None = None, neighborhood_seed_top_k: int | None = None, include_references: bool = False, tool_connections: list[str] | None = None, tools_trigger: str = \"always\", code_query: dict | None = None, user: object | None = None, llm_config: LLMConfig | None = None, embedding_config: EmbeddingConfig | None = None) -> list[RecallResponse]:",
+    "params": [
+     {
+      "name": "query_text"
+     },
+     {
+      "name": "query_type"
+     },
+     {
+      "name": "datasets"
+     },
+     {
+      "name": "dataset_ids"
+     },
+     {
+      "name": "top_k"
+     },
+     {
+      "name": "auto_route"
+     },
+     {
+      "name": "scope"
+     },
+     {
+      "name": "system_prompt"
+     },
+     {
+      "name": "system_prompt_path"
+     },
+     {
+      "name": "node_name"
+     },
+     {
+      "name": "node_name_filter_operator"
+     },
+     {
+      "name": "only_context"
+     },
+     {
+      "name": "session_id"
+     },
+     {
+      "name": "context_profile"
+     },
+     {
+      "name": "wide_search_top_k"
+     },
+     {
+      "name": "triplet_distance_penalty"
+     },
+     {
+      "name": "feedback_influence"
+     },
+     {
+      "name": "verbose"
+     },
+     {
+      "name": "retriever_specific_config"
+     },
+     {
+      "name": "response_model"
+     },
+     {
+      "name": "neighborhood_depth"
+     },
+     {
+      "name": "neighborhood_seed_top_k"
+     },
+     {
+      "name": "include_references"
+     },
+     {
+      "name": "tool_connections"
+     },
+     {
+      "name": "tools_trigger"
+     },
+     {
+      "name": "code_query"
+     },
+     {
+      "name": "user"
+     },
+     {
+      "name": "llm_config"
+     },
+     {
+      "name": "embedding_config"
+     }
+    ],
+    "return_type": "list[RecallResponse]"
+   },
+   "source": null,
+   "expected": "match",
+   "code": "",
+   "cause": "an old disagreement of the design (section 8), settled for the script: an ellipsis claims nothing, and an elided value leaves out no parameter (rule of 17 Dec)"
+  },
+  {
+   "case": "oms-cognee/1.6.2 search: search(query_type=...)",
+   "form": {
+    "usage_signature": "search(query_type=...)"
+   },
+   "declaration": {
+    "export_name": "search",
+    "source_file": "cognee/api/v1/search/search.py",
+    "export_type": "function",
+    "signature": "async def search(query_text: str, query_type: SearchType = SearchType.HYBRID_COMPLETION, user: User | None = None, datasets: list[str] | str | None = None, dataset_ids: list[UUID] | UUID | None = None, system_prompt_path: str = \"answer_simple_question.txt\", system_prompt: str | None = None, top_k: int = 15, node_type: type | None = NodeSet, node_name: list[str] | None = None, node_name_filter_operator: str = \"OR\", only_context: bool = False, session_id: str | None = None, wide_search_top_k: int | None = None, triplet_distance_penalty: float | None = None, feedback_influence: float = get_base_config().default_feedback_influence, verbose: bool = False, retriever_specific_config: dict | None = None, neighborhood_depth: int | None = None, neighborhood_seed_top_k: int | None = None, skills: list[str | Skill] | None = None, tools: list[str] | None = None, max_iter: int | None = None, include_references: bool = False, llm_config: LLMConfig | None = None, embedding_config: EmbeddingConfig | None = None, code_query: dict[str, Any] | None = None) -> list[SearchResult]:",
+    "params": [
+     {
+      "name": "query_text"
+     },
+     {
+      "name": "query_type"
+     },
+     {
+      "name": "user"
+     },
+     {
+      "name": "datasets"
+     },
+     {
+      "name": "dataset_ids"
+     },
+     {
+      "name": "system_prompt_path"
+     },
+     {
+      "name": "system_prompt"
+     },
+     {
+      "name": "top_k"
+     },
+     {
+      "name": "node_type"
+     },
+     {
+      "name": "node_name"
+     },
+     {
+      "name": "node_name_filter_operator"
+     },
+     {
+      "name": "only_context"
+     },
+     {
+      "name": "session_id"
+     },
+     {
+      "name": "wide_search_top_k"
+     },
+     {
+      "name": "triplet_distance_penalty"
+     },
+     {
+      "name": "feedback_influence"
+     },
+     {
+      "name": "verbose"
+     },
+     {
+      "name": "retriever_specific_config"
+     },
+     {
+      "name": "neighborhood_depth"
+     },
+     {
+      "name": "neighborhood_seed_top_k"
+     },
+     {
+      "name": "skills"
+     },
+     {
+      "name": "tools"
+     },
+     {
+      "name": "max_iter"
+     },
+     {
+      "name": "include_references"
+     },
+     {
+      "name": "llm_config"
+     },
+     {
+      "name": "embedding_config"
+     },
+     {
+      "name": "code_query"
+     }
+    ],
+    "return_type": "list[SearchResult]"
+   },
+   "source": null,
+   "expected": "match",
+   "code": "",
+   "cause": "an old disagreement of the design (section 8), settled for the script: an elided value leaves out no parameter (rule of 17 Dec)"
+  },
+  {
+   "case": "oms-storybook-react-vite/10.3.5 filterArgTypes: (argTypes: StrictArgTypes, include?: PropDescriptor, exclude",
+   "form": {
+    "params": "argTypes: StrictArgTypes, include?: PropDescriptor, exclude?: PropDescriptor",
+    "return_type": "StrictArgTypes"
+   },
+   "declaration": {
+    "export_name": "filterArgTypes",
+    "source_file": "code/core/src/preview-api/modules/store/filterArgTypes.ts",
+    "export_type": "function",
+    "signature": "export const filterArgTypes = (argTypes: StrictArgTypes, include?: PropDescriptor, exclude?: PropDescriptor) => {",
+    "params": [
+     {
+      "name": "argTypes"
+     },
+     {
+      "name": "include"
+     },
+     {
+      "name": "exclude"
+     }
+    ],
+    "return_type": null
+   },
+   "source": null,
+   "expected": "match",
+   "code": "",
+   "cause": "an old disagreement of the design (section 8), settled for the script: an unannotated return is not compared (rule of 4 Nov)"
   }
  ]
 }

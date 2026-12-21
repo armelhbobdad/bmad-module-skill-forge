@@ -12,6 +12,7 @@ from __future__ import annotations
 import hashlib
 import importlib.util
 import json
+import random
 import re
 import subprocess
 import sys
@@ -271,3 +272,89 @@ def test_the_rules_hash_takes_the_judge_file_once_it_exists(tmp_path, monkeypatc
     assert alone == hashlib.sha256(b"rules\n").hexdigest()[:12]
     judge.write_text("judge\n", encoding="utf-8")
     assert cs.rules_hash() != alone
+
+
+# --------------------------------------------------------------------------
+# A generator with an oracle: forms right by construction never give a mismatch, and a planted count, name, order,
+# optionality or builtin type never gives a match
+# --------------------------------------------------------------------------
+
+TYPES = {"py": ["int", "str", "bool", "float", "bytes"], "ts": ["number", "string", "boolean"], "js": [None]}
+DEFAULTS = {"int": "0", "str": '"x"', "bool": "False", "float": "1.5", "bytes": 'b""', "number": "0",
+            "string": "'x'", "boolean": "false", None: "1"}
+EXTS = {"py": "a.py", "ts": "a.ts", "js": "a.js"}
+
+
+def _gen_params(rng, lang):
+    names = rng.sample(["alpha", "beta", "gamma", "delta", "eps", "zeta", "eta"], rng.randint(1, 5))
+    required = rng.randint(0, len(names))
+    return [{"name": n, "type": rng.choice(TYPES[lang]), "optional": i >= required} for i, n in enumerate(names)]
+
+
+def _write(params, lang, typed=True, default_for=()):
+    out = []
+    for p in params:
+        typ = p["type"] if typed and p["type"] else None
+        opt = p["optional"] or p["name"] in default_for
+        if lang == "py":
+            out.append(p["name"] + (f": {typ}" if typ else "") + (f" = {DEFAULTS[p['type']]}" if opt else ""))
+        elif lang == "ts" and typ:
+            out.append(p["name"] + ("?" if opt else "") + f": {typ}")
+        else:
+            out.append(p["name"] + (f" = {DEFAULTS[p['type']]}" if opt else ""))
+    return ", ".join(out)
+
+
+def _source(params, lang, ret):
+    if lang == "py":
+        return f"def f({_write(params, lang)}) -> {ret}:"
+    if lang == "ts":
+        return f"export function f({_write(params, lang)}): {ret} {{"
+    return f"export function f({_write(params, lang)}) {{"
+
+
+def _case(rng, lang):
+    params = _gen_params(rng, lang)
+    ret = {"py": "int", "ts": "number", "js": None}[lang]
+    decl = {"export_name": "f", "source_file": EXTS[lang], "export_type": "function",
+            "signature": _source(params, lang, ret), "params": [{"name": p["name"]} for p in params], "return_type": ret}
+    required = [p for p in params if not p["optional"]]
+    trailing = rng.randint(0, len(params) - len(required))
+    shown = required + [p for p in params if p["optional"]][:trailing]
+    right = [{"params": _write(params, lang)}, {"params": ", ".join(p["name"] for p in shown)},
+             {"usage_signature": "f(" + ", ".join(["1"] * len(shown)) + ")"}]
+    if lang != "js":
+        right.append({"params": _write(params, lang), "return_type": ret})
+    wrong = []
+    full = list(params)
+    extra = {"name": "omega", "type": params[0]["type"], "optional": False}
+    wrong.append({"params": _write(full + [extra], lang)})                                    # count
+    renamed = [dict(p) for p in full]
+    renamed[rng.randrange(len(renamed))]["name"] = "renamed"
+    wrong.append({"params": _write(renamed, lang)})                                           # name
+    if len(full) > 1 and full[0]["optional"] == full[1]["optional"] and full[0]["type"] == full[1]["type"]:
+        wrong.append({"params": _write([full[1], full[0], *full[2:]], lang)})                 # order
+    if required and lang != "js":
+        wrong.append({"params": _write(full, lang, default_for={required[0]["name"]})})        # optionality
+    if lang != "js":
+        retyped = [dict(p) for p in full]
+        k = rng.randrange(len(retyped))
+        retyped[k]["type"] = next(t for t in TYPES[lang] if t != retyped[k]["type"])
+        wrong.append({"params": _write(retyped, lang)})                                       # builtin type
+    wrong.append({"usage_signature": "f(" + ", ".join(["1"] * (len(full) + 1)) + ")"})        # an argument too many
+    return decl, right, wrong
+
+
+@pytest.mark.parametrize("lang", ["py", "ts", "js"])
+def test_generated_forms_follow_the_oracle(lang, tmp_path):
+    rng = random.Random(f"comparator-{lang}")
+    false_mismatch, false_match = [], []
+    for _ in range(300):
+        decl, right, wrong = _case(rng, lang)
+        for form in right:
+            if cs.decide(form, [dict(decl)], str(tmp_path))[0] == "mismatch":
+                false_mismatch.append((decl["signature"], form))
+        for form in wrong:
+            if cs.decide(form, [dict(decl)], str(tmp_path))[0] == "match":
+                false_match.append((decl["signature"], form))
+    assert false_mismatch == [] and false_match == []
