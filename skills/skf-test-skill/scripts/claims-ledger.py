@@ -1460,7 +1460,8 @@ def render_section(ledger: dict) -> str:
     lines += [
         "A judge reads some of the claims that cite the source, each beside excerpts of it at the pinned commit. "
         "This is advice: no reading here changes the score, the verdict, the hard gate or the exit code, and none is "
-        "in the Gap Report. A claim that was not read was not checked.",
+        "in the Gap Report. A claim that was not read was not checked. A confirmed claim is not proven: the judge can "
+        "miss a mistake.",
         "",
         f"- **Read:** {counts['read']} of {counts['claims']} cited claims{earlier}: "
         + ", ".join(f"{reading} {counts[reading]}" for reading in READINGS),

@@ -1581,7 +1581,8 @@ def test_a_run_with_nothing_wrong_gives_no_table_and_no_warning(world, capsys):
     world.plan(capsys, "changed")  # nothing to read is no failure of the judge
     world.record(capsys, None, "--report", report, "--warnings-file", warnings)
     assert json.loads(warnings.read_text(encoding="utf-8")) == []
-    assert "A claim that was not read was not checked." in report.read_text(encoding="utf-8")
+    assert ("A claim that was not read was not checked. A confirmed claim is not proven: the judge can miss a mistake.\n"
+            in report.read_text(encoding="utf-8"))
 
 
 def test_the_text_of_a_judge_is_escaped_in_the_report(world, capsys):
