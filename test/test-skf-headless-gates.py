@@ -772,12 +772,12 @@ def test_test_skill_saves_the_inventory_only_once_its_subagent_finished():
 def test_test_skill_saves_a_signature_judge_only_once_it_finished():
     text = _flat(SRC / "skf-test-skill" / "references" / "coverage-check.md")
     two = text.split("### 2. Analyze Source Code", 1)[1].split("### 2b.", 1)[0]
-    rule = ("Save each batch's response to `{run_dir}/signatures-<n>.txt` with the Write tool, `<n>` counting the "
-            "batches from 1, once its judge's completion result or notification arrives, never a launch "
-            "acknowledgement; none within an hour HALTs (`halt_reason: \"helper-failed\"`, phase "
-            "`coverage-check:surface`): \"coverage-check: the signature judge of batch <n> did not finish.\"")
+    rule = ("Wait for each judge's completion result or notification, never a launch acknowledgement; none within "
+            "an hour HALTs (`halt_reason: \"helper-failed\"`, phase `coverage-check:surface`): \"coverage-check: the "
+            "signature judge of batch <n> did not finish.\" A judge that returns its path wrote its response there; "
+            "save any other response to `{run_dir}/signatures-<n>.txt` with the Write tool, as it came")
     assert rule in two
-    # `score` reads those files after §2 saved them.
+    # `score` reads those files after §2 waited for each judge, and saved what one returned instead of its path.
     assert text.index(rule) < text.index('--results "{run_dir}/signatures-<n>.txt"')
 
 
