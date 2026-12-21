@@ -67,6 +67,14 @@ def test_each_answer_of_the_table(row, tmp_path):
     assert (answer, code if answer == "undecided" else "") == (row["expected"], row["code"]), row["cause"]
 
 
+def test_a_decided_answer_has_no_code_and_says_the_fact(tmp_path):
+    decl = {"export_name": "f", "source_file": "a.py", "export_type": "function", "signature": "def f(a, b):",
+            "params": [{"name": "a"}, {"name": "b"}], "return_type": None}
+    assert cs.decide({"usage_signature": "f(1, 2, 3)"}, [dict(decl)], str(tmp_path)) == (
+        "mismatch", "", "the call passes 3 positional arguments, the source takes 2")
+    assert cs.decide({"params": "a, b"}, [dict(decl)], str(tmp_path)) == ("match", "", "")
+
+
 def test_the_table_holds_a_row_for_each_undecided_code_but_method():
     codes = {row["code"] for row in _rows() if row["expected"] == "undecided"}
     assert set(cs.CODES) - codes == {"method"}
@@ -174,6 +182,7 @@ def test_a_run_writes_the_file_and_the_section_and_nothing_else(tmp_path):
     assert {p for p in before if before[p] != after[p]} == {str(report)}
     data = json.loads(shadow.read_text(encoding="utf-8"))
     assert "skill" not in data and data["comparator"] == cs.COMPARATOR and len(data["rules"]) == 12
+    assert data["schema_version"] == 1 and data["run_id"] == "20261221T000000Z-abcd1234" and data["rules"] == cs.rules_hash()
     assert data["counts"] == {"forms": 1, "bothMatch": 1, "bothMismatch": 0, "judgeOnly": 0, "scriptOnly": 0,
                               "judgeUnsure": 0, "undecided": 0}
     assert data["forms"][0][1:] == ["py/signature", "bothMatch"]
@@ -199,6 +208,9 @@ def test_every_mismatch_still_prints_three_keys_and_no_verdict(tmp_path):
     assert set(json.loads(done.stdout)) == {"status", "forms", "output"}
     data = json.loads((version / "signature-shadow-20261221T000000Z-abcd1234.json").read_text(encoding="utf-8"))
     assert [f[2] for f in data["forms"]] == ["bothMismatch", "scriptOnly"]
+    assert [(i["cell"], i["script"], i["judge"]) for i in data["items"]] == [
+        ("bothMismatch", "the documented list writes 1 parameter, the source 2 parameters", "the judge's reason"),
+        ("scriptOnly", "the call passes 3 positional arguments, the source takes 2", "")]
 
 
 def test_a_name_the_judge_left_open_is_no_agreement(tmp_path):
@@ -247,14 +259,23 @@ def _broken(tmp_path, how):
                                               encoding="utf-8")
     elif how == "no results flag":
         results = []
+    elif how == "plan is a list":
+        (run / "signature-plan.json").write_text("[]", encoding="utf-8")
+    elif how == "no exports list":
+        (run / "extract-full.json").write_text(json.dumps({"exports": {}}), encoding="utf-8")
+    elif how == "schema beside a good one":
+        (run / "signatures-2.txt").write_text(json.dumps({"file": "pkg/m.py", "signature_mismatches": [{"name": 1}]}),
+                                              encoding="utf-8")
+        results = [run / "signatures-1.txt", run / "signatures-2.txt"]
     return run, src, version, report, results
 
 
-@pytest.mark.parametrize("how", ["missing plan", "broken json", "not utf-8", "schema", "no judge result", "no results flag"])
+@pytest.mark.parametrize("how", ["missing plan", "broken json", "not utf-8", "schema", "schema beside a good one",
+                                 "no judge result", "no results flag", "plan is a list", "no exports list"])
 def test_it_never_halts_a_run_and_leaves_the_report_as_it_was(how, tmp_path):
     run, src, version, report, results = _broken(tmp_path, how)
     old = report.read_bytes()
-    args = _args(run, src, version, report)
+    args = _args(run, src, version, report, results or None)
     if results == []:
         args = [a for i, a in enumerate(args) if a != "--results" and (i == 0 or args[i - 1] != "--results")]
     done = _cli(args)
@@ -272,6 +293,9 @@ def test_the_rules_hash_takes_the_judge_file_once_it_exists(tmp_path, monkeypatc
     assert alone == hashlib.sha256(b"rules\n").hexdigest()[:12]
     judge.write_text("judge\n", encoding="utf-8")
     assert cs.rules_hash() != alone
+    rules.unlink()
+    with pytest.raises(FileNotFoundError, match="no signature-comparison-rules.md"):
+        cs.rules_hash()
 
 
 # --------------------------------------------------------------------------
@@ -482,6 +506,11 @@ def test_the_section_says_the_counts_the_codes_and_at_most_ten_disagreements():
     assert lines[7] == "- `j` (a.py:1): only the judge says mismatch: judge says"
     assert lines[8] == "- `s0` (a.py:2): only the script says mismatch: script says"
     assert lines[16:] == ["- `s8` (a.py:2): only the script says mismatch: script says", "- 2 more are in the file."]
+    for count, more in ((10, []), (11, ["- 1 more are in the file."])):
+        odd = [{"cell": "scriptOnly", "name": "s", "at": "a.py:2", "judge": "", "script": "x"}] * count
+        rows = [["k", "py/signature", "scriptOnly"]] * count
+        tail = cs.section({"counts": cs.tally(rows), "forms": rows, "items": odd}).splitlines()
+        assert tail[-1 - len(more):] == ["- `s` (a.py:2): only the script says mismatch: x", *more]
     quiet = cs.section({"counts": cs.tally(forms[4:7]), "forms": forms[4:7], "items": []}).splitlines()
     assert len(quiet) == 5 and not any(line.startswith(("Not decided", "- ")) for line in quiet)
 
@@ -499,6 +528,7 @@ def test_a_long_or_odd_text_becomes_one_short_line():
     ("x\n\n", "x\n\nS\n"),
     (f"x\n\n{cs.HEADING}\nold\n### kept inside\nold\n", "x\n\nS\n"),
     (f"x\n\n{cs.HEADING}\nold\n# Next\ny\n", "x\n\nS\n\n# Next\ny\n"),
+    (f"x\n\n{cs.HEADING}\n## Next\n", "x\n\nS\n\n## Next\n"),
     (f"x\n\n{cs.HEADING}\r\nold\r\n## Next\r\n", "x\n\nS\n\n## Next\r\n"),
 ])
 def test_the_section_is_appended_or_replaces_its_own(old, new):

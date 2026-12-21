@@ -207,7 +207,7 @@ def _undecided(code: str, why: str = "") -> tuple[str, str, str]:
 
 
 def _decide_one(form: dict, decl: dict, root: str | None) -> tuple[str, str, str]:
-    """(answer, code or difference kind, why) for one declaration."""
+    """(answer, code, why) for one declaration: the code is that of CODES for `undecided`, else empty."""
     ext, sig, kind = ss._extension(decl.get("source_file") or ""), decl.get("signature") or "", decl.get("export_type")
     name = decl.get("export_name") or ""
     if ext not in PY | ss.TS_JS_EXTENSIONS:
@@ -242,7 +242,7 @@ def _decide_one(form: dict, decl: dict, root: str | None) -> tuple[str, str, str
             if why is False:
                 return _undecided("unreadable-form", u)
             if why:
-                return "mismatch", "call", why
+                return "mismatch", "", why
         return "match", "", ""
     params = form.get("params")
     if params is not None:
@@ -263,7 +263,7 @@ def _decide_one(form: dict, decl: dict, root: str | None) -> tuple[str, str, str
                 return _undecided("type-name", why)
             if dst and all(p["default"] is not None and not p["type"] for p in dst):
                 return _undecided("call-or-signature", why)     # `forget(memory_only=True)`: only the reader can tell
-            return "mismatch", "parameters", why
+            return "mismatch", "", why
         alias = _bound_here({n for d in dst or [] if d["type"] for n in _names(ss._type_key(d["type"], ext))}, text)
         if alias:
             return _undecided("type-name", f"the source file binds `{alias}` itself")
@@ -274,7 +274,7 @@ def _decide_one(form: dict, decl: dict, root: str | None) -> tuple[str, str, str
         if answer == "match" and alias:
             return _undecided("type-name", f"the source file binds `{alias}` itself")
         if answer != "match":
-            return answer, "return-type" if answer == "mismatch" else "type-name", \
+            return answer, "" if answer == "mismatch" else "type-name", \
                 f"returns `{ret}` documented, `{returns}` declared"
     return "match", "", ""
 
