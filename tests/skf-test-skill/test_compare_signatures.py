@@ -16,6 +16,7 @@ import random
 import re
 import subprocess
 import sys
+import warnings
 from pathlib import Path
 
 import pytest
@@ -610,3 +611,100 @@ def test_a_judge_s_mismatch_on_an_undecided_form_keeps_an_item(tmp_path):
     assert items[0]["script"].startswith("returns `Task` documented")
     line = cs.section({"counts": cs.tally(forms), "forms": forms, "items": items}).splitlines()[4]
     assert line.endswith("and says mismatch on 1 the script did not decide.")
+
+
+# --------------------------------------------------------------------------
+# What it writes, and what it reads
+# --------------------------------------------------------------------------
+
+SHADOW = "signature-shadow-20261221T000000Z-abcd1234.json"
+
+
+def test_a_file_at_the_old_fixed_temporary_name_is_left_alone(tmp_path):
+    run, src, version, report = _run_dir(tmp_path)
+    mine = [version / f"{SHADOW}.skf-tmp", version / f"{report.name}.skf-tmp"]
+    for path in mine:
+        path.write_text("another writer's", encoding="utf-8")
+    assert _cli(_args(run, src, version, report)).returncode == 0
+    assert [path.read_text(encoding="utf-8") for path in mine] == ["another writer's"] * 2
+    assert sorted(version.glob("*.skf-tmp")) == sorted(mine)
+
+
+def test_a_temporary_name_another_writer_holds_is_neither_written_nor_removed(tmp_path, monkeypatch, capsys):
+    run, src, version, report = _run_dir(tmp_path)
+    old = report.read_bytes()
+    monkeypatch.setattr(cs.secrets, "token_hex", lambda n: "0" * 2 * n)
+    held = version / f"{SHADOW}.{cs.os.getpid()}-00000000.skf-tmp"
+    held.write_text("another writer's", encoding="utf-8")
+    assert cs.main(_args(run, src, version, report)) == 1
+    assert "FileExistsError" in capsys.readouterr().err
+    assert held.read_text(encoding="utf-8") == "another writer's" and report.read_bytes() == old
+    assert not (version / SHADOW).exists()
+
+
+@pytest.mark.parametrize("call,name", [("fsync", None), ("replace", "output"), ("replace", "report")])
+def test_a_failed_write_leaves_no_file_of_its_own_and_the_report_as_it_was(call, name, tmp_path, monkeypatch, capsys):
+    """The report's temporary file cannot be written, the shadow file cannot be put in place, or the report cannot."""
+    run, src, version, report = _run_dir(tmp_path)
+    before, real, calls = _tree(tmp_path), getattr(cs.os, call), []
+
+    def failing(*args):
+        calls.append(args)
+        if len(calls) == 2 if name is None else Path(args[1]).name == {"output": SHADOW, "report": report.name}[name]:
+            raise PermissionError("the write failed")
+        return real(*args)
+
+    monkeypatch.setattr(cs.os, call, failing)
+    assert cs.main(_args(run, src, version, report)) == 1
+    out = capsys.readouterr()
+    assert out.out == "" and out.err == "error: PermissionError: the write failed\n"
+    assert _tree(tmp_path) == before
+
+
+def test_both_temporary_files_are_synced_before_either_target_changes(tmp_path, monkeypatch):
+    run, src, version, report = _run_dir(tmp_path)
+    order, sync, replace = [], cs.os.fsync, cs.os.replace
+    monkeypatch.setattr(cs.os, "fsync", lambda fd: (order.append("fsync"), sync(fd))[1])
+    monkeypatch.setattr(cs.os, "replace", lambda a, b: (order.append(Path(b).name), replace(a, b))[1])
+    assert cs.main(_args(run, src, version, report)) == 0
+    assert order == ["fsync", "fsync", SHADOW, report.name]
+
+
+def test_an_invalid_escape_in_a_call_or_a_default_raises_no_warning(tmp_path):
+    decl = _fn("find", "pkg/m.py", 'def find(pattern: str = "\\d+", text: str = "") -> list:', ["pattern", "text"], "list")
+    _write_sources(tmp_path, [decl])
+    with warnings.catch_warnings(record=True) as seen:
+        warnings.simplefilter("always")
+        answer = cs.decide({"usage_signature": 'find("\\w+", text)'}, [dict(decl)], str(tmp_path))
+    assert answer[0] == "match" and [str(w.message) for w in seen] == []
+
+
+@pytest.mark.parametrize("where", ["issue", "form", "signature", "name"])
+def test_half_a_character_pair_is_written_as_an_escape(where, tmp_path):
+    """A judge that writes half a pair, or a file name that is no UTF-8, loses no run."""
+    half = "\ud83d"
+    form = {"params": f'c: int = "{half}"' if where == "form" else "c: int"}
+    run, src, version, report = _run_dir(tmp_path, forms=[form], mismatches=[_mismatch(issue=half)] if where == "issue" else ())
+    extraction = json.loads((run / "extract-full.json").read_text(encoding="utf-8"))
+    plan = json.loads((run / "signature-plan.json").read_text(encoding="utf-8"))
+    if where == "signature":
+        extraction["exports"][0]["signature"] = f'def f(a: int, b: str = "{half}") -> bool:'
+    if where == "name":
+        extraction["exports"][0]["export_name"] = plan["files"][0]["checks"][0]["name"] = f"f{half}"
+    (run / "extract-full.json").write_text(json.dumps(extraction), encoding="utf-8")
+    (run / "signature-plan.json").write_text(json.dumps(plan), encoding="utf-8")
+    done = _cli(_args(run, src, version, report))
+    assert done.returncode == 0, done.stderr
+    raw = (version / SHADOW).read_bytes().decode("utf-8")
+    item = json.loads(raw)["items"][0]
+    assert "\\ud83d" in raw
+    assert half in {"issue": item["judge"], "form": item["documented"], "signature": item["source"], "name": item["name"]}[where]
+    assert cs.HEADING in report.read_bytes().decode("utf-8")
+
+
+@pytest.mark.parametrize("name", ["signature-plan.json", "extract-full.json"])
+def test_an_input_with_a_byte_order_mark_is_read(name, tmp_path):
+    run, src, version, report = _run_dir(tmp_path)
+    (run / name).write_bytes(b"\xef\xbb\xbf" + (run / name).read_bytes())
+    done = _cli(_args(run, src, version, report))
+    assert done.returncode == 0, done.stderr

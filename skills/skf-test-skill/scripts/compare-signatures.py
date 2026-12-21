@@ -31,8 +31,8 @@ is COMPARATOR, raised whenever an answer of the table test changes. The skill's 
 folders of the file, never written in it. The file, its keys, its codes and the section are internal: their shape may
 change in any release.
 
-It builds everything in memory, then writes the file and the section, each through a `.skf-tmp` name. It writes nothing
-else, appends the section to the report or replaces its own earlier section, and changes no score, gap, verdict,
+It builds everything in memory, then writes the file and the report, both or neither: each whole to a new `.skf-tmp`
+file beside it, and only then do both replace their targets. It writes nothing else, appends the section to the report or replaces its own earlier section, and changes no score, gap, verdict,
 warning or exit code of the run. stdout is {"status": "ok", "forms": N, "output": FILE}, with no verdict or count per
 cell. Any error exits 1 with one line on stderr, the report as it was: a missing judge result for a planned check
 among them, so a missing judge never reads as agreement.
@@ -47,13 +47,16 @@ from __future__ import annotations
 import argparse
 import ast
 import collections
+import contextlib
 import hashlib
 import importlib.util
 import json
 import os
 import re
+import secrets
 import sys
 import unicodedata
+import warnings
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -145,9 +148,11 @@ def _types(documented: str, source: str, ext: str, subset: bool) -> str:
 def _py_call(text: str, source: str, name: str):
     """Why a Python call does not fit `source`, None when it does, False when the script cannot read it."""
     try:
-        call = ast.parse(re.sub(r"^(?:\w+\s*=\s*)?(?:await\s+)?", "", text.strip()).replace("…", "..."),
-                         mode="eval").body
-        fn = ast.parse(re.sub(r"^async\s+", "", source.strip().rstrip(":")) + ": pass").body[0]
+        with warnings.catch_warnings():                 # an invalid escape (`"\d"`) warns on Python 3.12 and later
+            warnings.simplefilter("ignore")
+            call = ast.parse(re.sub(r"^(?:\w+\s*=\s*)?(?:await\s+)?", "", text.strip()).replace("…", "..."),
+                             mode="eval").body
+            fn = ast.parse(re.sub(r"^async\s+", "", source.strip().rstrip(":")) + ": pass").body[0]
     except (SyntaxError, ValueError, IndexError, MemoryError, RecursionError):
         return False
     if not isinstance(call, ast.Call) or not isinstance(fn, ast.FunctionDef):
@@ -429,7 +434,7 @@ def compare(plan: dict, exports: list[dict], results: list[dict], root: str) -> 
                 ext = ss._extension(places[0]["file"] or "")
                 source = decls[0].get("signature") or "" if decls else ""
                 text = ss._form_text(form)
-                key = hashlib.sha256("\0".join([text, ss._compact(source), ext]).encode()).hexdigest()[:16]
+                key = hashlib.sha256("\0".join([text, ss._compact(source), ext]).encode("utf-8", "backslashreplace")).hexdigest()[:16]
                 forms.append([key, _kind(form, ext), cell] + ([code] if cell == "undecided" else []))
                 if cell in ("bothMismatch", "judgeOnly", "scriptOnly", "judgeUnsure") or cell == "undecided" and j:
                     items.append({"key": key, "name": c["name"], "form": i, "cell": cell,
@@ -447,7 +452,7 @@ def tally(forms: list) -> dict:
 
 def _safe(text: object, limit: int = 200) -> str:
     """Text as one line of the section: no control or format character, no `<` or backtick that could open markup."""
-    text = "".join(" " if unicodedata.category(ch) in ("Cc", "Cf", "Zl", "Zp") else ch for ch in str(text))
+    text = "".join(" " if unicodedata.category(ch) in ("Cc", "Cf", "Cs", "Zl", "Zp") else ch for ch in str(text))
     text = " ".join(text.split()).replace("<", "&lt;").replace("`", "'")
     return text if len(text) <= limit else text[:limit - 3] + "..."
 
@@ -475,13 +480,30 @@ def section(out: dict) -> str:
     return "\n".join(lines) + "\n"
 
 
-def _write(path: Path, data: bytes) -> None:
-    tmp = path.with_name(path.name + ".skf-tmp")
+def _write_both(output: Path, shadow: str, report: Path, text: str) -> None:
+    """Write the shadow file and the report, both or neither. Each is written whole to a temporary file of its own
+    beside it (a new one, never another writer's), and only then do both replace their targets. When the report
+    cannot be replaced, the shadow file goes too: a file whose section reached no report would still be counted."""
+    staged = []
     try:
-        tmp.write_bytes(data)
-        os.replace(tmp, path)
+        for path, content in ((output, shadow), (report, text)):
+            tmp = path.with_name(f"{path.name}.{os.getpid()}-{secrets.token_hex(4)}.skf-tmp")
+            with open(tmp, "xb") as fh:
+                staged.append(tmp)
+                # half of a character pair, as in a file name that is no UTF-8, is written as a JSON escape
+                fh.write(content.encode("utf-8", "backslashreplace"))
+                fh.flush()
+                os.fsync(fh.fileno())
+        os.replace(staged[0], output)
+        try:
+            os.replace(staged[1], report)
+        except BaseException:
+            output.unlink(missing_ok=True)
+            raise
     except BaseException:
-        tmp.unlink(missing_ok=True)
+        for tmp in staged:
+            with contextlib.suppress(OSError):
+                tmp.unlink()
         raise
 
 
@@ -504,7 +526,7 @@ def rules_hash() -> str:
 
 def _read_json(path: str, what: str):
     try:
-        return json.loads(Path(path).read_bytes().decode("utf-8"))
+        return json.loads(Path(path).read_bytes().decode("utf-8-sig"))      # a BOM is let through, as in the scorer
     except (OSError, UnicodeDecodeError, json.JSONDecodeError) as exc:
         raise ValueError(f"{what} {path} cannot be read as JSON: {exc}") from None
 
@@ -536,8 +558,7 @@ def cmd_run(a) -> None:
     body = json.dumps({**out, "forms": []}, indent=2, ensure_ascii=False)
     rows = ",\n".join("    " + json.dumps(f, ensure_ascii=False) for f in forms)
     text = body.replace('"forms": [],', f'"forms": [\n{rows}\n  ],', 1) if forms else body
-    _write(Path(a.output), (text + "\n").encode("utf-8"))
-    _write(Path(a.report), with_section(report, section(out)).encode("utf-8"))
+    _write_both(Path(a.output), text + "\n", Path(a.report), with_section(report, section(out)))
     print(json.dumps({"status": "ok", "forms": len(forms), "output": a.output}))
 
 
