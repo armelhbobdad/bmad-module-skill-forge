@@ -287,11 +287,14 @@ def test_it_never_halts_a_run_and_leaves_the_report_as_it_was(how, tmp_path):
 
 def test_the_rules_hash_takes_the_judge_file_once_it_exists(tmp_path, monkeypatch):
     rules, judge = tmp_path / "signature-comparison-rules.md", tmp_path / "signature-judge.md"
-    rules.write_text("rules\n", encoding="utf-8")
+    rules.write_bytes(b"rules\n")              # bytes: write_text would write \r\n on Windows
     monkeypatch.setattr(cs, "RULES_FILES", (rules, judge))
     alone = cs.rules_hash()
     assert alone == hashlib.sha256(b"rules\n").hexdigest()[:12]
-    judge.write_text("judge\n", encoding="utf-8")
+    rules.write_bytes(b"rules\r\n")
+    assert cs.rules_hash() == alone, "a checkout with \\r\\n line ends reads as the same rules"
+    rules.write_bytes(b"rules\n")
+    judge.write_bytes(b"judge\n")
     assert cs.rules_hash() != alone
     rules.unlink()
     with pytest.raises(FileNotFoundError, match="no signature-comparison-rules.md"):

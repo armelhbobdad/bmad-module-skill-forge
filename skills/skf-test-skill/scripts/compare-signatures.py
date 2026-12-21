@@ -24,7 +24,8 @@ answer is `undecided`: the script never adds a rule.
 The file: {"schema_version", "run_id", "comparator", "rules", "counts", "forms": [[key, kind, cell(, code)]],
 "items": [each form where either side says mismatch, and each judgeUnsure form]}. `key` is the first 16 hex digits of
 the SHA-256 of the form text, the extracted declaration and the file extension; `rules` the first 12 of the SHA-256
-of signature-comparison-rules.md (with references/signature-judge.md after it once that file exists); `comparator`
+of signature-comparison-rules.md (with references/signature-judge.md after it once that file exists), read with
+`\n` line ends whatever the checkout wrote; `comparator`
 is COMPARATOR, raised whenever an answer of the table test changes. The skill's name and version are the two parent
 folders of the file, never written in it. The file, its keys, its codes and the section are internal: their shape may
 change in any release.
@@ -428,7 +429,7 @@ def rules_hash() -> str:
     files = [f for f in RULES_FILES if f.is_file()]
     if not files or files[0] != RULES_FILES[0]:
         raise FileNotFoundError(f"no {RULES_FILES[0].name} at {RULES_FILES[0].parent}")
-    return hashlib.sha256(b"\0".join(f.read_bytes() for f in files)).hexdigest()[:12]
+    return hashlib.sha256(b"\0".join(f.read_bytes().replace(b"\r\n", b"\n") for f in files)).hexdigest()[:12]
 
 
 def _read_json(path: str, what: str):
