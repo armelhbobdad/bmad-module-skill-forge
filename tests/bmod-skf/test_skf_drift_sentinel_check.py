@@ -1027,6 +1027,8 @@ def test_a_password_is_cut_wherever_git_prints_it(monkeypatch) -> None:
     ("https://t0'ken@h/a/b", "Could not fetch v1 from https://t0'ken@h/a/b: no", "Could not fetch v1 from https://h/a/b: no"),
     ("https://me:1/s3 cret@h/a/b", "unable to access 'https://me:1/s3 cret@h/a/b/': no",
      "unable to access 'https://h/a/b/': no"),
+    # What stands behind a `?` of the login is no token of its own: cut first, it would leave the login's begin.
+    ("https://me:p?w@h/a/b", "Could not fetch v1 from https://me:p?w@h/a/b: no", "Could not fetch v1 from https://h/a/b: no"),
     # Nothing to hide: the user name alone, a scope, a version, and a mark with nothing behind it.
     ("git@h:a/b", "git@h: Permission denied (publickey).", "git@h: Permission denied (publickey)."),
     ("https://h:80/@a/b", "unable to access 'https://h:80/@a/b/': no", "unable to access 'https://h:80/@a/b/': no"),
@@ -1129,6 +1131,16 @@ def test_a_module_added_beside_another_of_its_version_is_one_module(project) -> 
     assert project.run("check").lines["demo"].endswith(
         f"{ONE_MODULE} (checked today). Not followed: `https://esm.sh/a@1.0.0` in `lib/index.js`, "
         "`https://esm.sh/b@1.0.0` in `lib/index.js`.")
+
+
+def test_a_module_a_warning_names_is_paired_with_its_login() -> None:
+    def side(login: str) -> dict:
+        warning = f"lib/a.js line 1: `export * from 'https://{login}@h.example/x'` names no file the trace finds"
+        return {"warnings": [warning], "entry_point_diff": {"public": []}, "entry_points": {"files": [], "unresolved": []}}
+
+    row = {"entry": "lib/a.js", "from": "https://h.example/x"}
+    assert mod._not_followed(side("me:old"), side("me:old")) == [{**row, "side": "both"}]
+    assert mod._not_followed(side("me:old"), side("me:new")) == [{**row, "side": "upstream"}, {**row, "side": "pinned"}]
 
 
 def test_only_the_login_of_an_address_is_cut() -> None:

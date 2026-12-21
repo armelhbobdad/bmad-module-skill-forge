@@ -258,6 +258,16 @@ def test_a_long_place_keeps_its_file_name_and_its_line() -> None:
     shown = mod._place("lib/" + "very_long_package_name/" * 8 + "implementation.py:1234")
     assert shown.startswith(" (lib/very_long") and shown.endswith("/implementation.py:1234)")
     assert "..." in shown and len(shown) == mod.SHOWN_CHARACTERS + 3
+    assert "s3cret" not in mod._place("https://me:s3cret" + "x" * 60 + "@h.example/" + "a" * 60 + ".py:1")
+
+
+def test_what_the_file_says_of_a_failed_check_is_clean(project) -> None:
+    """A failure is often what a remote sent."""
+    project.skill("demo", None, "v1", "a" * 40, source_repo="https://github.com/acme/lib")
+    log = mod.to_sarif([(_skill(project), None, "fatal: \x1b[2J\u202eno https://me:s3cret@h.example/x")], project.root)
+    [said] = _failures(log)
+    assert _valid(log) == [] and said.startswith("demo: This check failed: fatal: ")
+    assert said.endswith("no https://h.example/x") and not re.search("[\x00-\x1f\u202e]", said), said
 
 
 def test_hostile_text_reaches_no_message(project, monkeypatch) -> None:

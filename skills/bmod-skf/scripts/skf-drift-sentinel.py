@@ -1947,10 +1947,8 @@ def run_check(skills: list[Skill], sarif: Path | None = None, root: Path | None 
                 run.go_on()  # a signal after the last check stops the run before the file, as during one
                 try:
                     _write_whole(sarif, json.dumps(to_sarif(checked, root or Path.cwd()), indent=2) + "\n", run)
-                except _Stopped:
-                    raise
                 except Exception as error:  # noqa: BLE001 - the lines and the saved results stand without the file
-                    run.go_on()
+                    run.go_on()  # _Stopped too comes here
                     unwritten = _error_text(error)
     except _Stopped:
         pass  # run.stopped says so, also when the signal came while the run was ending
