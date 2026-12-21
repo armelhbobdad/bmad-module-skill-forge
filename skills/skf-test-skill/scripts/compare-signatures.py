@@ -217,7 +217,7 @@ def _optional_mark(argument: str) -> bool:
     for i, ch in enumerate(argument):
         depth += (ch == "[") - (ch == "]")
         if depth == 0:
-            return not (argument.startswith("[") and i == len(argument) - 1)
+            return i != len(argument) - 1
     return True
 
 
@@ -287,7 +287,7 @@ def _compare_list(t: str, sig: str, ext: str, text: str) -> tuple[str, str, str]
             if alias:                                   # `Path = str`: an alias and its type are one type
                 return _undecided("type-name", f"the source file binds `{alias}` itself")
         variadic = {p["name"].lstrip("*.") for p in ss._parameters(sig, ext) or [] if p["variadic"]}
-        if any(not p["variadic"] and p["name"] in variadic for p in dst):
+        if any(p["name"] in variadic for p in dst):
             return _undecided("unreadable-form", "a variadic parameter is written without its marker")
         if dst and all(p["default"] is not None and not p["type"] for p in dst):
             return _undecided("call-or-signature", why)         # `forget(memory_only=True)`: only the reader can tell
@@ -331,7 +331,7 @@ def _decide_one(form: dict, decl: dict, root: str) -> tuple[str, str, str]:
         for u in usage if isinstance(usage, list) else [usage]:
             if not isinstance(u, str) or not u.strip():
                 continue
-            why = False if u.lstrip().startswith("<") else _py_call(u, sig, name) if ext in PY else _ts_call(u, sig, ext, name)
+            why = _py_call(u, sig, name) if ext in PY else _ts_call(u, sig, ext, name)
             if isinstance(why, tuple):                  # TS/JS text that writes a type or a `?` is a list, not a call
                 answer = _compare_list(why[1], sig, ext, text)
                 if answer:
@@ -401,7 +401,6 @@ def _missing_judge(plan: dict, results: list[dict]) -> str | None:
 
 
 def compare(plan: dict, exports: list[dict], results: list[dict], root: str) -> tuple[list, list]:
-    _load()
     at = collections.defaultdict(list)
     for d in exports:
         if isinstance(d, dict) and d.get("export_type") != "re-export" and isinstance(d.get("source_file"), str):
@@ -412,7 +411,7 @@ def compare(plan: dict, exports: list[dict], results: list[dict], root: str) -> 
             if isinstance(m, dict) and isinstance(m.get("name"), str):
                 said[m["name"]].append(m)
         for u in r.get("undecided") or []:
-            if isinstance(u, dict) and isinstance(u.get("export"), str) and u["export"].strip():
+            if isinstance(u, dict) and isinstance(u.get("export"), str):
                 unsure.append((u["export"].strip(), str(u.get("rule") or "")))
     forms, items = [], []
     for group in plan["files"]:
@@ -445,11 +444,11 @@ def compare(plan: dict, exports: list[dict], results: list[dict], root: str) -> 
                 text = ss._form_text(form)
                 key = hashlib.sha256("\0".join([text, ss._compact(source), ext]).encode("utf-8", "backslashreplace")).hexdigest()[:16]
                 forms.append([key, _kind(form, ext), cell] + ([code] if cell == "undecided" else []))
-                if cell in ("bothMismatch", "judgeOnly", "scriptOnly", "judgeUnsure") or cell == "undecided" and j:
+                if j or cell in ("scriptOnly", "judgeUnsure"):
                     items.append({"key": key, "name": c["name"], "form": i, "cell": cell,
-                                  "code": code if cell == "undecided" else "",
+                                  "code": code,
                                   "at": f"{places[0]['file']}:{places[0].get('line')}", "documented": text,
-                                  "source": source, "script": why if answer != "match" else "",
+                                  "source": source, "script": why,
                                   "judge": " | ".join(rules) if cell == "judgeUnsure" else (j or {}).get("issue") or "",
                                   "difference": (j or {}).get("difference")})
     return forms, items
@@ -461,7 +460,7 @@ def tally(forms: list) -> dict:
 
 def _safe(text: object, limit: int = 200) -> str:
     """Text as one line of the section: no control or format character, no `<` or backtick that could open markup."""
-    text = "".join(" " if unicodedata.category(ch) in ("Cc", "Cf", "Cs", "Zl", "Zp") else ch for ch in str(text))
+    text = "".join(" " if unicodedata.category(ch) in ("Cc", "Cf", "Cs") else ch for ch in str(text))
     text = " ".join(text.split()).replace("<", "&lt;").replace("`", "'")
     return text if len(text) <= limit else text[:limit - 3] + "..."
 

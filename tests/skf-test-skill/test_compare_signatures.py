@@ -14,6 +14,7 @@ import importlib.util
 import json
 import random
 import re
+import shutil
 import subprocess
 import sys
 import warnings
@@ -317,6 +318,8 @@ def _broken(tmp_path, how):
         report.write_bytes(b"\xff\xfe#")
     elif how == "output is a folder":
         (version / SHADOW).mkdir()
+    elif how == "extraction is a list":
+        (run / "extract-full.json").write_text("[]", encoding="utf-8")
     elif how == "no exports list":
         (run / "extract-full.json").write_text(json.dumps({"exports": {}}), encoding="utf-8")
     elif how == "schema beside a good one":
@@ -329,7 +332,7 @@ def _broken(tmp_path, how):
 @pytest.mark.parametrize("how", ["missing plan", "broken json", "not utf-8", "schema", "schema beside a good one",
                                  "no judge result", "no results flag", "plan is a list", "no exports list",
                                  "plan's files are an object", "plan's files are a text", "no report",
-                                 "report not utf-8", "output is a folder"])
+                                 "report not utf-8", "output is a folder", "extraction is a list"])
 def test_it_never_halts_a_run_and_leaves_the_report_as_it_was(how, tmp_path):
     run, src, version, report, results = _broken(tmp_path, how)
     old = _tree(tmp_path)
@@ -342,7 +345,9 @@ def test_it_never_halts_a_run_and_leaves_the_report_as_it_was(how, tmp_path):
     says = {"schema": "a judge result breaks the schema: ", "schema beside a good one": "a judge result breaks the schema: ",
             "plan's files are an object": "has no `files` list", "plan's files are a text": "has no `files` list",
             "plan is a list": "has no `files` list", "no exports list": "has no `exports` list",
-            "no judge result": "no judge result names `pkg/m.py`", "no report": "--report ", "report not utf-8": "--report "}
+            "no judge result": "no judge result names `pkg/m.py`", "no report": "--report ", "report not utf-8": "--report ",
+            "missing plan": "cannot be read as JSON", "broken json": "cannot be read as JSON",
+            "not utf-8": "cannot be read as JSON", "extraction is a list": "has no `exports` list"}
     assert says.get(how, "") in done.stderr, done.stderr
     assert _tree(tmp_path) == old, "nothing is written, changed or left behind"
 
@@ -359,6 +364,9 @@ def test_the_rules_hash_takes_the_judge_file_once_it_exists(tmp_path, monkeypatc
     judge.write_bytes(b"judge\n")
     assert cs.rules_hash() != alone
     rules.unlink()
+    with pytest.raises(FileNotFoundError, match="no signature-comparison-rules.md"):
+        cs.rules_hash()
+    judge.unlink()
     with pytest.raises(FileNotFoundError, match="no signature-comparison-rules.md"):
         cs.rules_hash()
 
@@ -518,6 +526,8 @@ def test_a_mismatch_only_the_judge_reports_is_judge_only(tmp_path):
     _write_sources(tmp_path, exports)
     forms, items = cs.compare(plan, exports, [{"file": "pkg/m.py", "signature_mismatches": [_mismatch()]}], str(tmp_path))
     assert forms[0][2] == "judgeOnly"
+    said = [{"file": "pkg/m.py", "signature_mismatches": [_mismatch(difference="omitted-optional")]}]
+    assert cs.compare(plan, exports, said, str(tmp_path))[1][0]["difference"] == "omitted-optional"
     assert items == [{"key": forms[0][0], "name": "f", "form": 0, "cell": "judgeOnly", "code": "", "at": "pkg/m.py:1",
                       "documented": '(a: int, b: str = "x")', "source": PY_SOURCE, "script": "",
                       "judge": "the judge's reason", "difference": None}]
@@ -554,13 +564,84 @@ def test_a_bound_form_is_compared_at_its_bound_file_and_its_candidates(tmp_path)
     assert items[0]["at"] == "pkg/m.py:1" and items[0]["source"] == "def f(b: int):"
 
 
+def test_an_unbound_form_is_compared_at_its_check_s_candidates(tmp_path):
+    exports = [_fn("f", "pkg/m.py", "def f(b: int):", ["b"]), _fn("f", "pkg/n.py", "def f(a: int):", ["a"])]
+    _write_sources(tmp_path, exports)
+    check = {"name": "f", "line": 1, "documented": {"params": "a: int"}}
+    both = [{"file": "pkg/m.py", "line": 1}, {"file": "pkg/n.py", "line": 1}]
+    assert cs.compare(_plan(check), exports, [], str(tmp_path))[0][0][2] == "scriptOnly"
+    assert cs.compare(_plan({**check, "candidates": both}), exports, [], str(tmp_path))[0][0][2] == "bothMatch"
+
+
+def test_a_path_is_one_file_however_the_plan_and_the_extraction_write_it(tmp_path):
+    """A recorded path may hold `\\` (Windows) or a leading `./`; neither may cost a declaration."""
+    decl = _fn("f", "pkg/m.py", "def f(a: int):", ["a"])
+    _write_sources(tmp_path, [decl])
+    check = {"name": "f", "line": 1, "documented": {"params": "a: int"}}
+    for planned, extracted in (("pkg\\m.py", "pkg/m.py"), ("pkg/m.py", "pkg\\m.py"), ("./pkg/m.py", "pkg/m.py")):
+        plan = _plan(check, file=planned)
+        assert cs.compare(plan, [{**decl, "source_file": extracted}], [], str(tmp_path))[0][0][2] == "bothMatch"
+        assert cs._missing_judge(plan, [{"file": "pkg/m.py"}]) is None
+        bound = _plan({**check, "bound": [{"form": 0, "file": planned, "line": 1}]}, file="")
+        assert cs._missing_judge(bound, [{"file": "pkg/m.py"}]) is None
+
+
+def test_a_declaration_with_no_signature_or_an_unreadable_form_stops_nothing(tmp_path):
+    decl = {**_fn("f", "pkg/m.py", "def f(a: int):", ["a"]), "signature": None}
+    _write_sources(tmp_path, [_fn("f", "pkg/m.py", "def f(a: int):", ["a"])])
+    plan = _plan({"name": "f", "line": 1, "documented": {"params": "(a"}, "alternatives": [{"params": "a: int"}]})
+    forms, items = cs.compare(plan, [decl], [{"file": "pkg/m.py", "undecided": [{"export": "g"}]}], str(tmp_path))
+    assert [f[1:] for f in forms] == [["py/names", "undecided", "unreadable-form"], ["py/signature", "undecided", "unreadable-form"]]
+    assert items == []
+
+
+def test_a_rule_the_judge_left_out_is_blank(tmp_path):
+    exports = [_fn("f", "pkg/m.py", "def f(a: int):", ["a"])]
+    _write_sources(tmp_path, exports)
+    plan = _plan({"name": "f", "line": 1, "documented": {"params": "a: int"}})
+    items = cs.compare(plan, exports, [{"file": "pkg/m.py", "undecided": [{"export": "f"}]}], str(tmp_path))[1]
+    assert [(i["cell"], i["judge"], i["script"], i["code"]) for i in items] == [("judgeUnsure", "", "", "")]
+
+
+def test_a_member_and_its_owner_are_one_name_and_a_longer_name_is_not():
+    assert cs._same_name("f", "Owner.f") and cs._same_name("Owner.f", "f") and cs._same_name("f", "f")
+    assert not cs._same_name("gf", "f") and not cs._same_name("f", "gf")
+
+
+def test_the_alias_it_names_is_the_same_on_every_run(tmp_path):
+    """Two runs over one tree give the same bytes: the first name in order, not in a set's."""
+    names = [f"Kind{letter}" for letter in "HGFEDCBA"]
+    decl = _fn("f", "pkg/m.py", f"def f(a: {' | '.join(names)}):", ["a"])
+    _write_sources(tmp_path, [decl])
+    source = "".join(f"{n} = int\n" for n in names) + decl["signature"] + "\n    pass\n"
+    (tmp_path / "pkg" / "m.py").write_text(source, encoding="utf-8")
+    assert cs.decide({"params": f"a: {' | '.join(names)}"}, [dict(decl)], str(tmp_path)) == (
+        "undecided", "type-name", "the source file binds `KindA` itself")
+
+
+def test_a_run_writes_no_bytecode_beside_the_scripts(tmp_path):
+    skill = tmp_path / "skf-test-skill"
+    shutil.copytree(SCRIPTS, skill / "scripts", ignore=shutil.ignore_patterns("__pycache__"))
+    (skill / "references").mkdir()
+    shutil.copy(SCRIPTS.parent / "references" / "signature-comparison-rules.md", skill / "references")
+    run, src, version, report = _run_dir(tmp_path)
+    before = _tree(skill)
+    done = subprocess.run([sys.executable, "-I", str(skill / "scripts" / SCRIPT.name), *_args(run, src, version, report)],
+                          capture_output=True, text=True, timeout=120)
+    assert done.returncode == 0, done.stderr
+    assert _tree(skill) == before
+
+
 def test_a_missing_judge_names_the_file_and_a_group_of_no_record_names_its_bound_file():
     check = {"name": "f", "line": 1, "documented": {"params": "a"}, "bound": [{"form": 0, "file": "pkg/n.py", "line": 1}]}
     plan = {"files": [{"file": "", "checks": [check]}, {"file": "pkg/q.py", "checks": [{"name": "g", "documented": None}]}]}
     assert cs._missing_judge(plan, [{"file": "pkg/n.py"}]) is None
     assert cs._missing_judge(plan, [{"file": "pkg/other.py"}]) == "pkg/n.py"
     assert cs._missing_judge({"files": [{"file": "pkg/m.py", "checks": [check]}]}, [{"file": "pkg/n.py"}]) is None
-    assert cs._missing_judge({"files": [{"file": "pkg/m.py", "checks": [check]}]}, []) == "pkg/m.py"
+    assert cs._missing_judge({"files": [{"file": "pkg/z.py", "checks": [check]}]}, []) == "pkg/z.py"
+    assert cs._missing_judge({"files": [{"file": "", "checks": [{**check, "bound": []}]}]}, []) == ""
+    assert cs._missing_judge({"files": [{"file": "pkg/m.py"}]}, []) is None
+    assert cs.compare({"files": [{"file": "pkg/m.py"}]}, [], [], ".") == ([], [])
 
 
 def test_the_section_says_the_counts_the_codes_and_at_most_ten_disagreements():
@@ -593,6 +674,7 @@ def test_a_long_or_odd_text_becomes_one_short_line():
     assert cs._safe("x" * 250) == "x" * 197 + "..."
     assert cs._safe("x" * 200) == "x" * 200
     assert cs._safe("a\r\n\tb\u2028c `d` <e>") == "a b c 'd' &lt;e>"
+    assert cs._safe("a\u2029b\ud83dc") == "a b c"
 
 
 @pytest.mark.parametrize("old,new", [
