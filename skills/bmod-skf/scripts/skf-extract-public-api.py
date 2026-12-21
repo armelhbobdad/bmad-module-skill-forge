@@ -615,8 +615,10 @@ language, and no `errors` item) also reads the CommonJS modules of its
 JS/TS entry points, and `entry_points.commonjs` says whether it did; any
 other run with the flag, and every run without it, is the one the
 recipes and the entry points give, and nothing in it lists a name only a
-CommonJS module exports. Only Test Skill passes the flag, for a run it
-would stop with no export. In a package with no `exports` map the .js
+CommonJS module exports. Test Skill passes the flag, for a run it would
+stop with no export, and so does the drift sentinel
+(skf-drift-sentinel.py), for two versions one of which gives no public
+name. In a package with no `exports` map the .js
 entry point is then the file Node loads: `main`, with no extension or as
 a folder too, else index.js, before a conventional index file and
 `browser`. The reader runs the module's top-level statements in order,

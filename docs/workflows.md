@@ -231,6 +231,44 @@ Each workflow is also a skill you can run directly, without Ferris: `/skf-init-f
 
 ---
 
+### Drift Sentinel
+
+**Command:** a script you run in a terminal or a scheduled job, with no model:
+
+```bash
+uv run _bmad/skf/scripts/skf-drift-sentinel.py check --project-root .
+uv run _bmad/skf/scripts/skf-drift-sentinel.py line --project-root .
+```
+
+**Purpose:** Says whether each skill's library has moved on since the skill was made, and which public names came, went or changed.
+
+**When to Use:** On all your skills, weekly or before a release. The sentinel tells you which skills to look at; Audit Skill tells you what is wrong in one.
+
+`check` asks each library's repository over the network, compares, saves the result and prints one line for each skill with an active version and a `metadata.json` of Skill Forge's. It needs git and ast-grep, at any tier. Without ast-grep, the check of a skill whose library moved fails: its line keeps a comparison of the same upstream that is already saved, or else says `names not compared: Skill Forge could not read all of the source`. `line` prints the same lines from the saved results, with no network and no git, without what only a check can say: why it failed, and the names of the modules a version could not follow. It keeps the count of those that only one version has. A skill whose `active` link is missing or broken gets no line from either command. Both take `--skill <name>`, as often as you like, to leave the other skills out. No workflow starts a check by itself. The lines look like this:
+
+```text
+payments-sdk: pinned to v1.6.2, upstream is v1.8.0 with 8 new names; 17 names this skill documents changed or went (checked today).
+our-stack: not applicable, a stack has no single source.
+search-cli: up to date with v2.9.0 (checked 3 days ago).
+```
+
+| | Drift Sentinel | Audit Skill |
+| --- | --- | --- |
+| Question | Has the library moved, and which names? | Is this skill still right, and what must I fix? |
+| Compares | The source at the pin with the source upstream | The skill's records with the source |
+| Also finds | Nothing more | Behavior, defaults, members, documents, scripts and errors in the provenance map |
+| Costs | Up to two downloads and four extractions, no model | A model session |
+| Gives | Counts and citations | Severity, a drift report and a route to Update Skill |
+| Use it | On all skills, weekly or before a release | On one skill, when the sentinel names it or the source is local |
+
+**What it compares:** Upstream is the ref Audit Skill would take: the newest stable tag of the same family for a skill pinned to a version tag, else the tip of its branch. New names are the public names that the skill's brief covers. A name counts as documented when `SKILL.md` or a file in `references/` writes it as code. Both sides are read with the skill's current brief, so an example folder the brief includes counts as the library's: add it to the brief's `scope.exclude` to leave it out. When the line says that include patterns no longer match a file, correct `scope.include`.
+
+**What it does not see:** Class members, and the members of an enum, interface or object type written over several lines, the later lines of a type, overloads after the first, Rust `where` clauses, constant values, defaults set inside a body, deprecations and behavior are not compared, and neither is a name whose declaration Skill Forge could not read: the line counts those apart, and the modules that one version takes names from and Skill Forge could not read. It can still read as "nothing changed": when both versions left the same names unread, which `check` names after the line; in a CommonJS library whose types file declares only part of its names, where a name only the JavaScript gives is not seen; and when an entry point whose `export default` has no name, other than the first, is swapped for another, so that the first and the number of them stay the same, since Skill Forge names the first such entry point alone and counts the others. A name that only moved to another file is not listed, since its users import it from the same entry point. A name that changes its entry point and stays public through another is not seen, because an extraction holds one entry point for each name. `Optional[X]` rewritten as `X | None` is a change, as in Audit Skill. When one side has no public name Skill Forge can read, when the entry points of one of the brief's languages give none between them, when a source was read only in part, or when only one side declares its entry points or was read as CommonJS, the line gives the reason and no counts. A file outside the brief's scope that an entry point leads to and that cannot be read as UTF-8 is enough for a source read only in part.
+
+**Good to know:** A library that did not move costs one request. One that moved is read at both refs and compared once, then not again until a new ref, the brief, the skill's text, Skill Forge's own scripts or the ast-grep version change. The result is saved as `drift-sentinel-result-latest.json` in the skill's version folder in `forge-data/`, with the place in the source of each name the line counts, but for the documented names outside the brief's scope that could not be compared: the file only counts those (`unread_outside_scope`), as it counts the new names outside the scope (`new_outside_scope`). A failed check says why after the line and leaves the saved result in place, so its age grows, unless a newer upstream is known that could not be read. Exit codes: `0` every skill has an answer, whatever it says; `1` at least one check failed; `2` a usage error, such as an unknown `--skill`. The sentinel changes no score, verdict or workflow. The command, the saved file and the rule ids can still change in 14.x.
+
+---
+
 ### Test Skill (TS)
 
 **Command:** `@Ferris TS`

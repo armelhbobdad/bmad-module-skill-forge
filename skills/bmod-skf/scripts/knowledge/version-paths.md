@@ -104,6 +104,7 @@ The inner `{skill-name}/` directory IS the agentskills.io-compliant skill packag
       manual-backup/SKILL-{timestamp}.md
       {workflow}-result-{timestamp}.json
       {workflow}-result-latest.json
+      drift-sentinel-result-latest.json
       skf-test-skill-halt-latest.json
   _campaign/
   improvement-queue/
@@ -114,6 +115,8 @@ The inner `{skill-name}/` directory IS the agentskills.io-compliant skill packag
 `test-findings-{run_id}.json` is test-skill's gap ledger, beside the test report of the same run. test-skill writes that report as `.skf-test-report-{skill-name}-{run_id}.md` while it runs and renames it to `test-report-{skill-name}-{run_id}.md` once its checks pass, so a halted run leaves only the hidden name, which no consumer reads. `.skf-audit/{timestamp}/` holds audit-skill's stage data for the drift report of the same timestamp: the scan list, the recipe runner's extraction and the exports read by eye (`scan-files.json`, `extraction.json`, one `export-details-{n}.json` per worker), `structural-diff.json`, the relocation check's candidates and finds (`relocation-candidates.json`, `relocations.json`), `file-drift.json`, `semantic-findings.json` or, for a compose-mode stack, `constituent-freshness.json`, then `findings.json` and `severity.json`. `manual-backup/` holds an earlier `SKILL.md` that create-skill's promotion kept (`skf-promote-staged.py --carry-manual`) because a re-run of the version lacked one of its hand-written `[MANUAL]` blocks, one file per run that needed it. `claims-ledger-{run_id}.json` and `signature-shadow-{run_id}.json` are names a later 14.x test-skill writes beside the gap ledger: no workflow of this version writes or reads them, and the ownership checks count them as SKF's, so a skill a newer SKF tested can still be renamed and dropped.
 
 The brief's `.bak` copy and `.brief-draft.json` sit beside it, and a stack group also holds `create-stack-skill-result-latest.json`. Names holding `.skf-` (locks such as `.skf-update.lock`, update-skill's `.skf-update-manual-inventory.json` beside it, and staging) and a stack's `*-tmp` staging folders are SKF's too; while a rename runs, its lock is `{forge_data_folder}/.skf-rename-{skill-name}.lock`. `_campaign/` and `improvement-queue/` are SKF's own folders, never a skill's. Older skills may still hold the provenance map, evidence report, extraction rules and test reports directly in `{skill-name}/` (the flat layout; see Migration), and a `.manual-inventory.json` in a version folder, where update-skill once kept the [MANUAL] inventory it now keeps beside its lock.
+
+`drift-sentinel-result-latest.json` is what the last `skf-drift-sentinel.py check` found upstream of this version: that script alone writes it, `line` reads it, and it keeps this name because RS and DS take only known names for SKF's.
 
 An `evidence-report-fallback.md` in a version folder is an older test-skill run's threshold fallback record: test-skill now records a fallback in the test report's Completeness Score section, and the inventory still counts the file as SKF's.
 

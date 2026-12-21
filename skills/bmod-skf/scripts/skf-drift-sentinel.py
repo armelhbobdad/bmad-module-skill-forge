@@ -2,18 +2,82 @@
 # requires-python = ">=3.11"
 # dependencies = ["pyyaml"]
 # ///
-"""SKF Drift Sentinel: what changed in a library's public names between two extractions.
+"""SKF Drift Sentinel: has a skill's library moved on, and which public names came, went or changed?
 
-A skill documents a library at one commit. This file compares two full
-extractions of that library, one at that commit and one at a later one, both
-made by the installed skf-extract-public-api.py (--mode full --head-cap 0)
-with the skill's current brief, and says which public names are new, gone or
-declared differently, and which of them the skill documents. A caller extracts
-both sides without `--commonjs` first, and only when one has no public names
-extracts both once more with it. This file reads the two and the skill's
-folder, with no network, git or model. Nothing calls it yet.
+CLI:
+
+  uv run skf-drift-sentinel.py check --project-root <folder> [--skill <name>]...
+  uv run skf-drift-sentinel.py line --project-root <folder> [--skill <name>]...
+
+`check` asks the repository of each skill what its newest commit is, compares
+the library there with the one the skill was made from, saves the result and
+prints one line for each skill. It alone uses the network, so a person or their
+scheduled job starts it, never a workflow. `line` prints the same lines from the
+saved results, with no git and no network, without what only a check says: why
+it failed, and the names of the modules a version did not follow (`Not
+followed:`), of which a line keeps the count of those only one version has.
+Neither reads with a model, or changes a score, a verdict or a step. Both take
+every skill of the project with a metadata.json of Skill Forge's and an active
+version, or the ones --skill names, and print first those with the most
+documented names gone or changed. Exit codes: 0 every skill has an answer,
+whatever it says; 1 at least one check failed (`This check failed:` ends its
+line); 2 a usage error, an unknown --skill and a project that is not set up
+included; 128 and the signal's number when one stops a check, whose finished
+skills stay saved.
+
+A check of one skill
+--------------------
+
+  1. A stack, a docs-only skill, a local folder and a skill that records no
+     commit or ref are `not applicable`: nothing is asked or saved.
+  2. skf-check-workspace-drift.py `upstream`, Audit Skill's rule, says whether
+     the remote moved: one `git ls-remote`, from an empty repository. When it
+     did not, `up-to-date` is saved.
+  3. A saved comparison of the same two commits whose `inputs_sha256` still
+     holds is saved again with a new `checked_at`. Nothing is downloaded.
+  4. Else skf-source-tree.py `resolve` reads each commit into a tree of its
+     own, from SKF's clone when that holds it, which is never moved; a tree of
+     another commit is refused. skf-extract-public-api.py (--mode full
+     --head-cap 0) extracts both with the skill's current brief, without
+     --commonjs first, and only when one has no public names both once more
+     with it. compare() says what came, went or changed, unless only one side
+     was read as CommonJS: the extractor reads it only where it finds no export.
+
+Everything but the result stands in one folder of the run's own under SKF's
+workspace, which a second process removes once the run has ended, also when it
+was killed. A check that fails leaves the saved result as it is, but for one
+thing: when a newer upstream is known and could not be read, `not-compared` is
+saved for it, unless a comparison with that same commit is there.
+
+The saved file
+--------------
+
+`{forge_data_folder}/<skill>/<version>/drift-sentinel-result-latest.json`, a
+name Rename Skill and Drop Skill take for SKF's own:
+
+  schema_version     1
+  checked_at         when the upstream was asked, in UTC
+  status             "up-to-date" | "compared" | "not-compared"
+  reason             null, or for `not-compared` a key of REASONS
+  pinned, upstream   {"ref", "commit"}, as metadata.json and `upstream` name them
+  inputs_sha256      one hash of all else the answer depends on: the brief, the skill's
+                     Markdown, ANSWER_SCRIPTS, the ast-grep recipes and the ast-grep version.
+                     Null when no comparison was made, so the next check tries again
+  commonjs           whether both sides were read as CommonJS, null when not read; when only
+                     one was, false and the reason `commonjs-differs`
+  counts, names, not_followed, unmatched_include
+                     compare()'s, null unless `compared` (`unmatched_include`: unless read)
+
+`line` takes a file that is missing, broken, of another schema or of another pin
+as `not checked`. The command, the file and its fields can still change in 14.x.
+
+The comparison
+--------------
 
   compare(pinned, upstream, package) -> (result, None) or (None, reason)
+
+It reads the two extractions and the skill's folder, with no network, git or
+model.
 
 `package` is the skill's folder, the one that holds SKILL.md; one of its files
 that is there and cannot be read is an OSError. The result:
@@ -108,15 +172,19 @@ becoming `'./constants.ts'` is no change.
     an `export *` in the same entry point that only the first side could follow,
     a subpath with no file, a namespace with its members unread, a file or barrel
     with `syntax-errors`, or a package it read nothing of, where an include
-    pattern that matches files of that package does so on the first side alone
-    (in Go and in a language with no entry point, where only files in scope are
-    read, a file whose include pattern matches on the first side alone).
+    pattern that matches files in scope in that package's folder does so on the
+    first side alone (in Go and in a language with no entry point, where only files
+    in scope are read, a file whose include pattern matches on the first side alone).
 
-`not_followed` names each entry point and the module in it that a side could
-not follow (an `export *` or a namespace of another package, or null for a
-subpath with no file). Names behind one that neither side followed are in no
-other list, and a name that moved behind it is gone. `unmatched_include` names
-each include pattern that only the other side's files match: correct the brief.
+`not_followed` names each entry point and the module in it that a side could not
+follow (an `export *` or a namespace of another package, or null for a subpath
+with no file), and what a warning of MISSING_WARNINGS names in a file, without
+its line: the module of a star, `__getattr__`, or `export default`. That last
+warning names the first entry point alone and counts the others: each of them is
+a row at the same file, `export default of entry point <n>`. Names behind one
+that neither side followed are in no other list, and a name that moved behind it
+is gone. `unmatched_include` names each include pattern that only the other
+side's files match: correct the brief.
 
 Not compared
 ------------
@@ -134,16 +202,24 @@ entry point, subpath or namespace and stays public through another is not seen,
 nor is a renamed subpath or package whose names stay public, nor, in a language
 with no entry point, a renamed file.
 
-A name can look gone, or new, that is not: a Python package that begins to
-load names lazily; a star the extractor does not record (Python's of another
-package, Rust's inside a module, one in a module of a namespace), and a change
-behind such a star is not seen either; a Go function that moved to a file of
-its package the brief does not cover; a file out of scope that is broken or
-not UTF-8; a broken barrel that is neither the entry point nor the module it
-names, or that is reached by `..` or `.` alone; or a package whose files all
-left the scope while the include pattern still matches those of another. When
-the tier A list matches files on one side only, the other side covers the
-whole scope. A code block in a quote is prose to `documented`.
+A name can look gone, or new, that is not: a Python package that begins to load
+names lazily; a star the extractor does not record (Python's of another package,
+Rust's inside a module, one in a module of a namespace), and a change behind
+such a star is not seen either; a Go function that moved to a file of its
+package the brief does not cover; a file out of scope that is broken; a broken
+barrel that is neither the entry point nor the module it names, or that is
+reached by `..` or `.` alone; or a package whose files all left the scope while
+the include pattern still matches those of another. A name can look changed when
+one side did not read its package and another package gives the same name there.
+Where the extractor warns that a module may give names its list leaves out
+(MISSING_WARNINGS: a lazy load, a star of no file it finds, an `export default`
+with no name), `not_followed` names the file and what it names there, so a line
+counts such a warning that one version alone has. The `export default` warning
+names the first such entry point alone and counts the others: an entry point
+after the first swapped for another, with the same first file and count, gives
+the same rows on both sides. When the tier A list matches files on one side
+only, the other side covers the whole scope. A code block in a quote is prose to
+`documented`.
 
 When it gives no counts
 -----------------------
@@ -156,8 +232,10 @@ when a whole side cannot be trusted:
                         `truncated`, a file in scope could not be read (`file_issues` of
                         missing, not-utf8 or unreadable), or one of its `warnings` says that
                         names were read in part or not at all (UNREAD_WARNINGS)
-  no-public-names       for either side: `effective_denominator` is 0, or a language has the
-                        entry point status `empty-barrel`
+  no-public-names       for either side: `effective_denominator` is 0
+  entry-point-without-names
+                        else, for either side: a language has the entry point status
+                        `empty-barrel`
   entry-points-differ   a language has entry points on one side and none on the other, where
                         every exported name is public: the two lists do not compare
 
@@ -168,19 +246,56 @@ has the one that can hide a name.
 
 from __future__ import annotations
 
+import argparse
+import contextlib
+import hashlib
 import importlib.util
+import io
+import json
+import os
 import posixpath
 import re
+import secrets
+import signal
+import subprocess
 import sys
+import time
 from collections.abc import Callable, Iterator
+from datetime import datetime, timezone
 from pathlib import Path
 from types import ModuleType
+from typing import NamedTuple
 
 sys.dont_write_bytecode = True  # Shipped scripts are consumer files, not a place for interpreter caches.
 
+RESULT_FILE = "drift-sentinel-result-latest.json"
+RESULT_BYTES = 8_000_000  # the most `line` reads of one, a hundred times the largest seen
+SCHEMA_VERSION = 1
+UP_TO_DATE, COMPARED, NOT_COMPARED = "up-to-date", "compared", "not-compared"
 EXTRACTION_FAILED = "extraction-failed"
 NO_PUBLIC_NAMES = "no-public-names"
+ENTRY_POINT_WITHOUT_NAMES = "entry-point-without-names"
 ENTRY_POINTS_DIFFER = "entry-points-differ"
+NO_BRIEF = "no-brief"
+SOURCE_UNAVAILABLE = "source-unavailable"
+COMMONJS_DIFFERS = "commonjs-differs"
+# Why two commits were not compared, with the words of the line.
+REASONS = {
+    NO_PUBLIC_NAMES: "the brief covers no public name Skill Forge can read",
+    ENTRY_POINT_WITHOUT_NAMES:
+        "the entry points of one of the brief's languages give no public name Skill Forge can read",
+    ENTRY_POINTS_DIFFER: "only one of the two versions declares its entry points",
+    EXTRACTION_FAILED: "Skill Forge could not read all of the source",
+    NO_BRIEF: "the skill has no brief",
+    SOURCE_UNAVAILABLE: "the source could not be read",
+    COMMONJS_DIFFERS: "only one of the two versions was read as CommonJS",
+}
+COUNTS = ("new", "new_outside_scope", "documented_removed", "documented_changed", "unread", "unread_outside_scope")
+# The extraction's languages that can hold CommonJS modules.
+JAVASCRIPT = frozenset({"javascript", "typescript", "tsx"})
+CLEAN_UP = "_clean-up"  # the second process of a check
+CLEAN_UP_SECONDS = 60
+STOP_SIGNALS = [getattr(signal, name) for name in ("SIGINT", "SIGTERM", "SIGHUP", "SIGBREAK") if hasattr(signal, name)]
 
 # The fields of the structural diff's changed rows that say a name is declared
 # differently. A closed list: a field or a list it gains later counts for nothing here.
@@ -195,10 +310,20 @@ UNREAD_WARNINGS = (
     "read the names it exports, if any, by eye",  # CommonJS: an entry point that gave nothing
 )
 UNREAD_FILES = frozenset({"missing", "not-utf8", "unreadable"})
+# The extractor's warnings that an entry point may give names its list leaves out: the file, and what it names
+# there as a row's `from`. The line is left out, so a warning that only moved still pairs with the other side's.
+MISSING_WARNINGS = tuple(re.compile(r"(?P<file>.+?) line \d+: " + what) for what in (
+    r"`from (?P<module>\S+) import \*` names no file the trace finds",
+    r"`export \* from '(?P<module>.*)'` names no file the trace finds",
+    r"`(?P<tag>__getattr__)` can give names at run time",
+    # It names the first entry point alone, and counts the others.
+    r"`(?P<tag>export default)` exports a value with no name of its own(?: \(the first of (?P<count>\d+) such)?",
+))
 
-# The scripts the answer depends on, beside the extractions and the skill: a saved result is out of date when one changes.
+# The scripts an extraction and a comparison load: a saved result is out of date when one changes.
 ANSWER_SCRIPTS = (
     "skf-detect-docs.py",
+    "skf-detect-workspaces.py",
     "skf-drift-sentinel.py",
     "skf-extract-public-api.py",
     "skf-extraction-inventory.py",
@@ -220,6 +345,7 @@ def _sibling(filename: str) -> ModuleType:
         if spec is None or spec.loader is None:
             raise ImportError(f"cannot load {path}")
         module = importlib.util.module_from_spec(spec)
+        sys.modules[name] = module  # skf-skill-check.py's dataclasses look the module up while it loads
         spec.loader.exec_module(module)
         _SIBLINGS[filename] = module
     return module
@@ -330,12 +456,18 @@ def _unfollowed(extraction: dict) -> dict[tuple, tuple]:
     """{(a place names come out of, what the extractor could not follow there):
     (entry, module) to show for it}, for each that may give more names than it
     found: a subpath with no file, a namespace whose members it did not read, an
-    `export *` from another package."""
+    `export *` from another package, and what a warning of MISSING_WARNINGS names in a file."""
     subpaths = _subpaths(extraction)
     places: dict[tuple, tuple] = {}
     for row in extraction["entry_point_diff"]["public"]:
         if row.get("via") == "namespace" and not isinstance(row.get("members"), list):
             places[("namespace", row["name"]), None] = (row["entry"], row.get("from"))
+    for warning in extraction.get("warnings") or ():
+        for named in filter(None, (form.match(warning) for form in MISSING_WARNINGS)):
+            what = named["module"] if "module" in named.re.groupindex else named["tag"]
+            for number in range(2, int(named.groupdict().get("count") or 1) + 1):
+                places[("warning", named["file"], number), what] = (named["file"], f"{what} of entry point {number}")
+            places[("warning", named["file"]), what] = (named["file"], what)
     for item in extraction["entry_points"]["unresolved"]:
         if "subpath" in item:
             shown = (posixpath.normpath(posixpath.join(item["package"], item["subpath"] or "")), None)
@@ -360,6 +492,13 @@ def _lost_patterns(extraction: dict, other: dict) -> list[str]:
                   - set(other["scope"].get("unmatched_include") or ()))
 
 
+def _unmatched(pinned: dict, upstream: dict) -> list[dict]:
+    """Each include pattern that only the other side's files match, with the side it matches nothing on."""
+    return [{"pattern": pattern, "side": side} for side, one, other in (("pinned", pinned, upstream),
+                                                                        ("upstream", upstream, pinned))
+            for pattern in _lost_patterns(one, other)]
+
+
 def _may_hold(extraction: dict, other: dict) -> Callable[[dict], bool]:
     """Whether a name that only `other` shows may be public in `extraction` too,
     in what it did not read."""
@@ -379,8 +518,7 @@ def _may_hold(extraction: dict, other: dict) -> Callable[[dict], bool]:
         if through & behind or files & broken or (inside & half_read and not through & doors):
             return True
         if inside:  # the extractor reads the entry points of a package only when it has a file in scope
-            return not inside & packages and any(package == "." or file.startswith(f"{package}/")
-                                                 for package in inside for file in missed)
+            return any(package == "." or file.startswith(f"{package}/") for package in inside - packages for file in missed)
         return bool(files & missed)
 
     return may_hold
@@ -662,23 +800,28 @@ def _code(markdown: str) -> str:
     return "\n".join(out)
 
 
-def documented(package: Path) -> Callable[[str], str | None]:
-    """A lookup: the `<file>:<line>` that first writes a name as code, inline or
-    in a fenced block, in SKILL.md and then references/*.md by file name, or
-    None. Prose does not count: "load-bearing" is not the function `load`. A
-    file that is there and cannot be read is an OSError, which names it inside
-    the package."""
-    written = _sibling("skf-names-present.py").name_written
-    code: list[tuple[str, str]] = []
-    file = "references"
+def _markdown(package: Path) -> list[tuple[str, str]]:
+    """(file, text) of SKILL.md and then references/*.md by file name. A file
+    that is there and cannot be read is an OSError, which names it inside the
+    package."""
+    texts, file = [], "references"
     try:
         listed = (package / file).iterdir() if (package / file).is_dir() else ()
         references = sorted(f"{file}/{path.name}" for path in listed if path.suffix == ".md" and not path.is_dir())
         for file in ("SKILL.md", *references):
-            code.append((file, _code((package / file).read_text(encoding="utf-8-sig"))))
+            texts.append((file, (package / file).read_text(encoding="utf-8-sig")))
     except (OSError, UnicodeDecodeError) as error:
         why = error.strerror if isinstance(error, OSError) else "it is not UTF-8"
         raise OSError(f"cannot read {file} of the skill: {why}") from None
+    return texts
+
+
+def documented(package: Path) -> Callable[[str], str | None]:
+    """A lookup: the `<file>:<line>` that first writes a name as code, inline or
+    in a fenced block, in the skill's _markdown, or None. Prose does not count:
+    "load-bearing" is not the function `load`."""
+    written = _sibling("skf-names-present.py").name_written
+    code = [(file, _code(text)) for file, text in _markdown(package)]
 
     def lookup(name: str) -> str | None:
         for file, text in code:
@@ -713,9 +856,10 @@ def _refusal(pinned: object, upstream: object) -> str | None:
     if any(_failed(side) for side in sides):
         return EXTRACTION_FAILED
     statuses = [side["entry_points"]["by_language"] for side in sides]
-    if any(not side["counts"]["effective_denominator"] for side in sides) or any(
-            "empty-barrel" in status.values() for status in statuses):
+    if any(not side["counts"]["effective_denominator"] for side in sides):
         return NO_PUBLIC_NAMES
+    if any("empty-barrel" in status.values() for status in statuses):
+        return ENTRY_POINT_WITHOUT_NAMES
     if any(statuses[0][language] != statuses[1][language] for language in statuses[0].keys() & statuses[1].keys()):
         return ENTRY_POINTS_DIFFER
     return None
@@ -760,8 +904,566 @@ def compare(pinned: dict, upstream: dict, package: Path) -> tuple[dict | None, s
         },
         "names": {"added": added, "removed": removed, "changed": different, "unread": inside},
         "not_followed": _not_followed(pinned, upstream),
-        "unmatched_include": [{"pattern": pattern, "side": side}
-                              for side, patterns in (("pinned", _lost_patterns(pinned, upstream)),
-                                                     ("upstream", _lost_patterns(upstream, pinned)))
-                              for pattern in patterns],
+        "unmatched_include": _unmatched(pinned, upstream),
     }, None
+
+
+# --------------------------------------------------------------------------
+# The skills of a project
+# --------------------------------------------------------------------------
+
+
+class _UsageError(Exception):
+    """Exit 2: the project or a --skill cannot be read as asked."""
+
+
+class Skill(NamedTuple):
+    """One skill of the project, at its active version."""
+
+    name: str
+    package: Path  # the folder that holds its SKILL.md
+    brief: Path
+    result: Path  # its saved result
+    metadata: dict
+
+
+def skills_of(project_root: Path, wanted: list[str]) -> list[Skill]:
+    """The skills Skill Forge made in the project, or those of `wanted`, by name."""
+    preflight, root = _sibling("skf-preflight.py"), project_root.resolve()
+    # load_config reads these tables too, and runs git for the author's name, which `line` must not.
+    tables, halt = preflight.resolve_config_tables(root)
+    if halt:
+        raise _UsageError(halt["error"])
+    folders = []
+    for key in ("skills_output_folder", "forge_data_folder"):
+        value = tables[preflight.SKF_TABLE].get(key)
+        folder, placeholder = preflight.resolve_folder(value if isinstance(value, str) else "", root)
+        if placeholder or not folder:
+            raise _UsageError(f"{key} is not a folder in [modules.skf]. {preflight.SETUP_REMEDY}")
+        folders.append(Path(folder))
+    skills_folder, forge_folder = folders
+    inventory = _sibling("skf-skill-inventory.py")
+    entries = inventory.scan_inventory(skills_folder).get("skills", [])  # no folder yet: no skill
+    skills = {}
+    for entry in entries:
+        if entry["skf_skill"] and entry["active_version"]:
+            name, version, package = entry["name"], entry["active_version"], Path(entry["active_path"])
+            metadata = inventory.read_json_file(package / "metadata.json")[0]
+            forge = forge_folder / name
+            skills[name] = Skill(name, package, forge / "skill-brief.yaml",
+                                 (forge if version == "flat" else forge / version) / RESULT_FILE,
+                                 metadata if isinstance(metadata, dict) else {})
+    for name in wanted:
+        if name not in skills:
+            raise _UsageError(f"no skill {name} with an active version that Skill Forge made is in {skills_folder}")
+    return [skills[name] for name in sorted(set(wanted) or skills)]
+
+
+def source_of(metadata: dict) -> tuple[dict | None, str | None]:
+    """({"repo", "ref", "commit"} the skill was made from, None), or (None,
+    why no upstream can be asked for it)."""
+    repo, ref, commit = (value.strip() if isinstance(value := metadata.get(f"source_{key}"), str) else ""
+                         for key in ("repo", "ref", "commit"))
+    if metadata.get("skill_type") == "stack":
+        return None, "a stack has no single source"
+    if "docs-only" in (metadata.get("scope_type"), metadata.get("source_type")):
+        return None, "the source is documentation only"
+    if "local" in (ref.lower(), commit.lower()) or (
+            repo and _sibling("skf-source-tree.py").parse_remote(repo) is None):
+        return None, "the source is a local folder"
+    if not repo or ref.lower() in ("", "null", "none") or not re.fullmatch(r"[0-9A-Fa-f]{7,40}", commit):
+        return None, "its metadata.json does not record which repository and commit it was made from"
+    return {"repo": repo, "ref": ref, "commit": commit}, None
+
+
+# --------------------------------------------------------------------------
+# The saved result
+# --------------------------------------------------------------------------
+
+
+def _pin(source: dict) -> dict:
+    return {"ref": source["ref"], "commit": source["commit"]}
+
+
+def _is_result(saved: object) -> bool:
+    """Whether a value read from a file has all that a line reads in it. Anyone may have written the file."""
+    if not isinstance(saved, dict) or saved.get("schema_version") != SCHEMA_VERSION:
+        return False
+    for key in ("pinned", "upstream"):
+        ref = saved.get(key)
+        if not isinstance(ref, dict) or not all(isinstance(ref.get(part), str) and ref[part]
+                                                for part in ("ref", "commit")):
+            return False
+    for key, parts in (("unmatched_include", ("pattern", "side")), ("not_followed", ("entry", "side"))):
+        rows = saved.get(key)
+        if rows is not None and not (isinstance(rows, list) and all(
+                isinstance(row, dict) and all(isinstance(row.get(part), str) for part in parts) for row in rows)):
+            return False
+    if _days_since(saved.get("checked_at")) is None:
+        return False
+    counts, reason = saved.get("counts"), saved.get("reason")
+    if saved.get("status") == COMPARED:
+        return isinstance(counts, dict) and all(type(counts.get(key)) is int and counts[key] >= 0 for key in COUNTS)
+    return saved.get("status") == UP_TO_DATE or (
+        saved.get("status") == NOT_COMPARED and isinstance(reason, str) and reason in REASONS)
+
+
+def read_result(skill: Skill, source: dict) -> dict | None:
+    """The saved result of the skill's present pin, or None when there is none that can be read."""
+    try:
+        with open(skill.result, "rb") as file:
+            saved = json.loads(file.read(RESULT_BYTES))
+    except (OSError, ValueError, RecursionError):  # cut at RESULT_BYTES, it is no JSON
+        return None
+    return saved if _is_result(saved) and saved["pinned"] == _pin(source) else None
+
+
+def _write_result(skill: Skill, result: dict, run: _Run) -> dict:
+    """Save `result` in one step: another run of the same skill sees it whole, or the one before it."""
+    skill.result.parent.mkdir(parents=True, exist_ok=True)
+    temporary = skill.result.with_name(f"{RESULT_FILE}.skf-tmp-{secrets.token_hex(4)}")  # two runs never share one
+    run.will_leave(temporary)
+    try:
+        with open(temporary, "w", encoding="utf-8", newline="\n") as file:
+            json.dump(result, file, indent=2)
+            file.write("\n")
+            file.flush()
+            os.fsync(file.fileno())
+        for wait in (0.02, 0.05, 0.1, 0.2, 0.4, 0.8, 1.6, None):
+            try:
+                os.replace(temporary, skill.result)
+                break
+            except PermissionError:  # Windows, while another process reads the file
+                if os.name != "nt" or wait is None:
+                    raise
+                time.sleep(wait)
+    finally:
+        temporary.unlink(missing_ok=True)
+    return result
+
+
+# --------------------------------------------------------------------------
+# The lines
+# --------------------------------------------------------------------------
+
+
+def _days_since(checked_at: object) -> int | None:
+    """Days by the calendar here, 0 for a time still to come, or None when `checked_at` is no time."""
+    try:
+        then = datetime.fromisoformat(checked_at).astimezone().date()
+    except (TypeError, ValueError, OverflowError):
+        return None
+    return max(0, (datetime.now().astimezone().date() - then).days)
+
+
+def _clean(text: str) -> str:
+    """Text from git, a remote or a file as one line to print: no control character, no `user:password@`, and
+    `~` for the user's home folder."""
+    text = re.sub(r"://[^\s'\"]*@", "://", _sibling("skf-skill-check.py").safe_text(" ".join(text.split())))
+    home = str(Path.home())
+    for form in {home, home.replace("\\", "/"), home.replace("\\", r"\\")} - {"/"}:  # an OSError doubles a backslash
+        text = re.sub(re.escape(form) + r"(?![\w-])", "~", text, flags=re.IGNORECASE if os.name == "nt" else 0)
+    return text
+
+
+def _ref(one: dict, other: dict | None = None) -> str:
+    """How a line names a ref: by its commit too when the name alone does not say which."""
+    ref, at = one["ref"], one["commit"][:8]
+    if ref.lower() == "head":
+        return f"the default branch at {at}"
+    if re.fullmatch(r"[0-9A-Fa-f]{7,40}", ref):
+        return ref[:8]
+    return f"{ref} at {at}" if other and other["ref"] == ref else ref
+
+
+def _some(number: int, one: str, many: str) -> str:
+    return f"{number or 'no'} {many if number > 1 else one}"
+
+
+def _compared(counts: dict) -> str:
+    """What a comparison found, then what it could not compare. It never reads as "no change" when it left
+    names unsettled: their count stands beside it."""
+    news, touched = counts["new"], counts["documented_removed"] + counts["documented_changed"]
+    unread = counts["unread"] + counts["unread_outside_scope"]
+    scope = " in the brief's scope" if counts["new_outside_scope"] and not news else ""
+    limit = f"; {_some(unread, 'name', 'names')} could not be compared" if unread else ""
+    return (f" with {_some(news, 'new name', 'new names')}{scope}; {_some(touched, 'name', 'names')} this skill "
+            f"documents changed or went{limit}")
+
+
+def _one_sided(saved: dict) -> str:
+    """What one version alone could not follow: a name may have come or gone there unseen. What neither could
+    is `check`'s to say."""
+    rows = sum(row["side"] in ("pinned", "upstream") for row in saved.get("not_followed") or ())
+    return (f"; {_some(rows, 'module that one version takes names from', 'modules that one version takes names from')}"
+            " could not be read" if rows else "")
+
+
+def describe(saved: dict | None, why_not: str | None = None) -> str:
+    """The line of one skill, after its name."""
+    if why_not:
+        return f"not applicable, {why_not}."
+    if saved is None:
+        return "not checked. Ask Ferris to check upstream."
+    pinned, upstream, days = saved["pinned"], saved["upstream"], _days_since(saved["checked_at"])
+    age = "today" if days == 0 else "yesterday" if days == 1 else f"{days} days ago"
+    if saved["status"] == UP_TO_DATE:
+        said = f"up to date with {_ref(pinned)}"
+    else:
+        said = f"pinned to {_ref(pinned, upstream)}, upstream is {_ref(upstream, pinned)}"
+        said += (_compared(saved["counts"]) + _one_sided(saved) if saved["status"] == COMPARED
+                 else f", names not compared: {REASONS[saved['reason']]}")
+    lost = sum(row["side"] == "upstream" for row in saved.get("unmatched_include") or ())
+    patterns = _some(lost, "include pattern of its brief no longer matches",
+                     "include patterns of its brief no longer match")
+    return f"{said} (checked {age})." + (f" {patterns} a file upstream: correct the brief." if lost else "")
+
+
+def _print_lines(shown: list[tuple[str, dict | None, str]]) -> None:
+    """Print (skill, its saved result, its line), the ones with the most documented names gone or changed first."""
+    def order(one: tuple[str, dict | None, str]) -> tuple[int, str]:
+        counts = one[1]["counts"] if one[1] and one[1]["status"] == COMPARED else {}
+        return -counts.get("documented_removed", 0) - counts.get("documented_changed", 0), one[0]
+
+    for name, _, text in sorted(shown, key=order):
+        print(_clean(f"{name}: {text}"))
+
+
+# --------------------------------------------------------------------------
+# One run's folder, and how it ends
+# --------------------------------------------------------------------------
+
+
+class _CheckFailed(Exception):
+    """One skill's check failed, and the next one goes on. `reason`: a newer
+    upstream is known all the same, and this is why it was not compared."""
+
+    def __init__(self, message: str, reason: str | None = None) -> None:
+        super().__init__(message)
+        self.reason = reason
+
+
+class _Stopped(subprocess.TimeoutExpired):
+    """A signal stopped the run. The scripts this one runs git and ast-grep
+    through stop a command, and all it started, on a TimeoutExpired."""
+
+
+class _Run:
+    """The folder that holds all a check makes but the saved results, with a
+    second process that removes it, and a result left half written, once this
+    one has ended, however it did."""
+
+    def __init__(self) -> None:
+        self.trees = _sibling("skf-source-tree.py")
+        self.stopped: int | None = None  # the signal that stopped the run
+        self.ending = False
+
+    def __enter__(self) -> _Run:
+        own_group = ({"creationflags": subprocess.CREATE_NEW_PROCESS_GROUP} if os.name == "nt"
+                     else {"start_new_session": True})  # Ctrl-C is not for it
+        self.cleaner = subprocess.Popen(
+            [sys.executable, str(Path(__file__).resolve()), CLEAN_UP], stdin=subprocess.PIPE,
+            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, **own_group)
+        # Should the second process fail too, any later run of a workflow removes a folder of this name after a week.
+        self.folder = self.trees._new_run_dir([])
+        if self.folder is None:
+            self.cleaner.communicate()
+            raise OSError("no folder could be made in Skill Forge's workspace or the system temp folder")
+        self.will_leave(self.folder)
+        self.before = {number: signal.signal(number, self._stop) for number in STOP_SIGNALS
+                       if signal.getsignal(number) != signal.SIG_IGN}  # an ignored one stays ignored
+        return self
+
+    def _stop(self, number: int, _frame: object) -> None:
+        """The first signal ends the run; none cuts its end short. A script may take it for a time limit of its
+        own and go on to its next step: after it, no git call with a time limit of skf-source-tree.py starts, and
+        none of upstream() (_Asking)."""
+        if self.stopped is None:
+            self.stopped = number
+            self.trees._start_clock(0)
+            if not self.ending:
+                raise _Stopped("check", 0)
+
+    def go_on(self) -> None:
+        """Called after each step: a script may have read _Stopped as a time limit of its own."""
+        if self.stopped is not None:
+            raise _Stopped("check", 0)
+
+    def will_leave(self, path: Path) -> None:
+        """Have `path` removed at the end, if it is still there."""
+        with contextlib.suppress(OSError):  # the second process is gone: __exit__ does its work
+            self.cleaner.stdin.write(json.dumps(str(path)).encode("ascii") + b"\n")
+            self.cleaner.stdin.flush()
+
+    def __exit__(self, *_: object) -> None:
+        self.ending = True
+        with contextlib.suppress(OSError):
+            self.cleaner.stdin.close()
+        with contextlib.suppress(subprocess.TimeoutExpired):
+            self.cleaner.wait(timeout=CLEAN_UP_SECONDS)
+        if os.path.lexists(self.folder):
+            self.trees._rmtree(self.folder)
+        for number, handler in self.before.items():
+            signal.signal(number, handler)
+
+
+def _clean_up() -> int:
+    """What _Run's second process does: wait for the first to end, which closes
+    stdin, then remove each path it named there. A git the first left behind
+    may still write in one, so it looks again."""
+    paths = []
+    for named in sys.stdin.buffer:
+        with contextlib.suppress(ValueError):  # cut where the first process died
+            paths.append(json.loads(named))
+    trees, until = _sibling("skf-source-tree.py"), time.monotonic() + CLEAN_UP_SECONDS
+    while (paths := [path for path in paths if os.path.lexists(path)]) and time.monotonic() < until:
+        for path in paths:
+            with contextlib.suppress(OSError):
+                trees._rmtree(path) if os.path.isdir(path) else os.unlink(path)
+        time.sleep(0.2)
+    return 0
+
+
+# --------------------------------------------------------------------------
+# One skill's check
+# --------------------------------------------------------------------------
+
+
+class _Asking:
+    """skf-source-tree.py as upstream() runs git through it, which reads no time limit: a call that _stop's clock
+    leaves no time for does not start, and upstream() takes it for one its own limit stopped."""
+
+    def __init__(self, trees: ModuleType) -> None:
+        self.trees = trees
+
+    def __getattr__(self, name: str) -> object:
+        return getattr(self.trees, name)
+
+    def _run(self, argv: list[str], timeout: float) -> tuple[int | None, bytes, bytes, bool]:
+        if self.trees._cap(timeout) is None:
+            return None, b"", b"", False
+        return self.trees._run(argv, timeout)
+
+
+def _ask(source: dict, run: _Run) -> dict:
+    """What `upstream` answers for the pin, asked from an empty repository whose origin is the library's."""
+    trees, asking = run.trees, run.folder / "asking"
+    url = trees._url(source["repo"], trees.parse_remote(source["repo"]))
+    trees._start_clock(None)  # the last resolve's time limit is not for these
+    if not trees._ok(trees._git(run.folder, "init", "--quiet", "--template=", asking.name)) or not trees._ok(
+            trees._git(asking, "config", "remote.origin.url", url)):
+        run.go_on()
+        raise _CheckFailed("git could not make an empty repository to ask from")
+    drift = _sibling("skf-check-workspace-drift.py")
+    drift._SOURCE_TREE = _Asking(trees)
+    answer = drift.upstream(asking, baseline_commit=source["commit"], baseline_ref=source["ref"])
+    run.go_on()
+    if answer["status"] == "fetch-failed":
+        raise _CheckFailed(answer["fetch_error"])
+    if answer["status"] == "skipped":
+        lost = answer["skip_reason"] == "baseline-ref-missing"
+        raise _CheckFailed(f"the remote no longer has {source['ref']}" if lost
+                           else f"the upstream check was skipped ({answer['skip_reason']})")
+    return answer
+
+
+def _tree(repo: str, ref: str, commit: str, run: _Run) -> Path:
+    """A tree of `repo` at `commit`, read by `ref` when the commit is a short one."""
+    trees = run.trees
+    wanted = commit.lower()
+    clone = trees.clone_path(trees.parse_remote(repo))  # Skill Forge's own, which resolve only reads
+    asked = ["resolve", f"--source-repo={repo}", f"--source-root={clone}", "--timeout=600",
+             f"--target-ref={wanted if len(wanted) == 40 else ref}"]
+    workspace = os.environ.get("SKF_WORKSPACE")
+    os.environ["SKF_WORKSPACE"] = str(run.folder)  # where resolve makes its trees
+    try:
+        answer = trees.resolve(trees._build_parser().parse_args(asked))[1]
+    finally:
+        if workspace is None:
+            del os.environ["SKF_WORKSPACE"]
+        else:
+            os.environ["SKF_WORKSPACE"] = workspace
+    run.go_on()
+    if answer["status"] != "ready":
+        raise _CheckFailed(answer["message"] or f"the source could not be read ({answer['skip_reason']})",
+                           SOURCE_UNAVAILABLE)
+    if answer["tag_resolution"]["status"] != "target-ref" or not answer["source_commit"].startswith(wanted):
+        raise _CheckFailed(f"{ref} of the remote is no longer commit {commit}", SOURCE_UNAVAILABLE)
+    return Path(answer["tree"])
+
+
+def _extract(tree: Path, brief: Path, commonjs: bool, run: _Run) -> dict:
+    """The full extraction of a tree. One that was cut short is the check's failure, and one that says
+    it read a source in part is compare()'s to refuse."""
+    out, said = run.folder / "extraction.json", io.StringIO()
+    out.unlink(missing_ok=True)  # the other side's is never read for this one
+    asked = ["--mode", "full", "--source-root", str(tree), "--brief", str(brief), "--head-cap", "0", "-o", str(out)]
+    with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(said):
+        code = _sibling("skf-extract-public-api.py").main([*asked, *(["--commonjs"] if commonjs else [])])
+    run.go_on()
+    if code == 2:
+        raise _CheckFailed(said.getvalue().strip() or "the extractor failed", EXTRACTION_FAILED)
+    extraction = json.loads(out.read_text(encoding="utf-8"))
+    if extraction["status"] != "ok" or extraction["errors"]:
+        error = (extraction["errors"] or [{"detail": extraction["status"]}])[0]
+        raise _CheckFailed(f"the source was not read to its end: {error['detail']}", EXTRACTION_FAILED)
+    return extraction
+
+
+def _inputs(skill: Skill) -> str:
+    """One hash of what the answer depends on beside the two commits. A line end
+    is none of it: git may write another one on another system."""
+    extractor = _sibling("skf-extract-public-api.py")
+    executable, version, _ = extractor._ast_grep()
+    if executable is None:
+        raise _CheckFailed("no ast-grep Skill Forge can run is on PATH, so no source can be read", EXTRACTION_FAILED)
+    parts = [("ast-grep", (version or "").encode()), ("brief", skill.brief.read_bytes())]
+    parts += [(file, text.encode()) for file, text in _markdown(skill.package)]
+    parts += [(file.name, file.read_bytes()) for file in
+              (*(Path(__file__).resolve().with_name(script) for script in ANSWER_SCRIPTS), extractor.RECIPES_FILE)]
+    digest = hashlib.sha256()
+    for name, data in parts:
+        data = data.replace(b"\r\n", b"\n")
+        digest.update(f"{name}\0{len(data)}\0".encode("utf-8", "surrogateescape") + data)
+    return digest.hexdigest()
+
+
+def _compare_commits(skill: Skill, source: dict, upstream: dict, run: _Run) -> dict:
+    """The fields of the result that a comparison of the two commits gives."""
+    trees: list[Path] = []
+    try:
+        for ref, commit in ((source["ref"], source["commit"]), (upstream["ref"], upstream["commit"])):
+            trees.append(_tree(source["repo"], ref, commit, run))
+        for commonjs in (False, True):
+            sides = [_extract(tree, skill.brief, commonjs, run) for tree in trees]
+            found, reason = compare(*sides, skill.package)
+            if reason != NO_PUBLIC_NAMES or not any(JAVASCRIPT & side["files_by_language"].keys() for side in sides):
+                break
+        # The extractor reads CommonJS only on a side with no export at all, so the flag may read one side alone so.
+        read = [side["entry_points"].get("commonjs") is True for side in sides]
+        if read[0] != read[1]:
+            found, reason = None, COMMONJS_DIFFERS
+    finally:
+        for tree in trees:
+            run.trees.close(argparse.Namespace(tree=str(tree)))
+    run.go_on()
+    return {"status": COMPARED if found else NOT_COMPARED, "reason": reason, "commonjs": all(read),
+            **(found or {"unmatched_include": _unmatched(*sides)})}
+
+
+def check(skill: Skill, source: dict, saved: dict | None, run: _Run) -> tuple[dict, str | None]:
+    """(the result now saved for the skill, None or why its check failed). A
+    failure that leaves the saved result as it was is a _CheckFailed."""
+    answer = _ask(source, run)
+    pin = _pin(source)
+    result = {"schema_version": SCHEMA_VERSION,
+              "checked_at": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+              "status": UP_TO_DATE, "reason": None, "pinned": pin, "upstream": pin, "inputs_sha256": None,
+              "commonjs": None, "counts": None, "names": None, "not_followed": None, "unmatched_include": None}
+    if answer["status"] == "unchanged":
+        return _write_result(skill, result, run), None
+    upstream = {"ref": answer["upstream_ref"], "commit": answer["upstream_commit"]}
+    result |= {"status": NOT_COMPARED, "upstream": upstream}
+    if not skill.brief.is_file():
+        return _write_result(skill, result | {"reason": NO_BRIEF}, run), None
+    compared = saved is not None and saved["upstream"] == upstream and saved.get("inputs_sha256") is not None
+    try:
+        inputs = _inputs(skill)
+        run.go_on()  # ast-grep --version takes a signal for its own time limit
+        if compared and saved["inputs_sha256"] == inputs:
+            return _write_result(skill, saved | {"checked_at": result["checked_at"]}, run), None
+        print(_clean(f"{skill.name}: reading {_ref(pin, upstream)} and {_ref(upstream, pin)}"), file=sys.stderr,
+              flush=True)
+        result |= _compare_commits(skill, source, upstream, run) | {"inputs_sha256": inputs}
+    except _CheckFailed as failure:
+        if compared:
+            raise
+        return _write_result(skill, result | {"reason": failure.reason}, run), str(failure)
+    return _write_result(skill, result, run), None
+
+
+# --------------------------------------------------------------------------
+# The commands
+# --------------------------------------------------------------------------
+
+
+def _not_followed_text(saved: dict | None) -> str:
+    """What `check` says of the modules a side could not follow: `line` leaves them to the saved file."""
+    rows = (saved or {}).get("not_followed") or []
+    if not rows:
+        return ""
+    first = ", ".join(f"{row['from']} in {row['entry']}" if row.get("from") else row["entry"] for row in rows[:3])
+    left = len(rows) - 3
+    more = f" and {left} more, listed in the saved result" if left > 0 else ""
+    return f" Not followed: {first}{more}."
+
+
+def run_line(skills: list[Skill]) -> int:
+    shown = []
+    for skill in skills:
+        source, why_not = source_of(skill.metadata)
+        saved = read_result(skill, source) if source else None
+        shown.append((skill.name, saved, describe(saved, why_not)))
+    _print_lines(shown)
+    return 0
+
+
+def run_check(skills: list[Skill]) -> int:
+    shown, failed = [], False
+    run = _Run()
+    try:
+        with run:
+            for skill in skills:
+                source, why_not = source_of(skill.metadata)
+                saved, failure = read_result(skill, source) if source else None, None
+                if source:
+                    try:
+                        saved, failure = check(skill, source, saved, run)
+                    except _CheckFailed as error:
+                        failure = str(error)
+                    except Exception as error:  # noqa: BLE001 - one skill's failure never stops the others
+                        run.go_on()
+                        failure = str(error) if isinstance(error, OSError) else f"{type(error).__name__}: {error}"
+                said = describe(saved, why_not) + _not_followed_text(saved)
+                shown.append((skill.name, saved, said + (f" This check failed: {failure}" if failure else "")))
+                failed |= failure is not None
+    except _Stopped:
+        pass  # run.stopped says so, also when the signal came while the run was ending
+    except OSError as error:
+        print(_clean(f"the check could not start: {error}"), file=sys.stderr)
+        return 1
+    if run.stopped is not None:
+        print(f"stopped: {len(shown)} of {len(skills)} skills were checked, and their results are saved",
+              file=sys.stderr)
+        return 128 + run.stopped
+    _print_lines(shown)
+    return int(failed)
+
+
+def main(argv: list[str] | None = None) -> int:
+    argv = sys.argv[1:] if argv is None else argv
+    if argv == [CLEAN_UP]:
+        return _clean_up()
+    parser = argparse.ArgumentParser(
+        prog="skf-drift-sentinel", description="Say which skills' libraries moved on, and which public names changed.")
+    commands = parser.add_subparsers(dest="command", required=True)
+    for name, text in (("check", "ask each library's repository over the network, compare and save the result"),
+                       ("line", "print the saved results, with no network and no git")):
+        command = commands.add_parser(name, help=text, description=text)
+        command.add_argument("--project-root", required=True, type=Path, help="the folder that holds _bmad/")
+        command.add_argument("--skill", action="append", default=[], metavar="NAME",
+                             help="only this skill, repeatable (default: all)")
+    args = parser.parse_args(argv)
+    for stream in (sys.stdout, sys.stderr):
+        if hasattr(stream, "reconfigure"):
+            stream.reconfigure(errors="backslashreplace")  # a name may hold what the console cannot show
+    try:
+        skills = skills_of(args.project_root, args.skill)
+    except _UsageError as error:
+        print(_clean(str(error)), file=sys.stderr)
+        return 2
+    return run_check(skills) if args.command == "check" else run_line(skills)
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

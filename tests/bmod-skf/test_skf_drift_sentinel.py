@@ -41,6 +41,9 @@ extractor = _script("skf_extract_public_api_for_drift", "skf-extract-public-api.
 _AST_GREP_PIN_SPEC = importlib.util.spec_from_file_location("ast_grep_pin", REPO / "test" / "ast_grep_pin.py")
 AST_GREP_PIN = importlib.util.module_from_spec(_AST_GREP_PIN_SPEC)
 _AST_GREP_PIN_SPEC.loader.exec_module(AST_GREP_PIN)
+# The scripts the commands find the skills, ask a remote, read a source and clean a text with.
+NO_ANSWER = {"skf-preflight.py", "skf-skill-inventory.py", "skf-check-workspace-drift.py", "skf-source-tree.py",
+             "skf-skill-check.py"}
 needs_ast_grep = pytest.mark.skipif(AST_GREP_PIN.binary() is None,
                                     reason="no ast-grep of the version package.json pins")
 
@@ -656,6 +659,23 @@ class TestPublicNames:
             assert (_news(result), _names(result, "unread")) == ([], ["f"])
             assert (result["counts"]["new_outside_scope"], result["counts"]["unread_outside_scope"]) == (0, 2)
 
+    def test_a_name_of_two_packages_of_which_one_was_not_read(self, tmp_path) -> None:
+        """`f` left the package both sides read, and the other one, renamed, may give it still."""
+        def package(folder: str, text: str) -> dict:
+            return {f"packages/{folder}/package.json": json.dumps({"exports": {".": "./index.ts"}}),
+                    f"packages/{folder}/index.ts": text}
+
+        both = {**package("p", "export function f() {}\nexport function g() {}\nexport function h() {}\n"),
+                **package("q", "export function f() {}\n")}
+        less = package("p", "export function h() {}\n")
+        for other, lost in ((package("q2", "export function f() {}\n"), ["f"]), (package("q", "export const z = 1;\n"), [])):
+            pinned, upstream = _pair(tmp_path / str(len(lost)), both, {**less, **other},
+                                     "--include", "packages/p/**", "--include", "packages/q/**")
+            for sides in ((pinned, upstream), (upstream, pinned)):
+                result, _ = mod.compare(*sides, _skill(tmp_path))
+                gone = set(_names(result, "removed") + _names(result, "added")) - {"z"}
+                assert (gone, _names(result, "unread")) == ({"f", "g"} - set(lost), lost)
+
     def test_a_package_at_the_root_that_one_side_did_not_read(self, tmp_path) -> None:
         other = {"b/package.json": json.dumps({"exports": {".": "./index.ts"}}), "b/index.ts": "export const z = 1;\n"}
         pinned = {**_ts(index="export { f } from './f';\nexport { g } from './g';\n", f="export function f() {}\n",
@@ -759,7 +779,7 @@ class TestRefusals:
         *[({"warnings": [f"demo/a.py: {sign}: more"]}, "extraction-failed") for sign in mod.UNREAD_WARNINGS],
         ({"counts": {"effective_denominator": 0, "effective_denominator_basis": "all-files"}}, "no-public-names"),
         ({"entry_points": {"by_language": {"python": "barrel", "javascript": "empty-barrel"}, "files": [],
-                           "unresolved": []}}, "no-public-names"),
+                           "unresolved": []}}, "entry-point-without-names"),
         ({"entry_points": {"by_language": {"python": "no-entry-point"}, "files": [], "unresolved": []}},
          "entry-points-differ"),
     ])
@@ -843,7 +863,8 @@ class TestTheStructuralDiff:
         assert fresh.compare(side, copy.deepcopy(side), _skill(tmp_path, "`a`\n"))[1] is None
         source = (SCRIPTS / "skf-drift-sentinel.py").read_text(encoding="utf-8")
         loaded |= set(re.findall(r'_sibling\("([^"]+)"\)', source))
-        assert sorted(loaded) == list(mod.ANSWER_SCRIPTS)
+        # An extraction loads the workspace script alone: test_skf_drift_sentinel_check.py runs one.
+        assert sorted(loaded - NO_ANSWER | {"skf-detect-workspaces.py"}) == list(mod.ANSWER_SCRIPTS)
 
 
 # --------------------------------------------------------------------------

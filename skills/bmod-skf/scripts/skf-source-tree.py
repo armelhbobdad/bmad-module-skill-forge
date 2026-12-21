@@ -475,7 +475,10 @@ def _resolve_outside_cwd(command: str) -> str | None:
 # skf-extract-public-api.py for _git and _resolve_outside_cwd,
 # skf-extraction-inventory.py for _resolve_outside_cwd,
 # skf-health-check-seen.py for _run and _resolve_outside_cwd,
-# skf-extraction-snapshot.py for parse_remote, and skf-campaign's
+# skf-extraction-snapshot.py for parse_remote, skf-drift-sentinel.py for
+# resolve, close, parse_remote, clone_path, _build_parser, _url, _git, _ok,
+# _start_clock, _new_run_dir, _rmtree and, with skf-check-workspace-drift.py,
+# _run stopping the call on a subprocess.TimeoutExpired, and skf-campaign's
 # campaign-validate-pins.py for match_tags: keep those names and what they take
 # and return.
 # tests/bmod-skf/test_skf_source_tree.py checks that this comment names every
