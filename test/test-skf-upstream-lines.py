@@ -389,6 +389,15 @@ def test_old_is_one_number_in_ws_alone():
     assert days.findall(_read(FRAGMENT)) == ["30"]
 
 
+def test_the_docs_say_a_skill_with_no_saved_result_shows_not_checked():
+    """`line` prints `not checked` for a skill with no saved result, and WS offers on that line: only a missing
+    script or a failure shows no line."""
+    with_ferris = _slice(_read(WORKFLOWS_DOC), "**With Ferris:**", "\n")
+    assert with_ferris.endswith("A missing script or a failure shows no line and stops nothing; a skill with no saved "
+                                "result shows `not checked`.")
+    assert "no saved result shows no line" not in with_ferris
+
+
 def test_test_skill_shows_the_line_in_its_message_alone():
     report = _read(REPORT)
     final = _slice(report, "### 6. Present Final Report", "### 6b.")
