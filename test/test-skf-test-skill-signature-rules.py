@@ -307,6 +307,21 @@ def test_the_reader_and_each_coverage_judge_record_the_readings_the_rules_leave_
     assert '"unresolved_stars": [...], "undecided": [...]}`' in _read(COVERAGE_TIERS)
 
 
+
+def test_the_fallback_scan_names_the_fields_of_a_mismatch():
+    """The fallback per-file scan skips Compare the signatures, so it never loads `{signatureJudgeFile}`, where the
+    judge's result example now lives: its sentence names each field `score` requires of a mismatch itself, and the
+    file that holds the example, which shows every one of them."""
+    fields = re.search(r"^MISMATCH_FIELDS = \(([^)]*)\)", _read(SCORE_SIGNATURES), re.M).group(1)
+    fields = re.findall(r'"([a-z_]+)"', fields)
+    assert fields == ["name", "line", "source_sig", "documented_sig", "issue"]
+    [shape] = re.findall(r"each mismatch in the shape [^.]*\.", _read(COVERAGE_TIERS))
+    assert "`{signatureJudgeFile}`" in shape and "§2's signature comparison" not in shape
+    assert "`{" + ", ".join(f'"{f}"' for f in fields) + "}`" in shape
+    judge = re.search(r'```json\n(\[\{"file": "src/utils\.ts".*?)\n```', _read(JUDGE), re.S).group(1)
+    [mismatch] = json.loads(judge)[0]["signature_mismatches"]
+    assert set(fields) <= set(mismatch)
+
 def test_a_deep_tier_judge_compares_the_skill_s_imports_and_members_with_the_source():
     """#1084: a Deep-tier plan hands a judge the skill's import lines of each name and its documented members, the
     errors coverage-check.md §2's Deep Tier paragraph asks for, which no one could see before. The rules say what
