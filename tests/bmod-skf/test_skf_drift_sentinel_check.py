@@ -949,7 +949,8 @@ def test_line_uses_no_git_and_shows_the_skills_in_need_first(project) -> None:
         *({"names": {**_names(FOUND), "removed": [{**_names(FOUND)["removed"][0], "documented": place}]}}
           for place in ("../../x.md:1", "SKILL.md:0", "SKILL.md", "references/a/b.md:2", "lib/api.py:3",
                         "references/b.md:1\n", "references/\ud800.md:1")),  # no place in the skill's files, where the SARIF file points
-        {"counts": {**FOUND, "unread_outside_scope": 10**4000}}, {"counts": {**FOUND, "new_outside_scope": 10**9}})),
+        *({"counts": {**FOUND, key: most}, "names": _names(FOUND)}  # the names are those of the other counts
+          for key, most in (("unread_outside_scope", 10**4000), ("new_outside_scope", 10**9))))),
 ])
 def test_a_result_that_cannot_be_read_is_not_checked(text, project) -> None:
     path = project.skill("demo", None, "v1", "a" * 40, source_repo="https://github.com/acme/lib")
@@ -1405,6 +1406,16 @@ def test_the_owner_and_repo_shorthand_is_asked_at_its_address(project) -> None:
     assert (ran.code, ran.lines, ran.git) == (0, {"demo": "up to date with v1.0.0 (checked today)."}, ["ls-remote"])
 
 
+def test_unnamed_defaults_pair_by_number_and_not_by_letter() -> None:
+    """The tenth stands after the second, so what one side has more is its last."""
+    def side(count: int) -> dict:
+        first = f"lib/index.js line 1: `export default` exports a value with no name of its own (the first of {count} such)"
+        return {"entry_point_diff": {"public": []}, "warnings": [first], "entry_points": {"files": [], "unresolved": []}}
+
+    alone = [row["from"] for row in mod._not_followed(side(9), side(11)) if row["side"] == "upstream"]
+    assert alone == ["export default of entry point 10", "export default of entry point 11"]
+
+
 def test_a_name_the_console_cannot_show_is_escaped(project) -> None:
     path = project.skill("demo", None, "v1", "a" * 40, source_repo="https://github.com/acme/lib")
     _write(path.parent, {path.name: json.dumps(_result(upstream={"ref": "v2\u0101", "commit": "b" * 40}))})
@@ -1634,8 +1645,10 @@ HOLDS = {"fetch-from-clone": ("git", '*" fetch "*"-- {clone} "*'), "cat-file": (
 def test_a_signal_a_step_takes_for_its_time_limit_starts_nothing_more(held, project) -> None:
     """Also when a step takes it for its own time limit and goes on: nothing starts after it, the saved result stays
     byte for byte, and signals after the first end nothing sooner nor otherwise."""
-    library = Remote(project.tmp, "lib")
-    first = library.push(ONE, "v1.0.0")
+    library, script = Remote(project.tmp, "lib"), held == "ast-grep-scan"  # a JavaScript library has several scans
+    one, two = ({**MAIN, "lib/index.js": "export { a } from './a.js';\n", "lib/a.js": "export function a() {}\n"},
+                {"lib/a.js": "export function a(b) {}\n"}) if script else (ONE, TWO)
+    first = library.push(one, "v1.0.0")
     result = project.skill("demo", library, "v1.0.0", first)
     assert project.run("check").code == 0
     kept, clone = _older(result), None
@@ -1643,7 +1656,7 @@ def test_a_signal_a_step_takes_for_its_time_limit_starts_nothing_more(held, proj
         clone = project.workspace / "repos" / "github.com" / "acme" / "lib"
         _git(project.tmp, "clone", "-q", "--depth", "1", "--branch", "v1.0.0", library.bare.as_uri(), str(clone))
         _git(clone, "remote", "set-url", "origin", library.url)
-    library.push(TWO, "v1.1.0")
+    library.push(two, "v1.1.0")
     tools, started, here = project.tmp / "tools", project.tmp / "started", project.tmp / "here"
     tools.mkdir()
     for tool, real in (("git", shutil.which("git")), ("ast-grep", AST_GREP_PIN.binary())):
@@ -1725,6 +1738,40 @@ def test_a_pin_of_a_short_commit_alone_fails_before_any_download(project) -> Non
     assert (ran.code, "fetch" in ran.git) == (1, False)
     assert ran.lines["demo"].endswith(f"This check failed: metadata.json records only the short commit {first[:8]}, "
                                       "which a remote cannot be asked for")
+
+
+@needs_ast_grep
+def test_a_short_commit_with_the_full_one_as_its_ref_is_read(project) -> None:
+    library = Remote(project.tmp, "lib")
+    first = library.push(ONE)
+    second = library.push(TWO)
+    project.skill("demo", library, first, first[:8])
+    ran = project.run("check")
+    assert (ran.code, ran.lines["demo"]) == (0, f"pinned to {first[:8]}, upstream is the default branch at "
+                                                f"{second[:8]} {NEWS} (checked today).")
+
+
+@needs_ast_grep
+def test_a_version_tag_that_begins_as_its_commit_does_is_no_short_commit(project) -> None:
+    library = Remote(project.tmp, "lib")
+    first = library.push(ONE)
+    while first[0] not in "12345678":
+        first = library.push({})
+    _git(library.work, "tag", first[0])
+    library.push(TWO, str(int(first[0]) + 1))
+    project.skill("demo", library, first[0], first[:8])
+    ran = project.run("check")
+    assert (ran.code, ran.lines["demo"]) == (0, f"pinned to {first[0]}, upstream is {int(first[0]) + 1} {NEWS} "
+                                                "(checked today).")
+
+
+def test_the_default_branch_is_downloaded_once_when_the_pin_is_gone(project) -> None:
+    """The ref would give another commit there: a second download could only be refused."""
+    library = Remote(project.tmp, "lib")
+    library.push(ONE)
+    project.skill("demo", library, "HEAD", "0123456789" * 4)
+    ran = project.run("check")
+    assert (ran.code, ran.git) == (1, ["ls-remote", "fetch"]), ran.lines
 
 
 def test_a_skill_dropped_while_its_check_runs_gets_no_folder_back(project, monkeypatch) -> None:

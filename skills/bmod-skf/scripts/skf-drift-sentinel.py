@@ -1247,12 +1247,17 @@ def _quoted(text: str) -> str:
     return "`" + _cut(text).replace("`", "'") + "`"
 
 
+def _one_begins_the_other(ref: str, commit: str) -> bool:
+    ref, commit = ref.lower(), commit.lower()
+    return commit.startswith(ref) or ref.startswith(commit)
+
+
 def _ref(one: dict, other: dict | None = None) -> str:
     """How a line names a ref: by its commit too when the name alone does not say which."""
     ref, at = one["ref"], one["commit"][:8]
     if ref.lower() == "head":
         return f"the default branch at {at}"
-    if re.fullmatch(r"[0-9A-Fa-f]{7,40}", ref) and one["commit"].lower().startswith(ref.lower()):
+    if re.fullmatch(r"[0-9A-Fa-f]{7,40}", ref) and _one_begins_the_other(ref, one["commit"]):
         return ref[:8]  # the commit itself, and not a tag of hex digits such as 20241220120000
     return f"{ref} at {at}" if other and other["ref"] == ref else ref
 
@@ -1521,7 +1526,7 @@ def _tree(repo: str, ref: str, commit: str, run: _Run) -> Path:
     names is none."""
     trees = run.trees
     wanted = commit.lower()
-    if len(wanted) < 40 and (ref.lower().startswith(wanted) or wanted.startswith(ref.lower())):
+    if len(wanted) < 40 and re.fullmatch(r"[0-9A-Fa-f]{7,39}", ref) and _one_begins_the_other(ref, wanted):
         raise _CheckFailed(f"metadata.json records only the short commit {commit}, which a remote cannot be asked for",
                            SOURCE_UNAVAILABLE)
     clone = trees.clone_path(trees.parse_remote(repo))  # Skill Forge's own, which resolve only reads
