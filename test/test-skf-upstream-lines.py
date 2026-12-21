@@ -714,6 +714,12 @@ def test_the_docs_and_the_fragment_say_what_runs():
            "next-step advice from them." in docstring
 
 
+def test_the_ferris_page_s_ws_row_names_the_line():
+    [row] = [line for line in _read(REPO / "docs" / "agents.md").splitlines() if line.startswith("| 17 | WS |")]
+    assert "Show where each skill stands (briefed, compiled, tested or exported) and its drift sentinel line from the " \
+           "saved check, any drift" in row
+
+
 def test_the_words_the_steps_read_are_the_lines_words():
     """Export Skill's rule and WS's offer read words the sentinel writes: kept in step with its `describe`."""
     sentinel = _load("skf_drift_sentinel_for_lines", SENTINEL)
