@@ -797,8 +797,7 @@ def _ts_bound(text: str) -> dict[str, set[str]]:
         found[how].update(m[1] for m in re.finditer(f"(?={pattern})", text))
 
     every("renamed", r"\btype\s+([\w$]+)\s*[<=]")
-    every("renamed", r"\bimport\s+([\w$]+)\s*=")
-    every("renamed", r"\bimport\s+type\s+([\w$]+)\s*=")
+    every("renamed", r"\bimport\s+([\w$]+)\s*=")         # `import type N =` is `type N =`, found at its `type`
     every("declared", r"\b(?:class|interface|enum|namespace|module)\s+([\w$]+)")  # `type N =` is "renamed"
     for clause in (r"\s*", r"\s*type\b\s*", r"\s*[\w$]+\s*,\s*", r"\s*type\b\s*[\w$]+\s*,\s*"):
         every("renamed", rf"\b(?:import|export)\b{clause}\*\s*as\s+([\w$]+)")
@@ -1064,8 +1063,7 @@ def _decide_one(form: dict, decl: dict, root: str) -> tuple[str, str, str]:
         return _undecided("no-declaration", "the source file cannot be read")
     binds = _py_binds(text) if ext in PY else None
     indent = r"[ \t]*" if ext in PY and binds is None else ""     # under an `if` too, when Python cannot count them
-    declared = DECLARED.format(indent=indent, name=re.escape(name))
-    count = _declared(text, indent)[name] if re.fullmatch(r"[\w$]+", name) else len(re.findall(declared, text))
+    count = _declared(text, indent)[name]               # `def` and `function` declare a word, never another name
     if count > 1 or binds and binds.defined[name] > 1:
         return _undecided("overload", "the file declares the name more than once; the extraction records the first")
     own = _source_read(decl, sig, ext)
@@ -1397,10 +1395,10 @@ def _error_line(exc: Exception, source_root: str = "") -> str:
     line = " ".join(f"error: {type(exc).__name__}: {exc}".split())
     shell = os.environ.get("PWD", "")                   # the shell's spelling of the folder, through a link
     roots = {}
-    for path, label in ((Path.home(), "~"), (Path.cwd(), "."), (HERE.parent, "{skill-root}"),
-                        (source_root, "{source_path}"),
-                        (shell if shell and os.path.realpath(shell) == os.path.realpath(Path.cwd()) else "", ".")):
-        for spelled in {os.path.abspath(path), os.path.realpath(path)} if str(path).strip() else ():
+    for path, label in ((Path.home(), "~"), (HERE.parent, "{skill-root}"), (source_root, "{source_path}"),
+                        (shell if os.path.realpath(shell) == os.path.realpath(Path.cwd()) else "", "."),
+                        (Path.cwd(), ".")):             # last: an empty path is the current folder, and it is `.`
+        for spelled in {os.path.abspath(path), os.path.realpath(path)}:
             if len(Path(spelled).parts) > 1:            # never a bare `/`
                 roots[spelled] = roots[spelled.replace("\\", "\\\\")] = label   # repr() doubles a Windows `\`
     for root in sorted(roots, key=len, reverse=True):
