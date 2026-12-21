@@ -561,14 +561,20 @@ def test_a_repair_stays_when_nothing_replaced_its_test(run, stopped, monkeypatch
     stays()
 
 
-def test_one_newest_test_drops_one_repair_only(run):
-    """A report dated in the future stays the newest, so the chain would else test for ever and never repair."""
+@pytest.mark.parametrize("between", [[], [None], [None, None]], ids=["at-once", "one-no-result", "two-no-results"])
+def test_one_newest_test_drops_one_repair_only(run, between):
+    """A report dated in the future stays the newest, so the chain would else test for ever and never repair. A test
+    without a verdict ends the loop, and the resume after it goes on with the same one."""
     chain = stopped_before_the_update(run, "killed")
     (chain.world.forge / "test-report-demo-20991231T000000Z-0a1b2c3d.md").write_text(
         "---\ntestResult: fail\n---\n", encoding="utf-8")
     out = chain.reopen()
     assert (out["next"]["code"], "repair_line" in out) == ("TS", True)
-    chain.tests = ["a"]
+    chain.tests = [*between, "a"]
+    for _ in between:
+        assert chain.record(out["next"], chain.play(out["next"]))["next"] is None
+        out = chain.reopen()
+        assert (out["next"]["code"], "repair_line" in out) == ("TS", False)
     out = chain.record(out["next"], chain.play(out["next"]))
     assert out["next"]["code"] == "US"
     for _ in range(3):
@@ -690,6 +696,7 @@ def test_any_other_resume_goes_on_with_the_same_loop(run, test, update):
     held = chain.chain.data()
     assert (held["repair"]["rounds"][:1], len(held["repair"]["rounds"]), held["repair"]["stop"]) == (first, 1 + update, None)
     assert "loop" not in held["history"][-1]
+    assert "line" not in held["repair"]  # it said why the loop stopped, and the loop goes on
     result = chain.go(out)
     assert [code for code, _ in chain.seen].count("US") == 2
     assert (result["journal"]["repair"]["stop"], result["printed"]["repair"]) == ("max-rounds", "fix-by-hand")
@@ -781,6 +788,11 @@ def test_the_line_of_a_dropped_test_is_refused(run):
         for line in dropped:
             refuses(chain, line)
         chain.tests = [keys]
+    # a test without a verdict ends the loop, and the resume after it goes on with the same one
+    assert chain.record(out["next"], "")["next"] is None
+    out = chain.reopen()
+    for line in dropped:
+        refuses(chain, line)
     out = chain.record(out["next"], chain.play(out["next"]))
     assert out["next"]["inputs"]["flags"][-1].startswith(f"--only={chain.chain.data()['repair']['rounds'][-1]['test']}:")
 
