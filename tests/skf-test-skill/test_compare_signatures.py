@@ -314,6 +314,9 @@ def _broken(tmp_path, how):
         if how.endswith("no batches"):                  # a plan of no batches: only the files the results name say
             plan = json.loads((run / "signature-plan.json").read_text(encoding="utf-8"))
             (run / "signature-plan.json").write_text(json.dumps(plan | {"batches": []}), encoding="utf-8")
+    elif how == "plan's batches are an object":       # as many keys as results would pass a count
+        plan = json.loads((run / "signature-plan.json").read_text(encoding="utf-8"))
+        (run / "signature-plan.json").write_text(json.dumps(plan | {"batches": {"1": [], "2": []}}), encoding="utf-8")
     elif how == "no results flag":
         results = []
     elif how == "plan is a list":
@@ -340,7 +343,8 @@ def _broken(tmp_path, how):
 
 
 @pytest.mark.parametrize("how", ["missing plan", "broken json", "not utf-8", "schema", "schema beside a good one",
-                                 "no judge result", "no judge result, no batches", "no results flag", "plan is a list",
+                                 "no judge result", "no judge result, no batches", "plan's batches are an object",
+                                 "no results flag", "plan is a list",
                                  "no exports list",
                                  "plan's files are an object", "plan's files are a text", "no report",
                                  "report not utf-8", "output is a folder", "extraction is a list"])
@@ -357,7 +361,8 @@ def test_it_never_halts_a_run_and_leaves_the_report_as_it_was(how, tmp_path):
             "plan's files are an object": "has no `files` list", "plan's files are a text": "has no `files` list",
             "plan is a list": "has no `files` list", "no exports list": "has no `exports` list",
             "no judge result": "a judge result leaves out a file of its batch: batches[1]",
-            "no judge result, no batches": "no judge result names `pkg/m.py`", "no report": "--report ", "report not utf-8": "--report ",
+            "no judge result, no batches": "no judge result names `pkg/m.py`",
+            "plan's batches are an object": "no `batches` list of file lists", "no report": "--report ", "report not utf-8": "--report ",
             "missing plan": "cannot be read as JSON", "broken json": "cannot be read as JSON",
             "not utf-8": "cannot be read as JSON", "extraction is a list": "has no `exports` list"}
     assert says.get(how, "") in done.stderr, done.stderr
@@ -1416,6 +1421,25 @@ def test_a_big_file_is_read_once_for_all_its_forms(tmp_path):
     assert took < 15, f"{took:.1f} s for {n} forms of one file"
 
 
+BINDS = [  # (text, how, name, found): each way of the per-name search, in one reading
+    ("import type X = require('x')", "renamed", "X", True),     # at its `type`
+    ("import * as X from 'x'", "renamed", "X", True), ("import * as X from 'x'", "declared", "X", True),
+    ("export * as X from 'x'", "renamed", "X", True), ("export * as X from 'x'", "declared", "X", False),
+    ("import type X from 'x'", "declared", "X", True), ("import type * as X from 'x'", "declared", "X", True),
+    ("import type { A as B } from 'x'", "renamed", "B", True), ("import type { A as B } from 'x'", "declared", "A", True),
+    ("import type A, { B as C } from 'x'", "renamed", "C", True),   # TypeScript rejects it; read as before all the same
+    ("import A, * as X from 'x'", "declared", "A", True), ("export type { A as B }", "renamed", "B", True),
+    ("export { A as B }", "renamed", "B", True), ("export { A as B }", "declared", "A", False),
+    ("import { \"a-b\" as C } from 'x'", "renamed", "C", True), ("import { 'a-b' as C } from 'x'", "renamed", "C", True),
+    ("import { 'as D' as E } from 'x'", "renamed", "D", False), ("import { \"as D\" as E } from 'x'", "renamed", "D", False),
+    ("import { 'as D' as E } from 'x'", "renamed", "E", True)]
+
+
+@pytest.mark.parametrize("text, how, name, found", BINDS)
+def test_one_reading_finds_each_way_a_ts_file_binds_a_name(text, how, name, found):
+    assert cs._ts_binds(name, text, how) is found
+
+
 @pytest.mark.skipif(os.name == "nt", reason="the modes of POSIX")
 @pytest.mark.parametrize("mode", [0o600, 0o640, 0o444])
 def test_both_files_keep_the_modes_they_had(mode, tmp_path):
@@ -1481,15 +1505,25 @@ def test_a_script_whose_uv_was_killed_writes_nothing(tmp_path):
 
 def test_an_error_names_no_folder_of_this_machine(tmp_path, monkeypatch):
     """Its line goes into the report, which is committed with the forge data: a path is named from the project root,
-    the source tree or the skill's folder, as init.md §6c names the skill's folder."""
+    the source tree, the skill's folder or the home folder, as init.md §6c names the skill's folder."""
     project, src = tmp_path / "project", tmp_path / "elsewhere" / "src"
     for folder in (project, src):
         folder.mkdir(parents=True)
+    for home in ("HOME", "USERPROFILE"):                # the project lies in the home folder, the longer root first
+        monkeypatch.setenv(home, str(tmp_path))
+    monkeypatch.setenv("PWD", str(tmp_path / "other"))  # a shell started in another folder: it is not the root
     monkeypatch.chdir(project)
-    sep = os.sep
-    cases = [(f"--plan {project / 'a.json'} cannot be read", f"--plan .{sep}a.json cannot be read"),
-             (f"in {src / 'pkg' / 'm.py'}: no", f"in {{source_path}}{sep}pkg{sep}m.py: no"),
-             (f"at {cs.HERE / 'x.py'}", f"at {{skill-root}}{sep}scripts{sep}x.py")]
+    sep, top = os.sep, Path(os.path.abspath(os.sep + "top"))     # a folder of the drive's root: two parts
+    cases = [(f"--plan {project / 'a.json'} cannot be read", f"--plan .{sep}a.json cannot be read", str(src)),
+             (f"in {src / 'pkg' / 'm.py'}: no", f"in {{source_path}}{sep}pkg{sep}m.py: no", str(src)),
+             (f"at {cs.HERE / 'x.py'}", f"at {{skill-root}}{sep}scripts{sep}x.py", str(src)),
+             (f"near {tmp_path / 'other' / 'c.json'}", f"near ~{sep}other{sep}c.json", str(src)),
+             (f"in {top / 'x.py'}", f"in {{source_path}}{sep}x.py", str(top)),
+             (f"at {project / 'a.json'} with no source", f"at .{sep}a.json with no source", ""),
+             (f"at {str(project).upper()}{sep}a.json",         # Windows names a folder in any case, POSIX does not
+              f"at .{sep}a.json" if os.name == "nt" else f"at {str(project).upper()}{sep}a.json", str(src))]
+    for given, said, source in cases:
+        assert cs._error_line(ValueError(given), source) == f"error: ValueError: {said}\n"
     link = tmp_path / "link"
     try:
         link.symlink_to(project, target_is_directory=True)
@@ -1497,14 +1531,16 @@ def test_an_error_names_no_folder_of_this_machine(tmp_path, monkeypatch):
         pass
     else:
         monkeypatch.setenv("PWD", str(link))            # a shell started in the link spells the folder so
-        cases.append((f"under {link / 'b.json'}", f"under .{sep}b.json"))
-    for given, said in cases:
-        assert cs._error_line(ValueError(given), str(src)) == f"error: ValueError: {said}\n"
+        assert cs._error_line(ValueError(f"under {link / 'b.json'}"), str(src)) == f"error: ValueError: under .{sep}b.json\n"
     near = cs._error_line(ValueError(f"{project}-old{sep}a.json and {project}"), str(src))
     assert near.endswith(" and .\n") and f".-old{sep}" not in near, "a folder named like the root is another folder"
-    quoted = cs._error_line(FileNotFoundError(2, "No such file", str(project / "a.json")), "")
-    assert str(project) not in quoted and str(project).replace("\\", "\\\\") not in quoted, quoted
+    odd = tmp_path / ("pro\\ject" if sep == "/" else "quoted")    # repr() doubles a `\` of a POSIX name too
+    odd.mkdir()
+    monkeypatch.chdir(odd)
+    quoted = cs._error_line(FileNotFoundError(2, "No such file", str(odd / "a.json")), "")
+    assert quoted == f"error: FileNotFoundError: [Errno 2] No such file: '.{repr(sep)[1:-1]}a.json'\n", quoted
     assert cs._error_line(ValueError("/ and / again"), "/") == "error: ValueError: / and / again\n", "never a bare root"
+    assert len(cs._error_line(ValueError("x" * 600))) == 501, "one line of 500 characters at most"
 
 
 def test_a_failed_run_says_where_from_the_project_root(tmp_path):
