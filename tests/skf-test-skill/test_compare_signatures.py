@@ -9,6 +9,7 @@ failure exits 1 with one line and leaves the report as it was); the judgeUnsure 
 break the section or the file."""
 from __future__ import annotations
 
+import copy
 import hashlib
 import importlib.util
 import json
@@ -1072,9 +1073,10 @@ def test_a_failed_write_leaves_no_file_of_its_own_and_the_report_as_it_was(call,
     assert _tree(tmp_path) == before
 
 
+@pytest.mark.parametrize("links", ["", "no hard links", "no links"])
 @pytest.mark.parametrize("name", ["output", "report"])
 @pytest.mark.parametrize("link", ["", "a file", "nothing"])
-def test_a_failed_second_run_puts_the_first_run_s_file_back(name, link, tmp_path, monkeypatch, capsys):
+def test_a_failed_second_run_puts_the_first_run_s_file_back(links, name, link, tmp_path, monkeypatch, capsys):
     run, src, version, report = _run_dir(tmp_path)
     assert cs.main(_args(run, src, version, report)) == 0
     shadow = version / SHADOW
@@ -1094,7 +1096,14 @@ def test_a_failed_second_run_puts_the_first_run_s_file_back(name, link, tmp_path
             raise PermissionError("held open by another program")
         return real(source, target)
 
+    def refused(*args, **kwargs):
+        raise OSError("this file system makes no such link")
+
     monkeypatch.setattr(cs.os, "replace", failing)
+    if links:                                           # the earlier file is copied, or else moved aside
+        monkeypatch.setattr(cs.os, "link", refused)
+    if links == "no links":
+        monkeypatch.setattr(cs.os, "symlink", refused)
     capsys.readouterr()
     assert cs.main(_args(run, src, version, report)) == 1 and failed
     assert capsys.readouterr().err == "error: PermissionError: held open by another program\n"
@@ -1105,6 +1114,28 @@ def test_a_failed_second_run_puts_the_first_run_s_file_back(name, link, tmp_path
     assert shadow.read_bytes() != first and not list(version.glob("*.skf-tmp"))
 
 
+@pytest.mark.parametrize("link", ["", "a file"])
+def test_a_second_run_only_ever_replaces_the_first_run_s_file(link, tmp_path, monkeypatch):
+    """The first run's file keeps a second name while the second run puts its own in place: a reader beside the run
+    never finds the output missing, since it is replaced and never moved away or removed."""
+    run, src, version, report = _run_dir(tmp_path)
+    assert cs.main(_args(run, src, version, report)) == 0
+    shadow, seen, replace, unlink = version / SHADOW, [], cs.os.replace, cs.os.unlink
+    if link:
+        shadow.rename(tmp_path / "elsewhere.json")
+        try:
+            shadow.symlink_to(tmp_path / "elsewhere.json")
+        except OSError:
+            pytest.skip("this account may not make a link")
+    monkeypatch.setattr(cs.os, "replace", lambda a, b: (seen.append((Path(a).name, Path(b).name, shadow.exists())), replace(a, b))[1])
+    monkeypatch.setattr(cs.os, "unlink", lambda p, *a, **k: (
+        Path(p).exists() and seen.append((Path(p).name, "removed", shadow.exists())), unlink(p, *a, **k))[1])
+    assert cs.main(_args(run, src, version, report)) == 0
+    assert [b for a, b, _ in seen] == [SHADOW, report.name, "removed"] and all(there for *_, there in seen)
+    assert SHADOW not in [a for a, _, _ in seen] and not list(version.glob("*.skf-tmp"))
+    assert not shadow.is_symlink() and json.loads(shadow.read_text(encoding="utf-8"))["counts"]["forms"] == 1
+
+
 def test_both_temporary_files_are_synced_before_either_target_changes(tmp_path, monkeypatch):
     run, src, version, report = _run_dir(tmp_path)
     order, sync, replace, sizes = [], cs.os.fsync, cs.os.replace, []
@@ -1113,6 +1144,65 @@ def test_both_temporary_files_are_synced_before_either_target_changes(tmp_path, 
     assert cs.main(_args(run, src, version, report)) == 0
     assert order == ["fsync", "fsync", SHADOW, report.name]
     assert sizes == [(version / SHADOW).stat().st_size, report.stat().st_size], "synced before all of it was written"
+
+
+# Values of another type than the contract's, one at a time in every field the run reads.
+WRONG = [{}, [], [{}], [None], [1], [[]], 0, -1, 1.5, True, False, None, "", "x", {"a": 1}]
+
+
+def _fields(value, at=()):
+    yield at
+    if isinstance(value, dict):
+        for key, inner in value.items():
+            yield from _fields(inner, (*at, key))
+    elif isinstance(value, list):
+        for i, inner in enumerate(value):
+            yield from _fields(inner, (*at, i))
+
+
+def _swept(at):
+    """Whether the sweep gives `at` another value: a field of `f`'s check, of its extraction row or of the judge's result,
+    never one of `g`'s, a list that holds `g`'s, or a field of a mismatch, which the scorer's schema checks."""
+    return at[:5] == ("plan", "files", 0, "checks", 0) or at[:2] == ("exports", 0) or (
+        at[:2] == ("results", 0) and len(at) > 2 and not (at[2] == "signature_mismatches" and len(at) > 4))
+
+
+@pytest.mark.parametrize("file", ["pkg/m.py", "pkg/w.ts"])
+def test_a_value_of_a_wrong_type_in_any_field_costs_its_own_form_alone(file, tmp_path):
+    """The run goes on whatever value of another type a field holds, and `g`, written beside `f` everywhere, keeps the
+    answers of its two forms. A result that breaks the scorer's schema ends the run: the scorer refuses it too."""
+    py = file.endswith(".py")
+    sig = {n: f"def {n}(a: int) -> bool:" if py else f"export function {n}(a: number): boolean {{" for n in "fg"}
+    _write_sources(tmp_path, [_fn(n, file, sig[n], ["a"]) for n in "fg"])
+
+    def check(n):
+        return {"name": n, "line": 1, "signatureLine": 1, "member": False, "candidates": [{"file": file, "line": 1}],
+                "documented": {"params": "a", "return_type": None, "usage_signature": None, "signature_form": "partial"},
+                "alternatives": [{"usage_signature": [f"{n}(1)"]}],
+                "bound": [{"form": 0, "file": file, "line": 1, "candidates": [{"file": file, "line": 1}]}]}
+
+    world = {"plan": _plan(check("f"), check("g"), file=file),
+             "exports": [{**_fn(n, file, sig[n], [], "bool" if py else "boolean"), "source_line": 1,
+                          "params": [{"name": "a", "type": "int" if py else "number", "default": None, "optional": False}]}
+                         for n in "fg"],
+             "results": [{"file": file, "undecided": [{"export": "z", "at": "x", "rule": "r", "reading": "q"}],
+                          "unrecorded": [{"name": "z", "file": file, "line": 1}],
+                          "signature_mismatches": [_mismatch(documented_sig="f(1)", form=1)]}]}
+    g = [f[2:] for f in cs.compare(world["plan"], world["exports"], world["results"], str(tmp_path))[0][2:]]
+    assert g == [["bothMatch"], ["bothMatch"]]
+    tried = 0
+    for at in filter(_swept, _fields(world)):
+        for wrong in WRONG:
+            w = copy.deepcopy(world)
+            inner = w
+            for key in at[:-1]:
+                inner = inner[key]
+            inner[at[-1]] = wrong
+            cs._missing_judge(w["plan"], w["results"])
+            forms = cs.compare(w["plan"], w["exports"], w["results"], str(tmp_path))[0]
+            assert [f[2:] for f in forms[-2:]] == g, (at, wrong)
+            tried += 1
+    assert tried > 800
 
 
 def test_an_invalid_escape_in_a_call_or_a_default_raises_no_warning(tmp_path):

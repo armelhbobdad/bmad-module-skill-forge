@@ -54,8 +54,10 @@ skill's name and version are the two parent folders of the file, never written i
 the section are internal: their shape may change in any release.
 
 It builds everything in memory, then writes the file and the report, both or neither: each whole to a new `.skf-tmp`
-file beside it, and only then do both replace their targets; when the report cannot be replaced, the shadow file of an
-earlier run of the same id is put back. It writes nothing else, appends the section to the report
+file beside it, and only then do both replace their targets. The shadow file of an earlier run of the same id keeps a
+second name meanwhile (a hard link, or a copy), so it is only ever replaced, and it is put back when the report cannot
+be. A value of a wrong type in any field of a form, a plan's check, an extraction row or a judge result's `undecided`
+ends no run: it touches its own form alone. It writes nothing else, appends the section to the report
 or replaces its own earlier section, and changes no score, gap, verdict, warning or exit code of the run. stdout is
 {"status": "ok", "forms": N, "output": FILE}, with no verdict or count per cell. Any error exits 1 with one line on
 stderr, the report as it was: a missing judge result for a planned check among them, so a missing judge never reads as
@@ -80,6 +82,7 @@ import json
 import os
 import re
 import secrets
+import shutil
 import sys
 import tokenize
 import unicodedata
@@ -1034,10 +1037,11 @@ def _decide_one(form: dict, decl: dict, root: str) -> tuple[str, str, str]:
     if ext in PY and any(p["default"] and FRAMEWORK.match(p["default"]) for p in own):
         return _undecided("framework-default", "a framework call is the default: it says whether the parameter is required")
     params, ret, usage = form.get("params"), form.get("return_type"), form.get("usage_signature")
-    params, ret = (", ".join(map(str, v)) if isinstance(v, list) else v for v in (params, ret))     # as _form_text does
+    params, ret = (", ".join(v) if isinstance(v, list) and all(isinstance(x, str) for x in v) else v
+                   for v in (params, ret))              # as _form_text does
     usages = [u for u in (usage if isinstance(usage, list) else [usage]) if u is not None]
-    if not all(isinstance(v, str) for v in (params or "", ret or "", *usages)) or (
-            ss._gives_usage(form) and params is not None):
+    if not all(v is None or isinstance(v, str) for v in (params, ret)) or not all(
+            isinstance(u, str) for u in usages) or ss._gives_usage(form) and params is not None:
         return _undecided("unreadable-form", "the form is no text, or writes both a usage and a parameter list")
     usages, awaited = [u for u in usages if u.strip()], False
     if not usages and params is None and not ss._states_return(ret, ext):
@@ -1082,6 +1086,8 @@ def decide(form: dict, decls: list[dict], root: str) -> tuple[str, str, str]:
             answers.append(_decide_one(form, d, root))
         except RecursionError:                          # one text of thousands of brackets costs its own answer only
             answers.append(_undecided("unreadable-form", "the text is nested too deeply to read"))
+        except Exception as exc:                        # and so does a value of a wrong type, in a form or a record
+            answers.append(_undecided("unreadable-form", f"the script cannot read it: {type(exc).__name__}: {exc}"))
     return next(a for want in ("match", "undecided", "mismatch") for a in answers if a[0] == want)
 
 
@@ -1099,49 +1105,60 @@ def _same_name(a: str, b: str) -> bool:
     return a == b or a.endswith("." + b) or b.endswith("." + a)
 
 
+def _dicts(value: object) -> list[dict]:
+    """The objects of a list: a value of a wrong type says nothing, and ends no run."""
+    return [v for v in value if isinstance(v, dict)] if isinstance(value, list) else []
+
+
+def _str(value: object) -> str:
+    return value if isinstance(value, str) else ""
+
+
 def _missing_judge(plan: dict, results: list[dict]) -> str | None:
     """The first planned file with a compared check that no result names."""
-    judged = {ss._path(r["file"]) for r in results if isinstance(r, dict) and isinstance(r.get("file"), str)}
-    for group in plan["files"]:
-        checks = [c for c in group.get("checks") or [] if isinstance(c, dict) and c.get("documented")]
+    judged = {ss._path(r["file"]) for r in _dicts(results) if _str(r.get("file"))}
+    for group in _dicts(plan["files"]):
+        checks = [c for c in _dicts(group.get("checks")) if c.get("documented")]
         if not checks:
             continue
-        files = {ss._path(group.get("file") or "")} | {
-            ss._path(b["file"]) for c in checks for b in c.get("bound") or [] if isinstance(b, dict) and b.get("file")}
+        files = {ss._path(_str(group.get("file")))} | {
+            ss._path(b["file"]) for c in checks for b in _dicts(c.get("bound")) if _str(b.get("file"))}
         if not files & judged:
-            return group.get("file") or (sorted(files - {""}) or [""])[0]
+            return _str(group.get("file")) or (sorted(files - {""}) or [""])[0]
     return None
 
 
 def compare(plan: dict, exports: list[dict], results: list[dict], root: str) -> tuple[list, list]:
     at = collections.defaultdict(list)
-    for d in exports:
-        if isinstance(d, dict) and d.get("export_type") != "re-export" and isinstance(d.get("source_file"), str):
-            at[(ss._path(d["source_file"]), d.get("export_name"))].append(d)
+    for d in _dicts(exports):
+        if d.get("export_type") != "re-export" and isinstance(d.get("source_file"), str) and _str(d.get("export_name")):
+            at[(ss._path(d["source_file"]), d["export_name"])].append(d)
     said, unsure = collections.defaultdict(list), []
-    for r in results:
-        for m in r.get("signature_mismatches") or []:
-            if isinstance(m, dict) and isinstance(m.get("name"), str):
-                said[m["name"]].append(m)
-        for u in r.get("undecided") or []:
-            if isinstance(u, dict) and isinstance(u.get("export"), str):
+    for r in _dicts(results):
+        for m in _dicts(r.get("signature_mismatches")):
+            said[_str(m.get("name"))].append(m)
+        for u in _dicts(r.get("undecided")):
+            if isinstance(u.get("export"), str):
                 unsure.append((u["export"].strip(), str(u.get("rule") or "")))
     forms, items = [], []
-    for group in plan["files"]:
-        for c in group.get("checks") or []:
-            if not isinstance(c, dict) or not c.get("documented"):
+    for group in _dicts(plan["files"]):
+        for c in _dicts(group.get("checks")):
+            if not c.get("documented"):
                 continue
-            written = [c["documented"], *(c.get("alternatives") or [])]
-            bound, judged = {b["form"]: b for b in c.get("bound") or []}, {}
-            for m in said[c["name"]]:
-                judged.setdefault(ss._form_index(c["name"], m, written)[0], m)
-            rules = [rule for export, rule in unsure if _same_name(export, c["name"])]
+            name, more = _str(c.get("name")), c.get("alternatives")
+            written = [f if isinstance(f, dict) else {}
+                       for f in [c["documented"], *(more if isinstance(more, list) else [])]]
+            bound, judged = {b["form"]: b for b in _dicts(c.get("bound")) if isinstance(b.get("form"), int)}, {}
+            for m in said[name] if name else []:
+                judged.setdefault(ss._form_index(name, m, written)[0], m)
+            rules = [rule for export, rule in unsure if _same_name(export, name)]
             for i, form in enumerate(written):
                 b = bound.get(i)
-                places = [b, *(b.get("candidates") or [])] if b else (
-                    c.get("candidates") or [{"file": group.get("file") or "", "line": c.get("line")}])
+                places = [p for p in ([b, *_dicts(b.get("candidates"))] if b else _dicts(c.get("candidates")))
+                          if isinstance(p.get("file"), str)] or [
+                    {"file": _str(group.get("file")), "line": c.get("line")}]
                 decls = [d for p in {ss._path(p["file"]): p for p in places}.values()
-                         for d in at[(ss._path(p["file"]), c["name"])]]
+                         for d in at[(ss._path(p["file"]), name)]]
                 answer, code, why = _undecided("method") if c.get("member") else decide(form, decls, root)
                 j = judged.get(i)
                 if answer == "undecided":
@@ -1152,13 +1169,13 @@ def compare(plan: dict, exports: list[dict], results: list[dict], root: str) -> 
                     cell = "bothMismatch" if j else "scriptOnly"
                 else:
                     cell = "judgeOnly" if j else "bothMatch"
-                ext = ss._extension(places[0]["file"] or "")
-                source = decls[0].get("signature") or "" if decls else ""
+                ext = ss._extension(places[0]["file"])
+                source = _str(decls[0].get("signature")) if decls else ""
                 text = ss._form_text(form)
                 key = hashlib.sha256("\0".join([text, ss._compact(source), ext]).encode("utf-8", "backslashreplace")).hexdigest()[:16]
                 forms.append([key, _kind(form, ext), cell] + ([code] if cell == "undecided" else []))
                 if j or cell in ("scriptOnly", "judgeUnsure"):
-                    item = {"key": key, "name": c["name"], "form": i, "cell": cell, "code": code,
+                    item = {"key": key, "name": name, "form": i, "cell": cell, "code": code,
                             "at": f"{places[0]['file']}:{places[0].get('line')}", "documented": text,
                             "source": source, "script": why,
                             "judge": " | ".join(rules) if cell == "judgeUnsure" else (j or {}).get("issue") or "",
@@ -1206,7 +1223,7 @@ def section(out: dict) -> str:
 def _write_both(output: Path, shadow: str, report: Path, text: str) -> None:
     """Write the shadow file and the report, both or neither. Each is written whole to a temporary file of its own
     beside it (a new one, never another writer's), and only then do both replace their targets. When the report
-    cannot be replaced, the output is again what it was: an earlier run's file, set aside under a name of its own and
+    cannot be replaced, the output is again what it was: an earlier run's file, kept under a second name meanwhile and
     put back, or nothing, since a file whose section reached no report would still be counted."""
     def beside(path: Path) -> Path:
         return path.with_name(f"{path.name}.{os.getpid()}-{secrets.token_hex(4)}.skf-tmp")
@@ -1222,26 +1239,40 @@ def _write_both(output: Path, shadow: str, report: Path, text: str) -> None:
                 fh.flush()
                 os.fsync(fh.fileno())
         if output.is_file() or output.is_symlink():
-            aside = beside(output)
-            os.replace(output, aside)
-            earlier = aside
+            earlier = beside(output)
+            _second_name(output, earlier)
         try:
             os.replace(staged[0], output)
             os.replace(staged[1], report)
         except BaseException:
-            if earlier:
-                os.replace(earlier, output)
+            kept, earlier = earlier, None               # should it not go back, it stays beside the output
+            if kept:
+                os.replace(kept, output)
+                earlier = kept                          # a hard link of the output stays: rename(2) does nothing
             elif not staged[0].exists():                # it is in place as the output
                 output.unlink()
             raise
-    except BaseException:
-        for tmp in staged:
+    finally:
+        for tmp in filter(None, (*staged, earlier)):    # none is there any more but a second name, and what failed
             with contextlib.suppress(OSError):
                 tmp.unlink()
-        raise
-    if earlier:
-        with contextlib.suppress(OSError):              # both are written: a file left aside undoes nothing
-            earlier.unlink()
+
+
+def _second_name(path: Path, second: Path) -> None:
+    """The file or link at `path` under a second name too, so that `path` itself is only ever replaced: a run beside
+    this one, or a kill, never finds it missing."""
+    try:
+        if path.is_symlink():
+            os.symlink(os.readlink(path), second)
+            return
+        try:
+            os.link(path, second)
+        except OSError:                                 # a file system with no hard links
+            shutil.copy2(path, second)
+    except OSError:                                     # a link this account may not make: moved aside, as it has to be
+        with contextlib.suppress(OSError):
+            second.unlink()
+        os.replace(path, second)
 
 
 def with_section(old: str, text: str) -> str:
