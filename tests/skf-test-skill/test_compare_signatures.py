@@ -686,7 +686,7 @@ def test_a_documented_list_two_readers_read_otherwise_is_not_read(tmp_path, monk
     ({"params": "a: str"}, "a: dict", None, "dict = str", "the source file binds `dict` itself"),
     ({"params": "a: str"}, "a: Foo", None, "", "parameter 1: `a` is typed `str` in the documented list, `Foo` in the source"),
     ({"params": "a: Foo"}, "a: Foo", None, "from b import Bar as Foo", "the source file binds `Foo` itself"),
-    ({"params": "a: str"}, "a: dict", None, "def (", "the script cannot read the source file"),
+    ({"params": "a: str"}, "a: dict", None, "def (", "Python %d.%d cannot parse the source file" % sys.version_info[:2]),
     ({"params": "a", "return_type": "str"}, "a", "dict", "dict = str", "the source file binds `dict` itself"),
     ({"params": "a", "return_type": "str"}, "a", "Foo", "", "returns `str` documented, `Foo` declared"),
     ({"params": "a", "return_type": "str"}, "a", "int", "", "returns `str` documented, `int` declared")])

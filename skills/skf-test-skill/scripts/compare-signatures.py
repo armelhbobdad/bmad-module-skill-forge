@@ -33,7 +33,13 @@ signature-comparison-rules.md, and never decides on text it reads only in part.
 - Two types match when both are read whole and score-signatures.py matches them, or when they are one text. They are a
   mismatch only when both hold nothing but names of KINDS and are of two kinds, none of which takes the other: text,
   number, bytes, list, tuple, set, mapping, nothing, and in TS/JS truth value, bigint and symbol (in Python a truth value
-  is a number). A name the source file binds itself is not the builtin.
+  is a number). A name the source file binds itself is not the builtin, but one it imports from typing as itself.
+- Two types written apart that score-signatures.py matches (a name with or without its path, `List` for `list`,
+  `Array<T>` for `T[]`) match only while the source file binds none of their names itself and a path before typing's
+  spelling of a builtin is typing's: which declaration an import or a path reaches is not followed. A string written
+  with other blanks on the two sides is no match either, since the scorer drops the blanks.
+- A function defined more than once outside a class or a function (under `if` and `else`, `try` and `except`) is an
+  overload: the extraction records one of them.
 - Any other `mismatch` is a fact of two lists read whole: a count, a name, an order or an optionality.
 
 The file: {"schema_version", "run_id", "comparator", "rules", "counts", "forms": [[key, kind, cell(, code)]],
@@ -114,8 +120,15 @@ KINDS = {"py": {"str": "text", "bool": "number", "int": "number", "float": "numb
 GENERIC = frozenset({"list", "dict", "tuple", "set", "frozenset", "type"})      # Python's builtins that take `[...]`
 # What declares the name after it in a TS/JS file, though a `<`, a `(` or a `.` follows the name.
 DECLARES = frozenset({"class", "interface", "type", "function", "namespace", "module"})
-# A name's last part, wherever a type writes one: `models.User` is `User`.
+# A name wherever a type writes one, with its path and its last part: `models.User` is `User`.
 LAST_PART = re.compile(r"(?:[A-Za-z_$][\w$]*\.)*([A-Za-z_$][\w$]*)")
+# What two types may write differently and still match: each stands for a builtin or a union of them.
+SPELLINGS = {"py": frozenset({"List", "Dict", "Tuple", "Set", "FrozenSet", "Type", "Optional", "Union"}) | GENERIC,
+             "ts": frozenset({"Array", "ReadonlyArray"})}
+TYPING = frozenset({"typing", "typing_extensions", "builtins"})
+STRING = re.compile(r"""'(?:[^'\\]|\\.)*'|"(?:[^"\\]|\\.)*"|`(?:[^`\\]|\\.)*`""", re.S)
+# A comment of a TS/JS file, or a string, which may hold what looks like one.
+COMMENT = re.compile(r"""('(?:[^'\\\n]|\\.)*'|"(?:[^"\\\n]|\\.)*"|`(?:[^`\\]|\\.)*`)|//[^\n]*|/\*.*?\*/""", re.S)
 # The tokens _Reader reads. A comment, a regular expression, a template that holds another one and any other sign match
 # none, so the text is not read.
 TOKEN = re.compile(r"""\s*(?:(?P<text>'(?:[^'\\\n]|\\.)*'|"(?:[^"\\\n]|\\.)*"|"""
@@ -686,17 +699,24 @@ def _source_read(decl: dict, sig: str, ext: str) -> list[dict] | None:
 
 
 @functools.lru_cache(maxsize=512)
-def _py_binds(text: str) -> tuple[frozenset, frozenset] | None:
-    """(each name a Python file binds, `*` for a star import; those it binds to something else, by an assignment or an
-    import `as` another name, a type variable and what a function binds for itself aside), None when it cannot be
-    parsed."""
+def _py_binds(text: str) -> SimpleNamespace | None:
+    """What the names of a Python file mean, None when this Python cannot parse it. `bound`: each name it binds (`*` for
+    a star import), but one it imports from typing or the builtins as itself; `renamed`: those it binds to something
+    else, by an assignment or an import `as` another name, a type variable and what a function binds for itself aside;
+    `typing`: those that stand for one of the modules of TYPING; `defined`: how often a function of each name is defined
+    outside a class or a function, both branches of an `if` or a `try` counted."""
     body = _py_parse(text)
     if body is None:
         return None
-    bound, renamed, aside = set(), set(), set()
+    bound, renamed, aside, typing, own = set(), set(), set(), set(), set()
     for node in ast.walk(ast.Module(body, [])):         # a node comes before those inside it
+        if isinstance(node, ast.Import):
+            typing |= {a.asname or a.name for a in node.names if a.name in TYPING}
+        elif isinstance(node, ast.ImportFrom) and node.module in TYPING and not node.level:
+            own |= {id(a) for a in node.names if a.asname in (None, a.name) and a.name != "*"}
         if isinstance(node, ast.alias):
-            bound.add(node.asname or node.name.split(".")[0])
+            if id(node) not in own:
+                bound.add(node.asname or node.name.split(".")[0])
             if node.asname != node.name.split(".")[-1] and id(node) not in aside:
                 renamed.add(node.asname)
         elif isinstance(node, ast.Name) and isinstance(node.ctx, ast.Store):
@@ -714,30 +734,97 @@ def _py_binds(text: str) -> tuple[frozenset, frozenset] | None:
             renamed.update(node.names)
         if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
             aside |= {id(n) for n in ast.walk(node)}
-    return frozenset(bound), frozenset(renamed)
+    defined, todo = collections.Counter(), list(body)
+    while todo:
+        node = todo.pop()
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+            defined[node.name] += 1
+        elif not isinstance(node, (ast.ClassDef, ast.expr)):
+            todo += ast.iter_child_nodes(node)
+    return SimpleNamespace(bound=bound, renamed=renamed, typing=typing, defined=defined)
 
 
-def _rebound(names: set[str], text: str, ext: str, builtin: bool) -> str:
-    """Why one of `names` may be another type than it says in the source file, "" when none is: with `builtin`, the file
-    binds it in any way, so it is no builtin; else the file makes it an alias of something else."""
-    if ext in PY:
-        binds = _py_binds(text)
-        if binds is None:
-            return "the script cannot read the source file"
-        found = names & binds[not builtin] or (names if builtin and "*" in binds[0] else set())
-    else:
-        found = {n for n in names if _ts_binds(n, text, builtin)}
-    return f"the source file binds `{min(found)}` itself" if found else ""
+@functools.lru_cache(maxsize=512)
+def _ts_texts(text: str) -> tuple[str, str]:
+    """A TS/JS file as it is written, and without its comments, any of which could stand inside a binding. A regular
+    expression may look like a comment, so a name is looked for in both."""
+    return text, COMMENT.sub(lambda m: m[1] or " ", text)
 
 
-def _ts_binds(name: str, text: str, builtin: bool) -> bool:
+def _ts_binds(name: str, text: str, how: str) -> bool:
+    """Whether the file binds `name`: in any way ("builtin", for a name of KINDS), to something else ("renamed": an
+    alias, an import or export `as` it), or as a type or an import of its own ("declared")."""
     e = re.escape(name)
-    if builtin:                                         # any other name of KINDS is a word of the language
+    if how == "builtin":                                # any other name of KINDS is a word of the language
         return name in ("Array", "ReadonlyArray", "Map") and any(
             m[2] not in ("<", ".", "(") or m[1] in DECLARES
             for m in re.finditer(rf"(?:\b(\w+)\s+)?(?<![\w$]){e}(?![\w$])\s*(.?)", text))
-    return bool(re.search(rf"\btype\s+{e}\s*[<=]|\bimport\s+(?:type\s+)?{e}\s*="
-                          rf"|\b(?:import|export)\b[^;'\"`=()]*\bas\s+{e}(?![\w$])", text))
+    inside = r"""(?:[^{}'"]|'[^'\n]*'|"[^"\n]*")*"""       # of the braces of an import, whose names may be quoted
+    clause = r"\s*(?:type\b\s*)?(?:[\w$]+\s*,\s*)?"
+    if how == "renamed":
+        return bool(re.search(rf"\btype\s+{e}\s*[<=]|\bimport\s+(?:type\s+)?{e}\s*="
+                              rf"|\b(?:import|export)\b{clause}(?:\*\s*|\{{{inside}\b)as\s+{e}(?![\w$])", text))
+    return bool(re.search(rf"\b(?:class|interface|type|enum|namespace|module)\s+{e}(?![\w$])"
+                          rf"|\bimport\b{clause}(?:{e}(?![\w$])|\*\s*as\s+{e}(?![\w$])"
+                          rf"|\{{{inside}(?<![\w$]){e}(?![\w$]))", text))
+
+
+def _rebound(names: set[str], text: str, ext: str, how: str) -> str:
+    """Why one of `names` may be another type than it says in the source file, "" when none is (`how`: _ts_binds)."""
+    if ext in PY:
+        binds = _py_binds(text)
+        if binds is None:
+            return "Python %d.%d cannot parse the source file" % sys.version_info[:2]
+        found = names & (binds.renamed if how == "renamed" else binds.bound) or (
+            names if how != "renamed" and "*" in binds.bound else set())
+    else:
+        found = {n for n in names if any(_ts_binds(n, t, how) for t in _ts_texts(text))}
+    return f"the source file binds `{min(found)}` itself" if found else ""
+
+
+def _no_builtin(names: set[str], text: str, ext: str) -> str:
+    """Why one of `names`, each with its path, is not the builtin it is spelled as, "" when none says so: a path before
+    one of SPELLINGS is typing's, or the name is another module's (`ast.Dict`)."""
+    binds = _py_binds(text) if ext in PY else None
+    known = TYPING | (binds.typing if binds else set())
+    for name in sorted(names):
+        path, _, last = name.rpartition(".")
+        if path and last in SPELLINGS["py" if ext in PY else "ts"] and (path not in known or ext not in PY):
+            return f"`{name}` is no builtin"
+    return ""
+
+
+def _spelled_apart(documented: str, source: str, text: str, ext: str) -> str:
+    """Why two types that match but are not written alike may still be two, "" when nothing says so. A name matches with
+    or without its path, `List` matches `list` and `Array<T>` `T[]`: only while the source file binds none of these
+    names itself. Which declaration an import or a path reaches is not followed, so such a name is left open."""
+    one, two = ({m[0] for m in LAST_PART.finditer(t)} for t in (documented, source))
+    builtin = SPELLINGS["py" if ext in PY else "ts"]
+    odd = {n for n in one ^ two if n.rpartition(".")[2] in builtin} | {
+        n for x in one for y in two if x != y and not (x in two and y in one)
+        and ss._types_match(ss._type_key(x, ext), ss._type_key(y, ext)) for n in (x, y)}
+    bare = {n for n in odd if "." not in n}
+    return _no_builtin(odd, text, ext) or _rebound(bare & builtin, text, ext, "builtin") or _rebound(
+        {n.rpartition(".")[2] for n in odd} - builtin, text, ext, "declared")
+
+
+def _blanks_differ(typ: str, raw: str) -> bool:
+    """Whether a string of the type is written with other blanks elsewhere in `raw`, the texts as they are written: the
+    scorer's reading of a type drops them, and `Literal["a, b"]` is not `Literal["a,b"]`."""
+    seen, typ = {}, ss._compact(typ)
+    for m in STRING.finditer(raw):
+        key = ss._compact(m[0])[1:-1]
+        if seen.setdefault(key, m[0][1:-1]) != m[0][1:-1] and key in typ:
+            return True
+    return False
+
+
+def _one_text(one: str, other: str) -> bool:
+    """Whether two texts are one but for their blanks: those between two words are kept (`typeof a` is not `typeofa`), and
+    a string written with other blanks is another string (_blanks_differ)."""
+    def key(text: str) -> str:
+        return re.sub(r"(?<![\w$]) | (?![\w$])", "", " ".join(text.split()))
+    return key(one) == key(other)
 
 
 def _names(key) -> set[str]:
@@ -756,16 +843,19 @@ def _apart(one, other, kinds: dict) -> bool:
         all(_apart(m, n, kinds) for m in p for n in q) for p, q in zip(x, y))
 
 
-def _types(documented: str, source: str, ext: str, subset: bool, text: str) -> tuple[str, str]:
+def _types(documented: str, source: str, ext: str, subset: bool, text: str, raw: str) -> tuple[str, str]:
     """(match, mismatch or undecided; why it is undecided, "" for the pair itself). `subset` is a parameter's reading:
-    the documented type may name some members of the source's union."""
-    written = ss._compact(documented) == ss._compact(source)
+    the documented type may name some members of the source's union. `text` is the source file, `raw` the two texts the
+    types were taken from, as they are written."""
+    written = _one_text(documented, source)
     if not written and not (_plain(documented, ext) and _plain(source, ext)):
         return "undecided", ""
     d, s = ss._type_key(documented, ext), ss._type_key(source, ext)
     if ss._types_match(d, s, subset=subset):
-        alias = _rebound(set(LAST_PART.findall(documented)), text, ext, False)
-        return ("undecided", alias) if alias else ("match", "")
+        other = _rebound(set(LAST_PART.findall(documented)), text, ext, "renamed") or (
+            "" if written else _spelled_apart(documented, source, text, ext)) or (
+            "a string of the type is written with other blanks" if _blanks_differ(documented, raw) else "")
+        return ("undecided", other) if other else ("match", "")
     kinds = KINDS["py" if ext in PY else "ts"]
     if not _names(d) | _names(s) <= kinds.keys():
         return "undecided", ""
@@ -773,8 +863,10 @@ def _types(documented: str, source: str, ext: str, subset: bool, text: str) -> t
     if not (any(all(_apart(m, n, kinds) for n in s) for m in given)
             or not subset and any(all(_apart(m, n, kinds) for m in d) for n in s)):
         return "undecided", ""
-    bound = _rebound(set(LAST_PART.findall(f"{documented} {source}")), text, ext, True)
-    return ("undecided", bound) if bound else ("mismatch", "")
+    both = f"{documented} {source}"
+    other = _no_builtin({m[0] for m in LAST_PART.finditer(both)}, text, ext) or _rebound(
+        set(LAST_PART.findall(both)), text, ext, "builtin")
+    return ("undecided", other) if other else ("mismatch", "")
 
 
 def _py_call(text: str, source: str, name: str):
@@ -879,7 +971,7 @@ def _compare_list(t: str, sig: str, own: list[dict], ext: str, text: str) -> tup
         return _undecided("shared-text", t)
     group, source, why = ss._group(sig, ext), {p["key"]: p for p in own}, None
     dst = ss._parameters(f"({t})", ext)
-    if dst is None or ss._compact(t) != ss._compact(sig[group[0] + 1:group[1]]):    # the source's own text is read already
+    if dst is None or not _one_text(t, sig[group[0] + 1:group[1]]):    # the source's own text is read already
         dst = _list_read(t, ext)
         if dst is None:
             return _undecided("unreadable-form", t)
@@ -891,7 +983,7 @@ def _compare_list(t: str, sig: str, own: list[dict], ext: str, text: str) -> tup
     if why:
         m = re.search(r"is typed `(.*)` in the documented list, `(.*)` in the source", why)
         if "is typed" in why:
-            answer, more = _types(m[1], m[2], ext, True, text)
+            answer, more = _types(m[1], m[2], ext, True, text, f"{t} {sig}")
             if answer != "mismatch":
                 return _undecided("type-name", more or why)
         if any(p["name"] in {s["name"].lstrip("*.") for s in own if s["variadic"]} for p in dst):
@@ -902,7 +994,7 @@ def _compare_list(t: str, sig: str, own: list[dict], ext: str, text: str) -> tup
     for d in dst:
         s = source.get(d["key"])
         if s and d["type"] and s["type"]:
-            answer, more = _types(d["type"], s["type"], ext, True, text)
+            answer, more = _types(d["type"], s["type"], ext, True, text, f"{t} {sig}")
             if answer != "match":
                 return _undecided(
                     "type-name", more or f"`{d['name']}` is typed `{d['type']}`, `{s['type']}` in the source")
@@ -923,8 +1015,11 @@ def _decide_one(form: dict, decl: dict, root: str) -> tuple[str, str, str]:
     text = _text(decl, root)
     if text is None:
         return _undecided("no-declaration", "the source file cannot be read")
-    declared = rf"(?m)^(?:export\s+)?(?:default\s+)?(?:declare\s+)?(?:async\s+)?(?:def|function)\s+{re.escape(name)}(?![\w$])"
-    if len(re.findall(declared, text)) > 1:
+    binds = _py_binds(text) if ext in PY else None
+    indent = r"[ \t]*" if ext in PY and binds is None else ""     # under an `if` too, when Python cannot count them
+    declared = (rf"(?m)^{indent}(?:export\s+)?(?:default\s+)?(?:declare\s+)?(?:async\s+)?(?:def|function)\s+"
+                rf"{re.escape(name)}(?![\w$])")
+    if len(re.findall(declared, text)) > 1 or binds and binds.defined[name] > 1:
         return _undecided("overload", "the file declares the name more than once; the extraction records the first")
     own = _source_read(decl, sig, ext)
     if own is None:
@@ -964,7 +1059,7 @@ def _decide_one(form: dict, decl: dict, root: str) -> tuple[str, str, str]:
             return answer
     returns = decl.get("return_type")
     if ss._states_return(ret, ext) and returns:
-        answer, more = _types(ret, returns, ext, False, text)
+        answer, more = _types(ret, returns, ext, False, text, f"{ret} {returns}")
         if awaited and "Promise" in LAST_PART.findall(returns) and ss._compact(ret) != ss._compact(returns):
             answer, more = "undecided", "no rule says what the return beside an awaited call states"
         if answer != "match":
