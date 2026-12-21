@@ -1108,8 +1108,147 @@ class TestApplyGapDriven:
             "then re-run update-skill",
             "provenance: shifted: unknown; definition lines per the test report: [31]"]
         assert doc["update_type"] == "gap-driven" and doc["test_report_run_id"] == "20260930T101010Z-2-bbbb"
-        assert doc["exports_affected"] == 10
+        # stable, search, old_fn, deep, cited (two gaps) and doc_only; not internal, gone or shifted, left as they were
+        assert doc["exports_affected"] == 6
         assert stats.check_label_agreement(doc) == []
+
+    def _affected(self, *verification: dict, entries: list | None = None, files: list | None = None) -> int:
+        old = {"skill_name": "lib", "entries": [_entry("read", "pkg/a.py", 1), _entry("prompt", "pkg/b.py", 1),
+                                                _entry("read", "pkg/other.py", 5), _entry("validate", "pkg/c.py", 1)]}
+        doc, _ = mod.apply_update(update_type="gap-driven", provenance=old, skill_name="lib", test_report_run_id="r",
+                                  records={"mode": "gap-driven", "verification": list(verification),
+                                           "files": files or []},
+                                  manifest={"mode": "gap-driven", "entries": entries or []}, **BLOCK)
+        assert type(doc["exports_affected"]) is int
+        return doc["exports_affected"]
+
+    @staticmethod
+    def _held(name: str, file: str, line: int = 1, outcome: str = "verified", category: str = "MODIFIED_EXPORT",
+              **extra) -> dict:
+        return _verification(name, outcome, category, in_map=True,
+                             map_entry={"source_file": file, "source_line": line}, **extra)
+
+    def test_exports_affected_counts_exports_not_gaps(self) -> None:
+        """The repairs of 2026-12-21: five gaps, four of them spot-checked, on three exports."""
+        read = self._held("read", "pkg/a.py")
+        gaps = [read, read, self._held("prompt", "pkg/b.py"), self._held("validate", "pkg/c.py")]
+        split = {"name": "validate", "gap_id": "GAP-013", "category": "split-body-mismatch",
+                 "change_category": "STRUCTURAL_FIX"}
+        entries = [{"name": r["export_name"], "change_category": "MODIFIED_EXPORT"} for r in gaps] + [split]
+        assert self._affected(*gaps, entries=entries) == 3
+        # one name in two files is two exports; one the repair only fixed a document of counts too, once
+        assert self._affected(read, self._held("read", "pkg/other.py", 5)) == 2
+        assert self._affected(read, entries=[split, split]) == 2
+        # a fix that names no export, and a metadata patch, change none
+        assert self._affected(entries=[{**split, "name": None}, {**split, "change_category": "metadata update"}]) == 0
+
+    @pytest.mark.parametrize("record, count", [
+        ({"outcome": "moved", "category": "MOVED_EXPORT", "new_location": "pkg/a.py:4"}, 1),
+        ({"outcome": "verified", "category": "MOVED_EXPORT"}, 0),
+        ({"outcome": "missing", "category": "MOVED_EXPORT"}, 0),
+        ({"outcome": "unknown", "category": "MOVED_EXPORT", "unknown_reason": "drift-override"}, 0),
+        ({"outcome": "rescoped", "category": "DELETED_EXPORT"}, 1),
+        ({"outcome": "verified", "category": "NEW_EXPORT", "reachability": "public"}, 1),
+        ({"outcome": "verified", "category": "NEW_EXPORT", "reachability": "internal-unreachable"}, 0),
+        ({"outcome": "moved", "category": "NEW_EXPORT", "reachability": "public", "new_location": "pkg/a.py:4"}, 1),
+        # its map entry takes the line, and nothing of the export is documented
+        ({"outcome": "moved", "category": "NEW_EXPORT", "reachability": "internal-unreachable",
+          "new_location": "pkg/a.py:4"}, 0),
+        ({"outcome": "moved", "category": "MODIFIED_EXPORT", "new_location": "pkg/a.py:4"}, 1),
+        ({"outcome": "missing", "category": "MODIFIED_EXPORT"}, 0),
+        ({"outcome": "unknown", "category": "NEW_EXPORT", "unknown_reason": "cited-elsewhere"}, 0),
+    ])
+    def test_exports_affected_leaves_out_what_the_repair_left(self, record, count) -> None:
+        """An export the map holds, by what its spot-check said."""
+        assert self._affected(self._held("read", "pkg/a.py", **record)) == count
+
+    @pytest.mark.parametrize("record, count", [
+        ({"outcome": "verified", "source_citation": {"file": "pkg/n.py", "line": 8}}, 1),
+        ({"outcome": "moved", "source_citation": {"file": "pkg/n.py", "line": 7}, "new_location": "pkg/n.py:8"}, 1),
+        ({"outcome": "verified", "source_citation": {"file": "pkg/n.py", "line": 8},
+          "reachability": "internal-unreachable"}, 0),
+        ({"outcome": "re-extracted", "new_location": "pkg/n.py:8"}, 1),
+        ({"outcome": "re-extracted", "new_location": "pkg/n.py:8", "reachability": "internal-unreachable"}, 0),
+        ({"outcome": "re-extracted", "new_location": "pkg/unread.py:8"}, 0),
+        ({"outcome": "unknown", "severity": "Low"}, 1),
+        ({"outcome": "unknown", "unknown_reason": "outside-scope"}, 0),
+    ])
+    def test_exports_affected_of_an_export_the_map_lacked(self, record, count) -> None:
+        extracted = [{"file_path": "pkg/n.py", "exports": [
+            {"name": "fresh", "type": "function", "location": "pkg/n.py:8", "confidence": "T1",
+             "extraction_method": "ast-grep"}]}]
+        record = _verification("fresh", record.pop("outcome"), "NEW_EXPORT", **record)
+        assert self._affected(record, files=extracted) == count
+        if count:  # a second gap of it, which found no line, is the same export
+            again = _verification("fresh", "unknown", "NEW_EXPORT", severity="Low")
+            assert self._affected(record, again, files=extracted) == 1
+
+    @pytest.mark.parametrize("how", ["moved", "rescoped", "re-extracted", "pinned", "located"])
+    def test_one_name_in_two_files_is_two_exports_however_it_changed(self, how) -> None:
+        def record(at: str, line: int) -> dict:
+            if how == "moved":
+                return self._held("read", at, line, "moved", new_location=f"{at}:{line + 3}")
+            if how == "rescoped":
+                return self._held("read", at, line, "rescoped", "DELETED_EXPORT")
+            if how == "pinned":
+                return _verification("fresh", "verified", "NEW_EXPORT", source_citation={"file": at, "line": line})
+            return _verification("fresh", "re-extracted" if how == "re-extracted" else "moved", "NEW_EXPORT",
+                                 new_location=f"{at}:{line}")
+
+        files = [{"file_path": at, "exports": [{"name": "fresh", "type": "function", "location": f"{at}:{line}",
+                                                "confidence": "T1", "extraction_method": "ast-grep"}]}
+                 for at, line in (("pkg/a.py", 1), ("pkg/other.py", 5))]
+        one, other = record("pkg/a.py", 1), record("pkg/other.py", 5)
+        assert [self._affected(*records, files=files) for records in ((one,), (one, one), (one, other))] == [1, 1, 2]
+
+    def test_a_new_export_located_in_a_file_with_no_line_is_not_counted(self) -> None:
+        """No entry is pinned at a file alone, so nothing changed."""
+        for record in (_verification("fresh", "verified", "NEW_EXPORT", source_citation={"file": "pkg/n.py"}),
+                       _verification("fresh", "moved", "NEW_EXPORT", new_location="pkg/n.py")):
+            assert self._affected(record) == 0
+
+    def test_exports_affected_counts_by_the_name_a_gap_gives(self) -> None:
+        """The two limits the module docstring states."""
+        old = _entry("ButtonImpl", "pkg/button.tsx", 3, reexported_as="Button")
+        doc, _ = mod.apply_update(
+            update_type="gap-driven", provenance={"skill_name": "lib", "entries": [old]}, skill_name="lib",
+            test_report_run_id="r", manifest={"mode": "gap-driven", "entries": []},
+            records={"mode": "gap-driven", "verification": [self._held(name, "pkg/button.tsx", 3)
+                                                            for name in ("Button", "ButtonImpl")]}, **BLOCK)
+        assert doc["exports_affected"] == 2
+        split = {"name": "read.add", "gap_id": "GAP-013", "category": "split-body-mismatch",
+                 "change_category": "STRUCTURAL_FIX"}
+        assert self._affected(self._held("read", "pkg/a.py"), entries=[split]) == 2
+
+    def test_the_reports_give_the_count_the_map_holds(self) -> None:
+        """One repair, one number: the result file gave the gaps, and the evidence report whatever it counted."""
+        folder = REPO_ROOT / "skills" / "skf-update-skill" / "references"
+        texts = {name: (folder / name).read_text(encoding="utf-8") for name in ("report.md", "write.md")}
+        assert "gap count" not in texts["report.md"]
+        # a docs-only manifest has no `total_export_changes` (test_which_modes_the_map_counts_as_the_change_manifest_does)
+        assert ("(`{run_dir}/change-manifest.json` for the counts, but `exports_affected` from "
+                "`{forge_version}/provenance-map.json` in gap-driven mode and for a docs-only skill;") in texts["report.md"]
+        assert ('"exports_affected": <total_export_changes, or the map\'s number as said above>') in texts["report.md"]
+        assert ("| **Total exports affected** | {count; in gap-driven mode and for a docs-only skill, the "
+                "`exports_affected` of the map this run wrote} |") in texts["report.md"]
+        assert ("- Exports affected: {total, in gap-driven mode and for a docs-only skill the `exports_affected` §3 "
+                "wrote to the map}") in texts["write.md"]
+
+    def test_a_detect_only_repair_shows_what_it_plans_and_not_the_last_updates_number(self) -> None:
+        """#1456's review: no map is written there, so the map on disk holds the number of an earlier update."""
+        report = (REPO_ROOT / "skills" / "skf-update-skill" / "references" / "report.md").read_text(encoding="utf-8")
+        detect_only = report.partition("### 1a. Handle Detect-Only Mode")[2].partition("### 1b.")[0]
+        assert ("In gap-driven mode, the last row of that table is "
+                "`| **Exports planned to change** | {the number of distinct `name` values in the manifest's `entries[]`, "
+                "null left out} |`") in detect_only
+        assert "instead: the map on disk holds an earlier update's number." in detect_only
+        # both keys are what translate writes: an entry per gap, under the export's name, or null
+        gaps = [{"id": f"GAP-00{n}", "title": "t", "severity": "High", "category": category, "export": name,
+                 "issue": "i", "remediation": "r"} for n, (name, category) in enumerate((
+                     ("read", "signature-mismatch"), ("read", "split-body-mismatch"), ("prompt", "signature-mismatch"),
+                     (None, "structural")), 1)]
+        manifest, _ = parse_gaps.translate_gaps({"gaps": gaps}, [{"export_name": "read"}], {})
+        assert [entry["name"] for entry in manifest["entries"]] == ["read", "read", "prompt", None]
 
     def test_a_moved_export_whose_file_is_gone_names_the_file(self) -> None:
         """#832: rule R5 moves a line, never a file. A provenance-line gap whose map entry's file the pinned source
@@ -1724,6 +1863,28 @@ class TestApplyOtherModes:
         # an unchanged URL's entry is left alone but for the signature_source it lacked (#802)
         assert by_name["other"] == {**old["entries"][2], "signature_source": "T3"}
         assert (doc["files_changed"], doc["exports_affected"]) == (1, 2)
+
+
+    def test_which_modes_the_map_counts_as_the_change_manifest_does(self) -> None:
+        """The result file takes the manifest's `total_export_changes` in an incremental and a degraded update. The map
+        gives the same number for the first. It does not for the second: a degraded run has no map to compare with, so
+        its manifest lists no export. A docs-only manifest has no such number at all, so that update takes the map's."""
+        exports = [_runner_export(name, "pkg/a.py", line) for line, name in enumerate(("new", "kept", "to"), 1)]
+        payload = {"category_a": {"modified": ["pkg/a.py"]}, "category_b": {
+            "new_exports": [{"file": "pkg/a.py", "name": "new", "new_line": 1}],
+            "deleted_exports": [{"file": "pkg/a.py", "name": "gone", "old_line": 9}]}}
+        old = {"skill_name": "lib", "entries": [_entry("kept", "pkg/a.py", 2), _entry("gone", "pkg/a.py", 9)]}
+
+        def both(update_type: str, payload: dict, provenance: dict | None) -> tuple[int, int]:
+            manifest = mod.build_manifest(payload)
+            doc, _ = mod.apply_update(update_type=update_type, provenance=provenance, skill_name="lib",
+                                      manifest=manifest, extraction={"exports": exports}, test_report_run_id=None,
+                                      **BLOCK)
+            return manifest["total_export_changes"], doc["exports_affected"]
+
+        assert both("incremental", payload, old) == (2, 2)
+        assert both("full", {"degraded_mode": True, "category_a": payload["category_a"]}, None) == (0, 3)
+        assert "total_export_changes" not in mod.docs_only_manifest({"changed": [{"url": "https://d/a"}]})
 
 
 # #808: a new entry takes the source_library of its file's entries, else its folder's, in a map naming several
