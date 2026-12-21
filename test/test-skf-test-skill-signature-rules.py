@@ -824,8 +824,8 @@ def test_a_javascript_function_typed_by_a_declaration_file_matches_either_declar
             # round 2, proseF2 / R1-REG-4: the folder rule by name, not an incomplete list, and an export never drops
             "never one the extraction records outside the package's exports in a folder the source walk skips, such "
             "as vendored, example, fixture, build output or test folders, unless the provenance map or a form's own "
-            "citation names that file for the name, and never for a method or for a JavaScript declaration whose own "
-            "line writes no parameters (a class that extends another, a const bound to another value).",
+            "citation names that file for the name, and never for a method, for a class whose `signatureLine` holds "
+            "` extends `, or for a const or variable whose `signatureLine` holds no `(` and no `=>`.",
             # round 2, R1-REG-1: the pair for a form citing the JavaScript declaration; the declaration file alone
             # for one citing it alone
             "A form whose own citations name the JavaScript declaration, alone or with the declaration file beside "
