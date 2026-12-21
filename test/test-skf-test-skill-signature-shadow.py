@@ -25,6 +25,7 @@ import hashlib
 import json
 import re
 import shlex
+import shutil
 import subprocess
 import sys
 from pathlib import Path
@@ -40,7 +41,7 @@ SCRIPT = SCRIPTS / "compare-signatures.py"
 
 STEP, AFTER = "**Compare the signatures by script (shadow).**", "**Enforce step completeness.**"
 HEADING = "## Signature Comparator (shadow)"
-COMMAND = ('uv run {compareSignaturesScript} run --plan "{run_dir}/signature-plan.json" --extraction '
+COMMAND = ('uv run "{compareSignaturesScript}" run --plan "{run_dir}/signature-plan.json" --extraction '
            '"{run_dir}/extract-full.json" --source-root "{source_path}" --run-id "{run_id}" --results '
            '"{run_dir}/signatures-<n>.txt" --report "{outputFile}" --output "{signatureShadowFile}"')
 NEVER_OPEN = ("A judge opens no record of an earlier test run, wherever it lies, the source tree included: no test report, "
@@ -324,16 +325,23 @@ class Run:
     def compare(self) -> subprocess.CompletedProcess:
         """The step's command as report.md spells it, one `--results` per batch of the plan."""
         batches = json.loads(_read(self.run / "signature-plan.json"))["batches"]
-        words = []
-        for word in shlex.split(COMMAND):
-            for name, value in (*self.values.items(), *self.values.items()):    # twice: a value may hold a name
-                word = word.replace(name, value)
-            words.append(word)
+        line = COMMAND
+        for name, value in (*self.values.items(), *self.values.items()):    # twice: a value may hold a name
+            line = line.replace(name, value)
+        words = shlex.split(line)                       # the filled line, as a shell splits it: a path may hold a space
         at = words.index("--results")
         words[at:at + 2] = [text for number in range(1, len(batches) + 1)
                             for text in ("--results", words[at + 1].replace("<n>", str(number)))]
         assert words[:2] == ["uv", "run"] and not re.search(r"[{}<>]", " ".join(words)), words
         return subprocess.run([sys.executable, *words[2:]], cwd=self.root, capture_output=True, text=True, encoding="utf-8")
+
+    def install(self) -> None:
+        """The skill's own folder under the project's, whose path holds a space."""
+        copy = self.root / "my skills" / "skf-test-skill"
+        for folder in ("scripts", "references"):
+            shutil.copytree(SKILL / folder, copy / folder, ignore=shutil.ignore_patterns("__pycache__"))
+        script = Path(self.values["{compareSignaturesScript}"]).relative_to(SKILL)
+        self.values["{compareSignaturesScript}"] = (copy / script).as_posix()
 
     def shadow_step(self) -> subprocess.CompletedProcess:
         """The step: the command, and on any exit but 0 the two lines report.md has the run write."""
@@ -423,6 +431,7 @@ def test_the_step_moves_nothing(tmp_path, kind, shadow):
     """The design's third test: the payload, the result line, both result files, the gap ledger, the gate and what the
     next workflows read are those of a run without the step."""
     without, given = Run(tmp_path / "a", kind), Run(tmp_path / "b", kind)
+    given.install()
     before = given.files()
     SHADOWS[shadow](given)
     after = given.files()

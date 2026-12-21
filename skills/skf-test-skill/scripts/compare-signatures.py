@@ -42,7 +42,8 @@ text, the extracted declaration and the file extension; `rules` the first 12 of 
 signature-comparison-rules.md and signature-judge.md, which say how a judge reads, with LF line ends whatever the
 checkout wrote; `comparator` is COMPARATOR, which counts from the pull request that put the script into report.md (no run
 wrote a file before it) and is raised whenever an answer of the table test changes. Two files are added up only when both
-are equal, so an edit to either rules file, or a changed answer, starts a new count. The
+are equal, so an edit to either rules file, or a changed answer, starts a new count. One key can be `undecided` in one
+run and decided in another: a Python file is read only by a Python that knows its syntax, and `uv` picks the Python. The
 skill's name and version are the two parent folders of the file, never written in it. The file, its keys, its codes and
 the section are internal: their shape may change in any release.
 
