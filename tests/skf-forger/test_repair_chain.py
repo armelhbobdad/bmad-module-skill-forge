@@ -763,13 +763,18 @@ def refuses(chain: Run, line: str):
 
 
 def test_the_line_of_an_earlier_test_is_refused(run):
-    """After the repair the Test Skill run printed no line, and the session hands the first test's over again."""
-    chain = run("a", "")
-    out = chain.start("TS[demo] EX --repair=gaps")
-    first = chain.play(out["next"])
-    out = chain.record(out["next"], first)
-    out = chain.record(out["next"], chain.play(out["next"]))
-    refuses(chain, first)
+    """After a repair the Test Skill run printed no line, and the session hands an earlier test's over again: after the
+    second repair the first test's too, not only the last one's."""
+    chain = run("a", "b", "")
+    out, lines = chain.start("TS[demo] EX --repair=gaps"), []
+    for _ in range(2):
+        lines.append(chain.play(out["next"]))
+        out = chain.record(out["next"], lines[-1])
+        out = chain.record(out["next"], chain.play(out["next"]))
+        assert out["next"]["code"] == "TS"
+        for line in lines:
+            refuses(chain, line)
+    assert len(chain.chain.data()["repair"]["rounds"]) == 2
     assert chain.go(out)["status"] == "success"
 
 
