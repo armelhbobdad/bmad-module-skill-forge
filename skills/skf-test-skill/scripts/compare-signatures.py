@@ -864,7 +864,7 @@ def _decide_one(form: dict, decl: dict, root: str) -> tuple[str, str, str]:
         return _undecided("framework-default", "a framework call is the default: it says whether the parameter is required")
     params, ret, usage = form.get("params"), form.get("return_type"), form.get("usage_signature")
     params, ret = (", ".join(map(str, v)) if isinstance(v, list) else v for v in (params, ret))     # as _form_text does
-    usages = [u for u in (usage if isinstance(usage, list) else [usage]) if u is not None and u != ""]
+    usages = [u for u in (usage if isinstance(usage, list) else [usage]) if u is not None]
     if not all(isinstance(v, str) for v in (params or "", ret or "", *usages)) or (
             ss._gives_usage(form) and params is not None):
         return _undecided("unreadable-form", "the form is no text, or writes both a usage and a parameter list")

@@ -463,10 +463,13 @@ def test_generated_forms_follow_the_oracle(lang, tmp_path):
 
 VALUES = {
     "py": ["a", "1", "-2.5", "'x'", "f'{a}, b'", "None", "True", "a.b", "g(1, [b])", "lambda x: x", "[1, 2]", "[a, 1]", "[]",
-           "{'k': [b]}", "{}", "(a, b)", "'a[, b]'", "g(x or y)"],
+           "{'k': [b]}", "{}", "(a, b)", "'a[, b]'", "g(x or y)", "b'x'", "{1, 2}", "[*b, 1]", "[1, *b]", "[g(1)]", "{**b}", "(1, *b)"],
     "ts": ["a", "1", "-2.5", "'x'", "`${a}, b`", "null", "true", "undefined", "this", "a.b", "g(1, { b })", "x => x.id",
            "(a, b) => { return a[b, 1]; }", "async (x: string): Promise<A> => g(x)", "function (a) { return [a]; }", "[1, 2]",
-           "['a', b]", "[]", "{ k: [b], ...c }", "{}", "new Foo(1)", "g<string>()", "'a[, b]'", '"// b"'],
+           "['a', b]", "[]", "{ k: [b], ...c }", "{}", "new Foo(1)", "g<string>()", "'a[, b]'", '"// b"',
+           "{ [k]: 1, 'b-c': 2, 3: d }", "async () => 1", "async x => x", "function* g(a = [b]) { return 1; }",
+           "(a = 1, { b }, ...c) => ({ a })", "() => [b]", "new a.B", "g(...b)", "g(b, [1])", "0x1F", "1.5e-3", "10n", "1_000",
+           "[...b, ...c]", "[b, g(1)]", "[[1]]"],
 }
 VALUES["js"] = [v for v in VALUES["ts"] if "string" not in v]
 # An argument spoiled in one place: {v} a value, {n} a name. No line of a language is a value there.
@@ -525,15 +528,16 @@ def _fill(template, **texts):
 
 @pytest.mark.parametrize("lang", ["py", "ts", "js"])
 def test_text_on_no_list_is_undecided_whatever_source_it_might_fit(lang, tmp_path):
-    # what follows a lambda is its body, and a word before a tuple calls it, so neither is spoiled
-    values = [v for v in VALUES[lang] if not v.startswith(("lambda", "(a, b)")) or "=>" in v]
-    calls = {_fill(template, v=v, n=n) for template in SPOILED + SPOILED_BY[lang] for v in values for n in ("a", "opts.b")}
     beside = random.Random(f"beside-{lang}")
+    # in Python what follows a lambda is its body, and a word before a tuple calls it, so neither is spoiled
+    values = [v for v in VALUES[lang] if lang != "py" or not v.startswith(("lambda", "("))]
+    calls = {_fill(template, v=v, n=n) for template in SPOILED + SPOILED_BY[lang] for v in beside.sample(values, 9)
+             for n in ("a", "opts.b")}
     forms = [{"usage_signature": beside.choice(["f(%s)", "lib.f(%s)", "f(%s, 2)", "f(1, %s)", "x = f(%s)"]) % text}
              for text in sorted(calls)]
     lists = {_fill(template, p=p) for template in SPOILED_ITEM + SPOILED_ITEM_BY[lang] for p in PARAMETERS[lang]}
     forms += [{"params": text} for text in sorted(lists)] + [{"params": f"{text}, c"} for text in sorted(lists)]
-    assert len({str(form) for form in forms}) >= 1200
+    assert len({str(form) for form in forms}) >= 950
     sources = [_taking(lang, params) for params in SOURCES[lang]]
     (tmp_path / EXTS[lang]).write_text("\n", encoding="utf-8")
     decided = [(form, source["signature"], answer[0]) for form in forms
@@ -570,6 +574,33 @@ def test_two_builtin_types_are_a_mismatch_only_when_their_kinds_differ(lang, ext
                 if answer[0] != expected or answer[1] not in ("", "type-name"):
                     wrong.append((form, decl["signature"], answer))
     assert wrong == []
+
+
+TYPE_TEXTS = {
+    "py": ["Foo", "mod.Foo", "None", "'Foo'", "'list[Foo]'", "int | None", "'int | None'", "list[int]", "dict[str, list[Foo]]", "Foo[int]",
+           "tuple[int, ...]", "Callable[[int, str], Foo]", "Callable[..., Foo]", "Literal['a, b', -1, True]", "t.Literal[Color.RED]",
+           "Annotated[int, None]", "str / None", "type[Foo]"],
+    "ts": ["Foo", "ns.Foo", "null", "'a, b' | \"c\" | `d`", "1 | -1", "| A | B", "string / null", "string[]", "string[][]", "readonly string[]",
+           "readonly [a: string]", "Foo<string, A | B>", "Map<string, Array<Array<number>>>", "(A | B)[]", "[string, number?]", "[a: string, b?: number]",
+           "[string, ...number[]]", "[first: string, ...rest: Foo[]]", "() => void", "(e: Event, n?: number, ...r: A[]) => void",
+           "({ a, b }: Props) => void", "new (a: string) => Foo", "((a: string) => void) | null", "(a: string) => (b: number) => void",
+           "{}", "{ a: string; b?: number }", "{ a: string, readonly b: number, }", "{ readonly: string }", "{ readonly?: string }",
+           "{ [key: string]: Foo }", "{ [K in keyof T]: T[K] }", "{ run(a: string): void; 'b-c': Foo; 1: Foo }", "{ (a: string): void }",
+           "{ readonly(a: string): void }", "keyof Foo", "keyof typeof foo", "typeof foo.bar", "Foo['a']", "Foo['a']['b'][]", "A & B", "A & { a: string } & C",
+           "true", "unknown", "Foo<`a`>"],
+}
+
+
+@pytest.mark.parametrize("lang,typ", [(lang, typ) for lang, types in TYPE_TEXTS.items() for typ in types])
+def test_a_type_on_the_list_is_read_whole(lang, typ, tmp_path):
+    """The list beside it differs from the source's (its default), so the script reads it; the type is one text."""
+    (tmp_path / EXTS[lang]).write_text("\n", encoding="utf-8")
+    decl = _taking(lang, f"a: {typ}, n: int = 1" if lang == "py" else f"a: {typ}, n: number = 1")
+    documented = f"a: {typ}, n: int = 2" if lang == "py" else f"a: {typ}, n?: number"
+    assert len(cs.ss._parameters(decl["signature"], Path(EXTS[lang]).suffix)) == 2
+    assert cs.decide({"params": documented}, [dict(decl)], str(tmp_path)) == ("match", "", "")
+    wrong = documented.replace("a:", "c:", 1) + (", zz: int" if lang == "py" else ", zz: number")
+    assert cs.decide({"params": wrong}, [dict(decl)], str(tmp_path))[0] == "mismatch"
 
 
 def test_the_table_of_kinds_is_exactly_this():

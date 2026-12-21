@@ -11414,6 +11414,228 @@
    "expected": "undecided",
    "code": "unreadable-form",
    "cause": "a type stands where a name does"
+  },
+  {
+   "case": "a TS type that indexes the source's type",
+   "form": {
+    "params": "a: Foo['a']"
+   },
+   "declaration": {
+    "export_name": "f",
+    "source_file": "a.ts",
+    "export_type": "function",
+    "signature": "export function f(a: Foo): void {",
+    "params": [
+     {
+      "name": "a",
+      "type": "Foo",
+      "default": null,
+      "optional": false
+     }
+    ],
+    "return_type": "void"
+   },
+   "source": null,
+   "expected": "undecided",
+   "code": "type-name",
+   "cause": "_type_key reads `Foo['a']` as `Foo`, so such a type is compared only as written"
+  },
+  {
+   "case": "a TS type whose member the source indexes",
+   "form": {
+    "params": "a",
+    "return_type": "Foo"
+   },
+   "declaration": {
+    "export_name": "f",
+    "source_file": "a.ts",
+    "export_type": "function",
+    "signature": "export function f(a: string): Foo['a'] {",
+    "params": [
+     {
+      "name": "a",
+      "type": "string",
+      "default": null,
+      "optional": false
+     }
+    ],
+    "return_type": "Foo['a']"
+   },
+   "source": null,
+   "expected": "undecided",
+   "code": "type-name",
+   "cause": "_type_key reads `Foo['a']` as `Foo`, so such a type is compared only as written"
+  },
+  {
+   "case": "a Python list that writes the source's slash",
+   "form": {
+    "params": "a: int, /, *, b"
+   },
+   "declaration": {
+    "export_name": "f",
+    "source_file": "a.py",
+    "export_type": "function",
+    "signature": "def f(a: int, /, *, b: str):",
+    "params": [
+     {
+      "name": "a",
+      "type": "int",
+      "default": null,
+      "optional": false
+     },
+     {
+      "name": "/",
+      "type": null,
+      "default": null,
+      "optional": false
+     },
+     {
+      "name": "*",
+      "type": null,
+      "default": null,
+      "optional": false
+     },
+     {
+      "name": "b",
+      "type": "str",
+      "default": null,
+      "optional": false
+     }
+    ],
+    "return_type": null
+   },
+   "source": null,
+   "expected": "match",
+   "code": "",
+   "cause": "the markers are read and never compared"
+  },
+  {
+   "case": "a Python list with a star and nothing after it",
+   "form": {
+    "params": "a: int, *"
+   },
+   "declaration": {
+    "export_name": "f",
+    "source_file": "a.py",
+    "export_type": "function",
+    "signature": "def f(a: int):",
+    "params": [
+     {
+      "name": "a",
+      "type": "int",
+      "default": null,
+      "optional": false
+     }
+    ],
+    "return_type": null
+   },
+   "source": null,
+   "expected": "undecided",
+   "code": "unreadable-form",
+   "cause": "Python takes no `*` with nothing after it"
+  },
+  {
+   "case": "a TS list in another order whose default is an array of one name",
+   "form": {
+    "params": "b = [c], a: string"
+   },
+   "declaration": {
+    "export_name": "f",
+    "source_file": "a.ts",
+    "export_type": "function",
+    "signature": "export function f(a: string, b = [c]): void {",
+    "params": [
+     {
+      "name": "a",
+      "type": "string",
+      "default": null,
+      "optional": false
+     },
+     {
+      "name": "b",
+      "type": null,
+      "default": "[c]",
+      "optional": true
+     }
+    ],
+    "return_type": "void"
+   },
+   "source": null,
+   "expected": "mismatch",
+   "code": "",
+   "cause": "after a `=` the brackets mark nothing"
+  },
+  {
+   "case": "a usage written as an empty text beside a list",
+   "form": {
+    "usage_signature": "",
+    "params": "a: number"
+   },
+   "declaration": {
+    "export_name": "f",
+    "source_file": "a.ts",
+    "export_type": "function",
+    "signature": "export function f(a: string): void {",
+    "params": [
+     {
+      "name": "a",
+      "type": "string",
+      "default": null,
+      "optional": false
+     }
+    ],
+    "return_type": "void"
+   },
+   "source": null,
+   "expected": "mismatch",
+   "code": "",
+   "cause": "an empty usage is none"
+  },
+  {
+   "case": "a usage written as a blank text beside another",
+   "form": {
+    "usage_signature": [
+     " ",
+     "f(1, 2)"
+    ]
+   },
+   "declaration": {
+    "export_name": "f",
+    "source_file": "a.ts",
+    "export_type": "function",
+    "signature": "export function f(a: number): void {",
+    "params": [
+     {
+      "name": "a",
+      "type": "number",
+      "default": null,
+      "optional": false
+     }
+    ],
+    "return_type": "void"
+   },
+   "source": null,
+   "expected": "mismatch",
+   "code": "",
+   "cause": "a blank usage is none"
+  },
+  {
+   "case": "a TS function that takes `this` alone, called with nothing",
+   "form": {
+    "usage_signature": "f()"
+   },
+   "declaration": {
+    "export_name": "f",
+    "source_file": "a.ts",
+    "export_type": "function",
+    "signature": "export function f(this: Window): void {",
+    "params": [],
+    "return_type": "void"
+   },
+   "source": null,
+   "expected": "match",
+   "code": "",
+   "cause": "`this` takes no argument"
   }
  ]
 }
