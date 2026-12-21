@@ -426,9 +426,9 @@ def test_a_documented_extra_s_internal_declarations_are_its_declarations_for_the
     assert "(for a name with no `exports` record, such as a documented extra" not in split_body
     assert "(for a name with none, its `internalDeclarations` entries)" not in split_body
     homonyms = _paragraph(_read(RULES), "In the split-body cross-check both forms are documented")
-    assert ("or coverage-check.md §2's `bound` binds them to two, a declaration being one of the name's surface "
-            "records (for a name with no `exports` record, its `internalDeclarations` entries) or one `surface.json` "
-            "lists in `otherDeclarations`") in homonyms
+    assert ("or a check's `bound` (signature-judge.md) binds them to two, a declaration being one of the name's "
+            "surface records (for a name with no `exports` record, its `internalDeclarations` entries) or one "
+            "`surface.json` lists in `otherDeclarations`") in homonyms
     bound = _paragraph(_read(JUDGE), "A check's `bound` lists each form")
     assert "whose own citations or caption name one declaration of the name: one of its surface records" in bound
     held = _flow(_read(SHARED_REFS / "source-access-protocol.md"))
@@ -657,7 +657,7 @@ def test_a_form_bound_to_an_overload_set_is_compared_with_the_whole_set():
              "alone, and its mismatch is reported at the bound declaration's file and line: a form of cognee's "
              "`export` returning `GraphSnapshot | ExportResult`, bound to its first stub (`-> GraphSnapshot`), "
              "matches its implementation (`-> ExportResult | GraphSnapshot`) and is no mismatch.")
-    alone = ("In Reading a form and in coverage-check.md §2, \"its bound declaration alone\" leaves out the other "
+    alone = ("In Reading a form and in signature-judge.md, \"its bound declaration alone\" leaves out the other "
              "declarations the check offers (its location and candidates), not the set's own overloads.")
     declarations = ("A bound declaration that the paragraph below makes one set with other declarations in its file "
                     "likewise stands for that set's declarations there, so a form bound to it that matches any of "
@@ -671,7 +671,7 @@ def test_a_form_bound_to_an_overload_set_is_compared_with_the_whole_set():
         "right after the stub rule it reads a bound declaration by"
     assert paragraphs[source + 2].startswith("A name declared several times"), "the paragraph below is the other set"
     assert _flow(_read(RULES)).count("that opens an overload set is the whole set") == 1, "one copy"
-    # The phrase the paragraph defines is still the one Reading a form and §2 write.
+    # The phrase the paragraph defines is still the one Reading a form and signature-judge.md write.
     assert "is compared with its bound declaration alone" in _section("Reading a form")
     assert "Compare a bound form with its bound declaration alone" in _flow(_read(JUDGE))
 
@@ -1241,8 +1241,8 @@ def test_the_split_body_cross_check_compares_what_both_forms_write():
     paragraph = _paragraph(rules, "In the split-body cross-check both forms are documented")
     homonyms = ("Forms of one name attributed to different declarations of it are two exports, never compared with "
                 "each other in the split-body cross-check: their own citations, read at each form's inventory `at` as "
-                "inventory-contract.md says, name two declarations, or coverage-check.md §2's `bound` binds them to "
-                "two, a declaration being one of the name's surface records (for a name with no `exports` record, "
+                "inventory-contract.md says, name two declarations, or a check's `bound` (signature-judge.md) binds "
+                "them to two, a declaration being one of the name's surface records (for a name with no `exports` record, "
                 "its `internalDeclarations` entries) or one `surface.json` lists in `otherDeclarations` (each judge "
                 "reads the signals it has).")
     each = ("Each is compared only with the forms attributed to its own declaration, a form attributed to neither is "
@@ -1755,7 +1755,7 @@ def test_every_difference_the_script_accepts_is_defined_in_the_rules_file_alone(
     assert ("A renamed component prop is never `parameter-name`: callers set props by name, so it is a mismatch with "
             "no tag.") in tags
     assert "Tag it in any language and form: `score` (coverage-check.md §2b) checks the facts." in tags
-    assert "The example in coverage-check.md §2, tagged `omitted-optional`, stays Critical against a full form." in tags
+    assert "The example in signature-judge.md, tagged `omitted-optional`, stays Critical against a full form." in tags
     for path in (COVERAGE, COVERAGE_TIERS, SCORING):
         assert TAG_DEFINITION not in _read(path), path.name
     section2 = _flow(_read(JUDGE))
@@ -1813,6 +1813,13 @@ def test_the_judge_instructions_moved_word_for_word_to_one_place():
     goes. Like the rules file it is a reference given by path: no frontmatter. No other skill file, coverage-check.md
     included, holds any of those paragraphs or their openings, so they have one home. One paragraph before them
     binds what they name, which the step around them used to."""
+    # The rules file names the new home of the text it points at (its count starts at the comparator's PR 2).
+    rules = _read(RULES)
+    assert ("each judge returns the JSON its step gives (coverage-check.md §2's judge, the JSON signature-judge.md "
+            "gives).") in rules
+    for stale in ("The example in coverage-check.md §2", "coverage-check.md §2's `bound`",
+                  "in coverage-check.md §2, \"its bound declaration alone\""):
+        assert stale not in rules, stale
     title, bind, rest = _read(JUDGE).split("\n\n", 2)
     assert (title, rest) == ("# Signature Judge", f"{MOVED}\n\n{WRITE}\n")
     assert bind.startswith("This is the signature judge of coverage-check.md §2, ")
