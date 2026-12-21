@@ -243,7 +243,8 @@ def test_each_file_binds_the_helper_and_makes_one_call_where_it_shows_the_line()
     assert len(_calls(_read(FORGER))) == 2
 
 
-def _run_call(call: str, root: Path, helper: Path, skill: str = "beta") -> subprocess.CompletedProcess:
+def _run_call(call: str, root: Path, helper: Path, skill: str = "beta",
+              env: dict[str, str] | None = None) -> subprocess.CompletedProcess:
     """Run a documented call from the project root, with `python` in place of `uv run`. The call is split before
     its placeholders are filled, so a Windows path keeps its backslashes."""
     words = shlex.split(call)
@@ -256,7 +257,7 @@ def _run_call(call: str, root: Path, helper: Path, skill: str = "beta") -> subpr
         assert not re.search(r"[{<][A-Za-z_-]+[}>]", word), word
         argv.append(word)
     return subprocess.run([sys.executable, str(helper), *argv], cwd=root, capture_output=True, text=True,
-                          encoding="utf-8", timeout=120)
+                          encoding="utf-8", timeout=120, env={**os.environ, **(env or {})})
 
 
 BETA = "beta: pinned to v1.0.0, upstream is v1.1.0 with 1 new name; 2 names this skill documents changed or went " \
@@ -310,6 +311,29 @@ def test_a_project_that_is_not_set_up_prints_no_line(tmp_path):
     for name, call in documented_calls().items():
         p = _run_call(call, root, SENTINEL)
         assert p.returncode == 2 and p.stdout == "", (name, p)
+
+
+EMPTY = "When it exits 0 and prints nothing, say that no skill with an active version was found to check."
+
+
+def test_check_on_a_project_with_only_a_brief_is_not_a_missing_helper(tmp_path):
+    """No skill has an active version to check: the bullet's `check`, for every skill, exits 0 and prints nothing on
+    stdout or stderr. The bullet names that case before its fallbacks, and calls the helper missing only when its
+    path does not exist."""
+    root = v7.make_v7_project(tmp_path / "briefed")
+    _write(root / "forge-data" / "alpha" / "skill-brief.yaml", "name: alpha\n")
+    bullet = _dispatch_bullet()
+    [call] = _calls(bullet)
+    every = call.replace(' [--skill "<name>"]...', "")
+    assert every != call, call
+    temp = tmp_path / "t"
+    temp.mkdir()
+    p = _run_call(every, root, SENTINEL, env={"SKF_WORKSPACE": str(tmp_path / "ws"),
+                                              **dict.fromkeys(("TMPDIR", "TEMP", "TMP"), str(temp))})
+    assert (p.returncode, p.stdout, p.stderr) == (0, "", ""), p
+    assert EMPTY in bullet and "or say that the helper is missing" not in bullet
+    assert bullet.index(EMPTY) < bullet.index("stderr line")
+    assert "say that the helper is missing when `{driftSentinelHelper}` does not exist" in bullet
 
 
 # --------------------------------------------------------------------------
