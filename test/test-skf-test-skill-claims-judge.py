@@ -420,10 +420,14 @@ def test_the_docs_say_what_the_judge_does_and_what_its_trial_showed():
                      f"The report's **{led.SECTION_HEADING.removeprefix('## ')}** section",
                      "`forge-data/{name}/{version}/claims-ledger-{run_id}.json`", f"`{led.WARNING_CODE}` warning",
                      "It changes no score, gap, verdict, hard gate or exit code.",
+                     "When a `refuted` claim is wrong, correct the sentence by hand. When an `unsupported` claim cites the "
+                     "wrong place, correct the citation by hand. Then test the skill again.",
+                     "at another commit in a run with `--allow-workspace-drift`,",
+                     "The section and a `claims-ledger` warning then say why, no ledger is written, and the run goes on.",
                      "capped at " + cap.removeprefix("at most "), "What it looks up by itself comes on top.",
-                     "it read all of the 436 claims it can read.", "It called 1 of 389 right claims wrong as we settled them, or 5 of "
+                     "it read all of the 436 claims it can read, in 12 runs that cost $9.31 together.", "It called 1 of 389 right claims wrong as we settled them, or 5 of "
                      "389 if four borderline rulings go the other way.", "it found 31 of 69.",
-                     "So a `confirmed` claim is not a proven one.", "look at the page yourself before you change a claim",
+                     "It ran by itself, not yet inside a full Test Skill run:", "So a `confirmed` claim is not a proven one.", "look at the page yourself before you change a claim",
                      "$0.78 on average", "$2.00", "claude-opus-5-5 at effort high", "The rulings are our own review",
                      "with one model")
     found += _missing(bullet, "`--judge-claims=on`", "stays off by default", f"at most {led.MAX_CLAIMS} claims a run, and {cap}",
