@@ -1023,11 +1023,12 @@ def test_a_password_is_cut_wherever_git_prints_it(monkeypatch) -> None:
       for token in ("?token=s3cret", "?access_token=s3cret&x=1", ";token=s3cret", "#s3cret")),
     ("git://h/a/b?token=s3%20cret", "remote error: no such repository: /a/b?token=s3 cret",
      "remote error: no such repository: /a/b"),
+    ("ssh://me:s3cret@h/a/b", "me:s3cret@h: Permission denied (publickey).", "h: Permission denied (publickey)."),
     ("me:s3cret@h/a/b", "Could not fetch v1 from me:s3cret@h/a/b: no", "Could not fetch v1 from h/a/b: no"),
     ("https://t0'ken@h/a/b", "Could not fetch v1 from https://t0'ken@h/a/b: no", "Could not fetch v1 from https://h/a/b: no"),
     # A token as the user name: some versions of git decode it in the question for its password.
     *((f"{scheme}://t0k{code}s3cret@h/a/b", printed.format(f"t0k{char}s3cret@"), printed.format(""))
-      for code, char in (("%2F", "/"), ("%3F", "?"), ("%23", "#"))
+      for code, char in (("%2F", "/"), ("%3F", "?"), ("%23", "#"), ("%20", " "), ("%22", '"'))
       for scheme, printed in (("https", "could not read Password for 'https://{}h': terminal prompts disabled"),
                               ("git", "unable to look up {}h (port 9418)"))),
     ("https://me:1/s3 cret@h/a/b", "unable to access 'https://me:1/s3 cret@h/a/b/': no",
