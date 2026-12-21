@@ -46,18 +46,20 @@ signature-comparison-rules.md, and never decides on text it reads only in part.
 It compares for BUDGET seconds at most, each file's bindings and declarations read once: a form not reached by then is
 `undecided` (`out-of-time`), so the script ends on its own where a timeout cannot stop it (SIGTERM blocked).
 
-The file: {"schema_version", "run_id", "comparator", "rules", "counts", "forms": [[key, kind, cell(, code)]],
-"items": [each form where either side says mismatch, an undecided one the judge calls a mismatch included (with
-the script's code and why), and each judgeUnsure form, `judge` the rule left open and `judge_issue` the mismatch
-reported all the same]}. `key` is the first 16 hex digits of the SHA-256 of the form
-text, the extracted declaration and the file extension; `rules` the first 12 of the SHA-256 of
-signature-comparison-rules.md and signature-judge.md, which say how a judge reads, with LF line ends whatever the
-checkout wrote; `comparator` is COMPARATOR, which counts from the pull request that put the script into report.md (no run
-wrote a file before it) and is raised whenever an answer of the table test changes. Two files are added up only when both
-are equal, so an edit to either rules file, or a changed answer, starts a new count. One key can be `undecided` in one
-run and decided in another: a Python file is read only by a Python that knows its syntax, and `uv` picks the Python. The
-skill's name and version are the two parent folders of the file, never written in it. The file, its keys, its codes and
-the section are internal: their shape may change in any release.
+The file: {"schema_version", "run_id", "comparator", "rules", "counts", "forms": [[key, kind, cell(, code)]], "items":
+[each form where either side says mismatch, an undecided one the judge calls a mismatch included (with the script's code
+and why), and each judgeUnsure form, `judge` the rule left open and `judge_issue` the mismatch reported all the same]}.
+`key` is the first 16 hex digits of the SHA-256 of the form text, the extracted declaration and the file extension;
+`rules` the first 12 of the SHA-256 of signature-comparison-rules.md, signature-judge.md and the prompt line
+coverage-check.md §2 gives each judge (PROMPT), all a judge reads of how to compare, with LF line ends whatever the
+checkout wrote. The files they send a judge to (inventory-contract.md, validate-inventory.py's form_citations) say how a
+form is recorded, which the plan has already read, and are not counted. `comparator` is COMPARATOR, which counts from
+the pull request that put the script into report.md (no run wrote a file before it) and is raised whenever an answer of
+the table test changes. Two files are added up only when both are equal, so an edit to any of the three texts, or a
+changed answer, starts a new count. One key can be `undecided` in one run and decided in another: a Python file is read
+only by a Python that knows its syntax, and `uv` picks the Python. The skill's name and version are the two parent
+folders of the file, never written in it. The file, its keys, its codes and the section are internal: their shape may
+change in any release.
 
 It builds everything in memory, then writes the file and the report, both or neither: each whole to a new `.skf-tmp`
 file beside it, and only then do both replace their targets. The shadow file of an earlier run of the same id keeps a
@@ -119,6 +121,8 @@ PARENT = os.getppid()                           # the process that started the s
 HERE = Path(__file__).resolve().parent
 RULES_FILES = (HERE.parent / "references" / "signature-comparison-rules.md",
                HERE.parent / "references" / "signature-judge.md")
+PROMPT_FILE = HERE.parent / "references" / "coverage-check.md"
+PROMPT = re.compile(r"^```\n(Read \{skill-root\}/\{signatureJudgeFile\} and follow it\.[^\n]*)\n```$", re.M)
 PY = frozenset({".py", ".pyi"})
 JS = frozenset({".js", ".jsx", ".mjs", ".cjs"})
 ANNOTATED_CONST = re.compile(r"(?:export\s+)?(?:default\s+)?const\s+[\w$]+\s*:")
@@ -1333,7 +1337,12 @@ def with_section(old: str, text: str) -> str:
 
 
 def rules_hash() -> str:
-    return hashlib.sha256(b"\0".join(f.read_bytes().replace(b"\r\n", b"\n") for f in RULES_FILES)).hexdigest()[:12]
+    """Over the two rules files and the prompt line of coverage-check.md §2, each with LF line ends."""
+    prompts = PROMPT.findall(PROMPT_FILE.read_bytes().decode("utf-8").replace("\r\n", "\n"))
+    if len(prompts) != 1:
+        raise ValueError(f"coverage-check.md holds {len(prompts)} prompt lines of a signature judge, not one")
+    return hashlib.sha256(b"\0".join([*(f.read_bytes().replace(b"\r\n", b"\n") for f in RULES_FILES),
+                                      prompts[0].encode("utf-8")])).hexdigest()[:12]
 
 
 def _read_json(path: str, what: str):

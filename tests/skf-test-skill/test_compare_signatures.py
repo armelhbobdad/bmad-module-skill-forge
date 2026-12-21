@@ -364,26 +364,44 @@ def test_it_never_halts_a_run_and_leaves_the_report_as_it_was(how, tmp_path):
     assert _tree(tmp_path) == old, "nothing is written, changed or left behind"
 
 
-def test_the_rules_hash_is_over_both_files_a_judge_reads(tmp_path, monkeypatch):
+PROMPT_LINE = "Read {skill-root}/{signatureJudgeFile} and follow it. Batch: b."
+
+
+def test_the_rules_hash_is_over_both_files_and_the_prompt_line_a_judge_reads(tmp_path, monkeypatch):
     references = SCRIPTS.parent / "references"
     assert cs.RULES_FILES == (references / "signature-comparison-rules.md", references / "signature-judge.md")
-    rules, judge = tmp_path / "signature-comparison-rules.md", tmp_path / "signature-judge.md"
+    assert cs.PROMPT_FILE == references / "coverage-check.md"
+    [line] = cs.PROMPT.findall(cs.PROMPT_FILE.read_bytes().decode("utf-8").replace("\r\n", "\n"))
+    assert line.endswith("Rules: {skill-root}/{signatureRulesFile}. Write {run_dir}/signatures-<n>.txt, then return that "
+                         "path."), "the line coverage-check.md §2 gives each judge"
+    rules, judge, prompt = (tmp_path / name for name in ("signature-comparison-rules.md", "signature-judge.md",
+                                                         "coverage-check.md"))
     rules.write_bytes(b"rules\n")              # bytes: write_text would write \r\n on Windows
     judge.write_bytes(b"judge\n")
+    fenced = f"# Coverage\n\n```\n{PROMPT_LINE}\n```\n\nMore.\n".encode()
+    prompt.write_bytes(fenced)
     monkeypatch.setattr(cs, "RULES_FILES", (rules, judge))
+    monkeypatch.setattr(cs, "PROMPT_FILE", prompt)
     both = cs.rules_hash()
-    assert both == hashlib.sha256(b"rules\n\0judge\n").hexdigest()[:12]
-    rules.write_bytes(b"rules\r\n")
-    judge.write_bytes(b"judge\r\n")
+    assert both == hashlib.sha256(b"rules\n\0judge\n\0" + PROMPT_LINE.encode()).hexdigest()[:12]
+    for path in (rules, judge, prompt):
+        path.write_bytes(path.read_bytes().replace(b"\n", b"\r\n"))
     assert cs.rules_hash() == both, "a checkout with \\r\\n line ends reads as the same rules"
-    for path in (rules, judge):
-        path.write_bytes(b"edited\n")
+    prompt.write_bytes(fenced.replace(b"More.", b"Other text, which no judge is given."))
+    assert cs.rules_hash() == both, "only the line a judge is given counts"
+    for path, edited in ((rules, b"edited\n"), (judge, b"edited\n"), (prompt, fenced.replace(b"Batch: b.", b"Batch: c."))):
+        kept = path.read_bytes()
+        path.write_bytes(edited)
         assert cs.rules_hash() != both, path.name
         path.unlink()
         with pytest.raises(FileNotFoundError, match=path.name):
             cs.rules_hash()
-        path.write_bytes(path.stem.rpartition("-")[2].encode() + b"\n")
+        path.write_bytes(kept)
     assert cs.rules_hash() == both
+    for count, text in ((0, b"# Coverage\n"), (2, fenced + fenced)):
+        prompt.write_bytes(text)
+        with pytest.raises(ValueError, match=f"holds {count} prompt lines of a signature judge, not one"):
+            cs.rules_hash()
 
 
 # --------------------------------------------------------------------------
@@ -922,7 +940,7 @@ def test_a_run_writes_no_bytecode_beside_the_scripts(tmp_path):
     skill = tmp_path / "skf-test-skill"
     shutil.copytree(SCRIPTS, skill / "scripts", ignore=shutil.ignore_patterns("__pycache__"))
     (skill / "references").mkdir()
-    for name in ("signature-comparison-rules.md", "signature-judge.md"):
+    for name in ("signature-comparison-rules.md", "signature-judge.md", "coverage-check.md"):
         shutil.copy(SCRIPTS.parent / "references" / name, skill / "references")
     run, src, version, report = _run_dir(tmp_path)
     before = _tree(skill)
