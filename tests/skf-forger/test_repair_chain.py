@@ -670,6 +670,19 @@ def test_a_report_dated_in_the_future_is_named_to_the_user(run):
     assert chain.go(chain.reopen())["status"] == "success"
 
 
+def test_a_version_that_lost_its_only_report_names_none_to_move(run):
+    chain = stopped_before_the_update(run, "killed")
+    chain.version("1.1.0")
+    out = chain.reopen()
+    chain.tests = ["a"]
+    out = chain.record(out["next"], chain.play(out["next"]))
+    assert out["next"]["code"] == "US"
+    [test] = [kept["test"] for kept in chain.chain.data()["repair"]["rounds"]]
+    (chain.world.forge / f"test-report-demo-{test}.md").unlink()  # `none of 1.1.0` is the newest once more
+    offer = chain.chain.resume("--run-id", chain.chain.data()["run_id"])
+    assert (offer["resume_at"]["code"], offer["user_action"], "repair_line" in offer) == ("US", None, False)
+
+
 def _not_repairable(chain: Run):
     (chain.world.forge / "provenance-map.json").unlink()
 
