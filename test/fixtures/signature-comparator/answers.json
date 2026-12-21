@@ -2517,6 +2517,153 @@
    "expected": "mismatch",
    "code": "",
    "cause": "the rules: a return must cover every member of the source's union"
+  },
+  {
+   "case": "a TS usage that writes a wrong builtin type",
+   "form": {
+    "usage_signature": "marked.parse(src: number, options?: MarkedOptions)"
+   },
+   "declaration": {
+    "export_name": "parse",
+    "source_file": "src/marked.ts",
+    "export_type": "function",
+    "signature": "export function parse(src: string, options?: MarkedOptions | null): string {",
+    "params": [
+     {
+      "name": "src"
+     },
+     {
+      "name": "options"
+     }
+    ],
+    "return_type": "string"
+   },
+   "source": null,
+   "expected": "mismatch",
+   "code": "",
+   "cause": "review of #1452, decided-answers-1: no call writes a type or a `?`, so the text is a typed list and its types and optionality are compared"
+  },
+  {
+   "case": "a TS usage that writes the right types",
+   "form": {
+    "usage_signature": "marked.parse(src: string, options?: MarkedOptions)"
+   },
+   "declaration": {
+    "export_name": "parse",
+    "source_file": "src/marked.ts",
+    "export_type": "function",
+    "signature": "export function parse(src: string, options?: MarkedOptions | null): string {",
+    "params": [
+     {
+      "name": "src"
+     },
+     {
+      "name": "options"
+     }
+    ],
+    "return_type": "string"
+   },
+   "source": null,
+   "expected": "match",
+   "code": "",
+   "cause": "review of #1452, decided-answers-1: no call writes a type or a `?`, so the text is a typed list and its types and optionality are compared"
+  },
+  {
+   "case": "a TS usage that marks a required parameter optional",
+   "form": {
+    "usage_signature": "const html = await render(md: string, opts?: Options)"
+   },
+   "declaration": {
+    "export_name": "render",
+    "source_file": "src/r.ts",
+    "export_type": "function",
+    "signature": "export async function render(md: string, opts: Options): Promise<string> {",
+    "params": [
+     {
+      "name": "md"
+     },
+     {
+      "name": "opts"
+     }
+    ],
+    "return_type": "Promise<string>"
+   },
+   "source": null,
+   "expected": "mismatch",
+   "code": "",
+   "cause": "review of #1452, decided-answers-1: no call writes a type or a `?`, so the text is a typed list and its types and optionality are compared"
+  },
+  {
+   "case": "a TS usage that writes `?` alone",
+   "form": {
+    "usage_signature": "render(md, opts?)"
+   },
+   "declaration": {
+    "export_name": "render",
+    "source_file": "src/r.ts",
+    "export_type": "function",
+    "signature": "export async function render(md: string, opts: Options): Promise<string> {",
+    "params": [
+     {
+      "name": "md"
+     },
+     {
+      "name": "opts"
+     }
+    ],
+    "return_type": "Promise<string>"
+   },
+   "source": null,
+   "expected": "mismatch",
+   "code": "",
+   "cause": "review of #1452, decided-answers-1: no call writes a type or a `?`, so the text is a typed list and its types and optionality are compared"
+  },
+  {
+   "case": "a JS usage that writes a type the default contradicts",
+   "form": {
+    "usage_signature": "lib.paginate(items: unknown[], pageSize: string)"
+   },
+   "declaration": {
+    "export_name": "paginate",
+    "source_file": "src/p.js",
+    "export_type": "function",
+    "signature": "export function paginate(items, pageSize = 20) {",
+    "params": [
+     {
+      "name": "items"
+     },
+     {
+      "name": "pageSize"
+     }
+    ],
+    "return_type": null
+   },
+   "source": null,
+   "expected": "mismatch",
+   "code": "",
+   "cause": "review of #1452, decided-answers-1: no call writes a type or a `?`, so the text is a typed list and its types and optionality are compared; a literal default gives its parameter that literal's type"
+  },
+  {
+   "case": "a TS call with a conditional argument stays a call",
+   "form": {
+    "usage_signature": "f(ready ? 1 : 2)"
+   },
+   "declaration": {
+    "export_name": "f",
+    "source_file": "src/f.ts",
+    "export_type": "function",
+    "signature": "export function f(x: number): void {",
+    "params": [
+     {
+      "name": "x"
+     }
+    ],
+    "return_type": "void"
+   },
+   "source": null,
+   "expected": "match",
+   "code": "",
+   "cause": "a call by argument count: `a ? b : c` writes no type"
   }
  ]
 }

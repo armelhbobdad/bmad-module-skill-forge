@@ -87,6 +87,8 @@ EXTRA_BUILTINS = {"py": frozenset({"None", "Any", "Callable", "Literal", "Iterat
 OPEN_TYPES = frozenset({"Any", "any", "unknown", "object", "Iterable", "Sequence", "Mapping", "Iterator",
                         "AsyncIterator", "Awaitable"})
 NULLISH = frozenset({"None", "undefined", "null"})
+# A TS/JS argument that writes a parameter's type or `?`: `src: string`, `opts?: Options`, `...rest: T[]`, `opts?`.
+TYPED_ARGUMENT = re.compile(r"(?:\.\.\.)?[A-Za-z_$][\w$]*\s*(?:\??\s*:(?!:)|\?$)")
 
 ss = None
 
@@ -189,7 +191,8 @@ def _py_call(text: str, source: str, name: str):
 
 
 def _ts_call(text: str, source: str, ext: str, name: str):
-    """The same for TS/JS, by argument count."""
+    """The same for TS/JS, by argument count; ("list", text of the group) when an argument writes a type or a `?`
+    (`parse(src: string, opts?)`): no call writes one, so the group is a parameter list."""
     t = re.sub(r"^(?:(?:const|let|var)\s+)?(?:[\w$]+|\[[^\]]*\]|\{[^}]*\})\s*=\s*(?!>)", "", text.strip().rstrip(";"))
     t = re.sub(r"^(?:await|new)\s+", "", t)
     group, params = ss._group(t, ext), ss._parameters(source, ext)
@@ -197,6 +200,8 @@ def _ts_call(text: str, source: str, ext: str, name: str):
             rf"(?:[\w$]+\.)*{re.escape(name)}\s*(?:<.*>)?\s*", t[:group[0]], re.S):
         return False
     args = [x.strip() for x in ss._split(t[group[0] + 1:group[1]], ",", ext) if x.strip()]
+    if any(TYPED_ARGUMENT.match(x) for x in args):
+        return "list", t[group[0] + 1:group[1]]
     if any(x.startswith("...") or x in ss.ELLIPSES or re.search(r"\[\s*,", x) for x in args):
         return False                                    # a spread, an elision or an optional `[, b]` hides the count
     params = [p for p in params if not p["receiver"]]
@@ -227,6 +232,30 @@ def _bound_here(names: set[str], text: str, ext: str) -> str | None:
 
 def _undecided(code: str, why: str = "") -> tuple[str, str, str]:
     return "undecided", code, why
+
+
+def _compare_list(t: str, sig: str, ext: str, text: str) -> tuple[str, str, str] | None:
+    """A documented parameter list against the source signature: the answer when it differs or the script cannot
+    tell, None when it finds no difference."""
+    doc = t if t.startswith("(") and ss._group(t, ext) and ss._after_parens(t, 0) == len(t.rstrip()) else f"({t})"
+    if len(ss._split(t, ";", ext)) > 1:
+        return _undecided("shared-text", t)
+    why, dst = ss._parameter_difference(doc, sig, ext), ss._parameters(doc, ext)
+    if why:
+        if dst is None:
+            return _undecided("unreadable-form", why)
+        if any(p["name"].startswith(("{", "[")) for p in dst):
+            return _undecided("destructured", why)
+        if not all(PLAIN_NAME.fullmatch(p["name"]) or p["ellipsis"] for p in dst):
+            return _undecided("unreadable-form", why)
+        m = re.search(r"is typed `(.*)` in the documented list, `(.*)` in the source", why)
+        if "is typed" in why and (not m or _types(m[1], m[2], ext, True) != "mismatch"):
+            return _undecided("type-name", why)
+        if dst and all(p["default"] is not None and not p["type"] for p in dst):
+            return _undecided("call-or-signature", why)         # `forget(memory_only=True)`: only the reader can tell
+        return "mismatch", "", why
+    alias = _bound_here({n for d in dst or [] if d["type"] for n in _names(ss._type_key(d["type"], ext))}, text, ext)
+    return _undecided("type-name", f"the source file binds `{alias}` itself") if alias else None
 
 
 def _decide_one(form: dict, decl: dict, root: str) -> tuple[str, str, str]:
@@ -264,34 +293,21 @@ def _decide_one(form: dict, decl: dict, root: str) -> tuple[str, str, str]:
             if not isinstance(u, str) or not u.strip():
                 continue
             why = False if u.lstrip().startswith("<") else _py_call(u, sig, name) if ext in PY else _ts_call(u, sig, ext, name)
+            if isinstance(why, tuple):                  # TS/JS text that writes a type or a `?` is a list, not a call
+                answer = _compare_list(why[1], sig, ext, text)
+                if answer:
+                    return answer
+                continue
             if why is False:
                 return _undecided("unreadable-form", u)
             if why:
                 return "mismatch", "", why
         return "match", "", ""
-    params = form.get("params")
-    if params is not None:
-        t = params if isinstance(params, str) else ", ".join(map(str, params))
-        doc = t if t.startswith("(") and ss._group(t, ext) and ss._after_parens(t, 0) == len(t.rstrip()) else f"({t})"
-        if len(ss._split(t, ";", ext)) > 1:
-            return _undecided("shared-text", t)
-        why, dst = ss._parameter_difference(doc, sig, ext), ss._parameters(doc, ext)
-        if why:
-            if dst is None:
-                return _undecided("unreadable-form", why)
-            if any(p["name"].startswith(("{", "[")) for p in dst):
-                return _undecided("destructured", why)
-            if not all(PLAIN_NAME.fullmatch(p["name"]) or p["ellipsis"] for p in dst):
-                return _undecided("unreadable-form", why)
-            m = re.search(r"is typed `(.*)` in the documented list, `(.*)` in the source", why)
-            if "is typed" in why and (not m or _types(m[1], m[2], ext, True) != "mismatch"):
-                return _undecided("type-name", why)
-            if dst and all(p["default"] is not None and not p["type"] for p in dst):
-                return _undecided("call-or-signature", why)     # `forget(memory_only=True)`: only the reader can tell
-            return "mismatch", "", why
-        alias = _bound_here({n for d in dst or [] if d["type"] for n in _names(ss._type_key(d["type"], ext))}, text, ext)
-        if alias:
-            return _undecided("type-name", f"the source file binds `{alias}` itself")
+    elif form.get("params") is not None:
+        params = form["params"]
+        answer = _compare_list(params if isinstance(params, str) else ", ".join(map(str, params)), sig, ext, text)
+        if answer:
+            return answer
     ret, returns = form.get("return_type"), decl.get("return_type") or ""
     if isinstance(ret, str) and ss._states_return(ret, ext) and returns:
         answer = _types(ret, returns, ext, False)
