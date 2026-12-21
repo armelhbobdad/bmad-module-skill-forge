@@ -55,7 +55,7 @@ agreement.
 It loads score-signatures.py beside it by path, writing no bytecode, and takes from it exactly the names in IMPORTED,
 so it reads forms and types as the scorer does: load_results, _form_index, _form_text, _parameters,
 _parameter_difference, _type_key, _types_match (the design's list), and TS_JS_EXTENSIONS, LOWERCASE_TYPES,
-TYPE_NAME_RE, ELLIPSES, _group, _split, _after_parens, _source_lines, _extension, _path, _compact, _states_return and
+TYPE_NAME_RE, ELLIPSES, _group, _split, _source_lines, _extension, _path, _compact, _states_return and
 _gives_usage. It changes none of them."""
 from __future__ import annotations
 
@@ -87,7 +87,7 @@ CODES = ("method", "no-declaration", "language", "class", "no-parameter-list", "
          "call-or-signature")
 IMPORTED = ("load_results", "_form_index", "_form_text", "_parameters", "_parameter_difference", "_type_key",
             "_types_match", "TS_JS_EXTENSIONS", "LOWERCASE_TYPES", "TYPE_NAME_RE", "ELLIPSES", "_group", "_split",
-            "_after_parens", "_source_lines", "_extension", "_path", "_compact", "_states_return", "_gives_usage")
+            "_source_lines", "_extension", "_path", "_compact", "_states_return", "_gives_usage")
 HERE = Path(__file__).resolve().parent
 RULES_FILES = (HERE.parent / "references" / "signature-comparison-rules.md",
                HERE.parent / "references" / "signature-judge.md")
@@ -106,8 +106,8 @@ KINDS = {"py": {"str": "text", "bool": "number", "int": "number", "float": "numb
                 "Array": "list", "ReadonlyArray": "list", "Map": "mapping", "undefined": "nothing", "null": "nothing",
                 "void": "nothing"}}
 GENERIC = frozenset({"list", "dict", "tuple", "set", "frozenset", "type"})      # Python's builtins that take `[...]`
-# What declares the name after it, in a TS/JS file.
-DECLARES = frozenset({"class", "interface", "type", "enum", "function", "const", "let", "var", "namespace", "module"})
+# What declares the name after it in a TS/JS file, though a `<`, a `(` or a `.` follows the name.
+DECLARES = frozenset({"class", "interface", "type", "function", "namespace", "module"})
 # A name's last part, wherever a type writes one: `models.User` is `User`.
 LAST_PART = re.compile(r"(?:[A-Za-z_$][\w$]*\.)*([A-Za-z_$][\w$]*)")
 # What may stand before a TS/JS call: an assignment, then `await` or `new`.
@@ -263,7 +263,7 @@ class _Reader:
     def given(self) -> None:
         """What stands after an `=` or a `:`: a value, and `[name]` too, which marks nothing there."""
         if self.take("["):
-            self.items("]", self.element, trailing=False)
+            self.items("]", self.element)
         else:
             self.value()
 
@@ -375,7 +375,7 @@ class _Reader:
         """One type; whether score-signatures.py's _type_key reads it: a union of names with their type arguments,
         literals, objects, tuples and arrays of them. It splits any other (a function's, `A & B`, `keyof A`, `A['b']`) in
         the wrong place, so such a type is compared only as written."""
-        if self.word in ("(", "new") and self.attempt(self.function_type):
+        if self.attempt(self.function_type):
             return False
         self.take("|")
         plain = self.union_member()
@@ -406,8 +406,7 @@ class _Reader:
                     self.need("}")
                     break
         elif self.take("["):
-            if not self.items("]", self.tuple_member, trailing=False):
-                raise _Unread
+            self.items("]", self.tuple_member, trailing=False)
         elif self.kind in ("text", "number"):
             self.step()
         elif self.take("-"):
@@ -460,7 +459,7 @@ class _Reader:
 
     def readonly(self) -> None:
         self.need("readonly")
-        if self.word in (":", "?", "("):
+        if self.word in (":", "?"):
             raise _Unread                               # a member of that name
 
     def tuple_member(self) -> None:
@@ -504,8 +503,7 @@ def _py_value(node, given: bool = False) -> bool:
         return isinstance(node.op, ast.USub) and isinstance(node.operand, ast.Constant)
     if isinstance(node, (ast.Tuple, ast.Set, ast.List)):
         *first, last = node.elts or [None]
-        names = last is not None and all(_dotted(e) for e in first) and (
-            _dotted(last) or isinstance(last, ast.Starred))
+        names = all(_dotted(e) for e in first) and (_dotted(last) or isinstance(last, ast.Starred))
         return all(_py_value(e.value if isinstance(e, ast.Starred) else e) for e in node.elts) and not (
             names and not given and isinstance(node, ast.List))
     return isinstance(node, (ast.Constant, ast.JoinedStr, ast.Lambda, ast.Dict)) or _dotted(node) or (
@@ -547,8 +545,7 @@ def _py_parameter(item: str) -> tuple[str, bool] | None:
     if item in ss.ELLIPSES:
         return item, False
     body = _py_parse(f"def f({item}): pass")            # on one line, so a comment would end it
-    if not body or len(body) != 1 or not isinstance(body[0], ast.FunctionDef) or body[0].returns or (
-            not isinstance(body[0].body[0], ast.Pass)):
+    if not body or body[0].returns:
         return None
     a = body[0].args
     held = [*a.args, *filter(None, (a.vararg, a.kwarg))]
@@ -565,8 +562,7 @@ def _plain(text: str, ext: str) -> bool:
     """Whether score-signatures.py's _type_key reads this type as the language does."""
     if ext not in PY:
         return bool(_ts_read(text, _Reader.type))
-    node = _py_parse(f"({text})", "eval")
-    return node is not None and _py_type(node)
+    return _py_type(_py_parse(f"({text})", "eval"))
 
 
 def _list_read(text: str, ext: str) -> list[dict] | None:
@@ -575,8 +571,8 @@ def _list_read(text: str, ext: str) -> list[dict] | None:
     params = ss._parameters(f"({text})", ext)
     if ext not in PY:
         got = _ts_read(f"({text})", lambda r: r.need("(") or r.items(")", r.parameter))
-        same = got is not None and params is not None and [g[:3] for g in got] == [
-            (p["name"], p["optional"], p["type"]) for p in params]
+        same = got is not None and [g[:3] for g in got] == [
+            (p["name"], p["optional"], p["type"]) for p in params or ()]
         return params if same else None
     items = [" ".join(item.split()) for item in ss._split(text, ",", ext)]
     if items[-1] == "":                                 # no item at all, or the comma after the last
@@ -591,13 +587,13 @@ def _list_read(text: str, ext: str) -> list[dict] | None:
 
 
 def _source_read(decl: dict, sig: str, ext: str) -> list[dict] | None:
-    """The source's own parameters, None unless the extraction, which reads the syntax tree, records the same ones (it
-    leaves out TypeScript's `this`)."""
+    """The source's own parameters, None unless the extraction, which reads the syntax tree, records the same ones. It
+    leaves out TypeScript's `this`, and writes the `self` of a Python method, which is no plain function."""
     own, recorded = ss._parameters(sig, ext), decl["params"]
     if own is None or not isinstance(recorded, list) or not all(isinstance(p, dict) for p in recorded):
         return None
     recorded = [p for p in recorded if p.get("name") not in ("*", "/")]
-    taken = [p for p in own if ext in PY or not p["receiver"]]
+    taken = [p for p in own if not p["receiver"]]
     same = [ss._compact(str(p.get("name"))) for p in recorded] == [p["name"] for p in taken] and all(
         ("type" not in r or ss._compact(r["type"] or "") == p["type"])
         and ("optional" not in r or bool(r["optional"]) == (p["optional"] or p["variadic"]))
@@ -617,7 +613,7 @@ def _py_binds(text: str) -> tuple[frozenset, frozenset] | None:
     for node in ast.walk(ast.Module(body, [])):         # a node comes before those inside it
         if isinstance(node, ast.alias):
             bound.add(node.asname or node.name.split(".")[0])
-            if node.asname and node.asname != node.name.split(".")[-1] and id(node) not in aside:
+            if node.asname != node.name.split(".")[-1] and id(node) not in aside:
                 renamed.add(node.asname)
         elif isinstance(node, ast.Name) and isinstance(node.ctx, ast.Store):
             bound.add(node.id)
@@ -625,7 +621,7 @@ def _py_binds(text: str) -> tuple[frozenset, frozenset] | None:
                 renamed.add(node.id)
         elif isinstance(getattr(node, "name", None), str):
             bound.add(node.name)                        # a class, a function, a type variable of `def f[T]`
-        elif isinstance(node, ast.Assign) and isinstance(node.value, ast.Call) and _dotted(node.value.func) and _last(
+        elif isinstance(node, ast.Assign) and isinstance(node.value, ast.Call) and _last(
                 node.value.func) in ("TypeVar", "ParamSpec", "TypeVarTuple"):
             aside |= {id(t) for t in node.targets}
         elif isinstance(node, ast.AnnAssign) and node.value is None:
@@ -640,25 +636,24 @@ def _py_binds(text: str) -> tuple[frozenset, frozenset] | None:
 def _rebound(names: set[str], text: str, ext: str, builtin: bool) -> str:
     """Why one of `names` may be another type than it says in the source file, "" when none is: with `builtin`, the file
     binds it in any way, so it is no builtin; else the file makes it an alias of something else."""
-    found = ""
     if ext in PY:
         binds = _py_binds(text)
         if binds is None:
-            return "the script cannot read the source file" if names else ""
-        found = min(names & binds[not builtin] or (names if builtin and "*" in binds[0] else ()), default="")
-    for n in () if ext in PY else sorted(names):
-        e = re.escape(n)
-        if builtin:                                     # any other name of KINDS is a word of the language
-            hit = n in ("Array", "ReadonlyArray", "Map") and any(
-                m[2] not in ("<", ".", "(") or m[1] in DECLARES
-                for m in re.finditer(rf"(?:\b(\w+)\s+)?(?<![\w$]){e}(?![\w$])\s*(.?)", text))
-        else:
-            hit = re.search(rf"\btype\s+{e}\s*[<=]|\bimport\s+(?:type\s+)?{e}\s*="
-                            rf"|\b(?:import|export)\b[^;'\"`=()]*\bas\s+{e}(?![\w$])", text)
-        if hit:
-            found = n
-            break
-    return f"the source file binds `{found}` itself" if found else ""
+            return "the script cannot read the source file"
+        found = names & binds[not builtin] or (names if builtin and "*" in binds[0] else set())
+    else:
+        found = {n for n in names if _ts_binds(n, text, builtin)}
+    return f"the source file binds `{min(found)}` itself" if found else ""
+
+
+def _ts_binds(name: str, text: str, builtin: bool) -> bool:
+    e = re.escape(name)
+    if builtin:                                         # any other name of KINDS is a word of the language
+        return name in ("Array", "ReadonlyArray", "Map") and any(
+            m[2] not in ("<", ".", "(") or m[1] in DECLARES
+            for m in re.finditer(rf"(?:\b(\w+)\s+)?(?<![\w$]){e}(?![\w$])\s*(.?)", text))
+    return bool(re.search(rf"\btype\s+{e}\s*[<=]|\bimport\s+(?:type\s+)?{e}\s*="
+                          rf"|\b(?:import|export)\b[^;'\"`=()]*\bas\s+{e}(?![\w$])", text))
 
 
 def _names(key) -> set[str]:
@@ -684,7 +679,7 @@ def _types(documented: str, source: str, ext: str, subset: bool, text: str) -> t
     if not written and not (_plain(documented, ext) and _plain(source, ext)):
         return "undecided", ""
     d, s = ss._type_key(documented, ext), ss._type_key(source, ext)
-    if written or ss._types_match(d, s, subset=subset):
+    if ss._types_match(d, s, subset=subset):
         alias = _rebound(set(LAST_PART.findall(documented)), text, ext, False)
         return ("undecided", alias) if alias else ("match", "")
     kinds = KINDS["py" if ext in PY else "ts"]
@@ -790,7 +785,7 @@ def _compare_list(t: str, sig: str, own: list[dict], ext: str, text: str) -> tup
     """A documented parameter list against the source signature and its parameters `own`: the answer when it differs or
     the script cannot tell, None when it finds no difference."""
     t = t.strip()
-    if t.startswith("(") and ss._group(t, ext) and ss._after_parens(t, 0) == len(t):
+    if t.startswith("(") and t.endswith(")"):           # `(a), (b)` is read no better without its ends
         t = t[1:-1]
     if len(ss._split(t, ";", ext)) > 1:
         return _undecided("shared-text", t)
@@ -808,7 +803,7 @@ def _compare_list(t: str, sig: str, own: list[dict], ext: str, text: str) -> tup
     if why:
         m = re.search(r"is typed `(.*)` in the documented list, `(.*)` in the source", why)
         if "is typed" in why:
-            answer, more = _types(m[1], m[2], ext, True, text) if m else ("undecided", "")
+            answer, more = _types(m[1], m[2], ext, True, text)
             if answer != "mismatch":
                 return _undecided("type-name", more or why)
         if any(p["name"] in {s["name"].lstrip("*.") for s in own if s["variadic"]} for p in dst):
@@ -846,8 +841,6 @@ def _decide_one(form: dict, decl: dict, root: str) -> tuple[str, str, str]:
     own = _source_read(decl, sig, ext)
     if own is None:
         return _undecided("unreadable-form", "the script cannot read the source's parameter list")
-    if ext in PY and own and own[0]["receiver"]:
-        return _undecided("unreadable-form", "a module function whose first parameter is named as a receiver")
     if ANNOTATED_CONST.match(sig):
         return _undecided("annotated-const", "the const's annotation declares the parameters, not the arrow")
     component = name[:1].isupper() and ext not in PY
@@ -881,7 +874,7 @@ def _decide_one(form: dict, decl: dict, root: str) -> tuple[str, str, str]:
         answer = _compare_list(params, sig, own, ext, text)
         if answer:
             return answer
-    returns = decl.get("return_type") or ""
+    returns = decl.get("return_type")
     if ss._states_return(ret, ext) and returns:
         answer, more = _types(ret, returns, ext, False, text)
         if awaited and "Promise" in LAST_PART.findall(returns) and ss._compact(ret) != ss._compact(returns):
@@ -1055,7 +1048,6 @@ def _write_both(output: Path, shadow: str, report: Path, text: str) -> None:
         except BaseException:
             if earlier:
                 os.replace(earlier, output)
-                earlier = None
             elif not staged[0].exists():                # it is in place as the output
                 output.unlink()
             raise

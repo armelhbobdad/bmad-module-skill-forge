@@ -56,7 +56,7 @@ def _decide(form, decls, root):
 # The names the comparator takes from score-signatures.py. A rename there must fail here, not in a run.
 TAKEN = ("load_results", "_form_index", "_form_text", "_parameters", "_parameter_difference", "_type_key",
          "_types_match", "TS_JS_EXTENSIONS", "LOWERCASE_TYPES", "TYPE_NAME_RE", "ELLIPSES", "_group", "_split",
-         "_after_parens", "_source_lines", "_extension", "_path", "_compact", "_states_return", "_gives_usage")
+         "_source_lines", "_extension", "_path", "_compact", "_states_return", "_gives_usage")
 
 
 def test_the_names_taken_from_the_scorer_are_exactly_these_and_each_still_exists():
@@ -463,13 +463,15 @@ def test_generated_forms_follow_the_oracle(lang, tmp_path):
 
 VALUES = {
     "py": ["a", "1", "-2.5", "'x'", "f'{a}, b'", "None", "True", "a.b", "g(1, [b])", "lambda x: x", "[1, 2]", "[a, 1]", "[]",
-           "{'k': [b]}", "{}", "(a, b)", "'a[, b]'", "g(x or y)", "b'x'", "{1, 2}", "[*b, 1]", "[1, *b]", "[g(1)]", "{**b}", "(1, *b)"],
+           "{'k': [b]}", "{}", "(a, b)", "'a[, b]'", "g(x or y)", "b'x'", "{1, 2}", "[*b, 1]", "[1, *b]", "[g(1)]", "{**b}", "(1, *b)", "'it\\'s, b'"],
     "ts": ["a", "1", "-2.5", "'x'", "`${a}, b`", "null", "true", "undefined", "this", "a.b", "g(1, { b })", "x => x.id",
            "(a, b) => { return a[b, 1]; }", "async (x: string): Promise<A> => g(x)", "function (a) { return [a]; }", "[1, 2]",
            "['a', b]", "[]", "{ k: [b], ...c }", "{}", "new Foo(1)", "g<string>()", "'a[, b]'", '"// b"',
            "{ [k]: 1, 'b-c': 2, 3: d }", "async () => 1", "async x => x", "function* g(a = [b]) { return 1; }",
            "(a = 1, { b }, ...c) => ({ a })", "() => [b]", "new a.B", "g(...b)", "g(b, [1])", "0x1F", "1.5e-3", "10n", "1_000",
-           "[...b, ...c]", "[b, g(1)]", "[[1]]"],
+           "[...b, ...c]", "[b, g(1)]", "[[1]]",
+           "{ a, b: 1 }", "{ k: [b, ] }", "new Foo<string>(1)", "[null]", "[undefined]", "[this]", ".5", "2.5",
+           "'it\\'s, b'", '"a \\", b"', "`a \\`, b`", "`$a, b`"],
 }
 VALUES["js"] = [v for v in VALUES["ts"] if "string" not in v]
 # An argument spoiled in one place: {v} a value, {n} a name. No line of a language is a value there.
@@ -480,7 +482,7 @@ SPOILED = ["[{v}", "{v}]", "({v}", "{v})", "{v}[", "]{v}", "{v}[, b]", "{v}[, b"
 SPOILED_BY = {
     "py": ["{v}  # one, two\n", "# one\n{v}", "{v} or b", "{v} and b", "not {v}", "{v} if b else c", "[x for x in {n}]",
            "(x for x in {n})", "{v} // 2", "{v} < 2", "{n}: str", "int", "str, {v}", "await {n}", "{n}?", "?{n}", "{n} := 1",
-           "{n}=1 or 2", "{n}=b[0]", "{n}=None[, b]"],
+           "{n}=1 or 2", "{n}=b[0]", "{n}=None[, b]", "-{n}", "[{v} or b]", "[{n}, *b]", "g(1)({v})", "', '.join({n})", "b[0].{n}"],
     "ts": ["{v} /* one, two */", "/* one */ {v}", "{v} // one, two\n", "// one\n{v}", "/{n},b/", "/{n}/g", "{v} || b", "{v} ?? b",
            "! {v}", "{v} ? b : c", "{v} < 2", "{n} = 1", "{n} = {v}", "...{n}", "{n}...", "{n}, ...", "{n}, …", "{n}?.b", "{n}!",
            "typeof {n}", "await {n}", "{v} as Foo", "string", "number, {v}", "({v})", "<b>{n}</b>", "[{n}, , b]", "[ , {v}]",
@@ -489,6 +491,7 @@ SPOILED_BY = {
            "{ {n} }: Props[, b]", "{ {n} }?[, b]", "{n}: string == 1", ": string", "{n} string", "{n}: string[b]", "{n}: string+",
            "{n}: ", "{n}?, {n}: ", "() => { return {n}", "() => { return /}/; }", "() => { return [1); }", "this?: Foo",
            "() => { return /x/; }", "() => { return b", "(...) => 1", "(b, …) => 1", "{n}: (...) => void",
+           "{ +: 1 }", "() => { return #x; }", "() => { return 'x; }", "new null()", "new string()", "new delete", "-{n}",
            "function ({n}", "function g { }", "{ [{n}: 1 }", "{ {n}: 1", "{ : 1 }", "new Foo(1", "g<>()", "() =>", "x =>"],
 }
 SPOILED_BY["js"] = SPOILED_BY["ts"]
@@ -502,9 +505,13 @@ SPOILED_ITEM = ["[{p}", "{p}]", "({p}", "{p})", "{p}[", "{p}[, b]", "{p}[, b: in
                 "{p}) -> (b", "{p}): (b", "a: ", "a = ", "a: list<int", "a: [int", "a: int int"]
 SPOILED_ITEM_BY = {
     "py": ["{p}  # one, two\n", "# one\n{p}", "a?", "a?: int", "a: list<int>", "a: int[b]", "a: {int}", "a: int = 1 or 2",
-           "a=b[0]", "a: int & b", "a: Foo()", "*a, *b", "a, /, /", "/, a", "**a, b"],
+           "a=b[0]", "a: int & b", "a: Foo()", "a: g(1)[int]", "a: Foo[()]", "a: Foo[int or b]", "a: Foo[int, int or b]",
+           "a: Foo[1]", "a: Callable[[int, int or b], int]", "a: (int or b) | int", "a: int | (int or b)", "a: Literal[()]",
+           "a: Literal[int or b]", "a: Literal['x', int or b]", "a: 'int / str'", "a: 'int or b'", "a: 'int[b]'", "*a, *b", "a, /, /", "/, a", "**a, b"],
     "ts": ["{p} /* one, two */", "/* one */ {p}", "{p} // one, two\n", "// one\n{p}", "a: string[b]", "a: dict[str, int]", "*a",
-           "a = 1 + 2", "a = b[0]", "a: () =>", "a: string, ,", "[a]", "a: Foo[b", "a: string = b ? 1 : 2"],
+           "a = 1 + 2", "a = b[0]", "a: () =>", "a: string, ,", "[a]", "a: Foo[b", "a: string = b ? 1 : 2", "a? = 1", "a?: string = 'x'", "a: readonly string", "a: { [null: string]: b }",
+           "a: { +: string }", "a: { +b: string }", "a: typeof string", "a: typeof null", "a: typeof class", "a: [string, ]",
+           "a: string<b>", "a: Foo<>", "a: string /", "a: | "],
 }
 SPOILED_ITEM_BY["js"] = SPOILED_ITEM_BY["ts"]
 SOURCES = {"py": ["a: int", "a: int, b: int = 1", "a: int, b: int", "a: int = 1", "a: Foo", "a: list[int]", "a, *args, **kwargs"],
@@ -581,12 +588,12 @@ def test_two_builtin_types_are_a_mismatch_only_when_their_kinds_differ(lang, ext
 TYPE_TEXTS = {
     "py": ["Foo", "mod.Foo", "None", "'Foo'", "'list[Foo]'", "int | None", "'int | None'", "list[int]", "dict[str, list[Foo]]", "Foo[int]",
            "tuple[int, ...]", "Callable[[int, str], Foo]", "Callable[..., Foo]", "Literal['a, b', -1, True]", "t.Literal[Color.RED]",
-           "Annotated[int, None]", "str / None", "type[Foo]"],
+           "Annotated[int, None]", "str / None", "type[Foo]", "set[int]", "frozenset[str]"],
     "ts": ["Foo", "ns.Foo", "null", "'a, b' | \"c\" | `d`", "1 | -1", "| A | B", "string / null", "string[]", "string[][]", "readonly string[]",
            "readonly [a: string]", "Foo<string, A | B>", "Map<string, Array<Array<number>>>", "(A | B)[]", "[string, number?]", "[a: string, b?: number]",
            "[string, ...number[]]", "[first: string, ...rest: Foo[]]", "() => void", "(e: Event, n?: number, ...r: A[]) => void",
            "({ a, b }: Props) => void", "new (a: string) => Foo", "((a: string) => void) | null", "(a: string) => (b: number) => void",
-           "{}", "{ a: string; b?: number }", "{ a: string, readonly b: number, }", "{ readonly: string }", "{ readonly?: string }",
+           "readonly string[] | null", "[]", "{}", "{ a: string; b?: number }", "{ a: string, readonly b: number, }", "{ readonly: string }", "{ readonly?: string }",
            "{ [key: string]: Foo }", "{ [K in keyof T]: T[K] }", "{ run(a: string): void; 'b-c': Foo; 1: Foo }", "{ (a: string): void }",
            "{ readonly(a: string): void }", "keyof Foo", "keyof typeof foo", "typeof foo.bar", "Foo['a']", "Foo['a']['b'][]", "A & B", "A & { a: string } & C",
            "true", "unknown", "Foo<`a`>"],
@@ -601,13 +608,15 @@ def test_a_type_on_the_list_is_read_whole(lang, typ, tmp_path):
     documented = f"a: {typ}, n: int = 2" if lang == "py" else f"a: {typ}, n?: number"
     assert len(cs.ss._parameters(decl["signature"], Path(EXTS[lang]).suffix)) == 2
     assert cs.decide({"params": documented}, [dict(decl)], str(tmp_path)) == ("match", "", "")
+    assert cs.decide({"params": "a", "return_type": f" {typ}"}, [dict(decl, return_type=typ)], str(tmp_path))[0] == "match"
     wrong = documented.replace("a:", "c:", 1) + (", zz: int" if lang == "py" else ", zz: number")
     assert cs.decide({"params": wrong}, [dict(decl)], str(tmp_path))[0] == "mismatch"
 
 
 @pytest.mark.parametrize("one,other", [("A & B[]", "(A & B)[]"), ("B", "() => A | B"), ("() => A", "() => A | B"), ("A", "A['b']"),
                                        ("A[]", "A['b'][]"), ("A", "A<keyof B>"), ("A<B>", "A<B['c']>"), ("keyof A", "keyof A | B"),
-                                       ("typeof a", "typeof a | B"), ("(A & B)[]", "(A & B)[] | C"), ("(() => A)[]", "(() => A)[] | B")])
+                                       ("typeof a", "typeof a | B"), ("(A & B)[]", "(A & B)[] | C"), ("A | B", "A['b'] | B"),
+                                       ("Map<A, B>", "Map<A, B['c']>"), ("(() => A)[]", "(() => A)[] | B")])
 def test_types_the_scorer_splits_in_the_wrong_place_match_only_as_written(one, other, tmp_path):
     """score-signatures.py's _type_key reads `() => A | B` as a union and `A['b']` as `A`."""
     (tmp_path / "a.ts").write_text("\n", encoding="utf-8")
@@ -647,7 +656,7 @@ def test_a_word_of_the_language_is_no_name(tmp_path):
         {"params": f"{w}: string"} for w in [*KEYWORDS, "null", "undefined", "true", "false", "void"]] + [
         {"params": f"a: {w}"} for w in KEYWORDS if w != "import"]
     assert [(form, answer[:2]) for form in forms
-            if (answer := cs.decide(form, [dict(decl)], str(tmp_path)))[0] != "undecided"] == []
+            if (answer := cs.decide(form, [dict(decl)], str(tmp_path)))[:2] != ("undecided", "unreadable-form")] == []
 
 
 @pytest.mark.parametrize("lang,text", [("ts", "[" * 3000 + "]" * 3000), ("ts", "a: " + "(" * 3000 + "A" + ")" * 3000),
@@ -657,6 +666,32 @@ def test_text_nested_too_deeply_costs_its_own_answer_only(lang, text, tmp_path):
     decl = dict(_taking(lang, "a"), return_type="A")
     for form in ({"usage_signature": f"f({text})"}, {"params": text}, {"params": "a", "return_type": text.removeprefix("a: ")}):
         assert cs.decide(form, [dict(decl)], str(tmp_path))[0] == "undecided"
+
+
+def test_a_documented_list_two_readers_read_otherwise_is_not_read(tmp_path, monkeypatch):
+    """The scorer splits a documented list too, and the comparison is its own: it must see the names this script sees."""
+    decl = _taking("ts", "a: string, b: number")
+    form = {"params": "a: string,  b: number"}
+    listed = {"params": "a: string, b: number = 2"}
+    assert [_decide(f, [dict(decl)], tmp_path)[0] for f in (form, listed)] == ["match", "mismatch"]
+    real = cs.ss._parameters
+    monkeypatch.setattr(cs.ss, "_parameters", lambda text, ext: [
+        dict(p, name=p["name"] + ("x" if "= 2" in text else "")) for p in real(text, ext)])
+    assert [_decide(f, [dict(decl)], tmp_path)[:2] for f in (form, listed)] == [
+        ("match", ""), ("undecided", "unreadable-form")]
+
+
+@pytest.mark.parametrize("form,source,ret,text,why", [
+    ({"params": "a: str"}, "a: dict", None, "dict = str", "the source file binds `dict` itself"),
+    ({"params": "a: str"}, "a: Foo", None, "", "parameter 1: `a` is typed `str` in the documented list, `Foo` in the source"),
+    ({"params": "a: Foo"}, "a: Foo", None, "from b import Bar as Foo", "the source file binds `Foo` itself"),
+    ({"params": "a: str"}, "a: dict", None, "def (", "the script cannot read the source file"),
+    ({"params": "a", "return_type": "str"}, "a", "dict", "dict = str", "the source file binds `dict` itself"),
+    ({"params": "a", "return_type": "str"}, "a", "Foo", "", "returns `str` documented, `Foo` declared"),
+    ({"params": "a", "return_type": "str"}, "a", "int", "", "returns `str` documented, `int` declared")])
+def test_the_reason_names_the_fact_or_the_name_that_hides_it(form, source, ret, text, why, tmp_path):
+    (tmp_path / "a.py").write_text(text + "\n", encoding="utf-8")
+    assert cs.decide(form, [dict(_taking("py", source), return_type=ret)], str(tmp_path))[2] == why
 
 
 def test_a_source_list_the_extraction_reads_otherwise_is_not_read(tmp_path):
@@ -1030,18 +1065,18 @@ def test_a_failed_write_leaves_no_file_of_its_own_and_the_report_as_it_was(call,
 
 
 @pytest.mark.parametrize("name", ["output", "report"])
-@pytest.mark.parametrize("link", [False, True])
+@pytest.mark.parametrize("link", ["", "a file", "nothing"])
 def test_a_failed_second_run_puts_the_first_run_s_file_back(name, link, tmp_path, monkeypatch, capsys):
     run, src, version, report = _run_dir(tmp_path)
     assert cs.main(_args(run, src, version, report)) == 0
     shadow = version / SHADOW
     if link:
-        shadow.rename(tmp_path / "elsewhere.json")
+        shadow.rename(tmp_path / ("elsewhere.json" if link == "a file" else "moved.json"))
         try:
             shadow.symlink_to(tmp_path / "elsewhere.json")
         except OSError:
             pytest.skip("this account may not make a link")
-    first, before, real, failed = shadow.read_bytes(), _tree(tmp_path), cs.os.replace, []
+    first, before, real, failed = shadow.exists() and shadow.read_bytes(), _tree(tmp_path), cs.os.replace, []
     (run / "extract-full.json").write_text(json.dumps({"exports": []}), encoding="utf-8")     # another answer
     before[str(run / "extract-full.json")] = _tree(run)[str(run / "extract-full.json")]
 
@@ -1055,7 +1090,8 @@ def test_a_failed_second_run_puts_the_first_run_s_file_back(name, link, tmp_path
     capsys.readouterr()
     assert cs.main(_args(run, src, version, report)) == 1 and failed
     assert capsys.readouterr().err == "error: PermissionError: held open by another program\n"
-    assert _tree(tmp_path) == before and shadow.read_bytes() == first and shadow.is_symlink() is link
+    assert _tree(tmp_path) == before and shadow.is_symlink() is bool(link)
+    assert (shadow.exists() and shadow.read_bytes()) == first
     monkeypatch.setattr(cs.os, "replace", real)
     assert cs.main(_args(run, src, version, report)) == 0
     assert shadow.read_bytes() != first and not list(version.glob("*.skf-tmp"))

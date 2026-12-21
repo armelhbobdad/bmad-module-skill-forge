@@ -12022,6 +12022,1264 @@
    "expected": "undecided",
    "code": "unreadable-form",
    "cause": "a rest parameter is read by its name alone"
+  },
+  {
+   "case": "an awaited TS usage returned as a bare Promise",
+   "form": {
+    "usage_signature": "const x = await render(md)",
+    "return_type": "Promise"
+   },
+   "declaration": {
+    "export_name": "render",
+    "source_file": "a.ts",
+    "export_type": "function",
+    "signature": "export async function render(md: string): Promise<string> {",
+    "params": [
+     {
+      "name": "md",
+      "type": "string",
+      "default": null,
+      "optional": false
+     }
+    ],
+    "return_type": "Promise<string>"
+   },
+   "source": null,
+   "expected": "undecided",
+   "code": "type-name",
+   "cause": "no rule says whether the return beside an awaited call is the awaited value or the declared return"
+  },
+  {
+   "case": "an awaited TS usage with a blank before it returned as a bare Promise",
+   "form": {
+    "usage_signature": " await render(md)",
+    "return_type": "Promise"
+   },
+   "declaration": {
+    "export_name": "render",
+    "source_file": "a.ts",
+    "export_type": "function",
+    "signature": "export async function render(md: string): Promise<string> {",
+    "params": [
+     {
+      "name": "md",
+      "type": "string",
+      "default": null,
+      "optional": false
+     }
+    ],
+    "return_type": "Promise<string>"
+   },
+   "source": null,
+   "expected": "undecided",
+   "code": "type-name",
+   "cause": "no rule says whether the return beside an awaited call is the awaited value or the declared return"
+  },
+  {
+   "case": "a list of TS usages whose first is awaited",
+   "form": {
+    "usage_signature": [
+     "await render(md)",
+     "render(md)"
+    ],
+    "return_type": "Promise"
+   },
+   "declaration": {
+    "export_name": "render",
+    "source_file": "a.ts",
+    "export_type": "function",
+    "signature": "export async function render(md: string): Promise<string> {",
+    "params": [
+     {
+      "name": "md",
+      "type": "string",
+      "default": null,
+      "optional": false
+     }
+    ],
+    "return_type": "Promise<string>"
+   },
+   "source": null,
+   "expected": "undecided",
+   "code": "type-name",
+   "cause": "no rule says whether the return beside an awaited call is the awaited value or the declared return"
+  },
+  {
+   "case": "a list of TS usages whose second is awaited",
+   "form": {
+    "usage_signature": [
+     "render(md)",
+     "await render(md)"
+    ],
+    "return_type": "Promise"
+   },
+   "declaration": {
+    "export_name": "render",
+    "source_file": "a.ts",
+    "export_type": "function",
+    "signature": "export async function render(md: string): Promise<string> {",
+    "params": [
+     {
+      "name": "md",
+      "type": "string",
+      "default": null,
+      "optional": false
+     }
+    ],
+    "return_type": "Promise<string>"
+   },
+   "source": null,
+   "expected": "undecided",
+   "code": "type-name",
+   "cause": "no rule says whether the return beside an awaited call is the awaited value or the declared return"
+  },
+  {
+   "case": "a TS usage with no await returned as a bare Promise",
+   "form": {
+    "usage_signature": "render(md)",
+    "return_type": "Promise"
+   },
+   "declaration": {
+    "export_name": "render",
+    "source_file": "a.ts",
+    "export_type": "function",
+    "signature": "export async function render(md: string): Promise<string> {",
+    "params": [
+     {
+      "name": "md",
+      "type": "string",
+      "default": null,
+      "optional": false
+     }
+    ],
+    "return_type": "Promise<string>"
+   },
+   "source": null,
+   "expected": "match",
+   "code": "",
+   "cause": "a type may leave its arguments out"
+  },
+  {
+   "case": "a TS usage that awaits inside a callback",
+   "form": {
+    "usage_signature": "render(async () => { await g(); })",
+    "return_type": "Promise"
+   },
+   "declaration": {
+    "export_name": "render",
+    "source_file": "a.ts",
+    "export_type": "function",
+    "signature": "export async function render(md: string): Promise<string> {",
+    "params": [
+     {
+      "name": "md",
+      "type": "string",
+      "default": null,
+      "optional": false
+     }
+    ],
+    "return_type": "Promise<string>"
+   },
+   "source": null,
+   "expected": "match",
+   "code": "",
+   "cause": "the call itself is not awaited"
+  },
+  {
+   "case": "an awaited TS usage returned as declared, spaced otherwise",
+   "form": {
+    "usage_signature": "await render(md)",
+    "return_type": "Promise< string >"
+   },
+   "declaration": {
+    "export_name": "render",
+    "source_file": "a.ts",
+    "export_type": "function",
+    "signature": "export async function render(md: string): Promise<string> {",
+    "params": [
+     {
+      "name": "md",
+      "type": "string",
+      "default": null,
+      "optional": false
+     }
+    ],
+    "return_type": "Promise<string>"
+   },
+   "source": null,
+   "expected": "match",
+   "code": "",
+   "cause": "the two types are one text"
+  },
+  {
+   "case": "an awaited TS usage returned as declared, the source spaced otherwise",
+   "form": {
+    "usage_signature": "await render(md)",
+    "return_type": "Promise<Foo[]>"
+   },
+   "declaration": {
+    "export_name": "render",
+    "source_file": "a.ts",
+    "export_type": "function",
+    "signature": "export async function render(md: string): Promise< Foo[] > {",
+    "params": [
+     {
+      "name": "md",
+      "type": "string",
+      "default": null,
+      "optional": false
+     }
+    ],
+    "return_type": "Promise< Foo[] >"
+   },
+   "source": null,
+   "expected": "match",
+   "code": "",
+   "cause": "the two types are one text"
+  },
+  {
+   "case": "an awaited Python usage returned as a bare Promise",
+   "form": {
+    "usage_signature": "await render(md)",
+    "return_type": "Promise"
+   },
+   "declaration": {
+    "export_name": "render",
+    "source_file": "a.py",
+    "export_type": "function",
+    "signature": "async def render(md: str) -> Promise[str]:",
+    "params": [
+     {
+      "name": "md",
+      "type": "str",
+      "default": null,
+      "optional": false
+     }
+    ],
+    "return_type": "Promise[str]"
+   },
+   "source": null,
+   "expected": "match",
+   "code": "",
+   "cause": "Promise is a name like any other in Python"
+  },
+  {
+   "case": "a return the script cannot read, documented as declared",
+   "form": {
+    "params": "a",
+    "return_type": "A extends B ? string : number"
+   },
+   "declaration": {
+    "export_name": "f",
+    "source_file": "a.ts",
+    "export_type": "function",
+    "signature": "export function f(a: string): A extends B ? string : number {",
+    "params": [
+     {
+      "name": "a",
+      "type": "string",
+      "default": null,
+      "optional": false
+     }
+    ],
+    "return_type": "A extends B ? string : number"
+   },
+   "source": null,
+   "expected": "match",
+   "code": "",
+   "cause": "the two types are one text"
+  },
+  {
+   "case": "a TS call with a comment after it",
+   "form": {
+    "usage_signature": "f(1) // returns nothing"
+   },
+   "declaration": {
+    "export_name": "f",
+    "source_file": "a.ts",
+    "export_type": "function",
+    "signature": "export function f(a: number): void {",
+    "params": [
+     {
+      "name": "a",
+      "type": "number",
+      "default": null,
+      "optional": false
+     }
+    ],
+    "return_type": "void"
+   },
+   "source": null,
+   "expected": "undecided",
+   "code": "unreadable-form",
+   "cause": "a comment is on no list"
+  },
+  {
+   "case": "a TS call of a function that is no component, after new",
+   "form": {
+    "usage_signature": "new f(1)"
+   },
+   "declaration": {
+    "export_name": "f",
+    "source_file": "a.ts",
+    "export_type": "function",
+    "signature": "export function f(a: number): void {",
+    "params": [
+     {
+      "name": "a",
+      "type": "number",
+      "default": null,
+      "optional": false
+     }
+    ],
+    "return_type": "void"
+   },
+   "source": null,
+   "expected": "match",
+   "code": "",
+   "cause": "a call after `new` is read as one"
+  },
+  {
+   "case": "a TS list with an ellipsis in the middle",
+   "form": {
+    "params": "a: string, ..., c: number"
+   },
+   "declaration": {
+    "export_name": "f",
+    "source_file": "a.ts",
+    "export_type": "function",
+    "signature": "export function f(a: string, b: string, c: number): void {",
+    "params": [
+     {
+      "name": "a",
+      "type": "string",
+      "default": null,
+      "optional": false
+     },
+     {
+      "name": "b",
+      "type": "string",
+      "default": null,
+      "optional": false
+     },
+     {
+      "name": "c",
+      "type": "number",
+      "default": null,
+      "optional": false
+     }
+    ],
+    "return_type": "void"
+   },
+   "source": null,
+   "expected": "match",
+   "code": "",
+   "cause": "an ellipsis stands for the parameters the list does not show"
+  },
+  {
+   "case": "a Python return that indexes a builtin",
+   "form": {
+    "params": "a",
+    "return_type": "str[b]"
+   },
+   "declaration": {
+    "export_name": "f",
+    "source_file": "a.py",
+    "export_type": "function",
+    "signature": "def f(a) -> str:",
+    "params": [
+     {
+      "name": "a",
+      "type": null,
+      "default": null,
+      "optional": false
+     }
+    ],
+    "return_type": "str"
+   },
+   "source": null,
+   "expected": "undecided",
+   "code": "type-name",
+   "cause": "`str[b]` is no type of the language"
+  },
+  {
+   "case": "a Python list with its variadics",
+   "form": {
+    "params": "a: int, *args, **kwargs"
+   },
+   "declaration": {
+    "export_name": "f",
+    "source_file": "a.py",
+    "export_type": "function",
+    "signature": "def f(a: int = 1, *args, **kwargs):",
+    "params": [
+     {
+      "name": "a",
+      "type": "int",
+      "default": "1",
+      "optional": true
+     },
+     {
+      "name": "*args",
+      "type": null,
+      "default": null,
+      "optional": true
+     },
+     {
+      "name": "**kwargs",
+      "type": null,
+      "default": null,
+      "optional": true
+     }
+    ],
+    "return_type": null
+   },
+   "source": null,
+   "expected": "match",
+   "code": "",
+   "cause": "no member of the list states an optionality"
+  },
+  {
+   "case": "a Python list that types its keywords",
+   "form": {
+    "params": "**opts: int"
+   },
+   "declaration": {
+    "export_name": "f",
+    "source_file": "a.py",
+    "export_type": "function",
+    "signature": "def f(**kwargs: int):",
+    "params": [
+     {
+      "name": "**kwargs",
+      "type": "int",
+      "default": null,
+      "optional": true
+     }
+    ],
+    "return_type": null
+   },
+   "source": null,
+   "expected": "match",
+   "code": "",
+   "cause": "the names of variadics are never compared"
+  },
+  {
+   "case": "a Python list whose default is a list of one name",
+   "form": {
+    "params": "a: list = [b], c=1"
+   },
+   "declaration": {
+    "export_name": "f",
+    "source_file": "a.py",
+    "export_type": "function",
+    "signature": "def f(a: list = [b], c=2):",
+    "params": [
+     {
+      "name": "a",
+      "type": "list",
+      "default": "[b]",
+      "optional": true
+     },
+     {
+      "name": "c",
+      "type": null,
+      "default": "2",
+      "optional": true
+     }
+    ],
+    "return_type": null
+   },
+   "source": null,
+   "expected": "match",
+   "code": "",
+   "cause": "after a `=` the brackets mark nothing"
+  },
+  {
+   "case": "a Python list that is the source's own text",
+   "form": {
+    "params": "a=1 + 2, b=x[0]"
+   },
+   "declaration": {
+    "export_name": "f",
+    "source_file": "a.py",
+    "export_type": "function",
+    "signature": "def f(a=1 + 2, b=x[0]):",
+    "params": [
+     {
+      "name": "a",
+      "type": null,
+      "default": "1 + 2",
+      "optional": true
+     },
+     {
+      "name": "b",
+      "type": null,
+      "default": "x[0]",
+      "optional": true
+     }
+    ],
+    "return_type": null
+   },
+   "source": null,
+   "expected": "match",
+   "code": "",
+   "cause": "the source's own text is read already"
+  },
+  {
+   "case": "a TS list that is the source's own text, spaced otherwise",
+   "form": {
+    "params": "a = 1+2, b = x[0]"
+   },
+   "declaration": {
+    "export_name": "f",
+    "source_file": "a.ts",
+    "export_type": "function",
+    "signature": "export function f(a = 1 + 2, b = x[0]): void {",
+    "params": [
+     {
+      "name": "a",
+      "type": null,
+      "default": "1 + 2",
+      "optional": true
+     },
+     {
+      "name": "b",
+      "type": null,
+      "default": "x[0]",
+      "optional": true
+     }
+    ],
+    "return_type": "void"
+   },
+   "source": null,
+   "expected": "match",
+   "code": "",
+   "cause": "the source's own text is read already"
+  },
+  {
+   "case": "a TS list that is the source's own text but for a default",
+   "form": {
+    "params": "a = 1 + 2, b = x[0]"
+   },
+   "declaration": {
+    "export_name": "f",
+    "source_file": "a.ts",
+    "export_type": "function",
+    "signature": "export function f(a = 1 + 2, b = x[1]): void {",
+    "params": [
+     {
+      "name": "a",
+      "type": null,
+      "default": "1 + 2",
+      "optional": true
+     },
+     {
+      "name": "b",
+      "type": null,
+      "default": "x[1]",
+      "optional": true
+     }
+    ],
+    "return_type": "void"
+   },
+   "source": null,
+   "expected": "undecided",
+   "code": "unreadable-form",
+   "cause": "a sum is no value on the list"
+  },
+  {
+   "case": "a Python list in parentheses that names the source's capital",
+   "form": {
+    "params": "(N)"
+   },
+   "declaration": {
+    "export_name": "f",
+    "source_file": "a.py",
+    "export_type": "function",
+    "signature": "def f(N, k=1):",
+    "params": [
+     {
+      "name": "N",
+      "type": null,
+      "default": null,
+      "optional": false
+     },
+     {
+      "name": "k",
+      "type": null,
+      "default": "1",
+      "optional": true
+     }
+    ],
+    "return_type": null
+   },
+   "source": null,
+   "expected": "match",
+   "code": "",
+   "cause": "the source has a parameter of that name"
+  },
+  {
+   "case": "two Python groups",
+   "form": {
+    "params": "(a), (b)"
+   },
+   "declaration": {
+    "export_name": "f",
+    "source_file": "a.py",
+    "export_type": "function",
+    "signature": "def f(a, b):",
+    "params": [
+     {
+      "name": "a",
+      "type": null,
+      "default": null,
+      "optional": false
+     },
+     {
+      "name": "b",
+      "type": null,
+      "default": null,
+      "optional": false
+     }
+    ],
+    "return_type": null
+   },
+   "source": null,
+   "expected": "undecided",
+   "code": "unreadable-form",
+   "cause": "a name in parentheses is no parameter"
+  },
+  {
+   "case": "a Python function with a capital",
+   "form": {
+    "params": "a"
+   },
+   "declaration": {
+    "export_name": "Field",
+    "source_file": "a.py",
+    "export_type": "function",
+    "signature": "def Field(a):",
+    "params": [
+     {
+      "name": "a",
+      "type": null,
+      "default": null,
+      "optional": false
+     }
+    ],
+    "return_type": null
+   },
+   "source": null,
+   "expected": "match",
+   "code": "",
+   "cause": "a component is a function of TypeScript or JavaScript"
+  },
+  {
+   "case": "a return that is no text",
+   "form": {
+    "params": "a",
+    "return_type": {
+     "type": "int"
+    }
+   },
+   "declaration": {
+    "export_name": "f",
+    "source_file": "a.py",
+    "export_type": "function",
+    "signature": "def f(a) -> int:",
+    "params": [
+     {
+      "name": "a",
+      "type": null,
+      "default": null,
+      "optional": false
+     }
+    ],
+    "return_type": "int"
+   },
+   "source": null,
+   "expected": "undecided",
+   "code": "unreadable-form",
+   "cause": "the form is no text"
+  },
+  {
+   "case": "a Python call of a method of an item",
+   "form": {
+    "usage_signature": "xs[0].f(1)"
+   },
+   "declaration": {
+    "export_name": "f",
+    "source_file": "a.py",
+    "export_type": "function",
+    "signature": "def f(a):",
+    "params": [
+     {
+      "name": "a",
+      "type": null,
+      "default": null,
+      "optional": false
+     }
+    ],
+    "return_type": null
+   },
+   "source": null,
+   "expected": "undecided",
+   "code": "unreadable-form",
+   "cause": "the call is of no dotted name"
+  },
+  {
+   "case": "a Python call against a stub",
+   "form": {
+    "usage_signature": "f(1)"
+   },
+   "declaration": {
+    "export_name": "f",
+    "source_file": "a.pyi",
+    "export_type": "function",
+    "signature": "def f(a: int) -> int:",
+    "params": [
+     {
+      "name": "a",
+      "type": "int",
+      "default": null,
+      "optional": false
+     }
+    ],
+    "return_type": "int"
+   },
+   "source": null,
+   "expected": "match",
+   "code": "",
+   "cause": "the stub's body is read past"
+  },
+  {
+   "case": "a documented type a function binds for itself",
+   "form": {
+    "params": "a: Foo"
+   },
+   "declaration": {
+    "export_name": "f",
+    "source_file": "a.py",
+    "export_type": "function",
+    "signature": "def f(a: Foo):",
+    "params": [
+     {
+      "name": "a",
+      "type": "Foo",
+      "default": null,
+      "optional": false
+     }
+    ],
+    "return_type": null
+   },
+   "source": "def g():\n    from b import Bar as Foo\n    return Foo\n\n\ndef f(a: Foo):\n    pass\n",
+   "expected": "match",
+   "code": "",
+   "cause": "a name a function binds is its own"
+  },
+  {
+   "case": "a documented type a function assigns for itself",
+   "form": {
+    "params": "a: Foo"
+   },
+   "declaration": {
+    "export_name": "f",
+    "source_file": "a.py",
+    "export_type": "function",
+    "signature": "def f(a: Foo):",
+    "params": [
+     {
+      "name": "a",
+      "type": "Foo",
+      "default": null,
+      "optional": false
+     }
+    ],
+    "return_type": null
+   },
+   "source": "def g():\n    Foo = 1\n    return Foo\n\n\ndef f(a: Foo):\n    pass\n",
+   "expected": "match",
+   "code": "",
+   "cause": "a name a function binds is its own"
+  },
+  {
+   "case": "a documented type a function assigns for the module",
+   "form": {
+    "params": "a: Foo"
+   },
+   "declaration": {
+    "export_name": "f",
+    "source_file": "a.py",
+    "export_type": "function",
+    "signature": "def f(a: Foo):",
+    "params": [
+     {
+      "name": "a",
+      "type": "Foo",
+      "default": null,
+      "optional": false
+     }
+    ],
+    "return_type": null
+   },
+   "source": "def g():\n    global Foo\n    Foo = int\n\n\ndef f(a: Foo):\n    pass\n",
+   "expected": "undecided",
+   "code": "type-name",
+   "cause": "`global` makes the name the module's"
+  },
+  {
+   "case": "a documented type the file imports under its own name",
+   "form": {
+    "params": "a: Foo"
+   },
+   "declaration": {
+    "export_name": "f",
+    "source_file": "a.py",
+    "export_type": "function",
+    "signature": "def f(a: Foo):",
+    "params": [
+     {
+      "name": "a",
+      "type": "Foo",
+      "default": null,
+      "optional": false
+     }
+    ],
+    "return_type": null
+   },
+   "source": "from b import Foo as Foo\n\n\ndef f(a: Foo):\n    pass\n",
+   "expected": "match",
+   "code": "",
+   "cause": "`Foo as Foo` renames nothing"
+  },
+  {
+   "case": "a documented type the file only annotates",
+   "form": {
+    "params": "a: Foo"
+   },
+   "declaration": {
+    "export_name": "f",
+    "source_file": "a.py",
+    "export_type": "function",
+    "signature": "def f(a: Foo):",
+    "params": [
+     {
+      "name": "a",
+      "type": "Foo",
+      "default": null,
+      "optional": false
+     }
+    ],
+    "return_type": null
+   },
+   "source": "Foo: type\n\n\ndef f(a: Foo):\n    pass\n",
+   "expected": "match",
+   "code": "",
+   "cause": "an annotation gives the name no value"
+  },
+  {
+   "case": "a documented type the file makes with a call",
+   "form": {
+    "params": "a: Foo"
+   },
+   "declaration": {
+    "export_name": "f",
+    "source_file": "a.py",
+    "export_type": "function",
+    "signature": "def f(a: Foo):",
+    "params": [
+     {
+      "name": "a",
+      "type": "Foo",
+      "default": null,
+      "optional": false
+     }
+    ],
+    "return_type": null
+   },
+   "source": "Foo = make()\n\n\ndef f(a: Foo):\n    pass\n",
+   "expected": "undecided",
+   "code": "type-name",
+   "cause": "only a type variable is known to be no alias"
+  },
+  {
+   "case": "a documented type that is a TypeVarTuple",
+   "form": {
+    "params": "a: Foo[Ts]"
+   },
+   "declaration": {
+    "export_name": "f",
+    "source_file": "a.py",
+    "export_type": "function",
+    "signature": "def f(a: Foo[Ts]):",
+    "params": [
+     {
+      "name": "a",
+      "type": "Foo[Ts]",
+      "default": null,
+      "optional": false
+     }
+    ],
+    "return_type": null
+   },
+   "source": "Ts = TypeVarTuple('Ts')\n\n\ndef f(a: Foo[Ts]):\n    pass\n",
+   "expected": "match",
+   "code": "",
+   "cause": "a type variable is no alias"
+  },
+  {
+   "case": "a documented type beside a star import",
+   "form": {
+    "params": "a: Foo"
+   },
+   "declaration": {
+    "export_name": "f",
+    "source_file": "a.py",
+    "export_type": "function",
+    "signature": "def f(a: Foo):",
+    "params": [
+     {
+      "name": "a",
+      "type": "Foo",
+      "default": null,
+      "optional": false
+     }
+    ],
+    "return_type": null
+   },
+   "source": "from b import *\n\n\ndef f(a: Foo):\n    pass\n",
+   "expected": "match",
+   "code": "",
+   "cause": "both sides write the one name"
+  },
+  {
+   "case": "a return whose builtin name the file binds",
+   "form": {
+    "params": "a",
+    "return_type": "str"
+   },
+   "declaration": {
+    "export_name": "f",
+    "source_file": "a.py",
+    "export_type": "function",
+    "signature": "def f(a) -> dict:",
+    "params": [
+     {
+      "name": "a",
+      "type": null,
+      "default": null,
+      "optional": false
+     }
+    ],
+    "return_type": "dict"
+   },
+   "source": "dict = str\n\n\ndef f(a) -> dict:\n    pass\n",
+   "expected": "undecided",
+   "code": "type-name",
+   "cause": "the file binds the name, so it is not the builtin of that name"
+  },
+  {
+   "case": "a builtin name a TS file declares as a function",
+   "form": {
+    "params": "a: string"
+   },
+   "declaration": {
+    "export_name": "f",
+    "source_file": "a.ts",
+    "export_type": "function",
+    "signature": "export function f(a: Map<string, number>): void {",
+    "params": [
+     {
+      "name": "a",
+      "type": "Map<string, number>",
+      "default": null,
+      "optional": false
+     }
+    ],
+    "return_type": "void"
+   },
+   "source": "function Map<K, V>(a: K, b: V) {}\n\n\nexport function f(a: Map<string, number>): void {\n}\n",
+   "expected": "undecided",
+   "code": "type-name",
+   "cause": "the file binds the name, so it is not the builtin of that name"
+  },
+  {
+   "case": "an Array a TS file imports",
+   "form": {
+    "params": "a: string"
+   },
+   "declaration": {
+    "export_name": "f",
+    "source_file": "a.ts",
+    "export_type": "function",
+    "signature": "export function f(a: Array<string>): void {",
+    "params": [
+     {
+      "name": "a",
+      "type": "Array<string>",
+      "default": null,
+      "optional": false
+     }
+    ],
+    "return_type": "void"
+   },
+   "source": "import { Array } from 'effect';\n\n\nexport function f(a: Array<string>): void {\n}\n",
+   "expected": "undecided",
+   "code": "type-name",
+   "cause": "the file binds the name, so it is not the builtin of that name"
+  },
+  {
+   "case": "a ReadonlyArray a TS file imports",
+   "form": {
+    "params": "a: string"
+   },
+   "declaration": {
+    "export_name": "f",
+    "source_file": "a.ts",
+    "export_type": "function",
+    "signature": "export function f(a: ReadonlyArray<string>): void {",
+    "params": [
+     {
+      "name": "a",
+      "type": "ReadonlyArray<string>",
+      "default": null,
+      "optional": false
+     }
+    ],
+    "return_type": "void"
+   },
+   "source": "import { ReadonlyArray } from 'effect';\n\n\nexport function f(a: ReadonlyArray<string>): void {\n}\n",
+   "expected": "undecided",
+   "code": "type-name",
+   "cause": "the file binds the name, so it is not the builtin of that name"
+  },
+  {
+   "case": "an Array a TS file only uses",
+   "form": {
+    "params": "a: string"
+   },
+   "declaration": {
+    "export_name": "f",
+    "source_file": "a.ts",
+    "export_type": "function",
+    "signature": "export function f(a: Array<string>): void {",
+    "params": [
+     {
+      "name": "a",
+      "type": "Array<string>",
+      "default": null,
+      "optional": false
+     }
+    ],
+    "return_type": "void"
+   },
+   "source": "const all = Array.from(seen);\nconst none = Array(3);\n\n\nexport function f(a: Array<string>): void {\n}\n",
+   "expected": "mismatch",
+   "code": "",
+   "cause": "the file writes Array only as the builtin"
+  },
+  {
+   "case": "a Python tuple of two for a tuple of one",
+   "form": {
+    "params": "a: tuple[int, str]"
+   },
+   "declaration": {
+    "export_name": "f",
+    "source_file": "a.py",
+    "export_type": "function",
+    "signature": "def f(a: tuple[str]):",
+    "params": [
+     {
+      "name": "a",
+      "type": "tuple[str]",
+      "default": null,
+      "optional": false
+     }
+    ],
+    "return_type": null
+   },
+   "source": null,
+   "expected": "undecided",
+   "code": "type-name",
+   "cause": "one kind, and not as many type arguments"
+  },
+  {
+   "case": "a Python dict of int for a dict of str",
+   "form": {
+    "params": "a: dict[str, int]"
+   },
+   "declaration": {
+    "export_name": "f",
+    "source_file": "a.py",
+    "export_type": "function",
+    "signature": "def f(a: dict[str, str]):",
+    "params": [
+     {
+      "name": "a",
+      "type": "dict[str, str]",
+      "default": null,
+      "optional": false
+     }
+    ],
+    "return_type": null
+   },
+   "source": null,
+   "expected": "mismatch",
+   "code": "",
+   "cause": "one of the type arguments is of another kind"
+  },
+  {
+   "case": "a Python list of int or str for a list of str",
+   "form": {
+    "params": "a: list[int | str]"
+   },
+   "declaration": {
+    "export_name": "f",
+    "source_file": "a.py",
+    "export_type": "function",
+    "signature": "def f(a: list[str]):",
+    "params": [
+     {
+      "name": "a",
+      "type": "list[str]",
+      "default": null,
+      "optional": false
+     }
+    ],
+    "return_type": null
+   },
+   "source": null,
+   "expected": "undecided",
+   "code": "type-name",
+   "cause": "one kind, and the type arguments share a member"
+  },
+  {
+   "case": "a return of a list or an int for a list of str",
+   "form": {
+    "params": "a",
+    "return_type": "list | int"
+   },
+   "declaration": {
+    "export_name": "f",
+    "source_file": "a.py",
+    "export_type": "function",
+    "signature": "def f(a) -> list[str]:",
+    "params": [
+     {
+      "name": "a",
+      "type": null,
+      "default": null,
+      "optional": false
+     }
+    ],
+    "return_type": "list[str]"
+   },
+   "source": null,
+   "expected": "mismatch",
+   "code": "",
+   "cause": "an int is never a list"
+  },
+  {
+   "case": "a return of a list of str or an int for a list",
+   "form": {
+    "params": "a",
+    "return_type": "list[str] | int"
+   },
+   "declaration": {
+    "export_name": "f",
+    "source_file": "a.py",
+    "export_type": "function",
+    "signature": "def f(a) -> list:",
+    "params": [
+     {
+      "name": "a",
+      "type": null,
+      "default": null,
+      "optional": false
+     }
+    ],
+    "return_type": "list"
+   },
+   "source": null,
+   "expected": "mismatch",
+   "code": "",
+   "cause": "an int is never a list"
+  },
+  {
+   "case": "a documented type the file exports another under",
+   "form": {
+    "params": "a: Foo"
+   },
+   "declaration": {
+    "export_name": "f",
+    "source_file": "a.ts",
+    "export_type": "function",
+    "signature": "export function f(a: Foo): void {",
+    "params": [
+     {
+      "name": "a",
+      "type": "Foo",
+      "default": null,
+      "optional": false
+     }
+    ],
+    "return_type": "void"
+   },
+   "source": "export { Bar as Foo };\n\n\nexport function f(a: Foo): void {\n}\n",
+   "expected": "undecided",
+   "code": "type-name",
+   "cause": "the package's Foo is the file's Bar"
+  },
+  {
+   "case": "a builtin name a TS file declares as a dotted namespace",
+   "form": {
+    "params": "a: string"
+   },
+   "declaration": {
+    "export_name": "f",
+    "source_file": "a.ts",
+    "export_type": "function",
+    "signature": "export function f(a: Array<string>): void {",
+    "params": [
+     {
+      "name": "a",
+      "type": "Array<string>",
+      "default": null,
+      "optional": false
+     }
+    ],
+    "return_type": "void"
+   },
+   "source": "declare namespace Array.Foo {}\n\n\nexport function f(a: Array<string>): void {\n}\n",
+   "expected": "undecided",
+   "code": "type-name",
+   "cause": "the file binds the name, so it is not the builtin of that name"
+  },
+  {
+   "case": "a builtin name a TS file declares as a dotted module",
+   "form": {
+    "params": "a: string"
+   },
+   "declaration": {
+    "export_name": "f",
+    "source_file": "a.ts",
+    "export_type": "function",
+    "signature": "export function f(a: Map<string, number>): void {",
+    "params": [
+     {
+      "name": "a",
+      "type": "Map<string, number>",
+      "default": null,
+      "optional": false
+     }
+    ],
+    "return_type": "void"
+   },
+   "source": "declare module Map.Foo {}\n\n\nexport function f(a: Map<string, number>): void {\n}\n",
+   "expected": "undecided",
+   "code": "type-name",
+   "cause": "the file binds the name, so it is not the builtin of that name"
   }
  ]
 }
