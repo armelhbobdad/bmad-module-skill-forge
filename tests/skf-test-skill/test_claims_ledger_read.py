@@ -216,6 +216,22 @@ def test_a_loop_reads_a_changed_claim_again_until_it_has_a_reading(opened, capsy
     assert world.round(capsys, wrong, "changed") == (0, set())
 
 
+def test_a_loop_compares_with_the_newest_ledger_alone(opened, capsys):
+    """Back at a commit whose own ledger is there, after a run at another one, `changed` takes a sample, as init.md says."""
+    world, _ = opened
+    first = world.commit
+    world.write("src/other.py", "x = 1\n")
+    second = world.commit_all()
+    assert world.round(capsys)[0] == 40
+    world.commit = first
+    told = world.plan(capsys, "changed")
+    assert (told["mode"], told["base"], told["counts"]["carried"]) == ("on", "20261220T101502Z-0a1b2c3d", 0)
+    assert len(world.picked) == 40
+    world.commit = second
+    world.ledger.unlink(missing_ok=True)
+    assert world.plan(capsys, "changed")["mode"] == "changed"
+
+
 def test_a_loop_with_nothing_to_compare_takes_a_sample(opened, capsys, monkeypatch):
     world, _ = opened
     assert world.plan(capsys, "changed")["mode"] == "changed"
@@ -394,14 +410,28 @@ def test_a_reading_is_carried_for_the_same_words_and_citations_alone(opened, cap
 @pytest.mark.parametrize("spoil", [
     {"reading": "fine"}, {"why": None}, {"read_in": 3}, {"cites": "SRC"}, {"evidence": None}, {"evidence": {"file": "a"}},
     {"evidence": {"file": "a", "line": True, "quote": "b"}}, {"reading": "refuted"},
+    {"picked": 7}, {"evidence": {"file": "a", "line": -1, "quote": "b"}}, {"reading": "cannot-tell", "evidence": None},
 ])  # fmt: skip
 def test_a_reading_in_another_shape_is_not_carried(opened, capsys, spoil):
+    """It is read again. Carried, it would make a plan that record refuses, and since no ledger is then written, each
+    later run would be refused the same way: "the plan changed after it was made"."""
     world, wrong = opened
     ledger = json.loads(world.ledger.read_text(encoding="utf-8"))
     row = next(row for row in ledger["claims"] if row.get("reading") == "confirmed")
     row |= spoil
     world.ledger.write_text(json.dumps(ledger), encoding="utf-8")
     assert world.round(capsys, mode="changed") == (1, wrong)
+
+
+@pytest.mark.parametrize("reading, read_again", [("cannot-tell", 0), ("confirmed", 1), ("unsupported", 1)])
+def test_only_cannot_tell_is_carried_without_evidence(opened, capsys, reading, read_again):
+    world, wrong = opened
+    ledger = json.loads(world.ledger.read_text(encoding="utf-8"))
+    row = next(row for row in ledger["claims"] if row.get("reading") == "confirmed")
+    del row["evidence"]
+    row["reading"] = reading
+    world.ledger.write_text(json.dumps(ledger), encoding="utf-8")
+    assert world.round(capsys, mode="changed") == (read_again, wrong)
 
 
 def test_a_repaired_citation_makes_a_changed_claim(world, capsys):
@@ -1124,6 +1154,28 @@ def test_the_letters_of_a_written_out_character_do_not_count(world, capsys):
         world.ledger.unlink()
 
 
+def test_the_docstring_says_how_a_character_is_written_and_counted(world, capsys):
+    text = " ".join(led.__doc__.split())
+    assert ("A line break inside a line is written as a space, and so are U+000B, U+000C, U+001C to U+001F and U+0085. Each "
+            "other control character but the tab, each format character and each character Unicode 16 calls "
+            "default-ignorable is written as <U+202E>, but U+FE0E and U+FE0F") in text
+    spaces = {0x0A, 0x0D, 0x0B, 0x0C, *range(0x1C, 0x20), 0x85}
+    controls = [code for code in range(0x100) if unicodedata.category(chr(code)) == "Cc"]
+    assert {code: led.shown(chr(code)) for code in controls} == {
+        code: " " if code in spaces else "\t" if code == 9 else f"<U+{code:04X}>" for code in controls}
+    assert ("It has 8 or more letters and digits, not counting those of any <U+202E> in it, also one that the source spells "
+            "out,") in text
+    world.write("src/doc.py", "# Write <U+202E> and <U+2066> for them.\n")
+    world.commit_all()
+    world.body("The two marks are written out [SRC:src/doc.py:L1]\n")
+    for quote, unread in (("<U+202E> and <U+2066>", "rejected: the quote is too short"), ("Write <U+202E> and", None)):
+        world.plan(capsys)
+        answer = {"id": world.picked[0]["id"], "reading": "confirmed", "why": "",
+                  "evidence": {"file": "src/doc.py", "line": 1, "quote": quote}}
+        assert world.record(capsys, [answer])["claims"][0].get("unread") == unread, quote
+        world.ledger.unlink()
+
+
 def test_a_line_that_shows_nothing_before_its_cut_is_left_out_of_a_quote(world, capsys):
     """The batch shows a line cut at QUOTED_LINE_CHARS, so a line whose first ones are blank shows no text. A quote
     goes over it as over an empty line."""
@@ -1381,6 +1433,10 @@ SPOILED = {
     "a carried why that is a number": ("carried.why", 3),
     "carried evidence with no quote": ("carried.evidence", {"file": "src/a.py", "line": 4}),
     "carried evidence that is text": ("carried.evidence", "src/a.py:4"),
+    "carried evidence with a line below zero": ("carried.evidence", {"file": "src/a.py", "line": -1, "quote": "x = 1"}),
+    "carried evidence with a line that is text": ("carried.evidence", {"file": "src/a.py", "line": "4", "quote": "x = 1"}),
+    "a carried picked that is a number": ("carried.picked", 7),
+    "a last run that is a number": ("row.last_read", 20261220),
     "left out files that are text": ("plan.skipped", "SKILL.md"),
     "a source that is no text": ("plan.source", None),
 }
@@ -1388,7 +1444,7 @@ SPOILED = {
 
 @pytest.mark.parametrize("name", SPOILED)
 def test_a_plan_whose_fields_changed_type_is_refused(opened, capsys, name):
-    """As a judge that found its way to the sum, or an earlier ledger that is spoiled, would leave it."""
+    """As a judge that found its way to the sum would leave it."""
     world, _ = opened
     world.claims({**world.lines, 61: claim_line(61)})
     world.plan(capsys)
@@ -1417,8 +1473,8 @@ def test_a_plan_that_changed_after_it_was_made_is_refused(asked, capsys):
         assert json.loads(capsys.readouterr().out) == {
             "code": "INVALID_INPUT", "error": "the plan changed after it was made"}
         assert not world.ledger.exists() and report.read_text(encoding="utf-8") == REPORT
-    # The sum as plan printed it, in either case, is the plan's.
-    world.plan_sha256 = world.plan_sha256.upper()
+    # The sum as plan printed it, in either case and with a line end around it, is the plan's.
+    world.plan_sha256 = f" {world.plan_sha256.upper()}\n"
     assert world.record(capsys, [answer])["counts"]["refuted"] == 1
 
 

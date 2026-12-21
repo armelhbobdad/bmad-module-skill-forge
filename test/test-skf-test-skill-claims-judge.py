@@ -23,6 +23,7 @@ gaps Update Skill reads are those of a run without it.
 
 from __future__ import annotations
 
+import hashlib
 import importlib.util
 import json
 import os
@@ -99,7 +100,7 @@ def flag_findings(t: dict[str, str]) -> list[str]:
     [bullet] = bullets
     found = _missing(bullet, "`--judge-claims=<on|off|changed>`", "`off` is the same as no flag",
                      "`changed` reads only the changed ones, for the later rounds of a repair loop, and reads as `on` does "
-                     "when no earlier ledger of the same source and rules is there to compare with",
+                     "unless the newest earlier ledger is of the same source and rules;",
                      "Store `judge_claims: '<value>'` in workflow context when present",
                      "A value that is not one of the three (case-sensitive), and the flag with no value, HALTs here, before "
                      "anything runs", '`halt_reason: "input-invalid"`, phase `init:flags`',
@@ -125,9 +126,9 @@ def order_findings(t: dict[str, str]) -> list[str]:
                      "Bind `{claims_plan_sha256}` ← its `plan_sha256`, the sum of the plan it wrote.",
                      'It refuses a plan with another sum, as the judge may have written it: "the plan changed after it was '
                      'made" is then the reason the step was not run.',
-                     "When no answer could be kept, the section says it was not run, and so does the warning, but when "
-                     "readings of an earlier run are carried: the warning then gives their counts and adds that in this "
-                     "run no answer of the judge could be kept.")
+                     "When no answer could be kept, the section says it was not run, and so does the warning, unless a "
+                     "refuted or unsupported reading of an earlier run is carried: the warning then gives the counts and "
+                     "adds that in this run no answer of the judge could be kept.")
     if not -1 < report.find("**Run the claim checks (advisory).**") < report.find(STEP):
         found.append("the step does not come after the claim checks")
     order = [step.find(part) for part in ("It is **not run**", "{claimsLedgerScript} plan ", "start one subagent",
@@ -202,7 +203,8 @@ def told_findings(t: dict[str, str]) -> list[str]:
     return found
 
 
-# Each sentence of the judge's rules that the trial's numbers rest on, as it stands, once.
+# The sentences and the table rows of the judge's rules, as they stand, once. A sentence that is added shows in none of
+# them: test_the_judge_is_told_what_the_trial_told_it holds the whole text.
 RULE_SENTENCES = (
     "This file, the batch file and the source tree.", "Any file of the source tree may be read, cited by the claim or not.",
     "Open nothing else under the folders your prompt excludes, the skills folder, the forge data folder and "
@@ -222,6 +224,13 @@ RULE_SENTENCES = (
     "nothing.",
     "So refute only when a line says otherwise: a source that is silent, or a name you did not find, refutes nothing.",
     "Expect many `cannot-tell`.",
+    "| `refuted` | The source says otherwise about any part | a line anywhere in the source that says so, and `wrong`: the "
+    "claim's own words that are false |",
+    "| `unsupported` | The cited place can be read and is about something else, and you found no better place | a line of "
+    "the cited place |",
+    "| `cannot-tell` | A part depends on something outside the source, or stayed open after your look-ups | none; `why` "
+    "names the part |",
+    "| `confirmed` | The source says every part | a line anywhere in the source |",
     "One JSON list, with one object for each claim of the batch file, to the path your prompt gives.",
     "Use your file-writing tool, never a shell.", "- `wrong`: only with `refuted`.",
     "Copy the words from the claim, none changed and none cut in half.",
@@ -307,14 +316,14 @@ MUTANTS = {
     "the case of a value is not said": (flag_findings, "init", "not one of the three (case-sensitive), and",
                                         "not one of the three, and"),
     "changed is said to read only the changed ones": (
-        flag_findings, "init", ", and reads as `on` does when no earlier ledger of the same source and rules is there to "
-        "compare with", ""),
+        flag_findings, "init", ", and reads as `on` does unless the newest earlier ledger is of the same source and rules",
+        ""),
     "record trusts the plan": (order_findings, "report", ' --plan-sha256 "{claims_plan_sha256}"', ""),
     "the plan's sum is not kept": (
         order_findings, "report", "Bind `{claims_plan_sha256}` ← its `plan_sha256`, the sum of the plan it wrote. ", ""),
     "a carried warning is said to say not run": (
-        order_findings, "report", ", and so does the warning, but when readings of an earlier run are carried: the warning "
-        "then gives their counts and adds that in this run no answer of the judge could be kept.",
+        order_findings, "report", ", and so does the warning, unless a refuted or unsupported reading of an earlier run is "
+        "carried: the warning then gives the counts and adds that in this run no answer of the judge could be kept.",
         ", and so does the warning."),
     "the lock renewals are said not to halt": (
         not_run_findings, "report", LOCK_HALTS, "Nothing in this paragraph and the ones under it halts the run."),
@@ -350,6 +359,18 @@ MUTANTS = {
     "confirmed is tried first": (
         rules_findings, "claim-judge-rules", "| `refuted` | The source says otherwise about any part | a line anywhere in the "
         "source that says so, and `wrong`: the claim's own words that are false |\n", ""),
+    "one part confirms": (rules_findings, "claim-judge-rules", "| The source says every part |", "| The source says a part |"),
+    "silence refutes, in the table": (
+        rules_findings, "claim-judge-rules", "| The source says otherwise about any part |",
+        "| The source says otherwise about any part, or says nothing of it |"),
+    "unsupported without a look further": (
+        rules_findings, "claim-judge-rules", ", and you found no better place |", " |"),
+    "cannot-tell for anything unsure": (
+        rules_findings, "claim-judge-rules", "| A part depends on something outside the source, or stayed open after your "
+        "look-ups |", "| You are not sure |"),
+    "cannot-tell needs evidence": (rules_findings, "claim-judge-rules", "| none; `why` names the part |", "| any line |"),
+    "refuted by the cited lines alone": (
+        rules_findings, "claim-judge-rules", "| a line anywhere in the source that says so, and", "| a cited line, and"),
 }
 
 
@@ -360,6 +381,18 @@ def test_each_mutant_is_found(name):
     assert texts[file].count(old) == 1, (file, old)
     texts[file] = texts[file].replace(old, new)
     assert rule(texts), f"{rule.__name__} misses: {name}"
+
+
+# What the judge is told, its rules and the head of its batch, by the number RULES gives them: the text that the trial of
+# December 2026 ran on, whose results docs/verifying-a-skill.md gives.
+TOLD = {1: "f605518b77afb8a6aaf2462d63462e547475bbdcb1acadd2945c20001e417481"}
+
+
+def test_the_judge_is_told_what_the_trial_told_it():
+    """Another text is another judge: the readings of the ledgers that exist and the results of the trial are not its own.
+    So a change of the text takes a new number in RULES, by which every claim is read again, and a line here."""
+    text = _texts()["claim-judge-rules"] + led.BATCH_HEAD
+    assert hashlib.sha256(text.encode("utf-8")).hexdigest() == TOLD.get(led.RULES)
 
 
 def test_nothing_else_names_the_flag_before_its_trial():
@@ -645,6 +678,35 @@ def test_a_later_round_starts_no_judge_for_claims_it_has(tmp_path):
     counts = json.loads(project.command("uv run {claimsLedgerScript} record "))["counts"]
     assert (counts["refuted"], counts["carried"], counts["unread"]) == (30, 30, 0)
     assert _read(project.report).count("## Claims Ledger (advisory)") == 1
+
+
+@pytest.mark.parametrize("reading", ["confirmed", "refuted"])
+def test_a_judge_that_gives_nothing_beside_carried_readings_is_told_as_the_step_says(tmp_path, reading):
+    """report.md: the warning gives the counts when a refuted or unsupported reading is carried, and says "not run" beside
+    readings that found nothing."""
+    def judge(prompt: str) -> None:
+        _answers(prompt, "value_{}", "x")
+        if reading == "confirmed":
+            answers = json.loads((project.run / "claims-readings.json").read_text(encoding="utf-8"))
+            for answer in answers:
+                answer["reading"] = reading
+                del answer["wrong"]
+            (project.run / "claims-readings.json").write_text(json.dumps(answers), encoding="utf-8")
+
+    project = Project(tmp_path, False)
+    project.values["{claimsLedgerFile}"] = project.ledger(EARLIER)
+    assert project.judge_step(judge)["counts"][reading] == 30
+    (project.run / "claims-readings.json").unlink()
+    skill = project.package / "SKILL.md"
+    project.put(skill, _read(skill) + "- The call `step_1` never gives value_2 [SRC:src/steps.py:L1]\n")
+    project.values["{claimsLedgerFile}"] = project.ledger(RUN_ID)
+    assert project.judge_step(lambda prompt: None)["counts"]["carried"] == 30
+    assert "\nNot run: no answer of the judge could be kept.\n" in _read(project.report)
+    nothing_kept = "no answer of the judge could be kept"
+    assert json.loads(_read(project.run / "claims-ledger-warnings.json")) == [
+        f"claims-ledger: not run: {nothing_kept}" if reading == "confirmed" else
+        "claims-ledger: 30 refuted and 0 unsupported of 30 claims read (31 in the package): see the report's Claims Ledger "
+        f"(advisory) section; in this run {nothing_kept}"]
 
 
 def test_a_source_that_is_no_git_repository_gives_a_reason(tmp_path):
