@@ -46,7 +46,10 @@ RELATIVE_URI_RE = re.compile(r"(?:[A-Za-z0-9\-._~!$&'()*+,;=@]|%[0-9A-F]{2})+(?:
 
 
 def _sarif(project, *flags: str, target: Path | None = None) -> tuple[SimpleNamespace, dict | None]:
-    target = target or project.tmp / "drift.sarif"
+    """One check, and the file it wrote: at a `target` of its own, no file of an earlier check is there to be read."""
+    if target is None:
+        target = project.tmp / "drift.sarif"
+        target.unlink(missing_ok=True)
     ran = project.run("check", "--sarif", str(target), *flags)
     return ran, json.loads(target.read_text(encoding="utf-8")) if target.is_file() else None
 
@@ -186,11 +189,12 @@ def test_a_file_with_no_result_says_which_checks_failed(project, monkeypatch) ->
 def test_a_file_with_no_result_is_whole_and_takes_the_place_of_the_last(project) -> None:
     library = Remote(project.tmp, "lib")
     project.skill("demo", library, "v1.0.0", library.push(ONE, "v1.0.0"))
-    target = project.tmp / "drift.sarif"
-    target.write_text('{"version": "2.1.0", "runs": [{"results": ["an old alert"]}]}', encoding="utf-8")
+    target, old = project.tmp / "drift.sarif", '{"version": "2.1.0", "runs": [{"results": ["an old alert"]}]}'
+    target.write_text(old, encoding="utf-8")
     ran, log = _sarif(project, target=target)
     assert (ran.code, _valid(log)) == (0, [])
     project.skills.joinpath("demo", "active").unlink()  # no skill at all
+    target.write_text(old, encoding="utf-8")
     ran, log = _sarif(project, target=target)
     assert (ran.code, ran.lines, _valid(log)) == (0, {}, [])
     assert [path.name for path in target.parent.iterdir() if ".skf-tmp" in path.name] == []
@@ -349,13 +353,17 @@ def test_a_failed_check_looks_the_names_up_again_and_says_how_old_the_answer_is(
 def test_a_skill_that_cannot_be_read_keeps_the_places_of_its_saved_result(project) -> None:
     """Dropping the alerts would close them, and an exception would take the lines of every skill."""
     _, package = _edited(project)
-    (package / "SKILL.md").write_bytes(b"\xff")
+    text = package / "SKILL.md"
+    text.write_bytes(text.read_bytes() + b"\xff")
     other = Remote(project.tmp, "fine")
     project.skill("fine", other, "v1.0.0", other.push(ONE, "v1.0.0"))
     ran, log = _sarif(project)
     assert (ran.code, ran.lines["fine"]) == (1, "up to date with v1.0.0 (checked today).")
-    assert [(r["ruleId"], _where(r)[1]) for r in _valid(log)] == [
+    results = _valid(log)
+    assert [(r["ruleId"], _where(r)[1]) for r in results] == [
         ("upstream-moved", 1), ("api-removed", 3), ("api-changed", 3)]
+    assert "changed or went (checked 3 days ago)." in results[0]["message"]["text"]
+    assert all(r["message"]["text"].endswith(" Checked 3 days ago.") for r in results[1:])
 
 
 @needs_ast_grep
@@ -581,6 +589,19 @@ def test_a_file_of_a_skill_is_no_target(target, project) -> None:
     assert ran.err.endswith(f" is a file of the skill {'other' if target == 'left-out' else 'demo'}\n"), ran.err
 
 
+def test_another_spelling_of_a_skill_s_folder_is_no_target(project, monkeypatch) -> None:
+    """On a file system that ignores case, or through a bind mount, two paths that no link joins name one folder."""
+    project.skill("demo", None, "v1", "a" * 40)
+    package, other = project.skills / "demo" / "1.0.0" / "demo", project.tmp.resolve() / "mounted"
+    other.mkdir()
+    same = os.path.samefile
+    monkeypatch.setattr(os.path, "samefile", lambda one, two: same(*(package if Path(path) == other else path
+                                                                     for path in (one, two))))
+    with pytest.raises(mod._UsageError, match="is a file of the skill demo"):
+        mod._sarif_target(other / "SKILL.md", mod.skills_of(project.root, []))
+    assert mod._sarif_target(project.tmp / "x.sarif", mod.skills_of(project.root, [])).name == "x.sarif"
+
+
 def test_a_file_beside_the_saved_results_is_a_target(project) -> None:
     library = Remote(project.tmp, "lib")
     result = project.skill("demo", library, "v1.0.0", library.push(ONE, "v1.0.0"))
@@ -631,6 +652,16 @@ def test_the_file_the_lines_go_to_is_no_target(stream, project) -> None:
                                "--sarif", str(out)], timeout=60, **{"stdout": rest, "stderr": rest, stream: lines})
     said = (out if stream == "stderr" else other).read_text(encoding="utf-8")
     assert (done.returncode, said.endswith("out.txt is where this command's own lines go\n")) == (2, True), said
+
+
+def test_a_closed_stdout_does_not_stop_the_file(project, monkeypatch) -> None:
+    library = Remote(project.tmp, "lib")
+    project.skill("demo", library, "v1.0.0", library.push(ONE, "v1.0.0"))
+    target = project.tmp / "x.sarif"
+    target.write_text("an old report", encoding="utf-8")
+    monkeypatch.setattr(sys, "stdout", None)  # as Python has it for `>&-`
+    code = mod.main(["check", "--project-root", str(project.root), "--sarif", str(target)])
+    assert (code, _valid(json.loads(target.read_text(encoding="utf-8")))) == (0, [])
 
 
 def test_a_file_that_could_not_be_written_at_the_end_keeps_the_results(project, monkeypatch) -> None:
