@@ -557,7 +557,18 @@ score write their result to that file and print only its summary):
          or, with --output, the summary {"compared": N, "files": the
          number of files[] entries, "checks": the number of checks,
          "batches": the number of batches, "documented": the number of
-         documentedSignatures entries, "output": the --output path}
+         documentedSignatures entries, "output": the --output path,
+         "judgeFiles": [each batch's file, below, or null for one not
+         written], "warnings": [one for each batch file not written or not
+         removed]}. With --output, plan also writes each batch's file
+         beside it, `judge-<n>.json`, <n> from 1 as coverage-check.md
+         section 2 numbers `signatures-<n>.txt`: a JSON list of that
+         batch's files[] entries, unchanged, the entry "" alone in its own,
+         which its judge reads. It removes each `judge-<n>.json` there
+         whose <n> the plan no longer has, and no other file. A batch file
+         it cannot write, or a stale one it cannot remove, is a warning,
+         never an error: the step gives that batch's judge its entries in
+         its prompt instead
          `line` and `signatureLine` are null on a check, a candidate or a
          `bound` entry whose surface record has no line: a name read by eye
          alone in its file, whose per-file result lists names only, or a
@@ -639,6 +650,9 @@ TYPE_KINDS = frozenset({"interface", "type", "enum", "class", "struct", "trait"}
 # entry of more checks alone (batches).
 BATCH_CHECKS = 25
 BATCH_FILES = 10
+# The batch file of batch <n> that plan writes beside --output, <n> from 1 with no leading zero, as coverage-check.md
+# section 2 numbers the batches' `signatures-<n>.txt`.
+JUDGE_FILE = re.compile(r"judge-([1-9][0-9]*)\.json")
 MISMATCH_FIELDS = ("name", "line", "source_sig", "documented_sig", "issue")
 # The optional `difference` a judge tags a mismatch with, defined in
 # references/signature-comparison-rules.md (Difference tags): only the
@@ -3659,6 +3673,58 @@ def _write_json(path: str, payload) -> None:
     target.write_bytes((text + "\n").encode("utf-8"))
 
 
+def _is_file(path: Path, other: Path) -> bool:
+    """Whether `path` is the file `other` (resolved): a path that cannot be resolved, such as a link loop, is not."""
+    try:
+        return path.resolve() == other
+    except (OSError, RuntimeError):
+        return False
+
+
+def write_judge_files(output: str, planned: dict) -> tuple[list[str | None], list[str]]:
+    """Write each `batches[]` entry's `files[]` entries, unchanged, as a JSON list in `judge-<n>.json` beside
+    `output`, <n> from 1, the batch file its judge reads, and remove each `judge-<n>.json` there whose <n> the plan no
+    longer has, and nothing else. Returns each batch's file, None for one not written (a file of that name left by an
+    earlier plan removed with it), and a warning for each file not written or not removed: the plan stands, and the
+    step gives such a batch's judge its entries as it did before batch files."""
+    folder, plan_file = Path(output).parent, Path(output).resolve()
+    paths: list[str | None] = []
+    warnings: list[str] = []
+    start = 0
+    for n, batch in enumerate(planned["batches"], 1):
+        group = planned["files"][start:start + len(batch["files"])]
+        start += len(batch["files"])
+        target = folder / f"judge-{n}.json"
+        try:
+            if _is_file(target, plan_file):
+                raise OSError("it is the --output file")
+            if target.is_symlink():  # write in the folder, never through a link
+                target.unlink()
+            target.write_bytes((json.dumps(group, indent=2, ensure_ascii=False) + "\n").encode("utf-8"))
+            paths.append(str(target))
+        except OSError as error:
+            paths.append(None)
+            warnings.append(f"{target}: not written ({error}): batch {n}'s judge is given its entries in its prompt")
+            if not _is_file(target, plan_file):
+                try:  # a batch file of an earlier plan must not stand for this batch
+                    target.unlink(missing_ok=True)
+                except OSError:
+                    pass
+    try:
+        stale = sorted(child for child in folder.iterdir() if (m := JUDGE_FILE.fullmatch(child.name))
+                       and int(m.group(1)) > len(planned["batches"]))
+    except OSError as error:
+        return paths, [*warnings, f"{folder}: not read ({error}): a batch file of an earlier plan may be left"]
+    for child in stale:
+        if _is_file(child, plan_file) or (child.is_dir() and not child.is_symlink()):
+            continue
+        try:
+            child.unlink()
+        except OSError as error:
+            warnings.append(f"{child}: not removed ({error}): no batch of this plan has that number")
+    return paths, warnings
+
+
 def _cmd_plan(args: argparse.Namespace) -> tuple[dict, int]:
     inventory = load_inventory(args.inventory)
     names, exports, others, internal, rebuild = (None, [], [], [], False)
@@ -3677,10 +3743,12 @@ def _cmd_plan(args: argparse.Namespace) -> tuple[dict, int]:
     out = plan(inventory, names, exports, args.skill_dir, others, internal, args.doc_errors, rebuild)
     if args.output:
         _write_json(args.output, out)
+        judge_files, warnings = write_judge_files(args.output, out)
         # The step reads the plan from the file, so stdout gives only its counts and the path (#1018).
         return {"compared": out["compared"], "files": len(out["files"]),
                 "checks": sum(len(group["checks"]) for group in out["files"]), "batches": len(out["batches"]),
-                "documented": len(out["documentedSignatures"]), "output": args.output}, 0
+                "documented": len(out["documentedSignatures"]), "output": args.output, "judgeFiles": judge_files,
+                "warnings": warnings}, 0
     return out, 0
 
 
