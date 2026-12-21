@@ -81,15 +81,16 @@ PLAIN_NAME = re.compile(r"(?:\*{1,2}|\.{3})?[A-Za-z_$][\w$]*")
 FRAMEWORK = re.compile(r"(?:\w+\.)*(?:Field|Option|Argument|Query|Path|Body|Header|Cookie|Form|File|Depends|Security)"
                        r"\s*\(")
 # Builtin type names that start with a capital, by language; with LOWERCASE_TYPES of the file's own language they
-# make the set of names two different of which are a mismatch. A name builtin only in another language is not one.
-EXTRA_BUILTINS = {"py": frozenset({"None", "Any", "Callable", "Literal", "Iterator", "AsyncIterator", "Iterable",
-                                   "Sequence", "Mapping", "Awaitable", "Path", "UUID"}),
+# make the set of names two different of which are a mismatch. Any other name leaves the pair undecided: one builtin
+# only in another language, and one that takes others (`Any`, `Iterable`, `Mapping`, `Awaitable`) or holds values
+# (`Literal`), as `str` for `Any` and `list[str]` for `Iterable[str]` are no fact the rules settle.
+EXTRA_BUILTINS = {"py": frozenset({"None", "Callable", "Path", "UUID"}),
                   "ts": frozenset({"Array", "ReadonlyArray", "Promise", "Record", "Partial", "Map", "Set", "Date",
                                    "RegExp", "Error"})}
-# Types that accept others: a difference against one of them is no fact the rules settle (`str` for `Any`,
-# `list[str]` for `Iterable[str]`).
-OPEN_TYPES = frozenset({"Any", "any", "unknown", "object", "Iterable", "Sequence", "Mapping", "Iterator",
-                        "AsyncIterator", "Awaitable"})
+OPEN_TYPES = frozenset({"any", "unknown", "object"})    # the same, among LOWERCASE_TYPES
+# The builtins that take another one: an `int` where a `float` is written makes a valid call, which the rules leave open.
+WIDER = {"bool": ("int", "float", "complex"), "int": ("float", "complex"), "float": ("complex",),
+         "Array": ("ReadonlyArray",)}
 NULLISH = frozenset({"None", "undefined", "null"})
 # A TS/JS argument that writes a parameter's type or `?`: `src: string`, `opts?: Options`, `...rest: T[]`, `opts?`.
 TYPED_ARGUMENT = re.compile(r"(?:\.\.\.)?[A-Za-z_$][\w$]*\s*(?:\??\s*:(?!:)|\?$)")
@@ -129,6 +130,16 @@ def _builtins(ext: str) -> frozenset:
     return ss.LOWERCASE_TYPES.get(ext, frozenset()) | EXTRA_BUILTINS.get(lang, frozenset())
 
 
+def _taken(given, wanted, back: bool = False) -> bool:
+    """Whether each member of `given` is one of `wanted` or a type one of them takes (WIDER); with `back`, whether
+    each of `wanted` is so met by one of `given`."""
+    def takes(g, w) -> bool:
+        return any(ss._types_match(frozenset({(base, g[1])}), frozenset({w}), subset=True)
+                   for base in (g[0], *WIDER.get(g[0], ())))
+    return all(any(takes(g, w) for g in given) for w in wanted) if back else \
+        all(any(takes(g, w) for w in wanted) for g in given)
+
+
 def _types(documented: str, source: str, ext: str, subset: bool) -> str:
     """match, mismatch (two different builtin types of the file's language) or undecided. `subset` is a parameter's
     reading: the documented type may name some members of the source's union."""
@@ -138,11 +149,11 @@ def _types(documented: str, source: str, ext: str, subset: bool) -> str:
     names = _names(d) | _names(s)
     if not names <= _builtins(ext) or names & OPEN_TYPES:
         return "undecided"
-    if subset:                                          # `a?: string | undefined` for `a?: string`: the rules are silent
-        d2, s2 = [m for m in d if m[0] not in NULLISH], [m for m in s if m[0] not in NULLISH]
-        if d2 and s2 and ss._types_match(d2, s2, subset=True):
-            return "undecided"
-    return "mismatch"
+    if not subset:
+        return "undecided" if _taken(s, d) and _taken(s, d, back=True) else "mismatch"
+    # `a?: string | undefined` for `a?: string`: the rules are silent there too
+    d2, s2 = [m for m in d if m[0] not in NULLISH], [m for m in s if m[0] not in NULLISH]
+    return "undecided" if _taken(d, s) or d2 and s2 and _taken(d2, s2) else "mismatch"
 
 
 def _py_call(text: str, source: str, name: str):

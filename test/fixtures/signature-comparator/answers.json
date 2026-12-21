@@ -3236,6 +3236,340 @@
    "expected": "undecided",
    "code": "unreadable-form",
    "cause": "review of #1452, decided-answers-8: the rules do not say whether a bare name stands for a variadic"
+  },
+  {
+   "case": "a Python int for a float",
+   "form": {
+    "params": "a: int"
+   },
+   "declaration": {
+    "export_name": "f",
+    "source_file": "a.py",
+    "export_type": "function",
+    "signature": "def f(a: float):",
+    "params": [
+     {
+      "name": "a"
+     }
+    ],
+    "return_type": null
+   },
+   "source": null,
+   "expected": "undecided",
+   "code": "type-name",
+   "cause": "review of #1452, decided-answers-8: a type the source accepts, or whose value the documented one covers, is left open by the rules"
+  },
+  {
+   "case": "a Python float for an int",
+   "form": {
+    "params": "a: float"
+   },
+   "declaration": {
+    "export_name": "f",
+    "source_file": "a.py",
+    "export_type": "function",
+    "signature": "def f(a: int):",
+    "params": [
+     {
+      "name": "a"
+     }
+    ],
+    "return_type": null
+   },
+   "source": null,
+   "expected": "mismatch",
+   "code": "",
+   "cause": "the rules: two different builtin types, and the source takes no such value"
+  },
+  {
+   "case": "a Python bool for an int or None",
+   "form": {
+    "params": "a: bool"
+   },
+   "declaration": {
+    "export_name": "f",
+    "source_file": "a.py",
+    "export_type": "function",
+    "signature": "def f(a: int | None):",
+    "params": [
+     {
+      "name": "a"
+     }
+    ],
+    "return_type": null
+   },
+   "source": null,
+   "expected": "undecided",
+   "code": "type-name",
+   "cause": "review of #1452, decided-answers-8: a type the source accepts, or whose value the documented one covers, is left open by the rules"
+  },
+  {
+   "case": "a Python int for a complex",
+   "form": {
+    "params": "a: int"
+   },
+   "declaration": {
+    "export_name": "f",
+    "source_file": "a.py",
+    "export_type": "function",
+    "signature": "def f(a: complex):",
+    "params": [
+     {
+      "name": "a"
+     }
+    ],
+    "return_type": null
+   },
+   "source": null,
+   "expected": "undecided",
+   "code": "type-name",
+   "cause": "review of #1452, decided-answers-8: a type the source accepts, or whose value the documented one covers, is left open by the rules"
+  },
+  {
+   "case": "a Python float for a complex",
+   "form": {
+    "params": "a: float"
+   },
+   "declaration": {
+    "export_name": "f",
+    "source_file": "a.py",
+    "export_type": "function",
+    "signature": "def f(a: complex):",
+    "params": [
+     {
+      "name": "a"
+     }
+    ],
+    "return_type": null
+   },
+   "source": null,
+   "expected": "undecided",
+   "code": "type-name",
+   "cause": "review of #1452, decided-answers-8: a type the source accepts, or whose value the documented one covers, is left open by the rules"
+  },
+  {
+   "case": "a Python bool for a float",
+   "form": {
+    "params": "a: bool"
+   },
+   "declaration": {
+    "export_name": "f",
+    "source_file": "a.py",
+    "export_type": "function",
+    "signature": "def f(a: float):",
+    "params": [
+     {
+      "name": "a"
+     }
+    ],
+    "return_type": null
+   },
+   "source": null,
+   "expected": "undecided",
+   "code": "type-name",
+   "cause": "review of #1452, decided-answers-8: a type the source accepts, or whose value the documented one covers, is left open by the rules"
+  },
+  {
+   "case": "a Python bool for a complex",
+   "form": {
+    "params": "a: bool"
+   },
+   "declaration": {
+    "export_name": "f",
+    "source_file": "a.py",
+    "export_type": "function",
+    "signature": "def f(a: complex):",
+    "params": [
+     {
+      "name": "a"
+     }
+    ],
+    "return_type": null
+   },
+   "source": null,
+   "expected": "undecided",
+   "code": "type-name",
+   "cause": "review of #1452, decided-answers-8: a type the source accepts, or whose value the documented one covers, is left open by the rules"
+  },
+  {
+   "case": "a Python list of int for a list of float",
+   "form": {
+    "params": "a: list[int]"
+   },
+   "declaration": {
+    "export_name": "f",
+    "source_file": "a.py",
+    "export_type": "function",
+    "signature": "def f(a: list[float]):",
+    "params": [
+     {
+      "name": "a"
+     }
+    ],
+    "return_type": null
+   },
+   "source": null,
+   "expected": "mismatch",
+   "code": "",
+   "cause": "the rules: written type arguments are compared, as `dict[str, int]` against `dict[str, str]`"
+  },
+  {
+   "case": "a Python return documented as the wider float",
+   "form": {
+    "params": "a: str",
+    "return_type": "float"
+   },
+   "declaration": {
+    "export_name": "f",
+    "source_file": "a.py",
+    "export_type": "function",
+    "signature": "def f(a: str) -> int:",
+    "params": [
+     {
+      "name": "a"
+     }
+    ],
+    "return_type": "int"
+   },
+   "source": null,
+   "expected": "undecided",
+   "code": "type-name",
+   "cause": "review of #1452, decided-answers-8: a type the source accepts, or whose value the documented one covers, is left open by the rules"
+  },
+  {
+   "case": "a Python return documented as the narrower int",
+   "form": {
+    "params": "a: str",
+    "return_type": "int"
+   },
+   "declaration": {
+    "export_name": "f",
+    "source_file": "a.py",
+    "export_type": "function",
+    "signature": "def f(a: str) -> float:",
+    "params": [
+     {
+      "name": "a"
+     }
+    ],
+    "return_type": "float"
+   },
+   "source": null,
+   "expected": "mismatch",
+   "code": "",
+   "cause": "the rules: a documented return type covers what the source returns"
+  },
+  {
+   "case": "a Python return that adds None to a wider type",
+   "form": {
+    "params": "a: str",
+    "return_type": "float | None"
+   },
+   "declaration": {
+    "export_name": "f",
+    "source_file": "a.py",
+    "export_type": "function",
+    "signature": "def f(a: str) -> int:",
+    "params": [
+     {
+      "name": "a"
+     }
+    ],
+    "return_type": "int"
+   },
+   "source": null,
+   "expected": "mismatch",
+   "code": "",
+   "cause": "the rules: a member the source never returns is a mismatch"
+  },
+  {
+   "case": "a TS array for a readonly array",
+   "form": {
+    "params": "a: string[]"
+   },
+   "declaration": {
+    "export_name": "f",
+    "source_file": "a.ts",
+    "export_type": "function",
+    "signature": "export function f(a: readonly string[]): void {",
+    "params": [
+     {
+      "name": "a"
+     }
+    ],
+    "return_type": "void"
+   },
+   "source": null,
+   "expected": "undecided",
+   "code": "type-name",
+   "cause": "review of #1452, decided-answers-8: a type the source accepts, or whose value the documented one covers, is left open by the rules"
+  },
+  {
+   "case": "a TS readonly array for an array",
+   "form": {
+    "params": "a: readonly string[]"
+   },
+   "declaration": {
+    "export_name": "f",
+    "source_file": "a.ts",
+    "export_type": "function",
+    "signature": "export function f(a: string[]): void {",
+    "params": [
+     {
+      "name": "a"
+     }
+    ],
+    "return_type": "void"
+   },
+   "source": null,
+   "expected": "mismatch",
+   "code": "",
+   "cause": "the rules: two different builtin types, and the source takes no such value"
+  },
+  {
+   "case": "a TS array of another type for a readonly array",
+   "form": {
+    "params": "a: number[]"
+   },
+   "declaration": {
+    "export_name": "f",
+    "source_file": "a.ts",
+    "export_type": "function",
+    "signature": "export function f(a: readonly string[]): void {",
+    "params": [
+     {
+      "name": "a"
+     }
+    ],
+    "return_type": "void"
+   },
+   "source": null,
+   "expected": "mismatch",
+   "code": "",
+   "cause": "the rules: two different builtin types, and the source takes no such value"
+  },
+  {
+   "case": "a TS return documented as the readonly array",
+   "form": {
+    "params": "a: string",
+    "return_type": "readonly string[]"
+   },
+   "declaration": {
+    "export_name": "f",
+    "source_file": "a.ts",
+    "export_type": "function",
+    "signature": "export function f(a: string): string[] {",
+    "params": [
+     {
+      "name": "a"
+     }
+    ],
+    "return_type": "string[]"
+   },
+   "source": null,
+   "expected": "undecided",
+   "code": "type-name",
+   "cause": "review of #1452, decided-answers-8: a type the source accepts, or whose value the documented one covers, is left open by the rules"
   }
  ]
 }
