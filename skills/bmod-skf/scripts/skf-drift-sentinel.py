@@ -283,6 +283,7 @@ from __future__ import annotations
 
 import argparse
 import contextlib
+import errno
 import hashlib
 import importlib.util
 import io
@@ -1295,8 +1296,15 @@ def _print_lines(shown: list[tuple[str, dict | None, str]]) -> int:
             sys.stdout.flush()
     except (OSError, ValueError) as error:
         _drop(sys.stdout)
-        return 0 if isinstance(error, BrokenPipeError) else 1
+        return 0 if _closed_by_its_reader(error) else 1
     return 0
+
+
+def _closed_by_its_reader(error: Exception, windows: bool = os.name == "nt") -> bool:
+    """Whether a write failed only because the reader of a pipe closed it. Windows gives EINVAL there, not EPIPE:
+    its C runtime has no errno for the pipe's ERROR_NO_DATA."""
+    return isinstance(error, BrokenPipeError) or (
+        windows and isinstance(error, OSError) and error.errno == errno.EINVAL)
 
 
 # --------------------------------------------------------------------------

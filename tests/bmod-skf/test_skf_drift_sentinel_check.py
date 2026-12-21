@@ -12,6 +12,7 @@ itself is in test_skf_drift_sentinel.py.
 from __future__ import annotations
 
 import contextlib
+import errno
 import importlib.util
 import io
 import json
@@ -1102,6 +1103,15 @@ def test_a_reader_that_closed_stdout_changes_no_exit_code_and_a_full_one_is_1(pr
     with open("/dev/full", "wb") as full:
         assert _line_through(full.fileno(), project=project) == (1, "")
         assert _line_through(subprocess.DEVNULL, "--skill", "nope", project=project, stderr=full.fileno())[0] == 2
+
+
+def test_a_pipe_its_reader_closed_is_told_from_a_failed_write_on_windows_too() -> None:
+    """Windows' C runtime gives EINVAL, not EPIPE, for a write to a pipe whose reader closed it."""
+    invalid = OSError(errno.EINVAL, "Invalid argument")
+    assert [mod._closed_by_its_reader(error, windows) for error, windows in (
+        (BrokenPipeError(errno.EPIPE, "Broken pipe"), False), (invalid, True), (invalid, False),
+        (OSError(errno.ENOSPC, "No space left on device"), True), (ValueError("I/O operation on closed file"), True))
+    ] == [True, True, False, False, False]
 
 
 @needs_ast_grep
