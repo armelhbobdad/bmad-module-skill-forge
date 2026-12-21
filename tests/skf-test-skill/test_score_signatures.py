@@ -562,7 +562,8 @@ def test_a_batch_file_that_cannot_be_written_is_a_warning_and_the_plan_stands(tm
 def test_a_batch_file_replaces_whatever_had_its_name_and_never_the_plan(tmp_path):
     """A batch file is written to a temporary name and moved onto its name: a hard link to a file elsewhere, a FIFO
     and a read-only stale file of that name are replaced, never written through or waited on, and a temporary name
-    a crash left is no batch file. The plan is known by its identity, whatever path names it: a hard link to it, a
+    a crash left is no batch file. Windows refuses to replace a read-only file: a warning there, and the file is left
+    as it was. The plan is known by its identity, whatever path names it: a hard link to it, a
     relative --output and one through a linked folder all leave it whole, with a warning."""
     inventory, surface = _many_files(tmp_path / "forty", 40)
     run, outside = tmp_path / "run", tmp_path / "outside"
@@ -580,10 +581,17 @@ def test_a_batch_file_replaces_whatever_had_its_name_and_never_the_plan(tmp_path
     assert proc.returncode == 0, proc.stderr
     planned = json.loads((run / "signature-plan.json").read_text(encoding="utf-8"))
     summary = json.loads(proc.stdout)
-    if os.name != "nt":  # Windows refuses to replace a read-only file: that batch is a warning there
+    written = {n: planned["files"][10 * (n - 1):10 * n] for n in range(1, 5)}
+    if os.name == "nt":
+        [warning] = summary["warnings"]
+        assert warning.startswith(f"{run / 'judge-3.json'}: not written (")
+        written[3] = ["an older plan"]
+    else:
         assert summary["warnings"] == []
-        assert _batch_files(run) == [planned["files"][0:10], planned["files"][10:20], planned["files"][20:30],
-                                     planned["files"][30:40]]
+    assert summary["judgeFiles"] == [None if os.name == "nt" and n == 3 else str(run / f"judge-{n}.json")
+                                     for n in written]
+    assert {n: json.loads((run / f"judge-{n}.json").read_text(encoding="utf-8")) for n in written} == written
+    (run / "judge-3.json").chmod(0o644)  # the runs below write it on every system
     assert (outside / "keep.json").read_text(encoding="utf-8") == "keep"
     assert (run / ".judge-2.json.1.00ff00ff.tmp").read_text(encoding="utf-8") == "left by a crash"
     assert sorted(f.name for f in run.iterdir() if f.suffix == ".tmp") == [".judge-2.json.1.00ff00ff.tmp"]

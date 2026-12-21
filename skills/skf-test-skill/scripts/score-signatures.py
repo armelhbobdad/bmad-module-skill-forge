@@ -567,11 +567,11 @@ score write their result to that file and print only its summary):
          which its judge reads. It removes each `judge-<n>.json` there
          whose <n> the plan no longer has, and no other file. Each is
          written to a temporary name and moved onto its name, so a link, a
-         hard link or any other entry of that name is replaced, never
-         written through, and the plan itself is never one. A batch file
-         it cannot write, or a stale one it cannot remove, is a warning,
-         never an error: the step gives that batch's judge its entries in
-         its prompt instead
+         hard link or a FIFO of that name is replaced, never written
+         through, and the plan itself is never one. A batch file it cannot
+         write (a folder has its name, or on Windows a read-only file), or
+         a stale one it cannot remove, is a warning, never an error: the
+         step gives that batch's judge its entries in its prompt instead
          `line` and `signatureLine` are null on a check, a candidate or a
          `bound` entry whose surface record has no line: a name read by eye
          alone in its file, whose per-file result lists names only, or a
@@ -3702,9 +3702,10 @@ def write_judge_files(output: str, planned: dict) -> tuple[list[str | None], lis
     earlier plan removed with it), and a warning for each file not written or not removed: the plan stands, and the
     step gives such a batch's judge its entries as it did before batch files.
 
-    Each is written to a temporary name beside it, then moved onto its name, so whatever had that name (a link, a
-    hard link, a FIFO, a read-only file) is replaced and never written through. The plan is known by its device and
-    inode, whatever path or case names it, or by its resolved path where its file system gives no inode."""
+    Each is written to a temporary name beside it, then moved onto its name, so whatever file had that name (a
+    link, a hard link, a FIFO, a read-only file) is replaced and never written through; Windows refuses to replace a
+    read-only file, which is a warning there. The plan is known by its device and inode, whatever path or case names
+    it, or by its resolved path where its file system gives no inode."""
     folder, plan_file = Path(output).parent, Path(output).resolve()
     plan_id = _identity(output)
 
