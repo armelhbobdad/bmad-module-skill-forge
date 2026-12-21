@@ -442,17 +442,27 @@ def test_the_docs_say_what_the_judge_does_and_what_its_trial_showed():
                      "stay the same,", "A normal Update Skill run makes a new version in a folder of its own, and there the "
                      "judge starts afresh: no reading is kept, and no claim counts as changed.",
                      f"picks up to {led.MAX_CLAIMS}.", *(f"`{reading}`" for reading in led.READINGS),
+                     "A claim that was read is `confirmed` (the judge found that the source says all of it), `refuted` (it "
+                     "found a line that says otherwise about some part), `unsupported` (it found the cited place to be about "
+                     "something else, and no better place) or `cannot-tell`.",
                      f"The report's **{led.SECTION_HEADING.removeprefix('## ')}** section",
                      "`forge-data/{name}/{version}/claims-ledger-{run_id}.json`", f"`{led.WARNING_CODE}` warning",
                      "It changes no score, gap, verdict, hard gate or exit code.",
-                     "When a `refuted` claim is wrong, correct the sentence by hand. When an `unsupported` claim cites the "
-                     "wrong place, correct the citation by hand. Then test the skill again.",
+                     "The judge can be wrong, so first look at the claim, at the page around it and at the quoted source "
+                     "line. When a `refuted` claim is wrong, correct the sentence by hand. When an `unsupported` claim cites "
+                     "the wrong place, correct the citation by hand. Then test the skill again. A `cannot-tell` claim asks "
+                     "for nothing.",
+                     "Text that no citation follows in its paragraph or list item is counted, never read, and so is a table "
+                     "row with no citation. A row with one is read whole.",
                      "at another commit in a run with `--allow-workspace-drift`,",
                      "The section and a `claims-ledger` warning then say why, no ledger is written, and the run goes on.",
                      "capped at " + cap.removeprefix("at most "), "What it looks up by itself comes on top.",
-                     "it read all of the 436 claims it can read, in 12 runs that cost $9.31 together.", "It called 1 of 389 right claims wrong as we settled them, or 5 of "
-                     "389 if four borderline rulings go the other way.", "it found 31 of 69.",
-                     "It ran by itself, not yet inside a full Test Skill run:", "So a `confirmed` claim is not a proven one.", "look at the page yourself before you change a claim",
+                     "Before 14.2 we tried the judge on skills whose mistakes we had already listed. It ran by itself, not yet "
+                     "inside a full Test Skill run:",
+                     "it read all of the 436 claims it can read, in 12 runs that cost $9.31 together.",
+                     "It called 1 of 389 right claims wrong as we settled them, or 5 of 389 if four borderline rulings go the "
+                     "other way.", "it found 31 of 69.", "So a `confirmed` claim is not a proven one.",
+                     "look at the page yourself before you change a claim",
                      "$0.78 on average", "$2.00", "claude-opus-5-5 at effort high", "The rulings are our own review",
                      "with one model")
     found += _missing(bullet, "`--judge-claims=on`", "stays off by default", f"at most {led.MAX_CLAIMS} claims a run, and {cap}",
@@ -468,18 +478,19 @@ def test_the_docs_say_what_the_judge_does_and_what_its_trial_showed():
 def test_the_mistakes_the_judge_found_are_told_with_those_it_never_sees():
     """The two skills of the trial held 36 known mistakes, 18 each. 18 of the 36 stood in claims the judge can read, and
     it found 13 of those. "13 of 18" alone reads as 72%, where a user who asks for a judge gets 36%."""
-    never_looks = "18 of which stood where it never looks, mostly in text with no citation,"
+    never_looks = "18 of which stood where it never looks, mostly in text that no citation follows,"
     told = {
         "docs/verifying-a-skill.md": (
             "The two skills held 36 mistakes we knew of, and it found 13 of them. Only 18 of the 36 stood in claims it can "
-            "read. The other 18 stood where it never looks: 14 in text with no citation, 2 in claims that cite only search "
-            "notes (`[QMD:...]`) and 2 in `metadata.json`. So a run that finds nothing does not clear a skill: half of the "
-            "known mistakes were out of its reach."),
+            "read. The other 18 stood where it never looks: 14 in text that no citation follows (in a paragraph or list "
+            "item, the judge reads the text before a citation, not what comes after the last one), 2 in claims that cite only "
+            "search notes (`[QMD:...]`) and 2 in `metadata.json`. So a run that finds nothing does not clear a skill: half of "
+            "the known mistakes were out of its reach."),
         "changes/test-skill-judge-claims.yaml": (
-            f"it found 13 of the 36 known mistakes, {never_looks} and it called 1 of 389 right claims wrong, or 5 if four "
+            f"it found, in 12 runs, 13 of the 36 known mistakes, {never_looks} and it called 1 of 389 right claims wrong, or 5 if four "
             "borderline rulings go the other way. So a run that finds nothing does not clear a skill, a claim it confirms is "
             "not proven,"),
-        "ROADMAP.md": f"the judge found 13 of the 36 known mistakes, {never_looks} and called",
+        "ROADMAP.md": f"the judge found, in 12 runs, 13 of the 36 known mistakes, {never_looks} and called",
     }
     for name, sentence in told.items():
         text = _flow(_read(REPO / name))
