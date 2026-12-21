@@ -401,6 +401,7 @@ def test_a_source_that_could_not_be_read_is_tried_again(project) -> None:
             "pinned to v1.0.0, upstream is v1.1.0, names not compared: the source could not be read (checked today). "
             f"This check failed: v1.0.0 of the remote is no longer commit {unknown}")
         assert (_saved(result)["reason"], _saved(result)["inputs_sha256"]) == ("source-unavailable", None)
+        _older(result)  # no comparison: the next check says when it asked
     _git(away, "push", "-q", library.bare.as_uri(), "HEAD:refs/heads/kept")
     assert project.run("check").code == 0
     assert (_saved(result)["status"], first != unknown, project.left()) == ("compared", True, [])
@@ -649,6 +650,23 @@ BESIDE = {
                        [("lib/index.js", "export default", "both"),
                         ("lib/index.js", "export default of entry point 2", "upstream")],
                        "`export default` in `lib/index.js`, `export default` of entry point 2 in `lib/index.js`"),
+    # The first entry point with an unnamed default changes: the rows pair by their number, not by the file.
+    "default-before-the-first": ({"package.json": json.dumps({"name": "lib", "exports": {".": "./lib/index.js"}}),
+                                  "lib/index.js": "export function run() {}\nexport default function () {}\n"},
+                                 {"package.json": json.dumps({"name": "lib", "exports": {".": "./lib/index.js",
+                                                                                       "./a": "./lib/a.js"}}),
+                                  "lib/a.js": "export default function () {}\n"},
+                                 [("lib/a.js", "export default", "both"),
+                                  ("lib/a.js", "export default of entry point 2", "upstream")],
+                                 "`export default` in `lib/a.js`, `export default` of entry point 2 in `lib/a.js`"),
+    "first-default-named": ({"package.json": json.dumps({"name": "lib", "exports": {".": "./lib/index.js",
+                                                                                  "./x": "./lib/x.js"}}),
+                             "lib/index.js": "export function run() {}\nexport default function () {}\n",
+                             "lib/x.js": "export default function () {}\n"},
+                            {"lib/index.js": "export function run() {}\nexport default function named() {}\n"},
+                            [("lib/index.js", "export default of entry point 2", "pinned"),
+                             ("lib/x.js", "export default", "both")],
+                            "`export default` of entry point 2 in `lib/index.js`, `export default` in `lib/x.js`"),
 }
 # A star of no file the trace finds, upstream alone, for each shape of module: its file, then the module.
 SHAPES = {
@@ -883,7 +901,8 @@ def test_line_uses_no_git_and_shows_the_skills_in_need_first(project) -> None:
     library = Remote(project.tmp, "lib")
     first = library.push(ONE, "v1")
     for name, fields in {"a": {"counts": _counts(50, 0, 1)}, "b": None, "c": {"counts": _counts(0, 2, 1)},
-                         "d": {"status": "up-to-date", "counts": None}}.items():
+                         "d": {"status": "up-to-date", "counts": None, "upstream": {"ref": "v1", "commit": first}},
+                         "e": {"counts": _counts(0, 0, 5)}}.items():
         path = project.skill(name, library, "v1", first)
         if fields:
             path.parent.mkdir(parents=True)
@@ -891,7 +910,7 @@ def test_line_uses_no_git_and_shows_the_skills_in_need_first(project) -> None:
     library.vanish()
     project.trace.unlink(missing_ok=True)
     ran = project.run("line")
-    assert (ran.code, ran.order, project.trace.exists()) == (0, ["c", "a", "b", "d"], False)
+    assert (ran.code, ran.order, project.trace.exists()) == (0, ["e", "c", "a", "b", "d"], False)
     assert ran.lines["b"] == "not checked. Ask Ferris to check upstream."
     assert list(project.run("line", "--skill", "d", "--skill", "a").lines) == ["a", "d"]
 
@@ -1140,6 +1159,104 @@ def test_a_module_this_python_could_not_parse_makes_the_python_part_of_the_hash(
     assert _saved(result)["counts"] == FOUND
     monkeypatch.setattr(mod, "PYTHON", "3.97")  # parsed whole: the Python is no part of the answer
     assert project.run("check").git == ["ls-remote"]
+
+
+@needs_ast_grep
+def test_a_library_of_more_names_than_a_head_cap_is_read_whole(project) -> None:
+    library = Remote(project.tmp, "lib")
+    many = "".join(f"def f{n}(): pass\n" for n in range(260))
+    first = library.push({"lib/__init__.py": many}, "v1.0.0")
+    library.push({"lib/__init__.py": many + "def last(): pass\n"}, "v1.1.0")
+    result = project.skill("demo", library, "v1.0.0", first, text="`f1`\n")
+    assert project.run("check").lines["demo"] == (
+        "pinned to v1.0.0, upstream is v1.1.0 with 1 new name; no name this skill documents changed or went "
+        "(checked today).")
+    assert _saved(result)["names"]["added"] == [{"name": "last", "at": "lib/__init__.py:261"}]
+
+
+def test_a_large_saved_result_is_read(project) -> None:
+    path = project.skill("demo", None, "v1", "a" * 40, source_repo="https://github.com/acme/lib")
+    _write(path.parent, {path.name: json.dumps(_result(counts=_counts(new=3000)))})
+    assert path.stat().st_size > 100_000
+    assert project.run("line").lines["demo"].startswith("pinned to v1, upstream is v2 with 3000 new names;")
+
+
+@pytest.mark.skipif(not hasattr(time, "tzset"), reason="no time zone to set here")
+def test_the_time_is_saved_in_utc_and_the_age_is_by_the_calendar_here(project, monkeypatch) -> None:
+    class Fixed(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            moment = datetime(2026, 12, 21, 1, 0, tzinfo=timezone.utc)
+            return moment.astimezone(tz) if tz else moment.astimezone().replace(tzinfo=None)
+
+    monkeypatch.setenv("TZ", "Etc/GMT-14")  # 15:00 here on 21 December, 01:00 in UTC
+    time.tzset()
+    try:
+        monkeypatch.setattr(mod, "datetime", Fixed)
+        library = Remote(project.tmp, "lib")
+        result = project.skill("demo", library, "v1.0.0", library.push(ONE, "v1.0.0"))
+        assert project.run("check").code == 0
+        assert _saved(result)["checked_at"] == "2026-12-21T01:00:00Z"
+        for at, says in (("2026-12-20T10:30:00Z", "today"), ("2026-12-20T09:30:00Z", "yesterday")):  # 00:30, 23:30
+            result.write_text(json.dumps(_saved(result) | {"checked_at": at}), encoding="utf-8")
+            assert project.run("line").lines["demo"] == f"up to date with v1.0.0 (checked {says})."
+    finally:
+        monkeypatch.undo()
+        time.tzset()
+
+
+def test_the_folders_come_from_the_project_s_configuration(project) -> None:
+    v7.make_v7_project(project.root, extra_skf={"skills_output_folder": "{project-root}/out put/skf skills",
+                                                "forge_data_folder": "{project-root}/.data/forge \u00e9"})
+    project.skills.rmdir()
+    project.skills, project.forge = project.root / "out put" / "skf skills", project.root / ".data" / "forge \u00e9"
+    project.skills.mkdir(parents=True)
+    library = Remote(project.tmp, "lib")
+    result = project.skill("demo", library, "v1.0.0", library.push(ONE, "v1.0.0"))
+    assert project.run("check").lines == {"demo": "up to date with v1.0.0 (checked today)."}
+    assert _saved(result)["status"] == "up-to-date"
+    assert not (project.root / "forge-data").exists()
+
+
+@needs_ast_grep
+def test_a_refused_comparison_still_asks_to_correct_the_brief(project) -> None:
+    library = Remote(project.tmp, "lib")
+    first = library.push({**ONE, "extra/x.py": "def x(): pass\n"}, "v1.0.0")
+    (library.work / "extra" / "x.py").unlink()
+    library.push({"lib/__init__.py": "", "lib/api.py": ""}, "v1.1.0")
+    result = project.skill("demo", library, "v1.0.0", first, brief='scope:\n  include: ["lib/**", "extra/**"]\n')
+    assert project.run("check").lines["demo"] == (
+        "pinned to v1.0.0, upstream is v1.1.0, names not compared: the brief covers no public name Skill Forge can "
+        "read (checked today). 1 include pattern of its brief no longer matches a file upstream: correct the brief.")
+    assert _saved(result)["unmatched_include"] == [{"pattern": "extra/**", "side": "upstream"}]
+
+
+@needs_ast_grep
+def test_the_progress_line_is_cleaned_and_an_upper_case_commit_is_read(project) -> None:
+    library = Remote(project.tmp, "lib")
+    first = library.push(ONE)
+    second = library.push(TWO)
+    name = "demo\u202e"
+    result = project.skill(name, library, "main", first.upper())
+    ran = project.run("check")
+    assert ran.code == 0, (ran.lines, ran.err)
+    assert _saved(result)["counts"] == FOUND
+    assert ran.err == f"demo\\u202e: reading main at {first[:8].upper()} and main at {second[:8]}\n"
+
+
+def test_the_owner_and_repo_shorthand_is_asked_at_its_address(project) -> None:
+    library = Remote(project.tmp, "lib")
+    project.skill("demo", library, "v1.0.0", library.push(ONE, "v1.0.0"), source_repo="acme/lib")
+    ran = project.run("check")
+    assert (ran.code, ran.lines, ran.git) == (0, {"demo": "up to date with v1.0.0 (checked today)."}, ["ls-remote"])
+
+
+def test_a_name_the_console_cannot_show_is_escaped(project) -> None:
+    path = project.skill("demo", None, "v1", "a" * 40, source_repo="https://github.com/acme/lib")
+    _write(path.parent, {path.name: json.dumps(_result(upstream={"ref": "v2\u0101", "commit": "b" * 40}))})
+    done = subprocess.run([sys.executable, str(SCRIPT), "line", "--project-root", str(project.root)],
+                          capture_output=True, env={**os.environ, "PYTHONIOENCODING": "cp1252"}, timeout=60)
+    assert (done.returncode, b"upstream is v2\\u0101 with 1 new name" in done.stdout) == (0, True), done.stderr
 
 
 def test_a_project_with_no_skill_yet_prints_nothing(project) -> None:

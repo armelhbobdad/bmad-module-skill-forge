@@ -185,7 +185,8 @@ follow (an `export *` or a namespace of another package, or null for a subpath
 with no file), and what a warning of MISSING_WARNINGS names in a file, without
 its line: the module of a star, `__getattr__`, or `export default`. That last
 warning names the first entry point alone and counts the others: each of them is
-a row at the same file, `export default of entry point <n>`. Names behind one
+a row at the same file, `export default of entry point <n>`, and these rows pair
+by their number, whatever the file. Names behind one
 that neither side followed are in no other list, and a name that moved behind it
 is gone. `unmatched_include` names each include pattern that only the other
 side's files match: correct the brief.
@@ -219,9 +220,9 @@ Where the extractor warns that a module may give names its list leaves out
 (MISSING_WARNINGS: a lazy load, a star of no file it finds, an `export default`
 with no name), `not_followed` names the file and what it names there, so a line
 counts such a warning that one version alone has. The `export default` warning
-names the first such entry point alone and counts the others: an entry point
-after the first swapped for another, with the same first file and count, gives
-the same rows on both sides. When the tier A list matches files on one side
+names the first such entry point alone and counts the others, so the rows of the
+two sides pair by their number: one more on a side is a row of that side, and an
+entry point swapped for another, with the same count, gives none. When the tier A list matches files on one side
 only, the other side covers the whole scope. A code block in a quote is prose to
 `documented`.
 
@@ -498,12 +499,25 @@ def _unfollowed(extraction: dict) -> dict[tuple, tuple]:
     return places
 
 
+_DEFAULT_RE = re.compile(r"export default(?: of entry point (\d+))?")
+
+
 def _not_followed(pinned: dict, upstream: dict) -> list[dict]:
-    """Each entry and module that a side could not follow, with the side or sides."""
+    """Each entry and module that a side could not follow, with the side or sides. The extractor names the first
+    entry point whose `export default` has no name and counts the others, so those rows pair by their number and
+    not by the file, which changes with the first: the first rows of the side with more are `both` with upstream's
+    place, and the rest are that side's own."""
     here, there = (set(_unfollowed(side).values()) for side in (pinned, upstream))
-    return [{"entry": entry, "from": source, "side": "both" if (entry, source) in here & there
-             else "pinned" if (entry, source) in here else "upstream"}
-            for entry, source in sorted(here | there, key=lambda shown: (shown[0] or "", shown[1] or ""))]
+    rows = [(entry, source, "both" if (entry, source) in here & there else "pinned" if (entry, source) in here
+             else "upstream") for entry, source in here | there if not _DEFAULT_RE.fullmatch(source or "")]
+    defaults = [sorted((shown for shown in side if _DEFAULT_RE.fullmatch(shown[1] or "")),
+                       key=lambda shown: int(_DEFAULT_RE.fullmatch(shown[1])[1] or 1)) for side in (here, there)]
+    paired = min(map(len, defaults))
+    rows += [(*shown, "both") for shown in defaults[1][:paired]]
+    rows += [(*shown, side) for side, shown_rows in zip(("pinned", "upstream"), defaults, strict=True)
+             for shown in shown_rows[paired:]]
+    return [{"entry": entry, "from": source, "side": side}
+            for entry, source, side in sorted(rows, key=lambda row: (row[0] or "", row[1] or ""))]
 
 
 def _lost_patterns(extraction: dict, other: dict) -> list[str]:
