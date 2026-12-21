@@ -483,7 +483,8 @@ SPOILED = ["[{v}", "{v}]", "({v}", "{v})", "{v}[", "]{v}", "{v}[, b]", "{v}[, b"
 SPOILED_BY = {
     "py": ["{v}  # one, two\n", "# one\n{v}", "{v} or b", "{v} and b", "not {v}", "{v} if b else c", "[x for x in {n}]",
            "(x for x in {n})", "{v} // 2", "{v} < 2", "{n}: str", "int", "str, {v}", "await {n}", "{n}?", "?{n}", "{n} := 1",
-           "{n}=1 or 2", "{n}=b[0]", "{n}=None[, b]", "-{n}", "[{v} or b]", "[{n}, *b]", "g(1)({v})", "', '.join({n})", "b[0].{n}"],
+           "{n}=1 or 2", "{n}=b[0]", "{n}=None[, b]", "-{n}", "[{v} or b]", "[{n}, *b]", "g(1)({v})", "', '.join({n})", "b[0].{n}",
+           "{v} | b", "{v} & b", "'{n}\nb'", "{n}=1  # b\n"],
     "ts": ["{v} /* one, two */", "/* one */ {v}", "{v} // one, two\n", "// one\n{v}", "/{n},b/", "/{n}/g", "{v} || b", "{v} ?? b",
            "! {v}", "{v} ? b : c", "{v} < 2", "{n} = 1", "{n} = {v}", "...{n}", "{n}...", "{n}, ...", "{n}, …", "{n}?.b", "{n}!",
            "typeof {n}", "await {n}", "{v} as Foo", "string", "number, {v}", "({v})", "<b>{n}</b>", "[{n}, , b]", "[ , {v}]",
@@ -493,12 +494,24 @@ SPOILED_BY = {
            "{n}: ", "{n}?, {n}: ", "() => { return {n}", "() => { return /}/; }", "() => { return [1); }", "this?: Foo",
            "() => { return /x/; }", "() => { return b", "(...) => 1", "(b, …) => 1", "{n}: (...) => void",
            "{ +: 1 }", "() => { return #x; }", "() => { return 'x; }", "new null()", "new string()", "new delete", "-{n}",
-           "function ({n}", "function g { }", "{ [{n}: 1 }", "{ {n}: 1", "{ : 1 }", "new Foo(1", "g<>()", "() =>", "x =>"],
+           "function ({n}", "function g { }", "{ [{n}: 1 }", "{ {n}: 1", "{ : 1 }", "new Foo(1", "g<>()", "() =>", "x =>",
+           "{v} | b", "{v} & b", "{v} ? b", "{ {n} = 1 }", "^{v}", "'{n}\nb'", "{n}\u00b2", "\u0661"],
 }
 SPOILED_BY["js"] = SPOILED_BY["ts"]
 PARAMETERS = {"py": ["a", "a: int", "a=1", "a: int = 1", "a: Foo", "a: list[int]", "a: 'int'"],
               "ts": ["a", "a: string", "a?: string", "a = 1", "a: string = 'x'", "a: Foo", "a: Foo<string>", "a: string[]"]}
 PARAMETERS["js"] = PARAMETERS["ts"]
+# A call whose arguments are values on the list, spoiled around it: a comment with text after it, a second statement, or
+# a word before it. The tree of the text, or the reader, sees no part of that.
+SPOILED_CALL = {
+    "py": ["f({v})  # one\nf(1, 2, 3)", "f({v})  # one\nf()", "x = f({v})  # one\nx = f(1, 2, 3)", "f({v}); f(1, 2, 3)",
+           "f({v})\nf(1, 2, 3)", "# one\nf({v})", "return f({v})", "yield f({v})", "x = f({v})  # one\nprint(x)", "f({v}) + 1",
+           "x: int = f({v})", "x = y = f({v})", "x.y = f({v})", "f({v})  # one\n  # two"],
+    "ts": ["f({v}) // one\nf(1, 2, 3)", "f({v}); // one\nf()", "const x = f({v}) /* one */", "f({v}); f(1, 2, 3)",
+           "f({v})\nf(1, 2, 3)", "// one\nf({v})", "return f({v})", "yield f({v})", "f({v}) + 1", "f({v});;g()",
+           "const { a = f(1, 2, 3) } = f({v})", "const [, b] = f({v})", "let x: number = f({v})", "x.y = f({v})", "await new f({v})"],
+}
+SPOILED_CALL["js"] = SPOILED_CALL["ts"]
 # The same for one item of a documented list, {p} a parameter.
 SPOILED_ITEM = ["[{p}", "{p}]", "({p}", "{p})", "{p}[", "{p}[, b]", "{p}[, b: int]", "{p}[, b", "{p} [, b=1]", "[, {p}]", "[{p}]",
                 "[{p},] b", "<{p}>", "{p} b", "the {p}", "{p} + 1", "+ {p}", "@{p}", "#{p}", "{p}!", "{p} ..", "{p}, , b", ", {p}",
@@ -508,11 +521,14 @@ SPOILED_ITEM_BY = {
     "py": ["{p}  # one, two\n", "# one\n{p}", "a?", "a?: int", "a: list<int>", "a: int[b]", "a: {int}", "a: int = 1 or 2",
            "a=b[0]", "a: int & b", "a: Foo()", "a: g(1)[int]", "a: Foo[()]", "a: Foo[int or b]", "a: Foo[int, int or b]",
            "a: Foo[1]", "a: Callable[[int, int or b], int]", "a: (int or b) | int", "a: int | (int or b)", "a: Literal[()]",
-           "a: Literal[int or b]", "a: Literal['x', int or b]", "a: 'int / str'", "a: 'int or b'", "a: 'int[b]'", "*a, *b", "a, /, /", "/, a", "**a, b"],
+           "a: Literal[int or b]", "a: Literal['x', int or b]", "a: 'int / str'", "a: 'int or b'", "a: 'int[b]'", "*a, *b", "a, /, /", "/, a", "**a, b",
+           "a: (int, str)", "a: [int]", "a: {int: str}", "a: int + str", "a: int  # b\n", "a: 'int  # b'", "{p}): pass  # b",
+           "{p}): return 1  # b", "a: int) | (str"],
     "ts": ["{p} /* one, two */", "/* one */ {p}", "{p} // one, two\n", "// one\n{p}", "a: string[b]", "a: dict[str, int]", "*a",
            "a = 1 + 2", "a = b[0]", "a: () =>", "a: string, ,", "[a]", "a: Foo[b", "a: string = b ? 1 : 2", "a? = 1", "a?: string = 'x'", "a: readonly string", "a: { [null: string]: b }",
            "a: { +: string }", "a: { : string }", "a: { ?: string }", "a: { +b: string }", "a: typeof string", "a: typeof null", "a: typeof class", "a: [string, ]",
-           "a: string<b>", "a: Foo<>", "a: string /", "a: | "],
+           "a: string<b>", "a: Foo<>", "a: string /", "a: | ", "a: { x }", "a: x is string", "a: { x: string  y: b }",
+           "a\u00b2", "a\u00b2: string"],
 }
 SPOILED_ITEM_BY["js"] = SPOILED_ITEM_BY["ts"]
 SOURCES = {"py": ["a: int", "a: int, b: int = 1", "a: int, b: int", "a: int = 1", "a: Foo", "a: list[int]", "a, *args, **kwargs"],
@@ -543,11 +559,12 @@ def test_text_on_no_list_is_undecided_whatever_source_it_might_fit(lang, tmp_pat
     values = [v for v in VALUES[lang] if lang != "py" or not v.startswith(("lambda", "("))]
     calls = {_fill(template, v=v, n=n) for template in SPOILED + SPOILED_BY[lang] for v in beside.sample(values, 9)
              for n in ("a", "opts.b")}
-    forms = [{"usage_signature": beside.choice(["f(%s)", "lib.f(%s)", "f(%s, 2)", "f(1, %s)", "x = f(%s)"]) % text}
+    forms = [{"usage_signature": beside.choice(["f(%s)", "lib.f(%s)", "f(%s, 2)", "f(1, %s)", "x = f(%s)", "return f(%s)"]) % text}
              for text in sorted(calls)]
+    forms += [{"usage_signature": _fill(template, v=v)} for template in SPOILED_CALL[lang] for v in beside.sample(values, 6)]
     lists = {_fill(template, p=p) for template in SPOILED_ITEM + SPOILED_ITEM_BY[lang] for p in PARAMETERS[lang]}
     forms += [{"params": text} for text in sorted(lists)] + [{"params": f"{text}, c"} for text in sorted(lists)]
-    assert len({str(form) for form in forms}) >= 950
+    assert len({str(form) for form in forms}) >= 1050
     sources = [_taking(lang, params) for params in SOURCES[lang]]
     (tmp_path / EXTS[lang]).write_text("\n", encoding="utf-8")
     decided = [(form, source["signature"], answer[0]) for form in forms
