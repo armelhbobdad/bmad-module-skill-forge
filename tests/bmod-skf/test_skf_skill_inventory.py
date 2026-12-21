@@ -3412,6 +3412,19 @@ def test_probe_git_shares_one_budget(monkeypatch, took, timeouts):
     assert calls == timeouts
 
 
+def test_probe_git_gives_no_address_more_than_the_budget(monkeypatch):
+    """A clock that did not tick between two readings (Windows moves it about every 16 ms) gives a later call
+    `(now + 20) - now`, which rounds to just above 20 for about a quarter of the values where `now + 20` passes a
+    power of two: 20.000000000000227 in #1451's CI."""
+    now = next(value for value in (2028 + n / 1000 for n in range(1, 20000))
+               if value + mod.GIT_PROBE_TIMEOUT - value > mod.GIT_PROBE_TIMEOUT)
+    monkeypatch.setattr(mod, "time", types.SimpleNamespace(monotonic=lambda: now))
+    fake = _FakeGitByAddress()
+    monkeypatch.setattr(mod.subprocess, "run", fake)
+    assert mod.probe_git("https://codeberg.org/forgejo/forgejo/src/branch/forgejo") == ("docs", None)
+    assert len(fake.calls) > 1 and {kwargs["timeout"] for _, kwargs in fake.calls} == {mod.GIT_PROBE_TIMEOUT}
+
+
 REMEDY = "use its `.git` clone URL, its address without https:// or its SSH address"
 HTTP_REMEDY = "use its `.git` clone URL with http:// or its SSH address"
 
