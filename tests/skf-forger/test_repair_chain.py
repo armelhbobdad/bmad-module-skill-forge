@@ -852,18 +852,32 @@ def test_the_line_of_a_dropped_test_is_refused(run):
     assert out["next"]["inputs"]["flags"][-1].startswith(f"--only={chain.chain.data()['repair']['rounds'][-1]['test']}:")
 
 
-def test_a_journal_that_named_no_dropped_test_still_resumes(run):
-    """The first code of the loop kept `replaced_by` alone."""
-    chain = stopped_before_the_update(run, "killed")
-    chain.test("z")
-    chain.reopen()
-    held = chain.chain.data()
-    held["repair"].pop("dropped", None)
-    assert held["repair"]["replaced_by"]
-    chain.chain.journal.write_text(json.dumps(held, indent=2) + "\n", encoding="utf-8")
-    chain.tests, chain.edits = ["a", ""], []
-    result = chain.go(chain.resume())
-    assert (result["status"], len(result["journal"]["repair"]["rounds"])) == ("success", 1)
+@pytest.mark.parametrize("first", ["dropped", "repaired"])
+@pytest.mark.parametrize("last", ["INCONCLUSIVE", "FAIL"])
+def test_no_earlier_line_is_taken_once_a_person_went_on(run, first, last):
+    """#1456's review: the offer that asks for a person starts a new loop, which knew none of the old one's tests. The
+    next Test Skill run prints no line, and the session hands over one it sees: also that of the test the loop ended
+    with, which no round holds."""
+    chain = run("a")
+    out = chain.start("TS[demo] EX --repair=gaps")
+    lines = [chain.play(out["next"])]
+    out = chain.record(out["next"], lines[0])
+    if first == "dropped":
+        chain.chain.clock.tick()
+        chain.test("z")
+        out = chain.reopen()
+    else:
+        out = chain.record(out["next"], chain.play(out["next"]))
+    chain.tests = [{"verdict": last, "next_workflow": "update-skill"}]  # a FAIL by the score alone
+    lines.append(chain.play(out["next"]))
+    assert chain.record(out["next"], lines[1])["next"] is None
+    assert chain.finish()["printed"]["user_action"]
+    out = chain.reopen()
+    assert (out["next"]["code"], chain.chain.data()["repair"]) == ("TS", loop.new_loop())
+    for line in lines:
+        refuses(chain, line)
+    chain.tests, chain.edits = ["b", ""], []
+    assert chain.go(out)["status"] == "success"
 
 
 def test_a_chain_that_made_several_skills_repairs_none(run):
@@ -1225,6 +1239,7 @@ def test_the_documents_say_what_the_loop_does():
                   "Nobody recorded which gaps it edited, so the next repair may take them again",
                   "gets no third repair", "but a `FAIL` after the second repair has `fix-by-hand` |"):
         assert token in section, token
+    assert "refuses the TS line of a test whose report `outputs` lists" in contracts
     mode = journal._read(journal.PIPELINE_MODE)
     for token in ("`repair_line`", "say `repair_refused` when it is set", "that leaves no `next` entry",
                   "`--no-health-check`", "a US that completed with a `repair_line` and no `next` entry",

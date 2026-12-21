@@ -139,7 +139,7 @@ The forger keeps a chain's state on disk, never only in the conversation, so a c
 | `split` | true when the invocation carried `--split-sessions`, which keeps `split` at every resume unless `one_session` is true |
 | `handoffs` | each session boundary the chain crossed: the step it parked at (`index`, `code`) and when (`at`) |
 | `warnings` | what the last headless `resume` with no run id left parked when it took this chain, and the `repair:` line of a chain that made several skills (Repair Loop, below), for the pipeline result's `warnings` |
-| `repair` | only in a chain that carries `--repair=gaps`: the state of its repair loop (Repair Loop, below), with one entry of `rounds` per repair, `stop`, the reason the loop ended or null while it is open, once it is over the `line` that says why, and `replaced_by` once a resume dropped a repair: the run id of the test that replaced its own, or `none of <version>` when that active version had none. `dropped` then holds the run id of each test whose repair went without counting: `step` refuses the line of such a test, as it does that of a round |
+| `repair` | only in a chain that carries `--repair=gaps`: the state of its repair loop (Repair Loop, below), with one entry of `rounds` per repair, `stop`, the reason the loop ended or null while it is open, once it is over the `line` that says why, and `replaced_by` once a resume dropped a repair: the run id of the test that replaced its own, or `none of <version>` when that active version had none. In such a chain `step` refuses the TS line of a test whose report `outputs` lists: the chain has recorded that test already, in this loop or in one before it |
 
 Each entry of `steps` has one shape, in the journal and in the pipeline result alike:
 

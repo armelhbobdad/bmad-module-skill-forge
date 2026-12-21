@@ -121,7 +121,7 @@ def new_loop() -> dict:
 
 def resumed(repair: dict, update: bool) -> dict:
     """The loop of a chain that goes on after it was over, with no person asked: its repairs still count, and so does
-    what the journal keeps beside them, the newest test that dropped a repair (`replaced_by`) and the dropped tests.
+    what the journal keeps beside them, the newest test that dropped a repair (`replaced_by`).
 
     With `update` the resume repairs the skill first, which is one more. No test of the loop chose its gaps.
     """

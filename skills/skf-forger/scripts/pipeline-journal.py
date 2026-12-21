@@ -258,9 +258,9 @@ finished test is not the one it came from (_drop_replaced), and say so in
 its test read, or cannot be compared with it: it may have run, in a session
 that ended before `step` recorded it. Its round then holds no `todo`, since
 nobody recorded what it edited, and the next repair may take those gaps. `step`
-refuses, with `retry`, a TS line of a test the loop already holds, or held
-for a repair it dropped (`dropped`, their run ids). A chain that made
-several skills repairs none: its first FAIL takes the `repair` object away
+refuses, with `retry`, the TS line of a test the chain has recorded already,
+whatever became of its loop: `outputs` holds the report of each. A chain that
+made several skills repairs none: its first FAIL takes the `repair` object away
 and leaves a warning.
 
 The next entry. `start`, `step` and `reopen` print the plan entry to run
@@ -1416,6 +1416,14 @@ def _loop_of(journal: dict) -> dict | None:
     return loop if isinstance(loop, dict) and isinstance(loop.get("rounds"), list) and "stop" in loop else None
 
 
+def _has_recorded(journal: dict, test: str) -> bool:
+    """Whether the chain has recorded the line of the test `test`, a run id: its report is among the `outputs`. A round
+    holds only a test a repair followed, and a loop that starts anew or drops a repair forgets its tests; `outputs`
+    keeps the report of each."""
+    return any(Path(str(o.get("path"))).name.endswith(f"-{test}.md") for o in journal["outputs"]
+               if isinstance(o, dict) and o.get("code") == "TS")
+
+
 def _after_step(journal: dict, index: int, envelope: dict | None, decision: dict | None, args, now: str) -> str | None:
     """Let the repair loop answer the TS or US step just recorded at `index`, and apply its answer; returns its line.
 
@@ -1485,8 +1493,7 @@ def cmd_step(args) -> dict:
         text = _read_result_text()
         results, problem = read_envelope(args.code, text)
         test = _text(results[-1].get("run_id")) if looped and results else None  # US has none
-        if test and test in (*(kept.get("test") for kept in journal["repair"]["rounds"]),
-                             *journal["repair"].get("dropped", ())):
+        if test and _has_recorded(journal, test):
             raise JournalError("line-of-an-earlier-test", (
                 f"This line is of the test {test}, which the chain has recorded already: pass the line this Test Skill "
                 "run printed, or leave the heredoc empty when it printed none."))
@@ -1853,8 +1860,6 @@ def _drop_replaced(journal: dict, args) -> str | None:
     *before, last = loop["rounds"]
     counts = package is None or package != last.get("package")
     journal["repair"] = {**loop, "replaced_by": newest, "rounds": [*before, *([{**last, "todo": []}] if counts else [])]}
-    if not counts:  # `step` still refuses the line of its test
-        journal["repair"]["dropped"] = [*loop.get("dropped", ()), test]
     why = ("the active version has no finished test yet" if newest.startswith("none") else
            "a newer test replaced the one it came from" if newest > str(test) else
            "the active version's newest test is not the one it came from")
