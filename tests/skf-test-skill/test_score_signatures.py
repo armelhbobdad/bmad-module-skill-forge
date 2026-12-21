@@ -96,6 +96,7 @@ from __future__ import annotations
 
 import importlib.util
 import json
+import os
 import subprocess
 import sys
 import time
@@ -172,8 +173,9 @@ def _files(tmp_path: Path) -> tuple[str, str]:
     return _write(tmp_path / "inventory.json", INVENTORY), _write(tmp_path / "surface.json", SURFACE)
 
 
-def _run(*args: str) -> subprocess.CompletedProcess:
-    return subprocess.run([sys.executable, str(SCRIPT), *args], capture_output=True, text=True, encoding="utf-8")
+def _run(*args: str, cwd: Path | None = None, timeout: float | None = None) -> subprocess.CompletedProcess:
+    return subprocess.run([sys.executable, str(SCRIPT), *args], capture_output=True, text=True, encoding="utf-8",
+                          cwd=cwd, timeout=timeout)
 
 
 # --------------------------------------------------------------------------
@@ -191,7 +193,8 @@ def test_the_plan_compares_each_documented_signature_on_the_surface(tmp_path):
     # #1018: the step reads the plan from the file, so stdout gives only its counts and the path; #1188: and
     # the number of batches, one judge each
     assert json.loads(proc.stdout) == {"compared": 2, "files": 2, "checks": 2, "batches": 1, "documented": 4,
-                                       "output": str(out_path)}
+                                       "output": str(out_path), "judgeFiles": [str(out_path.parent / "judge-1.json")],
+                                       "warnings": []}
     assert plan["batches"] == [{"files": ["src/helper.ts", "src/index.ts"], "checks": 2}]
     assert plan["compared"] == 2  # stale and useThing are not on the surface; a method never is
     assert plan["files"] == [
@@ -223,7 +226,7 @@ def test_the_plan_with_output_prints_only_a_summary(tmp_path):
     assert proc.returncode == 0, proc.stderr
     summary = json.loads(proc.stdout)
     assert summary == {"compared": 0, "files": 0, "checks": 0, "batches": 0, "documented": 4,
-                       "output": str(out_path)}
+                       "output": str(out_path), "judgeFiles": [], "warnings": []}
     assert "documentedSignatures" not in proc.stdout and "useThing" not in proc.stdout
     plan = json.loads(out_path.read_text(encoding="utf-8"))
     assert plan == json.loads(_run("plan", "--inventory", inventory).stdout)
@@ -274,7 +277,9 @@ def test_a_plan_of_forty_files_sends_four_judges_whose_arrays_score_as_one(tmp_p
     assert [batch["files"] for batch in plan["batches"]] == [
         [group["file"] for group in plan["files"][i:i + 10]] for i in range(0, 40, 10)]
     assert json.loads(proc.stdout) == {"compared": 40, "files": 40, "checks": 40, "batches": 4, "documented": 40,
-                                       "output": str(out_path)}
+                                       "output": str(out_path), "judgeFiles": [
+                                           str(out_path.parent / f"judge-{n}.json") for n in range(1, 5)],
+                                       "warnings": []}
     results = []
     for n, batch in enumerate(plan["batches"], 1):
         objects = [{"file": file, "signature_mismatches": []} for file in batch["files"]]
@@ -344,7 +349,8 @@ def test_a_batch_whose_response_leaves_out_a_file_is_refused(tmp_path):
     assert proc.returncode == 0, proc.stdout + proc.stderr
     out = json.loads(proc.stdout)
     assert (out["matchingSignatures"], out["totalDocumented"]) == (12, 12)
-    fallback = tmp_path / "fallback-plan.json"
+    fallback = tmp_path / "fallback" / "signature-plan.json"  # a plan removes the answers beside it
+    fallback.parent.mkdir()
     assert _run("plan", "--inventory", inventory, "--output", str(fallback)).returncode == 0
     assert json.loads(fallback.read_text(encoding="utf-8"))["batches"] == []
     _write(tmp_path / "signatures-1.txt", [])
@@ -387,6 +393,479 @@ def test_each_batch_s_response_answers_for_its_own_files_alone(tmp_path):
     proc = _run("score", *args, "--results", one, "--results", two)
     assert proc.returncode == 0, proc.stdout + proc.stderr
     assert (json.loads(proc.stdout)["matchingSignatures"], json.loads(proc.stdout)["totalDocumented"]) == (12, 12)
+
+
+def _batch_files(folder: Path) -> list[list[dict]]:
+    """The `judge-<n>.json` files beside a plan, in batch order, each as the JSON list it holds."""
+    names = sorted((f for f in folder.iterdir() if mod.JUDGE_FILE.fullmatch(f.name) and f.is_file()),
+                   key=lambda f: int(mod.JUDGE_FILE.fullmatch(f.name).group(1)))
+    assert [f.name for f in names] == [f"judge-{n}.json" for n in range(1, len(names) + 1)]
+    return [json.loads(f.read_text(encoding="utf-8")) for f in names]
+
+
+def test_each_judge_reads_its_batch_from_a_file_of_its_own(tmp_path):
+    """Pull request 3 of the faster Test Skill: `plan --output` writes `judge-<n>.json` beside the plan for each
+    batch, numbered as coverage-check.md numbers `signatures-<n>.txt`: that batch's `files[]` entries, unchanged.
+    Together they hold each planned check once and nothing else; the entry "" has a file of its own. The plan file
+    and its batches are as before, and nothing else is written."""
+    inventory, surface = _many_files(tmp_path / "forty", 40)
+    run = tmp_path / "forty" / "run"
+    proc = _run("plan", "--inventory", inventory, "--surface", surface, "--output", str(run / "signature-plan.json"))
+    assert proc.returncode == 0, proc.stderr
+    planned = json.loads((run / "signature-plan.json").read_text(encoding="utf-8"))
+    assert planned == json.loads(_run("plan", "--inventory", inventory, "--surface", surface).stdout)
+    assert sorted(f.name for f in run.iterdir()) == sorted(["signature-plan.json", *(f"judge-{n}.json" for n in
+                                                                                    range(1, 5))])
+    files = _batch_files(run)
+    assert [[entry["file"] for entry in batch] for batch in files] == [b["files"] for b in planned["batches"]]
+    assert [entry for batch in files for entry in batch] == planned["files"]
+    checks = [(entry["file"], check["name"]) for batch in files for entry in batch for check in entry["checks"]]
+    assert len(checks) == len(set(checks)) == json.loads(proc.stdout)["checks"] == 40
+    assert json.loads(proc.stdout)["judgeFiles"] == [str(run / f"judge-{n}.json") for n in range(1, 5)]
+    # The entry "" (a check whose record names no file) alone in batch 1, as `batches` has it.
+    compose = {"name": "composeStory", "kind": "function", "params": "story: Story", "return_type": "Story",
+               "at": "SKILL.md:5"}
+    _write(tmp_path / "skill" / "SKILL.md",
+           f"# Demo\n\n`createTest(story, annotations?)` builds a test [AST:{PORTABLE}:L319].\n\n"
+           f"`composeStory(story)` composes one [AST:{PORTABLE}:L100].\n")
+    inventory = _write(tmp_path / "inventory.json", {"exports": [CREATE_TEST, compose], "cross_check_mismatches": []})
+    surface = _write(tmp_path / "surface.json", {
+        **FILELESS, "exports": [*FILELESS["exports"], {
+            "name": "composeStory", "kind": "function", "file": PORTABLE, "line": 100,
+            "signatureLine": "export function composeStory(", "origin": "extraction"}],
+        "sets": {"all": ["composeStory", "createTest"]}})
+    plan = tmp_path / "run" / "signature-plan.json"
+    proc = _run("plan", "--inventory", inventory, "--surface", surface, "--skill-dir", str(tmp_path / "skill"),
+                "--output", str(plan))
+    assert proc.returncode == 0, proc.stderr
+    planned = json.loads(plan.read_text(encoding="utf-8"))
+    assert [b["files"] for b in planned["batches"]] == [[""], [PORTABLE]]
+    assert _batch_files(plan.parent) == [[planned["files"][0]], [planned["files"][1]]]
+    assert planned["files"][0]["file"] == "" and planned["files"][0]["checks"][0]["name"] == "createTest"
+
+
+def test_a_rerun_removes_the_batch_files_a_smaller_plan_no_longer_has(tmp_path):
+    """A plan of four batches, then one of one in the same folder: `judge-2.json` to `judge-4.json` go, and so does
+    a `judge-7.json` an older plan left, while every other name stays: other numbers' spellings, other extensions,
+    another case, a folder of that name and a file of no batch name. A batch file elsewhere is not touched."""
+    inventory, surface = _many_files(tmp_path / "forty", 40)
+    run = tmp_path / "run"
+    keep = ["judge-05.json", "judge-0.json", "judge-5.json.bak", "judge-5.txt", "Judge-6.json", "judge-x.json",
+            "notes.txt", "judge-3.json.tmp"]
+    for name in [*keep, "judge-7.json"]:
+        _write(run / name, "[]")
+    (run / "judge-9.json").mkdir()
+    (run / "judge-10.json").mkdir()  # sorts before every stale name: the scan goes on past a name it skips
+    _write(tmp_path / "judge-3.json", "elsewhere")
+    assert _run("plan", "--inventory", inventory, "--surface", surface,
+                "--output", str(run / "signature-plan.json")).returncode == 0
+    assert len(_batch_files(run)) == 4 and not (run / "judge-7.json").exists()
+    inventory, surface = _many_files(tmp_path / "five", 5)
+    proc = _run("plan", "--inventory", inventory, "--surface", surface, "--output", str(run / "signature-plan.json"))
+    assert proc.returncode == 0, proc.stderr
+    planned = json.loads((run / "signature-plan.json").read_text(encoding="utf-8"))
+    assert _batch_files(run) == [planned["files"]]
+    assert sorted(f.name for f in run.iterdir()) == sorted([*keep, "judge-1.json", "judge-9.json", "judge-10.json",
+                                                            "signature-plan.json"])
+    assert all((run / name).read_text(encoding="utf-8") == "[]" for name in keep)
+    assert (tmp_path / "judge-3.json").read_text(encoding="utf-8") == "elsewhere"
+    assert json.loads(proc.stdout)["warnings"] == []
+    # A plan with no batch (the fallback scan's) removes them all.
+    proc = _run("plan", "--inventory", inventory, "--output", str(run / "signature-plan.json"))
+    assert proc.returncode == 0, proc.stderr
+    assert (json.loads(proc.stdout)["judgeFiles"], _batch_files(run)) == ([], [])
+
+
+
+def test_a_stale_link_plan_cannot_follow_is_removed_and_the_plan_stands(tmp_path):
+    """No stat error of the stale scan ends plan: a stale `judge-<n>.json` link into a folder plan may not search,
+    or to a name too long to look up (Python 3.11 to 3.13 raise either error from is_dir), is removed like any stale
+    link, and its target is untouched."""
+    if os.name == "nt":
+        pytest.skip("no search permission to take away, and no link without a privilege, on Windows")
+    inventory, surface = _many_files(tmp_path / "five", 5)
+    run, locked = tmp_path / "run", tmp_path / "locked"
+    _write(locked / "x.json", "keep")
+    run.mkdir()
+    (run / "judge-9.json").symlink_to(locked / "x.json")
+    (run / "judge-8.json").symlink_to("x" * 300)
+    locked.chmod(0o600)
+    try:
+        try:
+            (run / "judge-9.json").stat()
+        except PermissionError:
+            pass
+        else:
+            pytest.skip("this user may search any folder")
+        proc = _run("plan", "--inventory", inventory, "--surface", surface,
+                    "--output", str(run / "signature-plan.json"))
+    finally:
+        locked.chmod(0o700)
+    assert proc.returncode == 0, proc.stderr
+    summary = json.loads(proc.stdout)
+    assert (summary["judgeFiles"], summary["warnings"]) == ([str(run / "judge-1.json")], [])
+    assert not (run / "judge-9.json").is_symlink() and not (run / "judge-8.json").is_symlink()
+    assert (locked / "x.json").read_text(encoding="utf-8") == "keep"
+
+
+def test_an_answer_to_an_earlier_plan_never_stands_for_this_one(tmp_path):
+    """#1451 review: a run resumed after a closed session reads its inventory again and plans again in the same
+    folder. The answer the first session's judge left there scored the second plan at 100 when the second judge wrote
+    nothing: `plan` removes it, so the file is absent until this plan's judge, or the step, writes it."""
+    first = {"name": "inc", "kind": "function", "params": "v: string", "return_type": "string", "at": "SKILL.md:3"}
+    second = {"name": "parse", "kind": "function", "at": "SKILL.md:5"}
+    surface = _write(tmp_path / "surface.json", {
+        "exports": [{"name": "inc", "kind": "function", "file": "src/a.ts", "line": 1,
+                     "signatureLine": "export function inc(v: string): string {", "origin": "extraction"},
+                    {"name": "parse", "kind": "function", "file": "src/a.ts", "line": 5,
+                     "signatureLine": "export function parse(text: string, strict: boolean): string {",
+                     "origin": "extraction"}], "sets": {"all": ["inc", "parse"]}, "denominator": {}})
+    before = _write(tmp_path / "before.json", {"exports": [first, second], "cross_check_mismatches": []})
+    after = _write(tmp_path / "after.json", {"cross_check_mismatches": [], "exports": [
+        first, {**second, "params": "text: string", "return_type": "string"}]})
+    plan, answer = tmp_path / "run" / "signature-plan.json", tmp_path / "run" / "signatures-1.txt"
+
+    def score(inventory: str) -> subprocess.CompletedProcess:
+        return _run("score", "--inventory", inventory, "--surface", surface, "--surface-set", "all", "--plan",
+                    str(plan), "--results", str(answer))
+
+    assert _run("plan", "--inventory", before, "--surface", surface, "--output", str(plan)).returncode == 0
+    clean = [{"file": "src/a.ts", "signature_mismatches": [], "undecided": [], "unrecorded": []}]
+    _write(answer, clean)
+    assert score(before).returncode == 0
+    proc = _run("plan", "--inventory", after, "--surface", surface, "--output", str(plan))
+    assert (proc.returncode, json.loads(proc.stdout)["warnings"], answer.exists()) == (0, [], False)
+    assert score(after).returncode == 1
+    # The second judge's sentence is then saved, as it is when no session closed, and refused: the judge runs again.
+    _write(answer, "I could not finish.")
+    assert score(after).returncode == 2
+    _write(answer, clean)
+    assert json.loads(score(after).stdout)["matchingSignatures"] == 2
+
+
+def test_plan_removes_every_old_answer_and_nothing_else(tmp_path):
+    """Each `signatures-<n>.txt` in the plan's folder, of a batch it has or not, and no other name. A link of such a
+    name is removed and what it names stays; a folder stays, a warning when this plan has a batch of that number,
+    since the answer of its judge cannot go there."""
+    inventory, surface = _many_files(tmp_path / "forty", 40)
+    run = tmp_path / "run"
+    keep = ["signatures-05.txt", "signatures-0.txt", "signatures-1.txt.bak", "signatures-1.json", "Signatures-6.txt",
+            "signatures-x.txt", "signatures.json", "per-file-1.txt", "my-signatures-1.txt"]
+    for name in [*keep, "signatures-1.txt", "signatures-4.txt", "signatures-7.txt"]:
+        _write(run / name, "[]")
+    _write(tmp_path / "signatures-1.txt", "elsewhere")
+    _write(tmp_path / "outside" / "own.txt", "keep")
+    links = []
+    for name in ("signatures-2.txt", "signatures-9.txt"):
+        try:
+            (run / name).symlink_to(tmp_path / "outside" / "own.txt")
+        except OSError:
+            continue  # Windows, with no right to make links
+        links.append(name)
+    for name in ("signatures-3.txt", "signatures-8.txt"):
+        _write(run / name / "note.txt", "keep")
+    proc = _run("plan", "--inventory", inventory, "--surface", surface, "--output", str(run / "signature-plan.json"))
+    assert proc.returncode == 0, proc.stderr
+    summary = json.loads(proc.stdout)
+    assert summary["judgeFiles"] == [str(run / f"judge-{n}.json") for n in range(1, 5)]
+    assert summary["warnings"] == [
+        f"{run / 'signatures-3.txt'}: not removed (it is a folder): it is no answer to this plan, so batch 3's judge "
+        "returns its array, to be saved over it"]
+    assert sorted(f.name for f in run.iterdir()) == sorted([
+        *keep, "signatures-3.txt", "signatures-8.txt", "signature-plan.json", *(f"judge-{n}.json" for n in range(1, 5))])
+    assert not any((run / name).is_symlink() for name in links)
+    for kept in (tmp_path / "outside" / "own.txt", run / "signatures-3.txt" / "note.txt",
+                 run / "signatures-8.txt" / "note.txt"):
+        assert kept.read_text(encoding="utf-8") == "keep"
+    assert (tmp_path / "signatures-1.txt").read_text(encoding="utf-8") == "elsewhere"
+    # Without --output there is no folder of the plan's, and nothing is removed.
+    _write(run / "signatures-1.txt", "[]")
+    assert _run("plan", "--inventory", inventory, "--surface", surface, cwd=run).returncode == 0
+    assert (run / "signatures-1.txt").is_file()
+    # The help says what goes.
+    assert ("It removes each `judge-<n>.json` there whose <n> the plan no longer has, and every `signatures-<n>.txt`, "
+            "a judge's answer to an earlier plan, and no other file: a link of such a name is removed and never "
+            "followed, a folder is left.") in " ".join(mod.__doc__.split())
+
+
+def test_an_old_answer_that_cannot_be_removed_is_a_warning_and_the_plan_stands(tmp_path, monkeypatch):
+    """Policy D1: no new halt. The plan and its batch files are written, and the warning says what the step does: that
+    batch's judge returns its array, which is saved over the old answer, as every judge's was before batch files. The
+    plan itself is never removed, whatever its name."""
+    run = tmp_path / "run"
+    for n in (1, 2, 5):
+        _write(run / f"signatures-{n}.txt", "[]")
+    real = Path.unlink
+
+    def refuse(self, missing_ok=False):
+        if self.name in ("signatures-1.txt", "signatures-5.txt"):
+            raise PermissionError("held open")
+        return real(self, missing_ok=missing_ok)
+
+    monkeypatch.setattr(mod.Path, "unlink", refuse)
+    paths, warnings = mod.write_judge_files(str(run / "signature-plan.json"), {
+        "files": [{"file": "a.ts", "checks": []}, {"file": "b.ts", "checks": []}],
+        "batches": [{"files": ["a.ts"], "checks": 0}, {"files": ["b.ts"], "checks": 0}]})
+    assert paths == [str(run / "judge-1.json"), str(run / "judge-2.json")]
+    assert warnings == [
+        f"{run / 'signatures-1.txt'}: not removed (held open): it is no answer to this plan, so batch 1's judge returns "
+        "its array, to be saved over it",
+        f"{run / 'signatures-5.txt'}: not removed (held open): no batch of this plan has that number"]
+    assert sorted(f.name for f in run.iterdir()) == ["judge-1.json", "judge-2.json", "signatures-1.txt",
+                                                     "signatures-5.txt"]
+    # In a folder that cannot be listed, this plan's own numbers still go: they are known by name.
+    monkeypatch.setattr(mod.Path, "unlink", real)
+
+    def unlisted(self):
+        raise PermissionError("not listed")
+
+    monkeypatch.setattr(mod.Path, "iterdir", unlisted)
+    _paths, warnings = mod.write_judge_files(str(run / "signature-plan.json"), {
+        "files": [{"file": "a.ts", "checks": []}], "batches": [{"files": ["a.ts"], "checks": 0}]})
+    assert warnings == [f"{run}: not read (not listed): a file of an earlier plan's batch may be left"]
+    assert not (run / "signatures-1.txt").exists()
+    monkeypatch.undo()
+    inventory, surface = _many_files(tmp_path / "five", 5)
+    out = tmp_path / "own" / "signatures-1.txt"
+    proc = _run("plan", "--inventory", inventory, "--surface", surface, "--output", str(out))
+    assert proc.returncode == 0, proc.stderr
+    assert json.loads(proc.stdout)["warnings"] == [
+        f"{out}: not removed (it is the --output file): it is no answer to this plan, so batch 1's judge returns its "
+        "array, to be saved over it"]
+    assert "batches" in json.loads(out.read_text(encoding="utf-8"))
+
+
+def test_a_batch_file_that_cannot_be_written_is_a_warning_and_the_plan_stands(tmp_path, monkeypatch):
+    """Nothing that finished before halts now: a batch file plan cannot write is null in `judgeFiles` with a
+    warning, the plan exits 0, and the step gives that judge its entries in its prompt. A file of that name an
+    earlier plan left is removed, so it never stands for this batch; and a batch file is never the plan itself."""
+    inventory, surface = _many_files(tmp_path / "forty", 40)
+    run = tmp_path / "run"
+    (run / "judge-2.json").mkdir(parents=True)  # no file can be written there
+    proc = _run("plan", "--inventory", inventory, "--surface", surface, "--output", str(run / "signature-plan.json"))
+    assert proc.returncode == 0, proc.stderr
+    summary = json.loads(proc.stdout)
+    assert summary["judgeFiles"] == [str(run / "judge-1.json"), None, str(run / "judge-3.json"),
+                                     str(run / "judge-4.json")]
+    [warning] = summary["warnings"]
+    assert warning.startswith(f"{run / 'judge-2.json'}: not written (") and warning.endswith(
+        "): batch 2's judge is given its entries in its prompt")
+    planned = json.loads((run / "signature-plan.json").read_text(encoding="utf-8"))
+    assert len(planned["batches"]) == 4 and (run / "judge-2.json").is_dir()
+    # The plan's own path is never a batch file's.
+    out = tmp_path / "own" / "judge-1.json"
+    inventory, surface = _many_files(tmp_path / "five", 5)
+    proc = _run("plan", "--inventory", inventory, "--surface", surface, "--output", str(out))
+    assert proc.returncode == 0, proc.stderr
+    assert json.loads(proc.stdout)["judgeFiles"] == [None]
+    assert json.loads(proc.stdout)["warnings"] == [
+        f"{out}: not written (it is the --output file): batch 1's judge is given its entries in its prompt"]
+    assert "batches" in json.loads(out.read_text(encoding="utf-8"))
+    # Nor is it a stale batch file: a plan named `judge-3.json` with one batch stays.
+    out = tmp_path / "own3" / "judge-3.json"
+    proc = _run("plan", "--inventory", inventory, "--surface", surface, "--output", str(out))
+    assert proc.returncode == 0, proc.stderr
+    assert (json.loads(proc.stdout)["warnings"], "batches" in json.loads(out.read_text(encoding="utf-8"))) == ([], True)
+    assert (out.parent / "judge-1.json").is_file()
+    # A write that fails removes the stale file of that number, and its temporary file.
+    folder = tmp_path / "stale"
+    _write(folder / "judge-1.json", "[\"an older plan\"]")
+    real = os.replace
+
+    sources = []
+
+    def refuse(source, target):
+        sources.append(Path(source))
+        if Path(target).name == "judge-1.json":
+            raise OSError("disk full")
+        return real(source, target)
+
+    monkeypatch.setattr(mod.os, "replace", refuse)
+    paths, warnings = mod.write_judge_files(str(folder / "signature-plan.json"), {
+        "files": [{"file": "a.ts", "checks": []}, {"file": "b.ts", "checks": []}],
+        "batches": [{"files": ["a.ts"], "checks": 0}, {"files": ["b.ts"], "checks": 0}]})
+    assert paths == [None, str(folder / "judge-2.json")]
+    assert warnings == [(f"{folder / 'judge-1.json'}: not written (disk full): batch 1's judge is given its entries "
+                         "in its prompt")]
+    assert sorted(f.name for f in folder.iterdir()) == ["judge-2.json"]
+    # The temporary name itself is no batch file's, so no later plan takes one a crash left for a stale file.
+    assert len(sources) == 2 and all(f.parent == folder and not mod.JUDGE_FILE.fullmatch(f.name) for f in sources)
+
+
+
+def test_a_batch_file_replaces_whatever_had_its_name_and_never_the_plan(tmp_path):
+    """A batch file is written to a temporary name and moved onto its name: a hard link to a file elsewhere, a FIFO
+    and a read-only stale file of that name are replaced, never written through or waited on, and a temporary name
+    a crash left is no batch file. Windows refuses to replace a read-only file: a warning there, and the file is left
+    as it was. The plan is known by its identity, whatever path names it: a hard link to it, a
+    relative --output and one through a linked folder all leave it whole, with a warning."""
+    inventory, surface = _many_files(tmp_path / "forty", 40)
+    run, outside = tmp_path / "run", tmp_path / "outside"
+    _write(outside / "keep.json", "keep")
+    run.mkdir()
+    os.link(outside / "keep.json", run / "judge-1.json")
+    _write(run / "judge-3.json", "[\"an older plan\"]")
+    (run / "judge-3.json").chmod(0o444)
+    _write(run / ".judge-2.json.1.00ff00ff.tmp", "left by a crash")
+    fifo = hasattr(os, "mkfifo")
+    if fifo:
+        os.mkfifo(run / "judge-2.json")
+    proc = _run("plan", "--inventory", inventory, "--surface", surface, "--output", str(run / "signature-plan.json"),
+                timeout=60)
+    assert proc.returncode == 0, proc.stderr
+    planned = json.loads((run / "signature-plan.json").read_text(encoding="utf-8"))
+    summary = json.loads(proc.stdout)
+    written = {n: planned["files"][10 * (n - 1):10 * n] for n in range(1, 5)}
+    if os.name == "nt":
+        [warning] = summary["warnings"]
+        assert warning.startswith(f"{run / 'judge-3.json'}: not written (")
+        written[3] = ["an older plan"]
+    else:
+        assert summary["warnings"] == []
+    assert summary["judgeFiles"] == [None if os.name == "nt" and n == 3 else str(run / f"judge-{n}.json")
+                                     for n in written]
+    assert {n: json.loads((run / f"judge-{n}.json").read_text(encoding="utf-8")) for n in written} == written
+    (run / "judge-3.json").chmod(0o644)  # the runs below write it on every system
+    assert (outside / "keep.json").read_text(encoding="utf-8") == "keep"
+    assert (run / ".judge-2.json.1.00ff00ff.tmp").read_text(encoding="utf-8") == "left by a crash"
+    assert sorted(f.name for f in run.iterdir() if f.suffix == ".tmp") == [".judge-2.json.1.00ff00ff.tmp"]
+    assert str(run / ".judge-2.json.1.00ff00ff.tmp") not in summary["judgeFiles"]
+    # The plan, hard-linked as judge-1.json, reached by a relative path, or through a linked folder.
+    linked = tmp_path / "linked"
+    try:
+        linked.symlink_to(run, target_is_directory=True)
+    except OSError:
+        linked = None
+    shapes = [(tmp_path / "hard", "signature-plan.json", None), (run, "judge-1.json", run)]
+    if linked:
+        shapes.append((run, str(linked / "judge-1.json"), None))
+    for folder, output, cwd in shapes:
+        folder.mkdir(exist_ok=True)
+        for name in ("judge-1.json", "signature-plan.json"):
+            (folder / name).unlink(missing_ok=True)
+        if output == "signature-plan.json":
+            _write(folder / output, "{}")
+            os.link(folder / output, folder / "judge-1.json")
+            output = str(folder / output)
+        proc = _run("plan", "--inventory", inventory, "--surface", surface, "--output", output, cwd=cwd, timeout=60)
+        assert proc.returncode == 0, proc.stderr
+        summary = json.loads(proc.stdout)
+        assert summary["judgeFiles"][0] is None, output
+        assert summary["warnings"] == [f"{Path(output).parent / 'judge-1.json'}: not written (it is the --output "
+                                       "file): batch 1's judge is given its entries in its prompt"]
+        assert "batches" in json.loads((folder / "judge-1.json").read_text(encoding="utf-8"))
+
+
+def test_a_batch_file_goes_beside_the_output_path_as_given(tmp_path, monkeypatch):
+    """The batch files go in the folder of --output as given and `judgeFiles` names them that way: a relative path
+    stays relative and a linked run folder stays linked. An --output that is itself a link into another folder
+    leaves that folder's `judge-<n>.json` alone, and a judge file linked to the plan is kept, with a warning. Where
+    the file system gives no inode, the plan is still known by its resolved path."""
+    inventory, surface = _many_files(tmp_path / "forty", 40)
+    names = [f"judge-{n}.json" for n in range(1, 5)]
+    run = tmp_path / "run"
+    proc = _run("plan", "--inventory", inventory, "--surface", surface,
+                "--output", str(Path("run") / "signature-plan.json"), cwd=tmp_path)
+    assert proc.returncode == 0, proc.stderr
+    assert json.loads(proc.stdout)["judgeFiles"] == [str(Path("run") / name) for name in names]
+    linked, elsewhere = tmp_path / "linked", tmp_path / "elsewhere"
+    try:
+        linked.symlink_to(run, target_is_directory=True)
+        (tmp_path / "probe").symlink_to(inventory)
+    except OSError:
+        pytest.skip("no symlinks here")
+    proc = _run("plan", "--inventory", inventory, "--surface", surface, "--output", str(linked / "signature-plan.json"))
+    assert proc.returncode == 0, proc.stderr
+    assert json.loads(proc.stdout)["judgeFiles"] == [str(linked / name) for name in names]
+    # --output a link into another folder, which holds a batch file of no batch of this plan.
+    other = tmp_path / "other"
+    other.mkdir()
+    _write(elsewhere / "judge-5.json", "theirs")
+    (other / "signature-plan.json").symlink_to(elsewhere / "judge-1.json")
+    proc = _run("plan", "--inventory", inventory, "--surface", surface, "--output", str(other / "signature-plan.json"))
+    assert proc.returncode == 0, proc.stderr
+    assert json.loads(proc.stdout)["judgeFiles"] == [str(other / name) for name in names]
+    assert sorted(f.name for f in elsewhere.iterdir()) == ["judge-1.json", "judge-5.json"]
+    assert (elsewhere / "judge-5.json").read_text(encoding="utf-8") == "theirs"
+    assert "batches" in json.loads((elsewhere / "judge-1.json").read_text(encoding="utf-8"))
+    # A judge file that links to the plan is kept: the plan is never replaced.
+    (run / "judge-1.json").unlink()
+    (run / "judge-1.json").symlink_to(run / "signature-plan.json")
+    proc = _run("plan", "--inventory", inventory, "--surface", surface, "--output", str(run / "signature-plan.json"))
+    assert proc.returncode == 0, proc.stderr
+    assert json.loads(proc.stdout)["judgeFiles"][0] is None
+    assert (run / "judge-1.json").is_symlink() and "batches" in json.loads(
+        (run / "signature-plan.json").read_text(encoding="utf-8"))
+    # No inode: the plan named judge-1.json and given by a relative path is still the plan.
+    monkeypatch.setattr(mod, "_identity", lambda path: None)
+    monkeypatch.chdir(run)
+    (run / "judge-1.json").unlink()
+    _write(run / "judge-1.json", "{\"batches\": []}")
+    paths, warnings = mod.write_judge_files("judge-1.json", {
+        "files": [{"file": "a.ts", "checks": []}], "batches": [{"files": ["a.ts"], "checks": 0}]})
+    assert (paths, warnings) == ([None], ["judge-1.json: not written (it is the --output file): batch 1's judge is "
+                                          "given its entries in its prompt"])
+    assert (run / "judge-1.json").read_text(encoding="utf-8") == "{\"batches\": []}"
+
+def test_a_batch_file_is_written_in_the_folder_never_through_a_link(tmp_path):
+    """A `judge-<n>.json` that is a link is replaced by the batch file: the file it pointed at keeps its bytes."""
+    inventory, surface = _many_files(tmp_path / "five", 5)
+    run = tmp_path / "run"
+    run.mkdir()
+    outside = tmp_path / "outside.json"
+    outside.write_text("keep", encoding="utf-8")
+    try:
+        (run / "judge-1.json").symlink_to(outside)
+    except OSError:
+        pytest.skip("this host makes no symbolic link")
+    proc = _run("plan", "--inventory", inventory, "--surface", surface, "--output", str(run / "signature-plan.json"))
+    assert proc.returncode == 0, proc.stderr
+    assert outside.read_text(encoding="utf-8") == "keep"
+    assert not (run / "judge-1.json").is_symlink() and len(_batch_files(run)) == 1
+    # A link loop of that name (Python 3.11 cannot resolve one) is replaced too, and a link to a folder named as a
+    # stale batch file is a link, so it goes, while the folder stays.
+    (run / "judge-1.json").unlink()
+    (run / "judge-1.json").symlink_to(run / "judge-1.json")
+    folder = tmp_path / "folder"
+    folder.mkdir()
+    linked = os.name != "nt"  # a link to a folder needs rmdir on Windows; the rule is the same
+    if linked:
+        (run / "judge-9.json").symlink_to(folder, target_is_directory=True)
+    proc = _run("plan", "--inventory", inventory, "--surface", surface, "--output", str(run / "signature-plan.json"))
+    assert proc.returncode == 0, proc.stderr
+    assert (json.loads(proc.stdout)["warnings"], len(_batch_files(run))) == ([], 1)
+    assert not (run / "judge-1.json").is_symlink() and folder.is_dir()
+    assert not (run / "judge-9.json").is_symlink() and not (run / "judge-9.json").exists()
+
+
+def test_a_batch_file_holds_its_entries_as_indented_utf_8_json(tmp_path, monkeypatch):
+    """The judge reads the file as text: two-space indented JSON, characters as they are (not escaped), one final
+    newline. A folder plan cannot list, and a stale batch file it cannot remove, are warnings, never errors."""
+    folder = tmp_path / "run"
+    folder.mkdir()  # the plan, written first, made it
+    paths, warnings = mod.write_judge_files(str(folder / "signature-plan.json"), {
+        "files": [{"file": "src/caf\u00e9.ts", "checks": []}], "batches": [{"files": ["src/caf\u00e9.ts"], "checks": 0}]})
+    assert (paths, warnings) == ([str(folder / "judge-1.json")], [])
+    assert (folder / "judge-1.json").read_bytes() == '[\n  {\n    "file": "src/caf\u00e9.ts",\n    "checks": []\n  }\n]\n'.encode()
+    _write(folder / "judge-7.json", "[]")
+    real = Path.unlink
+
+    def refuse(self, missing_ok=False):
+        if self.name == "judge-7.json":
+            raise OSError("busy")
+        return real(self, missing_ok=missing_ok)
+
+    monkeypatch.setattr(Path, "unlink", refuse)
+    assert mod.write_judge_files(str(folder / "signature-plan.json"), {"files": [], "batches": []}) == (
+        [], [f"{folder / 'judge-7.json'}: not removed (busy): no batch of this plan has that number"])
+    monkeypatch.setattr(Path, "iterdir", lambda self: (_ for _ in ()).throw(OSError("gone")))
+    assert mod.write_judge_files(str(folder / "signature-plan.json"), {"files": [], "batches": []}) == (
+        [], [f"{folder}: not read (gone): a file of an earlier plan's batch may be left"])
+    # A name that cannot be resolved (a link loop raises OSError on some systems, RuntimeError on Python 3.11) is not
+    # the plan file.
+    for error in (OSError("loop"), RuntimeError("loop")):
+        monkeypatch.setattr(Path, "resolve", lambda self, strict=False, error=error: (_ for _ in ()).throw(error))
+        assert mod._is_file(folder / "judge-1.json", folder / "judge-1.json") is False
 
 
 def test_the_entry_with_no_file_is_answered_by_its_own_batch(tmp_path):
@@ -3315,7 +3794,8 @@ def test_a_name_no_record_locates_and_no_form_binds_gets_no_check(tmp_path, reco
     proc = _run("plan", "--inventory", inventory, "--surface", surface, *skill_dir, "--output", str(path))
     assert proc.returncode == 0, proc.stderr
     assert json.loads(proc.stdout) == {"compared": 1, "files": 1, "checks": 1, "batches": 1, "documented": 2,
-                                       "output": str(path)}
+                                       "output": str(path), "judgeFiles": [str(path.parent / "judge-1.json")],
+                                       "warnings": []}
     plan = json.loads(path.read_text(encoding="utf-8"))
     assert [(group["file"], [c["name"] for c in group["checks"]]) for group in plan["files"]] == [
         ("src/helper.ts", ["helper"])]
@@ -3907,7 +4387,8 @@ def test_a_deep_tier_plan_checks_a_name_documented_only_by_members(tmp_path, sur
     proc, path, _, _ = _doc_plan(tmp_path, "--doc-errors", surface=surface)
     assert proc.returncode == 0, proc.stderr
     assert json.loads(proc.stdout) == {"compared": 1, "files": 2, "checks": 2, "batches": 1, "documented": 1,
-                                       "output": str(path)}
+                                       "output": str(path), "judgeFiles": [str(path.parent / "judge-1.json")],
+                                       "warnings": []}
     plan = json.loads(path.read_text(encoding="utf-8"))
     assert plan["files"] == [
         {"file": SEARCH_PY, "checks": [{"name": "run", "line": 10, "signatureLine": "def run(query: str) -> list:",
