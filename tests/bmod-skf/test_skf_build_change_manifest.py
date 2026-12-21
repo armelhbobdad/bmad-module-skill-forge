@@ -1108,8 +1108,89 @@ class TestApplyGapDriven:
             "then re-run update-skill",
             "provenance: shifted: unknown; definition lines per the test report: [31]"]
         assert doc["update_type"] == "gap-driven" and doc["test_report_run_id"] == "20260930T101010Z-2-bbbb"
-        assert doc["exports_affected"] == 10
+        # stable, search, old_fn, deep, cited (two gaps) and doc_only; not internal, gone or shifted, left as they were
+        assert doc["exports_affected"] == 6
         assert stats.check_label_agreement(doc) == []
+
+    def _affected(self, *verification: dict, entries: list | None = None, files: list | None = None) -> int:
+        old = {"skill_name": "lib", "entries": [_entry("read", "pkg/a.py", 1), _entry("prompt", "pkg/b.py", 1),
+                                                _entry("read", "pkg/other.py", 5), _entry("validate", "pkg/c.py", 1)]}
+        doc, _ = mod.apply_update(update_type="gap-driven", provenance=old, skill_name="lib", test_report_run_id="r",
+                                  records={"mode": "gap-driven", "verification": list(verification),
+                                           "files": files or []},
+                                  manifest={"mode": "gap-driven", "entries": entries or []}, **BLOCK)
+        assert type(doc["exports_affected"]) is int
+        return doc["exports_affected"]
+
+    @staticmethod
+    def _held(name: str, file: str, line: int = 1, outcome: str = "verified", category: str = "MODIFIED_EXPORT",
+              **extra) -> dict:
+        return _verification(name, outcome, category, in_map=True,
+                             map_entry={"source_file": file, "source_line": line}, **extra)
+
+    def test_exports_affected_counts_exports_not_gaps(self) -> None:
+        """The repairs of 2026-12-21: five gaps, four of them spot-checked, on three exports."""
+        read = self._held("read", "pkg/a.py")
+        gaps = [read, read, self._held("prompt", "pkg/b.py"), self._held("validate", "pkg/c.py")]
+        split = {"name": "validate", "gap_id": "GAP-013", "category": "split-body-mismatch",
+                 "change_category": "STRUCTURAL_FIX"}
+        entries = [{"name": r["export_name"], "change_category": "MODIFIED_EXPORT"} for r in gaps] + [split]
+        assert self._affected(*gaps, entries=entries) == 3
+        # one name in two files is two exports; one the repair only fixed a document of counts too, once
+        assert self._affected(read, self._held("read", "pkg/other.py", 5)) == 2
+        assert self._affected(read, entries=[split, split]) == 2
+        # a fix that names no export, and a metadata patch, change none
+        assert self._affected(entries=[{**split, "name": None}, {**split, "change_category": "metadata update"}]) == 0
+
+    @pytest.mark.parametrize("record, count", [
+        ({"outcome": "moved", "category": "MOVED_EXPORT", "new_location": "pkg/a.py:4"}, 1),
+        ({"outcome": "verified", "category": "MOVED_EXPORT"}, 0),
+        ({"outcome": "missing", "category": "MOVED_EXPORT"}, 0),
+        ({"outcome": "unknown", "category": "MOVED_EXPORT", "unknown_reason": "drift-override"}, 0),
+        ({"outcome": "rescoped", "category": "DELETED_EXPORT"}, 1),
+        ({"outcome": "verified", "category": "NEW_EXPORT", "reachability": "public"}, 1),
+        ({"outcome": "moved", "category": "MODIFIED_EXPORT", "new_location": "pkg/a.py:4"}, 1),
+        ({"outcome": "missing", "category": "MODIFIED_EXPORT"}, 0),
+        ({"outcome": "unknown", "category": "NEW_EXPORT", "unknown_reason": "cited-elsewhere"}, 0),
+    ])
+    def test_exports_affected_leaves_out_what_the_repair_left(self, record, count) -> None:
+        """An export the map holds, by what its spot-check said."""
+        assert self._affected(self._held("read", "pkg/a.py", **record)) == count
+
+    @pytest.mark.parametrize("record, count", [
+        ({"outcome": "verified", "source_citation": {"file": "pkg/n.py", "line": 8}}, 1),
+        ({"outcome": "moved", "source_citation": {"file": "pkg/n.py", "line": 7}, "new_location": "pkg/n.py:8"}, 1),
+        ({"outcome": "verified", "source_citation": {"file": "pkg/n.py", "line": 8},
+          "reachability": "internal-unreachable"}, 0),
+        ({"outcome": "re-extracted", "new_location": "pkg/n.py:8"}, 1),
+        ({"outcome": "re-extracted", "new_location": "pkg/n.py:8", "reachability": "internal-unreachable"}, 0),
+        ({"outcome": "re-extracted", "new_location": "pkg/unread.py:8"}, 0),
+        ({"outcome": "unknown", "severity": "Low"}, 1),
+        ({"outcome": "unknown", "unknown_reason": "outside-scope"}, 0),
+    ])
+    def test_exports_affected_of_an_export_the_map_lacked(self, record, count) -> None:
+        extracted = [{"file_path": "pkg/n.py", "exports": [
+            {"name": "fresh", "type": "function", "location": "pkg/n.py:8", "confidence": "T1",
+             "extraction_method": "ast-grep"}]}]
+        record = _verification("fresh", record.pop("outcome"), "NEW_EXPORT", **record)
+        assert self._affected(record, files=extracted) == count
+        if count:  # a second gap of it, which found no line, is the same export
+            again = _verification("fresh", "unknown", "NEW_EXPORT", severity="Low")
+            assert self._affected(record, again, files=extracted) == 1
+
+    def test_the_reports_give_the_count_the_map_holds(self) -> None:
+        """One repair, one number: the result file gave the gaps, and the evidence report whatever it counted."""
+        folder = REPO_ROOT / "skills" / "skf-update-skill" / "references"
+        texts = {name: (folder / name).read_text(encoding="utf-8") for name in ("report.md", "write.md")}
+        assert "gap count" not in texts["report.md"]
+        assert ("in gap-driven mode the `exports_affected` that `{forge_version}/provenance-map.json` holds, which "
+                "write.md §3 wrote") in texts["report.md"]
+        assert '"exports_affected": <total_export_changes, or in gap-driven mode the map\'s exports_affected>' \
+            in texts["report.md"]
+        assert "| **Total exports affected** | {count, in gap-driven mode the map's `exports_affected`} |" \
+            in texts["report.md"]
+        assert "- Exports affected: {total, in gap-driven mode the `exports_affected` §3 wrote to the map}" \
+            in texts["write.md"]
 
     def test_a_moved_export_whose_file_is_gone_names_the_file(self) -> None:
         """#832: rule R5 moves a line, never a file. A provenance-line gap whose map entry's file the pinned source

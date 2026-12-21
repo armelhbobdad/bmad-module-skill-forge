@@ -1,0 +1,4 @@
+type: fixed
+scope: skf-update-skill
+summary: |
+  A repair from a test report (`--from-test-report`) now gives one number of changed exports in its result file, the provenance map and both reports. Before, `exports_affected` was the number of gaps in the result file and the number of spot-checked gaps in the map, so one repair of three exports said 5 and 4. It now counts each export the repair changed once, however many gaps name it, and leaves out one it kept as it was. The field keeps its name and type, and a plain update counts as before.

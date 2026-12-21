@@ -162,7 +162,7 @@ Append update operation section to `{forge_version}/evidence-report.md` (create 
 - Files modified: {count}
 - Files added: {count}
 - Files deleted: {count}
-- Exports affected: {total}
+- Exports affected: {total, in gap-driven mode the `exports_affected` §3 wrote to the map}
 
 ### Merge Results
 - Exports updated: {count}
