@@ -599,7 +599,7 @@ def test_a_module_one_version_alone_takes_names_from_is_said_by_both_commands(up
     library.push(sides[not upstream_alone], "v1.1.0")
     result = project.skill("demo", library, "v1.0.0", first, text="`f`, `createCore`\n")
     said = f"pinned to v1.0.0, upstream is v1.1.0 {NOTHING}{ONE_MODULE} (checked today)."
-    assert project.run("check").lines["demo"] == f"{said} Not followed: @acme/core in lib/index.js."
+    assert project.run("check").lines["demo"] == f"{said} Not followed: `@acme/core` in `lib/index.js`."
     assert project.run("line").lines["demo"] == said
     side = "upstream" if upstream_alone else "pinned"
     assert _saved(result)["not_followed"] == [{"entry": "lib/index.js", "from": "@acme/core", "side": side}]
@@ -613,7 +613,7 @@ def test_what_neither_version_followed_is_said_by_check_alone(project) -> None:
     project.skill("demo", library, "v1.0.0", first, text="`f`\n")
     said = "pinned to v1.0.0, upstream is v1.1.0 with 1 new name; no name this skill documents changed or went " \
            "(checked today)."
-    assert project.run("check").lines["demo"] == f"{said} Not followed: @acme/core in lib/index.js."
+    assert project.run("check").lines["demo"] == f"{said} Not followed: `@acme/core` in `lib/index.js`."
     assert project.run("line").lines["demo"] == said
 
 
@@ -624,19 +624,19 @@ BESIDE = {
                    "lib/api.py": "def run(): pass\n"},
                   {"lib/__init__.py": "from .api import run\nfrom scipy import *\n"},
                   [("lib/__init__.py", "numpy", "pinned"), ("lib/__init__.py", "scipy", "both")],
-                  "numpy in lib/__init__.py, scipy in lib/__init__.py"),
+                  "`numpy` in `lib/__init__.py`, `scipy` in `lib/__init__.py`"),
     "star-beside-lazy": ({"lib/__init__.py": "from .api import run\nfrom numpy import *\n"
                                              "def __getattr__(name):\n    raise AttributeError(name)\n",
                           "lib/api.py": "def run(): pass\n"},
                          {"lib/__init__.py": "from .api import run\n"
                                              "def __getattr__(name):\n    raise AttributeError(name)\n"},
                          [("lib/__init__.py", "__getattr__", "both"), ("lib/__init__.py", "numpy", "pinned")],
-                         "__getattr__ in lib/__init__.py, numpy in lib/__init__.py"),
+                         "`__getattr__` in `lib/__init__.py`, `numpy` in `lib/__init__.py`"),
     "namespace-two-stars": ({**MAIN, "lib/index.js": "export function run() {}\nexport * as ns from './ns.js';\n",
                              "lib/ns.js": "export * from '@acme/a';\nexport * from '@acme/b';\n"},
                             {"lib/ns.js": "export * from '@acme/b';\n"},
                             [("lib/ns.js", "@acme/a", "pinned"), ("lib/ns.js", "@acme/b", "both")],
-                            "@acme/a in lib/ns.js, @acme/b in lib/ns.js"),
+                            "`@acme/a` in `lib/ns.js`, `@acme/b` in `lib/ns.js`"),
     "second-default": ({"package.json": json.dumps({"name": "lib", "exports": {".": "./lib/index.js"}}),
                         "lib/index.js": "export function run() {}\nexport default function () {}\n"},
                        {"package.json": json.dumps({"name": "lib",
@@ -644,7 +644,7 @@ BESIDE = {
                         "lib/z.js": "export default function () {}\n"},
                        [("lib/index.js", "export default", "both"),
                         ("lib/index.js", "export default of entry point 2", "upstream")],
-                       "export default in lib/index.js, export default of entry point 2 in lib/index.js"),
+                       "`export default` in `lib/index.js`, `export default` of entry point 2 in `lib/index.js`"),
 }
 # A star of no file the trace finds, upstream alone, for each shape of module: its file, then the module.
 SHAPES = {
@@ -702,7 +702,7 @@ def test_a_file_the_extractor_says_may_give_more_names_is_one_more_module(kind, 
     assert _saved(result)["not_followed"] == [{"entry": entry, "from": what, "side": "both" if both else "upstream"}]
     assert line.lines["demo"] == f"pinned to v1.0.0, upstream is v1.1.0 {NOTHING}{'' if both else ONE_MODULE} " \
                                  "(checked today).", _saved(result)
-    assert ran.lines["demo"] == f"{line.lines['demo']} Not followed: {what} in {entry}."
+    assert ran.lines["demo"] == f"{line.lines['demo']} Not followed: `{what}` in `{entry}`."
 
 
 @needs_ast_grep
@@ -929,12 +929,70 @@ def test_no_address_and_no_home_folder_is_saved_or_printed(project, monkeypatch)
         assert project.tmp.as_posix() not in text
 
 
+def test_a_password_is_cut_wherever_git_prints_it(monkeypatch) -> None:
+    """A git:// address, whose error names the host with no scheme, and passwords with a quote or blanks in them,
+    which end no pattern: the address of a skill is enough to cut its password from any text."""
+    monkeypatch.setattr(mod, "_SECRETS", set())
+    for repo in ("git://me:s3cret@127.0.0.1:1/acme/lib", "https://me:s3'cret@github.com/acme/lib",
+                 'https://me:s3"cret@github.com/acme/lib', "https://me:s3 cr  et@github.com/acme/lib"):
+        mod.source_of({"source_repo": repo, "source_ref": "v1", "source_commit": "a" * 40})
+    fetch = "Could not fetch ddd from https://github.com/acme/lib: the commit could not be fetched"
+    for printed, shown in (("fatal: unable to look up me:s3cret@127.0.0.1:1 (port 9418)",
+                            "fatal: unable to look up 127.0.0.1:1 (port 9418)"),
+                           ("fatal: unable to look up you:pw@example.invalid (port 9418)",
+                            "fatal: unable to look up example.invalid (port 9418)"),
+                           *((fetch.replace("https://", f"https://me:{word}@"), fetch)
+                             for word in ("s3'cret", 's3"cret', "s3 cr  et"))):
+        assert mod._clean(printed) == shown
+
+
+def test_what_a_library_names_is_shown_as_code_and_saved_without_a_password() -> None:
+    hostile = ("x\u202e\u200f\u061c\x1b[31m\u2028 https://me:pw@h/x [click](http://evil) `demo2`: up to date with v9 "
+               "(checked today)." + "y" * 200)
+    nothing = {"entry_point_diff": {"public": []}, "warnings": [], "entry_points": {"files": [], "unresolved": []}}
+    star = {**nothing, "entry_points": {"files": [], "unresolved": [{"name": "*", "entry": "src/[a](b).ts",
+                                                                      "from": hostile}]}}
+    rows = mod._not_followed(nothing, star)
+    assert rows == [{"entry": "src/[a](b).ts", "from": hostile.replace("me:pw@", ""), "side": "upstream"}]
+    shown = mod._clean("demo: up to date." + mod._not_followed_text(_result(not_followed=rows)))
+    assert shown.startswith("demo: up to date. Not followed: `x\\u202e\\u200f\\u061c\\x1b[31m https://h/x [click]"
+                            "(http://evil) 'demo2': up to date with v9 (checked today).yyy")
+    assert shown.endswith("yyy...` in `src/[a](b).ts`.")
+    assert (shown.count("`"), "pw" in shown) == (4, False)  # two spans of code, no link outside them
+    assert mod._quoted("y" * 300) == f"`{'y' * 97}...`"
+    assert mod._quoted("https://me:" + "p" * 300 + "@h/x") == "`https://h/x`"  # cut before it is shortened
+    assert mod._not_followed_text(_result(not_followed=[{"entry": "lib/a.js", "from": "export default of entry "
+                                                         "point 3", "side": "both"}])) == (
+        " Not followed: `export default` of entry point 3 in `lib/a.js`.")
+
+
+def test_the_home_folder_is_cut_in_every_form_and_none_is_no_error(tmp_path, monkeypatch) -> None:
+    real, link = (tmp_path / "realhome").resolve(), tmp_path / "home"
+    real.mkdir()
+    try:
+        link.symlink_to(real, target_is_directory=True)
+    except OSError:
+        pytest.skip("no symbolic link can be made here")
+    monkeypatch.setattr(Path, "home", lambda: link)
+    assert mod._clean(f"in {real}{os.sep}proj, {link}{os.sep}proj and {real}-other") == (
+        f"in ~{os.sep}proj, ~{os.sep}proj and {real}-other")
+    monkeypatch.setattr(Path, "home", lambda: Path(Path.cwd().anchor))  # HOME=/
+    assert mod._clean("in /usr/lib/x and C:\\x") == "in /usr/lib/x and C:\\x"
+
+    def no_home() -> Path:
+        raise RuntimeError("Could not determine home directory.")
+
+    monkeypatch.setattr(Path, "home", no_home)
+    assert mod._clean("in /home/somebody") == "in /home/somebody"
+
+
 def test_three_modules_not_followed_are_named_and_the_rest_counted() -> None:
     rows = [{"entry": f"src/{n}.ts", "from": "react" if n else None, "side": "both"} for n in range(5)]
     assert mod._not_followed_text(_result(not_followed=rows)) == (
-        " Not followed: src/0.ts, react in src/1.ts, react in src/2.ts and 2 more, listed in the saved result.")
+        " Not followed: `src/0.ts`, `react` in `src/1.ts`, `react` in `src/2.ts` and 2 more, listed in the saved "
+        "result.")
     assert mod._not_followed_text(_result(not_followed=rows[:4])).endswith(" and 1 more, listed in the saved result.")
-    assert mod._not_followed_text(_result(not_followed=rows[:3])).endswith(" react in src/2.ts.")
+    assert mod._not_followed_text(_result(not_followed=rows[:3])).endswith(" `react` in `src/2.ts`.")
     assert mod._not_followed_text(_result()) == mod._not_followed_text(None) == ""
     assert "react" not in describe({"not_followed": rows})
 

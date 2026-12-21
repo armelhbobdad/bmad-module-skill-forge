@@ -296,6 +296,16 @@ JAVASCRIPT = frozenset({"javascript", "typescript", "tsx"})
 CLEAN_UP = "_clean-up"  # the second process of a check
 CLEAN_UP_SECONDS = 60
 STOP_SIGNALS = [getattr(signal, name) for name in ("SIGINT", "SIGTERM", "SIGHUP", "SIGBREAK") if hasattr(signal, name)]
+SHOWN_CHARACTERS = 100  # the most of one module or file a line shows
+
+# A remote's `user:password@`: after a scheme, and where git names a host it could not look up (git://).
+_USER_RE = re.compile(r"(://|\blook up )[^\s'\"]*@")
+# The `user:password` of a repository address: cut wherever it stands, also where a quote or a blank in it hides it
+# from _USER_RE.
+_ADDRESS_USER_RE = re.compile(r"\s*[A-Za-z][A-Za-z0-9+.-]*://([^/]*:[^/]*)@")
+_SECRETS: set[str] = set()
+# Marks that change the direction or hide text, which skf-skill-check.py's safe_text leaves.
+_MARKS_RE = re.compile("[\u061c\u200b-\u200f\u2060-\u2064\ufeff]")
 
 # The fields of the structural diff's changed rows that say a name is declared
 # differently. A closed list: a field or a list it gains later counts for nothing here.
@@ -464,7 +474,7 @@ def _unfollowed(extraction: dict) -> dict[tuple, tuple]:
             places[("namespace", row["name"]), None] = (row["entry"], row.get("from"))
     for warning in extraction.get("warnings") or ():
         for named in filter(None, (form.match(warning) for form in MISSING_WARNINGS)):
-            what = named["module"] if "module" in named.re.groupindex else named["tag"]
+            what = _without_user(named["module"]) if "module" in named.re.groupindex else named["tag"]
             for number in range(2, int(named.groupdict().get("count") or 1) + 1):
                 places[("warning", named["file"], number), what] = (named["file"], f"{what} of entry point {number}")
             places[("warning", named["file"]), what] = (named["file"], what)
@@ -474,7 +484,7 @@ def _unfollowed(extraction: dict) -> dict[tuple, tuple]:
             places[("subpath", item["package"], item["subpath"]), None] = shown
         elif item["name"] == "*":
             for place in {("entry", item["entry"]), *subpaths.get(item["entry"], ())}:
-                places[place, item["from"]] = (item["entry"], item["from"])
+                places[place, item["from"]] = (item["entry"], _without_user(item["from"]))
     return places
 
 
@@ -964,6 +974,8 @@ def source_of(metadata: dict) -> tuple[dict | None, str | None]:
     why no upstream can be asked for it)."""
     repo, ref, commit = (value.strip() if isinstance(value := metadata.get(f"source_{key}"), str) else ""
                          for key in ("repo", "ref", "commit"))
+    if user := _ADDRESS_USER_RE.match(repo):
+        _SECRETS.add(user[1])
     if metadata.get("skill_type") == "stack":
         return None, "a stack has no single source"
     if "docs-only" in (metadata.get("scope_type"), metadata.get("source_type")):
@@ -1056,14 +1068,40 @@ def _days_since(checked_at: object) -> int | None:
     return max(0, (datetime.now().astimezone().date() - then).days)
 
 
+def _without_user(text: str) -> str:
+    """`text` with no `user:password@` of an address."""
+    for secret in _SECRETS:
+        text = text.replace(f"{secret}@", "")
+    return _USER_RE.sub(r"\1", text)
+
+
+def _homes() -> list[str]:
+    """The forms of the user's home folder a text may hold, the longest first: as the system gives it and through
+    its links, with `/` and with a backslash written once or twice (an OSError doubles it). Empty when there is no
+    home to find."""
+    try:
+        home = str(Path.home())
+    except (RuntimeError, KeyError, OSError):  # no HOME, and no entry of the user's in the password file
+        return []
+    forms = {one.replace("\\", sep) for one in {home, os.path.realpath(home)} for sep in ("\\", "/", r"\\")}
+    return sorted(forms - {"", "/", "\\", r"\\"}, key=len, reverse=True)
+
+
 def _clean(text: str) -> str:
-    """Text from git, a remote or a file as one line to print: no control character, no `user:password@`, and
-    `~` for the user's home folder."""
-    text = re.sub(r"://[^\s'\"]*@", "://", _sibling("skf-skill-check.py").safe_text(" ".join(text.split())))
-    home = str(Path.home())
-    for form in {home, home.replace("\\", "/"), home.replace("\\", r"\\")} - {"/"}:  # an OSError doubles a backslash
+    """Text from git, a remote or a file as one line to print: no control character and no mark that turns or hides
+    text, no `user:password@`, and `~` for the user's home folder."""
+    text = _sibling("skf-skill-check.py").safe_text(" ".join(_without_user(text).split()))
+    text = _without_user(_MARKS_RE.sub(lambda mark: f"\\u{ord(mark.group()):04x}", text))
+    for form in _homes():
         text = re.sub(re.escape(form) + r"(?![\w-])", "~", text, flags=re.IGNORECASE if os.name == "nt" else 0)
     return text
+
+
+def _quoted(text: str) -> str:
+    """A module or a file a library names, as code in a line: no `user:password@`, at most SHOWN_CHARACTERS, and
+    no backtick of its own, so that Markdown reads no link and no emphasis in it."""
+    text = _without_user(text).replace("`", "'")
+    return f"`{text if len(text) <= SHOWN_CHARACTERS else text[:SHOWN_CHARACTERS - 3] + '...'}`"
 
 
 def _ref(one: dict, other: dict | None = None) -> str:
@@ -1387,12 +1425,19 @@ def check(skill: Skill, source: dict, saved: dict | None, run: _Run) -> tuple[di
 # --------------------------------------------------------------------------
 
 
+def _what(source: str) -> str:
+    """What a side could not follow in a file: a warning's own words, or the module it names, as code."""
+    tag = re.fullmatch(r"(export default|__getattr__)( of entry point \d+)?", source)
+    return f"`{tag[1]}`{tag[2] or ''}" if tag else _quoted(source)
+
+
 def _not_followed_text(saved: dict | None) -> str:
     """What `check` says of the modules a side could not follow: `line` leaves them to the saved file."""
     rows = (saved or {}).get("not_followed") or []
     if not rows:
         return ""
-    first = ", ".join(f"{row['from']} in {row['entry']}" if row.get("from") else row["entry"] for row in rows[:3])
+    first = ", ".join(f"{_what(row['from'])} in {_quoted(row['entry'])}" if row.get("from") else _quoted(row["entry"])
+                      for row in rows[:3])
     left = len(rows) - 3
     more = f" and {left} more, listed in the saved result" if left > 0 else ""
     return f" Not followed: {first}{more}."
