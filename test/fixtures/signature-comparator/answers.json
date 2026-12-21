@@ -2273,6 +2273,250 @@
    "expected": "undecided",
    "code": "type-name",
    "cause": "a case a mutant showed untested: two type names may be one type"
+  },
+  {
+   "case": "a TS type word in a Python list",
+   "form": {
+    "params": "name: string"
+   },
+   "declaration": {
+    "export_name": "f",
+    "source_file": "a.py",
+    "export_type": "function",
+    "signature": "def f(name: str):",
+    "params": [
+     {
+      "name": "name"
+     }
+    ],
+    "return_type": null
+   },
+   "source": null,
+   "expected": "undecided",
+   "code": "type-name",
+   "cause": "review of #1452, decided-answers-4: a type word builtin only in another language is no builtin of this file's"
+  },
+  {
+   "case": "a TS type word as a Python return",
+   "form": {
+    "params": "name: str",
+    "return_type": "string"
+   },
+   "declaration": {
+    "export_name": "f",
+    "source_file": "a.py",
+    "export_type": "function",
+    "signature": "def f(name: str) -> str:",
+    "params": [
+     {
+      "name": "name"
+     }
+    ],
+    "return_type": "str"
+   },
+   "source": null,
+   "expected": "undecided",
+   "code": "type-name",
+   "cause": "review of #1452, decided-answers-4: a type word builtin only in another language is no builtin of this file's"
+  },
+  {
+   "case": "a Python type word in a TS list",
+   "form": {
+    "params": "limit: int"
+   },
+   "declaration": {
+    "export_name": "f",
+    "source_file": "a.ts",
+    "export_type": "function",
+    "signature": "export function f(limit: number): void {",
+    "params": [
+     {
+      "name": "limit"
+     }
+    ],
+    "return_type": "void"
+   },
+   "source": null,
+   "expected": "undecided",
+   "code": "type-name",
+   "cause": "review of #1452, decided-answers-4: a type word builtin only in another language is no builtin of this file's"
+  },
+  {
+   "case": "a TS boolean in a Python list",
+   "form": {
+    "params": "flag: boolean = False"
+   },
+   "declaration": {
+    "export_name": "f",
+    "source_file": "a.py",
+    "export_type": "function",
+    "signature": "def f(flag: bool = False):",
+    "params": [
+     {
+      "name": "flag"
+     }
+    ],
+    "return_type": null
+   },
+   "source": null,
+   "expected": "undecided",
+   "code": "type-name",
+   "cause": "review of #1452, decided-answers-4: a type word builtin only in another language is no builtin of this file's"
+  },
+  {
+   "case": "a TS any for a Python Any",
+   "form": {
+    "params": "a: any"
+   },
+   "declaration": {
+    "export_name": "f",
+    "source_file": "a.py",
+    "export_type": "function",
+    "signature": "def f(a: Any):",
+    "params": [
+     {
+      "name": "a"
+     }
+    ],
+    "return_type": null
+   },
+   "source": null,
+   "expected": "undecided",
+   "code": "type-name",
+   "cause": "review of #1452, decided-answers-4: a type word builtin only in another language is no builtin of this file's"
+  },
+  {
+   "case": "two TS builtin types",
+   "form": {
+    "params": "a: number"
+   },
+   "declaration": {
+    "export_name": "f",
+    "source_file": "a.ts",
+    "export_type": "function",
+    "signature": "export function f(a: string): void {",
+    "params": [
+     {
+      "name": "a"
+     }
+    ],
+    "return_type": "void"
+   },
+   "source": null,
+   "expected": "mismatch",
+   "code": "",
+   "cause": "the rules: two different builtin types of the file's language"
+  },
+  {
+   "case": "a documented str for a source Any",
+   "form": {
+    "params": "a: str"
+   },
+   "declaration": {
+    "export_name": "f",
+    "source_file": "a.py",
+    "export_type": "function",
+    "signature": "def f(a: Any):",
+    "params": [
+     {
+      "name": "a"
+     }
+    ],
+    "return_type": null
+   },
+   "source": null,
+   "expected": "undecided",
+   "code": "type-name",
+   "cause": "review of #1452, decided-answers-8: the rules do not settle a documented type the source accepts"
+  },
+  {
+   "case": "a documented list for a source Iterable",
+   "form": {
+    "params": "a: list[str]"
+   },
+   "declaration": {
+    "export_name": "f",
+    "source_file": "a.py",
+    "export_type": "function",
+    "signature": "def f(a: Iterable[str]):",
+    "params": [
+     {
+      "name": "a"
+     }
+    ],
+    "return_type": null
+   },
+   "source": null,
+   "expected": "undecided",
+   "code": "type-name",
+   "cause": "review of #1452, decided-answers-8: the rules do not settle a documented type the source accepts"
+  },
+  {
+   "case": "a documented string for a source unknown",
+   "form": {
+    "params": "a: string"
+   },
+   "declaration": {
+    "export_name": "f",
+    "source_file": "a.ts",
+    "export_type": "function",
+    "signature": "export function f(a: unknown): void {",
+    "params": [
+     {
+      "name": "a"
+     }
+    ],
+    "return_type": "void"
+   },
+   "source": null,
+   "expected": "undecided",
+   "code": "type-name",
+   "cause": "review of #1452, decided-answers-8: the rules do not settle a documented type the source accepts"
+  },
+  {
+   "case": "an optional parameter documented with | undefined",
+   "form": {
+    "params": "a?: string | undefined"
+   },
+   "declaration": {
+    "export_name": "f",
+    "source_file": "a.ts",
+    "export_type": "function",
+    "signature": "export function f(a?: string): void {",
+    "params": [
+     {
+      "name": "a"
+     }
+    ],
+    "return_type": "void"
+   },
+   "source": null,
+   "expected": "undecided",
+   "code": "type-name",
+   "cause": "review of #1452, decided-answers-8: the rules do not settle a documented type the source accepts"
+  },
+  {
+   "case": "a return narrower than the source's union",
+   "form": {
+    "params": "a: int",
+    "return_type": "str"
+   },
+   "declaration": {
+    "export_name": "f",
+    "source_file": "a.py",
+    "export_type": "function",
+    "signature": "def f(a: int) -> str | None:",
+    "params": [
+     {
+      "name": "a"
+     }
+    ],
+    "return_type": "str | None"
+   },
+   "source": null,
+   "expected": "mismatch",
+   "code": "",
+   "cause": "the rules: a return must cover every member of the source's union"
   }
  ]
 }

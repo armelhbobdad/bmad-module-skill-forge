@@ -76,17 +76,24 @@ ANNOTATED_CONST = re.compile(r"(?:export\s+)?(?:default\s+)?const\s+[\w$]+\s*:")
 PLAIN_NAME = re.compile(r"(?:\*{1,2}|\.{3})?[A-Za-z_$][\w$]*")
 FRAMEWORK = re.compile(r"(?:\w+\.)*(?:Field|Option|Argument|Query|Path|Body|Header|Cookie|Form|File|Depends|Security)"
                        r"\s*\(")
-EXTRA_BUILTINS = {"None", "Any", "Callable", "Literal", "Iterator", "AsyncIterator", "Iterable", "Sequence", "Mapping",
-                  "Awaitable", "Path", "UUID", "Array", "ReadonlyArray", "Promise", "Record", "Partial", "Map", "Set",
-                  "Date", "RegExp", "Error"}
+# Builtin type names that start with a capital, by language; with LOWERCASE_TYPES of the file's own language they
+# make the set of names two different of which are a mismatch. A name builtin only in another language is not one.
+EXTRA_BUILTINS = {"py": frozenset({"None", "Any", "Callable", "Literal", "Iterator", "AsyncIterator", "Iterable",
+                                   "Sequence", "Mapping", "Awaitable", "Path", "UUID"}),
+                  "ts": frozenset({"Array", "ReadonlyArray", "Promise", "Record", "Partial", "Map", "Set", "Date",
+                                   "RegExp", "Error"})}
+# Types that accept others: a difference against one of them is no fact the rules settle (`str` for `Any`,
+# `list[str]` for `Iterable[str]`).
+OPEN_TYPES = frozenset({"Any", "any", "unknown", "object", "Iterable", "Sequence", "Mapping", "Iterator",
+                        "AsyncIterator", "Awaitable"})
+NULLISH = frozenset({"None", "undefined", "null"})
 
 ss = None
-BUILTIN: set[str] = set()
 
 
 def _load() -> SimpleNamespace:
     """score-signatures.py beside this script, as the names in IMPORTED alone."""
-    global ss, BUILTIN
+    global ss
     if ss is None:
         path = HERE / "score-signatures.py"
         spec = importlib.util.spec_from_file_location("skf_score_signatures_for_comparator", path)
@@ -98,7 +105,6 @@ def _load() -> SimpleNamespace:
         if missing:
             raise ImportError(f"score-signatures.py has no {', '.join(missing)}")
         ss = SimpleNamespace(**{name: getattr(module, name) for name in IMPORTED})
-        BUILTIN = {n for names in ss.LOWERCASE_TYPES.values() for n in names} | EXTRA_BUILTINS
     return ss
 
 
@@ -111,11 +117,26 @@ def _names(key) -> set[str]:
     return out
 
 
+def _builtins(ext: str) -> frozenset:
+    """The builtin type names of the file's own language."""
+    lang = "py" if ext in PY else "ts" if ext in ss.TS_JS_EXTENSIONS else ""
+    return ss.LOWERCASE_TYPES.get(ext, frozenset()) | EXTRA_BUILTINS.get(lang, frozenset())
+
+
 def _types(documented: str, source: str, ext: str, subset: bool) -> str:
+    """match, mismatch (two different builtin types of the file's language) or undecided. `subset` is a parameter's
+    reading: the documented type may name some members of the source's union."""
     d, s = ss._type_key(documented, ext), ss._type_key(source, ext)
     if ss._types_match(d, s, subset=subset):
         return "match"
-    return "mismatch" if _names(d) | _names(s) <= BUILTIN else "undecided"
+    names = _names(d) | _names(s)
+    if not names <= _builtins(ext) or names & OPEN_TYPES:
+        return "undecided"
+    if subset:                                          # `a?: string | undefined` for `a?: string`: the rules are silent
+        d2, s2 = [m for m in d if m[0] not in NULLISH], [m for m in s if m[0] not in NULLISH]
+        if d2 and s2 and ss._types_match(d2, s2, subset=True):
+            return "undecided"
+    return "mismatch"
 
 
 def _py_call(text: str, source: str, name: str):
@@ -193,9 +214,10 @@ def _text(decl: dict, root: str) -> str | None:
     return decl["_text"]
 
 
-def _bound_here(names: set[str], text: str) -> str | None:
-    """The first of `names` the source file binds to something else: a local alias, or an import `as` it."""
-    for n in sorted(names - BUILTIN - {"?"}):
+def _bound_here(names: set[str], text: str, ext: str) -> str | None:
+    """The first of `names` the source file binds to something else: a local alias, or an import `as` it. A builtin
+    of the file's language is looked for too: `Path = str` makes `Path` the alias, not the pathlib type."""
+    for n in sorted(names - {"?"} - ss.LOWERCASE_TYPES.get(ext, frozenset())):
         e = re.escape(n)
         if re.search(rf"(?m)^type\s+{e}\b|^{e}\s*(?::\s*TypeAlias\s*)?=(?!\s*[\w.]*(?:TypeVar|ParamSpec))"
                      rf"|[{{,(]\s*(?:type\s+)?[\w$]+\s+as\s+{e}\s*[,}})]|^(?:from|import)\s.*\bas\s+{e}\b", text):
@@ -267,13 +289,13 @@ def _decide_one(form: dict, decl: dict, root: str) -> tuple[str, str, str]:
             if dst and all(p["default"] is not None and not p["type"] for p in dst):
                 return _undecided("call-or-signature", why)     # `forget(memory_only=True)`: only the reader can tell
             return "mismatch", "", why
-        alias = _bound_here({n for d in dst or [] if d["type"] for n in _names(ss._type_key(d["type"], ext))}, text)
+        alias = _bound_here({n for d in dst or [] if d["type"] for n in _names(ss._type_key(d["type"], ext))}, text, ext)
         if alias:
             return _undecided("type-name", f"the source file binds `{alias}` itself")
     ret, returns = form.get("return_type"), decl.get("return_type") or ""
     if isinstance(ret, str) and ss._states_return(ret, ext) and returns:
         answer = _types(ret, returns, ext, False)
-        alias = _bound_here(_names(ss._type_key(ret, ext)) & _names(ss._type_key(returns, ext)), text)
+        alias = _bound_here(_names(ss._type_key(ret, ext)) & _names(ss._type_key(returns, ext)), text, ext)
         if answer == "match" and alias:
             return _undecided("type-name", f"the source file binds `{alias}` itself")
         if answer != "match":
