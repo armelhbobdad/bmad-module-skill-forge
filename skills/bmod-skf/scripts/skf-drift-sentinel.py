@@ -48,7 +48,10 @@ Everything but the result stands in one folder of the run's own under SKF's
 workspace, which a second process removes once the run has ended, also when it
 was killed. On Windows, where git runs in a process group of its own, Ctrl-C
 stops the run only once the git call it waits for has ended, within that call's
-time limit. A check that fails leaves the saved result as it is, but for one
+time limit. A run never asks for a password, since nobody may be there: git gets
+no terminal prompt and starts no GIT_ASKPASS, SSH_ASKPASS or core.askPass
+program, not even one that answers by itself, so a private library needs a
+credential helper or an ssh agent. A check that fails leaves the saved result as it is, but for one
 thing: when a newer upstream is known and could not be read, `not-compared` is
 saved for it, unless a comparison with that same commit is there.
 
@@ -1398,6 +1401,28 @@ class _Run:
             signal.signal(number, handler if self.stopped is None else signal.SIG_IGN)
 
 
+@contextlib.contextmanager
+def _no_password_program() -> Iterator[None]:
+    """git and ssh with no program to ask for a password, for this run alone: skf-source-tree.py, whose git calls take
+    their environment from this process, leaves them to the other workflows. An empty GIT_ASKPASS keeps git from
+    core.askPass and SSH_ASKPASS too, and ssh reads the last itself, unless SSH_ASKPASS_REQUIRE is never."""
+    asking = {"GIT_ASKPASS": "", "SSH_ASKPASS": None, "SSH_ASKPASS_REQUIRE": "never"}
+    kept = {name: os.environ.get(name) for name in asking}
+
+    def put(values: dict[str, str | None]) -> None:
+        for name, value in values.items():
+            if value is None:
+                os.environ.pop(name, None)
+            else:
+                os.environ[name] = value
+
+    put(asking)
+    try:
+        yield
+    finally:
+        put(kept)
+
+
 def _clean_up() -> int:
     """What _Run's second process does: wait for the first to end, which closes
     stdin, then remove each path it named there. A git the first left behind
@@ -1762,7 +1787,7 @@ def run_check(skills: list[Skill], sarif: Path | None = None, root: Path | None 
     shown, failed, checked, unwritten = [], False, [], None
     run = _Run()
     try:
-        with run:
+        with _no_password_program(), run:
             for skill in skills:
                 source, why_not = source_of(skill.metadata)
                 saved, failure = read_result(skill, source) if source else None, None
