@@ -844,6 +844,7 @@ def test_git_child_env_and_argv(env, monkeypatch):
     m4 = env.push_m4()
     v2 = env.sha("v2")
     monkeypatch.setenv("GIT_DIR", str(env.tmp_path / "nowhere"))
+    monkeypatch.setenv("SSH_ASKPASS", "/nonexistent/askpass")  # a desktop session's, which git must not see
     calls = _record(monkeypatch)
     code, out = _mod().open_tree(_args("open", "--source-repo", URL, "--source-root", str(env.clone),
                                        "--source-ref", "HEAD", "--pinned-commit", m3))

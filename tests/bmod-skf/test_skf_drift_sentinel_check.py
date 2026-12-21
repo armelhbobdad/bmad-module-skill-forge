@@ -928,6 +928,10 @@ def test_line_uses_no_git_and_shows_the_skills_in_need_first(project) -> None:
         {"status": "up-to-date", "counts": None, "names": None}, {"names": None}, {"names": {"added": []}},
         {"names": _names(_counts(77))}, {"names": {**_names(FOUND), "removed": [{"name": "stop", "documented": 3}]}},
         {"names": {**_names(FOUND), "changed": [{"name": "run", "documented": None}]}},
+        {"names": {**_names(FOUND), "added": _names(FOUND)["added"][1:]}},  # only the new names are not the count
+        *({"names": {**_names(FOUND), "removed": [{**_names(FOUND)["removed"][0], "documented": place}]}}
+          for place in ("../../x.md:1", "SKILL.md:0", "SKILL.md", "references/a/b.md:2", "lib/api.py:3",
+                        "references/b.md:1\n")),  # no place in the skill's files, where the SARIF file points
         {"counts": {**FOUND, "unread_outside_scope": 10**4000}}, {"counts": {**FOUND, "new_outside_scope": 10**9}})),
 ])
 def test_a_result_that_cannot_be_read_is_not_checked(text, project) -> None:
