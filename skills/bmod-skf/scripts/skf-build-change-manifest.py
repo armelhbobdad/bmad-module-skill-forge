@@ -529,10 +529,20 @@ Apply (update-skill write.md §3):
   entries this run changed, or in docs-only mode the URLs it applied: each
   changed_urls URL once, and each URL a named record gives that the map
   held no entry of), exports_affected (the manifest's export changes, in
-  gap-driven mode the verification records, or in docs-only mode the
+  gap-driven mode the exports the repair changed, or in docs-only mode the
   records it applied), confidence_tier and manual_sections_preserved. An
   older update-history key (update_operations, update_metadata) stays as
-  it is.
+  it is. A repair counts an export once, however many gaps name it: each
+  one a verification record documents, moves or removes, and each one a
+  STRUCTURAL_FIX entry of --manifest names. An export it leaves as it was
+  (a MOVED_EXPORT recorded verified, a missing one, an unknown one that
+  takes no placeholder) does not count, nor does an internal-unreachable
+  one, which no document takes: not even when its map entry took a new
+  line. The count goes by the name and the file a gap gives, before merge:
+  an edit merge leaves out (a [MANUAL] block, documentation of another
+  declaration) still counts, one export named by its declared name in one
+  gap and by its public name in another counts twice, and a method whose
+  body two documents split (`read.add`) counts by itself.
 
   Lists. With --metadata-in (the skill's metadata.json as the update
   found it) and --lists-out, it also writes the lists metadata.json takes,
@@ -2320,9 +2330,11 @@ def _drift_note(drift: tuple | None) -> str:
 
 
 def _apply_gap_driven(pmap: _Map, records: dict, merge_records: dict | None, drift: tuple | None,
-                      warnings: list[str], relabeled: list[dict]) -> tuple[int, int] | list[dict]:
+                      warnings: list[str], relabeled: list[dict],
+                      manifest: dict | None = None) -> tuple[int, int] | list[dict]:
     """Gap-driven mode: one write per verification record. A list return is the refusal; each entry whose
-    signature_source the repair changes goes to `relabeled`."""
+    signature_source the repair changes goes to `relabeled`. The second count is of the exports it changed, each once
+    however many gaps name it: the ones a record writes and those a STRUCTURAL_FIX of `manifest` names."""
     verification = [r for r in records.get("verification") or [] if isinstance(r, dict) and _name_of(r)]
     reextracted = _Fresh(records.get("files") or [], None, None)
     merged: dict[str, dict] = {}
@@ -2547,31 +2559,40 @@ def _apply_gap_driven(pmap: _Map, records: dict, merge_records: dict | None, dri
     if blocking:
         return blocking
     pinned_keys: set[tuple] = set()
+    changed: dict[str, set[str | None]] = {}  # the files of each export this run changes, by its name
     for r in verification:
         name, outcome, category = _name_of(r), r.get("verification"), r.get("gap_category")
         entry_file, entry_line = _location(r.get("map_entry"))
         index = pmap.find(name, entry_file, entry_line, reexport=True) if r.get("map_entry") else None
+        internal = r.get("reachability") == "internal-unreachable"  # not public API: no document takes it
         lines = r.get("pinned_definition_lines")
         # rule R5's lines, only when the test report listed any (a citation that did not resolve lists none)
         r5 = f"; definition lines per the test report: {lines}" if category == "MOVED_EXPORT" and lines else ""
         if outcome == "rescoped":
+            changed.setdefault(name, set()).add(entry_file)
             if index is not None:
                 pmap.remove([index])
         elif outcome == "verified" and index is not None:
-            if drift and category == "MOVED_EXPORT":
-                warnings.append(f"provenance: {name}: verified at HEAD only ({note}{r5})")
+            if category == "MOVED_EXPORT":  # a line that was right stays
+                if drift:
+                    warnings.append(f"provenance: {name}: verified at HEAD only ({note}{r5})")
+            elif not internal:
+                changed.setdefault(name, set()).add(entry_file)
             resign(r, index, {})
         elif outcome == "moved" and index is not None:
+            if not internal:  # its entry takes the line all the same
+                changed.setdefault(name, set()).add(entry_file)
             path, line = _location(r.get("new_location"))
             resign(r, index, {"source_file": path, "source_line": line} if path and line is not None else {})
         elif outcome == "re-extracted":
-            if r.get("reachability") == "internal-unreachable":
-                continue  # not public API: merge queued it as a metadata update
+            if internal:
+                continue  # merge queued it as a metadata update
             path, line = _location(r.get("new_location"))
             record = reextracted.record(name, path) if path else None
             if record is None:
                 warnings.append(f"provenance: {name}: re-extracted, but no record of it in the run's files")
                 continue
+            changed.setdefault(name, set()).add(path)
             if r.get("extraction_method") is not None:  # by_eye: the declaration's labels stay, its signature's go
                 record = {**record, "params": r.get("params"), "return_type": r.get("return_type"),
                           EXTRACTED: r.get(EXTRACTED),
@@ -2586,12 +2607,14 @@ def _apply_gap_driven(pmap: _Map, records: dict, merge_records: dict | None, dri
             else:
                 pmap.update(existing, _without_none(record, keep=("ast_node_type",)), signed=True)
         elif outcome in ("verified", "moved") and not in_map(r) and category in ("NEW_EXPORT", "MODIFIED_EXPORT"):
-            if r.get("reachability") == "internal-unreachable":
+            if internal:
                 continue
             where = r.get("source_citation") if outcome == "verified" else r.get("new_location")
             path, line = _location(where)
-            if not path or line is None or (name, path) in pinned_keys \
-                    or pmap.find(name, path, reexport=True) is not None:
+            if not path or line is None:
+                continue
+            changed.setdefault(name, set()).add(path)
+            if (name, path) in pinned_keys or pmap.find(name, path, reexport=True) is not None:
                 continue
             pinned_keys.add((name, path))
             # the signature its record gives, else merge's; the source-read labels whatever the record's tool
@@ -2601,6 +2624,7 @@ def _apply_gap_driven(pmap: _Map, records: dict, merge_records: dict | None, dri
                 keep=("ast_node_type",)), pmap.library_for(path, name)))
         elif outcome == "unknown" and not in_map(r) and category in ("NEW_EXPORT", "MODIFIED_EXPORT") \
                 and not scoped_out(r):  # an outside-scope one takes no placeholder: it may be another package's
+            changed.setdefault(name, set()).add(None)
             pmap.add(_new_entry(_without_none({
                 "export_name": name, **signature(r)[0],
                 **_labels("source-read", None)}, keep=("ast_node_type",)), pmap.library_for(None, name)))
@@ -2617,7 +2641,11 @@ def _apply_gap_driven(pmap: _Map, records: dict, merge_records: dict | None, dri
     pmap.documented = [_name_of(r) for r in verification if r.get("gap_category") == "NEW_EXPORT"
                        and r.get("verification") in ("verified", "moved", "re-extracted")
                        and r.get("reachability") != "internal-unreachable"]
-    return len(pmap.touched_files), len(verification)
+    for entry in _get_list(manifest or {}, "entries"):  # merge edits its documentation, never its map entry
+        if isinstance(entry, dict) and entry.get("change_category") == "STRUCTURAL_FIX" and _name_of(entry):
+            changed.setdefault(_name_of(entry), set()).add(None)
+    # one name in two files is two exports; with no file (None) it is one that a file already counts, if any does
+    return len(pmap.touched_files), sum(len(files - {None}) or 1 for files in changed.values())
 
 
 def _apply_files(pmap: _Map, compare: dict | None, new_files: dict | None, promoted: list | None,
@@ -2853,7 +2881,7 @@ def apply_update(*, update_type: str, provenance: dict | None, skill_name: str, 
     relabeled: list[dict] = []
     mode = records.get("mode")
     if update_type == "gap-driven":
-        outcome = _apply_gap_driven(pmap, records, merge_records, drift, warnings, relabeled)
+        outcome = _apply_gap_driven(pmap, records, merge_records, drift, warnings, relabeled, manifest)
         if isinstance(outcome, list):
             return {}, {"status": "refused", "blocking_unresolved": outcome}
         files, exports = outcome

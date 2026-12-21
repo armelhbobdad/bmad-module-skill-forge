@@ -124,6 +124,8 @@ REFS = TEST_SKILL / "references"
 SHARED_REFS = REPO_ROOT / "skills" / "bmod-skf" / "scripts" / "shared" / "references"  # the files several skills read
 RULES = REFS / "signature-comparison-rules.md"
 COVERAGE = REFS / "coverage-check.md"
+# What each signature judge of coverage-check.md §2 follows, moved there word for word: its batch is a file.
+JUDGE = REFS / "signature-judge.md"
 COVERAGE_TIERS = REFS / "coverage-check-tiers.md"
 # The contextual branch coherence-check.md §1 loads, which holds the §4 reference judge (#1187).
 COHERENCE = REFS / "coherence-contextual.md"
@@ -138,6 +140,77 @@ SECTIONS = ["Reading a form", "Components", "Annotations", "Equivalent spellings
 OVERLOAD_RULE = "is read through its implementation"
 TAG_DEFINITION = "A mismatch carries `difference` when the two differ only in one of these ways"
 ABSOLUTE_PATH = "the absolute path of `{signatureRulesFile}` (under `{skill-root}`)"
+# coverage-check.md §2's judge instructions, from "For each check it reads the full declaration" through the `member`
+# paragraph, as main held them after #1438 (signature-places): moved to signature-judge.md word for word.
+MOVED = ("For each check it reads the full declaration at `{file}:{line}` (all of it, not only `signatureLine`'s "
+         "one physical line; with `line` null, find it in `{file}` and give its mismatch that line), compares it "
+         "with the check's `documented` signature by the rules of that file, and returns only a JSON array, one "
+         "object per `files[]` entry it was given, with no prose and no markdown fences:\n"
+         "\n"
+         "```json\n"
+         '[{"file": "src/utils.ts", "signature_mismatches": [{"name": "formatDate", "line": 42, "source_sig": '
+         '"(date: Date, format?: string) => string", "documented_sig": "(date: Date) => string", "issue": '
+         "\"missing optional parameter 'format'\", \"difference\": \"omitted-optional\"}], \"undecided\": [], "
+         '"unrecorded": []}]\n'
+         "```\n"
+         "\n"
+         "Tag a mismatch's `difference` as `{signatureRulesFile}` says: `score` (§2b) checks the facts. One "
+         "tagged `annotation-contradicted` also gives `evidence_line`, the body line that returns the documented "
+         "type.\n"
+         "\n"
+         "A check with `candidates` reads each as above and reports a mismatch only when the documented signature "
+         "matches none: one at each candidate, its `file` and `line` on the mismatch object (the result's `file` "
+         "stays its `files[]` entry) and its `difference` tagged against it.\n"
+         "\n"
+         "A check with `alternatives` (the other forms the skill documents for the name) is compared with each of "
+         "them too, as `{signatureRulesFile}` says, each mismatch naming its form as `form`.\n"
+         "\n"
+         "A check's `bound` lists each form (its `form` index) whose own citations or caption name one "
+         "declaration of the name: one of its surface records, or of its `surface.json` `otherDeclarations` (a "
+         "same-named declaration no entry point exports). Its own citations are the `[AST:]` and `[SRC:]` ones "
+         "`{validateInventoryScript}` reads at the inventory's `at`: on that line, after it unless it is a table "
+         "row, and around its fenced block, as its `form_citations` says. A citation names a declaration when it "
+         "cites the declaration's file at a line or in an `L` range that holds its line or a later one before the "
+         "next declaration the surface records there; one with no line names every declaration in its file. For a "
+         "name with other than one surface record that names a file, a form whose own citations name no "
+         "declaration and cite one file that holds none of the name's, inside the span of one declaration the "
+         "surface records there of a name its own place does not document (a function nested in another, say, "
+         "which the extraction does not record), is bound to an `unrecorded` declaration in that file, its `line` "
+         "that enclosing declaration's: find the name's declaration in that span (from its `line` to the next "
+         "declaration the surface records in that file, or the file's end) and compare the form with it alone, "
+         "never with the check's location or candidates; give its mismatch the line you found it at, and list "
+         "each one you find, matching or not, in the result's `unrecorded` as `{\"name\", \"file\", \"line\"}`. When "
+         "that span declares no such name (it calls or re-exports it), compare the form as one bound to nothing, "
+         "with the check's location and candidates, and report its mismatch there; with neither (no surface "
+         "record of the name names a file), report none for it, leave it out of `unrecorded` and list it in "
+         '`undecided`, its `at` null. The `files[]` entry `""` names no file: its judge compares only bound '
+         "forms, `imports` and `members`, and gives its result the first check's first `bound` `file` as `file`. "
+         "Compare a bound form with its bound declaration alone, read in full at its `file` and `line` as above, "
+         "whatever the check's `candidates`, and report its mismatch there, `file` and `line` on the mismatch "
+         "object, except an unrecorded one whose span declares no such name, as above. Read a `bound` item's own "
+         "`candidates` as a check's.\n"
+         "\n"
+         "A check with `member` is a `method`'s, named `{owner}.{member}`: its `file`, `line`, `candidates` and "
+         "`bound` entries are its owner's declarations. Compare its forms with its owner's `member`, as "
+         "`{signatureRulesFile}` says, and report each mismatch under the check's `name`, at the member's `file` "
+         "and `line`, a bound form's and a candidate's too.")
+# The paragraph before them, which binds what they name.
+BIND = ("This is the signature judge of coverage-check.md §2, the subagent that compares one batch of its signature "
+        "plan. Its prompt gives `Batch:`, the batch file or its entries themselves: a JSON list of the plan's `files[]` "
+        "entries for this batch, each with its checks; `Source:`, the source tree, under which each entry's `file` "
+        "lies; and `Rules:`, the rules file, which is `{signatureRulesFile}` below, and \"that file\" in the next "
+        "paragraph only. `{file}` is the entry's `file` and `{line}` the check's `line`, and `{owner}` and `{member}` "
+        "are a method check's owner and `member`. `{validateInventoryScript}` is `scripts/validate-inventory.py` beside "
+        "the `references/` folder that holds this file, and §2b is coverage-check.md's step 2b, where `score` checks "
+        "each judge's response. A judge that cannot read its batch file writes nothing and returns one sentence that "
+        "says so, in place of all that follows.")
+# The only new text after them: where the judge's array goes.
+WRITE = ("Rather than return that array, it writes it, and nothing else, to the path its prompt gives, with the Write "
+         "tool, and returns only that path. When it cannot write that file, it returns the array as above.")
+# The whole prompt of a coverage-check.md §2 judge, its braces filled with absolute paths.
+JUDGE_PROMPT = ("Read {skill-root}/{signatureJudgeFile} and follow it. Batch: {run_dir}/judge-<n>.json. Source: "
+                "{source_path}. Rules: {skill-root}/{signatureRulesFile}. Write {run_dir}/signatures-<n>.txt, then "
+                "return that path.")
 
 
 def _read(path: Path) -> str:
@@ -238,11 +311,26 @@ def test_the_reader_and_each_coverage_judge_record_the_readings_the_rules_leave_
     assert item["other_gap"] == ("a partial form: a left-out optional parameter would be an Info observation, not a "
                                  "Critical signature-mismatch")
     # #1188: a judge takes a batch and returns one array, an object per file
-    judge = re.search(r'```json\n(\[\{"file": "src/utils\.ts".*?)\n```', _read(COVERAGE), re.S).group(1)
+    judge = re.search(r'```json\n(\[\{"file": "src/utils\.ts".*?)\n```', _read(JUDGE), re.S).group(1)
     [result] = json.loads(judge)
     assert result["undecided"] == []
     assert '"unresolved_stars": [...], "undecided": [...]}`' in _read(COVERAGE_TIERS)
 
+
+
+def test_the_fallback_scan_names_the_fields_of_a_mismatch():
+    """The fallback per-file scan skips Compare the signatures, so it never loads `{signatureJudgeFile}`, where the
+    judge's result example now lives: its sentence names each field `score` requires of a mismatch itself, and the
+    file that holds the example, which shows every one of them."""
+    fields = re.search(r"^MISMATCH_FIELDS = \(([^)]*)\)", _read(SCORE_SIGNATURES), re.M).group(1)
+    fields = re.findall(r'"([a-z_]+)"', fields)
+    assert fields == ["name", "line", "source_sig", "documented_sig", "issue"]
+    [shape] = re.findall(r"each mismatch in the shape [^.]*\.", _read(COVERAGE_TIERS))
+    assert "`{signatureJudgeFile}`" in shape and "§2's signature comparison" not in shape
+    assert "`{" + ", ".join(f'"{f}"' for f in fields) + "}`" in shape
+    judge = re.search(r'```json\n(\[\{"file": "src/utils\.ts".*?)\n```', _read(JUDGE), re.S).group(1)
+    [mismatch] = json.loads(judge)[0]["signature_mismatches"]
+    assert set(fields) <= set(mismatch)
 
 def test_a_deep_tier_judge_compares_the_skill_s_imports_and_members_with_the_source():
     """#1084: a Deep-tier plan hands a judge the skill's import lines of each name and its documented members, the
@@ -276,13 +364,13 @@ def test_a_deep_tier_judge_compares_the_skill_s_imports_and_members_with_the_sou
             "`issue` blank, or gives an `at` that no `imports` or `members` item of that name's check gives, never "
             "refusing the result for it, and records each other one as an Info `Not checked by script: {name}` "
             "observation at its `at`.") in paragraph
-    [judge] = json.loads(re.search(r'```json\n(\[\{"file": "src/utils\.ts".*?)\n```', _read(COVERAGE),
+    [judge] = json.loads(re.search(r'```json\n(\[\{"file": "src/utils\.ts".*?)\n```', _read(JUDGE),
                                    re.S).group(1))
     # #1334 follow-up: `unrecorded` belongs to every tier's result, so a judge copying the example keeps it
     assert sorted(judge) == ["file", "signature_mismatches", "undecided", "unrecorded"]
-    assert "in the result's `unrecorded` as `{\"name\", \"file\", \"line\"}`" in _read(COVERAGE)
+    assert "in the result's `unrecorded` as `{\"name\", \"file\", \"line\"}`" in _read(JUDGE)
     deep = _flow(_slice(_read(COVERAGE), "**Deep Tier", "**States 2 to 4"))
-    assert "by `{signatureRulesFile}` and adds each that differs to the JSON above as `doc_errors`" in deep
+    assert "by `{signatureRulesFile}` and adds each that differs to the JSON it writes as `doc_errors`" in deep
 
 
 def test_a_methods_item_is_found_as_a_method_s_form_finds_its_member():
@@ -296,7 +384,7 @@ def test_a_methods_item_is_found_as_a_method_s_form_finds_its_member():
             "member (below: through an instance's class or an annotated const's type, along the method resolution "
             "order, or declared outside the owner's body), its parameters left to a method's own check.") in paragraph
     assert "each `methods` item names a member it declares or binds" not in paragraph
-    method = _paragraph(_read(RULES), "A method's form (a check that gives `member`, coverage-check.md §2)")
+    method = _paragraph(_read(RULES), "A method's form (a check that gives `member`, signature-judge.md)")
     for held in ("An owner bound to an instance of a class, or a const annotated with a type, is read as that class "
                  "or type", "else the member the first class in its method resolution order to declare or bind it "
                  "gives", "or a method declared for it outside that body"):
@@ -314,7 +402,7 @@ def test_a_members_item_at_a_bound_form_s_place_is_compared_with_that_declaratio
     assert ("A list may leave members out. An item that gives a `file` and `line` (its `at` is a place of a form the "
             "check binds) is compared with that declaration alone; with `candidates`, any other item differs only "
             "when it differs from each.") in paragraph
-    bound = _paragraph(_read(COVERAGE), "A check's `bound` lists each form")
+    bound = _paragraph(_read(JUDGE), "A check's `bound` lists each form")
     assert ("The `files[]` entry `\"\"` names no file: its judge compares only bound forms, `imports` and `members`, "
             "and gives its result the first check's first `bound` `file` as `file`.") in bound
     assert "compares only bound forms and gives" not in bound
@@ -348,10 +436,10 @@ def test_a_documented_extra_s_internal_declarations_are_its_declarations_for_the
     assert "(for a name with no `exports` record, such as a documented extra" not in split_body
     assert "(for a name with none, its `internalDeclarations` entries)" not in split_body
     homonyms = _paragraph(_read(RULES), "In the split-body cross-check both forms are documented")
-    assert ("or coverage-check.md §2's `bound` binds them to two, a declaration being one of the name's surface "
-            "records (for a name with no `exports` record, its `internalDeclarations` entries) or one `surface.json` "
-            "lists in `otherDeclarations`") in homonyms
-    bound = _paragraph(_read(COVERAGE), "A check's `bound` lists each form")
+    assert ("or a check's `bound` (signature-judge.md) binds them to two, a declaration being one of the name's "
+            "surface records (for a name with no `exports` record, its `internalDeclarations` entries) or one "
+            "`surface.json` lists in `otherDeclarations`") in homonyms
+    bound = _paragraph(_read(JUDGE), "A check's `bound` lists each form")
     assert "whose own citations or caption name one declaration of the name: one of its surface records" in bound
     held = _flow(_read(SHARED_REFS / "source-access-protocol.md"))
     assert ("`plan`, `score` and coverage-check-branches.md's Split-Body Sources read the two declaration lists as a "
@@ -579,7 +667,7 @@ def test_a_form_bound_to_an_overload_set_is_compared_with_the_whole_set():
              "alone, and its mismatch is reported at the bound declaration's file and line: a form of cognee's "
              "`export` returning `GraphSnapshot | ExportResult`, bound to its first stub (`-> GraphSnapshot`), "
              "matches its implementation (`-> ExportResult | GraphSnapshot`) and is no mismatch.")
-    alone = ("In Reading a form and in coverage-check.md §2, \"its bound declaration alone\" leaves out the other "
+    alone = ("In Reading a form and in signature-judge.md, \"its bound declaration alone\" leaves out the other "
              "declarations the check offers (its location and candidates), not the set's own overloads.")
     declarations = ("A bound declaration that the paragraph below makes one set with other declarations in its file "
                     "likewise stands for that set's declarations there, so a form bound to it that matches any of "
@@ -593,9 +681,9 @@ def test_a_form_bound_to_an_overload_set_is_compared_with_the_whole_set():
         "right after the stub rule it reads a bound declaration by"
     assert paragraphs[source + 2].startswith("A name declared several times"), "the paragraph below is the other set"
     assert _flow(_read(RULES)).count("that opens an overload set is the whole set") == 1, "one copy"
-    # The phrase the paragraph defines is still the one Reading a form and §2 write.
+    # The phrase the paragraph defines is still the one Reading a form and signature-judge.md write.
     assert "is compared with its bound declaration alone" in _section("Reading a form")
-    assert "Compare a bound form with its bound declaration alone" in _flow(_read(COVERAGE))
+    assert "Compare a bound form with its bound declaration alone" in _flow(_read(JUDGE))
 
 
 def test_a_usage_form_is_read_as_what_it_writes():
@@ -714,7 +802,7 @@ def test_each_documented_form_of_a_name_is_compared_by_its_own_rules():
     spec.loader.exec_module(module)
     assert module.check_result({"file": "a.ts", "signature_mismatches": [
         {"name": "x", "line": 1, "source_sig": "(a)", "documented_sig": "()", "issue": "i", "form": 1}]}, "r") == []
-    section2 = _flow(_slice(_read(COVERAGE), "### 2. Analyze Source Code", "### 2b."))
+    section2 = _flow(_read(JUDGE))
     assert ("A check with `alternatives` (the other forms the skill documents for the name) is compared with each of "
             "them too, as `{signatureRulesFile}` says, each mismatch naming its form as `form`.") in section2
     # #1188: the gap's title is score-signatures.py's, which coverage-check.md §2b no longer restates
@@ -748,7 +836,7 @@ def test_a_bound_form_is_compared_with_its_own_declaration_alone():
             "form's own citations name no single declaration), neither do its own `file` and `line`: they are the "
             "check's location, and the split-body cross-check (above) reads the form as one attributed to neither.") in reading
     coverage = _read(COVERAGE)
-    bound = _paragraph(coverage, "A check's `bound` lists each form")
+    bound = _paragraph(_read(JUDGE), "A check's `bound` lists each form")
     assert "of its `surface.json` `otherDeclarations`" in bound
     assert ("Its own citations are the `[AST:]` and `[SRC:]` ones `{validateInventoryScript}` reads at the "
             "inventory's `at`: on that line, after it unless it is a table row, and around its fenced block, as its "
@@ -1051,10 +1139,10 @@ def test_a_method_form_is_compared_with_its_owner_s_member():
     after `bound`'s, and the contract says a method's form is compared when
     the surface records its owner, so its `at` is asked for as any compared form's is."""
     rules = _read(RULES)
-    opening = "A method's form (a check that gives `member`, coverage-check.md §2)"
+    opening = "A method's form (a check that gives `member`, signature-judge.md)"
     method = _paragraph(rules, opening)
     for sentence in (
-            "A method's form (a check that gives `member`, coverage-check.md §2) is compared with the member of that "
+            "A method's form (a check that gives `member`, signature-judge.md) is compared with the member of that "
             "name its owner declares: a method, or a field or property holding a function, in the owner's body, or a "
             "method declared for it outside that body (a Go method of its receiver type, one in a Rust `impl` block or "
             "a Kotlin or Swift extension, a function assigned to its `prototype`); for an owner that binds the name to "
@@ -1094,14 +1182,14 @@ def test_a_method_form_is_compared_with_its_owner_s_member():
     assert paragraphs[constructor + 1].startswith(opening), "right after the constructor it reads like"
     assert paragraphs[constructor + 2].startswith("The source's declaration decides")
     assert rules.count(opening) == 1, "one copy"
-    coverage = _read(COVERAGE)
+    judge = _read(JUDGE)
     member = ("A check with `member` is a `method`'s, named `{owner}.{member}`: its `file`, `line`, `candidates` and "
               "`bound` entries are its owner's declarations. Compare its forms with its owner's `member`, as "
               "`{signatureRulesFile}` says, and report each mismatch under the check's `name`, at the member's "
               "`file` and `line`, a bound form's and a candidate's too.")
-    assert _paragraph(coverage, "A check with `member`") == member
-    assert len(member) <= 350, "coverage-check.md's budget is shared"
-    section2 = coverage.split("\n\n")
+    assert _paragraph(judge, "A check with `member`") == member
+    assert len(member) <= 350, "every judge reads it"
+    section2 = judge.split("\n\n")
     [bound] = [i for i, p in enumerate(section2) if p.startswith("A check's `bound` lists each form")]
     assert section2[bound + 1] == member, "right after `bound`'s paragraph"
     contract = _paragraph(_read(REFS / "inventory-contract.md"), "The contract `validate-inventory.py` checks")
@@ -1163,12 +1251,12 @@ def test_the_split_body_cross_check_compares_what_both_forms_write():
     paragraph = _paragraph(rules, "In the split-body cross-check both forms are documented")
     homonyms = ("Forms of one name attributed to different declarations of it are two exports, never compared with "
                 "each other in the split-body cross-check: their own citations, read at each form's inventory `at` as "
-                "inventory-contract.md says, name two declarations, or coverage-check.md §2's `bound` binds them to "
-                "two, a declaration being one of the name's surface records (for a name with no `exports` record, "
+                "inventory-contract.md says, name two declarations, or a check's `bound` (signature-judge.md) binds "
+                "them to two, a declaration being one of the name's surface records (for a name with no `exports` record, "
                 "its `internalDeclarations` entries) or one `surface.json` lists in `otherDeclarations` (each judge "
                 "reads the signals it has).")
     each = ("Each is compared only with the forms attributed to its own declaration, a form attributed to neither is "
-            "a mismatch only when it contradicts the forms of both, and §2 holds a bound form to its bound "
+            "a mismatch only when it contradicts the forms of both, and signature-judge.md holds a bound form to its bound "
             "declaration alone and an unbound one to the check's candidates (below).")
     # the section 1 reader has no surface: its default is to compare as before unless the skill shows two things
     reader = ("A judge without the surface (coverage-check.md §1's reader) counts two declarations only when the two "
@@ -1677,10 +1765,10 @@ def test_every_difference_the_script_accepts_is_defined_in_the_rules_file_alone(
     assert ("A renamed component prop is never `parameter-name`: callers set props by name, so it is a mismatch with "
             "no tag.") in tags
     assert "Tag it in any language and form: `score` (coverage-check.md §2b) checks the facts." in tags
-    assert "The example in coverage-check.md §2, tagged `omitted-optional`, stays Critical against a full form." in tags
+    assert "The example in signature-judge.md, tagged `omitted-optional`, stays Critical against a full form." in tags
     for path in (COVERAGE, COVERAGE_TIERS, SCORING):
         assert TAG_DEFINITION not in _read(path), path.name
-    section2 = _flow(_slice(_read(COVERAGE), "### 2. Analyze Source Code", "### 2b."))
+    section2 = _flow(_read(JUDGE))
     assert "Tag a mismatch's `difference` as `{signatureRulesFile}` says: `score` (§2b) checks the facts." in section2
     assert "references/signature-comparison-rules.md (Difference tags)" in _flow(_read(SCORE_SIGNATURES))
     rows = _read(SCORING).splitlines()
@@ -1700,7 +1788,7 @@ def test_a_contradicted_return_annotation_is_a_visible_note_that_never_blocks():
     is given the local source to check that line, and scoring-rules.md's Info row names the observation, which asks
     for no change to the skill."""
     text = _read(COVERAGE)
-    section2 = _flow(_slice(text, "### 2. Analyze Source Code", "### 2b."))
+    section2 = _flow(_read(JUDGE))
     assert ("One tagged `annotation-contradicted` also gives `evidence_line`, the body line that returns the documented "
             "type.") in section2
     section2b = _flow(_slice(text, "### 2b. Resolve the Denominator", "### 2c."))
@@ -1729,32 +1817,88 @@ def test_a_contradicted_return_annotation_is_a_visible_note_that_never_blocks():
     assert "in any way but those the Low `signature-mismatch` row and the Info `observation` row grade" in critical
 
 
+def test_the_judge_instructions_moved_word_for_word_to_one_place():
+    """Pull request 3 of the faster Test Skill: each §2 judge reads its instructions from signature-judge.md, which
+    holds the paragraphs coverage-check.md gave it, word for word, then one new paragraph that says where its array
+    goes. Like the rules file it is a reference given by path: no frontmatter. No other skill file, coverage-check.md
+    included, holds any of those paragraphs or their openings, so they have one home. One paragraph before them
+    binds what they name, which the step around them used to."""
+    # The rules file names the new home of the text it points at (its count starts at the comparator's PR 2).
+    rules = _read(RULES)
+    assert ("each judge returns the JSON its step gives (coverage-check.md §2's judge, the JSON signature-judge.md "
+            "gives).") in rules
+    for stale in ("The example in coverage-check.md §2", "coverage-check.md §2's `bound`",
+                  "in coverage-check.md §2, \"its bound declaration alone\"",
+                  "`member`, coverage-check.md §2", "and §2 holds a bound form"):
+        assert stale not in rules, stale
+    title, bind, rest = _read(JUDGE).split("\n\n", 2)
+    assert (title, rest) == ("# Signature Judge", f"{MOVED}\n\n{WRITE}\n")
+    assert bind.startswith("This is the signature judge of coverage-check.md §2, ")
+    paragraphs = MOVED.split("\n\n")
+    assert len(paragraphs) == 7 and paragraphs[0].startswith("For each check it reads the full declaration")
+    assert paragraphs[-1].startswith("A check with `member` is a `method`'s")
+    for path in sorted((REPO_ROOT / "skills").rglob("*.md")):
+        if path.resolve() == JUDGE.resolve():
+            continue
+        text = _read(path)
+        for paragraph in paragraphs:
+            assert paragraph[:70] not in text, (path.name, paragraph[:70])
+
+
+
+def test_the_judge_file_binds_every_name_it_uses():
+    """A judge reads only its prompt and signature-judge.md: every `{placeholder}` and section mark of the file is
+    bound in its first paragraph, or is a part of the prompt the step gives (`Batch:`, `Source:`, `Rules:`), and each
+    binding agrees with coverage-check.md's frontmatter. The paragraph is held whole, so no name in it is bound to
+    another thing: `file` is a key of a `files[]` entry and `line` one of a check, and "that file" is the rules file
+    in the paragraph after it alone."""
+    text = _read(JUDGE)
+    bind = text.split("\n\n", 2)[1]
+    names = set(re.findall(r"\{[A-Za-z_-]+\}", text)) | set(re.findall(r"§\w+", text))
+    assert names == {"{file}", "{line}", "{owner}", "{member}", "{signatureRulesFile}", "{validateInventoryScript}",
+                     "§2", "§2b"}
+    for name in names:
+        assert (f"`{name}`" if name.startswith("{") else name) in bind, name
+    prompt = re.search(r"```\n(Read \{skill-root\}/\{signatureJudgeFile\}[^\n]*)\n```", _read(COVERAGE)).group(1)
+    for part in ("Batch:", "Source:", "Rules:"):
+        assert f"`{part}`" in bind and f" {part} " in prompt, part
+    assert "Rules: {skill-root}/{signatureRulesFile}." in prompt
+    assert bind == BIND
+    assert "by the rules of that file" in text.split("\n\n")[2]
+    front = _frontmatter(COVERAGE)
+    script = front["validateInventoryScript"]
+    assert f"`{{validateInventoryScript}}` is `{script}` beside the `references/` folder" in bind
+    assert "§2b is coverage-check.md's step 2b, where `score`" in bind and "\n### 2b. " in _read(COVERAGE)
+
 def test_every_coverage_check_judge_names_the_rules_file():
     """§1's split-body cross-check (its reader's contract) and §2's judge are given the rules file's absolute path (a subagent runs from the
-    project root); the main-thread compare and §5b's split-body Source load it. The frontmatter binds it; the
-    overload rule is no longer in the step, and the `candidates` sentence stays."""
+    project root); the main-thread compare and §5b's split-body Source load it. The frontmatter binds it, and the
+    judge's instructions beside it; the overload rule is no longer in the step, and the `candidates` sentence
+    stays, with the judge."""
     assert _frontmatter(COVERAGE)["signatureRulesFile"] == "references/signature-comparison-rules.md"
     assert (TEST_SKILL / _frontmatter(COVERAGE)["signatureRulesFile"]).resolve() == RULES.resolve()
+    assert (TEST_SKILL / _frontmatter(COVERAGE)["signatureJudgeFile"]).resolve() == JUDGE.resolve()
     text = _read(COVERAGE)
     cross_check = _paragraph(_read(REFS / "inventory-contract.md"), "Its prompt gives the skill package")
     assert ("and two reference files with each other only when the body does not settle them (it does not "
             "document the export, or agrees with both), by the rules of `{signatureRulesFile}`, whose absolute path "
             "(under `{skill-root}`) it is given: parameters, the return type, and descriptions that contradict"
             ) in cross_check
-    judge = _paragraph(text, "For each `batches[]` entry, delegate one subagent")
-    assert f"delegate one subagent with the `files[]` entries it names, their checks and {ABSOLUTE_PATH}." in judge
-    assert "compares it with the check's `documented` signature by the rules of that file" in judge
-    assert "(params: name, type, order, optionality; and the return type)" not in text
-    main_thread = _paragraph(text, "Save each batch's response to `{run_dir}/signatures-<n>.txt`")
-    assert ("Without subagents, load `{signatureRulesFile}`, compare in the main thread by its rules and save the "
-            "same JSON, one array per batch in its own `signatures-<n>.txt`.") in main_thread
+    assert f"```\n{JUDGE_PROMPT}\n```" in text
+    judge = _read(JUDGE)
+    assert "compares it with the check's `documented` signature by the rules of that file" in _flow(judge)
+    assert "(params: name, type, order, optionality; and the return type)" not in text + judge
+    main_thread = _paragraph(text, "Wait for each judge's completion result or notification")
+    assert ("Without subagents, load `{signatureJudgeFile}` and `{signatureRulesFile}`, compare each batch's entries "
+            "(its `judge-<n>.json`, or the plan's) in the main thread by them and save the same JSON, one array per "
+            "batch in its own `signatures-<n>.txt`.") in main_thread
     # §5b's split-body Source loads it from the branch section §5b loads (#841)
     assert "follow its **Split-Body Sources** section" in _paragraph(text, "**A split-body mismatch's Source**")
     split_body = _flow(_read(REFS / "coverage-check-branches.md").split("\n## Split-Body Sources\n", 1)[1])
     assert ("load `{signatureRulesFile}` and set the two forms its `issue` gives against the export's declaration at "
             "the `file` and `line` `surface.json` gives, by its rules, when that one declaration decides") in split_body
     assert OVERLOAD_RULE not in text
-    candidates = _paragraph(text, "A check with `candidates` reads each")
+    candidates = _paragraph(judge, "A check with `candidates` reads each")
     assert candidates.endswith("and its `difference` tagged against it."), candidates
 
 
@@ -2006,7 +2150,7 @@ def test_a_form_citing_an_unrecorded_declaration_is_compared_there_alone():
     at the enclosing declaration it cites; §2's judge and the rules file read it in that body, alone, and report its
     mismatch where they find it. A body that declares no such name (a call of it, review of #1334) leaves the form
     compared as one bound to nothing, never silently matched."""
-    bound = _paragraph(_read(COVERAGE), "A check's `bound` lists each form")
+    bound = _paragraph(_read(JUDGE), "A check's `bound` lists each form")
     assert ("For a name with other than one surface record that names a file, a form whose own citations name no "
             "declaration and cite one file that holds none of the name's, inside the span of one declaration the "
             "surface records there of a name its own place does not document (a function nested in another, say, "

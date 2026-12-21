@@ -1,0 +1,5 @@
+type: added
+scope: skf-forger, skf-test-skill, skf-export-skill
+summary: |
+  Ferris's WS shows each skill's drift sentinel line beside its stage, which the script reads from the saved result with no network and no git, and, in an interactive WS, ends with one offer to check upstream when a skill's line reads `not checked` (never checked for its present pin) or its check is more than 30 days old. Asking Ferris "has any library moved on?" or "check upstream" runs the check. Test Skill's final summary and Export Skill's summary show a skill's line when the version they worked on is the one its `active` link names, and Export Skill names the skills to audit in its next steps when names they document changed or went. A skill never checked for its present pin shows `not checked`, and one with nothing to ask upstream, such as a stack skill or one made from a local folder, `not applicable`. No workflow starts a check, the line is in no report or result file, and no score, verdict or exit code changes.
+prs: [1453]

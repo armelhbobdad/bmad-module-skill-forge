@@ -489,7 +489,8 @@ def test_an_out_of_scope_file_is_left_alone(transformer):
 
 def _pytest(cwd: Path, *args: str) -> subprocess.CompletedProcess:
     return subprocess.run(
-        [sys.executable, "-m", "pytest", "-q", "-p", "no:cacheprovider", "-o", "python_files=test-*.py test_*.py", *args],
+        [sys.executable, "-m", "pytest", "-q", "-p", "no:cacheprovider", "-o", "python_files=test-*.py test_*.py",
+         f"--basetemp={cwd / 'basetemp'}", *args],
         cwd=cwd, capture_output=True, text=True,
     )
 

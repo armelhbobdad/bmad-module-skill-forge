@@ -122,7 +122,9 @@ Subcommands:
            --run-id offers the chain of that run alone. An offer also prints
            the journal's `started_at` and `updated_at` (its last write): a
            chain the journal still records `running` (an `interrupted`
-           offer) may still run in another session.
+           offer) may still run in another session. The offer of a parked
+           chain with a repair loop also prints its `handoff` (Sessions,
+           below), for a session whose context compacted before it ended.
   reopen   Apply the offer the user accepted: the halted step is pending
            again (after AS CRITICAL the audit counts as done), a repair that
            is a workflow of its own joins the plan right before the step it
@@ -216,7 +218,7 @@ chains wait parked, the call then leaves one warning, `resume_took_newest`,
 that names the chain taken and each chain parked at that time with its
 `prompt`. It prints the warning in its `warnings` and keeps it in the
 journal's, which `finish` copies into the pipeline result's `warnings`; each
---newest call sets the journal's anew.
+--newest call sets that entry anew, and leaves any other in place.
 
 Only text of a run id's shape is read as one: --run-id refuses any other, and
 a journal whose `run_id` has another shape does not read, so no printed
@@ -252,9 +254,14 @@ the chain again and again gets no more than MAX_REPAIRS.
 
 `resume` and `reopen` drop a repair not run yet when the skill's newest
 finished test is not the one it came from (_drop_replaced), and say so in
-`repair_line`. `step` refuses, with `retry`, a TS line of a test the loop
-already holds. A chain that made several skills repairs none: its first FAIL
-takes the `repair` object away and leaves a warning.
+`repair_line`. The repair still counts when the package is no longer the one
+its test read, or cannot be compared with it: it may have run, in a session
+that ended before `step` recorded it. Its round then holds no `todo`, since
+nobody recorded what it edited, and the next repair may take those gaps. `step`
+refuses, with `retry`, the TS line of a test the chain has recorded already,
+whatever became of its loop: `outputs` holds the report of each. A chain that
+made several skills repairs none: its first FAIL takes the `repair` object away
+and leaves a warning.
 
 The next entry. `start`, `step` and `reopen` print the plan entry to run
 next as `next`: its `index`, the step's fields, its code's `skill` and
@@ -412,6 +419,7 @@ EXPORT_MANIFEST = ".export-manifest.json"
 JOURNAL_VERSION = 1
 
 STEP_STATUSES = ("pending", "completed", "skipped", "halted")
+TOOK_NEWEST = "resume_took_newest"  # what the warning of a headless pick that named no run id starts with
 PARKED = "handoff"  # the journal status, and the offer's kind, of a chain parked at a session boundary
 # How a chain spreads over sessions (SESSION_POLICIES below); `start` and `reopen` take one with --sessions.
 SESSION_POLICIES = ("single", "split", "offer", "advice")
@@ -564,6 +572,9 @@ USER_ACTIONS = {
     "start-rest-by-hand": "start the steps left as a new chain, with the value the step made in the first one's "
                           "bracket (for example TS[<skill>] EX)",
 }
+# What the user does when a test report dated in the future is the newest: each resume would get the same refusal.
+AHEAD = ("move {} out of the skill's forge folder: it is dated after the chain's last test, so Update Skill reads that "
+         "report and refuses this repair")
 # The codes whose bracket target is a skill name (CS's names a brief, QS's a
 # package or URL).
 SKILL_TARGET_CODES = frozenset({"TS", "EX", "US", "AS"})
@@ -912,7 +923,7 @@ def next_action(journal: dict) -> dict:
                       route=f"no resume: {user}" if user else "no resume", halted_on=_halted_on(steps, halted))
         return action
     at, repair = offer["resume_at"], offer["repair"]
-    user = _user_action(journal, repair)
+    user = AHEAD.format(journal["ahead"]) if journal.get("ahead") else _user_action(journal, repair)
     run = " ".join(s["code"] for s in steps[at:])
     if repair in REPAIR_STEPS:
         code, flags = REPAIR_STEPS[repair]
@@ -981,6 +992,18 @@ def boundary_after(journal: dict, index: int, following: int | None) -> str | No
     return None
 
 
+def _handoff(journal: dict) -> dict:
+    """The `handoff` of a parked chain: the prompt that resumes it, where, what is left, and the line a script reads."""
+    steps = journal["steps"]
+    at = _first(steps, "pending")
+    prompt = resume_prompt(journal)
+    remaining = [s["code"] for s in steps[at:] if s["status"] == "pending"]
+    line = {"status": "handoff", "run_id": journal["run_id"], "resume_at": steps[at]["code"],
+            "remaining": remaining, "prompt": prompt}
+    return {"prompt": prompt, "resume_at": {"index": at, "code": steps[at]["code"]}, "remaining": remaining,
+            "line": f"{HANDOFF_PREFIX}: {json.dumps(line, ensure_ascii=True)}"}
+
+
 def park(journal: dict, now: datetime) -> dict:
     """Park a running chain at its next pending step: the journal is `handoff`; returns the `handoff` it prints.
 
@@ -993,12 +1016,7 @@ def park(journal: dict, now: datetime) -> dict:
     handoffs = journal.get("handoffs")
     journal["handoffs"] = [*(handoffs if isinstance(handoffs, list) else []),
                            {"index": at, "code": steps[at]["code"], "at": _stamp(now)}]
-    prompt = resume_prompt(journal)
-    remaining = [s["code"] for s in steps[at:] if s["status"] == "pending"]
-    line = {"status": "handoff", "run_id": journal["run_id"], "resume_at": steps[at]["code"],
-            "remaining": remaining, "prompt": prompt}
-    return {"prompt": prompt, "resume_at": {"index": at, "code": steps[at]["code"]}, "remaining": remaining,
-            "line": f"{HANDOFF_PREFIX}: {json.dumps(line, ensure_ascii=True)}"}
+    return _handoff(journal)
 
 
 # --------------------------------------------------------------------------
@@ -1401,6 +1419,14 @@ def _loop_of(journal: dict) -> dict | None:
     return loop if isinstance(loop, dict) and isinstance(loop.get("rounds"), list) and "stop" in loop else None
 
 
+def _has_recorded(journal: dict, test: str) -> bool:
+    """Whether the chain has recorded the line of the test `test`, a run id: its report is among the `outputs`. A round
+    holds only a test a repair followed, and a loop that starts anew or drops a repair forgets its tests; `outputs`
+    keeps the report of each."""
+    return any(Path(str(o.get("path"))).name.endswith(f"-{test}.md") for o in journal["outputs"]
+               if isinstance(o, dict) and o.get("code") == "TS")
+
+
 def _after_step(journal: dict, index: int, envelope: dict | None, decision: dict | None, args, now: str) -> str | None:
     """Let the repair loop answer the TS or US step just recorded at `index`, and apply its answer; returns its line.
 
@@ -1470,10 +1496,10 @@ def cmd_step(args) -> dict:
         text = _read_result_text()
         results, problem = read_envelope(args.code, text)
         test = _text(results[-1].get("run_id")) if looped and results else None  # US has none
-        if test and any(test == kept.get("test") for kept in journal["repair"]["rounds"]):
+        if test and _has_recorded(journal, test):
             raise JournalError("line-of-an-earlier-test", (
-                f"This line is of the test {test}, which the chain recorded before its repair: pass the line this Test "
-                "Skill run printed, or leave the heredoc empty when it printed none."))
+                f"This line is of the test {test}, which the chain has recorded already: pass the line this Test Skill "
+                "run printed, or leave the heredoc empty when it printed none."))
         if args.code in GATED:
             gate = _load_gate()  # before anything is recorded: a gate that cannot load records nothing
             plan_min = steps[index]["min"]
@@ -1724,6 +1750,8 @@ def _offer(path: Path, journal: dict, parked: list, warnings: list, line: str | 
         "args": journal["args"],
         "data": journal["data"],
         "parked": parked,
+        # After a compaction the session that parked the chain ends on it. Any other chain's offer stays as 14.1's.
+        **({"handoff": _handoff(journal)} if is_parked(journal) and _loop_of(journal) is not None else {}),
         **({"repair_line": line} if line else {}),
     }
     if warnings:
@@ -1803,12 +1831,17 @@ def cmd_resume(args) -> dict:
 
 
 def _drop_replaced(journal: dict, args) -> str | None:
-    """Drop the loop's Update Skill step a chain stopped at, with its round, when the skill's newest finished test is
-    not the one the repair came from: its gap ids are of another report. Returns the line that says so, or None.
+    """Drop the loop's Update Skill step a chain stopped at when the skill's newest finished test is not the one the
+    repair came from: its gap ids are of another report. Returns the line that says so, or None.
 
     The newest test is the one Update Skill would find, through the same script and for the version `active` names. The
-    Test Skill step after the dropped one then tests the skill as it is. One newest test drops one repair only, or a
-    report dated in the future would have the chain test for ever. The caller saves the journal.
+    Test Skill step after the dropped one then tests the skill as it is. The step's round goes with it, unless the
+    package its test read has changed since, or cannot be read: the repair may have run then, in a session that ended
+    before `step` recorded it, so it counts, or a chain cut off each time would never reach MAX_REPAIRS. Which gaps it
+    edited is not known (none, when a person changed the package), so the round loses its `todo` and bars no gap from
+    the next repair. One newest test drops one repair only, or a report dated in the future would have the chain test
+    for ever: that report goes under `ahead`, which next_action asks the user to move and no journal keeps. The caller
+    saves the journal.
     """
     steps, loop = journal["steps"], _loop_of(journal)
     at = next((i for i, s in enumerate(steps) if s["status"] in ("pending", "halted")
@@ -1823,14 +1856,22 @@ def _drop_replaced(journal: dict, args) -> str | None:
     newest = _load_sibling("skf_find_test_report", FINDER, "finder-missing").find_test_report(
         Path(args.forge_data_folder), skill, version)["run_id"] or f"none of {version}"
     if newest in (test, loop.get("replaced_by")):
+        if newest > str(test) and _RUN_TIME_RE.match(newest):
+            journal["ahead"] = f"test-report-{skill}-{newest}.md"
         return None
     step = steps.pop(at)
     if step["status"] == "halted":
         journal["history"].append({"code": "US", "reason": step["reason"], "repair": None, "at": _stamp(_now())})
-    journal["repair"] = {**loop, "rounds": loop["rounds"][:-1], "replaced_by": newest}
+    package = _load_loop().tested_hash(skill, test, args.forge_data_folder, args.skills_output_folder)
+    *before, last = loop["rounds"]
+    counts = package is None or package != last.get("package")
+    journal["repair"] = {**loop, "replaced_by": newest, "rounds": [*before, *([{**last, "todo": []}] if counts else [])]}
     why = ("the active version has no finished test yet" if newest.startswith("none") else
            "a newer test replaced the one it came from" if newest > str(test) else
            "the active version's newest test is not the one it came from")
+    if counts:
+        why += (f"; the package {'changed since' if package else 'cannot be compared with the one of'} that test, so it "
+                "counts as a repair")
     return f"repair: dropped, since {why}; the skill is tested again first"
 
 
@@ -1842,7 +1883,7 @@ def _left_parked(path: Path, journal: dict, now: str) -> str | None:
     if not others:
         return None
     waiting = ", ".join(f"{_label(other)}: `{resume_prompt(other)}`" for other in others)
-    return (f"resume_took_newest: no run id was given, so `resume` took the chain on offer that started last, "
+    return (f"{TOOK_NEWEST}: no run id was given, so `resume` took the chain on offer that started last, "
             f"{journal['run_id']} ({_label(journal)}); parked at that time, {now}: {waiting}")
 
 
@@ -1850,6 +1891,7 @@ def cmd_reopen(args) -> dict:
     path = Path(args.journal)
     journal = load_journal(path)
     line = _drop_replaced(journal, args)
+    journal.pop("ahead", None)
     offer = offer_for(journal)
     if offer is None:
         raise JournalError("nothing-to-resume", "The journal's chain has nothing left to resume.")
@@ -1857,8 +1899,8 @@ def cmd_reopen(args) -> dict:
     steps = journal["steps"]
     now = _stamp(_now())
     halted, at = offer["halted_on"], offer["resume_at"]
-    if offer["kind"] != "interrupted":
-        step = steps[halted]
+    step = steps[halted]
+    if step["status"] == "halted" or is_parked(journal):  # not one cut off, nor a halt _drop_replaced took off the plan
         row = {"code": step["code"], "reason": step["reason"], "repair": offer["repair"], "at": now}
         journal["history"].append(row)
         if at == halted:
@@ -1885,7 +1927,9 @@ def cmd_reopen(args) -> dict:
                                           journal.get("split") is True)
     warning = _left_parked(path, journal, now) if args.newest else None
     if args.newest:
-        journal["warnings"] = [warning] if warning else []  # what an earlier pick left parked may have ended since
+        # what an earlier pick left parked may have ended since; the line of a chain that made several skills stays
+        journal["warnings"] = [*([warning] if warning else []),
+                               *(text for text in journal["warnings"] if not str(text).startswith(TOOK_NEWEST))]
     _save(path, journal)
     run = [i for i in range(at, len(steps)) if steps[i]["status"] == "pending"]
     result = {"status": "ok", "journal": str(path), "offer": offer["offer"], "repair": offer["repair"],

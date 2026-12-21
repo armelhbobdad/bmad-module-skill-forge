@@ -137,6 +137,8 @@ COHERENCE_CONTEXTUAL = REFS / "coherence-contextual.md"
 SCORING = REFS / "scoring-rules.md"
 # The rules every signature judge compares by (#827, #835): the overload rule and the `difference` tags live there.
 SIGNATURE_RULES = REFS / "signature-comparison-rules.md"
+# What each signature judge of coverage-check.md §2 follows, its batch given as a file.
+SIGNATURE_JUDGE = REFS / "signature-judge.md"
 INVENTORY_CONTRACT = REFS / "inventory-contract.md"
 INVENTORY = SRC / "bmod-skf" / "scripts" / "skf-skill-inventory.py"
 CREATE_ARTIFACTS = SRC / "skf-create-skill" / "references" / "generate-artifacts.md"
@@ -3128,7 +3130,7 @@ def test_the_deep_tier_asks_only_for_what_runs():
             "(`imports`) and its documented members (`members`), and a located documented name with no form but with "
             "either gets a check with no `documented`.") in deep
     assert ("Its judge compares them with the source by `{signatureRulesFile}` and adds each that differs to the JSON "
-            "above as `doc_errors`, which `score` records as an Info `Not checked by script: {name}` observation at "
+            "it writes as `doc_errors`, which `score` records as an Info `Not checked by script: {name}` observation at "
             "the documenting line.") in deep
     assert "hand-written" not in deep and "§5b" not in deep.replace("init.md §5b", "")
     assert '[--doc-errors]' in _command(COVERAGE, "uv run {scoreSignaturesScript} plan")
@@ -3175,33 +3177,36 @@ def test_the_forge_tier_extraction_runs_once_without_a_head_cap():
     assert "Decide what to do from the JSON, not from the exit code" in forge
     assert "`extraction.fallback.needed`" in forge and "`extraction.readByEye`" in forge
     assert "the recipes' internal matches are never part of it" in _flow(_read(SOURCE_ACCESS))
-    assert "reads the full declaration at `{file}:{line}`" in forge
+    # Each judge follows signature-judge.md, whose path its prompt gives with its batch file's (#1188 batches).
+    assert "Read {skill-root}/{signatureJudgeFile} and follow it. Batch: {run_dir}/judge-<n>.json." in forge
+    judge = _flow(_read(SIGNATURE_JUDGE))
+    assert "reads the full declaration at `{file}:{line}`" in judge
     # #1022: plan writes a null `line` for a name read by eye alone in its file (as a check, a candidate or a bound
     # declaration); the judge finds the declaration in its file and gives that line on the mismatch, never the null
     # `score` refuses. The candidate and bound sentences read their declarations "as above", so a candidate with a
     # null `line` beside a check that has one is found in the candidate's own file.
     assert ("reads the full declaration at `{file}:{line}` (all of it, not only `signatureLine`'s one physical line; "
-            "with `line` null, find it in `{file}` and give its mismatch that line)") in forge
-    assert "read in full at its `file` and `line` as above" in forge
+            "with `line` null, find it in `{file}` and give its mismatch that line)") in judge
+    assert "read in full at its `file` and `line` as above" in judge
     # #1061: a check whose record has no file sits under the files[] entry "" for its bound forms alone; a result
     # that echoes "" as its `file` breaks the schema, so the judge names a bound declaration's file instead. Review
     # of #1087 and #1084: such a check also carries its `imports` and `members`, which signature-comparison-rules.md
     # compares too, so the sentence names them beside the bound forms.
     assert ("The `files[]` entry `\"\"` names no file: its judge compares only bound forms, `imports` and `members`, "
-            "and gives its result the first check's first `bound` `file` as `file`.") in forge
-    assert "its judge compares only bound forms and gives" not in forge
+            "and gives its result the first check's first `bound` `file` as `file`.") in judge
+    assert "its judge compares only bound forms and gives" not in judge
     # #781: a check the citations do not settle names each candidate
     # #1354 review F6: one at each candidate, so no judge picks the closest; score keeps the least severe
     assert ("A check with `candidates` reads each as above and reports a mismatch only when the documented signature "
             "matches none: one at each candidate, its `file` and `line` on the mismatch object (the result's `file` "
-            "stays its `files[]` entry) and its `difference` tagged against it.") in forge
+            "stays its `files[]` entry) and its `difference` tagged against it.") in judge
     # #826: a check that offers a name's other documented forms is compared with each, by the rules file
     assert ("A check with `alternatives` (the other forms the skill documents for the name) is compared with each of "
-            "them too, as `{signatureRulesFile}` says, each mismatch naming its form as `form`.") in forge
+            "them too, as `{signatureRulesFile}` says, each mismatch naming its form as `form`.") in judge
     # an overload set is judged whole, by the rule the judge reads in the rules file whose path it is given (#827)
-    assert ("delegate one subagent with the `files[]` entries it names, their checks and the absolute path of "
-            "`{signatureRulesFile}`") in forge
-    assert "is read through its implementation" not in forge, "the overload rule has one copy, in the rules file"
+    assert "Rules: {skill-root}/{signatureRulesFile}." in forge
+    for text in (forge, judge):
+        assert "is read through its implementation" not in text, "the overload rule has one copy, in the rules file"
     assert "is read through its implementation" in _read(SIGNATURE_RULES)
     for gone in ("exports_documented", "missing_docs"):
         assert gone not in forge, gone
@@ -4074,13 +4079,13 @@ def test_signatures_and_the_fallback_scan_are_judged_in_batches():
     """#1188: §2 delegates one judge per `batches[]` entry of the plan, and the fallback scan, which has no plan to
     batch from, at most 10 files a judge, as score-signatures.py batches a plan; each returns one JSON array."""
     section2 = _flow(_slice(_read(COVERAGE), "### 2. Analyze Source Code", "### 2b."))
-    for sentence in ("For each `batches[]` entry, delegate one subagent with the `files[]` entries it names, their "
-                     "checks and the absolute path of `{signatureRulesFile}` (under `{skill-root}`).",
-                     "and returns only a JSON array, one object per `files[]` entry it was given, with no prose and "
-                     "no markdown fences:",
-                     "Save each batch's response to `{run_dir}/signatures-<n>.txt` with the Write tool, `<n>` "
-                     "counting the batches from 1, once its judge's completion result or notification arrives, "
-                     "never a launch acknowledgement;",
+    assert ("and returns only a JSON array, one object per `files[]` entry it was given, with no prose and no markdown "
+            "fences:") in _flow(_read(SIGNATURE_JUDGE))
+    for sentence in ("For each `batches[]` entry, delegate one subagent, its judge, with this prompt alone, `<n>` "
+                     "counting the batches from 1 and the braces filled with absolute paths:",
+                     "Wait for each judge's completion result or notification, never a launch acknowledgement;",
+                     "Once it finished, save its response to `{run_dir}/signatures-<n>.txt` with the Write tool, as "
+                     "it came, when that file is absent or empty, or when the response is the JSON itself",
                      # Review loop 2: one response file per batch, the main thread's too, so each answers for its
                      # own batch alone.
                      "save the same JSON, one array per batch in its own `signatures-<n>.txt`."):
@@ -4105,11 +4110,30 @@ def test_signatures_and_the_fallback_scan_are_judged_in_batches():
         _command(COVERAGE_TIERS, "surface --per-file"))
     # Review loop 1: a response that leaves out a file its batch was given is refused, and that batch's judge runs
     # again. Review loop 2: one exit 2 lists every judge to re-dispatch, each once.
+    # A signature judge gets its same prompt again, the violations after it, and writes over its file.
     assert ("`surface` with a `--per-file`, and `score`, also exit 2 when a subagent response breaks the schema or "
             "leaves out a file its batch was given: re-dispatch each judge a violation names (for a left-out file, "
-            "its batch's) once with its `violations[]` appended (or correct a result the main thread wrote, or the "
-            "response files passed: one per batch, in batch order), save each new response over the old one") in (
-        section2)
+            "its batch's) once, a signature judge with its same prompt, each with its `violations[]` appended (or "
+            "correct a result the main thread wrote, or the response files passed: one per batch, in batch order), "
+            "save each new response over the old one, a signature judge's by the save rule of **Compare the "
+            "signatures** below, and run the command again; a second failure HALTs the same way.") in section2
+    # Whatever file has its name then is the new judge's, and a path it cannot read is not sent to it twice.
+    assert ("Before you re-dispatch a signature judge, remove its `{run_dir}/signatures-<n>.txt`, so that a file of "
+            "that name is the new judge's; when you cannot, do as **Compare the signatures** says for an old one `plan` "
+            "could not remove. When its response named none of its batch's files (`[]`, say), give it the batch's "
+            "entries in its prompt, as **Compare the signatures** says for a batch file it cannot read.") in section2
+    # `plan` removes the answers to an earlier plan; one still there is written over, as before batch files.
+    # A run that plans again after its judges answered would else go to `score` with no answer: exit 1, a halt.
+    assert ("beside the plan, and removed each `signatures-<n>.txt` that answered an earlier plan, so a plan that is run "
+            "again leaves no answer, and every judge is dispatched again after it; display each `warnings` entry of its "
+            "summary.") in section2
+    assert ("For a batch whose old `signatures-<n>.txt` is still there (a `warnings` entry says `plan` could not remove "
+            "it), end the prompt with `Return the JSON array and write no file.` in place of its last sentence, and save "
+            "whatever that judge returns over the old file.") in section2
+    # That rule comes after this paragraph, in Compare the signatures.
+    assert section2.index("by the save rule of **Compare the signatures** below") < section2.index(
+        "**Compare the signatures.**") < section2.index("A judge writes its response to")
+    assert "as above for a signature judge" not in section2
     assert "one at a time" not in scan
     assert runpy_module(PROSE_SCRIPTS["{scoreSignaturesScript}"]).BATCH_FILES == 10
 
@@ -4668,7 +4692,8 @@ WARNING_RECORD = 'uv run {emitEnvelopeHelper} record --run-dir "{run_dir}" --war
 SKILL_CHECK_RECORD = ('uv run {emitEnvelopeHelper} record --run-dir "{run_dir}" --warning '
                       '"skill-check-unavailable: $(cat "{run_dir}/skill-check-not-run.txt")"')
 WARNING_CODES = ("run-lock-replaced", "flat-skill-migrated", "metadata-missing", "workspace-drift-not-checked",
-                 "test-mode-defaulted-naive", "skill-check-unavailable", "tessl-review", "claim-check")
+                 "test-mode-defaulted-naive", "skill-check-unavailable", "tessl-review", "claim-check", "claims-ledger",
+                 "signature-judge")
 SKILL_CHECK_RUN = ('uv run {skillCheckHelper} check "{skillDir}" --format json --profile parity --skill-dir-name '
                    '{skill_name} > "{run_dir}/skill-check.json" 2> "{run_dir}/skill-check.stderr"; '
                    'echo "skill-check exited $?"')
@@ -4893,6 +4918,13 @@ def test_the_warning_codes_are_named_in_the_contract_and_the_schema():
         assert f"`{code}` (" in contract, code
     assert "`capReason` when a cap fired" in contract
     rules = _flow(_read(SKILL_MD))
+    # The batch file's code is no gap and no cap, in each place that names it.
+    assert ("signature-judge (a batch given in its judge's prompt because its batch file was not written or not read; it "
+            "moves no score)") in description
+    assert ("`signature-judge` (coverage-check.md §2 gave a batch's checks in its judge's prompt because its batch file "
+            "was not written or not read; it moves no score)") in contract
+    assert ("a signature batch given in its judge's prompt because its batch file was not written or not read, which "
+            "moves no score.") in rules
     assert "a `record` that exits non-zero is shown and the run goes on" in rules
     assert "the emitter adds each warning to the envelope and to both result files" in rules
 
@@ -4916,9 +4948,20 @@ RECORD_SITES = [
      ("Each line this section logs as a warning is recorded in the run sink as it is logged: write "
       "`tessl-review: {the line}` to `{run_dir}/warning.txt` with a file write",),
      WARNING_RECORD, "warning.txt", ""),
+    # A batch whose batch file plan did not write, or its judge could not read, is given in the judge's prompt.
+    ("signature-judge", COVERAGE, "**Compare the signatures.**", "### 2b.",
+     ("For a batch whose file it did not write (its `judgeFiles` entry is null), or whose judge answers that it "
+      "cannot read that file (an answer you do not save), dispatch the judge (again, once) with the batch's `files[]` "
+      "entries from the plan after `Batch:` in place of the path, write `signature-judge: batch <n> given in its prompt` to `{run_dir}/warning.txt` "
+      "with a file write and record it with",
+      "a `record` that exits non-zero is shown and the run goes on."),
+     WARNING_RECORD, "warning.txt", ""),
     ("claim-check", REPORT, "**Run the claim checks (advisory).**", "**Enforce step completeness.**",
      ("write `claim-check: not run: {the same reason}` to `{run_dir}/warning.txt` with a file write",
       "Any other exit, a timeout, or no JSON never halts the run"),
+     WARNING_RECORD, "warning.txt", ""),
+    ("claims-ledger", REPORT, "**Judge the claims (advisory).**", "**Enforce step completeness.**",
+     ("write `claims-ledger: not run: {the same reason}` to `{run_dir}/warning.txt` with a file write",),
      WARNING_RECORD, "warning.txt", ""),
 ]
 
@@ -4933,7 +4976,7 @@ def test_each_degradation_is_recorded_where_it_is_met(tmp_path, site, path, star
     for needle in kept:
         assert needle in _flow(section), needle
     assert command in section, command
-    if site in ("tessl-review", "claim-check"):
+    if site in ("tessl-review", "claim-check", "claims-ledger", "signature-judge"):
         # the section's fenced commands are its own: the record is written inline
         assert f"`{command}`" in section
     if site == "init":

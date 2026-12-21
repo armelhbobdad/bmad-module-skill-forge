@@ -32,6 +32,8 @@ healthCheckHelper: '{project-root}/_bmad/skf/scripts/shared/health-check.md'
 # `{skillInventoryHelper}` is SKF's `skf-skill-inventory.py`. §4b.0 reads the
 # inventory to count the folders that hold a skill.
 skillInventoryHelper: '{project-root}/_bmad/skf/scripts/skf-skill-inventory.py'
+# §6 shows the skill's saved upstream line with it, with no network and no git.
+driftSentinelHelper: '{project-root}/_bmad/skf/scripts/skf-drift-sentinel.py'
 # The customization helper §4c's post-finalization hook runs.
 resolveCustomizationHelper: '{project-root}/_bmad/skf/scripts/skf-resolve-customization.py'
 ---
@@ -200,7 +202,7 @@ Add nothing to it: no score, no gap, no verdict and no earlier reading. SKILL.md
 uv run {claimsLedgerScript} record --plan "{run_dir}/claims-plan.json" --plan-sha256 "{claims_plan_sha256}" --readings "{run_dir}/claims-readings.json" --source-root "{source_path}" --ledger "{claimsLedgerFile}" --report "{outputFile}" --warnings-file "{run_dir}/claims-ledger-warnings.json"
 ```
 
-It refuses a plan with another sum, as the judge may have written it: "the plan changed after it was made" is then the reason the step was not run. Exit 0: it wrote the ledger, the `## Claims Ledger (advisory)` section at the end of `{outputFile}` (in place of one an earlier pass wrote) and at most one `claims-ledger` warning. When no answer could be kept, the section says it was not run, and so does the warning, but when readings of an earlier run are carried: the warning then gives their counts and adds that in this run no answer of the judge could be kept. Record the warning in the run sink (an empty list records nothing):
+It refuses a plan with another sum, as the judge may have written it: "the plan changed after it was made" is then the reason the step was not run. Exit 0: it wrote the ledger, the `## Claims Ledger (advisory)` section at the end of `{outputFile}` (in place of one an earlier pass wrote) and at most one `claims-ledger` warning. When no answer could be kept, the section says it was not run, and so does the warning, unless a refuted or unsupported reading of an earlier run is carried: the warning then gives the counts and adds that in this run no answer of the judge could be kept. Record the warning in the run sink (an empty list records nothing):
 
 ```bash
 uv run {emitEnvelopeHelper} record --run-dir "{run_dir}" --warnings-file "{run_dir}/claims-ledger-warnings.json"
@@ -298,6 +300,8 @@ Run it from `{project-root}` with a bounded timeout (default 60s). On success: l
 
 ### 6. Present Final Report
 
+First, when init.md §2's `resolve` object names `{resolved_version}` as its `symlink_target` (`line` reads the version the `active` link names, so the line is this run's), from `{project-root}`, run `uv run "{driftSentinelHelper}" line --project-root "{project-root}" --skill "{skill_name}"`: the script reads the skill's saved result with no network and no git. Bind `{upstream_line}` ← the text after `{skill_name}: ` on the line it prints, else empty: another `symlink_target`, a missing helper, a non-zero exit or no line leaves it empty, and the run goes on. That line is for this message alone, never for the report, the score or §4c's result files.
+
 "**Test summary for {skill_name}**
 
 ---
@@ -327,9 +331,11 @@ Run it from `{project-root}` with a bounded timeout (default 60s). On success: l
 **Claim checks (advisory):** {claim_check_counts.total} finding(s): package disagrees with itself {claim_check_counts.self-disagreement}, doc provenance not pinned {claim_check_counts.unpinned-doc-provenance}, history stated as present {claim_check_counts.history-as-present}. They are listed in the report's Claim Checks (advisory) section and change nothing above. {When `{claim_check_counts}` is none, in place of the line above: **Claim checks (advisory):** not run.}
 
 {If `judge_claims` is `on` or `changed`:}
-**Claims ledger (advisory):** {claims_ledger_counts.read} of {claims_ledger_counts.claims} cited claims read against the source: refuted {claims_ledger_counts.refuted}, unsupported {claims_ledger_counts.unsupported}, cannot-tell {claims_ledger_counts.cannot-tell}, confirmed {claims_ledger_counts.confirmed}. The report's Claims Ledger (advisory) section gives each refuted and unsupported one, and it changes nothing above. {When `{claims_ledger_counts}` is none, in place of the line above: **Claims ledger (advisory):** not run.}
+**Claims ledger (advisory):** {claims_ledger_counts.read} of {claims_ledger_counts.claims} cited claims read against the source: refuted {claims_ledger_counts.refuted}, unsupported {claims_ledger_counts.unsupported}, cannot-tell {claims_ledger_counts.cannot-tell}, confirmed {claims_ledger_counts.confirmed}. The report's Claims Ledger (advisory) section gives each refuted and unsupported one, and it changes nothing above. A confirmed claim is not proven: the judge can miss a mistake. {When `{claims_ledger_counts}` is none, in place of the line above: **Claims ledger (advisory):** not run.}
 
 **Report saved to:** `{outputFile}`
+{If `{upstream_line}` is not empty:}
+**Upstream:** {upstream_line}
 {If the on_complete hook failed:}
 **on_complete hook failed:** {its reason}. The verdict and the result files stand.
 
