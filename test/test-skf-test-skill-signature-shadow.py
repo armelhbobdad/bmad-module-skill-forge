@@ -219,7 +219,8 @@ def test_the_knowledge_file_and_the_inventory_say_who_writes_the_file():
     inventory = _read(SHARED / "skf-skill-inventory.py")
     comment = inventory.partition("TEST_FINDINGS_RE = ")[2].partition("LATER_TEST_FILES_RE = ")[0]
     assert ("`signature-shadow-{run_id}.json` is what test-skill's signature comparator, a script on trial, made of the "
-            "signatures the run's judges compared: a run with such judges writes it there, and no workflow reads it.") in paths
+            "signatures the run's judges compared: a run whose signature judges compared the batches of its plan writes it "
+            "there (the fallback per-file scan does not), and no workflow reads it.") in paths
     assert "what its signature comparator made of the signatures the run's judges\n# compared" in comment
     assert "later 14.x" not in paths + comment
 
