@@ -395,6 +395,24 @@ def test_a_saved_place_stays_only_while_its_file_and_line_are_there(text, projec
         1, [("upstream-moved", ("SKILL.md", 1)), ("api-removed", removed), ("api-changed", ("SKILL.md", 3))])
 
 
+@pytest.mark.skipif(os.name == "nt" or os.geteuid() == 0, reason="the mode of a file stops no one here")
+def test_a_saved_place_stays_in_a_file_that_may_not_be_read(project) -> None:
+    project.skill("demo", None, "v1", "a" * 40, source_repo="https://github.com/acme/lib")
+    references = project.skills / "demo" / "1.0.0" / "demo" / "references"
+    checks._write(references, {"io.md": "`r`\n"})
+    saved = _saved_with(removed=[{"name": "r", "covered": True, "documented": "references/io.md:1", "pinned_at": None}])
+    (references / "io.md").chmod(0)
+    results = _valid(mod.to_sarif([(_skill(project), saved, "away")], project.root))
+    assert [_where(r)[0].rsplit("/", 1)[1] for r in results] == ["SKILL.md", "io.md"]
+
+
+def test_a_name_with_no_saved_place_gets_none_when_the_skill_cannot_be_read(project) -> None:
+    project.skill("demo", None, "v1", "a" * 40, source_repo="https://github.com/acme/lib")
+    (project.skills / "demo" / "1.0.0" / "demo" / "SKILL.md").write_bytes(b"\xff")
+    saved = _saved_with(removed=[{"name": "r", "covered": True, "documented": None, "pinned_at": None}])
+    assert len(_texts(project, saved, "away")) == 1  # upstream-moved
+
+
 @needs_ast_grep
 def test_a_newer_upstream_that_could_not_be_compared_leaves_the_note_alone(project) -> None:
     """Also with exit 0 and no failure in the file: the page says that the other alerts close then."""
