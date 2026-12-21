@@ -499,11 +499,16 @@ def test_the_mistakes_the_judge_found_are_told_with_those_it_never_sees():
 
 
 def test_the_schema_and_the_knowledge_file_know_the_flag_and_its_ledger():
-    """The schema names each case of `input-invalid` that the contract names, and no text says that no workflow writes the
-    claims ledger."""
+    """The schema and the invocation contract give the same cases of `input-invalid`, one by one. version-paths.md and the
+    comment in skf-skill-inventory.py say that a run with the flag writes the claims ledger."""
+    def cases(text: str) -> list[str]:
+        return re.sub(r"`|init\.md §\w+: |\bor (?=a )", "", text).replace("; ", ", ").split(", a ")
+
     schema = json.loads(_read(SHARED / "schemas" / "skf-test-result-envelope.v1.json"))
     halts = _between(schema["properties"]["halt_reason"]["description"], "input-invalid (", ")")
-    assert "a --judge-claims with no value, an unknown one or two different ones," in halts
+    contract = _between(_texts()["invocation-contract"], "\n| `input-invalid` | ", " |\n")
+    assert len(cases(contract)) == 4
+    assert cases(halts) == cases(contract)
     paths = _read(SHARED / "knowledge" / "version-paths.md")
     assert ("`claims-ledger-{run_id}.json` is test-skill's claims ledger: a run with `--judge-claims=on` or `changed` writes it "
             "beside the gap ledger, and the next such run reads it.") in paths

@@ -426,7 +426,8 @@ def test_a_reading_is_carried_for_the_same_words_and_citations_alone(opened, cap
     {"reading": "fine"}, {"why": None}, {"read_in": 3}, {"cites": "SRC"}, {"evidence": None}, {"evidence": {"file": "a"}},
     {"evidence": {"file": "a", "line": True, "quote": "b"}}, {"reading": "refuted"},
     {"picked": 7}, {"evidence": {"file": "a", "line": -1, "quote": "b"}}, {"reading": "cannot-tell", "evidence": None},
-    {"reading": "refuted", "wrong": 7}, {"evidence": {"file": 7, "line": 1, "quote": "b"}},
+    {"reading": "refuted", "wrong": 7}, {"evidence": {"file": 7, "line": 1, "quote": "b"}}, {"cites": None},
+    {"cites": [1, "a"]},
 ])  # fmt: skip
 def test_a_reading_in_another_shape_is_not_carried(opened, capsys, spoil):
     """It is read again. Carried, it would make a plan that record refuses, and since no ledger is then written, each
