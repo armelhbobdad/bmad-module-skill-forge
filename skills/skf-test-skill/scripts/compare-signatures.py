@@ -185,11 +185,11 @@ def _ts_call(text: str, source: str, ext: str, name: str):
     return f"the required `{left[0]}` is not passed" if left else None
 
 
-def _text(decl: dict, root: str | None) -> str:
-    if root is None:
-        return ""
+def _text(decl: dict, root: str) -> str | None:
+    """The declaration's source file under `root`, None when it cannot be read (gone, unreadable or outside root)."""
     if "_text" not in decl:
-        decl["_text"] = "\n".join(ss._source_lines(str(root), decl.get("source_file") or "") or [])
+        lines = ss._source_lines(str(root), ss._path(decl.get("source_file") or ""))
+        decl["_text"] = None if lines is None else "\n".join(lines)
     return decl["_text"]
 
 
@@ -207,7 +207,7 @@ def _undecided(code: str, why: str = "") -> tuple[str, str, str]:
     return "undecided", code, why
 
 
-def _decide_one(form: dict, decl: dict, root: str | None) -> tuple[str, str, str]:
+def _decide_one(form: dict, decl: dict, root: str) -> tuple[str, str, str]:
     """(answer, code, why) for one declaration: the code is that of CODES for `undecided`, else empty."""
     ext, sig, kind = ss._extension(decl.get("source_file") or ""), decl.get("signature") or "", decl.get("export_type")
     name = decl.get("export_name") or ""
@@ -218,6 +218,8 @@ def _decide_one(form: dict, decl: dict, root: str | None) -> tuple[str, str, str
     if kind != "function" or decl.get("params") is None:
         return _undecided("no-parameter-list", f"the extraction records a {kind} with no parameter list")
     text = _text(decl, root)
+    if text is None:
+        return _undecided("no-declaration", "the source file cannot be read")
     declared = rf"(?m)^(?:export\s+)?(?:default\s+)?(?:declare\s+)?(?:async\s+)?(?:def|function)\s+{re.escape(name)}(?![\w$])"
     if len(re.findall(declared, text)) > 1:
         return _undecided("overload", "the file declares the name more than once; the extraction records the first")
@@ -280,7 +282,7 @@ def _decide_one(form: dict, decl: dict, root: str | None) -> tuple[str, str, str
     return "match", "", ""
 
 
-def decide(form: dict, decls: list[dict], root: str | None = None) -> tuple[str, str, str]:
+def decide(form: dict, decls: list[dict], root: str) -> tuple[str, str, str]:
     """A form against every declaration it may be compared with: match when it matches any, else undecided before
     mismatch."""
     _load()
@@ -318,7 +320,7 @@ def _missing_judge(plan: dict, results: list[dict]) -> str | None:
     return None
 
 
-def compare(plan: dict, exports: list[dict], results: list[dict], root: str | None) -> tuple[list, list]:
+def compare(plan: dict, exports: list[dict], results: list[dict], root: str) -> tuple[list, list]:
     _load()
     at = collections.defaultdict(list)
     for d in exports:
@@ -444,6 +446,8 @@ def cmd_run(a) -> None:
     plan = _read_json(a.plan, "--plan")
     if not isinstance(plan, dict) or not isinstance(plan.get("files"), list):
         raise ValueError(f"--plan {a.plan} has no `files` list")
+    if not Path(a.source_root).is_dir():
+        raise ValueError(f"--source-root {a.source_root!r} is no folder: pass the local source tree the judges read")
     extraction = _read_json(a.extraction, "--extraction")
     exports = extraction.get("exports") if isinstance(extraction, dict) else None
     if not isinstance(exports, list):

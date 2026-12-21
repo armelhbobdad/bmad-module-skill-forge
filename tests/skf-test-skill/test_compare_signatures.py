@@ -31,6 +31,26 @@ cs = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(cs)
 cs._load()
 
+
+def _write_sources(root, decls):
+    """Each declaration's source file under `root`, holding its signature with a body: the script reads the file
+    (an unreadable one gives `undecided`), so a test that gives no source text gets this one."""
+    files = {}
+    for d in decls:
+        if d and d.get("export_type") != "re-export":
+            sig = d["signature"].rstrip()
+            body = "\n    pass\n" if sig.endswith(":") else "\n}\n" if sig.endswith("{") else "\n"
+            files.setdefault(d["source_file"], []).append(sig + body)
+    for file, texts in files.items():
+        path = Path(root) / file
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text("\n".join(texts), encoding="utf-8")
+
+
+def _decide(form, decls, root):
+    _write_sources(root, decls)
+    return cs.decide(form, [dict(d) for d in decls], str(root))
+
 # The names the comparator takes from score-signatures.py. A rename there must fail here, not in a run.
 TAKEN = ("load_results", "_form_index", "_form_text", "_parameters", "_parameter_difference", "_type_key",
          "_types_match", "TS_JS_EXTENSIONS", "LOWERCASE_TYPES", "TYPE_NAME_RE", "ELLIPSES", "_group", "_split",
@@ -63,6 +83,8 @@ def test_each_answer_of_the_table(row, tmp_path):
         path = tmp_path / decl["source_file"]
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(row["source"], encoding="utf-8")
+    elif decl is not None:
+        _write_sources(tmp_path, [decl])
     answer, code, _ = cs.decide(row["form"], [dict(decl)] if decl else [], str(tmp_path))
     assert (answer, code if answer == "undecided" else "") == (row["expected"], row["code"]), row["cause"]
 
@@ -70,9 +92,9 @@ def test_each_answer_of_the_table(row, tmp_path):
 def test_a_decided_answer_has_no_code_and_says_the_fact(tmp_path):
     decl = {"export_name": "f", "source_file": "a.py", "export_type": "function", "signature": "def f(a, b):",
             "params": [{"name": "a"}, {"name": "b"}], "return_type": None}
-    assert cs.decide({"usage_signature": "f(1, 2, 3)"}, [dict(decl)], str(tmp_path)) == (
+    assert _decide({"usage_signature": "f(1, 2, 3)"}, [dict(decl)], tmp_path) == (
         "mismatch", "", "the call passes 3 positional arguments, the source takes 2")
-    assert cs.decide({"params": "a, b"}, [dict(decl)], str(tmp_path)) == ("match", "", "")
+    assert _decide({"params": "a, b"}, [dict(decl)], tmp_path) == ("match", "", "")
 
 
 def test_the_table_holds_a_row_for_each_undecided_code_but_method():
@@ -116,8 +138,8 @@ PLANTED = [
 @pytest.mark.parametrize("lang,source,file,ret,right,wrong", PLANTED, ids=[p[0] for p in PLANTED])
 def test_a_planted_error_never_stays_a_match(lang, source, file, ret, right, wrong, tmp_path):
     decl = _decl(file, source, ["a", "b"], ret)
-    assert cs.decide(right, [dict(decl)], str(tmp_path))[0] == "match"
-    answers = [(form, cs.decide(form, [dict(decl)], str(tmp_path))[0]) for form in wrong]
+    assert _decide(right, [dict(decl)], tmp_path)[0] == "match"
+    answers = [(form, _decide(form, [dict(decl)], tmp_path)[0]) for form in wrong]
     assert [form for form, answer in answers if answer == "match"] == []
     assert [form for form, answer in answers if answer != "mismatch"] == []
 
@@ -379,10 +401,10 @@ def test_generated_forms_follow_the_oracle(lang, tmp_path):
     for _ in range(300):
         decl, right, wrong = _case(rng, lang)
         for form in right:
-            if cs.decide(form, [dict(decl)], str(tmp_path))[0] == "mismatch":
+            if _decide(form, [dict(decl)], tmp_path)[0] == "mismatch":
                 false_mismatch.append((decl["signature"], form))
         for form in wrong:
-            if cs.decide(form, [dict(decl)], str(tmp_path))[0] == "match":
+            if _decide(form, [dict(decl)], tmp_path)[0] == "match":
                 false_match.append((decl["signature"], form))
     assert false_mismatch == [] and false_match == []
 
@@ -423,9 +445,9 @@ def test_a_form_takes_the_best_answer_over_its_declarations(tmp_path):
     form = {"params": "a: int"}
     wrong, right = _fn("f", "a.py", "def f(b: int):", ["b"]), _fn("f", "b.py", "def f(a: int):", ["a"])
     odd = _fn("f", "c.py", "def f(a: Foo):", ["a"])
-    assert cs.decide(form, [dict(wrong), dict(right)], str(tmp_path))[0] == "match"
-    assert cs.decide(form, [dict(right), dict(wrong)], str(tmp_path))[0] == "match"
-    assert cs.decide(form, [dict(wrong), dict(odd)], str(tmp_path))[:2] == ("undecided", "type-name")
+    assert _decide(form, [dict(wrong), dict(right)], tmp_path)[0] == "match"
+    assert _decide(form, [dict(right), dict(wrong)], tmp_path)[0] == "match"
+    assert _decide(form, [dict(wrong), dict(odd)], tmp_path)[:2] == ("undecided", "type-name")
 
 
 def _plan(*checks, file="pkg/m.py"):
@@ -441,6 +463,7 @@ def test_each_form_gets_its_kind_and_its_key(tmp_path):
                                          "alternatives": [{"params": "a"}, {"return_type": "bool"}, {"usage_signature": "f(1)"}]}]},
         {"file": "pkg/w.ts", "checks": [{"name": "g", "line": 1, "documented": {"usage_signature": "g(1)"}}]},
         {"file": "pkg/x.go", "checks": [{"name": "h", "line": 1, "documented": {"params": "a int"}}]}]}
+    _write_sources(tmp_path, exports)
     forms, _ = cs.compare(plan, exports, [], str(tmp_path))
     assert [f[1] for f in forms] == ["py/signature", "py/names", "py/return", "py/call", "ts/call", "other/names"]
     assert forms[-1][2:] == ["undecided", "language"]
@@ -451,6 +474,7 @@ def test_each_form_gets_its_kind_and_its_key(tmp_path):
 def test_a_mismatch_only_the_judge_reports_is_judge_only(tmp_path):
     exports = [_fn("f", "pkg/m.py", PY_SOURCE, ["a", "b"], "bool")]
     plan = _plan({"name": "f", "line": 1, "documented": {"params": 'a: int, b: str = "x"'}})
+    _write_sources(tmp_path, exports)
     forms, items = cs.compare(plan, exports, [{"file": "pkg/m.py", "signature_mismatches": [_mismatch()]}], str(tmp_path))
     assert forms[0][2] == "judgeOnly"
     assert items == [{"key": forms[0][0], "name": "f", "form": 0, "cell": "judgeOnly", "at": "pkg/m.py:1",
@@ -461,6 +485,7 @@ def test_a_mismatch_only_the_judge_reports_is_judge_only(tmp_path):
 def test_a_re_export_and_a_check_with_no_form_are_left_out(tmp_path):
     exports = [_fn("f", "pkg/m.py", "def f(a: int):", ["a"]), {**_fn("f", "pkg/m.py", "from x import f", []), "export_type": "re-export"}]
     plan = _plan({"name": "f", "line": 1, "documented": {"params": "b: int"}}, {"name": "g", "line": 2, "documented": None})
+    _write_sources(tmp_path, exports)
     forms, _ = cs.compare(plan, exports, [], str(tmp_path))
     assert [f[2] for f in forms] == ["scriptOnly"]
 
@@ -469,9 +494,11 @@ def test_a_blank_name_the_judge_left_open_says_nothing(tmp_path):
     exports = [_fn("f", "pkg/m.py", "def f(a: int):", ["a"])]
     plan = _plan({"name": "f", "line": 1, "documented": {"params": "a: int"}})
     results = [{"file": "pkg/m.py", "signature_mismatches": [], "undecided": [{"export": "  ", "rule": "r"}, {"export": "Owner.f", "rule": "s"}]}]
+    _write_sources(tmp_path, exports)
     forms, items = cs.compare(plan, exports, results, str(tmp_path))
     assert forms[0][2] == "judgeUnsure" and items[0]["judge"] == "s"
     results[0]["undecided"] = [{"export": "  ", "rule": "r"}, {"export": "other", "rule": "s"}]
+    _write_sources(tmp_path, exports)
     assert cs.compare(plan, exports, results, str(tmp_path))[0][0][2] == "bothMatch"
 
 
@@ -480,6 +507,7 @@ def test_a_bound_form_is_compared_at_its_bound_file_and_its_candidates(tmp_path)
     check = {"name": "f", "line": 1, "documented": {"params": "a: int"}, "alternatives": [{"params": "a: int"}],
              "bound": [{"form": 0, "file": "pkg/o.py", "line": 1, "candidates": [{"file": "pkg/n.py", "line": 1}]},
                        {"form": 1, "file": "pkg/m.py", "line": 1}]}
+    _write_sources(tmp_path, exports)
     forms, items = cs.compare(_plan(check, file=""), exports, [], str(tmp_path))
     assert [f[2] for f in forms] == ["bothMatch", "scriptOnly"]
     assert items[0]["at"] == "pkg/m.py:1" and items[0]["source"] == "def f(b: int):"
@@ -536,3 +564,31 @@ def test_a_long_or_odd_text_becomes_one_short_line():
 ])
 def test_the_section_is_appended_or_replaces_its_own(old, new):
     assert cs.with_section(old, "S\n") == new
+
+
+OVERLOADS = ("from typing import overload\n\n\n@overload\ndef parse(text: str) -> str: ...\n\n\n@overload\n"
+             "def parse(text: bytes, encoding: str) -> str: ...\n\n\ndef parse(text, encoding=None):\n    return text\n")
+
+
+def test_a_source_file_the_script_cannot_read_decides_nothing(tmp_path):
+    decl = _fn("parse", "pkg/m.py", "def parse(text: str) -> str: ...", ["text"], "str")
+    form = {"params": "text: bytes, encoding: str", "return_type": "str"}
+    (tmp_path / "pkg").mkdir()
+    (tmp_path / "pkg" / "m.py").write_text(OVERLOADS, encoding="utf-8")
+    assert cs.decide(form, [dict(decl)], str(tmp_path))[:2] == ("undecided", "overload")
+    assert cs.decide(form, [dict(decl, source_file="pkg\\m.py")], str(tmp_path))[:2] == ("undecided", "overload")
+    assert cs.decide(form, [dict(decl, source_file="./pkg/m.py")], str(tmp_path))[:2] == ("undecided", "overload")
+    for root, file in ((tmp_path, "pkg/gone.py"), (tmp_path / "nowhere", "pkg/m.py"), (tmp_path, "../m.py")):
+        assert cs.decide(form, [dict(decl, source_file=file)], str(root)) == (
+            "undecided", "no-declaration", "the source file cannot be read")
+
+
+def test_a_source_root_that_is_no_folder_exits_1(tmp_path):
+    run, src, version, report = _run_dir(tmp_path)
+    old = report.read_bytes()
+    for root in (tmp_path / "nowhere", run / "signature-plan.json"):
+        args = _args(run, src, version, report)
+        args[args.index("--source-root") + 1] = str(root)
+        done = _cli(args)
+        assert done.returncode == 1 and "is no folder: pass the local source tree the judges read" in done.stderr
+        assert report.read_bytes() == old and not list(version.glob("signature-shadow-*"))
