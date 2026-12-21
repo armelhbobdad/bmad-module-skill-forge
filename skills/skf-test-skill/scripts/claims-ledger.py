@@ -13,8 +13,9 @@ Three commands, none of which runs a model or fetches anything:
   record  checks what the judge answered against the source, and writes the
           ledger of the run.
 
-No workflow calls them yet: the judge and its rules come in a later 14.x
-release. A claim is checked against git sources only. [EXT:] pages are not read.
+Test Skill calls plan and record when a run asks for the judge (report.md §4c),
+and references/claim-judge-rules.md is what the judge is told. No workflow calls
+list. A claim is checked against git sources only. [EXT:] pages are not read.
 
 A claim is the prose that one run of citations closes, inside one block:
 
@@ -71,37 +72,45 @@ recipe: a change that moves an id makes it "c2".
 What plan picks, in this order:
 
   1. A reading is carried, and costs nothing, when the newest earlier ledger
-     has it for the same source commit, the same `rules`, the same id and the
-     same citations.
+     has it for the same source, the same `rules`, the same id and the same
+     citations. The same source is the same commit and the same folder of the
+     repository.
   2. The changed claims: those the newest earlier ledger does not have, those it
-     picked as changed and has no reading of, and, when the commit is the same,
+     picked as changed and has no reading of, and, when the source is the same,
      those whose citations changed. Such a change counts only for a claim that
      had a reading or that named no file of the commit: of any other the ledger
      does not hold the citations. Claims with an absolute word (always, never,
      every, only, all, any, none ...) come first.
   3. A sample of the rest: three claims with an absolute word, then one without,
-     and so on. `--mode changed` leaves it out, for the later rounds of a repair
-     loop. Without an earlier ledger for the same commit and `rules` there is
+     and so on. Of each kind those never read come first, then those whose last
+     reading is the oldest, so over many runs every claim gets its turn.
+     `--mode changed` leaves the sample out, for the later rounds of a repair
+     loop. Without an earlier ledger for the same source and `rules` there is
      nothing to compare with, and that mode works like `on`.
 
-No reading is carried to another source commit, and the sample then starts again
-at the same claims. Only runs on one commit read on where the last one stopped.
+No reading is carried to another source. What stays is `last_read`, the run that
+read the claim last: it passes from ledger to ledger until the claim is read
+again.
 
-The SHA-256 of "1:" + id orders each group, so the same package, commit and
-earlier ledger give the same plan on every system. It stops after 40 claims, or
-at the first claim that would make the judge's text longer than `max_chars`:
-twice the characters of the package, at least 25,000 and at most 100,000. That
-cap is a stand-in. What it should hold is the cost of the judge, to a quarter of
-the tokens a Test Skill run takes, which no script can count. The trial of the
-judge measures it. The plan and the ledger carry the number that was used.
+The SHA-256 of "1:" + id settles the order within each group, so the same
+package, source and earlier ledger give the same plan on every system. It stops
+after 40 claims, or at the first claim that would make the judge's text longer
+than `max_chars`: twice the characters of the package, at least 25,000 and at
+most 100,000. That cap is a stand-in. What it should hold is the cost of the
+judge, to a quarter of the tokens a Test Skill run takes, which no script can
+count. The trial of the judge measures it. The plan and the ledger carry the
+number that was used.
 
 For each claim the judge gets the cited lines, two windows of 13 lines around the
 claim's words in each of the first three cited files, and ten lines around the
 cited ones, up to 6,000 characters. A range shows 80 lines at most, and a line is
 cut at 400 characters. Cited lines that the text lacks are named with the claim,
-with the reason, and `...` stands wherever a file goes on. Source text is data:
-it stands between markers with a random number the text does not hold, and a
-character that hides or reorders others is written as <U+202E>.
+with the reason, and so are lines cited in another form than L12, L12-L20 or
+L12,L30. `...` stands wherever a file goes on. Source text is data: it stands
+between markers with a random number the text does not hold, and a character that
+shows nothing or reorders others is written as <U+202E>. Three stay as they are:
+U+FE0E and U+FE0F, which choose how an emoji looks, and the empty braille pattern
+U+2800.
 
 What record takes is a JSON list, one object for each claim:
   {"id": "c1-...", "reading": "confirmed | refuted | unsupported | cannot-tell",
@@ -110,13 +119,16 @@ What record takes is a JSON list, one object for each claim:
    "why": "<one line>"}
 
 A reading is kept only when the evidence is there: the file can be read at the
-commit, and the quote both begins and ends within 3 lines of the line named. It
-has 8 or more letters and digits and at most 1,000 characters, and is looked for
-in the first 100,000 characters of a line. Whitespace aside it is compared
-character by character. The evidence of `unsupported` must also be within 3 lines
-of a cited place, and the wrong words of `refuted` must be in the claim. Neither
-the quote nor the wrong words may begin or end inside a word. `cannot-tell` needs
-no evidence. Any other answer leaves the claim unread, with the reason.
+commit, and the quote begins within 3 lines of the line named. It may go on for
+as many lines as it has line ends. It has 8 or more letters and digits and at
+most 1,000 characters, and is looked for in the first 100,000 characters of a
+line. Whitespace aside it is compared character by character. The evidence of
+`unsupported` must also be within 3 lines of a cited place, and the wrong words
+of `refuted` must be in the claim. Neither the quote nor the wrong words may
+begin or end inside a word. `cannot-tell` needs no evidence. An answer that says
+two things is not kept: two objects for one claim, a key that stands twice in
+one, or a reading other than `refuted` with wrong words that are in the claim.
+Any answer that is not kept leaves the claim unread, with the reason.
 
 CLI:
   uv run claims-ledger.py list --skill-dir <package>
@@ -148,6 +160,7 @@ Ledger (one claim a line, in package order):
     "schema_version": 1,
     "run_id": "<from the name of the ledger, else null>",
     "source": "<the full commit id, else null>",
+    "source_folder": "<the folder of --source-root in its repository, "" for its top, else null>",
     "rules": 1,
     "sample": null,                                           # list, else:
     "sample": {"mode": "on", "seed": "1", "absolute": 3, "other": 1, "max_claims": 40,
@@ -156,7 +169,8 @@ Ledger (one claim a line, in package order):
                "refuted": N, "unsupported": N, "cannot-tell": N, "unread": N},
     "skipped": ["<files or lines the loader left out>"],      # only when it did
     "claims": [
-      {"id": "c1-...", "places": [{"file": "SKILL.md", "line": 130}], "unread": "not-sampled"},
+      {"id": "c1-...", "places": [{"file": "SKILL.md", "line": 130}], "last_read": "<run id>",
+       "unread": "not-sampled"},
       {"id": "c1-...", "places": [...], "heading": "...", "text": "...", "cites": ["SRC:src/a.py:L12"],
        "picked": "absolute", "reading": "refuted", "wrong": "...",
        "evidence": {"file": "src/a.py", "line": 12, "quote": "..."}, "why": "...", "read_in": "<run id>"}
@@ -170,6 +184,8 @@ Ledger (one claim a line, in package order):
            one claim.
   picked   changed, absolute or other. An unread claim has it too when it was
            picked, so that a changed claim comes first again in the next run.
+  last_read  of an unread claim: the run of its newest reading, which no longer
+           holds, since the source, the `rules` or a citation is another now
   unread   not-sampled
            qmd-only: it cites QMD notes alone
            no-source: no SRC, AST or DOC citation names a file, or none names
@@ -247,7 +263,9 @@ MAX_FILE_BYTES = 4_000_000
 NO_MARK = "0" * 16  # as long as the random one
 WORD_RE = re.compile(r"[a-z_][\w-]{2,}")
 STOP_WORDS = frozenset(("each", "from", "only", "that", "this", "when", "with"))
-RANGE_RE = re.compile(r"L(\d{1,9})(?:-L?(\d{1,9}))?")
+RANGE_RE = re.compile(r"L(\d{1,9})(?!\d)(?:-L?(\d{1,9})(?!\d))?")
+# A line part that RANGE_RE reads in full.
+RANGES_RE = re.compile(rf"{RANGE_RE.pattern}(?:\s*,\s*{RANGE_RE.pattern})*+")
 
 # What an answer needs to be kept.
 LINE_SLACK = 3
@@ -258,13 +276,14 @@ WHY_CHARS = 200
 MAX_ANSWER_BYTES = 2_000_000
 SECTION_HEADING = "## Claims Ledger (advisory)"
 WARNING_CODE = "claims-ledger"
+NOTHING_KEPT = "no answer of the judge could be kept"
 
-# Characters that show nothing or reorder a line. A list of our own: the one of
-# unicodedata grows with each Python.
+# Characters that show nothing or reorder a line, but for the three the docstring
+# names. A list of our own: the one of unicodedata grows with each Python.
 BLANK_RE = re.compile("[\n\r\x0b\x0c\x1c-\x1f\x85\u2028\u2029]")
 HIDDEN_RE = re.compile(
-    "[\x00-\x08\x0e-\x1b\x7f-\x84\x86-\x9f\xad\u061c\u180e\u200b-\u200f\u202a-\u202e\u2060-\u206f"
-    "\ud800-\udfff\ufeff\ufff9-\ufffb\U000e0000-\U000e007f]"
+    "[\x00-\x08\x0e-\x1b\x7f-\x84\x86-\x9f\xad\u034f\u061c\u115f\u1160\u17b4\u17b5\u180b-\u180f\u200b-\u200f"
+    "\u202a-\u202e\u2060-\u206f\u3164\ud800-\udfff\ufe00-\ufe0d\ufeff\uffa0\ufff9-\ufffb\U000e0000-\U000e0fff]"
 )
 
 # A longer path is no citation: a short citation repeats the path before it.
@@ -713,12 +732,14 @@ def list_claims(package) -> tuple[list[dict], list[tuple[str, int]]]:
 
 
 def _git(source_root: str, *args: str) -> bytes:
-    """git's output. It never fetches. Raises ValueError, with git's own last
-    error, when the command fails."""
+    """git's output. It never fetches, and reads the objects themselves, not
+    what `git replace` put in their place. Raises ValueError, with git's own
+    last error, when the command fails."""
     env = {k: v for k, v in os.environ.items() if k not in GIT_LOCATION_VARS}
     proc = subprocess.run(
         ["git", "-C", str(source_root), *args],
-        stdin=subprocess.DEVNULL, capture_output=True, env={**env, "GIT_NO_LAZY_FETCH": "1"},
+        stdin=subprocess.DEVNULL, capture_output=True,
+        env={**env, "GIT_NO_LAZY_FETCH": "1", "GIT_NO_REPLACE_OBJECTS": "1"},
     )
     if proc.returncode:
         raise ValueError(proc.stderr.decode("utf-8", "replace").strip().rpartition("fatal: ")[2])
@@ -747,6 +768,7 @@ class Source:
         self.root = str(source_root)
         self.commit = resolve_commit(self.root, commit)
         self.folder = _git(self.root, "rev-parse", "--show-prefix").decode("utf-8", "surrogateescape").rstrip("\n")
+        self.name = self.folder.rstrip("/")  # of source_root inside the repository, "" for its top
         try:
             tree = _git(self.root, "ls-tree", "-r", "-z", "--full-tree", self.commit)
         except ValueError as exc:
@@ -929,7 +951,8 @@ def why_unread(claim: dict, source: Source | None) -> str:
 def ledger_of(package, uncited: list, rows: list[dict], run_id: str | None, source: Source | None,
               sample: dict | None = None) -> dict:
     ledger = {"schema_version": SCHEMA_VERSION, "run_id": run_id, "source": source and source.commit,
-              "rules": RULES, "sample": sample, "counts": counts_of(rows, len(uncited), run_id)}
+              "source_folder": source and source.name, "rules": RULES, "sample": sample,
+              "counts": counts_of(rows, len(uncited), run_id)}
     if package.skipped:
         ledger["skipped"] = package.skipped
     return {**ledger, "claims": rows}
@@ -982,29 +1005,31 @@ def is_kept_reading(row: dict) -> bool:
 
 
 def newest_ledger(folder: Path, run_id: str) -> dict | None:
-    """The newest ledger another run left in the folder, its claims by id. Passed
-    over: a file that is no ledger of this schema, one whose name gives no time,
-    and one `list` wrote, since nothing was chosen for it."""
+    """The newest ledger an earlier run left in the folder, its claims by id.
+    Passed over: a file that is no ledger of this schema, one whose name gives no
+    time or a later one, and one `list` wrote, since nothing was chosen for it."""
     names = {}
     for path in folder.glob("claims-ledger-*.json"):
         name = LEDGER_NAME_RE.fullmatch(path.name)
-        if name and RUN_ID_RE.fullmatch(name[1]) and name[1] != run_id and path.is_file():
+        if name and RUN_ID_RE.fullmatch(name[1]) and name[1] < run_id and path.is_file():
             names[name[1]] = path
     for key in sorted(names, reverse=True):
         try:
             ledger = json.loads(names[key].read_bytes())
             if ledger["schema_version"] == SCHEMA_VERSION and isinstance(ledger["sample"], dict):
-                return {"run_id": key, "source": ledger["source"], "rules": ledger["rules"],
+                return {"run_id": key, "source": (ledger["source"], ledger["source_folder"], ledger["rules"]),
                         "claims": {str(row["id"]): dict(row) for row in ledger["claims"]}}
         except (OSError, ValueError, KeyError, TypeError, RecursionError):
             pass
     return None
 
 
-def reading_order(claims: list[dict], changed: set[str], sample: bool) -> Iterator[tuple[dict, str]]:
+def reading_order(claims: list[dict], changed: set[str], sample: bool,
+                  last_read: dict[str, str]) -> Iterator[tuple[dict, str]]:
     """The claims in the order they are read, each with how it was picked: first
     the changed ones, absolute claims before others, then, for a sample, the
-    rest in rounds of ROUND. A hash of the id orders each group."""
+    rest in rounds of ROUND, the claims with no or the oldest `last_read` first.
+    A hash of the id orders each group."""
     ranked = sorted(claims, key=lambda claim: hashlib.sha256(f"{SEED}:{claim['id']}".encode("ascii")).hexdigest())
     sides: dict[str, list[dict]] = {"absolute": [], "other": []}
     first: dict[str, list[dict]] = {"absolute": [], "other": []}
@@ -1014,6 +1039,7 @@ def reading_order(claims: list[dict], changed: set[str], sample: bool) -> Iterat
     for claim in first["absolute"] + first["other"]:
         yield claim, "changed"
     for side in sides.values():
+        side.sort(key=lambda claim: last_read.get(claim["id"], ""))
         side.reverse()
     while sample and any(sides.values()):
         for side, share in ROUND:
@@ -1048,15 +1074,18 @@ def render_claim(claim: dict) -> str:
 def places_not_shown(claim: dict, source: Source, numbers: dict[str, list[int]]) -> list[str]:
     """The cited places that the text lacks, each with the reason. `numbers`
     are the lines it has, sorted, by file. A file cited with no line is missing
-    when it has none."""
-    cited = dict.fromkeys(path for kind, path, _ in claim["cites"] if path and kind.removesuffix("-low") in FILE_KINDS)
-    missing = [f"{path} (no file of the commit)" for path in cited if source.find(path) is None]
+    when it has none. Lines that RANGE_RE does not read in full are named as they
+    stand."""
+    cited = [(path, lines) for kind, path, lines in claim["cites"] if path and kind.removesuffix("-low") in FILE_KINDS]
+    missing = [f"{path} (no file of the commit)" for path in dict(cited) if source.find(path) is None]
+    missing += dict.fromkeys(f"{source.find(path)}:{lines} (not read)" for path, lines in cited
+                             if lines and source.find(path) and not RANGES_RE.fullmatch(lines))
     for path, ranges in cited_places(claim, source).items():
         size, has = len(source.lines(path)), numbers.get(path, [])
         if not size:
             missing.append(f"{path} (no text to read)")
         elif not ranges and not has:
-            missing.append(f"{path} (no line cited)")
+            missing.append(f"{path} (no line of it shown)")
         free = 0  # the first line not yet looked at: two ranges may share lines
         for first, last in sorted(ranges) if size else ():
             first, free = max(first, free), max(free, last + 1)
@@ -1121,12 +1150,13 @@ def make_plan(skill_dir, source: Source, folder: Path, run_id: str, mode: str = 
     package, claims, uncited = load_claims(skill_dir)
     base = newest_ledger(folder, run_id)
     before = base["claims"] if base else {}
-    same = base is not None and (base["source"], base["rules"]) == (source.commit, RULES)
+    same = base is not None and base["source"] == (source.commit, source.name, RULES)
     if not same:
         mode = "on"
     rows: dict[str, dict] = {}
     open_claims = []
     changed = set()
+    last_read = {}
     for claim in claims:
         row = rows[claim["id"]] = {"id": claim["id"], "places": claim["places"]}
         told = {"heading": claim["heading"], "text": claim["text"], "cites": list(map(cite_text, claim["cites"]))}
@@ -1135,12 +1165,15 @@ def make_plan(skill_dir, source: Source, folder: Path, run_id: str, mode: str = 
         if same and was_read and sorted(old["cites"]) == sorted(told["cites"]):
             row |= told | {key: old[key] for key in READING_KEYS if key in old}
             continue
+        last = old["read_in"] if was_read else old.get("last_read")
+        if isinstance(last, str):
+            last_read[claim["id"]] = row["last_read"] = last
         row["unread"] = why_unread(claim, source)
         if row["unread"] != "not-sampled":
             continue
         open_claims.append(claim)
         if base and (not old or (old.get("picked") == "changed" and not was_read)
-                     # In the same commit only another citation brings these two here.
+                     # In the same source only another citation brings these two here.
                      or (same and ("reading" in old or old.get("unread") in ("no-source", "qmd-only")))):
             changed.add(claim["id"])
     max_chars = size_cap(sum(len(line) + 1 for lines in package.files.values() for line in lines))
@@ -1148,7 +1181,7 @@ def make_plan(skill_dir, source: Source, folder: Path, run_id: str, mode: str = 
     batch: list[tuple[int, dict, str, dict[str, set[int]]]] = []
     text = ""
     full = False
-    for claim, picked in reading_order(open_claims, changed, mode == "on"):
+    for claim, picked in reading_order(open_claims, changed, mode == "on", last_read):
         row = rows[claim["id"]]
         if full or len(batch) == MAX_CLAIMS:
             if picked == "changed":
@@ -1188,8 +1221,8 @@ def flat(text) -> str:
 
 def find_words(text: str, quote: str) -> int:
     """Where the text holds the quote, cut inside no word, else -1."""
-    start = r"(?<![A-Za-z0-9_])" if re.match(r"[A-Za-z0-9_]", quote) else ""
-    end = r"(?![A-Za-z0-9_])" if re.search(r"[A-Za-z0-9_]\Z", quote) else ""
+    start = r"(?<!\w)" if re.match(r"\w", quote) else ""
+    end = r"(?!\w)" if re.search(r"\w\Z", quote) else ""
     match = re.search(start + re.escape(quote) + end, text)
     return match.start() if match else -1
 
@@ -1202,20 +1235,25 @@ def checked_evidence(evidence, source: Source) -> dict:
     path, line, quote = (evidence.get(key) for key in ("file", "line", "quote"))
     if not (isinstance(path, str) and type(line) is int and isinstance(quote, str)):
         raise ValueError("no evidence")
-    if source.find(path) is None:  # a judge may write the path its tools use
-        path = path.replace("\\", "/").removeprefix(Path(os.path.abspath(source.root)).as_posix().rstrip("/") + "/")
+    if source.find(path) is None:  # a judge may write the path its tools use, with links followed or not
+        path = path.replace("\\", "/")
+        for root in (os.path.abspath(source.root), os.path.realpath(source.root)):
+            path = path.removeprefix(Path(root).as_posix().rstrip("/") + "/")
     found = source.find(path)
     lines = source.lines(found) if found is not None else []
     if not lines:
         raise ValueError("the evidence names no file that can be read at the commit")
+    more = min(quote.strip().count("\n"), MAX_QUOTE_CHARS)  # the lines it goes on for
     quote = flat(quote)
     if sum(char.isalnum() for char in quote) < MIN_QUOTE_CHARS:
         raise ValueError("the quote is too short")
     if len(quote) > MAX_QUOTE_CHARS:
         raise ValueError("the quote is too long")
     near = {at: flat(lines[at - 1][:QUOTED_LINE_CHARS])
-            for at in range(max(1, line - LINE_SLACK), min(len(lines), line + LINE_SLACK) + 1)}
+            for at in range(max(1, line - LINE_SLACK), min(len(lines), line + LINE_SLACK + more) + 1)}
     for at in sorted(near, key=lambda at: (abs(at - line), at)):
+        if at > line + LINE_SLACK:
+            break
         rest = " ".join(text for no, text in near.items() if no >= at and text)
         if 0 <= find_words(rest, quote) < len(near[at]):
             return {"file": found, "line": at, "quote": quote}
@@ -1230,18 +1268,32 @@ def is_cited(evidence: dict, row: dict, source: Source) -> bool:
         first - LINE_SLACK <= evidence["line"] <= last + LINE_SLACK for first, last in ranges))
 
 
+class Repeated(dict):
+    """A JSON object in which a key stands twice."""
+
+
+def json_object(pairs: list[tuple]) -> dict:
+    found = dict(pairs)
+    return found if len(found) == len(pairs) else Repeated(found)
+
+
 def checked_answer(answer: dict, row: dict, source: Source) -> dict:
     """What the ledger keeps of an answer. Raises ValueError with the reason
     when a part of it cannot be checked."""
+    if isinstance(answer, Repeated) or isinstance(answer.get("evidence"), Repeated):
+        raise ValueError("a key stands twice")
     reading = answer.get("reading")
     if reading not in READINGS:
         raise ValueError("no such reading")
     kept: dict = {"reading": reading}
+    wrong = flat(answer.get("wrong"))
+    in_claim = any(char.isalnum() for char in wrong) and find_words(flat(row["text"]), wrong) >= 0
     if reading == "refuted":
-        wrong = flat(answer.get("wrong"))
-        if not any(char.isalnum() for char in wrong) or find_words(flat(row["text"]), wrong) < 0:
+        if not in_claim:
             raise ValueError("the wrong words are not in the claim")
         kept["wrong"] = wrong
+    elif in_claim:  # words like "none" that stand for no wrong words are dropped
+        raise ValueError("two answers")
     if reading != "cannot-tell":
         kept["evidence"] = checked_evidence(answer.get("evidence"), source)
         if reading == "unsupported" and not is_cited(kept["evidence"], row, source):
@@ -1265,7 +1317,8 @@ def read_answers(path: Path) -> tuple[dict[str, list[dict]], str]:
     if text.startswith("```"):
         text = text.partition("\n")[2].removesuffix("```")
     try:
-        found = json.loads(text) if text.strip() else []
+        # Not strict: a quote may hold a tab as it is.
+        found = json.loads(text, strict=False, object_pairs_hook=json_object) if text.strip() else []
     except (ValueError, RecursionError):
         found = None
     if len(data) > MAX_ANSWER_BYTES or not isinstance(found, list):
@@ -1283,7 +1336,7 @@ def apply_answers(plan: dict, answers: dict[str, list[dict]], fault: str, source
     rows = []
     for row in plan["claims"]:
         if row.get("unread") == "no-answer":
-            bare = {key: row[key] for key in ("id", "places", "unread", "picked")}
+            bare = {key: row[key] for key in ("id", "places", "last_read", "unread", "picked") if key in row}
             given = answers.get(row["id"], [])
             try:
                 if fault or len(given) > 1:
@@ -1291,6 +1344,7 @@ def apply_answers(plan: dict, answers: dict[str, list[dict]], fault: str, source
                 row = {**row, **checked_answer(given[0], row, source), "read_in": plan["run_id"]} if given else bare
                 if given:
                     del row["unread"]
+                    row.pop("last_read", None)
             except ValueError as exc:
                 row = {**bare, "unread": f"rejected: {exc}"}
         rows.append(row)
@@ -1322,19 +1376,29 @@ def as_code(text: str) -> str:
 
 
 def as_text(text: str) -> str:
-    """The text with nothing in it that Markdown, HTML or a link reads."""
-    return re.sub(r"([\\`*_\[\]<>|~&#]|:(?=//)|(?<=www)\.)", r"\\\1", " ".join(shown(text).split()))
+    """The text with nothing in it that Markdown or HTML reads. GitHub still
+    makes a link of an e-mail address: no escape there prevents it."""
+    return re.sub(r"([\\`*_\[\]<>|~&#@]|:(?=//)|(?i:(?<=www))\.)", r"\\\1", " ".join(shown(text).split()))
+
+
+def judge_failed(ledger: dict) -> bool:
+    """Whether claims were asked of this run's judge and no answer could be kept."""
+    asked = [row for row in ledger["claims"]
+             if row.get("read_in") == ledger["run_id"] or row.get("unread", "").startswith(("no-answer", "rejected"))]
+    return bool(asked) and not any("reading" in row for row in asked)
 
 
 def render_section(ledger: dict) -> str:
-    """The report's "## Claims Ledger (advisory)" section."""
+    """The report's "## Claims Ledger (advisory)" section. It says "Not run" like
+    the one report.md writes when there is no ledger."""
     counts = ledger["counts"]
     earlier = f", {counts['carried']} of them in an earlier run of the same commit" if counts["carried"] else ""
     reasons = "; ".join(f"{as_text(UNREAD_TITLES.get(why, why))}: {number}" for why, number in not_read(ledger).items())
-    lines = [
-        SECTION_HEADING,
-        "",
-        "A judge read some of the claims that cite the source, each beside excerpts of it at the pinned commit. "
+    lines = [SECTION_HEADING, ""]
+    if judge_failed(ledger):
+        lines += [f"Not run: {NOTHING_KEPT}.", ""]
+    lines += [
+        "A judge reads some of the claims that cite the source, each beside excerpts of it at the pinned commit. "
         "This is advice: no reading here changes the score, the verdict, the hard gate or the exit code, and none is "
         "in the Gap Report. A claim that was not read was not checked.",
         "",
@@ -1361,15 +1425,12 @@ def render_section(ledger: dict) -> str:
 def warnings_for(ledger: dict) -> list[str]:
     """At most one warning for the result envelope. It never holds judge text."""
     counts = ledger["counts"]
-    asked = [row for row in ledger["claims"]
-             if row.get("read_in") == ledger["run_id"] or row.get("unread", "").startswith(("no-answer", "rejected"))]
+    failed = judge_failed(ledger)
     if counts["refuted"] or counts["unsupported"]:
         return [f"{WARNING_CODE}: {counts['refuted']} refuted and {counts['unsupported']} unsupported of "
                 f"{counts['read']} claims read ({counts['claims']} in the package): see the report's "
-                f"{SECTION_HEADING.removeprefix('## ')} section"]
-    if asked and not any("reading" in row for row in asked):
-        return [f"{WARNING_CODE}: not run: no answer of the judge could be kept"]
-    return []
+                f"{SECTION_HEADING.removeprefix('## ')} section" + (f"; in this run {NOTHING_KEPT}" if failed else "")]
+    return [f"{WARNING_CODE}: not run: {NOTHING_KEPT}"] if failed else []
 
 
 # --- files and commands --------------------------------------------------------------
@@ -1492,12 +1553,16 @@ def cmd_record(args) -> str:
         plan = json.loads(Path(args.plan).read_bytes())
         fits = (plan["schema_version"], plan["rules"], plan["run_id"]) == (SCHEMA_VERSION, RULES, run_id)
         fits = fits and isinstance(plan["claims"], list) and isinstance(plan["counts"], dict)
+        folder = plan["source_folder"]
     except (OSError, ValueError, KeyError, TypeError) as exc:
         raise ValueError(f"{args.plan} is no plan that can be read: {exc}") from exc
     if not fits:
         raise ValueError(f"{args.plan} is no plan of this script for run {run_id}")
     answers, fault = read_answers(Path(args.readings))
-    ledger = apply_answers(plan, answers, fault, Source(args.source_root, plan["source"]))
+    source = Source(args.source_root, plan["source"])
+    if folder != source.name:
+        raise ValueError(f"{args.plan} was made for another folder of the repository than {args.source_root}")
+    ledger = apply_answers(plan, answers, fault, source)
     write_file(args.ledger, render(ledger))
     if args.warnings_file:
         write_file(args.warnings_file, json.dumps(warnings_for(ledger), indent=2) + "\n")

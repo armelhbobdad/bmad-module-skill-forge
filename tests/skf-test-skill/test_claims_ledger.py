@@ -767,7 +767,8 @@ def test_the_ledger_file(tmp_path):
     none_read = {"read": 0, "carried": 0, "confirmed": 0, "refuted": 0, "unsupported": 0, "cannot-tell": 0}
     first, second = ledger.pop("claims")
     assert ledger == {
-        "schema_version": 1, "run_id": "20261220T101500Z-0a1b2c3d", "source": None, "rules": 1, "sample": None,
+        "schema_version": 1, "run_id": "20261220T101500Z-0a1b2c3d", "source": None, "source_folder": None, "rules": 1,
+        "sample": None,
         "counts": {"claims": 2, "uncited": 1, **none_read, "unread": 2},
     }
     assert first == {"id": first["id"], "places": [{"file": "SKILL.md", "line": 5}], "unread": "not-sampled"}
