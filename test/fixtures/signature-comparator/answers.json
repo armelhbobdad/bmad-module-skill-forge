@@ -15790,6 +15790,1051 @@
    "cause": "a table writes `/` between the members of a union"
   },
   {
+   "case": "a Python tuple for the Tuple of another module",
+   "form": {
+    "params": "a: tuple"
+   },
+   "declaration": {
+    "export_name": "f",
+    "source_file": "a.py",
+    "export_type": "function",
+    "signature": "def f(a: sa.Tuple):",
+    "params": [
+     {
+      "name": "a",
+      "type": "sa.Tuple",
+      "default": null,
+      "optional": false
+     }
+    ],
+    "return_type": null
+   },
+   "source": "import sqlalchemy as sa\n\n\ndef f(a: sa.Tuple):\n    pass\n",
+   "expected": "undecided",
+   "code": "type-name",
+   "cause": "round 3 mutants: a path before typing's Tuple names another module"
+  },
+  {
+   "case": "a Python type for the Type of another module",
+   "form": {
+    "params": "a: type[int]"
+   },
+   "declaration": {
+    "export_name": "f",
+    "source_file": "a.py",
+    "export_type": "function",
+    "signature": "def f(a: m.Type[int]):",
+    "params": [
+     {
+      "name": "a",
+      "type": "m.Type[int]",
+      "default": null,
+      "optional": false
+     }
+    ],
+    "return_type": null
+   },
+   "source": "import m\n\n\ndef f(a: m.Type[int]):\n    pass\n",
+   "expected": "undecided",
+   "code": "type-name",
+   "cause": "round 3 mutants: a path before typing's Type names another module"
+  },
+  {
+   "case": "a Python Union for the Union of another module",
+   "form": {
+    "params": "a: Union[int, str]"
+   },
+   "declaration": {
+    "export_name": "f",
+    "source_file": "a.py",
+    "export_type": "function",
+    "signature": "def f(a: m.Union[int, str]):",
+    "params": [
+     {
+      "name": "a",
+      "type": "m.Union[int, str]",
+      "default": null,
+      "optional": false
+     }
+    ],
+    "return_type": null
+   },
+   "source": "import m\nfrom typing import Union\n\n\ndef f(a: m.Union[int, str]):\n    pass\n",
+   "expected": "undecided",
+   "code": "type-name",
+   "cause": "round 3 mutants: a path before typing's Union names another module"
+  },
+  {
+   "case": "a TS ReadonlyArray for the ReadonlyArray of a module",
+   "form": {
+    "params": "a: ReadonlyArray<string>"
+   },
+   "declaration": {
+    "export_name": "f",
+    "source_file": "a.ts",
+    "export_type": "function",
+    "signature": "export function f(a: m.ReadonlyArray<string>): void {",
+    "params": [
+     {
+      "name": "a",
+      "type": "m.ReadonlyArray<string>",
+      "default": null,
+      "optional": false
+     }
+    ],
+    "return_type": "void"
+   },
+   "source": "import * as m from './m';\n\nexport function f(a: m.ReadonlyArray<string>): void {\n}\n",
+   "expected": "undecided",
+   "code": "type-name",
+   "cause": "round 3 mutants: a path before ReadonlyArray names a module's"
+  },
+  {
+   "case": "a Python Optional from typing_extensions",
+   "form": {
+    "params": "a: str | None"
+   },
+   "declaration": {
+    "export_name": "f",
+    "source_file": "a.py",
+    "export_type": "function",
+    "signature": "def f(a: Optional[str]):",
+    "params": [
+     {
+      "name": "a",
+      "type": "Optional[str]",
+      "default": null,
+      "optional": false
+     }
+    ],
+    "return_type": null
+   },
+   "source": "from typing_extensions import Optional\n\n\ndef f(a: Optional[str]):\n    pass\n",
+   "expected": "match",
+   "code": "",
+   "cause": "round 3 mutants: typing_extensions' Optional is typing's"
+  },
+  {
+   "case": "a Python list for the list of builtins",
+   "form": {
+    "params": "a: list[int]"
+   },
+   "declaration": {
+    "export_name": "f",
+    "source_file": "a.py",
+    "export_type": "function",
+    "signature": "def f(a: builtins.list[int]):",
+    "params": [
+     {
+      "name": "a",
+      "type": "builtins.list[int]",
+      "default": null,
+      "optional": false
+     }
+    ],
+    "return_type": null
+   },
+   "source": "import builtins\n\n\ndef f(a: builtins.list[int]):\n    pass\n",
+   "expected": "match",
+   "code": "",
+   "cause": "round 3 mutants: builtins' list is the builtin"
+  },
+  {
+   "case": "a TS string array for the Array of a module called builtins",
+   "form": {
+    "params": "a: string[]"
+   },
+   "declaration": {
+    "export_name": "f",
+    "source_file": "a.ts",
+    "export_type": "function",
+    "signature": "export function f(a: builtins.Array<string>): void {",
+    "params": [
+     {
+      "name": "a",
+      "type": "builtins.Array<string>",
+      "default": null,
+      "optional": false
+     }
+    ],
+    "return_type": "void"
+   },
+   "source": "import * as builtins from './b';\n\nexport function f(a: builtins.Array<string>): void {\n}\n",
+   "expected": "undecided",
+   "code": "type-name",
+   "cause": "round 3 mutants: in TS a path before Array names a module's, whatever its name"
+  },
+  {
+   "case": "a TS string array for the Array of a module",
+   "form": {
+    "params": "a: string[]"
+   },
+   "declaration": {
+    "export_name": "f",
+    "source_file": "a.ts",
+    "export_type": "function",
+    "signature": "export function f(a: m.Array<string>): void {",
+    "params": [
+     {
+      "name": "a",
+      "type": "m.Array<string>",
+      "default": null,
+      "optional": false
+     }
+    ],
+    "return_type": "void"
+   },
+   "source": "import * as m from './m';\n\nexport function f(a: m.Array<string>): void {\n}\n",
+   "expected": "undecided",
+   "code": "type-name",
+   "cause": "round 3 mutants: in TS a path before Array names a module's"
+  },
+  {
+   "case": "a Python Literal in single quotes written with a blank the source lacks",
+   "form": {
+    "params": "a: Literal['a, b']"
+   },
+   "declaration": {
+    "export_name": "f",
+    "source_file": "a.py",
+    "export_type": "function",
+    "signature": "def f(a: Literal['a,b']):",
+    "params": [
+     {
+      "name": "a",
+      "type": "Literal['a,b']",
+      "default": null,
+      "optional": false
+     }
+    ],
+    "return_type": null
+   },
+   "source": "from typing import Literal\n\n\ndef f(a: Literal['a,b']):\n    pass\n",
+   "expected": "undecided",
+   "code": "type-name",
+   "cause": "round 3 mutants: a string written with other blanks is another string"
+  },
+  {
+   "case": "a Python Literal in single quotes with an escaped quote and another blank",
+   "form": {
+    "params": "a: Literal['a\\', b']"
+   },
+   "declaration": {
+    "export_name": "f",
+    "source_file": "a.py",
+    "export_type": "function",
+    "signature": "def f(a: Literal['a\\',b']):",
+    "params": [
+     {
+      "name": "a",
+      "type": "Literal['a\\',b']",
+      "default": null,
+      "optional": false
+     }
+    ],
+    "return_type": null
+   },
+   "source": "from typing import Literal\n\n\ndef f(a: Literal['a\\',b']):\n    pass\n",
+   "expected": "undecided",
+   "code": "type-name",
+   "cause": "round 3 mutants: an escaped quote is part of the string"
+  },
+  {
+   "case": "a Python Literal in double quotes written with a blank the source lacks",
+   "form": {
+    "params": "a: Literal[\"a, b\"]"
+   },
+   "declaration": {
+    "export_name": "f",
+    "source_file": "a.py",
+    "export_type": "function",
+    "signature": "def f(a: Literal[\"a,b\"]):",
+    "params": [
+     {
+      "name": "a",
+      "type": "Literal[\"a,b\"]",
+      "default": null,
+      "optional": false
+     }
+    ],
+    "return_type": null
+   },
+   "source": "from typing import Literal\n\n\ndef f(a: Literal[\"a,b\"]):\n    pass\n",
+   "expected": "undecided",
+   "code": "type-name",
+   "cause": "round 3 mutants: a string written with other blanks is another string"
+  },
+  {
+   "case": "a Python Literal in double quotes with an escaped quote and another blank",
+   "form": {
+    "params": "a: Literal[\"a\\\", b\"]"
+   },
+   "declaration": {
+    "export_name": "f",
+    "source_file": "a.py",
+    "export_type": "function",
+    "signature": "def f(a: Literal[\"a\\\",b\"]):",
+    "params": [
+     {
+      "name": "a",
+      "type": "Literal[\"a\\\",b\"]",
+      "default": null,
+      "optional": false
+     }
+    ],
+    "return_type": null
+   },
+   "source": "from typing import Literal\n\n\ndef f(a: Literal[\"a\\\",b\"]):\n    pass\n",
+   "expected": "undecided",
+   "code": "type-name",
+   "cause": "round 3 mutants: an escaped quote is part of the string"
+  },
+  {
+   "case": "a TS template type written with a blank the source lacks",
+   "form": {
+    "params": "a: `a, ${string}`"
+   },
+   "declaration": {
+    "export_name": "f",
+    "source_file": "a.ts",
+    "export_type": "function",
+    "signature": "export function f(a: `a,${string}`): void {",
+    "params": [
+     {
+      "name": "a",
+      "type": "`a,${string}`",
+      "default": null,
+      "optional": false
+     }
+    ],
+    "return_type": "void"
+   },
+   "source": null,
+   "expected": "undecided",
+   "code": "type-name",
+   "cause": "round 3 mutants: a template written with other blanks is another type"
+  },
+  {
+   "case": "a TS string type written with a blank the source lacks",
+   "form": {
+    "params": "a: 'a, b'"
+   },
+   "declaration": {
+    "export_name": "f",
+    "source_file": "a.ts",
+    "export_type": "function",
+    "signature": "export function f(a: 'a,b'): void {",
+    "params": [
+     {
+      "name": "a",
+      "type": "'a,b'",
+      "default": null,
+      "optional": false
+     }
+    ],
+    "return_type": "void"
+   },
+   "source": null,
+   "expected": "undecided",
+   "code": "type-name",
+   "cause": "round 3 mutants: a string written with other blanks is another string"
+  },
+  {
+   "case": "a TS string type in double quotes with an escaped quote and another blank",
+   "form": {
+    "params": "a: \"a\\\", b\""
+   },
+   "declaration": {
+    "export_name": "f",
+    "source_file": "a.ts",
+    "export_type": "function",
+    "signature": "export function f(a: \"a\\\",b\"): void {",
+    "params": [
+     {
+      "name": "a",
+      "type": "\"a\\\",b\"",
+      "default": null,
+      "optional": false
+     }
+    ],
+    "return_type": "void"
+   },
+   "source": null,
+   "expected": "undecided",
+   "code": "type-name",
+   "cause": "round 3 mutants: an escaped quote is part of the string"
+  },
+  {
+   "case": "a TS Foo the file renames after a comment, on a line after a single-quoted string holding //",
+   "form": {
+    "params": "a: Foo"
+   },
+   "declaration": {
+    "export_name": "f",
+    "source_file": "a.ts",
+    "export_type": "function",
+    "signature": "export function f(a: Foo): void {",
+    "params": [
+     {
+      "name": "a",
+      "type": "Foo",
+      "default": null,
+      "optional": false
+     }
+    ],
+    "return_type": "void"
+   },
+   "source": "export const u = 'http://x'; type /* the id */ Foo = string;\n\nexport function f(a: Foo): void {\n}\n",
+   "expected": "undecided",
+   "code": "type-name",
+   "cause": "round 3 mutants: a `//` inside a string starts no comment"
+  },
+  {
+   "case": "a TS Foo the file renames after a comment, on a line after a double-quoted string holding //",
+   "form": {
+    "params": "a: Foo"
+   },
+   "declaration": {
+    "export_name": "f",
+    "source_file": "a.ts",
+    "export_type": "function",
+    "signature": "export function f(a: Foo): void {",
+    "params": [
+     {
+      "name": "a",
+      "type": "Foo",
+      "default": null,
+      "optional": false
+     }
+    ],
+    "return_type": "void"
+   },
+   "source": "export const u = \"http://x\"; type /* the id */ Foo = string;\n\nexport function f(a: Foo): void {\n}\n",
+   "expected": "undecided",
+   "code": "type-name",
+   "cause": "round 3 mutants: a `//` inside a string starts no comment"
+  },
+  {
+   "case": "a TS Foo the file renames after a comment, on a line after a single, an escaped quote-quoted string holding //",
+   "form": {
+    "params": "a: Foo"
+   },
+   "declaration": {
+    "export_name": "f",
+    "source_file": "a.ts",
+    "export_type": "function",
+    "signature": "export function f(a: Foo): void {",
+    "params": [
+     {
+      "name": "a",
+      "type": "Foo",
+      "default": null,
+      "optional": false
+     }
+    ],
+    "return_type": "void"
+   },
+   "source": "export const u = 'a\\'//b'; type /* the id */ Foo = string;\n\nexport function f(a: Foo): void {\n}\n",
+   "expected": "undecided",
+   "code": "type-name",
+   "cause": "round 3 mutants: a `//` inside a string starts no comment"
+  },
+  {
+   "case": "a TS Foo the file renames after a comment, on a line after a double, an escaped quote-quoted string holding //",
+   "form": {
+    "params": "a: Foo"
+   },
+   "declaration": {
+    "export_name": "f",
+    "source_file": "a.ts",
+    "export_type": "function",
+    "signature": "export function f(a: Foo): void {",
+    "params": [
+     {
+      "name": "a",
+      "type": "Foo",
+      "default": null,
+      "optional": false
+     }
+    ],
+    "return_type": "void"
+   },
+   "source": "export const u = \"a\\\"//b\"; type /* the id */ Foo = string;\n\nexport function f(a: Foo): void {\n}\n",
+   "expected": "undecided",
+   "code": "type-name",
+   "cause": "round 3 mutants: a `//` inside a string starts no comment"
+  },
+  {
+   "case": "a TS Foo the file renames after a comment",
+   "form": {
+    "params": "a: Foo"
+   },
+   "declaration": {
+    "export_name": "f",
+    "source_file": "a.ts",
+    "export_type": "function",
+    "signature": "export function f(a: Foo): void {",
+    "params": [
+     {
+      "name": "a",
+      "type": "Foo",
+      "default": null,
+      "optional": false
+     }
+    ],
+    "return_type": "void"
+   },
+   "source": "type /* the id */ Foo = string;\n\nexport function f(a: Foo): void {\n}\n",
+   "expected": "undecided",
+   "code": "type-name",
+   "cause": "round 3 mutants: a comment after `type` hides no alias"
+  },
+  {
+   "case": "a TS User for the User of a module, in a file with a class User",
+   "form": {
+    "params": "a: User"
+   },
+   "declaration": {
+    "export_name": "f",
+    "source_file": "a.ts",
+    "export_type": "function",
+    "signature": "export function f(a: m.User): void {",
+    "params": [
+     {
+      "name": "a",
+      "type": "m.User",
+      "default": null,
+      "optional": false
+     }
+    ],
+    "return_type": "void"
+   },
+   "source": "import * as m from './m';\nclass User {}\n\nexport function f(a: m.User): void {\n}\n",
+   "expected": "undecided",
+   "code": "type-name",
+   "cause": "round 3 mutants: the file binds `User` itself"
+  },
+  {
+   "case": "a TS User for the User of a module, in a file with a type User",
+   "form": {
+    "params": "a: User"
+   },
+   "declaration": {
+    "export_name": "f",
+    "source_file": "a.ts",
+    "export_type": "function",
+    "signature": "export function f(a: m.User): void {",
+    "params": [
+     {
+      "name": "a",
+      "type": "m.User",
+      "default": null,
+      "optional": false
+     }
+    ],
+    "return_type": "void"
+   },
+   "source": "import * as m from './m';\ntype User = { a: string };\n\nexport function f(a: m.User): void {\n}\n",
+   "expected": "undecided",
+   "code": "type-name",
+   "cause": "round 3 mutants: the file binds `User` itself"
+  },
+  {
+   "case": "a TS User for the User of a module, in a file with a enum User",
+   "form": {
+    "params": "a: User"
+   },
+   "declaration": {
+    "export_name": "f",
+    "source_file": "a.ts",
+    "export_type": "function",
+    "signature": "export function f(a: m.User): void {",
+    "params": [
+     {
+      "name": "a",
+      "type": "m.User",
+      "default": null,
+      "optional": false
+     }
+    ],
+    "return_type": "void"
+   },
+   "source": "import * as m from './m';\nenum User { A }\n\nexport function f(a: m.User): void {\n}\n",
+   "expected": "undecided",
+   "code": "type-name",
+   "cause": "round 3 mutants: the file binds `User` itself"
+  },
+  {
+   "case": "a TS User for the User of a module, in a file with a namespace User",
+   "form": {
+    "params": "a: User"
+   },
+   "declaration": {
+    "export_name": "f",
+    "source_file": "a.ts",
+    "export_type": "function",
+    "signature": "export function f(a: m.User): void {",
+    "params": [
+     {
+      "name": "a",
+      "type": "m.User",
+      "default": null,
+      "optional": false
+     }
+    ],
+    "return_type": "void"
+   },
+   "source": "import * as m from './m';\nnamespace User {}\n\nexport function f(a: m.User): void {\n}\n",
+   "expected": "undecided",
+   "code": "type-name",
+   "cause": "round 3 mutants: the file binds `User` itself"
+  },
+  {
+   "case": "a TS User for the User of a module, in a file with a module User",
+   "form": {
+    "params": "a: User"
+   },
+   "declaration": {
+    "export_name": "f",
+    "source_file": "a.ts",
+    "export_type": "function",
+    "signature": "export function f(a: m.User): void {",
+    "params": [
+     {
+      "name": "a",
+      "type": "m.User",
+      "default": null,
+      "optional": false
+     }
+    ],
+    "return_type": "void"
+   },
+   "source": "import * as m from './m';\ndeclare module User {}\n\nexport function f(a: m.User): void {\n}\n",
+   "expected": "undecided",
+   "code": "type-name",
+   "cause": "round 3 mutants: the file binds `User` itself"
+  },
+  {
+   "case": "a TS User for the User of a module, in a file with a default import User",
+   "form": {
+    "params": "a: User"
+   },
+   "declaration": {
+    "export_name": "f",
+    "source_file": "a.ts",
+    "export_type": "function",
+    "signature": "export function f(a: m.User): void {",
+    "params": [
+     {
+      "name": "a",
+      "type": "m.User",
+      "default": null,
+      "optional": false
+     }
+    ],
+    "return_type": "void"
+   },
+   "source": "import * as m from './m';\nimport User from './u';\n\nexport function f(a: m.User): void {\n}\n",
+   "expected": "undecided",
+   "code": "type-name",
+   "cause": "round 3 mutants: the file binds `User` itself"
+  },
+  {
+   "case": "a TS User for the User of a module, in a file with a star import User",
+   "form": {
+    "params": "a: User"
+   },
+   "declaration": {
+    "export_name": "f",
+    "source_file": "a.ts",
+    "export_type": "function",
+    "signature": "export function f(a: m.User): void {",
+    "params": [
+     {
+      "name": "a",
+      "type": "m.User",
+      "default": null,
+      "optional": false
+     }
+    ],
+    "return_type": "void"
+   },
+   "source": "import * as m from './m';\nimport * as User from './u';\n\nexport function f(a: m.User): void {\n}\n",
+   "expected": "undecided",
+   "code": "type-name",
+   "cause": "round 3 mutants: the file binds `User` itself"
+  },
+  {
+   "case": "a TS call assigned to a name that is a word of the language",
+   "form": {
+    "usage_signature": "const null = f(1)"
+   },
+   "declaration": {
+    "export_name": "f",
+    "source_file": "a.ts",
+    "export_type": "function",
+    "signature": "export function f(a: number): void {",
+    "params": [
+     {
+      "name": "a",
+      "type": "number",
+      "default": null,
+      "optional": false
+     }
+    ],
+    "return_type": "void"
+   },
+   "source": null,
+   "expected": "undecided",
+   "code": "unreadable-form",
+   "cause": "round 3 mutants: `null` is no name"
+  },
+  {
+   "case": "a TS call assigned to an array with a rest name",
+   "form": {
+    "usage_signature": "const [a, ...rest] = f(1, 2)"
+   },
+   "declaration": {
+    "export_name": "f",
+    "source_file": "a.ts",
+    "export_type": "function",
+    "signature": "export function f(a: number, b: number): void {",
+    "params": [
+     {
+      "name": "a",
+      "type": "number",
+      "default": null,
+      "optional": false
+     },
+     {
+      "name": "b",
+      "type": "number",
+      "default": null,
+      "optional": false
+     }
+    ],
+    "return_type": "void"
+   },
+   "source": null,
+   "expected": "match",
+   "code": "",
+   "cause": "round 3 mutants: a rest name is a name"
+  },
+  {
+   "case": "a TS call assigned to an object with a renamed name",
+   "form": {
+    "usage_signature": "const { a: b } = f(1)"
+   },
+   "declaration": {
+    "export_name": "f",
+    "source_file": "a.ts",
+    "export_type": "function",
+    "signature": "export function f(a: number): void {",
+    "params": [
+     {
+      "name": "a",
+      "type": "number",
+      "default": null,
+      "optional": false
+     }
+    ],
+    "return_type": "void"
+   },
+   "source": null,
+   "expected": "match",
+   "code": "",
+   "cause": "round 3 mutants: `{ a: b }` binds b"
+  },
+  {
+   "case": "a TS list whose default is a function, then a table's slash",
+   "form": {
+    "params": "a = () => 1, b: string / null"
+   },
+   "declaration": {
+    "export_name": "f",
+    "source_file": "a.ts",
+    "export_type": "function",
+    "signature": "export function f(a = () => 1, b: string | null): void {",
+    "params": [
+     {
+      "name": "a",
+      "type": null,
+      "default": "() => 1",
+      "optional": true
+     },
+     {
+      "name": "b",
+      "type": "string | null",
+      "default": null,
+      "optional": false
+     }
+    ],
+    "return_type": "void"
+   },
+   "source": null,
+   "expected": "match",
+   "code": "",
+   "cause": "round 3 mutants: a value's types are the language's, and the table's again after it"
+  },
+  {
+   "case": "a Python return type that ends in a backslash",
+   "form": {
+    "params": "a",
+    "return_type": "int\\"
+   },
+   "declaration": {
+    "export_name": "f",
+    "source_file": "a.py",
+    "export_type": "function",
+    "signature": "def f(a) -> int:",
+    "params": [
+     {
+      "name": "a",
+      "type": null,
+      "default": null,
+      "optional": false
+     }
+    ],
+    "return_type": "int"
+   },
+   "source": null,
+   "expected": "undecided",
+   "code": "type-name",
+   "cause": "round 3 mutants: a backslash at the end is no text Python reads alone"
+  },
+  {
+   "case": "a Python return type that closes its parentheses",
+   "form": {
+    "params": "a",
+    "return_type": "int) | (str"
+   },
+   "declaration": {
+    "export_name": "f",
+    "source_file": "a.py",
+    "export_type": "function",
+    "signature": "def f(a) -> int | str:",
+    "params": [
+     {
+      "name": "a",
+      "type": null,
+      "default": null,
+      "optional": false
+     }
+    ],
+    "return_type": "int | str"
+   },
+   "source": null,
+   "expected": "undecided",
+   "code": "type-name",
+   "cause": "round 3 mutants: a type that closes a bracket it did not open"
+  },
+  {
+   "case": "a Python item that holds a function body",
+   "form": {
+    "params": "a):\n    x = 1\n    def g("
+   },
+   "declaration": {
+    "export_name": "f",
+    "source_file": "a.py",
+    "export_type": "function",
+    "signature": "def f(a):",
+    "params": [
+     {
+      "name": "a",
+      "type": null,
+      "default": null,
+      "optional": false
+     }
+    ],
+    "return_type": null
+   },
+   "source": null,
+   "expected": "undecided",
+   "code": "unreadable-form",
+   "cause": "round 3 mutants: an item that holds statements is no item"
+  },
+  {
+   "case": "a Python item that holds a second function",
+   "form": {
+    "params": "a):\n    pass\ndef g("
+   },
+   "declaration": {
+    "export_name": "f",
+    "source_file": "a.py",
+    "export_type": "function",
+    "signature": "def f(a):",
+    "params": [
+     {
+      "name": "a",
+      "type": null,
+      "default": null,
+      "optional": false
+     }
+    ],
+    "return_type": null
+   },
+   "source": null,
+   "expected": "undecided",
+   "code": "unreadable-form",
+   "cause": "round 3 mutants: an item that holds statements is no item"
+  },
+  {
+   "case": "a Python list with a comment between its items",
+   "form": {
+    "params": "a,  # the id\n b"
+   },
+   "declaration": {
+    "export_name": "f",
+    "source_file": "a.py",
+    "export_type": "function",
+    "signature": "def f(a, b):",
+    "params": [
+     {
+      "name": "a",
+      "type": null,
+      "default": null,
+      "optional": false
+     },
+     {
+      "name": "b",
+      "type": null,
+      "default": null,
+      "optional": false
+     }
+    ],
+    "return_type": null
+   },
+   "source": null,
+   "expected": "undecided",
+   "code": "unreadable-form",
+   "cause": "round 3 mutants: a comment could hide some of the list"
+  },
+  {
+   "case": "a Python list for a function the file binds List from a relative typing",
+   "form": {
+    "params": "a: list[int]"
+   },
+   "declaration": {
+    "export_name": "f",
+    "source_file": "a.py",
+    "export_type": "function",
+    "signature": "def f(a: List[int]):",
+    "params": [
+     {
+      "name": "a",
+      "type": "List[int]",
+      "default": null,
+      "optional": false
+     }
+    ],
+    "return_type": null
+   },
+   "source": "from .typing import List\n\n\ndef f(a: List[int]):\n    pass\n",
+   "expected": "undecided",
+   "code": "type-name",
+   "cause": "round 3 mutants: `.typing` is the package's own module"
+  },
+  {
+   "case": "a Python list in a file that imports List from typing as list",
+   "form": {
+    "params": "a: list[int]"
+   },
+   "declaration": {
+    "export_name": "f",
+    "source_file": "a.py",
+    "export_type": "function",
+    "signature": "def f(a: List[int]):",
+    "params": [
+     {
+      "name": "a",
+      "type": "List[int]",
+      "default": null,
+      "optional": false
+     }
+    ],
+    "return_type": null
+   },
+   "source": "from typing import List as list\n\n\ndef f(a: List[int]):\n    pass\n",
+   "expected": "undecided",
+   "code": "type-name",
+   "cause": "round 3 mutants: the file binds `list` itself"
+  },
+  {
+   "case": "a Python list in a file that imports everything from typing",
+   "form": {
+    "params": "a: list[int]"
+   },
+   "declaration": {
+    "export_name": "f",
+    "source_file": "a.py",
+    "export_type": "function",
+    "signature": "def f(a: List[int]):",
+    "params": [
+     {
+      "name": "a",
+      "type": "List[int]",
+      "default": null,
+      "optional": false
+     }
+    ],
+    "return_type": null
+   },
+   "source": "from typing import *\n\n\ndef f(a: List[int]):\n    pass\n",
+   "expected": "undecided",
+   "code": "type-name",
+   "cause": "round 3 mutants: a star import may bind any name"
+  },
+  {
+   "case": "a Python function beside a method of the same name",
+   "form": {
+    "params": "a"
+   },
+   "declaration": {
+    "export_name": "f",
+    "source_file": "a.py",
+    "export_type": "function",
+    "signature": "def f(a):",
+    "params": [
+     {
+      "name": "a",
+      "type": null,
+      "default": null,
+      "optional": false
+     }
+    ],
+    "return_type": null
+   },
+   "source": "class C:\n    def f(self):\n        pass\n\n\ndef f(a):\n    pass\n",
+   "expected": "match",
+   "code": "",
+   "cause": "round 3 mutants: a method is no second definition of the function"
+  },
+  {
+   "case": "a Python Foo of a module in a file that defines list",
+   "form": {
+    "params": "a: Foo"
+   },
+   "declaration": {
+    "export_name": "f",
+    "source_file": "a.py",
+    "export_type": "function",
+    "signature": "def f(a: m.Foo):",
+    "params": [
+     {
+      "name": "a",
+      "type": "m.Foo",
+      "default": null,
+      "optional": false
+     }
+    ],
+    "return_type": null
+   },
+   "source": "import m\n\n\ndef list():\n    pass\n\n\ndef f(a: m.Foo):\n    pass\n",
+   "expected": "match",
+   "code": "",
+   "cause": "round 3 mutants: the file binds no Foo"
+  },
+  {
    "case": "a Python type with both spellings swapped, in a file that binds List to another thing",
    "form": {
     "params": "a: List[int] | list"
@@ -15838,6 +16883,705 @@
    "expected": "match",
    "code": "",
    "cause": "round 3 mutants: two types written alike are one"
+  },
+  {
+   "case": "a Python Literal with a blank, in a list where the source lacks it",
+   "form": {
+    "params": "a: Literal['x y'], b: int"
+   },
+   "declaration": {
+    "export_name": "f",
+    "source_file": "a.py",
+    "export_type": "function",
+    "signature": "def f(a: Literal['xy'], b: int):",
+    "params": [
+     {
+      "name": "a",
+      "type": "Literal['xy']",
+      "default": null,
+      "optional": false
+     },
+     {
+      "name": "b",
+      "type": "int",
+      "default": null,
+      "optional": false
+     }
+    ],
+    "return_type": null
+   },
+   "source": "from typing import Literal\n\n\ndef f(a: Literal['xy'], b: int):\n    pass\n",
+   "expected": "undecided",
+   "code": "type-name",
+   "cause": "round 3 mutants: a string written with other blanks is another string"
+  },
+  {
+   "case": "a Python Literal beside a default written with other blanks",
+   "form": {
+    "params": "a: Literal['x'], b='p q'"
+   },
+   "declaration": {
+    "export_name": "f",
+    "source_file": "a.py",
+    "export_type": "function",
+    "signature": "def f(a: Literal['x'], b='pq'):",
+    "params": [
+     {
+      "name": "a",
+      "type": "Literal['x']",
+      "default": null,
+      "optional": false
+     },
+     {
+      "name": "b",
+      "type": null,
+      "default": "'pq'",
+      "optional": true
+     }
+    ],
+    "return_type": null
+   },
+   "source": null,
+   "expected": "match",
+   "code": "",
+   "cause": "round 3 mutants: the default's string is no part of the type"
+  },
+  {
+   "case": "a Python str for the List of a module",
+   "form": {
+    "params": "a: str"
+   },
+   "declaration": {
+    "export_name": "f",
+    "source_file": "a.py",
+    "export_type": "function",
+    "signature": "def f(a: m.List[int]):",
+    "params": [
+     {
+      "name": "a",
+      "type": "m.List[int]",
+      "default": null,
+      "optional": false
+     }
+    ],
+    "return_type": null
+   },
+   "source": "import m\n\n\ndef f(a: m.List[int]):\n    pass\n",
+   "expected": "undecided",
+   "code": "type-name",
+   "cause": "round 3 mutants: a path before typing's List names another module"
+  },
+  {
+   "case": "a Python call of a method on an item",
+   "form": {
+    "usage_signature": "x[0].f(1)"
+   },
+   "declaration": {
+    "export_name": "f",
+    "source_file": "a.py",
+    "export_type": "function",
+    "signature": "def f(a):",
+    "params": [
+     {
+      "name": "a",
+      "type": null,
+      "default": null,
+      "optional": false
+     }
+    ],
+    "return_type": null
+   },
+   "source": null,
+   "expected": "undecided",
+   "code": "unreadable-form",
+   "cause": "round 3 mutants: a call of what an item holds is no call of the function"
+  },
+  {
+   "case": "a Python call of what a call returns",
+   "form": {
+    "usage_signature": "f(a, b)(c)"
+   },
+   "declaration": {
+    "export_name": "f",
+    "source_file": "a.py",
+    "export_type": "function",
+    "signature": "def f(a):",
+    "params": [
+     {
+      "name": "a",
+      "type": null,
+      "default": null,
+      "optional": false
+     }
+    ],
+    "return_type": null
+   },
+   "source": null,
+   "expected": "undecided",
+   "code": "unreadable-form",
+   "cause": "round 3 mutants: the outer call passes its arguments to what f returns"
+  },
+  {
+   "case": "TS overloads, two declarations of f",
+   "form": {
+    "params": "a: string"
+   },
+   "declaration": {
+    "export_name": "f",
+    "source_file": "a.ts",
+    "export_type": "function",
+    "signature": "export function f(a: string): void {",
+    "params": [],
+    "return_type": "void"
+   },
+   "source": "export function f(a: string): void;\nexport function f(a: string): void {\n}\n",
+   "expected": "undecided",
+   "code": "overload",
+   "cause": "round 3 mutants: the file declares f twice"
+  },
+  {
+   "case": "a TS function beside an inner function of the same name",
+   "form": {
+    "params": "a: string"
+   },
+   "declaration": {
+    "export_name": "f",
+    "source_file": "a.ts",
+    "export_type": "function",
+    "signature": "export function f(a: string): void {",
+    "params": [
+     {
+      "name": "a",
+      "type": "string",
+      "default": null,
+      "optional": false
+     }
+    ],
+    "return_type": "void"
+   },
+   "source": "export function f(a: string): void {\n}\n\nexport function g() {\n  function f() {}\n}\n",
+   "expected": "match",
+   "code": "",
+   "cause": "round 3 mutants: an inner function is no second declaration"
+  },
+  {
+   "case": "a TS awaited call against a function returning a Promise",
+   "form": {
+    "usage_signature": "const x = await f(1)",
+    "return_type": "string"
+   },
+   "declaration": {
+    "export_name": "f",
+    "source_file": "a.ts",
+    "export_type": "function",
+    "signature": "export function f(a: number): Promise<string> {",
+    "params": [
+     {
+      "name": "a",
+      "type": "number",
+      "default": null,
+      "optional": false
+     }
+    ],
+    "return_type": "Promise<string>"
+   },
+   "source": null,
+   "expected": "undecided",
+   "code": "type-name",
+   "cause": "round 3 mutants: no rule says what the return beside an awaited call states"
+  },
+  {
+   "case": "a Python Literal with a blank before an escaped quote",
+   "form": {
+    "params": "a: Literal[\"a \\\"b\"]"
+   },
+   "declaration": {
+    "export_name": "f",
+    "source_file": "a.py",
+    "export_type": "function",
+    "signature": "def f(a: Literal[\"a\\\"b\"]):",
+    "params": [
+     {
+      "name": "a",
+      "type": "Literal[\"a\\\"b\"]",
+      "default": null,
+      "optional": false
+     }
+    ],
+    "return_type": null
+   },
+   "source": "from typing import Literal\n\n\ndef f(a: Literal[\"a\\\"b\"]):\n    pass\n",
+   "expected": "undecided",
+   "code": "type-name",
+   "cause": "round 3 mutants: an escaped quote is part of the string"
+  },
+  {
+   "case": "a Python Literal with a blank before an escaped single quote",
+   "form": {
+    "params": "a: Literal['a \\'b']"
+   },
+   "declaration": {
+    "export_name": "f",
+    "source_file": "a.py",
+    "export_type": "function",
+    "signature": "def f(a: Literal['a\\'b']):",
+    "params": [
+     {
+      "name": "a",
+      "type": "Literal['a\\'b']",
+      "default": null,
+      "optional": false
+     }
+    ],
+    "return_type": null
+   },
+   "source": "from typing import Literal\n\n\ndef f(a: Literal['a\\'b']):\n    pass\n",
+   "expected": "undecided",
+   "code": "type-name",
+   "cause": "round 3 mutants: an escaped quote is part of the string"
+  },
+  {
+   "case": "a TS Foo the file renames after a comment, after a single-quoted string that opens with // and holds an escaped quote",
+   "form": {
+    "params": "a: Foo"
+   },
+   "declaration": {
+    "export_name": "f",
+    "source_file": "a.ts",
+    "export_type": "function",
+    "signature": "export function f(a: Foo): void {",
+    "params": [
+     {
+      "name": "a",
+      "type": "Foo",
+      "default": null,
+      "optional": false
+     }
+    ],
+    "return_type": "void"
+   },
+   "source": "export const u = '// \\'x'; type /* the id */ Foo = string;\n\nexport function f(a: Foo): void {\n}\n",
+   "expected": "undecided",
+   "code": "type-name",
+   "cause": "round 3 mutants: a `//` inside a string starts no comment"
+  },
+  {
+   "case": "a TS Foo the file renames after a comment, after a double-quoted string that opens with // and holds an escaped quote",
+   "form": {
+    "params": "a: Foo"
+   },
+   "declaration": {
+    "export_name": "f",
+    "source_file": "a.ts",
+    "export_type": "function",
+    "signature": "export function f(a: Foo): void {",
+    "params": [
+     {
+      "name": "a",
+      "type": "Foo",
+      "default": null,
+      "optional": false
+     }
+    ],
+    "return_type": "void"
+   },
+   "source": "export const u = \"// \\\"x\"; type /* the id */ Foo = string;\n\nexport function f(a: Foo): void {\n}\n",
+   "expected": "undecided",
+   "code": "type-name",
+   "cause": "round 3 mutants: a `//` inside a string starts no comment"
+  },
+  {
+   "case": "a TS Foo the file renames after a comment, after a template-quoted string that opens with // and holds an escaped quote",
+   "form": {
+    "params": "a: Foo"
+   },
+   "declaration": {
+    "export_name": "f",
+    "source_file": "a.ts",
+    "export_type": "function",
+    "signature": "export function f(a: Foo): void {",
+    "params": [
+     {
+      "name": "a",
+      "type": "Foo",
+      "default": null,
+      "optional": false
+     }
+    ],
+    "return_type": "void"
+   },
+   "source": "export const u = `// \\`x`; type /* the id */ Foo = string;\n\nexport function f(a: Foo): void {\n}\n",
+   "expected": "undecided",
+   "code": "type-name",
+   "cause": "round 3 mutants: a `//` inside a string starts no comment"
+  },
+  {
+   "case": "a TS new call whose Promise is written apart",
+   "form": {
+    "usage_signature": "const x = new f(1)",
+    "return_type": "Promise<Array<string>>"
+   },
+   "declaration": {
+    "export_name": "f",
+    "source_file": "a.ts",
+    "export_type": "function",
+    "signature": "export function f(a: number): Promise<string[]> {",
+    "params": [
+     {
+      "name": "a",
+      "type": "number",
+      "default": null,
+      "optional": false
+     }
+    ],
+    "return_type": "Promise<string[]>"
+   },
+   "source": null,
+   "expected": "match",
+   "code": "",
+   "cause": "round 3 mutants: `new` is no `await`, so the return is compared"
+  },
+  {
+   "case": "a TS Foo the file renames with a comment and no blank around it",
+   "form": {
+    "params": "a: Foo"
+   },
+   "declaration": {
+    "export_name": "f",
+    "source_file": "a.ts",
+    "export_type": "function",
+    "signature": "export function f(a: Foo): void {",
+    "params": [
+     {
+      "name": "a",
+      "type": "Foo",
+      "default": null,
+      "optional": false
+     }
+    ],
+    "return_type": "void"
+   },
+   "source": "type/* the id */Foo = string;\n\nexport function f(a: Foo): void {\n}\n",
+   "expected": "undecided",
+   "code": "type-name",
+   "cause": "round 3 mutants: a comment between two words parts them"
+  },
+  {
+   "case": "a Python return type with an open bracket",
+   "form": {
+    "params": "a",
+    "return_type": "List[int"
+   },
+   "declaration": {
+    "export_name": "f",
+    "source_file": "a.py",
+    "export_type": "function",
+    "signature": "def f(a) -> List[int]:",
+    "params": [
+     {
+      "name": "a",
+      "type": null,
+      "default": null,
+      "optional": false
+     }
+    ],
+    "return_type": "List[int]"
+   },
+   "source": null,
+   "expected": "undecided",
+   "code": "type-name",
+   "cause": "round 3 mutants: a type Python cannot read"
+  },
+  {
+   "case": "a Python Dict in a file that imports typing's List as Dict",
+   "form": {
+    "params": "a: dict"
+   },
+   "declaration": {
+    "export_name": "f",
+    "source_file": "a.py",
+    "export_type": "function",
+    "signature": "def f(a: Dict):",
+    "params": [
+     {
+      "name": "a",
+      "type": "Dict",
+      "default": null,
+      "optional": false
+     }
+    ],
+    "return_type": null
+   },
+   "source": "from typing import List as Dict\n\n\ndef f(a: Dict):\n    pass\n",
+   "expected": "undecided",
+   "code": "type-name",
+   "cause": "round 3 mutants: the file binds `Dict` to typing's List"
+  },
+  {
+   "case": "a Python dict of User for a Dict of User, in a file that declares User",
+   "form": {
+    "params": "a: Dict[str, User]"
+   },
+   "declaration": {
+    "export_name": "f",
+    "source_file": "a.py",
+    "export_type": "function",
+    "signature": "def f(a: dict[str, User]):",
+    "params": [
+     {
+      "name": "a",
+      "type": "dict[str, User]",
+      "default": null,
+      "optional": false
+     }
+    ],
+    "return_type": null
+   },
+   "source": "from typing import Dict\n\n\nclass User:\n    pass\n\n\ndef f(a: dict[str, User]):\n    pass\n",
+   "expected": "match",
+   "code": "",
+   "cause": "round 3 mutants: User is written alike on both sides"
+  },
+  {
+   "case": "a Python list whose typed item has a comment before its default",
+   "form": {
+    "params": "a: int  # the id\n  = 1, b=2"
+   },
+   "declaration": {
+    "export_name": "f",
+    "source_file": "a.py",
+    "export_type": "function",
+    "signature": "def f(a: int = 1, b=2):",
+    "params": [
+     {
+      "name": "a",
+      "type": "int",
+      "default": "1",
+      "optional": true
+     },
+     {
+      "name": "b",
+      "type": null,
+      "default": "2",
+      "optional": true
+     }
+    ],
+    "return_type": null
+   },
+   "source": null,
+   "expected": "undecided",
+   "code": "unreadable-form",
+   "cause": "round 3 mutants: a comment could hide some of the list"
+  },
+  {
+   "case": "a Python function defined in both branches of an if, in a file this Python cannot parse",
+   "form": {
+    "params": "a"
+   },
+   "declaration": {
+    "export_name": "f",
+    "source_file": "a.py",
+    "export_type": "function",
+    "signature": "def f(a):",
+    "params": [
+     {
+      "name": "a",
+      "type": null,
+      "default": null,
+      "optional": false
+     }
+    ],
+    "return_type": null
+   },
+   "source": "if X:\n    def f(a):\n    pass\nelse:\n    def f(a):\n    pass\n\n\nx = (\n",
+   "expected": "undecided",
+   "code": "overload",
+   "cause": "round 3 mutants: Python cannot count the definitions, so the indented ones are counted"
+  },
+  {
+   "case": "a Python Literal return written with a blank the source lacks",
+   "form": {
+    "params": "a",
+    "return_type": "Literal[\"x, y\"]"
+   },
+   "declaration": {
+    "export_name": "f",
+    "source_file": "a.py",
+    "export_type": "function",
+    "signature": "def f(a) -> Literal[\"x,y\"]:",
+    "params": [
+     {
+      "name": "a",
+      "type": null,
+      "default": null,
+      "optional": false
+     }
+    ],
+    "return_type": "Literal[\"x,y\"]"
+   },
+   "source": "from typing import Literal\n\n\ndef f(a) -> Literal[\"x,y\"]:\n    pass\n",
+   "expected": "undecided",
+   "code": "type-name",
+   "cause": "round 3 mutants: a string written with other blanks is another string"
+  },
+  {
+   "case": "a Python Literal beside a default string written with other blanks",
+   "form": {
+    "params": "a: Literal[\"p\"], b=\"x, y\""
+   },
+   "declaration": {
+    "export_name": "f",
+    "source_file": "a.py",
+    "export_type": "function",
+    "signature": "def f(a: Literal[\"p\"], b=\"x,y\"):",
+    "params": [
+     {
+      "name": "a",
+      "type": "Literal[\"p\"]",
+      "default": null,
+      "optional": false
+     },
+     {
+      "name": "b",
+      "type": null,
+      "default": "\"x,y\"",
+      "optional": true
+     }
+    ],
+    "return_type": null
+   },
+   "source": "from typing import Literal\n\n\ndef f(a: Literal[\"p\"], b=\"x,y\"):\n    pass\n",
+   "expected": "match",
+   "code": "",
+   "cause": "round 3 mutants: the default's string is no part of the type"
+  },
+  {
+   "case": "a Python list for the List of another module",
+   "form": {
+    "params": "a: list[int]"
+   },
+   "declaration": {
+    "export_name": "f",
+    "source_file": "a.py",
+    "export_type": "function",
+    "signature": "def f(a: m.List[int]):",
+    "params": [
+     {
+      "name": "a",
+      "type": "m.List[int]",
+      "default": null,
+      "optional": false
+     }
+    ],
+    "return_type": null
+   },
+   "source": "import m\n\n\ndef f(a: m.List[int]):\n    pass\n",
+   "expected": "undecided",
+   "code": "type-name",
+   "cause": "round 3 mutants: a path before typing's List names another module"
+  },
+  {
+   "case": "a Python frozenset for the FrozenSet of another module",
+   "form": {
+    "params": "a: frozenset[int]"
+   },
+   "declaration": {
+    "export_name": "f",
+    "source_file": "a.py",
+    "export_type": "function",
+    "signature": "def f(a: m.FrozenSet[int]):",
+    "params": [
+     {
+      "name": "a",
+      "type": "m.FrozenSet[int]",
+      "default": null,
+      "optional": false
+     }
+    ],
+    "return_type": null
+   },
+   "source": "import m\n\n\ndef f(a: m.FrozenSet[int]):\n    pass\n",
+   "expected": "undecided",
+   "code": "type-name",
+   "cause": "round 3 mutants: a path before typing's FrozenSet names another module"
+  },
+  {
+   "case": "a TS template return with a blank before an escaped backtick",
+   "form": {
+    "params": "a: number",
+    "return_type": "`a, \\`b`"
+   },
+   "declaration": {
+    "export_name": "f",
+    "source_file": "a.ts",
+    "export_type": "function",
+    "signature": "export function f(a: number): `a,\\`b` {",
+    "params": [
+     {
+      "name": "a",
+      "type": "number",
+      "default": null,
+      "optional": false
+     }
+    ],
+    "return_type": "`a,\\`b`"
+   },
+   "source": null,
+   "expected": "undecided",
+   "code": "type-name",
+   "cause": "round 3 mutants: an escaped backtick is part of the template"
+  },
+  {
+   "case": "a TS return type with a footnote's digit",
+   "form": {
+    "params": "a: number",
+    "return_type": "Foo²"
+   },
+   "declaration": {
+    "export_name": "f",
+    "source_file": "a.ts",
+    "export_type": "function",
+    "signature": "export function f(a: number): Foo {",
+    "params": [
+     {
+      "name": "a",
+      "type": "number",
+      "default": null,
+      "optional": false
+     }
+    ],
+    "return_type": "Foo"
+   },
+   "source": null,
+   "expected": "undecided",
+   "code": "type-name",
+   "cause": "round 3 mutants: `²` is no letter of a name, so the type is not read"
+  },
+  {
+   "case": "a Python return type with a footnote's digit",
+   "form": {
+    "params": "a",
+    "return_type": "Foo²"
+   },
+   "declaration": {
+    "export_name": "f",
+    "source_file": "a.py",
+    "export_type": "function",
+    "signature": "def f(a) -> Foo:",
+    "params": [
+     {
+      "name": "a",
+      "type": null,
+      "default": null,
+      "optional": false
+     }
+    ],
+    "return_type": "Foo"
+   },
+   "source": null,
+   "expected": "undecided",
+   "code": "type-name",
+   "cause": "round 3 mutants: `²` is no letter of a name, so the type is not read"
   }
  ]
 }
