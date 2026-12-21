@@ -1630,7 +1630,7 @@ def _uri(package: str, file: str, root: str, paths: ModuleType = os.path) -> str
         relative = paths.relpath(package, root)
     except ValueError:
         return None
-    parts = [os.fsencode(part) for part in relative.split(paths.sep) if part not in ("", ".")]
+    parts = [os.fsencode(part) for part in relative.split(paths.sep)]
     parts += [part.encode("utf-8", "surrogateescape") for part in file.split("/")]
     return "/".join(urllib.parse.quote(part, safe="") for part in parts)
 
@@ -1767,6 +1767,7 @@ def run_check(skills: list[Skill], sarif: Path | None = None, root: Path | None 
                 checked.append((skill, saved))
                 failed |= failure is not None
             if sarif is not None:
+                run.go_on()  # a signal after the last check stops the run before the file, as during one
                 try:
                     _write_whole(sarif, json.dumps(to_sarif(checked, root or Path.cwd()), indent=2) + "\n", run)
                 except OSError as error:

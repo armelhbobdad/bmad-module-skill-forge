@@ -16,8 +16,8 @@ import json
 import ntpath
 import os
 import re
+import signal
 import stat
-import sys
 import urllib.parse
 from datetime import datetime, timezone
 from pathlib import Path
@@ -161,7 +161,8 @@ def _saved_with(**names: list[dict]) -> dict:
 def test_a_saved_result_of_every_null_place_says_none_of_them(project) -> None:
     path = project.skill("demo", None, "v1", "a" * 40, source_repo="https://github.com/acme/lib")
     saved = _saved_with(added=[{"name": "n", "at": None}],
-                        removed=[{"name": "r", "covered": False, "documented": "SKILL.md:1", "pinned_at": None}],
+                        removed=[{"name": "r", "covered": False, "documented": "SKILL.md:1", "pinned_at": None},
+                                 {"name": "x", "covered": False, "documented": None, "pinned_at": None}],
                         changed=[{"name": "c", "covered": True, "documented": "SKILL.md:1", "pinned_at": None,
                                   "at": None}],
                         unread=[{"name": "u", "covered": True, "documented": None, "pinned_at": None, "at": None}])
@@ -179,6 +180,9 @@ def test_up_to_twenty_names_then_how_many_more(project) -> None:
     saved = _saved_with(added=[{"name": f"n{n:02}", "at": f"lib/a.py:{n}"} for n in range(1, 26)])
     text = mod._sarif_results(_skill(project), saved, project.root)[0]["message"]["text"]
     assert text.endswith("New names: " + ", ".join(f"`n{n:02}` (lib/a.py:{n})" for n in range(1, 21)) + " and 5 more.")
+    saved = _saved_with(added=[{"name": f"n{n:02}", "at": None} for n in range(1, 21)])
+    text = mod._sarif_results(_skill(project), saved, project.root)[0]["message"]["text"]
+    assert text.endswith("New names: " + ", ".join(f"`n{n:02}`" for n in range(1, 21)) + ".")  # all, no "0 more"
     lost = checks._result(status="not-compared", reason="no-public-names", counts=None, names=None,
                           unmatched_include=[{"pattern": "src/**", "side": "upstream"},
                                              {"pattern": "old/**", "side": "pinned"}],
@@ -204,6 +208,12 @@ def test_hostile_text_reaches_no_message(project, monkeypatch) -> None:
         assert "s3cret" not in text and "/home/somebody" not in text
     assert "`a\\x1b]0;x\\x07\\u202e'b' [c](http://d)` (~/lib/a.py:1)" in texts[0]
     assert texts[1] == "demo: `r ok` is gone in v2\\u200f\\x1b[2J: it was public in v1 (https://h.example/x:1)."
+
+
+def test_a_name_of_the_most_characters_is_shown_whole() -> None:
+    longest = "n" * mod.SHOWN_CHARACTERS
+    assert (mod._quoted(longest), mod._quoted(longest + "x")) == (f"`{longest}`", f"`{longest[:-3]}...`")
+    assert mod._place(longest) == f" ({longest})"
 
 
 # --------------------------------------------------------------------------
@@ -309,7 +319,7 @@ def test_a_target_that_cannot_be_written_stops_the_check_before_any_request(proj
     for target, says in ((folder, "is a folder"), (tmp_path / "none" / "x.sarif", "no folder")):
         ran = project.run("check", "--sarif", str(target))
         assert (ran.code, ran.lines, ran.git, result.exists()) == (2, {}, [], False)
-        assert f"--sarif {target}" in ran.err and says in ran.err
+        assert mod._clean(f"--sarif {target}") in ran.err and says in ran.err  # ~ for a home folder, as on Windows
     if os.name == "nt" or os.geteuid() == 0:
         return
     folder.chmod(stat.S_IRUSR | stat.S_IXUSR)
@@ -339,16 +349,24 @@ def test_a_file_that_could_not_be_written_at_the_end_keeps_the_results(project, 
     assert checks._saved(result)["status"] == "up-to-date"
 
 
-def test_a_stopped_run_writes_no_file(project, monkeypatch) -> None:
+@pytest.mark.parametrize("when", ["during-a-check", "after-the-last-check"])
+def test_a_stopped_run_writes_no_file(when, project, monkeypatch) -> None:
     library = Remote(project.tmp, "lib")
     project.skill("demo", library, "v1.0.0", library.push(ONE, "v1.0.0"))
 
     def stopped(skill, source, saved, run):
-        run.stopped = 15
-        raise mod._Stopped("check", 0)
+        run.stopped = 15  # what the signal handler does
+        if when == "during-a-check":
+            raise mod._Stopped("check", 0)
+        return saved, None
 
     monkeypatch.setattr(mod, "check", stopped)
-    ran, log = _sarif(project)
+    handlers = {number: signal.getsignal(number) for number in mod.STOP_SIGNALS}
+    try:
+        ran, log = _sarif(project)
+    finally:  # a stopped run leaves its signals ignored, which this test process must not keep
+        for number, handler in handlers.items():
+            signal.signal(number, handler)
     assert (ran.code, log) == (143, None)
 
 
