@@ -62,6 +62,14 @@ def _where(result: dict) -> tuple[str, int]:
     return place["artifactLocation"]["uri"], place["region"]["startLine"]
 
 
+def _failures(log: dict) -> list[str] | None:
+    """What the run says of the checks that failed, or None when it says that all went well."""
+    [ran] = log["runs"][0]["invocations"]
+    said = ran["toolExecutionNotifications"]
+    assert ran["executionSuccessful"] is (said == []) and {one["level"] for one in said} <= {"error"}
+    return [one["message"]["text"] for one in said] or None
+
+
 def _print(result: dict) -> str:
     return result["partialFingerprints"]["skfDriftName/v1"]
 
@@ -90,6 +98,7 @@ def test_a_check_writes_a_valid_file_whose_results_stand_where_the_fix_goes(proj
     ran, log = _sarif(project)
     assert (ran.code, ran.lines["demo"]) == (0, f"pinned to v1.0.0, upstream is v1.1.0 {NEWS} (checked today).")
     results = _valid(log)
+    assert _failures(log) is None
     driver = log["runs"][0]["tool"]["driver"]
     assert (driver["name"], [rule["id"] for rule in driver["rules"]]) == (
         "skf-drift-sentinel", ["api-removed", "api-changed", "upstream-moved"])
@@ -136,6 +145,28 @@ def test_every_skill_of_the_run_is_taken_from_its_saved_result(project, monkeypa
     results = _valid(log)
     assert sorted({r["message"]["text"].split(":")[0] for r in results}) == ["failed"]  # fine and fresh are up to date
     assert [r["ruleId"] for r in results] == ["upstream-moved", "api-removed", "api-changed"]
+    assert _failures(log) == ["failed: This check failed: the remote did not answer"]
+
+
+def test_a_file_with_no_result_says_which_checks_failed(project, monkeypatch) -> None:
+    """In a fresh checkout nothing is saved, so a failed check has no result: the file must not read as a clean one."""
+    monkeypatch.setattr(Path, "home", lambda: project.tmp)
+    for name in ("one", "two"):
+        library = Remote(project.tmp, name)
+        project.skill(name, library, "v1.0.0", library.push(ONE, "v1.0.0"), source_repo=(
+            f"https://me:s3cret@github.com/acme/{name}"))
+        library.vanish()
+    fine = Remote(project.tmp, "fine")
+    project.skill("fine", fine, "v1.0.0", fine.push(ONE, "v1.0.0"))
+    with open(os.environ["GIT_CONFIG_GLOBAL"], "a", encoding="utf-8", newline="\n") as config:
+        config.write(f'[url "{(project.tmp / "remotes").as_uri()}/"]\n\tinsteadOf = https://me:s3cret@github.com/acme/\n')
+    ran, log = _sarif(project)
+    assert (ran.code, _valid(log)) == (1, [])
+    failures = _failures(log)
+    assert [text.split(": This check failed: ")[0] for text in failures] == ["one", "two"]
+    for text in failures:
+        assert ran.lines[text.split(":")[0]].endswith(text.split(": ", 1)[1])  # as the line says it
+        assert "s3cret" not in text and str(project.tmp) not in text and "\n" not in text
 
 
 def test_a_file_with_no_result_is_whole_and_takes_the_place_of_the_last(project) -> None:
@@ -201,7 +232,7 @@ def test_hostile_text_reaches_no_message(project, monkeypatch) -> None:
         removed=[{"name": "r\n\nok", "covered": True, "documented": "SKILL.md:2",
                   "pinned_at": "https://me:s3cret@h.example/x:1"}])
     saved["upstream"]["ref"] = "v2\u200f\x1b[2J"
-    log = mod.to_sarif([(_skill(project), saved)], project.root)
+    log = mod.to_sarif([(_skill(project), saved, None)], project.root)
     texts = [r["message"]["text"] for r in _valid(log)]
     for text in texts:
         assert not re.search("[\x00-\x1f\x7f\u200e\u200f\u202a-\u202e]", text), text
@@ -217,7 +248,7 @@ def test_a_saved_name_or_ref_of_half_a_character_ends_no_check(project) -> None:
                                   "pinned_at": "\udfff"} for name in ("\ud800", "\udc80", "\udfff")])
     saved["upstream"]["ref"] = "v\ud800"
     assert mod._is_result(json.loads(json.dumps(saved)))
-    text = json.dumps(mod.to_sarif([(_skill(project), saved)], project.root))
+    text = json.dumps(mod.to_sarif([(_skill(project), saved, None)], project.root))
     results = _valid(json.loads(text))
     assert len({_print(r) for r in results}) == len(results) == 4
     assert not re.search(r"(?<!\\)(?:\\\\)*\\ud[89a-f]", text), text  # each is shown as its escape, not as itself
@@ -229,7 +260,7 @@ def test_the_names_of_a_result_that_was_not_compared_are_not_read(names, project
     project.skill("demo", None, "v1", "a" * 40, source_repo="https://github.com/acme/lib")
     saved = checks._result(status="not-compared", reason="no-brief", counts=None, names=names)
     assert mod._is_result(saved)  # its line does not read them
-    assert [r["ruleId"] for r in _valid(mod.to_sarif([(_skill(project), saved)], project.root))] == ["upstream-moved"]
+    assert [r["ruleId"] for r in _valid(mod.to_sarif([(_skill(project), saved, None)], project.root))] == ["upstream-moved"]
 
 
 def test_a_name_of_the_most_characters_is_shown_whole() -> None:
@@ -291,7 +322,7 @@ def test_a_folder_name_of_any_letter_gives_a_uri_that_resolves_to_the_file(proje
     checks._write(references, {"r\u00e9f #1.md": "`r`\n"})
     saved = _saved_with(removed=[{"name": "r", "covered": True, "documented": "references/r\u00e9f #1.md:1",
                                   "pinned_at": None}])
-    results = _valid(mod.to_sarif([(_skill(project), saved)], project.root))
+    results = _valid(mod.to_sarif([(_skill(project), saved, None)], project.root))
     uris = [_where(r)[0] for r in results]
     assert uris == ["out%20put/%23skills%20%2525%20%C3%A9%E4%B8%AD/demo/1.0.0/demo/SKILL.md",
                     "out%20put/%23skills%20%2525%20%C3%A9%E4%B8%AD/demo/1.0.0/demo/references/r%C3%A9f%20%231.md"]

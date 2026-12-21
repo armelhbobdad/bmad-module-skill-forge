@@ -82,10 +82,14 @@ file and its fields can still change in 14.x.
 SARIF
 -----
 
-`check --sarif <file>` also writes one SARIF 2.1.0 file for every skill of the
-run, from its saved result, also one whose check failed: a file with no result,
-when none has one, is a whole file too, and closes the alerts of the one before.
-It is written in one step, like a saved result, once every skill is checked,
+`check --sarif <file>` also writes one SARIF 2.1.0 file with the results of every
+skill of the run whose library moved, from its saved result. A file with no
+result is a whole file too, and a scanner closes the alerts it does not hold. So
+a skill whose check failed can lose its alerts until the next good check: its
+saved comparison gives way to a newer upstream that could not be read, or there
+is none. The file then says that the run failed, with `executionSuccessful` false
+and one `toolExecutionNotifications` entry for each such skill, and the command
+exits 1: upload the file only when it exits 0. It is written in one step, like a saved result, once every skill is checked,
 and not when a signal stops the run. A file that cannot be written (a folder,
 a missing folder, no right to write there) is a usage error before any remote
 is asked; one that could not be written at the end leaves the saved results,
@@ -105,8 +109,8 @@ its new names and of the names it could not compare, each with its place, what
 `check` says after `Not followed:`, and the include patterns to correct; the
 names not followed and the patterns have no rule of their own. Each result has
 the partial fingerprint skfDriftName/v1, the first 16 hex digits of the SHA-256
-of `<skill>|<rule>|<name>` (an empty name for upstream-moved), so an alert stays
-the same one when upstream moves again.
+of `<skill>|<rule>|<name>` (an empty name for upstream-moved), so an alert is the
+same one after each good check, whatever the upstream, the pin or the line.
 
 The comparison
 --------------
@@ -1720,8 +1724,10 @@ def _sarif_results(skill: Skill, saved: dict | None, root: Path) -> list[dict]:
     return results
 
 
-def to_sarif(checked: list[tuple[Skill, dict | None]], root: Path) -> dict:
-    """The SARIF 2.1.0 log of a check: its three rules, and the results of each skill's saved result."""
+def to_sarif(checked: list[tuple[Skill, dict | None, str | None]], root: Path) -> dict:
+    """The SARIF 2.1.0 log of a check: its three rules, the results of each skill's saved result, and whether every
+    check went well, with why each of the others failed (a skill, its saved result, its failure)."""
+    failed = [_clean(f"{skill.name}:{_failure_text(failure)}") for skill, _, failure in checked if failure is not None]
     return {
         "version": "2.1.0",
         "$schema": "https://json.schemastore.org/sarif-2.1.0.json",
@@ -1733,7 +1739,9 @@ def to_sarif(checked: list[tuple[Skill, dict | None]], root: Path) -> dict:
                 "rules": [{"id": rule, "shortDescription": {"text": text}, "defaultConfiguration": {"level": level}}
                           for rule, level, text in SARIF_RULES],
             }},
-            "results": [result for skill, saved in checked for result in _sarif_results(skill, saved, root)],
+            "invocations": [{"executionSuccessful": not failed, "toolExecutionNotifications": [
+                {"level": "error", "message": {"text": text}} for text in failed]}],
+            "results": [result for skill, saved, _ in checked for result in _sarif_results(skill, saved, root)],
         }],
     }
 
@@ -1776,6 +1784,11 @@ def _not_followed_text(saved: dict | None) -> str:
     return f" Not followed: {first}{more}."
 
 
+def _failure_text(failure: str | None) -> str:
+    """What `check` says at the end of the line of a skill whose check failed."""
+    return "" if failure is None else f" This check failed: {failure}"
+
+
 def run_line(skills: list[Skill]) -> int:
     shown = []
     for skill in skills:
@@ -1802,8 +1815,8 @@ def run_check(skills: list[Skill], sarif: Path | None = None, root: Path | None 
                         run.go_on()
                         failure = str(error) if isinstance(error, OSError) else f"{type(error).__name__}: {error}"
                 said = describe(saved, why_not) + _not_followed_text(saved)
-                shown.append((skill.name, saved, said + (f" This check failed: {failure}" if failure else "")))
-                checked.append((skill, saved))
+                shown.append((skill.name, saved, said + _failure_text(failure)))
+                checked.append((skill, saved, failure))
                 failed |= failure is not None
             if sarif is not None:
                 run.go_on()  # a signal after the last check stops the run before the file, as during one
