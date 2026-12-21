@@ -1517,7 +1517,7 @@ def missing_fields(entry):
                 map(_filled, usage if isinstance(usage, list) else [usage])):
             missing.append("params")
         # A command returns no value its skill types: its exit codes are prose. A tool's result is optional.
-        if entry.get("kind") not in INTERFACE_KINDS and not _filled(entry.get("return_type")):
+        if entry.get("kind") not in INTERFACE_KINDS and not _gives_return_type(entry.get("return_type")):
             missing.append("return_type")
     return missing
 

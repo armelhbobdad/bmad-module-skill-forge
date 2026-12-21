@@ -1,0 +1,5 @@
+type: fixed
+scope: skf-test-skill
+summary: |
+  When Test Skill cannot locate an exported name's declaration and the signature judge follows a call to a function in a file that none of the name's own citations give, the difference it reports is no longer a Critical gap. That gap pointed at an unrelated function's line and asked you to copy the other function's signature. The name now leaves the Signature Accuracy count, as it already did when the judge found nothing, and a warning gives the file, the line and the difference. Signature Accuracy can rise from this, and a test that failed only on such a gap can now pass. It can fall only when another signature is wrong, which fails the test already.
+prs: [1438]

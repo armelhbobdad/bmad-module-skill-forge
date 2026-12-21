@@ -724,6 +724,28 @@ def test_an_mcp_tool_is_complete_with_its_inputs_and_is_never_compared(fields, m
             in contract)
 
 
+@pytest.mark.parametrize("return_type, missing", [
+    (["int", "str"], []),
+    (["", "str"], []),
+    ("int | str", []),
+    ([], ["return_type"]),
+    (["", "  "], ["return_type"]),
+    ([None], ["return_type"]),
+    (None, ["return_type"]),
+], ids=["a-union", "a-blank-beside-a-type", "text", "an-empty-list", "blanks-alone", "no-text", "absent"])
+def test_a_return_type_given_as_a_list_is_one(return_type, missing):
+    """L40: an inventory may write a union as a list (#914), which score-signatures.py compares as a return type and
+    this script's own `command` warning reads as one, but the docs-only completeness count read text alone: such a
+    function counted as lacking its `return_type`, which lowered a docs-only skill's Export Coverage."""
+    entry = {"name": "parse", "kind": "function", "params": "text: str", "return_type": return_type,
+             "description": "Parses.", "at": "SKILL.md:3"}
+    assert mod.missing_fields(entry) == missing
+    assert mod.missing_fields({**entry, "kind": "method", "owner": "Parser"}) == missing
+    r = mod.validate_inventory(json.dumps({"exports": [entry], "cross_check_mismatches": []}))
+    assert r["valid"] is True, r["violations"]
+    assert (r["completeness"]["total"], r["completeness"]["complete"]) == (1, 0 if missing else 1)
+
+
 def test_no_completeness_for_an_invalid_inventory():
     assert "completeness" not in mod.validate_inventory("not json")
 

@@ -409,7 +409,8 @@ the extraction's exports[] holds (under the name, or under the name an
 aliased record's defining file gives it, `local`, as the record lookup
 reads it; a re-export row declares nothing) in a file none of the name's
 records names and no scope.exclude glob matches, as {name, kind, file,
-line, signatureLine}, its file with forward slashes and no leading `./`,
+line, signatureLine}, with `cited` true when a --provenance entry of the
+name cites that file, its file with forward slashes and no leading `./`,
 its line and signature line taken as a record's are; sorted, each
 declaration once however its path is written, and [] with none; null
 with no extraction or with one the per-file scan replaces, which looks for
@@ -421,7 +422,9 @@ no count and no guard. score-signatures.py plan reads them, binding a
 documented form to one when the form's own citations name it and no other
 declaration of the name, and offering one in a declaration file (`.d.ts`)
 that types a JavaScript record as a candidate beside it (a form citing a
-JavaScript declaration is bound with the declaration file beside it), and so does
+JavaScript declaration is bound with the declaration file beside it; one in
+a folder the source walk skips, such as `dist/`, only when it is `cited` or
+a form of the name cites it), and so does
 test-skill's Split-Body Sources
 (coverage-check-branches.md), which lets one declaration settle a
 split-body pair only on a list.
@@ -1613,6 +1616,16 @@ def _provenance_kinds(records: list[dict], provenance: dict | None) -> None:
              and (kind := PROVENANCE_KINDS.get(str(e.get("export_type")).strip().lower()))), None)
 
 
+def _provenance_cites(declarations: list[dict], provenance: dict | None) -> None:
+    """Mark `cited` each of `declarations` (other_declarations) whose file a provenance entry of its name gives (both
+    paths `_norm`ed); no other one changes."""
+    cited = {(e.get("export_name"), _norm(e["source_file"])) for e in _entries(provenance)
+             if isinstance(e.get("export_name"), str) and isinstance(e.get("source_file"), str)}
+    for declaration in declarations:
+        if (declaration["name"], declaration["file"]) in cited:
+            declaration["cited"] = True
+
+
 def _globs(value) -> list[str]:
     return [g for g in (_norm(v) for v in value if isinstance(v, str)) if g] if isinstance(value, list) else []
 
@@ -2395,6 +2408,7 @@ def surface(args: argparse.Namespace) -> dict:
     # null (never looked for), not [] (none found), and the split-body Source settles no pair on it (#1026).
     others = (other_declarations(records, extracted["declarations"], extracted["aliases"], scope["exclude"])
               if extracted is not None and not extracted["extraction"]["fallback"]["needed"] else None)
+    _provenance_cites(others or [], provenance)
     # Each declaration of a name no entry point exports and no record names, such as a documented extra, in a file
     # classify-stale's lookup reads: the records the signature plan and score read for it, and no record, set or
     # count. Looked for exactly when the other declarations are, so null too when they are.

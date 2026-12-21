@@ -1,0 +1,5 @@
+type: fixed
+scope: skf-test-skill
+summary: |
+  When a signature's citation points at code that only calls the function, and the function is declared in several files, Test Skill compares the signature with each of those declarations. It reported a gap for every one that differs, so a signature that is right for one of them, but for a renamed parameter, still failed on a Critical gap against another, such as a type declaration file. It now reports only the closest one, as it already did for a signature with no citation. A difference the judge reports with no file counts among them, unless it stands at a line where the judge lists a declaration it found in the cited code. When that line is off, a signature that is wrong for the cited code can now pass with a Low gap. Signature Accuracy can only rise from this, and a test that failed only on such a gap can now pass.
+prs: [1438]

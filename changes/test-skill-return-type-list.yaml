@@ -1,0 +1,5 @@
+type: fixed
+scope: skf-test-skill
+summary: |
+  When Test Skill scores a docs-only skill, a function whose return type the inventory writes as a list, such as `["int", "str"]` for a union, no longer counts as lacking its return type. The signature check already read such a list as a return type. Export Coverage of a docs-only skill can only rise from this.
+prs: [1438]

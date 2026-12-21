@@ -2048,6 +2048,27 @@ def test_a_same_named_declaration_no_entry_point_exports_is_an_other_declaration
     assert out["sets"]["all"] == ["run_pipeline", "run_tasks"]
 
 
+@pytest.mark.parametrize("entry, cited", [
+    ({"export_name": "run_pipeline", "source_file": LIGHTWEIGHT}, True),
+    ({"export_name": "run_pipeline", "source_file": "./" + LIGHTWEIGHT.replace("/", "\\")}, True),
+    ({"export_name": "run_tasks", "source_file": LIGHTWEIGHT}, False),
+    ({"export_name": "run_pipeline", "source_file": ORCHESTRATOR}, False),
+    ({"export_name": "run_pipeline"}, False),
+    ({"export_name": ["run_pipeline", "run_tasks"], "source_file": LIGHTWEIGHT}, False),
+], ids=["cited", "cited-with-backslashes", "another-name", "another-file", "no-file", "a-list-of-names"])
+def test_an_other_declaration_the_map_cites_is_marked(tmp_path, entry, cited):
+    """L234: an other declaration whose file the provenance map cites for its name carries `cited`, which
+    score-signatures.py plan reads for a declaration file in a folder the source walk skips. Nothing else moves. An
+    entry whose `export_name` is no text, as a hand-edited map may give a list, cites nothing and stops no run."""
+    extraction = _write(tmp_path / "e.json", PIPELINES)
+    bare = _surface(tmp_path / "bare", "--extraction", extraction)
+    out = _surface(tmp_path / "map", "--extraction", extraction, "--provenance",
+                   _write(tmp_path / "map.json", {"entries": [{"source_line": 37, **entry}]}))
+    [declaration] = out["otherDeclarations"]
+    assert declaration == {**bare["otherDeclarations"][0], **({"cited": True} if cited else {})}
+    assert out["exports"] == bare["exports"] and out["sets"] == bare["sets"]
+
+
 def test_an_other_declaration_is_looked_up_as_a_record_is(tmp_path):
     """#918: an aliased record (`export { Settings as Config }`) has as other declarations those of the name its
     defining file gives it, under its own name, and a local `export { ... }` list's item gives the line and
