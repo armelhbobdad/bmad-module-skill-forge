@@ -109,7 +109,8 @@ def named_findings(t: dict[str, str]) -> list[str]:
 
 def closed_findings(t: dict[str, str]) -> list[str]:
     rules, contract = t["signature-comparison-rules"], t["inventory-contract"]
-    found = _missing(rules.partition("\n## ")[0].split("\n\n")[1], NEVER_OPEN)
+    found = _missing(rules.partition("\n## ")[0].split("\n\n")[1], NEVER_OPEN + " Where the source tree holds such a file "
+                     "or folder, leave it out of your searches.")
     found += _missing(contract.split("\n\n")[1], "It never opens another run's folder under `_bmad-output/.skf-run/`, a test "
                       "report, a `test-findings-*.json` or `claims-ledger-*.json` ledger, a `signature-shadow-*.json` file or "
                       "a `skf-test-skill-result-*.json` file, so its inventory reads the skill alone.")
