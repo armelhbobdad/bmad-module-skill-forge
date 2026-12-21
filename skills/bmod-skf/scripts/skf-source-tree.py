@@ -546,11 +546,17 @@ def classify_match(pinned: str, head: str) -> str | None:
 
 
 def _child_env() -> dict:
-    """os.environ without the git location variables, and with no prompts."""
-    env = {k: v for k, v in os.environ.items() if k not in GIT_LOCATION_VARS}
+    """os.environ without the git location variables, and with no prompts: no
+    terminal prompt, no credential manager window and no password program.
+    An empty GIT_ASKPASS keeps git from core.askPass and SSH_ASKPASS, which
+    ssh itself reads too unless SSH_ASKPASS_REQUIRE is never. A credential
+    helper that answers without asking is still used."""
+    env = {k: v for k, v in os.environ.items() if k not in GIT_LOCATION_VARS and k != "SSH_ASKPASS"}
     env["LC_ALL"] = "C"
     env["GIT_TERMINAL_PROMPT"] = "0"
     env["GCM_INTERACTIVE"] = "never"
+    env["GIT_ASKPASS"] = ""
+    env["SSH_ASKPASS_REQUIRE"] = "never"
     return env
 
 

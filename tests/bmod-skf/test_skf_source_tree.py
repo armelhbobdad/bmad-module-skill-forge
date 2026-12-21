@@ -860,6 +860,7 @@ def test_git_child_env_and_argv(env, monkeypatch):
         assert not set(child) & set(LOCATION_VARS), argv
         assert child["LC_ALL"] == "C" and child["GIT_TERMINAL_PROMPT"] == "0"
         assert child["GCM_INTERACTIVE"] == "never"
+        assert (child["GIT_ASKPASS"], child["SSH_ASKPASS_REQUIRE"], "SSH_ASKPASS" in child) == ("", "never", False)
         assert kw["stdin"] is subprocess.DEVNULL
         # Files, not pipes, and a process group of its own: see _run.
         assert hasattr(kw["stdout"], "fileno") and hasattr(kw["stderr"], "fileno"), argv
@@ -876,6 +877,59 @@ def test_git_child_env_and_argv(env, monkeypatch):
         if sub in ("fetch", "ls-remote", "clone"):
             assert "--" in argv[i:], argv
     assert {"ls-remote", "fetch", "checkout", "clone", "diff"} <= seen, seen
+
+
+@pytest.mark.skipif(os.name == "nt", reason="the password programs are POSIX shell scripts here")
+@pytest.mark.parametrize("how", ["GIT_ASKPASS", "SSH_ASKPASS", "core.askPass"])
+def test_no_password_program_is_started_and_a_credential_helper_still_answers(how, tmp_path, monkeypatch):
+    """A server on this machine that wants a login: git asks the credential helper, which answers without asking
+    anyone, and never starts a password program, whichever way one is set."""
+    import http.server
+    import threading
+
+    logins: list[str] = []
+
+    class Login(http.server.BaseHTTPRequestHandler):
+        def do_GET(self):  # noqa: N802 - the name http.server calls
+            logins.append(self.headers.get("Authorization") or "")
+            self.send_response(401)
+            self.send_header("WWW-Authenticate", 'Basic realm="lib"')
+            self.send_header("Content-Length", "0")
+            self.end_headers()
+
+        def log_message(self, *args):
+            pass
+
+    server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Login)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    started, helper, program = tmp_path / "started", tmp_path / "helper", tmp_path / "askpass"
+    program.write_text(f"#!/bin/sh\necho \"$*\" >> '{started}'\necho secret\n", encoding="utf-8")
+    helper.write_text('#!/bin/sh\ncase "$1" in get) echo username=helper; echo password=answered;; esac\n',
+                      encoding="utf-8")
+    for script in (program, helper):
+        script.chmod(0o755)
+    config = tmp_path / "gitconfig"
+    monkeypatch.setenv("GIT_CONFIG_GLOBAL", str(config))
+    monkeypatch.setenv("GIT_CONFIG_NOSYSTEM", "1")
+    monkeypatch.setenv("DISPLAY", ":0")  # ssh and git start a password program only where they could show one
+    for name in ("http_proxy", "https_proxy", "HTTP_PROXY", "HTTPS_PROXY", "all_proxy", "ALL_PROXY"):
+        monkeypatch.delenv(name, raising=False)
+    monkeypatch.setenv("NO_PROXY", "127.0.0.1")
+    if how != "core.askPass":
+        monkeypatch.setenv(how, str(program))
+    url = f"http://127.0.0.1:{server.server_address[1]}/acme/lib"
+    try:
+        for helped in (False, True):
+            config.write_text((f"[credential]\n\thelper = {helper}\n" if helped else "")
+                              + (f"[core]\n\taskPass = {program}\n" if how == "core.askPass" else ""),
+                              encoding="utf-8")
+            res = _mod()._git(tmp_path, "ls-remote", "--", url, timeout=30, network=True)
+            assert res is not None and res[0] != 0
+            assert not started.exists(), started.read_text(encoding="utf-8")
+    finally:
+        server.shutdown()
+        server.server_close()
+    assert "Basic aGVscGVyOmFuc3dlcmVk" in logins, logins  # helper:answered, sent by git
 
 
 # --------------------------------------------------------------------------
