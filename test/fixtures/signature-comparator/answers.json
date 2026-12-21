@@ -2783,6 +2783,121 @@
    "expected": "undecided",
    "code": "unreadable-form",
    "cause": "text that does not parse as a call is no call the script can read"
+  },
+  {
+   "case": "a Python usage with another builtin return",
+   "form": {
+    "usage_signature": "await coco.mount(fn)",
+    "return_type": "int"
+   },
+   "declaration": {
+    "export_name": "mount",
+    "source_file": "a.py",
+    "export_type": "function",
+    "signature": "async def mount(fn) -> str:",
+    "params": [
+     {
+      "name": "fn"
+     }
+    ],
+    "return_type": "str"
+   },
+   "source": null,
+   "expected": "mismatch",
+   "code": "",
+   "cause": "review of #1452, decided-answers-3: a usage's `return_type` states a return, which the rules compare"
+  },
+  {
+   "case": "a Python usage with the right return",
+   "form": {
+    "usage_signature": "await coco.mount(fn)",
+    "return_type": "str"
+   },
+   "declaration": {
+    "export_name": "mount",
+    "source_file": "a.py",
+    "export_type": "function",
+    "signature": "async def mount(fn) -> str:",
+    "params": [
+     {
+      "name": "fn"
+     }
+    ],
+    "return_type": "str"
+   },
+   "source": null,
+   "expected": "match",
+   "code": "",
+   "cause": "review of #1452, decided-answers-3: a usage's `return_type` states a return, which the rules compare"
+  },
+  {
+   "case": "a TS usage with another builtin return",
+   "form": {
+    "usage_signature": "const n = await count(items)",
+    "return_type": "string"
+   },
+   "declaration": {
+    "export_name": "count",
+    "source_file": "src/c.ts",
+    "export_type": "function",
+    "signature": "export function count(items: Item[]): number {",
+    "params": [
+     {
+      "name": "items"
+     }
+    ],
+    "return_type": "number"
+   },
+   "source": null,
+   "expected": "mismatch",
+   "code": "",
+   "cause": "review of #1452, decided-answers-3: a usage's `return_type` states a return, which the rules compare"
+  },
+  {
+   "case": "a Python usage whose return the file aliases",
+   "form": {
+    "usage_signature": "mount(fn)",
+    "return_type": "Foo"
+   },
+   "declaration": {
+    "export_name": "mount",
+    "source_file": "a.py",
+    "export_type": "function",
+    "signature": "def mount(fn) -> Foo:",
+    "params": [
+     {
+      "name": "fn"
+     }
+    ],
+    "return_type": "Foo"
+   },
+   "source": "Foo = int\n\n\ndef mount(fn) -> Foo:\n    return 1\n",
+   "expected": "undecided",
+   "code": "type-name",
+   "cause": "review of #1452, decided-answers-3: a usage's `return_type` states a return, which the rules compare; the source file binds `Foo` itself"
+  },
+  {
+   "case": "a Python usage with a return the script cannot read",
+   "form": {
+    "usage_signature": "get_errored_run_info(run)",
+    "return_type": "PipelineRunErrored or None"
+   },
+   "declaration": {
+    "export_name": "get_errored_run_info",
+    "source_file": "a.py",
+    "export_type": "function",
+    "signature": "def get_errored_run_info(run) -> PipelineRunErrored | None:",
+    "params": [
+     {
+      "name": "run"
+     }
+    ],
+    "return_type": "PipelineRunErrored | None"
+   },
+   "source": null,
+   "expected": "undecided",
+   "code": "type-name",
+   "cause": "review of #1452, decided-answers-3: a usage's `return_type` states a return, which the rules compare; cognee 1.6.16's form, where the script said match without comparing it"
   }
  ]
 }

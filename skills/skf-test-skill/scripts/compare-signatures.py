@@ -318,7 +318,6 @@ def _decide_one(form: dict, decl: dict, root: str) -> tuple[str, str, str]:
                 return _undecided("unreadable-form", u)
             if why:
                 return "mismatch", "", why
-        return "match", "", ""
     elif form.get("params") is not None:
         params = form["params"]
         answer = _compare_list(params if isinstance(params, str) else ", ".join(map(str, params)), sig, ext, text)
