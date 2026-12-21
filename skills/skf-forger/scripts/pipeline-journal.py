@@ -122,7 +122,9 @@ Subcommands:
            --run-id offers the chain of that run alone. An offer also prints
            the journal's `started_at` and `updated_at` (its last write): a
            chain the journal still records `running` (an `interrupted`
-           offer) may still run in another session.
+           offer) may still run in another session. The offer of a parked
+           chain with a repair loop also prints its `handoff` (Sessions,
+           below), for a session whose context compacted before it ended.
   reopen   Apply the offer the user accepted: the halted step is pending
            again (after AS CRITICAL the audit counts as done), a repair that
            is a workflow of its own joins the plan right before the step it
@@ -984,6 +986,18 @@ def boundary_after(journal: dict, index: int, following: int | None) -> str | No
     return None
 
 
+def _handoff(journal: dict) -> dict:
+    """The `handoff` of a parked chain: the prompt that resumes it, where, what is left, and the line a script reads."""
+    steps = journal["steps"]
+    at = _first(steps, "pending")
+    prompt = resume_prompt(journal)
+    remaining = [s["code"] for s in steps[at:] if s["status"] == "pending"]
+    line = {"status": "handoff", "run_id": journal["run_id"], "resume_at": steps[at]["code"],
+            "remaining": remaining, "prompt": prompt}
+    return {"prompt": prompt, "resume_at": {"index": at, "code": steps[at]["code"]}, "remaining": remaining,
+            "line": f"{HANDOFF_PREFIX}: {json.dumps(line, ensure_ascii=True)}"}
+
+
 def park(journal: dict, now: datetime) -> dict:
     """Park a running chain at its next pending step: the journal is `handoff`; returns the `handoff` it prints.
 
@@ -996,12 +1010,7 @@ def park(journal: dict, now: datetime) -> dict:
     handoffs = journal.get("handoffs")
     journal["handoffs"] = [*(handoffs if isinstance(handoffs, list) else []),
                            {"index": at, "code": steps[at]["code"], "at": _stamp(now)}]
-    prompt = resume_prompt(journal)
-    remaining = [s["code"] for s in steps[at:] if s["status"] == "pending"]
-    line = {"status": "handoff", "run_id": journal["run_id"], "resume_at": steps[at]["code"],
-            "remaining": remaining, "prompt": prompt}
-    return {"prompt": prompt, "resume_at": {"index": at, "code": steps[at]["code"]}, "remaining": remaining,
-            "line": f"{HANDOFF_PREFIX}: {json.dumps(line, ensure_ascii=True)}"}
+    return _handoff(journal)
 
 
 # --------------------------------------------------------------------------
@@ -1728,6 +1737,8 @@ def _offer(path: Path, journal: dict, parked: list, warnings: list, line: str | 
         "args": journal["args"],
         "data": journal["data"],
         "parked": parked,
+        # After a compaction the session that parked the chain ends on it. Any other chain's offer stays as 14.1's.
+        **({"handoff": _handoff(journal)} if is_parked(journal) and _loop_of(journal) is not None else {}),
         **({"repair_line": line} if line else {}),
     }
     if warnings:

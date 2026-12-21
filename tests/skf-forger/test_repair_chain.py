@@ -986,7 +986,7 @@ COMPACTION = (
     "run On Activation step 5's `resume` call with `--run-id \"<run_id>\"`, the run id in the `journal` path "
     "(`skf-forger-<run_id>`); it only reads", "On an offer whose `kind` is `interrupted`, the chain is still running: "
     "run Resume's `reopen` call below on this `journal`", "On a `handoff` offer, it is parked for a new session: go to "
-    "step 7", "On any other offer it stopped: go to step 5, whose result holds the offer's `route` and `user_action`",
+    "step 7 with the `handoff` the offer holds", "On any other offer it stopped: go to step 5, whose result holds the offer's `route` and `user_action`",
     "So does `status` `none`, unless its `message` says that the run ended with a pipeline result: then go to step 6")
 
 
@@ -1089,6 +1089,29 @@ def test_after_a_compaction_a_chain_that_made_several_skills_goes_on_as_before(r
     assert out["next"]["inputs"] == {"skill_name": ["aa", "demo"]}  # step d's last answer, as on main
 
 
+def test_the_handoff_an_offer_gives_is_of_the_step_a_new_session_starts_on(run):
+    """A chain parked before a repair that a newer test replaced goes on at TS, and the line says so."""
+    chain = stopped_before_the_update(run, "parked")
+    run_id = chain.chain.data()["run_id"]
+    assert chain.chain.resume("--run-id", run_id)["handoff"]["remaining"] == ["US", "TS", "EX"]
+    chain.test("z")
+    given = chain.chain.resume("--run-id", run_id)["handoff"]
+    assert (given["resume_at"], given["remaining"]) == ({"index": 0, "code": "TS"}, ["TS", "EX"])
+    assert json.loads(given["line"].partition(": ")[2]) == {
+        "status": "handoff", "run_id": run_id, "resume_at": "TS", "remaining": ["TS", "EX"], "prompt": given["prompt"]}
+    assert given["prompt"] == f"/skf-forger resume {run_id} --headless"
+
+
+@pytest.mark.parametrize("switch", ["", " --repair=gaps"], ids=["no-loop", "loop"])
+def test_only_a_parked_chain_with_a_loop_gives_its_handoff_again(run, switch):
+    chain = run("", sessions="split")
+    out = chain.start("TS[demo] EX --split-sessions" + switch)
+    named = ("--run-id", chain.chain.data()["run_id"])
+    assert "handoff" not in chain.chain.resume(*named)  # cut off, not parked
+    chain.record(out["next"], chain.play(out["next"]))
+    assert ("handoff" in chain.chain.resume(*named), "handoff" in chain.chain.resume()) == (bool(switch),) * 2
+
+
 @pytest.mark.parametrize("sessions", ["single", "split"])
 def test_after_a_compaction_a_running_chain_goes_on_from_the_journal(run, sessions):
     """The chain is running: `reopen` gives the step the journal is at, repair included, and changes no step. Parked
@@ -1108,6 +1131,8 @@ def test_after_a_compaction_a_running_chain_goes_on_from_the_journal(run, sessio
         places.append(where)
         if where == "step 7":
             assert out["boundary"] == "handoff" and chain.chain.data() == before
+            assert offer["handoff"] == out["handoff"]  # step d's own: `line`, `prompt`, `remaining` and `resume_at`
+            assert offer["handoff"]["line"].startswith("SKF_PIPELINE_HANDOFF_JSON: {")
             out = chain.resume()  # the new session
             continue
         assert (where, step(again["next"]), "repair_line" in again) == ("reopen", step(out["next"]), False)
