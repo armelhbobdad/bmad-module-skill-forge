@@ -84,12 +84,13 @@ SARIF
 
 `check --sarif <file>` also writes one SARIF 2.1.0 file with the results of every
 skill of the run whose library moved, from its saved result. A file with no
-result is a whole file too, and a scanner closes the alerts it does not hold. So
-a skill whose check failed can lose its alerts until the next good check: its
+result is a whole file too, and a scanner closes the alerts it does not hold: so
+a skill the run leaves out loses its alerts, and one whose check failed can lose
+them until the next good check: its
 saved comparison gives way to a newer upstream that could not be read, or there
 is none. The file then says that the run failed, with `executionSuccessful` false
 and one `toolExecutionNotifications` entry for each such skill, and the command
-exits 1: upload the file only when it exits 0. It is written in one step, like a saved result, once every skill is checked,
+exits 1. Upload only the file of a full run that exits 0. It is written in one step, like a saved result, once every skill is checked,
 and not when a signal stops the run. A file that cannot be written (a folder,
 a missing folder, no right to write there) is a usage error before any remote
 is asked; one that could not be written at the end leaves the saved results,
@@ -101,16 +102,20 @@ over somebody else's release:
   upstream-moved  note     a skill whose library moved, compared or not
 
 A result stands in the user's project, where the fix goes: at the line of the
-skill's file that first writes the name, or line 1 of its SKILL.md for
-upstream-moved, as a URI relative to the project root, with `/` and each part
-percent-encoded as its UTF-8 bytes. The library's files are named in the text.
+skill's file that first writes the name, looked up when the file is built, or
+line 1 of its SKILL.md for upstream-moved, as a URI relative to the project
+root, with `/` and each part percent-encoded as its UTF-8 bytes. A skill outside
+the project gives results with no place. A documented name the skill no longer
+writes gives no result. The library's files are named in the text.
 upstream-moved says the skill's line without its age, then up to SARIF_NAMES of
 its new names and of the names it could not compare, each with its place, what
 `check` says after `Not followed:`, and the include patterns to correct; the
-names not followed and the patterns have no rule of their own. Each result has
-the partial fingerprint skfDriftName/v1, the first 16 hex digits of the SHA-256
-of `<skill>|<rule>|<name>` (an empty name for upstream-moved), so an alert is the
-same one after each good check, whatever the upstream, the pin or the line.
+names not followed and the patterns have no rule of their own. The results of a
+skill whose check failed say how old they are. Each result has the same partial
+fingerprint under each key of FINGERPRINTS, the first 16 hex digits of the
+SHA-256 of `<skill>|<rule>|<name>` (an empty name for upstream-moved), so an
+alert is the same one after each good check, whatever the upstream, the pin or
+the line. A file that cannot be built fails like one that cannot be written.
 
 The comparison
 --------------
@@ -910,7 +915,8 @@ def documented(package: Path) -> Callable[[str], str | None]:
     def lookup(name: str) -> str | None:
         for file, text in code:
             if name in text and written(name, text):
-                return next(f"{file}:{n}" for n, line in enumerate(text.split("\n"), start=1) if written(name, line))
+                return next((f"{file}:{n}" for n, line in enumerate(text.split("\n"), start=1) if written(name, line)),
+                            None)
         return None
 
     return lookup
@@ -1084,10 +1090,10 @@ def _pin(source: dict) -> dict:
     return {"ref": source["ref"], "commit": source["commit"]}
 
 
-# Where a skill writes a name, as documented() gives it: SKILL.md or a file of references/, and its line. No file
-# name has the surrogates left out: _name gives a byte that is no UTF-8 as one of U+DC80 to U+DCFF.
-_DOCUMENTED_RE = re.compile(
-    r"(?P<file>SKILL\.md|references/[^/\\\n\ud800-\udc7f\udd00-\udfff]+\.md):(?P<line>[1-9][0-9]{0,8})")
+# Where a skill writes a name, as documented() gives it: SKILL.md or a file of references/, whose name may hold all
+# but a `/` on Linux and macOS, and its line. No file name has the surrogates left out: _name gives a byte that is no
+# UTF-8 as one of U+DC80 to U+DCFF.
+_DOCUMENTED_RE = re.compile(r"(?:SKILL\.md|references/[^/\ud800-\udc7f\udd00-\udfff]+\.md):[1-9][0-9]{0,8}")
 
 
 def _names_hold(names: object, counts: dict) -> bool:
@@ -1285,14 +1291,18 @@ def _one_sided(saved: dict) -> str:
             " could not be read" if rows else "")
 
 
+def _age(saved: dict) -> str:
+    days = _days_since(saved["checked_at"])
+    return "today" if days == 0 else "yesterday" if days == 1 else f"{days} days ago"
+
+
 def describe(saved: dict | None, why_not: str | None = None, aged: bool = True) -> str:
     """The line of one skill, after its name; without `(checked <age>)` when not `aged`."""
     if why_not:
         return f"not applicable, {why_not}."
     if saved is None:
         return "not checked. Ask Ferris to check upstream."
-    pinned, upstream, days = saved["pinned"], saved["upstream"], _days_since(saved["checked_at"])
-    age = "today" if days == 0 else "yesterday" if days == 1 else f"{days} days ago"
+    pinned, upstream = saved["pinned"], saved["upstream"]
     if saved["status"] == UP_TO_DATE:
         said = f"up to date with {_ref(pinned)}"
     else:
@@ -1302,7 +1312,7 @@ def describe(saved: dict | None, why_not: str | None = None, aged: bool = True) 
     lost = sum(row["side"] == "upstream" for row in saved.get("unmatched_include") or ())
     patterns = _some(lost, "include pattern of its brief no longer matches",
                      "include patterns of its brief no longer match")
-    return f"{said}{f' (checked {age})' if aged else ''}." + (
+    return f"{said}{f' (checked {_age(saved)})' if aged else ''}." + (
         f" {patterns} a file upstream: correct the brief." if lost else "")
 
 
@@ -1680,37 +1690,60 @@ def check(skill: Skill, source: dict, saved: dict | None, run: _Run) -> tuple[di
 # SARIF
 # --------------------------------------------------------------------------
 
-# (rule id, level, what it says). Never `error`: that could fail a pipeline over somebody else's release.
+# (rule id, level, what it says in short, in full, and what to do). Never `error`: that could fail a pipeline over
+# somebody else's release.
 SARIF_RULES = (
-    ("api-removed", "warning", "A name the skill documents is gone from its library upstream"),
-    ("api-changed", "warning", "A name the skill documents is declared differently in its library upstream"),
-    ("upstream-moved", "note", "The skill's library has moved on since the skill was made"),
+    ("api-removed", "warning", "A name the skill documents is gone from its library upstream",
+     "The skill's text writes a public name of its library as code, and the newer version of the library no longer "
+     "gives that name, so an agent that follows the skill calls what is not there.",
+     "Run Audit Skill on the skill, then Update Skill. The message says where the name stood in the library."),
+    ("api-changed", "warning", "A name the skill documents is declared differently in its library upstream",
+     "The skill's text writes a public name of its library as code, and the newer version of the library declares it "
+     "differently: its parameters, its return type or its type.",
+     "Compare the two places in the library that the message names, then run Audit Skill on the skill."),
+    ("upstream-moved", "note", "The skill's library has moved on since the skill was made",
+     "The repository of the skill's library has a newer version than the one the skill was made from. The message "
+     "says how many public names came, went or changed, or why the two versions were not compared.",
+     "When documented names changed or went, run Audit Skill on the skill. When there are only new names, run Update "
+     "Skill if the skill should cover them. The note goes once the skill is made from the newer version."),
 )
 SARIF_NAMES = 20  # the most new names, and names not compared, that upstream-moved lists
-FINGERPRINT = "skfDriftName/v1"
+# The key of its own, and the one a scanner may read alone, and else fill from the text of the line, which several
+# names may share.
+FINGERPRINTS = ("skfDriftName/v1", "primaryLocationLineHash")
 
 
 def _fingerprint(skill: str, rule: str, name: str) -> dict:
     """The same alert for the same name of the same skill, whatever the version, the line or the pin. A saved name
     may hold any surrogate, as JSON can."""
     digest = hashlib.sha256(f"{skill}|{rule}|{name}".encode("utf-8", "surrogatepass")).hexdigest()
-    return {FINGERPRINT: digest[:16]}
+    return dict.fromkeys(FINGERPRINTS, digest[:16])
 
 
 def _uri(package: str, file: str, root: str, paths: ModuleType = os.path) -> str | None:
     """A file of a skill, named as _markdown names it, as a URI reference relative to the project root: each part
-    percent-encoded as its bytes, joined by `/`. None for a skill on another drive than the project."""
+    percent-encoded as its bytes, joined by `/`. None for a skill outside the project, or on another drive: a
+    scanner has no such file, and the way there may name the user's home folder."""
     try:
         relative = paths.relpath(package, root)
     except ValueError:
+        return None
+    if relative.split(paths.sep)[0] == paths.pardir:
         return None
     parts = [os.fsencode(part) for part in relative.split(paths.sep)]
     parts += [part.encode("utf-8", "surrogateescape") for part in file.split("/")]
     return "/".join(urllib.parse.quote(part, safe="") for part in parts)
 
 
-def _place(at: str | None) -> str:
-    return f" ({_cut(at)})" if at else ""
+def _place(at: str | None, version: str = "") -> str:
+    """Where a name stands in the library, cut in the middle, so that the file's name and the line stay; with the
+    version, when the reader could take it for the other's."""
+    if not at:
+        return ""
+    at = _without_user(at)
+    if len(at) > SHOWN_CHARACTERS:
+        at = f"{at[:30]}...{at[33 - SHOWN_CHARACTERS:]}"
+    return f" ({f'in {version}: ' if version else ''}{at})"
 
 
 def _some_of(texts: list[str]) -> str:
@@ -1719,39 +1752,59 @@ def _some_of(texts: list[str]) -> str:
     return ", ".join(texts[:SARIF_NAMES]) + (f" and {more} more" if more > 0 else "")
 
 
-def _sarif_results(skill: Skill, saved: dict | None, root: Path) -> list[dict]:
-    """The results of one skill's saved result: none when it is up to date or has none."""
+def _written(skill: Skill) -> Callable[[dict], str | None]:
+    """Where the skill now writes the name of a saved row, or None when it does not: after a failed check, the text may
+    be a later one than the saved result's. When it cannot be read, the row's own place."""
+    try:
+        lookup = documented(skill.package)
+    except OSError:
+        return lambda row: row.get("documented")
+    return lambda row: lookup(row["name"])
+
+
+def _sarif_results(skill: Skill, saved: dict | None, root: Path, failure: str | None = None) -> list[dict]:
+    """The results of one skill's saved result: none when it is up to date or has none. When this run's check failed,
+    each says how old it is."""
     if saved is None or saved["status"] == UP_TO_DATE:
         return []
     pinned, upstream, names = saved["pinned"], saved["upstream"], saved["names"] if saved["status"] == COMPARED else {}
     pin, up = _ref(pinned, upstream), _ref(upstream, pinned)
 
-    def result(rule: str, text: str, file: str, line: int, name: str) -> dict:
+    def result(rule: str, text: str, place: str, name: str) -> dict:
+        file, _, line = place.rpartition(":")
         uri = _uri(str(skill.package), file, str(root))
         where = {"locations": [{"physicalLocation": {"artifactLocation": {"uri": uri},
-                                                     "region": {"startLine": line}}}]} if uri else {}
-        level = next(level for rule_id, level, _ in SARIF_RULES if rule_id == rule)
+                                                     "region": {"startLine": int(line)}}}]} if uri else {}
+        if name:
+            text += "" if uri else f" The skill writes it at {place}."
+            text += "" if failure is None else f" Checked {_age(saved)}."
+        level = next(level for rule_id, level, *_ in SARIF_RULES if rule_id == rule)
         return {"ruleId": rule, "level": level, "message": {"text": _clean(f"{skill.name}: {text}")}, **where,
                 "partialFingerprints": _fingerprint(skill.name, rule, name)}
 
-    text = describe(saved, aged=False)
-    for words, rows in (("New names", names.get("added")), ("Not compared", names.get("unread"))):
-        listed = [_quoted(row["name"]) + _place(row.get("at") or row.get("pinned_at")) for row in rows or ()]
-        text += f" {words}: {_some_of(listed)}." if listed else ""
+    def at(row: dict) -> str:
+        return _place(row["at"]) if row.get("at") else _place(row.get("pinned_at"), pin)
+
+    text = describe(saved, aged=failure is not None)
+    news, unread = ([_quoted(row["name"]) + at(row) for row in names.get(key) or ()] for key in ("added", "unread"))
+    text += f" New names: {_some_of(news)}." if news else ""
+    outside = saved["counts"]["unread_outside_scope"] if names else 0
+    beside = [f"{outside} outside the brief's scope"] if outside else []
+    text += f" Not compared: {', and '.join(([_some_of(unread)] if unread else []) + beside)}." if unread or beside else ""
     text += _not_followed_text(saved)
     lost = [_quoted(row["pattern"]) for row in saved.get("unmatched_include") or () if row["side"] == "upstream"]
     text += f" Patterns to correct: {_some_of(lost)}." if lost else ""
-    results = [result("upstream-moved", text, "SKILL.md", 1, "")]
+    results, written = [result("upstream-moved", text, "SKILL.md:1", "")], _written(skill)
     for rule, rows in (("api-removed", names.get("removed")), ("api-changed", names.get("changed"))):
         for row in rows or ():
-            if row["documented"] is None:  # the user's project has no place for it
+            place, name = written(row), _quoted(row["name"])
+            if place is None:  # the user's project has no place for it
                 continue
-            place, name = _DOCUMENTED_RE.fullmatch(row["documented"]), _quoted(row["name"])
             said = (f"{name} is gone in {up}: it was public in {pin}{_place(row.get('pinned_at'))}."
                     if rule == "api-removed" else
                     f"{name} is declared differently in {up}{_place(row.get('at'))} than in {pin}"
                     f"{_place(row.get('pinned_at'))}.")
-            results.append(result(rule, said, place["file"], int(place["line"]), row["name"]))
+            results.append(result(rule, said, place, row["name"]))
     return results
 
 
@@ -1767,12 +1820,14 @@ def to_sarif(checked: list[tuple[Skill, dict | None, str | None]], root: Path) -
                 "name": "skf-drift-sentinel",
                 "informationUri": "https://github.com/armelhbobdad/bmad-module-skill-forge",
                 "version": _sibling("skf-skill-check.py").skf_version(),
-                "rules": [{"id": rule, "shortDescription": {"text": text}, "defaultConfiguration": {"level": level}}
-                          for rule, level, text in SARIF_RULES],
+                "rules": [{"id": rule, "shortDescription": {"text": short}, "fullDescription": {"text": full},
+                           "help": {"text": to_do}, "defaultConfiguration": {"level": level}}
+                          for rule, level, short, full, to_do in SARIF_RULES],
             }},
             "invocations": [{"executionSuccessful": not failed, "toolExecutionNotifications": [
                 {"level": "error", "message": {"text": text}} for text in failed]}],
-            "results": [result for skill, saved, _ in checked for result in _sarif_results(skill, saved, root)],
+            "results": [result for skill, saved, failure in checked
+                        for result in _sarif_results(skill, saved, root, failure)],
         }],
     }
 
@@ -1819,6 +1874,10 @@ def _not_followed_text(saved: dict | None) -> str:
     return f" Not followed: {first}{more}."
 
 
+def _error_text(error: Exception) -> str:
+    return str(error) if isinstance(error, OSError) else f"{type(error).__name__}: {error}"
+
+
 def _failure_text(failure: str | None) -> str:
     """What `check` says at the end of the line of a skill whose check failed."""
     return "" if failure is None else f" This check failed: {failure}"
@@ -1848,7 +1907,7 @@ def run_check(skills: list[Skill], sarif: Path | None = None, root: Path | None 
                         failure = str(error)
                     except Exception as error:  # noqa: BLE001 - one skill's failure never stops the others
                         run.go_on()
-                        failure = str(error) if isinstance(error, OSError) else f"{type(error).__name__}: {error}"
+                        failure = _error_text(error)
                 said = describe(saved, why_not) + _not_followed_text(saved)
                 shown.append((skill.name, saved, said + _failure_text(failure)))
                 checked.append((skill, saved, failure))
@@ -1857,8 +1916,11 @@ def run_check(skills: list[Skill], sarif: Path | None = None, root: Path | None 
                 run.go_on()  # a signal after the last check stops the run before the file, as during one
                 try:
                     _write_whole(sarif, json.dumps(to_sarif(checked, root or Path.cwd()), indent=2) + "\n", run)
-                except OSError as error:
-                    unwritten = error
+                except _Stopped:
+                    raise
+                except Exception as error:  # noqa: BLE001 - the lines and the saved results stand without the file
+                    run.go_on()
+                    unwritten = _error_text(error)
     except _Stopped:
         pass  # run.stopped says so, also when the signal came while the run was ending
     except OSError as error:

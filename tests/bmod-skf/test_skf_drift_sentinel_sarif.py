@@ -73,7 +73,13 @@ def _failures(log: dict) -> list[str] | None:
 
 
 def _print(result: dict) -> str:
-    return result["partialFingerprints"]["skfDriftName/v1"]
+    prints = result["partialFingerprints"]
+    assert set(prints) == {"skfDriftName/v1", "primaryLocationLineHash"} and len(set(prints.values())) == 1
+    return prints["skfDriftName/v1"]
+
+
+def _texts(project, saved: dict, failure: str | None = None) -> list[str]:
+    return [r["message"]["text"] for r in mod._sarif_results(_skill(project), saved, project.root, failure)]
 
 
 def _resolved(root: Path, uri: str) -> Path:
@@ -104,6 +110,9 @@ def test_a_check_writes_a_valid_file_whose_results_stand_where_the_fix_goes(proj
     driver = log["runs"][0]["tool"]["driver"]
     assert (driver["name"], [rule["id"] for rule in driver["rules"]]) == (
         "skf-drift-sentinel", ["api-removed", "api-changed", "upstream-moved"])
+    for rule in driver["rules"]:
+        texts = [rule[key]["text"] for key in ("shortDescription", "fullDescription", "help")]
+        assert all(texts) and len(set(texts)) == 3
     skill_md = "skills/demo/1.0.0/demo/SKILL.md"
     assert [(r["ruleId"], r["message"]["text"], _where(r)) for r in results] == [
         ("upstream-moved", "demo: pinned to v1.0.0, upstream is v1.1.0 with 1 new name; 2 names this skill documents "
@@ -122,7 +131,8 @@ def test_every_skill_of_the_run_is_taken_from_its_saved_result(project, monkeypa
     """Also a skill whose check failed: it keeps the result saved before."""
     library = Remote(project.tmp, "lib")
     first = library.push(ONE, "v1.0.0")
-    paths = {name: project.skill(name, library, "v1.0.0", first) for name in ("failed", "fine", "fresh")}
+    paths = {name: project.skill(name, library, "v1.0.0", first, text="`gone0` `changed0`\n")
+             for name in ("failed", "fine", "fresh")}
     for name in ("failed", "fine"):
         paths[name].parent.mkdir(parents=True)
         paths[name].write_text(json.dumps(checks._result(pinned={"ref": "v1.0.0", "commit": first})), "utf-8")
@@ -192,7 +202,7 @@ def _saved_with(**names: list[dict]) -> dict:
 
 
 def test_a_saved_result_of_every_null_place_says_none_of_them(project) -> None:
-    path = project.skill("demo", None, "v1", "a" * 40, source_repo="https://github.com/acme/lib")
+    path = project.skill("demo", None, "v1", "a" * 40, text="`r` `c`\n", source_repo="https://github.com/acme/lib")
     saved = _saved_with(added=[{"name": "n", "at": None}],
                         removed=[{"name": "r", "covered": False, "documented": "SKILL.md:1", "pinned_at": None},
                                  {"name": "x", "covered": False, "documented": None, "pinned_at": None}],
@@ -200,7 +210,7 @@ def test_a_saved_result_of_every_null_place_says_none_of_them(project) -> None:
                                   "at": None}],
                         unread=[{"name": "u", "covered": True, "documented": None, "pinned_at": None, "at": None}])
     assert mod._is_result(saved)
-    texts = [r["message"]["text"] for r in mod._sarif_results(_skill(project), saved, project.root)]
+    texts = _texts(project, saved)
     assert texts == ["demo: pinned to v1, upstream is v2 with 1 new name; 2 names this skill documents changed or "
                      "went; 1 name could not be compared. New names: `n`. Not compared: `u`.",
                      "demo: `r` is gone in v2: it was public in v1.", "demo: `c` is declared differently in v2 than in v1."]
@@ -211,28 +221,51 @@ def test_a_saved_result_of_every_null_place_says_none_of_them(project) -> None:
 def test_up_to_twenty_names_then_how_many_more(project) -> None:
     project.skill("demo", None, "v1", "a" * 40, source_repo="https://github.com/acme/lib")
     saved = _saved_with(added=[{"name": f"n{n:02}", "at": f"lib/a.py:{n}"} for n in range(1, 26)])
-    text = mod._sarif_results(_skill(project), saved, project.root)[0]["message"]["text"]
+    text = _texts(project, saved)[0]
     assert text.endswith("New names: " + ", ".join(f"`n{n:02}` (lib/a.py:{n})" for n in range(1, 21)) + " and 5 more.")
     saved = _saved_with(added=[{"name": f"n{n:02}", "at": None} for n in range(1, 21)])
-    text = mod._sarif_results(_skill(project), saved, project.root)[0]["message"]["text"]
+    text = _texts(project, saved)[0]
     assert text.endswith("New names: " + ", ".join(f"`n{n:02}`" for n in range(1, 21)) + ".")  # all, no "0 more"
     lost = checks._result(status="not-compared", reason="no-public-names", counts=None, names=None,
                           unmatched_include=[{"pattern": "src/**", "side": "upstream"},
                                              {"pattern": "old/**", "side": "pinned"}],
                           not_followed=[{"entry": "lib/index.js", "from": "@acme/core", "side": "both"}])
-    assert mod._sarif_results(_skill(project), lost, project.root)[0]["message"]["text"] == (
+    assert _texts(project, lost)[0] == (
         "demo: pinned to v1, upstream is v2, names not compared: the brief covers no public name Skill Forge can read. "
         "1 include pattern of its brief no longer matches a file upstream: correct the brief. Not followed: "
         "`@acme/core` in `lib/index.js`. Patterns to correct: `src/**`.")
 
 
-def test_hostile_text_reaches_no_message(project, monkeypatch) -> None:
+def test_a_name_not_compared_says_whose_place_it_has_and_what_the_list_leaves_out(project) -> None:
     project.skill("demo", None, "v1", "a" * 40, source_repo="https://github.com/acme/lib")
+    unread = [{"name": "a", "covered": True, "documented": None, "pinned_at": "lib/a.py:1", "at": "lib/b.py:2"},
+              {"name": "b", "covered": True, "documented": None, "pinned_at": "lib/a.py:3"}]
+    saved = _saved_with(unread=unread)
+    assert _texts(project, saved)[0].endswith(" Not compared: `a` (lib/b.py:2), `b` (in v1: lib/a.py:3).")
+    saved["counts"]["unread_outside_scope"] = 2
+    assert _texts(project, saved)[0].endswith("`b` (in v1: lib/a.py:3), and 2 outside the brief's scope.")
+    saved = _saved_with(unread=[{"name": f"n{n:02}", "covered": True, "documented": None} for n in range(22)])
+    saved["counts"]["unread_outside_scope"] = 1
+    assert _texts(project, saved)[0].endswith(", `n19` and 2 more, and 1 outside the brief's scope.")
+    saved = _saved_with()
+    saved["counts"]["unread_outside_scope"] = 1
+    assert _texts(project, saved)[0].endswith("could not be compared. Not compared: 1 outside the brief's scope.")
+
+
+def test_a_long_place_keeps_its_file_name_and_its_line() -> None:
+    shown = mod._place("lib/" + "very_long_package_name/" * 8 + "implementation.py:1234")
+    assert shown.startswith(" (lib/very_long") and shown.endswith("/implementation.py:1234)")
+    assert "..." in shown and len(shown) == mod.SHOWN_CHARACTERS + 3
+
+
+def test_hostile_text_reaches_no_message(project, monkeypatch) -> None:
+    project.skill("demo", None, "v1", "a" * 40, text="`r\\n\\nok`\n", source_repo="https://github.com/acme/lib")
     monkeypatch.setattr(Path, "home", lambda: Path("/home/somebody"))
     saved = _saved_with(
         added=[{"name": "a\x1b]0;x\x07\u202e`b` [c](http://d)", "at": "/home/somebody/lib/a.py:1"}],
         removed=[{"name": "r\n\nok", "covered": True, "documented": "SKILL.md:2",
                   "pinned_at": "https://me:s3cret@h.example/x:1"}])
+    monkeypatch.setattr(mod, "documented", lambda package: lambda name: "SKILL.md:2")
     saved["upstream"]["ref"] = "v2\u200f\x1b[2J"
     log = mod.to_sarif([(_skill(project), saved, None)], project.root)
     texts = [r["message"]["text"] for r in _valid(log)]
@@ -243,11 +276,12 @@ def test_hostile_text_reaches_no_message(project, monkeypatch) -> None:
     assert texts[1] == "demo: `r ok` is gone in v2\\u200f\\x1b[2J: it was public in v1 (https://h.example/x:1)."
 
 
-def test_a_saved_name_or_ref_of_half_a_character_ends_no_check(project) -> None:
+def test_a_saved_name_or_ref_of_half_a_character_ends_no_check(project, monkeypatch) -> None:
     """JSON can hold a lone surrogate, which has no UTF-8 bytes and which a strict reader of JSON refuses."""
     project.skill("demo", None, "v1", "a" * 40, source_repo="https://github.com/acme/lib")
     saved = _saved_with(removed=[{"name": name, "covered": True, "documented": "references/\udcff.md:1",
                                   "pinned_at": "\udfff"} for name in ("\ud800", "\udc80", "\udfff")])
+    monkeypatch.setattr(mod, "documented", lambda package: lambda name: "references/\udcff.md:1")
     saved["upstream"]["ref"] = "v\ud800"
     assert mod._is_result(json.loads(json.dumps(saved)))
     text = json.dumps(mod.to_sarif([(_skill(project), saved, None)], project.root))
@@ -269,6 +303,88 @@ def test_a_name_of_the_most_characters_is_shown_whole() -> None:
     longest = "n" * mod.SHOWN_CHARACTERS
     assert (mod._quoted(longest), mod._quoted(longest + "x")) == (f"`{longest}`", f"`{longest[:-3]}...`")
     assert mod._place(longest) == f" ({longest})"
+
+
+def _edited(project) -> tuple[Remote, Path]:
+    """A comparison saved three days ago, of a skill whose text was then edited, and a remote that is away."""
+    library = Remote(project.tmp, "lib")
+    first = library.push(ONE, "v1.0.0")
+    library.push(TWO, "v1.1.0")
+    result = project.skill("demo", library, "v1.0.0", first, text="# demo\n\n`run`\n")
+    package = project.skills / "demo" / "1.0.0" / "demo"
+    checks._write(package / "references", {"io.md": "\n\n`stop`\n"})
+    assert [(r["ruleId"], *_where(r)[0].rsplit("/", 1)[1:], _where(r)[1]) for r in _valid(_sarif(project)[1])] == [
+        ("upstream-moved", "SKILL.md", 1), ("api-removed", "io.md", 3), ("api-changed", "SKILL.md", 3)]
+    checks._older(result, 3)
+    library.vanish()
+    return library, package
+
+
+@needs_ast_grep
+def test_a_failed_check_looks_the_names_up_again_and_says_how_old_the_answer_is(project) -> None:
+    _, package = _edited(project)
+    (package / "SKILL.md").write_text("`run`\n", encoding="utf-8")  # another line
+    (package / "references" / "io.md").unlink()  # the alert of `stop` is settled
+    ran, log = _sarif(project)
+    results = _valid(log)
+    assert (ran.code, len(_failures(log))) == (1, 1)
+    assert [(r["ruleId"], _where(r)[1]) for r in results] == [("upstream-moved", 1), ("api-changed", 1)]
+    assert "changed or went (checked 3 days ago)." in results[0]["message"]["text"]
+    assert results[1]["message"]["text"].endswith("(lib/api.py:1). Checked 3 days ago.")
+
+
+@needs_ast_grep
+def test_a_skill_that_cannot_be_read_keeps_the_places_of_its_saved_result(project) -> None:
+    """Dropping the alerts would close them, and an exception would take the lines of every skill."""
+    _, package = _edited(project)
+    (package / "SKILL.md").write_bytes(b"\xff")
+    other = Remote(project.tmp, "fine")
+    project.skill("fine", other, "v1.0.0", other.push(ONE, "v1.0.0"))
+    ran, log = _sarif(project)
+    assert (ran.code, ran.lines["fine"]) == (1, "up to date with v1.0.0 (checked today).")
+    assert [(r["ruleId"], _where(r)[1]) for r in _valid(log)] == [
+        ("upstream-moved", 1), ("api-removed", 3), ("api-changed", 3)]
+
+
+@needs_ast_grep
+@pytest.mark.skipif(os.name == "nt", reason="Windows allows no such file name")
+@pytest.mark.parametrize("name", ["a\\b.md", "a\nb.md", "a:1.md"])
+def test_a_reference_of_any_file_name_is_read_and_cited(name, project) -> None:
+    library = Remote(project.tmp, "lib")
+    first = library.push(ONE, "v1.0.0")
+    library.push(TWO, "v1.1.0")
+    project.skill("demo", library, "v1.0.0", first, text="nothing\n")
+    references = project.skills / "demo" / "1.0.0" / "demo" / "references"
+    checks._write(references, {name: "`run`\n`stop`\n"})
+    ran, log = _sarif(project)
+    assert (ran.code, [(_resolved(project.root, _where(r)[0]), _where(r)[1]) for r in _valid(log)[1:]]) == (
+        0, [(references / name, 2), (references / name, 1)])
+    assert project.run("line").lines == ran.lines
+    assert project.run("check").git == ["ls-remote"]  # the saved comparison is read
+
+
+def test_a_file_that_cannot_be_built_ends_no_run_without_its_lines(project, monkeypatch) -> None:
+    library = Remote(project.tmp, "lib")
+    project.skill("demo", library, "v1.0.0", library.push(ONE, "v1.0.0"))
+
+    def breaks(*args: object) -> dict:
+        raise TypeError("'NoneType' object is not subscriptable")
+
+    monkeypatch.setattr(mod, "to_sarif", breaks)
+    ran, log = _sarif(project)
+    assert (ran.code, ran.lines, log) == (1, {"demo": "up to date with v1.0.0 (checked today)."}, None)
+    assert ran.err == ("the SARIF file could not be written, and the results are saved: TypeError: 'NoneType' object "
+                       "is not subscriptable\n")
+
+
+def test_a_skill_outside_the_project_has_no_place_and_shows_no_folder(project) -> None:
+    """A path that leaves the project says nothing to a scanner, and may name the user's home folder."""
+    project.skill("demo", None, "v1", "a" * 40, text="\n`r`\n", source_repo="https://github.com/acme/lib")
+    saved = _saved_with(removed=[{"name": "r", "covered": True, "documented": "SKILL.md:2", "pinned_at": None}])
+    log = mod.to_sarif([(_skill(project), saved, None)], project.root / "sub" / "project")
+    results = _valid(log)
+    assert all("locations" not in r for r in results) and str(project.skills) not in json.dumps(log)
+    assert [r["message"]["text"].split(". ", 1)[1:] for r in results][1] == ["The skill writes it at SKILL.md:2."]
 
 
 # --------------------------------------------------------------------------
@@ -321,7 +437,7 @@ def test_a_folder_name_of_any_letter_gives_a_uri_that_resolves_to_the_file(proje
     project.skills.mkdir(parents=True)
     project.skill("demo", None, "v1", "a" * 40, source_repo="https://github.com/acme/lib")
     references = project.skills / "demo" / "1.0.0" / "demo" / "references"
-    checks._write(references, {"r\u00e9f #1.md": "`r`\n"})
+    checks._write(references, {"../SKILL.md": "nothing\n", "r\u00e9f #1.md": "`r`\n"})
     saved = _saved_with(removed=[{"name": "r", "covered": True, "documented": "references/r\u00e9f #1.md:1",
                                   "pinned_at": None}])
     results = _valid(mod.to_sarif([(_skill(project), saved, None)], project.root))
