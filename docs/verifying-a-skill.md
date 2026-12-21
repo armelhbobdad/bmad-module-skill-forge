@@ -330,7 +330,7 @@ A claim that was read is `confirmed` (the source says all of it), `refuted` (the
 
 **How far to trust it.** Before 14.2 we tried the judge on skills whose mistakes we had already listed:
 
-- **On two whole skills** it read 436 claims. It found 13 of the 18 mistakes we knew of. It called 1 of 389 right claims wrong as we settled them, or 5 of 389 if four borderline rulings go the other way.
+- **On two whole skills** it read all of the 436 claims it can read. The two skills held 36 mistakes we knew of, and it found 13 of them. Only 18 of the 36 stood in claims it can read. The other 18 stood where it never looks: 14 in text with no citation, 2 in claims that cite only search notes (`[QMD:...]`) and 2 in `metadata.json`. So a run that finds nothing does not clear a skill: half of the known mistakes were out of its reach. It called 1 of 389 right claims wrong as we settled them, or 5 of 389 if four borderline rulings go the other way.
 - **On batches loaded with known mistakes** it found 31 of 69. For 26 of the 69, we know of no line in a cited file that shows the mistake. Nearly all the mistakes it missed, it read as `confirmed`. So a `confirmed` claim is not a proven one.
 - **It sees one claim at a time**, not the page. It can object to an exception that the page states elsewhere, so look at the page yourself before you change a claim.
 - **It costs money.** A run's judge cost $0.78 on average on those two skills, and $2.00 in the dearest run of the trial, a loaded batch of another skill. These are Claude Code's own estimates, with claude-opus-5-5 at effort high. The text the judge is given is capped at twice the characters of the skill, within 25,000 and 100,000. What it looks up by itself comes on top.
