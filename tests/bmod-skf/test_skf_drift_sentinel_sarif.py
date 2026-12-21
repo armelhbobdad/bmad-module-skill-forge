@@ -1,0 +1,358 @@
+#!/usr/bin/env python3
+"""Tests for skf-drift-sentinel.py check --sarif: the SARIF 2.1.0 file of a check.
+
+The projects, the remotes (bare repositories served through url.<file uri>.insteadOf, so no host is asked) and the
+saved results come from test_skf_drift_sentinel_check.py. The file is checked against the official SARIF 2.1.0
+schema, kept in test/fixtures/sarif-2.1.0/ (its README says where it comes from).
+"""
+
+from __future__ import annotations
+
+import contextlib
+import hashlib
+import importlib.util
+import io
+import json
+import ntpath
+import os
+import re
+import stat
+import sys
+import urllib.parse
+from datetime import datetime, timezone
+from pathlib import Path
+from types import SimpleNamespace
+
+import jsonschema
+import pytest
+
+REPO = Path(__file__).resolve().parents[2]
+SCHEMA = json.loads((REPO / "test" / "fixtures" / "sarif-2.1.0" / "sarif-schema-2.1.0.json").read_text("utf-8"))
+_SPEC = importlib.util.spec_from_file_location("skf_drift_sentinel_check_tests", Path(__file__).with_name(
+    "test_skf_drift_sentinel_check.py"))
+checks = importlib.util.module_from_spec(_SPEC)
+_SPEC.loader.exec_module(checks)
+mod, Remote, ONE, TWO, NEWS, FOUND = checks.mod, checks.Remote, checks.ONE, checks.TWO, checks.NEWS, checks.FOUND
+project = checks.project  # the fixture
+needs_ast_grep = checks.needs_ast_grep
+# A relative reference of RFC 3986 with no scheme, query or fragment: unreserved characters, percent-encoded bytes,
+# sub-delims, ":" and "@", and "/" between the parts.
+RELATIVE_URI_RE = re.compile(r"(?:[A-Za-z0-9\-._~!$&'()*+,;=@]|%[0-9A-F]{2})+(?:/(?:[A-Za-z0-9\-._~!$&'()*+,;=:@]"
+                             r"|%[0-9A-F]{2})+)*")
+
+
+def _sarif(project, *flags: str, target: Path | None = None) -> tuple[SimpleNamespace, dict | None]:
+    target = target or project.tmp / "drift.sarif"
+    ran = project.run("check", "--sarif", str(target), *flags)
+    return ran, json.loads(target.read_text(encoding="utf-8")) if target.is_file() else None
+
+
+def _valid(log: dict) -> list[dict]:
+    """The results of a log the official schema takes, none of them an error."""
+    jsonschema.Draft4Validator(SCHEMA).validate(log)
+    results = log["runs"][0]["results"]
+    assert {result["level"] for result in results} <= {"warning", "note"}
+    assert [rule["defaultConfiguration"]["level"] for rule in log["runs"][0]["tool"]["driver"]["rules"]] == [
+        "warning", "warning", "note"]
+    return results
+
+
+def _where(result: dict) -> tuple[str, int]:
+    place = result["locations"][0]["physicalLocation"]
+    return place["artifactLocation"]["uri"], place["region"]["startLine"]
+
+
+def _print(result: dict) -> str:
+    return result["partialFingerprints"]["skfDriftName/v1"]
+
+
+def _resolved(root: Path, uri: str) -> Path:
+    assert RELATIVE_URI_RE.fullmatch(uri), uri
+    return root.joinpath(*(os.fsdecode(urllib.parse.unquote_to_bytes(part)) for part in uri.split("/")))
+
+
+def _skill(project, name: str = "demo") -> object:
+    return next(skill for skill in mod.skills_of(project.root, []) if skill.name == name)
+
+
+# --------------------------------------------------------------------------
+# What the file holds
+# --------------------------------------------------------------------------
+
+
+@needs_ast_grep
+def test_a_check_writes_a_valid_file_whose_results_stand_where_the_fix_goes(project) -> None:
+    library = Remote(project.tmp, "lib")
+    first = library.push(ONE, "v1.0.0")
+    library.push(TWO, "v1.1.0")
+    project.skill("demo", library, "v1.0.0", first, text="# demo\n\n`run`\n\n`stop`\n")
+    project.skill("same", library, "v1.1.0", library.push({}, "v1.1.0"))
+    ran, log = _sarif(project)
+    assert (ran.code, ran.lines["demo"]) == (0, f"pinned to v1.0.0, upstream is v1.1.0 {NEWS} (checked today).")
+    results = _valid(log)
+    driver = log["runs"][0]["tool"]["driver"]
+    assert (driver["name"], [rule["id"] for rule in driver["rules"]]) == (
+        "skf-drift-sentinel", ["api-removed", "api-changed", "upstream-moved"])
+    skill_md = "skills/demo/1.0.0/demo/SKILL.md"
+    assert [(r["ruleId"], r["message"]["text"], _where(r)) for r in results] == [
+        ("upstream-moved", "demo: pinned to v1.0.0, upstream is v1.1.0 with 1 new name; 2 names this skill documents "
+                           "changed or went. New names: `start` (lib/api.py:2).", (skill_md, 1)),
+        ("api-removed", "demo: `stop` is gone in v1.1.0: it was public in v1.0.0 (lib/api.py:2).", (skill_md, 5)),
+        ("api-changed", "demo: `run` is declared differently in v1.1.0 (lib/api.py:1) than in v1.0.0 "
+                        "(lib/api.py:1).", (skill_md, 3))]
+    for result in results:
+        assert _resolved(project.root, _where(result)[0]) == project.skills / "demo" / "1.0.0" / "demo" / "SKILL.md"
+    name = {"upstream-moved": "", "api-removed": "stop", "api-changed": "run"}
+    assert [_print(r) for r in results] == [hashlib.sha256(f"demo|{r['ruleId']}|{name[r['ruleId']]}".encode())
+                                            .hexdigest()[:16] for r in results]
+
+
+def test_every_skill_of_the_run_is_taken_from_its_saved_result(project, monkeypatch) -> None:
+    """Also a skill whose check failed: it keeps the result saved before."""
+    library = Remote(project.tmp, "lib")
+    first = library.push(ONE, "v1.0.0")
+    paths = {name: project.skill(name, library, "v1.0.0", first) for name in ("failed", "fine", "fresh")}
+    for name in ("failed", "fine"):
+        paths[name].parent.mkdir(parents=True)
+        paths[name].write_text(json.dumps(checks._result(pinned={"ref": "v1.0.0", "commit": first})), "utf-8")
+    ask = mod._ask
+
+    def fails_for_one(source: dict, run) -> dict:
+        if run_skill[0] == "failed":
+            raise mod._CheckFailed("the remote did not answer")
+        return ask(source, run)
+
+    run_skill = [None]
+    check = mod.check
+
+    def named(skill, source, saved, run):
+        run_skill[0] = skill.name
+        return check(skill, source, saved, run)
+
+    monkeypatch.setattr(mod, "_ask", fails_for_one)
+    monkeypatch.setattr(mod, "check", named)
+    ran, log = _sarif(project)
+    assert ran.code == 1
+    results = _valid(log)
+    assert sorted({r["message"]["text"].split(":")[0] for r in results}) == ["failed"]  # fine and fresh are up to date
+    assert [r["ruleId"] for r in results] == ["upstream-moved", "api-removed", "api-changed"]
+
+
+def test_a_file_with_no_result_is_whole_and_takes_the_place_of_the_last(project) -> None:
+    library = Remote(project.tmp, "lib")
+    project.skill("demo", library, "v1.0.0", library.push(ONE, "v1.0.0"))
+    target = project.tmp / "drift.sarif"
+    target.write_text('{"version": "2.1.0", "runs": [{"results": ["an old alert"]}]}', encoding="utf-8")
+    ran, log = _sarif(project, target=target)
+    assert (ran.code, _valid(log)) == (0, [])
+    project.skills.joinpath("demo", "active").unlink()  # no skill at all
+    ran, log = _sarif(project, target=target)
+    assert (ran.code, ran.lines, _valid(log)) == (0, {}, [])
+    assert [path.name for path in target.parent.iterdir() if ".skf-tmp" in path.name] == []
+
+
+def _saved_with(**names: list[dict]) -> dict:
+    counts = checks._counts(len(names.get("added", [])), sum(r["documented"] is not None for r in names.get(
+        "removed", [])), sum(r["documented"] is not None for r in names.get("changed", [])), len(names.get("unread",
+                                                                                                         [])))
+    return checks._result(counts=counts, names={"added": [], "removed": [], "changed": [], "unread": [], **names})
+
+
+def test_a_saved_result_of_every_null_place_says_none_of_them(project) -> None:
+    path = project.skill("demo", None, "v1", "a" * 40, source_repo="https://github.com/acme/lib")
+    saved = _saved_with(added=[{"name": "n", "at": None}],
+                        removed=[{"name": "r", "covered": False, "documented": "SKILL.md:1", "pinned_at": None}],
+                        changed=[{"name": "c", "covered": True, "documented": "SKILL.md:1", "pinned_at": None,
+                                  "at": None}],
+                        unread=[{"name": "u", "covered": True, "documented": None, "pinned_at": None, "at": None}])
+    assert mod._is_result(saved)
+    texts = [r["message"]["text"] for r in mod._sarif_results(_skill(project), saved, project.root)]
+    assert texts == ["demo: pinned to v1, upstream is v2 with 1 new name; 2 names this skill documents changed or "
+                     "went; 1 name could not be compared. New names: `n`. Not compared: `u`.",
+                     "demo: `r` is gone in v2: it was public in v1.", "demo: `c` is declared differently in v2 than in v1."]
+    assert not any("None" in text or "null" in text for text in texts)
+    assert path.parent.exists() is False  # nothing was written
+
+
+def test_up_to_twenty_names_then_how_many_more(project) -> None:
+    project.skill("demo", None, "v1", "a" * 40, source_repo="https://github.com/acme/lib")
+    saved = _saved_with(added=[{"name": f"n{n:02}", "at": f"lib/a.py:{n}"} for n in range(1, 26)])
+    text = mod._sarif_results(_skill(project), saved, project.root)[0]["message"]["text"]
+    assert text.endswith("New names: " + ", ".join(f"`n{n:02}` (lib/a.py:{n})" for n in range(1, 21)) + " and 5 more.")
+    lost = checks._result(status="not-compared", reason="no-public-names", counts=None, names=None,
+                          unmatched_include=[{"pattern": "src/**", "side": "upstream"},
+                                             {"pattern": "old/**", "side": "pinned"}],
+                          not_followed=[{"entry": "lib/index.js", "from": "@acme/core", "side": "both"}])
+    assert mod._sarif_results(_skill(project), lost, project.root)[0]["message"]["text"] == (
+        "demo: pinned to v1, upstream is v2, names not compared: the brief covers no public name Skill Forge can read. "
+        "1 include pattern of its brief no longer matches a file upstream: correct the brief. Not followed: "
+        "`@acme/core` in `lib/index.js`. Patterns to correct: `src/**`.")
+
+
+def test_hostile_text_reaches_no_message(project, monkeypatch) -> None:
+    project.skill("demo", None, "v1", "a" * 40, source_repo="https://github.com/acme/lib")
+    monkeypatch.setattr(Path, "home", lambda: Path("/home/somebody"))
+    saved = _saved_with(
+        added=[{"name": "a\x1b]0;x\x07\u202e`b` [c](http://d)", "at": "/home/somebody/lib/a.py:1"}],
+        removed=[{"name": "r\n\nok", "covered": True, "documented": "SKILL.md:2",
+                  "pinned_at": "https://me:s3cret@h.example/x:1"}])
+    saved["upstream"]["ref"] = "v2\u200f\x1b[2J"
+    log = mod.to_sarif([(_skill(project), saved)], project.root)
+    texts = [r["message"]["text"] for r in _valid(log)]
+    for text in texts:
+        assert not re.search("[\x00-\x1f\x7f\u200e\u200f\u202a-\u202e]", text), text
+        assert "s3cret" not in text and "/home/somebody" not in text
+    assert "`a\\x1b]0;x\\x07\\u202e'b' [c](http://d)` (~/lib/a.py:1)" in texts[0]
+    assert texts[1] == "demo: `r ok` is gone in v2\\u200f\\x1b[2J: it was public in v1 (https://h.example/x:1)."
+
+
+# --------------------------------------------------------------------------
+# Fingerprints
+# --------------------------------------------------------------------------
+
+
+def _keyed(results: list[dict]) -> dict[tuple[str, str], tuple[str, int, str]]:
+    """{(rule, name): (fingerprint, line, text)} of one skill's results."""
+    return {(r["ruleId"], r["message"]["text"].split("`")[1] if r["ruleId"] != "upstream-moved" else ""):
+            (_print(r), _where(r)[1], r["message"]["text"]) for r in results}
+
+
+@needs_ast_grep
+def test_an_alert_stays_the_same_one_for_a_later_upstream_another_line_and_another_pin(project) -> None:
+    library = Remote(project.tmp, "lib")
+    first = library.push(ONE, "v1.0.0")
+    library.push(TWO, "v1.1.0")
+    project.skill("demo", library, "v1.0.0", first)
+    project.skill("other", library, "v1.0.0", first)
+    results = _valid(_sarif(project)[1])
+    prints = [_print(r) for r in results]
+    assert len(set(prints)) == len(prints) == 6  # three for each skill, none the same
+    before = _keyed([r for r in results if r["message"]["text"].startswith("demo:")])
+    assert sorted(before) == [("api-changed", "run"), ("api-removed", "stop"), ("upstream-moved", "")]
+
+    library.push({"lib/api.py": "\n\n" + TWO["lib/api.py"]}, "v1.2.0")  # a later upstream, its lines further down
+    later = _keyed([r for r in _valid(_sarif(project)[1]) if r["message"]["text"].startswith("demo:")])
+    pin = library.push({**ONE, "lib/api.py": "\n" + ONE["lib/api.py"]}, "v1.0.1")
+    project.skill("demo", library, "v1.0.1", pin, text="# demo\n\n`run`, `stop`\n")  # another pin, another line
+    moved = _keyed([r for r in _valid(_sarif(project)[1]) if r["message"]["text"].startswith("demo:")])
+    assert sorted(later) == sorted(moved) == sorted(before)
+    for key in before:
+        assert before[key][0] == later[key][0] == moved[key][0], key
+    assert "(lib/api.py:3)" in later[("api-changed", "run")][2] and "v1.2.0" in later[("api-changed", "run")][2]
+    assert "than in v1.0.1 (lib/api.py:2)" in moved[("api-changed", "run")][2]
+    assert (before[("api-removed", "stop")][1], moved[("api-removed", "stop")][1]) == (1, 3)
+
+
+# --------------------------------------------------------------------------
+# Where a result stands
+# --------------------------------------------------------------------------
+
+
+def test_a_folder_name_of_any_letter_gives_a_uri_that_resolves_to_the_file(project) -> None:
+    folder = "out put/#skills %25 \u00e9\u4e2d"
+    checks.v7.make_v7_project(project.root, extra_skf={"skills_output_folder": "{project-root}/" + folder})
+    project.skills.rmdir()
+    project.skills = project.root.joinpath(*folder.split("/"))
+    project.skills.mkdir(parents=True)
+    project.skill("demo", None, "v1", "a" * 40, source_repo="https://github.com/acme/lib")
+    references = project.skills / "demo" / "1.0.0" / "demo" / "references"
+    checks._write(references, {"r\u00e9f #1.md": "`r`\n"})
+    saved = _saved_with(removed=[{"name": "r", "covered": True, "documented": "references/r\u00e9f #1.md:1",
+                                  "pinned_at": None}])
+    results = _valid(mod.to_sarif([(_skill(project), saved)], project.root))
+    uris = [_where(r)[0] for r in results]
+    assert uris == ["out%20put/%23skills%20%2525%20%C3%A9%E4%B8%AD/demo/1.0.0/demo/SKILL.md",
+                    "out%20put/%23skills%20%2525%20%C3%A9%E4%B8%AD/demo/1.0.0/demo/references/r%C3%A9f%20%231.md"]
+    assert [_resolved(project.root, uri) for uri in uris] == [references.parent / "SKILL.md",
+                                                               references / "r\u00e9f #1.md"]
+
+
+def test_a_windows_path_gives_the_same_uri() -> None:
+    uri = mod._uri("C:\\proj\\out put\\#s %25\\demo", "references/\u00e9 1.md", "C:\\proj", ntpath)
+    assert uri == "out%20put/%23s%20%2525/demo/references/%C3%A9%201.md"
+    assert mod._uri("D:\\skills\\demo", "SKILL.md", "C:\\proj", ntpath) is None  # another drive: no place
+
+
+# --------------------------------------------------------------------------
+# The rest of a check is as it was, and a file that cannot be written
+# --------------------------------------------------------------------------
+
+
+@needs_ast_grep
+def test_without_sarif_the_lines_the_exit_code_and_the_saved_files_are_the_same(project, monkeypatch) -> None:
+    class Fixed(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            moment = datetime(2026, 12, 21, 12, 0, tzinfo=timezone.utc)
+            return moment.astimezone(tz) if tz else moment.astimezone().replace(tzinfo=None)
+
+    monkeypatch.setattr(mod, "datetime", Fixed)
+    library = Remote(project.tmp, "lib")
+    first = library.push(ONE, "v1.0.0")
+    library.push(TWO, "v1.1.0")
+    paths = [project.skill(name, library, "v1.0.0", first) for name in ("a", "b")]
+    project.skill("c", None, "v1", "a" * 40, source_repo="../lib")
+    runs = []
+    for flags in (["--sarif", str(project.tmp / "drift.sarif")], []):
+        for path in paths:
+            path.unlink(missing_ok=True)
+        ran = project.run("check", *flags)
+        runs.append((ran.code, ran.lines, ran.err, ran.git, [path.read_bytes() for path in paths]))
+    assert runs[0] == runs[1]
+
+
+def test_a_target_that_cannot_be_written_stops_the_check_before_any_request(project, tmp_path) -> None:
+    library = Remote(project.tmp, "lib")
+    result = project.skill("demo", library, "v1.0.0", library.push(ONE, "v1.0.0"))
+    folder = tmp_path / "out"
+    folder.mkdir()
+    for target, says in ((folder, "is a folder"), (tmp_path / "none" / "x.sarif", "no folder")):
+        ran = project.run("check", "--sarif", str(target))
+        assert (ran.code, ran.lines, ran.git, result.exists()) == (2, {}, [], False)
+        assert f"--sarif {target}" in ran.err and says in ran.err
+    if os.name == "nt" or os.geteuid() == 0:
+        return
+    folder.chmod(stat.S_IRUSR | stat.S_IXUSR)
+    try:
+        ran = project.run("check", "--sarif", str(folder / "x.sarif"))
+    finally:
+        folder.chmod(stat.S_IRWXU)
+    assert (ran.code, ran.git, "cannot be written: Permission denied" in ran.err) == (2, [], True)
+    assert list(folder.iterdir()) == []
+
+
+def test_a_file_that_could_not_be_written_at_the_end_keeps_the_results(project, monkeypatch) -> None:
+    library = Remote(project.tmp, "lib")
+    result = project.skill("demo", library, "v1.0.0", library.push(ONE, "v1.0.0"))
+    target, whole = project.tmp / "drift.sarif", mod._write_whole
+
+    def full(path: Path, text: str, run) -> None:
+        if path == target:
+            raise OSError(28, "No space left on device")
+        whole(path, text, run)
+
+    monkeypatch.setattr(mod, "_write_whole", full)
+    ran, log = _sarif(project, target=target)
+    assert (ran.code, ran.lines, log) == (1, {"demo": "up to date with v1.0.0 (checked today)."}, None)
+    assert ran.err == ("the SARIF file could not be written, and the results are saved: [Errno 28] No space left on "
+                       "device\n")
+    assert checks._saved(result)["status"] == "up-to-date"
+
+
+def test_a_stopped_run_writes_no_file(project, monkeypatch) -> None:
+    library = Remote(project.tmp, "lib")
+    project.skill("demo", library, "v1.0.0", library.push(ONE, "v1.0.0"))
+
+    def stopped(skill, source, saved, run):
+        run.stopped = 15
+        raise mod._Stopped("check", 0)
+
+    monkeypatch.setattr(mod, "check", stopped)
+    ran, log = _sarif(project)
+    assert (ran.code, log) == (143, None)
+
+
+def test_line_takes_no_sarif(project) -> None:
+    with pytest.raises(SystemExit) as stopped, contextlib.redirect_stderr(io.StringIO()):
+        mod.main(["line", "--project-root", str(project.root), "--sarif", "x.sarif"])
+    assert stopped.value.code == 2

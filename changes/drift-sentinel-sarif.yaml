@@ -1,0 +1,4 @@
+type: added
+scope: drift sentinel
+summary: |
+  `skf-drift-sentinel.py check --sarif <file>` also writes one SARIF 2.1.0 file for a code scanner, taken from each skill's saved result: an `api-removed` or `api-changed` warning at the line of the skill's file that first writes a documented name that went or changed, and an `upstream-moved` note at line 1 of the `SKILL.md` of each skill whose library moved. No result is an error, and each has a `skfDriftName/v1` fingerprint, so an alert stays the same one when upstream moves again. A `--sarif` path that cannot be written stops the check with exit `2` before it asks any remote. The command, the saved file and the rule ids can still change in 14.x.
