@@ -570,7 +570,45 @@ def test_two_builtin_types_are_a_mismatch_only_when_their_kinds_differ(lang, ext
                 if answer[0] != expected or answer[1] not in ("", "type-name"):
                     wrong.append((form, decl["signature"], answer))
     assert wrong == []
-    assert set(cs.KINDS) == {"py", "ts"} and all(cs.ss.TYPE_NAME_RE.fullmatch(name) for name in kinds)
+
+
+def test_the_table_of_kinds_is_exactly_this():
+    """Each name here gives a decided mismatch against each name of another line, so a new one needs its own reason."""
+    lines = {"py": ["str", "bool int float complex", "bytes bytearray memoryview", "list", "tuple", "set frozenset", "dict",
+                    "None"],
+             "ts": ["string", "number", "bigint", "boolean", "symbol", "Array ReadonlyArray", "Map", "undefined null void"]}
+    for lang, kinds in cs.KINDS.items():
+        held = {}
+        for name, kind in kinds.items():
+            held.setdefault(kind, []).append(name)
+        assert [" ".join(names) for names in held.values()] == lines[lang]
+
+
+# Words of TypeScript and JavaScript that name nothing, so none of them is an argument, a parameter or a function's name.
+KEYWORDS = ("async await break case catch class const continue debugger default delete do else enum export extends finally "
+            "for function if import in instanceof let new return static super switch throw try typeof var while with yield").split()
+
+
+def test_a_word_of_the_language_is_no_name(tmp_path):
+    (tmp_path / "a.ts").write_text("\n", encoding="utf-8")
+    decl = _taking("ts", "a: Foo")
+    types = "string number boolean bigint symbol object any unknown never void".split()
+    texts = [f"f({w})" for w in KEYWORDS + types] + [f"f({{ {w} }})" for w in [*KEYWORDS, *types, "this", "null", "true"]] + [
+        f"f({w} => 1)" for w in [*KEYWORDS, "this", "null"] if w != "async"] + [f"f({w}.b)" for w in KEYWORDS + types]
+    forms = [{"usage_signature": text} for text in texts] + [
+        {"params": f"{w}: string"} for w in [*KEYWORDS, "null", "undefined", "true", "false", "void"]] + [
+        {"params": f"a: {w}"} for w in KEYWORDS if w != "import"]
+    assert [(form, answer[:2]) for form in forms
+            if (answer := cs.decide(form, [dict(decl)], str(tmp_path)))[0] != "undecided"] == []
+
+
+@pytest.mark.parametrize("lang,text", [("ts", "[" * 3000 + "]" * 3000), ("ts", "a: " + "(" * 3000 + "A" + ")" * 3000),
+                                       ("py", "[" * 3000 + "]" * 3000), ("py", "a: " + "A | " * 5000 + "A")])
+def test_text_nested_too_deeply_costs_its_own_answer_only(lang, text, tmp_path):
+    (tmp_path / EXTS[lang]).write_text("\n", encoding="utf-8")
+    decl = dict(_taking(lang, "a"), return_type="A")
+    for form in ({"usage_signature": f"f({text})"}, {"params": text}, {"params": "a", "return_type": text.removeprefix("a: ")}):
+        assert cs.decide(form, [dict(decl)], str(tmp_path))[0] == "undecided"
 
 
 def test_a_source_list_the_extraction_reads_otherwise_is_not_read(tmp_path):

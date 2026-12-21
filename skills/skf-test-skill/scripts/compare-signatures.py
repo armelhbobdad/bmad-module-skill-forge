@@ -903,7 +903,12 @@ def decide(form: dict, decls: list[dict], root: str) -> tuple[str, str, str]:
     _load()
     if not decls:
         return _undecided("no-declaration", "the extraction records no declaration at this place")
-    answers = [_decide_one(form, d, root) for d in decls]
+    answers = []
+    for d in decls:
+        try:
+            answers.append(_decide_one(form, d, root))
+        except RecursionError:                          # one text of thousands of brackets costs its own answer only
+            answers.append(_undecided("unreadable-form", "the text is nested too deeply to read"))
     return next(a for want in ("match", "undecided", "mismatch") for a in answers if a[0] == want)
 
 
