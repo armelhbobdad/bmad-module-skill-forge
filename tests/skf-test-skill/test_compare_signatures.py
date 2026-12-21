@@ -487,7 +487,8 @@ SPOILED_BY = {
            "[{v}, ]", "{n}: string[, b: number]", "{n}: string[, b", "{n}?: string[, b?: number]", "{n}: [string", "{n}: string string",
            "{n}: string = ", "{n}: string /* one */", "{n}: string // one\n", "{n}: string; b: number", "{n}: { x: string",
            "{ {n} }: Props[, b]", "{ {n} }?[, b]", "{n}: string == 1", ": string", "{n} string", "{n}: string[b]", "{n}: string+",
-           "{n}: ", "{n}?, {n}: "],
+           "{n}: ", "{n}?, {n}: ", "() => { return {n}", "() => { return /}/; }", "() => { return [1); }", "this?: Foo",
+           "function ({n}", "function g { }", "{ [{n}: 1 }", "{ {n}: 1", "{ : 1 }", "new Foo(1", "g<>()", "() =>", "x =>"],
 }
 SPOILED_BY["js"] = SPOILED_BY["ts"]
 PARAMETERS = {"py": ["a", "a: int", "a=1", "a: int = 1", "a: Foo", "a: list[int]", "a: 'int'"],

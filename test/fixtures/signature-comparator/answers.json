@@ -11636,6 +11636,146 @@
    "expected": "match",
    "code": "",
    "cause": "`this` takes no argument"
+  },
+  {
+   "case": "a TS list that leaves the last parameter out with an ellipsis",
+   "form": {
+    "params": "a: string, ..."
+   },
+   "declaration": {
+    "export_name": "f",
+    "source_file": "a.ts",
+    "export_type": "function",
+    "signature": "export function f(a: string, b: number): void {",
+    "params": [
+     {
+      "name": "a",
+      "type": "string",
+      "default": null,
+      "optional": false
+     },
+     {
+      "name": "b",
+      "type": "number",
+      "default": null,
+      "optional": false
+     }
+    ],
+    "return_type": "void"
+   },
+   "source": null,
+   "expected": "match",
+   "code": "",
+   "cause": "an ellipsis stands for the parameters the list does not show"
+  },
+  {
+   "case": "a TS list that leaves the last parameter out with an ellipsis, its type wrong",
+   "form": {
+    "params": "a: number, …"
+   },
+   "declaration": {
+    "export_name": "f",
+    "source_file": "a.ts",
+    "export_type": "function",
+    "signature": "export function f(a: string, b: number): void {",
+    "params": [
+     {
+      "name": "a",
+      "type": "string",
+      "default": null,
+      "optional": false
+     },
+     {
+      "name": "b",
+      "type": "number",
+      "default": null,
+      "optional": false
+     }
+    ],
+    "return_type": "void"
+   },
+   "source": null,
+   "expected": "mismatch",
+   "code": "",
+   "cause": "the ellipsis stands for the others only"
+  },
+  {
+   "case": "a form that states nothing",
+   "form": {
+    "usage_signature": ""
+   },
+   "declaration": {
+    "export_name": "f",
+    "source_file": "a.ts",
+    "export_type": "function",
+    "signature": "export function f(a: string): void {",
+    "params": [
+     {
+      "name": "a",
+      "type": "string",
+      "default": null,
+      "optional": false
+     }
+    ],
+    "return_type": "void"
+   },
+   "source": null,
+   "expected": "undecided",
+   "code": "unreadable-form",
+   "cause": "nothing is compared, so nothing agrees"
+  },
+  {
+   "case": "a form of blank texts",
+   "form": {
+    "usage_signature": [
+     " "
+    ],
+    "return_type": " "
+   },
+   "declaration": {
+    "export_name": "f",
+    "source_file": "a.py",
+    "export_type": "function",
+    "signature": "def f(a: str) -> int:",
+    "params": [
+     {
+      "name": "a",
+      "type": "str",
+      "default": null,
+      "optional": false
+     }
+    ],
+    "return_type": "int"
+   },
+   "source": null,
+   "expected": "undecided",
+   "code": "unreadable-form",
+   "cause": "nothing is compared, so nothing agrees"
+  },
+  {
+   "case": "a form that states a return alone",
+   "form": {
+    "return_type": "int"
+   },
+   "declaration": {
+    "export_name": "f",
+    "source_file": "a.py",
+    "export_type": "function",
+    "signature": "def f(a: str) -> int:",
+    "params": [
+     {
+      "name": "a",
+      "type": "str",
+      "default": null,
+      "optional": false
+     }
+    ],
+    "return_type": "int"
+   },
+   "source": null,
+   "expected": "match",
+   "code": "",
+   "cause": "the return is compared"
   }
  ]
 }

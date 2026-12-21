@@ -170,7 +170,7 @@ class _Reader:
         self.end = m.end() if m else self.end
 
     def take(self, word: str) -> bool:
-        if self.word != word or self.kind not in ("sign", "name"):
+        if self.word != word:
             return False
         self.step()
         return True
@@ -868,8 +868,10 @@ def _decide_one(form: dict, decl: dict, root: str) -> tuple[str, str, str]:
     if not all(isinstance(v, str) for v in (params or "", ret or "", *usages)) or (
             ss._gives_usage(form) and params is not None):
         return _undecided("unreadable-form", "the form is no text, or writes both a usage and a parameter list")
-    awaited = False
-    for u in filter(str.strip, usages):
+    usages, awaited = [u for u in usages if u.strip()], False
+    if not usages and params is None and not ss._states_return(ret, ext):
+        return _undecided("unreadable-form", "the form states nothing")
+    for u in usages:
         why = _py_call(u, sig, name) if ext in PY else _ts_call(u, own, name)
         awaited = awaited or ext not in PY and bool(re.match(rf"(?:{ASSIGNED})?await\s", u.strip()))
         if isinstance(why, tuple):                      # TS/JS text that writes a type or a `?` is a list, not a call
