@@ -636,6 +636,35 @@ def test_one_newest_test_drops_one_repair_only(run, between):
 # --- the route of each stop -------------------------------------------------
 
 
+def test_a_report_dated_in_the_future_is_named_to_the_user(run):
+    """#1456's review: Update Skill refused the ids at every resume, for that report, and no offer said so: a script
+    that keeps resuming the chain never ended."""
+    chain = stopped_before_the_update(run, "killed")
+    ahead = chain.world.forge / "test-report-demo-20991231T000000Z-0a1b2c3d.md"
+    ahead.write_text("---\ntestResult: fail\n---\n", encoding="utf-8")
+    named = ("--run-id", chain.chain.data()["run_id"])
+    assert chain.chain.resume(*named)["user_action"] is None  # the first resume tests again
+    out = chain.reopen()
+    chain.tests, chain.edits = ["a", ""], []
+    out = chain.record(out["next"], chain.play(out["next"]))
+    assert out["next"]["code"] == "US"
+    chain.chain.step("US", "halted", reason="blocked")  # what Update Skill answers
+    asks = (f"move {ahead.name} out of the skill's forge folder: it is dated after the chain's last test, so Update Skill "
+            "reads that report and refuses this repair")
+    before = chain.chain.journal.read_bytes()
+    for offer in (chain.chain.resume(*named), chain.chain.resume()):
+        assert (offer["kind"], offer["user_action"], offer["route"], offer["resume_at"]["code"]) == (
+            "error", asks, f"{asks}, then US TS EX", "US")
+    assert chain.chain.journal.read_bytes() == before
+    chain.reopen()  # a person who goes on without moving it gets the same answer
+    assert "20991231" not in json.dumps({**chain.chain.data(), "repair": None})  # and nothing of it stays in the journal
+    assert chain.chain.resume(*named)["user_action"] == asks
+    ahead.rename(ahead.with_name("moved-away.md"))
+    offer = chain.chain.resume(*named)
+    assert (offer["user_action"], offer["route"]) == (None, "resume at US: US TS EX")
+    assert chain.go(chain.reopen())["status"] == "success"
+
+
 def _not_repairable(chain: Run):
     (chain.world.forge / "provenance-map.json").unlink()
 
@@ -1237,6 +1266,7 @@ def test_the_documents_say_what_the_loop_does():
     for token in ("never says that the skill is right", "judges no claim", "repairs none", "`user_action` quotes the line",
                   "A dropped repair that changed nothing does not count", "the repair counts, since it may have run",
                   "Nobody recorded which gaps it edited, so the next repair may take them again",
+                  "its `user_action` names that report",
                   "gets no third repair", "but a `FAIL` after the second repair has `fix-by-hand` |"):
         assert token in section, token
     assert "refuses the TS line of a test whose report `outputs` lists" in contracts

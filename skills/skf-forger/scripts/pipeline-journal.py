@@ -572,6 +572,9 @@ USER_ACTIONS = {
     "start-rest-by-hand": "start the steps left as a new chain, with the value the step made in the first one's "
                           "bracket (for example TS[<skill>] EX)",
 }
+# What the user does when a test report dated in the future is the newest: each resume would get the same refusal.
+AHEAD = ("move {} out of the skill's forge folder: it is dated after the chain's last test, so Update Skill reads that "
+         "report and refuses this repair")
 # The codes whose bracket target is a skill name (CS's names a brief, QS's a
 # package or URL).
 SKILL_TARGET_CODES = frozenset({"TS", "EX", "US", "AS"})
@@ -920,7 +923,7 @@ def next_action(journal: dict) -> dict:
                       route=f"no resume: {user}" if user else "no resume", halted_on=_halted_on(steps, halted))
         return action
     at, repair = offer["resume_at"], offer["repair"]
-    user = _user_action(journal, repair)
+    user = AHEAD.format(journal["ahead"]) if journal.get("ahead") else _user_action(journal, repair)
     run = " ".join(s["code"] for s in steps[at:])
     if repair in REPAIR_STEPS:
         code, flags = REPAIR_STEPS[repair]
@@ -1837,7 +1840,8 @@ def _drop_replaced(journal: dict, args) -> str | None:
     before `step` recorded it, so it counts, or a chain cut off each time would never reach MAX_REPAIRS. Which gaps it
     edited is not known (none, when a person changed the package), so the round loses its `todo` and bars no gap from
     the next repair. One newest test drops one repair only, or a report dated in the future would have the chain test
-    for ever. The caller saves the journal.
+    for ever: that report goes under `ahead`, which next_action asks the user to move and no journal keeps. The caller
+    saves the journal.
     """
     steps, loop = journal["steps"], _loop_of(journal)
     at = next((i for i, s in enumerate(steps) if s["status"] in ("pending", "halted")
@@ -1852,6 +1856,8 @@ def _drop_replaced(journal: dict, args) -> str | None:
     newest = _load_sibling("skf_find_test_report", FINDER, "finder-missing").find_test_report(
         Path(args.forge_data_folder), skill, version)["run_id"] or f"none of {version}"
     if newest in (test, loop.get("replaced_by")):
+        if newest > str(test) and _RUN_TIME_RE.match(newest):
+            journal["ahead"] = f"test-report-{skill}-{newest}.md"
         return None
     step = steps.pop(at)
     if step["status"] == "halted":
@@ -1885,6 +1891,7 @@ def cmd_reopen(args) -> dict:
     path = Path(args.journal)
     journal = load_journal(path)
     line = _drop_replaced(journal, args)
+    journal.pop("ahead", None)
     offer = offer_for(journal)
     if offer is None:
         raise JournalError("nothing-to-resume", "The journal's chain has nothing left to resume.")
