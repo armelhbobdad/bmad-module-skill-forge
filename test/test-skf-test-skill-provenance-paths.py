@@ -4115,8 +4115,12 @@ def test_signatures_and_the_fallback_scan_are_judged_in_batches():
             "leaves out a file its batch was given: re-dispatch each judge a violation names (for a left-out file, "
             "its batch's) once, a signature judge with its same prompt, each with its `violations[]` appended (or "
             "correct a result the main thread wrote, or the response files passed: one per batch, in batch order), "
-            "save each new response over the old one, as above for a signature judge, and run the command again") in (
-        section2)
+            "save each new response over the old one, a signature judge's by the save rule of **Compare the "
+            "signatures** below, and run the command again") in section2
+    # That rule comes after this paragraph, in Compare the signatures.
+    assert section2.index("by the save rule of **Compare the signatures** below") < section2.index(
+        "**Compare the signatures.**") < section2.index("A judge writes its response to")
+    assert "as above for a signature judge" not in section2
     assert "one at a time" not in scan
     assert runpy_module(PROSE_SCRIPTS["{scoreSignaturesScript}"]).BATCH_FILES == 10
 
