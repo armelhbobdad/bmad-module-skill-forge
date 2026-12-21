@@ -565,7 +565,10 @@ score write their result to that file and print only its summary):
          section 2 numbers `signatures-<n>.txt`: a JSON list of that
          batch's files[] entries, unchanged, the entry "" alone in its own,
          which its judge reads. It removes each `judge-<n>.json` there
-         whose <n> the plan no longer has, and no other file. A batch file
+         whose <n> the plan no longer has, and no other file. Each is
+         written to a temporary name and moved onto its name, so a link, a
+         hard link or any other entry of that name is replaced, never
+         written through, and the plan itself is never one. A batch file
          it cannot write, or a stale one it cannot remove, is a warning,
          never an error: the step gives that batch's judge its entries in
          its prompt instead
@@ -636,6 +639,7 @@ import argparse
 import importlib.util
 import json
 import math
+import os
 import re
 import sys
 from pathlib import Path, PurePosixPath
@@ -3681,13 +3685,32 @@ def _is_file(path: Path, other: Path) -> bool:
         return False
 
 
+def _identity(path) -> tuple[int, int] | None:
+    """The device and inode of the file `path` names, links followed: None when it cannot be read (missing, behind
+    a folder that cannot be searched, a link loop) or its file system gives no inode."""
+    try:
+        found = os.stat(path)
+    except (OSError, ValueError):
+        return None
+    return (found.st_dev, found.st_ino) if found.st_ino else None
+
+
 def write_judge_files(output: str, planned: dict) -> tuple[list[str | None], list[str]]:
     """Write each `batches[]` entry's `files[]` entries, unchanged, as a JSON list in `judge-<n>.json` beside
     `output`, <n> from 1, the batch file its judge reads, and remove each `judge-<n>.json` there whose <n> the plan no
     longer has, and nothing else. Returns each batch's file, None for one not written (a file of that name left by an
     earlier plan removed with it), and a warning for each file not written or not removed: the plan stands, and the
-    step gives such a batch's judge its entries as it did before batch files."""
+    step gives such a batch's judge its entries as it did before batch files.
+
+    Each is written to a temporary name beside it, then moved onto its name, so whatever had that name (a link, a
+    hard link, a FIFO, a read-only file) is replaced and never written through. The plan is known by its device and
+    inode, whatever path or case names it, or by its resolved path where its file system gives no inode."""
     folder, plan_file = Path(output).parent, Path(output).resolve()
+    plan_id = _identity(output)
+
+    def is_plan(path: Path) -> bool:
+        return _identity(path) == plan_id if plan_id else _is_file(path, plan_file)
+
     paths: list[str | None] = []
     warnings: list[str] = []
     start = 0
@@ -3695,17 +3718,23 @@ def write_judge_files(output: str, planned: dict) -> tuple[list[str | None], lis
         group = planned["files"][start:start + len(batch["files"])]
         start += len(batch["files"])
         target = folder / f"judge-{n}.json"
+        # Never a batch file's name, so the stale scan below leaves one a crash left.
+        temporary = folder / f".judge-{n}.json.{os.getpid()}.{os.urandom(4).hex()}.tmp"
         try:
-            if _is_file(target, plan_file):
+            if is_plan(target):
                 raise OSError("it is the --output file")
-            if target.is_symlink():  # write in the folder, never through a link
-                target.unlink()
-            target.write_bytes((json.dumps(group, indent=2, ensure_ascii=False) + "\n").encode("utf-8"))
+            with open(temporary, "xb") as handle:
+                handle.write((json.dumps(group, indent=2, ensure_ascii=False) + "\n").encode("utf-8"))
+            os.replace(temporary, target)
             paths.append(str(target))
         except OSError as error:
+            try:
+                temporary.unlink(missing_ok=True)
+            except OSError:
+                pass
             paths.append(None)
             warnings.append(f"{target}: not written ({error}): batch {n}'s judge is given its entries in its prompt")
-            if not _is_file(target, plan_file):
+            if not is_plan(target):
                 try:  # a batch file of an earlier plan must not stand for this batch
                     target.unlink(missing_ok=True)
                 except OSError:
@@ -3717,7 +3746,7 @@ def write_judge_files(output: str, planned: dict) -> tuple[list[str | None], lis
         return paths, [*warnings, f"{folder}: not read ({error}): a batch file of an earlier plan may be left"]
     for child in stale:
         try:  # a link is tested first (lstat), so a target that cannot be read cannot end plan
-            if _is_file(child, plan_file) or (not child.is_symlink() and child.is_dir()):
+            if is_plan(child) or (not child.is_symlink() and child.is_dir()):
                 continue
             child.unlink()
         except OSError as error:
