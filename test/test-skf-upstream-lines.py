@@ -696,6 +696,24 @@ def test_export_skill_shows_each_line_and_names_audit_skill_when_documented_name
     assert not re.search(r"(?i)§ ?1\b|section 1\b", contract.replace("on-complete-disclosure.md section 1", ""))
 
 
+def test_the_docs_and_the_fragment_say_what_runs():
+    """`not checked` is also a skill re-pinned since its check, or with a broken file; only an interactive WS offers;
+    the sentinel moves no score, verdict or exit code, and Export Skill reorders its advice from it."""
+    doc = _slice(_read(WORKFLOWS_DOC), "### Drift Sentinel", "### Test Skill (TS)")
+    assert "When a skill's line reads `not checked` (never checked for its present pin) or its check is more than 30 " \
+           "days old, WS ends with one offer" in doc
+    sentence = ("The sentinel changes no score, verdict or exit code; Export Skill only reorders its next-step advice "
+                "from it.")
+    assert sentence in doc and "changes no score, verdict or workflow" not in doc
+    fragment = _read(FRAGMENT)
+    assert "and, in an interactive WS, ends with one offer to check upstream when a skill's line reads `not checked` " \
+           "(never checked for its present pin) or its check is more than 30 days old." in " ".join(fragment.split())
+    assert "was never checked" not in doc + fragment
+    docstring = " ".join(_read(SENTINEL).split('"""', 2)[1].split())
+    assert "Neither reads with a model, or changes a score, a verdict or an exit code; Export Skill only reorders its " \
+           "next-step advice from them." in docstring
+
+
 def test_the_words_the_steps_read_are_the_lines_words():
     """Export Skill's rule and WS's offer read words the sentinel writes: kept in step with its `describe`."""
     sentinel = _load("skf_drift_sentinel_for_lines", SENTINEL)
