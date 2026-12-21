@@ -1020,6 +1020,7 @@ def test_the_documents_say_what_the_loop_does():
                   "two more Update Skill runs and two more Test Skill runs", "not that the skill is right",
                   "`user-action-required` with that line", "QS or SS comes before TS", "a new count starts",
                   "Write a single test as `TS[<name>] EX --repair=gaps`", "gets no third one", "It keeps its own reason",
-                  "as `AN[<path>] CS TS EX` can", "Export Skill leaves the line of the test that passed"):
+                  "as `AN[<path>] CS TS EX` can", "Export Skill leaves the line of the test that passed",
+                  "Not tried: a large skill, a second repair, a gap that needs a person"):
         assert token in bullet, token
     assert "recommend" not in bullet

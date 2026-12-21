@@ -77,6 +77,7 @@ Every file in the per-skill output carries a specific job. Here's the lookup tab
 | How was the skill scored? Show me the math. | `forge-data/{name}/{version}/test-report-{name}-{run_id}.md` (one report per run, named with the run ID; the newest one counts. Test Skill gives a report this name only once its checks pass, so a run that halts leaves just its hidden in-progress file, `.skf-test-report-{name}-{run_id}.md`, and the last finished report still counts. Reports from SKF 2.x and earlier are named `test-report-{name}.md`) |
 | How was the skill scoped, and what was deliberately left out? | `forge-data/{name}/skill-brief.yaml` |
 | Does the package contradict itself, cite unpinned docs or state old changelog behavior as current? | the test report's Claim Checks (advisory) section (see [Claim checks](#claim-checks-advisory)) |
+| Does the source say what the skill's cited sentences say? | `forge-data/{name}/{version}/claims-ledger-{run_id}.json`, for the claims that a run with `--judge-claims=on` read (see [Judged checks](#judged-checks-opt-in)) |
 
 Everything a reader needs to reconstruct the compilation is in the two sibling directories: `skills/` ships to consumers, `forge-data/` is the audit trail.
 
@@ -129,7 +130,7 @@ That's the pattern SKF asks you to trust: when scoring can't reach 100%, the rep
 
 ## How the Score Is Computed
 
-The Test Skill workflow (`@Ferris TS`) calculates the completeness score: a weighted measure of how much of its source's export surface a skill documents and how closely the signatures it writes match the source. This score is the quality gate. A pass means the score reached the threshold, and the skill is ready for export. The score weighs the share of the surface on the report's **Denominator:** line that the skill documents, how closely its signatures and types match, its coherence in contextual mode, and External Validation, the SKF Skill Check quality score, averaged with the Tessl Review score when you opt in to Tessl Review. It does not mean every claim in the prose is true: apart from naive mode's check that a description calling an export async or sync agrees with the examples, no step checks what the prose says a call does, and no step runs an example. The report's Completeness Score section says so on its **Checked:** and **Not checked:** lines. A fail routes it to Update Skill for repair. When there is too little evidence to grade the skill, the result is INCONCLUSIVE, and SKF asks you to review it by hand.
+The Test Skill workflow (`@Ferris TS`) calculates the completeness score: a weighted measure of how much of its source's export surface a skill documents and how closely the signatures it writes match the source. This score is the quality gate. A pass means the score reached the threshold, and the skill is ready for export. The score weighs the share of the surface on the report's **Denominator:** line that the skill documents, how closely its signatures and types match, its coherence in contextual mode, and External Validation, the SKF Skill Check quality score, averaged with the Tessl Review score when you opt in to Tessl Review. It does not mean every claim in the prose is true: apart from naive mode's check that a description calling an export async or sync agrees with the examples, no step checks what the prose says a call does, and no step runs an example. The report's Completeness Score section says so on its **Checked:** and **Not checked:** lines. A run you give `--judge-claims=on` has a judge read some of the cited claims, but as advice beside the score: see [Judged checks](#judged-checks-opt-in). A fail routes it to Update Skill for repair. When there is too little evidence to grade the skill, the result is INCONCLUSIVE, and SKF asks you to review it by hand.
 
 ### Categories and weights
 
@@ -311,7 +312,32 @@ Precision comes first, so each rule is narrow:
 
 The checks are advice. Each finding is a row of the report's **Claim Checks (advisory)** section, after the Gap Report, with its file and line, its shape and the reason. Each of the first 20 findings is also a `claim-check` warning in the `SKF_TEST_RESULT_JSON` line and the result files, then one warning counts the rest. No finding changes the score, the verdict, the hard gate or the exit code. None is a gap, so Update Skill's `--from-test-report` does not act on them. If the checks cannot run, the section says why and the run goes on.
 
-Skill Forge 14.2 plans judged checks as an opt-in: read-only judges that read each cited excerpt at the pinned version, sampled by risk and capped at a quarter of Test Skill's token cost. They ship only if a trial shows that they are right often enough, and they stay advisory through 14.x.
+### Judged checks (opt-in)
+
+No script can tell whether a sentence says what the source does. For that you can ask for a judge: `@Ferris TS <name> --judge-claims=on`. It is off by default, and a run without the flag starts no judge.
+
+**What the run then does.** It comes after the other checks, also in a run the hard gate blocked:
+
+1. A script lists the claims that cite the source and picks up to 40. Claims that are new or changed since the last judged run of the same version come first, such as after a repair with `--from-test-report` or an edit by hand. The rest is a sample that leans to sentences with a word such as "always", "never" or "only".
+2. One subagent, the judge, reads each picked claim next to excerpts of the source at the pinned commit, and may search the source tree for more. It is told to change no file but its answers.
+3. A script looks up each line the judge quotes, at the pinned commit. When the line is not there, the answer is dropped and the claim counts as not read.
+
+A claim that was read is `confirmed` (the judge found that the source says all of it), `refuted` (it found a line that says otherwise about some part), `unsupported` (it found the cited place to be about something else, and no better place) or `cannot-tell`.
+
+**Where to read the result.** The report's **Claims Ledger (advisory)** section counts the readings, says what was not read and why, and lists each `refuted` and `unsupported` claim with its place, the source line behind the reading and the judge's reason. When there is one, a `claims-ledger` warning in the `SKF_TEST_RESULT_JSON` line gives the count. The ledger itself is `forge-data/{name}/{version}/claims-ledger-{run_id}.json`. It lists every cited claim: for one that was read, its text, its citations, the reading and the quoted line; for the others, why they were not read. The next run of the same version keeps a reading while the claim, its citations and the pinned commit stay the same, and spends its 40 on other claims. A normal Update Skill run makes a new version in a folder of its own, and there the judge starts afresh: no reading is kept, and no claim counts as changed. The file is internal, so its format can change in any release.
+
+**What to do with it.** The judge can be wrong, so first look at the claim, at the page around it and at the quoted source line. When a `refuted` claim is wrong, correct the sentence by hand. When an `unsupported` claim cites the wrong place, correct the citation by hand. Then test the skill again. A `cannot-tell` claim asks for nothing.
+
+**What it never does.** It changes no score, gap, verdict, hard gate or exit code. It does not edit the skill, and Update Skill's `--from-test-report` does not act on it. Text that no citation follows in its paragraph or list item is counted, never read, and so is a table row with no citation. A row with one is read whole. A stack skill, a docs-only skill, a skill with no pinned commit, a source tree that is missing, or at another commit in a run with `--allow-workspace-drift`, and a host without subagents get no judge. The section and a `claims-ledger` warning then say why, no ledger is written, and the run goes on.
+
+**How far to trust it.** Before 14.2 we tried the judge on skills whose mistakes we had already listed. It ran by itself, not yet inside a full Test Skill run:
+
+- **On two whole skills** it read all of the 436 claims it can read, in 12 runs that cost $9.31 together. The two skills held 36 mistakes we knew of, and it found 13 of them. Only 18 of the 36 stood in claims it can read. The other 18 stood where it never looks: 14 in text that no citation follows (in a paragraph or list item, the judge reads the text before a citation, not what comes after the last one), 2 in claims that cite only search notes (`[QMD:...]`) and 2 in `metadata.json`. So a run that finds nothing does not clear a skill: half of the known mistakes were out of its reach. It called 1 of 389 right claims wrong as we settled them, or 5 of 389 if four borderline rulings go the other way.
+- **On batches loaded with known mistakes** it found 31 of 69. For 26 of the 69, we know of no line in a cited file that shows the mistake. Nearly all the mistakes it missed, it read as `confirmed`. So a `confirmed` claim is not a proven one.
+- **It sees one claim at a time**, not the page. It can object to an exception that the page states elsewhere, so look at the page yourself before you change a claim.
+- **It costs money.** A run's judge cost $0.78 on average on those two skills, and $2.00 in the dearest run of the trial, a loaded batch of another skill. These are Claude Code's own estimates, with claude-opus-5-5 at effort high. The text the judge is given is capped at twice the characters of the skill, within 25,000 and 100,000. What it looks up by itself comes on top.
+
+The rulings are our own review, on skills whose mistakes were already listed, and with one model. A skill that nobody has checked, or another model, may give other numbers.
 
 ---
 
