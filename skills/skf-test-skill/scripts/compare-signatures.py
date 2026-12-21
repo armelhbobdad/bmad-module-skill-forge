@@ -1116,9 +1116,13 @@ def cmd_run(a) -> None:
     print(json.dumps({"status": "ok", "forms": len(forms), "output": a.output}))
 
 
+def _error_line(exc: Exception) -> str:
+    return " ".join(f"error: {type(exc).__name__}: {exc}".split())[:500] + "\n"
+
+
 class _Parser(argparse.ArgumentParser):
-    def error(self, message):
-        raise ValueError(message)
+    def error(self, message):                               # a wrong command line ends as any other error does
+        self.exit(1, _error_line(ValueError(message)))
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -1128,10 +1132,11 @@ def main(argv: list[str] | None = None) -> int:
     for flag in ("--plan", "--extraction", "--source-root", "--run-id", "--report", "--output"):
         run.add_argument(flag, required=True)
     run.add_argument("--results", action="append", required=True)
+    args = parser.parse_args(argv)
     try:
-        cmd_run(parser.parse_args(argv))
+        cmd_run(args)
     except Exception as exc:                            # nothing it meets may stop the run: one line, exit 1
-        print(" ".join(f"error: {type(exc).__name__}: {exc}".split())[:500], file=sys.stderr)
+        sys.stderr.write(_error_line(exc))
         return 1
     return 0
 

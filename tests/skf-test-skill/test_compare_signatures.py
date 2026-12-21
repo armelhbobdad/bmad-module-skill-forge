@@ -1036,6 +1036,20 @@ def test_a_judge_s_mismatch_on_an_undecided_form_keeps_an_item(tmp_path):
 # What it writes, and what it reads
 # --------------------------------------------------------------------------
 
+@pytest.mark.parametrize("change, message", [
+    (lambda args: [], "the following arguments are required: command"),
+    (lambda args: args[:-2], "the following arguments are required: --output"),
+    (lambda args: [*args, "--two", "lines\nof it"], "unrecognized arguments: --two lines of it"),
+])
+def test_a_wrong_command_line_ends_as_any_other_error_does(tmp_path, change, message):
+    """Exit 1 and one line, not argparse's exit 2 with its usage text."""
+    run, src, version, report = _run_dir(tmp_path)
+    old = report.read_bytes()
+    done = _cli(change(_args(run, src, version, report)))
+    assert (done.returncode, done.stdout, done.stderr) == (1, "", f"error: ValueError: {message}\n")
+    assert report.read_bytes() == old and not (version / SHADOW).exists()
+
+
 def test_a_file_at_the_old_fixed_temporary_name_is_left_alone(tmp_path):
     run, src, version, report = _run_dir(tmp_path)
     mine = [version / f"{SHADOW}.skf-tmp", version / f"{report.name}.skf-tmp"]
