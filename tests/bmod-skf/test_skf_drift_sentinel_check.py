@@ -1021,6 +1021,8 @@ def test_a_password_is_cut_wherever_git_prints_it(monkeypatch) -> None:
        "unable to look up h:1 (port 9418)") for code, char in (("%20", " "), ("%27", "'"), ("%22", '"'))),
     *((f"https://h/a/b{token}", f"unable to access 'https://h/a/b{token}/': no", "unable to access 'https://h/a/b/': no")
       for token in ("?token=s3cret", "?access_token=s3cret&x=1", ";token=s3cret", "#s3cret")),
+    ("git://h/a/b?token=s3%20cret", "remote error: no such repository: /a/b?token=s3 cret",
+     "remote error: no such repository: /a/b"),
     ("me:s3cret@h/a/b", "Could not fetch v1 from me:s3cret@h/a/b: no", "Could not fetch v1 from h/a/b: no"),
     ("https://t0'ken@h/a/b", "Could not fetch v1 from https://t0'ken@h/a/b: no", "Could not fetch v1 from https://h/a/b: no"),
     ("https://me:1/s3 cret@h/a/b", "unable to access 'https://me:1/s3 cret@h/a/b/': no",
@@ -1799,6 +1801,13 @@ def test_a_reference_is_named_by_its_bytes_whatever_the_locale(tmp_path, monkeyp
     latin = SimpleNamespace(name="\u00c3\u00a9t\u00c3\u00a9.md")
     monkeypatch.setattr(mod.os, "fsencode", lambda name: name.encode("latin-1"))
     assert mod._name(latin) == "\u00e9t\u00e9.md"
+
+
+def test_a_name_no_line_can_hold_is_written_nowhere(tmp_path) -> None:
+    """A saved result may hold any text as a name, and the SARIF file looks each up."""
+    _write(tmp_path, {"SKILL.md": "```\nrun\nstop\n```\n"})
+    lookup = mod.documented(tmp_path)
+    assert [lookup(name) for name in ("run", "stop", "", "run\nstop")] == ["SKILL.md:2", "SKILL.md:3", None, None]
 
 
 def test_the_second_process_has_no_console_on_windows(monkeypatch) -> None:

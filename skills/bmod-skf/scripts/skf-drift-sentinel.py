@@ -919,7 +919,7 @@ def documented(package: Path) -> Callable[[str], str | None]:
 
     def lookup(name: str) -> str | None:
         for file, text in code:
-            if name in text and written(name, text):
+            if name and name in text and written(name, text):
                 return next((f"{file}:{n}" for n, line in enumerate(text.split("\n"), start=1) if written(name, line)),
                             None)
         return None
