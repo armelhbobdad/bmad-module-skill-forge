@@ -494,7 +494,7 @@ async function runTests() {
         'health-check.md',
       ],
       assets: ['output-section-formats.md'],
-      references: ['inventory-contract.md', 'scoring-rules.md', 'signature-comparison-rules.md'],
+      references: ['inventory-contract.md', 'scoring-rules.md', 'signature-comparison-rules.md', 'signature-judge.md'],
     },
     'verify-stack': {
       steps: ['init.md', 'coverage.md', 'integrations.md', 'requirements.md', 'synthesize.md', 'report.md', 'health-check.md'],
