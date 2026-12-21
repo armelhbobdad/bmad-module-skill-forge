@@ -19,7 +19,7 @@ To present a complete export summary showing all files written, token counts, an
 
 ### 1. Compile Export Summary
 
-First, from `{project-root}`, run `uv run "{driftSentinelHelper}" line --project-root "{project-root}" --skill "<name>"...`, with one `--skill` for each skill in `skill_batch`: the script reads their saved results with no network and no git, and prints one line per skill, `<name>: <line>`. A missing helper, a non-zero exit or no output keeps none, and the run goes on. Those lines are for this message alone, never for the result contract.
+First, from `{project-root}`, run `uv run "{driftSentinelHelper}" line --project-root "{project-root}" --skill "<name>"...`, with one `--skill` for each skill in `skill_batch` whose `active` link names the version this run exports: the script reads their saved results with no network and no git, and prints one line per skill, `<name>: <line>`. A skill's link names that version when step 1 §2's `resolve` object names its `{resolved_version}` as its `symlink_target`, or when step 3 §9b pointed the link at it (a `--version` run that is not a dry run): `line` reads the version the link names, so no other version's line is shown. With no such skill, run nothing. A missing helper, a non-zero exit or no output keeps none, and the run goes on. Those lines are for this message alone, never for the result contract.
 
 "**Export summary{if dry-run: ' (Dry Run)'}**
 

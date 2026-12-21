@@ -362,6 +362,59 @@ def test_export_skill_asks_for_the_skills_of_its_batch_alone(project):
         assert (p.returncode, p.stdout.splitlines(), p.stderr) == (0, lines, ""), (batch, p.stderr)
 
 
+TEST_WHEN = ("First, when init.md §2's `resolve` object names `{resolved_version}` as its `symlink_target` (`line` "
+             "reads the version the `active` link names, so the line is this run's), from `{project-root}`, run")
+EXPORT_WHEN = ("A skill's link names that version when step 1 §2's `resolve` object names its `{resolved_version}` as "
+               "its `symlink_target`, or when step 3 §9b pointed the link at it (a `--version` run that is not a dry "
+               "run): `line` reads the version the link names, so no other version's line is shown. With no such "
+               "skill, run nothing.")
+
+
+def test_a_skill_s_line_shows_only_for_the_version_the_run_works_on():
+    """`line` reads the version the `active` link names; Test Skill tests, and Export Skill exports, the version
+    `resolve` chose. Each shows a skill's line only when the two are one."""
+    report = _slice(_read(REPORT), "### 6. Present Final Report", "### 6b.")
+    assert report.index(TEST_WHEN) < report.index("`uv run \"{driftSentinelHelper}\" line")
+    assert "else empty: another `symlink_target`, a missing helper, a non-zero exit or no line leaves it empty" in report
+    first = _slice(_read(SUMMARY), "### 1. Compile Export Summary", "### 2.")
+    assert "with one `--skill` for each skill in `skill_batch` whose `active` link names the version this run " \
+           "exports:" in first
+    assert EXPORT_WHEN in first
+
+
+def _resolve(root: Path, skill: str, *version: str) -> dict:
+    p = subprocess.run([sys.executable, str(INVENTORY), "resolve", str(root / "skills"), "--skill", skill,
+                        "--forge-data-folder", str(root / "forge-data"), *version], capture_output=True, text=True,
+                       encoding="utf-8", timeout=120)
+    assert p.returncode == 0, p.stderr
+    return json.loads(p.stdout)["resolve"]
+
+
+def test_symlink_target_tells_the_version_line_reads_from_another(project):
+    """beta: the manifest and the link name 1.0.0. delta: the link leads to 3.0.0, which holds no package, so
+    `resolve` keeps the manifest's 1.0.0 while `line` reads 3.0.0. epsilon: an Export dry run with `--version 1.0.0`
+    while the link names 2.0.0. Only beta's chosen version is its `symlink_target`."""
+    skills = project / "skills"
+    for name, versions, active in (("delta", ("1.0.0",), "3.0.0"), ("epsilon", ("1.0.0", "2.0.0"), "2.0.0")):
+        for version in versions:
+            _write(skills / name / version / name / "SKILL.md", f"---\nname: {name}\n---\n")
+            _write(skills / name / version / name / "metadata.json", json.dumps(
+                {"name": name, "version": version, "generated_by": "create-skill", "skill_type": "single",
+                 "source_repo": f"https://github.com/acme/{name}", "source_ref": f"v{version}",
+                 "source_commit": "a" * 40}))
+        (skills / name / active).mkdir(exist_ok=True)
+        _link_active(skills / name / "active", active)
+    manifest = json.loads(_read(skills / ".export-manifest.json"))
+    for name, version in (("delta", "1.0.0"), ("epsilon", "2.0.0")):
+        manifest["exports"][name] = {"active_version": version,
+                                     "versions": {version: {"last_exported": "2026-03-01", "status": "active"}}}
+    _write(skills / ".export-manifest.json", json.dumps(manifest))
+    shown = {name: (found["chosen_version"], found["symlink_target"])
+             for name, found in (("beta", _resolve(project, "beta")), ("delta", _resolve(project, "delta")),
+                                 ("epsilon", _resolve(project, "epsilon", "--version", "1.0.0")))}
+    assert shown == {"beta": ("1.0.0", "1.0.0"), "delta": ("1.0.0", "3.0.0"), "epsilon": ("1.0.0", "2.0.0")}
+
+
 def test_the_line_s_age_is_what_the_offer_reads(project):
     """The offer reads `not checked` and `checked <n> days ago`, as the line writes them."""
     set_results(project, "saved")
