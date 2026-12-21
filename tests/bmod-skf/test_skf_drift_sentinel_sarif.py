@@ -210,6 +210,28 @@ def test_hostile_text_reaches_no_message(project, monkeypatch) -> None:
     assert texts[1] == "demo: `r ok` is gone in v2\\u200f\\x1b[2J: it was public in v1 (https://h.example/x:1)."
 
 
+def test_a_saved_name_or_ref_of_half_a_character_ends_no_check(project) -> None:
+    """JSON can hold a lone surrogate, which has no UTF-8 bytes and which a strict reader of JSON refuses."""
+    project.skill("demo", None, "v1", "a" * 40, source_repo="https://github.com/acme/lib")
+    saved = _saved_with(removed=[{"name": name, "covered": True, "documented": "references/\udcff.md:1",
+                                  "pinned_at": "\udfff"} for name in ("\ud800", "\udc80", "\udfff")])
+    saved["upstream"]["ref"] = "v\ud800"
+    assert mod._is_result(json.loads(json.dumps(saved)))
+    text = json.dumps(mod.to_sarif([(_skill(project), saved)], project.root))
+    results = _valid(json.loads(text))
+    assert len({_print(r) for r in results}) == len(results) == 4
+    assert not re.search(r"(?<!\\)(?:\\\\)*\\ud[89a-f]", text), text  # each is shown as its escape, not as itself
+    assert _where(results[1])[0].endswith("/references/%FF.md")
+
+
+@pytest.mark.parametrize("names", [None, 3, "x", [3], {"added": 3}])
+def test_the_names_of_a_result_that_was_not_compared_are_not_read(names, project) -> None:
+    project.skill("demo", None, "v1", "a" * 40, source_repo="https://github.com/acme/lib")
+    saved = checks._result(status="not-compared", reason="no-brief", counts=None, names=names)
+    assert mod._is_result(saved)  # its line does not read them
+    assert [r["ruleId"] for r in _valid(mod.to_sarif([(_skill(project), saved)], project.root))] == ["upstream-moved"]
+
+
 def test_a_name_of_the_most_characters_is_shown_whole() -> None:
     longest = "n" * mod.SHOWN_CHARACTERS
     assert (mod._quoted(longest), mod._quoted(longest + "x")) == (f"`{longest}`", f"`{longest[:-3]}...`")

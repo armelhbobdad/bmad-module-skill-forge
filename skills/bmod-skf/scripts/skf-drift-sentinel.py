@@ -1063,8 +1063,10 @@ def _pin(source: dict) -> dict:
     return {"ref": source["ref"], "commit": source["commit"]}
 
 
-# Where a skill writes a name, as documented() gives it: SKILL.md or a file of references/, and its line.
-_DOCUMENTED_RE = re.compile(r"(?P<file>SKILL\.md|references/[^/\\\n]+\.md):(?P<line>[1-9][0-9]{0,8})")
+# Where a skill writes a name, as documented() gives it: SKILL.md or a file of references/, and its line. No file
+# name has the surrogates left out: _name gives a byte that is no UTF-8 as one of U+DC80 to U+DCFF.
+_DOCUMENTED_RE = re.compile(
+    r"(?P<file>SKILL\.md|references/[^/\\\n\ud800-\udc7f\udd00-\udfff]+\.md):(?P<line>[1-9][0-9]{0,8})")
 
 
 def _names_hold(names: object, counts: dict) -> bool:
@@ -1097,7 +1099,8 @@ def _is_result(saved: object) -> bool:
     for key, parts in (("unmatched_include", ("pattern", "side")), ("not_followed", ("entry", "side"))):
         rows = saved.get(key)
         if rows is not None and not (isinstance(rows, list) and all(
-                isinstance(row, dict) and all(isinstance(row.get(part), str) for part in parts) for row in rows)):
+                isinstance(row, dict) and all(isinstance(row.get(part), str) for part in parts)
+                and isinstance(row.get("from"), (str, type(None))) for row in rows)):
             return False
     if _days_since(saved.get("checked_at")) is None:
         return False
@@ -1626,8 +1629,9 @@ FINGERPRINT = "skfDriftName/v1"
 
 
 def _fingerprint(skill: str, rule: str, name: str) -> dict:
-    """The same alert for the same name of the same skill, whatever the version, the line or the pin."""
-    digest = hashlib.sha256(f"{skill}|{rule}|{name}".encode("utf-8", "surrogateescape")).hexdigest()
+    """The same alert for the same name of the same skill, whatever the version, the line or the pin. A saved name
+    may hold any surrogate, as JSON can."""
+    digest = hashlib.sha256(f"{skill}|{rule}|{name}".encode("utf-8", "surrogatepass")).hexdigest()
     return {FINGERPRINT: digest[:16]}
 
 
@@ -1657,7 +1661,7 @@ def _sarif_results(skill: Skill, saved: dict | None, root: Path) -> list[dict]:
     """The results of one skill's saved result: none when it is up to date or has none."""
     if saved is None or saved["status"] == UP_TO_DATE:
         return []
-    pinned, upstream, names = saved["pinned"], saved["upstream"], saved.get("names") or {}
+    pinned, upstream, names = saved["pinned"], saved["upstream"], saved["names"] if saved["status"] == COMPARED else {}
     pin, up = _ref(pinned, upstream), _ref(upstream, pinned)
 
     def result(rule: str, text: str, file: str, line: int, name: str) -> dict:

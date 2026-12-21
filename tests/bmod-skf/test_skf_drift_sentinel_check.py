@@ -550,6 +550,21 @@ def test_both_sides_are_read_the_same_way(pinned, upstream, says, commonjs, proj
 
 @needs_ast_grep
 @pytest.mark.parametrize(("pinned", "upstream"), [
+    ({"p/index.ts": "function a(x: string) {}\nexport = a;\n"},
+     {"p/index.ts": "function a(x: string, y: string) {}\nexport = a;\n"}),
+    ({"p/index.ts": "exports.a = function (x) {};\n"}, {"p/index.ts": "exports.a = 1;\nexports.b = 1;\n"}),
+])
+def test_a_library_of_commonjs_in_typescript_alone_is_compared(pinned, upstream, project) -> None:
+    library = Remote(project.tmp, "lib")
+    first = library.push({"package.json": json.dumps({"name": "lib", "main": "./p/index.ts"}), **pinned}, "v1.0.0")
+    library.push(upstream, "v1.1.0")
+    result = project.skill("demo", library, "v1.0.0", first, text="`a`\n", brief='scope:\n  include: ["p/**"]\n')
+    assert project.run("check").code == 0
+    assert (_saved(result)["status"], _saved(result)["commonjs"]) == ("compared", True)
+
+
+@needs_ast_grep
+@pytest.mark.parametrize(("pinned", "upstream"), [
     # Two CommonJS packages, and one of them turns into an ES module: the other is the same, byte for byte.
     ({"package.json": json.dumps({"name": "root", "private": True, "workspaces": ["p/*"]}),
       "p/x/package.json": json.dumps({"name": "x", "main": "./index.js"}), "p/x/index.js": CJS,
@@ -925,6 +940,7 @@ def test_line_uses_no_git_and_shows_the_skills_in_need_first(project) -> None:
         {"counts": {**FOUND, "new": "8"}}, {"counts": {**FOUND, "new": True}}, {"counts": {"new": 8}},
         {"status": "not-compared", "reason": "because"}, {"status": "not-compared", "reason": ["no-brief"]},
         {"unmatched_include": 3}, {"unmatched_include": [{"side": "upstream"}]}, {"not_followed": [None]},
+        {"not_followed": [{"entry": "lib/index.js", "side": "both", "from": 3}]},
         {"schema_version": True}, {"schema_version": 1.0}, {"checked_at": "2099-01-01T00:00:00Z"},
         {"status": "up-to-date", "counts": None, "names": None}, {"names": None}, {"names": {"added": []}},
         {"names": _names(_counts(77))}, {"names": {**_names(FOUND), "removed": [{"name": "stop", "documented": 3}]}},
@@ -932,7 +948,7 @@ def test_line_uses_no_git_and_shows_the_skills_in_need_first(project) -> None:
         {"names": {**_names(FOUND), "added": _names(FOUND)["added"][1:]}},  # only the new names are not the count
         *({"names": {**_names(FOUND), "removed": [{**_names(FOUND)["removed"][0], "documented": place}]}}
           for place in ("../../x.md:1", "SKILL.md:0", "SKILL.md", "references/a/b.md:2", "lib/api.py:3",
-                        "references/b.md:1\n")),  # no place in the skill's files, where the SARIF file points
+                        "references/b.md:1\n", "references/\ud800.md:1")),  # no place in the skill's files, where the SARIF file points
         {"counts": {**FOUND, "unread_outside_scope": 10**4000}}, {"counts": {**FOUND, "new_outside_scope": 10**9}})),
 ])
 def test_a_result_that_cannot_be_read_is_not_checked(text, project) -> None:
@@ -1028,7 +1044,8 @@ def test_the_home_folder_is_cut_in_every_form_and_none_is_no_error(tmp_path, mon
     assert mod._clean(f"in {real}{os.sep}proj, {link}{os.sep}proj and {real}-other") == (
         f"in ~{os.sep}proj, ~{os.sep}proj and {real}-other")
     monkeypatch.setattr(Path, "home", lambda: Path(Path.cwd().anchor))  # HOME=/
-    assert mod._clean("in /usr/lib/x and C:\\x") == "in /usr/lib/x and C:\\x"
+    for text in ("in /usr/lib/x and C:\\x", "in /.config, /@acme/x, C:\\.x and /"):
+        assert mod._clean(text) == text
 
     def no_home() -> Path:
         raise RuntimeError("Could not determine home directory.")
