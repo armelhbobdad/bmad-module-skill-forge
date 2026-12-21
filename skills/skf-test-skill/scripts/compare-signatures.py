@@ -898,8 +898,6 @@ def _py_call(text: str, source: str, name: str):
         if dots(arg):
             elided = True
         elif isinstance(arg, ast.Starred):
-            if i >= len(pos) and not a.vararg:
-                return "the call unpacks `*` arguments the source has no parameter left for"
             star = True
         elif i < len(pos):
             got.add(pos[i])
@@ -916,6 +914,8 @@ def _py_call(text: str, source: str, name: str):
             elided = elided or dots(kw.value)
         elif not a.kwarg:
             return f"the source takes no `{kw.arg}`"
+    if star and not a.vararg and not set(pos) - got:    # every one before it is passed, so what is left comes after
+        return "the call unpacks `*` arguments the source has no parameter left for"
     if dstar and not a.kwarg and not names - got:
         return "the call unpacks `**` arguments the source has no parameter left for"
     left = set() if elided else need - got - (set(pos[i:]) if star else set()) - (names if dstar else set())
