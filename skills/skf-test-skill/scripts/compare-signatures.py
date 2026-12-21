@@ -18,24 +18,25 @@ It decides plain functions in Python, TypeScript and JavaScript files. Each docu
 `judgeUnsure` (the script decided, and a judge result lists the name in `undecided`: no agreement) or `undecided`
 with one code of CODES. A judge reports a mismatch for a form when a saved result has one for it (score-signatures.py's
 _form_index), at any severity; silence is a match. `mismatch` needs a fact the script can see: a count, a name, an
-order, an optionality, or two different builtin types. When signature-comparison-rules.md does not settle a case the
-answer is `undecided`: the script never adds a rule.
+order, an optionality, or two different builtin types of the file's language, neither taken where the other is written
+(an `int` for a `float` is). When signature-comparison-rules.md does not settle a case the answer is `undecided`: the
+script never adds a rule.
 
 The file: {"schema_version", "run_id", "comparator", "rules", "counts", "forms": [[key, kind, cell(, code)]],
 "items": [each form where either side says mismatch, an undecided one the judge calls a mismatch included (with
-the script's code and why), and each judgeUnsure form]}. `key` is the first 16 hex digits of
-the SHA-256 of the form text, the extracted declaration and the file extension; `rules` the first 12 of the SHA-256
-of signature-comparison-rules.md (with references/signature-judge.md after it once that file exists), read with
-`\n` line ends whatever the checkout wrote; `comparator`
-is COMPARATOR, raised whenever an answer of the table test changes. The skill's name and version are the two parent
-folders of the file, never written in it. The file, its keys, its codes and the section are internal: their shape may
-change in any release.
+the script's code and why), and each judgeUnsure form]}. `key` is the first 16 hex digits of the SHA-256 of the form
+text, the extracted declaration and the file extension; `rules` the first 12 of the SHA-256 of
+signature-comparison-rules.md (with references/signature-judge.md after it once that file exists), read with LF line
+ends whatever the checkout wrote; `comparator` is COMPARATOR, raised whenever an answer of the table test changes. The
+skill's name and version are the two parent folders of the file, never written in it. The file, its keys, its codes and
+the section are internal: their shape may change in any release.
 
 It builds everything in memory, then writes the file and the report, both or neither: each whole to a new `.skf-tmp`
-file beside it, and only then do both replace their targets. It writes nothing else, appends the section to the report or replaces its own earlier section, and changes no score, gap, verdict,
-warning or exit code of the run. stdout is {"status": "ok", "forms": N, "output": FILE}, with no verdict or count per
-cell. Any error exits 1 with one line on stderr, the report as it was: a missing judge result for a planned check
-among them, so a missing judge never reads as agreement.
+file beside it, and only then do both replace their targets. It writes nothing else, appends the section to the report
+or replaces its own earlier section, and changes no score, gap, verdict, warning or exit code of the run. stdout is
+{"status": "ok", "forms": N, "output": FILE}, with no verdict or count per cell. Any error exits 1 with one line on
+stderr, the report as it was: a missing judge result for a planned check among them, so a missing judge never reads as
+agreement.
 
 It loads score-signatures.py beside it by path, writing no bytecode, and takes from it exactly the names in IMPORTED,
 so it reads forms and types as the scorer does: load_results, _form_index, _form_text, _parameters,
