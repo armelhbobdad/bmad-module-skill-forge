@@ -85,8 +85,8 @@ FRAMEWORK = re.compile(r"(?:\w+\.)*(?:Field|Option|Argument|Query|Path|Body|Head
 # only in another language, and one that takes others (`Any`, `Iterable`, `Mapping`, `Awaitable`) or holds values
 # (`Literal`), as `str` for `Any` and `list[str]` for `Iterable[str]` are no fact the rules settle.
 EXTRA_BUILTINS = {"py": frozenset({"None", "Callable", "Path", "UUID"}),
-                  "ts": frozenset({"Array", "ReadonlyArray", "Promise", "Record", "Partial", "Map", "Set", "Date",
-                                   "RegExp", "Error"})}
+                  "ts": frozenset({"Array", "ReadonlyArray", "Promise", "Record", "Partial", "Map", "Date", "RegExp",
+                                   "Error"})}           # no `Set`: _type_key writes it as Python's `set`
 OPEN_TYPES = frozenset({"any", "unknown", "object"})    # the same, among LOWERCASE_TYPES
 # The builtins that take another one: an `int` where a `float` is written makes a valid call, which the rules leave open.
 WIDER = {"bool": ("int", "float", "complex"), "int": ("float", "complex"), "float": ("complex",),

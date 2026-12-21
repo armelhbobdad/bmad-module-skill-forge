@@ -3570,6 +3570,1174 @@
    "expected": "undecided",
    "code": "type-name",
    "cause": "review of #1452, decided-answers-8: a type the source accepts, or whose value the documented one covers, is left open by the rules"
+  },
+  {
+   "case": "a TS callback type holds a parenthesis",
+   "form": {
+    "params": "cb: () => void, n: number"
+   },
+   "declaration": {
+    "export_name": "f",
+    "source_file": "a.ts",
+    "export_type": "function",
+    "signature": "export function f(cb: () => void, n: number): void {",
+    "params": [
+     {
+      "name": "a"
+     }
+    ],
+    "return_type": "void"
+   },
+   "source": null,
+   "expected": "match",
+   "code": "",
+   "cause": "review of #1452, tests-and-evidence-4: a change here made this a mismatch with every test green"
+  },
+  {
+   "case": "a Python default holds a parenthesis",
+   "form": {
+    "params": "x=dict()"
+   },
+   "declaration": {
+    "export_name": "f",
+    "source_file": "a.py",
+    "export_type": "function",
+    "signature": "def f(x=None):",
+    "params": [
+     {
+      "name": "a"
+     }
+    ],
+    "return_type": null
+   },
+   "source": null,
+   "expected": "match",
+   "code": "",
+   "cause": "review of #1452, tests-and-evidence-4: a change here made this a mismatch with every test green"
+  },
+  {
+   "case": "a typed Python default holds a parenthesis",
+   "form": {
+    "params": "x: dict = dict(), n: int = 0"
+   },
+   "declaration": {
+    "export_name": "f",
+    "source_file": "a.py",
+    "export_type": "function",
+    "signature": "def f(x: dict = {}, n: int = 0):",
+    "params": [
+     {
+      "name": "a"
+     }
+    ],
+    "return_type": null
+   },
+   "source": null,
+   "expected": "match",
+   "code": "",
+   "cause": "review of #1452, tests-and-evidence-4: a change here made this a mismatch with every test green"
+  },
+  {
+   "case": "two parenthesized groups",
+   "form": {
+    "params": "(x: int), (y: int)"
+   },
+   "declaration": {
+    "export_name": "f",
+    "source_file": "a.py",
+    "export_type": "function",
+    "signature": "def f(x: int):",
+    "params": [
+     {
+      "name": "a"
+     }
+    ],
+    "return_type": null
+   },
+   "source": null,
+   "expected": "undecided",
+   "code": "unreadable-form",
+   "cause": "review of #1452, tests-and-evidence-3: a change here made this a match with every test green"
+  },
+  {
+   "case": "a positional-only parameter passed by name",
+   "form": {
+    "usage_signature": "f(a=1)"
+   },
+   "declaration": {
+    "export_name": "f",
+    "source_file": "a.py",
+    "export_type": "function",
+    "signature": "def f(a, /):",
+    "params": [
+     {
+      "name": "a"
+     }
+    ],
+    "return_type": null
+   },
+   "source": null,
+   "expected": "mismatch",
+   "code": "",
+   "cause": "review of #1452, tests-and-evidence-3: a change here made this a match with every test green"
+  },
+  {
+   "case": "a TS call of a longer name",
+   "form": {
+    "usage_signature": "fx(1)"
+   },
+   "declaration": {
+    "export_name": "f",
+    "source_file": "a.ts",
+    "export_type": "function",
+    "signature": "export function f(a: number): void {",
+    "params": [
+     {
+      "name": "a"
+     }
+    ],
+    "return_type": "void"
+   },
+   "source": null,
+   "expected": "undecided",
+   "code": "unreadable-form",
+   "cause": "review of #1452, tests-and-evidence-3: a change here made this a match with every test green"
+  },
+  {
+   "case": "a TS return narrower than the source's union",
+   "form": {
+    "params": "a: number",
+    "return_type": "string"
+   },
+   "declaration": {
+    "export_name": "f",
+    "source_file": "a.ts",
+    "export_type": "function",
+    "signature": "export function f(a: number): string | null {",
+    "params": [
+     {
+      "name": "a"
+     }
+    ],
+    "return_type": "string | null"
+   },
+   "source": null,
+   "expected": "mismatch",
+   "code": "",
+   "cause": "review of #1452, tests-and-evidence-3: a change here made this a match with every test green"
+  },
+  {
+   "case": "an import renamed to the documented type",
+   "form": {
+    "params": "a: Foo"
+   },
+   "declaration": {
+    "export_name": "f",
+    "source_file": "a.py",
+    "export_type": "function",
+    "signature": "def f(a: Foo):",
+    "params": [
+     {
+      "name": "a"
+     }
+    ],
+    "return_type": null
+   },
+   "source": "from x import Bar as Foo\n\n\ndef f(a: Foo):\n    pass\n",
+   "expected": "undecided",
+   "code": "type-name",
+   "cause": "review of #1452, tests-and-evidence-3: a change here made this a match with every test green"
+  },
+  {
+   "case": "a module imported under the documented type's name",
+   "form": {
+    "params": "a: Foo"
+   },
+   "declaration": {
+    "export_name": "f",
+    "source_file": "a.py",
+    "export_type": "function",
+    "signature": "def f(a: Foo):",
+    "params": [
+     {
+      "name": "a"
+     }
+    ],
+    "return_type": null
+   },
+   "source": "import x as Foo\n\n\ndef f(a: Foo):\n    pass\n",
+   "expected": "undecided",
+   "code": "type-name",
+   "cause": "review of #1452, tests-and-evidence-3: a change here made this a match with every test green"
+  },
+  {
+   "case": "an annotated type alias",
+   "form": {
+    "params": "a: Foo"
+   },
+   "declaration": {
+    "export_name": "f",
+    "source_file": "a.py",
+    "export_type": "function",
+    "signature": "def f(a: Foo):",
+    "params": [
+     {
+      "name": "a"
+     }
+    ],
+    "return_type": null
+   },
+   "source": "Foo: TypeAlias = int\n\n\ndef f(a: Foo):\n    pass\n",
+   "expected": "undecided",
+   "code": "type-name",
+   "cause": "review of #1452, tests-and-evidence-3: a change here made this a match with every test green"
+  },
+  {
+   "case": "a type statement",
+   "form": {
+    "params": "a: Foo"
+   },
+   "declaration": {
+    "export_name": "f",
+    "source_file": "a.py",
+    "export_type": "function",
+    "signature": "def f(a: Foo):",
+    "params": [
+     {
+      "name": "a"
+     }
+    ],
+    "return_type": null
+   },
+   "source": "type Foo = int\n\n\ndef f(a: Foo):\n    pass\n",
+   "expected": "undecided",
+   "code": "type-name",
+   "cause": "review of #1452, tests-and-evidence-3: a change here made this a match with every test green"
+  },
+  {
+   "case": "a TS import renamed to the documented type",
+   "form": {
+    "params": "a: Foo"
+   },
+   "declaration": {
+    "export_name": "f",
+    "source_file": "a.ts",
+    "export_type": "function",
+    "signature": "export function f(a: Foo): void {",
+    "params": [
+     {
+      "name": "a"
+     }
+    ],
+    "return_type": "void"
+   },
+   "source": "import { x, type Bar as Foo } from './b';\n\nexport function f(a: Foo): void {\n}\n",
+   "expected": "undecided",
+   "code": "type-name",
+   "cause": "review of #1452, tests-and-evidence-3: a change here made this a match with every test green"
+  },
+  {
+   "case": "a type variable is no alias",
+   "form": {
+    "params": "a: T"
+   },
+   "declaration": {
+    "export_name": "f",
+    "source_file": "a.py",
+    "export_type": "function",
+    "signature": "def f(a: T):",
+    "params": [
+     {
+      "name": "a"
+     }
+    ],
+    "return_type": null
+   },
+   "source": "T = TypeVar('T')\n\n\ndef f(a: T):\n    pass\n",
+   "expected": "match",
+   "code": "",
+   "cause": "the rules: one name for one type; a TypeVar names no other type"
+  },
+  {
+   "case": "a type name that is no alias",
+   "form": {
+    "params": "a: Foo"
+   },
+   "declaration": {
+    "export_name": "f",
+    "source_file": "a.py",
+    "export_type": "function",
+    "signature": "def f(a: Foo):",
+    "params": [
+     {
+      "name": "a"
+     }
+    ],
+    "return_type": null
+   },
+   "source": "from x import Foo\n\n\ndef f(a: Foo):\n    pass\n",
+   "expected": "match",
+   "code": "",
+   "cause": "the rules: one name, imported under itself"
+  },
+  {
+   "case": "a Field(...) default",
+   "form": {
+    "params": "x: int"
+   },
+   "declaration": {
+    "export_name": "f",
+    "source_file": "a.py",
+    "export_type": "function",
+    "signature": "def f(x: int = Field(1)):",
+    "params": [
+     {
+      "name": "a"
+     }
+    ],
+    "return_type": null
+   },
+   "source": null,
+   "expected": "undecided",
+   "code": "framework-default",
+   "cause": "review of #1452, tests-and-evidence-3: a change here made this a match with every test green"
+  },
+  {
+   "case": "a Option(...) default",
+   "form": {
+    "params": "x: int"
+   },
+   "declaration": {
+    "export_name": "f",
+    "source_file": "a.py",
+    "export_type": "function",
+    "signature": "def f(x: int = Option(1)):",
+    "params": [
+     {
+      "name": "a"
+     }
+    ],
+    "return_type": null
+   },
+   "source": null,
+   "expected": "undecided",
+   "code": "framework-default",
+   "cause": "review of #1452, tests-and-evidence-3: a change here made this a match with every test green"
+  },
+  {
+   "case": "a Argument(...) default",
+   "form": {
+    "params": "x: int"
+   },
+   "declaration": {
+    "export_name": "f",
+    "source_file": "a.py",
+    "export_type": "function",
+    "signature": "def f(x: int = Argument(1)):",
+    "params": [
+     {
+      "name": "a"
+     }
+    ],
+    "return_type": null
+   },
+   "source": null,
+   "expected": "undecided",
+   "code": "framework-default",
+   "cause": "review of #1452, tests-and-evidence-3: a change here made this a match with every test green"
+  },
+  {
+   "case": "a Query(...) default",
+   "form": {
+    "params": "x: int"
+   },
+   "declaration": {
+    "export_name": "f",
+    "source_file": "a.py",
+    "export_type": "function",
+    "signature": "def f(x: int = Query(1)):",
+    "params": [
+     {
+      "name": "a"
+     }
+    ],
+    "return_type": null
+   },
+   "source": null,
+   "expected": "undecided",
+   "code": "framework-default",
+   "cause": "review of #1452, tests-and-evidence-3: a change here made this a match with every test green"
+  },
+  {
+   "case": "a Path(...) default",
+   "form": {
+    "params": "x: int"
+   },
+   "declaration": {
+    "export_name": "f",
+    "source_file": "a.py",
+    "export_type": "function",
+    "signature": "def f(x: int = Path(1)):",
+    "params": [
+     {
+      "name": "a"
+     }
+    ],
+    "return_type": null
+   },
+   "source": null,
+   "expected": "undecided",
+   "code": "framework-default",
+   "cause": "review of #1452, tests-and-evidence-3: a change here made this a match with every test green"
+  },
+  {
+   "case": "a Body(...) default",
+   "form": {
+    "params": "x: int"
+   },
+   "declaration": {
+    "export_name": "f",
+    "source_file": "a.py",
+    "export_type": "function",
+    "signature": "def f(x: int = Body(1)):",
+    "params": [
+     {
+      "name": "a"
+     }
+    ],
+    "return_type": null
+   },
+   "source": null,
+   "expected": "undecided",
+   "code": "framework-default",
+   "cause": "review of #1452, tests-and-evidence-3: a change here made this a match with every test green"
+  },
+  {
+   "case": "a Header(...) default",
+   "form": {
+    "params": "x: int"
+   },
+   "declaration": {
+    "export_name": "f",
+    "source_file": "a.py",
+    "export_type": "function",
+    "signature": "def f(x: int = Header(1)):",
+    "params": [
+     {
+      "name": "a"
+     }
+    ],
+    "return_type": null
+   },
+   "source": null,
+   "expected": "undecided",
+   "code": "framework-default",
+   "cause": "review of #1452, tests-and-evidence-3: a change here made this a match with every test green"
+  },
+  {
+   "case": "a Cookie(...) default",
+   "form": {
+    "params": "x: int"
+   },
+   "declaration": {
+    "export_name": "f",
+    "source_file": "a.py",
+    "export_type": "function",
+    "signature": "def f(x: int = Cookie(1)):",
+    "params": [
+     {
+      "name": "a"
+     }
+    ],
+    "return_type": null
+   },
+   "source": null,
+   "expected": "undecided",
+   "code": "framework-default",
+   "cause": "review of #1452, tests-and-evidence-3: a change here made this a match with every test green"
+  },
+  {
+   "case": "a Form(...) default",
+   "form": {
+    "params": "x: int"
+   },
+   "declaration": {
+    "export_name": "f",
+    "source_file": "a.py",
+    "export_type": "function",
+    "signature": "def f(x: int = Form(1)):",
+    "params": [
+     {
+      "name": "a"
+     }
+    ],
+    "return_type": null
+   },
+   "source": null,
+   "expected": "undecided",
+   "code": "framework-default",
+   "cause": "review of #1452, tests-and-evidence-3: a change here made this a match with every test green"
+  },
+  {
+   "case": "a File(...) default",
+   "form": {
+    "params": "x: int"
+   },
+   "declaration": {
+    "export_name": "f",
+    "source_file": "a.py",
+    "export_type": "function",
+    "signature": "def f(x: int = File(1)):",
+    "params": [
+     {
+      "name": "a"
+     }
+    ],
+    "return_type": null
+   },
+   "source": null,
+   "expected": "undecided",
+   "code": "framework-default",
+   "cause": "review of #1452, tests-and-evidence-3: a change here made this a match with every test green"
+  },
+  {
+   "case": "a Depends(...) default",
+   "form": {
+    "params": "x: int"
+   },
+   "declaration": {
+    "export_name": "f",
+    "source_file": "a.py",
+    "export_type": "function",
+    "signature": "def f(x: int = Depends(1)):",
+    "params": [
+     {
+      "name": "a"
+     }
+    ],
+    "return_type": null
+   },
+   "source": null,
+   "expected": "undecided",
+   "code": "framework-default",
+   "cause": "review of #1452, tests-and-evidence-3: a change here made this a match with every test green"
+  },
+  {
+   "case": "a Security(...) default",
+   "form": {
+    "params": "x: int"
+   },
+   "declaration": {
+    "export_name": "f",
+    "source_file": "a.py",
+    "export_type": "function",
+    "signature": "def f(x: int = Security(1)):",
+    "params": [
+     {
+      "name": "a"
+     }
+    ],
+    "return_type": null
+   },
+   "source": null,
+   "expected": "undecided",
+   "code": "framework-default",
+   "cause": "review of #1452, tests-and-evidence-3: a change here made this a match with every test green"
+  },
+  {
+   "case": "a dotted typer.Option(...) default",
+   "form": {
+    "params": "x: int"
+   },
+   "declaration": {
+    "export_name": "f",
+    "source_file": "a.py",
+    "export_type": "function",
+    "signature": "def f(x: int = typer.Option(1)):",
+    "params": [
+     {
+      "name": "a"
+     }
+    ],
+    "return_type": null
+   },
+   "source": null,
+   "expected": "undecided",
+   "code": "framework-default",
+   "cause": "review of #1452, tests-and-evidence-3: a change here made this a match with every test green"
+  },
+  {
+   "case": "a call default of no framework",
+   "form": {
+    "params": "x: int"
+   },
+   "declaration": {
+    "export_name": "f",
+    "source_file": "a.py",
+    "export_type": "function",
+    "signature": "def f(x: int = Optional(1)):",
+    "params": [
+     {
+      "name": "a"
+     }
+    ],
+    "return_type": null
+   },
+   "source": null,
+   "expected": "match",
+   "code": "",
+   "cause": "the rules: a default marks its parameter optional; the list states no optionality"
+  },
+  {
+   "case": "a Python call by keyword",
+   "form": {
+    "usage_signature": "f(a=1, b='y')"
+   },
+   "declaration": {
+    "export_name": "f",
+    "source_file": "a.py",
+    "export_type": "function",
+    "signature": "def f(a: int, b: str = \"x\"):",
+    "params": [
+     {
+      "name": "a"
+     }
+    ],
+    "return_type": null
+   },
+   "source": null,
+   "expected": "match",
+   "code": "",
+   "cause": "review of #1452, tests-and-evidence-4: a change here made this a mismatch with every test green"
+  },
+  {
+   "case": "an unknown type inside a type's arguments",
+   "form": {
+    "params": "a: list[Foo]"
+   },
+   "declaration": {
+    "export_name": "f",
+    "source_file": "a.py",
+    "export_type": "function",
+    "signature": "def f(a: list[int]):",
+    "params": [
+     {
+      "name": "a"
+     }
+    ],
+    "return_type": null
+   },
+   "source": null,
+   "expected": "undecided",
+   "code": "type-name",
+   "cause": "review of #1452, tests-and-evidence-4: a change here made this a mismatch with every test green"
+  },
+  {
+   "case": "a TS this parameter takes no argument",
+   "form": {
+    "usage_signature": "f(1)"
+   },
+   "declaration": {
+    "export_name": "f",
+    "source_file": "a.ts",
+    "export_type": "function",
+    "signature": "export function f(this: Window, a: number): void {",
+    "params": [
+     {
+      "name": "a"
+     }
+    ],
+    "return_type": "void"
+   },
+   "source": null,
+   "expected": "match",
+   "code": "",
+   "cause": "review of #1452, tests-and-evidence-4: a change here made this a mismatch with every test green"
+  },
+  {
+   "case": "a TS rest parameter takes the arguments left",
+   "form": {
+    "usage_signature": "f(1, 2, 3)"
+   },
+   "declaration": {
+    "export_name": "f",
+    "source_file": "a.ts",
+    "export_type": "function",
+    "signature": "export function f(a: number, ...rest: number[]): void {",
+    "params": [
+     {
+      "name": "a"
+     }
+    ],
+    "return_type": "void"
+   },
+   "source": null,
+   "expected": "match",
+   "code": "",
+   "cause": "review of #1452, tests-and-evidence-4: a change here made this a mismatch with every test green"
+  },
+  {
+   "case": "a JSX usage of a function",
+   "form": {
+    "usage_signature": "<f a={1} />"
+   },
+   "declaration": {
+    "export_name": "f",
+    "source_file": "a.ts",
+    "export_type": "function",
+    "signature": "export function f(a: number): void {",
+    "params": [
+     {
+      "name": "a"
+     }
+    ],
+    "return_type": "void"
+   },
+   "source": null,
+   "expected": "undecided",
+   "code": "unreadable-form",
+   "cause": "review of #1452, tests-and-evidence-4: a change here made this a mismatch with every test green"
+  },
+  {
+   "case": "a source that destructures an array",
+   "form": {
+    "params": "a, b"
+   },
+   "declaration": {
+    "export_name": "f",
+    "source_file": "a.ts",
+    "export_type": "function",
+    "signature": "export function f([a, b]: number[]): void {",
+    "params": [
+     {
+      "name": "a"
+     }
+    ],
+    "return_type": "void"
+   },
+   "source": null,
+   "expected": "undecided",
+   "code": "destructured",
+   "cause": "review of #1452, tests-and-evidence-4: a change here made this a mismatch with every test green"
+  },
+  {
+   "case": "a documented name with a dot",
+   "form": {
+    "params": "a, b.c"
+   },
+   "declaration": {
+    "export_name": "f",
+    "source_file": "a.py",
+    "export_type": "function",
+    "signature": "def f(a, b):",
+    "params": [
+     {
+      "name": "a"
+     }
+    ],
+    "return_type": null
+   },
+   "source": null,
+   "expected": "undecided",
+   "code": "unreadable-form",
+   "cause": "review of #1452, tests-and-evidence-4: a change here made this a mismatch with every test green"
+  },
+  {
+   "case": "a default beside bare names",
+   "form": {
+    "params": "a, b=1, c"
+   },
+   "declaration": {
+    "export_name": "f",
+    "source_file": "a.py",
+    "export_type": "function",
+    "signature": "def f(a, b=1):",
+    "params": [
+     {
+      "name": "a"
+     }
+    ],
+    "return_type": null
+   },
+   "source": null,
+   "expected": "mismatch",
+   "code": "",
+   "cause": "review of #1452, tests-and-evidence-4: only a list of defaults alone may be a call"
+  },
+  {
+   "case": "a *args written with its marker",
+   "form": {
+    "params": "a, *args"
+   },
+   "declaration": {
+    "export_name": "f",
+    "source_file": "a.py",
+    "export_type": "function",
+    "signature": "def f(a, b, *args):",
+    "params": [
+     {
+      "name": "a"
+     }
+    ],
+    "return_type": null
+   },
+   "source": null,
+   "expected": "mismatch",
+   "code": "",
+   "cause": "review of #1452, tests-and-evidence-4: `*args` is a name the script reads; the required `b` is left out"
+  },
+  {
+   "case": "a Python stub file",
+   "form": {
+    "params": "a: int"
+   },
+   "declaration": {
+    "export_name": "f",
+    "source_file": "a.pyi",
+    "export_type": "function",
+    "signature": "def f(a: int) -> str:",
+    "params": [
+     {
+      "name": "a"
+     }
+    ],
+    "return_type": "str"
+   },
+   "source": null,
+   "expected": "match",
+   "code": "",
+   "cause": "review of #1452, tests-and-evidence-4: `.pyi` is Python"
+  },
+  {
+   "case": "a Python stub file of another type",
+   "form": {
+    "params": "a: str"
+   },
+   "declaration": {
+    "export_name": "f",
+    "source_file": "a.pyi",
+    "export_type": "function",
+    "signature": "def f(a: int) -> str:",
+    "params": [
+     {
+      "name": "a"
+     }
+    ],
+    "return_type": "str"
+   },
+   "source": null,
+   "expected": "mismatch",
+   "code": "",
+   "cause": "review of #1452, tests-and-evidence-4: two different builtin types of the file's language"
+  },
+  {
+   "case": "a builtin None return",
+   "form": {
+    "params": "a",
+    "return_type": "str"
+   },
+   "declaration": {
+    "export_name": "f",
+    "source_file": "a.py",
+    "export_type": "function",
+    "signature": "def f(a) -> None:",
+    "params": [
+     {
+      "name": "a"
+     }
+    ],
+    "return_type": "None"
+   },
+   "source": null,
+   "expected": "mismatch",
+   "code": "",
+   "cause": "review of #1452, tests-and-evidence-4: two different builtin types of the file's language"
+  },
+  {
+   "case": "a builtin Callable",
+   "form": {
+    "params": "a: str"
+   },
+   "declaration": {
+    "export_name": "f",
+    "source_file": "a.py",
+    "export_type": "function",
+    "signature": "def f(a: Callable):",
+    "params": [
+     {
+      "name": "a"
+     }
+    ],
+    "return_type": null
+   },
+   "source": null,
+   "expected": "mismatch",
+   "code": "",
+   "cause": "review of #1452, tests-and-evidence-4: two different builtin types of the file's language"
+  },
+  {
+   "case": "a builtin Path",
+   "form": {
+    "params": "a: str"
+   },
+   "declaration": {
+    "export_name": "f",
+    "source_file": "a.py",
+    "export_type": "function",
+    "signature": "def f(a: pathlib.Path):",
+    "params": [
+     {
+      "name": "a"
+     }
+    ],
+    "return_type": null
+   },
+   "source": null,
+   "expected": "undecided",
+   "code": "type-name",
+   "cause": "a dotted name is no builtin the script knows"
+  },
+  {
+   "case": "a builtin UUID",
+   "form": {
+    "params": "a: str"
+   },
+   "declaration": {
+    "export_name": "f",
+    "source_file": "a.py",
+    "export_type": "function",
+    "signature": "def f(a: UUID):",
+    "params": [
+     {
+      "name": "a"
+     }
+    ],
+    "return_type": null
+   },
+   "source": null,
+   "expected": "mismatch",
+   "code": "",
+   "cause": "review of #1452, tests-and-evidence-4: two different builtin types of the file's language"
+  },
+  {
+   "case": "a builtin Array",
+   "form": {
+    "params": "a: number"
+   },
+   "declaration": {
+    "export_name": "f",
+    "source_file": "a.ts",
+    "export_type": "function",
+    "signature": "export function f(a: Array<number>): void {",
+    "params": [
+     {
+      "name": "a"
+     }
+    ],
+    "return_type": "void"
+   },
+   "source": null,
+   "expected": "mismatch",
+   "code": "",
+   "cause": "review of #1452, tests-and-evidence-4: two different builtin types of the file's language"
+  },
+  {
+   "case": "a builtin ReadonlyArray",
+   "form": {
+    "params": "a: number"
+   },
+   "declaration": {
+    "export_name": "f",
+    "source_file": "a.ts",
+    "export_type": "function",
+    "signature": "export function f(a: ReadonlyArray<number>): void {",
+    "params": [
+     {
+      "name": "a"
+     }
+    ],
+    "return_type": "void"
+   },
+   "source": null,
+   "expected": "mismatch",
+   "code": "",
+   "cause": "review of #1452, tests-and-evidence-4: two different builtin types of the file's language"
+  },
+  {
+   "case": "a builtin Promise",
+   "form": {
+    "params": "a: number"
+   },
+   "declaration": {
+    "export_name": "f",
+    "source_file": "a.ts",
+    "export_type": "function",
+    "signature": "export function f(a: Promise<number>): void {",
+    "params": [
+     {
+      "name": "a"
+     }
+    ],
+    "return_type": "void"
+   },
+   "source": null,
+   "expected": "mismatch",
+   "code": "",
+   "cause": "review of #1452, tests-and-evidence-4: two different builtin types of the file's language"
+  },
+  {
+   "case": "a builtin Record",
+   "form": {
+    "params": "a: number"
+   },
+   "declaration": {
+    "export_name": "f",
+    "source_file": "a.ts",
+    "export_type": "function",
+    "signature": "export function f(a: Record<string, number>): void {",
+    "params": [
+     {
+      "name": "a"
+     }
+    ],
+    "return_type": "void"
+   },
+   "source": null,
+   "expected": "mismatch",
+   "code": "",
+   "cause": "review of #1452, tests-and-evidence-4: two different builtin types of the file's language"
+  },
+  {
+   "case": "a builtin Partial",
+   "form": {
+    "params": "a: number"
+   },
+   "declaration": {
+    "export_name": "f",
+    "source_file": "a.ts",
+    "export_type": "function",
+    "signature": "export function f(a: Partial<Record<string, number>>): void {",
+    "params": [
+     {
+      "name": "a"
+     }
+    ],
+    "return_type": "void"
+   },
+   "source": null,
+   "expected": "mismatch",
+   "code": "",
+   "cause": "review of #1452, tests-and-evidence-4: two different builtin types of the file's language"
+  },
+  {
+   "case": "a builtin Map",
+   "form": {
+    "params": "a: number"
+   },
+   "declaration": {
+    "export_name": "f",
+    "source_file": "a.ts",
+    "export_type": "function",
+    "signature": "export function f(a: Map<string, number>): void {",
+    "params": [
+     {
+      "name": "a"
+     }
+    ],
+    "return_type": "void"
+   },
+   "source": null,
+   "expected": "mismatch",
+   "code": "",
+   "cause": "review of #1452, tests-and-evidence-4: two different builtin types of the file's language"
+  },
+  {
+   "case": "a builtin Date",
+   "form": {
+    "params": "a: number"
+   },
+   "declaration": {
+    "export_name": "f",
+    "source_file": "a.ts",
+    "export_type": "function",
+    "signature": "export function f(a: Date): void {",
+    "params": [
+     {
+      "name": "a"
+     }
+    ],
+    "return_type": "void"
+   },
+   "source": null,
+   "expected": "mismatch",
+   "code": "",
+   "cause": "review of #1452, tests-and-evidence-4: two different builtin types of the file's language"
+  },
+  {
+   "case": "a builtin RegExp",
+   "form": {
+    "params": "a: number"
+   },
+   "declaration": {
+    "export_name": "f",
+    "source_file": "a.ts",
+    "export_type": "function",
+    "signature": "export function f(a: RegExp): void {",
+    "params": [
+     {
+      "name": "a"
+     }
+    ],
+    "return_type": "void"
+   },
+   "source": null,
+   "expected": "mismatch",
+   "code": "",
+   "cause": "review of #1452, tests-and-evidence-4: two different builtin types of the file's language"
+  },
+  {
+   "case": "a builtin Error",
+   "form": {
+    "params": "a: number"
+   },
+   "declaration": {
+    "export_name": "f",
+    "source_file": "a.ts",
+    "export_type": "function",
+    "signature": "export function f(a: Error): void {",
+    "params": [
+     {
+      "name": "a"
+     }
+    ],
+    "return_type": "void"
+   },
+   "source": null,
+   "expected": "mismatch",
+   "code": "",
+   "cause": "review of #1452, tests-and-evidence-4: two different builtin types of the file's language"
+  },
+  {
+   "case": "a TS Set",
+   "form": {
+    "params": "a: number"
+   },
+   "declaration": {
+    "export_name": "f",
+    "source_file": "a.ts",
+    "export_type": "function",
+    "signature": "export function f(a: Set<number>): void {",
+    "params": [
+     {
+      "name": "a"
+     }
+    ],
+    "return_type": "void"
+   },
+   "source": null,
+   "expected": "undecided",
+   "code": "type-name",
+   "cause": "the scorer's type key writes `Set` as Python's `set`, no builtin of a TS file"
   }
  ]
 }

@@ -150,6 +150,9 @@ def test_a_planted_error_never_stays_a_match(lang, source, file, ret, right, wro
 # --------------------------------------------------------------------------
 
 
+SHADOW = "signature-shadow-20261221T000000Z-abcd1234.json"
+
+
 def _run_dir(tmp_path, mismatches=(), undecided=None, forms=None, source=PY_SOURCE):
     run, src, version = tmp_path / "run", tmp_path / "src", tmp_path / "forge" / "skill" / "1.0.0"
     for folder in (run, src / "pkg", version):
@@ -176,7 +179,7 @@ def _args(run, src, version, report, results=None):
     return ["run", "--plan", str(run / "signature-plan.json"), "--extraction", str(run / "extract-full.json"),
             "--source-root", str(src), "--run-id", "20261221T000000Z-abcd1234",
             *[x for r in (results or [run / "signatures-1.txt"]) for x in ("--results", str(r))],
-            "--report", str(report), "--output", str(version / "signature-shadow-20261221T000000Z-abcd1234.json")]
+            "--report", str(report), "--output", str(version / SHADOW)]
 
 
 def _cli(args):
@@ -200,7 +203,7 @@ def test_a_run_writes_the_file_and_the_section_and_nothing_else(tmp_path):
     out = json.loads(done.stdout)
     assert set(out) == {"status", "forms", "output"} and out["forms"] == 1
     after = _tree(tmp_path)
-    shadow = version / "signature-shadow-20261221T000000Z-abcd1234.json"
+    shadow = version / SHADOW
     assert set(after) - set(before) == {str(shadow)}
     assert {p for p in before if before[p] != after[p]} == {str(report)}
     data = json.loads(shadow.read_text(encoding="utf-8"))
@@ -229,7 +232,7 @@ def test_every_mismatch_still_prints_three_keys_and_no_verdict(tmp_path):
     done = _cli(_args(run, src, version, report))
     assert done.returncode == 0, done.stderr
     assert set(json.loads(done.stdout)) == {"status", "forms", "output"}
-    data = json.loads((version / "signature-shadow-20261221T000000Z-abcd1234.json").read_text(encoding="utf-8"))
+    data = json.loads((version / SHADOW).read_text(encoding="utf-8"))
     assert [f[2] for f in data["forms"]] == ["bothMismatch", "scriptOnly"]
     assert [(i["cell"], i["script"], i["judge"]) for i in data["items"]] == [
         ("bothMismatch", "the documented list writes 1 parameter, the source 2 parameters", "the judge's reason"),
@@ -240,7 +243,7 @@ def test_a_name_the_judge_left_open_is_no_agreement(tmp_path):
     item = {"export": "f", "at": "pkg/m.py:1", "rule": "the sentence the judge quotes", "reading": "r", "other_gap": "none"}
     run, src, version, report = _run_dir(tmp_path, undecided=[item])
     assert _cli(_args(run, src, version, report)).returncode == 0
-    data = json.loads((version / "signature-shadow-20261221T000000Z-abcd1234.json").read_text(encoding="utf-8"))
+    data = json.loads((version / SHADOW).read_text(encoding="utf-8"))
     assert data["counts"]["judgeUnsure"] == 1 and data["counts"]["bothMatch"] == 0
     assert data["items"][0]["cell"] == "judgeUnsure" and data["items"][0]["judge"] == "the sentence the judge quotes"
 
@@ -249,6 +252,26 @@ def test_a_method_s_check_is_undecided(tmp_path):
     forms, items = cs.compare({"files": [{"file": "pkg/m.py", "checks": [
         {"name": "Owner.f", "member": "f", "line": 1, "documented": {"params": "a"}}]}]}, [], [], str(tmp_path))
     assert forms[0][2:] == ["undecided", "method"] and items == []
+
+
+@pytest.mark.parametrize("item,cell", [({"at": "pkg/m.py:1", "rule": "r"}, "bothMatch"),
+                                       ({"export": 5, "rule": "r"}, "bothMatch"), ("f", "bothMatch"),
+                                       ({"export": " f ", "rule": "r"}, "judgeUnsure")],
+                         ids=["no export", "a number", "a text", "blanks around the name"])
+def test_an_undecided_item_counts_only_when_it_names_an_export(item, cell, tmp_path):
+    """The scorer drops an item that names no export with a warning, so the comparator may not stop on one."""
+    run, src, version, report = _run_dir(tmp_path, undecided=[item])
+    done = _cli(_args(run, src, version, report))
+    assert done.returncode == 0, done.stderr
+    assert json.loads((version / SHADOW).read_text(encoding="utf-8"))["forms"][0][2] == cell
+
+
+@pytest.mark.parametrize("name", ["./pkg/m.py", "pkg\\m.py", "pkg/../pkg/m.py"])
+def test_a_result_names_its_file_however_the_path_is_written(name, tmp_path):
+    run, src, version, report = _run_dir(tmp_path)
+    (run / "signatures-1.txt").write_text(json.dumps({"file": name, "signature_mismatches": []}), encoding="utf-8")
+    done = _cli(_args(run, src, version, report))
+    assert done.returncode == 0, done.stderr
 
 
 HOSTILE = "line one\n## Not A Heading\n<!-- open\n# Title\n`tick` \u202e\x00 | bar"
@@ -261,7 +284,7 @@ def test_hostile_text_cannot_break_the_section_or_the_file(tmp_path):
     tail = text[text.index(cs.HEADING):]
     assert [line for line in tail.splitlines() if line.startswith("#")] == [cs.HEADING]
     assert "<!--" not in tail and "\u202e" not in tail and "\x00" not in tail
-    data = json.loads((version / "signature-shadow-20261221T000000Z-abcd1234.json").read_text(encoding="utf-8"))
+    data = json.loads((version / SHADOW).read_text(encoding="utf-8"))
     assert data["items"][0]["judge"] == HOSTILE
 
 
@@ -284,6 +307,16 @@ def _broken(tmp_path, how):
         results = []
     elif how == "plan is a list":
         (run / "signature-plan.json").write_text("[]", encoding="utf-8")
+    elif how == "plan's files are an object":
+        (run / "signature-plan.json").write_text(json.dumps({"files": {}}), encoding="utf-8")
+    elif how == "plan's files are a text":
+        (run / "signature-plan.json").write_text(json.dumps({"files": ""}), encoding="utf-8")
+    elif how == "no report":
+        report.unlink()
+    elif how == "report not utf-8":
+        report.write_bytes(b"\xff\xfe#")
+    elif how == "output is a folder":
+        (version / SHADOW).mkdir()
     elif how == "no exports list":
         (run / "extract-full.json").write_text(json.dumps({"exports": {}}), encoding="utf-8")
     elif how == "schema beside a good one":
@@ -294,18 +327,24 @@ def _broken(tmp_path, how):
 
 
 @pytest.mark.parametrize("how", ["missing plan", "broken json", "not utf-8", "schema", "schema beside a good one",
-                                 "no judge result", "no results flag", "plan is a list", "no exports list"])
+                                 "no judge result", "no results flag", "plan is a list", "no exports list",
+                                 "plan's files are an object", "plan's files are a text", "no report",
+                                 "report not utf-8", "output is a folder"])
 def test_it_never_halts_a_run_and_leaves_the_report_as_it_was(how, tmp_path):
     run, src, version, report, results = _broken(tmp_path, how)
-    old = report.read_bytes()
+    old = _tree(tmp_path)
     args = _args(run, src, version, report, results or None)
     if results == []:
         args = [a for i, a in enumerate(args) if a != "--results" and (i == 0 or args[i - 1] != "--results")]
     done = _cli(args)
     assert done.returncode == 1 and done.stdout == ""
     assert len(done.stderr.strip().splitlines()) == 1 and done.stderr.startswith("error: ")
-    assert report.read_bytes() == old
-    assert not list(version.glob("signature-shadow-*")) and not list(version.glob("*.skf-tmp"))
+    says = {"schema": "a judge result breaks the schema: ", "schema beside a good one": "a judge result breaks the schema: ",
+            "plan's files are an object": "has no `files` list", "plan's files are a text": "has no `files` list",
+            "plan is a list": "has no `files` list", "no exports list": "has no `exports` list",
+            "no judge result": "no judge result names `pkg/m.py`", "no report": "--report ", "report not utf-8": "--report "}
+    assert says.get(how, "") in done.stderr, done.stderr
+    assert _tree(tmp_path) == old, "nothing is written, changed or left behind"
 
 
 def test_the_rules_hash_takes_the_judge_file_once_it_exists(tmp_path, monkeypatch):
@@ -427,7 +466,7 @@ def test_a_hostile_declaration_cannot_break_the_section_or_the_file(tmp_path):
     tail = text[text.index(cs.HEADING):]
     assert [line for line in tail.splitlines() if line.startswith("#")] == [cs.HEADING]
     assert "<!--" not in tail and "\u202e" not in tail and "\x00" not in tail
-    data = json.loads((version / "signature-shadow-20261221T000000Z-abcd1234.json").read_text(encoding="utf-8"))
+    data = json.loads((version / SHADOW).read_text(encoding="utf-8"))
     assert data["forms"][0][2] == "scriptOnly" and data["items"][0]["name"] == HOSTILE_NAME
     assert data["items"][0]["source"] == hostile_sig
 
@@ -449,6 +488,7 @@ def test_a_form_takes_the_best_answer_over_its_declarations(tmp_path):
     assert _decide(form, [dict(wrong), dict(right)], tmp_path)[0] == "match"
     assert _decide(form, [dict(right), dict(wrong)], tmp_path)[0] == "match"
     assert _decide(form, [dict(wrong), dict(odd)], tmp_path)[:2] == ("undecided", "type-name")
+    assert _decide(form, [dict(odd), dict(right)], tmp_path)[0] == "match"
 
 
 def _plan(*checks, file="pkg/m.py"):
@@ -617,9 +657,6 @@ def test_a_judge_s_mismatch_on_an_undecided_form_keeps_an_item(tmp_path):
 # What it writes, and what it reads
 # --------------------------------------------------------------------------
 
-SHADOW = "signature-shadow-20261221T000000Z-abcd1234.json"
-
-
 def test_a_file_at_the_old_fixed_temporary_name_is_left_alone(tmp_path):
     run, src, version, report = _run_dir(tmp_path)
     mine = [version / f"{SHADOW}.skf-tmp", version / f"{report.name}.skf-tmp"]
@@ -708,3 +745,15 @@ def test_an_input_with_a_byte_order_mark_is_read(name, tmp_path):
     (run / name).write_bytes(b"\xef\xbb\xbf" + (run / name).read_bytes())
     done = _cli(_args(run, src, version, report))
     assert done.returncode == 0, done.stderr
+
+
+def test_a_list_that_writes_a_type_for_some_member_is_a_signature():
+    assert [cs._kind({"params": text}, ".py") for text in ("a: int, b", "a, b=1", "a, b", "")] == [
+        "py/signature", "py/signature", "py/names", "py/names"]
+
+
+def test_a_long_name_and_place_are_cut_in_the_section():
+    item = {"cell": "scriptOnly", "name": "n" * 200, "at": "p" * 200, "script": "s" * 300, "judge": ""}
+    out = {"counts": cs.tally([["k", "py/call", "scriptOnly"]]), "forms": [["k", "py/call", "scriptOnly"]], "items": [item]}
+    line = next(line for line in cs.section(out).splitlines() if line.startswith("- "))
+    assert line == (f"- `{'n' * 117}...` ({'p' * 157}...): only the script says mismatch: {'s' * 197}...")
