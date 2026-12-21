@@ -63,11 +63,13 @@ be. A value of a wrong type in any field of a form, a plan's check, an extractio
 ends no run: it touches its own form alone. It writes nothing else, appends the section to the report
 or replaces its own earlier section, and changes no score, gap, verdict, warning or exit code of the run. stdout is
 {"status": "ok", "forms": N, "output": FILE}, with no verdict or count per cell. Any error exits 1 with one line on
-stderr, the report as it was: a missing judge result for a planned check among them, so a missing judge never reads as
+stderr, the report as it was. Among them: other than one `--results` per batch of the plan, a result that leaves out a
+file of its batch (score-signatures.py's plan_left_out), or no judge result for a planned check, so a judge left out
+never reads as
 agreement.
 
 It loads score-signatures.py beside it by path, writing no bytecode, and takes from it exactly the names in IMPORTED,
-so it reads forms and types as the scorer does: load_results, _form_index, _form_text, _parameters,
+so it reads forms and types as the scorer does: load_results, plan_left_out, _form_index, _form_text, _parameters,
 _parameter_difference, _type_key, _types_match (the design's list), and TS_JS_EXTENSIONS, LOWERCASE_TYPES,
 TYPE_NAME_RE, ELLIPSES, _group, _split, _source_lines, _extension, _path, _compact, _states_return and
 _gives_usage. It changes none of them."""
@@ -102,8 +104,8 @@ CELLS = ("bothMatch", "bothMismatch", "judgeOnly", "scriptOnly", "judgeUnsure", 
 CODES = ("method", "no-declaration", "language", "class", "no-parameter-list", "overload", "unreadable-form",
          "annotated-const", "component", "destructured", "framework-default", "shared-text", "type-name",
          "call-or-signature")
-IMPORTED = ("load_results", "_form_index", "_form_text", "_parameters", "_parameter_difference", "_type_key",
-            "_types_match", "TS_JS_EXTENSIONS", "LOWERCASE_TYPES", "TYPE_NAME_RE", "ELLIPSES", "_group", "_split",
+IMPORTED = ("load_results", "plan_left_out", "_form_index", "_form_text", "_parameters", "_parameter_difference",
+            "_type_key", "_types_match", "TS_JS_EXTENSIONS", "LOWERCASE_TYPES", "TYPE_NAME_RE", "ELLIPSES", "_group", "_split",
             "_source_lines", "_extension", "_path", "_compact", "_states_return", "_gives_usage")
 HERE = Path(__file__).resolve().parent
 RULES_FILES = (HERE.parent / "references" / "signature-comparison-rules.md",
@@ -1310,9 +1312,16 @@ def cmd_run(a) -> None:
         report = Path(a.report).read_bytes().decode("utf-8")
     except (OSError, UnicodeDecodeError) as exc:
         raise ValueError(f"--report {a.report} cannot be read: {exc}") from None
-    results, violations, _ = ss.load_results(a.results)
+    results, violations, responses = ss.load_results(a.results)
     if violations:
         raise ValueError(f"a judge result breaks the schema: {violations[0]}")
+    batches = plan.get("batches")
+    if isinstance(batches, list) and batches and len(a.results) != len(batches):
+        raise ValueError(f"{len(a.results)} --results for the plan's {len(batches)} batches: pass one per batch, "
+                         "in batch order")
+    left_out = ss.plan_left_out(a.plan, responses)
+    if left_out:
+        raise ValueError(f"a judge result leaves out a file of its batch: {left_out[0]}")
     missing = _missing_judge(plan, results)
     if missing is not None:
         raise ValueError(f"no judge result names `{missing}`, which the plan gives compared checks")

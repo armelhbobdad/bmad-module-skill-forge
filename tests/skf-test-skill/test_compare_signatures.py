@@ -56,7 +56,7 @@ def _decide(form, decls, root):
     return cs.decide(form, [dict(d) for d in decls], str(root))
 
 # The names the comparator takes from score-signatures.py. A rename there must fail here, not in a run.
-TAKEN = ("load_results", "_form_index", "_form_text", "_parameters", "_parameter_difference", "_type_key",
+TAKEN = ("load_results", "plan_left_out", "_form_index", "_form_text", "_parameters", "_parameter_difference", "_type_key",
          "_types_match", "TS_JS_EXTENSIONS", "LOWERCASE_TYPES", "TYPE_NAME_RE", "ELLIPSES", "_group", "_split",
          "_source_lines", "_extension", "_path", "_compact", "_states_return", "_gives_usage")
 
@@ -303,9 +303,12 @@ def _broken(tmp_path, how):
     elif how == "schema":
         (run / "signatures-1.txt").write_text(json.dumps({"file": "pkg/m.py", "signature_mismatches": [{"name": 1}]}),
                                               encoding="utf-8")
-    elif how == "no judge result":
+    elif how in ("no judge result", "no judge result, no batches"):
         (run / "signatures-1.txt").write_text(json.dumps({"file": "pkg/other.py", "signature_mismatches": []}),
                                               encoding="utf-8")
+        if how.endswith("no batches"):                  # a plan of no batches: only the files the results name say
+            plan = json.loads((run / "signature-plan.json").read_text(encoding="utf-8"))
+            (run / "signature-plan.json").write_text(json.dumps(plan | {"batches": []}), encoding="utf-8")
     elif how == "no results flag":
         results = []
     elif how == "plan is a list":
@@ -332,7 +335,8 @@ def _broken(tmp_path, how):
 
 
 @pytest.mark.parametrize("how", ["missing plan", "broken json", "not utf-8", "schema", "schema beside a good one",
-                                 "no judge result", "no results flag", "plan is a list", "no exports list",
+                                 "no judge result", "no judge result, no batches", "no results flag", "plan is a list",
+                                 "no exports list",
                                  "plan's files are an object", "plan's files are a text", "no report",
                                  "report not utf-8", "output is a folder", "extraction is a list"])
 def test_it_never_halts_a_run_and_leaves_the_report_as_it_was(how, tmp_path):
@@ -347,7 +351,8 @@ def test_it_never_halts_a_run_and_leaves_the_report_as_it_was(how, tmp_path):
     says = {"schema": "a judge result breaks the schema: ", "schema beside a good one": "a judge result breaks the schema: ",
             "plan's files are an object": "has no `files` list", "plan's files are a text": "has no `files` list",
             "plan is a list": "has no `files` list", "no exports list": "has no `exports` list",
-            "no judge result": "no judge result names `pkg/m.py`", "no report": "--report ", "report not utf-8": "--report ",
+            "no judge result": "a judge result leaves out a file of its batch: batches[1]",
+            "no judge result, no batches": "no judge result names `pkg/m.py`", "no report": "--report ", "report not utf-8": "--report ",
             "missing plan": "cannot be read as JSON", "broken json": "cannot be read as JSON",
             "not utf-8": "cannot be read as JSON", "extraction is a list": "has no `exports` list"}
     assert says.get(how, "") in done.stderr, done.stderr
@@ -1291,3 +1296,62 @@ def test_a_long_name_and_place_are_cut_in_the_section():
     out = {"counts": cs.tally([["k", "py/call", "scriptOnly"]]), "forms": [["k", "py/call", "scriptOnly"]], "items": [item]}
     line = next(line for line in cs.section(out).splitlines() if line.startswith("- "))
     assert line == (f"- `{'n' * 117}...` ({'p' * 157}...): only the script says mismatch: {'s' * 197}...")
+
+
+# --------------------------------------------------------------------------
+# The first review of #1457: a judge left out, a run that ends on its own, the modes kept, a parent gone, no folder named.
+
+
+def _two_batches(tmp_path):
+    """Two batches, the second's form bound to the file the first batch's judge reads: `_missing_judge` alone finds a
+    result for it in either batch."""
+    run, src, version, report = _run_dir(tmp_path)
+    g = "def g(a: int) -> bool:"
+    with (src / "pkg" / "m.py").open("a", encoding="utf-8") as fh:
+        fh.write(f"\n\n{g}\n    return True\n")
+    extraction = json.loads((run / "extract-full.json").read_text(encoding="utf-8"))
+    extraction["exports"].append({**_decl("pkg/m.py", g, ["a"], "bool"), "export_name": "g", "line": 5})
+    (run / "extract-full.json").write_text(json.dumps(extraction), encoding="utf-8")
+    plan = json.loads((run / "signature-plan.json").read_text(encoding="utf-8"))
+    plan["files"].append({"file": "pkg/n.py", "checks": [{"name": "g", "line": 1, "documented": {"params": "a: int"},
+                                                          "bound": [{"form": 0, "file": "pkg/m.py", "line": 5}]}]})
+    plan["batches"].append({"files": ["pkg/n.py"], "checks": 1})
+    (run / "signature-plan.json").write_text(json.dumps(plan), encoding="utf-8")
+    (run / "signatures-2.txt").write_text(json.dumps({"file": "pkg/n.py", "signature_mismatches": [
+        _mismatch(name="g", source_sig=g, documented_sig="a: int")]}), encoding="utf-8")
+    return run, src, version, report
+
+
+@pytest.mark.parametrize("numbers,says", [((1, 2), ""), ((1,), "1 --results for the plan's 2 batches"),
+                                          ((2,), "1 --results for the plan's 2 batches"),
+                                          ((1, 2, 2), "3 --results for the plan's 2 batches"),
+                                          ((1, 1), "a judge result leaves out a file of its batch: batches[2]"),
+                                          ((2, 2), "a judge result leaves out a file of its batch: batches[1]"),
+                                          ((2, 1), "a judge result leaves out a file of its batch: batches[1]")])
+def test_a_batch_left_out_or_given_twice_is_never_read_as_agreement(numbers, says, tmp_path):
+    """The second judge says mismatch on a form bound to the first batch's file: with its result left out, the form
+    would be a match on which both agree."""
+    run, src, version, report = _two_batches(tmp_path)
+    before = _tree(tmp_path)
+    done = _cli(_args(run, src, version, report, [run / f"signatures-{n}.txt" for n in numbers]))
+    if not says:
+        assert done.returncode == 0, done.stderr
+        assert json.loads((version / SHADOW).read_text(encoding="utf-8"))["counts"]["judgeOnly"] == 1
+        return
+    assert (done.returncode, done.stdout) == (1, "") and says in done.stderr, done.stderr
+    assert _tree(tmp_path) == before
+
+
+def test_a_plan_of_no_batches_is_the_fallback_scan_s_and_is_not_counted(tmp_path):
+    """The fallback per-file scan writes a plan whose `batches` is empty: the run never gets this far, and the count
+    asks for nothing; a plan with no `batches` at all is no plan of the scorer's."""
+    run, src, version, report = _run_dir(tmp_path)
+    plan = json.loads((run / "signature-plan.json").read_text(encoding="utf-8"))
+    (run / "signature-plan.json").write_text(json.dumps(plan | {"batches": []}), encoding="utf-8")
+    assert _cli(_args(run, src, version, report)).returncode == 0
+    del plan["batches"]
+    (run / "signature-plan.json").write_text(json.dumps(plan), encoding="utf-8")
+    done = _cli(_args(run, src, version, report))
+    assert done.returncode == 1 and "no `batches` list of file lists" in done.stderr
+
+

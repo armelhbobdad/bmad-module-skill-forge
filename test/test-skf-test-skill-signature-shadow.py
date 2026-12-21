@@ -333,16 +333,16 @@ class Run:
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_bytes(text.encode("utf-8"))
 
-    def compare(self) -> subprocess.CompletedProcess:
-        """The step's command as report.md spells it, one `--results` per batch of the plan."""
+    def compare(self, numbers=None) -> subprocess.CompletedProcess:
+        """The step's command as report.md spells it, one `--results` per batch of the plan (or these batches' files)."""
         batches = json.loads(_read(self.run / "signature-plan.json"))["batches"]
+        numbers = numbers or range(1, len(batches) + 1)
         line = COMMAND
         for name, value in (*self.values.items(), *self.values.items()):    # twice: a value may hold a name
             line = line.replace(name, value)
         words = shlex.split(line)                       # the filled line, as a shell splits it: a path may hold a space
         at = words.index("--results")
-        words[at:at + 2] = [text for number in range(1, len(batches) + 1)
-                            for text in ("--results", words[at + 1].replace("<n>", str(number)))]
+        words[at:at + 2] = [text for number in numbers for text in ("--results", words[at + 1].replace("<n>", str(number)))]
         assert words[:2] == ["uv", "run"] and not re.search(r"[{}<>]", " ".join(words)), words
         return subprocess.run([sys.executable, *words[2:]], cwd=self.root, capture_output=True, text=True, encoding="utf-8")
 
@@ -481,6 +481,30 @@ def test_a_batch_left_out_is_not_read_as_agreement(tmp_path):
     run.put(run.run / "signature-plan.json", json.dumps(plan | {"batches": plan["batches"][:1]}))
     done = run.compare()
     assert done.returncode == 1 and "no judge result names `pkg/b.py`" in done.stderr
+    assert not run.shadow.exists()
+
+
+@pytest.mark.parametrize("numbers,says", [((1,), "1 --results for the plan's 2 batches"),
+                                          ((2, 2), "a judge result leaves out a file of its batch: batches[1]"),
+                                          ((1, 1), "a judge result leaves out a file of its batch: batches[2]"),
+                                          ((2, 1), "a judge result leaves out a file of its batch: batches[1]")])
+def test_a_batch_left_out_or_given_twice_is_not_read_as_agreement(tmp_path, numbers, says):
+    """The review's case on cocoindex: the second batch's forms are bound to the file the first batch's judge reads,
+    so a result names each form's file whichever batch is left out. The second judge's mismatch must not become a
+    form both agree on."""
+    run = Run(tmp_path, "pass")
+    plan = json.loads(_read(run.run / "signature-plan.json"))
+    for group in plan["files"]:
+        for check in group["checks"] if group["file"] == "pkg/b.py" else ():
+            check["bound"] = [{"form": 0, "file": "pkg/a.py", "line": 1}]
+    run.put(run.run / "signature-plan.json", json.dumps(plan))
+    everything = [{"name": name, "line": line, "source_sig": "x", "documented_sig": "y", "issue": "z"}
+                  for name, (file, line, _, _) in NAMES.items() if file == "pkg/b.py"]
+    run.put(run.run / "signatures-2.txt", json.dumps([{"file": "pkg/b.py", "signature_mismatches": everything}]))
+    assert run.compare().returncode == 0, "all batches, in order"
+    run.shadow.unlink()
+    done = run.compare(numbers)
+    assert (done.returncode, done.stdout) == (1, "") and says in done.stderr, done.stderr
     assert not run.shadow.exists()
 
 
