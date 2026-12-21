@@ -4,7 +4,8 @@
 # dependencies = []
 # ///
 """The signature comparator, in shadow: a script compares each documented signature with the extracted one, beside
-the judges, and changes nothing they decided (design-142 comparator, pull request 1: no workflow runs it yet).
+the judges, and changes nothing they decided. report.md §4c runs it last, once no step of the run starts a judge
+any more.
 
   run    the signature plan, the extraction and the judges' saved results -> {forge_version}/signature-shadow-{run_id}.json
          and the report's `## Signature Comparator (shadow)` section
@@ -38,9 +39,10 @@ The file: {"schema_version", "run_id", "comparator", "rules", "counts", "forms":
 the script's code and why), and each judgeUnsure form, `judge` the rule left open and `judge_issue` the mismatch
 reported all the same]}. `key` is the first 16 hex digits of the SHA-256 of the form
 text, the extracted declaration and the file extension; `rules` the first 12 of the SHA-256 of
-signature-comparison-rules.md (with references/signature-judge.md after it once that file exists), read with LF line
-ends whatever the checkout wrote; `comparator` is COMPARATOR, raised whenever an answer of the table test changes, counted
-from the pull request that wires the script into a run: before it no run has written a file. The
+signature-comparison-rules.md and signature-judge.md, which say how a judge reads, with LF line ends whatever the
+checkout wrote; `comparator` is COMPARATOR, which counts from the pull request that put the script into report.md (no run
+wrote a file before it) and is raised whenever an answer of the table test changes. Two files are added up only when both
+are equal, so an edit to either rules file, or a changed answer, starts a new count. The
 skill's name and version are the two parent folders of the file, never written in it. The file, its keys, its codes and
 the section are internal: their shape may change in any release.
 
@@ -1072,10 +1074,7 @@ def with_section(old: str, text: str) -> str:
 
 
 def rules_hash() -> str:
-    files = [f for f in RULES_FILES if f.is_file()]
-    if not files or files[0] != RULES_FILES[0]:
-        raise FileNotFoundError(f"no {RULES_FILES[0].name} at {RULES_FILES[0].parent}")
-    return hashlib.sha256(b"\0".join(f.read_bytes().replace(b"\r\n", b"\n") for f in files)).hexdigest()[:12]
+    return hashlib.sha256(b"\0".join(f.read_bytes().replace(b"\r\n", b"\n") for f in RULES_FILES)).hexdigest()[:12]
 
 
 def _read_json(path: str, what: str):

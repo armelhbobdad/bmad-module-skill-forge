@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""Tests for compare-signatures.py, the signature comparator in shadow (design-142 comparator, pull request 1).
+"""Tests for compare-signatures.py, the signature comparator in shadow. Its step in report.md has a file of its own,
+test/test-skf-test-skill-signature-shadow.py.
 
 The script compares each documented signature with the extracted one beside the judges and changes nothing they
 decided. These tests pin: the names it takes from score-signatures.py; the table of answers in
@@ -352,23 +353,26 @@ def test_it_never_halts_a_run_and_leaves_the_report_as_it_was(how, tmp_path):
     assert _tree(tmp_path) == old, "nothing is written, changed or left behind"
 
 
-def test_the_rules_hash_takes_the_judge_file_once_it_exists(tmp_path, monkeypatch):
+def test_the_rules_hash_is_over_both_files_a_judge_reads(tmp_path, monkeypatch):
+    references = SCRIPTS.parent / "references"
+    assert cs.RULES_FILES == (references / "signature-comparison-rules.md", references / "signature-judge.md")
     rules, judge = tmp_path / "signature-comparison-rules.md", tmp_path / "signature-judge.md"
     rules.write_bytes(b"rules\n")              # bytes: write_text would write \r\n on Windows
-    monkeypatch.setattr(cs, "RULES_FILES", (rules, judge))
-    alone = cs.rules_hash()
-    assert alone == hashlib.sha256(b"rules\n").hexdigest()[:12]
-    rules.write_bytes(b"rules\r\n")
-    assert cs.rules_hash() == alone, "a checkout with \\r\\n line ends reads as the same rules"
-    rules.write_bytes(b"rules\n")
     judge.write_bytes(b"judge\n")
-    assert cs.rules_hash() != alone
-    rules.unlink()
-    with pytest.raises(FileNotFoundError, match="no signature-comparison-rules.md"):
-        cs.rules_hash()
-    judge.unlink()
-    with pytest.raises(FileNotFoundError, match="no signature-comparison-rules.md"):
-        cs.rules_hash()
+    monkeypatch.setattr(cs, "RULES_FILES", (rules, judge))
+    both = cs.rules_hash()
+    assert both == hashlib.sha256(b"rules\n\0judge\n").hexdigest()[:12]
+    rules.write_bytes(b"rules\r\n")
+    judge.write_bytes(b"judge\r\n")
+    assert cs.rules_hash() == both, "a checkout with \\r\\n line ends reads as the same rules"
+    for path in (rules, judge):
+        path.write_bytes(b"edited\n")
+        assert cs.rules_hash() != both, path.name
+        path.unlink()
+        with pytest.raises(FileNotFoundError, match=path.name):
+            cs.rules_hash()
+        path.write_bytes(path.stem.rpartition("-")[2].encode() + b"\n")
+    assert cs.rules_hash() == both
 
 
 # --------------------------------------------------------------------------
@@ -890,7 +894,8 @@ def test_a_run_writes_no_bytecode_beside_the_scripts(tmp_path):
     skill = tmp_path / "skf-test-skill"
     shutil.copytree(SCRIPTS, skill / "scripts", ignore=shutil.ignore_patterns("__pycache__"))
     (skill / "references").mkdir()
-    shutil.copy(SCRIPTS.parent / "references" / "signature-comparison-rules.md", skill / "references")
+    for name in ("signature-comparison-rules.md", "signature-judge.md"):
+        shutil.copy(SCRIPTS.parent / "references" / name, skill / "references")
     run, src, version, report = _run_dir(tmp_path)
     before = _tree(skill)
     done = subprocess.run([sys.executable, "-I", str(skill / "scripts" / SCRIPT.name), *_args(run, src, version, report)],
