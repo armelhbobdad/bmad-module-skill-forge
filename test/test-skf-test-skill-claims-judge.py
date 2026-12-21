@@ -112,10 +112,12 @@ def flag_findings(t: dict[str, str]) -> list[str]:
     [inputs] = [line for line in t["invocation-contract"].splitlines() if line.startswith("| **Inputs** |")]
     found += _missing(inputs, "`--judge-claims=<on\\|off\\|changed>` (off by default; `on` has a subagent read up to "
                       f"{led.MAX_CLAIMS} of the skill's cited claims against the source, as advice that moves no score, gap, "
-                      "verdict or exit code; `changed` reads only the changed ones, for the later rounds of a repair loop; "
+                      "verdict or exit code; `changed` reads only the changed ones, for the later rounds of a repair loop, "
+                      "and reads as `on` does unless the newest earlier ledger is of the same source and rules; "
                       "any other value, no value or two different ones halt `input-invalid`)")
     found += _missing(t["invocation-contract"], "or a `--judge-claims` with no value, an unknown one or two different ones;",
-                      "the claims ledger `claims-ledger-{run_id}.json` in `{forge_version}/`, an internal file")
+                      "the claims ledger `claims-ledger-{run_id}.json` in `{forge_version}/`, an internal file",
+                      "(a run whose `claims-ledger` warning says `not run` may leave none)")
     return found
 
 
@@ -342,6 +344,11 @@ MUTANTS = {
     "changed is said to read only the changed ones": (
         flag_findings, "init", ", and reads as `on` does unless the newest earlier ledger is of the same source and rules",
         ""),
+    "the contract says changed reads only the changed ones": (
+        flag_findings, "invocation-contract", ", and reads as `on` does unless the newest earlier ledger is of the same "
+        "source and rules", ""),
+    "the contract promises a ledger of every run": (
+        flag_findings, "invocation-contract", " (a run whose `claims-ledger` warning says `not run` may leave none)", ""),
     "record trusts the plan": (order_findings, "report", ' --plan-sha256 "{claims_plan_sha256}"', ""),
     "the plan's sum is not kept": (
         order_findings, "report", "Bind `{claims_plan_sha256}` ← its `plan_sha256`, the sum of the plan it wrote. ", ""),
@@ -478,6 +485,20 @@ def test_the_mistakes_the_judge_found_are_told_with_those_it_never_sees():
         text = _flow(_read(REPO / name))
         assert sentence in text, name
         assert not re.search(r"\b13 of (?:the )?18\b", text), name
+
+
+def test_the_schema_and_the_knowledge_file_know_the_flag_and_its_ledger():
+    """The schema names each case of `input-invalid` that the contract names, and no text says that no workflow writes the
+    claims ledger."""
+    schema = json.loads(_read(SHARED / "schemas" / "skf-test-result-envelope.v1.json"))
+    halts = _between(schema["properties"]["halt_reason"]["description"], "input-invalid (", ")")
+    assert "a --judge-claims with no value, an unknown one or two different ones," in halts
+    paths = _read(SHARED / "knowledge" / "version-paths.md")
+    assert ("`claims-ledger-{run_id}.json` is test-skill's claims ledger: a run with `--judge-claims=on` or `changed` writes it "
+            "beside the gap ledger, and the next such run reads it.") in paths
+    comment = _between(_read(SHARED / "skf-skill-inventory.py"), "TEST_FINDINGS_RE = ", "LATER_TEST_FILES_RE = ")
+    assert "test-skill's claims ledger, on a\n# run that asks for its judge" in comment
+    assert "No workflow of this\n# version writes or reads the second:" in comment
 
 
 def test_no_other_script_reads_the_ledger():
