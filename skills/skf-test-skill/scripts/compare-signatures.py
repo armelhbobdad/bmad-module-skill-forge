@@ -62,13 +62,15 @@ the section are internal: their shape may change in any release.
 It builds everything in memory, then writes the file and the report, both or neither: each whole to a new `.skf-tmp`
 file beside it, and only then do both replace their targets. The shadow file of an earlier run of the same id keeps a
 second name meanwhile (a hard link, or a copy), so it is only ever replaced, and it is put back when the report cannot
-be. A value of a wrong type in any field of a form, a plan's check, an extraction row or a judge result's `undecided`
-ends no run: it touches its own form alone. It writes nothing else, appends the section to the report
-or replaces its own earlier section, and changes no score, gap, verdict, warning or exit code of the run. stdout is
-{"status": "ok", "forms": N, "output": FILE}, with no verdict or count per cell. Any error exits 1 with one line on
-stderr, the report as it was. Among them: other than one `--results` per batch of the plan, a result that leaves out a
-file of its batch (score-signatures.py's plan_left_out), or no judge result for a planned check, so a judge left out
-never reads as
+be. Both keep the modes they had. It writes nothing once the process that started it has ended: a `uv` that was killed
+leaves the run going on without the script, and only the instant between that check and the two renames is left (Windows
+gives no orphan another parent, so there the check finds nothing). A value of a wrong type in any field of a form, a
+plan's check, an extraction row or a judge result's `undecided` ends no run: it touches its own form alone. It writes
+nothing else, appends the section to the report or replaces its own earlier section, and changes no score, gap, verdict,
+warning or exit code of the run. stdout is {"status": "ok", "forms": N, "output": FILE}, with no verdict or count per
+cell. Any error exits 1 with one line on stderr, the report as it was.
+Among them: other than one `--results` per batch of the plan, a result that leaves out a file of its batch
+(score-signatures.py's plan_left_out), or no judge result for a planned check, so a judge left out never reads as
 agreement.
 
 It loads score-signatures.py beside it by path, writing no bytecode, and takes from it exactly the names in IMPORTED,
@@ -91,6 +93,7 @@ import os
 import re
 import secrets
 import shutil
+import stat
 import sys
 import time
 import tokenize
@@ -112,6 +115,7 @@ IMPORTED = ("load_results", "plan_left_out", "_form_index", "_form_text", "_para
             "_type_key", "_types_match", "TS_JS_EXTENSIONS", "LOWERCASE_TYPES", "TYPE_NAME_RE", "ELLIPSES", "_group", "_split",
             "_source_lines", "_extension", "_path", "_compact", "_states_return", "_gives_usage")
 BUDGET = 30                                     # seconds of comparing, after which every form left is `out-of-time`
+PARENT = os.getppid()                           # the process that started the script, `uv` in a run
 HERE = Path(__file__).resolve().parent
 RULES_FILES = (HERE.parent / "references" / "signature-comparison-rules.md",
                HERE.parent / "references" / "signature-judge.md")
@@ -1279,6 +1283,10 @@ def _write_both(output: Path, shadow: str, report: Path, text: str) -> None:
                 fh.write(content.encode("utf-8", "backslashreplace"))
                 fh.flush()
                 os.fsync(fh.fileno())
+            with contextlib.suppress(FileNotFoundError):    # the file keeps the mode it had, as check-claims.py's do
+                os.chmod(tmp, stat.S_IMODE(path.stat().st_mode))
+        if os.getppid() != PARENT:                      # `uv` was killed and the run went on without the script
+            raise RuntimeError("the process that started the script has ended, so it writes nothing")
         if output.is_file() or output.is_symlink():
             earlier = beside(output)
             _second_name(output, earlier)

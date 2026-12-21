@@ -131,7 +131,8 @@ def advice_findings(t: dict[str, str]) -> list[str]:
                      "Act on neither, and name neither in §6.",
                      "Any other exit, a timeout, or no JSON never halts the run: write that heading and the line `Not run: {its "
                      'first stderr line that holds "error:", else its exit code or "timed out"}.` at the end of '
-                     "`{outputFile}`, in place of that section when it is there, record no warning, and go on.")
+                     "`{outputFile}`, in place of that section when it is there, remove `{signatureShadowFile}` when it is "
+                     "there, record no warning, and go on.")
     found += [f"the step speaks of {word}" for word in ("HALT", "halt_reason", "{ledgerFile}", "{emitEnvelopeHelper}",
                                                         "warning.txt", "stepsCompleted") if word in step]
     if re.search("[Ss]ignature[ -](?:[Cc]omparator|shadow)|signatureShadowFile", t["report"].partition("### 6. ")[2]):
@@ -355,11 +356,14 @@ class Run:
         self.values["{compareSignaturesScript}"] = (copy / script).as_posix()
 
     def shadow_step(self) -> subprocess.CompletedProcess:
-        """The step: the command, and on any exit but 0 the two lines report.md has the run write."""
+        """The step: the command, and on any exit but 0 what report.md has the run do: the heading and its line, in place
+        of the section an earlier pass wrote (the report's last), and no file of its own."""
         done = self.compare()
         if done.returncode:
             reason = next(line for line in done.stderr.splitlines() if "error:" in line)
-            self.put(self.report, f"{_read(self.report)}\n{HEADING}\n\nNot run: {reason}.\n")
+            kept = _read(self.report).partition(f"\n{HEADING}\n")[0].rstrip("\n")
+            self.put(self.report, f"{kept}\n\n{HEADING}\n\nNot run: {reason}.\n")
+            self.shadow.unlink(missing_ok=True)
         return done
 
     def files(self) -> dict[str, str]:
@@ -506,6 +510,16 @@ def test_a_batch_left_out_or_given_twice_is_not_read_as_agreement(tmp_path, numb
     done = run.compare(numbers)
     assert (done.returncode, done.stdout) == (1, "") and says in done.stderr, done.stderr
     assert not run.shadow.exists()
+
+
+def test_a_failed_later_pass_leaves_one_section_and_no_file(tmp_path):
+    """A second pass of §4c whose script exits 1: the report says `Not run` once, and the first pass's file is gone."""
+    run = Run(tmp_path, "pass")
+    _with_it(run)
+    _exits_1(run)
+    report = _read(run.report)
+    assert report.count(f"\n{HEADING}\n") == 1 and "only the judge says mismatch" not in report
+    assert not list(run.version.glob("signature-shadow-*")) and not list(run.version.glob("*.skf-tmp"))
 
 
 def test_rename_and_drop_answer_the_same_with_the_file(tmp_path):

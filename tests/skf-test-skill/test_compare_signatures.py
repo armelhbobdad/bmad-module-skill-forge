@@ -14,9 +14,12 @@ import copy
 import hashlib
 import importlib.util
 import json
+import os
 import random
 import re
 import shutil
+import signal
+import stat
 import subprocess
 import sys
 import time
@@ -1393,5 +1396,68 @@ def test_a_big_file_is_read_once_for_all_its_forms(tmp_path):
     assert len(forms) == n and {form[2] for form in forms} == {"bothMatch"}
     assert cs._ts_bound.cache_info().misses <= 2 and cs._declared.cache_info().misses == 1
     assert took < 15, f"{took:.1f} s for {n} forms of one file"
+
+
+@pytest.mark.skipif(os.name == "nt", reason="the modes of POSIX")
+@pytest.mark.parametrize("mode", [0o600, 0o640, 0o444])
+def test_both_files_keep_the_modes_they_had(mode, tmp_path):
+    """As check-claims.py's _write_atomic does for the same report earlier in §4c."""
+    run, src, version, report = _run_dir(tmp_path)
+    shadow = version / SHADOW
+    shadow.write_text("{}", encoding="utf-8")
+    for path in (report, shadow):
+        path.chmod(mode)
+    assert _cli(_args(run, src, version, report)).returncode == 0
+    assert [stat.S_IMODE(path.stat().st_mode) for path in (report, shadow)] == [mode, mode]
+    assert json.loads(shadow.read_text(encoding="utf-8"))["counts"]["forms"] == 1
+
+
+def test_it_writes_nothing_once_the_process_that_started_it_has_ended(tmp_path, monkeypatch, capsys):
+    run, src, version, report = _run_dir(tmp_path)
+    (version / SHADOW).write_text("an earlier pass's", encoding="utf-8")
+    before = _tree(tmp_path)
+    monkeypatch.setattr(cs, "PARENT", -1)
+    assert cs.main(_args(run, src, version, report)) == 1
+    assert capsys.readouterr().err == ("error: RuntimeError: the process that started the script has ended, so it "
+                                       "writes nothing\n")
+    assert _tree(tmp_path) == before and not list(version.glob("*.skf-tmp"))
+
+
+@pytest.mark.skipif(not hasattr(os, "mkfifo") or sys.platform == "win32", reason="a FIFO holds the script")
+def test_a_script_whose_uv_was_killed_writes_nothing(tmp_path):
+    """The review's case: `uv` killed by the step's timeout while its child waits on a file, and the run goes on. The
+    child, given another parent, reads on and stops before it writes."""
+    run, src, version, report = _run_dir(tmp_path)
+    fifo = run / "extract-full.json"
+    extraction = fifo.read_bytes()
+    fifo.unlink()
+    os.mkfifo(fifo)
+    before = _tree(tmp_path)
+    wrapper = subprocess.Popen(
+        [sys.executable, "-I", "-c", "import subprocess, sys\nchild = subprocess.Popen(sys.argv[1:])\n"
+         "print(child.pid, flush=True)\nchild.wait()", sys.executable, "-I", str(SCRIPT), *_args(run, src, version, report)],
+        stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+    child = int(wrapper.stdout.readline())
+    try:
+        deadline, fd = time.monotonic() + 60, None
+        while fd is None:                               # opens once the child has opened the FIFO to read it
+            try:
+                fd = os.open(fifo, os.O_WRONLY | os.O_NONBLOCK)
+            except OSError:
+                assert time.monotonic() < deadline and wrapper.poll() is None, "the child never read the extraction"
+                time.sleep(0.05)
+        wrapper.kill()
+        wrapper.wait()
+        os.set_blocking(fd, True)
+        os.write(fd, extraction)
+        os.close(fd)
+        out, err = wrapper.communicate(timeout=60)      # the child holds both pipes, so they end when it does
+    finally:
+        try:
+            os.kill(child, signal.SIGKILL)
+        except OSError:
+            pass
+    assert out == "" and err == "error: RuntimeError: the process that started the script has ended, so it writes nothing\n"
+    assert _tree(tmp_path) == before
 
 
