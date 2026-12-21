@@ -2505,7 +2505,7 @@ def probe_git(url):
     if verdict != "docs":
         return verdict, None
     for candidate in _repository_addresses(address):
-        left = deadline - time.monotonic()
+        left = min(GIT_PROBE_TIMEOUT, deadline - time.monotonic())  # the sum can round to just above the budget
         if left <= 0:
             break
         answer = _ls_remote(candidate, left)
