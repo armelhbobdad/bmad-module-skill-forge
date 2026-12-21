@@ -11,18 +11,19 @@ CLI:
 
 `check` asks the repository of each skill what its newest commit is, compares
 the library there with the one the skill was made from, saves the result and
-prints one line for each skill. It alone uses the network, so a person or
-their scheduled job starts it, never a workflow. `line` prints the same lines
-from the saved results, with no git and no network, without what only a check
-says: why it failed, and the modules neither version followed (`Not
-followed:`). Neither reads with a
-model, or changes a score, a verdict or a step. Both take every skill of the
-project with a metadata.json of Skill Forge's and an active version, or the
-ones --skill names, and print first those with the most documented names gone
-or changed. Exit codes: 0 every skill has an answer, whatever it says; 1 at
-least one check failed (`This check failed:` ends its line); 2 a usage error,
-an unknown --skill and a project that is not set up included; 128 and the
-signal's number when one stops a check, whose finished skills stay saved.
+prints one line for each skill. It alone uses the network, so a person or their
+scheduled job starts it, never a workflow. `line` prints the same lines from the
+saved results, with no git and no network, without what only a check says: why
+it failed, and the names of the modules a version did not follow (`Not
+followed:`), of which a line keeps the count of those only one version has.
+Neither reads with a model, or changes a score, a verdict or a step. Both take
+every skill of the project with a metadata.json of Skill Forge's and an active
+version, or the ones --skill names, and print first those with the most
+documented names gone or changed. Exit codes: 0 every skill has an answer,
+whatever it says; 1 at least one check failed (`This check failed:` ends its
+line); 2 a usage error, an unknown --skill and a project that is not set up
+included; 128 and the signal's number when one stops a check, whose finished
+skills stay saved.
 
 A check of one skill
 --------------------
@@ -177,11 +178,13 @@ becoming `'./constants.ts'` is no change.
 
 `not_followed` names each entry point and the module in it that a side could not
 follow (an `export *` or a namespace of another package, or null for a subpath
-with no file), and each file a warning of MISSING_WARNINGS names, with null for
-its module, once for each file. Names behind one that neither side followed are
-in no other list, and a name that moved behind it is gone. `unmatched_include`
-names each include pattern that only the other side's files match: correct the
-brief.
+with no file), and what a warning of MISSING_WARNINGS names in a file, without
+its line: the module of a star, `__getattr__`, or `export default`. That last
+warning names the first entry point alone and counts the others: each of them is
+a row at the same file, `export default of entry point <n>`. Names behind one
+that neither side followed are in no other list, and a name that moved behind it
+is gone. `unmatched_include` names each include pattern that only the other
+side's files match: correct the brief.
 
 Not compared
 ------------
@@ -210,10 +213,10 @@ the include pattern still matches those of another. A name can look changed when
 one side did not read its package and another package gives the same name there.
 Where the extractor warns that a module may give names its list leaves out
 (MISSING_WARNINGS: a lazy load, a star of no file it finds, an `export default`
-with no name), `not_followed` names the file, so a line says that one version
-left a module unread. When the tier A list matches files on one side only, the
-other side covers the whole scope. A code block in a quote is prose to
-`documented`.
+with no name), `not_followed` names the file and what it names there, so a line
+says when one version alone has it. When the tier A list matches files on one
+side only, the other side covers the whole scope. A code block in a quote is
+prose to `documented`.
 
 When it gives no counts
 -----------------------
@@ -227,7 +230,7 @@ when a whole side cannot be trusted:
                         missing, not-utf8 or unreadable), or one of its `warnings` says that
                         names were read in part or not at all (UNREAD_WARNINGS)
   no-public-names       for either side: `effective_denominator` is 0
-  language-without-names
+  entry-point-without-names
                         else, for either side: a language has the entry point status
                         `empty-barrel`
   entry-points-differ   a language has entry points on one side and none on the other, where
@@ -268,7 +271,7 @@ SCHEMA_VERSION = 1
 UP_TO_DATE, COMPARED, NOT_COMPARED = "up-to-date", "compared", "not-compared"
 EXTRACTION_FAILED = "extraction-failed"
 NO_PUBLIC_NAMES = "no-public-names"
-LANGUAGE_WITHOUT_NAMES = "language-without-names"
+ENTRY_POINT_WITHOUT_NAMES = "entry-point-without-names"
 ENTRY_POINTS_DIFFER = "entry-points-differ"
 NO_BRIEF = "no-brief"
 SOURCE_UNAVAILABLE = "source-unavailable"
@@ -276,7 +279,7 @@ COMMONJS_DIFFERS = "commonjs-differs"
 # Why two commits were not compared, with the words of the line.
 REASONS = {
     NO_PUBLIC_NAMES: "the brief covers no public name Skill Forge can read",
-    LANGUAGE_WITHOUT_NAMES: "one of the brief's languages has no public name Skill Forge can read",
+    ENTRY_POINT_WITHOUT_NAMES: "an entry point of the brief's languages gives no public name Skill Forge can read",
     ENTRY_POINTS_DIFFER: "only one of the two versions declares its entry points",
     EXTRACTION_FAILED: "Skill Forge could not read all of the source",
     NO_BRIEF: "the skill has no brief",
@@ -303,13 +306,15 @@ UNREAD_WARNINGS = (
     "read the names it exports, if any, by eye",  # CommonJS: an entry point that gave nothing
 )
 UNREAD_FILES = frozenset({"missing", "not-utf8", "unreadable"})
-# What the extractor's warnings say when an entry point may give names its list leaves out. Each names its file first.
-MISSING_WARNINGS = (
-    "`__getattr__` can give names at run time",
-    "names no file the trace finds",  # a star import or an `export *`
-    "`export default` exports a value with no name of its own",
-)
-_WARNED_FILE = re.compile(r"(?P<file>.+?) line \d+: ")
+# The extractor's warnings that an entry point may give names its list leaves out: the file, and what it names
+# there as a row's `from`. The line is left out, so a warning that only moved still pairs with the other side's.
+MISSING_WARNINGS = tuple(re.compile(r"(?P<file>.+?) line \d+: " + what) for what in (
+    r"`from (?P<module>\S+) import \*` names no file the trace finds",
+    r"`export \* from '(?P<module>.*)'` names no file the trace finds",
+    r"`(?P<tag>__getattr__)` can give names at run time",
+    # It names the first entry point alone, and counts the others.
+    r"`(?P<tag>export default)` exports a value with no name of its own(?: \(the first of (?P<count>\d+) such)?",
+))
 
 # The scripts an extraction and a comparison load: a saved result is out of date when one changes.
 ANSWER_SCRIPTS = (
@@ -447,16 +452,18 @@ def _unfollowed(extraction: dict) -> dict[tuple, tuple]:
     """{(a place names come out of, what the extractor could not follow there):
     (entry, module) to show for it}, for each that may give more names than it
     found: a subpath with no file, a namespace whose members it did not read, an
-    `export *` from another package, and a file a warning names (MISSING_WARNINGS)."""
+    `export *` from another package, and what a warning of MISSING_WARNINGS names in a file."""
     subpaths = _subpaths(extraction)
     places: dict[tuple, tuple] = {}
     for row in extraction["entry_point_diff"]["public"]:
         if row.get("via") == "namespace" and not isinstance(row.get("members"), list):
             places[("namespace", row["name"]), None] = (row["entry"], row.get("from"))
     for warning in extraction.get("warnings") or ():
-        named = _WARNED_FILE.match(warning) if any(sign in warning for sign in MISSING_WARNINGS) else None
-        if named:  # once for each file: the line of one may move
-            places[("warning", named["file"]), None] = (named["file"], None)
+        for named in filter(None, (form.match(warning) for form in MISSING_WARNINGS)):
+            what = named["module"] if "module" in named.re.groupindex else named["tag"]
+            for number in range(2, int(named.groupdict().get("count") or 1) + 1):
+                places[("warning", named["file"], number), what] = (named["file"], f"{what} of entry point {number}")
+            places[("warning", named["file"]), what] = (named["file"], what)
     for item in extraction["entry_points"]["unresolved"]:
         if "subpath" in item:
             shown = (posixpath.normpath(posixpath.join(item["package"], item["subpath"] or "")), None)
@@ -848,7 +855,7 @@ def _refusal(pinned: object, upstream: object) -> str | None:
     if any(not side["counts"]["effective_denominator"] for side in sides):
         return NO_PUBLIC_NAMES
     if any("empty-barrel" in status.values() for status in statuses):
-        return LANGUAGE_WITHOUT_NAMES
+        return ENTRY_POINT_WITHOUT_NAMES
     if any(statuses[0][language] != statuses[1][language] for language in statuses[0].keys() & statuses[1].keys()):
         return ENTRY_POINTS_DIFFER
     return None
@@ -1165,7 +1172,8 @@ class _Run:
 
     def _stop(self, number: int, _frame: object) -> None:
         """The first signal ends the run; none cuts its end short. A script may take it for a time limit of its
-        own and go on to its next step: no git call of skf-source-tree.py with a time limit starts after it."""
+        own and go on to its next step: after it, no git call with a time limit of skf-source-tree.py starts, and
+        none of upstream() (_Asking)."""
         if self.stopped is None:
             self.stopped = number
             self.trees._start_clock(0)
@@ -1217,6 +1225,22 @@ def _clean_up() -> int:
 # --------------------------------------------------------------------------
 
 
+class _Asking:
+    """skf-source-tree.py as upstream() runs git through it, which reads no time limit: a call that _stop's clock
+    leaves no time for does not start, and upstream() takes it for one its own limit stopped."""
+
+    def __init__(self, trees: ModuleType) -> None:
+        self.trees = trees
+
+    def __getattr__(self, name: str) -> object:
+        return getattr(self.trees, name)
+
+    def _run(self, argv: list[str], timeout: float) -> tuple[int | None, bytes, bytes, bool]:
+        if self.trees._cap(timeout) is None:
+            return None, b"", b"", False
+        return self.trees._run(argv, timeout)
+
+
 def _ask(source: dict, run: _Run) -> dict:
     """What `upstream` answers for the pin, asked from an empty repository whose origin is the library's."""
     trees, asking = run.trees, run.folder / "asking"
@@ -1226,8 +1250,9 @@ def _ask(source: dict, run: _Run) -> dict:
             trees._git(asking, "config", "remote.origin.url", url)):
         run.go_on()
         raise _CheckFailed("git could not make an empty repository to ask from")
-    answer = _sibling("skf-check-workspace-drift.py").upstream(asking, baseline_commit=source["commit"],
-                                                               baseline_ref=source["ref"])
+    drift = _sibling("skf-check-workspace-drift.py")
+    drift._SOURCE_TREE = _Asking(trees)
+    answer = drift.upstream(asking, baseline_commit=source["commit"], baseline_ref=source["ref"])
     run.go_on()
     if answer["status"] == "fetch-failed":
         raise _CheckFailed(answer["fetch_error"])

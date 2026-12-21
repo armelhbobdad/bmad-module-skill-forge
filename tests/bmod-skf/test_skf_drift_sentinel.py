@@ -779,7 +779,7 @@ class TestRefusals:
         *[({"warnings": [f"demo/a.py: {sign}: more"]}, "extraction-failed") for sign in mod.UNREAD_WARNINGS],
         ({"counts": {"effective_denominator": 0, "effective_denominator_basis": "all-files"}}, "no-public-names"),
         ({"entry_points": {"by_language": {"python": "barrel", "javascript": "empty-barrel"}, "files": [],
-                           "unresolved": []}}, "language-without-names"),
+                           "unresolved": []}}, "entry-point-without-names"),
         ({"entry_points": {"by_language": {"python": "no-entry-point"}, "files": [], "unresolved": []}},
          "entry-points-differ"),
     ])

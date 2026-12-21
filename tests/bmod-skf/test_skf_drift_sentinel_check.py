@@ -357,7 +357,6 @@ def test_every_script_a_check_loads_is_in_the_hash_or_only_asks(project, monkeyp
 
 
 @needs_ast_grep
-@needs_ast_grep
 def test_each_part_of_skf_the_answer_rests_on_starts_a_new_comparison(project, monkeypatch, tmp_path) -> None:
     library = Remote(project.tmp, "lib")
     first = library.push(ONE, "v1.0.0")
@@ -379,6 +378,7 @@ def test_each_part_of_skf_the_answer_rests_on_starts_a_new_comparison(project, m
     assert project.run("check").git == ["ls-remote"]
 
 
+@needs_ast_grep
 def test_a_source_that_could_not_be_read_is_tried_again(project) -> None:
     library = Remote(project.tmp, "lib")
     first = library.push(ONE, "v1.0.0")
@@ -614,6 +614,39 @@ def test_what_neither_version_followed_is_said_by_check_alone(project) -> None:
     assert project.run("line").lines["demo"] == said
 
 
+# One version keeps a warning that the other has for something else in the same file: (the pin's files, upstream's).
+BESIDE = {
+    "two-stars": ({"lib/__init__.py": "from .api import run\nfrom numpy import *\nfrom scipy import *\n",
+                   "lib/api.py": "def run(): pass\n"},
+                  {"lib/__init__.py": "from .api import run\nfrom scipy import *\n"}),
+    "star-beside-lazy": ({"lib/__init__.py": "from .api import run\nfrom numpy import *\n"
+                                             "def __getattr__(name):\n    raise AttributeError(name)\n",
+                          "lib/api.py": "def run(): pass\n"},
+                         {"lib/__init__.py": "from .api import run\n"
+                                             "def __getattr__(name):\n    raise AttributeError(name)\n"}),
+    "namespace-two-stars": ({**MAIN, "lib/index.js": "export function run() {}\nexport * as ns from './ns.js';\n",
+                             "lib/ns.js": "export * from '@acme/a';\nexport * from '@acme/b';\n"},
+                            {"lib/ns.js": "export * from '@acme/b';\n"}),
+    "second-default": ({"package.json": json.dumps({"name": "lib", "exports": {".": "./lib/index.js"}}),
+                        "lib/index.js": "export function run() {}\nexport default function () {}\n"},
+                       {"package.json": json.dumps({"name": "lib",
+                                                    "exports": {".": "./lib/index.js", "./z": "./lib/z.js"}}),
+                        "lib/z.js": "export default function () {}\n"}),
+}
+
+
+@needs_ast_grep
+@pytest.mark.parametrize("kind", BESIDE)
+def test_a_warning_one_version_alone_has_counts_beside_another_on_its_file(kind, project) -> None:
+    library = Remote(project.tmp, "lib")
+    first = library.push(BESIDE[kind][0], "v1.0.0")
+    library.push(BESIDE[kind][1], "v1.1.0")
+    result = project.skill("demo", library, "v1.0.0", first, text="`run`\n")
+    rows = _saved(result)["not_followed"] if project.run("check").code == 0 else None
+    assert sum(row["side"] != "both" for row in rows) == 1, rows
+    assert ONE_MODULE in project.run("line").lines["demo"]
+
+
 @needs_ast_grep
 @pytest.mark.parametrize("kind", MAY_MISS)
 @pytest.mark.parametrize("both", [False, True])
@@ -624,7 +657,7 @@ def test_a_file_the_extractor_says_may_give_more_names_is_one_more_module(kind, 
     library.push({name: "\n" + text for name, text in with_it.items()}, "v1.1.0")  # one line further down
     result = project.skill("demo", library, "v1.0.0", first, text="`run`\n")
     ran, line = project.run("check"), project.run("line")
-    rows = [row for row in _saved(result)["not_followed"] if row["from"] is None]
+    rows = _saved(result)["not_followed"]
     assert [row["side"] for row in rows] == ["both" if both else "upstream"], _saved(result)
     assert line.lines["demo"] == f"pinned to v1.0.0, upstream is v1.1.0 {NOTHING}{'' if both else ONE_MODULE} " \
                                  "(checked today).", _saved(result)
@@ -653,7 +686,7 @@ def test_a_file_out_of_scope_that_is_not_utf8_stops_the_comparison(project) -> N
                                   "web/index.ts": "export {};\n"},
                                  {"web/package.json": json.dumps({"name": "web", "main": "./index.js"}),
                                   "web/index.js": "exports.w = 1;\n"}])
-def test_a_language_with_names_beside_one_with_none_is_not_compared(web, project) -> None:
+def test_an_entry_point_with_no_name_beside_names_is_not_compared(web, project) -> None:
     library = Remote(project.tmp, "lib")
     first = library.push({"package.json": json.dumps({"name": "root", "private": True, "workspaces": ["web"]}),
                           "lib/__init__.py": "from .api import one, f\n",
@@ -663,9 +696,10 @@ def test_a_language_with_names_beside_one_with_none_is_not_compared(web, project
     result = project.skill("demo", library, "v1.0.0", first, text="`one`\n",
                            brief='scope:\n  include: ["lib/**", "web/**"]\n')
     assert project.run("check").lines["demo"] == (
-        "pinned to v1.0.0, upstream is v1.1.0, names not compared: one of the brief's languages has no public name "
+        "pinned to v1.0.0, upstream is v1.1.0, names not compared: an entry point of the brief's languages gives no "
+        "public name "
         "Skill Forge can read (checked today).")
-    assert (_saved(result)["reason"], _saved(result)["commonjs"]) == ("language-without-names", False)
+    assert (_saved(result)["reason"], _saved(result)["commonjs"]) == ("entry-point-without-names", False)
 
 
 @needs_ast_grep
@@ -728,8 +762,8 @@ def _counts(new: int = 0, removed: int = 0, changed: int = 0, unread: int = 0, o
      "compared ("),
     *(({"status": "not-compared", "counts": None, "reason": reason}, f"v2, names not compared: {words} (")
       for reason, words in (("no-public-names", "the brief covers no public name Skill Forge can read"),
-                            ("language-without-names",
-                             "one of the brief's languages has no public name Skill Forge can read"),
+                            ("entry-point-without-names",
+                             "an entry point of the brief's languages gives no public name Skill Forge can read"),
                             ("commonjs-differs", "only one of the two versions was read as CommonJS"),
                             ("entry-points-differ", "only one of the two versions declares its entry points"),
                             ("extraction-failed", "Skill Forge could not read all of the source"),
@@ -1095,7 +1129,8 @@ def test_a_signal_stops_the_git_it_waits_for(project) -> None:
 
 # A git or an ast-grep that logs each start and holds one call: (what it is, the call it holds, as `case` matches it).
 HOLDS = {"fetch-from-clone": ("git", '*" fetch "*"-- {clone} "*'), "cat-file": ("git", '*" cat-file "*'),
-         "ast-grep-version": ("ast-grep", '--version')}
+         "ast-grep-version": ("ast-grep", '--version'),
+         "upstream-rev-parse": ("git", '*"/asking rev-parse --verify "*')}
 
 
 @needs_ast_grep
