@@ -97,8 +97,9 @@ def _link_active(link: Path, version: str) -> None:
 
 def make_project(tmp_path: Path) -> Path:
     """alpha is briefed only; beta passed its test and is exported, so the gate calls it current; gamma failed its
-    test; local was made from a folder, so its line is `not applicable`."""
-    root = v7.make_v7_project(tmp_path / "project")
+    test; local was made from a folder, so its line is `not applicable`. The root's name holds a blank, as a
+    folder such as `My Projects` does."""
+    root = v7.make_v7_project(tmp_path / "a project")
     skills, forge, sidecar = root / "skills", root / "forge-data", root / "sidecar"
     _write(forge / "alpha" / "skill-brief.yaml", "name: alpha\n")
     for name, verdict in (("beta", "PASS"), ("gamma", "FAIL"), ("local", "PASS")):
@@ -297,8 +298,8 @@ def test_each_file_binds_the_helper_and_makes_one_call_where_it_shows_the_line()
     calls = documented_calls()
     assert calls == {
         "ws": 'uv run "{driftSentinelHelper}" line --project-root "{project-root}"',
-        "test": 'uv run {driftSentinelHelper} line --project-root "{project-root}" --skill "{skill_name}"',
-        "export": 'uv run {driftSentinelHelper} line --project-root "{project-root}"'}
+        "test": 'uv run "{driftSentinelHelper}" line --project-root "{project-root}" --skill "{skill_name}"',
+        "export": 'uv run "{driftSentinelHelper}" line --project-root "{project-root}"'}
     # One call each in the whole file, fenced or inline, and none in any other file: none in a section that writes a
     # report or a result.
     assert Counter(call.rel for call in _tree_calls()) == {
@@ -308,17 +309,19 @@ def test_each_file_binds_the_helper_and_makes_one_call_where_it_shows_the_line()
 
 def _run_call(call: str, root: Path, helper: Path, skill: str = "beta",
               env: dict[str, str] | None = None) -> subprocess.CompletedProcess:
-    """Run a documented call from the project root, with `python` in place of `uv run`. The call is split before
-    its placeholders are filled, so a Windows path keeps its backslashes."""
+    """Run a documented call from the project root as a shell splits it. Its placeholders are filled first: the
+    helper with its installed path under the project root, the root and the skill's name, each escaped for the
+    double quotes the call may write around it, so a Windows path keeps its backslashes. The call is split after:
+    a placeholder the call leaves bare splits at a blank in the root. `uv run` itself is not run: `python` runs
+    `helper`, the repository's sentinel or a path that does not exist, with the words after the installed path."""
+    installed = INSTALLED.replace("{project-root}", str(root))
+    for placeholder, value in (("{driftSentinelHelper}", installed), ("{project-root}", str(root)),
+                               ("{skill_name}", skill)):
+        call = call.replace(placeholder, value.replace("\\", "\\\\").replace('"', '\\"'))
     words = shlex.split(call)
-    assert words[:3] == ["uv", "run", "{driftSentinelHelper}"], call
-    values = {"{project-root}": str(root), "{skill_name}": skill}
-    argv = []
-    for word in words[3:]:
-        for placeholder, value in values.items():
-            word = word.replace(placeholder, value)
-        assert not re.search(r"[{<][A-Za-z_-]+[}>]", word), word
-        argv.append(word)
+    assert words[:3] == ["uv", "run", installed], words
+    argv = words[3:]
+    assert not re.search(r"[{<][A-Za-z_-]+[}>]", " ".join(argv)), argv
     return subprocess.run([sys.executable, str(helper), *argv], cwd=root, capture_output=True, text=True,
                           encoding="utf-8", timeout=120, env={**os.environ, **(env or {})})
 

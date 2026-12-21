@@ -19,7 +19,7 @@ To present a complete export summary showing all files written, token counts, an
 
 ### 1. Compile Export Summary
 
-First, from `{project-root}`, run `uv run {driftSentinelHelper} line --project-root "{project-root}"`: it reads the saved upstream checks, with no network and no git, and prints one line per skill, `<name>: <line>`. Keep the lines of the skills in `skill_batch`. A missing helper, a non-zero exit or no output keeps none, and the run goes on. Those lines are for this message alone, never for the result contract.
+First, from `{project-root}`, run `uv run "{driftSentinelHelper}" line --project-root "{project-root}"`: it reads the saved upstream checks, with no network and no git, and prints one line per skill, `<name>: <line>`. Keep the lines of the skills in `skill_batch`. A missing helper, a non-zero exit or no output keeps none, and the run goes on. Those lines are for this message alone, never for the result contract.
 
 "**Export summary{if dry-run: ' (Dry Run)'}**
 
