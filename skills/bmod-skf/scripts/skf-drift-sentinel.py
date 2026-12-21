@@ -1141,10 +1141,15 @@ def _write_result(skill: Skill, result: dict, run: _Run) -> dict:
     return result
 
 
+def _temporary(target: Path) -> Path:
+    """Where `target` is written before it takes its place: a name of its own, so two runs never share one."""
+    return target.with_name(f"{target.name}.skf-tmp-{secrets.token_hex(4)}")
+
+
 def _write_whole(target: Path, text: str, run: _Run) -> None:
-    """Write `text` at `target` in one step: a reader sees it whole, or the file before it. The temporary file has
-    a name of its own, so two runs never share one, which holds `.skf-tmp`, and the second process knows it."""
-    temporary = target.with_name(f"{target.name}.skf-tmp-{secrets.token_hex(4)}")
+    """Write `text` at `target` in one step: a reader sees it whole, or the file before it. The second process
+    knows the temporary file."""
+    temporary = _temporary(target)
     run.will_leave(temporary)
     try:
         with open(temporary, "w", encoding="utf-8", newline="\n") as file:
@@ -1755,7 +1760,11 @@ def _sarif_target(path: Path) -> Path:
             raise _UsageError(f"--sarif {path} is a folder")
         if not target.parent.is_dir():
             raise _UsageError(f"--sarif {path}: no folder {target.parent} to write it in")
-        tempfile.NamedTemporaryFile(dir=target.parent, prefix=f"{target.name}.skf-tmp-").close()
+        # Not one of tempfile's: before Python 3.14 it tries again for hours when Windows refuses the folder.
+        probe = _temporary(target)
+        with open(probe, "x"):
+            pass
+        probe.unlink()
     except OSError as error:
         raise _UsageError(f"--sarif {path} cannot be written: {error.strerror or error}") from None
     return target

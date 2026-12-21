@@ -9,6 +9,7 @@ schema, kept in test/fixtures/sarif-2.1.0/ (its README says where it comes from)
 from __future__ import annotations
 
 import contextlib
+import errno
 import hashlib
 import importlib.util
 import io
@@ -18,6 +19,7 @@ import os
 import re
 import signal
 import stat
+import tempfile
 import urllib.parse
 from datetime import datetime, timezone
 from pathlib import Path
@@ -394,6 +396,37 @@ def test_a_folder_the_user_may_not_write_or_search_is_a_usage_error(mode, projec
     assert (ran.code, ran.lines, ran.git) == (2, {}, [])
     assert ran.err == "--sarif ~/out/x.sarif cannot be written: Permission denied\n"
     assert list(folder.iterdir()) == []
+
+
+def test_a_refusal_is_asked_for_once_on_windows_too(project, monkeypatch) -> None:
+    """Python 3.11 to 3.13 try a temporary file of `tempfile` again, up to 2147483647 times, when Windows refuses it
+    and os.access says that the folder can be written, which it says of any folder there. That branch, on any system."""
+    tries = []
+
+    class Windows:
+        name, TMP_MAX, O_TEMPORARY = "nt", 2147483647, 0
+
+        def __getattr__(self, name: str) -> object:
+            return getattr(os, name)
+
+        def access(self, *args: object) -> bool:
+            return True
+
+        def open(self, path: object, *args: object, **kwargs: object) -> int:
+            return refuse(path)
+
+    def refuse(path: object, *args: object, **kwargs: object) -> int:
+        tries.append(str(path))
+        if len(tries) > 50:
+            pytest.fail(f"still trying: {tries[-1]}")
+        raise PermissionError(errno.EACCES, "Permission denied", str(path))
+
+    monkeypatch.setattr(tempfile, "_os", Windows())
+    monkeypatch.setattr(tempfile, "TMP_MAX", Windows.TMP_MAX)
+    monkeypatch.setattr(mod, "open", refuse, raising=False)
+    with pytest.raises(mod._UsageError, match="x.sarif cannot be written: Permission denied"):
+        mod._sarif_target(project.tmp / "x.sarif")
+    assert len(tries) == 1 and Path(tries[0]).name.startswith("x.sarif.skf-tmp-")
 
 
 def test_a_file_that_could_not_be_written_at_the_end_keeps_the_results(project, monkeypatch) -> None:
