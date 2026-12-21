@@ -1811,8 +1811,11 @@ def test_the_judge_instructions_moved_word_for_word_to_one_place():
     """Pull request 3 of the faster Test Skill: each §2 judge reads its instructions from signature-judge.md, which
     holds the paragraphs coverage-check.md gave it, word for word, then one new paragraph that says where its array
     goes. Like the rules file it is a reference given by path: no frontmatter. No other skill file, coverage-check.md
-    included, holds any of those paragraphs or their openings, so they have one home."""
-    assert _read(JUDGE) == f"# Signature Judge\n\n{MOVED}\n\n{WRITE}\n"
+    included, holds any of those paragraphs or their openings, so they have one home. One paragraph before them
+    binds what they name, which the step around them used to."""
+    title, bind, rest = _read(JUDGE).split("\n\n", 2)
+    assert (title, rest) == ("# Signature Judge", f"{MOVED}\n\n{WRITE}\n")
+    assert bind.startswith("This is the signature judge of coverage-check.md §2, ")
     paragraphs = MOVED.split("\n\n")
     assert len(paragraphs) == 7 and paragraphs[0].startswith("For each check it reads the full declaration")
     assert paragraphs[-1].startswith("A check with `member` is a `method`'s")
@@ -1823,6 +1826,28 @@ def test_the_judge_instructions_moved_word_for_word_to_one_place():
         for paragraph in paragraphs:
             assert paragraph[:70] not in text, (path.name, paragraph[:70])
 
+
+
+def test_the_judge_file_binds_every_name_it_uses():
+    """A judge reads only its prompt and signature-judge.md: every `{placeholder}` and section mark of the file is
+    bound in its first paragraph, or is a part of the prompt the step gives (`Batch:`, `Source:`, `Rules:`), and each
+    binding agrees with coverage-check.md's frontmatter."""
+    text = _read(JUDGE)
+    bind = text.split("\n\n", 2)[1]
+    names = set(re.findall(r"\{[A-Za-z_-]+\}", text)) | set(re.findall(r"§\w+", text))
+    assert names == {"{file}", "{line}", "{owner}", "{member}", "{signatureRulesFile}", "{validateInventoryScript}",
+                     "§2", "§2b"}
+    for name in names:
+        assert (f"`{name}`" if name.startswith("{") else name) in bind, name
+    prompt = re.search(r"```\n(Read \{skill-root\}/\{signatureJudgeFile\}[^\n]*)\n```", _read(COVERAGE)).group(1)
+    for part in ("Batch:", "Source:", "Rules:"):
+        assert f"`{part}`" in bind and f" {part} " in prompt, part
+    assert "Rules: {skill-root}/{signatureRulesFile}." in prompt
+    assert "which `{signatureRulesFile}` and \"that file\" name below" in bind
+    front = _frontmatter(COVERAGE)
+    script = front["validateInventoryScript"]
+    assert f"`{{validateInventoryScript}}` is `{script}` beside the `references/` folder" in bind
+    assert "§2b is coverage-check.md's step 2b, where `score`" in bind and "\n### 2b. " in _read(COVERAGE)
 
 def test_every_coverage_check_judge_names_the_rules_file():
     """§1's split-body cross-check (its reader's contract) and §2's judge are given the rules file's absolute path (a subagent runs from the

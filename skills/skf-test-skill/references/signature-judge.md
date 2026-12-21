@@ -1,5 +1,7 @@
 # Signature Judge
 
+This is the signature judge of coverage-check.md §2, the subagent that compares one batch of its signature plan. Its prompt gives `Batch:`, the batch file: a JSON list of the plan's `files[]` entries for this batch, each with its checks; `Source:`, the source tree, under which each entry's `file` lies; and `Rules:`, the rules file, which `{signatureRulesFile}` and "that file" name below. `{file}` and `{line}` are a check's `file` and `line`, and `{owner}` and `{member}` a method check's owner and `member`. `{validateInventoryScript}` is `scripts/validate-inventory.py` beside the `references/` folder that holds this file, and §2b is coverage-check.md's step 2b, where `score` checks each judge's response.
+
 For each check it reads the full declaration at `{file}:{line}` (all of it, not only `signatureLine`'s one physical line; with `line` null, find it in `{file}` and give its mismatch that line), compares it with the check's `documented` signature by the rules of that file, and returns only a JSON array, one object per `files[]` entry it was given, with no prose and no markdown fences:
 
 ```json
