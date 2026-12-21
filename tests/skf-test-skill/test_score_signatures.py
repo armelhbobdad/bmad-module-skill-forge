@@ -96,6 +96,7 @@ from __future__ import annotations
 
 import importlib.util
 import json
+import os
 import subprocess
 import sys
 import time
@@ -498,6 +499,12 @@ def test_a_batch_file_that_cannot_be_written_is_a_warning_and_the_plan_stands(tm
     assert json.loads(proc.stdout)["warnings"] == [
         f"{out}: not written (it is the --output file): batch 1's judge is given its entries in its prompt"]
     assert "batches" in json.loads(out.read_text(encoding="utf-8"))
+    # Nor is it a stale batch file: a plan named `judge-3.json` with one batch stays.
+    out = tmp_path / "own3" / "judge-3.json"
+    proc = _run("plan", "--inventory", inventory, "--surface", surface, "--output", str(out))
+    assert proc.returncode == 0, proc.stderr
+    assert (json.loads(proc.stdout)["warnings"], "batches" in json.loads(out.read_text(encoding="utf-8"))) == ([], True)
+    assert (out.parent / "judge-1.json").is_file()
     # A write that fails removes the stale file of that number.
     folder = tmp_path / "stale"
     _write(folder / "judge-1.json", "[\"an older plan\"]")
@@ -513,8 +520,8 @@ def test_a_batch_file_that_cannot_be_written_is_a_warning_and_the_plan_stands(tm
         "files": [{"file": "a.ts", "checks": []}, {"file": "b.ts", "checks": []}],
         "batches": [{"files": ["a.ts"], "checks": 0}, {"files": ["b.ts"], "checks": 0}]})
     assert paths == [None, str(folder / "judge-2.json")]
-    assert warnings == [f"{folder / 'judge-1.json'}: not written (disk full): batch 1's judge is given its entries "
-                        "in its prompt"]
+    assert warnings == [(f"{folder / 'judge-1.json'}: not written (disk full): batch 1's judge is given its entries "
+                         "in its prompt")]
     assert not (folder / "judge-1.json").exists()
 
 
@@ -533,6 +540,50 @@ def test_a_batch_file_is_written_in_the_folder_never_through_a_link(tmp_path):
     assert proc.returncode == 0, proc.stderr
     assert outside.read_text(encoding="utf-8") == "keep"
     assert not (run / "judge-1.json").is_symlink() and len(_batch_files(run)) == 1
+    # A link loop of that name (Python 3.11 cannot resolve one) is replaced too, and a link to a folder named as a
+    # stale batch file is a link, so it goes, while the folder stays.
+    (run / "judge-1.json").unlink()
+    (run / "judge-1.json").symlink_to(run / "judge-1.json")
+    folder = tmp_path / "folder"
+    folder.mkdir()
+    linked = os.name != "nt"  # a link to a folder needs rmdir on Windows; the rule is the same
+    if linked:
+        (run / "judge-9.json").symlink_to(folder, target_is_directory=True)
+    proc = _run("plan", "--inventory", inventory, "--surface", surface, "--output", str(run / "signature-plan.json"))
+    assert proc.returncode == 0, proc.stderr
+    assert (json.loads(proc.stdout)["warnings"], len(_batch_files(run))) == ([], 1)
+    assert not (run / "judge-1.json").is_symlink() and folder.is_dir()
+    assert not (run / "judge-9.json").is_symlink() and not (run / "judge-9.json").exists()
+
+
+def test_a_batch_file_holds_its_entries_as_indented_utf_8_json(tmp_path, monkeypatch):
+    """The judge reads the file as text: two-space indented JSON, characters as they are (not escaped), one final
+    newline. A folder plan cannot list, and a stale batch file it cannot remove, are warnings, never errors."""
+    folder = tmp_path / "run"
+    folder.mkdir()  # the plan, written first, made it
+    paths, warnings = mod.write_judge_files(str(folder / "signature-plan.json"), {
+        "files": [{"file": "src/caf\u00e9.ts", "checks": []}], "batches": [{"files": ["src/caf\u00e9.ts"], "checks": 0}]})
+    assert (paths, warnings) == ([str(folder / "judge-1.json")], [])
+    assert (folder / "judge-1.json").read_bytes() == '[\n  {\n    "file": "src/caf\u00e9.ts",\n    "checks": []\n  }\n]\n'.encode()
+    _write(folder / "judge-7.json", "[]")
+    real = Path.unlink
+
+    def refuse(self, missing_ok=False):
+        if self.name == "judge-7.json":
+            raise OSError("busy")
+        return real(self, missing_ok=missing_ok)
+
+    monkeypatch.setattr(Path, "unlink", refuse)
+    assert mod.write_judge_files(str(folder / "signature-plan.json"), {"files": [], "batches": []}) == (
+        [], [f"{folder / 'judge-7.json'}: not removed (busy): no batch of this plan has that number"])
+    monkeypatch.setattr(Path, "iterdir", lambda self: (_ for _ in ()).throw(OSError("gone")))
+    assert mod.write_judge_files(str(folder / "signature-plan.json"), {"files": [], "batches": []}) == (
+        [], [f"{folder}: not read (gone): a batch file of an earlier plan may be left"])
+    # A name that cannot be resolved (a link loop raises OSError on some systems, RuntimeError on Python 3.11) is not
+    # the plan file.
+    for error in (OSError("loop"), RuntimeError("loop")):
+        monkeypatch.setattr(Path, "resolve", lambda self, strict=False, error=error: (_ for _ in ()).throw(error))
+        assert mod._is_file(folder / "judge-1.json", folder / "judge-1.json") is False
 
 
 def test_the_entry_with_no_file_is_answered_by_its_own_batch(tmp_path):
