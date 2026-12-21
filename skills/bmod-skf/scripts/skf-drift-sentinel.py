@@ -50,10 +50,12 @@ was killed. On Windows, where git runs in a process group of its own, Ctrl-C
 stops the run only once the git call it waits for has ended, within that call's
 time limit. A run never asks for a password, since nobody may be there: git gets
 no terminal prompt and starts no GIT_ASKPASS, SSH_ASKPASS or core.askPass
-program, not even one that answers by itself, so a private library needs a
-credential helper or an ssh agent. A check that fails leaves the saved result as it is, but for one
-thing: when a newer upstream is known and could not be read, `not-compared` is
-saved for it, unless a comparison with that same commit is there.
+program, not even one that answers by itself, so git must find the login of a
+private library without asking: a credential helper, an ssh agent, ~/.netrc or a
+token in the git config. A check that fails leaves the saved result as it is,
+but for one thing: when a newer upstream is known and could not be read,
+`not-compared` is saved for it, unless a comparison with that same commit is
+there.
 
 The saved file
 --------------
@@ -85,21 +87,22 @@ SARIF
 `check --sarif <file>` also writes one SARIF 2.1.0 file with the results of
 every skill of the run whose library moved, from its saved result. A file with
 no result is a whole file too, and a scanner closes the alerts it does not hold:
-so a skill the run leaves out loses its alerts, and one whose check failed can
-lose them until the next good check: its saved comparison gives way to a newer
-upstream that could not be read, or there is none. The file then says that the
-run failed, with `executionSuccessful` false and one
-`toolExecutionNotifications` entry for each such skill, and the command exits 1.
-Upload only the file of a full run that exits 0.
+so a skill the run leaves out loses its alerts, and one whose newer upstream
+could not be compared keeps only its upstream-moved, also when the command exits
+0. One whose check failed can lose them until the next good check: its saved
+comparison gives way to a newer upstream that could not be read, or there is
+none. The file then says that the run failed, with `executionSuccessful` false
+and one `toolExecutionNotifications` entry for each such skill, and the command
+exits 1. Upload only the file of a full run that exits 0.
 
 It is written in one step, like a saved result, once every skill is checked, and
 not when a signal stops the run; when the path is a link, at the file the link
 names. A path that cannot be written (a folder, a missing folder, no right to
-write there), one that is no regular file, a file of one of the project's skills
-(all in its package, its brief, its saved result) and the file stdout or stderr
-goes to are a usage error before any remote is asked; a file that could not be
-written at the end leaves the saved results, and the check exits 1. Its rules,
-never `error`, which could fail a pipeline over somebody else's release:
+write there), one that is no regular file, a file of the active version of one
+of the project's skills, its brief, its saved result and the file stdout or
+stderr goes to are a usage error before any remote is asked; a file that could
+not be written at the end leaves the saved results, and the check exits 1. Its
+rules, never `error`, which could fail a pipeline over somebody else's release:
 
   api-removed     warning  a name the skill documents that is gone
   api-changed     warning  a name the skill documents that is declared differently
@@ -108,9 +111,11 @@ never `error`, which could fail a pipeline over somebody else's release:
 A result stands in the user's project, where the fix goes: at the line of the
 skill's file that first writes the name, looked up when the file is built, or
 line 1 of its SKILL.md for upstream-moved, as a URI relative to the project
-root, with `/` and each part percent-encoded as its UTF-8 bytes. A skill outside
-the project gives results with no place. A documented name the skill no longer
-writes gives no result. The library's files are named in the text.
+root, with `/` and each part percent-encoded as its UTF-8 bytes. When the
+skill's text cannot be read, the place is the saved one, or line 1 of SKILL.md
+when that file or line is gone. A skill outside the project gives results with
+no place. A documented name the skill no longer writes gives no result. The
+library's files are named in the text.
 upstream-moved says the skill's line without its age, then up to SARIF_NAMES of
 its new names and of the names it could not compare, each with its place, what
 `check` says after `Not followed:`, and the include patterns to correct; the
@@ -118,8 +123,9 @@ names not followed and the patterns have no rule of their own. The results of a
 skill whose check failed say how old they are. Each result has the same partial
 fingerprint under each key of FINGERPRINTS, the first 16 hex digits of the
 SHA-256 of `<skill>|<rule>|<name>` (an empty name for upstream-moved), so an
-alert is the same one after each good check, whatever the upstream, the pin or
-the line. A file that cannot be built fails like one that cannot be written.
+alert is the same one each time the two versions are compared, whatever the
+upstream, the pin or the line. A file that cannot be built fails like one that
+cannot be written.
 
 The comparison
 --------------

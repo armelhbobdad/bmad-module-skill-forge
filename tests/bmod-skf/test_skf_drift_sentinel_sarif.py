@@ -396,6 +396,22 @@ def test_a_saved_place_stays_only_while_its_file_and_line_are_there(text, projec
 
 
 @needs_ast_grep
+def test_a_newer_upstream_that_could_not_be_compared_leaves_the_note_alone(project) -> None:
+    """Also with exit 0 and no failure in the file: the page says that the other alerts close then."""
+    library = Remote(project.tmp, "lib")
+    first = library.push(ONE, "v1.0.0")
+    library.push(TWO, "v1.1.0")
+    project.skill("demo", library, "v1.0.0", first)
+    assert len(_valid(_sarif(project)[1])) == 3
+    (library.work / "lib").rename(library.work / "src")
+    library.push({}, "v1.2.0")
+    ran, log = _sarif(project)
+    [note] = _valid(log)
+    assert (ran.code, _failures(log), note["ruleId"]) == (0, None, "upstream-moved")
+    assert "upstream is v1.2.0, names not compared: " in note["message"]["text"]
+
+
+@needs_ast_grep
 @pytest.mark.skipif(os.name == "nt", reason="Windows allows no such file name")
 @pytest.mark.parametrize("name", ["a\\b.md", "a\nb.md", "a:1.md"])
 def test_a_reference_of_any_file_name_is_read_and_cited(name, project) -> None:
