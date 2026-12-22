@@ -26,7 +26,9 @@ which the repair gets. A key is `export:<name>`, or the gap's title without
 its digits when it names no export: a GAP-nnn numbers one run only, so no two
 tests are compared by it. Two gaps that name no export and whose titles differ
 only in digits (`md4`, `md5`) count as one. Each key gets one edit per loop,
-so one that is still open after its edit is in `person`.
+so one that is still open after its edit is in `person`. A round whose repair
+nobody recorded has an empty `todo` (the journal dropped its step, or a resume
+added it): it counts, and bars no key from the next repair.
 
 A blocking gap is one skf-test-skill's hard-gate.py counted: Critical or High,
 in the run's `test-findings-{run_id}.json` beside its report. The gate runs
@@ -118,12 +120,14 @@ def new_loop() -> dict:
 
 
 def resumed(repair: dict, update: bool) -> dict:
-    """The loop of a chain that goes on after it was over, with no person asked: its repairs still count.
+    """The loop of a chain that goes on after it was over, with no person asked: its repairs still count, and so does
+    what the journal keeps beside them, the newest test that dropped a repair (`replaced_by`).
 
     With `update` the resume repairs the skill first, which is one more. No test of the loop chose its gaps.
     """
     added = {"test": None, "verdict": "FAIL", "package": None, "open": [], "person": {}, "todo": []}
-    return {"rounds": [*repair["rounds"], *([added] if update else [])], "stop": None}
+    kept = {key: value for key, value in repair.items() if key != "line"}
+    return {**kept, "rounds": [*repair["rounds"], *([added] if update else [])], "stop": None}
 
 
 def _read(path: Path) -> dict:
@@ -226,6 +230,26 @@ def package_hash(package: Path, entries: list | None) -> str | None:
     return f"sha256:{digest.hexdigest()}"
 
 
+def _version_hash(skill: str, version: str, forge_data_folder, skills_output_folder) -> str | None:
+    """package_hash of one version of the skill, by the name of its folder."""
+    return package_hash(Path(skills_output_folder) / skill / version / skill,
+                        map_entries(Path(forge_data_folder) / skill / version))
+
+
+def tested_hash(skill: str, test: str, forge_data_folder, skills_output_folder) -> str | None:
+    """package_hash, as the files are now, of the package the run `test` tested, or None when it cannot be read.
+
+    The version is the one whose folder holds the report of that run: another one may be active by now.
+    """
+    report = f"test-report-{skill}-{test}.md"
+    try:
+        versions = [folder.name for folder in (Path(forge_data_folder) / skill).iterdir()
+                    if os.path.isfile(folder / report)]
+    except OSError:
+        return None
+    return _version_hash(skill, versions[0], forge_data_folder, skills_output_folder) if versions else None
+
+
 def gap_key(gap: dict) -> str:
     """What names a gap in two tests: its export, else its title without digits."""
     if _text(gap.get("export")):
@@ -264,11 +288,11 @@ def _names(keys: list) -> str:
     return ", ".join(shown) + (f" and {left} more" if left else "")
 
 
-def _whose(todo: list, person: dict) -> str:
-    """Each open key, under what stands in its way."""
+def _whose(todo: list, person: dict, known: bool = True) -> str:
+    """Each open key, under what stands in its way. Not `known`: a round does not say which keys its repair edited."""
     reasons = {why: [k for k in person if person[k] == why] for why in person.values()}
     edited = reasons.pop(EDITED, [])
-    parts = [f"open and never edited: {_names(todo)}"] if todo else []
+    parts = [f"open{' and never edited' if known else ', with no edit recorded'}: {_names(todo)}"] if todo else []
     parts += [f"{EDITED}: {_names(edited)}"] if edited else []
     if reasons:
         parts.append("for a person: " + ", ".join(f"{_names(keys)} ({why})" for why, keys in reasons.items()))
@@ -329,7 +353,8 @@ def after_test(repair: dict, envelope: dict | None, decision: dict, skills_outpu
             person.setdefault(key, why)
     todo = [key for key in keys if key not in person]
     if not todo or len(rounds) >= MAX_REPAIRS:
-        return _end(repair, "max-rounds" if todo else "nothing-left", f": {_whose(todo, person)}")
+        known = all(done["todo"] for done in rounds)
+        return _end(repair, "max-rounds" if todo else "nothing-left", f": {_whose(todo, person, known)}")
     digest = package_hash(package, entries)
     if digest is None:
         return _unreadable(repair, "unreadable", "package of this test")
@@ -354,9 +379,8 @@ def after_update(repair: dict, envelope: dict | None, status: str, forge_data_fo
     name, version = (update.get(k) if isinstance(update, dict) else None for k in ("skill_name", "version"))
     digest = None
     if _text(name) and _text(version):
-        folder = version.partition("+")[0]  # it leaves the build metadata out (knowledge/version-paths.md)
-        digest = package_hash(Path(skills_output_folder) / name / folder / name,
-                              map_entries(Path(forge_data_folder) / name / folder))
+        # the folder's name leaves the build metadata out (knowledge/version-paths.md)
+        digest = _version_hash(name, version.partition("+")[0], forge_data_folder, skills_output_folder)
     if digest is None:
         return _unreadable(repair, "update-unreadable", "package after the update")
     if digest == last["package"]:
