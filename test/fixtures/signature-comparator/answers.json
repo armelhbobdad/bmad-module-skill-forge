@@ -18474,6 +18474,106 @@
    "expected": "match",
    "code": "",
    "cause": "one spelling on both sides: the file's own type changes nothing"
+  },
+  {
+   "case": "a TS number for a Map the file imports after a regular expression that holds `/*`",
+   "form": {
+    "params": "a: number"
+   },
+   "declaration": {
+    "export_name": "f",
+    "source_file": "a.ts",
+    "export_type": "function",
+    "signature": "export function f(a: Map<string, number>): void {",
+    "params": [
+     {
+      "name": "a",
+      "type": "Map<string, number>",
+      "default": null,
+      "optional": false
+     }
+    ],
+    "return_type": "void"
+   },
+   "source": "const SLASHES = /\\/*/g;\nimport { Map } from './map';\n\nexport function f(a: Map<string, number>): void {\n}\n/* end */\n",
+   "expected": "undecided",
+   "code": "type-name",
+   "cause": "review of #1452, round 3, files-2: a mutant of this check gave another answer here with every test green: the import is found in the text as written, which the comment blanking reads past"
+  },
+  {
+   "case": "a Python models.User for a User the file may take from a star import",
+   "form": {
+    "params": "a: models.User"
+   },
+   "declaration": {
+    "export_name": "f",
+    "source_file": "a.py",
+    "export_type": "function",
+    "signature": "def f(a: User):",
+    "params": [
+     {
+      "name": "a",
+      "type": "User",
+      "default": null,
+      "optional": false
+     }
+    ],
+    "return_type": null
+   },
+   "source": "from .models import *\n\n\ndef f(a: User):\n    pass\n",
+   "expected": "undecided",
+   "code": "type-name",
+   "cause": "review of #1452, round 3, files-2: a mutant of this check gave another answer here with every test green: a star import may bind `User`"
+  },
+  {
+   "case": "a TS string array for an Array the file aliases",
+   "form": {
+    "params": "a: string[]"
+   },
+   "declaration": {
+    "export_name": "f",
+    "source_file": "a.ts",
+    "export_type": "function",
+    "signature": "export function f(a: Array<string>): void {",
+    "params": [
+     {
+      "name": "a",
+      "type": "Array<string>",
+      "default": null,
+      "optional": false
+     }
+    ],
+    "return_type": "void"
+   },
+   "source": "type Array<T> = T;\n\nexport function f(a: Array<string>): void {\n}\n",
+   "expected": "undecided",
+   "code": "type-name",
+   "cause": "review of #1452, round 3, files-2: a mutant of this check gave another answer here with every test green: the file's own `Array` is no builtin"
+  },
+  {
+   "case": "a TS string array for an Array the file binds to a const",
+   "form": {
+    "params": "a: string[]"
+   },
+   "declaration": {
+    "export_name": "f",
+    "source_file": "a.ts",
+    "export_type": "function",
+    "signature": "export function f(a: Array<string>): void {",
+    "params": [
+     {
+      "name": "a",
+      "type": "Array<string>",
+      "default": null,
+      "optional": false
+     }
+    ],
+    "return_type": "void"
+   },
+   "source": "const Array = MyList;\n\nexport function f(a: Array<string>): void {\n}\n",
+   "expected": "undecided",
+   "code": "type-name",
+   "cause": "review of #1452, round 3, files-2: a mutant of this check gave another answer here with every test green: the file's own `Array` is no builtin, though no declaration names it"
   }
  ]
 }

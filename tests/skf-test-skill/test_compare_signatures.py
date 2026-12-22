@@ -495,7 +495,7 @@ SPOILED_BY = {
            "() => { return /x/; }", "() => { return b", "(...) => 1", "(b, …) => 1", "{n}: (...) => void",
            "{ +: 1 }", "() => { return #x; }", "() => { return 'x; }", "new null()", "new string()", "new delete", "-{n}",
            "function ({n}", "function g { }", "{ [{n}: 1 }", "{ {n}: 1", "{ : 1 }", "new Foo(1", "g<>()", "() =>", "x =>",
-           "{v} | b", "{v} & b", "{v} ? b", "{ {n} = 1 }", "^{v}", "'{n}\nb'", "{n}\u00b2", "\u0661"],
+           "{v} | b", "{v} & b", "{v} ? b", "{ {n} = 1 }", "^{v}", "'{n}\nb'", "{n}\u00b2", "\u0661", "{v} - b", "{v} > b"],
 }
 SPOILED_BY["js"] = SPOILED_BY["ts"]
 PARAMETERS = {"py": ["a", "a: int", "a=1", "a: int = 1", "a: Foo", "a: list[int]", "a: 'int'"],
@@ -523,7 +523,7 @@ SPOILED_ITEM_BY = {
            "a: Foo[1]", "a: Callable[[int, int or b], int]", "a: (int or b) | int", "a: int | (int or b)", "a: Literal[()]",
            "a: Literal[int or b]", "a: Literal['x', int or b]", "a: 'int / str'", "a: 'int or b'", "a: 'int[b]'", "*a, *b", "a, /, /", "/, a", "**a, b",
            "a: (int, str)", "a: [int]", "a: {int: str}", "a: int + str", "a: int  # b\n", "a: 'int  # b'", "{p}): pass  # b",
-           "{p}): return 1  # b", "a: int) | (str"],
+           "{p}): return 1  # b", "a: int) | (str", "a: int if b else str"],
     "ts": ["{p} /* one, two */", "/* one */ {p}", "{p} // one, two\n", "// one\n{p}", "a: string[b]", "a: dict[str, int]", "*a",
            "a = 1 + 2", "a = b[0]", "a: () =>", "a: string, ,", "[a]", "a: Foo[b", "a: string = b ? 1 : 2", "a? = 1", "a?: string = 'x'", "a: readonly string", "a: { [null: string]: b }",
            "a: { +: string }", "a: { : string }", "a: { ?: string }", "a: { +b: string }", "a: typeof string", "a: typeof null", "a: typeof class", "a: [string, ]",
@@ -842,6 +842,17 @@ def test_a_bound_form_is_compared_at_its_bound_file_and_its_candidates(tmp_path)
     assert items[0]["at"] == "pkg/m.py:1" and items[0]["source"] == "def f(b: int):"
 
 
+def test_a_judge_mismatch_is_the_written_form_s_it_names(tmp_path):
+    """The judge's `form` names one of the check's written forms, and its mismatch is that form's, not the first's."""
+    decl = _fn("f", "pkg/m.py", "def f(a: int):", ["a"])
+    _write_sources(tmp_path, [decl])
+    check = {"name": "f", "line": 1, "documented": {"params": "a: int"}, "alternatives": [{"params": "a: int, b"}]}
+    results = [{"file": "pkg/m.py", "signature_mismatches": [_mismatch(documented_sig="a: int, b", form=1)]}]
+    forms, items = cs.compare(_plan(check), [decl], results, str(tmp_path))
+    assert [f[2] for f in forms] == ["bothMatch", "bothMismatch"]
+    assert [(i["form"], i["cell"], i["judge"]) for i in items] == [(1, "bothMismatch", "the judge's reason")]
+
+
 def test_an_unbound_form_is_compared_at_its_check_s_candidates(tmp_path):
     exports = [_fn("f", "pkg/m.py", "def f(b: int):", ["b"]), _fn("f", "pkg/n.py", "def f(a: int):", ["a"])]
     _write_sources(tmp_path, exports)
@@ -1131,14 +1142,20 @@ def test_a_failed_second_run_puts_the_first_run_s_file_back(links, name, link, t
     assert shadow.read_bytes() != first and not list(version.glob("*.skf-tmp"))
 
 
-@pytest.mark.parametrize("link", ["", "a file"])
+@pytest.mark.parametrize("link", ["", "a file", "no hard links"])
 def test_a_second_run_only_ever_replaces_the_first_run_s_file(link, tmp_path, monkeypatch):
     """The first run's file keeps a second name while the second run puts its own in place: a reader beside the run
-    never finds the output missing, since it is replaced and never moved away or removed."""
+    never finds the output missing, since it is replaced and never moved away or removed. On a file system with no
+    hard links the second name is a copy."""
     run, src, version, report = _run_dir(tmp_path)
     assert cs.main(_args(run, src, version, report)) == 0
     shadow, seen, replace, unlink = version / SHADOW, [], cs.os.replace, cs.os.unlink
-    if link:
+    def refused(*args, **kwargs):
+        raise OSError("this file system makes no hard link")
+
+    if link == "no hard links":
+        monkeypatch.setattr(cs.os, "link", refused)
+    elif link:
         shadow.rename(tmp_path / "elsewhere.json")
         try:
             shadow.symlink_to(tmp_path / "elsewhere.json")
