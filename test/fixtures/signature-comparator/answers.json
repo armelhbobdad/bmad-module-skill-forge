@@ -18073,6 +18073,156 @@
    "expected": "undecided",
    "code": "type-name",
    "cause": "review of #1452, round 3, list-holds-3: JS ends a `//` comment at `\\r`, U+2028 and U+2029, so the rest of the import list is read"
+  },
+  {
+   "case": "a Python function the module binds again to a lambda",
+   "form": {
+    "params": "a, b"
+   },
+   "declaration": {
+    "export_name": "f",
+    "source_file": "a.py",
+    "export_type": "function",
+    "signature": "def f(a):",
+    "params": [
+     {
+      "name": "a",
+      "type": null,
+      "default": null,
+      "optional": false
+     }
+    ],
+    "return_type": null
+   },
+   "source": "def f(a):\n    pass\n\n\nf = lambda a, b: None\n",
+   "expected": "undecided",
+   "code": "overload",
+   "cause": "review of #1452, round 3, list-holds-4: the module binds the name again after its `def`, and no rule says which of the two a form documents"
+  },
+  {
+   "case": "a Python function the module wraps under its own name",
+   "form": {
+    "usage_signature": "f(1)"
+   },
+   "declaration": {
+    "export_name": "f",
+    "source_file": "a.py",
+    "export_type": "function",
+    "signature": "def f(a):",
+    "params": [
+     {
+      "name": "a",
+      "type": null,
+      "default": null,
+      "optional": false
+     }
+    ],
+    "return_type": null
+   },
+   "source": "def f(a):\n    pass\n\n\nf = wrap(f)\n",
+   "expected": "undecided",
+   "code": "overload",
+   "cause": "review of #1452, round 3, list-holds-4: the module binds the name again after its `def`, and no rule says which of the two a form documents"
+  },
+  {
+   "case": "a Python function the module binds again under an `if`",
+   "form": {
+    "params": "a"
+   },
+   "declaration": {
+    "export_name": "f",
+    "source_file": "a.py",
+    "export_type": "function",
+    "signature": "def f(a):",
+    "params": [
+     {
+      "name": "a",
+      "type": null,
+      "default": null,
+      "optional": false
+     }
+    ],
+    "return_type": null
+   },
+   "source": "def f(a):\n    pass\n\n\nif FAST:\n    f = _fast_f\n",
+   "expected": "undecided",
+   "code": "overload",
+   "cause": "review of #1452, round 3, list-holds-4: the module binds the name again after its `def`, and no rule says which of the two a form documents"
+  },
+  {
+   "case": "a Python function the module may import in place of its `def`",
+   "form": {
+    "params": "a"
+   },
+   "declaration": {
+    "export_name": "f",
+    "source_file": "a.py",
+    "export_type": "function",
+    "signature": "def f(a):",
+    "params": [
+     {
+      "name": "a",
+      "type": null,
+      "default": null,
+      "optional": false
+     }
+    ],
+    "return_type": null
+   },
+   "source": "try:\n    from ._speedups import f\nexcept ImportError:\n    def f(a):\n        pass\n",
+   "expected": "undecided",
+   "code": "overload",
+   "cause": "review of #1452, round 3, list-holds-4: the module binds the name again after its `def`, and no rule says which of the two a form documents"
+  },
+  {
+   "case": "a Python function the module only annotates again",
+   "form": {
+    "params": "a"
+   },
+   "declaration": {
+    "export_name": "f",
+    "source_file": "a.py",
+    "export_type": "function",
+    "signature": "def f(a):",
+    "params": [
+     {
+      "name": "a",
+      "type": null,
+      "default": null,
+      "optional": false
+     }
+    ],
+    "return_type": null
+   },
+   "source": "from typing import Callable\n\n\ndef f(a):\n    pass\n\n\nf: Callable\n",
+   "expected": "match",
+   "code": "",
+   "cause": "an annotation without a value binds nothing"
+  },
+  {
+   "case": "a Python function whose name a class and another function bind for themselves",
+   "form": {
+    "params": "a"
+   },
+   "declaration": {
+    "export_name": "f",
+    "source_file": "a.py",
+    "export_type": "function",
+    "signature": "def f(a):",
+    "params": [
+     {
+      "name": "a",
+      "type": null,
+      "default": null,
+      "optional": false
+     }
+    ],
+    "return_type": null
+   },
+   "source": "def f(a):\n    pass\n\n\nclass C:\n    f = 1\n\n\ndef g():\n    f = 2\n",
+   "expected": "match",
+   "code": "",
+   "cause": "names bound inside a class or a function are theirs"
   }
  ]
 }

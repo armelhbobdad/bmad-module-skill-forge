@@ -38,8 +38,8 @@ signature-comparison-rules.md, and never decides on text it reads only in part.
   `Array<T>` for `T[]`) match only while the source file binds none of their names itself and a path before typing's
   spelling of a builtin is typing's: which declaration an import or a path reaches is not followed. A string written
   with other blanks on the two sides is no match either, since the scorer drops the blanks.
-- A function defined more than once outside a class or a function (under `if` and `else`, `try` and `except`) is an
-  overload: the extraction records one of them.
+- A function defined more than once outside a class or a function (under `if` and `else`, `try` and `except`), or
+  bound there again by an assignment or an import (`f = wrap(f)`), is an overload: the extraction records one of them.
 - Any other `mismatch` is a fact of two lists read whole: a count, a name, an order or an optionality.
 
 The file: {"schema_version", "run_id", "comparator", "rules", "counts", "forms": [[key, kind, cell(, code)]],
@@ -709,8 +709,9 @@ def _py_binds(text: str) -> SimpleNamespace | None:
     """What the names of a Python file mean, None when this Python cannot parse it. `bound`: each name it binds (`*` for
     a star import), but one it imports from typing or the builtins as itself; `renamed`: those it binds to something
     else, by an assignment or an import `as` another name, a type variable and what a function binds for itself aside;
-    `typing`: those that stand for one of the modules of TYPING; `defined`: how often a function of each name is defined
-    outside a class or a function, both branches of an `if` or a `try` counted."""
+    `typing`: those that stand for one of the modules of TYPING; `defined`: how often each name is bound outside a class
+    or a function, by a `def`, an assignment that gives it a value or an import, both branches of an `if` or a `try`
+    counted."""
     body = _py_parse(text)
     if body is None:
         return None
@@ -745,8 +746,14 @@ def _py_binds(text: str) -> SimpleNamespace | None:
         node = todo.pop()
         if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
             defined[node.name] += 1
+        elif isinstance(node, (ast.Import, ast.ImportFrom)):
+            defined.update(a.asname or a.name.split(".")[0] for a in node.names)
         elif not isinstance(node, (ast.ClassDef, ast.expr)):
             todo += ast.iter_child_nodes(node)
+            if isinstance(node, (ast.Assign, ast.AugAssign)) or isinstance(node, ast.AnnAssign) and node.value:
+                targets = node.targets if isinstance(node, ast.Assign) else [node.target]       # `f = wrap(f)`
+                defined.update(n.id for target in targets for n in ast.walk(target)
+                               if isinstance(n, ast.Name) and isinstance(n.ctx, ast.Store))
     return SimpleNamespace(bound=bound, renamed=renamed, typing=typing, defined=defined)
 
 
@@ -1025,7 +1032,7 @@ def _decide_one(form: dict, decl: dict, root: str) -> tuple[str, str, str]:
     declared = (rf"(?m)^{indent}(?:export\s+)?(?:default\s+)?(?:declare\s+)?(?:async\s+)?(?:def|function)\s+"
                 rf"{re.escape(name)}(?![\w$])")
     if len(re.findall(declared, text)) > 1 or binds and binds.defined[name] > 1:
-        return _undecided("overload", "the file declares the name more than once; the extraction records the first")
+        return _undecided("overload", "the file binds the name more than once; the extraction records one of them")
     own = _source_read(decl, sig, ext)
     if own is None:
         return _undecided("unreadable-form", "the script cannot read the source's parameter list")
