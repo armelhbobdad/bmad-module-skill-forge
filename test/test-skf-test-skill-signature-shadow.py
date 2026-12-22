@@ -163,8 +163,9 @@ def advice_findings(t: dict[str, str]) -> list[str]:
                      "Act on neither, and name neither in §6.",
                      "Any other exit, a timeout, or no JSON never halts the run: write that heading and the line `Not run: {its "
                      'first stderr line that holds "error:", else its exit code or "timed out"}.` at the end of '
-                     "`{outputFile}`, in place of that section when it is there, remove `{signatureShadowFile}` when it is "
-                     "there, record no warning, and go on.")
+                     "`{outputFile}`, in place of that section when it is there, with `{project-root}` written `.` and the "
+                     "home folder `~` wherever that line names them (uv's own `error:` line names the script's path), remove "
+                     "`{signatureShadowFile}` when it is there, record no warning, and go on.")
     # What a reader of the step's file sees first: its goal and the binding's comment.
     goal = _flow(t["report"].partition("## STEP GOAL:")[2].partition("\n## ")[0])
     found += _missing(goal, "compares the signatures by script beside the judges, checks that every stage ran")
@@ -306,6 +307,9 @@ MUTANTS = {
         "`{outputFile}` and `{signatureShadowFile}`"),
     "the run does not know it wrote the file": (
         advice_findings, "report", " and `{signatureShadowFile}`. Act on neither", ". Act on neither"),
+    "the failure line names the project and the home folder": (
+        advice_findings, "report", ", with `{project-root}` written `.` and the home folder `~` wherever that line names "
+        "them (uv's own `error:` line names the script's path)", ""),
     "a failed pass keeps the earlier file": (
         advice_findings, "report", "remove `{signatureShadowFile}` when it is there, ", ""),
     "the goal says it replaces the judges": (
