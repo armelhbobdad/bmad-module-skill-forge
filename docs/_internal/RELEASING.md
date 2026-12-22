@@ -142,11 +142,11 @@ GitHub does not document these messages, each read on a run here in December 202
 - `canceled by @name`: a person, so ask them first (read only on jobs that had started).
 - `a higher priority waiting request`: the `concurrency` group, for a newer run.
 
-**On a pull request,** run the job again once its run has completed: `gh run rerun -R "$REPO" --job <job-id>`. In about the first 55 minutes of the run, closing and reopening the pull request is quicker. When the whole run was cancelled, use `gh run rerun -R "$REPO" <run-id>`, or push.
+**On a pull request,** run the job again once its run has completed: `gh run rerun -R "$REPO" --job <job-id>`. In about the first 78 minutes of the run, closing and reopening the pull request is quicker. When the whole run was cancelled, use `gh run rerun -R "$REPO" <run-id>`, or push.
 
-**During a release,** the `Wait for required status checks` step fails at once on a cancelled check, and times out after 100 minutes when the job still waits or runs. It starts nothing again:
+**During a release,** the `Wait for required status checks` step fails at once on a cancelled check, and times out after 180 minutes when the job still waits or runs. It starts nothing again:
 
-- The job can run again only once `python (windows-latest)` has ended the run, after about 71 minutes, and then takes 55.
+- The job can run again only once `python (windows-latest)` has ended the run, after about 113 minutes, and then takes 78.
 - A new dispatch could fit once, but in the same shortage (on 2026-12-17 a second try found no runner either), and would hide a failure of the first run.
 
 Then:

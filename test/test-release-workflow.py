@@ -568,9 +568,11 @@ def test_wait_reads_the_bot_pr_and_the_version_of_the_cut():
     loop = wait_timeout()
     assert wait["timeout-minutes"] * 60 >= loop + 600
     # python (windows-latest) runs the Python tests twice (3.11 and 3.15) and
-    # took up to 81.5 minutes in the 20 successful quality runs read on
-    # 2026-12-18: the wait covers it, with a little room for a late start.
-    assert loop >= 90 * 60
+    # took up to 136.5 minutes in the 20 successful quality runs read on
+    # 2026-12-22 (81.5 in those read on 2026-12-18): the wait covers it, with
+    # room for a runner that comes late and a pull_request run that starts
+    # after the dispatched one.
+    assert loop >= 150 * 60
 
 
 @needs_shell
