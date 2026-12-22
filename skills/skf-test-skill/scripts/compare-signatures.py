@@ -130,11 +130,14 @@ SPELLINGS = {"py": frozenset({"List", "Dict", "Tuple", "Set", "FrozenSet", "Type
              "ts": frozenset({"Array", "ReadonlyArray"})}
 TYPING = frozenset({"typing", "typing_extensions", "builtins"})
 STRING = re.compile(r"""'(?:[^'\\]|\\.)*'|"(?:[^"\\]|\\.)*"|`(?:[^`\\]|\\.)*`""", re.S)
-# A comment of a TS/JS file, or a string, which may hold what looks like one.
-COMMENT = re.compile(r"""('(?:[^'\\\n]|\\.)*'|"(?:[^"\\\n]|\\.)*"|`(?:[^`\\]|\\.)*`)|//[^\n]*|/\*.*?\*/""", re.S)
+# A comment of a TS/JS file, or a string, which may hold what looks like one. A `//` comment ends where JS ends a line.
+COMMENT = re.compile(r"""('(?:[^'\\\n]|\\.)*'|"(?:[^"\\\n]|\\.)*"|`(?:[^`\\]|\\.)*`)|//[^\n\r\u2028\u2029]*|/\*.*?\*/""",
+                     re.S)
+# The blanks of TS/JS, its white space and its line ends: `\s` takes more (`\x1c`, `\x85`), which JS reads as no blank.
+BLANKS = "\t\n\v\f\r \u00a0\u1680" + "".join(map(chr, range(0x2000, 0x200b))) + "\u2028\u2029\u202f\u205f\u3000\ufeff"
 # The tokens _Reader reads. A comment, a regular expression, a template that holds another one and any other sign match
 # none, so the text is not read.
-TOKEN = re.compile(r"""\s*(?:(?P<text>'(?:[^'\\\n]|\\.)*'|"(?:[^"\\\n]|\\.)*"|"""
+TOKEN = re.compile(f"[{BLANKS}]*" r"""(?:(?P<text>'(?:[^'\\\n]|\\.)*'|"(?:[^"\\\n]|\\.)*"|"""
                    r"""`(?:[^`\\$]|\\.|\$(?!\{)|\$\{[^`{}]*\})*`)"""
                    r"""|(?P<number>(?:0[xXoObB][0-9a-fA-F_]+|(?:[0-9][0-9_]*(?:\.[0-9]+)?|\.[0-9]+)"""
                    r"""(?:[eE][-+]?[0-9]+)?)n?)"""
@@ -187,7 +190,7 @@ class _Reader:
     def step(self) -> None:
         m = TOKEN.match(self.text, self.end)
         self.kind, self.word, self.start = (m.lastgroup, m[m.lastgroup], m.start(m.lastgroup)) if m else (
-            "unread" if self.text[self.end:].strip() else "end", "", self.end)
+            "unread" if self.text[self.end:].strip(BLANKS) else "end", "", self.end)
         if self.kind == "name" and not self.word.replace("$", "_").isidentifier():
             self.kind, self.word = "unread", ""         # `path²`: `\w` takes a footnote's digit, the language does not
         self.end = m.end() if m else self.end
@@ -609,8 +612,8 @@ def _py_comments(text: str) -> list[bool] | None:
         for token in tokenize.generate_tokens(io.StringIO(text).readline):
             if out and token.string.strip():
                 out[-1] = True
-            if token.type == tokenize.COMMENT:
-                out.append(False)
+            if token.type == tokenize.COMMENT:          # Python ends it at `\n` or `\r` only; a reader may end it sooner
+                out.append(len(token.string.splitlines()) > 1)
     except (tokenize.TokenError, SyntaxError):
         return None
     return out

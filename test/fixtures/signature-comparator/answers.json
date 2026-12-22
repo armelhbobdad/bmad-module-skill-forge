@@ -17774,6 +17774,305 @@
    "expected": "mismatch",
    "code": "",
    "cause": "a value is no `...`: the required `a` is not passed"
+  },
+  {
+   "case": "a commented Python call and a second one after a line separator in the comment",
+   "form": {
+    "usage_signature": "ingest(path)  # defaults ingest(path, mode=\"fast\")"
+   },
+   "declaration": {
+    "export_name": "ingest",
+    "source_file": "a.py",
+    "export_type": "function",
+    "signature": "def ingest(path):",
+    "params": [
+     {
+      "name": "path",
+      "type": null,
+      "default": null,
+      "optional": false
+     }
+    ],
+    "return_type": null
+   },
+   "source": null,
+   "expected": "undecided",
+   "code": "unreadable-form",
+   "cause": "review of #1452, round 3, list-holds-2: Python ends a comment at `\\n` or `\\r` only, but an editor or a judge ends the line at this break, so the comment may hide a second call"
+  },
+  {
+   "case": "a commented Python call and a second one after a form feed in the comment",
+   "form": {
+    "usage_signature": "ingest(path)  # defaults\fingest(path, mode=\"fast\")"
+   },
+   "declaration": {
+    "export_name": "ingest",
+    "source_file": "a.py",
+    "export_type": "function",
+    "signature": "def ingest(path):",
+    "params": [
+     {
+      "name": "path",
+      "type": null,
+      "default": null,
+      "optional": false
+     }
+    ],
+    "return_type": null
+   },
+   "source": null,
+   "expected": "undecided",
+   "code": "unreadable-form",
+   "cause": "review of #1452, round 3, list-holds-2: Python ends a comment at `\\n` or `\\r` only, but an editor or a judge ends the line at this break, so the comment may hide a second call"
+  },
+  {
+   "case": "a commented Python call and a second one after a paragraph separator in the comment",
+   "form": {
+    "usage_signature": "ingest(path)  # defaults ingest(path, mode=\"fast\")"
+   },
+   "declaration": {
+    "export_name": "ingest",
+    "source_file": "a.py",
+    "export_type": "function",
+    "signature": "def ingest(path):",
+    "params": [
+     {
+      "name": "path",
+      "type": null,
+      "default": null,
+      "optional": false
+     }
+    ],
+    "return_type": null
+   },
+   "source": null,
+   "expected": "undecided",
+   "code": "unreadable-form",
+   "cause": "review of #1452, round 3, list-holds-2: Python ends a comment at `\\n` or `\\r` only, but an editor or a judge ends the line at this break, so the comment may hide a second call"
+  },
+  {
+   "case": "a commented Python call and a second one after a next-line character in the comment",
+   "form": {
+    "usage_signature": "ingest(path)  # defaultsingest(path, mode=\"fast\")"
+   },
+   "declaration": {
+    "export_name": "ingest",
+    "source_file": "a.py",
+    "export_type": "function",
+    "signature": "def ingest(path):",
+    "params": [
+     {
+      "name": "path",
+      "type": null,
+      "default": null,
+      "optional": false
+     }
+    ],
+    "return_type": null
+   },
+   "source": null,
+   "expected": "undecided",
+   "code": "unreadable-form",
+   "cause": "review of #1452, round 3, list-holds-2: Python ends a comment at `\\n` or `\\r` only, but an editor or a judge ends the line at this break, so the comment may hide a second call"
+  },
+  {
+   "case": "a Python call whose comment ends in a line separator with nothing after it",
+   "form": {
+    "usage_signature": "f(path)  # the defaults "
+   },
+   "declaration": {
+    "export_name": "f",
+    "source_file": "a.py",
+    "export_type": "function",
+    "signature": "def f(path):",
+    "params": [
+     {
+      "name": "path",
+      "type": null,
+      "default": null,
+      "optional": false
+     }
+    ],
+    "return_type": null
+   },
+   "source": null,
+   "expected": "match",
+   "code": "",
+   "cause": "nothing follows the break, so the comment hides no part of the text"
+  },
+  {
+   "case": "a TS call with an information separator between its arguments",
+   "form": {
+    "usage_signature": "f(1,\u001c2)"
+   },
+   "declaration": {
+    "export_name": "f",
+    "source_file": "a.ts",
+    "export_type": "function",
+    "signature": "export function f(a: number, b: number): void {",
+    "params": [
+     {
+      "name": "a",
+      "type": "number",
+      "default": null,
+      "optional": false
+     },
+     {
+      "name": "b",
+      "type": "number",
+      "default": null,
+      "optional": false
+     }
+    ],
+    "return_type": "void"
+   },
+   "source": null,
+   "expected": "undecided",
+   "code": "unreadable-form",
+   "cause": "review of #1452, round 3, list-holds-3: JS reads these as no blank, so TypeScript rejects the text"
+  },
+  {
+   "case": "a TS call with a next-line character between its arguments",
+   "form": {
+    "usage_signature": "f(1,2)"
+   },
+   "declaration": {
+    "export_name": "f",
+    "source_file": "a.ts",
+    "export_type": "function",
+    "signature": "export function f(a: number, b: number): void {",
+    "params": [
+     {
+      "name": "a",
+      "type": "number",
+      "default": null,
+      "optional": false
+     },
+     {
+      "name": "b",
+      "type": "number",
+      "default": null,
+      "optional": false
+     }
+    ],
+    "return_type": "void"
+   },
+   "source": null,
+   "expected": "undecided",
+   "code": "unreadable-form",
+   "cause": "review of #1452, round 3, list-holds-3: JS reads these as no blank, so TypeScript rejects the text"
+  },
+  {
+   "case": "a TS call with a line separator between its arguments",
+   "form": {
+    "usage_signature": "f(1, 2)"
+   },
+   "declaration": {
+    "export_name": "f",
+    "source_file": "a.ts",
+    "export_type": "function",
+    "signature": "export function f(a: number, b: number): void {",
+    "params": [
+     {
+      "name": "a",
+      "type": "number",
+      "default": null,
+      "optional": false
+     },
+     {
+      "name": "b",
+      "type": "number",
+      "default": null,
+      "optional": false
+     }
+    ],
+    "return_type": "void"
+   },
+   "source": null,
+   "expected": "match",
+   "code": "",
+   "cause": "a line separator is a line end of JS, so a blank"
+  },
+  {
+   "case": "a TS call with an ideographic space between its arguments",
+   "form": {
+    "usage_signature": "f(1,　2)"
+   },
+   "declaration": {
+    "export_name": "f",
+    "source_file": "a.ts",
+    "export_type": "function",
+    "signature": "export function f(a: number, b: number): void {",
+    "params": [
+     {
+      "name": "a",
+      "type": "number",
+      "default": null,
+      "optional": false
+     },
+     {
+      "name": "b",
+      "type": "number",
+      "default": null,
+      "optional": false
+     }
+    ],
+    "return_type": "void"
+   },
+   "source": null,
+   "expected": "match",
+   "code": "",
+   "cause": "a space of Unicode's Zs is a blank of JS"
+  },
+  {
+   "case": "a TS Foo an import list renames, its lines ended by lone carriage returns after a comment with an apostrophe",
+   "form": {
+    "params": "a: Foo"
+   },
+   "declaration": {
+    "export_name": "f",
+    "source_file": "a.ts",
+    "export_type": "function",
+    "signature": "export function f(a: Foo): void {",
+    "params": [
+     {
+      "name": "a",
+      "type": "Foo",
+      "default": null,
+      "optional": false
+     }
+    ],
+    "return_type": "void"
+   },
+   "source": "import {\r  // it's\r  Bar as Foo,\r} from 'x';\n\nexport function f(a: Foo): void {\n}\n",
+   "expected": "undecided",
+   "code": "type-name",
+   "cause": "review of #1452, round 3, list-holds-3: JS ends a `//` comment at `\\r`, U+2028 and U+2029, so the rest of the import list is read"
+  },
+  {
+   "case": "a TS Foo an import list renames, its lines ended by line separators after a comment with an apostrophe",
+   "form": {
+    "params": "a: Foo"
+   },
+   "declaration": {
+    "export_name": "f",
+    "source_file": "a.ts",
+    "export_type": "function",
+    "signature": "export function f(a: Foo): void {",
+    "params": [
+     {
+      "name": "a",
+      "type": "Foo",
+      "default": null,
+      "optional": false
+     }
+    ],
+    "return_type": "void"
+   },
+   "source": "import {   // it's   Bar as Foo, } from 'x';\n\nexport function f(a: Foo): void {\n}\n",
+   "expected": "undecided",
+   "code": "type-name",
+   "cause": "review of #1452, round 3, list-holds-3: JS ends a `//` comment at `\\r`, U+2028 and U+2029, so the rest of the import list is read"
   }
  ]
 }
