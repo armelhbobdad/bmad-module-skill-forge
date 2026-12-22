@@ -1,0 +1,183 @@
+{
+  "reviewRunId": "01a29a58-df6f-7049-8ac4-ce80718e0818",
+  "status": "completed",
+  "review-plugin": "tessl/default-skill-review@0.3.0",
+  "model": "glm-5.3",
+  "validation": {
+    "overallPassed": true,
+    "errorCount": 0,
+    "warningCount": 0,
+    "checks": [
+      {
+        "name": "skill_md_line_count",
+        "status": "passed",
+        "message": "SKILL.md line count is 293 (<= 500)"
+      },
+      {
+        "name": "frontmatter_valid",
+        "status": "passed",
+        "message": "YAML frontmatter is valid"
+      },
+      {
+        "name": "name_field",
+        "status": "passed",
+        "message": "'name' field is valid: 'oms-cocoindex'"
+      },
+      {
+        "name": "description_field",
+        "status": "passed",
+        "message": "'description' field is valid (642 chars)"
+      },
+      {
+        "name": "compatibility_field",
+        "status": "passed",
+        "message": "'compatibility' field not present (optional)"
+      },
+      {
+        "name": "allowed_tools_field",
+        "status": "passed",
+        "message": "'allowed-tools' field not present (optional)"
+      },
+      {
+        "name": "metadata_version",
+        "status": "passed",
+        "message": "'metadata' field not present (optional)"
+      },
+      {
+        "name": "metadata_field",
+        "status": "passed",
+        "message": "'metadata' field not present (optional)"
+      },
+      {
+        "name": "license_field",
+        "status": "passed",
+        "message": "'license' field not present (optional)"
+      },
+      {
+        "name": "frontmatter_unknown_keys",
+        "status": "passed",
+        "message": "No unknown frontmatter keys found"
+      },
+      {
+        "name": "body_present",
+        "status": "passed",
+        "message": "SKILL.md body is present"
+      },
+      {
+        "name": "scripts_directory",
+        "status": "passed",
+        "message": "'scripts/' directory not present in bundle (optional)"
+      },
+      {
+        "name": "references_directory",
+        "status": "passed",
+        "message": "'references/' directory contains 14 file(s)"
+      },
+      {
+        "name": "assets_directory",
+        "status": "passed",
+        "message": "'assets/' directory not present in bundle (optional)"
+      },
+      {
+        "name": "relative_links",
+        "status": "passed",
+        "message": "Relative markdown links look valid"
+      },
+      {
+        "name": "referenced_paths_exist",
+        "status": "passed",
+        "message": "Referenced paths look valid"
+      }
+    ]
+  },
+  "judges": {
+    "content": {
+      "scale": {
+        "max": 5,
+        "min": 1
+      },
+      "success": true,
+      "evaluation": {
+        "scores": {
+          "conciseness": {
+            "score": 4,
+            "reasoning": "The body is dense and reference-style, assumes Claude's competence (no explanations of what ETL or embeddings are), and keeps code comments terse ('# an unchanged file is skipped'). It falls short of the 5 anchor because of minor redundancy \u2014 e.g. @coco.fn.as_async batching rules appear in Common Workflows ('Only @coco.fn.as_async does this'), the Key API Summary fn row, and Gotchas ('@coco.fn.as_async batches take one item per call') \u2014 and bulk provenance citations ([AST:...]/[SRC:...]) add tokens. It is clearly above the 3 anchor, which expects noticeably unnecessary explanation."
+          },
+          "actionability": {
+            "score": 5,
+            "reasoning": "The Quick Start is a complete, copy-paste-ready program covering install ('pip install \"cocoindex[postgres,sentence_transformers]\"'), a full working pipeline, and the exact run command ('COCOINDEX_DB=./state.lmdb cocoindex update main.py'), and each Common Workflow gives concrete executable code. The CLI section lists exact command syntax. This matches the 5 anchor: fully executable examples covering the common cases."
+          },
+          "workflow_clarity": {
+            "score": 4,
+            "reasoning": "The Quick Start gives a clear sequence (declare lifespan/resources → write components → mount targets → update; '-L' needs live=True), and risky operations have checkpoints: '--preview' returns planned actions without applying, '--reset and drop delete target data. They ask first, unless you pass -f', and 'update exits with status 1 when a component failed'. It is not a 5 because no explicit validate→fix→retry feedback loop is framed for debugging a failed update; it is above a 3 because validation for destructive and batch operations is explicitly documented."
+          },
+          "progressive_disclosure": {
+            "score": 5,
+            "reasoning": "SKILL.md is a clear overview (Quick Start, workflows, summary table, gotchas) with bulk detail split into 14 real reference files, each listed with a one-line description of its contents in the 'See:' list. All referenced paths resolve to existing files, and every detail file is reachable one level deep directly from SKILL.md; cross-links among references (e.g. connectors.md → connectors-files.md) are hub-and-spoke navigation, not gated nesting. This matches the 5 anchor: well-signaled one-level-deep references with easy navigation."
+          }
+        },
+        "suggestions": [
+          "Trim duplication of the @coco.fn.as_async rules (batching, max_batch_size, runner) that currently appear in three places \u2014 Common Workflows, the Key API Summary 'fn' row, and Gotchas \u2014 by stating them once and cross-referencing.",
+          "Add a short 'When an update fails' workflow that chains the existing pieces into an explicit validate→fix→retry loop (e.g. run with --preview, inspect exit status 1 and the logged component failure, fix, re-run), building on the documented exception_handler semantics.",
+          "Consider moving the per-row provenance citations ([AST:...]/[SRC:...]) in the Key API Summary table to the reference files to reduce inline token cost without losing traceability."
+        ],
+        "overall_assessment": "A high-quality reference skill: an executable Quick Start, concrete per-task workflows, exact CLI syntax, a justified deprecated-API migration section, and a well-organized one-level-deep reference bundle. The only weaknesses are minor redundancy across the Common Workflows, Key API Summary, and Gotchas sections, and the absence of an explicit debug/verify loop for failed updates."
+      },
+      "weightedScore": 4.45,
+      "normalizedScore": 0.8625
+    },
+    "description": {
+      "scale": {
+        "max": 5,
+        "min": 1
+      },
+      "success": true,
+      "evaluation": {
+        "scores": {
+          "specificity": {
+            "score": 5,
+            "reasoning": "The description lists multiple concrete capabilities \u2014 'Build incremental data pipelines', 'writing or debugging cocoindex v1 code - App, Environment, @coco.lifespan, @coco.fn memoization and batching, mount / mount_each / use_mount, target states, live components, the 22 built-in connectors (Postgres, Qdrant, LanceDB, Neo4j, Kafka, S3, Google Drive, Snowflake and more), embedding and text-splitting ops, or the cocoindex CLI' \u2014 with comprehensive coverage and no vague padding. It matches the 5 anchor ('multiple specific concrete actions; comprehensive coverage') and exceeds the 4 anchor, which expects minor coverage gaps; it uses third-person voice throughout."
+          },
+          "completeness": {
+            "score": 5,
+            "reasoning": "Both parts are explicit: 'what' ('Build incremental data pipelines with cocoindex v1.4.0, a Python framework on a Rust engine for ETL, RAG indexing, vector search and knowledge graphs') and 'when' ('Use when writing or debugging cocoindex v1 code - ... - and when porting a v0.3 flow') with concrete trigger phrases. This is the 5 anchor verbatim in structure; a 4 would require the 'when' to be less explicit or specific, which it is not."
+          },
+          "trigger_term_quality": {
+            "score": 5,
+            "reasoning": "Natural trigger terms a user would actually say are comprehensively covered: 'cocoindex', 'ETL', 'RAG indexing', 'vector search', 'knowledge graphs', 'embedding', 'text-splitting', 'CLI', 'debugging', 'porting', plus specific connector names (Postgres, Qdrant, LanceDB, Neo4j, Kafka, S3, Google Drive, Snowflake). This matches the 5 anchor's 'comprehensive coverage of natural terms including synonyms' rather than the 4 anchor, which only expects good coverage with a few terms missing."
+          },
+          "distinctiveness_conflict_risk": {
+            "score": 5,
+            "reasoning": "The skill occupies a clear niche (cocoindex v1) with distinct, framework-anchored triggers, and it even includes explicit conflict-avoidance guidance: 'The v0.3 API (flow_def, FlowBuilder, DataScope, DataSlice) does not exist in v1; do not mix the two vocabularies.' Minimal conflict risk with other skills, matching the 5 anchor."
+          }
+        },
+        "suggestions": [],
+        "overall_assessment": "The description is exemplary: it states concrete capabilities in third person, explicitly answers both 'what' and 'when' with natural trigger terms, and even guards against vocabulary confusion with the removed v0.3 API. Dense but not padded \u2014 every clause carries information. No changes needed."
+      },
+      "weightedScore": 5,
+      "normalizedScore": 1
+    }
+  },
+  "scoring": {
+    "components": [
+      {
+        "id": "validation",
+        "weight": 0.19999999999999996,
+        "normalized": 1
+      },
+      {
+        "id": "description",
+        "weight": 0.4,
+        "normalized": 1
+      },
+      {
+        "id": "content",
+        "weight": 0.4,
+        "normalized": 0.8625
+      }
+    ]
+  },
+  "review": {
+    "reviewScore": 94
+  }
+}

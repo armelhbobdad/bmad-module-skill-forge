@@ -187,7 +187,7 @@ SKF builds on these excellent open-source tools:
 | [cocoindex-code](https://github.com/cocoindex-io/cocoindex-code) | Semantic code search and file pre-ranking (Forge+; optional on Deep)                                      | 0.2.41, 0.2.44   |
 | [QMD](https://github.com/tobi/qmd)                               | Local hybrid search engine for knowledge indexing (Deep tier)                                             | 2.8.3, 2.9.0     |
 | [skill-check](https://github.com/thedaviddias/skill-check)       | SKF Skill Check is a Python port of its 1.2.0 rules, quality score and auto-fix (MIT License, David Dias) |                  |
-| [tessl](https://tessl.io)                                        | Opt-in Tessl Review: AI-judge scoring of description and content                                          | 0.111.0          |
+| [tessl](https://tessl.io)                                        | Opt-in Tessl Review: AI-judge scoring of description and content                                          | 0.111.0, 0.130.0 |
 | [BMAD Method](https://github.com/bmad-code-org/BMAD-METHOD)      | Agent-workflow framework that SKF extends as a module                                                     |                  |
 
 <!-- tool-requirements:acknowledgements:end -->
