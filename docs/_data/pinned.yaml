@@ -40,7 +40,7 @@
 # package.json.version and fail on a mismatch. In the tests,
 # test/test-version-sync.js checks package-lock.json, this line and bmod.toml,
 # and test/test-bmod-record.js checks marketplace.json.
-skf_version: "14.1.6"
+skf_version: "14.2.0"
 
 # Path to the oh-my-skills repo, resolved relative to this repo's root. The
 # check reads that checkout's origin/main, whatever branch it has checked out.
