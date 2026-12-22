@@ -17582,6 +17582,1166 @@
    "expected": "undecided",
    "code": "type-name",
    "cause": "round 3 mutants: `²` is no letter of a name, so the type is not read"
+  },
+  {
+   "case": "a Python ellipsis keyword that `**kwargs` takes",
+   "form": {
+    "usage_signature": "f(b=...)"
+   },
+   "declaration": {
+    "export_name": "f",
+    "source_file": "a.py",
+    "export_type": "function",
+    "signature": "def f(a, **kwargs):",
+    "params": [
+     {
+      "name": "a",
+      "type": null,
+      "default": null,
+      "optional": false
+     },
+     {
+      "name": "**kwargs",
+      "type": null,
+      "default": null,
+      "optional": true
+     }
+    ],
+    "return_type": null
+   },
+   "source": null,
+   "expected": "match",
+   "code": "",
+   "cause": "review of #1452, round 3, list-holds-1: `name=...` passes `name` and leaves out no parameter, `**kwargs` taking it or not"
+  },
+  {
+   "case": "a Python ellipsis keyword that `**kwargs` takes, with a `;` after the call",
+   "form": {
+    "usage_signature": "f(b=...);"
+   },
+   "declaration": {
+    "export_name": "f",
+    "source_file": "a.py",
+    "export_type": "function",
+    "signature": "def f(a, **kwargs):",
+    "params": [
+     {
+      "name": "a",
+      "type": null,
+      "default": null,
+      "optional": false
+     },
+     {
+      "name": "**kwargs",
+      "type": null,
+      "default": null,
+      "optional": true
+     }
+    ],
+    "return_type": null
+   },
+   "source": null,
+   "expected": "match",
+   "code": "",
+   "cause": "review of #1452, round 3, list-holds-1: `name=...` passes `name` and leaves out no parameter, `**kwargs` taking it or not"
+  },
+  {
+   "case": "a Python ellipsis character as a keyword that `**kwargs` takes",
+   "form": {
+    "usage_signature": "f(b=…)"
+   },
+   "declaration": {
+    "export_name": "f",
+    "source_file": "a.py",
+    "export_type": "function",
+    "signature": "def f(a, **kwargs):",
+    "params": [
+     {
+      "name": "a",
+      "type": null,
+      "default": null,
+      "optional": false
+     },
+     {
+      "name": "**kwargs",
+      "type": null,
+      "default": null,
+      "optional": true
+     }
+    ],
+    "return_type": null
+   },
+   "source": null,
+   "expected": "match",
+   "code": "",
+   "cause": "review of #1452, round 3, list-holds-1: `name=...` passes `name` and leaves out no parameter, `**kwargs` taking it or not"
+  },
+  {
+   "case": "a Python ellipsis keyword with a comma after it, `**kwargs` taking it",
+   "form": {
+    "usage_signature": "f(c=..., )"
+   },
+   "declaration": {
+    "export_name": "f",
+    "source_file": "a.py",
+    "export_type": "function",
+    "signature": "def f(a, b, **kwargs):",
+    "params": [
+     {
+      "name": "a",
+      "type": null,
+      "default": null,
+      "optional": false
+     },
+     {
+      "name": "b",
+      "type": null,
+      "default": null,
+      "optional": false
+     },
+     {
+      "name": "**kwargs",
+      "type": null,
+      "default": null,
+      "optional": true
+     }
+    ],
+    "return_type": null
+   },
+   "source": null,
+   "expected": "match",
+   "code": "",
+   "cause": "review of #1452, round 3, list-holds-1: `name=...` passes `name` and leaves out no parameter, `**kwargs` taking it or not"
+  },
+  {
+   "case": "a Python ellipsis keyword that `**kwargs` takes, the required one typed",
+   "form": {
+    "usage_signature": "search(node_name=...)"
+   },
+   "declaration": {
+    "export_name": "search",
+    "source_file": "a.py",
+    "export_type": "function",
+    "signature": "def search(query_text: str, **kwargs):",
+    "params": [
+     {
+      "name": "query_text",
+      "type": "str",
+      "default": null,
+      "optional": false
+     },
+     {
+      "name": "**kwargs",
+      "type": null,
+      "default": null,
+      "optional": true
+     }
+    ],
+    "return_type": null
+   },
+   "source": null,
+   "expected": "match",
+   "code": "",
+   "cause": "review of #1452, round 3, list-holds-1: `name=...` passes `name` and leaves out no parameter, `**kwargs` taking it or not"
+  },
+  {
+   "case": "a Python keyword with a value that `**kwargs` takes, the required one left out",
+   "form": {
+    "usage_signature": "f(b=1)"
+   },
+   "declaration": {
+    "export_name": "f",
+    "source_file": "a.py",
+    "export_type": "function",
+    "signature": "def f(a, **kwargs):",
+    "params": [
+     {
+      "name": "a",
+      "type": null,
+      "default": null,
+      "optional": false
+     },
+     {
+      "name": "**kwargs",
+      "type": null,
+      "default": null,
+      "optional": true
+     }
+    ],
+    "return_type": null
+   },
+   "source": null,
+   "expected": "mismatch",
+   "code": "",
+   "cause": "a value is no `...`: the required `a` is not passed"
+  },
+  {
+   "case": "a commented Python call and a second one after a line separator in the comment",
+   "form": {
+    "usage_signature": "ingest(path)  # defaults ingest(path, mode=\"fast\")"
+   },
+   "declaration": {
+    "export_name": "ingest",
+    "source_file": "a.py",
+    "export_type": "function",
+    "signature": "def ingest(path):",
+    "params": [
+     {
+      "name": "path",
+      "type": null,
+      "default": null,
+      "optional": false
+     }
+    ],
+    "return_type": null
+   },
+   "source": null,
+   "expected": "undecided",
+   "code": "unreadable-form",
+   "cause": "review of #1452, round 3, list-holds-2: Python ends a comment at `\\n` or `\\r` only, but an editor or a judge ends the line at this break, so the comment may hide a second call"
+  },
+  {
+   "case": "a commented Python call and a second one after a form feed in the comment",
+   "form": {
+    "usage_signature": "ingest(path)  # defaults\fingest(path, mode=\"fast\")"
+   },
+   "declaration": {
+    "export_name": "ingest",
+    "source_file": "a.py",
+    "export_type": "function",
+    "signature": "def ingest(path):",
+    "params": [
+     {
+      "name": "path",
+      "type": null,
+      "default": null,
+      "optional": false
+     }
+    ],
+    "return_type": null
+   },
+   "source": null,
+   "expected": "undecided",
+   "code": "unreadable-form",
+   "cause": "review of #1452, round 3, list-holds-2: Python ends a comment at `\\n` or `\\r` only, but an editor or a judge ends the line at this break, so the comment may hide a second call"
+  },
+  {
+   "case": "a commented Python call and a second one after a paragraph separator in the comment",
+   "form": {
+    "usage_signature": "ingest(path)  # defaults ingest(path, mode=\"fast\")"
+   },
+   "declaration": {
+    "export_name": "ingest",
+    "source_file": "a.py",
+    "export_type": "function",
+    "signature": "def ingest(path):",
+    "params": [
+     {
+      "name": "path",
+      "type": null,
+      "default": null,
+      "optional": false
+     }
+    ],
+    "return_type": null
+   },
+   "source": null,
+   "expected": "undecided",
+   "code": "unreadable-form",
+   "cause": "review of #1452, round 3, list-holds-2: Python ends a comment at `\\n` or `\\r` only, but an editor or a judge ends the line at this break, so the comment may hide a second call"
+  },
+  {
+   "case": "a commented Python call and a second one after a next-line character in the comment",
+   "form": {
+    "usage_signature": "ingest(path)  # defaultsingest(path, mode=\"fast\")"
+   },
+   "declaration": {
+    "export_name": "ingest",
+    "source_file": "a.py",
+    "export_type": "function",
+    "signature": "def ingest(path):",
+    "params": [
+     {
+      "name": "path",
+      "type": null,
+      "default": null,
+      "optional": false
+     }
+    ],
+    "return_type": null
+   },
+   "source": null,
+   "expected": "undecided",
+   "code": "unreadable-form",
+   "cause": "review of #1452, round 3, list-holds-2: Python ends a comment at `\\n` or `\\r` only, but an editor or a judge ends the line at this break, so the comment may hide a second call"
+  },
+  {
+   "case": "a Python call whose comment ends in a line separator with nothing after it",
+   "form": {
+    "usage_signature": "f(path)  # the defaults "
+   },
+   "declaration": {
+    "export_name": "f",
+    "source_file": "a.py",
+    "export_type": "function",
+    "signature": "def f(path):",
+    "params": [
+     {
+      "name": "path",
+      "type": null,
+      "default": null,
+      "optional": false
+     }
+    ],
+    "return_type": null
+   },
+   "source": null,
+   "expected": "match",
+   "code": "",
+   "cause": "nothing follows the break, so the comment hides no part of the text"
+  },
+  {
+   "case": "a TS call with an information separator between its arguments",
+   "form": {
+    "usage_signature": "f(1,\u001c2)"
+   },
+   "declaration": {
+    "export_name": "f",
+    "source_file": "a.ts",
+    "export_type": "function",
+    "signature": "export function f(a: number, b: number): void {",
+    "params": [
+     {
+      "name": "a",
+      "type": "number",
+      "default": null,
+      "optional": false
+     },
+     {
+      "name": "b",
+      "type": "number",
+      "default": null,
+      "optional": false
+     }
+    ],
+    "return_type": "void"
+   },
+   "source": null,
+   "expected": "undecided",
+   "code": "unreadable-form",
+   "cause": "review of #1452, round 3, list-holds-3: JS reads these as no blank, so TypeScript rejects the text"
+  },
+  {
+   "case": "a TS call with a next-line character between its arguments",
+   "form": {
+    "usage_signature": "f(1,2)"
+   },
+   "declaration": {
+    "export_name": "f",
+    "source_file": "a.ts",
+    "export_type": "function",
+    "signature": "export function f(a: number, b: number): void {",
+    "params": [
+     {
+      "name": "a",
+      "type": "number",
+      "default": null,
+      "optional": false
+     },
+     {
+      "name": "b",
+      "type": "number",
+      "default": null,
+      "optional": false
+     }
+    ],
+    "return_type": "void"
+   },
+   "source": null,
+   "expected": "undecided",
+   "code": "unreadable-form",
+   "cause": "review of #1452, round 3, list-holds-3: JS reads these as no blank, so TypeScript rejects the text"
+  },
+  {
+   "case": "a TS call with a line separator between its arguments",
+   "form": {
+    "usage_signature": "f(1, 2)"
+   },
+   "declaration": {
+    "export_name": "f",
+    "source_file": "a.ts",
+    "export_type": "function",
+    "signature": "export function f(a: number, b: number): void {",
+    "params": [
+     {
+      "name": "a",
+      "type": "number",
+      "default": null,
+      "optional": false
+     },
+     {
+      "name": "b",
+      "type": "number",
+      "default": null,
+      "optional": false
+     }
+    ],
+    "return_type": "void"
+   },
+   "source": null,
+   "expected": "match",
+   "code": "",
+   "cause": "a line separator is a line end of JS, so a blank"
+  },
+  {
+   "case": "a TS call with an ideographic space between its arguments",
+   "form": {
+    "usage_signature": "f(1,　2)"
+   },
+   "declaration": {
+    "export_name": "f",
+    "source_file": "a.ts",
+    "export_type": "function",
+    "signature": "export function f(a: number, b: number): void {",
+    "params": [
+     {
+      "name": "a",
+      "type": "number",
+      "default": null,
+      "optional": false
+     },
+     {
+      "name": "b",
+      "type": "number",
+      "default": null,
+      "optional": false
+     }
+    ],
+    "return_type": "void"
+   },
+   "source": null,
+   "expected": "match",
+   "code": "",
+   "cause": "a space of Unicode's Zs is a blank of JS"
+  },
+  {
+   "case": "a TS Foo an import list renames, its lines ended by lone carriage returns after a comment with an apostrophe",
+   "form": {
+    "params": "a: Foo"
+   },
+   "declaration": {
+    "export_name": "f",
+    "source_file": "a.ts",
+    "export_type": "function",
+    "signature": "export function f(a: Foo): void {",
+    "params": [
+     {
+      "name": "a",
+      "type": "Foo",
+      "default": null,
+      "optional": false
+     }
+    ],
+    "return_type": "void"
+   },
+   "source": "import {\r  // it's\r  Bar as Foo,\r} from 'x';\n\nexport function f(a: Foo): void {\n}\n",
+   "expected": "undecided",
+   "code": "type-name",
+   "cause": "review of #1452, round 3, list-holds-3: JS ends a `//` comment at `\\r`, U+2028 and U+2029, so the rest of the import list is read"
+  },
+  {
+   "case": "a TS Foo an import list renames, its lines ended by line separators after a comment with an apostrophe",
+   "form": {
+    "params": "a: Foo"
+   },
+   "declaration": {
+    "export_name": "f",
+    "source_file": "a.ts",
+    "export_type": "function",
+    "signature": "export function f(a: Foo): void {",
+    "params": [
+     {
+      "name": "a",
+      "type": "Foo",
+      "default": null,
+      "optional": false
+     }
+    ],
+    "return_type": "void"
+   },
+   "source": "import {   // it's   Bar as Foo, } from 'x';\n\nexport function f(a: Foo): void {\n}\n",
+   "expected": "undecided",
+   "code": "type-name",
+   "cause": "review of #1452, round 3, list-holds-3: JS ends a `//` comment at `\\r`, U+2028 and U+2029, so the rest of the import list is read"
+  },
+  {
+   "case": "a Python function the module binds again to a lambda",
+   "form": {
+    "params": "a, b"
+   },
+   "declaration": {
+    "export_name": "f",
+    "source_file": "a.py",
+    "export_type": "function",
+    "signature": "def f(a):",
+    "params": [
+     {
+      "name": "a",
+      "type": null,
+      "default": null,
+      "optional": false
+     }
+    ],
+    "return_type": null
+   },
+   "source": "def f(a):\n    pass\n\n\nf = lambda a, b: None\n",
+   "expected": "undecided",
+   "code": "overload",
+   "cause": "review of #1452, round 3, list-holds-4: the module binds the name again after its `def`, and no rule says which of the two a form documents"
+  },
+  {
+   "case": "a Python function the module wraps under its own name",
+   "form": {
+    "usage_signature": "f(1)"
+   },
+   "declaration": {
+    "export_name": "f",
+    "source_file": "a.py",
+    "export_type": "function",
+    "signature": "def f(a):",
+    "params": [
+     {
+      "name": "a",
+      "type": null,
+      "default": null,
+      "optional": false
+     }
+    ],
+    "return_type": null
+   },
+   "source": "def f(a):\n    pass\n\n\nf = wrap(f)\n",
+   "expected": "undecided",
+   "code": "overload",
+   "cause": "review of #1452, round 3, list-holds-4: the module binds the name again after its `def`, and no rule says which of the two a form documents"
+  },
+  {
+   "case": "a Python function the module binds again under an `if`",
+   "form": {
+    "params": "a"
+   },
+   "declaration": {
+    "export_name": "f",
+    "source_file": "a.py",
+    "export_type": "function",
+    "signature": "def f(a):",
+    "params": [
+     {
+      "name": "a",
+      "type": null,
+      "default": null,
+      "optional": false
+     }
+    ],
+    "return_type": null
+   },
+   "source": "def f(a):\n    pass\n\n\nif FAST:\n    f = _fast_f\n",
+   "expected": "undecided",
+   "code": "overload",
+   "cause": "review of #1452, round 3, list-holds-4: the module binds the name again after its `def`, and no rule says which of the two a form documents"
+  },
+  {
+   "case": "a Python function the module may import in place of its `def`",
+   "form": {
+    "params": "a"
+   },
+   "declaration": {
+    "export_name": "f",
+    "source_file": "a.py",
+    "export_type": "function",
+    "signature": "def f(a):",
+    "params": [
+     {
+      "name": "a",
+      "type": null,
+      "default": null,
+      "optional": false
+     }
+    ],
+    "return_type": null
+   },
+   "source": "try:\n    from ._speedups import f\nexcept ImportError:\n    def f(a):\n        pass\n",
+   "expected": "undecided",
+   "code": "overload",
+   "cause": "review of #1452, round 3, list-holds-4: the module binds the name again after its `def`, and no rule says which of the two a form documents"
+  },
+  {
+   "case": "a Python function the module only annotates again",
+   "form": {
+    "params": "a"
+   },
+   "declaration": {
+    "export_name": "f",
+    "source_file": "a.py",
+    "export_type": "function",
+    "signature": "def f(a):",
+    "params": [
+     {
+      "name": "a",
+      "type": null,
+      "default": null,
+      "optional": false
+     }
+    ],
+    "return_type": null
+   },
+   "source": "from typing import Callable\n\n\ndef f(a):\n    pass\n\n\nf: Callable\n",
+   "expected": "match",
+   "code": "",
+   "cause": "an annotation without a value binds nothing"
+  },
+  {
+   "case": "a Python function whose name a class and another function bind for themselves",
+   "form": {
+    "params": "a"
+   },
+   "declaration": {
+    "export_name": "f",
+    "source_file": "a.py",
+    "export_type": "function",
+    "signature": "def f(a):",
+    "params": [
+     {
+      "name": "a",
+      "type": null,
+      "default": null,
+      "optional": false
+     }
+    ],
+    "return_type": null
+   },
+   "source": "def f(a):\n    pass\n\n\nclass C:\n    f = 1\n\n\ndef g():\n    f = 2\n",
+   "expected": "match",
+   "code": "",
+   "cause": "names bound inside a class or a function are theirs"
+  },
+  {
+   "case": "a Python str for the abstract Set of collections.abc",
+   "form": {
+    "params": "a: str"
+   },
+   "declaration": {
+    "export_name": "f",
+    "source_file": "a.py",
+    "export_type": "function",
+    "signature": "def f(a: collections.abc.Set[int]):",
+    "params": [
+     {
+      "name": "a",
+      "type": "collections.abc.Set[int]",
+      "default": null,
+      "optional": false
+     }
+    ],
+    "return_type": null
+   },
+   "source": "import collections.abc\n\n\ndef f(a: collections.abc.Set[int]):\n    pass\n",
+   "expected": "undecided",
+   "code": "type-name",
+   "cause": "review of #1452, round 3, files-1: the scorer strips the path, so a name of another module reaches the kinds as a builtin"
+  },
+  {
+   "case": "a Python str for the Set of a local package named collections",
+   "form": {
+    "params": "a: str"
+   },
+   "declaration": {
+    "export_name": "f",
+    "source_file": "a.py",
+    "export_type": "function",
+    "signature": "def f(a: collections.abc.Set[int]):",
+    "params": [
+     {
+      "name": "a",
+      "type": "collections.abc.Set[int]",
+      "default": null,
+      "optional": false
+     }
+    ],
+    "return_type": null
+   },
+   "source": "from . import collections\n\n\ndef f(a: collections.abc.Set[int]):\n    pass\n",
+   "expected": "undecided",
+   "code": "type-name",
+   "cause": "review of #1452, round 3, files-1: the scorer strips the path, so a name of another module reaches the kinds as a builtin"
+  },
+  {
+   "case": "a Python bytes for the abstract Set of collections.abc",
+   "form": {
+    "params": "a: bytes"
+   },
+   "declaration": {
+    "export_name": "f",
+    "source_file": "a.py",
+    "export_type": "function",
+    "signature": "def f(a: collections.abc.Set[str]):",
+    "params": [
+     {
+      "name": "a",
+      "type": "collections.abc.Set[str]",
+      "default": null,
+      "optional": false
+     }
+    ],
+    "return_type": null
+   },
+   "source": "import collections.abc\n\n\ndef f(a: collections.abc.Set[str]):\n    pass\n",
+   "expected": "undecided",
+   "code": "type-name",
+   "cause": "review of #1452, round 3, files-1: the scorer strips the path, so a name of another module reaches the kinds as a builtin"
+  },
+  {
+   "case": "a Python str return for the abstract Set of collections.abc",
+   "form": {
+    "params": "a",
+    "return_type": "str"
+   },
+   "declaration": {
+    "export_name": "f",
+    "source_file": "a.py",
+    "export_type": "function",
+    "signature": "def f(a) -> collections.abc.Set[int]:",
+    "params": [
+     {
+      "name": "a",
+      "type": null,
+      "default": null,
+      "optional": false
+     }
+    ],
+    "return_type": "collections.abc.Set[int]"
+   },
+   "source": "import collections.abc\n\n\ndef f(a) -> collections.abc.Set[int]:\n    pass\n",
+   "expected": "undecided",
+   "code": "type-name",
+   "cause": "review of #1452, round 3, files-1: the scorer strips the path, so a name of another module reaches the kinds as a builtin"
+  },
+  {
+   "case": "a TS number for React's Array",
+   "form": {
+    "params": "a: number"
+   },
+   "declaration": {
+    "export_name": "f",
+    "source_file": "a.ts",
+    "export_type": "function",
+    "signature": "export function f(a: React.Array<string>): void {",
+    "params": [
+     {
+      "name": "a",
+      "type": "React.Array<string>",
+      "default": null,
+      "optional": false
+     }
+    ],
+    "return_type": "void"
+   },
+   "source": "import React from 'react';\n\nexport function f(a: React.Array<string>): void {\n}\n",
+   "expected": "undecided",
+   "code": "type-name",
+   "cause": "review of #1452, round 3, files-1: the scorer strips the path, so a name of another module reaches the kinds as a builtin"
+  },
+  {
+   "case": "a Flow User for a models.User, in a file that declares an opaque type User",
+   "form": {
+    "params": "a: models.User"
+   },
+   "declaration": {
+    "export_name": "f",
+    "source_file": "a.js",
+    "export_type": "function",
+    "signature": "export function f(a: User) {",
+    "params": [
+     {
+      "name": "a",
+      "type": "User",
+      "default": null,
+      "optional": false
+     }
+    ],
+    "return_type": null
+   },
+   "source": "import * as models from './models';\n\nexport opaque type User: Base = string;\n\nexport function f(a: User) {\n}\n",
+   "expected": "undecided",
+   "code": "type-name",
+   "cause": "review of #1452, round 3, files-1: the file declares a type of this name, which the `renamed` search of `type N =` misses"
+  },
+  {
+   "case": "a TS User for a models.User, in a file that declares an opaque type User",
+   "form": {
+    "params": "a: models.User"
+   },
+   "declaration": {
+    "export_name": "f",
+    "source_file": "a.ts",
+    "export_type": "function",
+    "signature": "export function f(a: User): void {",
+    "params": [
+     {
+      "name": "a",
+      "type": "User",
+      "default": null,
+      "optional": false
+     }
+    ],
+    "return_type": "void"
+   },
+   "source": "import * as models from './models';\n\nexport opaque type User: Base = string;\n\nexport function f(a: User): void {\n}\n",
+   "expected": "undecided",
+   "code": "type-name",
+   "cause": "review of #1452, round 3, files-1: the file declares a type of this name, which the `renamed` search of `type N =` misses"
+  },
+  {
+   "case": "a TS User for a models.User, in a file with an ambient type User",
+   "form": {
+    "params": "a: models.User"
+   },
+   "declaration": {
+    "export_name": "f",
+    "source_file": "a.ts",
+    "export_type": "function",
+    "signature": "export function f(a: User): void {",
+    "params": [
+     {
+      "name": "a",
+      "type": "User",
+      "default": null,
+      "optional": false
+     }
+    ],
+    "return_type": "void"
+   },
+   "source": "import * as models from './models';\n\ndeclare type User;\n\nexport function f(a: User): void {\n}\n",
+   "expected": "undecided",
+   "code": "type-name",
+   "cause": "review of #1452, round 3, files-1: the file declares a type of this name, which the `renamed` search of `type N =` misses"
+  },
+  {
+   "case": "a TS User for a models.User, in a file that exports a type User from elsewhere",
+   "form": {
+    "params": "a: models.User"
+   },
+   "declaration": {
+    "export_name": "f",
+    "source_file": "a.ts",
+    "export_type": "function",
+    "signature": "export function f(a: User): void {",
+    "params": [
+     {
+      "name": "a",
+      "type": "User",
+      "default": null,
+      "optional": false
+     }
+    ],
+    "return_type": "void"
+   },
+   "source": "import * as models from './models';\n\nexport { type User } from './u';\n\nexport function f(a: User): void {\n}\n",
+   "expected": "undecided",
+   "code": "type-name",
+   "cause": "review of #1452, round 3, files-1: the file declares a type of this name, which the `renamed` search of `type N =` misses"
+  },
+  {
+   "case": "a TS models.User for a models.User, in a file that declares another type",
+   "form": {
+    "params": "a: models.User"
+   },
+   "declaration": {
+    "export_name": "f",
+    "source_file": "a.ts",
+    "export_type": "function",
+    "signature": "export function f(a: models.User): void {",
+    "params": [
+     {
+      "name": "a",
+      "type": "models.User",
+      "default": null,
+      "optional": false
+     }
+    ],
+    "return_type": "void"
+   },
+   "source": "import * as models from './models';\n\ntype Other = string;\n\nexport function f(a: models.User): void {\n}\n",
+   "expected": "match",
+   "code": "",
+   "cause": "one spelling on both sides: the file's own type changes nothing"
+  },
+  {
+   "case": "a TS number for a Map the file imports after a regular expression that holds `/*`",
+   "form": {
+    "params": "a: number"
+   },
+   "declaration": {
+    "export_name": "f",
+    "source_file": "a.ts",
+    "export_type": "function",
+    "signature": "export function f(a: Map<string, number>): void {",
+    "params": [
+     {
+      "name": "a",
+      "type": "Map<string, number>",
+      "default": null,
+      "optional": false
+     }
+    ],
+    "return_type": "void"
+   },
+   "source": "const SLASHES = /\\/*/g;\nimport { Map } from './map';\n\nexport function f(a: Map<string, number>): void {\n}\n/* end */\n",
+   "expected": "undecided",
+   "code": "type-name",
+   "cause": "review of #1452, round 3, files-2: a mutant of this check gave another answer here with every test green: the import is found in the text as written, which the comment blanking reads past"
+  },
+  {
+   "case": "a Python models.User for a User the file may take from a star import",
+   "form": {
+    "params": "a: models.User"
+   },
+   "declaration": {
+    "export_name": "f",
+    "source_file": "a.py",
+    "export_type": "function",
+    "signature": "def f(a: User):",
+    "params": [
+     {
+      "name": "a",
+      "type": "User",
+      "default": null,
+      "optional": false
+     }
+    ],
+    "return_type": null
+   },
+   "source": "from .models import *\n\n\ndef f(a: User):\n    pass\n",
+   "expected": "undecided",
+   "code": "type-name",
+   "cause": "review of #1452, round 3, files-2: a mutant of this check gave another answer here with every test green: a star import may bind `User`"
+  },
+  {
+   "case": "a TS string array for an Array the file aliases",
+   "form": {
+    "params": "a: string[]"
+   },
+   "declaration": {
+    "export_name": "f",
+    "source_file": "a.ts",
+    "export_type": "function",
+    "signature": "export function f(a: Array<string>): void {",
+    "params": [
+     {
+      "name": "a",
+      "type": "Array<string>",
+      "default": null,
+      "optional": false
+     }
+    ],
+    "return_type": "void"
+   },
+   "source": "type Array<T> = T;\n\nexport function f(a: Array<string>): void {\n}\n",
+   "expected": "undecided",
+   "code": "type-name",
+   "cause": "review of #1452, round 3, files-2: a mutant of this check gave another answer here with every test green: the file's own `Array` is no builtin"
+  },
+  {
+   "case": "a TS string array for an Array the file binds to a const",
+   "form": {
+    "params": "a: string[]"
+   },
+   "declaration": {
+    "export_name": "f",
+    "source_file": "a.ts",
+    "export_type": "function",
+    "signature": "export function f(a: Array<string>): void {",
+    "params": [
+     {
+      "name": "a",
+      "type": "Array<string>",
+      "default": null,
+      "optional": false
+     }
+    ],
+    "return_type": "void"
+   },
+   "source": "const Array = MyList;\n\nexport function f(a: Array<string>): void {\n}\n",
+   "expected": "undecided",
+   "code": "type-name",
+   "cause": "review of #1452, round 3, files-2: a mutant of this check gave another answer here with every test green: the file's own `Array` is no builtin, though no declaration names it"
+  },
+  {
+   "case": "a Python function the module binds again by an import under its name",
+   "form": {
+    "params": "a"
+   },
+   "declaration": {
+    "export_name": "f",
+    "source_file": "a.py",
+    "export_type": "function",
+    "signature": "def f(a):",
+    "params": [
+     {
+      "name": "a",
+      "type": null,
+      "default": null,
+      "optional": false
+     }
+    ],
+    "return_type": null
+   },
+   "source": "def f(a):\n    pass\n\n\nimport fast as f\n",
+   "expected": "undecided",
+   "code": "overload",
+   "cause": "round 4 mutants: the module binds the name again after its `def`, and no rule says which of the two a form documents"
+  },
+  {
+   "case": "a Python function the module binds again by an annotated assignment",
+   "form": {
+    "params": "a"
+   },
+   "declaration": {
+    "export_name": "f",
+    "source_file": "a.py",
+    "export_type": "function",
+    "signature": "def f(a):",
+    "params": [
+     {
+      "name": "a",
+      "type": null,
+      "default": null,
+      "optional": false
+     }
+    ],
+    "return_type": null
+   },
+   "source": "from typing import Callable\n\n\ndef f(a):\n    pass\n\n\nf: Callable = g\n",
+   "expected": "undecided",
+   "code": "overload",
+   "cause": "round 4 mutants: the module binds the name again after its `def`, and no rule says which of the two a form documents"
+  },
+  {
+   "case": "a Python function whose name keys a subscript the module assigns",
+   "form": {
+    "params": "a"
+   },
+   "declaration": {
+    "export_name": "f",
+    "source_file": "a.py",
+    "export_type": "function",
+    "signature": "def f(a):",
+    "params": [
+     {
+      "name": "a",
+      "type": null,
+      "default": null,
+      "optional": false
+     }
+    ],
+    "return_type": null
+   },
+   "source": "d = {}\n\n\ndef f(a):\n    pass\n\n\nd[f] = 1\n",
+   "expected": "match",
+   "code": "",
+   "cause": "round 4 mutants: `d[f] = 1` reads `f` and binds `d[f]`, not `f`"
+  },
+  {
+   "case": "a TS call with an en quad between its arguments",
+   "form": {
+    "usage_signature": "f(1, 2)"
+   },
+   "declaration": {
+    "export_name": "f",
+    "source_file": "a.ts",
+    "export_type": "function",
+    "signature": "export function f(a: number, b: number): void {",
+    "params": [
+     {
+      "name": "a",
+      "type": "number",
+      "default": null,
+      "optional": false
+     },
+     {
+      "name": "b",
+      "type": "number",
+      "default": null,
+      "optional": false
+     }
+    ],
+    "return_type": "void"
+   },
+   "source": null,
+   "expected": "match",
+   "code": "",
+   "cause": "round 4 mutants: U+2000 is a space of Unicode's Zs, so a blank of JS"
+  },
+  {
+   "case": "a TS call with a hair space between its arguments",
+   "form": {
+    "usage_signature": "f(1, 2)"
+   },
+   "declaration": {
+    "export_name": "f",
+    "source_file": "a.ts",
+    "export_type": "function",
+    "signature": "export function f(a: number, b: number): void {",
+    "params": [
+     {
+      "name": "a",
+      "type": "number",
+      "default": null,
+      "optional": false
+     },
+     {
+      "name": "b",
+      "type": "number",
+      "default": null,
+      "optional": false
+     }
+    ],
+    "return_type": "void"
+   },
+   "source": null,
+   "expected": "match",
+   "code": "",
+   "cause": "round 4 mutants: U+200A is a space of Unicode's Zs, so a blank of JS"
+  },
+  {
+   "case": "a TS call with a zero width space between its arguments",
+   "form": {
+    "usage_signature": "f(1,​2)"
+   },
+   "declaration": {
+    "export_name": "f",
+    "source_file": "a.ts",
+    "export_type": "function",
+    "signature": "export function f(a: number, b: number): void {",
+    "params": [
+     {
+      "name": "a",
+      "type": "number",
+      "default": null,
+      "optional": false
+     },
+     {
+      "name": "b",
+      "type": "number",
+      "default": null,
+      "optional": false
+     }
+    ],
+    "return_type": "void"
+   },
+   "source": null,
+   "expected": "undecided",
+   "code": "unreadable-form",
+   "cause": "round 4 mutants: U+200B is no space of Zs, so no blank of JS"
   }
  ]
 }

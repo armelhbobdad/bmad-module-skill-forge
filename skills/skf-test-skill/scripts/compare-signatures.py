@@ -39,8 +39,8 @@ signature-comparison-rules.md, and never decides on text it reads only in part.
   `Array<T>` for `T[]`) match only while the source file binds none of their names itself and a path before typing's
   spelling of a builtin is typing's: which declaration an import or a path reaches is not followed. A string written
   with other blanks on the two sides is no match either, since the scorer drops the blanks.
-- A function defined more than once outside a class or a function (under `if` and `else`, `try` and `except`) is an
-  overload: the extraction records one of them.
+- A function defined more than once outside a class or a function (under `if` and `else`, `try` and `except`), or
+  bound there again by an assignment or an import (`f = wrap(f)`), is an overload: the extraction records one of them.
 - Any other `mismatch` is a fact of two lists read whole: a count, a name, an order or an optionality.
 
 It compares for BUDGET seconds at most, each file's bindings and declarations read once: a form not reached by then is
@@ -148,11 +148,14 @@ SPELLINGS = {"py": frozenset({"List", "Dict", "Tuple", "Set", "FrozenSet", "Type
              "ts": frozenset({"Array", "ReadonlyArray"})}
 TYPING = frozenset({"typing", "typing_extensions", "builtins"})
 STRING = re.compile(r"""'(?:[^'\\]|\\.)*'|"(?:[^"\\]|\\.)*"|`(?:[^`\\]|\\.)*`""", re.S)
-# A comment of a TS/JS file, or a string, which may hold what looks like one.
-COMMENT = re.compile(r"""('(?:[^'\\\n]|\\.)*'|"(?:[^"\\\n]|\\.)*"|`(?:[^`\\]|\\.)*`)|//[^\n]*|/\*.*?\*/""", re.S)
+# A comment of a TS/JS file, or a string, which may hold what looks like one. A `//` comment ends where JS ends a line.
+COMMENT = re.compile(r"""('(?:[^'\\\n]|\\.)*'|"(?:[^"\\\n]|\\.)*"|`(?:[^`\\]|\\.)*`)|//[^\n\r\u2028\u2029]*|/\*.*?\*/""",
+                     re.S)
+# The blanks of TS/JS, its white space and its line ends: `\s` takes more (`\x1c`, `\x85`), which JS reads as no blank.
+BLANKS = "\t\n\v\f\r \u00a0\u1680" + "".join(map(chr, range(0x2000, 0x200b))) + "\u2028\u2029\u202f\u205f\u3000\ufeff"
 # The tokens _Reader reads. A comment, a regular expression, a template that holds another one and any other sign match
 # none, so the text is not read.
-TOKEN = re.compile(r"""\s*(?:(?P<text>'(?:[^'\\\n]|\\.)*'|"(?:[^"\\\n]|\\.)*"|"""
+TOKEN = re.compile(f"[{BLANKS}]*" r"""(?:(?P<text>'(?:[^'\\\n]|\\.)*'|"(?:[^"\\\n]|\\.)*"|"""
                    r"""`(?:[^`\\$]|\\.|\$(?!\{)|\$\{[^`{}]*\})*`)"""
                    r"""|(?P<number>(?:0[xXoObB][0-9a-fA-F_]+|(?:[0-9][0-9_]*(?:\.[0-9]+)?|\.[0-9]+)"""
                    r"""(?:[eE][-+]?[0-9]+)?)n?)"""
@@ -209,7 +212,7 @@ class _Reader:
     def step(self) -> None:
         m = TOKEN.match(self.text, self.end)
         self.kind, self.word, self.start = (m.lastgroup, m[m.lastgroup], m.start(m.lastgroup)) if m else (
-            "unread" if self.text[self.end:].strip() else "end", "", self.end)
+            "unread" if self.text[self.end:].strip(BLANKS) else "end", "", self.end)
         if self.kind == "name" and not self.word.replace("$", "_").isidentifier():
             self.kind, self.word = "unread", ""         # `path²`: `\w` takes a footnote's digit, the language does not
         self.end = m.end() if m else self.end
@@ -631,8 +634,8 @@ def _py_comments(text: str) -> list[bool] | None:
         for token in tokenize.generate_tokens(io.StringIO(text).readline):
             if out and token.string.strip():
                 out[-1] = True
-            if token.type == tokenize.COMMENT:
-                out.append(False)
+            if token.type == tokenize.COMMENT:          # Python ends it at `\n` or `\r` only; a reader may end it sooner
+                out.append(len(token.string.splitlines()) > 1)
     except (tokenize.TokenError, SyntaxError):
         return None
     return out
@@ -728,8 +731,9 @@ def _py_binds(text: str) -> SimpleNamespace | None:
     """What the names of a Python file mean, None when this Python cannot parse it. `bound`: each name it binds (`*` for
     a star import), but one it imports from typing or the builtins as itself; `renamed`: those it binds to something
     else, by an assignment or an import `as` another name, a type variable and what a function binds for itself aside;
-    `typing`: those that stand for one of the modules of TYPING; `defined`: how often a function of each name is defined
-    outside a class or a function, both branches of an `if` or a `try` counted."""
+    `typing`: those that stand for one of the modules of TYPING; `defined`: how often each name is bound outside a class
+    or a function, by a `def`, an assignment that gives it a value or an import, both branches of an `if` or a `try`
+    counted."""
     body = _py_parse(text)
     if body is None:
         return None
@@ -764,8 +768,14 @@ def _py_binds(text: str) -> SimpleNamespace | None:
         node = todo.pop()
         if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
             defined[node.name] += 1
+        elif isinstance(node, (ast.Import, ast.ImportFrom)):
+            defined.update(a.asname or a.name.split(".")[0] for a in node.names)
         elif not isinstance(node, (ast.ClassDef, ast.expr)):
             todo += ast.iter_child_nodes(node)
+            if isinstance(node, (ast.Assign, ast.AugAssign)) or isinstance(node, ast.AnnAssign) and node.value:
+                targets = node.targets if isinstance(node, ast.Assign) else [node.target]       # `f = wrap(f)`
+                defined.update(n.id for target in targets for n in ast.walk(target)
+                               if isinstance(n, ast.Name) and isinstance(n.ctx, ast.Store))
     return SimpleNamespace(bound=bound, renamed=renamed, typing=typing, defined=defined)
 
 
@@ -798,7 +808,8 @@ def _ts_bound(text: str) -> dict[str, set[str]]:
 
     every("renamed", r"\btype\s+([\w$]+)\s*[<=]")
     every("renamed", r"\bimport\s+([\w$]+)\s*=")         # `import type N =` is `type N =`, found at its `type`
-    every("declared", r"\b(?:class|interface|enum|namespace|module)\s+([\w$]+)")  # `type N =` is "renamed"
+    # `type` too: "renamed" finds `type N =` only, not `opaque type N: B = T;`, `declare type N;` or `{ type N }`
+    every("declared", r"\b(?:class|interface|type|enum|namespace|module)\s+([\w$]+)")
     for clause in (r"\s*", r"\s*type\b\s*", r"\s*[\w$]+\s*,\s*", r"\s*type\b\s*[\w$]+\s*,\s*"):
         every("renamed", rf"\b(?:import|export)\b{clause}\*\s*as\s+([\w$]+)")
         every("declared", rf"\bimport\b{clause}\*\s*as\s+([\w$]+)")
@@ -905,7 +916,9 @@ def _types(documented: str, source: str, ext: str, subset: bool, text: str, raw:
             or not subset and any(all(_apart(m, n, kinds) for m in d) for n in s)):
         return "undecided", ""
     both = f"{documented} {source}"
-    other = _rebound(set(LAST_PART.findall(both)), text, ext, "builtin")    # a path is no name of KINDS
+    # a path reaches KINDS when the scorer strips it (`collections.abc.Set[int]` is `set`, `React.Array` `Array`)
+    other = _no_builtin({m[0] for m in LAST_PART.finditer(both)}, text, ext) or _rebound(
+        set(LAST_PART.findall(both)), text, ext, "builtin")
     return ("undecided", other) if other else ("mismatch", "")
 
 
@@ -947,11 +960,12 @@ def _py_call(text: str, source: str, name: str):
     for kw in call.keywords:
         if kw.arg is None:
             dstar = True
-        elif kw.arg in got:
+            continue
+        elided = elided or dots(kw.value)               # `name=...` leaves out nothing, whichever parameter takes it
+        if kw.arg in got:
             return f"the call passes `{kw.arg}` twice"
         elif kw.arg in names:
             got.add(kw.arg)
-            elided = elided or dots(kw.value)
         elif not a.kwarg:
             return f"the source takes no `{kw.arg}`"
     if star and not a.vararg and not set(pos) - got:    # every one before it is passed, so what is left comes after
@@ -1065,7 +1079,7 @@ def _decide_one(form: dict, decl: dict, root: str) -> tuple[str, str, str]:
     indent = r"[ \t]*" if ext in PY and binds is None else ""     # under an `if` too, when Python cannot count them
     count = _declared(text, indent)[name]               # `def` and `function` declare a word, never another name
     if count > 1 or binds and binds.defined[name] > 1:
-        return _undecided("overload", "the file declares the name more than once; the extraction records the first")
+        return _undecided("overload", "the file binds the name more than once; the extraction records one of them")
     own = _source_read(decl, sig, ext)
     if own is None:
         return _undecided("unreadable-form", "the script cannot read the source's parameter list")

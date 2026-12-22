@@ -132,14 +132,18 @@ def _days_ago(days: int) -> str:
 
 
 def _saved(status: str, days: int, **fields: object) -> bytes:
+    """A saved result as `check` writes one: `line` reads no file whose counts are not those of its names."""
     counts = {"new": 1, "new_outside_scope": 0, "documented_removed": 1, "documented_changed": 1, "unread": 0,
               "unread_outside_scope": 0}
+    gone = {"name": "gone", "pinned_at": "src/a.py:1", "documented": "SKILL.md:1"}
+    names = {"added": [{"name": "fresh", "at": "src/a.py:2"}], "removed": [gone],
+             "changed": [{**gone, "name": "other", "at": "src/a.py:3"}], "unread": []}
     compared = status == "compared"
     result = {"schema_version": 1, "checked_at": _days_ago(days), "status": status, "reason": None,
               "pinned": {"ref": "v1.0.0", "commit": "a" * 40},
               "upstream": {"ref": "v1.1.0", "commit": "b" * 40} if compared else {"ref": "v1.0.0", "commit": "a" * 40},
               "inputs_sha256": "c" * 64 if compared else None, "commonjs": False if compared else None,
-              "counts": counts if compared else None, "names": {} if compared else None,
+              "counts": counts if compared else None, "names": names if compared else None,
               "not_followed": [] if compared else None, "unmatched_include": [] if compared else None, **fields}
     return json.dumps(result).encode("utf-8")
 
@@ -699,12 +703,12 @@ def test_export_skill_shows_each_line_and_names_audit_skill_when_documented_name
 
 def test_the_docs_and_the_fragment_say_what_runs():
     """`not checked` is also a skill re-pinned since its check, or with a broken file; only an interactive WS offers;
-    the sentinel moves no score, verdict or exit code, and Export Skill reorders its advice from it."""
+    the sentinel moves no score, verdict or exit code, and Export Skill names the skills to audit."""
     doc = _slice(_read(WORKFLOWS_DOC), "### Drift Sentinel", "### Test Skill (TS)")
     assert "When a skill's line reads `not checked` (never checked for its present pin) or its check is more than 30 " \
            "days old, WS ends with one offer" in doc
-    sentence = ("The sentinel changes no score, verdict or exit code; Export Skill only reorders its next-step advice "
-                "from it.")
+    sentence = ("The sentinel changes no score, verdict or exit code; Export Skill names the skills to audit in its "
+                "next steps.")
     assert sentence in doc and "changes no score, verdict or workflow" not in doc
     fragment = _read(FRAGMENT)
     assert "and, in an interactive WS, ends with one offer to check upstream when a skill's line reads `not checked` " \
