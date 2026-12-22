@@ -191,8 +191,9 @@ def _args(run, src, version, report, results=None):
             "--report", str(report), "--output", str(version / SHADOW)]
 
 
-def _cli(args, cwd=None):
-    return subprocess.run([sys.executable, "-I", str(SCRIPT), *args], capture_output=True, text=True, timeout=120, cwd=cwd)
+def _cli(args, cwd=None, env=None):
+    return subprocess.run([sys.executable, "-I", str(SCRIPT), *args], capture_output=True, text=True, timeout=120, cwd=cwd,
+                          env=env)
 
 
 def _mismatch(**more):
@@ -1419,6 +1420,18 @@ def test_a_form_past_the_budget_is_left_undecided_and_the_run_still_writes(tmp_p
     assert json.loads(capsys.readouterr().out)["forms"] == 2
 
 
+def test_a_method_past_the_budget_is_still_a_method(tmp_path, monkeypatch):
+    """`method` comes from the check, not from comparing, so the budget leaves it as it is: the counts by reason keep
+    the methods apart from the forms the script did not reach."""
+    exports = [_fn("f", "pkg/m.py", "def f(a: int):", ["a"]), _fn("g", "pkg/m.py", "def g(a: int):", ["a"])]
+    _write_sources(tmp_path, exports)
+    plan = _plan({"name": "f", "line": 1, "documented": {"params": "a: int"}},
+                 {"name": "g", "line": 2, "member": True, "documented": {"params": "a: int"}})
+    monkeypatch.setattr(cs, "BUDGET", -1)
+    assert [f[2:] for f in cs.compare(plan, exports, [], str(tmp_path))[0]] == [["undecided", "out-of-time"],
+                                                                                 ["undecided", "method"]]
+
+
 def test_the_budget_leaves_the_step_s_timeout_room_to_read_and_write():
     assert 0 < cs.BUDGET <= 30, "half of the step's 60 s at most: the rest reads the files and writes"
 
@@ -1623,3 +1636,16 @@ def test_a_failed_run_says_where_from_the_project_root(tmp_path):
     done = _cli(_args(run, src, version, report), cwd=tmp_path)
     assert done.returncode == 1 and str(tmp_path) not in done.stderr and tmp_path.as_posix() not in done.stderr
     assert done.stderr.startswith(f"error: ValueError: --report .{os.sep}forge{os.sep}"), done.stderr
+
+
+def test_a_failed_run_names_the_source_tree_as_its_binding(tmp_path):
+    """A `--source-root` outside the project and the home folder that is no folder: the line says `{source_path}`."""
+    run, src, version, report = _run_dir(tmp_path)
+    project, home, elsewhere = tmp_path / "project", tmp_path / "home", tmp_path / "srv" / "acme-src" / "lib"
+    project.mkdir()
+    home.mkdir()
+    args = _args(run, src, version, report)
+    args[args.index("--source-root") + 1] = str(elsewhere)
+    done = _cli(args, cwd=project, env={**os.environ, "HOME": str(home), "USERPROFILE": str(home), "PWD": str(project)})
+    assert done.returncode == 1 and str(elsewhere) not in done.stderr and elsewhere.as_posix() not in done.stderr
+    assert done.stderr.startswith("error: ValueError: --source-root '{source_path}' is no folder"), done.stderr

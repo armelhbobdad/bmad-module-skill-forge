@@ -529,9 +529,13 @@ class Run:
 
     def shadow_step(self) -> subprocess.CompletedProcess:
         """The step: the command, and on any exit but 0 what report.md has the run do: the heading and its line, in place
-        of the section an earlier pass wrote (the report's last), and no file of its own."""
+        of the section an earlier pass wrote (the report's last), and no file of its own. A script that fails has
+        written nothing: the report and an earlier pass's file are as they were until the step changes them."""
+        report, earlier = _read(self.report), self.shadow.read_bytes() if self.shadow.exists() else None
         done = self.compare()
         if done.returncode:
+            assert _read(self.report) == report, "the script changed the report and failed"
+            assert (self.shadow.read_bytes() if self.shadow.exists() else None) == earlier, "the script wrote its file and failed"
             reason = next(line for line in done.stderr.splitlines() if "error:" in line)
             kept = _read(self.report).partition(f"\n{HEADING}\n")[0].rstrip("\n")
             self.put(self.report, f"{kept}\n\n{HEADING}\n\nNot run: {reason}.\n")
