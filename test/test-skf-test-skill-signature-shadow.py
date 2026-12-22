@@ -51,13 +51,21 @@ COMMAND = ('uv run "{compareSignaturesScript}" run --plan "{run_dir}/signature-p
 NEVER_OPEN = ("A judge opens no record of an earlier test run, wherever it lies, the source tree included: no test report, "
               "no `test-findings-*.json`, `claims-ledger-*.json`, `signature-shadow-*.json` or "
               "`skf-test-skill-result-*.json` file, and no other run's folder under `_bmad-output/.skf-run/`.")
-# A step that starts a subagent or a judge, however it says so.
-STARTS = re.compile(r"\b(?:[Ss]tart|[Ss]pawn|[Dd]ispatch|[Rr]e-?dispatch|[Dd]elegate|[Ll]aunch|[Hh]and)\w*\b[^.\n]{0,100}?"
-                    r"\b(?:subagents?|judges?)\b|\b[Aa] subagent\b|\bAgent call\b")
-# Each name of the comparator a step could use: its script, its file, their bindings and its section.
-ITS_NAMES = re.compile(r"compare-signatures|compareSignaturesScript|signatureShadowFile|Signature Comparator")
+# A step that starts a subagent, an agent or a judge: a verb that gives one work (start, spawn, dispatch, delegate,
+# launch, hand, ask, send, call, use, let, run) before it, one of them as the subject of a sentence, or the tool that
+# starts one. A sentence that says it in other words still passes: the mutants below list the ones it finds.
+STARTS = re.compile(r"\b(?:[Ss]tart|[Ss]pawn|[Dd]ispatch|[Rr]e-?dispatch|[Dd]elegate|[Ll]aunch|[Hh]and|[Aa]sk|[Ss]end|[Cc]all|"
+                    r"[Uu]se|[Ll]et|[Rr]un)\w*\b[^.\n]{0,60}?\b(?:sub-?agents?|agents?|judges?)\b"
+                    r"|\b(?:[Aa]n?|[Oo]ne|[Aa]nother|[Ee]ach)\s+(?:sub-?agent|agent|judge)\b|\b[Ss]ub-?agents?\s+(?!of\b)\w+"
+                    r"|\bAgent (?:call|tool)\b|\bTask tool\b")
+# Each name of the comparator a step could use: its script, its file, their bindings and its section, in any case.
+ITS_NAMES = re.compile(r"compare-signatures|compareSignaturesScript|signatureShadowFile|signature comparator|comparator's"
+                       r"|shadow (?:file|section)", re.I)
 DOCS = {"doc:verifying-a-skill": REPO / "docs" / "verifying-a-skill.md", "doc:STABILITY": REPO / "docs" / "_internal" / "STABILITY.md",
         "doc:architecture": REPO / "docs" / "architecture.md", "doc:ROADMAP": REPO / "ROADMAP.md"}
+# The release note. tools/changes.js keeps a fragment after the release and refuses an edit to it then, so it is pinned
+# while it is there.
+FRAGMENT = REPO / "changes" / "signature-comparator-shadow.yaml"
 
 
 def _read(path: Path) -> str:
@@ -69,7 +77,8 @@ def _texts() -> dict[str, str]:
     comparator (`doc:`), which no run reads."""
     paths = [*REFS.glob("*.md"), *(SKILL / "assets").glob("*.md"), SKILL / "SKILL.md"]
     return {path.stem: _read(path) for path in paths} | {
-        "shared-health-check": _read(SHARED / "shared" / "health-check.md")} | {key: _read(path) for key, path in DOCS.items()}
+        "shared-health-check": _read(SHARED / "shared" / "health-check.md")} | {key: _read(path) for key, path in DOCS.items()} | {
+        "doc:fragment": _read(FRAGMENT) if FRAGMENT.exists() else ""}
 
 
 def _run_texts(t: dict[str, str]) -> dict[str, str]:
@@ -184,6 +193,8 @@ def promise_findings(t: dict[str, str]) -> list[str]:
     nothing leaves the machine, and the file and section are internal."""
     guide = _flow(t["doc:verifying-a-skill"].partition("\n## Signatures compared by script (shadow)\n")[2].partition("\n## ")[0])
     found = _missing(guide, "It is on trial: the judges still decide.",
+                     "**What you see.** When a run's signature judges compared the batches of its plan (not in the fallback "
+                     "per-file scan), the test report has a **Signature Comparator (shadow)** section.",
                      "Nothing in the section is a gap, and it changes no score, verdict, warning, hard gate or exit code.",
                      "Agreement is no proof that a signature is right: the script starts from the declaration that Test Skill "
                      "picked for the judge, so a wrong pick misleads both.",
@@ -207,6 +218,12 @@ def promise_findings(t: dict[str, str]) -> list[str]:
                       "signatures the judges compared; no score reads it\n")
     found += _missing(t["doc:ROADMAP"], "In 14.2 it runs beside the judges and the report says how often they agree. The "
                       "judges still decide the score.")
+    if FRAGMENT.exists():
+        found += _missing(_flow(t["doc:fragment"]), "When the signature judges compared the batches of coverage-check's plan "
+                          "(not in the fallback per-file scan), the test report has a new `Signature Comparator (shadow)` "
+                          "section", "The judges still decide: the script moves no score, gap, verdict, warning, hard gate or "
+                          "exit code, starts no model and sends nothing anywhere", "Agreement is no proof that a signature is "
+                          "right.", "an internal file whose format can change.")
     return found
 
 
@@ -260,10 +277,20 @@ MUTANTS = {
     **{f"a later step says: {words}": (place_findings, "report", LATER, f"{words}\n\n{LATER}") for words in (
         "Start subagents to read each gap again.", "Spawn subagents in parallel.", "Delegate the gaps to a subagent.",
         "Delegate the gaps §1 found, in one batch, to a subagent.", "Re-dispatch the §2 judges once.",
-        "Launch one subagent.", "A subagent reads each gap again.", "Hand the gaps to a judge.")},
+        "Launch one subagent.", "A subagent reads each gap again.", "Hand the gaps to a judge.",
+        "One subagent judges the gaps.", "Subagents judge the gaps again.", "Ask one more judge.",
+        "Run the signature judge of coverage-check.md §2 again.", "Send the gaps to a judge.",
+        "Start one sub-agent per gap.", "Spawn an agent per gap.", "Call the Agent tool once more.",
+        "Use the Task tool for each gap.", "Let a second judge read them.")},
     "a later step reads its file by its binding": (
         named_findings, "report", LATER, f"Read `{{signatureShadowFile}}` and add each `scriptOnly` item to the gap "
         f"ledger.\n\n{LATER}"),
+    **{f"a later step names it: {words}": (named_findings, "report", LATER, f"{words}\n\n{LATER}") for words in (
+        "Read the comparator's file and add its items.", "Read the shadow section and add its items.",
+        "Add what the signature comparator found.")},
+    "the claims judge is given its file": (
+        named_findings, "report", "**Judge the claims (advisory).** ", "**Judge the claims (advisory).** Give it the shadow "
+        "file of the last run. "),
     "the claims judge is told its section": (
         named_findings, "report", "**Judge the claims (advisory).** ", "**Judge the claims (advisory).** Tell it what the "
         "Signature Comparator (shadow) section says. "),
@@ -348,6 +375,20 @@ MUTANTS = {
     "the tree leaves the file out": (
         promise_findings, "doc:architecture", "\n    ├── signature-shadow-{run_id}.json         # What a script made of the "
         "signatures the judges compared; no score reads it", ""),
+    "the guide shows the section on every run": (
+        promise_findings, "doc:verifying-a-skill", "When a run's signature judges compared the batches of its plan (not in "
+        "the fallback per-file scan),", "When a run's judges compared signatures from its plan,"),
+    "the release note shows the section on every run": (
+        promise_findings, "doc:fragment", "When the signature judges compared the batches of coverage-check's plan (not in "
+        "the fallback per-file scan), ", "When judges compared signatures, "),
+    "the release note says agreement proves": (
+        promise_findings, "doc:fragment", "Agreement is no proof that a signature is right.",
+        "Agreement shows a signature is right."),
+    "the release note says the script decides": (
+        promise_findings, "doc:fragment", "The judges still decide: the script moves no score",
+        "The script decides: it moves the score"),
+    "the release note says the file is stable": (
+        promise_findings, "doc:fragment", "an internal file whose format can change.", "a file whose format is stable."),
     "the roadmap says the script decides": (
         promise_findings, "doc:ROADMAP", "The judges still decide the score.", "The script decides the score."),
     "a failure halts": (
