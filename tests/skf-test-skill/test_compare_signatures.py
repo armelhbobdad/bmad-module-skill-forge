@@ -1569,6 +1569,54 @@ def test_an_error_names_no_folder_of_this_machine(tmp_path, monkeypatch):
     assert len(cs._error_line(ValueError("x" * 600))) == 501, "one line of 500 characters at most"
 
 
+@pytest.mark.parametrize("name", ["my project two  blanks", "tab\tname"])
+def test_an_error_names_a_root_whose_name_holds_two_blanks_or_a_tab(name, tmp_path, monkeypatch):
+    """The folders are put in before the blanks are joined, as written and as repr() writes them, so a run of blanks or
+    a tab in a folder's name still names the root."""
+    if os.name == "nt" and "\t" in name:
+        pytest.skip("Windows allows no tab in a folder's name")
+    project, sep = tmp_path / name, os.sep
+    project.mkdir()
+    for home in ("HOME", "USERPROFILE"):
+        monkeypatch.setenv(home, str(tmp_path / "home"))
+    monkeypatch.setenv("PWD", str(project))
+    monkeypatch.chdir(project)
+    plan, inner = project / "_bmad-output" / "plan.json", repr(sep)[1:-1]
+    assert cs._error_line(ValueError(f"--plan {plan} cannot be read"), "") == (
+        f"error: ValueError: --plan .{sep}_bmad-output{sep}plan.json cannot be read\n")
+    assert cs._error_line(ValueError(f"--plan {str(plan)!r} cannot be read"), "") == (
+        f"error: ValueError: --plan '.{inner}_bmad-output{inner}plan.json' cannot be read\n")
+
+
+def test_an_error_line_is_written_where_no_home_or_no_current_folder_resolves(tmp_path, monkeypatch):
+    """No home folder resolves where `HOME` is unset for an account the system does not name, and the folder the script
+    runs in may be gone: the line is still one line, and it names the folders it can."""
+    project, src, sep = tmp_path / "project", tmp_path / "src", os.sep
+    for folder in (project, src):
+        folder.mkdir()
+    for home in ("HOME", "USERPROFILE"):
+        monkeypatch.setenv(home, str(tmp_path / "home"))
+    monkeypatch.setenv("PWD", str(project))
+    monkeypatch.chdir(project)
+    with monkeypatch.context() as m:
+        m.setattr(cs.os.path, "expanduser", lambda path: path)     # `~` comes back as `~`, and is no folder
+        assert cs._error_line(ValueError(f"--plan {project / 'a.json'} or {project / '~' / 'b.json'}"), str(src)) == (
+            f"error: ValueError: --plan .{sep}a.json or .{sep}~{sep}b.json\n")
+
+    def gone(*args, **kwargs):          # the folder it runs in was removed
+        raise FileNotFoundError(2, "No such file or directory")
+
+    def absolute_only(spell):           # so no path relative to it can be spelled
+        return lambda path, *args, **kwargs: spell(path, *args, **kwargs) if os.path.isabs(path) else gone()
+
+    with monkeypatch.context() as m:    # Windows spells a path without getcwd(), so the two that spell one fail too
+        m.setattr(cs.os, "getcwd", gone)
+        m.setattr(cs.os.path, "abspath", absolute_only(os.path.abspath))
+        m.setattr(cs.os.path, "realpath", absolute_only(os.path.realpath))
+        line = cs._error_line(ValueError(f"in {src / 'm.py'} and {project / 'a.json'}"), str(src))
+    assert line == f"error: ValueError: in {{source_path}}{sep}m.py and {project / 'a.json'}\n"
+
+
 def test_a_failed_run_says_where_from_the_project_root(tmp_path):
     run, src, version, report = _run_dir(tmp_path)
     report.unlink()

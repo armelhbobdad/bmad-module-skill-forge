@@ -1405,20 +1405,31 @@ def cmd_run(a) -> None:
 def _error_line(exc: Exception, source_root: str = "") -> str:
     """One line, which the report may quote: it names no folder of this machine. A path in the folder the script runs
     in, the project root, is named from there (`./`), the source tree as `{source_path}`, the skill's own folder as
-    `{skill-root}` and the home folder as `~`, each as the system spells it, its links followed or not."""
-    line = " ".join(f"error: {type(exc).__name__}: {exc}".split())
+    `{skill-root}` and the home folder as `~`, each as the system spells it, its links followed or not, and as repr()
+    writes it (a tab as `\\t`, a Windows `\\` doubled). The folders are put in before the blanks are joined, so a name
+    with two blanks or a tab is found too. It never raises: a folder the system cannot give is left out, such as the
+    home folder where `HOME` is unset for an account the system does not name."""
+    def spelled(path) -> set[str]:
+        """The ways the system spells `path`, its links followed or not; none when it cannot (the folder the script
+        runs in is gone, or a name holds a NUL)."""
+        try:
+            return {os.path.abspath(path), os.path.realpath(path)}
+        except (OSError, ValueError):
+            return set()
+
+    line, roots, here = f"error: {type(exc).__name__}: {exc}", {}, spelled("")
+    home = os.path.expanduser("~")                      # Path.home() raises where no home folder resolves
     shell = os.environ.get("PWD", "")                   # the shell's spelling of the folder, through a link
-    roots = {}
-    for path, label in ((Path.home(), "~"), (HERE.parent, "{skill-root}"), (source_root, "{source_path}"),
-                        (shell if os.path.realpath(shell) == os.path.realpath(Path.cwd()) else "", "."),
-                        (Path.cwd(), ".")):             # last: an empty path is the current folder, and it is `.`
-        for spelled in {os.path.abspath(path), os.path.realpath(path)}:
-            if len(Path(spelled).parts) > 1:            # never a bare `/`
-                roots[spelled] = roots[spelled.replace("\\", "\\\\")] = label   # repr() doubles a Windows `\`
+    for path, label in ((home if home != "~" else "", "~"), (HERE.parent, "{skill-root}"), (source_root, "{source_path}"),
+                        (shell if spelled(shell) & here else "", "."),
+                        ("", ".")):                     # last: an empty path is the current folder, and it is `.`
+        for one in spelled(path):
+            if len(Path(one).parts) > 1:                # never a bare `/`
+                roots[one] = roots[repr(one)[1:-1]] = label
     for root in sorted(roots, key=len, reverse=True):
         line = re.sub(r"(?<![\w.\-/\\])" + re.escape(root) + r"(?=[/\\'\"\s:,;)]|$)", lambda _: roots[root], line,
                       flags=re.I if os.name == "nt" else 0)  # Windows names a folder in any case
-    return line[:500] + "\n"
+    return " ".join(line.split())[:500] + "\n"
 
 
 class _Parser(argparse.ArgumentParser):
