@@ -17,6 +17,10 @@ claimCheckScript: 'scripts/check-claims.py'
 claimsLedgerScript: 'scripts/claims-ledger.py'
 claimJudgeRulesFile: 'references/claim-judge-rules.md'
 claimsLedgerFile: '{forge_version}/claims-ledger-{run_id}.json'
+# §4c's last script before its checks: it compares the documented signatures
+# beside the judges, who decide, and keeps what it found for the maintainers.
+compareSignaturesScript: 'scripts/compare-signatures.py'
+signatureShadowFile: '{forge_version}/signature-shadow-{run_id}.json'
 # §4c builds the shared emitter's payload from the run's records with it.
 resultContextScript: 'scripts/build-result-context.py'
 scoringRulesFile: 'references/scoring-rules.md'
@@ -42,7 +46,7 @@ resolveCustomizationHelper: '{project-root}/_bmad/skf/scripts/skf-resolve-custom
 
 ## STEP GOAL:
 
-Publish the run. Every run that reaches this step, a blocked one included, ends through one sequence, and a check that fails stops it before anything is published: §4b records the discovery outcome in the gap ledger (a run the hard gate blocked comes here straight from step 4c and skips it), §4c renders the Gap Report from the ledger, runs the advisory claim checks and, when the run asked for it, the claims judge, checks that every stage ran and wrote its section and that the health check is installed, then builds the result payload, publishes the report, writes the result contract and runs the on_complete hook, §6 presents the result, §6b keeps the headless envelope for the run's last line, and §7 releases the run lock and hands over to the health check. Do not recalculate scores (step 5 ran them) or classify the stages' gaps again (each stage recorded its own).
+Publish the run. Every run that reaches this step, a blocked one included, ends through one sequence, and a check that fails stops it before anything is published: §4b records the discovery outcome in the gap ledger (a run the hard gate blocked comes here straight from step 4c and skips it), §4c renders the Gap Report from the ledger, runs the advisory claim checks and, when the run asked for it, the claims judge, compares the signatures by script beside the judges, checks that every stage ran and wrote its section and that the health check is installed, then builds the result payload, publishes the report, writes the result contract and runs the on_complete hook, §6 presents the result, §6b keeps the headless envelope for the run's last line, and §7 releases the run lock and hands over to the health check. Do not recalculate scores (step 5 ran them) or classify the stages' gaps again (each stage recorded its own).
 
 **Halt envelope.** Every HALT in this step names its `halt_reason` and phase and carries exit code 1. Before anything below, it stops a claims judge still at work, by the rule SKILL.md's Workflow Rules give for the inventory reader. It releases the run lock first, whatever the release prints: from `{project-root}`, run `uv run {runLockHelper} release --lock "{forge_version}/.test-skill.lock" --owner "{run_owner}"` (SKILL.md Workflow Rules). In headless mode it then writes `{"phase": "<phase>", "reason": "<the halt message>", "halt_reason": "<halt_reason>", "skill_name": "{skill_name}", "report_path": "{report_file}"}`, adding `"path"` when the halt names one, to `{run_dir}/halt.json` and runs:
 
@@ -171,7 +175,7 @@ uv run {emitEnvelopeHelper} record --run-dir "{run_dir}" --warnings-file "{run_d
 
 Bind `{claim_check_counts}` ← its `counts` (one count per shape and `total`): §6 presents them. Any other exit, a timeout, or no JSON never halts the run: write `## Claim Checks (advisory)` and the line `Not run: {its error, or its first stderr line}.` at the end of `{outputFile}`, write `claim-check: not run: {the same reason}` to `{run_dir}/warning.txt` with a file write, record it with `uv run {emitEnvelopeHelper} record --run-dir "{run_dir}" --warning "$(cat "{run_dir}/warning.txt")"`, and bind `{claim_check_counts}` to none. A `record` that exits non-zero is shown and the run goes on.
 
-**Judge the claims (advisory).** Only when `judge_claims` is `on` or `changed` (init.md §1, `--judge-claims`). Otherwise go on to **Enforce step completeness**: nothing here runs, and nothing of it is written. A run the hard gate blocked does it too. One subagent reads some of the package's cited claims next to the source, and a script checks what it answers. It is advice, as the claim checks are: no reading is a gap, and none changes a score, verdict, hard gate, frontmatter field or exit code. Nothing in this paragraph and the ones under it halts the run, but the lock renewals right before and after the judge, which halt as SKILL.md's Workflow Rules say: exit 3 (another run took the lock over) HALTs `another-run-active`, and exit 1 or 2, or no JSON, HALTs `helper-failed`.
+**Judge the claims (advisory).** Only when `judge_claims` is `on` or `changed` (init.md §1, `--judge-claims`). Otherwise go on to **Compare the signatures by script (shadow)**: nothing here runs, and nothing of it is written. A run the hard gate blocked does it too. One subagent reads some of the package's cited claims next to the source, and a script checks what it answers. It is advice, as the claim checks are: no reading is a gap, and none changes a score, verdict, hard gate, frontmatter field or exit code. Nothing in this paragraph and the ones under it halts the run, but the lock renewals right before and after the judge, which halt as SKILL.md's Workflow Rules say: exit 3 (another run took the lock over) HALTs `another-run-active`, and exit 1 or 2, or no JSON, HALTs `helper-failed`.
 
 It is **not run**, for the first of these reasons that holds:
 
@@ -182,7 +186,7 @@ It is **not run**, for the first of these reasons that holds:
 - `the source tree is at another commit`: the `{outputFile}` frontmatter has `workspaceDrift: overridden`, and the judge searches that tree.
 - `this host has no subagents`. The main thread never judges in its place: it tested this skill, so it is no second reader.
 
-For such a reason, and when one of the two `{claimsLedgerScript}` commands below exits non-zero, times out (default 60s each) or prints no JSON, where the reason is its `error` or its first stderr line, write `## Claims Ledger (advisory)` and the line `Not run: {the reason}.` at the end of `{outputFile}`, in place of that section when an earlier pass wrote it, write `claims-ledger: not run: {the same reason}` to `{run_dir}/warning.txt` with a file write, record it with `uv run {emitEnvelopeHelper} record --run-dir "{run_dir}" --warning "$(cat "{run_dir}/warning.txt")"`, bind `{claims_ledger_counts}` to none and go on to **Enforce step completeness**.
+For such a reason, and when one of the two `{claimsLedgerScript}` commands below exits non-zero, times out (default 60s each) or prints no JSON, where the reason is its `error` or its first stderr line, write `## Claims Ledger (advisory)` and the line `Not run: {the reason}.` at the end of `{outputFile}`, in place of that section when an earlier pass wrote it, write `claims-ledger: not run: {the same reason}` to `{run_dir}/warning.txt` with a file write, record it with `uv run {emitEnvelopeHelper} record --run-dir "{run_dir}" --warning "$(cat "{run_dir}/warning.txt")"`, bind `{claims_ledger_counts}` to none and go on to **Compare the signatures by script (shadow)**.
 
 Pick the claims, from `{project-root}` (`{claimsLedgerScript}` resolves relative to the skill root):
 
@@ -209,6 +213,14 @@ uv run {emitEnvelopeHelper} record --run-dir "{run_dir}" --warnings-file "{run_d
 ```
 
 An emitter call that exits non-zero is shown and the run goes on. Bind `{claims_ledger_counts}` ← the `counts` the script printed: §6 presents them.
+
+**Compare the signatures by script (shadow).** Every subagent of the run has answered, or was given up on as SKILL.md's Workflow Rules say, and none reads its result. Skip it and write nothing unless `{run_dir}` holds `signature-plan.json`, `extract-full.json` and `signatures-1.txt`; a blocked run that holds them does it too. A script compares each documented signature with the extracted one, beside what the judges answered. It is information only: nothing it finds is a gap or a warning, and it changes no score, verdict, hard gate, frontmatter field or exit code. It compares for 30 seconds at most and leaves the forms it did not reach undecided, so it ends on its own even where a timeout cannot stop it. Run it from `{project-root}` with a bounded timeout (default 60s) and one `--results` per batch of the plan, in batch order, a batch that was judged again or given in its judge's prompt included (`{compareSignaturesScript}` resolves relative to the skill root):
+
+```bash
+uv run "{compareSignaturesScript}" run --plan "{run_dir}/signature-plan.json" --extraction "{run_dir}/extract-full.json" --source-root "{source_path}" --run-id "{run_id}" --results "{run_dir}/signatures-<n>.txt" --report "{outputFile}" --output "{signatureShadowFile}"
+```
+
+Exit 0: it wrote the `## Signature Comparator (shadow)` section at the end of `{outputFile}` (in place of one an earlier pass wrote) and `{signatureShadowFile}`. Act on neither, and name neither in §6. Any other exit, a timeout, or no JSON never halts the run: write that heading and the line `Not run: {its first stderr line that holds "error:", else its exit code or "timed out"}.` at the end of `{outputFile}`, in place of that section when it is there, with `{project-root}` written `.` and the home folder `~` wherever that line names them (uv's own `error:` line names the script's path), remove `{signatureShadowFile}` when it is there, record no warning, and go on.
 
 **Enforce step completeness.** Read `stepsCompleted` from the `{outputFile}` frontmatter. Each stage appended its own token when it finished, and `'report'` is appended only once the result files are written, so it is not in the expected set:
 

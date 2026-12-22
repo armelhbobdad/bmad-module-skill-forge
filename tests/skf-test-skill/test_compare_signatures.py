@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""Tests for compare-signatures.py, the signature comparator in shadow (design-142 comparator, pull request 1).
+"""Tests for compare-signatures.py, the signature comparator in shadow. Its step in report.md has a file of its own,
+test/test-skf-test-skill-signature-shadow.py.
 
 The script compares each documented signature with the extracted one beside the judges and changes nothing they
 decided. These tests pin: the names it takes from score-signatures.py; the table of answers in
@@ -13,11 +14,15 @@ import copy
 import hashlib
 import importlib.util
 import json
+import os
 import random
 import re
 import shutil
+import signal
+import stat
 import subprocess
 import sys
+import time
 import unicodedata
 import warnings
 from pathlib import Path
@@ -56,7 +61,7 @@ def _decide(form, decls, root):
     return cs.decide(form, [dict(d) for d in decls], str(root))
 
 # The names the comparator takes from score-signatures.py. A rename there must fail here, not in a run.
-TAKEN = ("load_results", "_form_index", "_form_text", "_parameters", "_parameter_difference", "_type_key",
+TAKEN = ("load_results", "plan_left_out", "_form_index", "_form_text", "_parameters", "_parameter_difference", "_type_key",
          "_types_match", "TS_JS_EXTENSIONS", "LOWERCASE_TYPES", "TYPE_NAME_RE", "ELLIPSES", "_group", "_split",
          "_source_lines", "_extension", "_path", "_compact", "_states_return", "_gives_usage")
 
@@ -101,9 +106,10 @@ def test_a_decided_answer_has_no_code_and_says_the_fact(tmp_path):
     assert _decide({"params": "a, b"}, [dict(decl)], tmp_path) == ("match", "", "")
 
 
-def test_the_table_holds_a_row_for_each_undecided_code_but_method():
+def test_the_table_holds_a_row_for_each_undecided_code_but_the_two_no_form_gives():
+    """`method` comes from the plan's check and `out-of-time` from the clock, so a row cannot give either."""
     codes = {row["code"] for row in _rows() if row["expected"] == "undecided"}
-    assert set(cs.CODES) - codes == {"method"}
+    assert set(cs.CODES) - codes == {"method", "out-of-time"}
     assert codes <= set(cs.CODES)
 
 
@@ -185,8 +191,9 @@ def _args(run, src, version, report, results=None):
             "--report", str(report), "--output", str(version / SHADOW)]
 
 
-def _cli(args):
-    return subprocess.run([sys.executable, "-I", str(SCRIPT), *args], capture_output=True, text=True, timeout=120)
+def _cli(args, cwd=None, env=None):
+    return subprocess.run([sys.executable, "-I", str(SCRIPT), *args], capture_output=True, text=True, timeout=120, cwd=cwd,
+                          env=env)
 
 
 def _mismatch(**more):
@@ -303,9 +310,15 @@ def _broken(tmp_path, how):
     elif how == "schema":
         (run / "signatures-1.txt").write_text(json.dumps({"file": "pkg/m.py", "signature_mismatches": [{"name": 1}]}),
                                               encoding="utf-8")
-    elif how == "no judge result":
+    elif how in ("no judge result", "no judge result, no batches"):
         (run / "signatures-1.txt").write_text(json.dumps({"file": "pkg/other.py", "signature_mismatches": []}),
                                               encoding="utf-8")
+        if how.endswith("no batches"):                  # a plan of no batches: only the files the results name say
+            plan = json.loads((run / "signature-plan.json").read_text(encoding="utf-8"))
+            (run / "signature-plan.json").write_text(json.dumps(plan | {"batches": []}), encoding="utf-8")
+    elif how == "plan's batches are an object":       # as many keys as results would pass a count
+        plan = json.loads((run / "signature-plan.json").read_text(encoding="utf-8"))
+        (run / "signature-plan.json").write_text(json.dumps(plan | {"batches": {"1": [], "2": []}}), encoding="utf-8")
     elif how == "no results flag":
         results = []
     elif how == "plan is a list":
@@ -332,7 +345,9 @@ def _broken(tmp_path, how):
 
 
 @pytest.mark.parametrize("how", ["missing plan", "broken json", "not utf-8", "schema", "schema beside a good one",
-                                 "no judge result", "no results flag", "plan is a list", "no exports list",
+                                 "no judge result", "no judge result, no batches", "plan's batches are an object",
+                                 "no results flag", "plan is a list",
+                                 "no exports list",
                                  "plan's files are an object", "plan's files are a text", "no report",
                                  "report not utf-8", "output is a folder", "extraction is a list"])
 def test_it_never_halts_a_run_and_leaves_the_report_as_it_was(how, tmp_path):
@@ -347,30 +362,53 @@ def test_it_never_halts_a_run_and_leaves_the_report_as_it_was(how, tmp_path):
     says = {"schema": "a judge result breaks the schema: ", "schema beside a good one": "a judge result breaks the schema: ",
             "plan's files are an object": "has no `files` list", "plan's files are a text": "has no `files` list",
             "plan is a list": "has no `files` list", "no exports list": "has no `exports` list",
-            "no judge result": "no judge result names `pkg/m.py`", "no report": "--report ", "report not utf-8": "--report ",
+            "no judge result": "a judge result leaves out a file of its batch: batches[1]",
+            "no judge result, no batches": "no judge result names `pkg/m.py`",
+            "plan's batches are an object": "no `batches` list of file lists", "no report": "--report ", "report not utf-8": "--report ",
             "missing plan": "cannot be read as JSON", "broken json": "cannot be read as JSON",
             "not utf-8": "cannot be read as JSON", "extraction is a list": "has no `exports` list"}
     assert says.get(how, "") in done.stderr, done.stderr
     assert _tree(tmp_path) == old, "nothing is written, changed or left behind"
 
 
-def test_the_rules_hash_takes_the_judge_file_once_it_exists(tmp_path, monkeypatch):
-    rules, judge = tmp_path / "signature-comparison-rules.md", tmp_path / "signature-judge.md"
+PROMPT_LINE = "Read {skill-root}/{signatureJudgeFile} and follow it. Batch: b."
+
+
+def test_the_rules_hash_is_over_both_files_and_the_prompt_line_a_judge_reads(tmp_path, monkeypatch):
+    references = SCRIPTS.parent / "references"
+    assert cs.RULES_FILES == (references / "signature-comparison-rules.md", references / "signature-judge.md")
+    assert cs.PROMPT_FILE == references / "coverage-check.md"
+    [line] = cs.PROMPT.findall(cs.PROMPT_FILE.read_bytes().decode("utf-8").replace("\r\n", "\n"))
+    assert line.endswith("Rules: {skill-root}/{signatureRulesFile}. Write {run_dir}/signatures-<n>.txt, then return that "
+                         "path."), "the line coverage-check.md §2 gives each judge"
+    rules, judge, prompt = (tmp_path / name for name in ("signature-comparison-rules.md", "signature-judge.md",
+                                                         "coverage-check.md"))
     rules.write_bytes(b"rules\n")              # bytes: write_text would write \r\n on Windows
-    monkeypatch.setattr(cs, "RULES_FILES", (rules, judge))
-    alone = cs.rules_hash()
-    assert alone == hashlib.sha256(b"rules\n").hexdigest()[:12]
-    rules.write_bytes(b"rules\r\n")
-    assert cs.rules_hash() == alone, "a checkout with \\r\\n line ends reads as the same rules"
-    rules.write_bytes(b"rules\n")
     judge.write_bytes(b"judge\n")
-    assert cs.rules_hash() != alone
-    rules.unlink()
-    with pytest.raises(FileNotFoundError, match="no signature-comparison-rules.md"):
-        cs.rules_hash()
-    judge.unlink()
-    with pytest.raises(FileNotFoundError, match="no signature-comparison-rules.md"):
-        cs.rules_hash()
+    fenced = f"# Coverage\n\n```\n{PROMPT_LINE}\n```\n\nMore.\n".encode()
+    prompt.write_bytes(fenced)
+    monkeypatch.setattr(cs, "RULES_FILES", (rules, judge))
+    monkeypatch.setattr(cs, "PROMPT_FILE", prompt)
+    both = cs.rules_hash()
+    assert both == hashlib.sha256(b"rules\n\0judge\n\0" + PROMPT_LINE.encode()).hexdigest()[:12]
+    for path in (rules, judge, prompt):
+        path.write_bytes(path.read_bytes().replace(b"\n", b"\r\n"))
+    assert cs.rules_hash() == both, "a checkout with \\r\\n line ends reads as the same rules"
+    prompt.write_bytes(fenced.replace(b"More.", b"Other text, which no judge is given."))
+    assert cs.rules_hash() == both, "only the line a judge is given counts"
+    for path, edited in ((rules, b"edited\n"), (judge, b"edited\n"), (prompt, fenced.replace(b"Batch: b.", b"Batch: c."))):
+        kept = path.read_bytes()
+        path.write_bytes(edited)
+        assert cs.rules_hash() != both, path.name
+        path.unlink()
+        with pytest.raises(FileNotFoundError, match=path.name):
+            cs.rules_hash()
+        path.write_bytes(kept)
+    assert cs.rules_hash() == both
+    for count, text in ((0, b"# Coverage\n"), (2, fenced + fenced)):
+        prompt.write_bytes(text)
+        with pytest.raises(ValueError, match=f"holds {count} prompt lines of a signature judge, not one"):
+            cs.rules_hash()
 
 
 # --------------------------------------------------------------------------
@@ -928,7 +966,8 @@ def test_a_run_writes_no_bytecode_beside_the_scripts(tmp_path):
     skill = tmp_path / "skf-test-skill"
     shutil.copytree(SCRIPTS, skill / "scripts", ignore=shutil.ignore_patterns("__pycache__"))
     (skill / "references").mkdir()
-    shutil.copy(SCRIPTS.parent / "references" / "signature-comparison-rules.md", skill / "references")
+    for name in ("signature-comparison-rules.md", "signature-judge.md", "coverage-check.md"):
+        shutil.copy(SCRIPTS.parent / "references" / name, skill / "references")
     run, src, version, report = _run_dir(tmp_path)
     before = _tree(skill)
     done = subprocess.run([sys.executable, "-I", str(skill / "scripts" / SCRIPT.name), *_args(run, src, version, report)],
@@ -1068,6 +1107,20 @@ def test_a_judge_s_mismatch_on_an_undecided_form_keeps_an_item(tmp_path):
 # --------------------------------------------------------------------------
 # What it writes, and what it reads
 # --------------------------------------------------------------------------
+
+@pytest.mark.parametrize("change, message", [
+    (lambda args: [], "the following arguments are required: command"),
+    (lambda args: args[:-2], "the following arguments are required: --output"),
+    (lambda args: [*args, "--two", "lines\nof it"], "unrecognized arguments: --two lines of it"),
+])
+def test_a_wrong_command_line_ends_as_any_other_error_does(tmp_path, change, message):
+    """Exit 1 and one line, not argparse's exit 2 with its usage text."""
+    run, src, version, report = _run_dir(tmp_path)
+    old = report.read_bytes()
+    done = _cli(change(_args(run, src, version, report)))
+    assert (done.returncode, done.stdout, done.stderr) == (1, "", f"error: ValueError: {message}\n")
+    assert report.read_bytes() == old and not (version / SHADOW).exists()
+
 
 def test_a_file_at_the_old_fixed_temporary_name_is_left_alone(tmp_path):
     run, src, version, report = _run_dir(tmp_path)
@@ -1298,3 +1351,301 @@ def test_a_long_name_and_place_are_cut_in_the_section():
     out = {"counts": cs.tally([["k", "py/call", "scriptOnly"]]), "forms": [["k", "py/call", "scriptOnly"]], "items": [item]}
     line = next(line for line in cs.section(out).splitlines() if line.startswith("- "))
     assert line == (f"- `{'n' * 117}...` ({'p' * 157}...): only the script says mismatch: {'s' * 197}...")
+
+
+# --------------------------------------------------------------------------
+# The first review of #1457: a judge left out, a run that ends on its own, the modes kept, a parent gone, no folder named.
+
+
+def _two_batches(tmp_path):
+    """Two batches, the second's form bound to the file the first batch's judge reads: `_missing_judge` alone finds a
+    result for it in either batch."""
+    run, src, version, report = _run_dir(tmp_path)
+    g = "def g(a: int) -> bool:"
+    with (src / "pkg" / "m.py").open("a", encoding="utf-8") as fh:
+        fh.write(f"\n\n{g}\n    return True\n")
+    extraction = json.loads((run / "extract-full.json").read_text(encoding="utf-8"))
+    extraction["exports"].append({**_decl("pkg/m.py", g, ["a"], "bool"), "export_name": "g", "line": 5})
+    (run / "extract-full.json").write_text(json.dumps(extraction), encoding="utf-8")
+    plan = json.loads((run / "signature-plan.json").read_text(encoding="utf-8"))
+    plan["files"].append({"file": "pkg/n.py", "checks": [{"name": "g", "line": 1, "documented": {"params": "a: int"},
+                                                          "bound": [{"form": 0, "file": "pkg/m.py", "line": 5}]}]})
+    plan["batches"].append({"files": ["pkg/n.py"], "checks": 1})
+    (run / "signature-plan.json").write_text(json.dumps(plan), encoding="utf-8")
+    (run / "signatures-2.txt").write_text(json.dumps({"file": "pkg/n.py", "signature_mismatches": [
+        _mismatch(name="g", source_sig=g, documented_sig="a: int")]}), encoding="utf-8")
+    return run, src, version, report
+
+
+@pytest.mark.parametrize("numbers,says", [((1, 2), ""), ((1,), "1 --results for the plan's 2 batches"),
+                                          ((2,), "1 --results for the plan's 2 batches"),
+                                          ((1, 2, 2), "3 --results for the plan's 2 batches"),
+                                          ((1, 1), "a judge result leaves out a file of its batch: batches[2]"),
+                                          ((2, 2), "a judge result leaves out a file of its batch: batches[1]"),
+                                          ((2, 1), "a judge result leaves out a file of its batch: batches[1]")])
+def test_a_batch_left_out_or_given_twice_is_never_read_as_agreement(numbers, says, tmp_path):
+    """The second judge says mismatch on a form bound to the first batch's file: with its result left out, the form
+    would be a match on which both agree."""
+    run, src, version, report = _two_batches(tmp_path)
+    before = _tree(tmp_path)
+    done = _cli(_args(run, src, version, report, [run / f"signatures-{n}.txt" for n in numbers]))
+    if not says:
+        assert done.returncode == 0, done.stderr
+        assert json.loads((version / SHADOW).read_text(encoding="utf-8"))["counts"]["judgeOnly"] == 1
+        return
+    assert (done.returncode, done.stdout) == (1, "") and says in done.stderr, done.stderr
+    assert _tree(tmp_path) == before
+
+
+def test_a_plan_of_no_batches_is_the_fallback_scan_s_and_is_not_counted(tmp_path):
+    """The fallback per-file scan writes a plan whose `batches` is empty: the run never gets this far, and the count
+    asks for nothing; a plan with no `batches` at all is no plan of the scorer's."""
+    run, src, version, report = _run_dir(tmp_path)
+    plan = json.loads((run / "signature-plan.json").read_text(encoding="utf-8"))
+    (run / "signature-plan.json").write_text(json.dumps(plan | {"batches": []}), encoding="utf-8")
+    assert _cli(_args(run, src, version, report)).returncode == 0
+    del plan["batches"]
+    (run / "signature-plan.json").write_text(json.dumps(plan), encoding="utf-8")
+    done = _cli(_args(run, src, version, report))
+    assert done.returncode == 1 and "no `batches` list of file lists" in done.stderr
+
+
+def test_a_form_past_the_budget_is_left_undecided_and_the_run_still_writes(tmp_path, monkeypatch, capsys):
+    run, src, version, report = _run_dir(tmp_path, forms=[{"params": "a"}, {"return_type": "bool"}])
+    monkeypatch.setattr(cs, "BUDGET", -1)
+    assert cs.main(_args(run, src, version, report)) == 0
+    assert [form[2:] for form in json.loads((version / SHADOW).read_text(encoding="utf-8"))["forms"]] == [
+        ["undecided", "out-of-time"]] * 2
+    assert "out-of-time" in report.read_text(encoding="utf-8").partition(cs.HEADING)[2]
+    assert json.loads(capsys.readouterr().out)["forms"] == 2
+
+
+def test_a_method_past_the_budget_is_still_a_method(tmp_path, monkeypatch):
+    """`method` comes from the check, not from comparing, so the budget leaves it as it is: the counts by reason keep
+    the methods apart from the forms the script did not reach."""
+    exports = [_fn("f", "pkg/m.py", "def f(a: int):", ["a"]), _fn("g", "pkg/m.py", "def g(a: int):", ["a"])]
+    _write_sources(tmp_path, exports)
+    plan = _plan({"name": "f", "line": 1, "documented": {"params": "a: int"}},
+                 {"name": "g", "line": 2, "member": True, "documented": {"params": "a: int"}})
+    monkeypatch.setattr(cs, "BUDGET", -1)
+    assert [f[2:] for f in cs.compare(plan, exports, [], str(tmp_path))[0]] == [["undecided", "out-of-time"],
+                                                                                 ["undecided", "method"]]
+
+
+def test_the_budget_leaves_the_step_s_timeout_room_to_read_and_write():
+    assert 0 < cs.BUDGET <= 30, "half of the step's 60 s at most: the rest reads the files and writes"
+
+
+def test_a_big_file_is_read_once_for_all_its_forms(tmp_path):
+    """The review's file: many types, then many functions, no semicolons. Each form once read the whole file for each
+    of its names, so the time grew with the square of the file; now the file's names are read once."""
+    n = 300
+    sig = [f"export function fn{k}(a: string, b: Map<string, number>, c?: Array<Item>): Promise<Result>" for k in range(n)]
+    text = "".join(f"import {{ T{k} as U{k} }} from './t{k}'\nexport interface I{k} {{\n  field: string\n}}\n" for k in range(n))
+    (tmp_path / "pkg").mkdir()
+    (tmp_path / "pkg" / "big.ts").write_text(text + "".join(f"{s} {{\n  return x\n}}\n" for s in sig), encoding="utf-8")
+    params = [{"name": "a", "type": "string"}, {"name": "b", "type": "Map<string, number>"},
+              {"name": "c", "type": "Array<Item>", "optional": True}]
+    exports = [{**_fn(f"fn{k}", "pkg/big.ts", sig[k] + " {", "abc", "Promise<Result>"), "params": params} for k in range(n)]
+    plan = _plan(*[{"name": f"fn{k}", "line": 1, "documented": {"params": "a: string, b: Map<string, number>, c?: Item[]",
+                                                               "return_type": "Promise<Result>"}} for k in range(n)],
+                 file="pkg/big.ts")
+    cs._ts_bound.cache_clear()
+    cs._declared.cache_clear()
+    began = time.monotonic()
+    forms, _ = cs.compare(plan, exports, [], str(tmp_path))
+    took = time.monotonic() - began
+    assert len(forms) == n and {form[2] for form in forms} == {"bothMatch"}
+    assert cs._ts_bound.cache_info().misses <= 2 and cs._declared.cache_info().misses == 1
+    assert took < 15, f"{took:.1f} s for {n} forms of one file"
+
+
+BINDS = [  # (text, how, name, found): each way of the per-name search, in one reading
+    ("import type X = require('x')", "renamed", "X", True),     # at its `type`
+    ("import * as X from 'x'", "renamed", "X", True), ("import * as X from 'x'", "declared", "X", True),
+    ("export * as X from 'x'", "renamed", "X", True), ("export * as X from 'x'", "declared", "X", False),
+    ("import type X from 'x'", "declared", "X", True), ("import type * as X from 'x'", "declared", "X", True),
+    ("import type { A as B } from 'x'", "renamed", "B", True), ("import type { A as B } from 'x'", "declared", "A", True),
+    ("import type A, { B as C } from 'x'", "renamed", "C", True),   # TypeScript rejects it; read as before all the same
+    ("import A, * as X from 'x'", "declared", "A", True), ("export type { A as B }", "renamed", "B", True),
+    ("export { A as B }", "renamed", "B", True), ("export { A as B }", "declared", "A", False),
+    ("import { \"a-b\" as C } from 'x'", "renamed", "C", True), ("import { 'a-b' as C } from 'x'", "renamed", "C", True),
+    ("import { 'as D' as E } from 'x'", "renamed", "D", False), ("import { \"as D\" as E } from 'x'", "renamed", "D", False),
+    ("import { 'as D' as E } from 'x'", "renamed", "E", True)]
+
+
+@pytest.mark.parametrize("text, how, name, found", BINDS)
+def test_one_reading_finds_each_way_a_ts_file_binds_a_name(text, how, name, found):
+    assert cs._ts_binds(name, text, how) is found
+
+
+@pytest.mark.skipif(os.name == "nt", reason="the modes of POSIX")
+@pytest.mark.parametrize("mode", [0o600, 0o640, 0o444])
+def test_both_files_keep_the_modes_they_had(mode, tmp_path):
+    """As check-claims.py's _write_atomic does for the same report earlier in §4c."""
+    run, src, version, report = _run_dir(tmp_path)
+    shadow = version / SHADOW
+    shadow.write_text("{}", encoding="utf-8")
+    for path in (report, shadow):
+        path.chmod(mode)
+    assert _cli(_args(run, src, version, report)).returncode == 0
+    assert [stat.S_IMODE(path.stat().st_mode) for path in (report, shadow)] == [mode, mode]
+    assert json.loads(shadow.read_text(encoding="utf-8"))["counts"]["forms"] == 1
+
+
+def test_it_writes_nothing_once_the_process_that_started_it_has_ended(tmp_path, monkeypatch, capsys):
+    run, src, version, report = _run_dir(tmp_path)
+    (version / SHADOW).write_text("an earlier pass's", encoding="utf-8")
+    before = _tree(tmp_path)
+    monkeypatch.setattr(cs, "PARENT", -1)
+    assert cs.main(_args(run, src, version, report)) == 1
+    assert capsys.readouterr().err == ("error: RuntimeError: the process that started the script has ended, so it "
+                                       "writes nothing\n")
+    assert _tree(tmp_path) == before and not list(version.glob("*.skf-tmp"))
+
+
+@pytest.mark.skipif(not hasattr(os, "mkfifo") or sys.platform == "win32", reason="a FIFO holds the script")
+def test_a_script_whose_uv_was_killed_writes_nothing(tmp_path):
+    """The review's case: `uv` killed by the step's timeout while its child waits on a file, and the run goes on. The
+    child, given another parent, reads on and stops before it writes."""
+    run, src, version, report = _run_dir(tmp_path)
+    fifo = run / "extract-full.json"
+    extraction = fifo.read_bytes()
+    fifo.unlink()
+    os.mkfifo(fifo)
+    before = _tree(tmp_path)
+    wrapper = subprocess.Popen(
+        [sys.executable, "-I", "-c", "import subprocess, sys\nchild = subprocess.Popen(sys.argv[1:])\n"
+         "print(child.pid, flush=True)\nchild.wait()", sys.executable, "-I", str(SCRIPT), *_args(run, src, version, report)],
+        stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+    child = int(wrapper.stdout.readline())
+    try:
+        deadline, fd = time.monotonic() + 60, None
+        while fd is None:                               # opens once the child has opened the FIFO to read it
+            try:
+                fd = os.open(fifo, os.O_WRONLY | os.O_NONBLOCK)
+            except OSError:
+                assert time.monotonic() < deadline and wrapper.poll() is None, "the child never read the extraction"
+                time.sleep(0.05)
+        wrapper.kill()
+        wrapper.wait()
+        os.set_blocking(fd, True)
+        os.write(fd, extraction)
+        os.close(fd)
+        out, err = wrapper.communicate(timeout=60)      # the child holds both pipes, so they end when it does
+    finally:
+        try:
+            os.kill(child, signal.SIGKILL)
+        except OSError:
+            pass
+    assert out == "" and err == "error: RuntimeError: the process that started the script has ended, so it writes nothing\n"
+    assert _tree(tmp_path) == before
+
+
+def test_an_error_names_no_folder_of_this_machine(tmp_path, monkeypatch):
+    """Its line goes into the report, which is committed with the forge data: a path is named from the project root,
+    the source tree, the skill's folder or the home folder, as init.md §6c names the skill's folder."""
+    project, src = tmp_path / "project", tmp_path / "elsewhere" / "src"
+    for folder in (project, src):
+        folder.mkdir(parents=True)
+    for home in ("HOME", "USERPROFILE"):                # the project lies in the home folder, the longer root first
+        monkeypatch.setenv(home, str(tmp_path))
+    monkeypatch.setenv("PWD", str(tmp_path / "other"))  # a shell started in another folder: it is not the root
+    monkeypatch.chdir(project)
+    sep, top = os.sep, Path(os.path.abspath(os.sep + "top"))     # a folder of the drive's root: two parts
+    cases = [(f"--plan {project / 'a.json'} cannot be read", f"--plan .{sep}a.json cannot be read", str(src)),
+             (f"in {src / 'pkg' / 'm.py'}: no", f"in {{source_path}}{sep}pkg{sep}m.py: no", str(src)),
+             (f"at {cs.HERE / 'x.py'}", f"at {{skill-root}}{sep}scripts{sep}x.py", str(src)),
+             (f"near {tmp_path / 'other' / 'c.json'}", f"near ~{sep}other{sep}c.json", str(src)),
+             (f"in {top / 'x.py'}", f"in {{source_path}}{sep}x.py", str(top)),
+             (f"at {project / 'a.json'} with no source", f"at .{sep}a.json with no source", ""),
+             (f"at {str(project).upper()}{sep}a.json",         # Windows names a folder in any case, POSIX does not
+              f"at .{sep}a.json" if os.name == "nt" else f"at {str(project).upper()}{sep}a.json", str(src))]
+    for given, said, source in cases:
+        assert cs._error_line(ValueError(given), source) == f"error: ValueError: {said}\n"
+    link = tmp_path / "link"
+    try:
+        link.symlink_to(project, target_is_directory=True)
+    except OSError:                                     # Windows without the right to make links
+        pass
+    else:
+        monkeypatch.setenv("PWD", str(link))            # a shell started in the link spells the folder so
+        assert cs._error_line(ValueError(f"under {link / 'b.json'}"), str(src)) == f"error: ValueError: under .{sep}b.json\n"
+    near = cs._error_line(ValueError(f"{project}-old{sep}a.json and {project}"), str(src))
+    assert near.endswith(" and .\n") and f".-old{sep}" not in near, "a folder named like the root is another folder"
+    odd = tmp_path / ("pro\\ject" if sep == "/" else "quoted")    # repr() doubles a `\` of a POSIX name too
+    odd.mkdir()
+    monkeypatch.chdir(odd)
+    quoted = cs._error_line(FileNotFoundError(2, "No such file", str(odd / "a.json")), "")
+    assert quoted == f"error: FileNotFoundError: [Errno 2] No such file: '.{repr(sep)[1:-1]}a.json'\n", quoted
+    assert cs._error_line(ValueError("/ and / again"), "/") == "error: ValueError: / and / again\n", "never a bare root"
+    assert len(cs._error_line(ValueError("x" * 600))) == 501, "one line of 500 characters at most"
+
+
+@pytest.mark.parametrize("name", ["my project two  blanks", "tab\tname"])
+def test_an_error_names_a_root_whose_name_holds_two_blanks_or_a_tab(name, tmp_path, monkeypatch):
+    """The folders are put in before the blanks are joined, as written and as repr() writes them, so a run of blanks or
+    a tab in a folder's name still names the root."""
+    if os.name == "nt" and "\t" in name:
+        pytest.skip("Windows allows no tab in a folder's name")
+    project, sep = tmp_path / name, os.sep
+    project.mkdir()
+    for home in ("HOME", "USERPROFILE"):
+        monkeypatch.setenv(home, str(tmp_path / "home"))
+    monkeypatch.setenv("PWD", str(project))
+    monkeypatch.chdir(project)
+    plan, inner = project / "_bmad-output" / "plan.json", repr(sep)[1:-1]
+    assert cs._error_line(ValueError(f"--plan {plan} cannot be read"), "") == (
+        f"error: ValueError: --plan .{sep}_bmad-output{sep}plan.json cannot be read\n")
+    assert cs._error_line(ValueError(f"--plan {str(plan)!r} cannot be read"), "") == (
+        f"error: ValueError: --plan '.{inner}_bmad-output{inner}plan.json' cannot be read\n")
+
+
+def test_an_error_line_is_written_where_no_home_or_no_current_folder_resolves(tmp_path, monkeypatch):
+    """No home folder resolves where `HOME` is unset for an account the system does not name, and the folder the script
+    runs in may be gone: the line is still one line, and it names the folders it can."""
+    project, src, sep = tmp_path / "project", tmp_path / "src", os.sep
+    for folder in (project, src):
+        folder.mkdir()
+    for home in ("HOME", "USERPROFILE"):
+        monkeypatch.setenv(home, str(tmp_path / "home"))
+    monkeypatch.setenv("PWD", str(project))
+    monkeypatch.chdir(project)
+    with monkeypatch.context() as m:
+        m.setattr(cs.os.path, "expanduser", lambda path: path)     # `~` comes back as `~`, and is no folder
+        assert cs._error_line(ValueError(f"--plan {project / 'a.json'} or {project / '~' / 'b.json'}"), str(src)) == (
+            f"error: ValueError: --plan .{sep}a.json or .{sep}~{sep}b.json\n")
+
+    def gone(*args, **kwargs):          # the folder it runs in was removed
+        raise FileNotFoundError(2, "No such file or directory")
+
+    def absolute_only(spell):           # so no path relative to it can be spelled
+        return lambda path, *args, **kwargs: spell(path, *args, **kwargs) if os.path.isabs(path) else gone()
+
+    with monkeypatch.context() as m:    # as on Windows, whose abspath() needs no getcwd() for a path that is absolute
+        m.setattr(cs.os, "getcwd", gone)
+        m.setattr(cs.os.path, "abspath", absolute_only(os.path.abspath))
+        m.setattr(cs.os.path, "realpath", gone)     # Windows' asks getcwd() first, whatever the path
+        line = cs._error_line(ValueError(f"in {src / 'm.py'} and {project / 'a.json'}"), str(src))
+    assert line == f"error: ValueError: in {{source_path}}{sep}m.py and {project / 'a.json'}\n"
+
+
+def test_a_failed_run_says_where_from_the_project_root(tmp_path):
+    run, src, version, report = _run_dir(tmp_path)
+    report.unlink()
+    done = _cli(_args(run, src, version, report), cwd=tmp_path)
+    assert done.returncode == 1 and str(tmp_path) not in done.stderr and tmp_path.as_posix() not in done.stderr
+    assert done.stderr.startswith(f"error: ValueError: --report .{os.sep}forge{os.sep}"), done.stderr
+
+
+def test_a_failed_run_names_the_source_tree_as_its_binding(tmp_path):
+    """A `--source-root` outside the project and the home folder that is no folder: the line says `{source_path}`."""
+    run, src, version, report = _run_dir(tmp_path)
+    project, home, elsewhere = tmp_path / "project", tmp_path / "home", tmp_path / "srv" / "acme-src" / "lib"
+    project.mkdir()
+    home.mkdir()
+    args = _args(run, src, version, report)
+    args[args.index("--source-root") + 1] = str(elsewhere)
+    done = _cli(args, cwd=project, env={**os.environ, "HOME": str(home), "USERPROFILE": str(home), "PWD": str(project)})
+    assert done.returncode == 1 and str(elsewhere) not in done.stderr and elsewhere.as_posix() not in done.stderr
+    assert done.stderr.startswith("error: ValueError: --source-root '{source_path}' is no folder"), done.stderr

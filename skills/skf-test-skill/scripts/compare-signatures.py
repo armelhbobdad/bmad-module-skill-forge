@@ -4,7 +4,8 @@
 # dependencies = []
 # ///
 """The signature comparator, in shadow: a script compares each documented signature with the extracted one, beside
-the judges, and changes nothing they decided (design-142 comparator, pull request 1: no workflow runs it yet).
+the judges, and changes nothing they decided. report.md §4c runs it last, once no step of the run starts a judge
+any more.
 
   run    the signature plan, the extraction and the judges' saved results -> {forge_version}/signature-shadow-{run_id}.json
          and the report's `## Signature Comparator (shadow)` section
@@ -42,29 +43,43 @@ signature-comparison-rules.md, and never decides on text it reads only in part.
   bound there again by an assignment or an import (`f = wrap(f)`), is an overload: the extraction records one of them.
 - Any other `mismatch` is a fact of two lists read whole: a count, a name, an order or an optionality.
 
-The file: {"schema_version", "run_id", "comparator", "rules", "counts", "forms": [[key, kind, cell(, code)]],
-"items": [each form where either side says mismatch, an undecided one the judge calls a mismatch included (with
-the script's code and why), and each judgeUnsure form, `judge` the rule left open and `judge_issue` the mismatch
-reported all the same]}. `key` is the first 16 hex digits of the SHA-256 of the form
-text, the extracted declaration and the file extension; `rules` the first 12 of the SHA-256 of
-signature-comparison-rules.md (with references/signature-judge.md after it once that file exists), read with LF line
-ends whatever the checkout wrote; `comparator` is COMPARATOR, raised whenever an answer of the table test changes, counted
-from the pull request that wires the script into a run: before it no run has written a file. The
-skill's name and version are the two parent folders of the file, never written in it. The file, its keys, its codes and
-the section are internal: their shape may change in any release.
+It compares for BUDGET seconds at most, each file's bindings and declarations read once: a form not reached by then is
+`undecided` (`out-of-time`), so the script ends on its own where a timeout cannot stop it (SIGTERM blocked).
+
+The file: {"schema_version", "run_id", "comparator", "rules", "counts", "forms": [[key, kind, cell(, code)]], "items":
+[each form where either side says mismatch, an undecided one the judge calls a mismatch included (with the script's code
+and why), and each judgeUnsure form, `judge` the rule left open and `judge_issue` the mismatch reported all the same]}.
+`key` is the first 16 hex digits of the SHA-256 of the form text, the extracted declaration and the file extension;
+`rules` the first 12 of the SHA-256 of signature-comparison-rules.md, signature-judge.md and the prompt line
+coverage-check.md §2 gives each subagent judge (PROMPT), with LF line ends whatever the checkout wrote. Other text a
+judge reads is not counted: the last sentence §2 puts in that line's place when an old answer is still there, the
+`violations[]` a judge sent again gets, the sentence a host with no subagents follows to compare in the main thread
+(which never reads the prompt line), the binding that names the judge's file (the two files are counted by their paths
+here), and the files they send a judge to (inventory-contract.md, validate-inventory.py's form_citations), which say how
+a form is recorded and which the plan has already read. An edit to those keeps the count going. `comparator` is
+COMPARATOR, which counts from the pull request that put the script into report.md (no run wrote a file before it) and
+is raised whenever an answer of the table test changes. Two files are added up only when both are equal, so an edit to
+any of the three texts, or a changed answer, starts a new count. One key can be `undecided` in one run and decided in
+another: a Python file is read only by a Python that knows its syntax, and `uv` picks the Python. The skill's name and
+version are the two parent folders of the file, never written in it. The file, its keys, its codes and the section are
+internal: their shape may change in any release.
 
 It builds everything in memory, then writes the file and the report, both or neither: each whole to a new `.skf-tmp`
 file beside it, and only then do both replace their targets. The shadow file of an earlier run of the same id keeps a
 second name meanwhile (a hard link, or a copy), so it is only ever replaced, and it is put back when the report cannot
-be. A value of a wrong type in any field of a form, a plan's check, an extraction row or a judge result's `undecided`
-ends no run: it touches its own form alone. It writes nothing else, appends the section to the report
-or replaces its own earlier section, and changes no score, gap, verdict, warning or exit code of the run. stdout is
-{"status": "ok", "forms": N, "output": FILE}, with no verdict or count per cell. Any error exits 1 with one line on
-stderr, the report as it was: a missing judge result for a planned check among them, so a missing judge never reads as
+be. Both keep the modes they had. It writes nothing once the process that started it has ended: a `uv` that was killed
+leaves the run going on without the script, and only the instant between that check and the two renames is left (Windows
+gives no orphan another parent, so there the check finds nothing). A value of a wrong type in any field of a form, a
+plan's check, an extraction row or a judge result's `undecided` ends no run: it touches its own form alone. It writes
+nothing else, appends the section to the report or replaces its own earlier section, and changes no score, gap, verdict,
+warning or exit code of the run. stdout is {"status": "ok", "forms": N, "output": FILE}, with no verdict or count per
+cell. Any error exits 1 with one line on stderr, the report as it was, naming no folder of this machine (_error_line).
+Among them: other than one `--results` per batch of the plan, a result that leaves out a file of its batch
+(score-signatures.py's plan_left_out), or no judge result for a planned check, so a judge left out never reads as
 agreement.
 
 It loads score-signatures.py beside it by path, writing no bytecode, and takes from it exactly the names in IMPORTED,
-so it reads forms and types as the scorer does: load_results, _form_index, _form_text, _parameters,
+so it reads forms and types as the scorer does: load_results, plan_left_out, _form_index, _form_text, _parameters,
 _parameter_difference, _type_key, _types_match (the design's list), and TS_JS_EXTENSIONS, LOWERCASE_TYPES,
 TYPE_NAME_RE, ELLIPSES, _group, _split, _source_lines, _extension, _path, _compact, _states_return and
 _gives_usage. It changes none of them."""
@@ -83,7 +98,9 @@ import os
 import re
 import secrets
 import shutil
+import stat
 import sys
+import time
 import tokenize
 import unicodedata
 import warnings
@@ -96,15 +113,19 @@ COMPARATOR = 1
 HEADING = "## Signature Comparator (shadow)"
 CELLS = ("bothMatch", "bothMismatch", "judgeOnly", "scriptOnly", "judgeUnsure", "undecided")
 # the undecided codes, in the order they are checked; the list is closed and the table test holds one row for each
-CODES = ("method", "no-declaration", "language", "class", "no-parameter-list", "overload", "unreadable-form",
-         "annotated-const", "component", "destructured", "framework-default", "shared-text", "type-name",
+CODES = ("method", "out-of-time", "no-declaration", "language", "class", "no-parameter-list", "overload",
+         "unreadable-form", "annotated-const", "component", "destructured", "framework-default", "shared-text", "type-name",
          "call-or-signature")
-IMPORTED = ("load_results", "_form_index", "_form_text", "_parameters", "_parameter_difference", "_type_key",
-            "_types_match", "TS_JS_EXTENSIONS", "LOWERCASE_TYPES", "TYPE_NAME_RE", "ELLIPSES", "_group", "_split",
+IMPORTED = ("load_results", "plan_left_out", "_form_index", "_form_text", "_parameters", "_parameter_difference",
+            "_type_key", "_types_match", "TS_JS_EXTENSIONS", "LOWERCASE_TYPES", "TYPE_NAME_RE", "ELLIPSES", "_group", "_split",
             "_source_lines", "_extension", "_path", "_compact", "_states_return", "_gives_usage")
+BUDGET = 30                                     # seconds of comparing, after which every form left is `out-of-time`
+PARENT = os.getppid()                           # the process that started the script, `uv` in a run
 HERE = Path(__file__).resolve().parent
 RULES_FILES = (HERE.parent / "references" / "signature-comparison-rules.md",
                HERE.parent / "references" / "signature-judge.md")
+PROMPT_FILE = HERE.parent / "references" / "coverage-check.md"
+PROMPT = re.compile(r"^```\n(Read \{skill-root\}/\{signatureJudgeFile\} and follow it\.[^\n]*)\n```$", re.M)
 PY = frozenset({".py", ".pyi"})
 JS = frozenset({".js", ".jsx", ".mjs", ".cjs"})
 ANNOTATED_CONST = re.compile(r"(?:export\s+)?(?:default\s+)?const\s+[\w$]+\s*:")
@@ -142,6 +163,10 @@ TOKEN = re.compile(f"[{BLANKS}]*" r"""(?:(?P<text>'(?:[^'\\\n]|\\.)*'|"(?:[^"\\\
                    r"""|(?P<number>(?:0[xXoObB][0-9a-fA-F_]+|(?:[0-9][0-9_]*(?:\.[0-9]+)?|\.[0-9]+)"""
                    r"""(?:[eE][-+]?[0-9]+)?)n?)"""
                    r"""|(?P<name>[A-Za-z_$][\w$]*)|(?P<sign>=>|\.{3}|…|[][(){}<>,:;=?|&.+*!%-]|/(?![/*])))""")
+INSIDE = re.compile(r"""(?:[^{}'"]|'[^'\n]*'|"[^"\n]*")*""")     # the braces of an import or export
+QUOTED = re.compile(r''''[^'\n]*'|"[^"\n]*"''')
+DECLARED = (r"(?m)^{indent}(?:export\s+)?(?:default\s+)?(?:declare\s+)?(?:async\s+)?(?:def|function)\s+"
+            r"{name}(?![\w$])")                          # a function's declaration, at the start of a line
 PAIRS = {"(": ")", "[": "]", "{": "}"}
 CONSTANTS = frozenset({"true", "false", "null", "undefined"})
 TYPE_WORDS = frozenset({"string", "number", "boolean", "bigint", "symbol", "object", "any", "unknown", "never", "void"})
@@ -767,20 +792,37 @@ def _ts_texts(text: str) -> tuple[str, str]:
 def _ts_binds(name: str, text: str, how: str) -> bool:
     """Whether the file binds `name`: in any way ("builtin", for a name of KINDS), to something else ("renamed": an
     alias, an import or export `as` it), or as a type or an import of its own ("declared")."""
-    e = re.escape(name)
-    if how == "builtin":                                # any other name of KINDS is a word of the language
-        return name in ("Array", "ReadonlyArray", "Map") and any(
-            m[2] not in ("<", ".", "(") or m[1] in DECLARES
-            for m in re.finditer(rf"(?:\b(\w+)\s+)?(?<![\w$]){e}(?![\w$])\s*(.?)", text))
-    inside = r"""(?:[^{}'"]|'[^'\n]*'|"[^"\n]*")*"""       # of the braces of an import, whose names may be quoted
-    clause = r"\s*(?:type\b\s*)?(?:[\w$]+\s*,\s*)?"
-    if how == "renamed":
-        return bool(re.search(rf"\btype\s+{e}\s*[<=]|\bimport\s+(?:type\s+)?{e}\s*="
-                              rf"|\b(?:import|export)\b{clause}(?:\*\s*|\{{{inside}\b)as\s+{e}(?![\w$])", text))
+    return name in _ts_bound(text)[how]
+
+
+@functools.lru_cache(maxsize=512)
+def _ts_bound(text: str) -> dict[str, set[str]]:
+    """Each name _ts_binds finds in a file, by how, from one reading of it however many names its forms hold. Every
+    pattern is tried at every place (a lookahead), and each way an import's clause may be read (`import type A, {`) is
+    a pattern of its own, so no name hides behind another its pattern took first. Inside the braces of an import or
+    export, whose names may be quoted, a quoted text holds no name."""
+    found = {"builtin": {n for n in ("Array", "ReadonlyArray", "Map") if any(     # any other name of KINDS is a word
+        m[2] not in ("<", ".", "(") or m[1] in DECLARES                            # of the language
+        for m in re.finditer(rf"(?:\b(\w+)\s+)?(?<![\w$]){n}(?![\w$])\s*(.?)", text))},
+        "renamed": set(), "declared": set()}
+
+    def every(how: str, pattern: str) -> None:
+        found[how].update(m[1] for m in re.finditer(f"(?={pattern})", text))
+
+    every("renamed", r"\btype\s+([\w$]+)\s*[<=]")
+    every("renamed", r"\bimport\s+([\w$]+)\s*=")         # `import type N =` is `type N =`, found at its `type`
     # `type` too: "renamed" finds `type N =` only, not `opaque type N: B = T;`, `declare type N;` or `{ type N }`
-    return bool(re.search(rf"\b(?:class|interface|type|enum|namespace|module)\s+{e}(?![\w$])"
-                          rf"|\bimport\b{clause}(?:{e}(?![\w$])|\*\s*as\s+{e}(?![\w$])"
-                          rf"|\{{{inside}(?<![\w$]){e}(?![\w$]))", text))
+    every("declared", r"\b(?:class|interface|type|enum|namespace|module)\s+([\w$]+)")
+    for clause in (r"\s*", r"\s*type\b\s*", r"\s*[\w$]+\s*,\s*", r"\s*type\b\s*[\w$]+\s*,\s*"):
+        every("renamed", rf"\b(?:import|export)\b{clause}\*\s*as\s+([\w$]+)")
+        every("declared", rf"\bimport\b{clause}\*\s*as\s+([\w$]+)")
+        every("declared", rf"\bimport\b{clause}([\w$]+)")
+        for m in re.finditer(rf"(?=\b(import|export)\b{clause}\{{())", text):
+            braces = QUOTED.sub(lambda q: "#" * len(q[0]), text[m.end(2):INSIDE.match(text, m.end(2)).end()])
+            found["renamed"].update(re.findall(r"(?=\bas\s+([\w$]+))", braces))
+            if m[1] == "import":
+                found["declared"].update(re.findall(r"[\w$]+", braces))
+    return found
 
 
 def _rebound(names: set[str], text: str, ext: str, how: str) -> str:
@@ -964,6 +1006,12 @@ def _ts_call(t: str, params: list[dict], name: str, ext: str):
     return f"the required `{left[0]}` is not passed" if left else None
 
 
+@functools.lru_cache(maxsize=512)
+def _declared(text: str, indent: str) -> collections.Counter:
+    """How often the file declares each name at the start of a line, read once for all its forms."""
+    return collections.Counter(re.findall(DECLARED.format(indent=indent, name=r"([\w$]+)"), text))
+
+
 def _text(decl: dict, root: str) -> str | None:
     """The declaration's source file under `root`, None when it cannot be read (gone, unreadable or outside root)."""
     if "_text" not in decl:
@@ -1032,9 +1080,8 @@ def _decide_one(form: dict, decl: dict, root: str) -> tuple[str, str, str]:
         return _undecided("no-declaration", "the source file cannot be read")
     binds = _py_binds(text) if ext in PY else None
     indent = r"[ \t]*" if ext in PY and binds is None else ""     # under an `if` too, when Python cannot count them
-    declared = (rf"(?m)^{indent}(?:export\s+)?(?:default\s+)?(?:declare\s+)?(?:async\s+)?(?:def|function)\s+"
-                rf"{re.escape(name)}(?![\w$])")
-    if len(re.findall(declared, text)) > 1 or binds and binds.defined[name] > 1:
+    count = _declared(text, indent)[name]               # `def` and `function` declare a word, never another name
+    if count > 1 or binds and binds.defined[name] > 1:
         return _undecided("overload", "the file binds the name more than once; the extraction records one of them")
     own = _source_read(decl, sig, ext)
     if own is None:
@@ -1152,7 +1199,7 @@ def compare(plan: dict, exports: list[dict], results: list[dict], root: str) -> 
         for u in _dicts(r.get("undecided")):
             if isinstance(u.get("export"), str):
                 unsure.append((u["export"].strip(), str(u.get("rule") or "")))
-    forms, items = [], []
+    forms, items, deadline = [], [], time.monotonic() + BUDGET
     for group in _dicts(plan["files"]):
         for c in _dicts(group.get("checks")):
             if not c.get("documented"):
@@ -1171,7 +1218,12 @@ def compare(plan: dict, exports: list[dict], results: list[dict], root: str) -> 
                     {"file": _str(group.get("file")), "line": c.get("line")}]
                 decls = [d for p in {ss._path(p["file"]): p for p in places}.values()
                          for d in at[(ss._path(p["file"]), name)]]
-                answer, code, why = _undecided("method") if c.get("member") else decide(form, decls, root)
+                if c.get("member"):
+                    answer, code, why = _undecided("method")
+                elif time.monotonic() > deadline:
+                    answer, code, why = _undecided("out-of-time", f"the script compares for {BUDGET} seconds at most")
+                else:
+                    answer, code, why = decide(form, decls, root)
                 j = judged.get(i)
                 if answer == "undecided":
                     cell = "undecided"
@@ -1250,6 +1302,10 @@ def _write_both(output: Path, shadow: str, report: Path, text: str) -> None:
                 fh.write(content.encode("utf-8", "backslashreplace"))
                 fh.flush()
                 os.fsync(fh.fileno())
+            with contextlib.suppress(FileNotFoundError):    # the file keeps the mode it had, as check-claims.py's do
+                os.chmod(tmp, stat.S_IMODE(path.stat().st_mode))
+        if os.getppid() != PARENT:                      # `uv` was killed and the run went on without the script
+            raise RuntimeError("the process that started the script has ended, so it writes nothing")
         if output.is_file() or output.is_symlink():
             earlier = beside(output)
             _second_name(output, earlier)
@@ -1296,10 +1352,13 @@ def with_section(old: str, text: str) -> str:
 
 
 def rules_hash() -> str:
-    files = [f for f in RULES_FILES if f.is_file()]
-    if not files or files[0] != RULES_FILES[0]:
-        raise FileNotFoundError(f"no {RULES_FILES[0].name} at {RULES_FILES[0].parent}")
-    return hashlib.sha256(b"\0".join(f.read_bytes().replace(b"\r\n", b"\n") for f in files)).hexdigest()[:12]
+    """Over the two rules files and the prompt line coverage-check.md §2 gives a subagent judge, each with LF line ends;
+    the module's docstring names what is left out."""
+    prompts = PROMPT.findall(PROMPT_FILE.read_bytes().decode("utf-8").replace("\r\n", "\n"))
+    if len(prompts) != 1:
+        raise ValueError(f"coverage-check.md holds {len(prompts)} prompt lines of a signature judge, not one")
+    return hashlib.sha256(b"\0".join([*(f.read_bytes().replace(b"\r\n", b"\n") for f in RULES_FILES),
+                                      prompts[0].encode("utf-8")])).hexdigest()[:12]
 
 
 def _read_json(path: str, what: str):
@@ -1324,9 +1383,16 @@ def cmd_run(a) -> None:
         report = Path(a.report).read_bytes().decode("utf-8")
     except (OSError, UnicodeDecodeError) as exc:
         raise ValueError(f"--report {a.report} cannot be read: {exc}") from None
-    results, violations, _ = ss.load_results(a.results)
+    results, violations, responses = ss.load_results(a.results)
     if violations:
         raise ValueError(f"a judge result breaks the schema: {violations[0]}")
+    batches = plan.get("batches")
+    if isinstance(batches, list) and batches and len(a.results) != len(batches):
+        raise ValueError(f"{len(a.results)} --results for the plan's {len(batches)} batches: pass one per batch, "
+                         "in batch order")
+    left_out = ss.plan_left_out(a.plan, responses)
+    if left_out:
+        raise ValueError(f"a judge result leaves out a file of its batch: {left_out[0]}")
     missing = _missing_judge(plan, results)
     if missing is not None:
         raise ValueError(f"no judge result names `{missing}`, which the plan gives compared checks")
@@ -1340,9 +1406,43 @@ def cmd_run(a) -> None:
     print(json.dumps({"status": "ok", "forms": len(forms), "output": a.output}))
 
 
+def _error_line(exc: Exception, source_root: str = "") -> str:
+    """One line, which the report may quote: it names no folder of this machine. A path in the folder the script runs
+    in, the project root, is named from there (`./`), the source tree as `{source_path}`, the skill's own folder as
+    `{skill-root}` and the home folder as `~`, each as the system spells it, its links followed or not, and as repr()
+    writes it (a tab as `\\t`, a Windows `\\` doubled). The folders are put in before the blanks are joined, so a name
+    with two blanks or a tab is found too. It never raises: a folder the system cannot give is left out, such as the
+    home folder where `HOME` is unset for an account the system does not name."""
+    def spelled(path) -> set[str]:
+        """The ways the system spells `path`, its links followed or not, each tried on its own: one it cannot give is
+        left out (the folder the script runs in is gone, which Windows asks for to follow the links of any path, or a
+        name holds a NUL)."""
+        ways = set()
+        for spell in (os.path.abspath, os.path.realpath):
+            try:
+                ways.add(spell(path))
+            except (OSError, ValueError):
+                pass
+        return ways
+
+    line, roots, here = f"error: {type(exc).__name__}: {exc}", {}, spelled("")
+    home = os.path.expanduser("~")                      # Path.home() raises where no home folder resolves
+    shell = os.environ.get("PWD", "")                   # the shell's spelling of the folder, through a link
+    for path, label in ((home if home != "~" else "", "~"), (HERE.parent, "{skill-root}"), (source_root, "{source_path}"),
+                        (shell if spelled(shell) & here else "", "."),
+                        ("", ".")):                     # last: an empty path is the current folder, and it is `.`
+        for one in spelled(path):
+            if len(Path(one).parts) > 1:                # never a bare `/`
+                roots[one] = roots[repr(one)[1:-1]] = label
+    for root in sorted(roots, key=len, reverse=True):
+        line = re.sub(r"(?<![\w.\-/\\])" + re.escape(root) + r"(?=[/\\'\"\s:,;)]|$)", lambda _: roots[root], line,
+                      flags=re.I if os.name == "nt" else 0)  # Windows names a folder in any case
+    return " ".join(line.split())[:500] + "\n"
+
+
 class _Parser(argparse.ArgumentParser):
-    def error(self, message):
-        raise ValueError(message)
+    def error(self, message):                               # a wrong command line ends as any other error does
+        self.exit(1, _error_line(ValueError(message)))
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -1352,10 +1452,11 @@ def main(argv: list[str] | None = None) -> int:
     for flag in ("--plan", "--extraction", "--source-root", "--run-id", "--report", "--output"):
         run.add_argument(flag, required=True)
     run.add_argument("--results", action="append", required=True)
+    args = parser.parse_args(argv)
     try:
-        cmd_run(parser.parse_args(argv))
+        cmd_run(args)
     except Exception as exc:                            # nothing it meets may stop the run: one line, exit 1
-        print(" ".join(f"error: {type(exc).__name__}: {exc}".split())[:500], file=sys.stderr)
+        sys.stderr.write(_error_line(exc, args.source_root))
         return 1
     return 0
 

@@ -10,7 +10,7 @@ give nothing, and each mutant, one sentence changed or dropped, gives a finding.
 
   - the flag: its three values, its refusal, and its row in the invocation contract;
   - the place and the order of the step: the claim checks, the reasons not to run, `plan`, one subagent, `record`, the
-    run sink, then the step completeness check;
+    run sink, then the comparator's step;
   - what stops it: each reason is written as "Not run", and nothing of the step halts;
   - a HALT stops the judge by the rule SKILL.md has for the inventory reader, and no second rule stands beside it;
   - what the judge is told, and that only the script reads what it wrote;
@@ -47,7 +47,7 @@ spec = importlib.util.spec_from_file_location("claims_ledger_for_the_judge", LED
 led = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(led)
 
-STEP, AFTER = "**Judge the claims (advisory).**", "**Enforce step completeness.**"
+STEP, AFTER = "**Judge the claims (advisory).**", "**Compare the signatures by script (shadow).**"
 REASONS = ("a stack skill", "a docs-only skill", "no local source tree", "no pinned commit",
            "the source tree is at another commit", "this host has no subagents")
 PROMPT = ("Read {skill-root}/{claimJudgeRulesFile} and follow it. Batch file: {run_dir}/claims-batch.md. Source tree: "
@@ -124,7 +124,7 @@ def flag_findings(t: dict[str, str]) -> list[str]:
 def order_findings(t: dict[str, str]) -> list[str]:
     report, step = t["report"], _step(t)
     found = _missing(_flow(step), "Only when `judge_claims` is `on` or `changed` (init.md §1, `--judge-claims`).",
-                     "Otherwise go on to **Enforce step completeness**: nothing here runs, and nothing of it is written.",
+                     "Otherwise go on to **Compare the signatures by script (shadow)**: nothing here runs, and nothing of it is written.",
                      "A run the hard gate blocked does it too.",
                      "When its `judge` is false there is nothing left to read: start no subagent and go on to the script's "
                      "`record` below.",
@@ -165,7 +165,7 @@ def not_run_findings(t: dict[str, str]) -> list[str]:
                       "write `## Claims Ledger (advisory)` and the line `Not run: {the reason}.` at the end of "
                       "`{outputFile}`, in place of that section when an earlier pass wrote it",
                       "write `claims-ledger: not run: {the same reason}` to `{run_dir}/warning.txt` with a file write",
-                      f"record it with `{WARNING_RECORD}`", "go on to **Enforce step completeness**.",
+                      f"record it with `{WARNING_RECORD}`", "go on to **Compare the signatures by script (shadow)**.",
                       LOCK_HALTS, "An emitter call that exits non-zero is shown and the run goes on.")
     rest = step.replace(LOCK_HALTS, "")
     if "HALT" in rest or "halt_reason" in rest:
@@ -309,7 +309,7 @@ MUTANTS = {
         not_run_findings, "report", "- `the source tree is at another commit`: the", "- `workspace drift`: the"),
     "the main thread judges": (not_run_findings, "report", "The main thread never judges in its place: it", "The main thread"),
     "a failure halts": (
-        not_run_findings, "report", "go on to **Enforce step completeness**.\n\nPick the claims",
+        not_run_findings, "report", "go on to **Compare the signatures by script (shadow)**.\n\nPick the claims",
         "HALT.\n\nPick the claims"),
     "a failure leaves no warning": (
         not_run_findings, "report", "write `claims-ledger: not run: {the same reason}` to", "say so in"),
@@ -359,8 +359,8 @@ MUTANTS = {
     "the lock renewals are said not to halt": (
         not_run_findings, "report", LOCK_HALTS, "Nothing in this paragraph and the ones under it halts the run."),
     "another halt beside the lock's": (
-        not_run_findings, "report", "go on to **Enforce step completeness**.\n\nPick the claims",
-        "go on to **Enforce step completeness**, or HALT when the plan changed.\n\nPick the claims"),
+        not_run_findings, "report", "go on to **Compare the signatures by script (shadow)**.\n\nPick the claims",
+        "go on to **Compare the signatures by script (shadow)**, or HALT when the plan changed.\n\nPick the claims"),
     "in-tree folders searched": (
         rules_findings, "claim-judge-rules", "Where the source tree holds one of them, leave that folder out of your searches. ", ""),
     "code of the tree may run": (
@@ -514,7 +514,7 @@ def test_the_schema_and_the_knowledge_file_know_the_flag_and_its_ledger():
             "beside the gap ledger, and the next such run reads it.") in paths
     comment = _between(_read(SHARED / "skf-skill-inventory.py"), "TEST_FINDINGS_RE = ", "LATER_TEST_FILES_RE = ")
     assert "test-skill's claims ledger, on a\n# run that asks for its judge" in comment
-    assert "No workflow of this\n# version writes or reads the second:" in comment
+    assert "(skf-test-skill scripts/claims-ledger.py), and\n# what its signature comparator made" in comment
 
 
 def test_no_other_script_reads_the_ledger():

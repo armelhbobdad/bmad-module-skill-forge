@@ -141,6 +141,7 @@ forge-data/{skill-name}/
     ├── test-report-{skill-name}-{run_id}.md   # Written by Test Skill as .skf-test-report-{skill-name}-{run_id}.md, renamed once its checks pass
     ├── test-findings-{run_id}.json            # Test Skill's gap ledger, which its hard gate reads
     ├── claims-ledger-{run_id}.json            # The claims Test Skill's judge read, only on a run with --judge-claims
+    ├── signature-shadow-{run_id}.json         # What a script made of the signatures the judges compared; no score reads it
     ├── drift-report-{timestamp}.md            # Written by Audit Skill
     ├── .skf-audit/{timestamp}/                # The JSON each audit scored its drift from
     ├── drift-sentinel-result-latest.json      # What the last drift sentinel check found upstream

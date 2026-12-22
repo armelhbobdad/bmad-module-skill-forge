@@ -2764,8 +2764,8 @@ def test_the_inventory_reader_reads_the_skill_alone():
     scope = ("The reader of coverage-check.md §1, which init.md §7 starts, reads only the files it is handed: "
              "SKILL.md, the `references/*.md` files, `inventory-floor.json`, this contract and signature-comparison-rules.md. It "
              "never opens another run's folder under `_bmad-output/.skf-run/`, a test report, a "
-             "`test-findings-*.json` ledger or a `skf-test-skill-result-*.json` file, so its inventory reads the "
-             "skill alone.")
+             "`test-findings-*.json` or `claims-ledger-*.json` ledger, a `signature-shadow-*.json` file or a "
+             "`skf-test-skill-result-*.json` file, so its inventory reads the skill alone.")
     [paragraph] = [p for p in text.split("\n\n") if p.startswith("The reader of coverage-check.md §1, which")]
     assert scope in _flow(paragraph)
     assert text.index(paragraph) < text.index("```json"), "before the JSON shape, the first thing the reader reads"
