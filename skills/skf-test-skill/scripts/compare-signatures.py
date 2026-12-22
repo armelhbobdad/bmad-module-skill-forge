@@ -51,15 +51,18 @@ The file: {"schema_version", "run_id", "comparator", "rules", "counts", "forms":
 and why), and each judgeUnsure form, `judge` the rule left open and `judge_issue` the mismatch reported all the same]}.
 `key` is the first 16 hex digits of the SHA-256 of the form text, the extracted declaration and the file extension;
 `rules` the first 12 of the SHA-256 of signature-comparison-rules.md, signature-judge.md and the prompt line
-coverage-check.md §2 gives each judge (PROMPT), all a judge reads of how to compare, with LF line ends whatever the
-checkout wrote. The files they send a judge to (inventory-contract.md, validate-inventory.py's form_citations) say how a
-form is recorded, which the plan has already read, and are not counted. `comparator` is COMPARATOR, which counts from
-the pull request that put the script into report.md (no run wrote a file before it) and is raised whenever an answer of
-the table test changes. Two files are added up only when both are equal, so an edit to any of the three texts, or a
-changed answer, starts a new count. One key can be `undecided` in one run and decided in another: a Python file is read
-only by a Python that knows its syntax, and `uv` picks the Python. The skill's name and version are the two parent
-folders of the file, never written in it. The file, its keys, its codes and the section are internal: their shape may
-change in any release.
+coverage-check.md §2 gives each subagent judge (PROMPT), with LF line ends whatever the checkout wrote. Other text a
+judge reads is not counted: the last sentence §2 puts in that line's place when an old answer is still there, the
+`violations[]` a judge sent again gets, the sentence a host with no subagents follows to compare in the main thread
+(which never reads the prompt line), the binding that names the judge's file (the two files are counted by their paths
+here), and the files they send a judge to (inventory-contract.md, validate-inventory.py's form_citations), which say how
+a form is recorded and which the plan has already read. An edit to those keeps the count going. `comparator` is
+COMPARATOR, which counts from the pull request that put the script into report.md (no run wrote a file before it) and
+is raised whenever an answer of the table test changes. Two files are added up only when both are equal, so an edit to
+any of the three texts, or a changed answer, starts a new count. One key can be `undecided` in one run and decided in
+another: a Python file is read only by a Python that knows its syntax, and `uv` picks the Python. The skill's name and
+version are the two parent folders of the file, never written in it. The file, its keys, its codes and the section are
+internal: their shape may change in any release.
 
 It builds everything in memory, then writes the file and the report, both or neither: each whole to a new `.skf-tmp`
 file beside it, and only then do both replace their targets. The shadow file of an earlier run of the same id keeps a
@@ -1349,7 +1352,8 @@ def with_section(old: str, text: str) -> str:
 
 
 def rules_hash() -> str:
-    """Over the two rules files and the prompt line of coverage-check.md §2, each with LF line ends."""
+    """Over the two rules files and the prompt line coverage-check.md §2 gives a subagent judge, each with LF line ends;
+    the module's docstring names what is left out."""
     prompts = PROMPT.findall(PROMPT_FILE.read_bytes().decode("utf-8").replace("\r\n", "\n"))
     if len(prompts) != 1:
         raise ValueError(f"coverage-check.md holds {len(prompts)} prompt lines of a signature judge, not one")
