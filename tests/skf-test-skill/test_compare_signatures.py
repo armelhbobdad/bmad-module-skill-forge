@@ -18,6 +18,7 @@ import re
 import shutil
 import subprocess
 import sys
+import unicodedata
 import warnings
 from pathlib import Path
 
@@ -646,6 +647,14 @@ def test_types_the_scorer_splits_in_the_wrong_place_match_only_as_written(one, o
             expected = ("match", "") if documented == source else ("undecided", "type-name")
             answer = cs.decide(form, [dict(decl)], str(tmp_path))
             assert answer[:2] == expected and bool(answer[2]) == (documented != source), (documented, source)
+
+
+def test_the_reader_s_blanks_are_exactly_those_of_js():
+    """JS's white space (tab, vertical tab, form feed, the byte order mark and Unicode's Zs spaces) and its line ends:
+    `\\s` takes more, which TypeScript rejects."""
+    spaces = {chr(c) for c in range(0x110000) if unicodedata.category(chr(c)) == "Zs"}
+    assert sorted(cs.BLANKS) == sorted(spaces | set("\t\v\f\ufeff\n\r\u2028\u2029"))
+    assert len(cs.BLANKS) == len(set(cs.BLANKS)) == 25
 
 
 def test_the_table_of_kinds_is_exactly_this():

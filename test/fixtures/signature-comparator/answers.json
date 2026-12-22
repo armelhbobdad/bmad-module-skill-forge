@@ -18574,6 +18574,174 @@
    "expected": "undecided",
    "code": "type-name",
    "cause": "review of #1452, round 3, files-2: a mutant of this check gave another answer here with every test green: the file's own `Array` is no builtin, though no declaration names it"
+  },
+  {
+   "case": "a Python function the module binds again by an import under its name",
+   "form": {
+    "params": "a"
+   },
+   "declaration": {
+    "export_name": "f",
+    "source_file": "a.py",
+    "export_type": "function",
+    "signature": "def f(a):",
+    "params": [
+     {
+      "name": "a",
+      "type": null,
+      "default": null,
+      "optional": false
+     }
+    ],
+    "return_type": null
+   },
+   "source": "def f(a):\n    pass\n\n\nimport fast as f\n",
+   "expected": "undecided",
+   "code": "overload",
+   "cause": "round 4 mutants: the module binds the name again after its `def`, and no rule says which of the two a form documents"
+  },
+  {
+   "case": "a Python function the module binds again by an annotated assignment",
+   "form": {
+    "params": "a"
+   },
+   "declaration": {
+    "export_name": "f",
+    "source_file": "a.py",
+    "export_type": "function",
+    "signature": "def f(a):",
+    "params": [
+     {
+      "name": "a",
+      "type": null,
+      "default": null,
+      "optional": false
+     }
+    ],
+    "return_type": null
+   },
+   "source": "from typing import Callable\n\n\ndef f(a):\n    pass\n\n\nf: Callable = g\n",
+   "expected": "undecided",
+   "code": "overload",
+   "cause": "round 4 mutants: the module binds the name again after its `def`, and no rule says which of the two a form documents"
+  },
+  {
+   "case": "a Python function whose name keys a subscript the module assigns",
+   "form": {
+    "params": "a"
+   },
+   "declaration": {
+    "export_name": "f",
+    "source_file": "a.py",
+    "export_type": "function",
+    "signature": "def f(a):",
+    "params": [
+     {
+      "name": "a",
+      "type": null,
+      "default": null,
+      "optional": false
+     }
+    ],
+    "return_type": null
+   },
+   "source": "d = {}\n\n\ndef f(a):\n    pass\n\n\nd[f] = 1\n",
+   "expected": "match",
+   "code": "",
+   "cause": "round 4 mutants: `d[f] = 1` reads `f` and binds `d[f]`, not `f`"
+  },
+  {
+   "case": "a TS call with an en quad between its arguments",
+   "form": {
+    "usage_signature": "f(1, 2)"
+   },
+   "declaration": {
+    "export_name": "f",
+    "source_file": "a.ts",
+    "export_type": "function",
+    "signature": "export function f(a: number, b: number): void {",
+    "params": [
+     {
+      "name": "a",
+      "type": "number",
+      "default": null,
+      "optional": false
+     },
+     {
+      "name": "b",
+      "type": "number",
+      "default": null,
+      "optional": false
+     }
+    ],
+    "return_type": "void"
+   },
+   "source": null,
+   "expected": "match",
+   "code": "",
+   "cause": "round 4 mutants: U+2000 is a space of Unicode's Zs, so a blank of JS"
+  },
+  {
+   "case": "a TS call with a hair space between its arguments",
+   "form": {
+    "usage_signature": "f(1, 2)"
+   },
+   "declaration": {
+    "export_name": "f",
+    "source_file": "a.ts",
+    "export_type": "function",
+    "signature": "export function f(a: number, b: number): void {",
+    "params": [
+     {
+      "name": "a",
+      "type": "number",
+      "default": null,
+      "optional": false
+     },
+     {
+      "name": "b",
+      "type": "number",
+      "default": null,
+      "optional": false
+     }
+    ],
+    "return_type": "void"
+   },
+   "source": null,
+   "expected": "match",
+   "code": "",
+   "cause": "round 4 mutants: U+200A is a space of Unicode's Zs, so a blank of JS"
+  },
+  {
+   "case": "a TS call with a zero width space between its arguments",
+   "form": {
+    "usage_signature": "f(1,​2)"
+   },
+   "declaration": {
+    "export_name": "f",
+    "source_file": "a.ts",
+    "export_type": "function",
+    "signature": "export function f(a: number, b: number): void {",
+    "params": [
+     {
+      "name": "a",
+      "type": "number",
+      "default": null,
+      "optional": false
+     },
+     {
+      "name": "b",
+      "type": "number",
+      "default": null,
+      "optional": false
+     }
+    ],
+    "return_type": "void"
+   },
+   "source": null,
+   "expected": "undecided",
+   "code": "unreadable-form",
+   "cause": "round 4 mutants: U+200B is no space of Zs, so no blank of JS"
   }
  ]
 }
