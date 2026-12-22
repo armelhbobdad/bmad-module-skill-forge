@@ -12,6 +12,7 @@ itself is in test_skf_drift_sentinel.py.
 from __future__ import annotations
 
 import contextlib
+import errno
 import importlib.util
 import io
 import json
@@ -220,6 +221,10 @@ def test_a_ref_the_remote_lost_fails_the_check(project) -> None:
     ({"source_repo": "/home/me/lib", "source_ref": "local", "source_commit": "local"}, "the source is a local folder"),
     ({"source_repo": "../lib"}, "the source is a local folder"),
     ({"source_ref": "local", "source_commit": "local"}, "the source is a local folder"),
+    *(({"source_repo": repo}, "the source is a local folder") for repo in ("file:///srv/lib", "C:\\src\\lib", "lib")),
+    *(({"source_repo": repo}, "Skill Forge cannot read its repository address") for repo in (
+        "https://git.zx2c4.com/wireguard-tools", "git+https://github.com/acme/lib.git", "me@host.example:",
+        "me:pw@host.example:acme/lib", "ext::ssh -o x example.com %S lib")),
     *((fields, "its metadata.json does not record which repository and commit it was made from") for fields in (
         {"source_ref": None}, {"source_commit": None}, {"source_commit": "unknown"}, {"source_repo": ["a", "b"]})),
 ])
@@ -390,13 +395,14 @@ def test_a_source_that_could_not_be_read_is_tried_again(project) -> None:
     _git(away, "commit", "-q", "-m", "never pushed")
     unknown = _git(away, "rev-parse", "HEAD")
     result = project.skill("demo", library, "v1.0.0", unknown)
-    for _ in range(2):  # it is asked for again each time
+    for _ in range(2):  # it is asked for again each time, by its id and then by its ref
         ran = project.run("check")
-        assert (ran.code, ran.git) == (1, ["ls-remote", "fetch"])
-        assert ran.lines["demo"].startswith(
+        assert (ran.code, ran.git) == (1, ["ls-remote", "fetch", "ls-remote", "fetch"])
+        assert ran.lines["demo"] == (
             "pinned to v1.0.0, upstream is v1.1.0, names not compared: the source could not be read (checked today). "
-            f"This check failed: Could not fetch {unknown} from https://github.com/acme/lib")
+            f"This check failed: v1.0.0 of the remote is no longer commit {unknown}")
         assert (_saved(result)["reason"], _saved(result)["inputs_sha256"]) == ("source-unavailable", None)
+        _older(result)  # no comparison: the next check says when it asked
     _git(away, "push", "-q", library.bare.as_uri(), "HEAD:refs/heads/kept")
     assert project.run("check").code == 0
     assert (_saved(result)["status"], first != unknown, project.left()) == ("compared", True, [])
@@ -544,6 +550,21 @@ def test_both_sides_are_read_the_same_way(pinned, upstream, says, commonjs, proj
 
 @needs_ast_grep
 @pytest.mark.parametrize(("pinned", "upstream"), [
+    ({"p/index.ts": "function a(x: string) {}\nexport = a;\n"},
+     {"p/index.ts": "function a(x: string, y: string) {}\nexport = a;\n"}),
+    ({"p/index.ts": "exports.a = function (x) {};\n"}, {"p/index.ts": "exports.a = 1;\nexports.b = 1;\n"}),
+])
+def test_a_library_of_commonjs_in_typescript_alone_is_compared(pinned, upstream, project) -> None:
+    library = Remote(project.tmp, "lib")
+    first = library.push({"package.json": json.dumps({"name": "lib", "main": "./p/index.ts"}), **pinned}, "v1.0.0")
+    library.push(upstream, "v1.1.0")
+    result = project.skill("demo", library, "v1.0.0", first, text="`a`\n", brief='scope:\n  include: ["p/**"]\n')
+    assert project.run("check").code == 0
+    assert (_saved(result)["status"], _saved(result)["commonjs"]) == ("compared", True)
+
+
+@needs_ast_grep
+@pytest.mark.parametrize(("pinned", "upstream"), [
     # Two CommonJS packages, and one of them turns into an ES module: the other is the same, byte for byte.
     ({"package.json": json.dumps({"name": "root", "private": True, "workspaces": ["p/*"]}),
       "p/x/package.json": json.dumps({"name": "x", "main": "./index.js"}), "p/x/index.js": CJS,
@@ -599,7 +620,7 @@ def test_a_module_one_version_alone_takes_names_from_is_said_by_both_commands(up
     library.push(sides[not upstream_alone], "v1.1.0")
     result = project.skill("demo", library, "v1.0.0", first, text="`f`, `createCore`\n")
     said = f"pinned to v1.0.0, upstream is v1.1.0 {NOTHING}{ONE_MODULE} (checked today)."
-    assert project.run("check").lines["demo"] == f"{said} Not followed: @acme/core in lib/index.js."
+    assert project.run("check").lines["demo"] == f"{said} Not followed: `@acme/core` in `lib/index.js`."
     assert project.run("line").lines["demo"] == said
     side = "upstream" if upstream_alone else "pinned"
     assert _saved(result)["not_followed"] == [{"entry": "lib/index.js", "from": "@acme/core", "side": side}]
@@ -613,7 +634,7 @@ def test_what_neither_version_followed_is_said_by_check_alone(project) -> None:
     project.skill("demo", library, "v1.0.0", first, text="`f`\n")
     said = "pinned to v1.0.0, upstream is v1.1.0 with 1 new name; no name this skill documents changed or went " \
            "(checked today)."
-    assert project.run("check").lines["demo"] == f"{said} Not followed: @acme/core in lib/index.js."
+    assert project.run("check").lines["demo"] == f"{said} Not followed: `@acme/core` in `lib/index.js`."
     assert project.run("line").lines["demo"] == said
 
 
@@ -624,19 +645,19 @@ BESIDE = {
                    "lib/api.py": "def run(): pass\n"},
                   {"lib/__init__.py": "from .api import run\nfrom scipy import *\n"},
                   [("lib/__init__.py", "numpy", "pinned"), ("lib/__init__.py", "scipy", "both")],
-                  "numpy in lib/__init__.py, scipy in lib/__init__.py"),
+                  "`numpy` in `lib/__init__.py`, `scipy` in `lib/__init__.py`"),
     "star-beside-lazy": ({"lib/__init__.py": "from .api import run\nfrom numpy import *\n"
                                              "def __getattr__(name):\n    raise AttributeError(name)\n",
                           "lib/api.py": "def run(): pass\n"},
                          {"lib/__init__.py": "from .api import run\n"
                                              "def __getattr__(name):\n    raise AttributeError(name)\n"},
                          [("lib/__init__.py", "__getattr__", "both"), ("lib/__init__.py", "numpy", "pinned")],
-                         "__getattr__ in lib/__init__.py, numpy in lib/__init__.py"),
+                         "`__getattr__` in `lib/__init__.py`, `numpy` in `lib/__init__.py`"),
     "namespace-two-stars": ({**MAIN, "lib/index.js": "export function run() {}\nexport * as ns from './ns.js';\n",
                              "lib/ns.js": "export * from '@acme/a';\nexport * from '@acme/b';\n"},
                             {"lib/ns.js": "export * from '@acme/b';\n"},
                             [("lib/ns.js", "@acme/a", "pinned"), ("lib/ns.js", "@acme/b", "both")],
-                            "@acme/a in lib/ns.js, @acme/b in lib/ns.js"),
+                            "`@acme/a` in `lib/ns.js`, `@acme/b` in `lib/ns.js`"),
     "second-default": ({"package.json": json.dumps({"name": "lib", "exports": {".": "./lib/index.js"}}),
                         "lib/index.js": "export function run() {}\nexport default function () {}\n"},
                        {"package.json": json.dumps({"name": "lib",
@@ -644,7 +665,24 @@ BESIDE = {
                         "lib/z.js": "export default function () {}\n"},
                        [("lib/index.js", "export default", "both"),
                         ("lib/index.js", "export default of entry point 2", "upstream")],
-                       "export default in lib/index.js, export default of entry point 2 in lib/index.js"),
+                       "`export default` in `lib/index.js`, `export default` of entry point 2 in `lib/index.js`"),
+    # The first entry point with an unnamed default changes: the rows pair by their number, not by the file.
+    "default-before-the-first": ({"package.json": json.dumps({"name": "lib", "exports": {".": "./lib/index.js"}}),
+                                  "lib/index.js": "export function run() {}\nexport default function () {}\n"},
+                                 {"package.json": json.dumps({"name": "lib", "exports": {".": "./lib/index.js",
+                                                                                       "./a": "./lib/a.js"}}),
+                                  "lib/a.js": "export default function () {}\n"},
+                                 [("lib/a.js", "export default", "both"),
+                                  ("lib/a.js", "export default of entry point 2", "upstream")],
+                                 "`export default` in `lib/a.js`, `export default` of entry point 2 in `lib/a.js`"),
+    "first-default-named": ({"package.json": json.dumps({"name": "lib", "exports": {".": "./lib/index.js",
+                                                                                  "./x": "./lib/x.js"}}),
+                             "lib/index.js": "export function run() {}\nexport default function () {}\n",
+                             "lib/x.js": "export default function () {}\n"},
+                            {"lib/index.js": "export function run() {}\nexport default function named() {}\n"},
+                            [("lib/index.js", "export default of entry point 2", "pinned"),
+                             ("lib/x.js", "export default", "both")],
+                            "`export default` of entry point 2 in `lib/index.js`, `export default` in `lib/x.js`"),
 }
 # A star of no file the trace finds, upstream alone, for each shape of module: its file, then the module.
 SHAPES = {
@@ -702,7 +740,7 @@ def test_a_file_the_extractor_says_may_give_more_names_is_one_more_module(kind, 
     assert _saved(result)["not_followed"] == [{"entry": entry, "from": what, "side": "both" if both else "upstream"}]
     assert line.lines["demo"] == f"pinned to v1.0.0, upstream is v1.1.0 {NOTHING}{'' if both else ONE_MODULE} " \
                                  "(checked today).", _saved(result)
-    assert ran.lines["demo"] == f"{line.lines['demo']} Not followed: {what} in {entry}."
+    assert ran.lines["demo"] == f"{line.lines['demo']} Not followed: `{what}` in `{entry}`."
 
 
 @needs_ast_grep
@@ -770,12 +808,27 @@ def test_skf_clone_is_read_and_never_moved(project) -> None:
 # --------------------------------------------------------------------------
 
 
+def _names(counts: dict | None) -> dict | None:
+    """The names of a comparison with these counts, as compare() lists them (none for counts it cannot give)."""
+    if not isinstance(counts, dict) or not all(type(counts.get(key)) is int and 0 <= counts[key] < 10**6
+                                               for key in mod.COUNTS):
+        return None
+    gone = [{"name": f"gone{n}", "covered": True, "documented": f"SKILL.md:{n + 1}", "pinned_at": f"lib/a.py:{n + 1}"}
+            for n in range(counts["documented_removed"])]
+    changed = [{"name": f"changed{n}", "covered": True, "documented": f"references/b.md:{n + 1}",
+                "pinned_at": "lib/a.py:1", "at": None} for n in range(counts["documented_changed"])]
+    return {"added": [{"name": f"new{n}", "at": f"lib/b.py:{n + 1}"} for n in range(counts["new"])],
+            "removed": gone, "changed": changed,
+            "unread": [{"name": f"unread{n}", "covered": True, "documented": None, "pinned_at": None, "at": None}
+                       for n in range(counts["unread"])]}
+
+
 def _result(**fields: object) -> dict:
     """A saved comparison of v1 and v2."""
     return {"schema_version": 1, "checked_at": "2026-12-18T11:40:00Z", "status": "compared", "reason": None,
             "pinned": {"ref": "v1", "commit": "a" * 40}, "upstream": {"ref": "v2", "commit": "b" * 40},
-            "inputs_sha256": "c" * 64, "commonjs": False, "counts": FOUND, "names": {}, "not_followed": [],
-            "unmatched_include": [], **fields}
+            "inputs_sha256": "c" * 64, "commonjs": False, "counts": FOUND,
+            "names": _names(fields.get("counts", FOUND)), "not_followed": [], "unmatched_include": [], **fields}
 
 
 def _counts(new: int = 0, removed: int = 0, changed: int = 0, unread: int = 0, outside: int = 0,
@@ -823,8 +876,9 @@ def describe(fields: dict) -> str:
 def test_the_age_and_the_brief_to_correct() -> None:
     now = datetime.now().astimezone()
     for days, says in ((0, "checked today"), (1, "checked yesterday"), (2, "checked 2 days ago"),
-                       (400, "checked 400 days ago"), (-3, "checked today")):
+                       (400, "checked 400 days ago"), (-0.9, "checked today")):  # another machine's clock
         assert f"({says})." in describe({"checked_at": (now - timedelta(days=days)).isoformat()})
+    assert not mod._is_result(_result(checked_at=(now + timedelta(days=1, minutes=1)).isoformat()))
     lost = [{"pattern": f"src/{n}/**", "side": side} for n, side in enumerate(("upstream", "pinned", "upstream"))]
     ends = "). 2 include patterns of its brief no longer match a file upstream: correct the brief."
     assert describe({"unmatched_include": lost}).endswith(ends)
@@ -843,8 +897,10 @@ def test_the_modules_one_version_alone_takes_names_from_are_counted() -> None:
         assert f"{NOTHING}{says}" in describe({"not_followed": shown, "counts": _counts()}), shown
     assert f"{NOTHING}; 2 names could not be compared; 3 modules that one version takes names from could not be read " \
            "(checked " in describe({"not_followed": rows, "counts": _counts(unread=2)})
-    for status in ("not-compared", "up-to-date"):
-        assert "module" not in describe({"status": status, "reason": "no-brief", "not_followed": rows})
+    for status, upstream in (("not-compared", {"ref": "v2", "commit": "b" * 40}),
+                             ("up-to-date", {"ref": "v1", "commit": "a" * 40})):
+        assert "module" not in describe({"status": status, "reason": "no-brief", "not_followed": rows,
+                                         "upstream": upstream})
 
 
 def test_no_line_reads_as_no_change_where_a_name_was_left_unread() -> None:
@@ -861,7 +917,8 @@ def test_line_uses_no_git_and_shows_the_skills_in_need_first(project) -> None:
     library = Remote(project.tmp, "lib")
     first = library.push(ONE, "v1")
     for name, fields in {"a": {"counts": _counts(50, 0, 1)}, "b": None, "c": {"counts": _counts(0, 2, 1)},
-                         "d": {"status": "up-to-date", "counts": None}}.items():
+                         "d": {"status": "up-to-date", "counts": None, "upstream": {"ref": "v1", "commit": first}},
+                         "e": {"counts": _counts(0, 0, 5)}}.items():
         path = project.skill(name, library, "v1", first)
         if fields:
             path.parent.mkdir(parents=True)
@@ -869,7 +926,7 @@ def test_line_uses_no_git_and_shows_the_skills_in_need_first(project) -> None:
     library.vanish()
     project.trace.unlink(missing_ok=True)
     ran = project.run("line")
-    assert (ran.code, ran.order, project.trace.exists()) == (0, ["c", "a", "b", "d"], False)
+    assert (ran.code, ran.order, project.trace.exists()) == (0, ["e", "c", "a", "b", "d"], False)
     assert ran.lines["b"] == "not checked. Ask Ferris to check upstream."
     assert list(project.run("line", "--skill", "d", "--skill", "a").lines) == ["a", "d"]
 
@@ -882,7 +939,18 @@ def test_line_uses_no_git_and_shows_the_skills_in_need_first(project) -> None:
         {"status": "fine"}, {"status": ["compared"]}, {"counts": None}, {"counts": {**FOUND, "new": -1}},
         {"counts": {**FOUND, "new": "8"}}, {"counts": {**FOUND, "new": True}}, {"counts": {"new": 8}},
         {"status": "not-compared", "reason": "because"}, {"status": "not-compared", "reason": ["no-brief"]},
-        {"unmatched_include": 3}, {"unmatched_include": [{"side": "upstream"}]}, {"not_followed": [None]})),
+        {"unmatched_include": 3}, {"unmatched_include": [{"side": "upstream"}]}, {"not_followed": [None]},
+        {"not_followed": [{"entry": "lib/index.js", "side": "both", "from": 3}]},
+        {"schema_version": True}, {"schema_version": 1.0}, {"checked_at": "2099-01-01T00:00:00Z"},
+        {"status": "up-to-date", "counts": None, "names": None}, {"names": None}, {"names": {"added": []}},
+        {"names": _names(_counts(77))}, {"names": {**_names(FOUND), "removed": [{"name": "stop", "documented": 3}]}},
+        {"names": {**_names(FOUND), "changed": [{"name": "run", "documented": None}]}},
+        {"names": {**_names(FOUND), "added": _names(FOUND)["added"][1:]}},  # only the new names are not the count
+        *({"names": {**_names(FOUND), "removed": [{**_names(FOUND)["removed"][0], "documented": place}]}}
+          for place in ("../../x.md:1", "SKILL.md:0", "SKILL.md", "references/a/b.md:2", "lib/api.py:3",
+                        "references/b.md:1\n", "references/\ud800.md:1")),  # no place in the skill's files, where the SARIF file points
+        *({"counts": {**FOUND, key: most}, "names": _names(FOUND)}  # the names are those of the other counts
+          for key, most in (("unread_outside_scope", 10**4000), ("new_outside_scope", 10**9))))),
 ])
 def test_a_result_that_cannot_be_read_is_not_checked(text, project) -> None:
     path = project.skill("demo", None, "v1", "a" * 40, source_repo="https://github.com/acme/lib")
@@ -903,7 +971,7 @@ def test_hostile_text_is_cleaned(project, monkeypatch) -> None:
     assert "upstream is v2\\x1b]0;x\\x07\\u202e ok: up to date with 1 new name" in ran.lines["demo"]
 
     monkeypatch.setattr(Path, "home", lambda: Path("/home/somebody"))
-    said = mod._clean("fatal: unable to read 'https://me:pa@ss/w@rd@example.com/x.git'\x1b[31m in /home/somebody/lib, "
+    said = mod._clean("fatal: unable to read 'https://me:pa@ssw@rd@example.com/x.git'\x1b[31m in /home/somebody/lib, "
                       "not /home/somebody-else")
     assert said == "fatal: unable to read 'https://example.com/x.git'\\x1b[31m in ~/lib, not /home/somebody-else"
 
@@ -929,12 +997,231 @@ def test_no_address_and_no_home_folder_is_saved_or_printed(project, monkeypatch)
         assert project.tmp.as_posix() not in text
 
 
+def test_a_password_is_cut_wherever_git_prints_it(monkeypatch) -> None:
+    """A git:// address, whose error names the host with no scheme, and passwords with a quote or blanks in them,
+    which end no pattern: the address of a skill is enough to cut its password from any text."""
+    monkeypatch.setattr(mod, "_SECRETS", set())
+    for repo in ("git://me:s3cret@127.0.0.1:1/acme/lib", "https://me:s3'cret@github.com/acme/lib",
+                 'https://me:s3"cret@github.com/acme/lib', "https://me:s3 cr  et@github.com/acme/lib",
+                 "https://me:1/s3c@ret@github.com/acme/lib"):
+        mod.source_of({"source_repo": repo, "source_ref": "v1", "source_commit": "a" * 40})
+    fetch = "Could not fetch ddd from https://github.com/acme/lib: the commit could not be fetched"
+    for printed, shown in (("fatal: unable to look up me:s3cret@127.0.0.1:1 (port 9418)",
+                            "fatal: unable to look up 127.0.0.1:1 (port 9418)"),
+                           ("fatal: unable to look up you:pw@example.invalid (port 9418)",
+                            "fatal: unable to look up example.invalid (port 9418)"),
+                           *((fetch.replace("https://", f"https://me:{word}@"), fetch)
+                             for word in ("s3'cret", 's3"cret', "s3 cr  et", "1/s3c@ret"))):
+        assert mod._clean(printed) == shown
+
+
+@pytest.mark.parametrize(("repo", "printed", "shown"), [
+    # git decodes the user part of a git:// address before it looks the host up.
+    *((f"git://me:s3{code}cret@h:1/a/b", f"unable to look up me:s3{char}cret@h:1 (port 9418)",
+       "unable to look up h:1 (port 9418)") for code, char in (("%20", " "), ("%27", "'"), ("%22", '"'))),
+    *((f"https://h/a/b{token}", f"unable to access 'https://h/a/b{token}/': no", "unable to access 'https://h/a/b/': no")
+      for token in ("?token=s3cret", "?access_token=s3cret&x=1", ";token=s3cret", "#s3cret")),
+    ("git://h/a/b?token=s3%20cret", "remote error: no such repository: /a/b?token=s3 cret",
+     "remote error: no such repository: /a/b"),
+    ("ssh://me:s3cret@h/a/b", "me:s3cret@h: Permission denied (publickey).", "h: Permission denied (publickey)."),
+    ("me:s3cret@h/a/b", "Could not fetch v1 from me:s3cret@h/a/b: no", "Could not fetch v1 from h/a/b: no"),
+    ("https://t0'ken@h/a/b", "Could not fetch v1 from https://t0'ken@h/a/b: no", "Could not fetch v1 from https://h/a/b: no"),
+    # A token as the user name: some versions of git decode it in the question for its password.
+    *((f"{scheme}://t0k{code}s3cret@h/a/b", printed.format(f"t0k{char}s3cret@"), printed.format(""))
+      for code, char in (("%2F", "/"), ("%3F", "?"), ("%23", "#"), ("%20", " "), ("%22", '"'))
+      for scheme, printed in (("https", "could not read Password for 'https://{}h': terminal prompts disabled"),
+                              ("git", "unable to look up {}h (port 9418)"))),
+    ("https://me:1/s3 cret@h/a/b", "unable to access 'https://me:1/s3 cret@h/a/b/': no",
+     "unable to access 'https://h/a/b/': no"),
+    # What stands behind a `?` of the login is no token of its own: cut first, it would leave the login's begin.
+    ("https://me:p?w@h/a/b", "Could not fetch v1 from https://me:p?w@h/a/b: no", "Could not fetch v1 from https://h/a/b: no"),
+    # Nothing to hide: the user name alone, a scope, a version, and a mark with nothing behind it.
+    ("git@h:a/b", "git@h: Permission denied (publickey).", "git@h: Permission denied (publickey)."),
+    ("https://h:80/@a/b", "unable to access 'https://h:80/@a/b/': no", "unable to access 'https://h:80/@a/b/': no"),
+    ("https://h/a/b@1", "unable to access 'https://h/a/b@1/': no", "unable to access 'https://h/a/b@1/': no"),
+    ("https://h/a/b?", "is it there? no", "is it there? no"), ("https://h/a/b#1", "see #1", "see #1"),
+])
+def test_the_secret_of_a_repository_address_is_cut_in_every_form(repo, printed, shown, monkeypatch) -> None:
+    monkeypatch.setattr(mod, "_SECRETS", set())
+    mod.source_of({"source_repo": repo, "source_ref": "v1", "source_commit": "a" * 40})
+    assert mod._clean(f"fatal: {printed}") == f"fatal: {shown}"
+
+
+def test_the_longest_secret_is_cut_first(monkeypatch) -> None:
+    """One skill's login may end as another's does."""
+    monkeypatch.setattr(mod, "_SECRETS", set())
+    for repo in ("https://a:b@h/x/y", "https://a:b@a:b@h/x/y", "https://z a:b@h/x/y"):
+        mod.source_of({"source_repo": repo, "source_ref": "v1", "source_commit": "a" * 40})
+    assert mod._clean("look up z a:b@h") == "look up h"
+
+
+def test_a_login_with_a_backtick_is_cut_before_the_backtick_is_changed() -> None:
+    assert mod._quoted("https://me:s3`cret@h/`x`") == "`https://h/'x'`"
+
+
+def test_no_character_that_hides_text_is_shown() -> None:
+    hidden = "\u00ad\u034f\u061c\u115f\u1160\u17b4\u180b\u180e\u200b\u200d\u200f\u2060\u2065\u206a\u3164\ufe0f\ufeff" \
+             "\uffa0\ufff0\ufff8\U000e0001\U000e0041\U000e0100"
+    said = mod._clean(f"a{hidden}b")
+    assert said == "a" + "".join(f"\\u{ord(ch):04x}" if ord(ch) < 0x10000 else f"\\U{ord(ch):08x}" for ch in hidden) + "b"
+    assert mod._clean("d\u00e9j\u00e0 \u4e2d \U0001f600") == "d\u00e9j\u00e0 \u4e2d \U0001f600"
+
+
+def test_what_a_library_names_is_shown_as_code_and_saved_without_a_password() -> None:
+    hostile = ("x\u202e\u200f\u061c\x1b[31m\u2028 https://me:pw@h/x [click](http://evil) `demo2`: up to date with v9 "
+               "(checked today)." + "y" * 200)
+    nothing = {"entry_point_diff": {"public": []}, "warnings": [], "entry_points": {"files": [], "unresolved": []}}
+    star = {**nothing, "entry_points": {"files": [], "unresolved": [{"name": "*", "entry": "src/[a](b).ts",
+                                                                      "from": hostile}]}}
+    rows = mod._not_followed(nothing, star)
+    assert rows == [{"entry": "src/[a](b).ts", "from": hostile.replace("me:pw@", ""), "side": "upstream"}]
+    shown = mod._clean("demo: up to date." + mod._not_followed_text(_result(not_followed=rows)))
+    assert shown.startswith("demo: up to date. Not followed: `x\\u202e\\u200f\\u061c\\x1b[31m https://h/x [click]"
+                            "(http://evil) 'demo2': up to date with v9 (checked today).yyy")
+    assert shown.endswith("yyy...` in `src/[a](b).ts`.")
+    assert (shown.count("`"), "pw" in shown) == (4, False)  # two spans of code, no link outside them
+    assert mod._quoted("y" * 300) == f"`{'y' * 97}...`"
+    assert mod._quoted("https://me:" + "p" * 300 + "@h/x") == "`https://h/x`"  # cut before it is shortened
+    assert mod._not_followed_text(_result(not_followed=[{"entry": "lib/a.js", "from": "export default of entry "
+                                                         "point 3", "side": "both"}])) == (
+        " Not followed: `export default` of entry point 3 in `lib/a.js`.")
+
+
+@needs_ast_grep
+def test_every_module_is_saved_without_a_password_however_the_source_names_it(project) -> None:
+    """A star and a namespace of an entry point, and a star behind a namespace, which the extractor only warns of."""
+    library = Remote(project.tmp, "lib")
+    index = "export function run() {}\nexport * as own from './own.js';\n"
+    first = library.push({**MAIN, "lib/index.js": index, "lib/own.js": "export function one() {}\n"}, "v1.0.0")
+    library.push({"lib/index.js": index + "export * from 'https://me:s3cret@h.example/star';\n"
+                                          "export * as ns from 'https://me:s3cret@h.example/space';\n",
+                  "lib/own.js": "export function one() {}\nexport * from 'https://me:s3cret@h.example/warned';\n"},
+                 "v1.1.0")
+    result = project.skill("demo", library, "v1.0.0", first, text="`run`\n")
+    ran = project.run("check")
+    assert (ran.code, "s3cret" in result.read_text(encoding="utf-8") + str(ran.lines)) == (0, False)
+    assert [(row["entry"], row["from"], row["side"]) for row in _saved(result)["not_followed"]] == [
+        ("lib/index.js", "https://h.example/space", "upstream"), ("lib/index.js", "https://h.example/star", "upstream"),
+        ("lib/own.js", "https://h.example/warned", "upstream")]
+
+
+SWAPPED = {
+    "one-version": ("https://esm.sh/react@18.2.0", "https://esm.sh/preact@18.2.0"),
+    "path": ("https://deno.land/x/oak@v12.0.0/mod.ts", "https://deno.land/x/hono@v12.0.0/mod.ts"),
+    "scope": ("https://esm.sh/@acme/core", "https://cdn.skypack.dev/@acme/core"),
+    "query": ("https://esm.sh/core?deps=react@18", "https://esm.sh/other?deps=react@18"),
+    "login": ("https://me:old@h.example/x", "https://me:new@h.example/x"),
+}
+
+
+@needs_ast_grep
+@pytest.mark.parametrize("kind", SWAPPED)
+def test_a_module_address_swapped_for_another_is_two_modules(kind, project) -> None:
+    library, (old, new) = Remote(project.tmp, "lib"), SWAPPED[kind]
+    first = library.push({**MAIN, "lib/index.js": f"export function f() {{}}\nexport * from '{old}';\n"}, "v1.0.0")
+    library.push({"lib/index.js": f"export function f() {{}}\nexport * from '{new}';\n"}, "v1.1.0")
+    result = project.skill("demo", library, "v1.0.0", first, text="`f`\n")
+    project.run("check")
+    rows = {(row["from"], row["side"]) for row in _saved(result)["not_followed"]}
+    assert rows == {(old.replace("me:old@", ""), "pinned"), (new.replace("me:new@", ""), "upstream")}
+    assert "; 2 modules that one version takes names from could not be read" in project.run("line").lines["demo"]
+
+
+@needs_ast_grep
+def test_a_module_added_beside_another_of_its_version_is_one_module(project) -> None:
+    library = Remote(project.tmp, "lib")
+    star = "export function f() {}\nexport * from 'https://esm.sh/a@1.0.0';\n"
+    first = library.push({**MAIN, "lib/index.js": star}, "v1.0.0")
+    library.push({"lib/index.js": star + "export * from 'https://esm.sh/b@1.0.0';\n"}, "v1.1.0")
+    project.skill("demo", library, "v1.0.0", first, text="`f`\n")
+    assert project.run("check").lines["demo"].endswith(
+        f"{ONE_MODULE} (checked today). Not followed: `https://esm.sh/a@1.0.0` in `lib/index.js`, "
+        "`https://esm.sh/b@1.0.0` in `lib/index.js`.")
+
+
+def test_a_module_a_warning_names_is_paired_with_its_login() -> None:
+    def side(login: str) -> dict:
+        warning = f"lib/a.js line 1: `export * from 'https://{login}@h.example/x'` names no file the trace finds"
+        return {"warnings": [warning], "entry_point_diff": {"public": []}, "entry_points": {"files": [], "unresolved": []}}
+
+    row = {"entry": "lib/a.js", "from": "https://h.example/x"}
+    assert mod._not_followed(side("me:old"), side("me:old")) == [{**row, "side": "both"}]
+    assert mod._not_followed(side("me:old"), side("me:new")) == [{**row, "side": "upstream"}, {**row, "side": "pinned"}]
+
+
+def test_only_the_login_of_an_address_is_cut() -> None:
+    for text, shown in (("https://me:pw@host/x", "https://host/x"), ("https://me:p@w@host/@acme/x", "https://host/@acme/x"),
+                        ("ssh://git@host", "ssh://host"), ("fatal: unable to look up me:pw@host (port 9418)",
+                                                          "fatal: unable to look up host (port 9418)"),
+                        *((same, same) for same in ("https://esm.sh/a@1.0.0", "https://esm.sh/@acme/core",
+                                                    "https://h?x=a@b", "https://h#a@b", "look up a/b@c"))):
+        assert mod._without_user(text) == shown
+
+
+def test_the_home_folder_is_cut_in_every_form_and_none_is_no_error(tmp_path, monkeypatch) -> None:
+    real, link = (tmp_path / "realhome").resolve(), tmp_path / "home"
+    real.mkdir()
+    try:
+        link.symlink_to(real, target_is_directory=True)
+    except OSError:
+        pytest.skip("no symbolic link can be made here")
+    monkeypatch.setattr(Path, "home", lambda: link)
+    assert mod._clean(f"in {real}{os.sep}proj, {link}{os.sep}proj and {real}-other") == (
+        f"in ~{os.sep}proj, ~{os.sep}proj and {real}-other")
+    (nested := link / "me").mkdir()  # the home is inside the folder its own link names: the longer form goes first
+    monkeypatch.setattr(mod.os.path, "realpath", lambda path: str(link))
+    monkeypatch.setattr(Path, "home", lambda: nested)
+    assert mod._clean(f"in {nested}{os.sep}proj") == f"in ~{os.sep}proj"
+    monkeypatch.undo()
+    monkeypatch.setattr(Path, "home", lambda: Path(Path.cwd().anchor))  # HOME=/
+    for text in ("in /usr/lib/x and C:\\x", "in /.config, /@acme/x, C:\\.x and /"):
+        assert mod._clean(text) == text
+
+    def no_home() -> Path:
+        raise RuntimeError("Could not determine home directory.")
+
+    monkeypatch.setattr(Path, "home", no_home)
+    assert mod._clean("in /home/somebody") == "in /home/somebody"
+
+
+def test_the_home_folder_is_cut_only_where_a_path_starts(monkeypatch) -> None:
+    """A container's home is /root, and `cmd/root.go` a library's file."""
+    monkeypatch.setattr(mod, "_homes", lambda: ["/root", "\\root"])
+    for text, shown in (("(cmd/root.go:5)", None), ("lib/root.py", None), ("./root/x", None), ("~/root/x", None),
+                        ("my-lib/root", None), ("src\\root\\x", None), ("/root-other", None), ("/root/lib", "~/lib"),
+                        ("'/root/lib'", "'~/lib'"), ("a=/root", "a=~"), ("me@h:/root/lib", "me@h:~/lib"),
+                        ("file:///root/lib", "file://~/lib"), ("\\root\\lib", "~\\lib")):
+        assert mod._clean(text) == (shown or text)
+    monkeypatch.setattr(mod, "_homes", lambda: ["C:\\Users\\me", "C:/Users/me"])
+    for text, shown in (("file:///C:/Users/me/lib", "file:///~/lib"), ("\\\\?\\C:\\Users\\me\\lib", "\\\\?\\~\\lib"),
+                        ("abC:/Users/me", "abC:/Users/me")):
+        assert mod._clean(text) == shown
+
+
+def test_a_folder_of_the_library_named_as_the_home_folder_is_shown_as_it_is(project, monkeypatch) -> None:
+    """A container's home is /app, and `src/(g)/app/i.ts` a library's file. Why a check failed can still name the home."""
+    monkeypatch.setattr(mod, "_homes", lambda: ["/app"])
+    path = project.skill("demo", None, "v1", "a" * 40, source_repo="https://github.com/acme/lib")
+    path.parent.mkdir(parents=True)
+    path.write_text(json.dumps(_result(pinned={"ref": "v1", "commit": "a" * 40}, not_followed=[
+        {"entry": "src/(g)/app/i.ts", "from": "react", "side": "both"}])), encoding="utf-8")
+
+    def fails(*args: object) -> None:
+        raise mod._CheckFailed("cannot read /app/lib")
+
+    monkeypatch.setattr(mod, "_ask", fails)
+    ran = project.run("check")
+    assert (ran.code, ran.lines["demo"].split(" Not followed: ")[1]) == (
+        1, "`react` in `src/(g)/app/i.ts`. This check failed: cannot read ~/lib")
+
+
 def test_three_modules_not_followed_are_named_and_the_rest_counted() -> None:
     rows = [{"entry": f"src/{n}.ts", "from": "react" if n else None, "side": "both"} for n in range(5)]
     assert mod._not_followed_text(_result(not_followed=rows)) == (
-        " Not followed: src/0.ts, react in src/1.ts, react in src/2.ts and 2 more, listed in the saved result.")
+        " Not followed: `src/0.ts`, `react` in `src/1.ts`, `react` in `src/2.ts` and 2 more, listed in the saved "
+        "result.")
     assert mod._not_followed_text(_result(not_followed=rows[:4])).endswith(" and 1 more, listed in the saved result.")
-    assert mod._not_followed_text(_result(not_followed=rows[:3])).endswith(" react in src/2.ts.")
+    assert mod._not_followed_text(_result(not_followed=rows[:3])).endswith(" `react` in `src/2.ts`.")
     assert mod._not_followed_text(_result()) == mod._not_followed_text(None) == ""
     assert "react" not in describe({"not_followed": rows})
 
@@ -959,6 +1246,219 @@ def test_usage_errors_exit_2(project, tmp_path) -> None:
     with pytest.raises(SystemExit) as stopped, contextlib.redirect_stderr(io.StringIO()):
         mod.main(["line"])
     assert stopped.value.code == 2
+
+
+def test_usage_errors_and_a_check_that_cannot_start_are_cleaned(project, monkeypatch) -> None:
+    project.skill("demo", None, "v1", "a" * 40, source_repo="https://github.com/acme/lib")
+    ran = project.run("line", "--skill", "a\x1b[2Jb")
+    assert (ran.code, "no skill a\\x1b[2Jb with" in ran.err, "\x1b" in ran.err) == (2, True, False)
+
+    def refuse(self):
+        raise OSError("cannot start\x1b[2J")
+
+    monkeypatch.setattr(mod._Run, "__enter__", refuse)
+    ran = project.run("check")
+    assert (ran.code, ran.err) == (1, "the check could not start: cannot start\\x1b[2J\n")
+
+
+def _line_through(stdout: int, *flags: str, project: Project, stderr: int = subprocess.PIPE) -> tuple[int, str]:
+    """(exit code, stderr) of `line` as a process of its own, writing to `stdout`."""
+    done = subprocess.run([sys.executable, str(SCRIPT), "line", "--project-root", str(project.root), *flags],
+                          stdout=stdout, stderr=stderr, timeout=60)
+    return done.returncode, (done.stderr or b"").decode()
+
+
+def test_a_reader_that_closed_stdout_changes_no_exit_code_and_a_full_one_is_1(project) -> None:
+    project.skill("demo", None, "v1", "a" * 40, source_repo="https://github.com/acme/lib")
+    read, write = os.pipe()
+    os.close(read)  # `| head -1` that has read its line
+    try:
+        assert _line_through(write, project=project) == (0, "")
+    finally:
+        os.close(write)
+    if not os.path.exists("/dev/full"):
+        return
+    with open("/dev/full", "wb") as full:
+        assert _line_through(full.fileno(), project=project) == (1, "")
+        assert _line_through(subprocess.DEVNULL, "--skill", "nope", project=project, stderr=full.fileno())[0] == 2
+
+
+def test_a_pipe_its_reader_closed_is_told_from_a_failed_write_on_windows_too() -> None:
+    """Windows' C runtime gives EINVAL, not EPIPE, for a write to a pipe whose reader closed it."""
+    invalid = OSError(errno.EINVAL, "Invalid argument")
+    assert [mod._closed_by_its_reader(error, windows) for error, windows in (
+        (BrokenPipeError(errno.EPIPE, "Broken pipe"), False), (invalid, True), (invalid, False),
+        (OSError(errno.ENOSPC, "No space left on device"), True), (ValueError("I/O operation on closed file"), True))
+    ] == [True, True, False, False, False]
+
+
+@needs_ast_grep
+@pytest.mark.parametrize("stderr", ["closed", "full"])
+def test_a_stderr_that_cannot_be_written_fails_no_check(stderr, project, monkeypatch) -> None:
+    library = Remote(project.tmp, "lib")
+    first = library.push(ONE, "v1.0.0")
+    library.push(TWO, "v1.1.0")
+    result = project.skill("demo", library, "v1.0.0", first)
+
+    class Full(io.StringIO):
+        def write(self, text: str) -> int:
+            raise OSError(28, "No space left on device")
+
+    out = io.StringIO()
+    with contextlib.redirect_stdout(out):
+        monkeypatch.setattr(sys, "stderr", None if stderr == "closed" else Full())
+        code = mod.main(["check", "--project-root", str(project.root)])
+        monkeypatch.undo()
+    assert (code, out.getvalue()) == (0, f"demo: pinned to v1.0.0, upstream is v1.1.0 {NEWS} (checked today).\n")
+    assert _saved(result)["counts"] == FOUND
+
+
+def test_a_tag_of_hex_digits_is_no_commit() -> None:
+    assert mod._ref({"ref": "20241220180000", "commit": "c" * 40}) == "20241220180000"
+    assert mod._ref({"ref": "C8668F44", "commit": "c8668f44" + "0" * 32}) == "C8668F44"
+    assert mod._ref({"ref": "c8668f44a1", "commit": "c8668f44a1" + "0" * 30}) == "c8668f44"
+    said = describe({"pinned": {"ref": "20241220120000", "commit": "a" * 40},
+                     "upstream": {"ref": "20241220180000", "commit": "b" * 40}})
+    assert said.startswith("pinned to 20241220120000, upstream is 20241220180000 with ")
+
+
+@needs_ast_grep
+def test_a_module_this_python_could_not_parse_makes_the_python_part_of_the_hash(project, monkeypatch) -> None:
+    library = Remote(project.tmp, "lib")
+    first = library.push(ONE, "v1.0.0")
+    library.push(TWO, "v1.1.0")
+    result = project.skill("demo", library, "v1.0.0", first)
+    extractor = mod._sibling("skf-extract-public-api.py")
+    real = extractor.main
+
+    def parsed_in_part(argv: list[str]) -> int:
+        code = real(argv)
+        out = Path(argv[argv.index("-o") + 1])
+        extraction = json.loads(out.read_text(encoding="utf-8"))
+        extraction["warnings"].append("lib/api.py: this Python cannot parse it; read from its text")
+        out.write_text(json.dumps(extraction), encoding="utf-8")
+        return code
+
+    monkeypatch.setattr(extractor, "main", parsed_in_part)
+    assert project.run("check").git == ["ls-remote", "fetch", "fetch"]
+    assert (_saved(result)["status"], _saved(result)["reason"]) == ("not-compared", "extraction-failed")
+    assert project.run("check").git == ["ls-remote"]
+    monkeypatch.setattr(mod, "PYTHON", "3.99")  # another Python may parse it
+    assert project.run("check").git == ["ls-remote", "fetch", "fetch"]
+    monkeypatch.setattr(extractor, "main", real)
+    monkeypatch.setattr(mod, "PYTHON", "3.98")
+    assert project.run("check").git == ["ls-remote", "fetch", "fetch"]
+    assert _saved(result)["counts"] == FOUND
+    monkeypatch.setattr(mod, "PYTHON", "3.97")  # parsed whole: the Python is no part of the answer
+    assert project.run("check").git == ["ls-remote"]
+
+
+@needs_ast_grep
+def test_a_library_of_more_names_than_a_head_cap_is_read_whole(project) -> None:
+    library = Remote(project.tmp, "lib")
+    many = "".join(f"def f{n}(): pass\n" for n in range(260))
+    first = library.push({"lib/__init__.py": many}, "v1.0.0")
+    library.push({"lib/__init__.py": many + "def last(): pass\n"}, "v1.1.0")
+    result = project.skill("demo", library, "v1.0.0", first, text="`f1`\n")
+    assert project.run("check").lines["demo"] == (
+        "pinned to v1.0.0, upstream is v1.1.0 with 1 new name; no name this skill documents changed or went "
+        "(checked today).")
+    assert _saved(result)["names"]["added"] == [{"name": "last", "at": "lib/__init__.py:261"}]
+
+
+def test_a_large_saved_result_is_read(project) -> None:
+    path = project.skill("demo", None, "v1", "a" * 40, source_repo="https://github.com/acme/lib")
+    _write(path.parent, {path.name: json.dumps(_result(counts=_counts(new=3000)))})
+    assert path.stat().st_size > 100_000
+    assert project.run("line").lines["demo"].startswith("pinned to v1, upstream is v2 with 3000 new names;")
+
+
+@pytest.mark.skipif(not hasattr(time, "tzset"), reason="no time zone to set here")
+def test_the_time_is_saved_in_utc_and_the_age_is_by_the_calendar_here(project, monkeypatch) -> None:
+    class Fixed(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            moment = datetime(2026, 12, 21, 1, 0, tzinfo=timezone.utc)
+            return moment.astimezone(tz) if tz else moment.astimezone().replace(tzinfo=None)
+
+    monkeypatch.setenv("TZ", "Etc/GMT-14")  # 15:00 here on 21 December, 01:00 in UTC
+    time.tzset()
+    try:
+        monkeypatch.setattr(mod, "datetime", Fixed)
+        library = Remote(project.tmp, "lib")
+        result = project.skill("demo", library, "v1.0.0", library.push(ONE, "v1.0.0"))
+        assert project.run("check").code == 0
+        assert _saved(result)["checked_at"] == "2026-12-21T01:00:00Z"
+        for at, says in (("2026-12-20T10:30:00Z", "today"), ("2026-12-20T09:30:00Z", "yesterday")):  # 00:30, 23:30
+            result.write_text(json.dumps(_saved(result) | {"checked_at": at}), encoding="utf-8")
+            assert project.run("line").lines["demo"] == f"up to date with v1.0.0 (checked {says})."
+    finally:
+        monkeypatch.undo()
+        time.tzset()
+
+
+def test_the_folders_come_from_the_project_s_configuration(project) -> None:
+    v7.make_v7_project(project.root, extra_skf={"skills_output_folder": "{project-root}/out put/skf skills",
+                                                "forge_data_folder": "{project-root}/.data/forge \u00e9"})
+    project.skills.rmdir()
+    project.skills, project.forge = project.root / "out put" / "skf skills", project.root / ".data" / "forge \u00e9"
+    project.skills.mkdir(parents=True)
+    library = Remote(project.tmp, "lib")
+    result = project.skill("demo", library, "v1.0.0", library.push(ONE, "v1.0.0"))
+    assert project.run("check").lines == {"demo": "up to date with v1.0.0 (checked today)."}
+    assert _saved(result)["status"] == "up-to-date"
+    assert not (project.root / "forge-data").exists()
+
+
+@needs_ast_grep
+def test_a_refused_comparison_still_asks_to_correct_the_brief(project) -> None:
+    library = Remote(project.tmp, "lib")
+    first = library.push({**ONE, "extra/x.py": "def x(): pass\n"}, "v1.0.0")
+    (library.work / "extra" / "x.py").unlink()
+    library.push({"lib/__init__.py": "", "lib/api.py": ""}, "v1.1.0")
+    result = project.skill("demo", library, "v1.0.0", first, brief='scope:\n  include: ["lib/**", "extra/**"]\n')
+    assert project.run("check").lines["demo"] == (
+        "pinned to v1.0.0, upstream is v1.1.0, names not compared: the brief covers no public name Skill Forge can "
+        "read (checked today). 1 include pattern of its brief no longer matches a file upstream: correct the brief.")
+    assert _saved(result)["unmatched_include"] == [{"pattern": "extra/**", "side": "upstream"}]
+
+
+@needs_ast_grep
+def test_the_progress_line_is_cleaned_and_an_upper_case_commit_is_read(project) -> None:
+    library = Remote(project.tmp, "lib")
+    first = library.push(ONE)
+    second = library.push(TWO)
+    name = "demo\u202e"
+    result = project.skill(name, library, "main", first.upper())
+    ran = project.run("check")
+    assert ran.code == 0, (ran.lines, ran.err)
+    assert _saved(result)["counts"] == FOUND
+    assert ran.err == f"demo\\u202e: reading main at {first[:8].upper()} and main at {second[:8]}\n"
+
+
+def test_the_owner_and_repo_shorthand_is_asked_at_its_address(project) -> None:
+    library = Remote(project.tmp, "lib")
+    project.skill("demo", library, "v1.0.0", library.push(ONE, "v1.0.0"), source_repo="acme/lib")
+    ran = project.run("check")
+    assert (ran.code, ran.lines, ran.git) == (0, {"demo": "up to date with v1.0.0 (checked today)."}, ["ls-remote"])
+
+
+def test_unnamed_defaults_pair_by_number_and_not_by_letter() -> None:
+    """The tenth stands after the second, so what one side has more is its last."""
+    def side(count: int) -> dict:
+        first = f"lib/index.js line 1: `export default` exports a value with no name of its own (the first of {count} such)"
+        return {"entry_point_diff": {"public": []}, "warnings": [first], "entry_points": {"files": [], "unresolved": []}}
+
+    alone = [row["from"] for row in mod._not_followed(side(9), side(11)) if row["side"] == "upstream"]
+    assert alone == ["export default of entry point 10", "export default of entry point 11"]
+
+
+def test_a_name_the_console_cannot_show_is_escaped(project) -> None:
+    path = project.skill("demo", None, "v1", "a" * 40, source_repo="https://github.com/acme/lib")
+    _write(path.parent, {path.name: json.dumps(_result(upstream={"ref": "v2\u0101", "commit": "b" * 40}))})
+    done = subprocess.run([sys.executable, str(SCRIPT), "line", "--project-root", str(project.root)],
+                          capture_output=True, env={**os.environ, "PYTHONIOENCODING": "cp1252"}, timeout=60)
+    assert (done.returncode, b"upstream is v2\\u0101 with 1 new name" in done.stdout) == (0, True), done.stderr
 
 
 def test_a_project_with_no_skill_yet_prints_nothing(project) -> None:
@@ -1170,20 +1670,30 @@ def test_a_signal_stops_the_git_it_waits_for(project) -> None:
 # A git or an ast-grep that logs each start and holds one call: (what it is, the call it holds, as `case` matches it).
 HOLDS = {"fetch-from-clone": ("git", '*" fetch "*"-- {clone} "*'), "cat-file": ("git", '*" cat-file "*'),
          "ast-grep-version": ("ast-grep", '--version'),
-         "upstream-rev-parse": ("git", '*"/asking rev-parse --verify "*')}
+         "upstream-rev-parse": ("git", '*"/asking rev-parse --verify "*'),
+         "fetch-from-remote": ("git", '*" fetch "*"-- https://github.com/acme/lib "*'),
+         "checkout": ("git", '*" checkout "*'), "extractor-ls-files": ("git", '*" ls-files "*'),
+         "ast-grep-scan": ("ast-grep", 'scan" "*')}
 
 
 @needs_ast_grep
 @pytest.mark.skipif(os.name == "nt", reason="Windows has no signal to send")
 @pytest.mark.parametrize("held", HOLDS)
 def test_a_signal_a_step_takes_for_its_time_limit_starts_nothing_more(held, project) -> None:
-    library = Remote(project.tmp, "lib")
-    first = library.push(ONE, "v1.0.0")
-    clone = project.workspace / "repos" / "github.com" / "acme" / "lib"
-    _git(project.tmp, "clone", "-q", "--depth", "1", "--branch", "v1.0.0", library.bare.as_uri(), str(clone))
-    _git(clone, "remote", "set-url", "origin", library.url)
-    library.push(TWO, "v1.1.0")
+    """Also when a step takes it for its own time limit and goes on: nothing starts after it, the saved result stays
+    byte for byte, and signals after the first end nothing sooner nor otherwise."""
+    library, script = Remote(project.tmp, "lib"), held == "ast-grep-scan"  # a JavaScript library has several scans
+    one, two = ({**MAIN, "lib/index.js": "export { a } from './a.js';\n", "lib/a.js": "export function a() {}\n"},
+                {"lib/a.js": "export function a(b) {}\n"}) if script else (ONE, TWO)
+    first = library.push(one, "v1.0.0")
     result = project.skill("demo", library, "v1.0.0", first)
+    assert project.run("check").code == 0
+    kept, clone = _older(result), None
+    if held != "fetch-from-remote":
+        clone = project.workspace / "repos" / "github.com" / "acme" / "lib"
+        _git(project.tmp, "clone", "-q", "--depth", "1", "--branch", "v1.0.0", library.bare.as_uri(), str(clone))
+        _git(clone, "remote", "set-url", "origin", library.url)
+    library.push(two, "v1.1.0")
     tools, started, here = project.tmp / "tools", project.tmp / "started", project.tmp / "here"
     tools.mkdir()
     for tool, real in (("git", shutil.which("git")), ("ast-grep", AST_GREP_PIN.binary())):
@@ -1200,16 +1710,148 @@ def test_a_signal_a_step_takes_for_its_time_limit_starts_nothing_more(held, proj
         before = started.read_text(encoding="utf-8")
         stopped = time.monotonic()
         running.send_signal(signal.SIGINT)
-        time.sleep(0.2)
-        running.send_signal(signal.SIGTERM)  # a second one does no harm
+        while running.poll() is None and time.monotonic() - stopped < 10:  # more of them do no harm
+            time.sleep(0.01)
+            running.send_signal(signal.SIGTERM if time.monotonic() - stopped > 0.05 else signal.SIGINT)
         said = running.communicate(timeout=30)[1].decode()
     finally:
         running.kill()
     assert (running.returncode, time.monotonic() - stopped < 10) == (130, True), said
     assert started.read_text(encoding="utf-8") == before  # nothing started after the signal
-    assert "stopped: 0 of 1 skills were checked" in said
+    assert said.endswith("stopped: 0 of 1 skills were checked, and their results are saved\n"), said
     assert _until(lambda: project.left() == []), project.left()
-    assert not result.exists()
+    assert result.read_bytes() == kept
+
+
+@needs_ast_grep
+@pytest.mark.skipif(os.name == "nt", reason="Windows has no process group to kill")
+def test_a_run_killed_in_an_ast_grep_scan_leaves_nothing(project) -> None:
+    """The extractor's scratch folder stands in the run's folder, which the second process removes."""
+    library = Remote(project.tmp, "lib")
+    first = library.push(ONE, "v1.0.0")
+    library.push(TWO, "v1.1.0")
+    project.skill("demo", library, "v1.0.0", first)
+    tools, here = project.tmp / "tools", project.tmp / "here"
+    tools.mkdir()
+    (tools / "ast-grep").write_text(f"#!/bin/sh\ncase \"$*\" in scan*) : > '{here}'; exec sleep 30;; esac\n"
+                                    f"exec '{AST_GREP_PIN.binary()}' \"$@\"\n", encoding="utf-8")
+    (tools / "ast-grep").chmod(0o755)
+    env = {**os.environ, "PATH": f"{tools}{os.pathsep}{os.environ['PATH']}"}
+    running = subprocess.Popen([sys.executable, str(SCRIPT), "check", "--project-root", str(project.root)], env=env,
+                               stdout=subprocess.PIPE, stderr=subprocess.PIPE, start_new_session=True)
+    try:
+        assert _until(here.is_file)
+        assert any(path.name.startswith("skf-extract-") for path in project.workspace.rglob("*"))
+        os.kill(running.pid, signal.SIGKILL)
+        running.communicate(timeout=30)
+    finally:
+        with contextlib.suppress(ProcessLookupError):
+            os.killpg(running.pid, signal.SIGKILL)
+    assert _until(lambda: project.left() == []), project.left()
+
+
+@needs_ast_grep
+def test_a_server_of_protocol_0_gives_an_annotated_tag_by_its_name(project) -> None:
+    library = Remote(project.tmp, "lib")
+    first = library.push(ONE)
+    _git(library.work, "tag", "-a", "v1.0.0", "-m", "one")
+    library.push(TWO)
+    _git(library.work, "tag", "-a", "v1.1.0", "-m", "two")
+    _git(library.work, "push", "-q", "-f", library.bare.as_uri(), "--tags")
+    result = project.skill("demo", library, "v1.0.0", first)
+    with open(os.environ["GIT_CONFIG_GLOBAL"], "a", encoding="utf-8", newline="\n") as config:
+        config.write("[protocol]\n\tversion = 0\n")
+    ran = project.run("check")
+    assert (ran.code, ran.lines["demo"]) == (0, f"pinned to v1.0.0, upstream is v1.1.0 {NEWS} (checked today).")
+    assert _saved(result)["counts"] == FOUND
+
+
+def test_a_pin_of_a_short_commit_alone_fails_before_any_download(project) -> None:
+    library = Remote(project.tmp, "lib")
+    first = library.push(ONE, "v1.0.0")
+    library.push(TWO, "v1.1.0")
+    project.skill("demo", library, first[:8], first[:8])
+    ran = project.run("check")
+    assert (ran.code, "fetch" in ran.git) == (1, False)
+    assert ran.lines["demo"].endswith(f"This check failed: metadata.json records only the short commit {first[:8]}, "
+                                      "which a remote cannot be asked for")
+
+
+@needs_ast_grep
+def test_a_short_commit_with_the_full_one_as_its_ref_is_read(project) -> None:
+    library = Remote(project.tmp, "lib")
+    first = library.push(ONE)
+    second = library.push(TWO)
+    project.skill("demo", library, first, first[:8])
+    ran = project.run("check")
+    assert (ran.code, ran.lines["demo"]) == (0, f"pinned to {first[:8]}, upstream is the default branch at "
+                                                f"{second[:8]} {NEWS} (checked today).")
+
+
+@needs_ast_grep
+def test_a_version_tag_that_begins_as_its_commit_does_is_no_short_commit(project) -> None:
+    library = Remote(project.tmp, "lib")
+    first = library.push(ONE)
+    while first[0] not in "12345678":
+        first = library.push({})
+    _git(library.work, "tag", first[0])
+    library.push(TWO, str(int(first[0]) + 1))
+    project.skill("demo", library, first[0], first[:8])
+    ran = project.run("check")
+    assert (ran.code, ran.lines["demo"]) == (0, f"pinned to {first[0]}, upstream is {int(first[0]) + 1} {NEWS} "
+                                                "(checked today).")
+
+
+def test_the_default_branch_is_downloaded_once_when_the_pin_is_gone(project) -> None:
+    """The ref would give another commit there: a second download could only be refused."""
+    library = Remote(project.tmp, "lib")
+    library.push(ONE)
+    project.skill("demo", library, "HEAD", "0123456789" * 4)
+    ran = project.run("check")
+    assert (ran.code, ran.git) == (1, ["ls-remote", "fetch"]), ran.lines
+
+
+def test_a_skill_dropped_while_its_check_runs_gets_no_folder_back(project, monkeypatch) -> None:
+    library = Remote(project.tmp, "lib")
+    result = project.skill("demo", library, "v1.0.0", library.push(ONE, "v1.0.0"))
+    ask = mod._ask
+
+    def drop_then_ask(source: dict, run) -> dict:
+        shutil.rmtree(project.skills / "demo")
+        shutil.rmtree(project.forge / "demo")
+        return ask(source, run)
+
+    monkeypatch.setattr(mod, "_ask", drop_then_ask)
+    ran = project.run("check")
+    assert (ran.code, ran.lines["demo"].endswith("This check failed: the skill is no longer there: it was dropped or "
+                                                 "renamed while the check ran")) == (1, True)
+    assert not (project.forge / "demo").exists() and not result.exists()
+
+
+def test_a_reference_is_named_by_its_bytes_whatever_the_locale(tmp_path, monkeypatch) -> None:
+    """A locale of ISO-8859-1 reads the UTF-8 name été.md as Ã©tÃ©.md: the citation and the hash take the bytes."""
+    package = tmp_path / "demo"
+    _write(package, {"SKILL.md": "x\n", "references/\u00e9t\u00e9.md": "`run`\n"})
+    assert [file for file, _ in mod._markdown(package)] == ["SKILL.md", "references/\u00e9t\u00e9.md"]
+    latin = SimpleNamespace(name="\u00c3\u00a9t\u00c3\u00a9.md")
+    monkeypatch.setattr(mod.os, "fsencode", lambda name: name.encode("latin-1"))
+    assert mod._name(latin) == "\u00e9t\u00e9.md"
+
+
+def test_a_name_no_line_can_hold_is_written_nowhere(tmp_path) -> None:
+    """A saved result may hold any text as a name, and the SARIF file looks each up."""
+    _write(tmp_path, {"SKILL.md": "```\nrun\nstop\n```\n"})
+    lookup = mod.documented(tmp_path)
+    assert [lookup(name) for name in ("run", "stop", "", "run\nstop")] == ["SKILL.md:2", "SKILL.md:3", None, None]
+
+
+def test_the_second_process_has_no_console_on_windows(monkeypatch) -> None:
+    monkeypatch.setattr(mod, "os", SimpleNamespace(name="nt"))
+    monkeypatch.setattr(mod.subprocess, "CREATE_NEW_PROCESS_GROUP", 0x200, raising=False)
+    monkeypatch.setattr(mod.subprocess, "CREATE_NO_WINDOW", 0x8000000, raising=False)
+    assert mod._apart() == {"creationflags": 0x8000200}
+    monkeypatch.setattr(mod, "os", SimpleNamespace(name="posix"))
+    assert mod._apart() == {"start_new_session": True}
 
 
 @needs_ast_grep
