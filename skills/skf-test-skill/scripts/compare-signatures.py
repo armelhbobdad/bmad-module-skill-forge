@@ -777,7 +777,8 @@ def _ts_binds(name: str, text: str, how: str) -> bool:
     if how == "renamed":
         return bool(re.search(rf"\btype\s+{e}\s*[<=]|\bimport\s+(?:type\s+)?{e}\s*="
                               rf"|\b(?:import|export)\b{clause}(?:\*\s*|\{{{inside}\b)as\s+{e}(?![\w$])", text))
-    return bool(re.search(rf"\b(?:class|interface|enum|namespace|module)\s+{e}(?![\w$])"    # `type` is "renamed"
+    # `type` too: "renamed" finds `type N =` only, not `opaque type N: B = T;`, `declare type N;` or `{ type N }`
+    return bool(re.search(rf"\b(?:class|interface|type|enum|namespace|module)\s+{e}(?![\w$])"
                           rf"|\bimport\b{clause}(?:{e}(?![\w$])|\*\s*as\s+{e}(?![\w$])"
                           rf"|\{{{inside}(?<![\w$]){e}(?![\w$]))", text))
 
@@ -876,7 +877,9 @@ def _types(documented: str, source: str, ext: str, subset: bool, text: str, raw:
             or not subset and any(all(_apart(m, n, kinds) for m in d) for n in s)):
         return "undecided", ""
     both = f"{documented} {source}"
-    other = _rebound(set(LAST_PART.findall(both)), text, ext, "builtin")    # a path is no name of KINDS
+    # a path reaches KINDS when the scorer strips it (`collections.abc.Set[int]` is `set`, `React.Array` `Array`)
+    other = _no_builtin({m[0] for m in LAST_PART.finditer(both)}, text, ext) or _rebound(
+        set(LAST_PART.findall(both)), text, ext, "builtin")
     return ("undecided", other) if other else ("mismatch", "")
 
 

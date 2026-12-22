@@ -18223,6 +18223,257 @@
    "expected": "match",
    "code": "",
    "cause": "names bound inside a class or a function are theirs"
+  },
+  {
+   "case": "a Python str for the abstract Set of collections.abc",
+   "form": {
+    "params": "a: str"
+   },
+   "declaration": {
+    "export_name": "f",
+    "source_file": "a.py",
+    "export_type": "function",
+    "signature": "def f(a: collections.abc.Set[int]):",
+    "params": [
+     {
+      "name": "a",
+      "type": "collections.abc.Set[int]",
+      "default": null,
+      "optional": false
+     }
+    ],
+    "return_type": null
+   },
+   "source": "import collections.abc\n\n\ndef f(a: collections.abc.Set[int]):\n    pass\n",
+   "expected": "undecided",
+   "code": "type-name",
+   "cause": "review of #1452, round 3, files-1: the scorer strips the path, so a name of another module reaches the kinds as a builtin"
+  },
+  {
+   "case": "a Python str for the Set of a local package named collections",
+   "form": {
+    "params": "a: str"
+   },
+   "declaration": {
+    "export_name": "f",
+    "source_file": "a.py",
+    "export_type": "function",
+    "signature": "def f(a: collections.abc.Set[int]):",
+    "params": [
+     {
+      "name": "a",
+      "type": "collections.abc.Set[int]",
+      "default": null,
+      "optional": false
+     }
+    ],
+    "return_type": null
+   },
+   "source": "from . import collections\n\n\ndef f(a: collections.abc.Set[int]):\n    pass\n",
+   "expected": "undecided",
+   "code": "type-name",
+   "cause": "review of #1452, round 3, files-1: the scorer strips the path, so a name of another module reaches the kinds as a builtin"
+  },
+  {
+   "case": "a Python bytes for the abstract Set of collections.abc",
+   "form": {
+    "params": "a: bytes"
+   },
+   "declaration": {
+    "export_name": "f",
+    "source_file": "a.py",
+    "export_type": "function",
+    "signature": "def f(a: collections.abc.Set[str]):",
+    "params": [
+     {
+      "name": "a",
+      "type": "collections.abc.Set[str]",
+      "default": null,
+      "optional": false
+     }
+    ],
+    "return_type": null
+   },
+   "source": "import collections.abc\n\n\ndef f(a: collections.abc.Set[str]):\n    pass\n",
+   "expected": "undecided",
+   "code": "type-name",
+   "cause": "review of #1452, round 3, files-1: the scorer strips the path, so a name of another module reaches the kinds as a builtin"
+  },
+  {
+   "case": "a Python str return for the abstract Set of collections.abc",
+   "form": {
+    "params": "a",
+    "return_type": "str"
+   },
+   "declaration": {
+    "export_name": "f",
+    "source_file": "a.py",
+    "export_type": "function",
+    "signature": "def f(a) -> collections.abc.Set[int]:",
+    "params": [
+     {
+      "name": "a",
+      "type": null,
+      "default": null,
+      "optional": false
+     }
+    ],
+    "return_type": "collections.abc.Set[int]"
+   },
+   "source": "import collections.abc\n\n\ndef f(a) -> collections.abc.Set[int]:\n    pass\n",
+   "expected": "undecided",
+   "code": "type-name",
+   "cause": "review of #1452, round 3, files-1: the scorer strips the path, so a name of another module reaches the kinds as a builtin"
+  },
+  {
+   "case": "a TS number for React's Array",
+   "form": {
+    "params": "a: number"
+   },
+   "declaration": {
+    "export_name": "f",
+    "source_file": "a.ts",
+    "export_type": "function",
+    "signature": "export function f(a: React.Array<string>): void {",
+    "params": [
+     {
+      "name": "a",
+      "type": "React.Array<string>",
+      "default": null,
+      "optional": false
+     }
+    ],
+    "return_type": "void"
+   },
+   "source": "import React from 'react';\n\nexport function f(a: React.Array<string>): void {\n}\n",
+   "expected": "undecided",
+   "code": "type-name",
+   "cause": "review of #1452, round 3, files-1: the scorer strips the path, so a name of another module reaches the kinds as a builtin"
+  },
+  {
+   "case": "a Flow User for a models.User, in a file that declares an opaque type User",
+   "form": {
+    "params": "a: models.User"
+   },
+   "declaration": {
+    "export_name": "f",
+    "source_file": "a.js",
+    "export_type": "function",
+    "signature": "export function f(a: User) {",
+    "params": [
+     {
+      "name": "a",
+      "type": "User",
+      "default": null,
+      "optional": false
+     }
+    ],
+    "return_type": null
+   },
+   "source": "import * as models from './models';\n\nexport opaque type User: Base = string;\n\nexport function f(a: User) {\n}\n",
+   "expected": "undecided",
+   "code": "type-name",
+   "cause": "review of #1452, round 3, files-1: the file declares a type of this name, which the `renamed` search of `type N =` misses"
+  },
+  {
+   "case": "a TS User for a models.User, in a file that declares an opaque type User",
+   "form": {
+    "params": "a: models.User"
+   },
+   "declaration": {
+    "export_name": "f",
+    "source_file": "a.ts",
+    "export_type": "function",
+    "signature": "export function f(a: User): void {",
+    "params": [
+     {
+      "name": "a",
+      "type": "User",
+      "default": null,
+      "optional": false
+     }
+    ],
+    "return_type": "void"
+   },
+   "source": "import * as models from './models';\n\nexport opaque type User: Base = string;\n\nexport function f(a: User): void {\n}\n",
+   "expected": "undecided",
+   "code": "type-name",
+   "cause": "review of #1452, round 3, files-1: the file declares a type of this name, which the `renamed` search of `type N =` misses"
+  },
+  {
+   "case": "a TS User for a models.User, in a file with an ambient type User",
+   "form": {
+    "params": "a: models.User"
+   },
+   "declaration": {
+    "export_name": "f",
+    "source_file": "a.ts",
+    "export_type": "function",
+    "signature": "export function f(a: User): void {",
+    "params": [
+     {
+      "name": "a",
+      "type": "User",
+      "default": null,
+      "optional": false
+     }
+    ],
+    "return_type": "void"
+   },
+   "source": "import * as models from './models';\n\ndeclare type User;\n\nexport function f(a: User): void {\n}\n",
+   "expected": "undecided",
+   "code": "type-name",
+   "cause": "review of #1452, round 3, files-1: the file declares a type of this name, which the `renamed` search of `type N =` misses"
+  },
+  {
+   "case": "a TS User for a models.User, in a file that exports a type User from elsewhere",
+   "form": {
+    "params": "a: models.User"
+   },
+   "declaration": {
+    "export_name": "f",
+    "source_file": "a.ts",
+    "export_type": "function",
+    "signature": "export function f(a: User): void {",
+    "params": [
+     {
+      "name": "a",
+      "type": "User",
+      "default": null,
+      "optional": false
+     }
+    ],
+    "return_type": "void"
+   },
+   "source": "import * as models from './models';\n\nexport { type User } from './u';\n\nexport function f(a: User): void {\n}\n",
+   "expected": "undecided",
+   "code": "type-name",
+   "cause": "review of #1452, round 3, files-1: the file declares a type of this name, which the `renamed` search of `type N =` misses"
+  },
+  {
+   "case": "a TS models.User for a models.User, in a file that declares another type",
+   "form": {
+    "params": "a: models.User"
+   },
+   "declaration": {
+    "export_name": "f",
+    "source_file": "a.ts",
+    "export_type": "function",
+    "signature": "export function f(a: models.User): void {",
+    "params": [
+     {
+      "name": "a",
+      "type": "models.User",
+      "default": null,
+      "optional": false
+     }
+    ],
+    "return_type": "void"
+   },
+   "source": "import * as models from './models';\n\ntype Other = string;\n\nexport function f(a: models.User): void {\n}\n",
+   "expected": "match",
+   "code": "",
+   "cause": "one spelling on both sides: the file's own type changes nothing"
   }
  ]
 }
