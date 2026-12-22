@@ -1622,10 +1622,10 @@ def test_an_error_line_is_written_where_no_home_or_no_current_folder_resolves(tm
     def absolute_only(spell):           # so no path relative to it can be spelled
         return lambda path, *args, **kwargs: spell(path, *args, **kwargs) if os.path.isabs(path) else gone()
 
-    with monkeypatch.context() as m:    # Windows spells a path without getcwd(), so the two that spell one fail too
+    with monkeypatch.context() as m:    # as on Windows, whose abspath() needs no getcwd() for a path that is absolute
         m.setattr(cs.os, "getcwd", gone)
         m.setattr(cs.os.path, "abspath", absolute_only(os.path.abspath))
-        m.setattr(cs.os.path, "realpath", absolute_only(os.path.realpath))
+        m.setattr(cs.os.path, "realpath", gone)     # Windows' asks getcwd() first, whatever the path
         line = cs._error_line(ValueError(f"in {src / 'm.py'} and {project / 'a.json'}"), str(src))
     assert line == f"error: ValueError: in {{source_path}}{sep}m.py and {project / 'a.json'}\n"
 

@@ -1414,12 +1414,16 @@ def _error_line(exc: Exception, source_root: str = "") -> str:
     with two blanks or a tab is found too. It never raises: a folder the system cannot give is left out, such as the
     home folder where `HOME` is unset for an account the system does not name."""
     def spelled(path) -> set[str]:
-        """The ways the system spells `path`, its links followed or not; none when it cannot (the folder the script
-        runs in is gone, or a name holds a NUL)."""
-        try:
-            return {os.path.abspath(path), os.path.realpath(path)}
-        except (OSError, ValueError):
-            return set()
+        """The ways the system spells `path`, its links followed or not, each tried on its own: one it cannot give is
+        left out (the folder the script runs in is gone, which Windows asks for to follow the links of any path, or a
+        name holds a NUL)."""
+        ways = set()
+        for spell in (os.path.abspath, os.path.realpath):
+            try:
+                ways.add(spell(path))
+            except (OSError, ValueError):
+                pass
+        return ways
 
     line, roots, here = f"error: {type(exc).__name__}: {exc}", {}, spelled("")
     home = os.path.expanduser("~")                      # Path.home() raises where no home folder resolves
