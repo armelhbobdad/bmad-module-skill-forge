@@ -908,11 +908,12 @@ def _py_call(text: str, source: str, name: str):
     for kw in call.keywords:
         if kw.arg is None:
             dstar = True
-        elif kw.arg in got:
+            continue
+        elided = elided or dots(kw.value)               # `name=...` leaves out nothing, whichever parameter takes it
+        if kw.arg in got:
             return f"the call passes `{kw.arg}` twice"
         elif kw.arg in names:
             got.add(kw.arg)
-            elided = elided or dots(kw.value)
         elif not a.kwarg:
             return f"the source takes no `{kw.arg}`"
     if star and not a.vararg and not set(pos) - got:    # every one before it is passed, so what is left comes after

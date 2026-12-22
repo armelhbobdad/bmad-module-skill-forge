@@ -17582,6 +17582,198 @@
    "expected": "undecided",
    "code": "type-name",
    "cause": "round 3 mutants: `²` is no letter of a name, so the type is not read"
+  },
+  {
+   "case": "a Python ellipsis keyword that `**kwargs` takes",
+   "form": {
+    "usage_signature": "f(b=...)"
+   },
+   "declaration": {
+    "export_name": "f",
+    "source_file": "a.py",
+    "export_type": "function",
+    "signature": "def f(a, **kwargs):",
+    "params": [
+     {
+      "name": "a",
+      "type": null,
+      "default": null,
+      "optional": false
+     },
+     {
+      "name": "**kwargs",
+      "type": null,
+      "default": null,
+      "optional": true
+     }
+    ],
+    "return_type": null
+   },
+   "source": null,
+   "expected": "match",
+   "code": "",
+   "cause": "review of #1452, round 3, list-holds-1: `name=...` passes `name` and leaves out no parameter, `**kwargs` taking it or not"
+  },
+  {
+   "case": "a Python ellipsis keyword that `**kwargs` takes, with a `;` after the call",
+   "form": {
+    "usage_signature": "f(b=...);"
+   },
+   "declaration": {
+    "export_name": "f",
+    "source_file": "a.py",
+    "export_type": "function",
+    "signature": "def f(a, **kwargs):",
+    "params": [
+     {
+      "name": "a",
+      "type": null,
+      "default": null,
+      "optional": false
+     },
+     {
+      "name": "**kwargs",
+      "type": null,
+      "default": null,
+      "optional": true
+     }
+    ],
+    "return_type": null
+   },
+   "source": null,
+   "expected": "match",
+   "code": "",
+   "cause": "review of #1452, round 3, list-holds-1: `name=...` passes `name` and leaves out no parameter, `**kwargs` taking it or not"
+  },
+  {
+   "case": "a Python ellipsis character as a keyword that `**kwargs` takes",
+   "form": {
+    "usage_signature": "f(b=…)"
+   },
+   "declaration": {
+    "export_name": "f",
+    "source_file": "a.py",
+    "export_type": "function",
+    "signature": "def f(a, **kwargs):",
+    "params": [
+     {
+      "name": "a",
+      "type": null,
+      "default": null,
+      "optional": false
+     },
+     {
+      "name": "**kwargs",
+      "type": null,
+      "default": null,
+      "optional": true
+     }
+    ],
+    "return_type": null
+   },
+   "source": null,
+   "expected": "match",
+   "code": "",
+   "cause": "review of #1452, round 3, list-holds-1: `name=...` passes `name` and leaves out no parameter, `**kwargs` taking it or not"
+  },
+  {
+   "case": "a Python ellipsis keyword with a comma after it, `**kwargs` taking it",
+   "form": {
+    "usage_signature": "f(c=..., )"
+   },
+   "declaration": {
+    "export_name": "f",
+    "source_file": "a.py",
+    "export_type": "function",
+    "signature": "def f(a, b, **kwargs):",
+    "params": [
+     {
+      "name": "a",
+      "type": null,
+      "default": null,
+      "optional": false
+     },
+     {
+      "name": "b",
+      "type": null,
+      "default": null,
+      "optional": false
+     },
+     {
+      "name": "**kwargs",
+      "type": null,
+      "default": null,
+      "optional": true
+     }
+    ],
+    "return_type": null
+   },
+   "source": null,
+   "expected": "match",
+   "code": "",
+   "cause": "review of #1452, round 3, list-holds-1: `name=...` passes `name` and leaves out no parameter, `**kwargs` taking it or not"
+  },
+  {
+   "case": "a Python ellipsis keyword that `**kwargs` takes, the required one typed",
+   "form": {
+    "usage_signature": "search(node_name=...)"
+   },
+   "declaration": {
+    "export_name": "search",
+    "source_file": "a.py",
+    "export_type": "function",
+    "signature": "def search(query_text: str, **kwargs):",
+    "params": [
+     {
+      "name": "query_text",
+      "type": "str",
+      "default": null,
+      "optional": false
+     },
+     {
+      "name": "**kwargs",
+      "type": null,
+      "default": null,
+      "optional": true
+     }
+    ],
+    "return_type": null
+   },
+   "source": null,
+   "expected": "match",
+   "code": "",
+   "cause": "review of #1452, round 3, list-holds-1: `name=...` passes `name` and leaves out no parameter, `**kwargs` taking it or not"
+  },
+  {
+   "case": "a Python keyword with a value that `**kwargs` takes, the required one left out",
+   "form": {
+    "usage_signature": "f(b=1)"
+   },
+   "declaration": {
+    "export_name": "f",
+    "source_file": "a.py",
+    "export_type": "function",
+    "signature": "def f(a, **kwargs):",
+    "params": [
+     {
+      "name": "a",
+      "type": null,
+      "default": null,
+      "optional": false
+     },
+     {
+      "name": "**kwargs",
+      "type": null,
+      "default": null,
+      "optional": true
+     }
+    ],
+    "return_type": null
+   },
+   "source": null,
+   "expected": "mismatch",
+   "code": "",
+   "cause": "a value is no `...`: the required `a` is not passed"
   }
  ]
 }
