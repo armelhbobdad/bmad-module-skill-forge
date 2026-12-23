@@ -24,7 +24,8 @@ name: Release
 #    a new block in CHANGELOG.md.
 # 3. From main, the release commit goes to a temp branch and a bot PR, because
 #    the Default ruleset refuses a direct push to main. The run dispatches the
-#    required checks on that branch, waits for them, then waits for a
+#    required checks on that branch, waits for them (and starts them again,
+#    within bounds, when GitHub had no runner for one), then waits for a
 #    maintainer to approve or admin-merge the PR (gate 2). A run that fails
 #    or is cancelled before the PR merges closes it and deletes the temp
 #    branch in its last step. From any other ref (a prerelease), the tag
@@ -694,12 +695,12 @@ jobs:
       - name: Wait for required status checks
         if: github.ref == 'refs/heads/main' && github.event.inputs.version_bump != 'resume'
         id: wait_checks
-        # A backstop above the wait loop's own 180 minutes (TIMEOUT below),
-        # which count only its sleeps: its gh and jq calls (about 540 ticks)
+        # A backstop above the wait loop's own 200 minutes (TIMEOUT below),
+        # which count only its sleeps: its gh and jq calls (about 600 ticks)
         # and the registration poll come on top. The loop must end first, so
         # that its error, which reads the bot PR's state, is the one the run
         # shows.
-        timeout-minutes: 225
+        timeout-minutes: 250
         # Story 3.5 AC #1–#4 (fixes issue #202): gh pr checks reads GraphQL's
         # PullRequest.statusCheckRollup which only surfaces check-runs in a
         # check suite that belongs to the PR (pull_request / push / merge_group
@@ -716,9 +717,16 @@ jobs:
         # the new version, which no later step of this run tags or publishes,
         # so the error reads the PR's state and, once it has merged, names
         # version_bump=resume instead of a retry (issue #566).
+        #
+        # A job GitHub finds no runner for is cancelled after 15 minutes,
+        # which closed three bot PRs on 2026-12-22 and 23 (runs 51041519014,
+        # 51144500985 and 51269636094). For such a cancel the step starts
+        # quality.yaml again on the bot branch and waits for the new run's
+        # checks, within the bounds set beside TIMEOUT.
         env:
           PR_NUMBER: ${{ steps.open_pr.outputs.pr_number }}
           NEW_VERSION: ${{ steps.version.outputs.new_version }}
+          TEMP_BRANCH: ${{ steps.temp_push.outputs.temp_branch }}
         run: |
           # A failed gh call is retried, here and in the wait loop below, as
           # the approval and merge waits do: the default `bash -e` shell ends
@@ -751,7 +759,7 @@ jobs:
           check_runs() {
             local PAGES
             PAGES=$(gh api "/repos/$GITHUB_REPOSITORY/commits/$HEAD_SHA/check-runs?per_page=100" --paginate --slurp 2>/dev/null) || return 0
-            echo "$PAGES" | jq -c 'if type=="array" and all(.[]; type=="object" and has("check_runs")) then [.[].check_runs[] | {name, status, conclusion, started_at, html_url}] else empty end' 2>/dev/null || true
+            echo "$PAGES" | jq -c 'if type=="array" and all(.[]; type=="object" and has("check_runs")) then [.[].check_runs[] | {id, name, status, conclusion, started_at, html_url}] else empty end' 2>/dev/null || true
           }
 
           # The bot PR's state, read when the wait fails: OPEN, CLOSED or
@@ -766,6 +774,23 @@ jobs:
               if [ "$TRY" -lt 3 ]; then sleep 10; fi
             done
             echo "$STATE"
+          }
+
+          # Whether GitHub cancelled the check-run $1 because it found no
+          # runner for its job: true, false, or nothing when three reads do
+          # not say. Every cancelled job read here in December 2026 gives its
+          # reason in an annotation of level failure, so a list without one
+          # is read again: it may not be complete yet.
+          no_runner() {
+            local NOTES ANSWER="" TRY
+            for TRY in 1 2 3; do
+              if NOTES=$(gh api "/repos/$GITHUB_REPOSITORY/check-runs/$1/annotations?per_page=100" 2>/dev/null); then
+                ANSWER=$(echo "$NOTES" | jq -r 'if type=="array" and any(.[]; .annotation_level=="failure") then any(.[]; (.message // "") | contains("not acquired by Runner")) else empty end' 2>/dev/null || true)
+              fi
+              if [ -n "$ANSWER" ]; then break; fi
+              if [ "$TRY" -lt 3 ]; then sleep 10; fi
+            done
+            echo "$ANSWER"
           }
           MERGED_NOTE="Bot PR #$PR_NUMBER was merged before its checks finished, so main now carries v$NEW_VERSION, which this run does not tag or publish."
           RESUME="dispatch release.yaml on main with version_bump=resume, which tags, publishes and creates the GitHub Release of v$NEW_VERSION, each only if missing (docs/_internal/RELEASING.md, Scenario H)"
@@ -821,7 +846,8 @@ jobs:
           fi
 
           # AC #4: main wait loop: most-recent-wins per context, fail-fast on
-          # any conclusion that is not green, and 180 minutes of waits
+          # any conclusion that is not green (but for a check GitHub had no
+          # runner for: see MAX_RESTARTS below), and 200 minutes of waits
           # (TIMEOUT) before it gives up, under the step's own timeout. A read
           # that fails is a pending tick, so only the timeout ends the wait.
           # python (windows-latest) runs the longest: the Python tests on
@@ -842,7 +868,35 @@ jobs:
           # at 20 minutes, the v3.0.0 run of 2026-10-04 timed out 11 seconds
           # before python (windows-latest) went green.
           ELAPSED=0
-          TIMEOUT=10800
+          TIMEOUT=12000
+          # When GitHub had no runner for a check, the loop starts
+          # quality.yaml again on the bot branch, as the Force-trigger step
+          # does. Running the one job again would have to wait until its run
+          # ends, after python (windows-latest).
+          #
+          # At most MAX_RESTARTS new runs, and each only while RESTART_ROOM
+          # seconds of TIMEOUT are left: every check runs again, so that is
+          # the 136.5 minutes above and the 18.7 a Windows job waited for its
+          # runner. In the three cuts of 2026-12-22 and 23 GitHub gave up on
+          # the job 902 or 903 seconds after it was queued, and the loop read
+          # that at 880 seconds of waits. A second such cancel comes at about
+          # 1780, which leaves room for a second new run in 200 minutes, and
+          # would not in 180.
+          #
+          # The old run goes on: cancelling it would turn its unfinished
+          # checks to cancelled, and those are the newest of their names until
+          # the new run's checks register, which takes seconds (REGISTER_LIMIT
+          # bounds it). From then on the new run's checks count, so a failure
+          # the old run reports later is not read: the new run tests the same
+          # commit again.
+          MAX_RESTARTS=2
+          RESTART_ROOM=9600
+          REGISTER_LIMIT=120
+          RESTARTS=0
+          RESTARTED_AT=0
+          # The ids of the cancelled check-runs a new run replaces, a space
+          # on each side of every id.
+          REPLACED=" "
           PENDING=()
           while [ $ELAPSED -lt $TIMEOUT ]; do
             CHECKS=$(check_runs)
@@ -855,6 +909,9 @@ jobs:
             ALL_GREEN=true
             PENDING=()
             FAILED=()
+            CANCELLED_IDS=()
+            AWAITING=""
+            OVERDUE=""
             # Iterate with `while IFS= read -r` to preserve spaces in context
             # names. Unquoted `$(jq -r '.[]')` in a `for` loop word-splits on
             # whitespace, so contexts like "validate (ubuntu-latest)" get
@@ -878,27 +935,77 @@ jobs:
               # wait: failure, cancelled, timed_out, action_required, stale,
               # and one this step does not know. tools/release-state.js
               # (GREEN_CONCLUSIONS) reads the checks of a resumed cut the same
-              # way; keep the two in step. A check GitHub cancelled because it
-              # had no runner for the job fails the wait too, and the step
-              # starts nothing again: RELEASING.md, "When GitHub has no macOS
-              # runner", says why, and what to do.
+              # way; keep the two in step. A cancelled check that a new run
+              # replaces is pending until the new run's check of that name
+              # registers and becomes the newest.
               case "$CONCL" in
                 success|skipped|neutral)
                   : # green
                   ;;
                 *)
+                  ALL_GREEN=false
+                  CHECK_ID=$(echo "$CTX_RUN" | jq -r .id)
+                  if [[ "$REPLACED" == *" $CHECK_ID "* ]]; then
+                    AWAITING=true
+                    if [ $((ELAPSED - RESTARTED_AT)) -lt $REGISTER_LIMIT ]; then
+                      PENDING+=("$CTX(cancelled, new check-run unregistered)")
+                      continue
+                    fi
+                    OVERDUE=true
+                  fi
                   RUN_URL=$(echo "$CTX_RUN" | jq -r .html_url)
                   FAILED+=("$CTX(conclusion=$CONCL, run=$RUN_URL)")
-                  ALL_GREEN=false
+                  if [ "$CONCL" = "cancelled" ]; then CANCELLED_IDS+=("$CHECK_ID"); fi
                   ;;
               esac
             done < <(echo "$REQUIRED_JSON" | jq -r '.[]')
+            RESTART=""
             if [ ${#FAILED[@]} -gt 0 ]; then
+              STATE=$(pr_state)
               NO_RUNNER=""
-              if [[ "${FAILED[*]}" == *"(conclusion=cancelled,"* ]]; then
+              if [ ${#CANCELLED_IDS[@]} -gt 0 ]; then
                 NO_RUNNER=' GitHub also cancels a job it finds no runner for: before you start a cancelled check again, read docs/_internal/RELEASING.md, "When GitHub has no macOS runner".'
               fi
-              STATE=$(pr_state)
+              # A new run only when GitHub had no runner for every check that
+              # failed, and the bot PR is open: any other failure, a cancel
+              # whose reason is another or cannot be read, and a PR that has
+              # merged or whose state cannot be read fail the wait below.
+              if [ -n "$OVERDUE" ]; then
+                NO_RUNNER="$NO_RUNNER This run had started quality.yaml again on $TEMP_BRANCH for it, but no new check-run registered within $((REGISTER_LIMIT / 60))m."
+              elif [ "$STATE" = "OPEN" ] && [ ${#CANCELLED_IDS[@]} -eq ${#FAILED[@]} ]; then
+                RESTART=true
+                for CHECK_ID in "${CANCELLED_IDS[@]}"; do
+                  ANSWER=$(no_runner "$CHECK_ID")
+                  echo "Check-run $CHECK_ID was cancelled; for want of a runner: ${ANSWER:-unknown, its annotations could not be read}"
+                  if [ "$ANSWER" != "true" ]; then
+                    RESTART=""
+                    break
+                  fi
+                done
+              fi
+              # While a new run's checks are still to register, that run
+              # replaces this cancelled check too.
+              if [ -n "$RESTART" ] && [ -z "$AWAITING" ]; then
+                if [ $RESTARTS -ge $MAX_RESTARTS ]; then
+                  RESTART=""
+                  NO_RUNNER="$NO_RUNNER GitHub had no runner again after this run had started the checks $RESTARTS more times, the most it does."
+                elif [ $((TIMEOUT - ELAPSED)) -lt $RESTART_ROOM ]; then
+                  RESTART=""
+                  NO_RUNNER="$NO_RUNNER This run did not start the checks again: under $((RESTART_ROOM / 60)) of the wait's $((TIMEOUT / 60)) minutes are left, too few for them to finish."
+                elif ! gh workflow run quality.yaml --ref "$TEMP_BRANCH"; then
+                  RESTART=""
+                  NO_RUNNER="$NO_RUNNER This run could not start the checks again: gh workflow run quality.yaml --ref $TEMP_BRANCH failed."
+                else
+                  RESTARTS=$((RESTARTS + 1))
+                  RESTARTED_AT=$ELAPSED
+                  echo "::notice::GitHub had no runner for ${FAILED[*]}. Started quality.yaml again on $TEMP_BRANCH (attempt $RESTARTS of $MAX_RESTARTS); waiting for its checks."
+                fi
+              fi
+            fi
+            if [ -n "$RESTART" ]; then
+              REPLACED="$REPLACED${CANCELLED_IDS[*]} "
+              PENDING+=("${FAILED[@]}")
+            elif [ ${#FAILED[@]} -gt 0 ]; then
               if [ "$STATE" = "MERGED" ]; then
                 echo "::error::Required context(s) failed: ${FAILED[*]}. $MERGED_NOTE Re-run a flaky check from its run page; once every required check on $HEAD_SHA is green, $RESUME. For a defect, fix it on main by pull request and dispatch version_bump=patch instead.$NO_RUNNER"
                 exit 1
