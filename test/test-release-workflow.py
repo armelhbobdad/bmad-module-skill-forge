@@ -502,6 +502,8 @@ def test_wait_timeout_names_the_cleanup_not_an_open_pr(tmp_path):
     assert result.code == 1, result.out
     assert f"did not all succeed within {wait_timeout()}s" in result.out
     assert "Pending: lint(in_progress)" in result.out
+    # Each pending tick sleeps the 20 s it adds to ELAPSED, so the wait lasts TIMEOUT.
+    assert result.slept(20) == wait_timeout() // 20
     assert "left open" not in result.out
     assert "closes the bot PR, unless it has merged, and deletes its branch" in result.out
     assert "version_bump=resume" not in result.out
@@ -562,17 +564,34 @@ def test_wait_reads_the_bot_pr_and_the_version_of_the_cut():
     assert wait["env"]["PR_NUMBER"] == "${{ steps.open_pr.outputs.pr_number }}"
     # Its errors name the version main carries once the PR has merged.
     assert wait["env"]["NEW_VERSION"] == "${{ steps.version.outputs.new_version }}"
-    # The loop counts only its sleeps toward TIMEOUT, so the step's own
-    # timeout leaves room for the registration poll and the calls of each
-    # tick: the loop's error, which reads the PR's state, must come first.
+
+
+def test_wait_covers_the_slowest_check_and_ends_before_its_backstop():
+    wait = step(WAIT)
     loop = wait_timeout()
-    assert wait["timeout-minutes"] * 60 >= loop + 600
     # python (windows-latest) runs the Python tests twice (3.11 and 3.15) and
     # took up to 136.5 minutes in the 20 successful quality runs read on
-    # 2026-12-22 (81.5 in those read on 2026-12-18): the wait covers it, with
-    # room for a runner that comes late and a pull_request run that starts
-    # after the dispatched one.
-    assert loop >= 150 * 60
+    # 2026-12-22 (81.5 in those read on 2026-12-18), and a job can wait 18.7
+    # minutes for a Windows runner first: the wait covers both.
+    assert loop >= 160 * 60
+    # The loop counts only its 20 s sleeps toward TIMEOUT, so the step's own
+    # timeout leaves 5 s a tick for the gh and jq calls (0.55 s each in run
+    # 51174091520) and the registration poll: the loop's error, which reads
+    # the PR's state, must come first.
+    assert wait["timeout-minutes"] * 60 >= loop + loop // 20 * 5
+    # GitHub ends a job after 360 minutes. On top of the backstop come gate
+    # 2's wait and the rest of the job: 29.2 minutes before the wait and
+    # about 6 after gate 2 in runs 51174091520 and 50593226085, so 60 is room.
+    gate = step("Wait for PR approval or admin-bypass merge")
+    gate_seconds = int(re.search(r"^\s*TIMEOUT_SECONDS=(\d+)", gate["run"], re.MULTILINE).group(1))
+    assert wait["timeout-minutes"] + gate_seconds // 60 + 60 <= 360
+    # The texts that give the wait's length say what TIMEOUT is.
+    workflow = WORKFLOW.read_text(encoding="utf-8")
+    assert f"A backstop above the wait loop's own {loop // 60} minutes (TIMEOUT below)," in workflow
+    assert f"its gh and jq calls (about {loop // 20} ticks)" in workflow
+    assert f"and {loop // 60} minutes of waits" in workflow
+    runbook = " ".join(RELEASING.read_text(encoding="utf-8").split())
+    assert f"times out after {loop // 60} minutes when the job still waits or runs" in runbook
 
 
 @needs_shell

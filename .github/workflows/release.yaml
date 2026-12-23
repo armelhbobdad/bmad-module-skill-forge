@@ -826,15 +826,15 @@ jobs:
           # that fails is a pending tick, so only the timeout ends the wait.
           # python (windows-latest) runs the longest: the Python tests on
           # Python 3.11 and 3.15 and the ast-grep tests on ast-grep's minimum.
-          # In the 20 newest successful quality runs on 2026-12-22 (run
+          # In the 20 newest successful quality runs read on 2026-12-22 (run
           # 50735969428 to 51000193802) it ran for a median of 112.7 minutes
           # and at most 136.5 (run 50952499516), python (macos-latest) for
-          # 78.2 and 93.3; on 2026-12-18 the same count read 71.4 and 81.5,
-          # and the 100 minutes waited then closed the bot PR of run
-          # 51174091520 with python (windows-latest) still running. It is not
-          # always the last to finish: a job first waits for a runner, up to
-          # 18.7 minutes on Windows and 18.8 on macOS in the runs read on
-          # 2026-12-18, and an hour or more on macOS when GitHub is short of
+          # 78.2 and 93.3. Read on 2026-12-18, the same count gave 71.4 and
+          # 81.5; on 2026-12-22 the 100 minutes the step then waited closed
+          # the bot PR of run 51174091520 with python (windows-latest) still
+          # running. It is not always the last to finish: a job first waits
+          # for a runner, up to 18.7 minutes on Windows and 18.8 on macOS in
+          # the runs read on 2026-12-18, and an hour or more on macOS when GitHub is short of
           # its runners, which those runs do not show (they leave out the ones
           # GitHub cancelled). The pull_request run the wait counts can also
           # start minutes after the dispatched one: at 20 minutes, the v3.0.0
