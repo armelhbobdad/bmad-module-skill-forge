@@ -36,10 +36,16 @@ Covers:
     longer say the PR was left open, and that name version_bump=resume, not
     Re-run failed jobs, once the bot PR has merged (or say what to do either
     way when its state cannot be read), any conclusion but success, skipped
-    and neutral (cancelled included, with nothing started again) failing the
-    wait as tools/release-state.js counts it, an error that names the runbook
-    section when a failed check was cancelled, and a step timeout that leaves
-    the loop's own timeout room to come first
+    and neutral failing the wait as tools/release-state.js counts it, an
+    error that names the runbook section when a failed check was cancelled,
+    and a step timeout that leaves the loop's own timeout room to come first
+  - The same step when GitHub had no runner for a check: quality.yaml started
+    again on the bot branch with the Force-trigger step's command, the
+    cancelled check pending until the new run's registers, and an error when
+    none does; one new run for checks cancelled one after the other; nothing
+    started for another failure, another or an unreadable reason, or a PR
+    that has merged or cannot be read; and the bounds, the number of new runs
+    and the room left in TIMEOUT, read from the step
   - Cancel action_required pull_request runs: the run list read as one list,
     a failed list read again, then an error
   - Both steps: the head commit lookup retried, then an error
@@ -138,6 +144,7 @@ import re
 import shutil
 import subprocess
 import sys
+import zlib
 from pathlib import Path
 
 import pytest
@@ -246,16 +253,16 @@ def step(name: str) -> dict:
     return matches[0]
 
 
-def assigned_seconds(name: str, var: str) -> int:
-    """The seconds the step `name` sets `var` to: one assignment, to a number."""
+def assigned_number(name: str, var: str) -> int:
+    """The number (of seconds, for a time) the step `name` sets `var` to: one assignment, to a number."""
     values = re.findall(rf"^\s*{var}=(\S*)", step(name)["run"], re.MULTILINE)
-    assert len(values) == 1 and values[0].isdigit(), f"{name!r} should set {var} once, to a number of seconds: {values}"
+    assert len(values) == 1 and values[0].isdigit(), f"{name!r} should set {var} once, to a number: {values}"
     return int(values[0])
 
 
 def wait_timeout() -> int:
     """The wait loop's TIMEOUT, in seconds, as the Wait for required status checks step sets it."""
-    return assigned_seconds(WAIT, "TIMEOUT")
+    return assigned_number(WAIT, "TIMEOUT")
 
 
 def comment_text(text: str) -> str:
@@ -385,6 +392,7 @@ def slurp_failures(full: str) -> list:
 
 def check_run(name: str, conclusion: str | None, started_at: str, status: str = "completed") -> dict:
     return {
+        "id": check_id(name, started_at),
         "name": name,
         "status": status,
         "conclusion": conclusion,
@@ -392,6 +400,11 @@ def check_run(name: str, conclusion: str | None, started_at: str, status: str = 
         "html_url": f"https://github.com/{REPOSITORY}/actions/runs/1?check={name}@{started_at}",
         "app": {"slug": "github-actions"},
     }
+
+
+def check_id(name: str, started_at: str) -> int:
+    """The id check_run gives the run of `name` started at `started_at`: one of its own."""
+    return zlib.crc32(f"{name}@{started_at}".encode())
 
 
 def pages(*page_runs: list[dict]) -> str:
@@ -409,7 +422,7 @@ THREE_PAGES = pages(
 )
 
 
-WAIT_ENV = {"PR_NUMBER": "7", "NEW_VERSION": "3.0.0"}
+WAIT_ENV = {"PR_NUMBER": "7", "NEW_VERSION": "3.0.0", "TEMP_BRANCH": TEMP_BRANCH}
 
 
 def wait_rules(
@@ -598,7 +611,7 @@ def test_wait_covers_the_slowest_check_and_ends_before_its_backstop():
     # 2's wait and the rest of the job: 29.2 minutes before the wait in run
     # 51174091520, under half a minute after gate 2 in run 50593226085, and
     # up to 5 for the merge wait, which that run skipped, so 60 is room.
-    gate_seconds = assigned_seconds("Wait for PR approval or admin-bypass merge", "TIMEOUT_SECONDS")
+    gate_seconds = assigned_number("Wait for PR approval or admin-bypass merge", "TIMEOUT_SECONDS")
     assert wait["timeout-minutes"] + gate_seconds // 60 + 60 <= 360
     # The texts that give the wait's length say what TIMEOUT is, however
     # their lines wrap.
@@ -627,7 +640,7 @@ def test_wait_fails_on_a_conclusion_that_is_not_green(tmp_path, conclusion):
     assert f"Required context(s) failed: lint(conclusion={conclusion}" in result.out
     assert "All 2 required contexts green" not in result.out
     # On the first read, and with nothing started again: a cancelled check
-    # included (RELEASING.md, "When GitHub has no macOS runner", says why).
+    # included, here one whose annotations cannot be read.
     assert not result.slept(20)
     assert not result.called("gh", "rerun") and not result.called("gh", "workflow run")
 
@@ -654,8 +667,8 @@ def test_the_wait_names_the_runbook_section_when_a_failed_check_was_cancelled(tm
 
 @needs_shell
 def test_the_wait_reads_the_checks_of_a_new_dispatch_over_a_cancelled_one(tmp_path):
-    # What RELEASING.md says of a new dispatch: the newest check of each name
-    # counts, so one that waits or runs hides the cancelled one, and so would
+    # What RELEASING.md says of a new run: the newest check of each name
+    # counts, so one that waits or runs hides the cancelled one, and so does
     # it a failure of the first run.
     first = [check_run("lint", "cancelled", "2026-09-22T19:40:00Z"), check_run("validate (ubuntu-latest)", "failure", "2026-09-22T19:40:00Z")]
     names = ("lint", "validate (ubuntu-latest)")
@@ -664,6 +677,294 @@ def test_the_wait_reads_the_checks_of_a_new_dispatch_over_a_cancelled_one(tmp_pa
     result = run_step(tmp_path, WAIT, WAIT_ENV, gh=wait_rules([ok(pages(first + queued)), ok(pages(first + queued)), ok(pages(first + green))]))
     assert result.code == 0, result.out
     assert "Waiting on: lint(queued)" in result.out
+
+
+# What GitHub wrote on the cancelled python (macos-latest) of the bot PRs
+# #1460 and #1463 (check-runs 157970514522 and 158383920723), and on one a
+# person cancelled (158370742112), on 2026-12-22 and 23.
+CAPACITY = {
+    "annotation_level": "notice",
+    "message": "Due to capacity constraints, jobs targeting macOS arm64 runners may experience longer queue times.",
+}
+NOT_ACQUIRED = [
+    {
+        "annotation_level": "failure",
+        "message": "The job was not acquired by Runner of type hosted even after multiple attempts",
+    },
+    CAPACITY,
+]
+BY_A_PERSON = [
+    {"annotation_level": "failure", "message": "The run was canceled by @someone."},
+    {"annotation_level": "failure", "message": "The operation was canceled."},
+    CAPACITY,
+]
+FOR_A_NEWER_RUN = [
+    {
+        "annotation_level": "failure",
+        "message": "Canceling since a higher priority waiting request for quality-pr-7 exists",
+    },
+]
+
+FORCE_TRIGGER = "Force-trigger required status checks on bot PR"
+START_CHECKS = f"workflow run quality.yaml --ref {TEMP_BRANCH}"
+VALIDATE = "validate (ubuntu-latest)"
+MINUTE = "2026-12-22T19:{:02d}:00Z"
+
+
+def run_of(minute: int, lint: str | None = "success", validate: str | None = "success") -> list[dict]:
+    """The checks of one quality.yaml run started at 19:<minute>: each one's conclusion, or None while it runs."""
+    started = MINUTE.format(minute)
+    return [
+        check_run(name, conclusion, started, status="completed" if conclusion else "in_progress")
+        for name, conclusion in (("lint", lint), (VALIDATE, validate))
+    ]
+
+
+def restart_rules(
+    reads: list[list[dict] | None],
+    notes: dict[tuple[str, int], list[dict]] | None = None,
+    start: list[dict] | None = None,
+    state: list[dict] | None = None,
+) -> list[dict]:
+    """wait_rules for a list of check-runs a read (the first is the registration poll's; None is a read that fails), with
+    the annotations of each cancelled check, by name and minute (NOT_ACQUIRED for `lint` of any run by default), and the
+    answer to the start of a new run."""
+    notes = notes if notes is not None else {("lint", minute): [ok(json.dumps(NOT_ACQUIRED))] for minute in range(60)}
+    return [
+        *(
+            {"match": f"/check-runs/{check_id(name, MINUTE.format(minute))}/annotations", "answers": answers}
+            for (name, minute), answers in notes.items()
+        ),
+        {"match": START_CHECKS, "answers": start or [ok("")]},
+        *wait_rules([fail() if runs is None else ok(pages(runs)) for runs in reads], state=state),
+    ]
+
+
+def started(result: Result) -> int:
+    """How many times the step started quality.yaml on the bot branch."""
+    assert len(result.called("gh", "workflow run")) == len(result.called("gh", START_CHECKS)), result.calls
+    return len(result.called("gh", START_CHECKS))
+
+
+def the_error(result: Result) -> str:
+    errors = [line for line in result.out.splitlines() if line.startswith("::error::")]
+    assert result.code == 1 and len(errors) == 1, result.out
+    return errors[0]
+
+
+@needs_shell
+def test_a_check_github_had_no_runner_for_starts_the_checks_again(tmp_path):
+    # The first run's other check still runs when `lint` is cancelled, as
+    # python (windows-latest) did, and does not hold the new run back.
+    first = run_of(0, lint="cancelled", validate=None)
+    reads = [first, first, first + run_of(15, lint=None, validate=None), first + run_of(15)]
+    result = run_step(tmp_path, WAIT, WAIT_ENV, gh=restart_rules(reads))
+    assert result.code == 0, result.out
+    assert started(result) == 1
+    assert "All 2 required contexts green" in result.out
+    notice = next(line for line in result.out.splitlines() if line.startswith("::notice::GitHub had no runner"))
+    assert f"lint(conclusion=cancelled, run={first[0]['html_url']})" in notice
+    assert f"on {TEMP_BRANCH} (attempt 1 of {assigned_number(WAIT, 'MAX_RESTARTS')})" in notice
+    # The old run goes on: its unfinished checks would turn cancelled.
+    assert not result.called("gh", "cancel")
+
+
+def test_the_new_run_is_started_by_the_command_of_the_force_trigger_step():
+    command = 'gh workflow run quality.yaml --ref "$TEMP_BRANCH"'
+    for name in (FORCE_TRIGGER, WAIT):
+        assert step(name)["run"].count(command + ";") == 1, name
+        assert step(name)["env"]["TEMP_BRANCH"] == "${{ steps.temp_push.outputs.temp_branch }}", name
+
+
+@needs_shell
+def test_a_cancelled_check_is_pending_until_the_check_of_the_new_run_registers(tmp_path):
+    # GitHub still lists only the cancelled `lint` for as long as the bound
+    # allows. It counts from the start of the new run: as in a real cut, the
+    # cancel comes when the wait has already lasted longer than that.
+    first = run_of(0, lint="cancelled")
+    ticks = assigned_number(WAIT, "REGISTER_LIMIT") // 20
+    before = ticks + 1
+    reads = [run_of(0, lint=None)] + [None] * before + [first] * ticks + [first + run_of(15)]
+    result = run_step(tmp_path, WAIT, WAIT_ENV, gh=restart_rules(reads))
+    assert result.code == 0, result.out
+    assert started(result) == 1
+    assert result.slept(20) == before + ticks
+    assert result.out.count("Waiting on: lint(cancelled, new check-run unregistered)") == ticks - 1
+
+
+@needs_shell
+@pytest.mark.parametrize("state", ["OPEN", "MERGED"])
+def test_a_new_run_whose_checks_never_register_fails_the_wait(tmp_path, state):
+    limit = assigned_number(WAIT, "REGISTER_LIMIT")
+    # The PR is open when the checks start again; in one case it merges before the bound is reached.
+    states = [ok("OPEN\n"), ok(state + "\n")]
+    result = run_step(tmp_path, WAIT, WAIT_ENV, gh=restart_rules([run_of(0, lint="cancelled")], state=states))
+    error = the_error(result)
+    assert started(result) == 1
+    assert result.slept(20) == limit // 20
+    assert f"started quality.yaml again on {TEMP_BRANCH} for it, but no new check-run" in error
+    assert f"registered within {limit // 60}m" in error
+    assert f'"{NO_RUNNER}"' in error
+    assert (RESUME_HINT in error) == (state == "MERGED")
+
+
+@needs_shell
+def test_checks_cancelled_one_after_the_other_share_one_new_run(tmp_path):
+    # GitHub gives up on `validate` a tick after `lint`, before the new run registers.
+    notes = {(name, 0): [ok(json.dumps(NOT_ACQUIRED))] for name in ("lint", VALIDATE)}
+    one = run_of(0, lint="cancelled", validate=None)
+    both = run_of(0, lint="cancelled", validate="cancelled")
+    result = run_step(tmp_path, WAIT, WAIT_ENV, gh=restart_rules([one, one, both, both, both + run_of(15)], notes))
+    assert result.code == 0, result.out
+    assert started(result) == 1
+    # Each cancel is looked into once; from then on both checks are pending.
+    assert len(result.called("gh", "/annotations")) == 2
+
+
+@needs_shell
+def test_checks_cancelled_together_share_one_new_run(tmp_path):
+    notes = {(name, 0): [ok(json.dumps(NOT_ACQUIRED))] for name in ("lint", VALIDATE)}
+    both = run_of(0, lint="cancelled", validate="cancelled")
+    result = run_step(tmp_path, WAIT, WAIT_ENV, gh=restart_rules([both, both, both, both + run_of(15)], notes))
+    assert result.code == 0, result.out
+    assert started(result) == 1
+    assert len(result.called("gh", "/annotations")) == 2
+
+
+@needs_shell
+@pytest.mark.parametrize("failed_first", [True, False], ids=["failed first", "failed while the new run registers"])
+def test_a_failure_beside_a_no_runner_cancel_fails_at_once(tmp_path, failed_first):
+    cancel = run_of(0, lint="cancelled", validate=None)
+    both = run_of(0, lint="cancelled", validate="failure")
+    result = run_step(tmp_path, WAIT, WAIT_ENV, gh=restart_rules([both] if failed_first else [cancel, cancel, both]))
+    assert f"{VALIDATE}(conclusion=failure" in the_error(result)
+    assert started(result) == (0 if failed_first else 1)
+    assert result.slept(20) == (0 if failed_first else 1)
+
+
+@needs_shell
+def test_one_no_runner_cancel_does_not_answer_for_another_cancel(tmp_path):
+    notes = {("lint", 0): [ok(json.dumps(NOT_ACQUIRED))], (VALIDATE, 0): [ok(json.dumps(BY_A_PERSON))]}
+    result = run_step(
+        tmp_path, WAIT, WAIT_ENV, gh=restart_rules([run_of(0, lint="cancelled", validate="cancelled")], notes)
+    )
+    assert "Required context(s) failed: lint(conclusion=cancelled" in the_error(result)
+    assert started(result) == 0 and not result.slept(20)
+
+
+@needs_shell
+@pytest.mark.parametrize(
+    "answer, reads",
+    [
+        pytest.param(ok(json.dumps(BY_A_PERSON)), 1, id="a person"),
+        pytest.param(ok(json.dumps(FOR_A_NEWER_RUN)), 1, id="the concurrency group"),
+        pytest.param(ok(json.dumps([{"annotation_level": "failure", "message": None}])), 1, id="no message"),
+        # The notice alone says GitHub is short of runners, not why the job was cancelled.
+        pytest.param(ok(json.dumps([CAPACITY])), 3, id="the notice alone"),
+        pytest.param(ok("[]"), 3, id="no annotation"),
+        pytest.param(fail(), 3, id="a failed call"),
+        # A failed call can print a body all the same: only gh's exit status says it failed.
+        pytest.param(fail(stdout=json.dumps(NOT_ACQUIRED)), 3, id="a failed call with a list"),
+        pytest.param(ok(json.dumps({"message": "Not Found", "status": "404"})), 3, id="an error body"),
+        pytest.param(ok("<html>"), 3, id="no JSON"),
+    ],
+)
+def test_a_cancel_not_known_to_be_for_want_of_a_runner_fails_at_once(tmp_path, answer, reads):
+    result = run_step(
+        tmp_path, WAIT, WAIT_ENV, gh=restart_rules([run_of(0, lint="cancelled")], {("lint", 0): [answer]})
+    )
+    error = the_error(result)
+    assert "Required context(s) failed: lint(conclusion=cancelled" in error
+    assert started(result) == 0 and not result.slept(20)
+    # One that does not say is read three times, with a wait between two.
+    assert len(result.called("gh", "/annotations")) == reads
+    assert result.slept(10) == reads - 1
+    # Today's text, with nothing on a bound that was not reached.
+    assert error.endswith(f'read docs/_internal/RELEASING.md, "{NO_RUNNER}".')
+
+
+@needs_shell
+def test_the_annotations_are_read_again_until_they_say_why(tmp_path):
+    notes = {("lint", 0): [fail(), ok(json.dumps([CAPACITY])), ok(json.dumps(NOT_ACQUIRED))]}
+    first = run_of(0, lint="cancelled")
+    result = run_step(tmp_path, WAIT, WAIT_ENV, gh=restart_rules([first, first, first + run_of(15)], notes))
+    assert result.code == 0, result.out
+    assert started(result) == 1
+
+
+@needs_shell
+@pytest.mark.parametrize("state", [ok("MERGED\n"), ok("CLOSED\n"), fail()], ids=["merged", "closed", "unreadable"])
+def test_no_new_run_unless_the_bot_pr_is_open(tmp_path, state):
+    result = run_step(tmp_path, WAIT, WAIT_ENV, gh=restart_rules([run_of(0, lint="cancelled")], state=[state]))
+    error = the_error(result)
+    assert started(result) == 0 and not result.slept(20)
+    merged = state.get("stdout") == "MERGED\n"
+    assert ("Bot PR #7 was merged before its checks finished" in error) == merged
+    assert ("closes the bot PR, unless it has merged" in error) == (not merged)
+
+
+@needs_shell
+def test_the_wait_starts_the_checks_again_at_most_max_restarts_times(tmp_path):
+    most = assigned_number(WAIT, "MAX_RESTARTS")
+    assert most == 2
+    # Every run loses its `lint` the same way; each new run is read once running and once cancelled.
+    runs, reads = run_of(0, lint="cancelled", validate=None), []
+    reads += [runs, runs]
+    for attempt in range(1, most + 1):
+        minute = 15 * attempt
+        reads.append(runs + run_of(minute, lint=None, validate=None))
+        runs = runs + run_of(minute, lint="cancelled", validate=None)
+        reads.append(runs)
+    result = run_step(tmp_path, WAIT, WAIT_ENV, gh=restart_rules(reads))
+    error = the_error(result)
+    assert started(result) == most
+    for attempt in range(1, most + 1):
+        assert f"(attempt {attempt} of {most})" in result.out
+    assert f'"{NO_RUNNER}". GitHub had no runner again after this run had started the checks {most} more times' in error
+    # The newest run's check is the one the error links.
+    assert f"@{MINUTE.format(15 * most)})" in error
+
+
+@needs_shell
+@pytest.mark.parametrize("room", [True, False], ids=["just enough room", "a tick too late"])
+def test_no_new_run_once_the_wait_has_too_little_room_left(tmp_path, room):
+    last_tick = (wait_timeout() - assigned_number(WAIT, "RESTART_ROOM")) // 20
+    pending = run_of(0, lint=None, validate=None)
+    cancel = run_of(0, lint="cancelled", validate=None)
+    # One read for the registration poll, then one a tick; a failed read counts its 20 s too, and is quicker here.
+    reads = [pending] + [None] * (last_tick + (0 if room else 1)) + [cancel, cancel + run_of(15)]
+    result = run_step(tmp_path, WAIT, WAIT_ENV, gh=restart_rules(reads))
+    if room:
+        assert result.code == 0, result.out
+        assert started(result) == 1
+        return
+    minutes = assigned_number(WAIT, "RESTART_ROOM") // 60
+    assert f"under {minutes} of the wait's {wait_timeout() // 60} minutes are left" in the_error(result)
+    assert started(result) == 0
+
+
+@needs_shell
+def test_a_new_run_that_cannot_be_started_fails_the_wait(tmp_path):
+    result = run_step(tmp_path, WAIT, WAIT_ENV, gh=restart_rules([run_of(0, lint="cancelled")], start=[fail()]))
+    assert f"gh workflow run quality.yaml --ref {TEMP_BRANCH} failed" in the_error(result)
+    assert started(result) == 1 and not result.slept(20)
+
+
+def test_the_room_for_a_new_run_covers_the_slowest_check_and_every_restart_fits():
+    room, most = assigned_number(WAIT, "RESTART_ROOM"), assigned_number(WAIT, "MAX_RESTARTS")
+    # The slowest python (windows-latest) read (136.5 minutes) after the
+    # longest wait for a Windows runner read (18.7), as for TIMEOUT itself.
+    assert room >= (136.5 + 18.7) * 60
+    # GitHub gives up on a job 902 or 903 seconds after it is queued (check-runs
+    # 157605576060, 157970514522 and 158383920723); a tick later at most the
+    # step reads it, and one more for the new run to register. The last new
+    # run must still find its room then.
+    assert wait_timeout() - room >= most * (903 + 2 * 20)
+    # The texts give the numbers the step uses.
+    limit = assigned_number(WAIT, "REGISTER_LIMIT")
+    runbook = " ".join(RELEASING.read_text(encoding="utf-8").split())
+    assert f"at most {most} new runs per release, each only while {room // 60} minutes of the wait are left" in runbook
+    assert f"check of that name does not register within {limit // 60} minutes" in runbook
 
 
 @needs_node
