@@ -246,9 +246,22 @@ def step(name: str) -> dict:
     return matches[0]
 
 
+def assigned_seconds(name: str, var: str) -> int:
+    """The seconds the step `name` sets `var` to: one assignment, to a number."""
+    values = re.findall(rf"^\s*{var}=(\S*)", step(name)["run"], re.MULTILINE)
+    assert len(values) == 1 and values[0].isdigit(), f"{name!r} should set {var} once, to a number of seconds: {values}"
+    return int(values[0])
+
+
 def wait_timeout() -> int:
     """The wait loop's TIMEOUT, in seconds, as the Wait for required status checks step sets it."""
-    return int(re.search(r"^\s*TIMEOUT=(\d+)$", step(WAIT)["run"], re.MULTILINE).group(1))
+    return assigned_seconds(WAIT, "TIMEOUT")
+
+
+def comment_text(text: str) -> str:
+    """Every comment of `text`, each line's leading # removed, joined on single spaces, so a reflow keeps a phrase whole."""
+    lines = [line.strip() for line in text.splitlines()]
+    return " ".join(" ".join(line[1:] for line in lines if line.startswith("#")).split())
 
 
 def release_state(name: str, tool: str = "release-state.js") -> object:
@@ -477,6 +490,8 @@ def test_wait_retries_a_failed_read_until_the_timeout(tmp_path):
     result = run_step(tmp_path, WAIT, WAIT_ENV, gh=wait_rules(answers))
     assert result.code == 1, result.out
     assert result.out.count(f"Reading the check-runs on {HEAD_SHA} failed") == wait_timeout() // 20  # TIMEOUT in 20 s ticks
+    # A failed read sleeps the 20 s it adds to ELAPSED, as a pending tick does.
+    assert result.slept(20) == wait_timeout() // 20
     assert f"did not all succeed within {wait_timeout()}s" in result.out
     assert "Pending: unknown, the check-runs could not be read." in result.out
 
@@ -502,6 +517,8 @@ def test_wait_timeout_names_the_cleanup_not_an_open_pr(tmp_path):
     assert result.code == 1, result.out
     assert f"did not all succeed within {wait_timeout()}s" in result.out
     assert "Pending: lint(in_progress)" in result.out
+    # Each pending tick sleeps the 20 s it adds to ELAPSED, so the wait lasts TIMEOUT.
+    assert result.slept(20) == wait_timeout() // 20
     assert "left open" not in result.out
     assert "closes the bot PR, unless it has merged, and deletes its branch" in result.out
     assert "version_bump=resume" not in result.out
@@ -562,15 +579,35 @@ def test_wait_reads_the_bot_pr_and_the_version_of_the_cut():
     assert wait["env"]["PR_NUMBER"] == "${{ steps.open_pr.outputs.pr_number }}"
     # Its errors name the version main carries once the PR has merged.
     assert wait["env"]["NEW_VERSION"] == "${{ steps.version.outputs.new_version }}"
-    # The loop counts only its sleeps toward TIMEOUT, so the step's own
-    # timeout leaves room for the registration poll and the calls of each
-    # tick: the loop's error, which reads the PR's state, must come first.
+
+
+def test_wait_covers_the_slowest_check_and_ends_before_its_backstop():
+    wait = step(WAIT)
     loop = wait_timeout()
-    assert wait["timeout-minutes"] * 60 >= loop + 600
     # python (windows-latest) runs the Python tests twice (3.11 and 3.15) and
-    # took up to 81.5 minutes in the 20 successful quality runs read on
-    # 2026-12-18: the wait covers it, with a little room for a late start.
-    assert loop >= 90 * 60
+    # took up to 136.5 minutes in the 20 successful quality runs read on
+    # 2026-12-22 (81.5 in those read on 2026-12-18), and a job can wait 18.7
+    # minutes for a Windows runner first: the wait covers both.
+    assert loop >= 160 * 60
+    # The loop counts only its 20 s sleeps toward TIMEOUT, so the step's own
+    # timeout leaves 5 s a tick for the gh and jq calls (0.55 s each in run
+    # 51174091520) and the registration poll: the loop's error, which reads
+    # the PR's state, must come first.
+    assert wait["timeout-minutes"] * 60 >= loop + loop // 20 * 5
+    # GitHub ends a job after 360 minutes. On top of the backstop come gate
+    # 2's wait and the rest of the job: 29.2 minutes before the wait in run
+    # 51174091520, under half a minute after gate 2 in run 50593226085, and
+    # up to 5 for the merge wait, which that run skipped, so 60 is room.
+    gate_seconds = assigned_seconds("Wait for PR approval or admin-bypass merge", "TIMEOUT_SECONDS")
+    assert wait["timeout-minutes"] + gate_seconds // 60 + 60 <= 360
+    # The texts that give the wait's length say what TIMEOUT is, however
+    # their lines wrap.
+    comments = comment_text(WORKFLOW.read_text(encoding="utf-8"))
+    assert f"A backstop above the wait loop's own {loop // 60} minutes (TIMEOUT below)," in comments
+    assert f"its gh and jq calls (about {loop // 20} ticks)" in comments
+    assert f"and {loop // 60} minutes of waits" in comment_text(wait["run"])
+    runbook = " ".join(RELEASING.read_text(encoding="utf-8").split())
+    assert f"times out after {loop // 60} minutes when the job still waits or runs" in runbook
 
 
 @needs_shell
