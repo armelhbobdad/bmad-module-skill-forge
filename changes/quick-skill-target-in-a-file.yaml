@@ -2,3 +2,4 @@ type: fixed
 scope: skf-quick-skill
 summary: |
   Quick Skill no longer passes text it was given, or text a package or repository publishes, through the shell. The target is written to a file in the run folder that `skf-resolve-package.py parse-target --target-file` reads: before, it went into a shell heredoc, which a target holding the line `SKF_TARGET` ended early, so the shell ran what followed. The SKILL.md and snippet drafts, which quote the repository, are written to their files the same way. Hints, refs, package names and file paths now stand in single quotes in every command. A package folder a registry gives, or a folder or ref in a GitHub `/tree/` URL, that holds a quote, a backtick, a `$` or a control character is not used: such a folder is left out of the scope, and a URL with such a ref is reported as no target.
+prs: [1470]
