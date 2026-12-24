@@ -18,7 +18,7 @@
 [![Discord](https://img.shields.io/badge/Discord-Join%20Community-7289da?logo=discord&logoColor=white)](https://discord.gg/gk8jAdXWmj)
 [![GitHub stars](https://img.shields.io/github/stars/armelhbobdad/bmad-module-skill-forge?style=social)](https://github.com/armelhbobdad/bmad-module-skill-forge/stargazers)
 
-_Skill Forge analyzes your code repositories, documentation, and developer discourse to build verified instruction files for AI agents. Each export a skill documents links back to its upstream: a specific `file:line` at a pinned commit when source is available, or a documentation URL when it isn't._
+_Skill Forge analyzes your code repositories, documentation, and developer discourse to build verified instruction files for AI agents. The exports a skill documents link back to their upstream: a specific `file:line` at a pinned commit when source is available, or a documentation URL when it isn't._
 
 **If SKF fixes your agent's API guesses, give it a ⭐. It helps others find this tool.**
 **If it saved you an afternoon, [grab me a coffee ☕](https://buymeacoffee.com/armelhbobdad). It helps me keep forging.**
@@ -113,7 +113,7 @@ A skeptical reader is probably already considering one of these alternatives:
 | Lifecycle tooling          | rename, drop, update, export transactions | varies            | file surgery               | none             |
 | Checkable by a reader      | yes, export by export, in three steps     | rarely            | no                         | no               |
 
-The others aren't bad. They solve different problems. **SKF solves exactly one: where each documented export comes from. The citation names a file and a line at one commit, or a documentation page, so you can check it against the source yourself.**
+The others aren't bad. They solve different problems. **SKF solves exactly one: where a documented export comes from. The citation names a file and a line at one commit, or a documentation page, so you can check it against the source yourself.**
 
 ## How Skill Forge Fixes This
 
@@ -127,13 +127,15 @@ SKF extracts real function signatures, types, and patterns from code, docs, and 
 
 ## Verifying a Skill
 
-You can check the citation of any export in an SKF-compiled skill yourself, in three steps. Quick Skill output is the exception: it keeps no provenance map, and its `source_commit` holds only the tag or ref it read (empty for the default branch), so this audit does not apply to it.
+You can check for yourself where an export in an SKF-compiled skill comes from, in three steps that start from the skill's own files. Quick Skill output is the exception: it keeps no provenance map, and its `source_commit` holds only the tag or ref it read (empty for the default branch), so this audit does not apply to it.
 
-1. **Open the skill's `provenance-map.json`** in the forge workspace (`forge-data/<skill>/<version>/` by default, not the skill folder). Find your symbol under `export_name` and read its `source_file` and `source_line`.
-2. **Open the skill's `metadata.json`** (next to its `SKILL.md`) and read `source_commit` and `source_repo`. A stack skill lists them per repository in its `provenance-map.json` instead.
-3. **Jump to the upstream repo at that commit**, open that file, find that line. The signature in `SKILL.md` should match the one you're reading.
+1. **Open the skill's `metadata.json`** (next to its `SKILL.md`) and read `source_commit` and `source_repo`. A stack skill lists them per repository in its `provenance-map.json` instead.
+2. **Find the export's citation** in `SKILL.md` or a file in `references/`: `[AST:<file>:L<line>]` or `[SRC:<file>:L<line>]`.
+3. **Jump to the upstream repo at that commit**, open that file, find that line. The signature in the skill should match the one you're reading.
 
-For docs-only skills, the audit shape is the same: `provenance-map.json` still lists every symbol, but entries cite `[EXT:{url}]` instead of `file:line@SHA`, and step 3 becomes "open the doc URL and confirm the signature matches."
+`provenance-map.json` lists the exports with their files and lines in one place. It is not in the skill's folder: it stays in the forge workspace of the project that compiled the skill (`forge-data/<skill>/<version>/` by default). So you have it for a skill you compiled, and for a skill you installed only when its repository shares it, as oh-my-skills does. Almost every export has a file and a line there, not all: [oh-my-skills names the ones that have none](https://github.com/armelhbobdad/oh-my-skills#dont-trust-us-audit-us).
+
+For docs-only skills, the audit shape is the same, but `metadata.json` records no commit, the citations are `[EXT:{url}]` instead of a file and a line, and step 3 becomes "open the doc URL and confirm the signature matches."
 
 If it doesn't, that's a bug. For a skill from oh-my-skills, [open an issue there](https://github.com/armelhbobdad/oh-my-skills/issues); for one you compiled, [open one here](https://github.com/armelhbobdad/bmad-module-skill-forge/issues/new/choose). Falsifiability isn't a feature; it's the whole deal.
 

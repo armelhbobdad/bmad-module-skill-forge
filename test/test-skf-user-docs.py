@@ -3114,7 +3114,7 @@ def test_the_docs_say_which_workflows_record_a_commit_sha():
     assert '"source_commit": {"{repo_1}": "{hash_1}"' in _read(
         SRC / "skf-create-stack-skill" / "assets" / "provenance-map-schema.md")
     quick = "holds only the tag or ref it read (empty for the default branch)"
-    receipt = _slice(_read(GETTING_STARTED), "## In 60 seconds", "## Install")
+    receipt = _slice(_read(GETTING_STARTED), "## What a skill looks like", "## Install")
     for token in ("Create Skill records the commit SHA those lines were read at in the skill's `metadata.json`",
                   "and Stack Skill one per repository in its provenance map",
                   "Quick Skill records only the tag or ref it read, and nothing when it read the default branch"):

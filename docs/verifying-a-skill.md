@@ -3,7 +3,7 @@ title: Verifying a Skill
 description: How to audit an SKF skill by tracing any export it cites back to an upstream commit, file and line, in three steps.
 ---
 
-**Don't take a skill's word for it.** Each export that a skill compiled with Create Skill or Stack Skill documents carries a citation: a file and a line at a pinned commit for a skill built from source, or a documentation URL (`[EXT:...]`) for a docs-only one. The skill's provenance map lists them. If a skill says a function exists, you can open the real source tree at the pinned commit and see it with your own eyes. If the skill and the source disagree, that's a bug, and SKF treats it as one.
+**Don't take a skill's word for it.** In a skill compiled with Create Skill or Stack Skill, almost every documented export carries a citation: a file and a line at a pinned commit for a skill built from source, or a documentation URL (`[EXT:...]`) for a docs-only one. The skill's provenance map lists them. If a skill says a function exists, you can open the real source tree at the pinned commit and see it with your own eyes. If the skill and the source disagree, that's a bug, and SKF treats it as one.
 
 A citation shows where an export is defined. It does not show that each sentence about that export is right, and not every sentence has one. Test Skill scores how much of the source's exports a skill documents and how closely the signatures match, and its report lists the gaps. A skill can pass that test and still hold a wrong sentence: [oh-my-skills publishes the ones it found and corrected](https://github.com/armelhbobdad/oh-my-skills#corrected-versions).
 
@@ -26,7 +26,7 @@ This is the anchor. The files and lines below are read at this commit.
 
 ### 2. Open the skill's `provenance-map.json`
 
-Provenance maps live in `forge-data/{skill}/{version}/provenance-map.json` in the project that compiled the skill. They are part of the audit trail and do not ship inside the skill package, so for a published skill, look in the repository that publishes it (oh-my-skills keeps its `forge-data/` folder public). Find your symbol. Every entry carries its own `source_file` and `source_line`, and its `confidence` and `extraction_method` name the tool that read it. The skill's `SKILL.md` also cites each signature inline, as `[AST:file:Lnn]` for an export ast-grep matched or `[SRC:file:Lnn]` for one read by eye, so you can often go straight to step 3. The entry for an export ast-grep matched looks like this:
+Provenance maps live in `forge-data/{skill}/{version}/provenance-map.json` in the project that compiled the skill. They are part of the audit trail and do not ship inside the skill package. For a skill you installed, look in the repository that publishes it (oh-my-skills keeps its `forge-data/` folder public). When it holds no map, use the citation in the skill's own files instead. In the map, find your symbol. Almost every entry carries its own `source_file` and `source_line` ([oh-my-skills names the ones that have none](https://github.com/armelhbobdad/oh-my-skills#dont-trust-us-audit-us)), and its `confidence` and `extraction_method` name the tool that read it. The skill's `SKILL.md` and its `references/` files also cite signatures inline, as `[AST:file:Lnn]` for an export ast-grep matched or `[SRC:file:Lnn]` for one read by eye, so you can often go straight to step 3. The entry for an export ast-grep matched looks like this:
 
 ```json
 {

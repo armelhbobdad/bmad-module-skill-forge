@@ -3,7 +3,7 @@ title: Why Skill Forge?
 description: The strategic case for SKF, covering the problem it solves, how it compares to alternatives, who it's for, and who it isn't.
 ---
 
-Skill Forge compiles AI skills where each documented export points back to a real upstream location: a `file:line` at a pinned commit when source is available, or a documentation URL when it isn't. Not "sourced from training data." Not "retrieved from context." **Cited.** You can open the upstream repo (or the doc page) and see the function for yourself. That is the core idea. This page explains why it matters, how SKF compares to alternatives, and who it's for.
+Skill Forge compiles AI skills whose documented exports point back to a real upstream location: a `file:line` at a pinned commit when source is available, or a documentation URL when it isn't. Not "sourced from training data." Not "retrieved from context." **Cited.** You can open the upstream repo (or the doc page) and see the function for yourself. That is the core idea. This page explains why it matters, how SKF compares to alternatives, and who it's for.
 
 ---
 
@@ -11,7 +11,7 @@ Skill Forge compiles AI skills where each documented export points back to a rea
 
 Your AI agents read your codebase through the lens of whatever happened to be in their training data. When that training data is wrong, stale, or incomplete, your agent invents: function names that don't exist, parameter types that don't match, config options removed two versions ago. You catch some of it in review. You ship some of it by accident. Every sprint, your team spends hours untangling code that only compiles in the AI's imagination.
 
-SKF treats this as a citation problem, not a model problem. If a skill claims `cognee.search()` takes `query_text` as its first parameter, SKF points to `cognee/api/v1/search/search.py:L45` at commit `4fb106d3` in the upstream repo. That's the whole pitch: **a skill says where each export it documents comes from, and you can check it.**
+SKF treats this as a citation problem, not a model problem. If a skill claims `cognee.search()` takes `query_text` as its first parameter, SKF points to `cognee/api/v1/search/search.py:L45` at commit `4fb106d3` in the upstream repo. That's the whole pitch: **a skill says where the exports it documents come from, and you can check it.**
 
 ---
 
@@ -26,7 +26,7 @@ SKF treats this as a citation problem, not a model problem. If a skill claims `c
 | RAG (retrieval) or pasting code into the prompt | Finds relevant code snippets | Hands over loose fragments, not a finished skill your agent can follow |
 | Manual authoring | High initial accuracy | Drifts as the source code changes, doesn't scale across dependencies |
 | IDE built-in context (Copilot, Cursor) | Convenient, zero setup | Uses generic training data, not your project's specific integration patterns |
-| **Skill Forge** | **Each documented export cites upstream: a source file and line at a pinned commit for source skills, a doc URL for docs-only skills. You can check any export's citation in three steps.** | **Coverage depends on which tools you've installed, which set your capability tier (Quick / Forge / Forge+ / Deep). Quick Skill (QS) makes a best-effort skill with no provenance map.** |
+| **Skill Forge** | **Documented exports cite upstream: a source file and line at a pinned commit for source skills, a doc URL for docs-only skills. You can check a citation in three steps.** | **Coverage depends on which tools you've installed, which set your capability tier (Quick / Forge / Forge+ / Deep). Quick Skill (QS) makes a best-effort skill with no provenance map.** |
 
 </div>
 
@@ -34,13 +34,13 @@ SKF treats this as a citation problem, not a model problem. If a skill claims `c
 
 ## How you check a citation
 
-Pick any export a skill documents. Three steps:
+Pick any export a skill cites. Three steps:
 
 1. Open the skill's `metadata.json`: it names the upstream repo (`source_repo`) and the exact commit (`source_commit`). A stack skill lists them per repository in its `provenance-map.json` instead.
-2. Open `provenance-map.json` in the skill's forge folder (`forge-data/{skill}/{version}/`, next to its test report) and find your symbol: it lists the file and line.
+2. Find the export's citation in `SKILL.md` or a file in `references/`: it names the file and line. The skill's `provenance-map.json` lists them in one place, but it stays in the forge folder of the project that compiled the skill (`forge-data/{skill}/{version}/`, next to its test report), so you have it for a skill you installed only when its repository shares that folder.
 3. Visit the upstream repo at that commit and that line. The signature in the skill should match.
 
-For docs-only skills, the audit shape is the same, with two differences: `metadata.json` records no commit, and the entries in `provenance-map.json` cite `[EXT:{url}]` instead of a file and line. Step 3 becomes "open the doc URL and confirm the signature matches."
+For docs-only skills, the audit shape is the same, with two differences: `metadata.json` records no commit, and the citations are `[EXT:{url}]` instead of a file and line. Step 3 becomes "open the doc URL and confirm the signature matches."
 
 If it doesn't, **that's a bug.** For a skill from oh-my-skills, [open an issue there](https://github.com/armelhbobdad/oh-my-skills/issues) with the file and line. The fix ships publicly with a new commit SHA and a new provenance map. If a skill you compiled with SKF gets it wrong, [open a bug report](https://github.com/armelhbobdad/bmad-module-skill-forge/issues/new/choose) on SKF. SKF treats any disagreement between claim and source as a defect.
 

@@ -1,6 +1,6 @@
 ---
 title: Skill Forge (SKF)
-description: "Skills whose documented exports cite their source: a file and line at a pinned commit, or a documentation URL. Check any export's citation yourself, in three steps."
+description: "Skills whose documented exports cite their source: a file and line at a pinned commit, or a documentation URL. Check a citation yourself, in three steps."
 template: splash
 hero:
   title: Skill Forge
@@ -22,7 +22,7 @@ AI agents hallucinate API calls. They invent function names, guess parameter typ
 
 ## The fix
 
-Skill Forge reads a library's source code and docs and writes a skill: an instruction file (SKILL.md) your AI agent loads before it writes code. Each export it documents comes with a receipt. The receipt points back to where the export came from: a file and line at a pinned commit in the upstream repository, or the documentation page it was read from.
+Skill Forge reads a library's source code and docs and writes a skill: an instruction file (SKILL.md) your AI agent loads before it writes code. The exports it documents come with a receipt. The receipt points back to where the export came from: a file and line at a pinned commit in the upstream repository, or the documentation page it was read from.
 
 <div class="receipt-sample">
   <span class="receipt-sample__label">An ast-grep receipt looks like</span>
@@ -51,7 +51,7 @@ When SKF reads a definition by eye instead, the receipt says so: `[SRC:...]`, wi
 | RAG (retrieval) or pasting code into the prompt | Finds relevant code snippets | Hands over loose fragments, not a finished skill your agent can follow |
 | Manual authoring | High initial accuracy | Drifts as the source code changes, doesn't scale across dependencies |
 | IDE built-in context (Copilot, Cursor) | Convenient, zero setup | Uses generic training data, not your project's specific integration patterns |
-| **Skill Forge** | **Each documented export cites its source: an upstream `file:line` at a pinned commit, or a doc URL for docs-only skills. You can check any export's citation yourself, in three steps.** | **How deep it digs depends on which analysis tools you have installed. SKF detects them and picks a tier for you: Quick, Forge, Forge+ or Deep.** |
+| **Skill Forge** | **Documented exports cite their source: an upstream `file:line` at a pinned commit, or a doc URL for docs-only skills. You can check a citation yourself, in three steps.** | **How deep it digs depends on which analysis tools you have installed. SKF detects them and picks a tier for you: Quick, Forge, Forge+ or Deep.** |
 
 </div>
 

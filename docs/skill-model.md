@@ -207,7 +207,7 @@ description: >
 ---
 ```
 
-Each documented export in the body cites its source, with a tag that names the tool that read it (`[AST:]` for an ast-grep match, `[SRC:]` for a read by eye):
+Documented exports in the body cite their source, with a tag that names the tool that read it (`[AST:]` for an ast-grep match, `[SRC:]` for a read by eye):
 
 ```python
 await cognee.search(  # [AST:cognee/api/v1/search/search.py:L45]
