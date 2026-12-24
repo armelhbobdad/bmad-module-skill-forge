@@ -571,8 +571,8 @@ class TestPipe:
         assert error.startswith("cannot load ") and error.endswith(
             "then ask the bmad skill to run bmad setup skf from the project root"), error
         # no record beside bmod-skf/scripts/ here, so the remedy says where the version is read
-        assert ('npx skills add armelhbobdad/bmad-module-skill-forge#v<version> --skill "*", -g for a global install; '
-                "<version> is the version under [bmod] in bmod-skf/bmod.toml in your skills folder)") in error, error
+        assert 'npx skills@~1.12.2 add "armelhbobdad/bmad-module-skill-forge#vX.Y.Z" --skill "*", -g for a' in error
+        assert "; X.Y.Z is the version under [bmod] in bmod-skf/bmod.toml in your skills folder)" in error, error
 
     def test_a_missing_or_broken_brief_exit_2(self, tmp_path: Path) -> None:
         prov = _map(tmp_path)

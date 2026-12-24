@@ -171,6 +171,12 @@ BUILT_IN_HELPERS = {
 HELPERS_REMEDY = "Ask the bmad skill to run bmad setup skf from the project root, then retry."
 # Where the skills CLI adds Skill Forge's member skills from, at a release tag.
 SKF_SKILLS_SOURCE = "armelhbobdad/bmad-module-skill-forge"
+# The skills CLI at the version the docs pin, and who runs it: since 1.12.1 it shows third-party security findings before
+# it installs, asks a person about them, and stops an agent when one is critical. The same text in each script that
+# names the command (READD_SCRIPTS in tests/bmod-skf/test_skf_preflight.py and skf-preflight.py).
+SKILLS_CLI = "npx skills@~1.12.2"
+REVIEW = ("a person runs it in their own terminal and reads the security findings before answering, and an agent never "
+          "runs it with a flag that skips them")
 VERSION_RE = re.compile(r"\A[0-9A-Za-z][0-9A-Za-z.+-]*\Z")
 
 
@@ -178,8 +184,8 @@ def malformed_remedy(skill_root):
     """HELPERS_MALFORMED's remedy, one line: a skill's step files come from the skills CLI, not `bmad setup skf`.
 
     The command names the installed version, the [bmod] version of the record bmod-skf/bmod.toml beside the skill,
-    when it reads as a version (so nothing else reaches a command the user runs); else `<version>` and where to
-    read it.
+    when it reads as a version (so nothing else reaches a command the user runs); else `X.Y.Z` and where to read it.
+    The source is quoted, since zsh with EXTENDED_GLOB reads its `#` as a pattern.
     """
     version = None
     try:
@@ -191,11 +197,11 @@ def malformed_remedy(skill_root):
     if isinstance(version, str) and VERSION_RE.match(version.strip()):
         tag, where = f"v{version.strip().removeprefix('v')}", ""
     else:
-        tag = "v<version>"
-        where = " (<version> is the version under [bmod] in bmod-skf/bmod.toml in your skills folder)"
-    return (f"Add Skill Forge again with the skills CLI at the installed version: npx skills add "
-            f'{SKF_SKILLS_SOURCE}#{tag} --skill "*"{where}, with -g for a global install. Then ask the bmad skill '
-            "to run bmad setup skf from the project root, then retry.")
+        tag = "vX.Y.Z"
+        where = " (X.Y.Z is the version under [bmod] in bmod-skf/bmod.toml in your skills folder)"
+    return (f"Add Skill Forge again with the skills CLI at the installed version: {SKILLS_CLI} add "
+            f'"{SKF_SKILLS_SOURCE}#{tag}" --skill "*"{where}, with -g for a global install ({REVIEW}). Then ask the '
+            "bmad skill to run bmad setup skf from the project root, then retry.")
 
 
 def _json_default(value):

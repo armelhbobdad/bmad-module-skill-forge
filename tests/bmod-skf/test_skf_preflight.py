@@ -995,11 +995,11 @@ class TestPreflightHelpers:
         ('[bmod]\nname = "bmod-skf"\nversion = "13.0.0-rc.1"\n', "v13.0.0-rc.1"),
         ('[bmod]\nversion = "v13.1.0"\n', "v13.1.0"),
         # nothing but a version reaches the command the user runs
-        ('[bmod]\nversion = "13.0.0\' --skill x; rm -rf ~"\n', "v<version>"),
-        ('[bmod]\nversion = ""\n', "v<version>"),
-        ('[bmod]\nversion = 13\n', "v<version>"),
-        ("[bmod\n", "v<version>"),
-        (None, "v<version>"),
+        ('[bmod]\nversion = "13.0.0\' --skill x; rm -rf ~"\n', "vX.Y.Z"),
+        ('[bmod]\nversion = ""\n', "vX.Y.Z"),
+        ('[bmod]\nversion = 13\n', "vX.Y.Z"),
+        ("[bmod\n", "vX.Y.Z"),
+        (None, "vX.Y.Z"),
     ])
     def test_a_malformed_skill_names_the_skills_cli_at_the_records_version(self, tmp_path, record, tag):
         """HELPERS_MALFORMED is about a step file of the skill, which the skills CLI installs and `bmad setup skf`
@@ -1012,18 +1012,18 @@ class TestPreflightHelpers:
             (skill.parent / "bmod-skf").mkdir()
             (skill.parent / "bmod-skf" / "bmod.toml").write_text(record, encoding="utf-8")
         error = run_preflight(str(root), helpers_root=skill)["error"]
-        command = f'npx skills add armelhbobdad/bmad-module-skill-forge#{tag} --skill "*"'
+        command = f'npx skills@~1.12.2 add "armelhbobdad/bmad-module-skill-forge#{tag}" --skill "*"'
         assert f"Add Skill Forge again with the skills CLI at the installed version: {command}" in error
-        assert ("<version> is the version under [bmod]" in error) is (tag == "v<version>")
-        assert error.endswith("with -g for a global install. Then ask the bmad skill to run bmad setup skf from the "
-                              "project root, then retry.")
+        assert ("X.Y.Z is the version under [bmod]" in error) is (tag == "vX.Y.Z")
+        assert error.endswith(f"with -g for a global install ({mod.REVIEW}). Then ask the bmad skill to run bmad "
+                              "setup skf from the project root, then retry.")
         assert "\n" not in error and "rm -rf" not in error
         assert mod.malformed_remedy(skill) in error and mod.HELPERS_REMEDY not in error
         place(root, "skf-detect-tools.py")
         missing = run_preflight(str(root), helpers_root=make_skill(tmp_path / "other", {"a.md": helper(
             "emitEnvelope", "skf-emit-result-envelope.py")}))
         assert missing["code"] == "HELPERS_MISSING" and missing["error"].endswith(mod.HELPERS_REMEDY)
-        assert "npx skills add" not in missing["error"]
+        assert "npx skills" not in missing["error"]
 
     def test_a_stage_that_redeclares_the_built_in_differently_is_malformed(self, tmp_path):
         root = make_project(tmp_path)
@@ -1055,10 +1055,11 @@ class TestPreflightHelpers:
         assert out["status"] == "hard-halt" and out["code"] == "HELPERS_MALFORMED"
         # the skill's own files: the skills CLI installs them, at the version its record names
         assert out["error"].startswith("Cannot initialize. ") and out["error"].endswith(
-            ". Add Skill Forge again with the skills CLI at the installed version: npx skills add "
-            'armelhbobdad/bmad-module-skill-forge#v<version> --skill "*" (<version> is the version under [bmod] in '
-            "bmod-skf/bmod.toml in your skills folder), with -g for a global install. Then ask the bmad skill to run "
-            "bmad setup skf from the project root, then retry.")
+            ". Add Skill Forge again with the skills CLI at the installed version: npx skills@~1.12.2 add "
+            '"armelhbobdad/bmad-module-skill-forge#vX.Y.Z" --skill "*" (X.Y.Z is the version under [bmod] in '
+            "bmod-skf/bmod.toml in your skills folder), with -g for a global install (a person runs it in their own "
+            "terminal and reads the security findings before answering, and an agent never runs it with a flag that "
+            "skips them). Then ask the bmad skill to run bmad setup skf from the project root, then retry.")
         assert "\n" not in out["error"]
         assert str(skill if stages is None else skill / "references" / "a.md") in out["error"]
         assert out["config"]["project_name"] == "test-project"
@@ -1475,16 +1476,17 @@ READD_SCRIPTS = ("skf-campaign/scripts/campaign-render-kickoff.py", "skf-drop-sk
 @pytest.mark.parametrize(("record", "tag"), [
     ('[bmod]\nname = "bmod-skf"\nversion = "13.1.0"\n', "v13.1.0"),
     ('[bmod]\nversion = "v13.1.0"\n', "v13.1.0"),
-    ('[bmod]\nversion = "13.0.0\' --skill x; rm -rf ~"\n', "v<version>"),
-    ('[bmod]\nversion = 13\n', "v<version>"),
-    ("[bmod\n", "v<version>"),
-    (None, "v<version>"),
+    ('[bmod]\nversion = "13.0.0\' --skill x; rm -rf ~"\n', "vX.Y.Z"),
+    ('[bmod]\nversion = 13\n', "vX.Y.Z"),
+    ("[bmod\n", "vX.Y.Z"),
+    (None, "vX.Y.Z"),
 ], ids=["version", "v-prefix", "not-a-version", "not-a-string", "unreadable", "no-record"])
 def test_a_skill_scripts_remedy_names_the_records_version(tmp_path, script, record, tag):
     """#1315 item 15: a skill script that cannot load a file from bmod-skf/scripts/ in the skills folder names the
     skills CLI at the [bmod] version of the record bmod-skf/bmod.toml there, as malformed_remedy does, or says where
     to read it. Nothing but a version reaches the command, and the line holds no backtick, so a step that quotes it
-    in a double-quoted shell argument runs nothing."""
+    in a double-quoted shell argument runs nothing, and no `<` or `>`, which would redirect once the quoted source
+    ends that argument's quotes."""
     copy = tmp_path / script
     copy.parent.mkdir(parents=True)
     copy.write_bytes((REPO / "skills" / script).read_bytes())
@@ -1495,25 +1497,46 @@ def test_a_skill_scripts_remedy_names_the_records_version(tmp_path, script, reco
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     remedy = module.readd_remedy()
-    command = f'npx skills add armelhbobdad/bmad-module-skill-forge#{tag} --skill "*"'
+    command = f'npx skills@~1.12.2 add "armelhbobdad/bmad-module-skill-forge#{tag}" --skill "*"'
     assert remedy.startswith("add Skill Forge again with the skills CLI at the installed version "
-                             f"({command}, -g for a global install"), remedy
-    where = "; <version> is the version under [bmod] in bmod-skf/bmod.toml in your skills folder)"
-    assert (where in remedy) is (tag == "v<version>"), remedy
+                             f"({command}, -g for a global install; {mod.REVIEW}"), remedy
+    where = "; X.Y.Z is the version under [bmod] in bmod-skf/bmod.toml in your skills folder)"
+    assert (where in remedy) is (tag == "vX.Y.Z"), remedy
     assert remedy.endswith("), then ask the bmad skill to run bmad setup skf from the project root"), remedy
-    assert "\n" not in remedy and "rm -rf" not in remedy and "`" not in remedy
+    assert "rm -rf" not in remedy and not set("\n`<>") & set(remedy), remedy
+
+
+def test_the_scripts_that_name_the_skills_cli_command_say_the_same():
+    """Five scripts each carry the command and its caution, since the file one of them cannot load may be the one that
+    would hold a shared copy: the same skills CLI version, source and words in each, and the version the docs pin."""
+    names = ("SKILLS_CLI", "SKF_SKILLS_SOURCE", "REVIEW")
+    held = {}
+    for script in ("bmod-skf/scripts/skf-preflight.py", *READD_SCRIPTS):
+        tree = ast.parse(_read(REPO / "skills" / script))
+        held[script] = {node.targets[0].id: ast.literal_eval(node.value) for node in tree.body
+                        if isinstance(node, ast.Assign) and isinstance(node.targets[0], ast.Name)
+                        and node.targets[0].id in names}
+    first = held["bmod-skf/scripts/skf-preflight.py"]
+    assert set(first) == set(names)
+    assert {script: values for script, values in held.items() if values != first} == {}
+    assert f'{first["SKILLS_CLI"]} add "{first["SKF_SKILLS_SOURCE"]}#v' in _read(REPO / "README.md")
+    # The skills CLI's own ways past its review never reach a user or an agent through these messages.
+    assert [flag for flag in ("--bypass-audit", "--yes", " -y") if flag in first["REVIEW"]] == []
 
 
 def test_every_skills_cli_remedy_says_where_its_version_is():
     """#1315 item 15: a step file's remedy that adds Skill Forge again at `#v<version>` says where `<version>` is
-    read, as the skill scripts' remedy does when it cannot read the record."""
-    where = "; `<version>` is the `version` under `[bmod]` in `bmod-skf/bmod.toml` in your skills folder)"
+    read, as the skill scripts' remedy does when it cannot read the record, and who runs the command, in the same
+    words."""
+    where = ("; a person runs it in their own terminal and reads the security findings before answering, and an agent "
+             "never runs it with a flag that skips them; `<version>` is the `version` under `[bmod]` in "
+             "`bmod-skf/bmod.toml` in your skills folder)")
     files = [p for p in _shipped_files() if p.is_relative_to(REPO / "skills") and p.suffix == ".md"]
     remedies = [(f"{p.relative_to(REPO).as_posix()}:{n}", line)
                 for p in files for n, line in enumerate(p.read_text(encoding="utf-8").splitlines(), 1)
-                if "#v<version> --skill" in line]
+                if '#v<version>" --skill' in line]
     assert len(remedies) >= 6, remedies
-    assert [at for at, line in remedies if line.count("#v<version> --skill") != line.count(where)] == []
+    assert [at for at, line in remedies if line.count('#v<version>" --skill') != line.count(where)] == []
 
 
 class TestForgerMenu:

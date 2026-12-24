@@ -133,6 +133,12 @@ ACTIVE_SYMLINK = "skf-update-active-symlink.py"
 # The fix for a file missing from bmod-skf/scripts/ in the skills folder: the skills CLI adds it back at the version
 # of the record bmod-skf/bmod.toml there, then `bmad setup skf` installs the module root again.
 SKF_SKILLS_SOURCE = "armelhbobdad/bmad-module-skill-forge"
+# The skills CLI at the version the docs pin, and who runs it: since 1.12.1 it shows third-party security findings before
+# it installs, asks a person about them, and stops an agent when one is critical. The same text in each script that
+# names the command (READD_SCRIPTS in tests/bmod-skf/test_skf_preflight.py and skf-preflight.py).
+SKILLS_CLI = "npx skills@~1.12.2"
+REVIEW = ("a person runs it in their own terminal and reads the security findings before answering, and an agent never "
+          "runs it with a flag that skips them")
 SKF_RECORD = SHARED_SCRIPTS.parent / "bmod.toml"
 VERSION_RE = re.compile(r"\A[0-9A-Za-z][0-9A-Za-z.+-]*\Z")
 MANIFEST_FILE = ".export-manifest.json"
@@ -148,8 +154,9 @@ HELPER_ERRORS = (AttributeError, TypeError, ValueError, OSError)
 def readd_remedy() -> str:
     """The fix for a file missing from bmod-skf/scripts/ in the skills folder, on one line, as skf-preflight.py's
     malformed_remedy gives it: the command names the record's [bmod] version when it reads as a version (so nothing
-    else reaches a command the user runs), else `<version>` and where to read it. No backtick, so a step that quotes
-    it in a double-quoted shell argument runs nothing."""
+    else reaches a command the user runs), else `X.Y.Z` and where to read it. The source is quoted, since zsh with
+    EXTENDED_GLOB reads its `#` as a pattern. No backtick and no `<`, so a step that quotes the line in a
+    double-quoted shell argument runs nothing and redirects nothing."""
     version = None
     try:
         table = tomllib.loads(SKF_RECORD.read_text(encoding="utf-8-sig")).get("bmod")
@@ -159,11 +166,11 @@ def readd_remedy() -> str:
     if isinstance(version, str) and VERSION_RE.match(version.strip()):
         tag, where = f"v{version.strip().removeprefix('v')}", ""
     else:
-        tag = "v<version>"
-        where = "; <version> is the version under [bmod] in bmod-skf/bmod.toml in your skills folder"
-    return ("add Skill Forge again with the skills CLI at the installed version (npx skills add "
-            f'{SKF_SKILLS_SOURCE}#{tag} --skill "*", -g for a global install{where}), then ask the bmad skill to run '
-            "bmad setup skf from the project root")
+        tag = "vX.Y.Z"
+        where = "; X.Y.Z is the version under [bmod] in bmod-skf/bmod.toml in your skills folder"
+    return (f'add Skill Forge again with the skills CLI at the installed version ({SKILLS_CLI} add '
+            f'"{SKF_SKILLS_SOURCE}#{tag}" --skill "*", -g for a global install; {REVIEW}{where}), then ask the bmad '
+            "skill to run bmad setup skf from the project root")
 
 
 def _load(filename: str):

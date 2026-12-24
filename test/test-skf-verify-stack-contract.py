@@ -1633,9 +1633,10 @@ def test_init_checks_the_template_and_the_report_it_creates():
     assert "`report_template_path` names `{reportTemplatePath}`, which is not a readable file." in check
     assert ("Point it at your copy in `{project-root}/_bmad/custom/skf-verify-stack.toml` or `.user.toml`, or, "
             "when it is the bundled `assets/feasibility-report-template.md`, "
-            "add Skill Forge again with the skills CLI at the installed version (`npx skills add "
-            "armelhbobdad/bmad-module-skill-forge#v<version> --skill \"*\"`, with -g for a global install; "
-            "`<version>` is the `version` under `[bmod]` in `bmod-skf/bmod.toml` in your skills folder), then ask "
+            "add Skill Forge again with the skills CLI at the installed version (`npx skills@~1.12.2 add "
+            "\"armelhbobdad/bmad-module-skill-forge#v<version>\" --skill \"*\"`, with -g for a global install; "
+            "a person runs it in their own terminal and reads the security findings before answering, and an agent "
+            "never runs it with a flag that skips them; `<version>` is the `version` under `[bmod]` in `bmod-skf/bmod.toml` in your skills folder), then ask "
             "the bmad skill to run `bmad setup skf` from the project root.") in check
     after = flat[flat.index("**Check the new report.**"):]
     assert '`"report_path": "{outputFile}"`' in after

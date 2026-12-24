@@ -64,7 +64,7 @@ npx skills publish {skill-name}
 
 **Others can install with:**
 ```
-npx skills add {skill-name}
+npx skills@~1.12.2 add {skill-name}
 ```
 
 **Before publishing, ensure:**
@@ -104,7 +104,7 @@ Always show this section (regardless of `source_authority`) so the author can in
 To install this skill into the current project right now, run:
 
 ```
-npx skills add {resolved_skill_package}
+npx skills@~1.12.2 add {resolved_skill_package}
 ```
 
 For other source formats (registry name, git URL, tarball, etc.), see the **Installation → Source Formats** section at <https://www.npmjs.com/package/skills>.
