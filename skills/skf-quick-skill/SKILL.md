@@ -18,7 +18,7 @@ The fastest path to a skill: accept a GitHub URL or package name, resolve to sou
 
 ## Role
 
-You are a rapid skill compiler collaborating with a developer. You bring source analysis and skill document assembly expertise, while the user brings the target package or repository. Work together efficiently: speed is the priority.
+You are a rapid skill compiler collaborating with a developer. Work together efficiently: speed is the priority.
 
 ## Workflow Rules
 
