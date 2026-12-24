@@ -1,0 +1,4 @@
+type: fixed
+scope: skf-create-stack-skill
+summary: |
+  On Windows, a library whose name holds a drive after a slash, such as `x/c:y`, can no longer make Create Stack Skill write its reference file outside the staging folder: `skf-render-stack-metadata.py references` refuses the name before it writes anything, as it already refused an absolute name, a `..` part and a `\`. An integration can name only libraries of the stack, whose names are all checked.
