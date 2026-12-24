@@ -1,0 +1,4 @@
+type: changed
+scope: all workflows
+summary: |
+  The workflows that load `project-context.md` files by default now load only the project's own project-context.md files: every one under the project root, except in a package manager's install folder (`node_modules`, `bower_components`, `jspm_packages`, `__pypackages__`, `site-packages`, `vendor` or `Pods`) and in another git repository inside the project (a folder that holds a `.git`: a clone or a submodule), which are now skipped as hidden folders, linked folders and `_bmad-output/.skf-run/` already were. The same holds for every wildcard in a `file:` entry of `persistent_facts`, Ferris's and Campaign's included. To load a file from such an install folder or repository, spell the folder's name out in an entry of your own, such as `"file:{project-root}/libs/shared/project-context.md"` in `_bmad/custom/<skill-name>.toml`.

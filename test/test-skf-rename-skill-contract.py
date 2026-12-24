@@ -448,7 +448,7 @@ def test_the_project_context_default_stays_and_says_how_to_drop_it():
     activation = _section(_read(SKILL), "3. **Resolve workflow customization.**", "4. Load, read the full file")
     # The customization helper applies the drop (#1106), and the step says so.
     assert "`--facts` has applied each `!` entry, which drops each earlier entry it names" in activation
-    assert "the bundled default loads every `project-context.md` under `{project-root}`" in activation
+    assert "the bundled default loads the project's own `project-context.md` files under `{project-root}`" in activation
 
 
 def test_the_manifest_backup_is_a_file_in_the_run_folder():

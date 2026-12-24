@@ -719,8 +719,8 @@ def test_activation_runs_the_resolver_through_uv_and_records_its_failure():
     # #1107: no Drop Skill stage reads the project context, so the list ships empty and the comment shows the opt-in.
     assert tomllib.loads(toml)["workflow"]["persistent_facts"] == []
     comment = _comment(toml, "# Persistent facts the workflow keeps", "persistent_facts = []\n")
-    assert ("Ships empty: no Drop Skill stage reads the project context. To load every project-context.md under "
-            "{project-root} anyway, set in {project-root}/_bmad/custom/skf-drop-skill.toml: "
+    assert ("Ships empty: no Drop Skill stage reads the project context. To load the project's own "
+            "project-context.md files anyway, set in {project-root}/_bmad/custom/skf-drop-skill.toml: "
             '[workflow] persistent_facts = ["file:{project-root}/**/project-context.md"]') in comment
     assert "!file:" not in comment and "The default below" not in comment
     # The example is an override file as written: under the table, where the resolver's `--key workflow` reads it.

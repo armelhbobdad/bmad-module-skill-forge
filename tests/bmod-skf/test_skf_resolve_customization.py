@@ -10,10 +10,11 @@ arguments to a `calls.jsonl` beside it, so a test sees each call.
 With `--facts` (#1106) the helper also resolves persistent_facts in core's
 JSON, which core's merge only appends: each `!` entry drops the earlier
 entries it names, each `file:` glob becomes one entry per file, matched by a
-walk that enters no hidden folder and no folder reached through a directory
-link, no file under `_bmad-output/.skf-run/`, where a halted run keeps its
-source clones, is named, and each file is named once. Campaign's kickoff
-script runs the same functions.
+walk that enters no hidden folder, no folder reached through a directory
+link, no package manager's install folder and no other git checkout unless
+the pattern spells its name out, no file under `_bmad-output/.skf-run/`,
+where a halted run keeps its source clones, is named, and each file is named
+once. Campaign's kickoff script runs the same functions.
 
 With core's resolver missing, SKF is not set up in the project: the helper
 stops with `not found` and names `bmad setup skf`, whatever override files
@@ -584,6 +585,145 @@ def test_facts_skip_a_context_reached_only_through_a_linked_folder(tmp_path, cor
     assert _facts(proc) == [_file(root / "docs" / "project-context.md"), "Déployer sur AWS uniquement ✓"]
 
 
+# What git writes at the root of a checkout: a folder in a clone, a pointer file in a submodule or a linked worktree.
+SUBMODULE = b"gitdir: ../../.git/modules/libs/shared\n"
+WORKTREE = b"gitdir: /somewhere/else/.git/worktrees/feature\n"
+
+
+def _checkout(folder: Path, pointer: bytes | None = None) -> Path:
+    """folder as the root of a git checkout: a `.git` file that holds pointer, or a `.git` folder without one."""
+    folder.mkdir(parents=True, exist_ok=True)
+    if pointer is None:
+        (folder / ".git").mkdir()
+        (folder / ".git" / "HEAD").write_bytes(b"ref: refs/heads/main\n")
+    else:
+        (folder / ".git").write_bytes(pointer)
+    return folder
+
+
+def _names(root: Path, *entries: str) -> list:
+    """What the entries, each written from the project root, resolve to."""
+    return helper.resolve_facts([f"file:{{project-root}}/{entry}" for entry in entries], root.as_posix())
+
+
+@pytest.mark.parametrize("core", sorted(CORES))
+def test_facts_name_only_the_project_s_own_context(tmp_path, core):
+    """The default names the project's root and package files, sorted, and none of a dependency's, a clone's, a
+    submodule's or a linked worktree's, at any depth; stderr says nothing about the folders it skipped."""
+    root = _checkout(_project(tmp_path, core))
+    skill = _installed_skill(root)
+    own = [_context(root / "docs"), _context(root / "packages" / "app"), _context(root)]
+    _context(root / "node_modules" / "pkg", "a dependency's rule\n")
+    _context(root / "packages" / "app" / "node_modules" / "@scope" / "pkg", "a dependency's rule\n")
+    _context(_checkout(root / "tools" / "clone"), "the clone's rule\n")
+    _context(root / "tools" / "clone" / "docs", "the clone's rule\n")
+    _context(_checkout(root / "libs" / "shared", SUBMODULE), "the submodule's rule\n")
+    _context(_checkout(root / "worktrees" / "feature", WORKTREE), "the worktree's rule\n")
+    proc = _run(skill, root, "workflow", facts=True)
+    assert _facts(proc) == [*map(_file, own), "Déployer sur AWS uniquement ✓"]
+    assert proc.stderr == b""
+
+
+@pytest.mark.parametrize("name", helper.INSTALL_FOLDERS)
+def test_a_wildcard_enters_no_install_folder(tmp_path, name):
+    """Each name of the script's own list, at the root and below a package, for `**` and for `*`; a part that
+    spells the name out reads it."""
+    root = tmp_path / "project"
+    docs = _context(root / "docs")
+    top, pkg = _context(root / name), _context(root / name / "pkg")
+    nested = _context(root / "packages" / "app" / name / "pkg" / "docs")
+    assert _names(root, "**/project-context.md") == [_file(docs)]
+    assert _names(root, "*/project-context.md") == [_file(docs)]
+    assert _names(root, f"{name}/pkg/project-context.md") == [_file(pkg)]
+    assert _names(root, f"{name}/*/project-context.md") == [_file(pkg)]
+    assert _names(root, f"{name}/**/project-context.md") == [_file(pkg), _file(top)]
+    assert _names(root, f"packages/*/{name}/**/project-context.md") == [_file(nested)]
+    assert sorted(_names(root, f"**/{name}/**/project-context.md")) == sorted(map(_file, (top, pkg, nested)))
+
+
+def test_an_install_folder_is_told_by_its_whole_name_as_written(tmp_path):
+    """A folder whose name only looks like one is the project's own: `pods` is not CocoaPods' `Pods`."""
+    root = tmp_path / "project"
+    files = [_context(root / name) for name in ("node_modules_notes", "old_node_modules", "pods", "vendors")]
+    assert _names(root, "**/project-context.md") == [_file(path) for path in files]
+
+
+def test_a_wildcard_that_matches_an_install_folder_s_name_does_not_spell_it_out(tmp_path):
+    root = tmp_path / "project"
+    pkg = _context(root / "node_modules" / "pkg")
+    for entry in ("node_*/pkg/project-context.md", "[n]ode_modules/pkg/project-context.md", "*/pkg/*.md"):
+        assert _names(root, entry) == [], entry
+    # An entry that spells the folder out adds its file to what the default names.
+    docs = _context(root / "docs")
+    assert _names(root, "**/project-context.md", "node_modules/pkg/project-context.md") == [_file(docs), _file(pkg)]
+
+
+@pytest.mark.parametrize("pointer", [None, SUBMODULE, WORKTREE], ids=["clone", "submodule", "worktree"])
+def test_a_wildcard_enters_no_other_git_checkout(tmp_path, pointer):
+    """A part that spells the checkout's folder out reads it, as the folder the walk starts from or after a
+    wildcard; the install folder inside it stays out."""
+    root = tmp_path / "project"
+    top = _context(_checkout(root / "libs" / "shared", pointer))
+    docs = _context(root / "libs" / "shared" / "docs")
+    _context(root / "libs" / "shared" / "node_modules" / "pkg")
+    for entry in ("**/project-context.md", "libs/*/project-context.md", "libs/sh*/docs/project-context.md",
+                  "libs/**/project-context.md"):
+        assert _names(root, entry) == [], entry
+    assert _names(root, "libs/shared/project-context.md") == [_file(top)]
+    assert _names(root, "libs/shared/**/project-context.md") == [_file(docs), _file(top)]
+    assert _names(root, "*/shared/project-context.md") == [_file(top)]
+    assert _names(root, "**/shared/docs/*.md") == [_file(docs)]
+
+
+@pytest.mark.parametrize("content", [b"", b"not a pointer\n", b"gitdir: ../gone\r\n"], ids=["empty", "text", "dangling"])
+def test_a_git_file_marks_a_checkout_whatever_it_holds(tmp_path, content):
+    """The walk reads no `.git`: a file that points nowhere still marks a folder as another checkout, and a
+    `.gitignore` or a `.github` folder marks none."""
+    root = tmp_path / "project"
+    _context(_checkout(root / "libs" / "shared", content))
+    own = _context(root / "packages" / "app")
+    (own.parent / ".gitignore").write_bytes(b"dist/\n")
+    (own.parent / ".github").mkdir()
+    assert _names(root, "**/project-context.md") == [_file(own)]
+
+
+def test_a_git_link_that_leads_nowhere_marks_a_checkout(tmp_path):
+    root = tmp_path / "project"
+    _context(root / "libs" / "shared")
+    own = _context(root / "docs")
+    _link_or_skip(root / "libs" / "shared" / ".git", tmp_path / "gone")
+    assert _names(root, "**/project-context.md") == [_file(own)]
+
+
+@pytest.mark.parametrize("pointer", [None, WORKTREE], ids=["clone", "worktree"])
+def test_the_project_root_is_walked_whatever_holds_it(tmp_path, pointer):
+    """The project root is a git checkout itself, a linked worktree at times, and may lie in an install folder or in
+    another checkout: only a folder below it can be another project's."""
+    outer = _checkout(tmp_path / "node_modules" / "outer")
+    root = _checkout(outer / "vendor", pointer)
+    files = [_context(root / "docs"), _context(root)]
+    assert _names(root, "**/project-context.md") == [_file(path) for path in files]
+
+
+def test_the_walk_never_lists_a_folder_it_skips(tmp_path, monkeypatch):
+    """An install folder can hold a hundred thousand files: the walk stops at it instead of listing what it holds."""
+    root = tmp_path / "project"
+    docs = _context(root / "docs")
+    _context(root / "node_modules" / "pkg")
+    _context(_checkout(root / "libs" / "shared", SUBMODULE))
+    walked: list[Path] = []
+    real_walk = os.walk
+
+    def spy(top, *args, **kwargs):
+        for folder, folders, files in real_walk(top, *args, **kwargs):
+            walked.append(Path(folder))
+            yield folder, folders, files
+
+    monkeypatch.setattr(helper.os, "walk", spy)
+    assert _names(root, "**/project-context.md") == [_file(docs)]
+    assert sorted(walked) == sorted([root, root / "docs", root / "libs"])
+
+
 @pytest.mark.parametrize("core", sorted(CORES))
 def test_facts_name_a_file_two_entries_name_once(tmp_path, core):
     """The default glob and an explicit path to the same file, or a file link to it, give one entry, where the
@@ -719,11 +859,17 @@ def test_the_kickoff_loads_the_files_the_helper_names(tmp_path):
     files = [_context(root / sub, f"{sub} rule\n") for sub in ("b", "a/deep", "docs")]
     _context(root / "_bmad-output" / ".skf-run" / "x" / "source-1")
     _context(root / ".hidden")
+    _context(root / "node_modules" / "pkg")
+    _context(_checkout(root / "tools" / "clone"))
+    _context(_checkout(root / "libs" / "shared", SUBMODULE))
+    vendored = _context(root / "vendor" / "house-rules")
     (root / "style.md").write_bytes(b"house style\n")
     entries = [DEFAULT_FACT, "Cite sources.", "file:{project-root}/style.md", "!file:{project-root}/style.md",
-               "file:{project-root}/_bmad-output/.skf-run/**/project-context.md"]
+               "file:{project-root}/_bmad-output/.skf-run/**/project-context.md",
+               "file:{project-root}/vendor/house-rules/project-context.md"]
     resolved = helper.resolve_facts(entries, root.as_posix())
-    assert resolved == [_file(path) for path in sorted(files, key=lambda p: p.as_posix())] + ["Cite sources."]
+    assert resolved == [_file(path) for path in sorted(files, key=lambda p: p.as_posix())] + [
+        "Cite sources.", _file(vendored)]
     facts = kickoff.load_facts(entries, str(root))
     assert [fact.split("`")[1] if fact.startswith("From `") else fact for fact in facts] == [
         entry.removeprefix("file:") for entry in resolved]

@@ -667,7 +667,8 @@ RESOLVER_WARNING = ("When it exits non-zero, prints no JSON or is missing, print
                     "script is missing, `no JSON` when it printed none).")
 RESOLVER_FALLBACK = ("If the resolver cannot run, read `{skill-root}/customize.toml` alone and use its bundled "
                      "defaults: the `{project-root}/_bmad/custom/` overrides do not apply to this run.")
-DROP_CLAUSE = ("(the bundled default loads every `project-context.md` under `{project-root}`, none in "
+DROP_CLAUSE = ("(the bundled default loads the project's own `project-context.md` files under `{project-root}`, none in "
+               "a folder its comment in `customize.toml` lists, such as `node_modules`, another git repository or "
                "`{project-root}/_bmad-output/.skf-run/`; if the resolver ran, `--facts` has applied each `!` entry, "
                "which drops each earlier entry it names, and expanded each glob, so a `file:` entry names one file)")
 

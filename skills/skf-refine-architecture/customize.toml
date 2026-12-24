@@ -38,8 +38,15 @@ activation_steps_append = []
 #     entry it names; the customization helper applies the drop before the
 #     workflow reads the list.
 #
-# The default below loads every project-context.md under {project-root}.
-# A `!` entry in an override drops it; to stop loading those files, set in
+# The default below loads the project's own project-context.md files: every
+# one under {project-root}, none in a hidden folder, a folder reached
+# through a link, a package manager's install folder (node_modules,
+# bower_components, jspm_packages, __pypackages__, site-packages, vendor,
+# Pods), another git repository (a folder below {project-root} that holds a
+# .git: a clone or a submodule) or {project-root}/_bmad-output/.skf-run/.
+# An override entry that spells such a folder's name out still loads from
+# it, except from .skf-run/. A `!` entry in an override drops the default;
+# to stop loading those files, set in
 # {project-root}/_bmad/custom/skf-refine-architecture.toml:
 #   [workflow]
 #   persistent_facts = ["!file:{project-root}/**/project-context.md"]

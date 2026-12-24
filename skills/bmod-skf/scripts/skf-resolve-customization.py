@@ -24,16 +24,22 @@ flags only (core's -s, -p and -k are refused):
    each file its glob (`*`, `?`, `[`) matches, sorted, so a glob that
    matches nothing goes. The glob is matched one name at a time by a walk
    of the folders: a wildcard never matches a name that starts with `.`,
-   so a `**` never enters a hidden folder, and the walk never enters a
-   folder reached through a directory link (one the pattern spells out
-   may be a link). No file under `<project-root>/_bmad-output/.skf-run/`,
-   where a halted run keeps its source clones, is ever named, and each
-   file is named once, at the first entry that names it. An entry it
-   cannot resolve (a path with no glob character that names no file, a
-   placeholder other than `{project-root}`) stays as written, with the root
-   in place of `{project-root}`, and stderr says why in a
-   `persistent_facts: <reason>` line. Campaign's kickoff script loads its
-   facts with the same functions.
+   so a `**` never enters a hidden folder. Nor does a wildcard enter a
+   folder reached through a directory link, a package manager's install
+   folder (INSTALL_FOLDERS: `node_modules`, `vendor` and the like) or
+   another git checkout (a folder below the one the walk starts from that
+   holds a `.git`, as a clone, a submodule and a linked worktree do), so
+   the bundled default loads the project's own project-context.md files
+   only. A part that spells such a folder's name out enters it; stderr
+   does not name a folder the walk skips. No file under
+   `<project-root>/_bmad-output/.skf-run/`, where a halted run keeps its
+   source clones, is ever named, and each file is named once, at the first
+   entry that names it. An entry it cannot resolve (a path with no glob
+   character that names no file, a placeholder other than
+   `{project-root}`) stays as written, with the root in place of
+   `{project-root}`, and stderr says why in a `persistent_facts: <reason>`
+   line. Campaign's kickoff script loads its facts with the same
+   functions.
 3. When core's resolver is missing, SKF is not set up in the project: it
    stops with `not found`, and names `bmad setup skf`.
 
@@ -88,6 +94,19 @@ ESCAPED_RE = re.compile(r"\[([*?[])\]")
 UNRESOLVED_RE = re.compile(r"\{[A-Za-z][\w-]*\}")
 # Where a halted run keeps its source clones, whose project-context.md files are not this project's.
 RUN_FOLDER = ("_bmad-output", ".skf-run")
+# The folders a package manager installs or copies dependencies into, each with the tools that write it. A name is
+# compared as written, so a project's own `pods` folder is not CocoaPods' `Pods`.
+INSTALL_FOLDERS = (
+    "node_modules",  # npm, pnpm, Yarn
+    "bower_components",  # Bower
+    "jspm_packages",  # jspm
+    "__pypackages__",  # PDM
+    "site-packages",  # pip and uv, in a virtual environment of any name
+    "vendor",  # Go, Cargo, Composer, Bundler (vendor/bundle)
+    "Pods",  # CocoaPods
+)
+# What the root of a git checkout holds: a folder in a clone, a file in a submodule or a linked worktree.
+GIT_ENTRY = ".git"
 FACTS_TABLES = ("workflow", "agent")
 NO_JSON = "BMAD core's customization resolver printed no JSON object"
 
@@ -178,12 +197,13 @@ def _closure(parts: tuple[str, ...], states: set[int] | frozenset[int]) -> froze
     return frozenset(reached)
 
 
-def _inside(parts: tuple[str, ...], states: frozenset[int], name: str, linked: bool) -> frozenset[int]:
+def _inside(parts: tuple[str, ...], states: frozenset[int], name: str, closed: bool) -> frozenset[int]:
     """The parts still to match inside a folder called name, as states (an index into parts).
 
-    A `**` or a wildcard steps into a real folder only; a part that spells
-    the name out steps into a linked folder too. The last part names a file,
-    so it never steps into a folder, unless it is `**`.
+    A `**` or a wildcard never steps into a closed folder (a linked one, or
+    one that holds code the project did not write); a part that spells the
+    name out does. The last part names a file, so it never steps into a
+    folder, unless it is `**`.
     """
     last = len(parts) - 1
     reached: set[int] = set()
@@ -192,9 +212,9 @@ def _inside(parts: tuple[str, ...], states: frozenset[int], name: str, linked: b
             continue
         part = parts[i]
         if part == ANY_FOLDERS:
-            if not linked and _name_matches(part, name):
+            if not closed and _name_matches(part, name):
                 reached.add(i)
-        elif i < last and not (linked and _is_wild(part)) and _name_matches(part, name):
+        elif i < last and not (closed and _is_wild(part)) and _name_matches(part, name):
             reached.add(i + 1)
     return _closure(parts, reached)
 
@@ -205,12 +225,19 @@ def _linked(path: str) -> bool:
     return os.path.islink(path) or (isjunction is not None and isjunction(path))
 
 
+def _not_the_project_s(path: str, name: str) -> bool:
+    """True for a folder of code the project did not write: an install folder, or the root of another git checkout."""
+    return name in INSTALL_FOLDERS or os.path.lexists(os.path.join(path, GIT_ENTRY))
+
+
 def _walk(base: str, parts: tuple[str, ...], states: frozenset[int], run_folder: Path | None) -> Iterator[str]:
     """Each file under base that parts match from states.
 
     os.walk never follows a link, and _walk walks a linked folder on its own
     only when a part spells its name out, so a link back up the tree never
-    loops. Neither enters run_folder.
+    loops. A folder that holds code the project did not write is entered on
+    the same condition; base itself, the project root as a rule, is walked
+    whatever it holds. Neither enters run_folder.
     """
     if run_folder is not None and _real(Path(base)).is_relative_to(run_folder):
         return
@@ -229,7 +256,7 @@ def _walk(base: str, parts: tuple[str, ...], states: frozenset[int], run_folder:
             if run_folder is not None and name == run_folder.name and _real(Path(path)) == run_folder:
                 continue
             linked = _linked(path)
-            inside = _inside(parts, here, name, linked)
+            inside = _inside(parts, here, name, linked or _not_the_project_s(path, name))
             if not inside:
                 continue
             if linked:
@@ -256,8 +283,9 @@ def fact_files(entry: str, root: str | None) -> list[Path]:
     """The files a `file:` entry names: the path itself, else every file its glob matches, sorted.
 
     `{project-root}` becomes root, escaped where it joins a glob. The glob is
-    matched by _walk, which enters no hidden folder unless a part names it,
-    no folder reached through a directory link unless a part spells it out,
+    matched by _walk, which enters no hidden folder unless a part names it;
+    no folder reached through a directory link, no install folder
+    (INSTALL_FOLDERS) and no other git checkout unless a part spells it out;
     and never <root>/_bmad-output/.skf-run/; no file there is named, links
     followed. Raises ValueError on an entry that keeps a placeholder
     (`{project-root}` too when root is None), and FileNotFoundError on a path
