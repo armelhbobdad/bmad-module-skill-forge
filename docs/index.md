@@ -57,14 +57,16 @@ When SKF reads a definition by eye instead, the receipt says so: `[SRC:...]`, wi
 
 ## Quick install
 
-Requires [Node.js](https://nodejs.org/) >= 22, [Python](https://www.python.org/) >= 3.11, and [uv](https://docs.astral.sh/uv/), the tool SKF uses to run its Python scripts. Skill Forge is a BMAD v7 module: install it with the skills CLI at a release tag, adding BMAD v7's `bmad` skill first when your project does not have it:
+Requires [Node.js](https://nodejs.org/) >= 22, [Python](https://www.python.org/) >= 3.11, and [uv](https://docs.astral.sh/uv/), the tool SKF uses to run its Python scripts. The skills CLI that installs it needs Node.js 22.20 or later. Skill Forge is a BMAD v7 module: install it with the skills CLI at a release tag, adding BMAD v7's `bmad` skill first when your project does not have it:
 
 ```bash
-npx skills add bmad-code-org/BMAD-METHOD/skills/core-tools#v7.2.1 --skill "*"
-npx skills add armelhbobdad/bmad-module-skill-forge#v14.2.0 --skill "*"
+npx skills@~1.12.2 add "bmad-code-org/BMAD-METHOD/skills/core-tools#v7.2.1" --skill "*"
+npx skills@~1.12.2 add "armelhbobdad/bmad-module-skill-forge#v14.2.0" --skill "*"
 ```
 
-Answer Yes when the skills CLI asks "Proceed with installation?" after its security table. Then ask your AI coding tool (Claude Code, Cursor, GitHub Copilot and others) to run `bmad setup skf`, which asks where to save your skills. Then start Ferris, the Skill Forge agent: type `/skf-forger` (`$skf-forger` in Codex), or ask your tool to talk to Ferris. Each line below is a request to Ferris, written as `@Ferris <code>`. Generate your first skill:
+Run both commands yourself, in your own terminal, not through your AI coding tool. Each shows a table of security findings from third-party scanners, then asks "Security findings flagged above. Proceed with installation anyway?", with No as the default: read the findings before you answer ([what the skills CLI asks](/docs/getting-started.md#what-the-skills-cli-asks)).
+
+Then ask your AI coding tool (Claude Code, Cursor, GitHub Copilot and others) to run `bmad setup skf`, which asks where to save your skills. Then start Ferris, the Skill Forge agent: type `/skf-forger` (`$skf-forger` in Codex), or ask your tool to talk to Ferris. Each line below is a request to Ferris, written as `@Ferris <code>`. Generate your first skill:
 
 ```
 @Ferris SF                         # Set up your forge (once per project)

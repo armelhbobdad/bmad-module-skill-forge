@@ -21,21 +21,21 @@ Want to see the full audit on a real shipped skill before you install anything? 
 
 ## Install
 
-Skill Forge is a BMAD v7 module: the skills CLI installs it, and BMAD's `bmad` skill sets it up. It works on any platform and requires Node.js ≥ 22, Python ≥ 3.11, and `uv` ([full tool matrix below](#prerequisites-full-reference)). From your project folder:
+Skill Forge is a BMAD v7 module: the skills CLI installs it, and BMAD's `bmad` skill sets it up. It works on any platform and requires Node.js ≥ 22, Python ≥ 3.11, and `uv` ([full tool matrix below](#prerequisites-full-reference)). The skills CLI needs Node.js 22.20 or later. Run the commands of steps 1 and 2 yourself, in your own terminal, not through your agent: each shows security findings to read before you answer its last question ([What the skills CLI asks](#what-the-skills-cli-asks)). From your project folder:
 
 1. **Add the `bmad` skill** (BMAD v7's core tools), when the project does not have it yet:
 
    ```bash
-   npx skills add bmad-code-org/BMAD-METHOD/skills/core-tools#v7.2.1 --skill "*"
+   npx skills@~1.12.2 add "bmad-code-org/BMAD-METHOD/skills/core-tools#v7.2.1" --skill "*"
    ```
 
 2. **Install Skill Forge**, pinned to a release tag (take the newest `v14.x.y` from the [releases](https://github.com/armelhbobdad/bmad-module-skill-forge/releases)):
 
    ```bash
-   npx skills add armelhbobdad/bmad-module-skill-forge#v14.2.0 --skill "*"
+   npx skills@~1.12.2 add "armelhbobdad/bmad-module-skill-forge#v14.2.0" --skill "*"
    ```
 
-   The skills CLI asks which agents to install it for, such as Claude Code, Cursor or Codex, and installs Ferris, the workflow skills and the module record, `bmod-skf/`, into `.agents/skills/`, which it always includes and which agents such as Cursor and Codex read, and into the skills folder of each other agent (for example `.claude/skills/`, as links to `.agents/skills/` with its recommended Symlink method), so your IDE loads them natively. Before it installs, it shows a "Security Risk Assessments" table from third-party scanners, then asks "Proceed with installation?" with No as the default: answer Yes to install. BMAD v7's installer can do this step instead: `npx bmad-method install -m armelhbobdad/bmad-module-skill-forge/skills#v14.2.0`.
+   The skills CLI asks which agents to install it for, such as Claude Code, Cursor or Codex, and installs Ferris, the workflow skills and the module record, `bmod-skf/`, into `.agents/skills/`, which it always includes and which agents such as Cursor and Codex read, and into the skills folder of each other agent (for example `.claude/skills/`, as links to `.agents/skills/` with its recommended Symlink method), so your IDE loads them natively. Before it installs, it shows a "Security Risk Assessments" table from third-party scanners, then asks "Security findings flagged above. Proceed with installation anyway?", with No as the default: read the findings before you answer. BMAD v7's installer can also do this step, with `npx bmad-method install -m "armelhbobdad/bmad-module-skill-forge/skills#v14.2.0"`. Run with `--yes`, it shows no security review, so it does not replace that one: read the findings on [skills.sh](https://skills.sh/armelhbobdad/bmad-module-skill-forge) first.
 
 3. **Set it up:** ask your agent to run `bmad setup skf` (in Claude Code, `/bmad setup skf`). Setup asks where to save the skills SKF compiles (`skills/` by default) and its working files (`forge-data/`), writes your answers under `[modules.skf]` in `_bmad/config.toml`, and installs SKF's scripts into `_bmad/skf/scripts/`.
 
@@ -45,11 +45,24 @@ Skill Forge is a BMAD v7 module: the skills CLI installs it, and BMAD's `bmad` s
 
 **Coming from Skill Forge 12?** Follow [Upgrading to SKF 13](/docs/upgrading-to-13.md), which covers Skill Forge 12 or earlier (tested from 10.0.0): after step 3, `bmad migrate skf` moves the Skill Forge 12 files into a backup and keeps your settings. On a BMAD v6 project, stay on Skill Forge 12, which still installs with `npx bmad-module-skill-forge@12 install`. Added it as a custom module of BMAD v6's installer? Pin that source to the 12.0.1 tag instead: from the project folder, run `npx bmad-module-skill-forge@13 update`, which prints the BMAD v6 command for the project on that machine, then that command, and do both once on each machine. Until you do, BMAD v6 stops on Skill Forge 13 or later before it changes the project, and names that helper command. To write the command yourself, `npx bmad-method@6 install --custom-source https://github.com/armelhbobdad/bmad-module-skill-forge@v12.0.1 --modules <modules> --tools <tools> -y`, put every module the project has but `core` and Skill Forge in `--modules`, comma-separated (`core` alone when there is none), and every IDE in `--tools`: without `--modules`, BMAD v6 removes any other custom module, one added with `--custom-source`, and adds `bmm` to a project without it. Keep Skill Forge selected in every later BMAD v6 run in that project: pass its `@v12.0.1` source again, or put `skf` in `--modules`. A run that leaves it out, such as `-y` with another module's `--custom-source` and no `--modules`, deletes `_bmad/skf/`, pinned to Skill Forge 12 or not. The upgrade guide's [Who upgrades](/docs/upgrading-to-13.md#who-upgrades) gives the details, for another custom module, from a local folder or a git repository, and for a CI job too. To move to Skill Forge 13 or later, upgrade the project to BMAD v7 first (`npx bmad-method@7 install`, answering Yes to "Install BMad v7 into this v6 project?" and selecting the modules the project had, not the ones it preselects; then ask your agent to run `bmad setup`, which cleans up BMAD v6), then continue at step 2 of the upgrade guide. Installing Skill Forge 13 or later as a Claude Code plugin is not verified and not supported.
 
+### What the skills CLI asks
+
+Run `npx skills@~1.12.2 add` yourself, in your own terminal, not through your agent. It asks, in this order:
+
+- "Installation scope": Project installs into this folder.
+- "Which agents do you want to install to?"
+- "Installation method": Symlink is the recommended one.
+- After a summary, it shows a "Security Risk Assessments" table with each skill's ratings from third-party scanners (Gen, Socket and Snyk), then the findings and the [skills.sh](https://skills.sh/armelhbobdad/bmad-module-skill-forge) page of each skill they flagged. It then asks "Security findings flagged above. Proceed with installation anyway?" Read the findings and those pages before you answer. No is the default, and installs nothing. When no skill is flagged, it asks "Proceed with installation?" instead.
+
+Run by an agent, the command asks none of this. While a scanner rates a skill critical, it stops with `SKILLS_AUDIT_BLOCKED` and installs nothing, so the agent cannot finish the install and hands the command to you. With lower ratings it installs without asking anyone, so run it yourself then too. The ratings change from day to day, so a command that stopped yesterday can go through today, and the reverse.
+
+The skills CLI tells an agent by the environment variables the agent sets. If it prints "Agent detected" in your editor's own terminal, run it in a terminal outside the editor; otherwise the editor's terminal works like any other.
+
 ### Updating Skill Forge
 
-From your project folder, add SKF again at the newer tag, `npx skills add armelhbobdad/bmad-module-skill-forge#v14.x.y --skill "*"`: the install above is pinned to a tag, and `npx skills update` keeps it on that tag. Then ask your agent to run `bmad setup` (in Claude Code, `/bmad setup`): it installs the new version's scripts and offers any migration the new version brings. Installed from the default branch, not a tag? `npx skills update`, then `bmad setup`, updates it. Neither touches the skills you generated or your forge state (tier and preferences). Afterwards, run `@Ferris SF` so SKF re-detects your tools. The same steps take Skill Forge 13 to 14; [Upgrading from 13 to 14](/docs/upgrading-to-13.md#upgrading-from-13-to-14) says what can end differently after the move.
+From your project folder, in your own terminal, add SKF again at the newer tag, `npx skills@~1.12.2 add "armelhbobdad/bmad-module-skill-forge#v14.x.y" --skill "*"`: the install above is pinned to a tag, and `npx skills update` keeps it on that tag. It asks what the install asked, so [read the security findings](#what-the-skills-cli-asks) before you answer. Then ask your agent to run `bmad setup` (in Claude Code, `/bmad setup`): it installs the new version's scripts and offers any migration the new version brings. Installed from the default branch, not a tag? `npx skills@~1.12.2 update`, then `bmad setup`, updates it: for each skill with findings, the skills CLI asks "Install the update for <skill> anyway?", with No as the default, and run by an agent it stops at a skill rated critical. Neither touches the skills you generated or your forge state (tier and preferences). Afterwards, run `@Ferris SF` so SKF re-detects your tools. The same steps take Skill Forge 13 to 14; [Upgrading from 13 to 14](/docs/upgrading-to-13.md#upgrading-from-13-to-14) says what can end differently after the move.
 
-To find the newest tag, run `npx bmad-module-skill-forge@latest pin` from your project folder: it reads the releases from npm and prints the `npx skills add` command for the newest stable release of the major you have, or says there is nothing to move. Its command never moves you to another major (when a newer one is out, a note says so), and `pin --yes` runs the command it prints. Offline, it says it could not read the registry and points to the [releases](https://github.com/armelhbobdad/bmad-module-skill-forge/releases).
+To find the newest tag, run `npx bmad-module-skill-forge@latest pin` from your project folder: it reads the releases from npm and prints the `npx skills add` command for the newest stable release of the major you have, or says there is nothing to move. Its command never moves you to another major (when a newer one is out, a note says so), and `pin --yes` runs the command it prints, which asks the same questions, so run it in your own terminal too. Offline, it says it could not read the registry and points to the [releases](https://github.com/armelhbobdad/bmad-module-skill-forge/releases).
 
 ### The helper CLI
 
@@ -136,7 +149,7 @@ Or one workflow per session:
 Export adds a short index of the skill to `CLAUDE.md`, `AGENTS.md` or `.cursorrules`. That index points at your IDE's skill folder, for example `.claude/skills/<name>/`. The skill itself is written to `skills/<name>/<version>/<name>/` (your `skills_output_folder`), so install it once. Export prints the command, for example:
 
 ```
-npx skills add ./skills/cognee/1.0.0/cognee
+npx skills@~1.12.2 add ./skills/cognee/1.0.0/cognee
 ```
 
 Keep the leading `./`. Without it, the `skills` tool reads the path as a GitHub repository and fails. If your agent does not see the skill yet, reload or restart your IDE.

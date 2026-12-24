@@ -76,7 +76,7 @@ This is BMAD v6 stopping on purpose, before it changes anything. Skill Forge 13 
 
 Since Skill Forge 14.0, a halt message names the step that brings back a missing file: "ask the bmad skill to run `bmad setup skf`" for a file in `_bmad/skf/scripts/`, or "add Skill Forge again with the skills CLI at the installed version, then ask the bmad skill to run `bmad setup skf`" for a file in your agent's skills folder. A Skill Forge 13.0 message ends with "Re-install SKF" or "Re-install SKF, then re-run ..." instead, wording that comes from Skill Forge 12, whose npm installer copied every file. On Skill Forge 13 it means:
 
-1. When the missing file belongs to a skill, in that skill's folder in your agent's skills folder, first add Skill Forge again with the skills CLI at the version you have installed: `npx skills add armelhbobdad/bmad-module-skill-forge#v<version> --skill "*"`, with `-g` for a global install. `<version>` is `version` under `[bmod]` in `bmod-skf/bmod.toml` in your skills folder.
+1. When the missing file belongs to a skill, in that skill's folder in your agent's skills folder, first add Skill Forge again with the skills CLI at the version you have installed: `npx skills@~1.12.2 add "armelhbobdad/bmad-module-skill-forge#v<version>" --skill "*"`, with `-g` for a global install. `<version>` is `version` under `[bmod]` in `bmod-skf/bmod.toml` in your skills folder. Run the command in your own terminal, not through your agent, and read the security findings it shows before you answer its last question ([What the skills CLI asks](/docs/getting-started.md#what-the-skills-cli-asks)).
 2. Ask your agent to run `bmad setup skf` (in Claude Code, `/bmad setup skf`). It reinstalls the module scripts in `_bmad/skf/scripts/`, where most of the files these messages name live.
 
 Then re-run the workflow that stopped. Neither step touches the skills you generated or your forge data.
@@ -93,7 +93,7 @@ Create Skill (`CS`) always needs a skill brief. Given a skill name, it loads `<f
 
 ### "Ecosystem match found"
 
-No run stops here today. Quick Skill has a step that checks for an official skill that already covers your source, but agentskills.io offers no registry API to ask, so the step skips the check and Quick Skill goes straight on to extraction. Create Skill has no such check since 3.0.0. Once a registry API lists an official skill for your source, Quick Skill will show it with three choices: **[P] Proceed** compiles your own skill anyway, for a different scope or custom content; **[I] Install** stops so you can install the official skill instead; **[A] Abort** cancels. A headless run will pick **[P]**. When you already know of an official skill that fits your needs, installing it with `npx skills add <skill-name>` is usually the better choice, because the library's maintainers test it and keep it current.
+No run stops here today. Quick Skill has a step that checks for an official skill that already covers your source, but agentskills.io offers no registry API to ask, so the step skips the check and Quick Skill goes straight on to extraction. Create Skill has no such check since 3.0.0. Once a registry API lists an official skill for your source, Quick Skill will show it with three choices: **[P] Proceed** compiles your own skill anyway, for a different scope or custom content; **[I] Install** stops so you can install the official skill instead; **[A] Abort** cancels. A headless run will pick **[P]**. When you already know of an official skill that fits your needs, installing it with `npx skills@~1.12.2 add <skill-name>` is usually the better choice, because the library's maintainers test it and keep it current.
 
 ### Quick-tier skills have lower confidence scores
 
@@ -260,9 +260,9 @@ When Tessl Review produces no score, Test Skill's External Validation uses SKF S
 
 ### `npx skills add` finds no skill in a repository you published
 
-Skill Forge keeps a symbolic link named `active` beside the versions of each skill. Version 1.11.0 of the skills CLI, the latest on 2026-12-20, stops with `No valid skills found` when someone installs from the web address of a folder in a repository that holds such links, for example `https://github.com/<owner>/<repo>/tree/main/skills/<name>/<version>/<name>`. The fix is merged ([vercel-labs/skills#3130](https://github.com/vercel-labs/skills/issues/3130)) but not released yet. The command Export Skill prints is not affected: it installs from a folder on your disk.
+Skill Forge keeps a symbolic link named `active` beside the versions of each skill. Version 1.11.0 of the skills CLI stops with `No valid skills found` when someone installs from the web address of a folder in a repository that holds such links, for example `https://github.com/<owner>/<repo>/tree/main/skills/<name>/<version>/<name>`. Version 1.12.1 fixed it ([vercel-labs/skills#3130](https://github.com/vercel-labs/skills/issues/3130)). The command Export Skill prints is not affected: it installs from a folder on your disk.
 
-**Fix:** until that release, give your readers the command with the earlier version, `npx skills@1.10.1 add <address>`. Do not replace the address with `--skill <name>`: when a repository holds several versions of a skill, the skills CLI can install the oldest one.
+**Fix:** give your readers the command with a version that holds the fix, `npx skills@~1.12.2 add <address>`. Do not replace the address with `--skill <name>`: when a repository holds several versions of a skill, the skills CLI can install the oldest one.
 
 ### "Description sanitization failed"
 

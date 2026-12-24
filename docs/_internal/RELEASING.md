@@ -365,7 +365,7 @@ The same check runs elsewhere: `node tools/stamp-bmod.js --check` by hand, `npm 
 
 ### The install commands
 
-The install commands users copy are pinned to a release tag (`npx skills add armelhbobdad/bmad-module-skill-forge#v<version> --skill "*"`). The `Move the install commands to the new tag` step runs `tools/stamp-install-tag.js` on every bump but `resume`, right after the record's stamp:
+The install commands users copy are pinned to a release tag (`npx skills@~1.12.2 add "armelhbobdad/bmad-module-skill-forge#v<version>" --skill "*"`). The `Move the install commands to the new tag` step runs `tools/stamp-install-tag.js` on every bump but `resume`, right after the record's stamp:
 
 - **A stable release** writes its tag into each of them. The tool lists the six files and how many commands each holds (`INSTALL_PLACES`). When one cannot be read or holds another number, it names the file and stops the run before it writes any of them, with nothing committed or pushed. A second run with the same version changes nothing.
 - **A prerelease** writes nothing: the commands stay on the newest stable release, the newest release heading of `CHANGELOG.md`.

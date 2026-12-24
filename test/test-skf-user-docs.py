@@ -65,6 +65,9 @@ describes, so a change on one side that the other does not follow fails:
   record a commit SHA, why the skills CLI install shows no install
   message, and, on every pin page, that a later BMAD v6 run must keep
   Skill Forge selected; no page names a release candidate.
+- every skills CLI command SKF prints names one version of it, quotes a
+  source with a `#` and skips no security review, and the install pages
+  quote the question it asks and never say to answer Yes to it.
 
 Every slicer asserts its markers, so a renamed heading fails instead of
 passing vacuously.
@@ -430,7 +433,8 @@ def test_troubleshooting_names_ferris_install_halts_and_the_installer():
         "`bmad setup skf`",
         "reinstalls the module scripts in `_bmad/skf/scripts/`",
         "add Skill Forge again with the skills CLI at the version you have installed",
-        'npx skills add armelhbobdad/bmad-module-skill-forge#v<version> --skill "*"',
+        'npx skills@~1.12.2 add "armelhbobdad/bmad-module-skill-forge#v<version>" --skill "*"',
+        "Run the command in your own terminal, not through your agent, and read the security findings",
         "`version` under `[bmod]` in `bmod-skf/bmod.toml`",
     ):
         assert token in reinstall, token
@@ -2867,20 +2871,88 @@ def test_getting_started_says_when_uninstall_refuses_and_what_to_run():
 def test_update_steps_add_skill_forge_again_at_the_newer_tag_first():
     """The install the docs give is pinned to a tag, which `npx skills update` keeps, so the update steps lead with
     the re-add, as the helper's do, and name `npx skills update` only for an install from the default branch."""
-    readd = 'npx skills add armelhbobdad/bmad-module-skill-forge#v14.x.y --skill "*"'
+    readd = 'npx skills@~1.12.2 add "armelhbobdad/bmad-module-skill-forge#v14.x.y" --skill "*"'
     for name, section in (
         ("getting-started", _slice(_read(GETTING_STARTED), "### Updating Skill Forge", "### The helper CLI")),
         ("upgrading-to-13", _slice(_read(UPGRADING), "## Updating Skill Forge 13 later", "## Rolling back")),
     ):
-        default_branch = "Installed from the default branch, not a tag? `npx skills update`"
+        default_branch = "Installed from the default branch, not a tag? `npx skills@~1.12.2 update`"
         assert readd in section and default_branch in section, name
         assert section.index(readd) < section.index(default_branch), name
-        assert "Run `npx skills update`" not in section, name
+        assert not re.search(r"Run `npx skills(@\S+)? update`", section), name
     steps = _slice(_read(STEPS), "function updateSteps(", "\n}\n")
     assert steps.index("Add Skill Forge again at this version") < steps.index("c.skillsUpdate} updates it")
     synergy = _paragraph(_read(SYNERGY).split("Since Skill Forge 13, SKF is a BMAD v7 module", 1)[1],
                          "- **`bmad` lists SKF.**")
     assert "once SKF is added again at a newer tag" in synergy
+
+
+# The skills CLI at the version SKF's install was tested with, and its later fixes (never the next minor).
+SKILLS_CLI = "npx skills@~1.12.2"
+# A command, not the bare name of one: `npx skills add` with nothing after it only names what installed a file.
+SKILLS_COMMAND = re.compile(r"npx (skills\S*) (?:add|update)(?: [^`\n]*|(?=`))")
+# Commands with an argument that stay without a version, by file and start.
+UNPINNED = {
+    # What the helper CLI prints (tools/cli/lib/steps.js), not a command of the docs.
+    ("docs/_internal/STABILITY.md", "npx skills add armelhbobdad/bmad-module-skill-forge#v<version>"),
+    # The two names ccc's own skill can have, whatever version installed it.
+    ("skills/bmod-skf/scripts/knowledge/tool-resolution.md", "npx skills add cocoindex-io/cocoindex-code"),
+    # Export Skill's description, beside `npx skills publish`.
+    ("docs/workflows.md", "npx skills add <path>"),
+}
+
+
+def test_every_printed_skills_cli_command_is_pinned_quoted_and_reviewed():
+    """Each skills CLI command with an argument names the one tested version. A source with a `#` is quoted, since zsh
+    with EXTENDED_GLOB reads the `#` as a pattern and stops with "no matches found". A command that installs from a
+    repository never carries `-y`, `--yes` or `--bypass-audit`, which skip the security review; a folder on disk has
+    none, so the unattended build's `-y` stays."""
+    pages = [README, REPO_ROOT / "CONTRIBUTING.md", *sorted(DOCS.rglob("*.md"))]
+    pages += [p for p in sorted(SRC.rglob("*")) if p.is_file() and p.suffix in {".md", ".toml"}]
+    unpinned, unquoted, skips, pinned, used = [], [], [], 0, set()
+    for path in pages:
+        name = path.relative_to(REPO_ROOT).as_posix()
+        text = _read(path)
+        assert "--bypass-audit" not in text, name
+        for match in SKILLS_COMMAND.finditer(text):
+            command, package = match.group(0), match.group(1)
+            if package == "skills":
+                exempt = {entry for entry in UNPINNED if entry[0] == name and command.startswith(entry[1])}
+                used |= exempt
+                if " " in command.removeprefix("npx skills ") and not exempt:
+                    unpinned.append((name, command))
+                continue
+            pinned += 1
+            if not command.startswith(f"{SKILLS_CLI} "):
+                unpinned.append((name, command))
+            if re.search(r' add [^"\s]*#', command):
+                unquoted.append((name, command))
+            if " add ./" not in command and re.search(r" (?:-y|--yes)\b", command):
+                skips.append((name, command))
+    assert (unpinned, unquoted, skips) == ([], [], [])
+    assert pinned >= 25 and used == UNPINNED, (pinned, UNPINNED - used)
+
+
+def test_the_install_pages_quote_the_skills_cli_question_and_leave_the_answer_to_the_reader():
+    """With a finding, the skills CLI asks another question than "Proceed with installation?", with No as the default,
+    and an agent is stopped at a skill rated critical: each page that installs Skill Forge says so, has the reader run
+    the command, and never tells them to answer Yes."""
+    question = '"Security findings flagged above. Proceed with installation anyway?"'
+    for path in (README, DOCS / "index.md", GETTING_STARTED, UPGRADING):
+        text = _read(path)
+        assert question in text and "in your own terminal" in text, path.name
+        assert "Node.js 22.20 or later" in text, path.name
+        assert "#what-the-skills-cli-asks)" in text, path.name
+        for sentence in re.split(r"(?<=[.:])\s", text):
+            assert not ("Proceed with installation" in sentence and "nswer Yes" in sentence), (path.name, sentence)
+    asks = _slice(_read(GETTING_STARTED), "### What the skills CLI asks\n", "\n### Updating Skill Forge")
+    order = ['"Installation scope"', '"Which agents do you want to install to?"', '"Installation method"',
+             '"Security Risk Assessments"', question]
+    assert [asks.index(prompt) for prompt in order] == sorted(asks.index(prompt) for prompt in order)
+    for token in ("`SKILLS_AUDIT_BLOCKED`", "hands the command to you", 'If it prints "Agent detected"'):
+        assert token in asks, token
+    # BMAD's installer is not a way round that review.
+    assert "Run with `--yes`, it shows no security review, so it does not replace that one" in _read(GETTING_STARTED)
 
 
 def test_bmad_v6_custom_module_advice_leads_with_the_helper_bmad_v6_names():
