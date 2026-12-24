@@ -36,16 +36,17 @@ activation_steps_append = []
 #   - an entry prefixed with `!`, which loads nothing and drops each earlier
 #     entry it names.
 #
-# The default below loads the project's own project-context.md files: every
-# one under {project-root}, none in a hidden folder, a folder reached
-# through a link, a package manager's install folder (node_modules,
-# bower_components, jspm_packages, __pypackages__, site-packages, vendor,
-# Pods), another git repository (a folder below {project-root} that holds a
-# .git: a clone or a submodule) or {project-root}/_bmad-output/.skf-run/.
-# An override entry that spells such a folder's name out still loads from
-# it, except from .skf-run/. A `!` entry in an override drops the default;
-# to stop loading those files, set in
-# {project-root}/_bmad/custom/skf-update-skill.toml:
+# The default below loads every project-context.md under {project-root},
+# except in a hidden folder, a folder reached through a link, any folder
+# named node_modules, bower_components, jspm_packages, __pypackages__,
+# site-packages, vendor or Pods (package managers install into these),
+# another git repository (a folder below {project-root} that holds a
+# .git: a clone or a submodule), a Python environment (one that holds a
+# pyvenv.cfg or a conda-meta folder) or
+# {project-root}/_bmad-output/.skf-run/. An override entry that spells
+# such a folder's name out still loads from it, except from .skf-run/. A
+# `!` entry in an override drops the default; to stop loading those
+# files, set in {project-root}/_bmad/custom/skf-update-skill.toml:
 #   [workflow]
 #   persistent_facts = ["!file:{project-root}/**/project-context.md"]
 

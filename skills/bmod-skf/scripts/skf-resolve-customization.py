@@ -25,13 +25,13 @@ flags only (core's -s, -p and -k are refused):
    matches nothing goes. The glob is matched one name at a time by a walk
    of the folders: a wildcard never matches a name that starts with `.`,
    so a `**` never enters a hidden folder. Nor does a wildcard enter a
-   folder reached through a directory link, a package manager's install
-   folder (INSTALL_FOLDERS: `node_modules`, `vendor` and the like) or
-   another git checkout (a folder below the one the walk starts from that
-   holds a `.git`, as a clone, a submodule and a linked worktree do), so
-   the bundled default loads the project's own project-context.md files
-   only. A part that spells such a folder's name out enters it; stderr
-   does not name a folder the walk skips. No file under
+   folder reached through a directory link, any folder with a name in
+   INSTALL_FOLDERS (`node_modules`, `vendor` and the like, whoever wrote
+   it), or a folder below the one the walk starts from that holds a `.git`
+   (a clone, a submodule or a linked worktree), a `pyvenv.cfg` or a
+   `conda-meta` folder (a Python environment). A part that spells such a
+   folder's name out enters it; stderr does not name a folder the walk
+   skips. No file under
    `<project-root>/_bmad-output/.skf-run/`, where a halted run keeps its
    source clones, is ever named, and each file is named once, at the first
    entry that names it. An entry it cannot resolve (a path with no glob
@@ -101,12 +101,15 @@ INSTALL_FOLDERS = (
     "bower_components",  # Bower
     "jspm_packages",  # jspm
     "__pypackages__",  # PDM
-    "site-packages",  # pip and uv, in a virtual environment of any name
+    "site-packages",  # pip and uv: the packages of a Python environment
     "vendor",  # Go, Cargo, Composer, Bundler (vendor/bundle)
     "Pods",  # CocoaPods
 )
-# What the root of a git checkout holds: a folder in a clone, a file in a submodule or a linked worktree.
+# What a folder holds that is the root of a git checkout (a folder in a clone, a file in a submodule or a linked
+# worktree) or of a Python environment (the file venv, virtualenv and uv write, PEP 405; the folder conda writes).
 GIT_ENTRY = ".git"
+VENV_FILE = "pyvenv.cfg"
+CONDA_FOLDER = "conda-meta"
 FACTS_TABLES = ("workflow", "agent")
 NO_JSON = "BMAD core's customization resolver printed no JSON object"
 
@@ -200,9 +203,9 @@ def _closure(parts: tuple[str, ...], states: set[int] | frozenset[int]) -> froze
 def _inside(parts: tuple[str, ...], states: frozenset[int], name: str, closed: bool) -> frozenset[int]:
     """The parts still to match inside a folder called name, as states (an index into parts).
 
-    A `**` or a wildcard never steps into a closed folder (a linked one, or
-    one that holds code the project did not write); a part that spells the
-    name out does. The last part names a file, so it never steps into a
+    A `**` or a wildcard never steps into a closed folder (a linked one, one
+    with a name in INSTALL_FOLDERS, or one _marked tells); a part that spells
+    the name out does. The last part names a file, so it never steps into a
     folder, unless it is `**`.
     """
     last = len(parts) - 1
@@ -225,9 +228,9 @@ def _linked(path: str) -> bool:
     return os.path.islink(path) or (isjunction is not None and isjunction(path))
 
 
-def _not_the_project_s(path: str, name: str) -> bool:
-    """True for a folder of code the project did not write: an install folder, or the root of another git checkout."""
-    return name in INSTALL_FOLDERS or os.path.lexists(os.path.join(path, GIT_ENTRY))
+def _marked(folders: list[str], files: list[str]) -> bool:
+    """True when what a folder holds marks it as the root of a git checkout or of a Python environment."""
+    return GIT_ENTRY in folders or GIT_ENTRY in files or VENV_FILE in files or CONDA_FOLDER in folders
 
 
 def _walk(base: str, parts: tuple[str, ...], states: frozenset[int], run_folder: Path | None) -> Iterator[str]:
@@ -235,16 +238,23 @@ def _walk(base: str, parts: tuple[str, ...], states: frozenset[int], run_folder:
 
     os.walk never follows a link, and _walk walks a linked folder on its own
     only when a part spells its name out, so a link back up the tree never
-    loops. A folder that holds code the project did not write is entered on
-    the same condition; base itself, the project root as a rule, is walked
-    whatever it holds. Neither enters run_folder.
+    loops. A folder with a name in INSTALL_FOLDERS, or one _marked tells, is
+    entered on the same condition; the marker is read from the listing the
+    walk makes anyway. base itself, the project root as a rule, is walked
+    whatever its name and whatever it holds. Neither enters run_folder.
     """
     if run_folder is not None and _real(Path(base)).is_relative_to(run_folder):
         return
     last = len(parts) - 1
-    pending = {base: states}
+    # Each folder to walk: the states inside it, and those of the folder above, None for base.
+    pending: dict[str, tuple[frozenset[int], frozenset[int] | None]] = {base: (states, None)}
     for folder, folders, files in os.walk(base, followlinks=False):
-        here = pending.pop(folder, frozenset())
+        here, above = pending.pop(folder, (frozenset(), None))
+        if above is not None and _marked(folders, files):
+            here = _inside(parts, above, os.path.basename(folder), True)
+        if not here:
+            folders.clear()
+            continue
         if last in here:
             for name in files:
                 path = os.path.join(folder, name)
@@ -256,13 +266,13 @@ def _walk(base: str, parts: tuple[str, ...], states: frozenset[int], run_folder:
             if run_folder is not None and name == run_folder.name and _real(Path(path)) == run_folder:
                 continue
             linked = _linked(path)
-            inside = _inside(parts, here, name, linked or _not_the_project_s(path, name))
+            inside = _inside(parts, here, name, linked or name in INSTALL_FOLDERS)
             if not inside:
                 continue
             if linked:
                 yield from _walk(path, parts, inside, run_folder)
             else:
-                pending[path] = inside
+                pending[path] = (inside, here)
                 entered.append(name)
         folders[:] = entered
 
@@ -284,9 +294,10 @@ def fact_files(entry: str, root: str | None) -> list[Path]:
 
     `{project-root}` becomes root, escaped where it joins a glob. The glob is
     matched by _walk, which enters no hidden folder unless a part names it;
-    no folder reached through a directory link, no install folder
-    (INSTALL_FOLDERS) and no other git checkout unless a part spells it out;
-    and never <root>/_bmad-output/.skf-run/; no file there is named, links
+    no folder reached through a directory link, none with a name in
+    INSTALL_FOLDERS and no other git checkout or Python environment
+    (_marked) unless a part spells it out; and never
+    <root>/_bmad-output/.skf-run/; no file there is named, links
     followed. Raises ValueError on an entry that keeps a placeholder
     (`{project-root}` too when root is None), and FileNotFoundError on a path
     with no glob character that names no file; a glob that matches nothing

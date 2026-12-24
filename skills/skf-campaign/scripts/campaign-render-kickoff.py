@@ -30,10 +30,10 @@ and risked paraphrasing or cutting the operator's directive.
     (`!file:{project-root}/**/project-context.md`); any other entry is a fact
     sentence. The drop and the glob are the customization helper's own code
     (the module root's skf-resolve-customization.py, the one every activation
-    runs with `--facts`), so a `**` never enters a hidden folder, a folder
-    reached through a directory link, a package manager's install folder
-    (`node_modules`, `vendor` and the like) or another git repository inside
-    the project, each file is read once, and no file under
+    runs with `--facts`), so a `**` never enters the folders its docstring
+    lists (a hidden or a linked folder, any folder named `node_modules`,
+    `vendor` and the like, another git repository or a Python environment
+    inside the project), each file is read once, and no file under
     `<project-root>/_bmad-output/.skf-run/` is read.
 
 CLI:

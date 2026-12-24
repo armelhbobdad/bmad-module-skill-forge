@@ -86,7 +86,7 @@ Headless callers: the inputs, flags, gates, outputs and exit codes live in `refe
    - `{analysisReportTemplatePath}` ← `workflow.analysis_report_template_path` (the bundled `assets/analysis-report-template.md` when an override leaves it empty), bound as the file it names: `{project-root}` replaced, a bare path taken from `{skill-root}` with `assets/` in place of a leading `templates/`, the folder Skill Forge kept this template in before 14.0
    - `{onCompleteCommand}` ← `workflow.on_complete` (empty: no hook)
 
-   Run `workflow.activation_steps_prepend` now, and treat `workflow.persistent_facts` as standing context for the run (the bundled default loads the project's own `project-context.md` files under `{project-root}`, none in a folder its comment in `customize.toml` lists, such as `node_modules`, another git repository or `{project-root}/_bmad-output/.skf-run/`; if the resolver ran, `--facts` has applied each `!` entry, which drops each earlier entry it names, and expanded each glob, so a `file:` entry names one file).
+   Run `workflow.activation_steps_prepend` now, and treat `workflow.persistent_facts` as standing context for the run (the bundled default loads every `project-context.md` under `{project-root}`, except in a folder its comment in `customize.toml` lists, such as `node_modules`, another git repository or `{project-root}/_bmad-output/.skf-run/`; if the resolver ran, `--facts` has applied each `!` entry, which drops each earlier entry it names, and expanded each glob, so a `file:` entry names one file).
 
 5. **Create the run folder.** It holds what the run stages for its helpers (the tree listing, each brief's context, the unit records, the halt and result payloads) and the sink of its auto-decisions:
 

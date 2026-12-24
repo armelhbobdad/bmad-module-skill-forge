@@ -463,14 +463,24 @@ def test_customize_toml_shows_the_override_that_loads_the_project_context(skill)
 @pytest.mark.parametrize("skill", FACT_SKILLS)
 def test_customize_toml_names_each_folder_the_default_skips(skill):
     """An activation whose resolver cannot run reads this comment and expands the glob itself, so the comment names
-    every folder the helper's walk skips: the install folders are the script's own list, in its order."""
+    every folder the helper's walk skips: the install folders and the markers are the script's own, in its order."""
     comment = " ".join(line.lstrip("#").strip() for line in _comment_above(skill, "persistent_facts").splitlines())
-    folders = ", ".join(_script_module("bmod-skf", "skf-resolve-customization.py").INSTALL_FOLDERS)
-    assert ("The default below loads the project's own project-context.md files: every one under {project-root}, none "
-            "in a hidden folder, a folder reached through a link, a package manager's install folder "
-            f"({folders}), another git repository (a folder below {{project-root}} that holds a .git: a clone or a "
-            "submodule) or {project-root}/_bmad-output/.skf-run/. An override entry that spells such a folder's name "
-            "out still loads from it, except from .skf-run/.") in comment, skill
+    helper = _script_module("bmod-skf", "skf-resolve-customization.py")
+    *folders, last = helper.INSTALL_FOLDERS
+    assert ("The default below loads every project-context.md under {project-root}, except in a hidden folder, a "
+            f"folder reached through a link, any folder named {', '.join(folders)} or {last} (package managers install "
+            f"into these), another git repository (a folder below {{project-root}} that holds a {helper.GIT_ENTRY}: a "
+            f"clone or a submodule), a Python environment (one that holds a {helper.VENV_FILE} or a "
+            f"{helper.CONDA_FOLDER} folder) or {{project-root}}/_bmad-output/.skf-run/. An override entry that spells "
+            "such a folder's name out still loads from it, except from .skf-run/.") in comment, skill
+
+
+@pytest.mark.parametrize("skill", ("skf-campaign", "skf-drop-skill", "skf-forger"))
+def test_a_customize_toml_with_no_default_points_at_the_folders_a_glob_skips(skill):
+    """These three ship no default, but a user's own glob there skips the same folders, which Create Skill lists."""
+    comment = " ".join(line.lstrip("#").strip() for line in _comment_above(skill, "persistent_facts").splitlines())
+    assert "the folders the persistent_facts comment in Create Skill's customize.toml lists" in comment, skill
+    assert "globs load every match" not in comment and "the project's own project-context.md" not in comment, skill
 
 
 @pytest.mark.parametrize("skill", KEPT_ON_PURPOSE)
