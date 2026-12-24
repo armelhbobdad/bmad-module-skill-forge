@@ -1,15 +1,17 @@
 ---
 title: Verifying a Skill
-description: How to audit an SKF skill by tracing its instructions back to an upstream commit and line number in under 60 seconds.
+description: How to audit an SKF skill by tracing any export it cites back to an upstream commit, file and line, in three steps.
 ---
 
-**Nothing is made up.** Every instruction in a skill compiled from source with Create Skill or Stack Skill traces back to a specific file, a specific line, and a specific commit in the upstream source. If a skill claims a function exists, you can open the real source tree at the pinned commit and see it with your own eyes. If the claim and the source disagree, that's a bug, and SKF treats it as one.
+**Don't take a skill's word for it.** Each export that a skill compiled with Create Skill or Stack Skill documents carries a citation: a file and a line at a pinned commit for a skill built from source, or a documentation URL (`[EXT:...]`) for a docs-only one. The skill's provenance map lists them. If a skill says a function exists, you can open the real source tree at the pinned commit and see it with your own eyes. If the skill and the source disagree, that's a bug, and SKF treats it as one.
+
+A citation shows where an export is defined. It does not show that each sentence about that export is right, and not every sentence has one. Test Skill scores how much of the source's exports a skill documents and how closely the signatures match, and its report lists the gaps. A skill can pass that test and still hold a wrong sentence: [oh-my-skills publishes the ones it found and corrected](https://github.com/armelhbobdad/oh-my-skills#corrected-versions).
 
 ---
 
 ## The three-step audit
 
-Pick any symbol in a skill compiled from source. You can trace it to the exact line of upstream source in under 60 seconds.
+Pick any export that a skill compiled from source cites. Three steps take you to its line in the upstream source.
 
 This audit needs the provenance map that Create Skill and Stack Skill write. Quick Skill writes none, so its skills name the upstream repository but not the line behind each symbol, and their `source_commit` holds only the tag or ref Quick Skill read (empty for the default branch). A docs-only skill cites documentation links (`[EXT:...]`) instead of source lines, so it has no commit to check. A stack skill built from code has no `source_commit` or `source_repo` in its `metadata.json`. Look in its `provenance-map.json` (step 2) instead, where `source_repo` lists each repository and `source_commit` lists one commit per repository. A stack skill composed from other skills has no commit of its own and traces back to those skills instead.
 
@@ -20,7 +22,7 @@ Every skill ships a `metadata.json` next to its `SKILL.md`. Note two fields:
 - `source_commit`: the exact commit SHA Create Skill compiled the skill from
 - `source_repo`: the upstream repository
 
-This is the anchor. Everything else traces back to this commit.
+This is the anchor. The files and lines below are read at this commit.
 
 ### 2. Open the skill's `provenance-map.json`
 
@@ -361,7 +363,7 @@ The library version numbers in the SKF docs you're reading right now are checked
 1. **Confirms canonical truth.** Every anchor in `pinned.yaml` is cross-checked against the actual `metadata.json` in oh-my-skills: version, commit, tier, and authority must match. SKF's own version must also be the same in its five version places: `package.json`, `package-lock.json`, `.claude-plugin/marketplace.json`, the `skf_version` in `pinned.yaml` and the `version` of the module record, `skills/bmod-skf/bmod.toml`.
 2. **Scans docs for stale prose.** Every published `.md` page under `docs/` is searched for `<library> v?<x.y.z>` patterns, and any version that disagrees with `pinned.yaml` is flagged with its file and line number.
 
-CI checks the version files and the versions the docs cite, but not the comparison with oh-my-skills, which needs a local clone. So run the whole check yourself before you merge any change to the docs or to `pinned.yaml`. It's the same "nothing is made up" contract SKF applies to skills, applied to the docs that describe SKF. When the anchor file is updated to reflect a new oh-my-skills release, the prose must update too, or `npm run docs:validate-drift` fails.
+CI checks the version files and the versions the docs cite, but not the comparison with oh-my-skills, which needs a local clone. So run the whole check yourself before you merge any change to the docs or to `pinned.yaml`. It's the rule SKF applies to skills, cite the source and check it, applied to the docs that describe SKF. When the anchor file is updated to reflect a new oh-my-skills release, the prose must update too, or `npm run docs:validate-drift` fails.
 
 Run it from the SKF repo root. By default it uses `../oh-my-skills`, a clone next to your SKF checkout, and it fails if no clone is there. It reads the `origin/main` that clone last fetched, whatever branch is checked out, so run `git fetch` in the clone first:
 

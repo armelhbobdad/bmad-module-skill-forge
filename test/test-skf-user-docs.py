@@ -3127,13 +3127,64 @@ def test_the_docs_say_which_workflows_record_a_commit_sha():
     for token in ("their `source_commit` holds only the tag or ref Quick Skill read (empty for the default branch)",
                   "- `source_commit`: the exact commit SHA Create Skill compiled the skill from"):
         assert token in audit, token
-    why = _slice(_read(DOCS / "why-skf.md"), '## What "falsifiable in 60 seconds" actually means', "\n## ")
+    why = _slice(_read(DOCS / "why-skf.md"), "## How you check a citation", "\n## ")
     for token in ("A stack skill lists them per repository in its `provenance-map.json` instead.",
                   f"no provenance map, and its `source_commit` {quick}"):
         assert token in why, token
     for name, text in (("getting-started", receipt), ("README", readme), ("verifying-a-skill", audit), ("why-skf", why)):
         assert "`metadata.json` records the commit SHA" not in text, name
         assert "the exact commit SHA the skill was compiled from" not in text, name
+
+
+def test_the_docs_claim_only_what_a_reader_can_check():
+    """A documented export cites its source, but overviews and notes may cite none, and a skill can pass its test with
+    a wrong sentence in it: no page says that nothing is made up or that each instruction or claim can be checked in 60
+    seconds, and none copies the oh-my-skills scores into the README, where they age."""
+    pages = {path.name: _read(path) for path in (README, *sorted(DOCS.glob("*.md")))}
+    for name, text in pages.items():
+        for stale in ("nothing is made up", "provably true", "60-second audit", "claim in 60 seconds",
+                      "in under 60 seconds", "falsifiable in 60 seconds", "every instruction cites",
+                      "every instruction carries", "every instruction in a skill", "every instruction links"):
+            assert stale not in text.lower(), (name, stale)
+    intro = _slice(pages["verifying-a-skill.md"], "**Don't take a skill's word for it.**", "## The three-step audit")
+    for token in ("a file and a line at a pinned commit for a skill built from source",
+                  "or a documentation URL (`[EXT:...]`) for a docs-only one",
+                  "It does not show that each sentence about that export is right, and not every sentence has one.",
+                  "A skill can pass that test and still hold a wrong sentence"):
+        assert token in intro, token
+    reference = _paragraph(pages["README.md"], "**Reference output: [oh-my-skills]")
+    assert "https://github.com/armelhbobdad/oh-my-skills#the-four-skills-pinned" in reference
+    assert "A strict test can score under 100%" in reference
+    assert re.findall(r"at \d+(?:\.\d+)?%", reference) == []
+
+
+def test_no_page_or_skill_names_a_publish_command_the_skills_cli_lacks():
+    """The skills CLI has no `publish` command (1.12.2 prints its general help for it) and agentskills.io has no
+    registry: people add a skill from the repository that holds it. The short `<owner>/<repo>` address can install the
+    oldest of several versions, so Export Skill prints the address of the version's folder, and Examples says why."""
+    files = [README, *sorted(DOCS.glob("*.md")), *sorted(SRC.rglob("*.md"))]
+    for path in files:
+        text = _read(path)
+        for stale in ("npx skills publish", "skills add/publish", "publish access to the agentskills.io registry"):
+            assert stale not in text, (path.relative_to(REPO_ROOT).as_posix(), stale)
+    official = _slice(_read(SRC / "skf-export-skill" / "references" / "summary.md"), "**If `official`:**",
+                      "**If `internal`:**")
+    assert re.search(r"^npx skills\S* add https://github\.com/<owner>/<repo>/tree/<ref>/\{package_path\}$", official, re.M)
+    assert "With several versions, that short form can install the oldest one." in official
+    assert "`{package_path}` is `{resolved_skill_package}` relative to the root of the git repository" in official
+    scenario = _slice(_read(EXAMPLES), "### Scenario H: OSS Maintainer Publishing Official Skills", "\n---\n")
+    for token in ("people add it with `npx skills add <owner>/<repo>`", "the skills CLI has no publish command",
+                  "lists a skill once people install it that way", "that short form can install the oldest one"):
+        assert token in scenario, token
+
+
+def test_no_page_suggests_turning_off_the_permission_prompts():
+    """SKF's docs never suggest an agent with no permission prompts for a normal project."""
+    for path in (README, *sorted(DOCS.glob("*.md")), *sorted(SRC.rglob("*.md"))):
+        assert "dangerously-skip-permissions" not in _read(path), path.relative_to(REPO_ROOT).as_posix()
+    tip = _slice(_read(EXAMPLES), "### Keep the Permission Prompts", "### Progressive Capability")
+    assert "so keep them on in your projects" in tip
+    assert "Run an agent with no permission prompts only in a container or on a throwaway machine." in tip
 
 
 def test_the_upgrade_guide_gives_the_advice_of_the_install_message_it_never_shows():

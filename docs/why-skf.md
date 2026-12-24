@@ -3,7 +3,7 @@ title: Why Skill Forge?
 description: The strategic case for SKF, covering the problem it solves, how it compares to alternatives, who it's for, and who it isn't.
 ---
 
-Skill Forge compiles AI skills where each claim your agent reads points back to a real upstream location: a `file:line` at a pinned commit when source is available, or a documentation URL when it isn't. Not "sourced from training data." Not "retrieved from context." **Cited.** You can open the upstream repo (or the doc page) and see the function exists in under a minute. That is the core idea. This page explains why it matters, how SKF compares to alternatives, and who it's for.
+Skill Forge compiles AI skills where each documented export points back to a real upstream location: a `file:line` at a pinned commit when source is available, or a documentation URL when it isn't. Not "sourced from training data." Not "retrieved from context." **Cited.** You can open the upstream repo (or the doc page) and see the function for yourself. That is the core idea. This page explains why it matters, how SKF compares to alternatives, and who it's for.
 
 ---
 
@@ -11,7 +11,7 @@ Skill Forge compiles AI skills where each claim your agent reads points back to 
 
 Your AI agents read your codebase through the lens of whatever happened to be in their training data. When that training data is wrong, stale, or incomplete, your agent invents: function names that don't exist, parameter types that don't match, config options removed two versions ago. You catch some of it in review. You ship some of it by accident. Every sprint, your team spends hours untangling code that only compiles in the AI's imagination.
 
-SKF treats this as a citation problem, not a model problem. If a skill claims `cognee.search()` takes `query_text` as its first parameter, SKF points to `cognee/api/v1/search/search.py:L45` at commit `4fb106d3` in the upstream repo. That's the whole pitch: **nothing is made up, and everything is falsifiable in 60 seconds.**
+SKF treats this as a citation problem, not a model problem. If a skill claims `cognee.search()` takes `query_text` as its first parameter, SKF points to `cognee/api/v1/search/search.py:L45` at commit `4fb106d3` in the upstream repo. That's the whole pitch: **a skill says where each export it documents comes from, and you can check it.**
 
 ---
 
@@ -26,15 +26,15 @@ SKF treats this as a citation problem, not a model problem. If a skill claims `c
 | RAG (retrieval) or pasting code into the prompt | Finds relevant code snippets | Hands over loose fragments, not a finished skill your agent can follow |
 | Manual authoring | High initial accuracy | Drifts as the source code changes, doesn't scale across dependencies |
 | IDE built-in context (Copilot, Cursor) | Convenient, zero setup | Uses generic training data, not your project's specific integration patterns |
-| **Skill Forge** | **Every instruction cites upstream: a source file and line at a pinned commit for source skills, a doc URL for docs-only skills. Falsifiable in 60 seconds.** | **Coverage depends on which tools you've installed, which set your capability tier (Quick / Forge / Forge+ / Deep). Quick Skill (QS) makes a best-effort skill with no provenance map.** |
+| **Skill Forge** | **Each documented export cites upstream: a source file and line at a pinned commit for source skills, a doc URL for docs-only skills. You can check any export's citation in three steps.** | **Coverage depends on which tools you've installed, which set your capability tier (Quick / Forge / Forge+ / Deep). Quick Skill (QS) makes a best-effort skill with no provenance map.** |
 
 </div>
 
 ---
 
-## What "falsifiable in 60 seconds" actually means
+## How you check a citation
 
-Pick any symbol in any SKF-compiled skill. Three clicks:
+Pick any export a skill documents. Three steps:
 
 1. Open the skill's `metadata.json`: it names the upstream repo (`source_repo`) and the exact commit (`source_commit`). A stack skill lists them per repository in its `provenance-map.json` instead.
 2. Open `provenance-map.json` in the skill's forge folder (`forge-data/{skill}/{version}/`, next to its test report) and find your symbol: it lists the file and line.
@@ -69,7 +69,7 @@ You already use the BMAD Method, with its analyst, product, architect and develo
 
 ### The OSS maintainer
 
-You want to ship verified skills alongside your library releases: ready for `npx skills publish`, drift-detectable, and version-pinned.
+You want to ship verified skills alongside your library releases: ready for people to add from your repository with `npx skills add`, drift-detectable, and version-pinned.
 → See [Examples → OSS Maintainer Publishing Official Skills](/docs/examples.md#scenario-h-oss-maintainer-publishing-official-skills).
 
 ### The team lead evaluating adoption
@@ -85,12 +85,12 @@ You're considering running SKF across a brownfield platform (an existing, alread
 - You don't have Node.js ≥ 22, Python ≥ 3.11, and `uv` installed. SKF is a Node/Python toolchain at its core, and setup stops without `uv`.
 - You have neither source code nor published documentation for the target. SKF compiles from one or both: a source repo (each citation names a file and line at a pinned commit) or doc URLs (citations as `[EXT:{url}]`). A vague description with no upstream artifact to cite isn't enough.
 
-Everything else is downstream of one question: *are the instructions your AI reads provably true?* If yes, SKF isn't adding value. If you can't be sure, SKF is the tool.
+Everything else is downstream of one question: *can you check where the instructions your AI reads come from?* If you already can, SKF isn't adding value. If you can't, SKF is the tool.
 
 ---
 
 ## Next
 
 - **[Install SKF](/docs/getting-started.md#install)**: Node ≥ 22, Python ≥ 3.11, `uv`, and one `npx` command
-- **[Audit a skill in 60 seconds](/docs/verifying-a-skill.md)**: see the receipts before you install
+- **[Audit a skill in three steps](/docs/verifying-a-skill.md)**: see the receipts before you install
 - **[Browse real skills](https://github.com/armelhbobdad/oh-my-skills)**: four Deep-tier skills, all shipping their audit trails

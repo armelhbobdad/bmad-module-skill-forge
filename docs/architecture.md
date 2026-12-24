@@ -222,7 +222,7 @@ The skills CLI copies the record and the sixteen skills into the skills folder o
 SKF produces skills compatible with the [agentskills.io](https://agentskills.io) ecosystem:
 
 - Full [specification](https://agentskills.io/specification) compliance
-- Distribution via [`npx skills add/publish`](https://www.npmjs.com/package/skills)
+- Installs with [`npx skills add`](https://www.npmjs.com/package/skills), from a folder on disk or from the repository that holds the skill
 - Compatible with [agentskills/agentskills](https://github.com/agentskills/agentskills) and [vercel-labs/skills](https://github.com/vercel-labs/skills)
 
 ---

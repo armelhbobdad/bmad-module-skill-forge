@@ -362,7 +362,7 @@ Default pass threshold: **80%**. Inside a pipeline the default follows the alias
 
 **Purpose:** Validate package structure, generate context snippets, and inject managed sections into CLAUDE.md/AGENTS.md/.cursorrules.
 
-**When to Use:** When a skill is ready for CLAUDE.md/AGENTS.md integration. Also provides a local install command (`npx skills add <path>`) and distribution instructions for `npx skills publish`. See [Installation → Source Formats](https://www.npmjs.com/package/skills#installation) for other install methods.
+**When to Use:** When a skill is ready for CLAUDE.md/AGENTS.md integration. Also provides a local install command (`npx skills add <path>`) and, for an official skill, the command that others add it with from your repository. See [Installation → Source Formats](https://www.npmjs.com/package/skills#installation) for other install methods.
 
 **Key Steps:** Load and validate skill (confirm) → Generate snippet → Update context file (CLAUDE.md/AGENTS.md/.cursorrules) → Token report → Summary
 

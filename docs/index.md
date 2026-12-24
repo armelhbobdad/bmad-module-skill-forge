@@ -1,10 +1,10 @@
 ---
 title: Skill Forge (SKF)
-description: "Every instruction your AI reads cites its source: a file and line at a pinned commit, or a documentation URL. Verify any claim in 60 seconds."
+description: "Skills whose documented exports cite their source: a file and line at a pinned commit, or a documentation URL. Check any export's citation yourself, in three steps."
 template: splash
 hero:
   title: Skill Forge
-  tagline: "Every instruction your AI reads cites its source: a file and line at a pinned commit, or a documentation URL."
+  tagline: "Instructions for your AI that cite their source: a file and line at a pinned commit, or a documentation URL."
   actions:
     - text: Why Skill Forge?
       link: ./why-skf/
@@ -22,7 +22,7 @@ AI agents hallucinate API calls. They invent function names, guess parameter typ
 
 ## The fix
 
-Skill Forge reads a library's source code and docs and writes a skill: an instruction file (SKILL.md) your AI agent loads before it writes code. Every function signature, parameter type, and usage pattern in it comes with a receipt. The receipt points back to where it came from: a file and line at a pinned commit in the upstream repository, or the documentation page it was read from.
+Skill Forge reads a library's source code and docs and writes a skill: an instruction file (SKILL.md) your AI agent loads before it writes code. Each export it documents comes with a receipt. The receipt points back to where the export came from: a file and line at a pinned commit in the upstream repository, or the documentation page it was read from.
 
 <div class="receipt-sample">
   <span class="receipt-sample__label">An ast-grep receipt looks like</span>
@@ -30,7 +30,7 @@ Skill Forge reads a library's source code and docs and writes a skill: an instru
   <span class="receipt-sample__check" aria-label="verified">✓</span>
 </div>
 
-When SKF reads a definition by eye instead, the receipt says so: `[SRC:...]`, with a lower confidence label. When SKF can't cite a source, it leaves the instruction out. The main exception is Quick Skill (QS), a fast, best-effort draft with no receipt on each instruction.
+When SKF reads a definition by eye instead, the receipt says so: `[SRC:...]`, with a lower confidence label. SKF's rule is to leave out what it can't cite. The main exception is Quick Skill (QS), a fast, best-effort draft with no receipt on each instruction.
 
 <!-- Raw HTML bypasses rehype-markdown-links, so this href ships verbatim and
      cannot take the `/docs/*.md` form the Markdown links use: nothing would
@@ -38,7 +38,7 @@ When SKF reads a definition by eye instead, the receipt says so: `[SRC:...]`, wi
      which is correct here because this page is the site root. That makes it
      the one link in docs/ that does not also resolve on GitHub. -->
 
-<p class="cta-pill"><a href="./verifying-a-skill/">Verify any claim in 60 seconds →</a></p>
+<p class="cta-pill"><a href="./verifying-a-skill/">Check a citation yourself →</a></p>
 
 ## How SKF compares
 
@@ -51,7 +51,7 @@ When SKF reads a definition by eye instead, the receipt says so: `[SRC:...]`, wi
 | RAG (retrieval) or pasting code into the prompt | Finds relevant code snippets | Hands over loose fragments, not a finished skill your agent can follow |
 | Manual authoring | High initial accuracy | Drifts as the source code changes, doesn't scale across dependencies |
 | IDE built-in context (Copilot, Cursor) | Convenient, zero setup | Uses generic training data, not your project's specific integration patterns |
-| **Skill Forge** | **Every instruction cites its source: an upstream `file:line` at a pinned commit, or a doc URL for docs-only skills. You can check any claim in 60 seconds.** | **How deep it digs depends on which analysis tools you have installed. SKF detects them and picks a tier for you: Quick, Forge, Forge+ or Deep.** |
+| **Skill Forge** | **Each documented export cites its source: an upstream `file:line` at a pinned commit, or a doc URL for docs-only skills. You can check any export's citation yourself, in three steps.** | **How deep it digs depends on which analysis tools you have installed. SKF detects them and picks a tier for you: Quick, Forge, Forge+ or Deep.** |
 
 </div>
 

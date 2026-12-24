@@ -1,0 +1,3 @@
+type: docs
+summary: |
+  The README and the docs now claim only what you can check: each export a skill documents cites a file and line at a pinned commit, or a documentation URL, and you can check any export's citation yourself in three steps. They no longer say that nothing is made up or that any claim can be checked in 60 seconds: overviews and notes may carry no citation, and a skill can pass Test Skill and still hold a wrong sentence. The README links the oh-my-skills results table instead of copying its scores, and the tip to run Claude Code without permission prompts is gone: keep them on, except in a container or on a throwaway machine.
