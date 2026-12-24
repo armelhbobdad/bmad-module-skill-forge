@@ -121,9 +121,9 @@ READER = "skf-summarize-validation.py"
 # The fix for a file missing from bmod-skf/scripts/ in the skills folder: the skills CLI adds it back at the version
 # of the record bmod-skf/bmod.toml there, then `bmad setup skf` installs the module root again.
 SKF_SKILLS_SOURCE = "armelhbobdad/bmad-module-skill-forge"
-# The skills CLI at the version the docs pin, and who runs it: since 1.12.1 it shows third-party security findings before
-# it installs, asks a person about them, and stops an agent when one is critical. The same text in each script that
-# names the command (READD_SCRIPTS in tests/bmod-skf/test_skf_preflight.py and skf-preflight.py).
+# The skills CLI at the version the docs pin, and who runs it: before it installs, it shows a person the findings of
+# third-party scanners and asks, and since 1.12.1 it stops an agent when one is critical. The same text in each
+# script that names the command (READD_SCRIPTS in tests/bmod-skf/test_skf_preflight.py and skf-preflight.py).
 SKILLS_CLI = "npx skills@~1.12.2"
 REVIEW = ("a person runs it in their own terminal and reads the security findings before answering, and an agent never "
           "runs it with a flag that skips them")
