@@ -3173,7 +3173,7 @@ def test_no_page_or_skill_names_a_publish_command_the_skills_cli_lacks():
     assert "With several versions, that short form can install the oldest one." in official
     assert "`{package_path}` is `{resolved_skill_package}` relative to the root of the git repository" in official
     scenario = _slice(_read(EXAMPLES), "### Scenario H: OSS Maintainer Publishing Official Skills", "\n---\n")
-    for token in ("people add it with `npx skills add <owner>/<repo>`", "the skills CLI has no publish command",
+    for token in ("people add it with `npx skills@~1.12.2 add <owner>/<repo>`", "the skills CLI has no publish command",
                   "lists a skill once people install it that way", "that short form can install the oldest one"):
         assert token in scenario, token
 
