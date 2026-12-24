@@ -30,14 +30,16 @@ CLI:
 parse-target reads the target from the UTF-8 file --target-file names, so
 no text of it passes through a shell (quick-skill writes it there with a
 file write); a file it cannot read exits 2 with one line on stderr. With
-neither flag it reads stdin. --local-first makes a
-target that names an existing file or folder (relative to the working
-folder, a leading `~` expanded) a local-path whatever its shape, before
-any other shape is tried: `skill-brief.yaml`, `briefs/skill-brief.yaml`,
-`libs/mylib` or a path with a space, which the shapes below read as a
-package, a github `<owner>/<repo>` or unparsed text. The form earlier SKF
-versions called, `skf-resolve-package.py <package_name> [--timeout 10]`,
-still runs resolve.
+neither flag it reads stdin. A byte order mark before the target is
+dropped, whichever way it comes. Another encoding is not converted: the
+target of a UTF-16 file, which `>` writes in Windows PowerShell 5.1, is
+unparsed. --local-first makes a target that names an existing file or
+folder (relative to the working folder, a leading `~` expanded) a
+local-path whatever its shape, before any other shape is tried:
+`skill-brief.yaml`, `briefs/skill-brief.yaml`, `libs/mylib` or a path with
+a space, which the shapes below read as a package, a github
+`<owner>/<repo>` or unparsed text. The form earlier SKF versions called,
+`skf-resolve-package.py <package_name> [--timeout 10]`, still runs resolve.
 
 parse-target output (stdout JSON; every key is always present, null when
 the kind has none):
@@ -55,8 +57,9 @@ the kind has none):
                    other-host: the URL as given
   ref, subdir:     github: the ref and the folder of a
                    `/tree/<ref>/<folder>` URL (the ref is one path part).
-                   Neither ever holds a quote, a backtick, a `$`, a `\\` or
-                   a control character, which a shell reads inside quotes:
+                   Neither ever holds a quote (a curly one included), a
+                   backtick, a `$`, a `\\` or an ASCII control character,
+                   which a shell reads inside quotes:
                    a URL with such a ref is unparsed, and such a folder is
                    null, as one that leaves the repository is (a `\\` in a
                    folder is read as `/`)
@@ -122,7 +125,8 @@ resolve output (stdout JSON):
   source_subdir:     the package's folder in the repository, else null
                      (ok, ambiguous): npm's repository.directory, or the
                      folder of a `/tree/<ref>/<folder>` repository URL, held
-                     to the rule of parse-target's subdir
+                     to the rule of parse-target's subdir (that URL's ref is
+                     not used, whatever it holds)
   also_found_in:     every other registry that answered for the name, in
                      chain order (ok, ambiguous; empty for ok): {registry,
                      outcome, resolved_url, repo_owner, repo_name,
@@ -232,7 +236,7 @@ _SCP_RE = re.compile(r"^[^@/\s:]+@(?P<host>[^:/\s]+):")
 _HOST_RE = re.compile(r"^(?:[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?\.)+[A-Za-z]{2,}(?::\d+)?$")
 _DRIVE_RE = re.compile(r"^[A-Za-z]:[\\/]")
 # What a shell still reads inside quotes: a quote (PowerShell takes the curly ones too), a backtick, a `$`, a
-# `\` and a control character. A step types a ref and a folder into its commands, so neither may hold one.
+# `\` and an ASCII control character. A step types a ref and a folder into its commands, so neither may hold one.
 _SHELL_ACTIVE_RE = re.compile(r"[\"'`$\\\x00-\x1f\x7f\u2018-\u201f]")
 
 _SHORTCUT_HOSTS = {"gitlab:": "gitlab.com", "bitbucket:": "bitbucket.org"}
@@ -263,9 +267,9 @@ def _github_location(text: str) -> Optional[dict]:
     """owner, repo, ref and subdir of a github.com repository URL, else None.
 
     ref and subdir come from a `/tree/<ref>/<folder>` tail; any other tail,
-    a query and a fragment are dropped. A ref that holds a character a shell
-    reads inside quotes makes the URL none: read without it, the default
-    branch would stand in for the ref the URL names.
+    a query and a fragment are dropped. The ref is as the URL gives it, with
+    no check: _parse_shape, the one caller that hands it on, refuses one that
+    holds a character a shell reads inside quotes.
     """
     if not text or not isinstance(text, str):
         return None
@@ -290,8 +294,6 @@ def _github_location(text: str) -> Optional[dict]:
     tail = parts[2:]
     if len(tail) >= 2 and tail[0] == "tree":
         ref, subdir = tail[1], _clean_subdir("/".join(tail[2:]))
-        if _SHELL_ACTIVE_RE.search(ref):
-            return None
     return {"owner": owner, "repo": repo, "ref": ref, "subdir": subdir}
 
 
@@ -457,6 +459,8 @@ def _parse_shape(text: str, local_first: bool = False) -> dict:
     body, version = _split_at(raw, _VERSION_RE)
     loc = github_target(body)
     if loc is not None:
+        if loc["ref"] and _SHELL_ACTIVE_RE.search(loc["ref"]):
+            return out  # read without its ref, the URL would give the default branch in place of the one it names
         folder = (loc["subdir"] or "").rpartition("/")[2]
         out.update(kind="github", owner=loc["owner"], repo=loc["repo"], ref=loc["ref"], subdir=loc["subdir"],
                    url=f"https://github.com/{loc['owner']}/{loc['repo']}", target_version=version,
@@ -684,9 +688,9 @@ def _read_stdin() -> str:
 
 
 def _read_target_file(path: str) -> str:
-    """The target in a UTF-8 file, a byte order mark dropped. Raises OSError."""
+    """The text of a UTF-8 file. Raises OSError."""
     with open(path, "rb") as handle:
-        return handle.read().decode("utf-8-sig", errors="replace")
+        return handle.read().decode("utf-8", errors="replace")
 
 
 def _build_parser() -> argparse.ArgumentParser:
@@ -734,6 +738,7 @@ def main(argv: list[str]) -> int:
                 return 2
         else:
             text = args.target if args.target is not None else _read_stdin()
+        text = text.removeprefix("\ufeff")
         print(json.dumps(parse_target(text, local_first=args.local_first), indent=2))
         return 0
     result = resolve_package(args.package_name, timeout=args.timeout, registry=args.registry,
