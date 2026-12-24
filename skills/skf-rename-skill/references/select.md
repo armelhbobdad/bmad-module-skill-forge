@@ -229,10 +229,10 @@ Display the warning:
 
 ```
 ⚠️  **source_authority: "official"**
-This skill has `source_authority: "official"`. Renaming locally will diverge from any
-published skill at agentskills.io under this name. Consumers fetching from the
-registry will still get the original name. Rename is a LOCAL operation only: it
-does not rename anything at the registry.
+This skill has `source_authority: "official"`. If you shared it from a repository,
+people who add it from there get the old name until you push the rename, and the
+copies they installed keep it. Rename is a LOCAL operation only: it changes
+neither that repository nor those copies.
 ```
 
 **GATE [default: HALT in headless]**: When `{acknowledge_official}` is true, `--acknowledge-official` answers this warning for this run in either mode: proceed without asking. Otherwise, in `{headless_mode}`, proceed only when `{forceSourceAuthorityInHeadless}` is true; when it is not, HALT (exit code 5, `halt_reason: "source-authority-blocked"`, `emit-halt` phase `select:source-authority`) with "**`{old_name}` is an official skill** (its `source_authority` is `official`). Nothing was changed. To rename it in a headless run, pass `--acknowledge-official` with the invocation, or set `force_source_authority_in_headless = "true"` under `[workflow]` in `{project-root}/_bmad/custom/skf-rename-skill.toml` (or `.user.toml`) to approve every headless rename of an official skill." Otherwise ask: "**Continue anyway?** [Y/N] (or `cancel` / `exit` / `:q` to abort)"
