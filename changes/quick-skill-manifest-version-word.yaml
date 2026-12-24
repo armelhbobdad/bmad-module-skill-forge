@@ -1,0 +1,4 @@
+type: fixed
+scope: skf-quick-skill
+summary: |
+  Quick Skill takes the version in a package's manifest only when it is one word of letters, digits, `.`, `_`, `+`, `!` and `-`. That version names the skill's folder, which the steps type into their commands, so one such as Maven's `${revision}`, or one that holds shell syntax, broke the folder's path or could run as a command. Quick Skill now reads such a version as absent: the next module's version is used, else `1.0.0`. Give the version in the target (`<package>@<version>`) to set it yourself.

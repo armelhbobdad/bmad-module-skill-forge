@@ -54,7 +54,11 @@ takes its value from them:
                  (a payload `exports` list is the --exports override and
                  wins)
   dependencies   every extraction's dependencies[], each once
-  version        the first extraction's version that is set, else "1.0.0"
+  version        the first extraction's version that is set and is one word
+                 of letters, digits, `.`, `_`, `+`, `!` and `-` that starts
+                 with a letter or digit, else "1.0.0": it names a folder
+                 the steps type into their commands, so a manifest's
+                 `${revision}` or `$(...)` is no version
                  (a payload version, the target's pinned version, wins),
                  less one leading v before a digit: the tag pin v2.0.3
                  gives version 2.0.3, while source_commit keeps the tag;
@@ -149,6 +153,10 @@ def _normalize_exports(raw) -> list[str]:
     return out
 
 
+# A manifest's version is the repository's text, and names the version folder the steps type into their commands.
+_VERSION_WORD_RE = re.compile(r"[A-Za-z0-9][A-Za-z0-9._+!-]*")
+
+
 def _plain_version(raw) -> str:
     """The version less one leading v or V before a digit: the tag pin v2.0.3 names version 2.0.3. "" when unset."""
     return re.sub(r"^[vV](?=\d)", "", str(raw or "").strip())
@@ -233,7 +241,10 @@ def merge_extractions(payload: dict, extractions: list[dict], skf_version: str |
     merged = dict(payload)
 
     def first(key: str):
-        return next((e[key] for e in extractions if isinstance(e.get(key), str) and e[key].strip()), None)
+        given = (e[key] for e in extractions if isinstance(e.get(key), str) and e[key].strip())
+        if key == "version":
+            given = (version for version in given if _VERSION_WORD_RE.fullmatch(version.strip()))
+        return next(given, None)
 
     if not isinstance(merged.get("exports"), list):
         merged["exports"] = [x for e in extractions for x in (e.get("exports") or []) if isinstance(x, (dict, str))]

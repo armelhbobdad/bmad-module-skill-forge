@@ -382,6 +382,32 @@ class TestFileMode:
         assert (m["version"], m["source_package"]) == ("2.0.0", "foo-pkg")
         assert m["provenance"] == {"language_hint": None, "scope_hint": "src/"}
 
+    @pytest.mark.parametrize("version", [
+        "1.0.0$(id)", "1.0.0`id`", "${revision}", "1.0-${build}", "1.0.0;id", "1.0'0", '1.0"0', "1.0 beta", "1.0\n2",
+        "../../x", "a/b", "a\\b", "..", "-rf", "@VERSION@", "{{version}}"])
+    def test_a_manifest_version_that_is_no_word_is_not_taken(self, tmp_path, capsys, version):
+        """The version names the folder the steps type into their commands, and a manifest is the repository's
+        text: such a version is read as absent, so the next module's stands, else 1.0.0."""
+        for flags in ([], ["--keep-version-prefix"]):
+            assert _render_files(tmp_path, extractions=({**EXTRACT, "version": version},), flags=flags) == 0
+            assert json.loads((tmp_path / "metadata.json").read_text(encoding="utf-8"))["version"] == "1.0.0"
+        module = {"package_name": "foo-core", "version": "9.9.9"}
+        assert _render_files(tmp_path, extractions=({**EXTRACT, "version": version}, module)) == 0
+        assert json.loads((tmp_path / "metadata.json").read_text(encoding="utf-8"))["version"] == "9.9.9"
+
+    @pytest.mark.parametrize("version", ["2.0.0-rc.1+build.5", "1!2.0.post1", "1.0-SNAPSHOT", "dev", "0", " 3.1 "])
+    def test_any_other_manifest_version_is_kept(self, tmp_path, capsys, version):
+        assert _render_files(tmp_path, extractions=({**EXTRACT, "version": version},)) == 0
+        written = json.loads((tmp_path / "metadata.json").read_text(encoding="utf-8"))
+        assert written["version"] == version.strip()
+
+    def test_only_the_version_is_held_to_one_word(self, tmp_path, capsys):
+        given = {**EXTRACT, "package_name": "@acme/lib", "description": "Two words, `$HOME`"}
+        staged = {**STAGED, "description": None}
+        assert _render_files(tmp_path, staged=staged, extractions=(given,)) == 0
+        m = json.loads((tmp_path / "metadata.json").read_text(encoding="utf-8"))
+        assert (m["source_package"], m["description"]) == ("@acme/lib", "Two words, `$HOME`")
+
     def test_modules_aggregate_in_order_each_name_once(self, tmp_path, capsys):
         child = {"package_name": "foo-core", "version": "9.9.9", "exports": [{"name": "Core"}, {"name": "fn"}],
                  "dependencies": ["requests", "attrs"]}
