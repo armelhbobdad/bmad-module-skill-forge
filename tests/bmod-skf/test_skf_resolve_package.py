@@ -28,6 +28,7 @@ import importlib.util
 import io
 import json
 import re
+import string
 import subprocess
 import sys
 from pathlib import Path
@@ -39,6 +40,10 @@ SCRIPT = SCRIPTS / "skf-resolve-package.py"
 spec = importlib.util.spec_from_file_location("skf_resolve_package", SCRIPT)
 mod = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(mod)
+
+
+# What a shell still reads inside quotes (bash, zsh or PowerShell, which takes the curly quotes too).
+SHELL_ACTIVE = ["\"", "'", "`", "$", "\\", "\n", "\x07", "\x7f", "\u2018", "\u2019", "\u201c", "\u201d"]
 
 
 class TestParseGithubUrl:
@@ -245,6 +250,48 @@ class TestParseTarget:
     def test_anything_else_is_unparsed(self, raw):
         assert mod.parse_target(raw) == _parsed("unparsed") | {"input": raw.strip()}
 
+    @pytest.mark.parametrize("char", SHELL_ACTIVE)
+    def test_a_tree_url_never_gives_a_ref_or_folder_a_shell_reads_inside_quotes(self, char):
+        """A step types both into its commands: a folder that holds one is dropped, as one that leaves the
+        repository is, and a ref that holds one makes the URL unparsed, never a read of the default branch."""
+        for text in (char, "%" + char.encode("utf-8").hex("%").upper()):  # as typed, and percent-encoded
+            if text.isspace():
+                continue  # a target with whitespace is unparsed before its URL is read
+            folder = mod.parse_target(f"https://github.com/o/r/tree/main/packages/a{text}b")
+            subdir, name = ("packages/a/b", "b") if char == "\\" else (None, "r")  # a `\` is a separator there
+            assert (folder["kind"], folder["ref"], folder["subdir"]) == ("github", "main", subdir), text
+            assert folder["skill_name"] == name
+            ref = mod.parse_target(f"https://github.com/o/r/tree/v1{text}x/packages/a")
+            assert (ref["kind"], ref["ref"], ref["subdir"]) == ("unparsed", None, None), text
+
+    @pytest.mark.parametrize("ref, folder", [
+        ("v1.2.0", "packages/core"), ("feat+x", "libs/@scope/a_b-c.d"), ("main", "apps/(group)/[slug]"),
+        ("main", "paquets/été"), ("a;b", "x&y|z")])
+    def test_any_other_ref_and_folder_stay_as_written(self, ref, folder):
+        """Inside quotes a shell reads none of these, and a repository may name a folder so."""
+        out = mod.parse_target(f"https://github.com/o/r/tree/{ref}/{folder}")
+        assert (out["kind"], out["ref"], out["subdir"]) == ("github", ref, folder)
+
+    def test_a_package_name_and_version_hold_no_shell_syntax(self):
+        """Every character a package name, version, dist-tag, owner or repository can hold: no shell gives one a
+        meaning inside a word. (PowerShell reads a leading `@` of a scope as an operator, so steps quote names.)"""
+        safe = set(string.ascii_letters + string.digits + "._-")
+        printable = [chr(code) for code in range(0x00, 0x180)] + ["\u2019", "\u201c", "\n"]
+        for char in printable:
+            name = mod.parse_target(f"a{char}b")
+            if name["package_name"]:
+                assert set(name["package_name"]) <= safe, char
+            pin = mod.parse_target(f"requests==1{char}2")
+            if pin["target_version"]:
+                assert set(pin["target_version"]) <= safe | {"+"}, char
+            tag = mod.parse_target(f"next@a{char}b")
+            if tag["dist_tag"]:
+                assert set(tag["dist_tag"]) <= safe, char
+            repo = mod.parse_target(f"https://github.com/o{char}x/r{char}y")
+            if repo["kind"] == "github":
+                assert set(repo["owner"] + repo["repo"]) <= safe, char
+        assert mod.parse_target("@scope/name")["package_name"] == "@scope/name"
+
     @pytest.mark.parametrize("raw, targets", [
         ("lodash axios zod", ["lodash", "axios", "zod"]),
         ("lodash, axios, zod", ["lodash", "axios", "zod"]),
@@ -423,6 +470,19 @@ class TestRegistryPayloadParsers:
         self._patch_http(monkeypatch, {"repository": {"url": "https://github.com/o/r", "directory": directory}})
         result, _ = mod.try_npm("pkg", 5)
         assert result == ("https://github.com/o/r", "o", "r", subdir)
+
+    @pytest.mark.parametrize("char", SHELL_ACTIVE)
+    def test_a_registry_folder_a_shell_reads_inside_quotes_is_dropped(self, monkeypatch, char):
+        """repository.directory is whatever the package's author published: it becomes the scope hint a step types
+        into its commands."""
+        self._patch_http(monkeypatch, {"repository": {"url": "https://github.com/o/r",
+                                                      "directory": f"packages/a{char}b"}})
+        subdir = "packages/a/b" if char == "\\" else None  # a `\` is a separator there
+        assert mod.try_npm("pkg", 5)[0] == ("https://github.com/o/r", "o", "r", subdir)
+        encoded = "%" + char.encode("utf-8").hex("%")
+        self._patch_http(monkeypatch, {"info": {"project_urls": {
+            "Source": f"https://github.com/o/r/tree/main/packages/a{encoded}b"}}})
+        assert mod.try_pypi("pkg", 5)[0] == ("https://github.com/o/r", "o", "r", subdir)
 
     def test_npm_tree_url_gives_the_folder_when_no_directory(self, monkeypatch):
         self._patch_http(monkeypatch, {"repository": {"url": "https://github.com/o/r/tree/main/packages/pkg"}})
@@ -830,6 +890,36 @@ class TestCli:
         assert mod.main(["parse-target"]) == 0
         out = json.loads(capsys.readouterr().out)
         assert (out["kind"], out["input"]) == ("unparsed", text.strip())
+
+    @pytest.mark.parametrize("text", [
+        "lodash\nSKF_TARGET\ntouch pwned\n", "$(touch pwned) `id` 'a' \"b\"", "requests==2.31\r\n",
+        "Je veux une comp\u00e9tence d'accueil"])
+    @pytest.mark.parametrize("bom", [b"", b"\xef\xbb\xbf"], ids=["plain", "bom"])
+    def test_parse_target_from_a_file(self, tmp_path, monkeypatch, capsys, text, bom):
+        """The file's text reaches the parser as written, whatever the locale; stdin is not read."""
+        monkeypatch.setattr(sys, "stdin", None)
+        target = tmp_path / "target.txt"
+        target.write_bytes(bom + text.encode("utf-8"))
+        assert mod.main(["parse-target", "--target-file", str(target)]) == 0
+        out = json.loads(capsys.readouterr().out)
+        assert out == mod.parse_target(text) and out["input"] == text.strip()
+
+    def test_a_target_file_with_bytes_that_are_no_utf_8_is_read_as_stdin_is(self, tmp_path, capsys):
+        target = tmp_path / "target.txt"
+        target.write_bytes(b"lodash\xff")
+        assert mod.main(["parse-target", "--target-file", str(target)]) == 0
+        out = json.loads(capsys.readouterr().out)
+        assert (out["kind"], out["input"]) == ("unparsed", "lodash\ufffd")
+
+    def test_a_target_file_that_cannot_be_read_exits_2_with_one_line(self, tmp_path, capsys):
+        missing = tmp_path / "none.txt"
+        assert mod.main(["parse-target", "--target-file", str(missing)]) == 2
+        printed = capsys.readouterr()
+        assert printed.out == "" and len(printed.err.strip().splitlines()) == 1
+        assert printed.err.startswith(f"skf-resolve-package: cannot read --target-file {missing}: ")
+        with pytest.raises(SystemExit) as exc:
+            mod.main(["parse-target", "--target-file", str(missing), "--target", "lodash"])
+        assert exc.value.code == 2
 
     def test_parse_target_local_first_from_the_flag(self, tmp_path, monkeypatch, capsys):
         monkeypatch.chdir(tmp_path)
