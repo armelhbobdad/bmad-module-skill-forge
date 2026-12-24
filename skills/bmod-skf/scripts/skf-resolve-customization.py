@@ -31,7 +31,7 @@ flags only (core's -s, -p and -k are refused):
    (a clone, a submodule or a linked worktree), a `pyvenv.cfg` or a
    `conda-meta` folder (a Python environment). A part that spells such a
    folder's name out enters it; stderr does not name a folder the walk
-   skips. No file under
+   skips. Any other folder is walked, a dependency's too. No file under
    `<project-root>/_bmad-output/.skf-run/`, where a halted run keeps its
    source clones, is ever named, and each file is named once, at the first
    entry that names it. An entry it cannot resolve (a path with no glob
@@ -94,16 +94,25 @@ ESCAPED_RE = re.compile(r"\[([*?[])\]")
 UNRESOLVED_RE = re.compile(r"\{[A-Za-z][\w-]*\}")
 # Where a halted run keeps its source clones, whose project-context.md files are not this project's.
 RUN_FOLDER = ("_bmad-output", ".skf-run")
-# The folders a package manager installs or copies dependencies into, each with the tools that write it. A name is
-# compared as written, so a project's own `pods` folder is not CocoaPods' `Pods`.
+# The folders package managers write dependencies into by default, each with the tools that do. The name alone decides,
+# compared as written: a project's own `vendor` folder is one of them, its own `pods` folder is not CocoaPods' `Pods`.
+# Names many projects use for their own files (`lib`, `local`, `packages`, `third_party`, `external`) are left out.
 INSTALL_FOLDERS = (
     "node_modules",  # npm, pnpm, Yarn
     "bower_components",  # Bower
     "jspm_packages",  # jspm
+    "elm-stuff",  # Elm
     "__pypackages__",  # PDM
     "site-packages",  # pip and uv: the packages of a Python environment
+    "renv",  # renv (renv/library)
     "vendor",  # Go, Cargo, Composer, Bundler (vendor/bundle)
+    "deps",  # Mix
+    "_build",  # Mix, rebar3
+    "lua_modules",  # LuaRocks (luarocks init)
+    "vcpkg_installed",  # vcpkg, in manifest mode
+    "_opam",  # opam, for a local switch
     "Pods",  # CocoaPods
+    "Carthage",  # Carthage (Carthage/Checkouts)
 )
 # What a folder holds that is the root of a git checkout (a folder in a clone, a file in a submodule or a linked
 # worktree) or of a Python environment (the file venv, virtualenv and uv write, PEP 405; the folder conda writes).

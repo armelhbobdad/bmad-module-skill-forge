@@ -660,9 +660,11 @@ def test_a_wildcard_enters_no_install_folder(tmp_path, name):
 
 
 def test_an_install_folder_is_told_by_its_whole_name_as_written(tmp_path):
-    """A folder whose name only looks like one is the project's own: `pods` is not CocoaPods' `Pods`."""
+    """A folder whose name only looks like one is walked: `pods` is not CocoaPods' `Pods`. So is a folder with a name
+    many projects use for their own files, whatever a tool may keep there."""
     root = tmp_path / "project"
-    files = [_context(root / name) for name in ("node_modules_notes", "old_node_modules", "pods", "vendors")]
+    files = [_context(root / name) for name in ("build", "external", "lib", "local", "node_modules_notes",
+                                                "old_node_modules", "packages", "pods", "third_party", "vendors")]
     assert _names(root, "**/project-context.md") == [_file(path) for path in files]
 
 
@@ -671,8 +673,11 @@ def test_a_wildcard_that_matches_an_install_folder_s_name_does_not_spell_it_out(
     pkg = _context(root / "node_modules" / "pkg")
     for entry in ("node_*/pkg/project-context.md", "[n]ode_modules/pkg/project-context.md", "*/pkg/*.md"):
         assert _names(root, entry) == [], entry
-    # An entry that spells the folder out adds its file to what the default names.
+    # An entry that spells the folder out adds its file to what the default names; after a `!` entry that drops the
+    # default, only the files the entries spell out are named.
     docs = _context(root / "docs")
+    assert helper.resolve_facts([DEFAULT_FACT, f"!{DEFAULT_FACT}", "file:{project-root}/docs/project-context.md"],
+                                root.as_posix()) == [_file(docs)]
     assert _names(root, "**/project-context.md", "node_modules/pkg/project-context.md") == [_file(docs), _file(pkg)]
 
 
