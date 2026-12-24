@@ -55,8 +55,8 @@ takes its value from them:
                  wins)
   dependencies   every extraction's dependencies[], each once
   version        the first extraction's version that is set and is one word
-                 of letters, digits, `.`, `_`, `+`, `!` and `-` that starts
-                 with a letter or digit, else "1.0.0": it names a folder
+                 of ASCII letters, digits, `.`, `_`, `+`, `!` and `-` that
+                 starts with a letter or digit, else "1.0.0": it names a folder
                  the steps type into their commands, so a manifest's
                  `${revision}` or `$(...)` is no version
                  (a payload version, the target's pinned version, wins),

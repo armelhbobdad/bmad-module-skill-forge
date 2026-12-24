@@ -15,6 +15,7 @@ import importlib.util
 import io
 import json
 import os
+import string
 import sys
 from pathlib import Path
 
@@ -384,7 +385,7 @@ class TestFileMode:
 
     @pytest.mark.parametrize("version", [
         "1.0.0$(id)", "1.0.0`id`", "${revision}", "1.0-${build}", "1.0.0;id", "1.0'0", '1.0"0', "1.0 beta", "1.0\n2",
-        "../../x", "a/b", "a\\b", "..", "-rf", "@VERSION@", "{{version}}"])
+        "1.0.*", "1.0?", "1.[0]", "1.0.0~beta", "../../x", "a/b", "a\\b", "..", "-rf", "@VERSION@", "{{version}}"])
     def test_a_manifest_version_that_is_no_word_is_not_taken(self, tmp_path, capsys, version):
         """The version names the folder the steps type into their commands, and a manifest is the repository's
         text: such a version is read as absent, so the next module's stands, else 1.0.0."""
@@ -400,6 +401,24 @@ class TestFileMode:
         assert _render_files(tmp_path, extractions=({**EXTRACT, "version": version},)) == 0
         written = json.loads((tmp_path / "metadata.json").read_text(encoding="utf-8"))
         assert written["version"] == version.strip()
+
+    def test_a_manifest_version_holds_no_other_character(self, tmp_path, capsys):
+        """Every character a version can start with, and hold: the steps type it unquoted, so no glob, `~` or other
+        character a shell reads in a word is one, and neither is a letter outside ASCII."""
+        letters = set(string.ascii_letters + string.digits)
+        tried = [char for char in map(chr, range(0x180)) if not char.isspace()]  # whitespace around it is trimmed
+        tried += ["\u0660", "\u2019", "\uff11"]
+        for shape, allowed in (("1{}0", letters | set("._+!-")), ("{}1.0", letters)):
+            kept = set()
+            for char in tried:
+                version = shape.format(char)
+                assert _render_files(tmp_path, extractions=({**EXTRACT, "version": version},),
+                                     flags=["--keep-version-prefix"]) == 0
+                written = json.loads((tmp_path / "metadata.json").read_text(encoding="utf-8"))["version"]
+                assert written in (version, "1.0.0"), version
+                if written == version:
+                    kept.add(char)
+            assert kept == allowed, shape
 
     def test_only_the_version_is_held_to_one_word(self, tmp_path, capsys):
         given = {**EXTRACT, "package_name": "@acme/lib", "description": "Two words, `$HOME`"}

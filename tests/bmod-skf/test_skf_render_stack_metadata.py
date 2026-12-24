@@ -1712,6 +1712,8 @@ def _refused(tmp_path, *args: str, needle: str) -> None:
     ("backslash-name", "would write outside --out"),
     ("drive-name", "would write outside --out"),
     ("drive-part-name", "would write outside --out"),
+    ("drive-first-part-name", "would write outside --out"),
+    ("drive-middle-part-name", "would write outside --out"),
     ("two-files-one-path", "two files would be written to one path"),
     ("bad-temporal", "per_library_extractions[1].temporal.migration_notes must be an array of strings"),
 ])
@@ -1737,6 +1739,7 @@ def test_references_refuses_a_bad_code_input(case, needle, tmp_path):
         # two-files-one-path: REACT.md and react.md are one file on a case-insensitive file system.
         name = {"absolute-name": "/etc/zod", "parent-name": "../zod", "backslash-name": "nested\\zod",
                 "drive-name": "c:zod", "drive-part-name": "nested/c:zod",
+                "drive-first-part-name": "c:zod/x", "drive-middle-part-name": "nested/c:zod/x",
                 "two-files-one-path": "REACT"}[case]
         bundle["per_library_extractions"][0]["library"] = name
         bundle["integrations"] = []
@@ -1766,11 +1769,27 @@ def _stack_of(tmp_path, mode: str, libraries: list[str], pairs: list[tuple[str, 
 @pytest.mark.parametrize("name", ["../../escape", "/etc/escape", "x/../../../escape", "c:escape", "lodash"])
 @pytest.mark.parametrize("side", ["a", "b"])
 def test_a_pair_names_only_a_library_of_the_bundle(tmp_path, mode, name, side):
-    """A pair file is named after its two libraries, whose names _check_name reads: a pair that names anything else,
-    in the bundle and the pair-intersect result alike, is refused before a file is written."""
+    """A pair file is named after its two libraries, whose names _check_name reads: a pair of the bundle that names
+    anything else is refused before a file is written."""
     pair = (name, "zod") if side == "a" else ("react", name)
     _refused(tmp_path, *_stack_of(tmp_path, mode, ["react", "zod"], [pair]),
              needle=f"the bundle's integrations[0].{side} {name!r} is not one of the libraries")
+    assert not list(tmp_path.rglob("*escape*"))
+
+
+@pytest.mark.parametrize("name", ["../../escape", "lodash"])
+def test_a_pair_of_the_pair_intersect_result_names_no_file(tmp_path, name):
+    """--pairs gives a pair of the bundle its count and nothing else: a pair the bundle does not hold is ignored."""
+    args = _stack_of(tmp_path, "code", ["react", "zod"], [("react", "zod")])
+    pairs = tmp_path / "run" / "pairs.json"
+    counted = json.loads(pairs.read_text(encoding="utf-8"))
+    counted["pairs"] += [{"a": name, "b": "zod", "intersection_count": 1, "files": []},
+                         {"a": "react", "b": name, "intersection_count": 1, "files": []}]
+    _write_json(pairs, counted)
+    assert mod.main(args) == 0
+    out = tmp_path / "out"
+    assert sorted(path.relative_to(out).as_posix() for path in out.rglob("*") if path.is_file()) == [
+        "integrations/react-zod.md", "react.md", "zod.md"]
     assert not list(tmp_path.rglob("*escape*"))
 
 
@@ -1782,21 +1801,23 @@ def test_a_library_a_pair_names_cannot_escape_out(tmp_path, mode, name):
     assert not list(tmp_path.rglob("*escape*"))
 
 
+@pytest.mark.parametrize("mode", ["code", "compose"])
 @pytest.mark.parametrize("libraries, pairs, first, second", [
     (["a", "a-b", "b-c", "c"], [("a", "b-c"), ("a-b", "c")], "integrations/a-b-c.md", "integrations/a-b-c.md"),
     (["a", "A-b", "b-c", "c"], [("a", "b-c"), ("A-b", "c")], "integrations/a-b-c.md", "integrations/A-b-c.md"),
     (["a", "b", "integrations/a-b"], [("a", "b")], "integrations/a-b.md", "integrations/a-b.md"),
 ], ids=["two-pairs", "two-pairs-letter-case", "pair-and-library"])
-def test_a_pair_file_that_would_replace_another_is_refused(tmp_path, libraries, pairs, first, second):
+def test_a_pair_file_that_would_replace_another_is_refused(tmp_path, mode, libraries, pairs, first, second):
     """`{a}-{b}` can name two pairs alike when a library's name holds a hyphen."""
-    _refused(tmp_path, *_stack_of(tmp_path, "compose", libraries, pairs),
+    _refused(tmp_path, *_stack_of(tmp_path, mode, libraries, pairs),
              needle=f"two files would be written to one path: {first!r} and {second!r}")
 
 
 def test_every_file_of_checked_names_lands_under_out_on_every_system():
     """The names _check_name lets through, joined as _write_files joins them, stay under --out for a POSIX and a
     Windows path, each library file and each pair file."""
-    parts = ["a", "@s/p", "c:x", "x/c:y", "..", "x/..", "a/./b", "C:\\x", "//srv/s", "a:b", "...", "x-", "-x"]
+    parts = ["a", "@s/p", "c:x", "x/c:y", "..", "x/..", "a/./b", "C:\\x", "//srv/s", "a:b", "...", "x-", "-x", "c:x/y",
+             "x/c:y/z"]
     names = []
     for name in parts:
         try:
