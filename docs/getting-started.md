@@ -21,7 +21,7 @@ Want to see the full audit on a real shipped skill before you install anything? 
 
 ## Install
 
-Skill Forge is a BMAD v7 module: the skills CLI installs it, and BMAD's `bmad` skill sets it up. It works on any platform and requires Node.js ≥ 22, Python ≥ 3.11, and `uv` ([full tool matrix below](#prerequisites-full-reference)). The skills CLI needs Node.js 22.20 or later. Run the commands of steps 1 and 2 yourself, in your own terminal, not through your agent: each shows security findings to read before you answer its last question ([What the skills CLI asks](#what-the-skills-cli-asks)). From your project folder:
+Skill Forge is a BMAD v7 module: the skills CLI installs it, and BMAD's `bmad` skill sets it up. It works on any platform and requires Node.js ≥ 22, Python ≥ 3.11, and `uv` ([full tool matrix below](#prerequisites-full-reference)). The skills CLI needs Node.js 22.20 or later. Run the commands of steps 1 and 2 yourself, in your own terminal, not through your agent: each shows the security findings it could fetch, to read before you answer its last question ([What the skills CLI asks](#what-the-skills-cli-asks)). From your project folder:
 
 1. **Add the `bmad` skill** (BMAD v7's core tools), when the project does not have it yet:
 
@@ -35,7 +35,7 @@ Skill Forge is a BMAD v7 module: the skills CLI installs it, and BMAD's `bmad` s
    npx skills@~1.12.2 add "armelhbobdad/bmad-module-skill-forge#v14.2.0" --skill "*"
    ```
 
-   The skills CLI asks which agents to install it for, such as Claude Code, Cursor or Codex, and installs Ferris, the workflow skills and the module record, `bmod-skf/`, into `.agents/skills/`, which it always includes and which agents such as Cursor and Codex read, and into the skills folder of each other agent (for example `.claude/skills/`, as links to `.agents/skills/` with its recommended Symlink method), so your IDE loads them natively. Before it installs, it shows a "Security Risk Assessments" table from third-party scanners, then asks "Security findings flagged above. Proceed with installation anyway?", with No as the default: read the findings before you answer. BMAD v7's installer can also do this step, with `npx bmad-method install -m "armelhbobdad/bmad-module-skill-forge/skills#v14.2.0"`. Run with `--yes`, it shows no security review, so it does not replace that one: read the findings on [skills.sh](https://skills.sh/armelhbobdad/bmad-module-skill-forge) first.
+   The skills CLI asks which agents to install it for, such as Claude Code, Cursor or Codex (unless it detects only one), and installs Ferris, the workflow skills and the module record, `bmod-skf/`, into `.agents/skills/`, which it always includes and which agents such as Cursor and Codex read, and into the skills folder of each other agent (for example `.claude/skills/`, as links to `.agents/skills/` with its recommended Symlink method), so your IDE loads them natively. Before it installs, when it could fetch findings from third-party scanners, it shows a "Security Risk Assessments" table, then asks "Security findings flagged above. Proceed with installation anyway?", with No as the default: read the findings before you answer. BMAD v7's installer can also do this step, with `npx bmad-method install -m "armelhbobdad/bmad-module-skill-forge/skills#v14.2.0"`. Run with `--yes`, it shows no security review, so it does not replace that one: read the findings on [skills.sh](https://skills.sh/armelhbobdad/bmad-module-skill-forge) first.
 
 3. **Set it up:** ask your agent to run `bmad setup skf` (in Claude Code, `/bmad setup skf`). Setup asks where to save the skills SKF compiles (`skills/` by default) and its working files (`forge-data/`), writes your answers under `[modules.skf]` in `_bmad/config.toml`, and installs SKF's scripts into `_bmad/skf/scripts/`.
 
@@ -47,14 +47,22 @@ Skill Forge is a BMAD v7 module: the skills CLI installs it, and BMAD's `bmad` s
 
 ### What the skills CLI asks
 
-Run `npx skills@~1.12.2 add` yourself, in your own terminal, not through your agent. It asks, in this order:
+Run `npx skills@~1.12.2 add` yourself, in your own terminal, not through your agent.
+
+npm may ask a question of its own first: "Need to install the following packages", with `skills` at a 1.12 version, then "Ok to proceed?" npm 11.21.3 asks it on every run, because the command names a range of versions. Press Enter to accept: that downloads the skills CLI and installs no skill.
+
+When it detects two or more agents, the skills CLI then asks, in this order:
 
 - "Installation scope": Project installs into this folder.
 - "Which agents do you want to install to?"
 - "Installation method": Symlink is the recommended one.
-- After a summary, it shows a "Security Risk Assessments" table with each skill's ratings from third-party scanners (Gen, Socket and Snyk), then the findings and the [skills.sh](https://skills.sh/armelhbobdad/bmad-module-skill-forge) page of each skill they flagged. It then asks "Security findings flagged above. Proceed with installation anyway?" Read the findings and those pages before you answer. No is the default, and installs nothing. When no skill is flagged, it asks "Proceed with installation?" instead.
+- After a summary, when it could fetch findings, it shows a "Security Risk Assessments" table with each skill's ratings from third-party scanners (Gen, Socket and Snyk), then the findings and the [skills.sh](https://skills.sh/armelhbobdad/bmad-module-skill-forge) page of each skill they flagged. When a skill is flagged, it then asks "Security findings flagged above. Proceed with installation anyway?" Read the findings and those pages before you answer. No is the default, and installs nothing. When none is flagged, it asks "Proceed with installation?" instead.
 
-Run by an agent, the command asks none of this. While a scanner rates a skill critical, it stops with `SKILLS_AUDIT_BLOCKED` and installs nothing, so the agent cannot finish the install and hands the command to you. With lower ratings it installs without asking anyone, so run it yourself then too. The ratings change from day to day, so a command that stopped yesterday can go through today, and the reverse.
+When it detects no agent, it asks which agents first, then the scope. When it detects only one, it does not ask which agents.
+
+**No table?** The skills CLI fetched no findings, which does not mean that no skill is flagged. It fetches none when the environment variable `DO_NOT_TRACK` or `DISABLE_TELEMETRY` is set to anything but `0` or `false`. It can also go without them when skills.sh answers too slowly, or when GitHub does not confirm that the repository is public. It then asks only "Proceed with installation?", and does not stop an agent. Read the skills' pages on [skills.sh](https://skills.sh/armelhbobdad/bmad-module-skill-forge) yourself before you answer.
+
+Run by an agent, the command asks none of this. While a scanner rates a skill critical, it stops with `SKILLS_AUDIT_BLOCKED` and installs nothing. The agent must then hand the command to you, never run it again in a way that skips the review. With lower ratings it installs without asking anyone, so run it yourself then too. The ratings change from day to day, so a command that stopped yesterday can go through today, and the reverse.
 
 The skills CLI tells an agent by the environment variables the agent sets. If it prints "Agent detected" in your editor's own terminal, run it in a terminal outside the editor; otherwise the editor's terminal works like any other.
 

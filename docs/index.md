@@ -64,7 +64,7 @@ npx skills@~1.12.2 add "bmad-code-org/BMAD-METHOD/skills/core-tools#v7.2.1" --sk
 npx skills@~1.12.2 add "armelhbobdad/bmad-module-skill-forge#v14.2.0" --skill "*"
 ```
 
-Run both commands yourself, in your own terminal, not through your AI coding tool. Each shows a table of security findings from third-party scanners, then asks "Security findings flagged above. Proceed with installation anyway?", with No as the default: read the findings before you answer ([what the skills CLI asks](/docs/getting-started.md#what-the-skills-cli-asks)).
+Run both commands yourself, in your own terminal, not through your AI coding tool. When it could fetch findings from third-party scanners, each shows them in a table, then asks "Security findings flagged above. Proceed with installation anyway?", with No as the default. Read the findings before you answer; with no table, read the skills' pages on [skills.sh](https://skills.sh/armelhbobdad/bmad-module-skill-forge) yourself ([what the skills CLI asks](/docs/getting-started.md#what-the-skills-cli-asks)).
 
 Then ask your AI coding tool (Claude Code, Cursor, GitHub Copilot and others) to run `bmad setup skf`, which asks where to save your skills. Then start Ferris, the Skill Forge agent: type `/skf-forger` (`$skf-forger` in Codex), or ask your tool to talk to Ferris. Each line below is a request to Ferris, written as `@Ferris <code>`. Generate your first skill:
 
