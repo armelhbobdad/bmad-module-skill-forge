@@ -1247,7 +1247,7 @@ def test_the_parse_call_hands_the_target_over_unchanged(target, tmp_path):
     or in the script the shell reads: a heredoc would end at a target's line that equals its marker."""
     parse = _step("### 1b. Parse the Target", "### 2. ")
     assert ("Write it exactly as given, quotes, backticks, `$` and line breaks included, to `{run_dir}/target.txt` "
-            "with a file write, never `echo` or a heredoc, so no text of it reaches the shell.") in parse
+            "in UTF-8 with a file write, never `echo` or a heredoc, so no text of it reaches the shell.") in parse
     assert _bash_blocks(parse) == ['uv run {packageResolver} parse-target --target-file "{run_dir}/target.txt"\n']
     run_dir = tmp_path / "run"
     run_dir.mkdir()
@@ -1264,38 +1264,51 @@ def test_the_parse_call_hands_the_target_over_unchanged(target, tmp_path):
     assert list(work.iterdir()) == [], "text of the target ran"
 
 
-# The values a step types into a command that come from outside SKF: from the user (a hint, the batch file), the
-# target or a registry (a name, a version, a ref) and the repository (a tag taken as `source_ref`, its file names).
-OUTSIDE_VALUES = ("{package_name}", "{package_name or repo_name}", "{language_hint}", "{language}", "{scope_hint}",
+# The values that come from outside SKF: from the user (the target, a hint, the batch file), the target or a registry
+# (a name, a version, a ref, the resolver's warning, which names both) and the repository (a tag taken as
+# `source_ref`, its file names).
+OUTSIDE_VALUES = ("{target}", "{warning}", "{package_name}", "{package_name or repo_name}", "{language_hint}", "{language}", "{scope_hint}",
                   "{target_version}", "{source_ref or HEAD}", "{batch_file}", "<manifest path>", "<entry path>",
                   "<path or glob>", "<glob>", "<its module_folders[] entry>")
 # A value that runs code unquoted, in double quotes, or in single quotes with its apostrophe left as it is.
 HOSTILE = "a'$(touch pwned)`touch pwned`\"; touch pwned; #"
 
 
+def _stage_files() -> list[Path]:
+    """Every Markdown file of the skill an agent reads."""
+    return [SKILL, *sorted((QS / "references").glob("*.md")), *sorted((QS / "assets").glob("*.md"))]
+
+
+def _commands(text: str) -> list[str]:
+    """Each command line of `text`: the lines of its bash blocks, heredoc bodies left out, and the commands a
+    sentence gives in backticks."""
+    lines = []
+    for block in _bash_blocks(text):
+        lines += re.sub(r"(<<'(\w+)'\n).*?^\2$", r"\1", block, flags=re.M | re.S).splitlines()
+    prose = re.sub(r"^ *```.*?^ *```$", "", text, flags=re.M | re.S)
+    return lines + re.findall(r"`((?:uv run|printf|echo|cat|tee|cp|mv|rm|mkdir|git|gh|curl|npx) [^`\n]+)`", prose)
+
+
 def _outside_commands() -> list[tuple[str, str]]:
-    """(file name, command line) of each bash line of the stages, heredoc bodies left out, that holds an outside
-    value."""
-    found = []
-    for path in [SKILL, *sorted((QS / "references").glob("*.md"))]:
-        for block in _bash_blocks(_read(path)):
-            block = re.sub(r"(<<'(\w+)'\n).*?^\2$", r"\1", block, flags=re.M | re.S)
-            found += [(path.name, line) for line in block.splitlines() if any(v in line for v in OUTSIDE_VALUES)]
-    return found
+    """(file name, command line) of each command of the skill that holds an outside value."""
+    return [(path.name, line) for path in _stage_files() for line in _commands(_read(path))
+            if any(value in line for value in OUTSIDE_VALUES)]
 
 
 def test_every_outside_value_a_command_holds_is_in_single_quotes():
     commands = _outside_commands()
     assert {name for name, _line in commands} == {"batch-mode.md", "quick-extract.md", "resolve-target.md"}
     seen = {value for _name, line in commands for value in OUTSIDE_VALUES if value in line}
-    assert set(OUTSIDE_VALUES) - seen == {"<its module_folders[] entry>"}, "that one is named in prose alone"
+    assert set(OUTSIDE_VALUES) - seen == {"{target}", "<its module_folders[] entry>"}, \
+        "no command holds the target, and the module folder is named in prose alone"
     for name, line in commands:
         bare = re.sub(r"'[^']*'", "", line)
         assert not [value for value in OUTSIDE_VALUES if value in bare], (name, line)
     prose = _read(QUICK_EXTRACT)
     for flag, value in (("--scope", "{scope_hint}"), ("--scope", "<its module_folders[] entry>")):
         assert f"`{flag} '{value}'`" in prose and f'{flag} "{value}"' not in prose, value
-    [rule] = [line for line in _rules("SKILL.md").splitlines() if line.startswith("- Keep the single quotes")]
+    [rule] = [line for line in _rules("SKILL.md").splitlines() if "keep the single quotes" in line]
+    assert rule.startswith("- Commands need a POSIX shell: "), "PowerShell writes an apostrophe another way"
     assert "each `'` in it written `'\\''`" in rule
 
 
@@ -1326,15 +1339,37 @@ def test_no_command_runs_the_text_of_an_outside_value(tmp_path, shell):
 
 def test_every_heredoc_holds_json_alone():
     """A line of raw text that equals the marker ends a heredoc and the shell runs the rest; JSON has no such line,
-    since its strings hold no line break. So text that is not JSON is written to its file with a file write."""
+    since its strings hold no line break. An unquoted marker, or a here-string, lets the shell expand the text as
+    well. So each `<<` of the skill opens a `<<'SKF_JSON'` heredoc of one JSON object, and text that is not JSON is
+    written to its file with a file write."""
     seen = 0
-    for path in [SKILL, *sorted((QS / "references").glob("*.md"))]:
+    for path in sorted(p for p in QS.rglob("*") if p.suffix in (".md", ".toml", ".yaml", ".json")):
         text = _read(path)
-        for marker, body in re.findall(r"<<'(\w+)'\n(.*?)^\s*\1$", text, flags=re.M | re.S):
-            assert marker == "SKF_JSON" and body.strip().startswith("{") and body.strip().endswith("}"), path.name
-            seen += 1
-        assert text.count("<<'") == len(re.findall(r"<<'(\w+)'\n(?:.*?)^\s*\1$", text, flags=re.M | re.S)), path.name
+        bodies = re.findall(r"(?<!<)<<'SKF_JSON'\n(.*?)^ *SKF_JSON$", text, flags=re.M | re.S)
+        assert len(re.findall(r"<<+", text)) == len(bodies), f"{path.name}: a heredoc or here-string of another form"
+        for body in bodies:
+            assert re.fullmatch(r"\{\s*\"\w+\":.*\}", body.strip(), flags=re.S), (path.name, body)
+        seen += len(bodies)
     assert seen >= 8, seen
+
+
+def test_no_command_writes_a_draft():
+    """compile writes the SKILL.md and snippet drafts, which quote the repository, with file writes. A command that
+    names one is a helper that installs it, reading it from its file, or that reads the installed copy; [S] deletes
+    both."""
+    name = r"(?:SKILL|context-snippet)\.md"
+    read = re.compile(rf'(?<!> )"\{{skill_package\}}/{name}"|< "\{{run_dir\}}/{name}"')
+    others, installs = [], 0
+    for path in _stage_files():
+        text = re.sub(r"(<<'SKF_JSON'\n).*?^ *SKF_JSON$", r"\1", _read(path), flags=re.M | re.S)
+        fenced = [line for block in re.findall(r"^ *```(?!markdown)\w*\n(.*?)^ *```$", text, flags=re.M | re.S)
+                  for line in block.splitlines()]
+        for line in dict.fromkeys(line.strip() for line in fenced + _commands(text)):
+            if re.search(name, line):
+                installs += line.startswith("uv run {atomicWriteHelper} write ")
+                if not line.startswith("uv run {") or re.search(name, read.sub("", line)):
+                    others.append((path.name, line))
+    assert others == [("compile.md", 'rm -f "{run_dir}/SKILL.md" "{run_dir}/context-snippet.md"')] and installs == 2
 
 
 def test_every_kind_the_parser_returns_has_a_route():
@@ -1407,7 +1442,7 @@ def test_an_ambiguous_name_offers_every_candidate_and_headless_keeps_the_pick():
         [line] = [line for line in gate.splitlines() if line.startswith(f"- **IF {option}**")]
         assert needle in line, option
     [headless] = [line for line in gate.splitlines() if line.startswith("- **GATE [default: C]**")]
-    for needle in ("keep the chain's pick and never halt", '--warning "{warning}"',
+    for needle in ("keep the chain's pick and never halt", "--warning '{warning}'",
                    '"gate": "resolve-target.ambiguous-package"', 'continue as on `status: "ok"`'):
         assert needle in headless, needle
     assert "HARD HALT" not in headless
@@ -3593,7 +3628,6 @@ def test_the_drafts_are_staged_in_the_run_folder_and_installed_as_written(tmp_pa
             "examples come from the repository, and no text of them may reach the shell.") in assemble
     snippet = _section(compile_md, "### 4. Generate Context Snippet", "### 5. ")
     assert "Write it to `{run_dir}/context-snippet.md` with a file write too." in snippet
-    assert "```bash" not in snippet
     assert "skip generation, write no `{run_dir}/context-snippet.md`" in snippet
     run_dir = tmp_path / "run"
     run_dir.mkdir()

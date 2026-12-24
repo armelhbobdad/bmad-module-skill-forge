@@ -49,7 +49,7 @@ Wait for user input. **Cancel branch**: if the user types `cancel`, `exit`, `:q`
 
 `{packageResolver}` is `{packageResolverHelper}`, SKF's `skf-resolve-package.py` helper under the module root. If it is missing, or a call to it prints no JSON on stdout, HARD HALT with **exit code 3 (resolution-failure)**, in interactive mode too: "**The package resolver could not run.** {the call's first stderr line, or with the helper missing: SKF's package resolver (`skf-resolve-package.py`) is missing from {project-root}/_bmad/skf/scripts/, so ask the bmad skill to run `bmad setup skf` from the project root.}" Stage `{"phase": "resolve-target", "halt_reason": "resolution-failure", "reason": "The package resolver could not run.", "skill_package": null, "details": {"cause": "<package-resolver-missing, or package-resolver-error after a call that printed no JSON>"}}` as `{run_dir}/halt.json`.
 
-Parse the target. Write it exactly as given, quotes, backticks, `$` and line breaks included, to `{run_dir}/target.txt` with a file write, never `echo` or a heredoc, so no text of it reaches the shell. Then parse that file:
+Parse the target. Write it exactly as given, quotes, backticks, `$` and line breaks included, to `{run_dir}/target.txt` in UTF-8 with a file write, never `echo` or a heredoc, so no text of it reaches the shell. Then parse that file:
 
 ```bash
 uv run {packageResolver} parse-target --target-file "{run_dir}/target.txt"
@@ -110,7 +110,7 @@ Select: [C] Continue with 1 · [2] to [n] Use that candidate · [U] Use another 
 - **IF 2 to n**: continue as on `status: "ok"` with that candidate's entry: its `resolved_url`, `owner` ← its `repo_owner`, `repo` ← its `repo_name`, `registry_used` ← its `registry`, and `scope_hint` ← its `source_subdir` when set and no scope hint was given (`repo_name` stays the package's `skill_name`).
 - **IF U**: ask for the GitHub URL of the project the user means, take it as the target and go back to §1b.
 - **IF X**: display "Cancelled. No files were written." and HARD HALT with **exit code 6 (user-cancelled)**: stage `{"phase": "resolve-target", "halt_reason": "user-cancelled", "reason": "Cancelled. No files were written.", "skill_package": null}` as `{run_dir}/halt.json`.
-- **GATE [default: C]**: in headless mode, keep the chain's pick and never halt. Record the resolver's `warning` (`also_found_in: ...`) with `uv run {emitEnvelopeHelper} record --run-dir "{run_dir}" --warning "{warning}"`, and the decision: stage `{"gate": "resolve-target.ambiguous-package", "default_action": "C", "taken_action": "C", "reason": "headless: kept the {registry_used} pick"}` as `{run_dir}/decision.json`. Then continue as on `status: "ok"`. To build another candidate headlessly, pass its GitHub URL or a language hint for its registry (`language=` on a batch line).
+- **GATE [default: C]**: in headless mode, keep the chain's pick and never halt. Record the resolver's `warning` (`also_found_in: ...`) with `uv run {emitEnvelopeHelper} record --run-dir "{run_dir}" --warning '{warning}'`, and the decision: stage `{"gate": "resolve-target.ambiguous-package", "default_action": "C", "taken_action": "C", "reason": "headless: kept the {registry_used} pick"}` as `{run_dir}/decision.json`. Then continue as on `status: "ok"`. To build another candidate headlessly, pass its GitHub URL or a language hint for its registry (`language=` on a batch line).
 
 **If all methods fail, HARD HALT (exit code 3, resolution-failure):**
 
