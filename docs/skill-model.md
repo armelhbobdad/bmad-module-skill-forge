@@ -340,7 +340,7 @@ A snippet holds the version, an instruction to read `SKILL.md`, section anchors,
 
 | Context | `source_authority` | Distribution |
 |---------|-------------------|-------------|
-| OSS library (maintainer generates) | `official` | Your public repository: people add it with `npx skills@~1.12.2 add <owner>/<repo>` ([how](/docs/examples.md#scenario-h-oss-maintainer-publishing-official-skills)) |
+| OSS library (maintainer generates) | `official` | Your public repository: people add it with `npx skills@~1.12.2 add` and the web address of the version's folder ([how](/docs/examples.md#scenario-h-oss-maintainer-publishing-official-skills)) |
 | Internal service (team generates) | `internal` | `skills/` in repo, ships with code |
 | External dependency (consumer generates) | `community` | Local `skills/`, marked as community |
 

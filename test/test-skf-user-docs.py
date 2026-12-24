@@ -3160,8 +3160,9 @@ def test_the_docs_claim_only_what_a_reader_can_check():
 
 def test_no_page_or_skill_names_a_publish_command_the_skills_cli_lacks():
     """The skills CLI has no `publish` command (1.12.2 prints its general help for it) and agentskills.io has no
-    registry: people add a skill from the repository that holds it. The short `<owner>/<repo>` address can install the
-    oldest of several versions, so Export Skill prints the address of the version's folder, and Examples says why."""
+    registry: people add a skill from the repository that holds it. Of several versions, the short `<owner>/<repo>`
+    address installs the one whose folder name sorts first, so Export Skill prints the address of the version's folder,
+    and Examples gives the same address and says why."""
     files = [README, *sorted(DOCS.glob("*.md")), *sorted(SRC.rglob("*.md"))]
     for path in files:
         text = _read(path)
@@ -3170,11 +3171,13 @@ def test_no_page_or_skill_names_a_publish_command_the_skills_cli_lacks():
     official = _slice(_read(SRC / "skf-export-skill" / "references" / "summary.md"), "**If `official`:**",
                       "**If `internal`:**")
     assert re.search(r"^npx skills\S* add https://github\.com/<owner>/<repo>/tree/<ref>/\{package_path\}$", official, re.M)
-    assert "With several versions, that short form can install the oldest one." in official
+    first = "that short form installs only one of them: the one whose folder name sorts first, which may not be the newest"
+    assert f"With several versions, {first}." in official
     assert "`{package_path}` is `{resolved_skill_package}` relative to the root of the git repository" in official
     scenario = _slice(_read(EXAMPLES), "### Scenario H: OSS Maintainer Publishing Official Skills", "\n---\n")
     for token in ("people add it with `npx skills@~1.12.2 add <owner>/<repo>`", "the skills CLI has no publish command",
-                  "lists a skill once people install it that way", "that short form can install the oldest one"):
+                  "lists a skill once people install it that way", first,
+                  "`npx skills@~1.12.2 add https://github.com/<owner>/<repo>/tree/<ref>/skills/<name>/<version>/<name>`"):
         assert token in scenario, token
 
 

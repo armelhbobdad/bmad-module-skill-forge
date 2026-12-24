@@ -64,7 +64,7 @@ Your skill is ready to share from a public GitHub repository. There is no regist
 npx skills@~1.12.2 add https://github.com/<owner>/<repo>/tree/<ref>/{package_path}
 ```
 
-When your repository holds one version of each skill, `<owner>/<repo>` is enough as the address. With several versions, that short form can install the oldest one.
+When your repository holds one version of each skill, `<owner>/<repo>` is enough as the address. With several versions, that short form installs only one of them: the one whose folder name sorts first, which may not be the newest.
 
 [skills.sh](https://skills.sh) lists a skill once people install it with the skills CLI.
 

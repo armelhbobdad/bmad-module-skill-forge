@@ -1,5 +1,5 @@
 type: fixed
 scope: skf-export-skill
 summary: |
-  For an official skill, the export summary no longer prints `npx skills publish`, a command the skills CLI does not have, or asks for access to an agentskills.io registry that does not exist. It says to push the skill to your repository and prints the `npx skills add` command with the web address of the version's folder, since the short `<owner>/<repo>` address can install the oldest version when a repository holds several. The docs say the same.
+  For an official skill, the export summary no longer prints `npx skills publish`, a command the skills CLI does not have, or asks for access to an agentskills.io registry that does not exist. It says to push the skill to your repository and prints the `npx skills add` command with the web address of the version's folder, since the short `<owner>/<repo>` address installs only the version whose folder name sorts first when a repository holds several. The docs say the same.
 prs: [1471]
