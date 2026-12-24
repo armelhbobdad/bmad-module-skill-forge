@@ -59,13 +59,7 @@ For `{overrides.description}`, a problem `empty` or `over-limit` is what drops i
 
 **If confidence is low**, include a note: "This skill was generated with limited source data. Consider running create-skill for a more thorough compilation."
 
-Write the assembled SKILL.md to `{run_dir}/SKILL.md` through a quoted heredoc, so a description or an example holding a quote, a backtick or a `$` reaches the file as written:
-
-```bash
-cat > "{run_dir}/SKILL.md" <<'SKF_SKILL_MD'
-<the assembled SKILL.md>
-SKF_SKILL_MD
-```
+Write the assembled SKILL.md to `{run_dir}/SKILL.md` with a file write, never `echo` or a heredoc: its examples come from the repository, and no text of them may reach the shell.
 
 ### 3. Generate Metadata JSON
 
@@ -82,7 +76,7 @@ SKF_JSON
 uv run {quickMetadataRenderer} --input "{run_dir}/metadata-input.json" --extraction "{run_dir}/extract.json" --skf-root "{project-root}/_bmad/skf" --project-root "{project-root}" --output "{run_dir}/metadata.json"
 ```
 
-Write each value as JSON: a string in double quotes with any `"` or `\` escaped, and `null` where the line says so. `version` is the version step 1 parsed from the target, else `null`, which takes the manifest's version (else `1.0.0`), and the renderer drops a leading `v`, so the tag pin `v2.0.3` gives version `2.0.3` while `source_commit` keeps the tag; it writes a local `source_root` relative to the project root or as `~/...`; `exports` is `{overrides.exports}` when set, else `null`, which takes the extraction's exports; an empty `source_package` takes the manifest's package name. Pass one `--extraction` per file step 3 wrote, the parent first: `{run_dir}/extract.json`, then each `{run_dir}/extract-module-<n>.json` of a multi-module build in `<n>` order and `{run_dir}/extract-added.json` when step 3 §3 staged it. Do not type the export list or the dependencies: the renderer reads them from those files.
+Write each value as JSON: a string in double quotes with any `"` or `\` escaped, and `null` where the line says so. `version` is the version step 1 parsed from the target, else `null`, which takes the manifest's version (else `1.0.0`, also when that version is no single word, such as `${revision}`), and the renderer drops a leading `v`, so the tag pin `v2.0.3` gives version `2.0.3` while `source_commit` keeps the tag; it writes a local `source_root` relative to the project root or as `~/...`; `exports` is `{overrides.exports}` when set, else `null`, which takes the extraction's exports; an empty `source_package` takes the manifest's package name. Pass one `--extraction` per file step 3 wrote, the parent first: `{run_dir}/extract.json`, then each `{run_dir}/extract-module-<n>.json` of a multi-module build in `<n>` order and `{run_dir}/extract-added.json` when step 3 §3 staged it. Do not type the export list or the dependencies: the renderer reads them from those files.
 
 The renderer writes `{run_dir}/metadata.json` and prints it on stdout. Read it as `metadata` for the §5 preview; §4 reads its `version`, and step 5 §2 installs that file.
 
@@ -102,13 +96,7 @@ If the assembled SKILL.md lacks a heading a snippet line anchors to, omit that l
 **If no gotchas known:** Omit the gotchas line.
 **If `repo_shape` is `skills-module`:** the api line names up to five skills, without `()`, and the key-types summary lists the menu codes when there are any.
 
-Write it to `{run_dir}/context-snippet.md` through a quoted heredoc:
-
-```bash
-cat > "{run_dir}/context-snippet.md" <<'SKF_SNIPPET'
-<the context snippet>
-SKF_SNIPPET
-```
+Write it to `{run_dir}/context-snippet.md` with a file write too.
 
 ### 5. Present Compiled Output for Review
 
@@ -153,10 +141,10 @@ Display: **Select:** [C] Continue to Validation · [E] Edit description · [S] A
 #### Menu Handling Logic:
 
 - **IF C**: Record the extractor warnings (below), then load, read entire file, then execute {nextStepFile}.
-- **IF E**: Ask the user for a replacement description ("New description (1–1024 chars; SKF Skill Check scores it in full only with a `Use when` clause and at least 50 chars):"). When the reply is empty, blank (whitespace only) or over 1024 characters, say that a description holds 1 to 1024 characters and ask again; otherwise use it as written, as §2 uses an override. Run §2's check on the reply to tell those cases (`empty`, `over-limit`) and to take `sanitized` when it reports `angle-brackets`. Write `{run_dir}/SKILL.md` again through §2's quoted heredoc with the new frontmatter `description`, stage `{run_dir}/metadata-input.json` again with the new description and run §3's renderer command again, so `{run_dir}/metadata.json` carries it, then re-render the §5 preview from the files and redisplay this menu. Do not edit `metadata.json` by hand, and do not re-run extraction.
+- **IF E**: Ask the user for a replacement description ("New description (1–1024 chars; SKF Skill Check scores it in full only with a `Use when` clause and at least 50 chars):"). When the reply is empty, blank (whitespace only) or over 1024 characters, say that a description holds 1 to 1024 characters and ask again; otherwise use it as written, as §2 uses an override. Run §2's check on the reply to tell those cases (`empty`, `over-limit`) and to take `sanitized` when it reports `angle-brackets`. Write `{run_dir}/SKILL.md` again with a file write, as §2 does, with the new frontmatter `description`, stage `{run_dir}/metadata-input.json` again with the new description and run §3's renderer command again, so `{run_dir}/metadata.json` carries it, then re-render the §5 preview from the files and redisplay this menu. Do not edit `metadata.json` by hand, and do not re-run extraction.
 - **IF S**: Ask the user for an adjusted `scope_hint` ("New scope (e.g. `src/server/`, `packages/core/`):") and optionally a `language_hint`. A non-empty new language hint sets `language` to it, `language_resolution` to `hint` and `detected_languages` to `[]`, as step 1 §4 does for a hint. Update the extraction context with the new hints and delete the drafts (`rm -f "{run_dir}/SKILL.md" "{run_dir}/context-snippet.md"`), then load `references/quick-extract.md` to re-extract. The new extraction returns to §1 of this step on completion. Discards the prior compiled output.
 - **IF Q**: HARD HALT with **exit code 6 (user-cancelled)**: "Compilation cancelled. No files written." Stage `{"phase": "compile", "halt_reason": "user-cancelled", "reason": "Compilation cancelled. No files written.", "skill_package": null}` as `{run_dir}/halt.json` (`references/halt-contract.md`). Do not proceed to validation; do not write any artifacts.
-- **IF Any other**: Help the user adjust the compiled output (a free-form revision request): write the changed draft, `{run_dir}/SKILL.md` or `{run_dir}/context-snippet.md`, again through its quoted heredoc, then re-render the §5 preview from the files and redisplay the menu.
+- **IF Any other**: Help the user adjust the compiled output (a free-form revision request): write the changed draft, `{run_dir}/SKILL.md` or `{run_dir}/context-snippet.md`, again with a file write, then re-render the §5 preview from the files and redisplay the menu.
 
 **Record the extractor warnings** on [C], headless included, and only then: the extraction is final, so a scope [S] or §4.5's [R] discarded leaves no warning behind. Stage the warnings step 3 §5 lists under **Extractor warnings** (each copied as written, the `external_stars` ones left out) through a quoted heredoc as `{run_dir}/extract-warnings.json`, `{"warnings": [...]}` (`[]` when it lists none), then, from `{project-root}`, run `uv run {emitEnvelopeHelper} record --run-dir "{run_dir}" --warnings-file "{run_dir}/extract-warnings.json"`. If the call fails, go on: the warnings are advisory.
 

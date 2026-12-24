@@ -47,7 +47,7 @@ The target stays whole, its version included (`cognee@0.5.0`, `requests==2.31.0`
 ### 1. Start the Batch
 
 ```bash
-uv run {quickBatchHelper} start "{batch_file}" --run-dir "{batch_dir}" [--fail-fast]
+uv run {quickBatchHelper} start '{batch_file}' --run-dir "{batch_dir}" [--fail-fast]
 ```
 
 Pass `--fail-fast` when it was given. The helper parses the file and writes the batch file `{batch_dir}/batch.jsonl`, status running and every target pending; run again on the same file, after a compaction for example, it changes nothing. If it exits non-zero, the `halt_reason` of its stderr JSON names the halt; no target runs and no batch summary is written (`references/halt-contract.md`):

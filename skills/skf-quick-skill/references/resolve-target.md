@@ -49,12 +49,10 @@ Wait for user input. **Cancel branch**: if the user types `cancel`, `exit`, `:q`
 
 `{packageResolver}` is `{packageResolverHelper}`, SKF's `skf-resolve-package.py` helper under the module root. If it is missing, or a call to it prints no JSON on stdout, HARD HALT with **exit code 3 (resolution-failure)**, in interactive mode too: "**The package resolver could not run.** {the call's first stderr line, or with the helper missing: SKF's package resolver (`skf-resolve-package.py`) is missing from {project-root}/_bmad/skf/scripts/, so ask the bmad skill to run `bmad setup skf` from the project root.}" Stage `{"phase": "resolve-target", "halt_reason": "resolution-failure", "reason": "The package resolver could not run.", "skill_package": null, "details": {"cause": "<package-resolver-missing, or package-resolver-error after a call that printed no JSON>"}}` as `{run_dir}/halt.json`.
 
-Parse the target. Write it exactly as given on the line between the two markers: the quoted marker hands it to the parser unchanged, quotes, backticks and `$` included.
+Parse the target. Write it exactly as given, quotes, backticks, `$` and line breaks included, to `{run_dir}/target.txt` in UTF-8 with a file write, never `echo` or a heredoc, so no text of it reaches the shell. Then parse that file:
 
 ```bash
-uv run {packageResolver} parse-target <<'SKF_TARGET'
-{target}
-SKF_TARGET
+uv run {packageResolver} parse-target --target-file "{run_dir}/target.txt"
 ```
 
 When the parser's `target_version` is not `null`, store it as `target_version` in the extraction context. A `target_version` overrides auto-detection. A `dist_tag` (an npm dist-tag such as `latest` or `canary`) pins no version: log "`{dist_tag}` pins no version; auto-detecting it". Without a `target_version`, the version is auto-detected.
@@ -88,7 +86,7 @@ When the parser's `target_version` is not `null`, store it as `target_version` i
 Run the shared resolver (resolved in §1b), which asks every deterministic registry (npm, PyPI, crates.io):
 
 ```bash
-uv run {packageResolver} resolve {package_name} --timeout 10 [--registry {registry}] [--language "{language_hint}"]
+uv run {packageResolver} resolve '{package_name}' --timeout 10 [--registry {registry}] [--language '{language_hint}']
 ```
 
 Pass `--registry` when §2 set `registry`, and `--language` when a language hint was given: a JavaScript, TypeScript, Python or Rust hint makes the resolver ask that language's registry alone. It prints JSON whose `status` is `ok`, `ambiguous` or `fallthrough` (exit 0, 3 or 1).
@@ -112,7 +110,7 @@ Select: [C] Continue with 1 · [2] to [n] Use that candidate · [U] Use another 
 - **IF 2 to n**: continue as on `status: "ok"` with that candidate's entry: its `resolved_url`, `owner` ← its `repo_owner`, `repo` ← its `repo_name`, `registry_used` ← its `registry`, and `scope_hint` ← its `source_subdir` when set and no scope hint was given (`repo_name` stays the package's `skill_name`).
 - **IF U**: ask for the GitHub URL of the project the user means, take it as the target and go back to §1b.
 - **IF X**: display "Cancelled. No files were written." and HARD HALT with **exit code 6 (user-cancelled)**: stage `{"phase": "resolve-target", "halt_reason": "user-cancelled", "reason": "Cancelled. No files were written.", "skill_package": null}` as `{run_dir}/halt.json`.
-- **GATE [default: C]**: in headless mode, keep the chain's pick and never halt. Record the resolver's `warning` (`also_found_in: ...`) with `uv run {emitEnvelopeHelper} record --run-dir "{run_dir}" --warning "{warning}"`, and the decision: stage `{"gate": "resolve-target.ambiguous-package", "default_action": "C", "taken_action": "C", "reason": "headless: kept the {registry_used} pick"}` as `{run_dir}/decision.json`. Then continue as on `status: "ok"`. To build another candidate headlessly, pass its GitHub URL or a language hint for its registry (`language=` on a batch line).
+- **GATE [default: C]**: in headless mode, keep the chain's pick and never halt. Record the resolver's `warning` (`also_found_in: ...`) with `uv run {emitEnvelopeHelper} record --run-dir "{run_dir}" --warning '{warning}'`, and the decision: stage `{"gate": "resolve-target.ambiguous-package", "default_action": "C", "taken_action": "C", "reason": "headless: kept the {registry_used} pick"}` as `{run_dir}/decision.json`. Then continue as on `status: "ok"`. To build another candidate headlessly, pass its GitHub URL or a language hint for its registry (`language=` on a batch line).
 
 **If all methods fail, HARD HALT (exit code 3, resolution-failure):**
 
@@ -138,7 +136,7 @@ When the target carried a version (§1b), verify the tag exists in the resolved 
 List the repository's tags once, looking for every form a tag gives the version: `0.5.0`, `v0.5.0`, or a monorepo package's `<name>@0.5.0`:
 
 ```bash
-uv run {githubProbe} tags --repo {owner}/{repo} --version {target_version} --name {package_name or repo_name} --limit 5
+uv run {githubProbe} tags --repo {owner}/{repo} --version '{target_version}' --name '{package_name or repo_name}' --limit 5
 ```
 
 - **`status: "ok"` with `match` set**: set `source_ref` ← `match`, which replaces a `/tree/` URL's ref. Step 3's ref-aware source reading uses this value to fetch from the tagged commit. Proceed to §4.
@@ -168,7 +166,7 @@ A listing no probe could read halts in interactive mode too: only a listing that
 **List the repository's files once**, at the ref step 3 reads. `{githubProbe}` is `{githubProbeHelper}`, SKF's `skf-github-probe.py` helper under the module root (§3a may have resolved it already). Write the listing into the run folder, where the language helper below and step 3 read it, so no step lists the tree again and no path list passes through the model:
 
 ```bash
-uv run {githubProbe} tree --repo {owner}/{repo} --ref {source_ref or HEAD} > "{run_dir}/tree.json"
+uv run {githubProbe} tree --repo {owner}/{repo} --ref '{source_ref or HEAD}' > "{run_dir}/tree.json"
 ```
 
 The probe reads the tree through gh, and through GitHub's unauthenticated API when gh is missing or logged out, so a public repository needs no login. A `truncated` listing (GitHub cut a very large tree short) is still read.
@@ -190,7 +188,7 @@ Determine primary language:
 3. **Auto-pick**: set `language` to the returned `language`. If `detected_languages` is empty (the script recognized no manifest and no source extensions: `language` is `"unknown"`), the repository may still ship agent skills written in Markdown alone, which step 3 documents as a skills module. Use `{skillsModuleHelper}` (SKF's `skf-skills-module.py` helper under the module root) and ask it:
 
    ```bash
-   uv run {skillsModuleHelper} sniff --tree-file "{run_dir}/tree.json" [--scope-hint "{scope_hint}"]
+   uv run {skillsModuleHelper} sniff --tree-file "{run_dir}/tree.json" [--scope-hint '{scope_hint}']
    ```
 
    Pass `--scope-hint` when `scope_hint` is set, as step 3 does, so both steps classify the same folder.
