@@ -3136,17 +3136,47 @@ def test_the_docs_say_which_workflows_record_a_commit_sha():
         assert "the exact commit SHA the skill was compiled from" not in text, name
 
 
+# Claims the public pages made and a reader could disprove, in lower case with single spaces. A page that needs one of
+# these strings for another purpose rewords it: the wording is what is kept out.
+DISPROVED_CLAIMS = (
+    # Nothing is made up, and everything is proven.
+    "nothing is made up", "we don't make it up", "provably true", "zero hallucination",
+    # Each instruction or claim has a source.
+    "every instruction cites", "every instruction carries", "every instruction links", "every instruction traces",
+    "every instruction tied to", "every instruction in a skill", "every instruction in the body",
+    "every instruction your ai reads", "every claim in a generated skill", "confidence level of every claim",
+    "each claim your agent reads", "every function signature, parameter type, and usage pattern",
+    "only includes what it can cite", "only content without a citation", "it leaves the instruction out",
+    "it doesn't include the instruction", "everything else traces back to this commit",
+    # Each export or map entry has one: almost every one does.
+    "each documented export", "each export a skill documents", "each export the skill documents",
+    "each export it documents", "each export that a skill", "symbol. every entry carries", "any export's citation",
+    # The check, or a verified skill, takes a minute.
+    "in 60 seconds", "in under 60 seconds", "three steps, 60 seconds", "60-second audit", "falsify any citation",
+    "any symbol in any skf-compiled skill",
+    "prove it in under a minute", "exists in under a minute", "verified skill in under a minute",
+    "one command. one verified skill",
+    # What the project does with a bug report is not automatic.
+    "skf will republish the skill",
+)
+
+
+def _public_pages() -> dict[str, str]:
+    return {path.relative_to(REPO_ROOT).as_posix(): _read(path)
+            for path in (README, REPO_ROOT / "CONTRIBUTING.md", *sorted(DOCS.glob("*.md")))}
+
+
 def test_the_docs_claim_only_what_a_reader_can_check():
-    """A documented export cites its source, but overviews and notes may cite none, and a skill can pass its test with
-    a wrong sentence in it: no page says that nothing is made up or that each instruction or claim can be checked in 60
-    seconds, and none copies the oh-my-skills scores into the README, where they age."""
-    pages = {path.name: _read(path) for path in (README, *sorted(DOCS.glob("*.md")))}
+    """Almost every documented export cites its source, but overviews and notes may cite none, and a skill can pass its
+    test with a wrong sentence in it: README, CONTRIBUTING and the docs hold none of the wordings in DISPROVED_CLAIMS,
+    the README's audit starts from files an installed skill has, and its oh-my-skills paragraph links the scores and
+    copies none, since they age."""
+    pages = _public_pages()
     for name, text in pages.items():
-        for stale in ("nothing is made up", "provably true", "60-second audit", "claim in 60 seconds",
-                      "in under 60 seconds", "falsifiable in 60 seconds", "every instruction cites",
-                      "every instruction carries", "every instruction in a skill", "every instruction links"):
-            assert stale not in text.lower(), (name, stale)
-    intro = _slice(pages["verifying-a-skill.md"], "**Don't take a skill's word for it.**", "## The three-step audit")
+        flat = " ".join(text.lower().split())
+        for stale in DISPROVED_CLAIMS:
+            assert stale not in flat, (name, stale)
+    intro = _slice(pages["docs/verifying-a-skill.md"], "**Don't take a skill's word for it.**", "## The three-step audit")
     for token in ("a file and a line at a pinned commit for a skill built from source",
                   "or a documentation URL (`[EXT:...]`) for a docs-only one",
                   "It does not show that each sentence about that export is right, and not every sentence has one.",
@@ -3155,7 +3185,32 @@ def test_the_docs_claim_only_what_a_reader_can_check():
     reference = _paragraph(pages["README.md"], "**Reference output: [oh-my-skills]")
     assert "https://github.com/armelhbobdad/oh-my-skills#the-four-skills-pinned" in reference
     assert "A strict test can score under 100%" in reference
-    assert re.findall(r"at \d+(?:\.\d+)?%", reference) == []
+    assert re.findall(r"\d+(?:\.\d+)?\s*(?:%|percent)", reference.replace("score under 100%", "")) == []
+    audit = _slice(pages["README.md"], "## Verifying a Skill", "For docs-only skills")
+    steps = re.findall(r"^\d\. (.*)$", audit, re.M)
+    assert len(steps) == 3 and steps[0].startswith("**Open the skill's `metadata.json`** (next to its `SKILL.md`)"), steps
+    assert steps[1].startswith("**Find the export's citation** in `SKILL.md` or a file in `references/`"), steps
+    for token in ("It is not in the skill's folder", "for a skill you installed only when its repository shares it",
+                  "Almost every export has a file and a line there, not all"):
+        assert token in audit, token
+    why = _slice(pages["docs/why-skf.md"], "## How you check a citation", "\n## ")
+    for token in ("2. Find the export's citation in `SKILL.md` or a file in `references/`: it names the file and line.",
+                  "for a skill you installed only when its repository shares that folder",
+                  "the citations are `[EXT:{url}]` instead of a file and line"):
+        assert token in why, token
+
+
+# A publish command of the skills CLI, with or without a version, quotes or an option, and one named without its runner.
+PUBLISH_COMMAND = re.compile(r"""\b(?:npx|bunx|dlx)\b[^`\n]*?["' ]skills(?:@[^\s"'`]+)?["']?\s+publish\b"""
+                             r"""|`skills(?:@\S+)?\s+publish\b|skills add/publish""")
+# A registry at agentskills.io that holds skills: what the pages and the skills said of publishing there.
+REGISTRY_CLAIMS = ("access to the agentskills.io registry", "publish to your skill library or agentskills.io",
+                   "publishing to agentskills.io", "published to agentskills.io", "published skill at agentskills.io",
+                   "to agentskills ecosystem", "be published to the ecosystem", "published registry skill",
+                   "Official Ecosystem", "ready for the agentskills.io ecosystem", "Renaming locally will diverge",
+                   "Consumers fetching from the registry", "registry will still get the original name",
+                   "registry-published", "rename anything at the registry", "the registry version",
+                   "publish `official` skills to the [agentskills.io]")
 
 
 def test_no_page_or_skill_names_a_publish_command_the_skills_cli_lacks():
@@ -3163,16 +3218,24 @@ def test_no_page_or_skill_names_a_publish_command_the_skills_cli_lacks():
     registry: people add a skill from the repository that holds it. Of several versions, the short `<owner>/<repo>`
     address installs the one whose folder name sorts first, so Export Skill prints the address of the version's folder,
     and Examples gives the same address and says why."""
-    files = [README, *sorted(DOCS.glob("*.md")), *sorted(SRC.rglob("*.md"))]
-    for path in files:
-        text = _read(path)
-        for stale in ("npx skills publish", "skills add/publish", "publish access to the agentskills.io registry"):
-            assert stale not in text, (path.relative_to(REPO_ROOT).as_posix(), stale)
+    for command in ("npx skills publish x", "npx skills@~1.12.2 publish x", 'npx "skills@~1.12.2" publish', "`skills publish`",
+                    "npx -y skills@1.12.2 publish", "pnpm dlx skills publish"):
+        assert PUBLISH_COMMAND.search(command), command
+    for other in ("npx skills add x", "the skills CLI has no publish command", "oh-my-skills publishes its reports"):
+        assert not PUBLISH_COMMAND.search(other), other
+    files = {**_public_pages(), **{path.relative_to(REPO_ROOT).as_posix(): _read(path) for path in sorted(SRC.rglob("*"))
+                                   if path.is_file() and path.suffix in {".md", ".toml"}}}
+    for name, text in files.items():
+        assert not PUBLISH_COMMAND.search(text), (name, PUBLISH_COMMAND.search(text).group(0))
+        flat = " ".join(re.sub(r"(?m)^#", "", text).split())
+        for stale in REGISTRY_CLAIMS:
+            assert stale not in flat, (name, stale)
     official = _slice(_read(SRC / "skf-export-skill" / "references" / "summary.md"), "**If `official`:**",
                       "**If `internal`:**")
     assert re.search(r"^npx skills\S* add https://github\.com/<owner>/<repo>/tree/<ref>/\{package_path\}$", official, re.M)
     first = "that short form installs only one of them: the one whose folder name sorts first, which may not be the newest"
     assert f"With several versions, {first}." in official
+    assert "`<ref>` the branch or tag you pushed):" in official
     assert "`{package_path}` is `{resolved_skill_package}` relative to the root of the git repository" in official
     scenario = _slice(_read(EXAMPLES), "### Scenario H: OSS Maintainer Publishing Official Skills", "\n---\n")
     for token in ("people add it with `npx skills@~1.12.2 add <owner>/<repo>`", "the skills CLI has no publish command",
@@ -3181,10 +3244,22 @@ def test_no_page_or_skill_names_a_publish_command_the_skills_cli_lacks():
         assert token in scenario, token
 
 
+# The flags and settings that run an agent with no permission prompts, in Claude Code, Codex and Gemini CLI.
+NO_PROMPTS = re.compile(r"dangerously[-_ ]?(?:skip|bypass)|skip[-_ ]?permissions|bypass[-_ ]?permissions"
+                        r"|(?<!\w)--yolo\b|approval[-_ ]mode[= ]\W?yolo|ask-for-approval[= ]\W?never|approval_policy\W+never",
+                        re.I)
+
+
 def test_no_page_suggests_turning_off_the_permission_prompts():
-    """SKF's docs never suggest an agent with no permission prompts for a normal project."""
-    for path in (README, *sorted(DOCS.glob("*.md")), *sorted(SRC.rglob("*.md"))):
-        assert "dangerously-skip-permissions" not in _read(path), path.relative_to(REPO_ROOT).as_posix()
+    """No public page and no skill names a flag or setting that runs an agent with no permission prompts, and Examples
+    says where such an agent belongs: in a container or on a throwaway machine."""
+    for flag in ("claude --dangerously-skip-permissions", "claude --permission-mode bypassPermissions", "gemini --yolo",
+                 '"defaultMode": "bypassPermissions"', "codex --dangerously-bypass-approvals-and-sandbox",
+                 "codex --ask-for-approval never", "gemini --approval-mode=yolo", "Skip Permissions for Faster Forging"):
+        assert NO_PROMPTS.search(flag), flag
+    files = {**_public_pages(), **{path.relative_to(REPO_ROOT).as_posix(): _read(path) for path in sorted(SRC.rglob("*.md"))}}
+    for name, text in files.items():
+        assert not NO_PROMPTS.search(text), (name, NO_PROMPTS.search(text).group(0))
     tip = _slice(_read(EXAMPLES), "### Keep the Permission Prompts", "### Progressive Capability")
     assert "so keep them on in your projects" in tip
     assert "Run an agent with no permission prompts only in a container or on a throwaway machine." in tip
