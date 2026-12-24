@@ -2,3 +2,4 @@ type: changed
 scope: all workflows
 summary: |
   A halt, warning or helper error that has you add Skill Forge again now says who runs the command: a person, in their own terminal, who reads the security findings the skills CLI shows before answering, and never an agent with a flag that skips them. Agents were sent to a command that stops with `SKILLS_AUDIT_BLOCKED` while a skill is rated critical. The migration from Skill Forge 12 says the same when an IDE is left with no Skill Forge skill. Every skills CLI command a workflow prints, those of Export Skill and Rename Skill included, now names the version it was tested with (`npx skills@~1.12.2`), and Skill Forge's own source is quoted, which zsh with `EXTENDED_GLOB` set needs. When a helper cannot read the installed version, its command shows `vX.Y.Z` in place of `v<version>`.
+prs: [1469]
