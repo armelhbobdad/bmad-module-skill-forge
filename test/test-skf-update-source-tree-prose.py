@@ -640,9 +640,9 @@ def test_category_a_takes_every_file_change_from_git_in_a_tree(tmp_path):
     category_a = _slice(_read(DETECT), "**Category A: file-level changes.**", "**Category B")
     one_c = _from(_read(RECONCILE), "### 1c. Major-Version Scope Reconciliation")
     assert "detect-changes.md §2 Category A will pick up matching files as ADDED" in one_c and "`category: \"scope-expansion\"`" in one_c
-    assert "no `--exclude`" in one_c
+    assert "so no line of `--exclude-file`" in one_c
     excludes = _slice(_read(DETECT), "#### 2.0 Change-Detection Excludes", "#### 2.1")
-    assert "Category A leaves each of them out with `--exclude`" in excludes
+    assert "Category A leaves each out with `--exclude-file`" in excludes
     assert "change_detection_excludes" not in _read(DETECT)  # one input the helper reads, no set built by hand
     for rule in ("The categories by hand", "A tracked file with an `M` or `A` row is MODIFIED"):
         assert rule not in category_a, rule  # the helper's rules, never restated
@@ -677,7 +677,8 @@ def test_category_a_takes_every_file_change_from_git_in_a_tree(tmp_path):
         "source_root": str(src), "provenance_map_path": str(provenance), "forge_data_folder": str(forge),
         "skill_name": "lib", "language": "python", "source_tree_status": "ready", "source_diff_status": "ok",
         "source_changed_files": str(changed), "run_dir": str(run_dir),
-        "brief_path": str(forge / "lib" / "skill-brief.yaml")}, {"<promoted document path>": "docs/AGENTS.md"})
+        "brief_path": str(forge / "lib" / "skill-brief.yaml")})
+    (run_dir / "promoted-docs.txt").write_bytes(b"docs/AGENTS.md\n")  # the step writes it, one path per line
     code, out = _run_script(CLASSIFY_HELPER, argv)
     assert code == 0 and out["mode"] == "diff", out
     # the unchanged `__init__.py` is not ADDED; the promoted glob's file is, changed or not; the excluded
