@@ -3357,21 +3357,9 @@ def _publish_commands(text: str) -> list[str]:
     return found
 
 
-# A registry at agentskills.io that holds skills: what the pages and the skills said of publishing there.
-REGISTRY_CLAIMS = ("access to the agentskills.io registry", "publish to your skill library or agentskills.io",
-                   "publishing to agentskills.io", "published to agentskills.io", "published skill at agentskills.io",
-                   "to agentskills ecosystem", "be published to the ecosystem", "published registry skill",
-                   "Official Ecosystem", "ready for the agentskills.io ecosystem", "Renaming locally will diverge",
-                   "Consumers fetching from the registry", "registry will still get the original name",
-                   "registry-published", "rename anything at the registry", "the registry version",
-                   "publish `official` skills to the [agentskills.io]")
-
-
-def test_no_page_or_skill_names_a_publish_command_the_skills_cli_lacks():
-    """The skills CLI has no `publish` command (1.12.2 prints its general help for it) and agentskills.io has no
-    registry: people add a skill from the repository that holds it. Of several versions, the short `<owner>/<repo>`
-    address installs the one whose folder name sorts first, so Export Skill prints the address of the version's folder,
-    and Examples and Skill Model give that address too."""
+def test_the_publish_check_sees_each_form_and_lets_a_denial_pass():
+    """The check finds the command after each package runner, by its bare name, and in a heading, and passes a sentence
+    that says the skills CLI has no such command."""
     runners = ("npx", "npx -y", "pnpx", "bunx", "bun x", "pnpm dlx", "yarn dlx", "npm exec", "npm exec --", "pnpm exec",
                "yarn exec", "npm x", "pnpm x")
     verbs = ("Run", "use", "call", "type", "try", "with", "via", "through")
@@ -3393,6 +3381,33 @@ def test_no_page_or_skill_names_a_publish_command_the_skills_cli_lacks():
                   "The skills CLI has no `publish` command, so `npx skills publish` prints its general help.",
                   "The skills CLI has no command for it: `skills publish` prints its general help.",
                   "These skills publish their evidence.", "npx skills add x, then publish the notes"):
+        assert _publish_commands(other) == [], other
+
+
+# A registry at agentskills.io that holds skills: what the pages and the skills said of publishing there.
+REGISTRY_CLAIMS = ("access to the agentskills.io registry", "publish to your skill library or agentskills.io",
+                   "publishing to agentskills.io", "published to agentskills.io", "published skill at agentskills.io",
+                   "to agentskills ecosystem", "be published to the ecosystem", "published registry skill",
+                   "Official Ecosystem", "ready for the agentskills.io ecosystem", "Renaming locally will diverge",
+                   "Consumers fetching from the registry", "registry will still get the original name",
+                   "registry-published", "rename anything at the registry", "the registry version",
+                   "publish `official` skills to the [agentskills.io]")
+
+
+def test_no_page_or_skill_names_a_publish_command_the_skills_cli_lacks():
+    """The skills CLI has no `publish` command (1.12.2 prints its general help for it) and agentskills.io has no
+    registry: people add a skill from the repository that holds it. Of several versions, the short `<owner>/<repo>`
+    address installs the one whose folder name sorts first, so Export Skill prints the address of the version's folder,
+    and Examples and Skill Model give that address too."""
+    for command in ("npx skills publish x", "npx skills@~1.12.2 publish x", 'npx "skills@~1.12.2" publish', "npx -y skills@1.12.2 publish",
+                    "bunx skills publish", "bun x skills publish x", "pnpm dlx skills publish", "pnpx skills publish x",
+                    "npm exec skills publish x", "npm exec -- skills@1.12.2 publish x", "npm x skills publish", "`skills publish`",
+                    "```bash\nskills publish my-skill\n```", "  $ skills publish", "Run skills publish to share it.",
+                    "`npx skills add/publish`", "Then run npx skills@~1.12.2\npublish my-skill."):
+        assert _publish_commands(command), command
+    for other in ("npx skills add x", "the skills CLI has no publish command", "oh-my-skills publishes its reports",
+                  "(there is no `skills publish`)", "There is no `npx skills publish`.", "These skills publish their evidence.",
+                  "npx skills add x, then publish the notes"):
         assert _publish_commands(other) == [], other
     for name, text in {**_public_pages(), **_skill_texts()}.items():
         assert _publish_commands(text) == [], name
