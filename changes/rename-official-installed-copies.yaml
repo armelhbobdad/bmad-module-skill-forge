@@ -1,5 +1,5 @@
 type: fixed
 scope: skf-rename-skill
 summary: |
-  After you rename a skill you shared, the report's next step for people who installed it now works for a global install too (`npx skills@~1.12.2 remove <old-name> -g`). It also says that the skills CLI's `update`, run in a terminal, offers to remove their old copy once the rename is pushed, but does not install the new name.
+  After you rename a skill you shared, the report's next step for people who installed it now works for a global install too (`npx skills@~1.12.2 remove <old-name> -g`). It also says that the skills CLI's `update`, run in a terminal, offers to remove a copy installed from the branch you pushed the rename to, but does not install the new name.
 prs: [1475]
