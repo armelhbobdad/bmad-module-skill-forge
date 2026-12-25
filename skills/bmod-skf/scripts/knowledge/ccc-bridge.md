@@ -33,7 +33,7 @@ With ccc available, `ccc_index.status` decides how a step reaches the project in
 
 ### `ccc_bridge.search(query, path?, top_k?)`
 
-**Resolves to:** `cd {path} && ccc search --limit {top_k} '{query}'` (CLI) or the `ccc` MCP search tool (preferred). Note: `ccc search` operates on the index in the current working directory; there is no flag to specify a project directory. The `--path` flag is a file path glob filter within the index, not a project selector.
+**Resolves to:** `cd {path} && ccc search --limit {top_k} "$(cat "{query_file}")"` (CLI; `{query_file}`: a file that holds the search words, written with a file write, never `echo`, since a name or a path among them came from the source) or the `ccc` MCP search tool (preferred). Note: `ccc search` operates on the index in the current working directory; there is no flag to specify a project directory. The `--path` flag is a file path glob filter within the index, not a project selector.
 
 Returns: list of `{file, score, snippet}` entries ranked by semantic relevance to the query. These are **candidates** for ast-grep extraction, not verified exports.
 

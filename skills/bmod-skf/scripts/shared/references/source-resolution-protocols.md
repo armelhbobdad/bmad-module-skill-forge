@@ -104,10 +104,10 @@ After the source path is accessible (local path from step 1, or the private tree
 uv run {extractPublicApiHelper} --mode quick --language "{brief.language}" --source-root "{source_root}" --resolve-version --package-name "{brief.name}"
 ```
 
-**A remote source with no local tree** (Quick tier, or one §2a could not read into a tree): first stage the version file, picked from the repository's file listing by the order above, with `{githubFetchHelper}` (bind it ← {project-root}/_bmad/skf/scripts/skf-github-fetch.py), then run the call above with `--source-root "{run_dir}/files"` and `--manifest-file='<version file>'` in place of `--package-name`, since that folder holds the one file staged:
+**A remote source with no local tree** (Quick tier, or one §2a could not read into a tree): first stage the version file, picked from the repository's file listing by the order above, with `{githubFetchHelper}` (bind it ← {project-root}/_bmad/skf/scripts/skf-github-fetch.py), then run the call above with `--source-root "{run_dir}/files"` and `--entries-file "{run_dir}/version-source.json"` in place of `--package-name`, since that folder holds the one file staged. First write the file's path to `{run_dir}/version-file.txt`, and `{"manifest": "<version file>", "entry_files": []}` to `{run_dir}/version-source.json`, each with a file write, never `echo` or a heredoc:
 
 ```bash
-gh api 'repos/{owner}/{repo}/git/trees/{source_ref}?recursive=1' --jq '.tree[] | select(.type == "blob") | .path' | uv run {githubFetchHelper} --repo "{owner}/{repo}" --ref='{source_ref}' --tree-file - --dest "{run_dir}/files" -- '<version file>'
+gh api 'repos/{owner}/{repo}/git/trees/{source_ref}?recursive=1' --jq '.tree[] | select(.type == "blob") | .path' | uv run {githubFetchHelper} --repo "{owner}/{repo}" --ref='{source_ref}' --tree-file - --dest "{run_dir}/files" --patterns-file "{run_dir}/version-file.txt"
 ```
 
 **The source version** is the JSON's `version` when its `version_source` is `manifest` or starts with `file:`. Keep `brief.version`, with no mismatch warning, when `version` is null or `version_source` starts with `tag:` (no file of the source states that version), and when a call exits non-zero or prints no JSON, or its helper is missing. Record the JSON's `warnings` in context for the evidence report (step 8).

@@ -96,7 +96,7 @@ Bind `{brief_path}` ← `{run_dir}/skill-brief.yaml` when that copy exists (reco
 
 #### 2.0 Change-Detection Excludes
 
-`promoted_docs_new[]` (reconcile-scope.md §1b) holds documents that reach the provenance map as `file_entries[]` rows through step 5's `apply`, never through code extraction. Category A leaves each of them out with `--exclude`: each is in scope and the map does not name it yet, so it would read as ADDED, and step 3 would send it to AST extraction, producing ghost entries. A path a `file_entries[]` row already names (a tracked document, script or asset) needs no exclude: Category A never lists one, and Category D compares its hash.
+`promoted_docs_new[]` (reconcile-scope.md §1b) holds documents that reach the provenance map as `file_entries[]` rows through step 5's `apply`, never through code extraction. Category A leaves each of them out with `--exclude-file`: each is in scope and the map does not name it yet, so it would read as ADDED, and step 3 would send it to AST extraction, producing ghost entries. A path a `file_entries[]` row already names (a tracked document, script or asset) needs no exclude: Category A never lists one, and Category D compares its hash.
 
 #### 2.1 Categories A, B and C, in Order
 
@@ -113,12 +113,12 @@ uv run {classifyChangedFilesHelper} classify \
     --tree-status "{source_tree_status}" \
     --diff-status "{source_diff_status}" \
     --changed-files "{source_changed_files}" \
-    [--exclude='<promoted document path>'] \
+    [--exclude-file "{run_dir}/promoted-docs.txt"] \
     --lists-dir "{run_dir}" \
     > "{run_dir}/category-a.json"
 ```
 
-Pass `--provenance-map` whenever load-baseline.md §4 found one; `--brief` (as reconcile-scope.md §1c left it) when that file exists (a skill built without a brief, such as a quick skill after its degraded update, has none); `--language` when metadata.json records one; one `--exclude` for each `promoted_docs_new[]` path; and the three load-baseline.md §6b values as bound (an empty or `null` value counts as not given). In a tree it takes the changed files from git's list at `{source_changed_files}`, never from file times or sizes, which a checkout rewrites. Add each of its `warnings[]` to `warnings[]`. It writes `{run_dir}/modified-files.json` (the files Category B diffs) and `{run_dir}/extract-files.json` (the modified and added files and each moved file's new path, which Category B and step 3 read): never retype or re-derive a list. On exit 1 (an input it cannot read, named on stderr), no JSON, or the helper is missing: HALT with status `blocked` (halt procedure: `phase: "detect-changes:category-a"`, the helper's message as `reason`).
+Pass `--provenance-map` whenever load-baseline.md §4 found one; `--brief` (as reconcile-scope.md §1c left it) when that file exists (a skill built without a brief, such as a quick skill after its degraded update, has none); `--language` when metadata.json records one; `--exclude-file` when `promoted_docs_new[]` holds a path, each written to `{run_dir}/promoted-docs.txt`, one per line, with a file write, never `echo` or a heredoc; and the three load-baseline.md §6b values as bound (an empty or `null` value counts as not given). In a tree it takes the changed files from git's list at `{source_changed_files}`, never from file times or sizes, which a checkout rewrites. Add each of its `warnings[]` to `warnings[]`. It writes `{run_dir}/modified-files.json` (the files Category B diffs) and `{run_dir}/extract-files.json` (the modified and added files and each moved file's new path, which Category B and step 3 read): never retype or re-derive a list. On exit 1 (an input it cannot read, named on stderr), no JSON, or the helper is missing: HALT with status `blocked` (halt procedure: `phase: "detect-changes:category-a"`, the helper's message as `reason`).
 
 **Category B: export-level changes.** Skip it when `{run_dir}/extract-files.json` lists no file.
 

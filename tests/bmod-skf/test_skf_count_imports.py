@@ -1742,3 +1742,43 @@ class TestScope:
         proc = _run_cli("scope", *args, stdin=stdin)
         assert proc.returncode == 1, proc.stderr
         assert proc.stderr.startswith("error: ") and message in proc.stderr and proc.stdout == ""
+
+
+class TestBriefExcludes:
+    """`--brief` stands for one `--exclude` per scope.exclude glob, so no caller types one."""
+
+    @staticmethod
+    def _tree(tmp_path: Path) -> tuple[Path, Path]:
+        root = tmp_path / "root"
+        for rel in ("src/a.ts", "it's $HOME/b.ts", "old/c.ts"):
+            _write(root / rel, "import 'zod';\n")
+        return root, _write(tmp_path / "deps.json", json.dumps(["zod"]))
+
+    def test_it_leaves_out_what_the_globs_match(self, tmp_path: Path) -> None:
+        root, deps = self._tree(tmp_path)
+        brief = _write(tmp_path / "skill-brief.yaml",
+                       json.dumps({"name": "x", "scope": {"exclude": ["it's $HOME/**", "old/**"]}}))
+        by_brief = _run_cli("count", str(root), "--deps", str(deps), "--brief", str(brief))
+        by_flags = _run_cli("count", str(root), "--deps", str(deps), "--exclude", "it's $HOME/**", "--exclude", "old/**")
+        assert by_brief.returncode == 0, by_brief.stderr
+        assert by_brief.stdout == by_flags.stdout
+        assert _paths(json.loads(by_brief.stdout)["dependencies"][0]) == ["src/a.ts"]
+        both = _run_cli("count", str(root), "--deps", str(deps), "--brief", str(brief), "--exclude", "src/**")
+        assert both.returncode == 0, both.stderr
+        assert [_paths(d) for d in json.loads(both.stdout)["dependencies"] if d["files"]] == []
+
+    def test_a_brief_with_no_exclude_leaves_nothing_out(self, tmp_path: Path) -> None:
+        root, deps = self._tree(tmp_path)
+        brief = _write(tmp_path / "skill-brief.yaml", "name: x\nscope: {type: full-library}\n")
+        proc = _run_cli("count", str(root), "--deps", str(deps), "--brief", str(brief))
+        assert proc.returncode == 0, proc.stderr
+        assert len(_paths(json.loads(proc.stdout)["dependencies"][0])) == 3
+
+    @pytest.mark.parametrize("content", [None, "- a list\n", "a: [\n"], ids=["missing", "no-mapping", "no-yaml"])
+    def test_a_brief_it_cannot_read_is_an_input_error(self, tmp_path: Path, content: str | None) -> None:
+        root, deps = self._tree(tmp_path)
+        brief = tmp_path / "skill-brief.yaml"
+        if content is not None:
+            _write(brief, content)
+        proc = _run_cli("count", str(root), "--deps", str(deps), "--brief", str(brief))
+        assert (proc.returncode, proc.stdout) == (1, "") and "--brief" in proc.stderr

@@ -364,7 +364,7 @@ def test_a_version_the_manifest_does_not_state_is_looked_up_by_a_script():
     brief to 1.0.0; the prose fallback reads its release tag from the probe (v4.0.0 quality gate run 1,
     skf-brief-skill determinism-1)."""
     text = _read(ANALYZE_TARGET)
-    [parse] = _blocks(_section(text, "#### 4.1 Procedure"), "--entry-file")
+    [parse] = _blocks(_section(text, "#### 4.1 Procedure"), "--entries-file")
     assert "--resolve-version" in parse
     assert "--resolve-version" in _run("skf-extract-public-api.py", "--help").stdout
     section = _section(text, "### 4b. Detect Source Version")
@@ -442,8 +442,10 @@ def test_the_clone_reaches_a_tag_a_commit_and_a_sparse_subset(tmp_path):
     tier_a = _read(TIER_A_SURFACE)
     [sparse_set] = re.findall(r'`(git -C "\{run_dir\}/clone" sparse-checkout set [^`]*)`', tier_a)
     assert "`--sparse` added" in tier_a
-    sparse = run(tag_clone.replace("git clone ", "git clone --sparse --filter=blob:none ", 1) + "\n"
-                 + sparse_set.replace("'<folder>'", "'packages/foo/src'") + "\n", tmp_path / "sparse", "v1.0.0")
+    assert sparse_set.endswith(' sparse-checkout set --stdin < "{run_dir}/tier-a-folders.txt"')
+    sparse = run('printf "%s\\n" packages/foo/src > "{run_dir}/tier-a-folders.txt"\n'
+                 + tag_clone.replace("git clone ", "git clone --sparse --filter=blob:none ", 1) + "\n"
+                 + sparse_set + "\n", tmp_path / "sparse", "v1.0.0")
     assert (sparse / "packages" / "foo" / "src" / "a.ts").is_file() and (sparse / "package.json").is_file()
     assert not (sparse / "packages" / "bar").exists()
 
@@ -522,7 +524,7 @@ def test_step_two_finds_the_entry_files_and_follows_their_re_exports(tmp_path):
     fetch cannot read stays a warning: the exports read before it are kept (no round is run by hand)."""
     section = _section(_read(ANALYZE_TARGET), "#### 4.1 Procedure")
     [find] = _blocks(section, "--mode entries")
-    [parse] = _blocks(section, "--entry-file")
+    [parse] = _blocks(section, "--entries-file")
     assert "never pick an entry file yourself" in section
     assert "follow.txt" not in section and "--follow-file" not in section and "rounds" not in section
     files = {
@@ -540,7 +542,7 @@ def test_step_two_finds_the_entry_files_and_follows_their_re_exports(tmp_path):
     fetch, extract, staged = _fetch_shim(tmp_path, repo), _extract_shim(tmp_path, repo), run_dir / "files"
 
     def run(block: str) -> None:
-        block = (_fill_github(re.sub(r" \[--scope='\{monorepo_workspace\}'\]", "", block), run_dir, fetch)
+        block = (_fill_github(re.sub(r' \[--scope="[^\]]*\]', "", block), run_dir, fetch)
                  .replace("uv run {extractPublicApiHelper}", extract)
                  .replace("<language>", "typescript").replace("<source root>", staged.as_posix()))
         block = re.sub(r" \[(--repo [^\]]*)\]", r" \1", block)  # a GitHub source passes --repo and --ref
@@ -553,7 +555,7 @@ def test_step_two_finds_the_entry_files_and_follows_their_re_exports(tmp_path):
     assert (entries["manifest"], entries["entry_files"]) == ("package.json", ["src/index.ts"])
     assert sorted(p.relative_to(staged).as_posix() for p in staged.rglob("*") if p.is_file()) == \
         ["package.json", "src/index.ts"]
-    run(parse.replace("<manifest path>", "package.json").replace("<entry path>", "src/index.ts"))
+    run(parse)
     out = json.loads((run_dir / "extract.json").read_text(encoding="utf-8"))
     assert (out["package_name"], out["version"], out["version_source"]) == ("demo", "2.1.0", "manifest")
     assert sorted(e["name"] for e in out["exports"]) == ["greeting", "hello"]
@@ -587,14 +589,15 @@ def test_step_two_finds_the_entry_files_and_follows_their_re_exports(tmp_path):
 def test_the_parse_takes_the_paths_relative_to_the_source_root(tmp_path):
     """Dogfood finding manifest-path: the extractor reads --manifest-file and --entry-file relative to
     --source-root and refuses an absolute path with exit 2, which sent a run that passed the staged files' full
-    paths to the §4.2 fallback with no export. §4.1 step 2 and the Java, Kotlin and Swift paragraph say so."""
+    paths to the §4.2 fallback with no export. §4.1 step 2 now types no path, and the Java, Kotlin and Swift
+    paragraph says how its one name reads."""
     section = " ".join(_section(_read(ANALYZE_TARGET), "#### 4.1 Procedure").split())
-    assert ("2. **Parse them and follow their re-exports**, each file by the path `{run_dir}/entries.json` gives "
-            "it, which is relative to `<source root>`: pass it as written, never as an absolute path or one under "
-            "`{run_dir}/files` (the extractor refuses an absolute one with exit 2).") in section
-    assert ("`<manifest path>` is the file name of the language's manifest at the top of `<source root>`, relative "
-            "to the `--source-root` the parse passes, as every `--manifest-file` and `--entry-file` value is, never "
-            "an absolute path or one under `{run_dir}`: `pom.xml` for Java,") in section
+    assert ("2. **Parse them and follow their re-exports.** `--entries-file` reads the `manifest` and the "
+            "`entry_files` `{run_dir}/entries.json` names, each relative to `<source root>`, so type none of them.") \
+        in section
+    assert ("`<manifest name>` is the file name of the language's manifest at the top of `<source root>`, relative "
+            "to the `--source-root` the parse passes, never an absolute path or one under `{run_dir}`: `pom.xml` for "
+            "Java,") in section
     root = _write_tree(tmp_path / "files", {"package.json": '{"name": "demo"}\n',
                                             "src/index.ts": "export const a = 1;\n"})
     for manifest, code in (("package.json", 0), ((root / "package.json").as_posix(), 2)):
@@ -637,7 +640,7 @@ def test_java_kotlin_and_swift_count_every_source_file(tmp_path, source):
         (run_dir / "tree.json").write_bytes(_probe_listing(sorted(files)).encode("utf-8"))
         root = run_dir / "files" if source == "github" else repo
         filled = (block.replace("<extension>", extension).replace("<language>", language)
-                  .replace("<source root>", root.as_posix()).replace("<manifest path>", manifest))
+                  .replace("<source root>", root.as_posix()).replace("<manifest name>", manifest))
         if source == "github":
             filled = re.sub(r" \[(--repo [^\]]*)\]", r" \1", filled)
             filled = (_fill_github(filled, run_dir, _fetch_shim(tmp_path / language, repo))
@@ -704,7 +707,7 @@ def test_a_public_repository_is_read_without_gh():
         calls += [line.strip() for block in _blocks(text, "{githubFetchHelper}") for line in block.splitlines()
                   if "{githubFetchHelper}" in line]
     assert len(calls) == 6 and all(call.startswith(prefix) for call in calls), calls
-    assert f"`{prefix}-- '{{file}}'`" in _read(VERSION_RESOLUTION)
+    assert f'`{prefix}--patterns-file "{{run_dir}}/version-files.txt"`' in _read(VERSION_RESOLUTION)
     listing = _section(_read(ANALYZE_TARGET), "### 1. Resolve Target Location")
     assert '`status: "ok"` with `gh`' not in listing and "**Fetching files.**" in listing
     assert "which needs no `gh`, and through `gh` only when that fails (a private repository)" in listing
@@ -715,7 +718,7 @@ def test_a_public_repository_is_read_without_gh():
 def test_modules_and_structure_come_from_the_snapshot():
     text = _read(ANALYZE_TARGET)
     picks = _section(text, "#### 4.3 Output format (both paths)")
-    for needle in ("`workspaces`", "`module_candidates`", "`source_file_count`", '--snapshot --root=\'<that folder>\'',
+    for needle in ("`workspaces`", "`module_candidates`", "`source_file_count`", '--snapshot --root="$(cat "{run_dir}/package-folder.txt")"',
                    "`module_count`"):
         assert needle in picks, needle
     summary = _section(text, "### 5. Report Analysis Summary")
@@ -1304,7 +1307,7 @@ def test_the_tier_a_list_is_the_runners_reexport_targets():
 def test_the_quick_tier_candidates_are_step_twos_reexport_files(tmp_path):
     """#1138 (determinism-7): step 2's documented quick call on a GitHub barrel resolves the files its re-exports
     lead to, the one its named re-export reaches from the listing alone, so Quick tier reads no barrel."""
-    [parse] = _blocks(_section(_read(ANALYZE_TARGET), "#### 4.1 Procedure"), "--entry-file")
+    [parse] = _blocks(_section(_read(ANALYZE_TARGET), "#### 4.1 Procedure"), "--entries-file")
     files = {
         # a version the manifest states: --resolve-version looks up no tag
         "package.json": '{"name": "@acme/foo", "version": "1.0.0", "main": "src/index.ts"}\n',
@@ -1316,11 +1319,12 @@ def test_the_quick_tier_candidates_are_step_twos_reexport_files(tmp_path):
     run_dir = tmp_path / "run"
     staged = _write_tree(run_dir / "files", {path: files[path] for path in ("package.json", "src/index.ts")})
     (run_dir / "tree.json").write_bytes(_probe_listing(sorted(files)).encode("utf-8"))
-    block = (_fill_github(re.sub(r" \[--scope='\{monorepo_workspace\}'\]", "", parse), run_dir,
+    block = (_fill_github(re.sub(r' \[--scope="[^\]]*\]', "", parse), run_dir,
                           _fetch_shim(tmp_path, repo))
              .replace("uv run {extractPublicApiHelper}", _extract_shim(tmp_path, repo))
-             .replace("<language>", "typescript").replace("<source root>", staged.as_posix())
-             .replace("<manifest path>", "package.json").replace("<entry path>", "src/index.ts"))
+             .replace("<language>", "typescript").replace("<source root>", staged.as_posix()))
+    (run_dir / "entries.json").write_text(
+        json.dumps({"manifest": "package.json", "entry_files": ["src/index.ts"]}), encoding="utf-8")
     block = re.sub(r" \[(--repo [^\]]*)\]", r" \1", block)
     proc = _bash(block)
     assert proc.returncode == 0, proc.stderr
@@ -1345,9 +1349,11 @@ def test_the_documented_runner_call_lists_the_files_the_barrel_re_exports(tmp_pa
     run_dir = tmp_path / "run"
     run_dir.mkdir()
     block = (block.replace("uv run {extractPublicApiHelper}", _script("skf-extract-public-api.py"))
-             .replace("<source folder>", repo.as_posix()).replace("<include glob>", "packages/foo/src/**")
-             .replace("<exclude glob>", "**/*.test.ts").replace("{language}", "typescript")
+             .replace("<source folder>", repo.as_posix()).replace("{language}", "typescript")
              .replace("{run_dir}", run_dir.as_posix()))
+    assert '`{"scope": {"include": [...], "exclude": [...]}}`' in _read(TIER_A_SURFACE)
+    (run_dir / "tier-a-scope.json").write_text(
+        json.dumps({"scope": {"include": ["packages/foo/src/**"], "exclude": ["**/*.test.ts"]}}), encoding="utf-8")
     proc = _bash(block, cwd=REPO)
     assert proc.returncode == 0, proc.stderr
     # --print tier-a-candidates prints them once the JSON is written

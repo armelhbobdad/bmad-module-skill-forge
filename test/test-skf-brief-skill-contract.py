@@ -1539,7 +1539,7 @@ def test_step_two_and_the_recommender_show_the_same_export_count(tmp_path):
     analyze = _read(ANALYZE_TARGET)
     procedure = _section(analyze, "#### 4.1 Procedure: script-supported languages")
     [call] = [line for line in re.findall(r"^ *(uv run \{extractPublicApiHelper\} --mode quick [^\n]*)$", procedure,
-                                          re.M) if "--entry-file" in line]
+                                          re.M) if "--entries-file" in line]
     assert '> "{run_dir}/extract.json"' in call
     source = tmp_path / "source"
     for rel, text in {"package.json": '{"name": "demo", "version": "1.0.0", "dependencies": {"zod": "3"}}\n',
@@ -1550,11 +1550,12 @@ def test_step_two_and_the_recommender_show_the_same_export_count(tmp_path):
     run_dir = tmp_path / "run"
     run_dir.mkdir()
     (run_dir / "tree.json").write_bytes(json.dumps(["package.json", "src/a.ts", "src/b.ts"]).encode("utf-8"))
-    # a local source: no --repo or --ref, and one --entry-file per entry file
+    # a local source: no --repo or --ref, and the entry files come from the file entries mode writes
+    (run_dir / "entries.json").write_text(
+        json.dumps({"manifest": "package.json", "entry_files": ["src/a.ts", "src/b.ts"]}), encoding="utf-8")
     line = (re.sub(r" \[--repo [^\]]*\]", "", call.split(" > ", 1)[0])
             .replace("<language>", "typescript").replace("<source root>", source.as_posix())
-            .replace("{run_dir}", run_dir.as_posix()).replace("<manifest path>", "package.json")
-            .replace('--entry-file=\'<entry path>\'', '--entry-file "src/a.ts" --entry-file "src/b.ts"'))
+            .replace("{run_dir}", run_dir.as_posix()))
     proc = _run([sys.executable, str(EXTRACTOR), *shlex.split(line)[3:]])
     assert proc.returncode == 0, proc.stderr
     (run_dir / "extract.json").write_bytes(proc.stdout.encode("utf-8"))

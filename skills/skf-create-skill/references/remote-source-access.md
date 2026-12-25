@@ -45,7 +45,7 @@ Then index SKF's clone and search it. The clone persists across forges, so an in
 
 3. **Construct semantic query:** build it as `references/ccc-discover.md` §3 says (read that section when it is not in context).
 
-4. **Execute search:** Run `ccc_bridge.search(query, remote_clone_path, top_k=20)` as `cd "{remote_clone_path}" && ccc search --limit 20 '{query}'`. Step 2 has just brought the index up to date, whether it was reused or new, so the search needs no refresh flag.
+4. **Execute search:** Run `ccc_bridge.search(query, remote_clone_path, top_k=20)` as `cd "{remote_clone_path}" && ccc search --limit 20 "$(cat "{run_dir}/ccc-query.txt")"`, with the query written to that file with a file write, never `echo`. Step 2 has just brought the index up to date, whether it was reused or new, so the search needs no refresh flag.
    - **Tool resolution:** Use `/ccc` skill search (Claude Code), ccc MCP server (Cursor), or CLI. Note: `ccc search` operates on the index in the current working directory. See `knowledge/tool-resolution.md`.
 
 5. **Store results:** If search succeeds, store as `{ccc_discovery: [{file, score, snippet}]}`. Display: "**CCC semantic discovery: {N} relevant regions identified across {M} unique files.**"

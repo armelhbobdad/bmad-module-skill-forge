@@ -482,8 +482,11 @@ def test_the_documented_runner_call_traces_a_barrel_to_its_definitions(tmp_path)
         "src/bar.ts": "export class Bar {}\n",
         "src/internal.ts": "export const hidden = 3;\n",
     })
-    line = (block.strip().replace("<source folder>", repo.as_posix()).replace("<include glob>", "src/**")
-            .replace("<exclude glob>", "**/*.test.*").replace("{language}", "typescript")
+    scope = tmp_path / "tier-a-scope.json"
+    scope.write_text(json.dumps({"scope": {"include": ["src/**"], "exclude": ["**/*.test.*"]}}), encoding="utf-8")
+    assert '--brief "{run_dir}/tier-a-scope.json"' in block
+    line = (block.strip().replace("<source folder>", repo.as_posix()).replace("{language}", "typescript")
+            .replace("{run_dir}/tier-a-scope.json", scope.as_posix())
             .replace('-o "{run_dir}/tier-a.json"', f'-o "{(tmp_path / "public-api.json").as_posix()}"')
             .replace("--print tier-a-candidates", "--print public-files"))
     argv = shlex.split(line)

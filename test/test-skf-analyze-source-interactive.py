@@ -827,7 +827,7 @@ def test_no_unit_catalog_or_matrix_table_is_typed():
         assert lines[0] == (f'uv run {{countImportsHelper}} units-from --units-file "{{unitsFile}}" '
                             f'--project-path "{{project_path}}" > "{{run_dir}}/{units}"'), path.name
         assert f'uv run {{countImportsHelper}} summary "{{run_dir}}/{imports}" --format markdown' in lines, path.name
-        assert "--module <unit name>=<import name>" in _section(_read(path), start, end), path.name
+        assert "--module='<unit name>=<import name>'" in _section(_read(path), start, end), path.name
     graph = _section(_read(MAP), "### 3. Map Import Graph", "### 4.")
     assert "the second `summary` line's table, as printed" in graph
     assert "per project path with a qualifying unit" in graph
@@ -857,8 +857,8 @@ def test_step_a_shows_no_record_and_map_and_detect_section_2_is_one_sentence():
                        "**Per-unit export summary")
     assert re.search(r"^\d\. ", fan_out, flags=re.M) is None, "no numbered protocol"
     assert ("Load, read the entire file, then execute {unitExportsFile} for the qualifying units, leaving out the "
-            "deferred units, each with `{unit_root}` its path under the scan root of its project path and its scope "
-            "type, language and file count from {unitsFile}: its checked records are `per_unit_findings[]`, which "
+            "deferred units, each with `{scan_root}` the scan root of its project path, `{unit_root}` its path under "
+            "it, and its scope type, language and file count from {unitsFile}: its checked records are `per_unit_findings[]`, which "
             "sections 3 to 6 read.") in fan_out
     for gone in ("recommend.md, generate-briefs.md", "Aggregate."):
         assert gone not in mapping, gone

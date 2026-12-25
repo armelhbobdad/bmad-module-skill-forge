@@ -12,12 +12,12 @@ Produces a consolidated stack skill documenting how libraries connect. **Code-mo
 ## Conventions
 
 - Bare paths (e.g. `references/<name>.md`) resolve from the skill root, inside a `references/` file too: only a stage's frontmatter `nextStepFile` and `composeNextStepFile` name a file beside it.
-- **Module-level path exception:** bare paths beginning with `knowledge/` or `shared/` resolve from the SKF module root ({project-root}/_bmad/skf/scripts/), not the skill root; e.g. `knowledge/tool-resolution.md`, `knowledge/version-paths.md` and `shared/references/feasibility-report-schema.md`.
+- **Module-level path exception:** bare paths beginning with `knowledge/` or `shared/` resolve from the SKF module root ({project-root}/_bmad/skf/scripts/), not the skill root; e.g. `knowledge/tool-resolution.md` and `shared/references/feasibility-report-schema.md`.
 - **Other SKF skills:** no stage reads another skill's folder: files several skills read sit in `shared/references/`.
 - `{skill-root}` resolves to this skill's installed directory (where `customize.toml` lives, if present).
 - `{project-root}`-prefixed paths resolve from the project working directory.
 - `{skill-name}` resolves to the skill directory's basename.
-- Commands need a POSIX shell: keep the single quotes they show around a value, each `'` in it written `'\''`, or its text may run.
+- Commands need a POSIX shell: keep the single quotes around a value, each `'` in it written `'\''`.
 
 ## Role
 

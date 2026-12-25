@@ -125,7 +125,7 @@ This looks like a monorepo ({manifest_kind}) with these workspaces:
 Which one should the skill cover? Pick a number, or type 'all' to scope at the repo root.
 ```
 
-Interactive: wait for the user choice. On a numbered choice, store `monorepo_workspace: {path}` and rebase §2-§4b against that path. On `'all'`, leave `monorepo_workspace` unset and proceed at the repo root with a note in the analysis summary that scope is unfiltered.
+Interactive: wait for the user choice. On a numbered choice, store `monorepo_workspace: {path}` and rebase §2-§4b against that path. Whenever a workspace is picked, here or by the gate below, write its path to `{run_dir}/workspace.txt` with a file write, never `echo` or a heredoc: the commands of §2 and §4 read it there. On `'all'`, leave `monorepo_workspace` unset and proceed at the repo root with a note in the analysis summary that scope is unfiltered.
 
 **GATE [default: the workspace an `include` glob names, else the repo root]**: headless, if the input contract supplied `include` globs, take those that begin with a workspace's path and a `/` (`packages/sdk/src/**` begins with `packages/sdk`), and auto-select the deepest workspace whose path and a `/` begin every one of them (log `"headless: auto-selected workspace {name} from include glob"`): `crates/core/macros/src/**` alone selects `crates/core/macros`, even though `crates/core` is a workspace too; with `crates/core/src/**` beside it, `crates/core`; and `crates/core/macros/src/**` with `crates/core/derive/src/**`, two workspaces inside `crates/core`, selects `crates/core`, which begins both. When no workspace begins them all, select none: leave `monorepo_workspace` unset and analyze at the repo root, which every glob is relative to; log `"warn: include globs span workspaces {names}; analyzing at repo root"`, with `{names}` the names of those workspaces joined by `, `, write it to `{run_dir}/warning.txt` with a file write, never `echo`, and run `uv run {emitEnvelopeHelper} record --run-dir "{run_dir}" --warning "$(cat "{run_dir}/warning.txt")"`. Otherwise (no `include` glob begins with a workspace's path) default to repo root, log `"warn: monorepo detected ({manifest_kind}) but no workspace pre-selected; analyzing at repo root"` and record it: `uv run {emitEnvelopeHelper} record --run-dir "{run_dir}" --warning "warn: monorepo detected ({manifest_kind}) but no workspace pre-selected; analyzing at repo root"`.
 
@@ -135,7 +135,7 @@ Log each non-empty `warnings[]` entry from the script and record them all with `
 
 ### 2. Read Repository Structure
 
-Display `Reading the repository structure...`, then take the structure from the tree snapshot `{detectWorkspacesHelper}` computes, never from a count of the listing by hand. Add `--root='{monorepo_workspace}'` when §1b picked a workspace:
+Display `Reading the repository structure...`, then take the structure from the tree snapshot `{detectWorkspacesHelper}` computes, never from a count of the listing by hand. Add `--root="$(cat "{run_dir}/workspace.txt")"` when §1b picked a workspace:
 
 ```bash
 uv run {detectWorkspacesHelper} --tree-file "{run_dir}/tree.json" --manifest-dir "<§1b's manifest folder>" --snapshot > "{run_dir}/snapshot.json"
@@ -175,29 +175,29 @@ Display `Listing the exports...`. This section runs exactly one of §4.1 (script
 
 #### 4.1 Procedure: script-supported languages
 
-`<source root>` is `{run_dir}/files` for a GitHub source. For a local source, or the `[L]` clone, it is `{source_path}`, whose files need no fetch: leave the `{githubFetchHelper}` lines and the extractor's `--repo` and `--ref` out. When §1b picked a workspace, prefix each manifest candidate with `{monorepo_workspace}/` and pass `--scope='{monorepo_workspace}'`.
+`<source root>` is `{run_dir}/files` for a GitHub source. For a local source, or the `[L]` clone, it is `{source_path}`, whose files need no fetch: leave the `{githubFetchHelper}` lines and the extractor's `--repo` and `--ref` out. When §1b picked a workspace, pass `--scope="$(cat "{run_dir}/workspace.txt")"`, and fetch the manifest candidates of that folder: write each name of the fetch line, prefixed with `{monorepo_workspace}/`, to `{run_dir}/patterns.txt`, one per line, with a file write, never `echo` or a heredoc, and pass `--patterns-file "{run_dir}/patterns.txt"` in place of the names.
 
-**Java, Kotlin and Swift** declare a type public in whatever file it sits, so their public surface is every source file, as Analyze Source counts it, not the first few files entries mode lists: they run this fetch and parse in place of steps 1 and 2, then steps 3 and 4. The fetch stages the manifests and the language's source files less the tests (`<extension>` is `java`, `kt` or `swift`), and the parse reads each one the language's scope patterns include (`--all-sources`). `<manifest path>` is the file name of the language's manifest at the top of `<source root>`, relative to the `--source-root` the parse passes, as every `--manifest-file` and `--entry-file` value is, never an absolute path or one under `{run_dir}`: `pom.xml` for Java, `build.gradle.kts` else `build.gradle` for Kotlin, `Package.swift` for Swift (no `--manifest-file` when it is not there). When §1b picked a workspace, prefix each fetch pattern with `{monorepo_workspace}/` and pass `<source root>/{monorepo_workspace}` as `--source-root`.
+**Java, Kotlin and Swift** declare a type public in whatever file it sits, so their public surface is every source file, as Analyze Source counts it, not the first few files entries mode lists: they run this fetch and parse in place of steps 1 and 2, then steps 3 and 4. The fetch stages the manifests and the language's source files less the tests (`<extension>` is `java`, `kt` or `swift`), and the parse reads each one the language's scope patterns include (`--all-sources`). `<manifest name>` is the file name of the language's manifest at the top of `<source root>`, relative to the `--source-root` the parse passes, never an absolute path or one under `{run_dir}`: `pom.xml` for Java, `build.gradle.kts` else `build.gradle` for Kotlin, `Package.swift` for Swift (no `--manifest-file` when it is not there). When §1b picked a workspace, write each fetch pattern, prefixed with `{monorepo_workspace}/`, to `{run_dir}/patterns.txt` as above, pass `--patterns-file "{run_dir}/patterns.txt"` in place of the patterns, and give the parse `--source-root "<source root>/$(cat "{run_dir}/workspace.txt")"`.
 
 ```bash
 uv run {githubFetchHelper} --repo "{owner}/{repo}" --ref='{analysis_ref}' --tree-file "{run_dir}/tree.json" --dest "{run_dir}/files" --exclude "**/src/test/**" --exclude "**/Tests/**" "**/pom.xml" "**/build.gradle.kts" "**/build.gradle" "**/Package.swift" "**/*.<extension>"
-uv run {extractPublicApiHelper} --mode quick --language "<language>" --source-root "<source root>" --manifest-file='<manifest path>' --all-sources --resolve-version [--repo "{owner}/{repo}" --ref='{analysis_ref}'] > "{run_dir}/extract.json"
+uv run {extractPublicApiHelper} --mode quick --language "<language>" --source-root "<source root>" --manifest-file "<manifest name>" --all-sources --resolve-version [--repo "{owner}/{repo}" --ref='{analysis_ref}'] > "{run_dir}/extract.json"
 ```
 
 1. **Find the entry files.** Fetch the manifest candidates (the listing decides which exist), let the extractor find the entry files in the listing by full mode's rules, and fetch the files it lists:
 
    ```bash
    uv run {githubFetchHelper} --repo "{owner}/{repo}" --ref='{analysis_ref}' --tree-file "{run_dir}/tree.json" --dest "{run_dir}/files" package.json pyproject.toml setup.py setup.cfg Cargo.toml go.mod pom.xml build.gradle.kts build.gradle
-   uv run {extractPublicApiHelper} --mode entries --language "<language>" --tree-file "{run_dir}/tree.json" --source-root "<source root>" [--scope='{monorepo_workspace}'] --fetch-list "{run_dir}/entries.txt" > "{run_dir}/entries.json"
+   uv run {extractPublicApiHelper} --mode entries --language "<language>" --tree-file "{run_dir}/tree.json" --source-root "<source root>" [--scope="$(cat "{run_dir}/workspace.txt")"] --fetch-list "{run_dir}/entries.txt" > "{run_dir}/entries.json"
    uv run {githubFetchHelper} --repo "{owner}/{repo}" --ref='{analysis_ref}' --tree-file "{run_dir}/tree.json" --dest "{run_dir}/files" --patterns-file "{run_dir}/entries.txt"
    ```
 
    `{run_dir}/entries.json` names the `manifest` the extractor read and its `entry_files`: never pick an entry file yourself. Its `unresolved` and `warnings` join the extraction warnings §5 shows; when the call exits 0, record the `warnings` with `uv run {emitEnvelopeHelper} record --run-dir "{run_dir}" --warnings-file "{run_dir}/entries.json"`. When the entries call exits non-zero, or it names neither a manifest nor an entry file, there is nothing to parse: skip the rest of §4.1 and take §4.2.
 
-2. **Parse them and follow their re-exports**, each file by the path `{run_dir}/entries.json` gives it, which is relative to `<source root>`: pass it as written, never as an absolute path or one under `{run_dir}/files` (the extractor refuses an absolute one with exit 2). That is the `manifest` (no `--manifest-file` when it is null) and one `--entry-file` per entry file (for a GitHub source, each one the fetch `fetched`):
+2. **Parse them and follow their re-exports.** `--entries-file` reads the `manifest` and the `entry_files` `{run_dir}/entries.json` names, each relative to `<source root>`, so type none of them. For a GitHub source, a listed file the fetch could not read is left out, and a warning names it:
 
    ```bash
-   uv run {extractPublicApiHelper} --mode quick --language "<language>" --source-root "<source root>" --tree-file "{run_dir}/tree.json" --manifest-file='<manifest path>' --entry-file='<entry path>' --follow --resolve-version [--repo "{owner}/{repo}" --ref='{analysis_ref}'] > "{run_dir}/extract.json"
+   uv run {extractPublicApiHelper} --mode quick --language "<language>" --source-root "<source root>" --tree-file "{run_dir}/tree.json" --entries-file "{run_dir}/entries.json" --follow --resolve-version [--repo "{owner}/{repo}" --ref='{analysis_ref}'] > "{run_dir}/extract.json"
    ```
 
    `--follow` reads each module an `export *` or a star import passes names on from, round after round, so a chain is read to its end, and lists them in `followed`; for a GitHub source, `--repo` and `--ref` fetch each into `{run_dir}/files` first. A module it could not read stays in `unlisted[]`, and a warning names it. `--resolve-version` looks up a version the manifest does not state.
@@ -210,14 +210,14 @@ uv run {extractPublicApiHelper} --mode quick --language "<language>" --source-ro
 
 Languages outside the script coverage (Ruby / C# / PHP / etc.) take this path. The §4.1 fall-through on script error also lands here.
 
-Fall back to ad-hoc inspection of `Gemfile` / `*.csproj` / `*.sln` / `Package.swift` / file extension frequency. Read the files you inspect from `{run_dir}/files` (fetched with §4.1's fetch line, naming them) or the local folder. Note any obvious entry points, and flag the limitation in the analysis summary so the user knows scoping is on coarser signals. Then stage an extraction with no export, so step 3 reads `{run_dir}/extract.json` on either path: `printf '{"exports": [], "export_count": 0}' > "{run_dir}/extract.json"`.
+Fall back to ad-hoc inspection of `Gemfile` / `*.csproj` / `*.sln` / `Package.swift` / file extension frequency. Read the files you inspect from `{run_dir}/files` (fetched with §4.1's fetch line, their paths in `{run_dir}/patterns.txt` as above) or the local folder. Note any obvious entry points, and flag the limitation in the analysis summary so the user knows scoping is on coarser signals. Then stage an extraction with no export, so step 3 reads `{run_dir}/extract.json` on either path: `printf '{"exports": [], "export_count": 0}' > "{run_dir}/extract.json"`.
 
 #### 4.3 Output format (both paths)
 
 Display `Picking the top-level modules...`. The snapshot lists candidates and names no module on purpose: a folder-name rule misreads `LICENSES`, `ci`, `web` or lodash's `lib/`. **Pick the Top-Level Modules from `{run_dir}/snapshot.json`** (Maven and Gradle aside: there the §4.1 script's `modules` array is the list):
 - The snapshot's `workspaces`, when it lists some.
 - Else the `module_candidates` that hold the library's own code: not a folder with no source file (`source_file_count` 0), nor one of tests, docs, examples, scripts, build tooling or CI.
-- When one candidate holds most of the source files, it is the package itself (`pandas/` at the root of pandas): run the snapshot again for that folder, `uv run {detectWorkspacesHelper} --tree-file "{run_dir}/tree.json" --snapshot --root='<that folder>' > "{run_dir}/package-snapshot.json"`, and pick among its candidates.
+- When one candidate holds most of the source files, it is the package itself (`pandas/` at the root of pandas): write its path to `{run_dir}/package-folder.txt` with a file write, run the snapshot again for that folder, `uv run {detectWorkspacesHelper} --tree-file "{run_dir}/tree.json" --snapshot --root="$(cat "{run_dir}/package-folder.txt")" > "{run_dir}/package-snapshot.json"`, and pick among its candidates.
 
 The number of modules picked is `module_count`, which step 3 §2c passes the scope-type recommender (0 when none qualifies). Give each picked module a one-line description. The exports are the §4.1 script's `exports`, or the entry points §4.2 found.
 

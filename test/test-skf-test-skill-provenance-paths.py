@@ -1467,7 +1467,7 @@ def test_the_drift_guard_checks_the_tree_the_producer_records(tmp_path, producer
 
 
 QUICK_CMD = ('uv run {extractPublicApiHelper} --mode quick --language <language> --source-root "{source_path}" '
-             "--manifest-file='<manifest path>' --entry-file='<entry path>'")
+             '--entries-file "{run_dir}/package-<n>.json"')
 # #780: the brief's scope.exclude leaves its paths out of the tree, so a workspace whose members it drops is
 # no workspace; the flag is left out when the skill has no brief.
 WORKSPACES_BRIEF = '--brief "{forge_data_folder}/{skill_name}/skill-brief.yaml"'
@@ -1538,8 +1538,7 @@ def test_quick_tier_parses_a_python_javascript_or_typescript_skill_with_its_pars
     })
     run = tmp_path / "run"
     run.mkdir()
-    proc = _run(QUICK_CMD, {"{source_path}": source.as_posix(), "<language>": "typescript",
-                            "<manifest path>": "package.json", "<entry path>": "src/index.ts"}, tmp_path)
+    proc = _run(QUICK_CMD, _package_values(run, source, "typescript"), tmp_path)
     assert proc.returncode == 0, proc.stderr
     (run / "quick-1.json").write_bytes(proc.stdout)
     forge = tmp_path / "forge-data"
@@ -1566,6 +1565,16 @@ QUICK_SURFACE_CMD = ('uv run {coverageInputsScript} surface --quick "{run_dir}/q
                      '--output "{run_dir}/surface.json"')
 
 
+def _package_values(run_dir: Path, source: Path, language: str) -> dict[str, str]:
+    """The values QUICK_CMD takes for package 1, whose manifest and entry point the step writes to its JSON file."""
+    assert ('write `{"manifest": "<manifest path>", "entry_files": ["<entry path>", ...]}`, each path relative to '
+            "`{source_path}`, to `{run_dir}/package-<n>.json` with a file write") in _flow(_quick_tier())
+    run_dir.mkdir(exist_ok=True)
+    (run_dir / "package-1.json").write_text(
+        json.dumps({"manifest": "package.json", "entry_files": ["src/index.ts"]}), encoding="utf-8")
+    return {"{source_path}": source.as_posix(), "<language>": language, "{run_dir}": run_dir.as_posix(), "<n>": "1"}
+
+
 def test_the_prose_quick_tier_surface_reads_the_brief(tmp_path):
     """determinism-5: a Quick-tier surface gets its scope sets, candidates and
     deflation guard from the brief, with no extraction."""
@@ -1575,9 +1584,7 @@ def test_the_prose_quick_tier_surface_reads_the_brief(tmp_path):
     })
     run = tmp_path / "run"
     run.mkdir()
-    values = {"{source_path}": source.as_posix(), "<language>": "ts", "<manifest path>": "package.json",
-              "<entry path>": "src/index.ts"}
-    proc = _run(QUICK_CMD, values, tmp_path)
+    proc = _run(QUICK_CMD, _package_values(run, source, "ts"), tmp_path)
     assert proc.returncode == 0, proc.stderr
     (run / "quick-1.json").write_bytes(proc.stdout)
     forge = tmp_path / "forge-data"
@@ -1630,9 +1637,7 @@ def test_the_prose_quick_command_runs(tmp_path):
         "src/index.ts": "export function fetchData(url: string) {}\n"
                         "export { parse as parseText } from './parse';\nconst note = 'it\\'s \"quoted\"';\n",
     })
-    values = {"{source_path}": source.as_posix(), "<language>": "ts", "<manifest path>": "package.json",
-              "<entry path>": "src/index.ts"}
-    proc = _run(QUICK_CMD, values, tmp_path)
+    proc = _run(QUICK_CMD, _package_values(tmp_path / "run", source, "ts"), tmp_path)
     assert proc.returncode == 0, proc.stderr
     out = json.loads(proc.stdout)
     assert [(e["name"], e["source_file"]) for e in out["exports"]] == [
@@ -3929,8 +3934,7 @@ def test_a_star_from_another_package_adds_no_name(tmp_path):
     })
     run = tmp_path / "run"
     run.mkdir()
-    proc = _run(QUICK_CMD, {"{source_path}": source.as_posix(), "<language>": "typescript",
-                            "<manifest path>": "package.json", "<entry path>": "src/index.ts"}, tmp_path)
+    proc = _run(QUICK_CMD, _package_values(run, source, "typescript"), tmp_path)
     assert proc.returncode == 0, proc.stderr
     parsed = json.loads(proc.stdout)
     assert [export["name"] for export in parsed["exports"]] == ["z", "spyOn"]
@@ -4241,8 +4245,8 @@ CARVED_TO_BRANCHES = {
         "  ```bash\n"
         "  uv run {coverageInputsScript} surface --provenance \"{forge_provenance_map}\" --metadata "
         "\"{resolved_skill_package}/metadata.json\" [--brief "
-        "\"{forge_data_folder}/{skill_name}/skill-brief.yaml\"] [--fold] [--keep <variant>] [--fold-prefix "
-        "<prefix>] [--monorepo] [--pattern-reference-intent] [--curated-subset] --output "
+        "\"{forge_data_folder}/{skill_name}/skill-brief.yaml\"] [--fold] [--keep='<variant>'] [--fold-prefix="
+        "'<prefix>'] [--monorepo] [--pattern-reference-intent] [--curated-subset] --output "
         "\"{run_dir}/surface.json\"\n"
         "  ```\n"
         "\n"

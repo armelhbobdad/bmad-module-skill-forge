@@ -527,6 +527,23 @@ class TestCli:
                        "--exclude", "src/new.py")
         assert json.loads(res.stdout)["category_a"]["added"] == []
 
+    def test_an_exclude_file_names_a_path_per_line(self, tmp_path: Path) -> None:
+        """No caller types a path the repository chose: each line is one, with its spaces, quotes and `$`."""
+        odd = "docs/it's $HOME `x y.md"
+        paths = _inputs(tmp_path, changed=_changed(("A", "src/new.py"), ("A", f"src/{odd}"), ("A", "src/kept.py")))
+        for rel in ("src/kept.py", f"src/{odd}"):
+            _write(paths["root"], rel)
+        listed = tmp_path / "promoted.txt"
+        listed.write_bytes(f"\ufeffsrc/new.py\r\n\nsrc/{odd}\n".encode("utf-8"))
+        args = (*_base_args(paths), "--diff-status", "ok", "--changed-files", str(paths["changed"]))
+        res = _run_cli(*args, "--exclude-file", str(listed))
+        assert res.returncode == 0, res.stderr
+        assert json.loads(res.stdout)["category_a"]["added"] == ["src/kept.py"]
+        both = _run_cli(*args, "--exclude-file", str(listed), "--exclude", "src/kept.py")
+        assert json.loads(both.stdout)["category_a"]["added"] == []
+        gone = _run_cli(*args, "--exclude-file", str(tmp_path / "gone.txt"))
+        assert (gone.returncode, gone.stdout) == (1, "") and "cannot read --exclude-file" in gone.stderr
+
     @pytest.mark.parametrize("args", [("--help",), ("classify", "--help")], ids=["top", "classify"])
     def test_help_prints_the_modes_and_output(self, args: tuple[str, ...]) -> None:
         res = _run_cli(*args)

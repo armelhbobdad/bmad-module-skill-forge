@@ -290,15 +290,11 @@ def _entries_step(extract: str, run_dir: Path, language: str) -> dict:
     return json.loads((run_dir / "entries.json").read_text(encoding="utf-8"))
 
 
-def _extract_step(extract: str, run_dir: Path, language: str, manifest: str | None, entry_files: list[str]) -> dict:
-    """§3's extractor call, filled in as the step says: the entries' manifest and each entry file."""
+def _extract_step(extract: str, run_dir: Path, language: str) -> dict:
+    """§3's extractor call, as written: it reads the manifest and the entry files from §2's `entries.json`."""
     call = _bash_block(_section(extract, "### 3. Parse Manifest and Scan Exports", "**Multi-module loop:**"),
-                       "--manifest-file")
-    call = call.replace("<lang>", language)
-    call = call.replace("--manifest-file='<manifest path>'", f"--manifest-file '{manifest}'" if manifest else "")
-    call = call.replace("--entry-file='<entry path>' [--entry-file='<entry path>']...",
-                        " ".join(f"--entry-file '{path}'" for path in entry_files))
-    _run(call, run_dir)
+                       '--entries-file "{run_dir}/entries.json"')
+    _run(call.replace("<lang>", language), run_dir)
     return json.loads((run_dir / "extract.json").read_text(encoding="utf-8"))
 
 
@@ -319,7 +315,7 @@ def test_the_library_chain_hands_the_files_to_the_extractor_by_path(tmp_path, ra
     _run(_bash_block(first, " sniff ").splitlines()[0].replace(" package.json", " pyproject.toml") + "\n", run_dir)
     entries = _entries_step(extract, run_dir, "python")
     assert (entries["manifest"], entries["entry_files"]) == ("pyproject.toml", [init])
-    envelope = _extract_step(extract, run_dir, "python", entries["manifest"], entries["entry_files"])
+    envelope = _extract_step(extract, run_dir, "python")
     assert [e["name"] for e in envelope["exports"]] == ["greet"]
     assert (envelope["unlisted"], envelope["followed"]) == ([], [])
     assert (run_dir / "src" / "src" / folder / "__init__.py").read_bytes() == INIT_PY
@@ -348,7 +344,7 @@ def test_the_follow_loop_reads_an_export_star_chain_to_its_end(tmp_path, raw_git
     assert (entries["manifest"], entries["entry_files"]) == ("package.json", ["src/index.ts"])
     parse = _section(extract, "### 3. Parse Manifest and Scan Exports", "### 4. ")
     assert "follow.txt" not in parse and "at most 5 rounds" not in parse and "--follow-file" not in parse
-    envelope = _extract_step(extract, run_dir, "ts", entries["manifest"], entries["entry_files"])
+    envelope = _extract_step(extract, run_dir, "ts")
     assert envelope["followed"] == ["src/core.ts", "src/util/index.ts"]
     assert (run_dir / "src" / "src" / "util" / "index.ts").read_bytes() == NODENEXT_FILES["src/util/index.ts"]
     assert {e["name"] for e in envelope["exports"]} == {"Core", "helper", "VERSION"}
@@ -445,7 +441,7 @@ def test_a_star_from_another_package_reaches_the_skill_as_a_sentence_not_names(t
     _run(_bash_block(_section(extract, "### 1. Read the Listing and README", "### 1.5. "), " sniff "), run_dir)
     entries = _entries_step(extract, run_dir, "ts")
     assert (entries["manifest"], entries["entry_files"]) == ("package.json", ["src/index.ts"])
-    envelope = _extract_step(extract, run_dir, "ts", entries["manifest"], entries["entry_files"])
+    envelope = _extract_step(extract, run_dir, "ts")
     star = {"file": "src/index.ts", "line": 1, "statement": "export * from '@vitest/spy'",
             "specifier": "@vitest/spy", "module_file": None}
     assert envelope["unlisted"] == [star]
@@ -475,16 +471,18 @@ def test_no_entry_file_is_derived_from_the_package_name():
     assert "| Language | Manifest |\n| --- | --- |\n" in fetch and "Entry-point patterns" not in fetch
     assert _bash_block(fetch, "--mode entries").splitlines() == [
         'uv run {publicApiExtractor} --mode entries --language <lang> --tree-file "{run_dir}/tree.json" '
-        '--source-root "{run_dir}/src" [--scope=\'{scope_hint}\'] --fetch-list "{run_dir}/entries.txt" '
-        '> "{run_dir}/entries.json"',
+        '--source-root "{run_dir}/src" [--scope="$(cat "{run_dir}/scope-hint.txt")"] '
+        '--fetch-list "{run_dir}/entries.txt" > "{run_dir}/entries.json"',
         'uv run {githubFetch} --repo {owner}/{repo} --ref=\'{source_ref or HEAD}\' --tree-file "{run_dir}/tree.json" '
         '--dest "{run_dir}/src" --patterns-file "{run_dir}/entries.txt"']
-    assert "pass `--scope='{scope_hint}'` to the entries call" in fetch
+    assert 'pass `--scope="$(cat "{run_dir}/scope-hint.txt")"` to the entries call' in fetch
     assert "Never derive an entry file from the package name yourself" in fetch
     for path in sorted((QS / "references").glob("*.md")):
         assert "{package}" not in _read(path), path.name
     loop = _section(text, "**Multi-module loop:**", "\n\n")
-    assert "--scope='<its module_folders[] entry>'" in loop and "`core:api` read as `core/api`" not in loop
+    assert ('write its `module_folders[]` entry to `{run_dir}/module-<n>.txt` with a file write, run §2\'s entries '
+            'call with `--scope="$(cat "{run_dir}/module-<n>.txt")"`') in loop
+    assert "`core:api` read as `core/api`" not in loop
     assert "with the rules full mode follows" not in fetch, "the extractor's docstring owns the entry rules"
 
 
@@ -504,7 +502,7 @@ def test_a_language_with_no_entries_rule_takes_no_entry_file(tmp_path):
     call = _bash_block(fetch, "--mode entries").splitlines()[0].replace("<lang>", "ruby")
     script = (call.replace("uv run {publicApiExtractor}", f'"{sys.executable}" "{EXTRACTOR}"')
               .replace("{run_dir}", run_dir.as_posix()))
-    script = re.sub(r" \[--scope='\{scope_hint\}'\]", "", script)
+    script = _no_scope(script)
     result = subprocess.run([_tool("bash"), "-c", script], capture_output=True, text=True, check=False)
     assert result.returncode == 1 and "unknown language" in (run_dir / "entries.json").read_text(encoding="utf-8")
     assert not (run_dir / "entries.txt").exists()
@@ -555,19 +553,20 @@ def test_a_run_that_fetched_no_source_file_still_reaches_the_zero_exports_gate(t
         ("markdown", [], ["no source file was fetched"])
     metadata = _render(run_dir, tmp_path)
     assert (metadata["exports"], metadata["version"], metadata["stats"]["exports_documented"]) == ([], "1.0.0", 0)
-    # §3's call, a manifest it cannot read: exit 2, and extract.json holds the envelope the renderer reads.
+    # §3's call, a manifest that is not there: exit 2, and extract.json holds the envelope the renderer reads.
     call = _bash_block(_section(_read(QUICK_EXTRACT), "### 3. Parse Manifest and Scan Exports",
-                                "**Multi-module loop:**"), "--manifest-file")
+                                "**Multi-module loop:**"), '--entries-file "{run_dir}/entries.json"')
     assert call.rstrip("\n").endswith('--envelope-on-error > "{run_dir}/extract.json"')
-    call = (call.replace("<lang>", "python")
-            .replace("<manifest path>", 'a "b".toml')
-            .replace(" --entry-file='<entry path>' [--entry-file='<entry path>']...", ""))
+    # The manifest alone, as §2 writes it for a language with no entries rule.
+    assert '`{"manifest": "<the manifest §2 fetched>", "entry_files": []}`' in _read(QUICK_EXTRACT)
+    (run_dir / "entries.json").write_text(json.dumps({"manifest": 'a "b".toml', "entry_files": []}), encoding="utf-8")
+    call = call.replace("<lang>", "python")
     (run_dir / "src").mkdir()
-    assert 'error: cannot read --manifest-file a "b".toml' in _run(call, run_dir, codes=(2,))
+    assert "entries.json names no file under --source-root" in _run(call, run_dir, codes=(2,))
     envelope = json.loads((run_dir / "extract.json").read_text(encoding="utf-8"))
     assert (envelope["exports"], envelope["unlisted"]) == ([], [])
     [warning] = envelope["warnings"]
-    assert warning.startswith('cannot read --manifest-file a "b".toml')
+    assert "entries.json names no file under --source-root" in warning
     assert _render(run_dir, tmp_path / "again")["stats"]["exports_documented"] == 0
     render = _section(_read(COMPILE), "### 3. Generate Metadata JSON", "### 4. ")
     failed = _section(render, "If the renderer exits non-zero", "\n\n")
@@ -698,6 +697,11 @@ def _run_folder(tmp_path: Path, paths: list[str]) -> Path:
     return run_dir
 
 
+def _no_scope(script: str) -> str:
+    """`script` for a run with no scope hint: the optional group that reads one from its file left out."""
+    return re.sub(r' \[--scope(?:-hint)?="\$\(cat "\{?[^"]*/scope-hint\.txt"\)"\]', "", script)
+
+
 def _run(block: str, run_dir: Path, codes: tuple[int, ...] = (0, 3)) -> str:
     """A step's bash block, its helpers run with this interpreter (the raw fetch against the local server);
     returns its stderr."""
@@ -709,8 +713,7 @@ def _run(block: str, run_dir: Path, codes: tuple[int, ...] = (0, 3)) -> str:
               .replace("uv run {quickMetadataRenderer}", f'{python} "{RENDERER}"')
               .replace("{owner}/{repo}", "acme/lib").replace("{source_ref or HEAD}", "HEAD")
               .replace("{run_dir}", run_dir.as_posix()).replace("{repo_name}", "acme-module"))
-    script = re.sub(r" \[--scope-hint='\{scope_hint\}'\]", "", script)
-    script = re.sub(r" \[--scope='\{scope_hint\}'\]", "", script)
+    script = _no_scope(script)
     script = re.sub(r' \[--package "[^"]*"\]', "", script)
     result = subprocess.run([bash, "-c", script], capture_output=True, text=True, check=False)
     assert result.returncode in codes, result.stderr
@@ -749,8 +752,10 @@ def test_the_unknown_language_branch_asks_the_skills_module_helper():
     auto = _section(detect, "3. **Auto-pick**", "4. **Multi-language gate**")
     # Step 1 sniffs under the scope hint as step 3 does, so both classify the same folder.
     assert _nested_bash_block(auto, " sniff ") == \
-        'uv run {skillsModuleHelper} sniff --tree-file "{run_dir}/tree.json" [--scope-hint=\'{scope_hint}\']\n'
-    assert "Pass `--scope-hint` when `scope_hint` is set, as step 3 does" in auto
+        'uv run {skillsModuleHelper} sniff --tree-file "{run_dir}/tree.json" ' \
+        '[--scope-hint="$(cat "{run_dir}/scope-hint.txt")"]\n'
+    assert ("Pass `--scope-hint` when `scope_hint` is set, written first to `{run_dir}/scope-hint.txt` with a file "
+            "write, never `echo`, as step 3 does") in auto
     assert ("- **`skills_module` is true**: set `language` to `markdown` and `language_resolution` to `detected`"
             in auto)
     assert auto.index("set `language` to `markdown`") < auto.index("HARD HALT")
@@ -808,7 +813,7 @@ def test_skills_module_exports_are_skill_names_then_menu_codes():
     assert "the `module-help.csv` directly in the skills root (`<skills root>/module-help.csv`)" in fetch
     parse = _section(text, "### 3. Parse Manifest and Scan Exports", "### 4. ")
     branch = parse[parse.index("**Skills module** (`repo_shape: skills-module`)"):]
-    assert "with that `--manifest-file` and no `--entry-file`" in branch
+    assert "with `--manifest-file` and the manifest's name from §2's table in place of `--entries-file`" in branch
     assert branch.index("one `skill` per skill folder") < branch.index("one `menu-code` per `module-help.csv` row")
     assert "(the `_meta` row and rows with no skill left out)" in branch
     assert "Do not read the `SKILL.md` files or the CSV yourself" in branch
@@ -1165,8 +1170,8 @@ def test_a_url_whose_ref_was_refused_says_so():
         assert needle in refused, needle
     [gate] = [line for line in route.splitlines() if line.startswith("**GATE [default: HALT]**")]
     assert "(for `unparsed`, the one `refused_ref` or `targets` selects)" in gate
-    out = _resolver().parse_target("https://github.com/o/r/tree/v1$(id)/packages/a")
-    assert (out["kind"], out["refused_ref"], out["targets"], out["ref"]) == ("unparsed", "v1$(id)", None, None)
+    out = _resolver().parse_target("https://github.com/o/r/tree/v1$HOME/packages/a")
+    assert (out["kind"], out["refused_ref"], out["targets"], out["ref"]) == ("unparsed", "v1$HOME", None, None)
     for target in ("https://github.com/o/r/tree/v1/packages/a", "lodash axios", "a skill for onboarding"):
         assert _resolver().parse_target(target)["refused_ref"] is None, target
 
@@ -1291,10 +1296,12 @@ def test_the_parse_call_hands_the_target_over_unchanged(target, tmp_path):
 
 # The values that come from outside SKF: from the user (the target, a hint, the batch file), the target or a registry
 # (a name, a version, a ref, the resolver's warning, which names both) and the repository (a tag taken as
-# `source_ref`, its file names).
-OUTSIDE_VALUES = ("{target}", "{warning}", "{package_name}", "{package_name or repo_name}", "{language_hint}", "{language}", "{scope_hint}",
-                  "{target_version}", "{source_ref or HEAD}", "{batch_file}", "<manifest path>", "<entry path>",
-                  "<path or glob>", "<glob>", "<its module_folders[] entry>")
+# `source_ref`). A path of the repository is in no command: PATH_VALUES.
+OUTSIDE_VALUES = ("{target}", "{warning}", "{package_name}", "{package_name or repo_name}", "{language_hint}", "{language}",
+                  "{target_version}", "{source_ref or HEAD}", "{batch_file}")
+# The repository's own paths and the folder a scope hint names: a command reads each from a file.
+PATH_VALUES = ("{scope_hint}", "<manifest path>", "<entry path>", "<path or glob>", "<glob>",
+               "<its module_folders[] entry>", "<the manifest", "<path>")
 # A value that runs code unquoted, in double quotes, or in single quotes with its apostrophe left as it is.
 HOSTILE = "a'$(touch pwned)`touch pwned`\"; touch pwned; #"
 
@@ -1325,14 +1332,16 @@ def test_every_outside_value_a_command_holds_is_in_single_quotes():
     commands = _outside_commands()
     assert {name for name, _line in commands} == {"batch-mode.md", "quick-extract.md", "resolve-target.md"}
     seen = {value for _name, line in commands for value in OUTSIDE_VALUES if value in line}
-    assert set(OUTSIDE_VALUES) - seen == {"{target}", "<its module_folders[] entry>"}, \
-        "no command holds the target, and the module folder is named in prose alone"
+    assert set(OUTSIDE_VALUES) - seen == {"{target}"}, "no command holds the target"
     for name, line in commands:
         bare = re.sub(r"'[^']*'", "", line)
         assert not [value for value in OUTSIDE_VALUES if value in bare], (name, line)
+    for path in _stage_files():
+        for line in _commands(_read(path)):
+            assert not [value for value in PATH_VALUES if value in line], (path.name, line)
     prose = _read(QUICK_EXTRACT)
-    for flag, value in (("--scope", "{scope_hint}"), ("--scope", "<its module_folders[] entry>")):
-        assert f"`{flag}='{value}'`" in prose and f'{flag} "{value}"' not in prose, value
+    assert ("whose paths and globs it reads from `{run_dir}/fetch.txt`, one per line: write them there with a file "
+            "write, never `echo` or a heredoc") in prose
     [rule] = [line for line in _rules("SKILL.md").splitlines() if "keep the single quotes" in line]
     assert rule.startswith("- Commands need a POSIX shell: "), "PowerShell writes an apostrophe another way"
     assert "each `'` in it written `'\\''`" in rule
@@ -1701,7 +1710,8 @@ def _staged(segment: str, name: str) -> str:
     payload straight to emit-halt: compile §3 stages metadata-input.json through a
     heredoc in the same segment as the halt for a missing renderer.
     """
-    inline = re.findall(r"[Ss]tage `(\{.*?\})` as `\{(?:run_dir|batch_dir)\}/" + re.escape(name) + "`", segment)
+    inline = re.findall(r"(?:[Ss]tage|write) `(\{.*?\})` (?:as|to) `\{(?:run_dir|batch_dir)\}/" + re.escape(name) + "`",
+                        segment)
     heredoc = [payload for opener, payload
                in re.findall(r"([^\n]*)<<'SKF_JSON'\n\s*(\{.*?\})\n\s*SKF_JSON", segment, flags=re.S)
                if f'/{name}"' in opener or (name == "halt.json" and "emit-halt" in opener)]

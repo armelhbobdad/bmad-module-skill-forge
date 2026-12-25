@@ -1,6 +1,6 @@
 # /// script
 # requires-python = ">=3.11"
-# dependencies = []
+# dependencies = ["pyyaml"]
 # ///
 """SKF Count Imports: count, for each dependency, the source files that import it.
 
@@ -23,8 +23,9 @@ to import names.
 
 Subcommands:
   count <root> [--deps <json-file-or-'-'>] [--units <json-file-or-'-'>]
-               [--threshold N] [--exclude GLOB]... [--format full|libraries]
-               [--relative-to DIR] [--module DIST=IMPORT]...
+               [--threshold N] [--exclude GLOB]... [--brief FILE]
+               [--format full|libraries] [--relative-to DIR]
+               [--module DIST=IMPORT]...
 
       Walk <root>, read every source file of the languages the targets need,
       and count the files that import each target. At least one of --deps
@@ -66,6 +67,10 @@ Subcommands:
                        (default 2: two or more importing files)
       --exclude GLOB   another path to leave out, added to the defaults below
                        (repeatable)
+      --brief FILE     leave out what the scope.exclude globs of this
+                       skill-brief.yaml match too, each as an --exclude
+                       (read by skf-resolve-authoritative-files.py beside
+                       this script)
       --format         `full` (default) prints the envelope below;
                        `libraries` prints [{"name", "files": [<path>, ...]}]
                        for every dependency, then every unit: the input of
@@ -320,6 +325,7 @@ Exit codes:
   0  success (including: no dependency imported, no source file found)
   1  user error (root not a directory, unreadable or malformed JSON input,
      a bad dependency or unit entry, both inputs on stdin, bad --threshold,
+     a --brief that cannot be read or is no YAML mapping,
      a --relative-to that is not a folder holding <root>, a summary input
      that is not a `count --units` envelope or a manifest scan, bad
      --max-files; a units-from input it cannot use: a units file with no
@@ -341,6 +347,7 @@ from __future__ import annotations
 
 import argparse
 import ast
+import importlib.util
 import json
 import os
 import posixpath
@@ -657,6 +664,22 @@ SWIFT_IMPORT_NAMES: dict[str, tuple[str, ...]] = {
 
 class InputError(Exception):
     """A malformed input: exit code 1."""
+
+
+def _brief_excludes(value: str) -> list[str]:
+    """The scope.exclude globs of the skill brief at `value`, read by
+    skf-resolve-authoritative-files.py. Raises InputError."""
+    path = Path(__file__).resolve().parent / "skf-resolve-authoritative-files.py"
+    name = "skf_resolve_authoritative_files_for_counts"
+    try:
+        spec = importlib.util.spec_from_file_location(name, path)
+        resolver = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(resolver)
+        return resolver.extract_scope(resolver.load_brief(Path(value)))[1]
+    except (ImportError, OSError) as exc:  # no PyYAML (`uv run` installs it), or no sibling
+        raise InputError(f"--brief needs {path.name} beside this script and PyYAML: {exc}") from exc
+    except ValueError as exc:
+        raise InputError(f"--brief: {exc}") from exc
 
 
 def _read_json_source(source: str, what: str) -> object:
@@ -2050,6 +2073,7 @@ def _cmd_count(args: argparse.Namespace) -> int:
         return 1
     try:
         prefix = "" if args.relative_to is None else _relative_prefix(root, Path(args.relative_to))
+        excludes = args.exclude + ([] if args.brief is None else _brief_excludes(args.brief))
         dependencies: list[dict] = []
         units: list[dict] | None = None
         if args.deps is not None:
@@ -2071,7 +2095,7 @@ def _cmd_count(args: argparse.Namespace) -> int:
             dependencies,
             units=units,
             threshold=args.threshold,
-            extra_excludes=args.exclude,
+            extra_excludes=excludes,
         )
     except OSError as exc:
         print(f"error: filesystem error during scan: {exc}", file=sys.stderr)
@@ -2206,6 +2230,12 @@ def _build_parser() -> argparse.ArgumentParser:
             "another path glob to leave out, added to the defaults (repeatable; "
             "a leading / or ./ anchors it to the root)"
         ),
+    )
+    p_count.add_argument(
+        "--brief",
+        default=None,
+        metavar="FILE",
+        help="a skill-brief.yaml: leave out what its scope.exclude globs match too",
     )
     p_count.add_argument(
         "--format",

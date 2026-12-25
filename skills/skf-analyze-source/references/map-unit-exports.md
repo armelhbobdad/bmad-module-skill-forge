@@ -1,6 +1,6 @@
 # Map Each Unit's Exports
 
-The per-unit export analysis, stated once for the two files that run it: map-and-detect section 2, for every qualifying unit, and discover-additional-source section 4, for the units it adds. The file that loads this one has resolved `{extractPublicApiHelper}` and `{checkUnitRecordsHelper}` and gives each unit its name (`{unit_name}`), its scope type (`{unit_scope_type}`), its language (`{language}`), its folder (`{unit_root}`: its path under the scan root of its project path) and its file count (`{files_count}`: the `files_count` of its disqualification record, which the Files column of Identified Units shows); `{forge_tier}` is the report's. This file returns to it with the checked records.
+The per-unit export analysis, stated once for the two files that run it: map-and-detect section 2, for every qualifying unit, and discover-additional-source section 4, for the units it adds. The file that loads this one has resolved `{extractPublicApiHelper}` and `{checkUnitRecordsHelper}` and gives each unit its name (`{unit_name}`), its scope type (`{unit_scope_type}`), its language (`{language}`), its folder (`{unit_root}`: its path under `{scan_root}`, the scan root of its project path) and its file count (`{files_count}`: the `files_count` of its disqualification record, which the Files column of Identified Units shows); `{forge_tier}` is the report's. This file returns to it with the checked records.
 
 ## 1. Write Each Record, Then Delegate What Is Left
 
@@ -15,16 +15,16 @@ Launch a subagent task only for a unit whose printed `to_read` is not empty, or 
 
 ## 2. Analyze One Unit
 
-**Export surface (every tier):** one line per unit, which the parent runs (§1). The extractor writes its output to the run folder, and `from-extract` writes the unit's record from it to `{run_dir}/unit-records/{unit_name}.json` with every field of §3 set (a namespace given as its members' names), so no one maps the extractor's JSON into the record by hand. A Java, Kotlin or Swift unit runs quick mode's parser over every source file the language's scope patterns include (`--all-sources`, its tests left out), with `strategy_used: "parser"` and `confidence: "T1"`:
+**Export surface (every tier):** one line per unit, which the parent runs (§1). The extractor writes its output to the run folder, and `from-extract` writes the unit's record from it to `{run_dir}/unit-records/{unit_name}.json` with every field of §3 set (a namespace given as its members' names), so no one maps the extractor's JSON into the record by hand. The extractor finds the unit's folder itself, in {unitsFile} by the unit's name. A Java, Kotlin or Swift unit runs quick mode's parser over every source file the language's scope patterns include (`--all-sources`, its tests left out), with `strategy_used: "parser"` and `confidence: "T1"`:
 
 ```bash
-mkdir -p "{run_dir}/extract" && uv run {extractPublicApiHelper} --mode quick --language {language} --source-root='{unit_root}' --all-sources > "{run_dir}/extract/{unit_name}.json"; uv run {checkUnitRecordsHelper} from-extract --extract "{run_dir}/extract/{unit_name}.json" --exit-code $? --unit-name "{unit_name}" --files-count {files_count} --language {language} --dir "{run_dir}/unit-records"
+mkdir -p "{run_dir}/extract" && uv run {extractPublicApiHelper} --mode quick --language {language} --source-root "{scan_root}" --units-file "{unitsFile}" --unit "{unit_name}" --all-sources > "{run_dir}/extract/{unit_name}.json"; uv run {checkUnitRecordsHelper} from-extract --extract "{run_dir}/extract/{unit_name}.json" --exit-code $? --unit-name "{unit_name}" --files-count {files_count} --language {language} --dir "{run_dir}/unit-records"
 ```
 
 Every other unit runs the recipe runner on its own folder. For the languages it has ast-grep recipes for (Python, JavaScript and TypeScript, Rust, Go, Vue) it lists the files, runs the recipes, follows the entry points and counts the public API, with `strategy_used: "ast-grep"` and `confidence: "T1"`:
 
 ```bash
-mkdir -p "{run_dir}/extract" && uv run {extractPublicApiHelper} --mode full --source-root='{unit_root}' --scope-type {unit_scope_type} --tier {forge_tier} -o "{run_dir}/extract/{unit_name}.json"; uv run {checkUnitRecordsHelper} from-extract --extract "{run_dir}/extract/{unit_name}.json" --exit-code $? --unit-name "{unit_name}" --files-count {files_count} --language {language} --dir "{run_dir}/unit-records"
+mkdir -p "{run_dir}/extract" && uv run {extractPublicApiHelper} --mode full --source-root "{scan_root}" --units-file "{unitsFile}" --unit "{unit_name}" --scope-type {unit_scope_type} --tier {forge_tier} -o "{run_dir}/extract/{unit_name}.json"; uv run {checkUnitRecordsHelper} from-extract --extract "{run_dir}/extract/{unit_name}.json" --exit-code $? --unit-name "{unit_name}" --files-count {files_count} --language {language} --dir "{run_dir}/unit-records"
 ```
 
 The script prints one JSON line: `record` (the file it wrote), `strategy_used`, `exports_count` and `to_read`. It exits 2 and writes nothing on the extractor's own input error (a wrong path or flag) and on a wrong argument of its own, naming either on stderr: fix what it names and run the line again.

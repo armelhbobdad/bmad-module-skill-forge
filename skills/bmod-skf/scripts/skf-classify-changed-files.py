@@ -18,14 +18,15 @@ Subcommand:
            [--brief <skill-brief.yaml>] [--language <language>]...
            [--tree-status <status>] [--diff-status <status>]
            [--changed-files <changed-files.json>] [--exclude <path>]...
-           [--lists-dir <dir>]
+           [--exclude-file <file>] [--lists-dir <dir>]
 
   --tree-status, --diff-status and --changed-files take the values the
   update-skill init step bound from skf-source-tree.py (`status`,
   `diff_status`, `changed_files`); an empty, `null` or `none` value counts
   as not given. --exclude (repeatable) names a path to leave out entirely:
   the change-detection excludes, such as a document the authoritative-files
-  mirror just promoted. Without --brief (a skill built without one, such
+  mirror just promoted. --exclude-file names more of them, one per line, so
+  no caller types a path the repository chose into the command. Without --brief (a skill built without one, such
   as a quick skill) the scope is empty. --language (repeatable) is the
   skill's language, metadata.json `language`. Without --provenance-map
   (update-skill's degraded mode) the mode is `full`.
@@ -699,6 +700,13 @@ def _cmd_classify(args: argparse.Namespace) -> int:
         print("error: --diff-status ok needs --changed-files", file=sys.stderr)
         return 1
     try:
+        excludes = list(args.exclude or [])
+        if args.exclude_file is not None:
+            try:
+                listed = Path(args.exclude_file).read_text(encoding="utf-8-sig")
+            except (OSError, UnicodeDecodeError) as exc:
+                raise ValueError(f"cannot read --exclude-file {args.exclude_file}: {exc}") from exc
+            excludes += [line.strip() for line in listed.split("\n") if line.strip()]
         provenance = None
         if args.provenance_map is not None:
             provenance = _read_json(Path(args.provenance_map), "provenance map")
@@ -716,7 +724,7 @@ def _cmd_classify(args: argparse.Namespace) -> int:
             diff_status=diff_status,
             changed=changed,
             changed_path=Path(changed_files) if changed_files else None,
-            excludes=args.exclude or [],
+            excludes=excludes,
             languages=args.language or [],
         )
         if args.lists_dir is not None:
@@ -760,6 +768,11 @@ def _build_parser() -> argparse.ArgumentParser:
         action="append",
         metavar="PATH",
         help="a path to leave out entirely (repeatable)",
+    )
+    p.add_argument(
+        "--exclude-file",
+        metavar="FILE",
+        help="more paths to leave out entirely, one per line",
     )
     p.add_argument(
         "--lists-dir",

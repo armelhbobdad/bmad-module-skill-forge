@@ -44,7 +44,9 @@ from __future__ import annotations
 
 import importlib.util
 import json
+import os
 import re
+import shutil
 import subprocess
 import sys
 from pathlib import Path
@@ -75,8 +77,8 @@ FENCE_RE = re.compile(r"^```yaml\n(.*?)^```", re.M | re.S)
 # The inline example is a JSON string: `\n` a line break, `\"` a quote, `\\` a backslash.
 INLINE_RULE_RE = re.compile(r'^\s*yaml="(id: (?:[^"\\]|\\.)*)",?$', re.M)
 CLI_TEMPLATE_RE = re.compile(
-    r"^ast-grep scan -r \{recipe_file\} --json=stream '\{path\}' \| uv run python -c \"\n(.*?)^\" "
-    r"\['<exclude glob>'\]\.\.\. \| head -\{HEAD_CAP\}$",
+    r"^tr '\\n' '\\0' < \"\{paths_file\}\" \| xargs -0 ast-grep scan -r \{recipe_file\} --json=stream -- \| "
+    r"uv run python -c \"\n(.*?)^\" \"\{excludes_file\}\" \| head -\{HEAD_CAP\}$",
     re.M | re.S,
 )
 
@@ -1930,13 +1932,40 @@ def test_cli_template_cites_the_name_line(recipe_id: str, wanted: str, fixture_d
     code = code.replace("{recipe_id}", recipe_id).replace("{node_kind}", KINDS[recipe_id])
     stream = _scan(AST_GREP, block, fixture_dir, tmp_path)
 
+    excludes_file = tmp_path / "excludes.txt"
+
     def cited(*excludes: str) -> bool:
-        out = subprocess.run([sys.executable, "-c", code, *excludes], input=stream, capture_output=True,
+        excludes_file.write_text("".join(f"{glob}\n" for glob in excludes), encoding="utf-8")
+        out = subprocess.run([sys.executable, "-c", code, str(excludes_file)], input=stream, capture_output=True,
                              text=True, encoding="utf-8", check=True).stdout
         return any(line.startswith("[AST:") and line.endswith(wanted) for line in out.splitlines())
 
-    # The brief's exclude globs are the program's arguments, none when it has none.
+    # The brief's exclude globs are the lines of the file the program reads, none when it has none.
     assert cited() and cited("*.py", "docs/**") and not cited("*.py", "*decls.ts")
+
+
+@needs_ast_grep
+@pytest.mark.skipif(os.name == "nt" or shutil.which("bash") is None, reason="needs a POSIX shell")
+def test_cli_template_reads_the_paths_and_the_globs_from_files(tmp_path: Path) -> None:
+    """The template run whole, as a step fills it in: a folder and a file whose names hold a space, an apostrophe
+    and a `$name` are read as they are, and a glob leaves its file out."""
+    [text] = [m.group(0) for m in CLI_TEMPLATE_RE.finditer(PATTERNS.read_text(encoding="utf-8"))]
+    for rel in ("it's $HOME/one.py", "two words/$HOME.py", "gen/out.py"):
+        (tmp_path / "source" / rel).parent.mkdir(parents=True, exist_ok=True)
+        (tmp_path / "source" / rel).write_bytes(b"def shown():\n    pass\n")
+    [recipe] = [block for _, block, doc in RECIPES if doc["id"] == "python-public-functions"]
+    (tmp_path / "recipe.yml").write_text(recipe, encoding="utf-8")
+    (tmp_path / "paths.txt").write_text("it's $HOME\ntwo words/$HOME.py\ngen\n", encoding="utf-8")
+    (tmp_path / "excludes.txt").write_text("gen/*\n", encoding="utf-8")
+    for name, value in {"{paths_file}": tmp_path / "paths.txt", "{excludes_file}": tmp_path / "excludes.txt",
+                        "{recipe_file}": tmp_path / "recipe.yml", "{recipe_id}": "python-public-functions",
+                        "{node_kind}": "function_definition", "{HEAD_CAP}": "50"}.items():
+        text = text.replace(name, str(value))
+    text = text.replace("uv run python", f'"{sys.executable}"').replace("ast-grep scan", f'"{AST_GREP}" scan')
+    run = subprocess.run(["bash", "-c", text], cwd=tmp_path / "source", capture_output=True, text=True,
+                         encoding="utf-8", timeout=120, check=True)
+    assert sorted(re.findall(r"^\[AST:(.+?):L1\]", run.stdout, re.M)) == ["it's $HOME/one.py", "two words/$HOME.py"], \
+        run.stdout + run.stderr
 
 
 # --------------------------------------------------------------------------

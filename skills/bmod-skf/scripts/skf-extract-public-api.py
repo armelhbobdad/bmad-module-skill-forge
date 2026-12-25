@@ -134,6 +134,7 @@ or the files, read from disk (stdin is then never read):
 
   --mode quick --language <language> [--source-root <dir>]
       [--manifest-file <path>] [--entry-file <path>]... [--all-sources]
+      [--entries-file <entries.json>] [--units-file <units.json> --unit <name>]
       [--follow-file <path>]... [--tree-file <listing>] [--fetch-list <file>]
       [--follow] [--resolve-version] [--repo <owner/repo> [--ref <ref>]]
       [--envelope-on-error]
@@ -165,6 +166,20 @@ the language over that listing and no exclude glob of it matches, in path
 order: the package's sources less its tests, with no --entry-file per file.
 A warning says when it finds none. Another mode or language, or no
 --source-root, is an input error (exit 2).
+
+--entries-file <file> (with --source-root, in place of --manifest-file and
+--entry-file) reads the files entries mode's JSON names, its `manifest`
+(null: none) and its `entry_files`, so no caller types a path the
+repository chose. A caller that picks the files itself writes a JSON
+object with the same two keys. With --repo, a listed file that is not
+under --source-root (its fetch could not read it) is left out with a
+warning; when that leaves none, and without --repo, it is an input error
+(exit 2), as it is for --entry-file.
+
+--units-file <file> --unit <name> (quick and full mode, with --source-root
+the folder the units were found in) read the folder of one unit of Analyze
+Source's units file (skf-disqualify-candidates.py units): its `path` under
+--source-root stands for --source-root.
 
 An entry with `followed` true (a --follow-file) is a module an `unlisted[]`
 record named, read as an entry is, less a JS/TS `export default`, which
@@ -338,6 +353,9 @@ Exit codes (quick):
   2    input error: stdin, argparse or JSON-decode error, --language missing
        or given twice with the file inputs, a --manifest-file, --entry-file
        or --follow-file that cannot be read or leads outside --source-root,
+       an --entries-file or a --units-file that is not the JSON it takes, an
+       --entries-file that names no file it can read, a --unit the units file
+       does not list once,
        a --tree-file that cannot be read or a --fetch-list that cannot be
        written, --follow without --tree-file and --source-root,
        --resolve-version without --source-root, --repo or --ref without
@@ -417,6 +435,7 @@ Full mode
       [--brief <skill-brief.yaml>] [--include GLOB]... [--exclude GLOB]...
       [--tier-a-include GLOB]... [--scope-type TYPE] [--language LANG]...
       [--files-from <file>] [--recipe-set standard|component-library]
+      [--units-file <units.json> --unit <name>]
       [--tier Quick|Forge|Forge+|Deep] [--head-cap N] [--recipes <file>]
       [--commonjs] [--timeout <seconds>] [-o <out.json>
       [--print tier-a-candidates|public-files]]
@@ -7074,6 +7093,11 @@ def _build_parser() -> argparse.ArgumentParser:
                        help="the package manifest (relative to --source-root when given); needs --language")
     quick.add_argument("--entry-file", action="append", metavar="PATH",
                        help="an entry-point file (relative to --source-root when given), repeatable; needs --language")
+    quick.add_argument("--entries-file", metavar="FILE",
+                       help="in place of --manifest-file and --entry-file: read the files a JSON object names, its "
+                            "`manifest` (or null) and its `entry_files` list, as --mode entries prints it; with "
+                            "--repo, one that is not under --source-root is left out with a warning; needs "
+                            "--source-root")
     quick.add_argument("--all-sources", action="store_true",
                        help="read as entries every source file under --source-root that skf-detect-language.py "
                             "scope-patterns includes for the language (tests left out); java, kotlin or swift "
@@ -7124,6 +7148,11 @@ def _build_parser() -> argparse.ArgumentParser:
     full = parser.add_argument_group("full mode")
     full.add_argument("--source-root",
                       help="the source tree to extract from (quick mode: the folder the file paths are relative to)")
+    full.add_argument("--units-file", metavar="FILE",
+                      help="with --unit, in quick mode too: Analyze Source's units file "
+                           "(skf-disqualify-candidates.py units); --source-root is the folder its paths are under")
+    full.add_argument("--unit", metavar="NAME",
+                      help="with --units-file: read the folder of the unit NAME, its `path` under --source-root")
     full.add_argument("--brief", help="a skill-brief.yaml: its scope and language")
     full.add_argument("--include", action="append", metavar="GLOB",
                       help="an include glob, repeatable (replaces the brief's scope.include)")
@@ -7224,6 +7253,65 @@ def _read_quick_file(root: Path | None, value: str, flag: str) -> dict:
         where = "" if root is None else f" at {path.as_posix()} (relative to --source-root {root.as_posix()})"
         raise QuickInputError(f"cannot read {flag} {value}{where}: {exc.strerror or exc}") from exc
     return {"path": given.as_posix(), "content": data.decode("utf-8-sig", errors="replace")}
+
+
+def _read_json_object(value: str, flag: str) -> dict:
+    """The JSON object the file `value` of `flag` holds. Raises QuickInputError."""
+    try:
+        data = json.loads(Path(value).read_bytes().decode("utf-8-sig"))
+    except OSError as exc:
+        raise QuickInputError(f"cannot read {flag} {value}: {exc.strerror or exc}") from exc
+    except ValueError as exc:  # UnicodeDecodeError and JSONDecodeError
+        raise QuickInputError(f"{flag} {value} is not JSON: {exc}") from exc
+    if not isinstance(data, dict):
+        raise QuickInputError(f"{flag} {value} is not a JSON object")
+    return data
+
+
+def _take_entries_file(args: argparse.Namespace) -> list[str]:
+    """Set --manifest-file and --entry-file to the files --entries-file names.
+    With --repo, one that is not under --source-root (its fetch failed) is
+    left out: return a warning for each. Raises QuickInputError."""
+    data = _read_json_object(args.entries_file, "--entries-file")
+    manifest, entries = data.get("manifest"), data.get("entry_files")
+    if not (manifest is None or (isinstance(manifest, str) and manifest)) or not isinstance(entries, list) \
+            or not all(isinstance(entry, str) and entry for entry in entries):
+        raise QuickInputError(f"--entries-file {args.entries_file} must hold `manifest` (a path or null) and "
+                              f"`entry_files` (a list of paths), as --mode entries prints them")
+    root = Path(args.source_root)
+    if not root.is_dir():
+        raise QuickInputError(f"--source-root is not a folder: {args.source_root}")
+
+    def there(value: str) -> bool:
+        # Without --repo each path goes on to _read_quick_file, and with it one that starts at a root (`/a`,
+        # which Windows does not call absolute) and one that leads outside, which that function refuses.
+        return args.repo is None or Path(value).anchor != "" or ".." in Path(value).parts \
+            or (root / value).is_file()
+
+    args.manifest_file = manifest if manifest is not None and there(manifest) else None
+    args.entry_file = [entry for entry in entries if there(entry)]
+    if args.manifest_file is None and not args.entry_file:
+        raise QuickInputError(f"--entries-file {args.entries_file} names no file under --source-root "
+                              f"{root.as_posix()}")
+    left_out = [value for value in ([] if manifest is None else [manifest]) + entries if not there(value)]
+    return [f"{value} is listed in --entries-file and is not under --source-root, so it was not read"
+            for value in dict.fromkeys(left_out)]
+
+
+def _unit_folder(args: argparse.Namespace) -> str:
+    """The folder of --unit under --source-root, from --units-file. Raises QuickInputError."""
+    units = _read_json_object(args.units_file, "--units-file").get("units")
+    if not isinstance(units, list):
+        raise QuickInputError(f"--units-file {args.units_file} holds no `units` list")
+    paths = [unit.get("path") for unit in units if isinstance(unit, dict) and unit.get("name") == args.unit]
+    if len(paths) != 1 or not isinstance(paths[0], str) or not paths[0]:
+        raise QuickInputError(f"--units-file {args.units_file} lists {len(paths)} units named {args.unit!r} with "
+                              f"their path, not one")
+    root = Path(args.source_root)
+    folder = root / paths[0]
+    if not folder.resolve().is_relative_to(root.resolve()):
+        raise QuickInputError(f"the path of the unit {args.unit!r} leads outside --source-root: {paths[0]}")
+    return str(folder)
 
 
 def _read_listing(value: str) -> tuple[list[str], bool]:
@@ -7806,7 +7894,26 @@ def main(argv: list[str]) -> int:
             parser.error("--empty-envelope takes one --language")
         print(json.dumps(_empty_envelope(args.language[0], args.empty_envelope), indent=2))
         return 0
-    files = args.manifest_file is not None or bool(args.entry_file) or bool(args.follow_file) or args.all_sources
+    if args.units_file is not None or args.unit is not None:
+        if args.mode not in ("quick", "full"):
+            parser.error("--units-file, --unit: quick or full mode only")
+        if args.units_file is None or args.unit is None or args.source_root is None:
+            parser.error("--units-file and --unit go together, with --source-root the folder the units were found in")
+        try:
+            args.source_root = _unit_folder(args)
+        except QuickInputError as exc:
+            sys.stderr.write(f"error: {exc}\n")
+            return 2
+    if args.entries_file is not None:
+        if args.mode != "quick":
+            parser.error("--entries-file: quick mode only (--mode quick)")
+        if args.manifest_file is not None or args.entry_file or args.package_name is not None:
+            parser.error("--entries-file names the manifest and the entry files: pass no --manifest-file, "
+                         "--entry-file or --package-name with it")
+        if args.source_root is None:
+            parser.error("--entries-file names files under --source-root: pass it")
+    files = args.manifest_file is not None or bool(args.entry_file) or bool(args.follow_file) or args.all_sources \
+        or args.entries_file is not None
     if args.all_sources:
         if args.mode != "quick":
             parser.error("--all-sources: quick mode only (--mode quick)")
@@ -7873,6 +7980,7 @@ def main(argv: list[str]) -> int:
             parser.error("--resolve-version reads the version files under --source-root: pass it")
         try:
             picked: tuple[str | None, str | None] = (None, None)
+            left_out = _take_entries_file(args) if args.entries_file is not None else []
             if named:
                 if not Path(args.source_root).is_dir():
                     raise QuickInputError(f"--source-root is not a folder: {args.source_root}")
@@ -7884,6 +7992,8 @@ def main(argv: list[str]) -> int:
                 result["warnings"][:0] = payload.get("warnings", [])
             if args.follow and "_error" not in result:
                 result = _follow(args, result)
+            if left_out and "_error" not in result:
+                result["warnings"][:0] = left_out
             if named and picked[0] is None and "_error" not in result:
                 result["version"], result["version_source"] = None, None
                 result["warnings"].append(

@@ -189,10 +189,10 @@ Determine primary language:
 3. **Auto-pick**: set `language` to the returned `language`. If `detected_languages` is empty (the script recognized no manifest and no source extensions: `language` is `"unknown"`), the repository may still ship agent skills written in Markdown alone, which step 3 documents as a skills module. Use `{skillsModuleHelper}` (SKF's `skf-skills-module.py` helper under the module root) and ask it:
 
    ```bash
-   uv run {skillsModuleHelper} sniff --tree-file "{run_dir}/tree.json" [--scope-hint='{scope_hint}']
+   uv run {skillsModuleHelper} sniff --tree-file "{run_dir}/tree.json" [--scope-hint="$(cat "{run_dir}/scope-hint.txt")"]
    ```
 
-   Pass `--scope-hint` when `scope_hint` is set, as step 3 does, so both steps classify the same folder.
+   Pass `--scope-hint` when `scope_hint` is set, written first to `{run_dir}/scope-hint.txt` with a file write, never `echo`, as step 3 does, so both steps classify the same folder.
 
    - **`skills_module` is true**: set `language` to `markdown` and `language_resolution` to `detected`, keep `detected_languages` empty, and go on to §5.
    - **Otherwise** (or no `{skillsModuleHelper}` candidate): treat it as a zero-match resolution: show the §3 resolution-failure guidance so the user can supply a language hint or a different target, and in headless mode HARD HALT with **exit code 3 (resolution-failure)**: stage `{"phase": "resolve-target", "halt_reason": "resolution-failure", "reason": "No language found in {repo_name}.", "skill_package": null}` as `{run_dir}/halt.json`.

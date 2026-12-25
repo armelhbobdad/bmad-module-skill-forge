@@ -262,6 +262,30 @@ class TestDemoFiles:
             "docs/intro.md", "examples/demo.tsx", "src/button.css", "src/button.tsx", "src/stories/Button.stories.tsx",
         ]
 
+    def test_the_patterns_come_from_a_file_or_the_brief(self, tmp_path):
+        """No caller types a glob the brief holds or the user gave: --patterns-file has one per line, and without a
+        given pattern the brief's scope.demo_patterns are the given ones."""
+        listing = tmp_path / "files.txt"
+        listing.write_text("src/a.ts\nit's $HOME/b.ts\nold demo/c.ts\n", encoding="utf-8")
+        globs = ["it's $HOME/**", "old demo/**"]
+        patterns = tmp_path / "patterns.txt"
+        patterns.write_bytes(("\ufeff" + "\r\n\n".join(globs) + "\n").encode("utf-8"))
+        brief = _write(tmp_path, "skill-brief.yaml", json.dumps({"name": "x", "scope": {"demo_patterns": globs}}))
+
+        def demo(*args: str) -> dict:
+            proc = _run("demo", "--files-from", str(listing), *args)
+            assert proc.returncode == 0, proc.stderr
+            return json.loads(proc.stdout)
+
+        typed = demo("--pattern", globs[0], "--pattern", globs[1])
+        assert (typed["mode"], typed["excluded"], typed["kept"]) == ("given", 2, 1)
+        assert demo("--patterns-file", str(patterns)) == typed == demo("--brief", str(brief))
+        assert demo("--brief", str(brief), "--pattern", "src/**")["excluded"] == 1, "a given pattern wins"
+        plain = _write(tmp_path, "plain.yaml", json.dumps({"name": "x", "scope": {"demo_patterns": []}}))
+        assert demo("--brief", str(plain))["mode"] == "auto"
+        gone = _run("demo", "--files-from", str(listing), "--patterns-file", str(tmp_path / "gone.txt"))
+        assert (gone.returncode, gone.stdout) == (2, b"") and b"cannot read --patterns-file" in gone.stderr
+
     def test_a_remote_listing_on_stdin(self, tmp_path):
         brief = _write(tmp_path, "skill-brief.yaml", BRIEF_YAML)
         listing = "src/button.tsx\nexamples/demo.tsx\nREADME.md\n"
@@ -1043,7 +1067,7 @@ class TestComponentExtractionProse:
         the source root (or reads a remote tree's listing) and writes the lists."""
         phase_1 = _phase(1)
         assert ('uv run {detectRegistryHelper} demo --source-root "{source_root}" --brief "{brief_file}" '
-                '[--pattern=\'{glob}\'] --files-to "{component_scan}/files.txt" '
+                '[--patterns-file "{component_scan}/patterns.txt"] --files-to "{component_scan}/files.txt" '
                 '--kept-to "{component_scan}/kept.txt"') in phase_1
         flat = " ".join(phase_1.split())
         assert ("pipe it the repository's file list, `gh api 'repos/{owner}/{repo}/git/trees/{source_ref}?recursive=1' "
@@ -1090,7 +1114,9 @@ class TestComponentExtractionProse:
 
     def test_phase_3_maps_the_entries_the_helper_lists(self):
         phase_3 = _phase(3)
-        assert 'uv run {detectRegistryHelper} registry --source-root "{source_root}" --path=\'{registry_file}\' --entries' in phase_3
+        assert ('uv run {detectRegistryHelper} registry --source-root "{source_root}" '
+                '--path="$(cat "{component_scan}/registry-path.txt")" --entries') in phase_3
+        assert "write that path to `{component_scan}/registry-path.txt` as Phase 2 says" in phase_3
         assert "`[SRC:{registry_file}:L{line}]`, with the entry's `line`" in phase_3
         # #1146: Step 4's call maps the entries it wrote; with no helper there is no by-eye read, since the call
         # needs the same script

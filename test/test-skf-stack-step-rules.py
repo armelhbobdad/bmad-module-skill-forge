@@ -2585,7 +2585,7 @@ def test_step_3_counts_imports_with_the_helper():
     # #1153 determinism-5: a known import name reruns the same count, whose output is the counts file; the
     # model never splices an entry into it.
     for token in ("run the command above again, unchanged, redirect included",
-                  "adding one `--module <name>=<import name>` per such entry (`--module acme-client=acme`)",
+                  "adding one `--module='<name>=<import name>'` per such entry (`--module='acme-client=acme'`)",
                   "the helper counts and ranks it with the others",
                   "§2 leaves every other unresolved entry out with its `reason`",
                   # The redirect empties the counts before the helper runs, so a refused `--module` is rerun.

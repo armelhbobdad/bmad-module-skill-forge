@@ -256,7 +256,7 @@ def test_deferred_discovery_needs_no_refresh_flag():
     block = _deferred_block()
     assert "--refresh" not in block
     search = _extract_item(4, "Execute search", "5. **Store results")
-    assert "ccc search --limit 20 '{query}'" in search
+    assert 'ccc search --limit 20 "$(cat "{run_dir}/ccc-query.txt")"' in search
 
 
 def test_degraded_index_repair_targets_settings():
@@ -461,11 +461,13 @@ def test_every_status_with_settings_searches_with_refresh():
     search = _slice(text, "### 4. Execute CCC Semantic Search", "### 5.")
     marker = '**Setup\'s index (every section 2 status except `"none"` and `"failed"`):**'
     refresh_rule = _slice(search, marker, "\n")
-    assert "ccc search --refresh --limit 20 '{query}'" in refresh_rule
+    assert 'ccc search --refresh --limit 20 "$(cat "{run_dir}/ccc-query.txt")"' in refresh_rule
+    assert "write the query to `{run_dir}/ccc-query.txt` with a file write" in refresh_rule
     assert "extended timeout" in refresh_rule
     assert "`refresh_index` set to true" in refresh_rule
     assert "fails or times out" in refresh_rule
-    assert 'the plain `cd "{source_root}" && ccc search --limit 20 \'{query}\'` once' in refresh_rule
+    assert ('the plain `cd "{source_root}" && ccc search --limit 20 "$(cat "{run_dir}/ccc-query.txt")"` once'
+            in refresh_rule)
     assert "After lazy indexing in section 2, the plain search is enough" in refresh_rule
     assert 'after `"skipped"` there may be no index yet' in refresh_rule
 

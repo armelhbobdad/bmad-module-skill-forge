@@ -176,17 +176,18 @@ The `| head -N` at the end of the pipeline caps the exports kept, after the excl
 # {recipe_file}: one recipe's YAML in a scratch file (never inline: its regexes are quoted).
 # {recipe_id}, {node_kind}: its id and declared kind, each export's ast_recipe and ast_node_type.
 # .vue files: add -c {scratch}/sgconfig.yml (the by-hand file's Vue note). {HEAD_CAP}: the Recipe Runner's head cap.
-# <exclude glob>: one per glob of the brief's scope.exclude, none when it has none. {path}: the folder or
-# the files to read, each in its own single quotes.
+# {excludes_file}: the globs of the brief's scope.exclude, one per line, empty when it has none.
+# {paths_file}: the folder or the files to read, one per line. Write both with a file write: what a
+# file holds is never read as part of the command.
 # fnmatch is not the Files in scope rule above: its `*` also crosses `/`, and `**/x`
 # needs a folder before x, so add x too for a top-level file ('test_*' beside '**/test_*').
 # The patterns match ast-grep's file paths, relative to the root they name (no ./).
-ast-grep scan -r {recipe_file} --json=stream '{path}' | uv run python -c "
+tr '\n' '\0' < "{paths_file}" | xargs -0 ast-grep scan -r {recipe_file} --json=stream -- | uv run python -c "
 import sys, json, fnmatch, signal
 if hasattr(signal, 'SIGPIPE'):  # POSIX only; Windows has no SIGPIPE
     signal.signal(signal.SIGPIPE, signal.SIG_DFL)
 
-EXCLUDES = sys.argv[1:]
+EXCLUDES = [g.strip() for g in open(sys.argv[1], encoding='utf-8') if g.strip()]
 RECIPE = '{recipe_id}'
 KIND = '{node_kind}'
 
@@ -206,7 +207,7 @@ for line in sys.stdin:
             src = v.get('SOURCE',{}).get('text','')
             print(f'[AST:{f}:L{ln}] {RECIPE} kind={KIND} name={name}' + (f' from={src}' if src else '') + f' {sig}')
     except: pass
-" ['<exclude glob>']... | head -{HEAD_CAP}
+" "{excludes_file}" | head -{HEAD_CAP}
 ```
 
 Past 500 files, run the template per top-level source folder, 20 to 50 files a batch, with the same head cap, then merge the results by export name and file, keeping the first line (overloads and a definition in both branches of an `if` repeat a name in one file).
