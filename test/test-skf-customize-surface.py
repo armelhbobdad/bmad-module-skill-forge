@@ -310,6 +310,20 @@ def test_each_on_complete_comment_is_a_shell_command_or_an_instruction():
     assert command == set(HOOK_STAGES), sorted(command ^ set(HOOK_STAGES))
 
 
+# The agent reads the value to run it, and shared/references/on-complete-disclosure.md section 2 has an interactive
+# run display its first 80 characters.
+HOOK_SECRET = ("Never write a secret in this value: the agent reads it and may show its start. Keep the secret in an "
+               "environment variable or in a script the hook calls.")
+
+
+def test_each_on_complete_comment_keeps_secrets_out_of_the_value():
+    """Every customize.toml that has the setting says so, command or instruction; Ferris's has no such setting."""
+    holders = {path.parent.name for path in SRC.glob("*/customize.toml") if "\non_complete = " in _read(path)}
+    assert holders == set(WORKFLOWS), sorted(holders ^ set(WORKFLOWS))
+    for skill in WORKFLOWS:
+        assert _flat(_flat_comment(skill, "on_complete")).count(HOOK_SECRET) == 1, skill
+
+
 @pytest.mark.parametrize("skill,name,start,end,skip", HOOK_STAGE_CASES,
                          ids=[f"{case[0]}:{case[1]}" for case in HOOK_STAGE_CASES])
 def test_every_command_style_stage_runs_the_hook_the_same_way(skill, name, start, end, skip):
@@ -467,14 +481,16 @@ def test_customize_toml_names_each_folder_the_default_skips(skill):
     comment = " ".join(line.lstrip("#").strip() for line in _comment_above(skill, "persistent_facts").splitlines())
     helper = _script_module("bmod-skf", "skf-resolve-customization.py")
     *folders, last = helper.INSTALL_FOLDERS
+    *repos, last_repo = helper.REPO_ENTRIES
     assert ("The default below loads every project-context.md under {project-root}, except in a hidden folder, a "
             f"folder reached through a link, any folder named {', '.join(folders)} or {last} (package managers write "
-            f"these), another git repository (a folder below {{project-root}} that holds a {helper.GIT_ENTRY}: a "
-            f"clone or a submodule), a Python environment (one that holds a {helper.VENV_FILE} or a "
-            f"{helper.CONDA_FOLDER} folder) or {{project-root}}/_bmad-output/.skf-run/. An override entry that spells "
-            "such a folder's name out still loads from it, except from .skf-run/. Any other folder is read, so a dependency "
-            "kept in one is loaded like the project's own files: to load only files you name, add a `file:` entry for "
-            "each after the `!` entry below.") in comment, skill
+            f"these), another repository (a folder below {{project-root}} that holds a {', '.join(repos)} or "
+            f"{last_repo}: a clone or a submodule), a Python environment (a folder below {{project-root}} that holds a "
+            f"{helper.VENV_FILE} or a {helper.CONDA_FOLDER} folder) or {{project-root}}/_bmad-output/.skf-run/. An "
+            "override entry that spells such a folder's name out still loads from it, except from .skf-run/. Any other "
+            "folder is read, a git work tree with no .git in it (its git folder lies elsewhere) included, so a "
+            "dependency kept in one is loaded like the project's own files: to load only files you name, add a `file:` "
+            "entry for each after the `!` entry below.") in comment, skill
 
 
 @pytest.mark.parametrize("skill", ("skf-campaign", "skf-drop-skill", "skf-forger"))
