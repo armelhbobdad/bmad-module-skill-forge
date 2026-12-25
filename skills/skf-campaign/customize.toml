@@ -39,10 +39,12 @@ activation_steps_append = []
 #     entry it names.
 #
 # Ships empty: these facts are campaign-scoped. Brief, Create and Test
-# Skill each load their own persistent_facts, every project-context.md
-# under {project-root} by default, and the kickoff script inlines each file
-# listed here in full into every Tier A kickoff, so listing those files
-# here puts them in each skill's context twice. To add them anyway, set in
+# Skill each load their own persistent_facts, by default the
+# project-context.md files under {project-root}, and the kickoff script
+# inlines each file listed here in full into every Tier A kickoff, so
+# listing those files here puts them in each skill's context twice. A glob
+# skips the folders the persistent_facts comment in Create Skill's
+# customize.toml lists. To add those files anyway, set in
 # {project-root}/_bmad/custom/skf-campaign.toml:
 #   [workflow]
 #   persistent_facts = ["file:{project-root}/**/project-context.md"]

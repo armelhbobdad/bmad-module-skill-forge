@@ -37,6 +37,8 @@ activation_steps_prepend = []
 activation_steps_append = []
 
 # Facts Ferris keeps in mind for the whole session. Each entry is a literal
-# sentence, or a file reference prefixed with `file:` (globs load every
-# match). An entry prefixed `!` drops each earlier entry it names.
+# sentence, or a file reference prefixed with `file:` (a glob loads every
+# match outside the folders the persistent_facts comment in Create Skill's
+# customize.toml lists). An entry prefixed `!` drops each earlier entry it
+# names.
 persistent_facts = []

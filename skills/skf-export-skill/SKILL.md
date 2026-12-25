@@ -68,7 +68,7 @@ Headless callers: `references/invocation-contract.md` holds the inputs, flags, g
    - `{snippetFormatPath}` ← `workflow.snippet_format_path`, else `assets/snippet-format.md`
    - `{onCompleteCommand}` ← `workflow.on_complete` with `{project-root}` replaced by the project root, else empty (step 5 then runs no hook)
 
-   Then apply the array surfaces: execute each entry in `workflow.activation_steps_prepend` in order now; treat every entry in `workflow.persistent_facts` as standing context for the whole run (the bundled default loads every `project-context.md` under `{project-root}`, none in `{project-root}/_bmad-output/.skf-run/`; if the resolver ran, `--facts` has applied each `!` entry, which drops each earlier entry it names, and expanded each glob, so a `file:` entry names one file).
+   Then apply the array surfaces: execute each entry in `workflow.activation_steps_prepend` in order now; treat every entry in `workflow.persistent_facts` as standing context for the whole run (the bundled default loads every `project-context.md` under `{project-root}`, except in a folder its comment in `customize.toml` lists, such as `node_modules`, another git repository or `{project-root}/_bmad-output/.skf-run/`; if the resolver ran, `--facts` has applied each `!` entry, which drops each earlier entry it names, and expanded each glob, so a `file:` entry names one file).
 
 4. **Resolve the helpers and create the run folder.** Resolve each helper to its path under the module root, all in parallel:
 
