@@ -80,7 +80,7 @@ uv run {resolvePackageHelper} parse-target --local-first --target-file "{run_dir
   - `github` → §3.3, with its `url` as the target. A pinned version (`target_version` not null, as in `owner/repo@1.2.0`) pre-fills `target_version`, which §3b checks before it keeps it: a full X.Y.Z is acknowledged, and a partial pin (`owner/repo@1.2`) is only a hint that §3b names when it asks again; a `/tree/<ref>/<folder>` URL pre-fills `target_ref` ← `ref` and adds `subdir` to the scope hints.
   - `package` or `registry-page` (`lodash`, `@scope/name@2.1.0`, `requests==2.31.0`, an npmjs.com, pypi.org or crates.io page) → §3.1b, which finds its repository; its `target_version`, when not null, pre-fills `target_version` the same way (`react@18` is a partial pin).
   - `other-host`: documentation pages (a docs site, an API reference) → §3.2; a repository on another git host (GitLab, Bitbucket, Codeberg, a self-hosted forge) → display "**Brief Skill reads GitHub repositories and local folders.** `{url}` is on `{host}`: clone it and give me the local path, or paste its GitHub URL if it has one." and re-display the prompt.
-  - `unparsed`: with `refused_ref` set (a GitHub `/tree/` URL) → display "**Brief Skill cannot use the ref `{refused_ref}` of this URL.** It holds a character that a shell reads inside quotes. Give the same URL with a tag, another branch or a commit SHA in its place." and re-display the prompt; several documentation URLs → §3.2; anything else → answer briefly and re-display the prompt.
+  - `unparsed`: with `refused_ref` set (a GitHub `/tree/` URL) → display "**Brief Skill cannot use the ref `{refused_ref}` of this URL.** It holds a character that a shell reads inside quotes. Give the same URL with a tag, another branch or a commit SHA in its place, or the repository's URL alone for its default branch." and re-display the prompt; several documentation URLs → §3.2; anything else → answer briefly and re-display the prompt.
 
   When `{resolvePackageHelper}` is missing, or the call prints no JSON, route the target by reading it yourself, by the same kinds (a path that exists is a `local-path`).
 
@@ -116,7 +116,7 @@ Use `{checkUrlsHelper}` (SKF's `skf-check-urls.py` helper under the module root)
 uv run {checkUrlsHelper} --timeout 5 --urls-file "{run_dir}/urls.txt"
 ```
 
-It prints `[{url, ok, status, error}]` in input order: each URL is asked with HEAD, redirects followed, and again with GET when the server answers 403, 405 or 501. When `{checkUrlsHelper}` is missing, run `curl -sIL --max-time 5 '{url}'` for each URL instead and take a 2xx or 3xx on its last status line as `ok`.
+It prints `[{url, ok, status, error}]` in input order: each URL is asked with HEAD, redirects followed, and again with GET when the server answers 403, 405 or 501. When `{checkUrlsHelper}` is missing, skip the check and say so: never type a URL into a command in its place.
 
 Skip §3.3 and continue at the draft-resume check below.
 

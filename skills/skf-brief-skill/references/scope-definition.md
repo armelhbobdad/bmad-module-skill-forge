@@ -85,7 +85,7 @@ Check the URLs with one call: use `{checkUrlsHelper}` (SKF's `skf-check-urls.py`
 uv run {checkUrlsHelper} --timeout 5 --urls-file "{run_dir}/urls.txt"
 ```
 
-It prints `[{url, ok, status, error}]` in input order, each URL asked with HEAD, redirects followed, and again with GET on a 403, 405 or 501. A URL that is `ok` passes silently. For any other, warn `"Could not reach {url} ({status or error})."`, with `{status or error}` from its entry, and offer step 1 §3.2's correct/keep choice, a corrected URL checked the same way. When `{checkUrlsHelper}` is missing, run `curl -sIL --max-time 5 '{url}'` for each URL instead and take a 2xx or 3xx on its last status line as `ok`. The check is best-effort, so a URL it fails never halts the run, but the failure surfaces here instead of during compilation.
+It prints `[{url, ok, status, error}]` in input order, each URL asked with HEAD, redirects followed, and again with GET on a 403, 405 or 501. A URL that is `ok` passes silently. For any other, warn `"Could not reach {url} ({status or error})."`, with `{status or error}` from its entry, and offer step 1 §3.2's correct/keep choice, a corrected URL checked the same way. When `{checkUrlsHelper}` is missing, skip the check and say so: never type a URL into a command in its place. The check is best-effort, so a URL it fails never halts the run, but the failure surfaces here instead of during compilation.
 
 **If no supplemental doc_urls were collected:** Skip this subsection.
 

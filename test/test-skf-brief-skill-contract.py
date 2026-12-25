@@ -1642,8 +1642,8 @@ DETECT_DOCS = REPO / "skills" / "bmod-skf" / "scripts" / "skf-detect-docs.py"
 CHECK_URLS_CALL = 'uv run {checkUrlsHelper} --timeout 5 --urls-file "{run_dir}/urls.txt"\n'
 CHECK_URLS_HELPER = "{project-root}/_bmad/skf/scripts/skf-check-urls.py"
 PORTFOLIO_HELPER = "{project-root}/_bmad/skf/scripts/skf-qmd-portfolio-similarity.py"
-CURL_FALLBACK = ("When `{checkUrlsHelper}` is missing, run `curl -sIL --max-time 5 '{url}'` for each URL instead and "
-                 "take a 2xx or 3xx on its last status line as `ok`.")
+NO_HELPER = ("When `{checkUrlsHelper}` is missing, skip the check and say so: never type a URL into a command in its "
+             "place.")
 DOCS_BRANCH = "#### 3.2 Branch: Documentation URLs (docs-only)"
 SUPPLEMENTAL = "### 2b. Confirm Supplemental Documentation (if doc_urls collected)"
 DERIVE = "### 5. Derive the Brief Fields"
@@ -1660,7 +1660,7 @@ PLACEHOLDER_NAME_RE = re.compile(r"\{([A-Za-z][A-Za-z0-9_-]*)\}")
 
 @pytest.mark.parametrize("path,heading,outcome", [pytest.param(*site, id=site[0].stem) for site in URL_CHECK_SITES])
 def test_each_doc_url_check_is_one_helper_call(path, heading, outcome):
-    """determinism-5: the three sites hold the same call and helper path, branch on `ok`, and run curl only when the
+    """determinism-5: the three sites hold the same call and helper path, branch on `ok`, and skip the check when the
     helper is missing."""
     text = _read(path)
     section = _section(text, heading)
@@ -1672,10 +1672,10 @@ def test_each_doc_url_check_is_one_helper_call(path, heading, outcome):
                      section)
     assert "A URL that is `ok` passes silently." in section
     assert outcome in section and "with `{status or error}` from its entry" in section
-    # No header dump is read by hand: the one curl is the clause for a missing helper.
-    for gone in ("curl -sI ", "HEAD-check", "parallel Bash calls"):
+    # No header dump is read by hand, and no command holds a URL.
+    for gone in ("curl ", "HEAD-check", "parallel Bash calls"):
         assert gone not in text, gone
-    assert text.count("curl ") == 1 and CURL_FALLBACK in section
+    assert NO_HELPER in section
     for line in section.splitlines():
         if "{checkUrlsHelper}" in line or "could not reach" in line.lower():
             assert "\u2014" not in line, line

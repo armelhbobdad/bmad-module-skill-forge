@@ -106,7 +106,7 @@ Use `{checkUrlsHelper}` (SKF's `skf-check-urls.py` helper under the module root)
 uv run {checkUrlsHelper} --timeout 5 --urls-file "{run_dir}/urls.txt"
 ```
 
-It prints `[{url, ok, status, error}]` in input order: each URL is asked with HEAD, redirects followed, and again with GET when the server answers 403, 405 or 501. When `{checkUrlsHelper}` is missing, run `curl -sIL --max-time 5 '{url}'` for each URL instead and take a 2xx or 3xx on its last status line as `ok`.
+It prints `[{url, ok, status, error}]` in input order: each URL is asked with HEAD, redirects followed, and again with GET when the server answers 403, 405 or 501. When `{checkUrlsHelper}` is missing, skip the check and say so: never type a URL into a command in its place.
 
 **Check the description**, whichever seed gave it, with `{composeDescriptionHelper}`, which counts its length in UTF-16 units as SKF Skill Check does. Stage it as JSON in a file, so no quote, backtick or `$` in it passes through the shell:
 
