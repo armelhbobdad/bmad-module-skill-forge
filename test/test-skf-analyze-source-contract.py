@@ -1865,17 +1865,33 @@ def test_every_warning_a_step_raises_goes_to_the_run_sink(tmp_path):
     assert "returns only that file's path" in text and "pass it that path and the `to_read` list" in text
     assert "Save each subagent's reply as it came" not in text
     record = next(line.strip("` ") for line in re.findall(r"`uv run \{emitEnvelopeHelper\} record [^`]*`", text))
-    assert record == "uv run {emitEnvelopeHelper} record --run-dir \"{run_dir}\" --warning '<the warning>'"
-    for path in (CORPORA,):
-        assert record in _read(path), path.name
+    # The records' warnings name files of the repository, so section 4's check writes them to the file this reads.
+    assert record == ('uv run {emitEnvelopeHelper} record --run-dir "{run_dir}" --warnings-file '
+                      '"{run_dir}/unit-warnings.json"')
+    assert "uv run {emitEnvelopeHelper} record --run-dir \"{run_dir}\" --warning '<the warning>'" in _read(CORPORA)
     run_dir = _run_dir(tmp_path)
-    warning = "hono: missing key api_surface"
-    proc = _run(record.replace("<the warning>", warning), {"emitEnvelopeHelper": str(EMITTER), "run_dir": str(run_dir)})
-    assert proc.returncode == 0, proc.stderr
+    records = run_dir / "unit-records"
+    records.mkdir()
+    whole = {"unit_name": "hono", "exports_count": 1, "export_pattern": "", "api_surface": ["it"], "imports": [],
+             "files_count": 1, "strategy_used": "parser", "confidence": "T1",
+             "warnings": ["file issue: src/it's `$HOME`.ts (syntax-errors)"]}
+    for name, reply in (("hono", {k: v for k, v in whole.items() if k != "api_surface"}),
+                        ("earlier", {**whole, "unit_name": "earlier"})):
+        (records / f"{name}.json").write_text(json.dumps(reply), encoding="utf-8")
+    values = {"emitEnvelopeHelper": str(EMITTER), "run_dir": str(run_dir), "unit_name": "hono",
+              "checkUnitRecordsHelper": str(SCRIPTS / "skf-check-unit-records.py")}
+    check = _one_command(text, "{checkUnitRecordsHelper} --dir").replace('[--unit "{unit_name}" ...]',
+                                                                         '--unit "{unit_name}"')
+    for command in (check, record):
+        proc = _run(command, values)
+        assert proc.returncode == 0, proc.stderr
+    problems = [f"hono: {p['problem']}" for p in json.loads(_run(check, values).stdout)["problems"]
+                if p["unit_name"] == "hono"]
+    assert "hono: missing key api_surface" in problems
     (run_dir / "halt.json").write_bytes(json.dumps(
         {"phase": "map-and-detect:3", "reason": "x", "halt_reason": "resolution-failure"}).encode("utf-8"))
     envelope = _envelope(_run(HALT_COMMAND, {"emitEnvelopeHelper": str(EMITTER), "run_dir": str(run_dir)}).stderr)
-    assert envelope["warnings"] == [warning]
+    assert envelope["warnings"] == [*problems, f"hono: {whole['warnings'][0]}"], "the units this pass read, no other"
 
 
 UNIT_EXPORTS = REFS / "map-unit-exports.md"

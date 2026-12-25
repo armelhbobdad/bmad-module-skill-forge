@@ -64,9 +64,9 @@ The subagent changes no other field: the script set `unit_name`, `files_count`, 
 Once every subagent has returned its path (a main-thread analysis writes its record the same way), check all the records in one call:
 
 ```bash
-uv run {checkUnitRecordsHelper} --dir "{run_dir}/unit-records"
+uv run {checkUnitRecordsHelper} --dir "{run_dir}/unit-records" --warnings-to "{run_dir}/unit-warnings.json" [--unit "{unit_name}" ...]
 ```
 
-The script drops a wrapping markdown fence (a subagent sometimes writes one despite the contract), checks each record against the contract above and fills a missing or wrong-typed key with its empty value, so a degraded record still goes on. Its `records` are the per-unit payloads. Record each `problems` entry as the warning `{unit_name}: {problem}` and each `warnings` entry as it is, so they reach the envelope's `warnings`: one `uv run {emitEnvelopeHelper} record --run-dir "{run_dir}" --warning '<the warning>'` per entry, a single quote in it written as a backtick. A unit with no file in the folder, or a file the script lists in `unreadable` (it held no JSON object), is analyzed again in the main thread (graceful degradation, §1), and the check runs once more. Record only the entries of the units this pass analyzed: a record an earlier pass checked was recorded then.
+The script drops a wrapping markdown fence (a subagent sometimes writes one despite the contract), checks each record against the contract above and fills a missing or wrong-typed key with its empty value, so a degraded record still goes on. Its `records` are the per-unit payloads. Pass one `--unit` for each unit this pass analyzed (a record an earlier pass checked was recorded then): the script writes their problems and warnings, which name files of the repository, to that file. Record them, so they reach the envelope's `warnings`, with `uv run {emitEnvelopeHelper} record --run-dir "{run_dir}" --warnings-file "{run_dir}/unit-warnings.json"`. A unit with no file in the folder, or a file the script lists in `unreadable` (it held no JSON object), is analyzed again in the main thread (graceful degradation, §1), and the check runs once more before anything is recorded.
 
 Return to the file that loaded this one with the checked `records` of these units.

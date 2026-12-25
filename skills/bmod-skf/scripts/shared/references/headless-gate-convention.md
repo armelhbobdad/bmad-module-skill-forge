@@ -87,7 +87,7 @@ uv run {emitEnvelopeHelper} record --run-dir "{run_dir}" --warning "<warning>" [
 uv run {emitEnvelopeHelper} record --run-dir "{run_dir}" --warnings-file "{run_dir}/<helper output>.json"
 ```
 
-`--warning` repeats, one per warning. `--warnings-file` records, in one call, every warning in a helper's saved JSON output: an array of strings, or an object whose `warnings` is one; an entry that is a `{field, message}` object, as the brief validators return, is recorded as `field: message`. A blank or non-string warning, or a file with no such list, records nothing and exits 1; an empty list records nothing and exits 0.
+`--warning` repeats, one per warning. Text that quotes a helper, the repository or the user goes into `{run_dir}/warning.txt` with a file write, and the call takes `--warning "$(cat "{run_dir}/warning.txt")"`. `--warnings-file` records, in one call, every warning in a helper's saved JSON output: an array of strings, or an object whose `warnings` is one; an entry that is a `{field, message}` object, as the brief validators return, is recorded as `field: message`. A blank or non-string warning, or a file with no such list, records nothing and exits 1; an empty list records nothing and exits 0.
 
 With `--workflow`, a decision the workflow's envelope schema rejects fails here, at the gate; without it, the emitter leaves the decision out when the run ends and adds a `headless_decision_invalid` warning. Because the sink is on disk, the trail survives context compaction, and a HARD HALT reports every decision taken before it.
 
