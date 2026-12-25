@@ -223,7 +223,11 @@ or more nines and every other number 0), and one a tag gives drops a
 leading `v`. For JavaScript and TypeScript read
 with --repo at the default branch, a manifest pre-release (`-alpha`,
 `-beta`, `-rc`, `-next`, `-canary`) gives way to the newest release, with
-a warning. When nothing gives a version, a warning says so.
+a warning. When nothing gives a version, a warning says so. A version the
+manifest or a version file states that holds a character no version has and
+a shell acts on (a quote, a backtick, `$`, `\\`, `;`, `&`, `|`, `<`, `>`, a
+parenthesis or a control character, as in pom.xml's `${revision}`) is not
+used, and none is looked up in its place: `version` is null, with a warning.
 
 --package-name <name> (with --resolve-version and --source-root, and no
 --manifest-file) picks the version file under --source-root itself, so no
@@ -278,7 +282,9 @@ Output JSON shape (stdout):
                                                    version, else null: a
                                                    go.mod, a dynamic or
                                                    workspace-inherited one,
-                                                   a placeholder; with
+                                                   a placeholder, one with
+                                                   a character a shell
+                                                   acts on; with
                                                    --resolve-version, the
                                                    one it looked up)
     "version_source": "manifest" | "file:<path>" | "tag:<tag>" | null,
@@ -1995,14 +2001,20 @@ def _detect_placeholder_version(version: str | None) -> str | None:
 _VERSION_SHELL_RE = re.compile(r"[\"'`$\\;&|<>()\x00-\x1f\x7f\u2018-\u201f]")
 
 
+def _unusable_version(version: object) -> bool:
+    """True for a version that is stated and cannot be used: it holds a character of _VERSION_SHELL_RE."""
+    return isinstance(version, str) and _VERSION_SHELL_RE.search(version.strip()) is not None
+
+
 def _literal_version(version: object, warnings: list[str]) -> str | None:
     """The version the manifest writes as a literal string, else None.
 
-    A placeholder, a version with a character a shell acts on
-    (_VERSION_SHELL_RE) and a version that is not a string (Cargo's
+    A placeholder and a version that is not a string (Cargo's
     `version = { workspace = true }`, which the workspace root's Cargo.toml
     holds) give None with a warning, so the output's `version` is a string
-    or null, which --resolve-version looks up."""
+    or null, which --resolve-version looks up. So does a version with a
+    character a shell acts on (_unusable_version), in whose place nothing is
+    looked up."""
     if version is None:
         return None
     if not isinstance(version, str):
@@ -2022,11 +2034,24 @@ def _literal_version(version: object, warnings: list[str]) -> str | None:
             f"that a release replaces) and is not a real version, so the manifest states none"
         )
         return None
-    if _VERSION_SHELL_RE.search(version.strip()):
+    if _unusable_version(version):
         warnings.append(f"manifest version {version!r} holds a character that no version has and a shell acts on, "
-                        f"so the manifest states none")
+                        f"so it is not used")
         return None
     return version
+
+
+def _parse_manifest(language: str, manifest: dict, warnings: list[str]) -> dict:
+    """The facts of the payload's manifest, {} with a warning when it has no content or does not parse."""
+    path, content = (manifest.get("path") or "").strip(), manifest.get("content") or ""
+    if not content:
+        warnings.append("no manifest content provided; metadata will be empty")
+        return {}
+    parsed = _select_manifest_parser(language, path)(content)
+    if "_parse_error" in parsed:
+        warnings.append(parsed["_parse_error"])
+        return {}
+    return parsed
 
 
 def _export_count(language: str, exports: list[dict]) -> int:
@@ -2046,18 +2071,7 @@ def extract(payload: dict) -> dict:
 
     manifest = payload.get("manifest") or {}
     manifest_path = (manifest.get("path") or "").strip()
-    manifest_content = manifest.get("content") or ""
-
-    if not manifest_content:
-        warnings.append("no manifest content provided; metadata will be empty")
-        parsed: dict = {}
-    else:
-        manifest_parser = _select_manifest_parser(language, manifest_path)
-        parsed = manifest_parser(manifest_content)
-        if "_parse_error" in parsed:
-            warnings.append(parsed["_parse_error"])
-            parsed = {}
-
+    parsed = _parse_manifest(language, manifest, warnings)
     parsed["version"] = _literal_version(parsed.get("version"), warnings)
 
     _, scanner = LANGUAGE_DISPATCH[language]
@@ -7469,11 +7483,18 @@ def _version_reader(args: argparse.Namespace, tree: list[str] | None) -> Callabl
     return read
 
 
-def _version_value(value: object) -> str | None:
-    """A version a version file writes: a literal that starts with a digit, no placeholder, with no character
-    a shell acts on."""
-    if not isinstance(value, str) or not re.match(r"\d", value.strip()) or _VERSION_SHELL_RE.search(value.strip()):
+class UnusableVersion(Exception):
+    """A version file states a version that holds a character a shell acts on (_unusable_version)."""
+
+
+def _version_value(value: object, path: str) -> str | None:
+    """A version the version file `path` writes: a literal that starts with a digit, not a placeholder. Raises
+    UnusableVersion."""
+    if not isinstance(value, str) or not re.match(r"\d", value.strip()):
         return None
+    if _unusable_version(value):
+        raise UnusableVersion(f"version {value!r} of {path} holds a character that no version has and a shell acts "
+                              f"on, so it is not used")
     return None if _detect_placeholder_version(value) else value.strip()
 
 
@@ -7494,9 +7515,9 @@ def _python_version_file(manifest: str | None, entries: list[str],
             continue
         if kind == "py":
             m = _PY_VERSION_RE.search(text)
-            version = _version_value(m.group(2)) if m else None
+            version = _version_value(m.group(2), path) if m else None
         else:
-            version = _version_value(parse_setup_py(text).get("version"))
+            version = _version_value(parse_setup_py(text).get("version"), path)
         if version:
             return version, path
     return None
@@ -7519,7 +7540,7 @@ def _cargo_workspace_version(manifest: str | None, read: Callable[[str], str | N
         workspace = data.get("workspace") if isinstance(data, dict) else None
         if isinstance(workspace, dict):
             package = workspace.get("package")
-            version = _version_value(package.get("version")) if isinstance(package, dict) else None
+            version = _version_value(package.get("version"), path) if isinstance(package, dict) else None
             return (version, path) if version else None
         if not folder:
             return None
@@ -7624,25 +7645,40 @@ def select_version_file(language: str, root: Path, package_name: str) -> tuple[s
     return ("package.json", "root") if "package.json" in packages else (None, None)
 
 
-def resolve_version(args: argparse.Namespace, result: dict, tree: list[str] | None) -> None:
+def resolve_version(args: argparse.Namespace, result: dict, payload: dict) -> None:
     """--resolve-version: when the manifest states no version, look it up
     (Python: _python_version_file; Rust: _cargo_workspace_version; then any
     language: _release_tag), and for JavaScript or TypeScript read from
     --repo at the default branch, let the newest release replace a manifest
-    pre-release (-alpha, -beta, -rc, -next, -canary). Sets `version` and
-    `version_source`: "manifest", "file:<path>", "tag:<tag>", or null with
-    a warning when nothing gave one. Raises QuickInputError."""
+    pre-release (-alpha, -beta, -rc, -next, -canary). A version that is
+    stated and cannot be used (_unusable_version) ends the lookup: the
+    newest release tag can be far older than the source, so it does not
+    stand in for one. Sets `version` and `version_source`: "manifest",
+    "file:<path>", "tag:<tag>", or null with a warning when nothing gave
+    one. `payload` is what `result` was read from. Raises QuickInputError."""
     warnings = result["warnings"]
+
+    def stop() -> None:
+        warnings.append("a version is stated and cannot be used, so none is looked up in its place; version is null")
+        result["version"] = result["version_source"] = None
+
+    stated = _parse_manifest(result["language"], payload.get("manifest") or {}, []).get("version")
+    if _unusable_version(stated):
+        return stop()
     version = result["version"]
     source = "manifest" if version is not None else None
     manifest = Path(args.manifest_file).as_posix() if args.manifest_file is not None else None
     if version is None:
-        read = _version_reader(args, tree)
+        read = _version_reader(args, payload.get("tree"))
         found = None
-        if result["language"] == "python":
-            found = _python_version_file(manifest, [Path(e).as_posix() for e in args.entry_file or []], read)
-        elif result["language"] == "rust":
-            found = _cargo_workspace_version(manifest, read)
+        try:
+            if result["language"] == "python":
+                found = _python_version_file(manifest, [Path(e).as_posix() for e in args.entry_file or []], read)
+            elif result["language"] == "rust":
+                found = _cargo_workspace_version(manifest, read)
+        except UnusableVersion as exc:
+            warnings.append(str(exc))
+            return stop()
         if found:
             version, source = found[0], f"file:{found[1]}"
     prerelease = (version is not None and source == "manifest" and result["language"] in JS_FAMILY
@@ -8001,7 +8037,7 @@ def main(argv: list[str]) -> int:
                     f"pyproject.toml, setup.py or setup.cfg; Rust: Cargo.toml; JavaScript or TypeScript: a "
                     f"package.json); version is null")
             elif args.resolve_version and "_error" not in result:
-                resolve_version(args, result, payload.get("tree"))
+                resolve_version(args, result, payload)
             if named and "_error" not in result:
                 result["manifest_file"], result["rule"] = picked
             if args.source_root is not None and "_error" not in result:

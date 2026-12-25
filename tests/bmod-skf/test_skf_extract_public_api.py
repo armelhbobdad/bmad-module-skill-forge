@@ -7470,6 +7470,53 @@ class TestResolveVersion:
         out = self._resolve(capsys, root, "js", "package.json", ["index.js"], "--repo", "acme/lib")
         assert (out["version"], out["version_source"]) == ("3.2.1", "manifest") and probe.asked == []
 
+    @pytest.mark.parametrize("language, manifest, content, entry", [
+        ("java", "pom.xml", "<project><artifactId>a</artifactId><version>${revision}</version></project>", "A.java"),
+        ("js", "package.json", '{"name": "lib", "version": "1.0.0;x"}', "index.js"),
+        ("python", "pyproject.toml", '[project]\nname = "pkg"\nversion = "1.0 (x)"\n', "pkg/__init__.py"),
+        ("rust", "Cargo.toml", '[package]\nname = "m"\nversion = "`x"\n', "src/lib.rs"),
+    ])
+    def test_a_stated_version_that_cannot_be_used_is_not_looked_up(self, tmp_path, capsys, probe, language, manifest,
+                                                                   content, entry):
+        """The newest release tag can be far older than the source (alibaba/arthas: 3.1.0, its releases being
+        arthas-all-4.3.6), so none stands in for a version the manifest states."""
+        probe.answer["release"] = {"tag": "3.1.0", "version": "3.1.0"}
+        root = _stage(tmp_path / "files", {manifest: content, entry: '__version__ = "9.9.9"\n'})
+        out = self._resolve(capsys, root, language, manifest, [entry], "--repo", "acme/lib")
+        assert (out["version"], out["version_source"], probe.asked) == (None, None, [])
+        assert len([w for w in out["warnings"] if w.endswith("and a shell acts on, so it is not used")]) == 1
+        assert out["warnings"].count("a version is stated and cannot be used, so none is looked up in its place; "
+                                     "version is null") == 1
+        # The same manifest with no version at all still takes the release tag.
+        (root / manifest).write_text("<project/>" if language == "java" else "{}" if language == "js" else "",
+                                     encoding="utf-8")
+        (root / entry).write_text("", encoding="utf-8")
+        out = self._resolve(capsys, root, language, manifest, [entry], "--repo", "acme/lib")
+        assert (out["version"], out["version_source"]) == ("3.1.0", "tag:3.1.0")
+
+    @pytest.mark.parametrize("files, named", [
+        ({"src/pkg/__init__.py": '__version__ = "1.4.0$x"\n', "src/pkg/_version.py": '__version__ = "1.3.0"\n'},
+         "src/pkg/__init__.py"),
+        ({"src/pkg/__init__.py": "", "src/pkg/_version.py": '__version__ = "1.4.0;x"\n',
+          "setup.py": "from setuptools import setup\nsetup(name='pkg', version='1.3.0')\n"}, "src/pkg/_version.py"),
+        ({"src/pkg/__init__.py": "", "setup.py": "from setuptools import setup\nsetup(name='pkg', version='1.4 (x)')\n"},
+         "setup.py"),
+    ], ids=["init", "version-file", "setup-py"])
+    def test_a_version_file_that_states_one_ends_the_lookup_too(self, tmp_path, capsys, probe, files, named):
+        probe.answer["release"] = {"tag": "v1.0.0", "version": "1.0.0"}
+        root = _stage(tmp_path / "src", {"pyproject.toml": self.PYPROJECT, **files})
+        out = self._resolve(capsys, root, "python", "pyproject.toml", ["src/pkg/__init__.py"], "--repo", "acme/pkg")
+        assert (out["version"], out["version_source"], probe.asked) == (None, None, [])
+        assert len([w for w in out["warnings"] if f" of {named} holds a character that no version has" in w]) == 1
+
+    def test_a_cargo_workspace_version_that_cannot_be_used_ends_the_lookup_too(self, tmp_path, capsys, probe):
+        probe.answer["release"] = {"tag": "v1.0.0", "version": "1.0.0"}
+        root = _stage(tmp_path / "src", {"Cargo.toml": '[workspace]\nmembers = ["m"]\n[workspace.package]\nversion = "1$x"\n',
+                                         "m/Cargo.toml": '[package]\nname = "m"\nversion.workspace = true\n',
+                                         "m/src/lib.rs": "pub fn f() {}\n"})
+        out = self._resolve(capsys, root, "rust", "m/Cargo.toml", ["m/src/lib.rs"], "--repo", "acme/lib")
+        assert (out["version"], out["version_source"], probe.asked) == (None, None, [])
+
     def test_no_version_anywhere_is_null_with_a_warning(self, tmp_path, capsys, probe):
         root = _stage(tmp_path / "files", {"go.mod": "module example.com/x\n", "x.go": "package x\n"})
         out = self._resolve(capsys, root, "go", "go.mod", ["x.go"], "--repo", "acme/lib")
