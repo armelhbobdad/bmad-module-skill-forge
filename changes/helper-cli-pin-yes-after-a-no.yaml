@@ -2,3 +2,4 @@ type: fixed
 scope: helper-cli
 summary: |
   `pin --yes` no longer says "The skills CLI finished" when you answered No to its security review and nothing was installed. It now reads `skills-lock.json` and the installed record again: when Skill Forge moved, it prints what it did before, and when it did not, it says that nothing moved and which version is still there, or where the skills CLI installed the release instead. The exit code stays 0, as the skills CLI's own. Run by a coding agent, `pin` also says to run the printed command yourself, in your own terminal, to see that review, since the skills CLI asks an agent nothing.
+prs: [1477]
