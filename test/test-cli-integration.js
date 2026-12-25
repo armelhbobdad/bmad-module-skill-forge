@@ -7,7 +7,9 @@
  *   core-tools step only when no bmad skill is found, the migrate step over a
  *   Skill Forge 12 install, "stay on Skill Forge 12" in a BMAD v6 project, and
  *   the update steps once Skill Forge 13 is installed; every command they
- *   name carries this package's version
+ *   name carries this package's version, every skills CLI command the one
+ *   version of lib/skills-cli.js, and under steps that install with it comes
+ *   the note on its security review
  * - migrate, on a copy of test/fixtures/v12-install (written by the 12.0.1
  *   installer) with Skill Forge 13 installed and set up beside it (a stub
  *   _bmad/scripts/resolve_config.py honouring the config layers): it refuses
@@ -473,6 +475,8 @@ const FIXTURE_SOURCE = path.join(__dirname, 'fixtures', 'v12-install');
 // test/fixtures/v12-install as the project it stands for, written by copyFixture once at the start of the run.
 let FIXTURE = null;
 const PACKAGE_VERSION = require('../package.json').version;
+// How every skills CLI command the CLI prints starts (test/test-cli-pin.js holds it to one constant).
+const SKILLS = `npx ${require('../tools/cli/lib/skills-cli').SKILLS_CLI}`;
 // Every migrate command the CLI prints pins this package's major, so npx finds the newest release of that line,
 // and gives the one form skf-preflight.py and the docs give: a dry run, then the same with --yes.
 const MIGRATE_CLI = `npx bmad-module-skill-forge@${PACKAGE_VERSION.split('.')[0]} migrate`;
@@ -906,11 +910,18 @@ async function testInstallAndUpdateSteps() {
     const env = envWithPath(noTools);
     const version = PACKAGE_VERSION;
     // Double quotes: cmd.exe passes single quotes on, so the skills CLI would get a skill named '*'.
-    const core = 'npx skills add bmad-code-org/BMAD-METHOD/skills/core-tools#v7.2.1 --skill "*"';
-    const skf = `npx skills add armelhbobdad/bmad-module-skill-forge#v${version} --skill "*"`;
-    const viaBmad = `npx bmad-method install -m armelhbobdad/bmad-module-skill-forge/skills#v${version}`;
+    // And around a source, whose # zsh with EXTENDED_GLOB takes for a pattern.
+    const core = `${SKILLS} add "bmad-code-org/BMAD-METHOD/skills/core-tools#v7.2.1" --skill "*"`;
+    const skf = `${SKILLS} add "armelhbobdad/bmad-module-skill-forge#v${version}" --skill "*"`;
+    // What to know before a skills CLI command that installs, under the steps that hold one.
+    const review = [
+      'Before you answer the skills CLI:',
+      '  - Run its commands yourself, in your own terminal. Run by an agent, it asks nothing: it stops while a scanner rates a skill critical, and installs otherwise.',
+      '  - When it could fetch findings from third-party scanners, it shows them before it installs. Read them before you answer.',
+      "  - With no table, read the skills' pages on skills.sh yourself: https://skills.sh/armelhbobdad/bmad-module-skill-forge (Skill Forge) and https://skills.sh/bmad-code-org/BMAD-METHOD (BMAD's core tools).",
+    ].join('\n');
     // Every pinned ref in an output: SKF's at this package's version, the core tools' at 7.2.1.
-    const pins = (output) => [...output.matchAll(/#v(\S+?)(?=['\s]|$)/gm)].map((match) => match[1]);
+    const pins = (output) => [...output.matchAll(/#v(\S+?)(?=['"\s]|$)/gm)].map((match) => match[1]);
     const pinnedRight = (output) => pins(output).every((pin) => pin === version || pin === '7.2.1');
     const inOrder = (output, parts) =>
       parts.every((part, index) => output.includes(part) && (index === 0 || output.indexOf(part) > output.indexOf(parts[index - 1])));
@@ -936,14 +947,40 @@ async function testInstallAndUpdateSteps() {
         pins(result.output).join(', '),
       );
       assert(!/\n {2}Tools\n/.test(result.stdout), `${label}: ${command} prints no tool report`, result.stdout);
+      const skillsCli = [...result.output.matchAll(/npx \S*skills\S* [a-z]+/g)].map((match) => match[0]);
+      assert(
+        skillsCli.every((text) => text.startsWith(`${SKILLS} `)),
+        `${label}: every skills CLI command ${command} prints names the one version`,
+        skillsCli.join('\n'),
+      );
+      // BMAD's own installer shows no security review with --yes, so no step installs Skill Forge through it.
+      assert(!/npx bmad-method install/.test(result.output), `${label}: ${command} names no install through BMAD's installer`);
+      const installs = skillsCli.some((text) => / (?:add|update)$/.test(text));
+      assert(
+        result.output.split(review).length === (installs ? 2 : 1) && result.output.split('Before you answer').length === (installs ? 2 : 1),
+        `${label}: ${command} ${installs ? 'says once, under its steps, how to read the security review' : 'runs no install through the skills CLI, so it has no note on its review'}`,
+        result.output,
+      );
+      if (installs) {
+        const steps = result.output.split('\n').filter((line) => /^ {2}\d+\. /.test(line));
+        assert(
+          result.output.indexOf(review) > result.output.indexOf(steps.at(-1)),
+          `${label}: ${command} puts the note after the last step`,
+        );
+        assert(
+          !/--bypass-audit|--yes|--all|\s-y\b/.test(result.output.replaceAll(', then the same with --yes, from the project folder', '')),
+          `${label}: ${command} names no flag that skips the review`,
+          result.output,
+        );
+      }
       return result.output;
     };
 
     const empty = await project('empty', async () => {});
     const fresh = await run('install', empty, 'empty folder');
     assert(
-      inOrder(fresh, [core, skf, viaBmad, 'bmad setup skf', '/skf-init-forge']),
-      'empty folder: install names the core tools, SKF by the skills CLI or the BMAD installer, setup, then /skf-init-forge',
+      inOrder(fresh, [core, skf, 'bmad setup skf', '/skf-init-forge']),
+      'empty folder: install names the core tools, SKF by the skills CLI, setup, then /skf-init-forge',
       fresh,
     );
     assert(!fresh.includes('bmad migrate skf'), 'empty folder: install has no migrate step', fresh);
@@ -1044,7 +1081,7 @@ async function testInstallAndUpdateSteps() {
     assert(
       v6Install.includes('Stay on Skill Forge 12:') &&
         v6Install.includes('npx bmad-module-skill-forge@12 install') &&
-        !v6Install.includes('npx skills add'),
+        !v6Install.includes('npx skills'),
       'BMAD v6 project: install says to stay on Skill Forge 12 with @12 install, and names no skills CLI step',
       v6Install,
     );
@@ -1344,16 +1381,16 @@ async function testInstallAndUpdateSteps() {
       assert(
         output.includes(`Skill Forge ${OLDER} is`) &&
           output.includes('(.claude/skills/bmod-skf/bmod.toml)') &&
-          inOrder(output, [skf, 'npx skills update', 'bmad setup']) &&
+          inOrder(output, [skf, `${SKILLS} update`, 'bmad setup']) &&
           !output.includes('bmad migrate skf'),
         `Skill Forge 13 install: ${command} names the record and prints the update steps`,
         output,
       );
-      // The skills CLI keeps an install pinned to a tag on it, so npx skills update alone does nothing for one.
+      // The skills CLI keeps an install pinned to a tag on it, so its update alone does nothing for one.
       assert(
         output.includes(`1. Add Skill Forge again at this version: ${skf}`) &&
-          output.includes('Installed from the default branch, not a tag? npx skills update updates it.'),
-        `Skill Forge 13 install: ${command} leads with adding Skill Forge again at this version, npx skills update as the option`,
+          output.includes(`Installed from the default branch, not a tag? ${SKILLS} update updates it.`),
+        `Skill Forge 13 install: ${command} leads with adding Skill Forge again at this version, the skills CLI's update as the option`,
         output,
       );
     }
@@ -1379,7 +1416,7 @@ async function testInstallAndUpdateSteps() {
               ...(v12 ? ['Accept the defaults', 'bmad migrate skf'] : []),
               '/skf-init-forge',
             ]) &&
-            !output.includes('npx skills update') &&
+            !output.includes('npx skills') &&
             !output.includes('newer helper') &&
             !output.includes(skf) &&
             !output.includes(core) &&
@@ -1395,7 +1432,7 @@ async function testInstallAndUpdateSteps() {
     });
     const bothUpdate = await run('update', both, 'Skill Forge 13 beside 12');
     assert(
-      inOrder(bothUpdate, ['npx skills update', 'bmad setup', 'bmad migrate skf']),
+      inOrder(bothUpdate, [`${SKILLS} update`, 'bmad setup', 'bmad migrate skf']),
       'Skill Forge 13 beside 12: update ends with the migrate step',
       bothUpdate,
     );
@@ -2016,7 +2053,7 @@ async function testMigrateRuns() {
     );
     const homeEnv = { ...process.env, HOME: recordHome, USERPROFILE: recordHome };
     const addFor = (version) =>
-      `Install Skill Forge ${version} for them with npx skills add armelhbobdad/bmad-module-skill-forge#v${version} --skill "*"`;
+      `Install Skill Forge ${version} for them with ${SKILLS} add "armelhbobdad/bmad-module-skill-forge#v${version}" --skill "*"`;
     await setRecord('version = "13.0.7"');
     const recordedText = runCli(preload, ['migrate', '--dry-run'], recorded, homeEnv);
     assert(
@@ -4478,9 +4515,9 @@ async function testUninstallWithSkillsCliInstall() {
     assert(
       alone.output.includes('.claude/skills/bmod-skf/bmod.toml') &&
         alone.output.includes('Ask the bmad skill to remove module skf') &&
-        alone.output.includes('npx skills remove') &&
+        alone.output.includes(`: ${SKILLS} remove (pick bmod-skf and the skf-* skills)`) &&
         alone.output.includes('Nothing was changed.'),
-      'Skill Forge 13 alone: uninstall names the record, the bmad removal and npx skills remove',
+      "Skill Forge 13 alone: uninstall names the record, the bmad removal and the skills CLI's remove",
       alone.output,
     );
     assert(JSON.stringify(await projectSnapshot(v13)) === JSON.stringify(before), 'Skill Forge 13 alone: uninstall changes nothing');
@@ -4710,7 +4747,7 @@ async function testUninstallWithSkillsCliInstall() {
           await fs.outputFile(path.join(dir, '.agents', 'skills', 'skf-forger', 'bmod.toml'), '[skill]\nbmod = "skf"\n');
         },
         '  .agents/skills/bmod-skf/bmod.toml',
-        'first remove the skills of Skill Forge 13 or later with "npx skills remove" (pick bmod-skf and the skf-* skills), then run "npx bmad-module-skill-forge@12 uninstall".',
+        `first remove the skills of Skill Forge 13 or later with "${SKILLS} remove" (pick bmod-skf and the skf-* skills), then run "npx bmad-module-skill-forge@12 uninstall".`,
       ],
       [
         "SKF 13's module root",
@@ -6060,6 +6097,7 @@ async function testMigrateLeftoversAndUserFiles() {
         driftLeftRun.status === 0 &&
         driftLeftRun.output.includes(`Skill Forge 12 files are left too: move them into a backup first. Run ${MIGRATE_BY_HAND}.`) &&
         driftRefusal.includes(`run ${MIGRATE_BY_HAND}.`) &&
+        driftRefusal.includes(`ask the bmad skill to remove module skf, then run "${SKILLS} remove".`) &&
         ![driftRefusedRun.output, driftLeftRun.output, driftRefusal].some(bareMigrate),
       "the helper's migrate command, the docs' form at this package's major: uninstall and its refusal give it, and no other migrate command",
       `${driftRefusedRun.output}\n${driftLeftRun.output}\n${driftRefusal}`,

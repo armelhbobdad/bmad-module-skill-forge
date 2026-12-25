@@ -14,7 +14,7 @@
  * removes anything, pointing to migrate, when Skill Forge 13 is there or set
  * up: the removal would delete what of the SKF 13 skill folders, its module
  * root _bmad/skf/scripts/ and the sidecar it reads is there. A record in the
- * home folder's skills folders (npx skills add -g) stops it too, though the
+ * home folder's skills folders (the skills CLI's add -g) stops it too, though the
  * removal leaves it: the refusal then names the install steps, whose migrate
  * keeps the SKF 12 settings, and the Skill Forge 12 package's uninstall. In a
  * BMAD v6 project,
