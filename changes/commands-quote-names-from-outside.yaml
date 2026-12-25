@@ -1,0 +1,4 @@
+type: fixed
+scope: all workflows
+summary: |
+  Every command a workflow types now holds a name that a repository, a registry or a web page picked (a tag, branch, version, URL, file path, package or export) in single quotes, where a shell reads it as text. An option takes the name after `=` (`--ref='<tag>'`), so a name that starts with `-` is no option of its own. Each workflow's Conventions say to keep those quotes and how to write an apostrophe between them. The commands need a POSIX shell, on Windows too.
