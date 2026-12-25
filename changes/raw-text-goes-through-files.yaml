@@ -2,3 +2,4 @@ type: fixed
 scope: all workflows
 summary: |
   Text of more than one line no longer goes into a shell heredoc. A pipeline's invocation and its halt reasons, Brief Skill's target, URLs and intent, and Create Skill's list of discovered pages are written to a file in the run folder, which the script reads: `parse-pipeline.py` and `pipeline-journal.py` take it as `--input-file`, and still read stdin. A halt before a run has a folder, and Init Forge's arguments, go into the heredoc on one line, with a space for each line break. A pipeline that cannot make its folder under `_bmad-output/.skf-run/` now stops before it starts.
+prs: [1472]

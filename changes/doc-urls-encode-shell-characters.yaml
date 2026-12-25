@@ -2,3 +2,4 @@ type: fixed
 scope: skf-brief-skill, skf-create-skill
 summary: |
   `skf-detect-docs.py` percent-encodes a quote, a backtick, a `$`, a `\`, a space or a control character in each URL it takes from a repository's homepage and README (`$state` becomes `%24state`), since the steps type those URLs into commands. The address names the same page, and every other URL is as the repository wrote it. A brief that already holds such a URL keeps its own spelling: `skf-merge-doc-urls.py` reads both as one page.
+prs: [1472]
