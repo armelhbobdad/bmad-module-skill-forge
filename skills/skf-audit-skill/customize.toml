@@ -89,6 +89,9 @@ drift_report_template_path = "assets/drift-report-template.md"
 # A failure is shown to the user and never fails the audit.
 # Unlike BMad core, where on_complete is an instruction, this workflow hands
 # the value to the shell, so an instruction such as "run Test Skill" fails.
+# Never write a secret in this value: the agent reads it and may show
+# its start. Keep the secret in an environment variable or in a script
+# the hook calls.
 #
 # Empty string = no-op (default).
 

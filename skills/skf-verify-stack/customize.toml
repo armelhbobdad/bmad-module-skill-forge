@@ -69,6 +69,9 @@ persistent_facts = [
 # the feasibility report + result JSON are written). Empty = no-op. Use to
 # route the verdict onward or trigger a downstream step without forking the
 # skill.
+# Never write a secret in this value: the agent reads it and may show
+# its start. Keep the secret in an environment variable or in a script
+# the hook calls.
 
 on_complete = ""
 

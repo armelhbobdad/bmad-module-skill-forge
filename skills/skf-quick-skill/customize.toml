@@ -95,6 +95,9 @@ batch_output_path = "{skills_output_folder}/_batch/"
 # fails the workflow, and the envelope, already printed, does not carry it.
 # Unlike BMad core, where on_complete is an instruction, this workflow hands
 # the value to the shell, so an instruction such as "run Test Skill" fails.
+# Never write a secret in this value: the agent reads it and may show
+# its start. Keep the secret in an environment variable or in a script
+# the hook calls.
 # Use for git-add, skill-registry registration, or a notifier on the
 # freshly compiled skill. Empty string = no hook (default).
 

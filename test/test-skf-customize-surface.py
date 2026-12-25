@@ -310,6 +310,20 @@ def test_each_on_complete_comment_is_a_shell_command_or_an_instruction():
     assert command == set(HOOK_STAGES), sorted(command ^ set(HOOK_STAGES))
 
 
+# The agent reads the value to run it, and shared/references/on-complete-disclosure.md section 2 has an interactive
+# run display its first 80 characters.
+HOOK_SECRET = ("Never write a secret in this value: the agent reads it and may show its start. Keep the secret in an "
+               "environment variable or in a script the hook calls.")
+
+
+def test_each_on_complete_comment_keeps_secrets_out_of_the_value():
+    """Every customize.toml that has the setting says so, command or instruction; Ferris's has no such setting."""
+    holders = {path.parent.name for path in SRC.glob("*/customize.toml") if "\non_complete = " in _read(path)}
+    assert holders == set(WORKFLOWS), sorted(holders ^ set(WORKFLOWS))
+    for skill in WORKFLOWS:
+        assert _flat(_flat_comment(skill, "on_complete")).count(HOOK_SECRET) == 1, skill
+
+
 @pytest.mark.parametrize("skill,name,start,end,skip", HOOK_STAGE_CASES,
                          ids=[f"{case[0]}:{case[1]}" for case in HOOK_STAGE_CASES])
 def test_every_command_style_stage_runs_the_hook_the_same_way(skill, name, start, end, skip):
