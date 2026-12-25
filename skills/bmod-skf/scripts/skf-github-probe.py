@@ -17,8 +17,8 @@ CLI:
   uv run skf-github-probe.py tags --repo <repo> [--want <tag>]... \\
       [--version <version> [--name <name>]] [--limit <n>] [--ref <ref>] \\
       [--timeout <seconds>]
-  uv run skf-github-probe.py tree --repo <repo> [--ref <ref>] \\
-      [--out <file>] [--timeout <seconds>]
+  uv run skf-github-probe.py tree --repo <repo> \\
+      [--ref <ref> | --ref-from <file>] [--out <file>] [--timeout <seconds>]
 
 --repo takes a github.com repository as skf-resolve-package.py (the
 sibling in this folder, which must sit beside this script) reads one:
@@ -598,7 +598,17 @@ def _tree_ref(value: str | None) -> str:
     return "HEAD" if ref.lower() in ("", "null", "none", "head") else ref
 
 
-def probe_tree(owner: str, repo: str, ref: str) -> dict:
+def _brief_ref(path: str) -> str | None:
+    """The `target_ref` of the brief in the JSON skf-validate-brief-schema.py printed to `path`."""
+    data = json.loads(Path(path).read_bytes())
+    brief = data.get("brief") if isinstance(data, dict) else None
+    if not isinstance(brief, dict):
+        raise ValueError(f"{path} holds no brief")
+    ref = brief.get("target_ref")
+    return ref if isinstance(ref, str) else None
+
+
+def probe_tree(owner: str, repo: str, ref: str | None) -> dict:
     p = Probe(owner, repo)
     ref = _tree_ref(ref)
     empty = {**_EMPTY["tree"], "ref": ref}
@@ -670,7 +680,10 @@ def _build_parser() -> argparse.ArgumentParser:
                         help="the ref `release` reads a version at (default HEAD: the newest release tag)")
     p_tree = sub.add_parser("tree", help="list the repository's files at a ref")
     common(p_tree)
-    p_tree.add_argument("--ref", default="HEAD", help="branch, tag or commit (default: the default branch)")
+    p_ref = p_tree.add_mutually_exclusive_group()
+    p_ref.add_argument("--ref", default="HEAD", help="branch, tag or commit (default: the default branch)")
+    p_ref.add_argument("--ref-from", metavar="FILE",
+                       help="the JSON skf-validate-brief-schema.py printed: its brief's target_ref is the ref")
     p_tree.add_argument("--out", metavar="FILE",
                         help="write the whole listing to FILE and print it without `tree`")
     return parser
@@ -693,7 +706,7 @@ def main(argv: list[str] | None = None) -> int:
         elif args.cmd == "tags":
             out = probe_tags(*parsed, args.want, args.limit, args.version, args.name, args.ref)
         else:
-            out = probe_tree(*parsed, args.ref)
+            out = probe_tree(*parsed, _brief_ref(args.ref_from) if args.ref_from else args.ref)
         if args.cmd == "tree" and args.out:
             Path(args.out).write_bytes((json.dumps(out) + "\n").encode("utf-8"))
             out = {key: value for key, value in out.items() if key != "tree"}

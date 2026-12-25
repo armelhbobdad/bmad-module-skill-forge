@@ -38,9 +38,9 @@ CLI: uv run skf-skill-inventory.py <skills-output-folder>
          --forge-data-folder <path>
      uv run skf-skill-inventory.py exportable <skills-output-folder> [--all]
      uv run skf-skill-inventory.py version normalize <version>
-     uv run skf-skill-inventory.py version order <a> <b>
-     uv run skf-skill-inventory.py version next-patch <version>
-     uv run skf-skill-inventory.py version bump --prior <version>
+     uv run skf-skill-inventory.py version order <a> <b> | <a> --version-of <metadata.json>
+     uv run skf-skill-inventory.py version next-patch <version> | --version-of <metadata.json>
+     uv run skf-skill-inventory.py version bump --prior-metadata <metadata.json> | --prior <version>
          --prior-libraries <a,b> --libraries <a,c>
      uv run skf-skill-inventory.py version primary <candidates.json|->
      uv run skf-skill-inventory.py version primary --bundle <extraction-bundle.json>
@@ -2918,8 +2918,9 @@ USAGE = ("Usage: uv run skf-skill-inventory.py <skills-output-folder> "
          "--forge-data-folder <path>\n"
          "       uv run skf-skill-inventory.py exportable <skills-output-folder> [--all]\n"
          "       uv run skf-skill-inventory.py version normalize <version>\n"
-         "       uv run skf-skill-inventory.py version order <a> <b>\n"
-         "       uv run skf-skill-inventory.py version next-patch <version>\n"
+         "       uv run skf-skill-inventory.py version order <a> <b> | <a> --version-of <metadata.json>\n"
+         "       uv run skf-skill-inventory.py version next-patch <version> | --version-of <metadata.json>\n"
+         "       uv run skf-skill-inventory.py version bump --prior-metadata <metadata.json> --libraries <a,c>\n"
          "       uv run skf-skill-inventory.py version bump --prior <version> "
          "--prior-libraries <a,b> --libraries <a,c>\n"
          "       uv run skf-skill-inventory.py version primary <candidates.json|->\n"
@@ -2946,25 +2947,29 @@ def _flag_value(argv, flag, required=False):
 
 # What a shell acts on outside quotes or inside them. Keep identical to _VERSION_SHELL_RE in
 # skf-extract-public-api.py (tests/bmod-skf/test_skf_skill_inventory.py pins the copies).
-_VERSION_SHELL_RE = re.compile(r"[\"'`$\\;&|<>()\x00-\x1f\x7f\u2018-\u201f]")
+_VERSION_SHELL_RE = re.compile(r"[\"'`$\\;&|<>()\s\x00-\x1f\x7f\u2018-\u201f]")
 
 
 def _can_be_typed(version):
     """True for a version a step may type into a command, bare or in quotes."""
-    return not _VERSION_SHELL_RE.search(version) and not any(char.isspace() for char in version)
+    return not _VERSION_SHELL_RE.search(version)
 
 
 def _typed_versions(resolved):
     """Keep out of `resolve`'s answer a version no step may type.
 
     The steps type the chosen version, and the manifest's, into their
-    commands, and a release before 14.2.1 could name a version folder after
+    commands, and a release before 14.3.0 could name a version folder after
     a version its source repository wrote. Raises ValueError, naming where
     the version stands, when the chosen one is such a version. When only the
     manifest's is (the `active` link moved on to a later one), it is left
     out: `active_version` is null, `reason` is "link" and `errors` names it.
-    `resolve_skill` itself lists every version as it is: drop-roster.py and
-    skf-update-active-symlink.py read it and type nothing.
+    When only the link's is, `symlink_target` is null and `errors` names it.
+
+    `versions` still lists every version as it is, for display. So does
+    `resolve_skill`, which other scripts call: drop-roster.py takes such a
+    version out of what a drop may name, and skf-update-active-symlink.py
+    types nothing.
     """
     chosen, manifest = resolved["chosen_version"], resolved["active_version"]
     group = Path(resolved["skill_group"])
@@ -2982,17 +2987,28 @@ def _typed_versions(resolved):
         if resolved["reason"] == "manifest-lags-link":
             resolved.update(reason="link", detail=f"the `active` link names {chosen}; the manifest's version "
                                                   f"cannot be used")
+    link = resolved["symlink_target"]
+    if link is not None and not _can_be_typed(link):
+        resolved["errors"].append(f"`active` names the version {link!r}, which {why}, so it is left out")
+        resolved["symlink_target"] = None
     return resolved
 
 
-def _metadata_version(path):
-    """The `version` the metadata.json at `path` records. ValueError when it cannot be read or names none."""
+def _recorded_version(path):
+    """The `version` the metadata.json at `path` records, as it stands. ValueError when it cannot be read or names
+    none."""
     data, error = read_json_file(path)
     if error:
         raise ValueError(f"cannot read the version of {Path(path).as_posix()}: {error}")
     version = data.get("version") if isinstance(data, dict) else None
     if not isinstance(version, str) or not version:
         raise ValueError(f"{Path(path).as_posix()} names no `version`")
+    return version
+
+
+def _metadata_version(path):
+    """_recorded_version, for one that names a version folder. ValueError when it cannot."""
+    version = _recorded_version(path)
     if not _can_be_typed(version) or not _safe_segment(version):
         raise ValueError(f"the `version` {version!r} of {Path(path).as_posix()} cannot name a version folder: it holds "
                          f"a space, a separator or a character a shell acts on (a quote, `$`, `;` or the like). "
@@ -3112,6 +3128,14 @@ def _library_list(value):
     return [name.strip() for name in value.split(",") if name.strip()]
 
 
+def _recorded_libraries(path):
+    """The `libraries` a stack's metadata.json records."""
+    data, _error = read_json_file(path)
+    libraries = data.get("libraries") if isinstance(data, dict) else None
+    return [name.strip() for name in libraries if isinstance(name, str) and name.strip()] \
+        if isinstance(libraries, list) else []
+
+
 def _read_candidates(source):
     """The candidate list of `version primary`, from a JSON file or `-` (stdin)."""
     try:
@@ -3170,6 +3194,8 @@ def _main_version(argv):
     command, args = (argv[0], argv[1:]) if argv else (None, [])
     code = "NOT_A_VERSION"
     try:
+        if command in ("order", "next-patch") and args[-2:-1] == ["--version-of"]:
+            args = [*args[:-2], _recorded_version(args[-1])]
         if command == "normalize" and len(args) == 1:
             result = normalize_version(args[0])
             if result["normalized"] is None:
@@ -3184,13 +3210,18 @@ def _main_version(argv):
             try:
                 prior = _flag_value(args, "--prior", required=True)
                 prior_libraries = _flag_value(args, "--prior-libraries", required=True)
+                prior_metadata = _flag_value(args, "--prior-metadata", required=True)
                 libraries = _flag_value(args, "--libraries", required=True)
-                _check_flag_pairs(args, ("--prior", "--prior-libraries", "--libraries"))
-                if prior is None or prior_libraries is None or libraries is None:
-                    raise ValueError("bump needs --prior, --prior-libraries and --libraries")
+                _check_flag_pairs(args, ("--prior", "--prior-libraries", "--prior-metadata", "--libraries"))
+                given = prior is not None, prior_libraries is not None
+                if libraries is None or (any(given) if prior_metadata is not None else not all(given)):
+                    raise ValueError("bump needs --libraries, and --prior-metadata, or --prior and --prior-libraries")
             except ValueError as e:
                 return _usage_error(str(e))
-            result = compose_bump(prior, _library_list(prior_libraries), _library_list(libraries))
+            before = _library_list(prior_libraries or "")
+            if prior_metadata is not None:
+                prior, before = _recorded_version(prior_metadata), _recorded_libraries(prior_metadata)
+            result = compose_bump(prior, before, _library_list(libraries))
         elif command == "primary" and args[:1] == ["--bundle"]:
             if len(args) != 2:
                 return _usage_error("version primary --bundle takes one extraction bundle file")
@@ -3413,6 +3444,10 @@ def main(argv):
                       "forge_data_folder": forge_data_folder,
                       "same_folder": _same_folder(skills_dir, forge_dir),
                       CHECK_KEYS[check]: verdict}
+            if check == "--write-check" and not _can_be_typed(versions["--write-version"] or ""):
+                result = {"status": "error", "code": "UNUSABLE_VERSION",
+                          "error": f"the version {versions['--write-version']!r} holds a space or a character a shell "
+                                   f"acts on (a quote, `$`, `;` or the like), so no folder is named after it"}
     else:
         result = scan_inventory(
             folder,

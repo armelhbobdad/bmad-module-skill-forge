@@ -154,12 +154,11 @@ The spot-checks read source at recorded `source_line` positions and must see the
 
 **A docs-only skill** (`source_type: "docs-only"`, the skill §1 passes no `--source-root` for) has no source tree and no pinned commit, so there is nothing to guard: run no guard, bind `{workspace_drift_status}` ← `skipped` and `{head_short_sha}` and `{pinned_short_sha}` to empty strings, write `{run_dir}/run-context.json` with those three keys as the binding paragraph below says, then load, read the full file and execute `{nextStepFile}`.
 
-Otherwise, before reading any source, run the guard via `{checkWorkspaceDriftHelper}` on `<source-root>`, the skill's `{source_root}`:
+Otherwise, before reading any source, run the guard via `{checkWorkspaceDriftHelper}` on the skill's `{source_root}`:
 
 ```bash
-uv run {checkWorkspaceDriftHelper} <source-root> \
-    --pinned-commit='<metadata.source_commit>' \
-    [--source-ref='<metadata.source_ref>'] \
+uv run {checkWorkspaceDriftHelper} "{source_root}" \
+    --metadata "{skill_package}/metadata.json" \
     [--allow-drift]
 ```
 

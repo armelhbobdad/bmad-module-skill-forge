@@ -33,7 +33,7 @@ the skill's metadata.json, its brief and its map.
 
 The module's top level imports only the standard library, since
 skf-extraction-snapshot.py loads it beside itself; both commands load
-skf-source-root.py for the stored values and a recorded source root, and `baseline` loads
+skf-source-root.py for a source root that is recorded, and `baseline` loads
 skf-resolve-authoritative-files.py (and with it PyYAML, which the PEP 723
 header above declares) only to read a brief that exists.
 
@@ -168,10 +168,7 @@ Exit codes:
      entries, which emits all-defaults JSON), or the baseline facts were read
   1  user error (file not found, malformed JSON, structurally invalid map;
      for `baseline`, a metadata.json or map that is missing, cannot be
-     read or is not a JSON object, or a --now that is not ISO-8601; for
-     both, a file whose `version`, `source_ref` or `source_commit` holds a
-     character a shell reads inside quotes, since the steps type these
-     into commands: the message names the file and the field)
+     read or is not a JSON object, or a --now that is not ISO-8601)
 """
 
 from __future__ import annotations
@@ -223,14 +220,6 @@ def source_root_of(data: dict, project_root: str | None = None) -> str | None:
     if not isinstance(recorded, str) or not recorded.strip():
         return None
     return _sibling("skf-source-root.py").resolve(recorded, project_root)
-
-
-def _check_typed_fields(data: dict, path: Path) -> None:
-    """Raise ValueError when `data`, read from `path`, records a value no step may type (skf-source-root.py's
-    unusable_field)."""
-    problem = _sibling("skf-source-root.py").unusable_field(data)
-    if problem is not None:
-        raise ValueError(f"{path.as_posix()} cannot be used: {problem}")
 
 
 # --------------------------------------------------------------------------
@@ -647,7 +636,6 @@ def _cmd_normalize(args: argparse.Namespace) -> int:
             return 1
     try:
         data = load_provenance(path)
-        _check_typed_fields(data, path)
         mtime = datetime.fromtimestamp(path.stat().st_mtime, timezone.utc)
         result = normalize(data, mtime=mtime, now=now, from_last_update=args.age_from_last_update,
                            project_root=args.project_root or os.getcwd())
@@ -667,7 +655,6 @@ def _cmd_baseline(args: argparse.Namespace) -> int:
             return 1
     try:
         metadata = _load_json_object(Path(args.metadata), "metadata.json")
-        _check_typed_fields(metadata, Path(args.metadata))
         result = baseline(
             metadata,
             args.current_tier,

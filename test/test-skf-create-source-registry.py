@@ -141,21 +141,20 @@ def _dispatch() -> str:
 def test_resolve_command_takes_the_brief_fields_and_moves_the_clone():
     command = _resolve_command()
     assert command.startswith("uv run {sourceTreeHelper} resolve ")
-    for part in ('--source-repo=\'{source_repo}\'', '[--target-ref=\'{brief.target_ref}\']',
-                 '[--version=\'{brief.target_version}\' --name "{brief.name}"]',
-                 '[--version=\'{brief.version}\' --implicit]', "--update-clone",
+    for part in ('--source-repo=\'{source_repo}\'', '--brief "{brief_path}"', "--update-clone",
                  '[--hygiene-helper "{cccGitHygieneHelper}"]', '--timeout "{tree_timeout}"'):
         assert part in command, part
     section = _remote_block()
-    assert ("Pass the first `--version` line when the brief sets `target_version`, else the second when it "
-            "sets `version`, never both") in section
+    # the helper takes the ref from the brief's own fields, so the command types none of them
+    assert ("The helper reads the ref from the brief: its `target_ref`, else the tag of its `target_version`, else "
+            "the tag of its `version` as a hint.") in section
+    assert "{brief." not in command
     table = _slice(_read(PROTOCOLS), "| The brief sets |", "\n\n")
     for row in ("| `target_ref` (it takes priority) |", "| `target_version` |", "| only `version` |",
                 "| none of them |"):
         assert row in table, row
-    # The field-to-flag mapping is written once, in §2a's command.
-    for flag in ('--target-ref=\'{brief.target_ref}\'', '--version=\'{brief.target_version}\'',
-                 '--version=\'{brief.version}\'', '--name "{brief.name}"'):
+    # The table names the fields; no flag that would type one stands in the protocol.
+    for flag in ("--target-ref='{brief.", "--version='{brief.", '--name "{brief.name}"'):
         assert flag not in _read(PROTOCOLS), flag
 
 
@@ -247,7 +246,7 @@ def test_only_the_tag_choice_stays_in_prose():
     assert "Setting `target_ref` in the brief skips this question next time." in several
     ambiguous = _slice(_dispatch(), "- **`ambiguous`**", "\n")
     assert ('run the command again with `--target-ref=\'{chosen tag}\'` (`HEAD` for the default branch) in '
-            "place of `--version`, `--name`, `--implicit` and any `--target-ref` from the brief") in ambiguous
+            "place of `--brief`, and dispatch on that result") in ambiguous
     gates = next(line for line in _read(CS_CONTRACT).splitlines() if line.startswith("| **Gates** |"))
     assert "step 3: Tag Choice Gate" in gates
     for by_hand in ("--paginate", "ls-remote", "semver sort", "refs/tags/", "Closest available tags"):
@@ -375,24 +374,19 @@ def upstream(tmp_path, monkeypatch):
     return {"shas": shas, "ws": ws, "cwd": tmp_path}
 
 
-def _documented_resolve(brief: dict) -> list[str]:
-    """§2a's command filled in for `brief` as its "Pass ..." sentence says."""
+def _documented_resolve(brief: dict | None, folder: Path, chosen: str | None = None) -> list[str]:
+    """§2a's command for a brief that holds `brief`, written under `folder`; with `chosen`, the command the
+    `ambiguous` bullet gives, which passes the chosen tag in place of --brief."""
     command = _resolve_command()
-    keep = {
-        "--target-ref": "target_ref" in brief,
-        '--version=\'{brief.target_version}\'': "target_version" in brief,
-        '--version=\'{brief.version}\'': "version" in brief and "target_version" not in brief,
-        "--hygiene-helper": True,
-    }
-
-    def group(match: re.Match) -> str:
-        body = match.group(1)
-        return body if any(body.startswith(flag) and wanted for flag, wanted in keep.items()) else ""
-
-    command = re.sub(r"\[([^\[\]]*)\]", group, command).replace("uv run {sourceTreeHelper} ", "", 1)
-    fills = {"{source_repo}": URL, "{cccGitHygieneHelper}": HYGIENE.as_posix(), "{tree_timeout}": "100",
-             **{f"{{brief.{key}}}": value for key, value in brief.items()}}
-    for key, value in fills.items():
+    if chosen is None:
+        path = folder / "skill-brief.yaml"
+        path.write_bytes(yaml.safe_dump({**brief, "source_repo": URL}).encode("utf-8"))
+        command = command.replace("{brief_path}", path.as_posix())
+    else:
+        command = command.replace('--brief "{brief_path}"', f"--target-ref='{chosen}'")
+    command = re.sub(r"\[([^\[\]]*)\]", r"\1", command).replace("uv run {sourceTreeHelper} ", "", 1)
+    for key, value in {"{source_repo}": URL, "{cccGitHygieneHelper}": HYGIENE.as_posix(),
+                       "{tree_timeout}": "100"}.items():
         command = command.replace(key, value)
     assert "{" not in command, command
     words = shlex.split(command)
@@ -407,8 +401,8 @@ def _run(argv: list[str], cwd: Path) -> dict:
     return json.loads(proc.stdout)
 
 
-def test_documented_resolve_reads_the_tag_into_a_private_tree(upstream):
-    out = _run(_documented_resolve({"name": "lib", "target_version": "2.0.0"}), upstream["cwd"])
+def test_documented_resolve_reads_the_tag_into_a_private_tree(upstream, tmp_path):
+    out = _run(_documented_resolve({"name": "lib", "target_version": "2.0.0"}, tmp_path), upstream["cwd"])
     assert (out["status"], out["source_ref"], out["tag_resolution"]["status"]) == ("ready", "lib@2.0.0", "matched")
     assert out["source_commit"] == upstream["shas"]["2.0.0"]
     tree = Path(out["tree"])
@@ -422,20 +416,20 @@ def test_documented_resolve_reads_the_tag_into_a_private_tree(upstream):
     assert closed["status"] == "removed" and not tree.exists()
 
 
-def test_several_matching_tags_then_the_chosen_one(upstream):
-    out = _run(_documented_resolve({"name": "lib", "target_version": "1.0.0"}), upstream["cwd"])
+def test_several_matching_tags_then_the_chosen_one(upstream, tmp_path):
+    out = _run(_documented_resolve({"name": "lib", "target_version": "1.0.0"}, tmp_path), upstream["cwd"])
     assert out["status"] == "ambiguous" and out["tree"] is None
     assert out["tag_resolution"]["candidates"] == ["1.0.0", "v1.0.0"]
     chosen = out["tag_resolution"]["candidates"][0]  # the headless default
-    again = _run(_documented_resolve({"target_ref": chosen}), upstream["cwd"])
+    again = _run(_documented_resolve(None, tmp_path, chosen), upstream["cwd"])
     assert (again["status"], again["source_ref"], again["tag_resolution"]["status"]) == ("ready", "1.0.0",
                                                                                           "target-ref")
     assert again["source_commit"] == upstream["shas"]["1.0.0"]
     _run([sys.executable, str(SOURCE_TREE), "close", "--tree", again["tree"]], upstream["cwd"])
 
 
-def test_implicit_version_without_a_tag_falls_back_to_head(upstream):
-    out = _run(_documented_resolve({"name": "lib", "version": "2.0.0"}), upstream["cwd"])
+def test_implicit_version_without_a_tag_falls_back_to_head(upstream, tmp_path):
+    out = _run(_documented_resolve({"name": "lib", "version": "2.0.0"}, tmp_path), upstream["cwd"])
     assert (out["status"], out["source_ref"]) == ("ready", "HEAD")
     record = out["tag_resolution"]
     assert (record["status"], record["mode"], record["reason"]) == ("fallback-head", "implicit", "no-matching-tag")

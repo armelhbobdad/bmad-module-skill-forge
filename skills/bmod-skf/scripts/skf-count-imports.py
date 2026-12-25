@@ -198,7 +198,8 @@ Subcommands:
 
   scope [<counts-file-or-'-'>] [--names <json-file-or-'-'>]
         [--overrides <json-file-or-'-'>]
-        [--prior-version V --prior-libraries <a,b>]
+        [--prior-metadata <metadata.json> |
+         --prior-version V --prior-libraries <a,b>]
 
       Work out a stack's recommended scope: the libraries it includes, and
       each one it leaves out with the reason. Code mode reads a saved
@@ -207,7 +208,8 @@ Subcommands:
       of the two. --overrides is the `scope_overrides` input,
       {"<name>": "include" | "exclude"}, or null for none. --prior-version
       and --prior-libraries (comma-separated) name the published stack a
-      rerun builds on: pass both or neither. Only one input may read stdin.
+      rerun builds on: pass both or neither, or --prior-metadata, the
+      metadata.json that records them. Only one input may read stdin.
 
       Emit JSON:
         {
@@ -2171,16 +2173,27 @@ def _cmd_scope(args: argparse.Namespace) -> int:
     if args.prior_version is not None and not args.prior_version.strip():
         print("error: --prior-version is empty", file=sys.stderr)
         return 1
+    if args.prior_metadata is not None and args.prior_version is not None:
+        print("error: pass --prior-metadata, or --prior-version and --prior-libraries", file=sys.stderr)
+        return 1
     prior = None
+    prior_version = None if args.prior_version is None else args.prior_version.strip()
     if args.prior_libraries is not None:
         prior = [name.strip() for name in args.prior_libraries.split(",") if name.strip()]
     try:
+        if args.prior_metadata is not None:
+            published = _read_json_source(args.prior_metadata, "--prior-metadata")
+            if not isinstance(published, dict):
+                raise InputError("--prior-metadata must be a JSON object")
+            libraries = published.get("libraries")
+            prior = [name.strip() for name in libraries if isinstance(name, str) and name.strip()] \
+                if isinstance(libraries, list) else []
+            prior_version = str(published.get("version") or "unknown").strip()
         counts = None if args.counts is None else _read_json_source(args.counts, "counts")
         names = None if args.names is None else scope_names(_read_json_source(args.names, "--names"))
         overrides = None if args.overrides is None else scope_overrides(
             _read_json_source(args.overrides, "--overrides"))
-        output = scope_of(counts, names, overrides, prior,
-                          None if args.prior_version is None else args.prior_version.strip())
+        output = scope_of(counts, names, overrides, prior, prior_version)
     except InputError as exc:
         print(f"error: {exc}", file=sys.stderr)
         return 1
@@ -2335,6 +2348,10 @@ def _build_parser() -> argparse.ArgumentParser:
         "--overrides",
         default=None,
         help='scope_overrides, a JSON file or \'-\' for stdin: {"<name>": "include" | "exclude"} or null',
+    )
+    p_scope.add_argument(
+        "--prior-metadata", default=None, metavar="FILE",
+        help="the published stack's metadata.json, in place of --prior-version and --prior-libraries",
     )
     p_scope.add_argument(
         "--prior-version", default=None, metavar="V",

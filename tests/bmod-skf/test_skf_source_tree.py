@@ -1726,6 +1726,80 @@ class TestNearestTags:
         assert _mod().nearest_tags([], "1.0") == []
 
 
+def _brief(env, **fields) -> str:
+    path = env.tmp_path / "skill-brief.yaml"
+    path.write_text(json.dumps(fields), encoding="utf-8")  # JSON is YAML
+    return str(path)
+
+
+class TestTheFileInPlaceOfItsValues:
+    """--brief and --metadata read what a step used to type; each gives what the flags it stands for give."""
+
+    @pytest.mark.parametrize("fields, flags", [
+        ({"target_ref": "v1", "version": "2.0.0"}, ("--target-ref", "v1", "--version", "2.0.0", "--implicit")),
+        ({"target_version": "2", "version": "2"}, ("--version", "2", "--name", "lib")),
+        ({"target_version": "9.0.0", "version": "9.0.0"}, ("--version", "9.0.0", "--name", "lib")),
+        ({"version": "2"}, ("--version", "2", "--implicit")),
+        ({"version": "9.0.0"}, ("--version", "9.0.0", "--implicit")),
+        ({"target_ref": None, "target_version": None, "version": 2}, ()),
+        ({"target_ref": "the user's branch", "version": "2"}, ("--target-ref=the user's branch", "--version", "2",
+                                                               "--implicit")),
+        ({"target_ref": "--upload-pack=x", "version": "2"}, ("--target-ref=--upload-pack=x", "--version", "2",
+                                                             "--implicit"))],
+        ids=["ref", "release", "missing-release", "version", "no-tag", "none", "odd-ref", "dash-ref"])
+    def test_a_brief_gives_what_its_flags_give(self, env, fields, flags):
+        given = _resolve(env, "--brief", _brief(env, name="lib", **fields))
+        typed = _resolve(env, *flags)
+        assert given.json is not None, given.stderr
+        paths = ("tree", "source_root", "workspace_path")
+        assert (given.rc, *({k: v for k, v in r.json.items() if k not in paths} for r in (given,))) == (
+            typed.rc, {k: v for k, v in typed.json.items() if k not in paths})
+
+    def test_a_briefs_release_is_looked_up_under_its_name(self, env):
+        _tag(env, "lib@3.0.0", at="v1")
+        for fields, ref in (({"target_version": "3.0.0", "version": "3.0.0"}, "lib@3.0.0"),
+                            ({"version": "3.0.0"}, "HEAD")):
+            r = _resolve(env, "--brief", _brief(env, name="lib", **fields))
+            assert (r.rc, r.json["source_ref"]) == (0, ref), r.stdout
+
+    @pytest.mark.parametrize("flags", [("--target-ref", "v1"), ("--version", "1", "--name", "lib")])
+    def test_a_flag_on_the_command_line_stands_in_place_of_the_brief(self, env, flags):
+        brief = _brief(env, name="lib", target_ref="v2", target_version="2", version="2")
+        r = _resolve(env, "--brief", brief, *flags)
+        assert (r.rc, r.json["source_ref"], r.json["source_commit"]) == (0, "v1", env.sha("v1"))
+
+    def test_metadata_gives_open_the_ref_and_the_pin(self, env):
+        env.clone_at("v2")
+        metadata = env.tmp_path / "metadata.json"
+        metadata.write_text(json.dumps({"source_ref": "v2", "source_commit": env.sha("v2")}), encoding="utf-8")
+        given = env.run("open", "--source-repo", URL, "--source-root", str(env.clone), "--metadata", str(metadata))
+        typed = env.open(pin=env.sha("v2"), ref="v2")
+        assert (given.rc, given.json["status"]) == (0, "ready"), given.stdout
+        same = [{k: v for k, v in r.json.items() if k not in ("tree", "source_root", "changed_files")}
+                for r in (given, typed)]
+        assert same[0] == same[1] and env.sha("v2") in given.stdout
+
+    def test_metadata_gives_advance_the_commit_the_clone_must_hold(self, env):
+        env.clone_at("v1")
+        metadata = env.tmp_path / "metadata.json"
+        for commit, status, reason, head in (("0" * 40, "skipped", "head-moved", "v1"),
+                                             (env.sha("v1"), "advanced", None, "v2")):
+            metadata.write_text(json.dumps({"source_commit": commit}), encoding="utf-8")
+            r = _advance(env, "--metadata", str(metadata), "--target-ref", "v2", target=env.sha("v2"))
+            assert (r.json["status"], r.json["skip_reason"]) == (status, reason), r.stdout
+            assert _g(env.clone, "rev-parse", "HEAD") == env.sha(head)
+
+    @pytest.mark.parametrize("text", [None, "[1]", "{", "a: b: c"])
+    def test_a_file_that_gives_nothing_is_a_usage_error(self, env, text):
+        path = env.tmp_path / "file"
+        if text is not None:
+            path.write_text(text, encoding="utf-8")
+        for r in (_resolve(env, "--brief", str(path)),
+                  env.run("open", "--source-repo", URL, "--source-root", str(env.clone), "--metadata", str(path))):
+            assert r.rc not in (0, 3) and path.as_posix() in r.stdout + r.stderr, (text, r.rc, r.stderr)
+        assert not env.clone.exists()
+
+
 class TestResolve:
     def test_head_by_default_reads_a_private_tree_and_leaves_the_clone(self, env):
         r = _resolve(env)
@@ -2133,8 +2207,7 @@ def test_one_rule_says_which_ref_a_step_may_type():
     """Each of these scripts holds the characters of a ref that a shell reads inside quotes, and none loads another
     for them."""
     rules = {name: re.findall(r"^_SHELL_ACTIVE_RE = (.+)$", (HELPER.parent / name).read_text(encoding="utf-8"), re.M)
-             for name in ("skf-source-tree.py", "skf-validate-pins.py", "skf-resolve-package.py",
-                          "skf-source-root.py", "skf-validate-brief-schema.py")}
+             for name in ("skf-source-tree.py", "skf-validate-pins.py", "skf-resolve-package.py")}
     typed = _mod().can_be_typed
     [rule] = {line for lines in rules.values() for line in lines}
     assert all(len(lines) == 1 for lines in rules.values()), rules

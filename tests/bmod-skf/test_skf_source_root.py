@@ -380,22 +380,15 @@ class TestTheResolveCommand:
         assert (proc.returncode, proc.stdout) == (1, "")
         assert proc.stderr.startswith("error: ") and proc.stderr.count("\n") == 1
 
-    @pytest.mark.parametrize("field", ["version", "source_ref", "source_commit"])
-    @pytest.mark.parametrize("value", ["v1.0.0'x", "v1.0.0$HOME", "v1`0", 'v1"0', "v1\\0", "v1\n0", "v1\u20190",
-                                       {"a": "v1.0.0", "b": "v1.0.0'x"}])
-    def test_a_stored_value_no_command_can_hold_is_refused_and_named(self, tmp_path, field, value):
-        proc = self._resolve(tmp_path, {"source_root": "~/a", field: value})
-        assert (proc.returncode, proc.stdout) == (1, "")
-        assert proc.stderr.startswith("error: ") and proc.stderr.count("\n") == 1
-        assert f"`{field}`" in proc.stderr and (tmp_path / "metadata.json").as_posix() in proc.stderr
-
     @pytest.mark.parametrize("fields", [
         {"version": "1.0.0-rc.1+b5", "source_ref": "@scope/pkg@1.0.0", "source_commit": "0" * 40},
         {"version": "2.0 (beta)", "source_ref": "livekit/v0.7.42", "source_commit": "local"},
         {"version": None, "source_ref": None, "source_commit": None}, {"version": 1, "source_ref": ["'"]},
         {"source_ref": {"a": "v1.0.0", "b": None}, "source_commit": {"a": "0" * 40}},
-        {"description": "It's `$HOME`"}])
-    def test_any_other_stored_value_is_taken_as_before(self, tmp_path, fields):
+        {"source_ref": "the user's local copy", "source_commit": "v1`0", "version": "1.0.0$HOME"},
+        {"source_ref": {"a": "v1.0.0", "b": "v1.0.0'x"}}, {"description": "It's `$HOME`"}])
+    def test_what_the_other_fields_hold_stops_nothing(self, tmp_path, fields):
+        """`resolve` gives the source root alone: no step types the rest."""
         assert _ok(self._resolve(tmp_path, {"source_root": URL, **fields}))["source_root"] == URL
 
 

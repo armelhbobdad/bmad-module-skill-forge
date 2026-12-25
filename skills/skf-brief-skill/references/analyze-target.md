@@ -41,7 +41,7 @@ Display: "**Resolving target...**"
 
 **Resolve the analysis ref first.** `{analysis_ref}` is the git ref every GitHub-API fetch in this step (tree, manifests, contents) reads from: resolve it before fetching anything so the analyzed structure matches the version being skilled.
 - If neither `target_ref` nor `target_version` was set in step 01: `{analysis_ref}` = `HEAD` (default branch). This is the common case: skip straight to the listing below with no extra call.
-- If `target_ref` is set (an explicit ref the user stated verbatim, highest priority): use it directly as `{analysis_ref}`, with no tag lookup.
+- If `target_ref` is set (an explicit ref the user stated verbatim, highest priority): use it directly as `{analysis_ref}`, with no tag lookup. In a ratify run the brief holds it, so run the listing below, the first command that names it, with `--ref-from "{run_dir}/ratify-validation.json"` in place of `--ref`: the helper reads it there, and a ref git would not take ends as `ref-not-found`, before any command holds it.
 - If `target_version` is set: resolve it to a tag with `{validatePinsHelper}` (SKF's `skf-validate-pins.py` helper under the module root), which tries every form a tag writes a version in and prints one JSON line:
 
   ```bash

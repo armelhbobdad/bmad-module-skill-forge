@@ -30,12 +30,13 @@ invocation:
 
 Three subcommands:
 
-  update --skill-group <path> --version <name>
+  update --skill-group <path> --version <name> | --version-of <metadata.json>
       Make {skill-group}/active point at {version}. Atomic.
       Idempotent: returns status=ok with action=no-op when the link
-      already points there.
+      already points there. --version-of takes the `version` the skill's
+      metadata.json records, so no command holds it.
 
-  verify --skill-group <path> --version <name>
+  verify --skill-group <path> --version <name> | --version-of <metadata.json>
       Read-only: check that {skill-group}/active currently points at
       {version}. Used by step-06 derived-artifact verification.
 
@@ -498,6 +499,17 @@ def _exit_code_for_status(status: str) -> int:
     return 1
 
 
+def _target_version(args: argparse.Namespace) -> str:
+    """--version, or the `version` the --version-of metadata.json records. Raises ValueError, OSError."""
+    if args.version is not None:
+        return args.version
+    data = json.loads(Path(args.version_of).read_bytes())
+    version = data.get("version") if isinstance(data, dict) else None
+    if not isinstance(version, str) or not version:
+        raise ValueError(f"{args.version_of} names no version")
+    return version
+
+
 def _cmd_update(args: argparse.Namespace) -> int:
     skill_group = Path(args.skill_group)
     if not skill_group.is_dir():
@@ -506,7 +518,7 @@ def _cmd_update(args: argparse.Namespace) -> int:
         )
         return 1
     try:
-        result = update(skill_group, args.version)
+        result = update(skill_group, _target_version(args))
     except (ValueError, OSError) as exc:
         print(f"error: {exc}", file=sys.stderr)
         return 1
@@ -523,7 +535,7 @@ def _cmd_verify(args: argparse.Namespace) -> int:
         )
         return 1
     try:
-        result = verify(skill_group, args.version)
+        result = verify(skill_group, _target_version(args))
     except (ValueError, OSError) as exc:
         print(f"error: {exc}", file=sys.stderr)
         return 1
@@ -547,6 +559,12 @@ def _cmd_repair_after_drop(args: argparse.Namespace) -> int:
     return 2 if result["action"] == "failed" else 0
 
 
+def _add_version(parser: argparse.ArgumentParser) -> None:
+    which = parser.add_mutually_exclusive_group(required=True)
+    which.add_argument("--version", help="version directory name")
+    which.add_argument("--version-of", metavar="FILE", help="the metadata.json whose `version` names the directory")
+
+
 def _build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="skf-update-active-symlink",
@@ -559,12 +577,12 @@ def _build_parser() -> argparse.ArgumentParser:
 
     p_upd = sub.add_parser("update", help="flip the symlink if needed")
     p_upd.add_argument("--skill-group", required=True, help="path to the skill_group dir")
-    p_upd.add_argument("--version", required=True, help="version directory name")
+    _add_version(p_upd)
     p_upd.set_defaults(func=_cmd_update)
 
     p_ver = sub.add_parser("verify", help="read-only: assert symlink matches version")
     p_ver.add_argument("--skill-group", required=True)
-    p_ver.add_argument("--version", required=True)
+    _add_version(p_ver)
     p_ver.set_defaults(func=_cmd_verify)
 
     p_rep = sub.add_parser("repair-after-drop",

@@ -428,7 +428,7 @@ def test_drop_purge_guard_reads_the_purge_check():
     text = _read(DROP_SELECT)
     guard = _section(text, "### 8b. Purge Guard", "### 9. Compute Affected Directories")
     assert ('uv run {skillInventoryHelper} "{skills_output_folder}" --skill {target_skill} --purge-check '
-            '[--purge-version {version}] --forge-data-folder "{forge_data_folder}"') in guard, (
+            "[--purge-version '{version}'] " '--forge-data-folder "{forge_data_folder}"') in guard, (
         "a project path with a space must stay one argument")
     for binding in ("`{purge_verdict}` ← `verdict`", "`{purge_reason}` ← `reason`", "`{purge_detail}` ← `detail`",
                     "`{purge_entries}` ← `offending_entries`",
@@ -603,7 +603,7 @@ def test_rename_recreates_active_with_flip_link():
     fix = _section(execute, "### 4. Fix the `active` Symlink", "### 5. Verify")
     assert ('uv run {atomicWriteHelper} flip-link \\\n'
             '     --link "{new_skill_group}/active" \\\n'
-            '     --target "{target_version}"') in fix
+            "     --target='{target_version}'") in fix
     # #1180 determinism-4: the version comes from `resolve`, which names it only for a link to a version
     # folder of the old skill's own folder; a link anywhere else, a broken one or a real folder rolls back.
     for stale in ("readlink", "basename", "{old_active_link}", "Repointed from", "[ ! -L"):
@@ -908,7 +908,10 @@ def test_stack_gate_runs_in_two_phases():
     text = _read(SS_GENERATE)
     assert "{skills_output_folder}/{project_name}-stack/active/{project_name}-stack/metadata.json" not in text, (
         "prior stack metadata is read only from a version SKF generated")
-    assert "{prior_active_version}/{stack_name}/metadata.json" not in text, "step 7 reads no published metadata.json"
+    # The version bump alone takes the published metadata.json, by the version step 1 checked, before the first write.
+    [read] = [line.strip() for line in text.splitlines() if "{prior_active_version}/{stack_name}/metadata.json" in line]
+    assert read.startswith("uv run {skillInventoryHelper} version bump --prior-metadata ")
+    assert text.index(read) < text.index("Before the first write below, check the version folder this run writes")
     assert "marked_active_version" not in text and "**Prior stack.**" in text
     calls = [line for line in text.splitlines() if line.startswith("uv run {skillInventoryHelper}")
              and "--write-check" in line]
@@ -1085,8 +1088,9 @@ def test_rename_verifies_only_the_versions_it_renamed():
     assert "`renamed_versions` ← `renamed_versions` (the versions whose package it moved: §4 and §5 read only these)" \
         in inner
     verify = _section(execute, "### 5. Verify", "### 6. ")
-    assert "--versions {comma-separated renamed_versions}" in verify
-    assert "--versions {comma-separated affected_versions}" not in verify
+    # The helper reads them from the record §2's call wrote: no command holds a version folder's name.
+    assert '--versions-file "{run_dir}/rename-rewrite.json"' in verify
+    assert "affected-versions.json" not in verify and "--versions " not in verify
 
 
 def test_rename_recovery_deletes_only_a_copy():
@@ -2369,7 +2373,8 @@ def test_rename_dry_run_restates_its_complete_envelope(tmp_path):
     restated = re.search(r"It prints the complete line, `SKF_RENAME_SKILL_RESULT_JSON: (\{.*?\})`", dry).group(1)
     assert re.findall(r'"(\w+)":', restated) == list(envelope)
     assert _fenced_calls(dry, "rmdir") == [
-        'rm -f "{run_dir}/result-context.json" "{run_dir}/decision.json" "{run_dir}/headless-decisions.jsonl" '
+        'rm -f "{run_dir}/result-context.json" "{run_dir}/decision.json" "{run_dir}/affected-versions.json" '
+        '"{run_dir}/headless-decisions.jsonl" '
         '"{run_dir}/warnings.jsonl" "{run_dir}/call.err" && rmdir "{run_dir}"']
     # When the emitter printed no line, the run folder is the only record of the decisions.
     keep = dry.index("keep `{run_dir}` and say in one line that it holds the run's decisions, its warnings and "
@@ -2478,7 +2483,8 @@ def test_rename_report_runs_one_terminal_sequence():
     assert "before chaining to step 4" not in contract
     release = _section(report, order[3], order[4])
     assert _fenced_calls(release, "rmdir") == [
-        'rm -f "{run_dir}/result-context.json" "{run_dir}/decision.json" "{run_dir}/headless-decisions.jsonl" '
+        'rm -f "{run_dir}/result-context.json" "{run_dir}/decision.json" "{run_dir}/affected-versions.json" '
+        '"{run_dir}/headless-decisions.jsonl" '
         '"{run_dir}/warnings.jsonl" "{run_dir}/rename-rewrite.json" "{run_dir}/export-manifest.backup.json" '
         '"{run_dir}/call.err" && rmdir "{run_dir}"']
     # The run folder goes only once the emitter printed the line that carries its decisions.

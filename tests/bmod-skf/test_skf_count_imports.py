@@ -1621,6 +1621,23 @@ class TestScope:
             {"library": "acme", "reason": "excluded by scope_overrides"},
         ]
 
+    @pytest.mark.parametrize("libraries, typed", [(["lodash", " zod ", 4, ""], "lodash,zod"), ("lodash", ""), (None, "")])
+    def test_prior_metadata_gives_what_its_two_flags_give(self, tmp_path: Path, libraries, typed) -> None:
+        path = tmp_path / "metadata.json"
+        path.write_text(json.dumps({"version": "1.2.0", "libraries": libraries}), encoding="utf-8")
+        read = self._scope(tmp_path, COUNTS, "--prior-metadata", str(path))
+        assert read == self._scope(tmp_path, COUNTS, "--prior-version", "1.2.0", "--prior-libraries", typed)
+        assert (read["prior_kept"] == ["zod"]) is ("zod" in typed)
+
+    def test_prior_metadata_stands_alone_and_must_be_read(self, tmp_path: Path) -> None:
+        (tmp_path / "counts.json").write_text(json.dumps(COUNTS), encoding="utf-8")
+        (tmp_path / "list.json").write_text("[]", encoding="utf-8")
+        (tmp_path / "metadata.json").write_text("{}", encoding="utf-8")
+        both = ("metadata.json", "--prior-version", "1.0.0", "--prior-libraries", "a")
+        for name, *more in (("none.json",), ("list.json",), both):
+            done = _run_cli("scope", str(tmp_path / "counts.json"), "--prior-metadata", str(tmp_path / name), *more)
+            assert done.returncode == 1 and "--prior-metadata" in done.stderr, name
+
     def test_a_name_two_ecosystems_share_counts_from_either_entry(self, tmp_path: Path) -> None:
         """A dev entry ranked first does not hide a runtime one above the threshold, and a counted name takes no
         unresolved reason from another ecosystem's entry."""

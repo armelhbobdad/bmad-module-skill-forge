@@ -544,21 +544,14 @@ class TestTargetVersionMatchesVersion:
 
 class TestARefNoCommandCanHold:
     @pytest.mark.parametrize("field", ["target_ref", "source_ref"])
-    @pytest.mark.parametrize("ref", ["v1.0.0'x", "v1$HOME", "v1`0", 'v1"0', "v1\\0", "v1\u20190"])
-    def test_it_is_refused_and_named(self, field, ref) -> None:
+    @pytest.mark.parametrize("ref", ["the user's branch", "v1$HOME", "v1;0", "livekit/v0.7.42"])
+    def test_it_passes_since_no_step_types_it(self, field, ref) -> None:
         result = mod.validate_brief({**_valid_brief(), field: ref})
-        [error] = [e for e in result["errors"] if "a shell acts on" in e["message"]]
-        assert result["valid"] is False and error["field"] == field
-        assert error["message"].startswith(f"Brief validation failed: `{field}` ")
-
-    @pytest.mark.parametrize("ref", ["livekit/v0.7.42", "@scope/pkg@1.0.0", "release/1.x", "0" * 40, "v1.0.0+b_1", "v1;0"])
-    def test_any_other_ref_passes(self, ref) -> None:
-        result = mod.validate_brief({**_valid_brief(), "target_ref": ref})
         assert result["valid"] is True, result["errors"]
 
     @pytest.mark.parametrize("field", ["version", "target_version"])
     def test_the_schema_keeps_them_out_of_a_version(self, field) -> None:
-        for value in ("1.0.0'x", "1.0.0$HOME", "1.0.0-`x"):
+        for value in ("1.0.0'x", "1.0.0$HOME", "1.0.0-`x", "1.0 beta"):
             assert mod.validate_brief({**_valid_brief(), field: value})["valid"] is False, value
 
 

@@ -77,18 +77,10 @@ Subcommand:
       current folder, the project root every step runs its commands from).
       metadata.json is only read.
 
-      The steps that run this command go on to type the `version`,
-      `source_ref` and `source_commit` of the same file into their
-      commands, so one that holds a character a shell reads inside quotes
-      (a quote, a backtick, `$`, a backslash or a control character) ends
-      the command with an error that names the field (`unusable_field`,
-      which skf-load-provenance.py applies too). A stack skill records one
-      value per repository, and each is checked.
-
 Exit codes:
   0  the JSON was printed
-  1  metadata.json cannot be read, is not a JSON object or holds such a
-     value (`error:` on stderr)
+  1  metadata.json cannot be read or is not a JSON object (`error:` on
+     stderr)
   2  a bad argument
 
 CLI example:
@@ -116,11 +108,6 @@ _URL_RE = re.compile(r"^(?:[A-Za-z][A-Za-z0-9+.-]+://|[^/\\:\s]+@[^/\\:\s]+:)")
 # the `file://C:/p` SKF writes on Windows. `file://server/share` gives `//server/share`, a shared folder on Windows.
 _FILE_URL_RE = re.compile(r"file:(?://(?:localhost(?=/))?(?=/|[A-Za-z]:[/\\])|(?=/))", re.IGNORECASE)
 _FILE = "file://"
-# What a shell still reads inside quotes. Keep identical to _SHELL_ACTIVE_RE in skf-source-tree.py
-# (tests/bmod-skf/test_skf_source_tree.py pins the copies).
-_SHELL_ACTIVE_RE = re.compile(r"[\"'`$\\\x00-\x1f\x7f\u2018-\u201f]")
-# What metadata.json and the provenance map record of the source, and the steps type into their commands.
-TYPED_FIELDS = ("version", "source_ref", "source_commit")
 
 
 def is_url(value: str) -> bool:
@@ -313,17 +300,6 @@ def is_absolute(value) -> bool:
     return _absolute(value if path is None else path)
 
 
-def unusable_field(data: dict) -> str | None:
-    """Why no step may type a value of TYPED_FIELDS that `data` records, naming the field, or None."""
-    for field in TYPED_FIELDS:
-        value = data.get(field)
-        for one in value.values() if isinstance(value, dict) else [value]:
-            if isinstance(one, str) and _SHELL_ACTIVE_RE.search(one):
-                return (f"its `{field}` {one!r} holds a quote, a backtick, `$`, a backslash or a control character, "
-                        f"which a shell acts on. Create the skill again with a `{field}` that holds none")
-    return None
-
-
 def _read_metadata(path: Path) -> dict:
     """The metadata.json at `path`. Raises ValueError."""
     try:
@@ -350,14 +326,10 @@ def main(argv: list[str] | None = None) -> int:
                            help="the folder a relative path is joined to (default: the current folder)")
     args = parser.parse_args(argv)
     try:
-        metadata = _read_metadata(Path(args.metadata))
-        problem = unusable_field(metadata)
-        if problem is not None:
-            raise ValueError(f"{Path(args.metadata).as_posix()} cannot be used: {problem}")
+        recorded = _read_metadata(Path(args.metadata)).get("source_root")
     except ValueError as exc:
         print(f"error: {exc}", file=sys.stderr)
         return 1
-    recorded = metadata.get("source_root")
     if not isinstance(recorded, str) or not recorded.strip():
         recorded = None
     print(json.dumps({"status": "ok", "source_root": resolve(recorded, args.project_root or os.getcwd()),

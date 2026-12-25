@@ -22,11 +22,6 @@ conditional rules that the JSON schema doesn't express today:
     an array without a `minItems` floor; this rule enforces the non-empty
     constraint conditional on `scope.type`, matching brief-skill's
     consumption-time validation.
-  - `target_ref` and `source_ref` must hold no character a shell reads
-    inside quotes (a quote, a backtick, `$`, a backslash or a control
-    character): Create Skill types the ref into its commands, and git takes
-    such a tag name. The schema's pattern keeps them out of `version` and
-    `target_version`.
 
 The script produces skill-friendly error messages, translating raw
 jsonschema diagnostics into the "Brief validation failed: ..." form the
@@ -92,7 +87,6 @@ import glob
 import importlib.util
 import json
 import os
-import re
 import sys
 from pathlib import Path
 from typing import Any
@@ -106,9 +100,6 @@ sys.dont_write_bytecode = True
 
 SCHEMA_PATH = Path(__file__).resolve().parent / "schemas" / "skill-brief.v1.json"
 RESOLVER_PATH = Path(__file__).resolve().parent / "skf-resolve-authoritative-files.py"
-# What a shell still reads inside quotes. Keep identical to _SHELL_ACTIVE_RE in skf-source-tree.py
-# (tests/bmod-skf/test_skf_source_tree.py pins the copies).
-_SHELL_ACTIVE_RE = re.compile(r"[\"'`$\\\x00-\x1f\x7f\u2018-\u201f]")
 
 
 def _load_resolver():
@@ -315,22 +306,6 @@ def _target_version_matches_version_rule(brief: dict) -> list[dict]:
     return []
 
 
-def _typed_ref_rule(brief: dict) -> list[dict]:
-    """A git ref the brief names must be one a step can type into a command."""
-    return [
-        {
-            "field": field,
-            "message": (
-                f"Brief validation failed: `{field}` {brief[field]!r} holds a quote, a backtick, `$`, a backslash "
-                f"or a control character, which a shell acts on. Name another tag or branch, or a commit SHA, in "
-                f"your skill-brief.yaml and re-run."
-            ),
-        }
-        for field in ("target_ref", "source_ref")
-        if isinstance(brief.get(field), str) and _SHELL_ACTIVE_RE.search(brief[field])
-    ]
-
-
 def _version_non_empty_rule(brief: dict) -> list[dict]:
     """The §3 prose calls out version-whitespace-only as a hard error."""
     version = brief.get("version")
@@ -403,7 +378,6 @@ def validate_brief(brief: dict) -> dict:
 
     errors.extend(_version_non_empty_rule(brief))
     errors.extend(_target_version_matches_version_rule(brief))
-    errors.extend(_typed_ref_rule(brief))
     errors.extend(_scope_include_non_empty_rule(brief))
 
     return {

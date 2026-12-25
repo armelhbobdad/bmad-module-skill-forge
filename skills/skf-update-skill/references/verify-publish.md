@@ -202,7 +202,7 @@ Flip `{skill_group}/active` to point at the current `{version}` via the helper, 
 ```bash
 uv run {updateActiveSymlinkHelper} update \
     --skill-group {skill_group} \
-    --version {version}
+    --version-of "{skill_package}/metadata.json"
 ```
 
 The helper emits a result envelope with `status` ∈ `{ok, flipped, mismatch, missing-target, busy}` and a pre-formatted `log_message`. Log the message to the evidence report.
@@ -225,7 +225,7 @@ Check, read-only, that the `active` link resolves to the version write.md §3b w
 ```bash
 uv run {updateActiveSymlinkHelper} verify \
     --skill-group {skill_group} \
-    --version {version}
+    --version-of "{skill_package}/metadata.json"
 ```
 
 On `mismatch` (exit 2), HALT with status `halted-for-write-failure` and display the helper's `halt_message` verbatim: it names the diverged target, the expected version and the recovery command. The halt procedure takes `phase: "write:verify-active-symlink"`, `path: "{skill_group}/active"`, `reason: "mismatch: <halt_message>"`.
@@ -240,7 +240,7 @@ Run only when `{source_tree_status}` is `ready` and `{workspace_clone}` is not n
 uv run {sourceTreeHelper} advance \
     --clone "{workspace_clone}" \
     --source-repo='{source_repo}' \
-    --expect-commit "{source_commit}" \
+    --metadata "{skill_group}/{baseline_version}/{skill_name}/metadata.json" \
     --target "{target_commit}" \
     --target-ref='{target_ref}' \
     --tree "{source_tree}" \
@@ -249,7 +249,7 @@ uv run {sourceTreeHelper} advance \
     [--drift-helper "{checkWorkspaceDriftHelper}"]
 ```
 
-Pass `--hygiene-helper` and `--drift-helper` only when they exist. `{source_commit}` is the commit load-baseline.md §6 read from metadata.json, before write.md §3b recorded `{target_commit}`, and `{tree_timeout}` is the time limit load-baseline.md §6b chose: the helper stops itself within it.
+Pass `--hygiene-helper` and `--drift-helper` only when they exist. `--metadata` names the package the update started from, whose `source_commit` the clone must still hold (this run's own package records `{target_commit}` since write.md §3b), and `{tree_timeout}` is the time limit load-baseline.md §6b chose: the helper stops itself within it.
 
 Bind `{advance_status}` ← `status`, `{advance_skip_reason}` ← `skip_reason`, `{advance_head}` ← `head_sha`, `{advance_log}` ← `log_message` and `{advance_warnings}` ← `warnings`. Log `{advance_log}` in the evidence report and add each `{advance_warnings}` entry to `warnings[]` as `source-tree: <entry>`.
 

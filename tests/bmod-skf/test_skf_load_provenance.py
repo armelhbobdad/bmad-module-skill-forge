@@ -592,30 +592,16 @@ def _baseline(paths: dict, tier: str = "Forge", now: str = BASELINE_NOW, *extra:
 
 
 class TestAStoredValueNoCommandCanHold:
-    """The steps type `baseline_commit`, `baseline_ref` and the metadata.json fallback into the drift check."""
+    """No step types what the map or metadata.json records, so prose with an apostrophe in a field stops no run."""
 
     @pytest.mark.parametrize("field", ["version", "source_ref", "source_commit"])
-    def test_normalize_refuses_the_map_and_names_the_field(self, tmp_path: Path, field) -> None:
-        path = _write_json(tmp_path / "p.json", {**FRESH_MAP, field: "v1.0.0'x"})
-        result = _run_cli("normalize", str(path))
-        assert (result.returncode, result.stdout) == (1, "")
-        assert result.stderr.startswith("error: ") and result.stderr.count("\n") == 1
-        assert f"`{field}`" in result.stderr and path.as_posix() in result.stderr
-
-    @pytest.mark.parametrize("field", ["version", "source_ref", "source_commit"])
-    def test_baseline_refuses_the_metadata_and_names_the_field(self, tmp_path: Path, field) -> None:
-        paths = _skill(tmp_path, {"name": "demo", field: "v1.0.0$HOME"}, FRESH_MAP)
-        result = _run_cli("baseline", "--metadata", str(paths["metadata"]), "--current-tier", "Forge",
-                          "--provenance-map", str(paths["provenance"]), "--now", BASELINE_NOW)
-        assert (result.returncode, result.stdout) == (1, "")
-        assert f"`{field}`" in result.stderr and paths["metadata"].as_posix() in result.stderr
-
-    def test_the_values_a_release_records_are_taken(self, tmp_path: Path) -> None:
-        stored = {"version": "1.0.0", "source_ref": "@scope/pkg@1.0.0", "source_commit": "0" * 40}
-        result = _run_cli("normalize", str(_write_json(tmp_path / "p.json", {**FRESH_MAP, **stored})))
+    @pytest.mark.parametrize("value", ["the user's local copy", "v1.0.0$HOME"])
+    def test_it_is_read_as_any_other(self, tmp_path: Path, field, value) -> None:
+        result = _run_cli("normalize", str(_write_json(tmp_path / "p.json", {**FRESH_MAP, field: value})))
         assert result.returncode == 0, result.stderr
-        assert json.loads(result.stdout)["baseline_ref"] == "@scope/pkg@1.0.0"
-        _baseline(_skill(tmp_path, {"name": "demo", **stored}, FRESH_MAP))
+        key = {"source_ref": "baseline_ref", "source_commit": "baseline_commit"}.get(field)
+        assert key is None or json.loads(result.stdout)[key] == value
+        _baseline(_skill(tmp_path, {"name": "demo", field: value}, {**FRESH_MAP, field: value}))
 
 
 class TestBaselineCommand:

@@ -2210,7 +2210,7 @@ def _resolve_cli(skills: Path, forge: Path, *args: str) -> tuple[int, dict]:
 
 
 class TestAVersionNoStepCanType:
-    """`resolve` hands its version to a command, and a release before 14.2.1 named a folder as the source did."""
+    """`resolve` hands its version to a command, and a release before 14.3.0 named a folder as the source did."""
 
     @pytest.mark.parametrize("version", UNTYPED_VERSIONS)
     def test_the_manifests_version_is_refused_and_named(self, tmp_path, version):
@@ -2717,6 +2717,10 @@ def test_cli_version(tmp_path):
     code, out, _ = _run_inventory("version", "primary", str(tmp_path / "missing.json"))
     assert (code, out["code"]) == (1, "BAD_INPUT")
     for argv in (
+        ["version", "bump", "--prior-metadata", "m.json"],
+        ["version", "bump", "--prior-metadata", "m.json", "--prior", "1.0.0", "--libraries", "a"],
+        ["version", "bump", "--prior-metadata", "m.json", "--prior-libraries", "a", "--libraries", "a"],
+        ["version", "bump", "--libraries", "a"],
         ["version"],
         ["version", "normalize"],
         ["version", "normalize", "1", "2"],
@@ -4032,3 +4036,56 @@ class TestExportable:
             code, out, err = _run_inventory(*argv)
             assert (code, out["status"], out["code"]) == (1, "error", "USAGE"), argv
             assert "Usage:" in err and "exportable <skills-output-folder> [--all]" in err, argv
+
+
+class TestTheFileInPlaceOfItsVersion:
+    def _metadata(self, tmp_path, **fields) -> str:
+        _write(tmp_path / "metadata.json", {"name": "demo", **fields})
+        return str(tmp_path / "metadata.json")
+
+    def test_order_and_next_patch_read_the_recorded_version(self, tmp_path):
+        path = self._metadata(tmp_path, version="1.9.0")
+        for typed, read in ((("order", "1.10.0", "1.9.0"), ("order", "1.10.0", "--version-of", path)),
+                            (("next-patch", "1.9.0"), ("next-patch", "--version-of", path))):
+            assert _run_inventory("version", *typed) == _run_inventory("version", *read)
+
+    @pytest.mark.parametrize("version", ["it's $HOME", None, 3, ""])
+    def test_a_file_that_names_none_is_an_answer_of_its_own(self, tmp_path, version):
+        path = self._metadata(tmp_path, version=version)
+        for argv in (("order", "1.0.0", "--version-of", path), ("next-patch", "--version-of", path),
+                     ("bump", "--prior-metadata", path, "--libraries", "a"),
+                     ("next-patch", "--version-of", str(tmp_path / "none.json"))):
+            code, out, _ = _run_inventory("version", *argv)
+            assert (code, out["status"], out["code"]) == (1, "error", "NOT_A_VERSION"), argv
+
+    def test_bump_reads_the_published_stack(self, tmp_path):
+        path = self._metadata(tmp_path, version="3.0.5", libraries=["react", " zod ", 4, ""])
+        read = _run_inventory("version", "bump", "--prior-metadata", path, "--libraries", "react")
+        assert read == _run_inventory("version", "bump", "--prior", "3.0.5", "--prior-libraries", "react,zod",
+                                      "--libraries", "react")
+        assert read[1]["removed"] == ["zod"]
+        path = self._metadata(tmp_path, version="3.0.5", libraries="react")
+        assert _run_inventory("version", "bump", "--prior-metadata", path, "--libraries", "react")[1]["added"] == ["react"]
+
+
+class TestTheRuleForAVersionAStepTypes:
+    @pytest.mark.parametrize("version", UNTYPED_VERSIONS)
+    def test_write_check_names_no_folder_after_it(self, tmp_path, version):
+        (tmp_path / "skills").mkdir()
+        code, out, _ = _run_inventory(str(tmp_path / "skills"), "--skill", "demo", "--write-check", "--write-version",
+                                      version)
+        assert (code, out["status"], out["code"]) == (1, "error", "UNUSABLE_VERSION") and repr(version) in out["error"]
+
+    @pytest.mark.parametrize("version", ["1.0.0", "v1.0.0", "1!2.0.post1", "1.0~rc1", "2024.01.05", "1.0.0-rc.1+b_5"])
+    def test_any_other_is_checked_as_before(self, tmp_path, version):
+        (tmp_path / "skills").mkdir()
+        code, out, _ = _run_inventory(str(tmp_path / "skills"), "--skill", "demo", "--write-check", "--write-version",
+                                      version)
+        assert (code, out["write_check"]["verdict"], out["write_check"]["version"]) == (0, "ok", version)
+
+    def test_a_link_to_such_a_folder_is_left_out_and_named(self, tmp_path, links_ok):
+        skills, forge = _resolve_fixture(tmp_path, _manifest("2.0.0"), link="1.0'x", versions=("1.0'x", "2.0.0"))
+        code, out = _resolve_cli(skills, forge, "--version", "2.0.0")
+        out = out["resolve"]
+        assert (code, out["chosen_version"], out["symlink_target"]) == (0, "2.0.0", None)
+        assert [e for e in out["errors"] if e.startswith("`active` ")], out["errors"]

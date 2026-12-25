@@ -2166,15 +2166,14 @@ def test_the_primary_version_call_runs_as_written(tmp_path):
     assert _inventory(argv)["version"] == "1.0.0"
 
 
-def test_the_compose_bump_call_runs_as_written():
+def test_the_compose_bump_call_runs_as_written(tmp_path):
     call = _version_call("bump")
-    values = {"{prior_stack_version}": "3.0.5", "{prior_libraries}": "react,express",
-              "{stack_libraries}": "react,express,zod"}
+    values = {**_published_stack(tmp_path, "3.0.5", ["react", "express"]), "{stack_libraries}": "react,express,zod"}
     assert _inventory(_argv(call, "skillInventoryHelper", values))["version"] == "3.1.0"
     values["{stack_libraries}"] = "react,zod"
     out = _inventory(_argv(call, "skillInventoryHelper", values))
     assert (out["bump"], out["version"], out["removed"]) == ("major", "4.0.0", ["express"])
-    values["{prior_stack_version}"] = "latest"
+    values |= _published_stack(tmp_path, "latest", ["react", "express"])
     assert _inventory(_argv(call, "skillInventoryHelper", values))["code"] == "NOT_A_VERSION"
 
 
@@ -2186,11 +2185,10 @@ def _shell_filled(call: str, helper: str, values: dict[str, str]) -> list[str]:
     return shlex.split(rest)
 
 
-def test_a_list_with_spaces_survives_the_bump_call():
+def test_a_list_with_spaces_survives_the_bump_call(tmp_path):
     """A list written with a space after a comma reaches the helper whole, so a 3.0.5 stack is never reset."""
     call = _version_call("bump")
-    values = {"{prior_stack_version}": "3.0.5", "{prior_libraries}": "react, express",
-              "{stack_libraries}": "react, express, zod"}
+    values = {**_published_stack(tmp_path, "3.0.5", ["react", "express"]), "{stack_libraries}": "react, express, zod"}
     out = _inventory(_shell_filled(call, "skillInventoryHelper", values))
     assert (out["bump"], out["version"]) == ("minor", "3.1.0")
     # Unquoted, the shell splits the list and the helper refuses the call: USAGE, which the step fixes and reruns.
@@ -4148,9 +4146,9 @@ def test_a_rerun_marks_the_scope_against_the_published_stack():
     two, three = sections["2"], sections["3"]
     # #1153: the helper holds the rerun rule; §2 passes the published stack only on a rerun, from `{runFile}`
     # when lost (the rule itself runs in test_a_rerun_keeps_the_published_libraries_the_counts_find).
-    assert '[--prior-version "{prior_stack_version}" --prior-libraries=\'{prior_libraries}\']' in \
+    assert '[--prior-metadata "{skill_group}/{prior_active_version}/{stack_name}/metadata.json"]' in \
         _call(two, "countImportsHelper", "scope")
-    assert "only on a rerun (`{prior_libraries}` set; read it and `{prior_stack_version}` from `{runFile}` if lost)" \
+    assert "only on a rerun (`{prior_libraries}` set; read it and `{prior_active_version}` from `{runFile}` if lost)" \
         in two
     rerun = _paragraph(three, "**A rerun.**")
     for token in ("When `{prior_libraries}` is set (from `{runFile}` if lost)",
@@ -4231,15 +4229,23 @@ def _run_scope_call(path: Path, run_dir: Path, stdin: str, values: dict[str, str
     return scope
 
 
+def _published_stack(tmp_path: Path, version: str, libraries: list[str]) -> dict[str, str]:
+    """The values that name the metadata.json of the stack a rerun builds on, once it is written."""
+    group = tmp_path / "published" / "demo-stack"
+    package = group / version / "demo-stack"
+    package.mkdir(parents=True, exist_ok=True)
+    (package / "metadata.json").write_text(json.dumps({"version": version, "libraries": libraries}), encoding="utf-8")
+    return {"{skill_group}": group.as_posix(), "{prior_active_version}": version, "{stack_name}": "demo-stack"}
+
+
 def _code_scope(tmp_path: Path, counts: dict, prior: list[str], version: str, overrides: dict[str, str]) -> dict:
     """§2's scope call on the helper's counts: `scope_overrides` piped, the published stack passed on a rerun."""
     run_dir = tmp_path / "run"
     run_dir.mkdir(exist_ok=True)
     counts_file = run_dir / "import-counts.json"
     counts_file.write_text(json.dumps(counts), encoding="utf-8")
-    values = {"{importCountsFile}": str(counts_file), "{prior_stack_version}": version,
-              "{prior_libraries}": ",".join(prior)}
-    keep = ("--prior-version",) if prior else ()
+    values = {"{importCountsFile}": str(counts_file), **_published_stack(tmp_path, version, prior)}
+    keep = ("--prior-metadata",) if prior else ()
     return _run_scope_call(RANK, run_dir, json.dumps(overrides or None), values, keep)
 
 
@@ -4376,8 +4382,7 @@ def test_the_scope_calls_run_as_written(tmp_path):
     (run_dir / "scope-overrides.json").write_text(json.dumps({"c": "exclude", "x": "include"}), encoding="utf-8")
     raw_dependencies = [{"name": name, "language": "typescript", "source": "existing_skill"} for name in "abc"]
     compose = _run_scope_call(COMPOSE_SCOPE, run_dir, json.dumps([d["name"] for d in raw_dependencies]),
-                              {"{prior_stack_version}": "2.0.0", "{prior_libraries}": "a,d"},
-                              ("--overrides", "--prior-version"))
+                              _published_stack(tmp_path, "2.0.0", ["a", "d"]), ("--overrides", "--prior-metadata"))
     assert compose == {"scope": ["a", "b"],
                        "dropped": [{"library": "c", "reason": "excluded by scope_overrides"},
                                    {"library": "d", "reason": "in v2.0.0: not among this run's dependencies"}],

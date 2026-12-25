@@ -1,6 +1,6 @@
 # /// script
 # requires-python = ">=3.11"
-# dependencies = []
+# dependencies = ["pyyaml"]
 # ///
 """SKF Source Tree: read a remote skill's source at one commit.
 
@@ -19,22 +19,30 @@ tag into a private tree, and moves the shared clone there when asked.
 CLI:
 
   uv run skf-source-tree.py open --source-repo <repo> --source-root <path> \\
-      --source-ref <ref> --pinned-commit <sha> [--target-ref <ref>] \\
-      [--timeout <seconds>]
+      --metadata <metadata.json> | --source-ref <ref> --pinned-commit <sha> \\
+      [--target-ref <ref>] [--timeout <seconds>]
   uv run skf-source-tree.py resolve --source-repo <repo> \\
-      [--source-root <path>] [--target-ref <ref>] \\
+      [--source-root <path>] [--brief <skill-brief.yaml>] [--target-ref <ref>] \\
       [--version <version> [--name <name>] [--implicit]] \\
       [--update-clone] [--hygiene-helper <path>] \\
       [--lock-timeout <seconds>] [--timeout <seconds>]
   uv run skf-source-tree.py advance --clone <path> --source-repo <repo> \\
-      --target <sha> [--expect-commit <sha>] [--target-ref <ref>] \\
-      [--tree <path>] [--hygiene-helper <path>] [--drift-helper <path>] \\
+      --target <sha> [--metadata <metadata.json> | --expect-commit <sha>] \\
+      [--target-ref <ref>] [--tree <path>] [--hygiene-helper <path>] [--drift-helper <path>] \\
       [--lock-timeout <seconds>] [--timeout <seconds>]
   uv run skf-source-tree.py close --tree <path>
   uv run skf-source-tree.py classify --source-repo <repo> --source-root <path>
 
 --tree (advance and close) takes the `tree` path open or resolve printed,
 or the run folder that holds it.
+
+A caller passes the file that records a ref, a commit or a version, so no
+command holds the value: --metadata gives open the skill's `source_ref` and
+`source_commit` (--source-ref and --pinned-commit below) and advance the
+`source_commit` the clone must still hold (--expect-commit), and --brief
+gives resolve the brief's `target_ref`, and its `target_version` with its
+`name`, else its `version` as an --implicit one. A --target-ref, or a
+--version, on the command line stands in place of everything --brief gives.
 
 Time limit. open, resolve and advance finish within --timeout seconds
 (100 by default, so a shell tool that stops commands after two minutes
@@ -1773,6 +1781,8 @@ def _build_parser() -> argparse.ArgumentParser:
     p_open = sub.add_parser("open", help="prepare this run's private source tree")
     p_open.add_argument("--source-repo", default="", help="metadata.json source_repo")
     p_open.add_argument("--source-root", default="", help="metadata.json source_root")
+    p_open.add_argument("--metadata", default="",
+                        help="the skill's metadata.json, in place of --source-ref and --pinned-commit")
     p_open.add_argument("--source-ref", default="", help="metadata.json source_ref")
     p_open.add_argument("--pinned-commit", default="", help="metadata.json source_commit")
     p_open.add_argument("--target-ref", default="", help="tag, branch, HEAD or commit to read instead")
@@ -1784,6 +1794,8 @@ def _build_parser() -> argparse.ArgumentParser:
     p_resolve.add_argument("--source-repo", required=True, help="the remote repository (URL or owner/repo)")
     p_resolve.add_argument("--source-root", default="",
                            help="SKF's clone of it, when not at the workspace path (metadata.json source_root)")
+    p_resolve.add_argument("--brief", default="",
+                           help="the skill brief, in place of --target-ref, --version, --name and --implicit")
     p_resolve.add_argument("--target-ref", default="", help="tag, branch, HEAD or commit to read")
     p_resolve.add_argument("--version", default="", help="version to find among the tags")
     p_resolve.add_argument("--name", default="", help="skill name, for the monorepo tag forms")
@@ -1801,6 +1813,8 @@ def _build_parser() -> argparse.ArgumentParser:
     p_advance.add_argument("--clone", required=True, help="the workspace clone open reported")
     p_advance.add_argument("--source-repo", required=True, help="metadata.json source_repo")
     p_advance.add_argument("--target", required=True, help="the 40-hex commit the update recorded")
+    p_advance.add_argument("--metadata", default="",
+                           help="the metadata.json the update started from, in place of --expect-commit")
     p_advance.add_argument("--expect-commit", default="", help="the skill's previous source_commit")
     p_advance.add_argument("--target-ref", default="", help="the ref the update read")
     p_advance.add_argument("--tree", default="",
@@ -1831,9 +1845,43 @@ def classify_source(args: argparse.Namespace) -> dict:
             "clone": found["clone"], "usable": found["usable"], "warnings": found["warnings"]}
 
 
+def _text(value) -> str:
+    return value if isinstance(value, str) else ""
+
+
+def _read_recorded(args: argparse.Namespace) -> None:
+    """Fill the arguments --metadata (open, advance) or --brief (resolve) stands for. Raises ValueError."""
+    path = getattr(args, "metadata", "") or getattr(args, "brief", "")
+    if not path:
+        return
+    try:
+        raw = Path(path).read_bytes()
+        if args.cmd == "resolve":
+            import yaml  # only a brief is YAML
+
+            data = yaml.safe_load(raw)
+        else:
+            data = json.loads(raw)
+    except (OSError, ValueError, RecursionError, getattr(sys.modules.get("yaml"), "YAMLError", ValueError)) as exc:
+        raise ValueError(f"cannot read {Path(path).as_posix()}: {exc}") from exc
+    if not isinstance(data, dict):
+        raise ValueError(f"{Path(path).as_posix()} holds no object of fields")
+    if args.cmd == "open":
+        args.source_ref, args.pinned_commit = _text(data.get("source_ref")), _text(data.get("source_commit"))
+    elif args.cmd == "advance":
+        args.expect_commit = _text(data.get("source_commit"))
+    elif not (args.target_ref or args.version):
+        args.target_ref, args.version = _text(data.get("target_ref")), _text(data.get("target_version"))
+        if args.version:
+            args.name = _text(data.get("name"))
+        else:
+            args.version, args.implicit = _text(data.get("version")), True
+
+
 def main(argv: list[str] | None = None) -> int:
     args = _build_parser().parse_args(argv)
     try:
+        _read_recorded(args)
         if args.cmd == "open":
             code, out = open_tree(args)
         elif args.cmd == "resolve":

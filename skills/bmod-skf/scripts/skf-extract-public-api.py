@@ -1998,7 +1998,8 @@ def _detect_placeholder_version(version: str | None) -> str | None:
 
 # The repository writes its version, and the steps type it into commands and name folders after it. No release's
 # version holds one of these, which a shell acts on outside quotes or inside them; pom.xml's `${revision}` does.
-_VERSION_SHELL_RE = re.compile(r"[\"'`$\\;&|<>()\x00-\x1f\x7f\u2018-\u201f]")
+# White space around a version is no part of it.
+_VERSION_SHELL_RE = re.compile(r"[\"'`$\\;&|<>()\s\x00-\x1f\x7f\u2018-\u201f]")
 
 
 def _unusable_version(version: object) -> bool:
@@ -2038,7 +2039,7 @@ def _literal_version(version: object, warnings: list[str]) -> str | None:
         warnings.append(f"manifest version {version!r} holds a character that no version has and a shell acts on, "
                         f"so it is not used")
         return None
-    return version
+    return version.strip()
 
 
 def _parse_manifest(language: str, manifest: dict, warnings: list[str]) -> dict:

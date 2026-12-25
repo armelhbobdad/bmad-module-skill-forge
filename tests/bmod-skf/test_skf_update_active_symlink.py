@@ -929,6 +929,39 @@ def _run_cli(*args: str) -> subprocess.CompletedProcess:
 
 
 @POSIX_ONLY
+class TestVersionOf:
+    """--version-of: the version a metadata.json records, which no command holds."""
+
+    def _group(self, tmp_path: Path, version: object) -> tuple[Path, Path]:
+        group = _make_group(tmp_path, "1.0.0", "1.0;x's")
+        os.symlink("1.0.0", group / "active")
+        path = tmp_path / "metadata.json"
+        path.write_text(json.dumps({"version": version}), encoding="utf-8")
+        return group, path
+
+    def test_update_and_verify_take_the_recorded_version(self, tmp_path: Path) -> None:
+        group, path = self._group(tmp_path, "1.0;x's")
+        done = _run_cli("update", "--skill-group", str(group), "--version-of", str(path))
+        assert (done.returncode, json.loads(done.stdout)["action_taken"]) == (0, "flipped"), done.stderr
+        assert os.readlink(group / "active") == "1.0;x's"
+        assert _run_cli("verify", "--skill-group", str(group), "--version-of", str(path)).returncode == 0
+
+    @pytest.mark.parametrize("version", [None, "", 3])
+    def test_a_file_that_names_none_moves_nothing(self, tmp_path: Path, version) -> None:
+        group, path = self._group(tmp_path, version)
+        for file in (path, tmp_path / "none.json"):
+            for command in ("update", "verify"):
+                done = _run_cli(command, "--skill-group", str(group), "--version-of", str(file))
+                assert done.returncode not in (0, 2) and file.name in done.stdout + done.stderr
+        assert os.readlink(group / "active") == "1.0.0"
+
+    def test_one_of_the_two_is_given(self, tmp_path: Path) -> None:
+        group, path = self._group(tmp_path, "1.0.0")
+        for flags in ((), ("--version", "1.0.0", "--version-of", str(path))):
+            assert "usage:" in _run_cli("update", "--skill-group", str(group), *flags).stderr
+
+
+@POSIX_ONLY
 class TestCli:
     def test_update_no_op_exits_0(self, tmp_path: Path) -> None:
         group = _make_group(tmp_path, "1.0.0")
