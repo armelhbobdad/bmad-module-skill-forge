@@ -2,3 +2,4 @@ type: fixed
 scope: all workflows
 summary: |
   No line a workflow displays or logs about your `on_complete` hook holds any part of its value now, but for the first 80 characters an interactive run displays once the hook has run. Before, Test Skill logged the whole command after each successful run, a headless one included, and seven workflows showed the first line of a failed hook's error, which often repeats the command (`sh: 1: <command>: not found`). Campaign's decision log had no such limit either, and a headless Verify Stack run named what its instruction did. A failure line now gives the exit code, or says that the hook timed out: run the hook by hand to see its error.
+prs: [1476]
