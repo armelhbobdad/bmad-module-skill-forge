@@ -123,7 +123,7 @@ The GitHub ruleset API uses `PUT` (not `PATCH`) for updates, and the `rules` arr
 
 ### When GitHub has no macOS runner
 
-GitHub is at times short of macOS runners (in December 2026, mostly between 13:00 and 17:00 UTC: dispatch a release outside those hours, though the cuts of 2026-12-22 and 23 found none at 07:12, 11:28 and 19:35 either). `python (macos-latest)` then waits, at times for over an hour, or GitHub cancels it after 15 minutes. A cancelled check is not green.
+GitHub is at times short of macOS runners, and no hour is known to be safe: the four cuts of 2026-12-22 and 23 that found none queued their checks at 07:12, 11:28, 13:09 and 19:35 UTC, 20 to 30 minutes after the dispatch. `python (macos-latest)` then waits, at times for over an hour, or GitHub cancels it after 15 minutes. A cancelled check is not green.
 
 Take the newest `quality.yaml` run of the head commit, since the workflow's `concurrency` group can have cancelled an older one. For a release, the wait step's error links the job (`/runs/<run-id>/job/<job-id>`).
 
@@ -144,13 +144,22 @@ GitHub does not document these messages, each read on a run here in December 202
 
 **On a pull request,** run the job again once its run has completed: `gh run rerun -R "$REPO" --job <job-id>`. In about the first 78 minutes of the run, closing and reopening the pull request is quicker. When the whole run was cancelled, use `gh run rerun -R "$REPO" <run-id>`, or push.
 
-**During a release,** the `Wait for required status checks` step starts the checks again by itself when GitHub had no runner: every required check that has finished and is not green was cancelled with the `not acquired by Runner` annotation, and the bot PR is still open. It runs `quality.yaml` again on the bot branch, since the job alone can run again only once `python (windows-latest)` has ended the run, after about 113 minutes. A notice names the check, its run and the attempt. The new run reports every check again, and the newest check of each name counts, so a failure the first run reports later is not read.
+**During a release,** the `Wait for required status checks` step starts the checks again by itself when GitHub had no runner: every required check that has finished and is not green was cancelled with the `not acquired by Runner` annotation, and the bot PR is still open. It runs `quality.yaml` again on the bot branch, since the job alone can run again only once `python (windows-latest)` has ended the run, after about 113 minutes. A notice names each check cancelled by then, its run and the attempt; a check GitHub gives up on before the new run's checks are listed joins that run, and only a log line says so. The new run reports every check again, and the newest check of each name counts: once the new run's check is listed, a failure the first run reports for that name is not read. The exception is a check of the first run that was still waiting for a runner of its own: GitHub dates a check from when a runner takes its job, so that one becomes the newest once it starts.
 
 - **Its bound:** at most 2 new runs per release, each only while 160 minutes of the wait are left, for `python (windows-latest)` to wait for a runner and run again. GitHub gives up on a job after 15 minutes, so both fit.
-- **What still fails at once:** any other failed check, a check cancelled for another reason or whose annotations cannot be read, and a cancel past the bound. The error says when the bound was reached.
+- **What still fails at once:** any other failed check, a check cancelled for another reason or whose annotations cannot be read or do not say why, a new run that cannot be started, and a cancel past the bound. The error says when the bound was reached.
 - **What it waits for:** it fails when the new run's check of that name does not register within 2 minutes, and times out after 200 minutes when the job still waits or runs.
+- **At gate 2 after a new run:** merge the bot PR yourself, as an admin, rather than approve it. Its head then holds two checks of one name, and no cut has shown yet that GitHub's auto-merge reads the newest. An approval whose auto-merge does not fire fails the run after 5 minutes, and the cleanup closes the PR.
 
 Once the step has failed, the rest is yours:
+
+- **Runs that go on:** the cleanup closes the bot PR but cancels no run, so up to 3 `quality.yaml` runs of its commit go on and hold runners the next cut needs. Once the PR is closed, not merged, cancel them:
+
+  ```bash
+  gh run list -R "$REPO" --workflow quality.yaml --commit <head-sha> --json databaseId,status \
+    --jq '.[] | select(.status!="completed") | .databaseId' |
+    while read -r id; do gh run cancel -R "$REPO" "$id"; done
+  ```
 
 - **Bot PR not merged** ([what the run leaves](#the-bot-temp-branch-after-a-merge-or-a-failed-run)): once macOS jobs start again, dispatch `release.yaml`, which cuts from `main` as it is now. **Re-run failed jobs** cuts from the commit first dispatched.
 - **Bot PR merged:** let a waiting job finish, or run a cancelled one again. Early in the run, `gh workflow run quality.yaml --ref <bot-branch>` is quicker. Then [finish the cut](#finishing-a-cut-whose-bot-pr-merged).

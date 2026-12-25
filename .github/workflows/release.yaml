@@ -696,10 +696,11 @@ jobs:
         if: github.ref == 'refs/heads/main' && github.event.inputs.version_bump != 'resume'
         id: wait_checks
         # A backstop above the wait loop's own 200 minutes (TIMEOUT below),
-        # which count only its sleeps: its gh and jq calls (about 600 ticks)
-        # and the registration poll come on top. The loop must end first, so
-        # that its error, which reads the bot PR's state, is the one the run
-        # shows.
+        # which count only the 20 s sleep of each tick: its gh and jq calls
+        # (about 600 ticks), the 10 s waits between two reads of a cancelled
+        # check's annotations or of the PR's state, and the registration poll
+        # come on top. The loop must end first, so that its error, which reads
+        # the bot PR's state, is the one the run shows.
         timeout-minutes: 250
         # Story 3.5 AC #1–#4 (fixes issue #202): gh pr checks reads GraphQL's
         # PullRequest.statusCheckRollup which only surfaces check-runs in a
@@ -719,10 +720,10 @@ jobs:
         # version_bump=resume instead of a retry (issue #566).
         #
         # A job GitHub finds no runner for is cancelled after 15 minutes,
-        # which closed three bot PRs on 2026-12-22 and 23 (runs 51041519014,
-        # 51144500985 and 51269636094). For such a cancel the step starts
-        # quality.yaml again on the bot branch and waits for the new run's
-        # checks, within the bounds set beside TIMEOUT.
+        # which closed four bot PRs on 2026-12-22 and 23 (runs 51041519014,
+        # 51144500985, 51269636094 and 51335962699). For such a cancel the
+        # step starts quality.yaml again on the bot branch and waits for the
+        # new run's checks, within the bounds set beside TIMEOUT.
         env:
           PR_NUMBER: ${{ steps.open_pr.outputs.pr_number }}
           NEW_VERSION: ${{ steps.version.outputs.new_version }}
@@ -780,7 +781,10 @@ jobs:
           # runner for its job: true, false, or nothing when three reads do
           # not say. Every cancelled job read here in December 2026 gives its
           # reason in an annotation of level failure, so a list without one
-          # is read again: it may not be complete yet.
+          # is read again: it may not be complete yet. The three reads span
+          # 20 seconds, and each of those lists was read minutes or more
+          # after its cancel, so how soon GitHub writes the reason is not
+          # known.
           no_runner() {
             local NOTES ANSWER="" TRY
             for TRY in 1 2 3; do
@@ -877,7 +881,7 @@ jobs:
           # At most MAX_RESTARTS new runs, and each only while RESTART_ROOM
           # seconds of TIMEOUT are left: every check runs again, so that is
           # the 136.5 minutes above and the 18.7 a Windows job waited for its
-          # runner. In the three cuts of 2026-12-22 and 23 GitHub gave up on
+          # runner. In the four cuts of 2026-12-22 and 23 GitHub gave up on
           # the job 902 or 903 seconds after it was queued, and the loop read
           # that at 880 seconds of waits. A second such cancel comes at about
           # 1780, which leaves room for a second new run in 200 minutes, and
@@ -888,7 +892,10 @@ jobs:
           # the new run's checks register, which takes seconds (REGISTER_LIMIT
           # bounds it). From then on the new run's checks count, so a failure
           # the old run reports later is not read: the new run tests the same
-          # commit again.
+          # commit again. A check of the old run that still waited for its own
+          # runner is the exception: GitHub sets started_at when a runner takes
+          # the job, so that check becomes the newest of its name once it
+          # starts, and its result counts.
           MAX_RESTARTS=2
           RESTART_ROOM=9600
           REGISTER_LIMIT=120
@@ -933,7 +940,9 @@ jobs:
               fi
               # Only these three are green. Any other conclusion fails the
               # wait: failure, cancelled, timed_out, action_required, stale,
-              # and one this step does not know. tools/release-state.js
+              # and one this step does not know (a cancel GitHub made for want
+              # of a runner starts the checks again instead: see MAX_RESTARTS
+              # above). tools/release-state.js
               # (GREEN_CONCLUSIONS) reads the checks of a resumed cut the same
               # way; keep the two in step. A cancelled check that a new run
               # replaces is pending until the new run's check of that name
@@ -976,7 +985,7 @@ jobs:
                 RESTART=true
                 for CHECK_ID in "${CANCELLED_IDS[@]}"; do
                   ANSWER=$(no_runner "$CHECK_ID")
-                  echo "Check-run $CHECK_ID was cancelled; for want of a runner: ${ANSWER:-unknown, its annotations could not be read}"
+                  echo "Check-run $CHECK_ID was cancelled; for want of a runner: ${ANSWER:-unknown, its annotations could not be read or do not say why}"
                   if [ "$ANSWER" != "true" ]; then
                     RESTART=""
                     break
