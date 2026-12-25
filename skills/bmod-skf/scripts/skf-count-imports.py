@@ -356,6 +356,9 @@ import sys
 import warnings
 from pathlib import Path
 
+# Shipped scripts are consumer files, not a place for interpreter caches.
+sys.dont_write_bytecode = True
+
 
 DEFAULT_THRESHOLD = 2
 
