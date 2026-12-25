@@ -80,7 +80,7 @@ on_complete = ""
 # source_authority is "official". Empty (the default) halts such a run with
 # source-authority-blocked unless its invocation passes
 # --acknowledge-official, which approves that one run and is the preferred
-# answer: a local rename diverges from any registry-published name. Set it
+# answer: a rename does not reach the copies people already installed. Set it
 # to "true" (or the TOML boolean true) in a team or personal override to
 # let every headless rename of an official skill proceed; each run still
 # records the decision in its headless_decisions. In

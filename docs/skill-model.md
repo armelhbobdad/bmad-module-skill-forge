@@ -3,7 +3,7 @@ title: Skill Model
 description: What a Skill Forge skill contains, from progressive capability tiers and the confidence model to output architecture, the dual-output strategy and the ownership model.
 ---
 
-A Skill Forge skill is more than a single markdown file. This page explains what ships when you compile and export a skill: the capability tier your forge runs at, the confidence level of every claim, the files in the output directory, and why every skill is shipped as both an active instruction manual and a passive context index. For a walkthrough of compilation, see [How It Works](/docs/how-it-works.md). For the audit recipe that ties this all together, see [Verifying a Skill](/docs/verifying-a-skill.md).
+A Skill Forge skill is more than a single markdown file. This page explains what ships when you compile and export a skill: the capability tier your forge runs at, the confidence level of each cited claim, the files in the output directory, and why every skill is shipped as both an active instruction manual and a passive context index. For a walkthrough of compilation, see [How It Works](/docs/how-it-works.md). For the audit recipe that ties this all together, see [Verifying a Skill](/docs/verifying-a-skill.md).
 
 ---
 
@@ -98,7 +98,7 @@ Set `tier_override` to `Quick`, `Forge`, `Forge+`, or `Deep` (capital letters ma
 
 ## Confidence Tiers
 
-Every claim in a generated skill carries a confidence tier that traces to its source:
+Each cited claim in a generated skill carries a confidence tier that says how its source was read:
 
 | Tier | Source | Tool | What It Means |
 |------|--------|------|---------------|
@@ -138,7 +138,7 @@ Your forge tier sets how strong a skill's accuracy guarantee can be:
 
 At every tier the structural guarantee covers the exports an ast-grep rule matched: an export it could not match is labeled T1-low and cited `[SRC:...]`, even in a Deep-tier skill.
 
-**Tier and authority are separate.** Tier says how deeply SKF could check the code. Authority (`source_authority`) says who stands behind the skill, and it comes from your brief, not from your tools. When you do not name it, Brief Skill picks `official` only when your GitHub login matches the repo owner, and `community`, the default, otherwise. An interactive run shows the pick in its summary for you to change: `official` if you maintain the library, `internal` for a private or company codebase. Quick Skill and docs-only skills are always `community`. Only library maintainers should publish `official` skills to the [agentskills.io](https://agentskills.io) open-format ecosystem, so a Deep-tier skill compiled by a third party stays `community`. See [oh-my-skills](https://github.com/armelhbobdad/oh-my-skills), where all four Deep-tier skills ship as `community` by design: audited, not blessed.
+**Tier and authority are separate.** Tier says how deeply SKF could check the code. Authority (`source_authority`) says who stands behind the skill, and it comes from your brief, not from your tools. When you do not name it, Brief Skill picks `official` only when your GitHub login matches the repo owner, and `community`, the default, otherwise. An interactive run shows the pick in its summary for you to change: `official` if you maintain the library, `internal` for a private or company codebase. Quick Skill and docs-only skills are always `community`. Only library maintainers should share a skill as `official`, so a Deep-tier skill compiled by a third party stays `community`. See [oh-my-skills](https://github.com/armelhbobdad/oh-my-skills), where all four Deep-tier skills ship as `community` by design: audited, not blessed.
 
 ---
 
@@ -207,7 +207,7 @@ description: >
 ---
 ```
 
-Every instruction in the body traces to source, with a citation that names the tool that read it (`[AST:]` for an ast-grep match, `[SRC:]` for a read by eye):
+Documented exports in the body cite their source, with a tag that names the tool that read it (`[AST:]` for an ast-grep match, `[SRC:]` for a read by eye):
 
 ```python
 await cognee.search(  # [AST:cognee/api/v1/search/search.py:L45]
@@ -340,7 +340,7 @@ A snippet holds the version, an instruction to read `SKILL.md`, section anchors,
 
 | Context | `source_authority` | Distribution |
 |---------|-------------------|-------------|
-| OSS library (maintainer generates) | `official` | `npx skills publish` to agentskills ecosystem |
+| OSS library (maintainer generates) | `official` | Your public repository: people add it with `npx skills@~1.12.2 add` and the web address of the version's folder ([how](/docs/examples.md#scenario-h-oss-maintainer-publishing-official-skills)) |
 | Internal service (team generates) | `internal` | `skills/` in repo, ships with code |
 | External dependency (consumer generates) | `community` | Local `skills/`, marked as community |
 

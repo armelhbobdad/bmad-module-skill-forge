@@ -151,7 +151,7 @@ Or one workflow per session:
 @Ferris EX    # Export: package for distribution
 ```
 
-Jin publishes the updated skill alongside the release (for an official skill, EX prints the `npx skills publish` command). Consumers upgrade and their agents use the correct function names, with no more "wrong signature" support tickets.
+Jin pushes the updated skill to the library's repository with the release (for an official skill, EX prints the `npx skills add` command to give to users). Consumers upgrade and their agents use the correct function names, with no more "wrong signature" support tickets.
 
 ### Stack Skill: Integration Intelligence
 
@@ -233,7 +233,7 @@ There is no source code to clone, only API documentation. Example: you're integr
 # All content is T3 [EXT:url] confidence. source_authority: community
 ```
 
-The brief's `doc_urls` field drives the Fetch Docs step (step 3c). The agent uses whatever web fetching tool is available in its environment (Firecrawl, WebFetch, curl, etc.) to retrieve documentation as markdown and extract API information with `[EXT:url]` citations. No AST parsing is possible without source code, so every instruction carries T3 provenance (external documentation, the lowest confidence) instead of T1, and the skill is tagged `source_authority: community` regardless of tier.
+The brief's `doc_urls` field drives the Fetch Docs step (step 3c). The agent uses whatever web fetching tool is available in its environment (Firecrawl, WebFetch, curl, etc.) to retrieve documentation as markdown and extract API information with `[EXT:url]` citations. No AST parsing is possible without source code, so the documented exports carry T3 provenance (external documentation, the lowest confidence) instead of T1, and the skill is tagged `source_authority: community` regardless of tier.
 
 ### Scenario E: Rename a Skill
 
@@ -298,15 +298,15 @@ You maintain an OSS library and want to ship official agent skills alongside eac
 @Ferris EX    # Export: validate the package, write its context snippet, update the managed section in CLAUDE.md, AGENTS.md or .cursorrules
 ```
 
-**What you get:** A verified skill pinned to the release commit, with `source_authority: official` surfaced in metadata as a trust signal so downstream tooling recognizes it as maintainer-published rather than community-forged. For an official skill, EX also prints the `npx skills publish` command. Re-run `@Ferris maintain <skill>` (AS → US → TS → EX) on every release to keep published skills current.
+**What you get:** A verified skill pinned to the release commit, with `source_authority: official` surfaced in metadata as a trust signal so downstream tooling recognizes it as maintainer-published rather than community-forged. To share it, push it to a public repository: people add it with `npx skills@~1.12.2 add <owner>/<repo>`, the skills CLI has no publish command, and [skills.sh](https://skills.sh) lists a skill once people install it that way. When the repository holds several versions of a skill, that short form installs only one of them: the one whose folder name sorts first, which may not be the newest (of `1.9.0`, `1.10.0` and `2.0.0`, it installs `1.10.0`), so give people the web address of the version's folder instead. EX prints it with your skill's own path, and leaves `<owner>`, `<repo>` and `<ref>`, the branch or tag you pushed, for you to fill in: `npx skills@~1.12.2 add https://github.com/<owner>/<repo>/tree/<ref>/skills/<name>/<version>/<name>`. Re-run `@Ferris maintain <skill>` (AS → US → TS → EX) on every release to keep published skills current.
 
 ---
 
 ## Tips & Tricks
 
-### Skip Permissions for Faster Forging
+### Keep the Permission Prompts
 
-> **Tip from Armel:** When forging skills with Claude Code, I run `claude --dangerously-skip-permissions` to bypass all permission prompts. SKF workflows read source code, clone remote repositories into `~/.skf/workspace/`, write skills to `skills/` and working files to `forge-data/`, keep their state in `_bmad/_memory/forger-sidecar/`, update the SKF section of CLAUDE.md, AGENTS.md or .cursorrules when you export, and call tools such as git, ast-grep, qmd, gh and npx. Every step is auditable in the [open source](https://github.com/armelhbobdad/bmad-module-skill-forge). Skipping permissions drastically reduces forge time: I start a pipeline, go [grab one of those coffees ☕ you keep offering](https://buymeacoffee.com/armelhbobdad), and come back to a completed workflow. Review the output at the end, not at every gate.
+SKF workflows read source code, clone remote repositories into `~/.skf/workspace/`, write skills to `skills/` and working files to `forge-data/`, keep their state in `_bmad/_memory/forger-sidecar/`, update the SKF section of CLAUDE.md, AGENTS.md or .cursorrules when you export, and call tools such as git, ast-grep, qmd, gh and npx. Your agent's permission prompts let you see each of those steps before it runs, so keep them on in your projects. Run an agent with no permission prompts only in a container or on a throwaway machine.
 
 ### Progressive Capability
 
