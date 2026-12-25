@@ -27,15 +27,16 @@ flags only (core's -s, -p and -k are refused):
    so a `**` never enters a hidden folder. Nor does a wildcard enter a
    folder reached through a directory link, any folder with a name in
    INSTALL_FOLDERS (`node_modules`, `vendor` and the like, whoever wrote
-   it), or a folder below the one the walk starts from that holds a `.git`
-   (a clone, a submodule or a linked worktree), a `pyvenv.cfg` or a
-   `conda-meta` folder (a Python environment). A part that spells such a
-   folder's name out enters it; stderr does not name a folder the walk
-   skips. Any other folder is walked, a dependency's too. No file under
-   `<project-root>/_bmad-output/.skf-run/`, where a halted run keeps its
-   source clones, is ever named, and each file is named once, at the first
-   entry that names it. An entry it cannot resolve (a path with no glob
-   character that names no file, a placeholder other than
+   it), or a folder below the one the walk starts from that holds a `.git`,
+   `.hg`, `.jj` or `.sl` (a clone, a submodule or a linked worktree), a
+   `pyvenv.cfg` or a `conda-meta` folder (a Python environment). A part that
+   spells such a folder's name out enters it; stderr does not name a folder
+   the walk skips. Any other folder is walked, a dependency's too, and so is
+   a git work tree with no `.git` in it (its git folder lies elsewhere). No
+   file under `<project-root>/_bmad-output/.skf-run/`, where a halted run
+   keeps its source clones, is ever named, and each file is named once, at
+   the first entry that names it. An entry it cannot resolve (a path with no
+   glob character that names no file, a placeholder other than
    `{project-root}`) stays as written, with the root in place of
    `{project-root}`, and stderr says why in a `persistent_facts: <reason>`
    line. Campaign's kickoff script loads its facts with the same
@@ -114,9 +115,10 @@ INSTALL_FOLDERS = (
     "Pods",  # CocoaPods
     "Carthage",  # Carthage (Carthage/Checkouts)
 )
-# What a folder holds that is the root of a git checkout (a folder in a clone, a file in a submodule or a linked
-# worktree) or of a Python environment (the file venv, virtualenv and uv write, PEP 405; the folder conda writes).
-GIT_ENTRY = ".git"
+# What a folder holds that is the root of a checkout (git: a folder in a clone, a file in a submodule or a linked
+# worktree; Mercurial, Jujutsu and Sapling: a folder) or of a Python environment (the file venv, virtualenv and uv
+# write, PEP 405; the folder conda writes). A checkout's entry counts whatever its kind.
+REPO_ENTRIES = (".git", ".hg", ".jj", ".sl")
 VENV_FILE = "pyvenv.cfg"
 CONDA_FOLDER = "conda-meta"
 FACTS_TABLES = ("workflow", "agent")
@@ -238,8 +240,9 @@ def _linked(path: str) -> bool:
 
 
 def _marked(folders: list[str], files: list[str]) -> bool:
-    """True when what a folder holds marks it as the root of a git checkout or of a Python environment."""
-    return GIT_ENTRY in folders or GIT_ENTRY in files or VENV_FILE in files or CONDA_FOLDER in folders
+    """True when what a folder holds marks it as the root of a checkout or of a Python environment."""
+    return (any(name in folders or name in files for name in REPO_ENTRIES)
+            or VENV_FILE in files or CONDA_FOLDER in folders)
 
 
 def _walk(base: str, parts: tuple[str, ...], states: frozenset[int], run_folder: Path | None) -> Iterator[str]:
@@ -304,7 +307,7 @@ def fact_files(entry: str, root: str | None) -> list[Path]:
     `{project-root}` becomes root, escaped where it joins a glob. The glob is
     matched by _walk, which enters no hidden folder unless a part names it;
     no folder reached through a directory link, none with a name in
-    INSTALL_FOLDERS and no other git checkout or Python environment
+    INSTALL_FOLDERS and no other checkout or Python environment
     (_marked) unless a part spells it out; and never
     <root>/_bmad-output/.skf-run/; no file there is named, links
     followed. Raises ValueError on an entry that keeps a placeholder

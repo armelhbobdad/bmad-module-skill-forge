@@ -32,7 +32,7 @@ and risked paraphrasing or cutting the operator's directive.
     (the module root's skf-resolve-customization.py, the one every activation
     runs with `--facts`), so a `**` never enters the folders its docstring
     lists (a hidden or a linked folder, any folder named `node_modules`,
-    `vendor` and the like, another git repository or a Python environment
+    `vendor` and the like, another repository or a Python environment
     inside the project), each file is read once, and no file under
     `<project-root>/_bmad-output/.skf-run/` is read.
 

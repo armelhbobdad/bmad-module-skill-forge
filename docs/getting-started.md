@@ -1,11 +1,11 @@
 ---
 title: Getting Started
-description: Install Skill Forge and generate your first verified skill in under a minute.
+description: Install Skill Forge and generate your first skill.
 ---
 
-## In 60 seconds
+## What a skill looks like
 
-One command. One verified skill. Here's what an instruction in a cognee skill looks like:
+One command turns a library into a tested skill. Here's what an instruction in a cognee skill looks like:
 
 ```python
 await cognee.search(  # [AST:cognee/api/v1/search/search.py:L45]
@@ -13,7 +13,7 @@ await cognee.search(  # [AST:cognee/api/v1/search/search.py:L45]
 )
 ```
 
-Every instruction carries a receipt: the file and line in the upstream repo it came from. `AST` means ast-grep matched the definition there; an export SKF read by eye instead carries an `[SRC:...]` receipt and a lower confidence label. Create Skill records the commit SHA those lines were read at in the skill's `metadata.json`, and Stack Skill one per repository in its provenance map. Quick Skill records only the tag or ref it read, and nothing when it read the default branch. Your AI reads these instead of guessing from training data, and you can open the source at that commit to confirm the function exists. Nothing is made up, and everything can be checked.
+The exports the skill documents carry a receipt: the file and line in the upstream repo each one came from. `AST` means ast-grep matched the definition there; an export SKF read by eye instead carries an `[SRC:...]` receipt and a lower confidence label. Create Skill records the commit SHA those lines were read at in the skill's `metadata.json`, and Stack Skill one per repository in its provenance map. Quick Skill records only the tag or ref it read, and nothing when it read the default branch. Your AI reads these instead of guessing from training data, and you can open the source at that commit to confirm the function exists. If the skill and the source disagree, that's a bug.
 
 Want to see the full audit on a real shipped skill before you install anything? → [Verifying a Skill](/docs/verifying-a-skill.md).
 

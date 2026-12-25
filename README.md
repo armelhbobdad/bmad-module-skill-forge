@@ -18,7 +18,7 @@
 [![Discord](https://img.shields.io/badge/Discord-Join%20Community-7289da?logo=discord&logoColor=white)](https://discord.gg/gk8jAdXWmj)
 [![GitHub stars](https://img.shields.io/github/stars/armelhbobdad/bmad-module-skill-forge?style=social)](https://github.com/armelhbobdad/bmad-module-skill-forge/stargazers)
 
-_Skill Forge analyzes your code repositories, documentation, and developer discourse to build verified instruction files for AI agents. Every instruction links back to its upstream: a specific `file:line` at a pinned commit when source is available, or a documentation URL when it isn't._
+_Skill Forge analyzes your code repositories, documentation, and developer discourse to build verified instruction files for AI agents. The exports a skill documents link back to their upstream: a specific `file:line` at a pinned commit when source is available, or a documentation URL when it isn't._
 
 **If SKF fixes your agent's API guesses, give it a ⭐. It helps others find this tool.**
 **If it saved you an afternoon, [grab me a coffee ☕](https://buymeacoffee.com/armelhbobdad). It helps me keep forging.**
@@ -111,13 +111,13 @@ A skeptical reader is probably already considering one of these alternatives:
 | Audit trail                | `provenance-map.json` + test + evidence   | depends on server | none                       | none             |
 | Runtime cost               | zero (markdown + JSON)                    | a running process | zero                       | zero             |
 | Lifecycle tooling          | rename, drop, update, export transactions | varies            | file surgery               | none             |
-| Falsifiable                | yes, three steps, 60 seconds              | rarely            | no                         | no               |
+| Checkable by a reader      | yes, export by export, in three steps     | rarely            | no                         | no               |
 
-The others aren't bad. They solve different problems. **SKF solves exactly one: the claim your agent is reading about a library was true at a specific commit on a specific day, and you can prove it in under a minute.**
+The others aren't bad. They solve different problems. **SKF solves exactly one: where a documented export comes from. The citation names a file and a line at one commit, or a documentation page, so you can check it against the source yourself.**
 
 ## How Skill Forge Fixes This
 
-SKF extracts real function signatures, types, and patterns from code, docs, and developer discourse. Every instruction cites where it came from: the exact file and line for code, or the source document for docs and discussions. On top of that foundation:
+SKF extracts real function signatures, types, and patterns from code, docs, and developer discourse. What it extracts cites where it came from: the exact file and line for code, or the source document for docs and discussions. On top of that foundation:
 
 1. **Version-pinned:** skills are stored per-version, so updating to v2.0 doesn't replace your v1.x skill. Compatible with [skills.sh](https://skills.sh) and [npx skills](https://www.npmjs.com/package/skills)
 2. **Lifecycle tooling:** rename a skill, or deprecate or delete one version or the whole skill, without manual file surgery. Destructive operations are transactional.
@@ -127,17 +127,19 @@ SKF extracts real function signatures, types, and patterns from code, docs, and 
 
 ## Verifying a Skill
 
-You can falsify any citation in an SKF-compiled skill in under a minute. Quick Skill output is the exception: it keeps no provenance map, and its `source_commit` holds only the tag or ref it read (empty for the default branch), so this audit does not apply to it.
+You can check for yourself where an export in an SKF-compiled skill comes from, in three steps. Start in the skill's original folder, not in an installed copy: `npx skills add` does not copy `metadata.json`, the file that names the upstream commit. For a skill you compiled, that folder is `skills/<name>/<version>/<name>/` in your project (by default). For a skill you installed, it is in the repository you installed it from: the `skills-lock.json` in your project names the repository and the path. Quick Skill output is the exception: it keeps no provenance map, and its `source_commit` holds only the tag or ref it read (empty for the default branch), so this audit does not apply to it.
 
-1. **Open the skill's `provenance-map.json`** in the forge workspace (`forge-data/<skill>/<version>/` by default, not the skill folder). Find your symbol under `export_name` and read its `source_file` and `source_line`.
-2. **Open the skill's `metadata.json`** (next to its `SKILL.md`) and read `source_commit` and `source_repo`. A stack skill lists them per repository in its `provenance-map.json` instead.
-3. **Jump to the upstream repo at that commit**, open that file, find that line. The signature in `SKILL.md` should match the one you're reading.
+1. **Open the skill's `metadata.json`** (next to the `SKILL.md` in that folder) and read `source_commit` and `source_repo`. A stack skill lists them per repository in its `provenance-map.json` instead.
+2. **Find the export's citation** in `SKILL.md` or a file in `references/`: `[AST:<file>:L<line>]` or `[SRC:<file>:L<line>]`.
+3. **Jump to the upstream repo at that commit**, open that file, find that line. The signature in the skill should match the one you're reading.
 
-For docs-only skills, the audit shape is the same: `provenance-map.json` still lists every symbol, but entries cite `[EXT:{url}]` instead of `file:line@SHA`, and step 3 becomes "open the doc URL and confirm the signature matches."
+`provenance-map.json` lists the exports with their files and lines in one place. It is not in the skill's folder: it stays in the forge workspace of the project that compiled the skill (`forge-data/<skill>/<version>/` by default). So you have it for a skill you compiled, and for a skill you installed only when its repository shares it, as oh-my-skills does. When it does not, you cannot look up a stack skill's commits. Almost every export has a file and a line there, not all: [oh-my-skills names the ones that have none](https://github.com/armelhbobdad/oh-my-skills#dont-trust-us-audit-us).
 
-If it doesn't, that's a bug. Open an issue and SKF will republish the skill with a fresh provenance map (a new commit SHA for source skills, a fresh fetch for docs-only). Falsifiability isn't a feature; it's the whole deal.
+For docs-only skills, the audit shape is the same, but `metadata.json` records no commit, the citations are `[EXT:{url}]` instead of a file and a line, and step 3 becomes "open the doc URL and confirm the signature matches."
 
-**Reference output: [oh-my-skills](https://github.com/armelhbobdad/oh-my-skills).** It holds four Deep-tier skills compiled by SKF (cocoindex, cognee, Storybook v10, uitripled), each shipping its full audit trail in-repo. On a strict Skill Forge 14.0.2 test of the version each one ships, run with Test Skill's subagents, all four pass: cocoindex, Storybook and uitripled at 100%, cognee at 99%; every report is published, the earlier failing ones included. Every claim walks to an upstream line in under 60 seconds. Serves as both the worked example for this section and a public record of what the pipeline gets right and where its test still falls short.
+If it doesn't, that's a bug. For a skill from oh-my-skills, [open an issue there](https://github.com/armelhbobdad/oh-my-skills/issues); for one you compiled, [open one here](https://github.com/armelhbobdad/bmad-module-skill-forge/issues/new/choose). Falsifiability isn't a feature; it's the whole deal.
+
+**Reference output: [oh-my-skills](https://github.com/armelhbobdad/oh-my-skills).** It holds four Deep-tier skills compiled by SKF (cocoindex, cognee, Storybook, uitripled), each shipping its full audit trail in-repo. Its [results table](https://github.com/armelhbobdad/oh-my-skills#the-four-skills-pinned) gives each skill's current score on a strict Skill Forge test of the version it ships, and links the report. A strict test can score under 100%, and [the points we lost](https://github.com/armelhbobdad/oh-my-skills#the-scores-including-the-points-we-lost) says where and why, the earlier failing tests included. Serves as both the worked example for this section and a public record of what the pipeline gets right and where its test still falls short.
 
 ## Help SKF Improve
 
@@ -150,7 +152,7 @@ The docs are organized into three buckets: **Why** (start here), **Try** (do stu
 **Why**
 
 - **[Why Skill Forge?](https://armelhbobdad.github.io/bmad-module-skill-forge/why-skf/)**: What SKF is for, who it suits, and when it is the wrong tool
-- **[Verifying a Skill](https://armelhbobdad.github.io/bmad-module-skill-forge/verifying-a-skill/)**: The 60-second audit recipe and scoring formula
+- **[Verifying a Skill](https://armelhbobdad.github.io/bmad-module-skill-forge/verifying-a-skill/)**: The three-step audit recipe and scoring formula
 
 **Try**
 

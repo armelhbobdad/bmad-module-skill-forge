@@ -2380,6 +2380,7 @@ def test_customizing_section_and_chain_docs_follow_the_activation():
         assert _settings(skill)["persistent_facts"] == [], skill
     helper = _kickoff()._resolve_customization()
     folders = [f"`{name}`" for name in helper.INSTALL_FOLDERS]
+    repos = [f"`{name}`" for name in helper.REPO_ENTRIES]
     for token in ("Every workflow except Setup Forge, Drop Skill and Campaign loads every `project-context.md` in your "
                   "project by default, at any depth, except in the folders this entry lists below. In a team or "
                   "personal override, an entry that starts with `!` drops each "
@@ -2394,12 +2395,14 @@ def test_customizing_section_and_chain_docs_follow_the_activation():
                   "SKF's customization helper applies each such entry and expands each glob before a workflow "
                   "reads the list", "a `**` never enters a hidden folder, a folder reached through a link, any "
                   f"folder named {', '.join(folders[:-1])} or {folders[-1]} (package managers write these, and "
-                  "one you wrote yourself, such as `apps/vendor/`, is skipped too), another git repository inside "
-                  f"your project (a folder that holds a `{helper.GIT_ENTRY}`: a clone or a submodule) or a Python "
-                  f"environment (a folder that holds a `{helper.VENV_FILE}` or a `{helper.CONDA_FOLDER}` folder)",
+                  "one you wrote yourself, such as `apps/vendor/`, is skipped too), another repository (a folder "
+                  f"below your project root that holds a {', '.join(repos[:-1])} or {repos[-1]}: a clone or a "
+                  "submodule) or a Python environment (a folder below your project root that holds a "
+                  f"`{helper.VENV_FILE}` or a `{helper.CONDA_FOLDER}` folder)",
                   "never loads a file under `_bmad-output/.skf-run/`",
                   "To load a file from one of the other folders, spell the folder's name out in an entry of your own",
-                  "Any other folder is read, so a `project-context.md` from a dependency kept in one is loaded like "
+                  "Any other folder is read, a git work tree with no `.git` in it (its git folder lies elsewhere) "
+                  "included, so a `project-context.md` from a dependency kept in one is loaded like "
                   "your own files. To load only files you name, turn the default off with the `!` entry and add a "
                   f'`file:` entry for each after it, such as `persistent_facts = ["!{DEFAULT_FACT}", '
                   '"file:{project-root}/project-context.md"]`.',
@@ -3129,7 +3132,7 @@ def test_the_docs_say_which_workflows_record_a_commit_sha():
     assert '"source_commit": {"{repo_1}": "{hash_1}"' in _read(
         SRC / "skf-create-stack-skill" / "assets" / "provenance-map-schema.md")
     quick = "holds only the tag or ref it read (empty for the default branch)"
-    receipt = _slice(_read(GETTING_STARTED), "## In 60 seconds", "## Install")
+    receipt = _slice(_read(GETTING_STARTED), "## What a skill looks like", "## Install")
     for token in ("Create Skill records the commit SHA those lines were read at in the skill's `metadata.json`",
                   "and Stack Skill one per repository in its provenance map",
                   "Quick Skill records only the tag or ref it read, and nothing when it read the default branch"):
@@ -3142,13 +3145,224 @@ def test_the_docs_say_which_workflows_record_a_commit_sha():
     for token in ("their `source_commit` holds only the tag or ref Quick Skill read (empty for the default branch)",
                   "- `source_commit`: the exact commit SHA Create Skill compiled the skill from"):
         assert token in audit, token
-    why = _slice(_read(DOCS / "why-skf.md"), '## What "falsifiable in 60 seconds" actually means', "\n## ")
+    why = _slice(_read(DOCS / "why-skf.md"), "## How you check a citation", "\n## ")
     for token in ("A stack skill lists them per repository in its `provenance-map.json` instead.",
                   f"no provenance map, and its `source_commit` {quick}"):
         assert token in why, token
     for name, text in (("getting-started", receipt), ("README", readme), ("verifying-a-skill", audit), ("why-skf", why)):
         assert "`metadata.json` records the commit SHA" not in text, name
         assert "the exact commit SHA the skill was compiled from" not in text, name
+
+
+# Claims the public pages made and a reader could disprove, in lower case with single spaces and no emphasis marks. A
+# page that needs one of these strings for another purpose rewords it: the wording is what is kept out.
+DISPROVED_CLAIMS = (
+    # Nothing is made up, and everything is proven.
+    "nothing is made up", "we don't make it up", "provably true", "zero hallucination",
+    # Each instruction or claim has a source.
+    "every instruction cites", "every instruction carries", "every instruction links", "every instruction traces",
+    "every instruction tied to", "every instruction in a skill", "every instruction in the body",
+    "every instruction your ai reads", "every claim in a generated skill", "confidence level of every claim",
+    "each claim your agent reads", "every function signature, parameter type, and usage pattern",
+    "only includes what it can cite", "only content without a citation", "it leaves the instruction out",
+    "it doesn't include the instruction", "everything else traces back to this commit",
+    # Each export or map entry has one: almost every one does (EVERY_EXPORT_CITES holds the other wordings).
+    "the documented exports do", "pick any export a skill documents", "each export that a skill", "symbol. every entry carries", "any export's citation",
+    # An installed skill has all the files the audit reads: the skills CLI leaves metadata.json out.
+    "start from the skill's own files", "every skill ships a `metadata.json`",
+    # The check, or a verified skill, takes a minute.
+    "in 60 seconds", "in under 60 seconds", "three steps, 60 seconds", "60-second audit", "falsify any citation",
+    "any symbol in any skf-compiled skill",
+    "prove it in under a minute", "exists in under a minute", "verified skill in under a minute",
+    "one command. one verified skill",
+    # What the project does with a bug report is not automatic.
+    "skf will republish the skill",
+)
+# Each documented export cites its source, in other words.
+EVERY_EXPORT_CITES = re.compile(
+    r"(?<!almost )\b(?:each|every|any|all)(?: of)?(?: the)? (?:documented )?(?:exports?|symbols?)"
+    r"(?: (?:that )?(?:a|the|your) skill documents| (?:that )?it documents)?(?: in the body)?"
+    r" (?:cites?\b|comes? from\b|(?:is |are )?tied to\b|(?:links?|points?|traces?)(?: back)? to\b"
+    r"|(?:carr(?:y|ies)|has|have|comes? with)\b[^.]{0,30}\b(?:citations?|receipts?|sources?|provenance|file and)\b)")
+# A reader checks a citation in a minute, in other words, with the time first or last. Quick Skill's draft is that fast.
+_IN_A_MINUTE = r"\b(?:in|within|takes?|under)(?: under| less than)? (?:a|one) minute\b|\b(?:60|sixty) seconds\b"
+_A_CHECK = (r"\b(?:trac(?:e|es|ing)|check(?:s|ing)?|audit(?:s|ing)?|verif(?:y|ies|ying)|falsif(?:y|ies|ying)|prov(?:e|es|ing)"
+            r"|confirm(?:s|ing)?)\b")
+_SAME_SENTENCE = r"(?:[^.]|\.(?=\S)){0,80}?"
+CHECKED_IN_A_MINUTE = re.compile(f"{_A_CHECK}{_SAME_SENTENCE}(?:{_IN_A_MINUTE})|(?:{_IN_A_MINUTE}){_SAME_SENTENCE}{_A_CHECK}")
+
+
+def _disproved_claims(text: str) -> list[str]:
+    """The disproved claims the text makes, whatever its line breaks, letter case and emphasis marks."""
+    flat = " ".join(re.sub(r"[*_]", "", text).lower().split())
+    return [stale for stale in DISPROVED_CLAIMS if stale in flat] + [
+        match.group(0) for pattern in (EVERY_EXPORT_CITES, CHECKED_IN_A_MINUTE) for match in pattern.finditer(flat)]
+
+
+def _public_pages() -> dict[str, str]:
+    return {path.relative_to(REPO_ROOT).as_posix(): _read(path)
+            for path in (README, REPO_ROOT / "CONTRIBUTING.md", *sorted(DOCS.glob("*.md")))}
+
+
+def _skill_texts() -> dict[str, str]:
+    """Each text file of the skills: instructions, settings, scripts and data."""
+    return {path.relative_to(REPO_ROOT).as_posix(): _read(path) for path in sorted(SRC.rglob("*"))
+            if path.is_file() and path.suffix in {".md", ".toml", ".py", ".json", ".yaml", ".txt", ".csv"}}
+
+
+def _command_lines(pattern: re.Pattern, words: tuple[str, ...], text: str) -> list[str]:
+    """What the pattern finds in each line that holds one of the words, read together with the line before it. The
+    patterns look behind each character, which is slow on the megabytes of the skills' scripts."""
+    lines = ["", *text.split("\n")]
+    return [match.group(0) for before, line in zip(lines, lines[1:]) if any(word in line.lower() for word in words)
+            for match in pattern.finditer(f"{before}\n{line}")]
+
+
+def test_the_docs_claim_only_what_a_reader_can_check():
+    """Almost every documented export cites its source, but overviews and notes may cite none, and a skill can pass its
+    test with a wrong sentence in it: README, CONTRIBUTING and the docs hold none of the wordings in DISPROVED_CLAIMS,
+    EVERY_EXPORT_CITES and CHECKED_IN_A_MINUTE, and the README's oh-my-skills paragraph links the scores and copies
+    none, since they age."""
+    for claim in ("Nothing is made up.", "Nothing is *made up*.", "**Nothing** is\nmade up.", "Checked in 60 seconds.",
+                  "Every export a skill documents cites a file and a line.", "Each documented export in the body cites its source",
+                  "every documented export carries a citation", "All the exports have a receipt.",
+                  "Each export a skill documents links back to its upstream", "where each documented export comes from",
+                  "You can trace it to the exact line of upstream source in under a minute.",
+                  "In under a minute, you can check a citation in `SKILL.md`.", "An audit takes a minute: checking is easy."):
+        assert _disproved_claims(claim), claim
+    for true in ("Almost every documented export carries a citation.", "Each export has its own confidence label.",
+                 "Test Skill compares the signature of each documented export with the source.",
+                 "Add a provenance map entry for each documented export the map lacks.",
+                 "Quick Skill generates a skill in under a minute. Check it before you use it."):
+        assert _disproved_claims(true) == [], true
+    pages = _public_pages()
+    for name, text in pages.items():
+        assert _disproved_claims(text) == [], name
+    intro = _slice(pages["docs/verifying-a-skill.md"], "**Don't take a skill's word for it.**", "## The three-step audit")
+    for token in ("a file and a line at a pinned commit for a skill built from source",
+                  "or a documentation URL (`[EXT:...]`) for a docs-only one",
+                  "It does not show that each sentence about that export is right, and not every sentence has one.",
+                  "A skill can pass that test and still hold a wrong sentence"):
+        assert token in intro, token
+    reference = _paragraph(pages["README.md"], "**Reference output: [oh-my-skills]")
+    assert "https://github.com/armelhbobdad/oh-my-skills#the-four-skills-pinned" in reference
+    assert "A strict test can score under 100%" in reference
+    assert re.findall(r"\d+(?:\.\d+)?\s*(?:%|percent)", reference.replace("score under 100%", "")) == []
+
+
+def test_the_audit_starts_where_the_files_are():
+    """The skills CLI copies a skill without its metadata.json (1.10.1 and 1.12.2 leave that name out) and records in
+    skills-lock.json where the skill came from, and the provenance map never leaves the forge folder. So the README,
+    "Why Skill Forge?" and Verifying a Skill send a reader who installed a skill to the repository it came from."""
+    readme = _slice(_read(README), "## Verifying a Skill", "For docs-only skills")
+    steps = re.findall(r"^\d\. (.*)$", readme, re.M)
+    assert len(steps) == 3, steps
+    assert steps[0].startswith("**Open the skill's `metadata.json`** (next to the `SKILL.md` in that folder)"), steps
+    assert steps[1].startswith("**Find the export's citation** in `SKILL.md` or a file in `references/`"), steps
+    assert steps[2].endswith("The signature in the skill should match the one you're reading."), steps
+    for token in ("Start in the skill's original folder, not in an installed copy: `npx skills add` does not copy `metadata.json`",
+                  "For a skill you installed, it is in the repository you installed it from: the `skills-lock.json` in your "
+                  "project names the repository and the path.",
+                  "It is not in the skill's folder", "for a skill you installed only when its repository shares it",
+                  "When it does not, you cannot look up a stack skill's commits.",
+                  "Almost every export has a file and a line there, not all"):
+        assert token in readme, token
+    why = _slice(_read(DOCS / "why-skf.md"), "## How you check a citation", "\n## ")
+    for token in ("`npx skills add` does not copy it into your project, so for a skill you installed, open it in the "
+                  "repository you installed the skill from.",
+                  "2. Find the export's citation in `SKILL.md` or a file in `references/`: it names the file and line.",
+                  "for a skill you installed only when its repository shares that folder",
+                  "the citations are `[EXT:{url}]` instead of a file and line"):
+        assert token in why, token
+    first = _slice(_read(VERIFYING), "### 1. Open the skill's `metadata.json`", "### 2.")
+    for token in ("`npx skills add` does not copy that file, so an installed skill has none: open it in the repository",
+                  "that repository (`source`) and the path of the `SKILL.md` in it (`skillPath`) in your project's `skills-lock.json`"):
+        assert token in first, token
+
+
+# A publish command of the skills CLI, with or without a version, quotes or an option: after a package runner, or by its
+# bare name in code, at the start of a line or after a verb such as "run". "There is no `skills publish`" is no such use.
+PUBLISH_COMMAND = re.compile(
+    r"""(?<!\bno\s)(?<!\bno\s`)(?:"""
+    r"""\b(?:npx|pnpx|bunx|dlx|p?npm\s+(?:exec|x)|bun\s+x)\b[^`\n]*?[\s"']skills(?:@[^\s"'`]+)?["']?\s+publish\b"""
+    r"""|(?:`|^[ \t>$]*|\b(?:run|use|call|type|try|with|via|through)\s+)skills(?:@\S+)?[ \t]+publish\b"""
+    r"""|\bskills\s+add/publish\b)""", re.M | re.I)
+# A registry at agentskills.io that holds skills: what the pages and the skills said of publishing there.
+REGISTRY_CLAIMS = ("access to the agentskills.io registry", "publish to your skill library or agentskills.io",
+                   "publishing to agentskills.io", "published to agentskills.io", "published skill at agentskills.io",
+                   "to agentskills ecosystem", "be published to the ecosystem", "published registry skill",
+                   "Official Ecosystem", "ready for the agentskills.io ecosystem", "Renaming locally will diverge",
+                   "Consumers fetching from the registry", "registry will still get the original name",
+                   "registry-published", "rename anything at the registry", "the registry version",
+                   "publish `official` skills to the [agentskills.io]")
+
+
+def test_no_page_or_skill_names_a_publish_command_the_skills_cli_lacks():
+    """The skills CLI has no `publish` command (1.12.2 prints its general help for it) and agentskills.io has no
+    registry: people add a skill from the repository that holds it. Of several versions, the short `<owner>/<repo>`
+    address installs the one whose folder name sorts first, so Export Skill prints the address of the version's folder,
+    and Examples and Skill Model give that address too."""
+    for command in ("npx skills publish x", "npx skills@~1.12.2 publish x", 'npx "skills@~1.12.2" publish', "npx -y skills@1.12.2 publish",
+                    "bunx skills publish", "bun x skills publish x", "pnpm dlx skills publish", "pnpx skills publish x",
+                    "npm exec skills publish x", "npm exec -- skills@1.12.2 publish x", "npm x skills publish", "`skills publish`",
+                    "```bash\nskills publish my-skill\n```", "  $ skills publish", "Run skills publish to share it.",
+                    "`npx skills add/publish`", "Then run npx skills@~1.12.2\npublish my-skill."):
+        assert _command_lines(PUBLISH_COMMAND, ("publish",), command), command
+    for other in ("npx skills add x", "the skills CLI has no publish command", "oh-my-skills publishes its reports",
+                  "(there is no `skills publish`)", "There is no `npx skills publish`.", "These skills publish their evidence.",
+                  "npx skills add x, then publish the notes"):
+        assert _command_lines(PUBLISH_COMMAND, ("publish",), other) == [], other
+    for name, text in {**_public_pages(), **_skill_texts()}.items():
+        assert _command_lines(PUBLISH_COMMAND, ("publish",), text) == [], name
+        flat = " ".join(re.sub(r"(?m)^#", "", text).split())
+        for stale in REGISTRY_CLAIMS:
+            assert stale not in flat, (name, stale)
+    official = _slice(_read(SRC / "skf-export-skill" / "references" / "summary.md"), "**If `official`:**",
+                      "**If `internal`:**")
+    assert re.search(r"^npx skills\S* add https://github\.com/<owner>/<repo>/tree/<ref>/\{package_path\}$", official, re.M)
+    first = "that short form installs only one of them: the one whose folder name sorts first, which may not be the newest"
+    assert f"With several versions, {first}." in official
+    assert "`<ref>` the branch or tag you pushed):" in official
+    assert "**Share it:** commit `{package_path}` and push it to your repository." in official
+    assert not re.search(r"^\W*Publish\b", official, re.M)
+    assert "`{package_path}` is `{resolved_skill_package}` relative to the root of the git repository" in official
+    scenario = _slice(_read(EXAMPLES), "### Scenario H: OSS Maintainer Publishing Official Skills", "\n---\n")
+    for token in ("people add it with `npx skills@~1.12.2 add <owner>/<repo>`", "the skills CLI has no publish command",
+                  "lists a skill once people install it that way", f"{first} (of `1.9.0`, `1.10.0` and `2.0.0`, it installs `1.10.0`)",
+                  "`npx skills@~1.12.2 add https://github.com/<owner>/<repo>/tree/<ref>/skills/<name>/<version>/<name>`"):
+        assert token in scenario, token
+    for text in (official, scenario):
+        assert "install the oldest" not in text
+    row = next(line for line in _read(SKILL_MODEL).splitlines() if line.startswith("| OSS library (maintainer generates) |"))
+    assert "people add it with `npx skills@~1.12.2 add` and the web address of the version's folder" in row
+
+
+# The flags and settings that run an agent with no permission prompts, in Claude Code, Codex and Gemini CLI, short forms
+# included. The skills CLI has a `-y` and an `-a <agent>` of its own.
+NO_PROMPTS = re.compile(r"dangerously[-_ ]?(?:skip|bypass)|skip[-_ ]?permissions|bypass[-_ ]?permissions"
+                        r"|(?<!\w)--yolo\b|approval[-_ ]?mode\W+yolo\b|ask-for-approval\W+never\b|approval_policy\W+never\b"
+                        r"|(?<![\w-])codex\s(?:[^`\n;|&]*\s)?-a\W*never\b"
+                        r"|(?<![\w-])(?<!-a )(?<!--agent )gemini\s(?:(?!npx)[^`\n;|&])*?(?<=\s)-y(?![\w-])", re.I)
+NO_PROMPTS_WORDS = ("dangerously", "permissions", "yolo", "never", "gemini")  # each match of NO_PROMPTS ends on a line with one of them
+
+
+def test_no_page_suggests_turning_off_the_permission_prompts():
+    """No public page and no file of a skill names one of the NO_PROMPTS flags and settings, and Examples says where an
+    agent with no permission prompts belongs: in a container or on a throwaway machine."""
+    for flag in ("claude --dangerously-skip-permissions", "claude --permission-mode bypassPermissions", "gemini --yolo",
+                 '"defaultMode": "bypassPermissions"', "codex --dangerously-bypass-approvals-and-sandbox",
+                 "codex --ask-for-approval never", "codex -a never", "codex exec 'fix it' -a=never", 'approval_policy = "never"',
+                 "gemini --approval-mode=yolo", '"approvalMode": "yolo"', "gemini -y", "gemini -p 'fix it' -y",
+                 "Skip Permissions for Faster Forging"):
+        assert _command_lines(NO_PROMPTS, NO_PROMPTS_WORDS, flag), flag
+    for other in ("npx skills add ./x -a gemini-cli -y", "npx skills add ./x -a gemini -y", "npx skills add ./x -a codex -y",
+                  "With Gemini CLI: npx skills add ./x -y", "codex -a on-request", "Keep the Permission Prompts"):
+        assert _command_lines(NO_PROMPTS, NO_PROMPTS_WORDS, other) == [], other
+    for name, text in {**_public_pages(), **_skill_texts()}.items():
+        assert _command_lines(NO_PROMPTS, NO_PROMPTS_WORDS, text) == [], name
+    tip = _slice(_read(EXAMPLES), "### Keep the Permission Prompts", "### Progressive Capability")
+    assert "so keep them on in your projects" in tip
+    assert "Run an agent with no permission prompts only in a container or on a throwaway machine." in tip
 
 
 def test_the_upgrade_guide_gives_the_advice_of_the_install_message_it_never_shows():
