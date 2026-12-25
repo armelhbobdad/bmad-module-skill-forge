@@ -6,7 +6,8 @@ repository names its tags, its files and its version, a registry its packages, a
 - a path, a folder or a glob the repository picked is in no command: the command reads it from a file, which a
   helper or a file write of the step wrote;
 - each other such value sits in single quotes, and its apostrophes are written `'\\''` (SKILL.md's Conventions);
-- the scripts that hand a tag, a URL or a version on refuse or encode one that a shell reads inside quotes;
+- the scripts that hand a tag, a URL or a version on refuse or encode one that a shell reads inside quotes, and so
+  do the ones that read a brief, metadata.json or the provenance map an earlier release wrote;
 - text of any kind goes to a file with a file write, or into a heredoc on one line, where none of it can be the
   line that ends the heredoc.
 
@@ -481,6 +482,26 @@ def _helper_options() -> dict[tuple[str, str], set[str]]:
                 if options and m.group(1) in scripts:
                     found.setdefault((scripts[m.group(1)], m.group(2) or ""), set()).update(options)
     return found
+
+
+# A step that types a value a brief, metadata.json or the provenance map stored, and the helper that reads the file
+# first and refuses a value no command can hold.
+STORED = [
+    ("skf-update-skill/references/load-baseline.md", "{sourceRootHelper} resolve --metadata", "--source-ref='{source_ref}'"),
+    ("skf-update-skill/references/load-baseline.md", "{sourceRootHelper} resolve --metadata", "order '{source_version}' '{version}'"),
+    ("skf-test-skill/references/init.md", "{sourceRootHelper} resolve --metadata", "--source-ref='{source_ref}'"),
+    ("skf-audit-skill/references/init.md", "{loadProvenanceHelper} baseline --metadata", "--baseline-ref='{baseline_ref}'"),
+    ("skf-audit-skill/references/init.md", "{loadProvenanceHelper} normalize", "--baseline-ref='{baseline_ref}'"),
+]
+
+
+def test_a_stored_ref_is_checked_before_the_first_command_that_holds_it():
+    for path, check, typed in STORED:
+        text = _read(path)
+        assert 0 <= text.find(check) < text.find(typed), (path, check, typed)
+    # Create Skill's step 1 validates the brief whose ref step 3 types.
+    assert '{validateBriefSchemaHelper} "{brief_path}"' in _read("skf-create-skill/references/load-brief.md")
+    assert "--target-ref='{brief.target_ref}'" in _read("skf-create-skill/references/remote-source-access.md")
 
 
 def test_a_value_that_starts_with_a_dash_is_no_option():

@@ -1271,7 +1271,9 @@ def test_init_binds_the_audited_version_from_the_helper():
     flow = _flow(section)
     # [M] and a full path bind a named version through the same helper.
     assert "**[M]** runs the command above again with `--version {active_version}`" in flow
-    assert "run the command above with `--version {version}` from the same file" in flow
+    # The helper reads a full path's version from the file: no command holds it before it is checked.
+    assert 'run the command above with `--version-of "{skill_path}/metadata.json"`' in flow
+    assert "--version {version}" not in flow
     assert "run the `resolve` command above again and bind its values anew" in flow
     assert 'Run `uv run {skillInventoryHelper} "{skills_output_folder}" --skill {skill_name}`' in flow
     for reason in ("`manifest-and-link`", "`manifest`", "`link`", "`manifest-lags-link`", "`flat-layout`",

@@ -1,0 +1,5 @@
+type: fixed
+scope: skf-audit-skill, skf-brief-skill, skf-create-skill, skf-export-skill, skf-rename-skill, skf-test-skill, skf-update-skill
+summary: |
+  A tag, commit or version an earlier SKF release stored is now checked before a step types it into a command. A run stops, naming the file and the field, when a brief's `target_ref` or `source_ref`, or the `version`, `source_ref` or `source_commit` of `metadata.json` or the provenance map, holds a quote, a backtick, a `$`, a `\` or a control character. `skf-skill-inventory.py resolve` stops with `UNUSABLE_VERSION` when the version it would choose holds one of these, a space, `;`, `&`, `|`, `<`, `>` or a parenthesis. To go on, name another tag or a commit SHA in the brief, or create the skill again at a plain version. `resolve` also takes `--version-of <metadata.json>`, which Audit Skill uses for a package given by its path. Every other skill and brief is read as before.
+prs: [1472]

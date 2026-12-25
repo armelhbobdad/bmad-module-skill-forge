@@ -2130,10 +2130,11 @@ class TestImporterComment:
 
 
 def test_one_rule_says_which_ref_a_step_may_type():
-    """skf-source-tree.py, skf-validate-pins.py and skf-resolve-package.py each hold the characters of a ref that a
-    shell reads inside quotes, and no script loads another for them."""
+    """Each of these scripts holds the characters of a ref that a shell reads inside quotes, and none loads another
+    for them."""
     rules = {name: re.findall(r"^_SHELL_ACTIVE_RE = (.+)$", (HELPER.parent / name).read_text(encoding="utf-8"), re.M)
-             for name in ("skf-source-tree.py", "skf-validate-pins.py", "skf-resolve-package.py")}
+             for name in ("skf-source-tree.py", "skf-validate-pins.py", "skf-resolve-package.py",
+                          "skf-source-root.py", "skf-validate-brief-schema.py")}
     typed = _mod().can_be_typed
     [rule] = {line for lines in rules.values() for line in lines}
     assert all(len(lines) == 1 for lines in rules.values()), rules

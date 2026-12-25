@@ -2200,6 +2200,91 @@ def test_cli_resolve(tmp_path):
         assert "Usage:" in err, argv
 
 
+# Versions a step cannot type, bare or in quotes; Windows takes each as a folder name.
+UNTYPED_VERSIONS = ["1.0'x", "1.0$HOME", "1.0`x", "1.0;x", "1.0&x", "1.0(x)", "1.0 beta", "1.0\u2019x"]
+
+
+def _resolve_cli(skills: Path, forge: Path, *args: str) -> tuple[int, dict]:
+    code, out, _ = _run_inventory("resolve", str(skills), "--skill", "cognee", "--forge-data-folder", str(forge), *args)
+    return code, out
+
+
+class TestAVersionNoStepCanType:
+    """`resolve` hands its version to a command, and a release before 14.2.1 named a folder as the source did."""
+
+    @pytest.mark.parametrize("version", UNTYPED_VERSIONS)
+    def test_the_manifests_version_is_refused_and_named(self, tmp_path, version):
+        skills, forge = _resolve_fixture(tmp_path, _manifest(version), versions=("0.5.0", version))
+        code, out = _resolve_cli(skills, forge)
+        assert (code, out["status"], out["code"]) == (1, "error", "UNUSABLE_VERSION")
+        assert repr(version) in out["error"] and "active_version" in out["error"]
+        assert (skills / ".export-manifest.json").as_posix() in out["error"]
+
+    def test_a_manifest_version_with_no_folder_is_refused_too(self, tmp_path):
+        skills, forge = _resolve_fixture(tmp_path, _manifest("1.0'x"), versions=())
+        (skills / "cognee").mkdir(parents=True, exist_ok=True)
+        code, out = _resolve_cli(skills, forge)
+        assert (code, out["code"]) == (1, "UNUSABLE_VERSION") and ".export-manifest.json" in out["error"]
+
+    def test_a_folder_the_link_or_the_disk_names_is_refused(self, tmp_path, links_ok):
+        for at, link, versions in (("a", "1.0'x", ("0.5.0", "1.0'x")), ("b", None, ("1.0'x",))):
+            skills, forge = _resolve_fixture(tmp_path / at, None, link=link, versions=versions)
+            code, out = _resolve_cli(skills, forge)
+            assert (code, out["code"]) == (1, "UNUSABLE_VERSION"), at
+            assert f"a version folder of {(skills / 'cognee').as_posix()}" in out["error"], at
+
+    def test_the_version_asked_for_is_checked(self, tmp_path):
+        skills, forge = _resolve_fixture(tmp_path, _manifest("0.5.0"), versions=("0.5.0", "1.0;x"))
+        code, out = _resolve_cli(skills, forge, "--version", "1.0;x")
+        assert (code, out["code"]) == (1, "UNUSABLE_VERSION") and "the version asked for" in out["error"]
+        assert _resolve_cli(skills, forge)[1]["resolve"]["chosen_version"] == "0.5.0"
+
+    def test_a_later_plain_version_goes_on_without_the_manifests(self, tmp_path, links_ok):
+        """The way out: the skill was created again, and the manifest still names the old version."""
+        skills, forge = _resolve_fixture(tmp_path, _manifest("1.0'x"), link="1.0.0", versions=("1.0'x", "1.0.0"))
+        code, out = _resolve_cli(skills, forge)
+        out = out["resolve"]
+        assert (code, out["chosen_version"], out["reason"]) == (0, "1.0.0", "link")
+        assert out["active_version"] is None and out["candidates"]["manifest"] is None
+        assert "1.0'x" not in out["detail"] and "cannot be used" in out["detail"]
+        assert len(out["errors"]) == 1 and '"1.0\'x"' in out["errors"][0]
+
+    def test_the_other_scripts_still_see_the_version(self, tmp_path):
+        """drop-roster.py and the link repair read resolve_skill: a user can still drop such a version."""
+        skills, forge = _resolve_fixture(tmp_path, _manifest("1.0'x"), versions=("1.0'x",))
+        out = _resolve(skills, forge)
+        assert (out["chosen_version"], out["active_version"], out["errors"]) == ("1.0'x", "1.0'x", [])
+
+    @pytest.mark.parametrize("version", ["0.6.0", "v2.0.3", "2.0.3+build.5", "1.0.0-rc.1", "vnext", "2024_01", "1.0~b1"])
+    def test_any_other_version_is_read_as_before(self, tmp_path, version):
+        skills, forge = _resolve_fixture(tmp_path, _manifest(version), versions=(version,))
+        code, out = _resolve_cli(skills, forge)
+        assert (code, out["resolve"]["chosen_version"], out["resolve"]["errors"]) == (0, version, [])
+
+    def test_version_of_reads_the_version_from_the_file(self, tmp_path):
+        skills, forge = _resolve_fixture(tmp_path, _manifest("0.5.0"), versions=("0.5.0", "0.6.0"))
+        meta = tmp_path / "metadata.json"
+        meta.write_text(json.dumps({"version": "0.6.0"}), encoding="utf-8")
+        code, out = _resolve_cli(skills, forge, "--version-of", str(meta))
+        assert (code, out["resolve"]["chosen_version"], out["resolve"]["reason"]) == (0, "0.6.0", "requested")
+        for data in ({"version": "1.0'x"}, {"version": "1.0;x"}, {"version": "../x"}, {"version": ""}, {"version": 1},
+                     {}, []):
+            meta.write_text(json.dumps(data), encoding="utf-8")
+            code, out = _resolve_cli(skills, forge, "--version-of", str(meta))
+            assert (code, out["code"]) == (1, "UNUSABLE_VERSION"), data
+            assert meta.as_posix() in out["error"] and "`version`" in out["error"], data
+        code, out = _resolve_cli(skills, forge, "--version-of", str(tmp_path / "none.json"))
+        assert (code, out["code"]) == (1, "UNUSABLE_VERSION") and "none.json" in out["error"]
+        code, out = _resolve_cli(skills, forge, "--version-of", str(meta), "--version", "0.5.0")
+        assert (code, out["code"]) == (1, "USAGE")
+
+    def test_one_rule_says_which_version_a_step_may_type(self):
+        """skf-extract-public-api.py takes no version these characters are in; the two copies are the same."""
+        rules = [re.findall(r"^_VERSION_SHELL_RE = (.+)$", (SCRIPTS / name).read_text(encoding="utf-8"), re.M)
+                 for name in ("skf-extract-public-api.py", "skf-skill-inventory.py")]
+        assert len(rules[0]) == 1 and rules[0] == rules[1], rules
+
+
 # ---------------------------------------------------------------------------
 # Migrate: a flat SKF skill moves into the versioned layout in one checked step (#1121)
 # ---------------------------------------------------------------------------

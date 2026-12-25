@@ -33,7 +33,7 @@ CLI: uv run skf-skill-inventory.py <skills-output-folder>
          --forge-data-folder <path>
      uv run skf-skill-inventory.py guarded-delete --root <folder> [--root <folder>] [<path>...]
      uv run skf-skill-inventory.py resolve <skills-output-folder> --skill <name>
-         --forge-data-folder <path> [--version <version>]
+         --forge-data-folder <path> [--version <version> | --version-of <metadata.json>]
      uv run skf-skill-inventory.py migrate <skills-output-folder> --skill <name>
          --forge-data-folder <path>
      uv run skf-skill-inventory.py exportable <skills-output-folder> [--all]
@@ -50,7 +50,7 @@ whatever its verdict, and a guarded delete whatever its `purge_status`);
 exit 1 on an error (`DIR_NOT_FOUND`, `SKILL_NOT_FOUND` for `--skill`,
 `resolve` or `migrate`, `USAGE` for a flag used wrongly, two check flags in
 one call, `--forge-data-folder` without a value or missing from a purge or
-rename check, for `version`: `NOT_A_VERSION`, `NOT_INCREASING` or
+rename check, for `resolve`: `UNUSABLE_VERSION`, for `version`: `NOT_A_VERSION`, `NOT_INCREASING` or
 `BAD_INPUT`, for `derive-name`: `BAD_INPUT`, or `NO_NAME` for one --target,
 and for `migrate`: `NOT_FLAT_SKF`, `NOT_A_VERSION`, `TARGET_EXISTS`,
 `PACKAGE_LINK`, `MIGRATE_FAILED` or `VERIFY_FAILED`).
@@ -126,8 +126,11 @@ evidence-report.md paths (versioned first, flat as the fallback), the
 `source_authority` that metadata.json gives (null without one), and every
 version newest first with its manifest status (the version list drop-skill
 reads, through drop-roster.py) and their counts. `--version` names the
-version instead (an operator's choice). It reads, never writes, and does
-not decide ownership.
+version instead (an operator's choice), and `--version-of` takes the one a
+metadata.json records. It reads, never writes, and does not decide
+ownership. A version that holds a space or a character a shell acts on ends
+it with `UNUSABLE_VERSION`, since the steps type the version into their
+commands (see `_typed_versions`).
 
 Migrate. `migrate` moves one flat SKF skill into the versioned layout in
 one checked step (see `migrate_skill`), by the Migration: Flat to
@@ -2910,7 +2913,7 @@ USAGE = ("Usage: uv run skf-skill-inventory.py <skills-output-folder> "
          "       uv run skf-skill-inventory.py guarded-delete --root <folder> [--root <folder>] "
          "[<path>...]\n"
          "       uv run skf-skill-inventory.py resolve <skills-output-folder> --skill <name> "
-         "--forge-data-folder <path> [--version <version>]\n"
+         "--forge-data-folder <path> [--version <version> | --version-of <metadata.json>]\n"
          "       uv run skf-skill-inventory.py migrate <skills-output-folder> --skill <name> "
          "--forge-data-folder <path>\n"
          "       uv run skf-skill-inventory.py exportable <skills-output-folder> [--all]\n"
@@ -2941,6 +2944,62 @@ def _flag_value(argv, flag, required=False):
     return None
 
 
+# What a shell acts on outside quotes or inside them. Keep identical to _VERSION_SHELL_RE in
+# skf-extract-public-api.py (tests/bmod-skf/test_skf_skill_inventory.py pins the copies).
+_VERSION_SHELL_RE = re.compile(r"[\"'`$\\;&|<>()\x00-\x1f\x7f\u2018-\u201f]")
+
+
+def _can_be_typed(version):
+    """True for a version a step may type into a command, bare or in quotes."""
+    return not _VERSION_SHELL_RE.search(version) and not any(char.isspace() for char in version)
+
+
+def _typed_versions(resolved):
+    """Keep out of `resolve`'s answer a version no step may type.
+
+    The steps type the chosen version, and the manifest's, into their
+    commands, and a release before 14.2.1 could name a version folder after
+    a version its source repository wrote. Raises ValueError, naming where
+    the version stands, when the chosen one is such a version. When only the
+    manifest's is (the `active` link moved on to a later one), it is left
+    out: `active_version` is null, `reason` is "link" and `errors` names it.
+    `resolve_skill` itself lists every version as it is: drop-roster.py and
+    skf-update-active-symlink.py read it and type nothing.
+    """
+    chosen, manifest = resolved["chosen_version"], resolved["active_version"]
+    group = Path(resolved["skill_group"])
+    listed_in = (group.parent / ".export-manifest.json").as_posix()
+    why = "holds a space or a character a shell acts on (a quote, `$`, `;` or the like)"
+    if chosen is not None and not _can_be_typed(chosen):
+        where = {"manifest": f"the active_version of {listed_in}", "missing": f"the active_version of {listed_in}",
+                 "requested": "the version asked for"}.get(resolved["reason"], f"a version folder of {group.as_posix()}")
+        raise ValueError(f"the version {chosen!r}, {where}, {why}, so no step can use it. "
+                         f"Create the skill again at a plain version such as 1.0.0")
+    if manifest is not None and not _can_be_typed(manifest):
+        resolved["errors"].append(f"the version {manifest!r}, the active_version of {listed_in}, {why}, "
+                                  f"so it is left out")
+        resolved["active_version"] = resolved["candidates"]["manifest"] = None
+        if resolved["reason"] == "manifest-lags-link":
+            resolved.update(reason="link", detail=f"the `active` link names {chosen}; the manifest's version "
+                                                  f"cannot be used")
+    return resolved
+
+
+def _metadata_version(path):
+    """The `version` the metadata.json at `path` records. ValueError when it cannot be read or names none."""
+    data, error = read_json_file(path)
+    if error:
+        raise ValueError(f"cannot read the version of {Path(path).as_posix()}: {error}")
+    version = data.get("version") if isinstance(data, dict) else None
+    if not isinstance(version, str) or not version:
+        raise ValueError(f"{Path(path).as_posix()} names no `version`")
+    if not _can_be_typed(version) or not _safe_segment(version):
+        raise ValueError(f"the `version` {version!r} of {Path(path).as_posix()} cannot name a version folder: it holds "
+                         f"a space, a separator or a character a shell acts on (a quote, `$`, `;` or the like). "
+                         f"Create the skill again at a plain version such as 1.0.0")
+    return version
+
+
 def _safe_segment(value):
     """True for a single path segment: not empty, `.` or `..`, and no separator."""
     return bool(value) and value not in (".", "..") and "/" not in value and "\\" not in value
@@ -2960,14 +3019,18 @@ def _check_flag_pairs(args, flags):
 
 
 def _main_resolve(argv):
-    """`resolve <skills-output-folder> --skill <name> --forge-data-folder <path> [--version <v>]`."""
+    """`resolve <skills-output-folder> --skill <name> --forge-data-folder <path>
+    [--version <v> | --version-of <metadata.json>]`; exit 0 only when `status` is "ok"."""
     try:
         if not argv or argv[0].startswith("--"):
             raise ValueError("resolve needs <skills-output-folder> first")
         skill = _flag_value(argv, "--skill", required=True)
         forge_data_folder = _flag_value(argv, "--forge-data-folder", required=True)
         version = _flag_value(argv, "--version", required=True)
-        _check_flag_pairs(argv[1:], ("--skill", "--forge-data-folder", "--version"))
+        version_of = _flag_value(argv, "--version-of", required=True)
+        _check_flag_pairs(argv[1:], ("--skill", "--forge-data-folder", "--version", "--version-of"))
+        if version is not None and version_of is not None:
+            raise ValueError("--version and --version-of cannot go together")
         if not skill:
             raise ValueError("resolve needs --skill <name>")
         if not forge_data_folder:
@@ -2979,17 +3042,20 @@ def _main_resolve(argv):
     except ValueError as e:
         return _usage_error(str(e))
     skills_dir = Path(argv[0])
-    if not skills_dir.is_dir():
-        result = {"status": "error", "error": f"Skills directory not found: {skills_dir}",
-                  "code": "DIR_NOT_FOUND"}
-    else:
-        resolved = resolve_skill(skills_dir, skill, forge_data_folder, version)
-        if resolved is None:
+    try:
+        if version_of is not None:
+            version = _metadata_version(version_of)
+        if not skills_dir.is_dir():
+            result = {"status": "error", "error": f"Skills directory not found: {skills_dir}",
+                      "code": "DIR_NOT_FOUND"}
+        elif (resolved := resolve_skill(skills_dir, skill, forge_data_folder, version)) is None:
             result = {"status": "error", "code": "SKILL_NOT_FOUND",
                       "error": f"Skill '{skill}' is neither in {skills_dir} nor in its export manifest"}
         else:
             result = {"status": "ok", "skills_folder": str(skills_dir),
-                      "forge_data_folder": forge_data_folder, "resolve": resolved}
+                      "forge_data_folder": forge_data_folder, "resolve": _typed_versions(resolved)}
+    except ValueError as e:
+        result = {"status": "error", "error": str(e), "code": "UNUSABLE_VERSION"}
     print(json.dumps(result, indent=2))
     return 0 if result["status"] == "ok" else 1
 

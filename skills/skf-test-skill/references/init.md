@@ -241,7 +241,7 @@ Read `metadata.json` to extract:
 uv run {sourceRootHelper} resolve --metadata "{resolved_skill_package}/metadata.json" --project-root "{project-root}"
 ```
 
-Bind `{source_path}` ← its `source_root`, the absolute path (null for a docs-only skill and a stack skill, and without a call when §2 found no metadata.json). If the helper is missing, HALT (`halt_reason: "helper-missing"`, phase `init:workspace-drift`) with: "Error: cannot locate skf-source-root.py at {project-root}/_bmad/skf/scripts/skf-source-root.py. Ask the bmad skill to run `bmad setup skf` from the project root." If it exits non-zero or prints no JSON, HALT (`halt_reason: "helper-failed"`, phase `init:workspace-drift`) with its stderr message.
+Bind `{source_path}` ← its `source_root`, the absolute path (null for a docs-only skill and a stack skill, and without a call when §2 found no metadata.json). If the helper is missing, HALT (`halt_reason: "helper-missing"`, phase `init:workspace-drift`) with: "Error: cannot locate skf-source-root.py at {project-root}/_bmad/skf/scripts/skf-source-root.py. Ask the bmad skill to run `bmad setup skf` from the project root." If it exits non-zero (the file cannot be read, or its `version`, `source_ref` or `source_commit` has a quote or another character a shell acts on, which §5b's command cannot hold) or prints no JSON, HALT (`halt_reason: "helper-failed"`, phase `init:workspace-drift`) with its stderr message.
 
 ### 5b. Verify Workspace HEAD Matches Pinned Commit
 

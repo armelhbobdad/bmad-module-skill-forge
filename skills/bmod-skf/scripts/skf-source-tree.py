@@ -336,8 +336,8 @@ SHA40_RE = re.compile(r"^[0-9a-f]{40}$")
 # No leading `-`; a scoped `@scope/pkg@1.0.0` tag is allowed.
 REF_RE = re.compile(r"^[A-Za-z0-9_@][A-Za-z0-9._/+@-]*$")
 HEAD_ALIASES = {"", "null", "none", "head"}
-# What a shell still reads inside quotes. Keep identical to _SHELL_ACTIVE_RE in skf-resolve-package.py and
-# skf-validate-pins.py (tests/bmod-skf/test_skf_source_tree.py pins the copies).
+# What a shell still reads inside quotes. Keep identical to _SHELL_ACTIVE_RE in the scripts
+# tests/bmod-skf/test_skf_source_tree.py names, which pins the copies.
 _SHELL_ACTIVE_RE = re.compile(r"[\"'`$\\\x00-\x1f\x7f\u2018-\u201f]")
 STAMP_FORMAT = "%Y%m%dT%H%M%SZ"
 # Every git call that writes a checkout (checkout, clone) passes these.
