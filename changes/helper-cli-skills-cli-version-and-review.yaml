@@ -1,0 +1,4 @@
+type: fixed
+scope: helper-cli
+summary: |
+  `install`, `update`, `pin`, `uninstall` and `migrate` now print the skills CLI commands the docs give: each names the version Skill Forge was tested with (`npx skills@~1.12.2`), and a source with a tag is in double quotes, which zsh with `EXTENDED_GLOB` set needs. The install steps no longer offer BMAD's installer as another way to install Skill Forge, since that way shows no security review with `--yes`. Under steps that install with the skills CLI, `install` and `update` now say to run them yourself, in your own terminal, and to read the security findings before you answer, and link the skills.sh pages of Skill Forge and of BMAD's core tools for when the skills CLI shows no findings. On a Node.js older than 22.20.0, which the skills CLI needs, one more line says to update Node.js first. The steps and the exit codes are otherwise the same.

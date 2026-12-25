@@ -1,0 +1,4 @@
+type: fixed
+scope: helper-cli
+summary: |
+  The update notice now names the command that updates Skill Forge: `update`, or `pin` for an install pinned to a release tag. It named `install`. The help text shows the command you type, `bmad-module-skill-forge`, in place of `skf-cli`. In a terminal without Unicode, `uninstall` and `migrate` no longer draw a dash under their question.
