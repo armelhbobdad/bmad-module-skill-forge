@@ -4,7 +4,7 @@ Paths here resolve as the skf-forger SKILL.md **Conventions** say: each script c
 
 ## Activation
 
-1. **Parse the invocation**: hand the parser the user's whole pipeline invocation, everything typed after `@Ferris` or `/skf-forger`: the codes, or the alias with the arguments after it (for example `forge-auto https://github.com/honojs/hono --pin v4.6.0` or `forge-quick cognee`). First make a folder for the text this run hands its scripts, and bind `{input_dir}` ← the path it prints; when it fails, HALT with its stderr:
+1. **Parse the invocation**: hand the parser the user's whole pipeline invocation, everything typed after `@Ferris` or `/skf-forger`: the codes, or the alias with the arguments after it (for example `forge-auto https://github.com/honojs/hono --pin v4.6.0` or `forge-quick cognee`). First remove the folders such runs left when they were cut off: from `{project-root}`, run `uv run "{project-root}/_bmad/skf/scripts/skf-emit-result-envelope.py" sweep-runs --run-root "{project-root}/_bmad-output/.skf-run" --prefix skf-pipeline-`, display nothing about it, and go on however it ends (it keeps a folder changed in the last 7 days). Then make a folder for the text this run hands its scripts, and bind `{input_dir}` ← the path it prints; when it fails, HALT with its stderr:
 
    ```bash
    mkdir -p "{project-root}/_bmad-output/.skf-run" && mktemp -d "{project-root}/_bmad-output/.skf-run/skf-pipeline-XXXXXXXX"

@@ -759,7 +759,8 @@ def main(argv=None):
         raw = _resolve_input(args)
     except (OSError, UnicodeDecodeError) as e:
         why = e.reason if isinstance(e, UnicodeDecodeError) else e.strerror or e
-        print(f"error: --input-file {args.input_file} cannot be read: {why}", file=sys.stderr)
+        source = "stdin" if args.input_file is None else f"--input-file {args.input_file}"
+        print(f"error: {source} cannot be read: {why}", file=sys.stderr)
         return 1
     if not raw.strip():
         parser.print_usage(file=sys.stderr)

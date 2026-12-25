@@ -345,9 +345,8 @@ tests/skf-forger/test_pipeline_journal.py checks that they name the same files f
 the same clock.
 
 CLI usage (from the skf-forger skill root):
-  uv run scripts/pipeline-journal.py start --run-root <dir> [--sessions single|split|offer|advice] <<'SKF_PIPELINE'
-  forge-auto https://github.com/honojs/hono --pin v4.6.0
-  SKF_PIPELINE
+  uv run scripts/pipeline-journal.py start --run-root <dir> [--sessions single|split|offer|advice] \\
+      --input-file <file>    # the invocation, as the forger writes it with a file write
   uv run scripts/pipeline-journal.py step --journal <file> --code CS --envelope <<'SKF_RESULT'
   SKF_CREATE_SKILL_RESULT_JSON: {"status": "success", "summary": {"skill_name": "hono"}, ...}
   SKF_RESULT
@@ -355,17 +354,15 @@ CLI usage (from the skf-forger skill root):
       --skills-output-folder <dir> --sidecar <dir> --envelope <<'SKF_RESULT'
   SKF_AUDIT_RESULT_JSON: {"status": "success", "drift_score": "CLEAN", ...}
   SKF_RESULT
-  uv run scripts/pipeline-journal.py step --journal <file> --code SF --status halted --reason - <<'SKF_REASON'
-  <the line SF displayed>
-  SKF_REASON
+  uv run scripts/pipeline-journal.py step --journal <file> --code SF --status halted --reason - \\
+      --input-file <file>    # the line SF displayed
   uv run scripts/pipeline-journal.py step --journal <file> --code CS \\
       --status completed --set skill_name=hono
   uv run scripts/pipeline-journal.py step --journal <file> --code TS --gate <<'SKF_GATE'
   {"code": "TS", "decision": "halt", "reason": "FAIL", "skip": null, "message": "..."}
   SKF_GATE
-  uv run scripts/pipeline-journal.py finish --journal <file> --result-dir <dir> --halt-reason - <<'SKF_REASON'
-  <the reason the chain stopped with, or nothing>
-  SKF_REASON
+  uv run scripts/pipeline-journal.py finish --journal <file> --result-dir <dir> --halt-reason - \\
+      --input-file <file>    # the reason the chain stopped with, or nothing
   uv run scripts/pipeline-journal.py finish --result-dir <dir> --halt-reason <reason>
   uv run scripts/pipeline-journal.py resume --run-root <dir> --result-dir <dir> \\
       [--forge-data-folder <dir>] [--skills-output-folder <dir>] [--run-id <run_id>]

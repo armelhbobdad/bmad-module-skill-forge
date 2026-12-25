@@ -6,8 +6,9 @@
 
 Setup Forge's On Activation item 1 runs this helper before anything else,
 so every later halt knows whether to print its blocked envelope. The
-invocation's arguments go in on stdin, exactly as given, through a quoted
-heredoc, so no argument ever becomes a shell word:
+invocation's arguments go in on stdin, on one line (each line break a
+space, so no line of theirs can end it), through a quoted heredoc, so no
+argument ever becomes a shell word:
 
   for r in "uv run" python3 python "py -3"; do
     out=$($r skf-setup-args.py <<'SKF_ARGS'

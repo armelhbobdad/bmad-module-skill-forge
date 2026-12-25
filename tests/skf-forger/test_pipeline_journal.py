@@ -63,6 +63,7 @@ import shlex
 import shutil
 import subprocess
 import sys
+import time
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
@@ -2385,7 +2386,7 @@ def test_a_reason_with_shell_characters_survives_the_documented_calls(tmp_path, 
     """#1168: the reason goes in a file, as given: a quote, backticks, `$( )`, a backslash and each of
     its lines reach the journal unchanged, and the shell runs nothing in them."""
     calls = _pipeline_mode_calls()
-    reason = f"{SHELL_REASON}\nSKF_REASON\nend"
+    reason = f"{SHELL_REASON}\non a second line"
     started = _run("start", "--run-root", str(tmp_path / "runs"), stdin="SF QS[cognee] TS EX\n")
     folder = Path(started["run_dir"])
     (folder / "reason.txt").write_bytes(reason.encode("utf-8"))
@@ -2406,8 +2407,8 @@ def test_a_reason_with_shell_characters_survives_the_documented_calls(tmp_path, 
     assert not (tmp_path / "pwned").exists()
 
 
-INVOCATIONS = ["forge-quick lodash\nSKF_PIPELINE\nend", "forge-quick $(id)", "forge-quick `id`", "forge-quick \"; id; \"",
-               "QS[a'$(id)`id`\"; id; #] TS"]
+INVOCATIONS = ["forge-quick lodash\nTS EX\nend", "forge-quick $HOME", "forge-quick `x", 'forge-quick "x"; \'y\'',
+               "QS[it's $HOME `x \" \\ #] TS"]
 
 
 @pytest.mark.parametrize("shell", SHELLS)
@@ -2430,11 +2431,36 @@ def test_no_text_of_an_invocation_reaches_the_shell(tmp_path, shell):
         started = _in_shell(shell, _pipeline_mode_calls()["start"], values, tmp_path)
         assert json.loads(started.stdout)["status"] in ("ok", "error"), started.stderr
     [remove] = set(re.findall(r"^\s*(case \"\{input_dir\}\" in .+ esac)$", text, re.M))
-    for folder, stays in ((made, False), (str(tmp_path / "sidecar"), True)):
+    journal_folder = tmp_path / "_bmad-output" / ".skf-run" / f"{mod.RUN_PREFIX}20261224T101500Z-ab12"
+    for folder, stays in ((made, False), (str(tmp_path / "sidecar"), True), (str(journal_folder), True)):
         Path(folder).mkdir(exist_ok=True)
         subprocess.run([shell, "-c", remove.replace("{project-root}", str(tmp_path)).replace("{input_dir}", folder)],
                        timeout=60, check=True)
         assert Path(folder).is_dir() is stays, folder
+
+
+@pytest.mark.parametrize("shell", SHELLS)
+def test_a_new_run_first_removes_the_folders_cut_off_runs_left(tmp_path, shell):
+    """Step 1's sweep, as typed, before it makes its own folder: a skf-pipeline-* folder nothing changed in for a week
+    goes, and a newer one, a journal's folder and another workflow's stay."""
+    text = _read(PIPELINE_MODE)
+    [sweep] = re.findall(r"`(uv run [^`]* sweep-runs [^`]*)`", text)
+    assert text.index(sweep) < text.index("mktemp -d") and "display nothing about it, and go on however it ends" in text
+    runs = tmp_path / "_bmad-output" / ".skf-run"
+    names = {"skf-pipeline-old00000": 8, "skf-pipeline-new00000": 1, "skf-forger-20261201T101500Z-ab12": 30,
+             "skf-setup-old00000": 30}
+    for name, days in names.items():
+        (runs / name).mkdir(parents=True)
+        (runs / name / "invocation.txt").write_bytes(b"QS TS EX\n")
+        for path in (runs / name / "invocation.txt", runs / name):
+            os.utime(path, (time.time() - days * 86400,) * 2)
+    helper = SCRIPT.parents[2] / "bmod-skf" / "scripts" / "skf-emit-result-envelope.py"
+    command = (sweep.replace('uv run "{project-root}/_bmad/skf/scripts/skf-emit-result-envelope.py"',
+                             f"{shlex.quote(sys.executable)} {shlex.quote(str(helper))}")
+               .replace("{project-root}", str(tmp_path)))
+    done = subprocess.run([shell, "-c", command], capture_output=True, text=True, timeout=60, check=False)
+    assert done.returncode == 0, done.stderr
+    assert sorted(p.name for p in runs.iterdir() if p.is_dir()) == sorted(set(names) - {"skf-pipeline-old00000"})
 
 
 def test_input_file_stands_in_for_stdin(tmp_path):

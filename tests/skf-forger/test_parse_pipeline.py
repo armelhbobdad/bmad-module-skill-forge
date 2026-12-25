@@ -711,6 +711,12 @@ def test_step_1_call_runs_as_written(tmp_path):
     assert (p.returncode, p.stdout) == (1, "") and "invocation.txt cannot be read: " in p.stderr
 
 
+def test_text_that_is_not_utf_8_on_stdin_is_named_as_stdin():
+    p = subprocess.run([sys.executable, str(SCRIPT), "--stdin"], input=b"QS \xff TS\n", capture_output=True)
+    assert (p.returncode, p.stdout) == (1, b""), p.stderr
+    assert p.stderr.startswith(b"error: stdin cannot be read: ") and b"--input-file" not in p.stderr
+
+
 def _branch(step, label):
     """The text of one step 1 branch bullet, up to the next bullet or paragraph."""
     return re.split(r"\n\s*\n|\n   - ", step.split(label, 1)[1], maxsplit=1)[0]
