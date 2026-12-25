@@ -2463,6 +2463,22 @@ def test_a_new_run_first_removes_the_folders_cut_off_runs_left(tmp_path, shell):
     assert sorted(p.name for p in runs.iterdir() if p.is_dir()) == sorted(set(names) - {"skf-pipeline-old00000"})
 
 
+def test_a_halt_with_no_folder_to_write_its_reason_to_still_gives_a_result(tmp_path):
+    """When step 1's folder cannot be made there is no reason.txt, so the finish call as the step types it leaves
+    --input-file out and names the halt itself."""
+    text = _read(PIPELINE_MODE)
+    assert ("when it cannot be made, run the call with `--halt-reason run-folder-failed` and no `--input-file`") in text
+    block = text[:text.index("when it cannot be made, run the call with")].rsplit("```bash\n", 1)[1].split("```", 1)[0]
+    [call] = [line.strip() for line in re.sub(r"\s*\\\n\s*", " ", block).splitlines() if " finish " in line]
+    call = re.sub(r" --input-file \"[^\"]*\"", "", call)
+    call = re.sub(r"--halt-reason (?:\"[^\"]*\"|\S+)", "--halt-reason run-folder-failed", call)
+    assert "--halt-reason run-folder-failed" in call and "--input-file" not in call, call
+    done = _run(*_argv(call, {"{sidecar_path}": str(tmp_path / "sidecar")}))
+    results = [json.loads(p.read_text(encoding="utf-8")) for p in (tmp_path / "sidecar").glob("*.json")]
+    assert results and all(r["summary"]["halt_reason"] == "run-folder-failed" and r["summary"]["status"] == "failed"
+                           for r in results), (done, results)
+
+
 def test_input_file_stands_in_for_stdin(tmp_path):
     """start, step and finish read --input-file in place of stdin, a byte-order mark dropped; without it, stdin as
     before. A file the call cannot read stops it, with `retry` true: nothing is recorded."""
