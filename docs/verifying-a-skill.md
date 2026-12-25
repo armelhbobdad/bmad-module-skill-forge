@@ -17,7 +17,7 @@ This audit needs the provenance map that Create Skill and Stack Skill write. Qui
 
 ### 1. Open the skill's `metadata.json`
 
-Every skill ships a `metadata.json` next to its `SKILL.md`. Note two fields:
+Every skill SKF compiles has a `metadata.json` next to its `SKILL.md`, in `skills/{name}/{version}/{name}/`. `npx skills add` does not copy that file, so an installed skill has none: open it in the repository you installed the skill from. The skills CLI records that repository (`source`) and the path of the `SKILL.md` in it (`skillPath`) in your project's `skills-lock.json`, or in `~/.agents/.skill-lock.json` for a global install. Note two fields:
 
 - `source_commit`: the exact commit SHA Create Skill compiled the skill from
 - `source_repo`: the upstream repository

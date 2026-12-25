@@ -127,13 +127,13 @@ SKF extracts real function signatures, types, and patterns from code, docs, and 
 
 ## Verifying a Skill
 
-You can check for yourself where an export in an SKF-compiled skill comes from, in three steps that start from the skill's own files. Quick Skill output is the exception: it keeps no provenance map, and its `source_commit` holds only the tag or ref it read (empty for the default branch), so this audit does not apply to it.
+You can check for yourself where an export in an SKF-compiled skill comes from, in three steps. Start in the skill's original folder, not in an installed copy: `npx skills add` does not copy `metadata.json`, the file that names the upstream commit. For a skill you compiled, that folder is `skills/<name>/<version>/<name>/` in your project (by default). For a skill you installed, it is in the repository you installed it from: the `skills-lock.json` in your project names the repository and the path. Quick Skill output is the exception: it keeps no provenance map, and its `source_commit` holds only the tag or ref it read (empty for the default branch), so this audit does not apply to it.
 
-1. **Open the skill's `metadata.json`** (next to its `SKILL.md`) and read `source_commit` and `source_repo`. A stack skill lists them per repository in its `provenance-map.json` instead.
+1. **Open the skill's `metadata.json`** (next to the `SKILL.md` in that folder) and read `source_commit` and `source_repo`. A stack skill lists them per repository in its `provenance-map.json` instead.
 2. **Find the export's citation** in `SKILL.md` or a file in `references/`: `[AST:<file>:L<line>]` or `[SRC:<file>:L<line>]`.
 3. **Jump to the upstream repo at that commit**, open that file, find that line. The signature in the skill should match the one you're reading.
 
-`provenance-map.json` lists the exports with their files and lines in one place. It is not in the skill's folder: it stays in the forge workspace of the project that compiled the skill (`forge-data/<skill>/<version>/` by default). So you have it for a skill you compiled, and for a skill you installed only when its repository shares it, as oh-my-skills does. Almost every export has a file and a line there, not all: [oh-my-skills names the ones that have none](https://github.com/armelhbobdad/oh-my-skills#dont-trust-us-audit-us).
+`provenance-map.json` lists the exports with their files and lines in one place. It is not in the skill's folder: it stays in the forge workspace of the project that compiled the skill (`forge-data/<skill>/<version>/` by default). So you have it for a skill you compiled, and for a skill you installed only when its repository shares it, as oh-my-skills does. When it does not, you cannot look up a stack skill's commits. Almost every export has a file and a line there, not all: [oh-my-skills names the ones that have none](https://github.com/armelhbobdad/oh-my-skills#dont-trust-us-audit-us).
 
 For docs-only skills, the audit shape is the same, but `metadata.json` records no commit, the citations are `[EXT:{url}]` instead of a file and a line, and step 3 becomes "open the doc URL and confirm the signature matches."
 

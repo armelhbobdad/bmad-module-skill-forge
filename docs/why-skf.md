@@ -36,7 +36,7 @@ SKF treats this as a citation problem, not a model problem. If a skill claims `c
 
 Pick any export a skill cites. Three steps:
 
-1. Open the skill's `metadata.json`: it names the upstream repo (`source_repo`) and the exact commit (`source_commit`). A stack skill lists them per repository in its `provenance-map.json` instead.
+1. Open the skill's `metadata.json`: it names the upstream repo (`source_repo`) and the exact commit (`source_commit`). A stack skill lists them per repository in its `provenance-map.json` instead. `metadata.json` is next to the `SKILL.md` in the folder Skill Forge wrote (`skills/{skill}/{version}/{skill}/`). `npx skills add` does not copy it into your project, so for a skill you installed, open it in the repository you installed the skill from.
 2. Find the export's citation in `SKILL.md` or a file in `references/`: it names the file and line. The skill's `provenance-map.json` lists them in one place, but it stays in the forge folder of the project that compiled the skill (`forge-data/{skill}/{version}/`, next to its test report), so you have it for a skill you installed only when its repository shares that folder.
 3. Visit the upstream repo at that commit and that line. The signature in the skill should match.
 

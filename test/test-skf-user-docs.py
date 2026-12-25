@@ -3169,8 +3169,7 @@ def _public_pages() -> dict[str, str]:
 def test_the_docs_claim_only_what_a_reader_can_check():
     """Almost every documented export cites its source, but overviews and notes may cite none, and a skill can pass its
     test with a wrong sentence in it: README, CONTRIBUTING and the docs hold none of the wordings in DISPROVED_CLAIMS,
-    the README's audit starts from files an installed skill has, and its oh-my-skills paragraph links the scores and
-    copies none, since they age."""
+    and the README's oh-my-skills paragraph links the scores and copies none, since they age."""
     pages = _public_pages()
     for name, text in pages.items():
         flat = " ".join(text.lower().split())
@@ -3186,18 +3185,36 @@ def test_the_docs_claim_only_what_a_reader_can_check():
     assert "https://github.com/armelhbobdad/oh-my-skills#the-four-skills-pinned" in reference
     assert "A strict test can score under 100%" in reference
     assert re.findall(r"\d+(?:\.\d+)?\s*(?:%|percent)", reference.replace("score under 100%", "")) == []
-    audit = _slice(pages["README.md"], "## Verifying a Skill", "For docs-only skills")
-    steps = re.findall(r"^\d\. (.*)$", audit, re.M)
-    assert len(steps) == 3 and steps[0].startswith("**Open the skill's `metadata.json`** (next to its `SKILL.md`)"), steps
+
+
+def test_the_audit_starts_where_the_files_are():
+    """The skills CLI copies a skill without its metadata.json (1.10.1 and 1.12.2 leave that name out) and records in
+    skills-lock.json where the skill came from, and the provenance map never leaves the forge folder. So the README,
+    "Why Skill Forge?" and Verifying a Skill send a reader who installed a skill to the repository it came from."""
+    readme = _slice(_read(README), "## Verifying a Skill", "For docs-only skills")
+    steps = re.findall(r"^\d\. (.*)$", readme, re.M)
+    assert len(steps) == 3, steps
+    assert steps[0].startswith("**Open the skill's `metadata.json`** (next to the `SKILL.md` in that folder)"), steps
     assert steps[1].startswith("**Find the export's citation** in `SKILL.md` or a file in `references/`"), steps
-    for token in ("It is not in the skill's folder", "for a skill you installed only when its repository shares it",
+    assert steps[2].endswith("The signature in the skill should match the one you're reading."), steps
+    for token in ("Start in the skill's original folder, not in an installed copy: `npx skills add` does not copy `metadata.json`",
+                  "For a skill you installed, it is in the repository you installed it from: the `skills-lock.json` in your "
+                  "project names the repository and the path.",
+                  "It is not in the skill's folder", "for a skill you installed only when its repository shares it",
+                  "When it does not, you cannot look up a stack skill's commits.",
                   "Almost every export has a file and a line there, not all"):
-        assert token in audit, token
-    why = _slice(pages["docs/why-skf.md"], "## How you check a citation", "\n## ")
-    for token in ("2. Find the export's citation in `SKILL.md` or a file in `references/`: it names the file and line.",
+        assert token in readme, token
+    why = _slice(_read(DOCS / "why-skf.md"), "## How you check a citation", "\n## ")
+    for token in ("`npx skills add` does not copy it into your project, so for a skill you installed, open it in the "
+                  "repository you installed the skill from.",
+                  "2. Find the export's citation in `SKILL.md` or a file in `references/`: it names the file and line.",
                   "for a skill you installed only when its repository shares that folder",
                   "the citations are `[EXT:{url}]` instead of a file and line"):
         assert token in why, token
+    first = _slice(_read(VERIFYING), "### 1. Open the skill's `metadata.json`", "### 2.")
+    for token in ("`npx skills add` does not copy that file, so an installed skill has none: open it in the repository",
+                  "that repository (`source`) and the path of the `SKILL.md` in it (`skillPath`) in your project's `skills-lock.json`"):
+        assert token in first, token
 
 
 # A publish command of the skills CLI, with or without a version, quotes or an option, and one named without its runner.
@@ -3239,7 +3256,7 @@ def test_no_page_or_skill_names_a_publish_command_the_skills_cli_lacks():
     assert "`{package_path}` is `{resolved_skill_package}` relative to the root of the git repository" in official
     scenario = _slice(_read(EXAMPLES), "### Scenario H: OSS Maintainer Publishing Official Skills", "\n---\n")
     for token in ("people add it with `npx skills@~1.12.2 add <owner>/<repo>`", "the skills CLI has no publish command",
-                  "lists a skill once people install it that way", first,
+                  "lists a skill once people install it that way", f"{first} (of `1.9.0`, `1.10.0` and `2.0.0`, it installs `1.10.0`)",
                   "`npx skills@~1.12.2 add https://github.com/<owner>/<repo>/tree/<ref>/skills/<name>/<version>/<name>`"):
         assert token in scenario, token
 
