@@ -34,6 +34,11 @@ Output (JSON on stdout):
     "version":      "<semver_or_null>",
     "suggestions":  ["<nearest_tags_on_invalid>"]
   }
+  A step types resolved_ref into its commands, and a repository names its own
+  tags. So a pin or a newest release whose name holds a character a shell reads
+  inside quotes (a quote, a backtick, `$`, `\\`, a control character) or starts
+  with `-` is refused: status "invalid", and a "message" that says why, a key no
+  other result has. Such a tag is never matched or suggested either.
 
 Exit codes:
   0  valid/resolved (pin matches a tag or branch, or latest release resolved)
@@ -58,6 +63,17 @@ _GITHUB_URL_RE = re.compile(
 _SEMVER_RE = re.compile(
     r"^v?(\d+\.\d+\.\d+(?:-[a-zA-Z0-9.]+)?(?:\+[a-zA-Z0-9.]+)?)$"
 )
+
+
+# What a shell still reads inside quotes. Keep identical to _SHELL_ACTIVE_RE in
+# skf-resolve-package.py and skf-source-tree.py
+# (tests/bmod-skf/test_skf_source_tree.py pins the copies).
+_SHELL_ACTIVE_RE = re.compile(r"[\"'`$\\\x00-\x1f\x7f\u2018-\u201f]")
+
+
+def can_be_typed(ref: str) -> bool:
+    """True for a ref a step may type into a command."""
+    return not ref.startswith("-") and not _SHELL_ACTIVE_RE.search(ref)
 
 
 # ---------------------------------------------------------------------------
@@ -120,12 +136,13 @@ def extract_version(tag: str) -> Optional[str]:
 # ---------------------------------------------------------------------------
 
 def list_tags(owner: str, repo: str, repo_url: str) -> List[str]:
+    """The repository's tags that can_be_typed takes."""
     raw = _run_gh([
         "api", f"repos/{owner}/{repo}/tags",
         "--paginate", "--jq", ".[].name",
     ])
     if raw:
-        return [t for t in raw.splitlines() if t.strip()]
+        return [t for t in raw.splitlines() if t.strip() and can_be_typed(t)]
 
     raw = _run_git(["ls-remote", "--tags", repo_url])
     if raw:
@@ -134,7 +151,7 @@ def list_tags(owner: str, repo: str, repo_url: str) -> List[str]:
             parts = line.split("refs/tags/")
             if len(parts) == 2:
                 tag = parts[1].strip()
-                if not tag.endswith("^{}"):
+                if not tag.endswith("^{}") and can_be_typed(tag):
                     tags.append(tag)
         return tags
 
@@ -258,8 +275,25 @@ def validate_pin(
 
     owner, repo = m.group(1), m.group(2)
 
+    def refused(what: str) -> Dict[str, Any]:
+        return {
+            "status": "invalid",
+            "pin": pin,
+            "resolved_ref": None,
+            "ref_type": None,
+            "version": None,
+            "suggestions": [],
+            "message": f"The {what} holds a character that a shell reads inside quotes, or starts with `-`, "
+                       "so SKF does not use it.",
+        }
+
+    if pin is not None and not can_be_typed(pin):
+        return refused("pin")
+
     if pin is None:
         tag = resolve_latest_release(owner, repo)
+        if tag is not None and not can_be_typed(tag):
+            return refused(f"name of the newest release of {owner}/{repo}")
         if tag is None:
             return {
                 "status": "invalid",

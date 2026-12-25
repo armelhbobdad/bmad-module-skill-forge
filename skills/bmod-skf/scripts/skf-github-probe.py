@@ -86,6 +86,9 @@ Output (one ASCII JSON line; every key of the command is always present):
          `@<scope>/<name>@<v>` (any scope), `<name>/v<v>`, `<name>/<v>`
          and `<name>-v<v>`, where <v> drops a leading `v` of the version.
          A monorepo's package tags (`astro@4.16.0`) match through --name.
+         A tag whose name holds a character a shell reads inside quotes
+         (git takes `v1$(...)`) or starts with `-` is read as absent: a
+         step types the tag it picks into a command.
   tree:  ref (as given; "HEAD", the default branch, for an empty, `null`,
          `none` or `head` --ref in any letter case), tree (file paths;
          hand the listing to skf-detect-language.py or another --tree-file
@@ -576,6 +579,8 @@ def probe_tags(owner: str, repo: str, wants: list[str], limit: int, version: str
             via = "git"
     if tags is None:
         return p.unavailable(**_EMPTY["tags"])
+    # The repository names its tags and a step types them: leave out one a shell would act on.
+    tags = {tag: sha for tag, sha in tags.items() if _sibling().can_be_typed(tag)}
     ordered = _sorted_tags(tags)
     wanted = list(dict.fromkeys(wants))
     found = {tag: tags[tag] for tag in wanted if tag in tags}

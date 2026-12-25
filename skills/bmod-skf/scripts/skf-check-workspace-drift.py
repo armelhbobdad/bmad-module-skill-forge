@@ -718,11 +718,13 @@ def _family(prefix: str):
 
 
 def _newest(tags: dict, counts, releases_only: bool) -> tuple[str | None, tuple | None]:
-    """(name, key) of the newest tag counts(name, prefix) takes, else (None, None)."""
+    """(name, key) of the newest tag counts(name, prefix) takes, else (None, None).
+
+    Never a tag a step could not type into a command (can_be_typed)."""
     best, best_key = None, None
     for name in tags:
         split = _sibling().split_version(name)
-        if split is None or not counts(name, split[0]):
+        if split is None or not _sibling().can_be_typed(name) or not counts(name, split[0]):
             continue
         if releases_only and split[1][1] == 0:
             continue

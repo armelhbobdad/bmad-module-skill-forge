@@ -716,7 +716,7 @@ def test_classify_tells_a_remote_skill_with_no_network(env):
     clone and SKF's clone itself all read as remote, and a local folder does not. No network call, no tree."""
     six = INIT.read_text(encoding="utf-8").split("### 6. Resolve the Source", 1)[1].split("### 6b.", 1)[0]
     call = re.search(r"`(uv run \{sourceTreeHelper\} classify [^`]*)`", six).group(1)
-    assert call == 'uv run {sourceTreeHelper} classify --source-repo "{source_repo}" --source-root "{source_root}"'
+    assert call == 'uv run {sourceTreeHelper} classify --source-repo=\'{source_repo}\' --source-root "{source_root}"'
     local = env.tmp_path / "local"
     local.mkdir()
     env.clone_at("v2")
@@ -2127,3 +2127,18 @@ class TestImporterComment:
         assert loaders == named, (
             f"missing from the comment above split_version in skf-source-tree.py: {sorted(loaders - named)}; "
             f"named there but no longer load it: {sorted(named - loaders)}")
+
+
+def test_one_rule_says_which_ref_a_step_may_type():
+    """skf-source-tree.py, skf-validate-pins.py and skf-resolve-package.py each hold the characters of a ref that a
+    shell reads inside quotes, and no script loads another for them."""
+    rules = {name: re.findall(r"^_SHELL_ACTIVE_RE = (.+)$", (HELPER.parent / name).read_text(encoding="utf-8"), re.M)
+             for name in ("skf-source-tree.py", "skf-validate-pins.py", "skf-resolve-package.py")}
+    typed = _mod().can_be_typed
+    [rule] = {line for lines in rules.values() for line in lines}
+    assert all(len(lines) == 1 for lines in rules.values()), rules
+    refused = {char for char in map(chr, range(0x2100)) if not typed(f"v1{char}0")}
+    assert refused == {*map(chr, range(0x20)), "\x7f", *"\"'`$\\", *map(chr, range(0x2018, 0x2020))}, rule
+    assert not typed("-v1.0") and typed("v1-0")
+    for ref in ("$v1", "v1`", "'v1"):
+        assert not typed(ref), ref

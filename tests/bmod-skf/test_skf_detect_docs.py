@@ -455,6 +455,19 @@ class TestDetectDocsFolder:
         assert [json.loads(line) for line in out.err.splitlines()] == [
             {"warning": "w", "code": "REF_FALLBACK", "ref": "v9.9.9"}]
 
+    def test_a_local_docs_file_keeps_its_path_as_it_is(self, tmp_path):
+        """The file is read back at the path the entry names, so `$` and a space in it are not percent-encoded, as
+        they are in a URL of the repository."""
+        folder = tmp_path / "my $docs"
+        (folder / "docs").mkdir(parents=True)
+        page = folder / "docs" / "a $state.md"
+        page.write_bytes(b"# State\n")
+        with patch.object(mod, "_run_gh", side_effect=lambda args, **kw: "https://docs.example.com/$state"
+                          if args[:2] == ["api", "repos/o/r"] else None):
+            urls = {r["detected_via"]: r["url"] for r in mod.detect("https://github.com/o/r", local_path=str(folder))}
+        assert urls["docs_folder"] == "file://" + page.as_posix()
+        assert urls["homepageUrl"] == "https://docs.example.com/%24state"
+
     def test_docs_folder_local_path(self, tmp_path):
         docs_dir = tmp_path / "docs"
         docs_dir.mkdir()
@@ -3212,13 +3225,13 @@ def _fetch_docs_section_3() -> str:
 class TestFetchDocsProse:
     def test_each_saved_page_is_measured_by_the_helper(self):
         section = _fetch_docs_section_3()
-        assert 'uv run {detectDocsHelper} page-metrics --url "{url}" "{docs_staging}/page-{n}.md"' in section
+        assert 'uv run {detectDocsHelper} page-metrics --url=\'{url}\' "{docs_staging}/page-{n}.md"' in section
         assert "**If `discover_subpages` is true:**" in section
         assert "save it as `{docs_staging}/page-{n}.md`" in section
 
     def test_discovered_urls_go_through_filter_urls(self):
         section = _fetch_docs_section_3()
-        assert 'uv run {detectDocsHelper} filter-urls --root "{url}" --robots "{run_dir}/robots-{host}.txt" -' in section
+        assert 'uv run {detectDocsHelper} filter-urls --root=\'{url}\' --robots=\'{run_dir}/robots-{host}.txt\' -' in section
         assert "Never fetch a URL the helper did not keep." in section
         assert "eTLD+1" not in section and "strip the URL down" not in section
 
@@ -3270,12 +3283,12 @@ class TestFetchDocsProse:
         assert one < two < three < section.index("4. **Fetch the top subpages:**")
         flat = " ".join(section.split())
         for token in (
-            'curl -fsSL --max-time 30 "{origin}/robots.txt" | head -c 1048576 > "{run_dir}/robots-{host}.txt"',
-            'uv run {detectDocsHelper} docs-ladder --root "{url}" "{run_dir}/robots-{host}.txt" > '
+            "curl -fsSL --max-time 30 '{origin}/robots.txt' | head -c 1048576 > '{run_dir}/robots-{host}.txt'",
+            "uv run {detectDocsHelper} docs-ladder --root='{url}' '{run_dir}/robots-{host}.txt' > "
             '"{run_dir}/docs-ladder-{n}.json"',
-            'curl -fsSL --max-time 30 --max-filesize 5M "{llms-url}" -o "{run_dir}/llms-{n}-{i}.txt" && uv run '
+            'curl -fsSL --max-time 30 --max-filesize 5M \'{llms-url}\' -o "{run_dir}/llms-{n}-{i}.txt" && uv run '
             '{detectDocsHelper} '
-            'filter-urls --root "{url}" --robots "{run_dir}/robots-{host}.txt" --from "{llms-url}" '
+            'filter-urls --root=\'{url}\' --robots=\'{run_dir}/robots-{host}.txt\' --from=\'{llms-url}\' '
             '"{run_dir}/llms-{n}-{i}.txt"',
             "fetch `{origin}/robots.txt` once per host",
             "add `--user-agent \"{agent}\"` to this call and to every `filter-urls` call below",
@@ -3295,7 +3308,7 @@ class TestFetchDocsProse:
         crawl only after a map or a sitemap."""
         flat = " ".join(_fetch_docs_section_3().split())
         for token in (
-            'curl -fsSL --max-time 30 --max-filesize 50M "{sitemap-url}" | uv run {detectDocsHelper} filter-urls',
+            "curl -fsSL --max-time 30 --max-filesize 50M '{sitemap-url}' | uv run {detectDocsHelper} filter-urls",
             "print each URL with a backslash in its http(s) path read as `/`, as browsers and fetch tools read "
             "it, and any whitespace, control character, quote, backtick, `$` or other backslash percent-encoded "
             "(`$` as `%24`, a space as `%20`)",

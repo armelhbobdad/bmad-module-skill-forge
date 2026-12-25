@@ -88,7 +88,7 @@ import re
 import sys
 from pathlib import Path
 from typing import Any
-from urllib.parse import urlsplit
+from urllib.parse import quote, urlsplit
 
 # Shipped scripts are consumer files, not a place for interpreter caches.
 sys.dont_write_bytecode = True
@@ -124,6 +124,8 @@ _LOCALE_CODES = {
     "lt", "sr", "ca",
 }
 _LOCALE_REGION_RE = re.compile(r"^([a-z]{2})-[a-z]{2}$")
+# Keep identical to _SHELL_READ_RE in skf-detect-docs.py (tests/bmod-skf/test_skf_merge_doc_urls.py pins the copy).
+_SHELL_READ_RE = re.compile(r"[\"'`$\\\s\x00-\x1f\x7f-\x9f]")
 
 
 def _norm_parts(url: str) -> tuple[str, str]:
@@ -131,9 +133,11 @@ def _norm_parts(url: str) -> tuple[str, str]:
 
     Path normalization strips a trailing `/index.html` and any trailing `/`.
     Scheme, query, and fragment are ignored: a doc page is identified by its
-    host + path.
+    host + path. skf-detect-docs.py gives a character a shell reads inside
+    quotes percent-encoded (`$state` as `%24state`), so a URL of an older brief
+    that holds one as it is written names the same page.
     """
-    parts = urlsplit(url.strip())
+    parts = urlsplit(_SHELL_READ_RE.sub(lambda m: quote(m.group(), safe=""), url.strip()))
     host = parts.netloc.lower()
     path = parts.path
     low = path.lower()

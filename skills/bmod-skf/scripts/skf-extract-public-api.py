@@ -1971,10 +1971,16 @@ def _detect_placeholder_version(version: str | None) -> str | None:
     return None
 
 
+# The repository writes its version, and the steps type it into commands and name folders after it. No release's
+# version holds one of these, which a shell acts on outside quotes or inside them; pom.xml's `${revision}` does.
+_VERSION_SHELL_RE = re.compile(r"[\"'`$\\;&|<>()\x00-\x1f\x7f\u2018-\u201f]")
+
+
 def _literal_version(version: object, warnings: list[str]) -> str | None:
     """The version the manifest writes as a literal string, else None.
 
-    A placeholder and a version that is not a string (Cargo's
+    A placeholder, a version with a character a shell acts on
+    (_VERSION_SHELL_RE) and a version that is not a string (Cargo's
     `version = { workspace = true }`, which the workspace root's Cargo.toml
     holds) give None with a warning, so the output's `version` is a string
     or null, which --resolve-version looks up."""
@@ -1996,6 +2002,10 @@ def _literal_version(version: object, warnings: list[str]) -> str | None:
             f"(workspace protocol, semantic-release sentinel, or a version such as 0.0.0 or 999.0.0 "
             f"that a release replaces) and is not a real version, so the manifest states none"
         )
+        return None
+    if _VERSION_SHELL_RE.search(version.strip()):
+        warnings.append(f"manifest version {version!r} holds a character that no version has and a shell acts on, "
+                        f"so the manifest states none")
         return None
     return version
 
@@ -7372,8 +7382,9 @@ def _version_reader(args: argparse.Namespace, tree: list[str] | None) -> Callabl
 
 
 def _version_value(value: object) -> str | None:
-    """A version a version file writes: a literal that starts with a digit, not a placeholder."""
-    if not isinstance(value, str) or not re.match(r"\d", value.strip()):
+    """A version a version file writes: a literal that starts with a digit, no placeholder, with no character
+    a shell acts on."""
+    if not isinstance(value, str) or not re.match(r"\d", value.strip()) or _VERSION_SHELL_RE.search(value.strip()):
         return None
     return None if _detect_placeholder_version(value) else value.strip()
 

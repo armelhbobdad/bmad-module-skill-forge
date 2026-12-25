@@ -16,6 +16,7 @@ from __future__ import annotations
 import importlib.util
 import json
 import os
+import re
 import subprocess
 import sys
 from pathlib import Path
@@ -336,3 +337,20 @@ class TestFilesForm:
         proc = _cli("--detected-file", detected_path.as_posix(),
                     "--existing-brief", self._brief(tmp_path, brief).as_posix())
         assert proc.returncode == 2 and message in proc.stderr, proc.stderr
+
+
+def test_a_url_the_detector_encoded_names_the_page_of_an_older_brief():
+    """skf-detect-docs.py gives `$state` as `%24state` since a shell reads it inside quotes. A brief written before
+    that holds the URL as the README has it: the merge keeps the brief's entry, and adds no second one."""
+    raw = "https://docs.example.com/svelte/$state"
+    encoded = "https://docs.example.com/svelte/%24state"
+    assert mod._norm_key(raw) == mod._norm_key(encoded)
+    merged, _suppressed = mod.merge_doc_urls("full-library", [_reg(raw)], [_det(encoded)])
+    assert [entry["url"] for entry in merged] == [raw]
+    assert mod._norm_key("https://docs.example.com/a?b=$c") == mod._norm_key("https://docs.example.com/a?b=%24c")
+
+
+def test_the_detector_and_the_merge_encode_the_same_characters():
+    rules = [re.findall(r"^_SHELL_READ_RE = (.+)$", (SCRIPT_PATH.parent / name).read_text(encoding="utf-8"), re.M)
+             for name in ("skf-detect-docs.py", "skf-merge-doc-urls.py")]
+    assert rules[0] == rules[1] and len(rules[0]) == 1

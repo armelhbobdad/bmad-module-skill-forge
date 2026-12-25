@@ -181,6 +181,8 @@ resolve
                         "requested": the --version (or --target-ref) or null,
                         "candidates": [matching tags],
                         "nearest": [up to five tags, newest first],
+                        (neither holds a tag with a character a shell reads
+                        inside quotes, or one that starts with `-`)
                         "reason": null | "no-matching-tag" |
                                   "target-ref-not-found"}
     clone_status       null (no --update-clone) | "advanced" | "ok" | "skipped"
@@ -334,6 +336,9 @@ SHA40_RE = re.compile(r"^[0-9a-f]{40}$")
 # No leading `-`; a scoped `@scope/pkg@1.0.0` tag is allowed.
 REF_RE = re.compile(r"^[A-Za-z0-9_@][A-Za-z0-9._/+@-]*$")
 HEAD_ALIASES = {"", "null", "none", "head"}
+# What a shell still reads inside quotes. Keep identical to _SHELL_ACTIVE_RE in skf-resolve-package.py and
+# skf-validate-pins.py (tests/bmod-skf/test_skf_source_tree.py pins the copies).
+_SHELL_ACTIVE_RE = re.compile(r"[\"'`$\\\x00-\x1f\x7f\u2018-\u201f]")
 STAMP_FORMAT = "%Y%m%dT%H%M%SZ"
 # Every git call that writes a checkout (checkout, clone) passes these.
 CHECKOUT_OPTS = ("-c", "core.longpaths=true", "-c", "advice.detachedHead=false")
@@ -950,13 +955,21 @@ def list_tags(url: str) -> tuple[dict | None, str | None]:
     return tags, None
 
 
+def can_be_typed(tag: str) -> bool:
+    """True for a tag a step may type into a command. A repository names its
+    own tags and git takes `v1$(...)`, so match_tags and nearest_tags, whose
+    tags a step types, leave out one that holds a character a shell reads
+    inside quotes or that starts with `-`."""
+    return not tag.startswith("-") and not _SHELL_ACTIVE_RE.search(tag)
+
+
 def match_tags(tags, version: str, name: str | None = None, implicit: bool = False) -> list[str]:
     """The tags that name `version`, in the order the forms are tried.
 
     Implicit: the version as given and `v<version>`. Otherwise also, with
     name, `<name>@<v>`, `@<scope>/<name>@<v>` (any scope, by name),
     `<name>/v<v>`, `<name>/<v>` and `<name>-v<v>`, where <v> drops a
-    leading `v` of the version.
+    leading `v` of the version. Only tags can_be_typed takes.
     """
     bare = version[1:] if re.match(r"^[vV]\d", version) else version
     forms = [version, f"v{bare}"]
@@ -964,15 +977,16 @@ def match_tags(tags, version: str, name: str | None = None, implicit: bool = Fal
         scoped = re.compile(rf"@[^/@]+/{re.escape(name)}@{re.escape(bare)}")
         forms += [f"{name}@{bare}", *sorted(t for t in tags if scoped.fullmatch(t)),
                   f"{name}/v{bare}", f"{name}/{bare}", f"{name}-v{bare}"]
-    return [tag for tag in dict.fromkeys(forms) if tag in tags]
+    return [tag for tag in dict.fromkeys(forms) if tag in tags and can_be_typed(tag)]
 
 
 def nearest_tags(tags, version: str, count: int = NEAREST_TAGS) -> list[str]:
-    """Up to `count` tags that sort next to `version` by version, newest first."""
+    """Up to `count` tags can_be_typed takes that sort next to `version` by version, newest first."""
     wanted = split_version(version)
     if wanted is None:
         return []
-    keyed = sorted((split[1], tag) for tag in tags if (split := split_version(tag)) is not None)
+    keyed = sorted((split[1], tag) for tag in tags
+                   if can_be_typed(tag) and (split := split_version(tag)) is not None)
     at = bisect.bisect_left([key for key, _tag in keyed], wanted[1])
     lo, hi, picked = at - 1, at, []
     while len(picked) < count and (lo >= 0 or hi < len(keyed)):
