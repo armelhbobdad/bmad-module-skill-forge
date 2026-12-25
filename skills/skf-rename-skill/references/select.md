@@ -221,7 +221,7 @@ Take `source_authority` from the `metadata.json` of the version `resolve` picks 
 uv run {skillInventoryHelper} resolve "{skills_output_folder}" --skill {old_name} --forge-data-folder "{forge_data_folder}"
 ```
 
-From its `resolve` object bind `{source_authority}` ← `source_authority` (null when that version has no `metadata.json`, or the file gives no such string). When the call fails, treat `source_authority` as absent.
+From its `resolve` object bind `{source_authority}` ← `source_authority` (null when that version has no `metadata.json`, or the file gives no such string). When the call fails with `code` `UNUSABLE_VERSION`, the skill's version has a name no command can hold: HALT (exit code 4, `halt_reason: "write-failed"`, `emit-halt` phase `select:source-authority`) with "**Rename Skill cannot rename `{old_name}`:** {its `error`}. Nothing was changed." When it fails any other way, treat `source_authority` as absent.
 
 **If `source_authority == "official"`:**
 
@@ -262,10 +262,10 @@ When `record` exits non-zero, the decision cannot reach the audit trail: HALT (e
 Enumerate every version the rename must touch, the manifest's and the ones on disk, through the `affected-versions` action of `{manifestOpsHelper}`:
 
 ```bash
-uv run {manifestOpsHelper} {skills_output_folder} affected-versions {old_name} 2> "{run_dir}/call.err"
+uv run {manifestOpsHelper} {skills_output_folder} affected-versions {old_name} > "{run_dir}/affected-versions.json" 2> "{run_dir}/call.err"
 ```
 
-Store `affected_versions` = `result.affected_versions` (newest first) and `affected_versions_count` = `result.count`. When it prints no JSON, or its `status` is not `"ok"`, HALT (exit code 4, `halt_reason: "write-failed"`, `emit-halt` phase `select:affected-versions`) with "**Rename Skill cannot list the versions of `{old_name}`:** {its `error`, or the helper's stderr}. Nothing was changed." An interactive run reads that stderr in `{run_dir}/call.err`.
+It writes its JSON to that file, which every later call reads: no command holds a version's name. Store `affected_versions` ← its `affected_versions` (newest first) and `affected_versions_count` ← its `count`. When it prints no JSON, or its `status` is not `"ok"`, HALT (exit code 4, `halt_reason: "write-failed"`, `emit-halt` phase `select:affected-versions`) with "**Rename Skill cannot list the versions of `{old_name}`:** {its `error`, or the helper's stderr}. Nothing was changed." An interactive run reads that stderr in `{run_dir}/call.err`.
 
 Also bind the four outer paths, each absolute and without a trailing `/`:
 
@@ -280,7 +280,7 @@ Step 2 §5 rolls the rename back when `{old_name}` stays where it must not. Chec
 
 ```bash
 uv run {rewriteSkillNameHelper} --predict --skill-group "{old_skill_group}" \
-  --versions {comma-separated affected_versions} \
+  --versions-file "{run_dir}/affected-versions.json" \
   --old-name {old_name} --new-name {new_name} --moved-folder "{skills_output_folder}" \
   [--forge-group "{old_forge_group}" --moved-folder "{forge_data_folder}"] 2> "{run_dir}/call.err"
 ```
@@ -340,7 +340,7 @@ uv run {emitEnvelopeHelper} emit --workflow skf-rename-skill --run-dir "{run_dir
 Without `--result-dir` it writes no result file. It prints the complete line, `SKF_RENAME_SKILL_RESULT_JSON: {"status":"dry-run","old_name":"{old_name}","new_name":"{new_name}","versions_renamed":[<affected_versions>],"manifest_rekeyed":false,"context_files_updated":[],"exit_code":0,"halt_reason":null,"headless_decisions":[<the §6 source-authority decision, when it fired>],"run_id":"{run_id}","result_path":null,"cost":{<the run's start time and wall time, and the session's effort level when Claude Code exposes it>}}` (with `warnings` after `headless_decisions` when the run recorded one). When it exits non-zero or prints no line, display its error, keep `{run_dir}` and say in one line that it holds the run's decisions, its warnings and the payload the emitter refused. Otherwise, in both modes, delete the run folder:
 
 ```bash
-rm -f "{run_dir}/result-context.json" "{run_dir}/decision.json" "{run_dir}/headless-decisions.jsonl" "{run_dir}/warnings.jsonl" "{run_dir}/call.err" && rmdir "{run_dir}"
+rm -f "{run_dir}/result-context.json" "{run_dir}/decision.json" "{run_dir}/affected-versions.json" "{run_dir}/headless-decisions.jsonl" "{run_dir}/warnings.jsonl" "{run_dir}/call.err" && rmdir "{run_dir}"
 ```
 
 Then, in a headless run, display the line the emitter printed verbatim, after the delete and with nothing after it, so a `claude -p` caller reads it as the final message. In both modes, and whether or not the emitter printed a line, the dry run then ends with exit code 0: no copy, no manifest re-key, no delete.

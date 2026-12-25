@@ -654,7 +654,7 @@ def test_the_rename_names_the_installed_copies_it_leaves():
     paths = _section(_read(SELECT), "### 7. Enumerate Affected Versions", "### 7b. ")
     assert "- `new_skill_group` = `{skills_output_folder}/{new_name}`" in paths
     assert "Also bind the four outer paths, each absolute and without a trailing `/`:" in paths
-    assert "`affected_versions` = `result.affected_versions` (newest first)" in _read(SELECT)
+    assert "`affected_versions` \u2190 its `affected_versions` (newest first)" in _read(SELECT)
 
 
 @pytest.mark.skipif(os.name == "nt" or shutil.which("bash") is None, reason="runs the documented check through bash")
@@ -811,7 +811,8 @@ def test_source_authority_comes_from_resolve_and_no_file_is_read(tmp_path):
     assert call == ('uv run {skillInventoryHelper} resolve "{skills_output_folder}" --skill {old_name} '
                     '--forge-data-folder "{forge_data_folder}"')
     assert "From its `resolve` object bind `{source_authority}` ← `source_authority`" in source
-    assert "never by opening the file" in source and "When the call fails, treat `source_authority` as absent." in source
+    assert "never by opening the file" in source
+    assert "When it fails any other way, treat `source_authority` as absent." in source
     for stale in ("{source_metadata}", "paths.metadata", "field of that file", "there is no `metadata.json` to read"):
         assert stale not in source, stale
     skills, forge = tmp_path / "skills", tmp_path / "forge"
@@ -886,7 +887,7 @@ def test_select_predicts_the_verification_before_the_confirmation():
     section = _predict_section()
     assert _predict_call() == (
         'uv run {rewriteSkillNameHelper} --predict --skill-group "{old_skill_group}" '
-        "--versions {comma-separated affected_versions} --old-name {old_name} --new-name {new_name} "
+        '--versions-file "{run_dir}/affected-versions.json" --old-name {old_name} --new-name {new_name} '
         '--moved-folder "{skills_output_folder}" ' + PREDICT_GROUP + ' 2> "{run_dir}/call.err"')
     assert "Pass the bracketed group only when `{forge_move}` or `{same_folder}` is true" in section
     assert "- **`status` is `ok` and `clean` is true:** go on to §8." in section
@@ -931,6 +932,18 @@ def _library_skill(skills: Path, forge: Path, name: str, description: str) -> No
            json.dumps({"skill_name": name, "source_library": name, "entries": []}, indent=2) + "\n")
 
 
+def _affected_versions(skills: Path, old: str) -> dict:
+    """What §7's documented call prints, which it saves for §7b and for step 2."""
+    [call] = _fenced(_section(_read(SELECT), "### 7. Enumerate Affected Versions", "### 7b. "), "{manifestOpsHelper}")
+    documented = '> "{run_dir}/affected-versions.json" 2> "{run_dir}/call.err"'
+    assert call.endswith(documented)
+    code, out = _json_run(MANIFEST_OPS, _argv(call.removesuffix(documented) + '2> "{run_dir}/call.err"',
+                                              "uv run {manifestOpsHelper} ",
+                                              {"skills_output_folder": str(skills), "old_name": old}))
+    assert code == 0 and out["status"] == "ok", out
+    return out
+
+
 def _tree(root: Path) -> dict:
     return {p.relative_to(root).as_posix(): p.read_bytes() if p.is_file() else None for p in sorted(root.rglob("*"))}
 
@@ -945,9 +958,10 @@ def test_the_documented_prediction_runs_and_changes_nothing(tmp_path, forge_move
     run_dir.mkdir()
     description = f"Text utilities from the {old} package." if library_named else "Text utilities."
     _library_skill(skills, forge, old, description)
+    (run_dir / "affected-versions.json").write_text(json.dumps(_affected_versions(skills, old)), encoding="utf-8")
     before = _tree(tmp_path)
     values = {"rewriteSkillNameHelper": str(REWRITE), "old_skill_group": str(skills / old),
-              "comma-separated affected_versions": "1.0.0", "old_name": old, "new_name": new,
+              "old_name": old, "new_name": new,
               "skills_output_folder": str(skills), "old_forge_group": str(forge / old),
               "forge_data_folder": str(forge), "run_dir": str(run_dir)}
     call = _predict_call().replace(PREDICT_GROUP, PREDICT_GROUP[1:-1] if forge_move else "")

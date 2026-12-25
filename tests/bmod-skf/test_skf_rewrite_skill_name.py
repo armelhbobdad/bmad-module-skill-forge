@@ -1157,14 +1157,16 @@ class TestBatch:
         (["--versions", "1.0.0"], "--versions needs --skill-group"),
         (["--forge-group", "f", "--result-to", "r"], "--forge-group, --result-to need --skill-group"),
         (["--skill-group", "{group}"], "--skill-group needs --versions"),
+        (["--skill-group", "{group}", "--versions", "1.0.0", "--versions-file", "x"], "--skill-group needs --versions"),
+        (["--skill-group", "{group}", "--versions-file", "{group}/none.json"], "holds no affected_versions"),
         (["--skill-group", "{group}", "--versions", "1.0.0", "--kind", "metadata-json"], "takes no target, --kind"),
         (["--skill-group", "{group}", "--versions", "../x"], "--versions must name version folders"),
         (["--skill-group", "{group}", "--versions", "1.0.0", "--old-name", "../x"],
          "--old-name must be one folder name"),
         (["--skill-group", "{missing}", "--versions", "1.0.0"], "skill group not found"),
         ([], "pass a target file and --kind, or --skill-group"),
-    ], ids=["versions-alone", "batch-flags-alone", "no-versions", "kind-in-batch", "path-version",
-            "path-old-name", "missing-group", "nothing"])
+    ], ids=["versions-alone", "batch-flags-alone", "no-versions", "both-versions", "no-versions-file", "kind-in-batch",
+            "path-version", "path-old-name", "missing-group", "nothing"])
     def test_usage_errors_exit_1(self, tmp_path, args, message):
         group = tmp_path / "group"
         group.mkdir()
@@ -1195,8 +1197,10 @@ def test_rename_section_2_runs_the_batch_it_documents(tmp_path, forge_move):
     _package(group, "1.0.0", OLD, snippet_name=OLD)
     _provenance(forge_group, "1.0.0", OLD)
     values = {"rewriteSkillNameHelper": str(SCRIPT), "new_skill_group": str(group), "new_forge_group": str(forge_group),
-              "comma-separated affected_versions": "1.0.0", "old_name": OLD, "new_name": NEW,
+              "old_name": OLD, "new_name": NEW,
               "skills_output_folder": str(skills), "forge_data_folder": str(forge), "run_dir": str(run_dir)}
+    (run_dir / "affected-versions.json").write_text(  # what step 1 §7's `affected-versions` call printed
+        json.dumps({"status": "ok", "skill": OLD, "affected_versions": ["1.0.0"], "count": 1}), encoding="utf-8")
     words = shlex.split(re.sub(r"\{([^{}]+)\}", lambda m: "@@" + str(list(values).index(m.group(1))) + "@@", call))
     argv = [re.sub(r"@@(\d+)@@", lambda m: values[list(values)[int(m.group(1))]], w) for w in words]
     # #1119: the call saves its stderr where the halt that quotes it reads it.
@@ -1211,7 +1215,7 @@ def test_rename_section_2_runs_the_batch_it_documents(tmp_path, forge_move):
     assert out["counts"]["provenance-json"] == (1 if forge_move else 0)
     # §5 always names the new forge folder; one left in place is not there, so the verifier skips it.
     verify = [sys.executable, str(VERIFY_SCRIPT), str(group), "--forge-group", str(forge / NEW),
-              "--old-name", OLD, "--new-name", NEW, "--versions", ",".join(out["renamed_versions"])]
+              "--old-name", OLD, "--new-name", NEW, "--versions-file", str(run_dir / "rename-rewrite.json")]
     proc = subprocess.run(verify, capture_output=True, encoding="utf-8")
     assert proc.returncode == 0 and json.loads(proc.stdout)["clean"] is True, proc.stdout
 
@@ -1497,3 +1501,35 @@ class TestPredict:
         rc, out, err = run_cli("--old-name", OLD, "--new-name", NEW, *[a.format(group=group) for a in args])
         assert rc == 1 and out is None and message in json.loads(err)["message"], err
         assert not (tmp_path / "group" / "r.json").exists()
+
+
+@pytest.mark.parametrize("text, message", [('{"affected_versions": "1.0.0"}', "holds no list of versions"),
+                                           ('{"affected_versions": ["../x"]}', "must name version folders"),
+                                           ('{"affected_versions": [1]}', "must name version folders"),
+                                           ("[]", "holds no affected_versions"), ("{", "holds no affected_versions")])
+def test_a_versions_file_that_names_no_folders_moves_nothing(tmp_path, text, message):
+    group = tmp_path / NEW
+    _package(group, "1.0.0", OLD, snippet_name=OLD)
+    path = tmp_path / "affected-versions.json"
+    path.write_text(text, encoding="utf-8")
+    before = _files(tmp_path)
+    rc, out, err = run_cli("--skill-group", group, "--versions-file", path, "--old-name", OLD, "--new-name", NEW)
+    assert rc == 1 and message in str(out) + str(err), (out, err)
+    assert _files(tmp_path) == before
+
+
+def test_a_version_folder_with_any_name_is_renamed_from_the_file(tmp_path):
+    """An earlier release named the folder as the source did: the file names it, and no command does."""
+    group, odd = tmp_path / NEW, "1.0;x's"
+    _package(group, odd, OLD, snippet_name=OLD)
+    path = tmp_path / "affected-versions.json"
+    path.write_text(json.dumps({"status": "ok", "affected_versions": [odd]}), encoding="utf-8")
+    record = tmp_path / "rename-rewrite.json"
+    rc, out, err = run_cli("--skill-group", group, "--versions-file", path, "--old-name", OLD, "--new-name", NEW,
+                           "--result-to", record)
+    assert rc == 0, (out, err)
+    assert (group / odd / NEW / "metadata.json").is_file() and not (group / odd / OLD).exists()
+    done = subprocess.run([sys.executable, str(VERIFY_SCRIPT), str(group), "--forge-group", str(tmp_path / "none"),
+                           "--old-name", OLD, "--new-name", NEW, "--versions-file", str(record)], capture_output=True,
+                          encoding="utf-8")
+    assert done.returncode == 0 and json.loads(done.stdout)["clean"] is True, done.stdout + done.stderr

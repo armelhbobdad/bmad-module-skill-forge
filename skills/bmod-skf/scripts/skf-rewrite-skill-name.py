@@ -70,7 +70,9 @@ Four file kinds (one per --kind), each editing only the skill's name:
 
 Batch mode (--skill-group, no target): the rename workflow's whole in-place
 pass over a copied skill folder in one call, as execute.md section 2 runs it.
-For each version in --versions, in the order given, it moves the package
+For each version in --versions, or in the `affected_versions` of
+--versions-file (what skf-manifest-ops.py affected-versions printed), in the
+order given, it moves the package
 folder <skill-group>/<version>/<old>/ to <skill-group>/<version>/<new>/; a
 version without that folder (a manifest version with no folder, or a version
 folder an interrupted run left without a package) is skipped and named in
@@ -142,7 +144,7 @@ CLI examples:
       --kind provenance-json --old-name rename --new-name rename-skill \
       --moved-folder /project/skills --moved-folder /project/forge-data
   python3 skf-rewrite-skill-name.py --skill-group /project/skills/rename-skill \
-      --versions 1.0.0,0.9.0 --old-name rename --new-name rename-skill \
+      --versions-file run/affected-versions.json --old-name rename --new-name rename-skill \
       --moved-folder /project/skills --result-to run/rename-rewrite.json
   python3 skf-rewrite-skill-name.py --predict --skill-group /project/skills/rename \
       --versions 1.0.0,0.9.0 --old-name rename --new-name rename-skill \
@@ -653,8 +655,16 @@ def run_predict(skill_group: Path, versions, old_name: str, new_name: str,
 def _main_batch(args) -> None:
     if not _plain_segment(args.old_name):
         _die(1, f"--old-name must be one folder name, got: {args.old_name!r}")
-    versions = [v.strip() for v in args.versions.split(",") if v.strip()]
-    bad = [v for v in versions if not _plain_segment(v)]
+    if args.versions_file is None:
+        versions = [v.strip() for v in args.versions.split(",") if v.strip()]
+    else:
+        try:
+            versions = json.loads(args.versions_file.read_bytes())["affected_versions"]
+        except (OSError, ValueError, KeyError, TypeError) as e:
+            _die(1, f"--versions-file {args.versions_file} holds no affected_versions: {type(e).__name__}: {e}")
+        if not isinstance(versions, list):
+            _die(1, f"--versions-file {args.versions_file} holds no list of versions")
+    bad = [v for v in versions if not isinstance(v, str) or not _plain_segment(v)]
     if bad:
         _die(1, f"--versions must name version folders, got: {bad!r}")
     if not args.skill_group.is_dir():
@@ -761,7 +771,10 @@ def _build_parser() -> argparse.ArgumentParser:
     batch.add_argument("--skill-group", type=Path, metavar="FOLDER",
                        help="the copied skill folder whose versions to rename, in place of a target")
     batch.add_argument("--versions", metavar="V1,V2",
-                       help="batch: the comma-separated version folders to rename (required with --skill-group)")
+                       help="batch: the comma-separated version folders to rename")
+    batch.add_argument("--versions-file", type=Path, metavar="FILE",
+                       help="batch: the JSON skf-manifest-ops.py affected-versions printed, in place of --versions "
+                            "(--skill-group needs one of the two)")
     batch.add_argument("--forge-group", type=Path, metavar="FOLDER",
                        help="batch: the copied forge folder whose provenance maps to rewrite")
     batch.add_argument("--result-to", type=Path, metavar="FILE",
@@ -783,15 +796,16 @@ def main() -> None:
     if any(not _folder_name(f) for f in args.moved_folder):
         _die(1, f"--moved-folder must name a folder, got: {args.moved_folder!r}")
 
-    batch_only = {"--versions": args.versions, "--forge-group": args.forge_group, "--result-to": args.result_to,
+    batch_only = {"--versions": args.versions, "--versions-file": args.versions_file,
+                  "--forge-group": args.forge_group, "--result-to": args.result_to,
                   "--predict": True if args.predict else None}
     if args.skill_group is not None:
         if args.target is not None or args.kind is not None or args.dry_run:
             _die(1, "--skill-group takes no target, --kind or --dry-run")
         if args.predict and args.result_to is not None:
             _die(1, "--predict writes nothing: it takes no --result-to")
-        if args.versions is None:
-            _die(1, "--skill-group needs --versions")
+        if (args.versions is None) == (args.versions_file is None):
+            _die(1, "--skill-group needs --versions or --versions-file")
         _main_batch(args)
     given = [flag for flag, value in batch_only.items() if value is not None]
     if given:

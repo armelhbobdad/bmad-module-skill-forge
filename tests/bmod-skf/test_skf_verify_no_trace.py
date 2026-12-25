@@ -193,6 +193,24 @@ class TestCli:
         assert rc == 0
         assert out["clean"] is True
 
+    def test_the_versions_come_from_the_file(self, tmp_path):
+        bad = json.dumps({"name": OLD})
+        sg, fg = build_tree(tmp_path, "1.0.0", CLEAN_SKILL_MD, bad, CLEAN_SNIPPET, CLEAN_PROV)
+        path = tmp_path / "rename-rewrite.json"
+        argv = [sys.executable, str(SCRIPT), str(sg), "--forge-group", str(fg), "--old-name", OLD, "--new-name", NEW]
+        for versions, code in ((["1.0.0"], 1), (["0.9.0", "1.0.0"], 1)):
+            path.write_text(json.dumps({"renamed_versions": versions}), encoding="utf-8")
+            done = subprocess.run([*argv, "--versions-file", str(path)], capture_output=True, text=True)
+            assert (done.returncode, json.loads(done.stdout)) == self._run(sg, fg, ",".join(versions))
+            assert done.returncode == code, versions
+        for text in ("{}", "{", "[]"):
+            path.write_text(text, encoding="utf-8")
+            done = subprocess.run([*argv, "--versions-file", str(path)], capture_output=True, text=True)
+            assert (done.returncode, done.stdout) == (2, "") and "renamed_versions" in done.stderr, text
+        for flags in ((), ("--versions", "1.0.0", "--versions-file", str(path))):
+            done = subprocess.run([*argv, *flags], capture_output=True, text=True)
+            assert done.returncode == 2 and "usage:" in done.stderr
+
     def test_leak_exit_1(self, tmp_path):
         bad_meta = json.dumps({"name": "rename"}, indent=2)
         sg, fg = build_tree(tmp_path, "1.0.0", CLEAN_SKILL_MD, bad_meta, CLEAN_SNIPPET, CLEAN_PROV)
@@ -289,8 +307,8 @@ class TestSourceFacts:
         # the file rows `apply` writes (their source_file) are its docstring's, not restated in write.md (v4.0.0
         # quality gate run 1, skf-update-skill determinism-1); `source_library` is the library `apply` gives a new
         # provenance entry, which write.md names for its warning (#808); a local `source_repo` follows a moved source
-        assert _writer_keys(UPDATE_WRITE) == {"source_commit", "source_ref", "source_root", "source_repo",
-                                              "source_library"}
+        # `apply` keeps source_commit and source_ref from metadata.json itself when no flag gives them
+        assert _writer_keys(UPDATE_WRITE) >= {"source_root", "source_repo", "source_library"}
         # #1196 moved the `metadata` call, which writes these, to write-metadata.md, which the pin reads too
         assert _writer_keys(UPDATE_WRITE_METADATA) == {"source_commit", "source_ref", "source_root", "source_repo"}
 

@@ -19,7 +19,8 @@ un-committable. Token matching flags a genuine leftover path segment
 (`.claude/skills/rename/`), JSON value (`"rename"`), or header (`[rename v...]`)
 while ignoring `rename-skill` and `renamed`.
 
-For each version under --versions it scans:
+For each version under --versions, or in the `renamed_versions` of
+--versions-file, it scans:
 
   {skill_group}/{v}/{new_name}/SKILL.md          -> frontmatter matches are HARD;
                                                     body matches (below the closing
@@ -65,7 +66,8 @@ Exit codes:
 CLI example:
   python3 skf-verify-no-trace.py /out/rename-skill \
       --forge-group /forge/rename-skill \
-      --old-name rename --new-name rename-skill --versions 1.0.0,0.9.0
+      --old-name rename --new-name rename-skill \
+      --versions-file run/rename-rewrite.json
 """
 
 from __future__ import annotations
@@ -307,11 +309,22 @@ def main() -> None:
     parser.add_argument("--forge-group", type=Path, required=True, help="new_forge_group ({forge_data_folder}/{new_name})")
     parser.add_argument("--old-name", required=True, help="Old skill name to scan for")
     parser.add_argument("--new-name", required=True, help="New skill name")
-    parser.add_argument("--versions", required=True, help="Comma-separated version list (affected_versions)")
+    which = parser.add_mutually_exclusive_group(required=True)
+    which.add_argument("--versions", help="Comma-separated version list (affected_versions)")
+    which.add_argument("--versions-file", type=Path, metavar="FILE",
+                       help="The JSON skf-rewrite-skill-name.py --result-to wrote: its renamed_versions")
     parser.add_argument("--verbose", action="store_true", help="Diagnostics to stderr")
     args = parser.parse_args()
 
-    versions = [v for v in (s.strip() for s in args.versions.split(",")) if v]
+    if args.versions_file is None:
+        versions = [v for v in (s.strip() for s in args.versions.split(",")) if v]
+    else:
+        try:
+            versions = json.loads(args.versions_file.read_bytes())["renamed_versions"]
+        except (OSError, ValueError, KeyError, TypeError) as e:
+            print(json.dumps({"status": "error", "message": f"cannot read renamed_versions from {args.versions_file}: "
+                                                             f"{type(e).__name__}: {e}"}), file=sys.stderr)
+            sys.exit(2)
     if not versions:
         print(json.dumps({"status": "error", "message": "no versions provided"}), file=sys.stderr)
         sys.exit(2)

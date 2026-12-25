@@ -103,11 +103,11 @@ Report: "**Copied** `{old_skill_group}` → `{new_skill_group}`{if forge_move: '
 
 ### 2. Rename the Packages and Rewrite the Name
 
-`{rewriteSkillNameHelper}` does this in one call, inside the new location only. For each version in `affected_versions` it moves `{new_skill_group}/{v}/{old_name}/` to `{new_skill_group}/{v}/{new_name}/` when that package is there, then rewrites the name in each moved package's files, writing each one atomically. Never move a package or compute file content in the prompt: a hand edit can reorder JSON keys, or rewrite the wrong place when `{old_name}` is part of a longer name (`rename` in `renamer`). From `{project-root}`:
+`{rewriteSkillNameHelper}` does this in one call, inside the new location only. For each version in `affected_versions`, which it reads from the file step 1 §7 wrote, it moves `{new_skill_group}/{v}/{old_name}/` to `{new_skill_group}/{v}/{new_name}/` when that package is there, then rewrites the name in each moved package's files, writing each one atomically. Never move a package or compute file content in the prompt: a hand edit can reorder JSON keys, or rewrite the wrong place when `{old_name}` is part of a longer name (`rename` in `renamer`). From `{project-root}`:
 
 ```bash
 uv run {rewriteSkillNameHelper} --skill-group "{new_skill_group}" \
-  --versions {comma-separated affected_versions} \
+  --versions-file "{run_dir}/affected-versions.json" \
   --old-name {old_name} --new-name {new_name} --moved-folder "{skills_output_folder}" \
   [--forge-group "{new_forge_group}" --moved-folder "{forge_data_folder}"] \
   --result-to "{run_dir}/rename-rewrite.json" 2> "{run_dir}/call.err"
@@ -163,7 +163,7 @@ The §1 copy carries `{old_skill_group}/active` into `{new_skill_group}` as it f
    ```bash
    uv run {atomicWriteHelper} flip-link \
      --link "{new_skill_group}/active" \
-     --target "{target_version}" 2> "{run_dir}/call.err"
+     --target='{target_version}' 2> "{run_dir}/call.err"
    ```
 
    On exit 0, bind `{active_link_kind}` ← `kind` (`symlink` or `junction`) from the JSON it prints on stdout. On any other exit, bind `{flip_error}` ← `message` from the `{"status": "error", "message": …}` line it prints on stderr, or set it to the helper's whole stderr when there is no such line, reading both from `{run_dir}/call.err`, and take the rollback below with `{flip_error}` as the reason.
@@ -183,7 +183,7 @@ This is the commit-point check: if any structural reference to `{old_name}` rema
 uv run {verifyNoTraceHelper} "{new_skill_group}" \
   --forge-group "{new_forge_group}" \
   --old-name {old_name} --new-name {new_name} \
-  --versions {comma-separated renamed_versions}
+  --versions-file "{run_dir}/rename-rewrite.json"
 ```
 
 It scans each renamed version's SKILL.md, metadata.json, context-snippet.md and provenance-map.json and the version's folder listing, and returns `clean`, `hard_matches` (the old name where it must not stay), `body_warnings` (mentions in a SKILL.md body, which stay) and `dir_violations`. A value that names the upstream source never counts, since §2 leaves it unchanged, and a missing file is listed under `skipped`, never as a match. Exit 0 = clean; exit 1 = at least one hard match or dir violation.
