@@ -1,5 +1,5 @@
 type: fixed
 scope: skf-create-skill, skf-rename-skill
 summary: |
-  Create Skill's next steps and Rename Skill's warning for an official skill no longer speak of publishing to agentskills.io, which has no registry. Rename Skill says what holds: the repository you shared the skill from keeps the old name until you push the rename, and copies people installed keep it.
+  Create Skill's next steps and Rename Skill's warning for an official skill no longer speak of publishing to agentskills.io, which has no registry. Rename Skill says what holds: the repository you shared the skill from keeps the old name until you push the rename, that push removes the folder an address you shared names, and people who installed the skill keep the old copy until they remove it and add the skill from its new address.
 prs: [1471]
