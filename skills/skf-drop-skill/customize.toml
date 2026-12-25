@@ -37,8 +37,10 @@ activation_steps_append = []
 #   - an entry prefixed with `!`, which loads nothing and drops each earlier
 #     entry it names.
 #
-# Ships empty: no Drop Skill stage reads the project context. To load
-# every project-context.md under {project-root} anyway, set in
+# Ships empty: no Drop Skill stage reads the project context. A glob skips
+# the folders the persistent_facts comment in Create Skill's customize.toml
+# lists. To load the other project-context.md files under {project-root}
+# anyway, set in
 # {project-root}/_bmad/custom/skf-drop-skill.toml:
 #   [workflow]
 #   persistent_facts = ["file:{project-root}/**/project-context.md"]
@@ -55,6 +57,9 @@ persistent_facts = []
 # notifier or a ticket-tracker update after a purge.
 # Unlike BMad core, where on_complete is an instruction, this workflow hands
 # the value to the shell, so an instruction such as "run Test Skill" fails.
+# Never write a secret in this value: the agent reads it and may show
+# its start. Keep the secret in an environment variable or in a script
+# the hook calls.
 
 on_complete = ""
 

@@ -255,7 +255,8 @@ Subcommands:
               a library file, integration-pattern and usage-convention in a
               pair file. It creates the folders a name such as @scope/pkg
               needs, and refuses a name that would land outside --out
-              (absolute, or with a `\\` or a `..` part) or two files on one
+              (absolute, or with a `\\`, a `..` part or a part that starts
+              with a Windows drive, as in x/c:y) or two files on one
               path. It prints
                 {"mode": "<mode>",
                  "index": {"header": ["<table head>", "<separator>"],
@@ -1327,17 +1328,21 @@ def index_row(name: str, count: int, tier: str, exports: list[str], link: str) -
 
 def _check_name(name: str, where: str) -> None:
     """Refuse a name whose `{name}.md` would land outside --out: an absolute
-    one, one with a `\\`, a NUL or an empty, `.` or `..` part."""
-    if ("\\" in name or "\0" in name or PurePosixPath(name).is_absolute() or PureWindowsPath(name).drive
-            or any(part in ("", ".", "..") for part in name.split("/"))):
+    one, one with a `\\`, a NUL, an empty, `.` or `..` part, or a part that
+    starts with a drive (joined to a Windows path, `c:y` replaces it)."""
+    if ("\\" in name or "\0" in name or PurePosixPath(name).is_absolute()
+            or any(part in ("", ".", "..") or PureWindowsPath(part).drive for part in name.split("/"))):
         raise InputError(f"{where} {name!r} would write outside --out: a name is relative, with no `\\`, "
-                         f"no empty part and no `.` or `..` part")
+                         f"no empty part, no `.` or `..` part and no drive")
 
 
 def reference_files(mode: str, libraries: list[dict], details: dict[str, dict],
                     records: dict[str, list[dict]] | None, pairs: list[dict]) -> list[tuple[str, str, list[str]]]:
     """(path relative to --out, text, slots) of each library file, then each
-    pair file. Raises InputError on a name that would escape --out, or two
+    pair file. A pair names two of `libraries` (bundle_stack refuses any other
+    name), so checking their names checks the pair files' too: joined by a
+    hyphen, two checked names have no `..` part and start with no drive.
+    Raises InputError on a name that would escape --out, or two
     files that would land on one path (compared case-folded, as a Windows or
     macOS file system does)."""
     files = []

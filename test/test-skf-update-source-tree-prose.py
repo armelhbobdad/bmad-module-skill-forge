@@ -6950,7 +6950,8 @@ def test_persistent_facts_default_can_be_dropped():
     assert '#   persistent_facts = ["!file:{project-root}/**/project-context.md"]' in toml_text
     assert "(uv probe, config load)" not in toml_text
     activation = _slice(_read(SKILL), "4. **Resolve workflow customization.**", "5. Load")
-    assert ("(the bundled default loads every `project-context.md` under `{project-root}`, none in "
+    assert ("(the bundled default loads every `project-context.md` under `{project-root}`, except in "
+            "a folder its comment in `customize.toml` lists, such as `node_modules`, another git repository or "
             "`{project-root}/_bmad-output/.skf-run/`; if the resolver ran, `--facts` has applied each `!` entry, "
             "which drops each earlier entry it names, and expanded each glob") in activation
 

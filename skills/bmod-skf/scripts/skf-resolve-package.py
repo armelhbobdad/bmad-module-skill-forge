@@ -23,19 +23,23 @@ deterministic; web search is judgment, and stays in the LLM step
 
 CLI:
 
-  uv run skf-resolve-package.py parse-target [--target <text>] [--local-first]
+  uv run skf-resolve-package.py parse-target [--target <text> | --target-file <path>] [--local-first]
   uv run skf-resolve-package.py resolve <package_name> \\
       [--registry npm|pypi|crates] [--language <hint>] [--timeout 10]
 
-parse-target reads the target from stdin when --target is not given, so a
-target holding quotes or `$` reaches it unchanged. --local-first makes a
-target that names an existing file or folder (relative to the working
-folder, a leading `~` expanded) a local-path whatever its shape, before
-any other shape is tried: `skill-brief.yaml`, `briefs/skill-brief.yaml`,
-`libs/mylib` or a path with a space, which the shapes below read as a
-package, a github `<owner>/<repo>` or unparsed text. The form earlier SKF
-versions called, `skf-resolve-package.py <package_name> [--timeout 10]`,
-still runs resolve.
+parse-target reads the target from the UTF-8 file --target-file names, so
+no text of it passes through a shell (quick-skill writes it there with a
+file write); a file it cannot read exits 2 with one line on stderr. With
+neither flag it reads stdin. A byte order mark before the target is
+dropped, whichever way it comes. Another encoding is not converted: the
+target of a UTF-16 file, which `>` writes in Windows PowerShell 5.1, is
+unparsed. --local-first makes a target that names an existing file or
+folder (relative to the working folder, a leading `~` expanded) a
+local-path whatever its shape, before any other shape is tried:
+`skill-brief.yaml`, `briefs/skill-brief.yaml`, `libs/mylib` or a path with
+a space, which the shapes below read as a package, a github
+`<owner>/<repo>` or unparsed text. The form earlier SKF versions called,
+`skf-resolve-package.py <package_name> [--timeout 10]`, still runs resolve.
 
 parse-target output (stdout JSON; every key is always present, null when
 the kind has none):
@@ -52,7 +56,13 @@ the kind has none):
   url:             github: https://github.com/<owner>/<repo>;
                    other-host: the URL as given
   ref, subdir:     github: the ref and the folder of a
-                   `/tree/<ref>/<folder>` URL (the ref is one path part)
+                   `/tree/<ref>/<folder>` URL (the ref is one path part).
+                   Neither ever holds a quote (a curly one included), a
+                   backtick, a `$`, a `\\` or an ASCII control character,
+                   which a shell reads inside quotes:
+                   a URL with such a ref is unparsed, and such a folder is
+                   null, as one that leaves the repository is (a `\\` in a
+                   folder is read as `/`)
   package_name:    package, registry-page: the name to resolve
   registry:        "npm" | "pypi" | "crates" | null: the one registry
                    that can hold the name: a registry page's, PyPI for a
@@ -114,7 +124,9 @@ resolve output (stdout JSON):
   registry_used:     "npm" | "pypi" | "crates"            (ok, ambiguous)
   source_subdir:     the package's folder in the repository, else null
                      (ok, ambiguous): npm's repository.directory, or the
-                     folder of a `/tree/<ref>/<folder>` repository URL
+                     folder of a `/tree/<ref>/<folder>` repository URL, held
+                     to the rule of parse-target's subdir (that URL's ref is
+                     not used, whatever it holds)
   also_found_in:     every other registry that answered for the name, in
                      chain order (ok, ambiguous; empty for ok): {registry,
                      outcome, resolved_url, repo_owner, repo_name,
@@ -155,7 +167,7 @@ Exit codes:
 
   0  parse-target printed its result; resolve: status == "ok"
   1  status == "fallthrough"
-  2  usage error (argparse)
+  2  usage error (argparse), or a --target-file that cannot be read
   3  status == "ambiguous"
 """
 
@@ -223,6 +235,9 @@ _SCHEME_RE = re.compile(r"^(?P<scheme>[A-Za-z][A-Za-z0-9+.-]*)://")
 _SCP_RE = re.compile(r"^[^@/\s:]+@(?P<host>[^:/\s]+):")
 _HOST_RE = re.compile(r"^(?:[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?\.)+[A-Za-z]{2,}(?::\d+)?$")
 _DRIVE_RE = re.compile(r"^[A-Za-z]:[\\/]")
+# What a shell still reads inside quotes: a quote (PowerShell takes the curly ones too), a backtick, a `$`, a
+# `\` and an ASCII control character. A step types a ref and a folder into its commands, so neither may hold one.
+_SHELL_ACTIVE_RE = re.compile(r"[\"'`$\\\x00-\x1f\x7f\u2018-\u201f]")
 
 _SHORTCUT_HOSTS = {"gitlab:": "gitlab.com", "bitbucket:": "bitbucket.org"}
 _PAIRS = {'"': '"', "'": "'", "`": "`", "<": ">"}
@@ -238,11 +253,12 @@ _REGISTRY_HOSTS = _NPM_HOSTS | _PYPI_HOSTS | _CRATES_HOSTS | {"pypi.python.org"}
 
 
 def _clean_subdir(value) -> Optional[str]:
-    """A repository-relative folder as `a/b`, or None when empty or leaving the repository."""
+    """A repository-relative folder as `a/b`, or None when empty, leaving the repository or holding a character
+    a shell reads inside quotes."""
     if not isinstance(value, str):
         return None
     parts = [p for p in value.replace("\\", "/").split("/") if p and p != "."]
-    if not parts or ".." in parts:
+    if not parts or ".." in parts or _SHELL_ACTIVE_RE.search("/".join(parts)):
         return None
     return "/".join(parts)
 
@@ -251,7 +267,9 @@ def _github_location(text: str) -> Optional[dict]:
     """owner, repo, ref and subdir of a github.com repository URL, else None.
 
     ref and subdir come from a `/tree/<ref>/<folder>` tail; any other tail,
-    a query and a fragment are dropped.
+    a query and a fragment are dropped. The ref is as the URL gives it, with
+    no check: _parse_shape, the one caller that hands it on, refuses one that
+    holds a character a shell reads inside quotes.
     """
     if not text or not isinstance(text, str):
         return None
@@ -441,6 +459,8 @@ def _parse_shape(text: str, local_first: bool = False) -> dict:
     body, version = _split_at(raw, _VERSION_RE)
     loc = github_target(body)
     if loc is not None:
+        if loc["ref"] and _SHELL_ACTIVE_RE.search(loc["ref"]):
+            return out  # read without its ref, the URL would give the default branch in place of the one it names
         folder = (loc["subdir"] or "").rpartition("/")[2]
         out.update(kind="github", owner=loc["owner"], repo=loc["repo"], ref=loc["ref"], subdir=loc["subdir"],
                    url=f"https://github.com/{loc['owner']}/{loc['repo']}", target_version=version,
@@ -667,6 +687,12 @@ def _read_stdin() -> str:
     return sys.stdin.read()
 
 
+def _read_target_file(path: str) -> str:
+    """The text of a UTF-8 file. Raises OSError."""
+    with open(path, "rb") as handle:
+        return handle.read().decode("utf-8", errors="replace")
+
+
 def _build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="skf-resolve-package",
@@ -675,7 +701,9 @@ def _build_parser() -> argparse.ArgumentParser:
     )
     sub = parser.add_subparsers(dest="cmd", required=True)
     p_parse = sub.add_parser("parse-target", help="split a target into its kind, name, version and repository")
-    p_parse.add_argument("--target", help="the target as typed (default: read from stdin)")
+    source = p_parse.add_mutually_exclusive_group()
+    source.add_argument("--target", help="the target as typed (default: read from stdin)")
+    source.add_argument("--target-file", help="a UTF-8 file that holds the target as typed")
     p_parse.add_argument("--local-first", action="store_true",
                          help="a target that names an existing file or folder is a local-path, whatever its shape")
     p_resolve = sub.add_parser("resolve", help="resolve a package name to its GitHub repository")
@@ -701,7 +729,16 @@ def main(argv: list[str]) -> int:
         argv = ["resolve", *argv]  # the form before the subcommands: <package_name> [--timeout N]
     args = _build_parser().parse_args(argv)
     if args.cmd == "parse-target":
-        text = args.target if args.target is not None else _read_stdin()
+        if args.target_file is not None:
+            try:
+                text = _read_target_file(args.target_file)
+            except OSError as exc:
+                print(f"skf-resolve-package: cannot read --target-file {args.target_file}: {exc.strerror or exc}",
+                      file=sys.stderr)
+                return 2
+        else:
+            text = args.target if args.target is not None else _read_stdin()
+        text = text.removeprefix("\ufeff")
         print(json.dumps(parse_target(text, local_first=args.local_first), indent=2))
         return 0
     result = resolve_package(args.package_name, timeout=args.timeout, registry=args.registry,

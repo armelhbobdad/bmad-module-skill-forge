@@ -44,5 +44,8 @@ persistent_facts = []
 # ends without it), and never on a required-tier miss. Override wins. Use
 # for a post-setup action an org wants, such as notifying an onboarding
 # channel. Empty string = no terminal hook.
+# Never write a secret in this value: the agent reads it and may show
+# its start. Keep the secret in an environment variable or in a script
+# the hook calls.
 
 on_complete = ""

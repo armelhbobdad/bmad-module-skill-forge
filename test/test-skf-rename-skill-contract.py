@@ -448,7 +448,7 @@ def test_the_project_context_default_stays_and_says_how_to_drop_it():
     activation = _section(_read(SKILL), "3. **Resolve workflow customization.**", "4. Load, read the full file")
     # The customization helper applies the drop (#1106), and the step says so.
     assert "`--facts` has applied each `!` entry, which drops each earlier entry it names" in activation
-    assert "the bundled default loads every `project-context.md` under `{project-root}`" in activation
+    assert "the bundled default loads every `project-context.md` under `{project-root}`, except in a folder" in activation
 
 
 def test_the_manifest_backup_is_a_file_in_the_run_folder():
@@ -481,6 +481,31 @@ def test_the_report_lists_what_it_shows():
                 "Remove the remnants by hand with `rm -rf {path}`.", "re-run `@Ferris SF`",
                 "this rename is a LOCAL operation only"):
         assert fix in report, fix
+
+
+def test_an_official_rename_says_what_happens_to_a_shared_address():
+    """Export Skill prints the web address of the version's folder, whose path holds the skill's name. Once a rename is
+    pushed, the skills CLI finds no skill at that address, still installs the old name from a tag or a commit, and
+    leaves an installed copy as it is. The warning before the rename, the report's next steps and the Workflows page say
+    so, and the report gives the command that removes the copy."""
+    warning = _section(_read(SELECT), '**If `source_authority == "official"`:**', "**GATE [default: HALT in headless]**")
+    shared = next(line for line in _read(REPORT).splitlines() if line.startswith("- If you shared this skill from a repository"))
+    for name, text, tokens in (
+        ("select.md", " ".join(warning.split()), (
+            "keeps the old name until you push the rename.",
+            "That push removes the folder an address you shared names, so the address then installs nothing: share the new one.",
+            "An address with a tag or a commit still installs the old name.",
+            "Copies people installed keep the old name until they remove them and add the skill from its new address.")),
+        ("report.md", shared, (
+            "keeps `{old_name}` until you push it. The push removes the folder an address you shared names",
+            "share the new address (`@Ferris EX` prints it for an official skill)",
+            "An address with a tag or a commit still installs `{old_name}`.",
+            "they run `npx skills@~1.12.2 remove {old_name}`, then add the skill from its new address")),
+        ("workflows.md", _read("docs/workflows.md"), (
+            "keeps the old name until you push the rename, that push removes the folder an address you shared names, and "
+            "installed copies keep the old name until people remove them and add the skill from its new address",))):
+        for token in tokens:
+            assert token in text, (name, token)
 
 
 # --------------------------------------------------------------------------

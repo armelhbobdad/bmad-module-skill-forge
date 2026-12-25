@@ -84,7 +84,7 @@ If no warnings, omit this section entirely.
 
 "**Recommended next steps:**
 - **[TS] Test Skill**: verify completeness and accuracy before export
-- **[EX] Export Skill**: publish to your skill library or agentskills.io
+- **[EX] Export Skill**: check the package and add the skill to your project's context files
 - **[US] Update Skill**: edit specific sections or add manual content
 
 To use it now, run [EX] Export Skill, after [TS] if you want the quality gate."

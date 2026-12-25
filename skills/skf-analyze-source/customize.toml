@@ -36,8 +36,22 @@ activation_steps_append = []
 #   - an entry prefixed with `!`, which loads nothing and drops each earlier
 #     entry it names.
 #
-# The default below loads every project-context.md under {project-root}.
-# A `!` entry in an override drops it; to stop loading those files, set in
+# The default below loads every project-context.md under {project-root},
+# except in a hidden folder, a folder reached through a link, any folder
+# named node_modules, bower_components, jspm_packages, elm-stuff,
+# __pypackages__, site-packages, renv, vendor, deps, _build,
+# lua_modules, vcpkg_installed, _opam, Pods or Carthage (package
+# managers write these), another repository (a folder below
+# {project-root} that holds a .git, .hg, .jj or .sl: a clone or a
+# submodule), a Python environment (a folder below {project-root} that
+# holds a pyvenv.cfg or a conda-meta folder) or
+# {project-root}/_bmad-output/.skf-run/. An override entry that spells
+# such a folder's name out still loads from it, except from .skf-run/.
+# Any other folder is read, a git work tree with no .git in it (its git
+# folder lies elsewhere) included, so a dependency kept in one is loaded
+# like the project's own files: to load only files you name, add a
+# `file:` entry for each after the `!` entry below. A `!` entry in an
+# override drops the default; to stop loading those files, set in
 # {project-root}/_bmad/custom/skf-analyze-source.toml:
 #   [workflow]
 #   persistent_facts = ["!file:{project-root}/**/project-context.md"]
@@ -69,6 +83,9 @@ analysis_report_template_path = "assets/analysis-report-template.md"
 # failure is displayed and never fails the run.
 # Unlike BMad core, where on_complete is an instruction, this workflow hands
 # the value to the shell, so an instruction such as "run Test Skill" fails.
+# Never write a secret in this value: the agent reads it and may show
+# its start. Keep the secret in an environment variable or in a script
+# the hook calls.
 #
 # Empty string = no hook (default).
 

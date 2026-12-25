@@ -21,7 +21,7 @@ Skills follow the [agentskills.io](https://agentskills.io) open standard, so the
 
 ## Provenance
 
-Provenance means every instruction in a skill traces back to where it came from. For code, that's a file and line number. For documentation, it's a URL. For developer discourse such as issues, pull requests, and changelogs, it's the indexed document the instruction came from. **If SKF can't point to a source, it doesn't include the instruction.**
+Provenance means a skill says where its content came from. For code, that's a file and line number. For documentation, it's a URL. For developer discourse such as issues, pull requests, and changelogs, it's the indexed document it was read in. **SKF's rule: what it can't point to a source for, it leaves out.**
 
 **Examples** (the citation forms, with paths from the oms-cognee skill in [oh-my-skills](https://github.com/armelhbobdad/oh-my-skills)):
 - `[AST:cognee/api/v1/search/search.py:L45]`: an ast-grep rule matched the definition in the source code (T1)
@@ -29,7 +29,7 @@ Provenance means every instruction in a skill traces back to where it came from.
 - `[QMD:oms-cognee-temporal:releases.md]`: found in indexed release notes and other developer discourse (T2)
 - `[EXT:https://docs.cognee.ai/getting-started/quickstart]`: taken from external documentation (T3)
 
-This is the opposite of how most AI tools work. They generate plausible-sounding content from training data; SKF only includes what it can cite. Skills compiled at the Quick tier rely on best-effort source reading rather than AST verification, but they still cite their sources, as `[SRC:file:Lnn]` (T1-low). Inside a compiled skill, the only content without a citation is clearly marked: sections you write yourself between `[MANUAL]` markers, and integrations labeled `[inferred from shared domain]` in a stack skill assembled from existing skills. Quick Skill (`@Ferris QS`) is the exception: it writes a fast, best-effort draft from the source and README, with no citation on each instruction and no provenance map.
+This is the opposite of how most AI tools work. They generate plausible-sounding content from training data; SKF works from what it can cite. Skills compiled at the Quick tier rely on best-effort source reading rather than AST verification, but they still cite their sources, as `[SRC:file:Lnn]` (T1-low). Not every line of a compiled skill has a citation: almost every documented export does, while overviews and notes that tie them together may not. Two kinds of uncited content are marked: sections you write yourself between `[MANUAL]` markers, and integrations labeled `[inferred from shared domain]` in a stack skill assembled from existing skills. Quick Skill (`@Ferris QS`) is the exception: it writes a fast, best-effort draft from the source and README, with no citation on each instruction and no provenance map.
 
 ---
 

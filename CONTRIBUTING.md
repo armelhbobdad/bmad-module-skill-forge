@@ -1,6 +1,6 @@
 # Contributing to Skill Forge
 
-SKF turns code and docs into verified agent skills. Every instruction traces back to a real line of source. See [README.md](README.md) for the pitch; this file covers how to land changes without setting the test suite on fire.
+SKF turns code and docs into verified agent skills. The exports a skill documents cite where they come from: a file and a line at a pinned commit, or a documentation URL. See [README.md](README.md) for the pitch; this file covers how to land changes without setting the test suite on fire.
 
 SKF is a [BMAD](https://github.com/bmad-code-org/BMAD-METHOD) module. For BMAD philosophy, framework conventions, and module-authoring patterns in general, start at [docs.bmad-method.org](https://docs.bmad-method.org). This doc stays scoped to what's SKF-specific.
 

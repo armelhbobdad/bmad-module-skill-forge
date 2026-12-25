@@ -694,8 +694,9 @@ def test_activation_runs_the_resolver_through_uv_and_records_its_failure():
                   "Keep the reason as `{customization_resolver_unavailable}` (unset when the resolver ran): a "
                   "headless run records it once step 4 creates its run folder, and an interactive run only "
                   "prints it.",
-                  "(the bundled default loads every `project-context.md` under `{project-root}`, none in "
-                  "`{project-root}/_bmad-output/.skf-run/`; if the resolver ran, `--facts` has applied each `!` "
+                  "(the bundled default loads every `project-context.md` under `{project-root}`, "
+                  "except in a folder its comment in `customize.toml` lists, such as `node_modules`, another git "
+                  "repository or `{project-root}/_bmad-output/.skf-run/`; if the resolver ran, `--facts` has applied each `!` "
                   "entry, which drops each earlier entry it names, and expanded each glob, so a `file:` entry names "
                   "one file)",
                   "`headless_mode: true` in `{sidecar_path}/preferences.yaml`"):

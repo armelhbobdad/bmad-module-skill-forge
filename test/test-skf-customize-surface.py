@@ -44,11 +44,12 @@ that owns its rule, or it changes nothing, so:
   paths of Test Skill, Analyze Source and Campaign reads a leading
   `templates/` as `assets/`, and their comments say so;
 - the project-context default (the maintainer's 2026-11-12 decision, #1107):
-  the twelve workflows that read the project context ship it, and Audit,
-  Brief and Test Skill say it is kept on purpose; skf-init-forge, skf-drop-skill
-  and skf-campaign ship `[]`, and the comment of the last two shows the
-  two-line `[workflow]` override that loads those files anyway; campaign's
-  kickoff loader applies it, and a later `!` entry drops it again.
+  the twelve workflows that read the project context ship it, each with a
+  comment that names every folder the customization helper's walk skips, and
+  Audit, Brief and Test Skill say it is kept on purpose; skf-init-forge,
+  skf-drop-skill and skf-campaign ship `[]`, and the comment of the last two
+  shows the two-line `[workflow]` override that loads those files anyway;
+  campaign's kickoff loader applies it, and a later `!` entry drops it again.
 
 skf-forger is not a workflow: its customize.toml holds an [agent] block.
 """
@@ -309,6 +310,20 @@ def test_each_on_complete_comment_is_a_shell_command_or_an_instruction():
     assert command == set(HOOK_STAGES), sorted(command ^ set(HOOK_STAGES))
 
 
+# The agent reads the value to run it, and shared/references/on-complete-disclosure.md section 2 has an interactive
+# run display its first 80 characters.
+HOOK_SECRET = ("Never write a secret in this value: the agent reads it and may show its start. Keep the secret in an "
+               "environment variable or in a script the hook calls.")
+
+
+def test_each_on_complete_comment_keeps_secrets_out_of_the_value():
+    """Every customize.toml that has the setting says so, command or instruction; Ferris's has no such setting."""
+    holders = {path.parent.name for path in SRC.glob("*/customize.toml") if "\non_complete = " in _read(path)}
+    assert holders == set(WORKFLOWS), sorted(holders ^ set(WORKFLOWS))
+    for skill in WORKFLOWS:
+        assert _flat(_flat_comment(skill, "on_complete")).count(HOOK_SECRET) == 1, skill
+
+
 @pytest.mark.parametrize("skill,name,start,end,skip", HOOK_STAGE_CASES,
                          ids=[f"{case[0]}:{case[1]}" for case in HOOK_STAGE_CASES])
 def test_every_command_style_stage_runs_the_hook_the_same_way(skill, name, start, end, skip):
@@ -459,12 +474,39 @@ def test_customize_toml_shows_the_override_that_loads_the_project_context(skill)
         assert stale not in comment, (skill, stale)
 
 
+@pytest.mark.parametrize("skill", FACT_SKILLS)
+def test_customize_toml_names_each_folder_the_default_skips(skill):
+    """An activation whose resolver cannot run reads this comment and expands the glob itself, so the comment names
+    every folder the helper's walk skips: the install folders and the markers are the script's own, in its order."""
+    comment = " ".join(line.lstrip("#").strip() for line in _comment_above(skill, "persistent_facts").splitlines())
+    helper = _script_module("bmod-skf", "skf-resolve-customization.py")
+    *folders, last = helper.INSTALL_FOLDERS
+    *repos, last_repo = helper.REPO_ENTRIES
+    assert ("The default below loads every project-context.md under {project-root}, except in a hidden folder, a "
+            f"folder reached through a link, any folder named {', '.join(folders)} or {last} (package managers write "
+            f"these), another repository (a folder below {{project-root}} that holds a {', '.join(repos)} or "
+            f"{last_repo}: a clone or a submodule), a Python environment (a folder below {{project-root}} that holds a "
+            f"{helper.VENV_FILE} or a {helper.CONDA_FOLDER} folder) or {{project-root}}/_bmad-output/.skf-run/. An "
+            "override entry that spells such a folder's name out still loads from it, except from .skf-run/. Any other "
+            "folder is read, a git work tree with no .git in it (its git folder lies elsewhere) included, so a "
+            "dependency kept in one is loaded like the project's own files: to load only files you name, add a `file:` "
+            "entry for each after the `!` entry below.") in comment, skill
+
+
+@pytest.mark.parametrize("skill", ("skf-campaign", "skf-drop-skill", "skf-forger"))
+def test_a_customize_toml_with_no_default_points_at_the_folders_a_glob_skips(skill):
+    """These three ship no default, but a user's own glob there skips the same folders, which Create Skill lists."""
+    comment = " ".join(line.lstrip("#").strip() for line in _comment_above(skill, "persistent_facts").splitlines())
+    assert "the folders the persistent_facts comment in Create Skill's customize.toml lists" in comment, skill
+    assert "globs load every match" not in comment and "the project's own project-context.md" not in comment, skill
+
+
 @pytest.mark.parametrize("skill", KEPT_ON_PURPOSE)
 def test_a_workflow_that_reads_the_project_context_keeps_the_default_on_purpose(skill):
     comment = " ".join(line.lstrip("#").strip() for line in _comment_above(skill, "persistent_facts").splitlines())
-    assert ("The default below loads every project-context.md under {project-root} and is kept on purpose: this "
-            "workflow reads the project context (Drop Skill and Campaign, which do not need it, ship none). A `!` "
-            "entry in an override drops it; to stop loading those files, set in "
+    assert ("The default is kept on purpose: this workflow reads the project context (Drop Skill and Campaign, which "
+            "do not need it, ship none). A `!` entry in an override drops the default; to stop loading those files, "
+            "set in "
             f"{{project-root}}/_bmad/custom/{skill}.toml:") in comment, skill
     assert "cannot delete it" not in comment, skill
 
@@ -601,9 +643,9 @@ def test_the_overrides_header_says_what_an_empty_string_means(skill):
         assert gone not in text, (skill, gone)
 
 
-def _kickoff_module():
-    path = SRC / "skf-campaign" / "scripts" / "campaign-render-kickoff.py"
-    spec = importlib.util.spec_from_file_location("campaign_render_kickoff_surface", path)
+def _script_module(skill: str, name: str):
+    path = SRC / skill / "scripts" / name
+    spec = importlib.util.spec_from_file_location(f"{path.stem.replace('-', '_')}_surface", path)
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     return module
@@ -617,7 +659,7 @@ def test_campaign_kickoff_loads_the_project_context_only_when_an_override_adds_i
     override drops it again."""
     (tmp_path / "docs").mkdir()
     (tmp_path / "docs" / "project-context.md").write_bytes(b"House rule.\n")
-    load_facts = _kickoff_module().load_facts
+    load_facts = _script_module("skf-campaign", "campaign-render-kickoff.py").load_facts
     bundled = _workflow_table("skf-campaign")["persistent_facts"]
     assert bundled == [] and load_facts(bundled, str(tmp_path)) == []
     team = _opt_in("skf-campaign")["workflow"]["persistent_facts"]
