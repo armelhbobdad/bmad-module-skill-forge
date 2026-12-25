@@ -66,15 +66,15 @@ uv run {detectDocsHelper} \
 
 ### 2a. Docs-Only: Hash the Brief's Documentation URLs
 
-Runs only when `source_type` is `"docs-only"` (§2 routed here). Build the URL list: every `doc_urls[].url` from the brief, in brief order, followed by every subpage URL that step 3c (fetch-docs) actually fetched through subpage discovery, the `[EXT:{url}]` provenance set of the doc-fetch inventory. Include a brief URL even if step 3c could not fetch it; the helper fetches independently of the agent's web tools.
+Runs only when `source_type` is `"docs-only"` (§2 routed here). Build the URL list: every `doc_urls[].url` step 3c §1's helper printed, in that order, followed by every subpage URL that step 3c (fetch-docs) actually fetched through subpage discovery, the `[EXT:{url}]` provenance set of the doc-fetch inventory. Include a brief URL even if step 3c could not fetch it; the helper fetches independently of the agent's web tools.
 
-Pipe the list to the `hash-urls` subcommand, saving what it prints. It fetches each URL and hashes the raw response bytes with the same primitive `skf-audit-skill` step 5a (`compare-hashes`) uses, so a hash recorded here compares byte-for-byte at audit time. Do not hash the markdown a web-fetch tool rendered in step 3c: the audit re-fetches raw bytes, and a rendered-markdown hash would report every page as drifted.
+Write the list to `{run_dir}/doc-urls.json`, a JSON array of URLs, with a file write, never `echo` or a heredoc, and give that file to the `hash-urls` subcommand, saving what it prints. It fetches each URL and hashes the raw response bytes with the same primitive `skf-audit-skill` step 5a (`compare-hashes`) uses, so a hash recorded here compares byte-for-byte at audit time. Do not hash the markdown a web-fetch tool rendered in step 3c: the audit re-fetches raw bytes, and a rendered-markdown hash would report every page as drifted.
 
 ```bash
-printf '%s' '["{url-1}", "{url-2}", "..."]' | uv run {detectDocsHelper} hash-urls - > "{run_dir}/doc-detection.json"
+uv run {detectDocsHelper} hash-urls "{run_dir}/doc-urls.json" > "{run_dir}/doc-detection.json"
 ```
 
-The input may also be the brief's `doc_urls` block verbatim: an array of `{url, label}` objects, or an object with a `doc_urls` array.
+The file may also hold the `doc_urls` step 3c §1's helper printed, verbatim: an array of `{url, label}` objects, or an object with a `doc_urls` array.
 
 **Handle exit codes:**
 - **Exit 0:** `{run_dir}/doc-detection.json` holds the entries for §3 (`detected_via: "brief_doc_urls"`, `content_hash` null for a URL that could not be fetched) and the `stats` its evidence note reads.

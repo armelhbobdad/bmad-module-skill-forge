@@ -3231,7 +3231,7 @@ class TestFetchDocsProse:
 
     def test_discovered_urls_go_through_filter_urls(self):
         section = _fetch_docs_section_3()
-        assert 'uv run {detectDocsHelper} filter-urls --root=\'{url}\' --robots=\'{run_dir}/robots-{host}.txt\' -' in section
+        assert 'uv run {detectDocsHelper} filter-urls --root=\'{url}\' --robots "{run_dir}/robots-{h}.txt" -' in section
         assert "Never fetch a URL the helper did not keep." in section
         assert "eTLD+1" not in section and "strip the URL down" not in section
 
@@ -3283,12 +3283,13 @@ class TestFetchDocsProse:
         assert one < two < three < section.index("4. **Fetch the top subpages:**")
         flat = " ".join(section.split())
         for token in (
-            "curl -fsSL --max-time 30 '{origin}/robots.txt' | head -c 1048576 > '{run_dir}/robots-{host}.txt'",
-            "uv run {detectDocsHelper} docs-ladder --root='{url}' '{run_dir}/robots-{host}.txt' > "
+            "curl -fsSL --max-time 30 '{origin}/robots.txt' | head -c 1048576 > \"{run_dir}/robots-{h}.txt\"",
+            "uv run {detectDocsHelper} docs-ladder --root='{url}' \"{run_dir}/robots-{h}.txt\" > "
             '"{run_dir}/docs-ladder-{n}.json"',
+            "a later root on the same host keeps that host's `{h}` and reuses the saved file",
             'curl -fsSL --max-time 30 --max-filesize 5M \'{llms-url}\' -o "{run_dir}/llms-{n}-{i}.txt" && uv run '
             '{detectDocsHelper} '
-            'filter-urls --root=\'{url}\' --robots=\'{run_dir}/robots-{host}.txt\' --from=\'{llms-url}\' '
+            'filter-urls --root=\'{url}\' --robots "{run_dir}/robots-{h}.txt" --from=\'{llms-url}\' '
             '"{run_dir}/llms-{n}-{i}.txt"',
             "fetch `{origin}/robots.txt` once per host",
             "add `--user-agent \"{agent}\"` to this call and to every `filter-urls` call below",

@@ -28,6 +28,12 @@ Gating on the structured `source` field, not the operator-editable
 `scope.notes` substring, means a hand-edited or interactive brief cannot
 silently disable (or misfire) the override.
 
+It also prints the brief's `doc_urls` for the step that fetches them, so no
+step takes a URL from the brief itself: a brief an older release wrote may hold
+a character a shell reads inside quotes, which each printed URL holds
+percent-encoded, as skf-detect-docs.py prints the URLs it finds. A `file://`
+URL is printed as written: it names a file of the user's own by its path.
+
 CLI:
   uv run skf-derive-assembly-shape.py <path/to/skill-brief.yaml>
   cat brief.yaml | uv run skf-derive-assembly-shape.py -
@@ -35,7 +41,8 @@ CLI:
 Output (JSON on stdout):
   {
     "assembly_shape": "whole-language-reference" | "standard",
-    "gate_signal":    "language-registry" | null
+    "gate_signal":    "language-registry" | null,
+    "doc_urls":       [{"url": str, ...the entry's other keys}, ...]
   }
 
 Exit codes:
@@ -48,9 +55,11 @@ from __future__ import annotations
 import argparse
 import importlib.util
 import json
+import re
 import sys
 from pathlib import Path
 from typing import Any
+from urllib.parse import quote
 
 import yaml
 
@@ -58,6 +67,8 @@ import yaml
 sys.dont_write_bytecode = True
 
 RESOLVER = Path(__file__).resolve().parent / "skf-resolve-authoritative-files.py"
+# Keep identical to _SHELL_READ_RE in skf-detect-docs.py (tests/bmod-skf/test_skf_merge_doc_urls.py pins the copy).
+_SHELL_READ_RE = re.compile(r"[\"'`$\\\s\x00-\x1f\x7f-\x9f]")
 
 
 def derive_assembly_shape(brief: dict[str, Any]) -> dict[str, Any]:
@@ -71,6 +82,23 @@ def derive_assembly_shape(brief: dict[str, Any]) -> dict[str, Any]:
                     "gate_signal": "language-registry",
                 }
     return {"assembly_shape": "standard", "gate_signal": None}
+
+
+def doc_urls(brief: dict[str, Any]) -> list[dict[str, Any]]:
+    """The brief's doc_urls entries, each URL as skf-detect-docs.py's
+    shell_encoded prints it, but a `file://` one, whose path is read as it
+    is written. An entry that is a bare URL reads as its `url`, and one with
+    no URL is left out."""
+    entries = brief.get("doc_urls")
+    out = []
+    for entry in entries if isinstance(entries, list) else []:
+        entry = {"url": entry} if isinstance(entry, str) else entry
+        if isinstance(entry, dict) and isinstance(entry.get("url"), str) and entry["url"].strip():
+            url = entry["url"].strip()
+            if not url.lower().startswith("file://"):
+                url = _SHELL_READ_RE.sub(lambda m: quote(m.group(), safe=""), url)
+            out.append({**entry, "url": url})
+    return out
 
 
 def _die(message: str) -> None:
@@ -119,7 +147,7 @@ def main(argv: list[str] | None = None) -> int:
     if not isinstance(brief, dict):
         _die("Brief must be a YAML mapping")
 
-    json.dump(derive_assembly_shape(brief), sys.stdout)
+    json.dump({**derive_assembly_shape(brief), "doc_urls": doc_urls(brief)}, sys.stdout, default=str)
     sys.stdout.write("\n")
     return 0
 

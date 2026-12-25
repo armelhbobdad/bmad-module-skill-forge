@@ -203,7 +203,7 @@ def test_derive_assembly_shape(brief):
     proc = _run(ASSEMBLY_SHAPE, str(path))
     if kind == "legacy":
         assert proc.returncode == 0, proc.stderr
-        assert json.loads(proc.stdout) == {"assembly_shape": "standard", "gate_signal": None}
+        assert json.loads(proc.stdout) == {"assembly_shape": "standard", "gate_signal": None, "doc_urls": []}
     else:
         _refused(proc, 2, "Brief is not valid YAML")
 

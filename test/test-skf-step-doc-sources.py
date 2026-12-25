@@ -533,7 +533,9 @@ class TestRecordSources:
 
     def test_detection_saves_what_the_helper_prints(self) -> None:
         assert _fence(r"2\.\s+Run Doc Detection").endswith('[--skip-pages-api] > "{run_dir}/doc-detection.json"')
-        assert _fence(r"2a\.").endswith('hash-urls - > "{run_dir}/doc-detection.json"')
+        assert _fence(r"2a\.") == \
+            'uv run {detectDocsHelper} hash-urls "{run_dir}/doc-urls.json" > "{run_dir}/doc-detection.json"'
+        assert "Write the list to `{run_dir}/doc-urls.json`, a JSON array of URLs, with a file write" in _read(STEP_FILE)
         upstream = _section(_read(STEP_FILE), r"1\.\s+Check for Upstream")
         assert "write them, as the JSON array they are, to `{run_dir}/doc-detection.json`" in upstream
 
@@ -662,7 +664,8 @@ class TestRecordSources:
         page = tmp_path / "guide.html"
         page.write_bytes(b"<h1>Guide</h1>\n")
         urls = ["file://" + page.as_posix(), "file://" + (tmp_path / "gone.html").as_posix()]
-        hashed = _helper("hash-urls", "-", stdin=json.dumps(urls))
+        (run_dir / "doc-urls.json").write_text(json.dumps(urls), encoding="utf-8")
+        hashed = _helper("hash-urls", str(run_dir / "doc-urls.json"))
         (run_dir / "doc-detection.json").write_text(json.dumps(hashed), encoding="utf-8")
         out = _helper(*_documented_argv(run_dir, detected=True), cwd=root)
         assert (out["count"], out["readme_tracked"]) == (2, False)

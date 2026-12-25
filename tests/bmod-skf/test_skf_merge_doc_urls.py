@@ -350,7 +350,9 @@ def test_a_url_the_detector_encoded_names_the_page_of_an_older_brief():
     assert mod._norm_key("https://docs.example.com/a?b=$c") == mod._norm_key("https://docs.example.com/a?b=%24c")
 
 
-def test_the_detector_and_the_merge_encode_the_same_characters():
-    rules = [re.findall(r"^_SHELL_READ_RE = (.+)$", (SCRIPT_PATH.parent / name).read_text(encoding="utf-8"), re.M)
-             for name in ("skf-detect-docs.py", "skf-merge-doc-urls.py")]
-    assert rules[0] == rules[1] and len(rules[0]) == 1
+def test_every_copy_of_the_rule_encodes_the_same_characters():
+    claims = SCRIPT_PATH.parents[2] / "skf-test-skill" / "scripts" / "check-claims.py"
+    rules = [re.findall(r"^_SHELL_READ_RE = (.+)$", path.read_text(encoding="utf-8"), re.M)
+             for path in (*(SCRIPT_PATH.parent / name for name in (
+                 "skf-detect-docs.py", "skf-merge-doc-urls.py", "skf-derive-assembly-shape.py")), claims)]
+    assert len(rules[0]) == 1 and all(rule == rules[0] for rule in rules), rules

@@ -44,6 +44,8 @@ No tier gate: if `doc_urls` are present, this step runs at Quick, Forge, and Dee
 uv run {deriveAssemblyShapeHelper} {brief_path}
 ```
 
+Its `doc_urls` are the URLs the rest of this step reads, displays and cites: each entry as the brief holds it, with a character of a web URL that a shell reads inside quotes percent-encoded (`$` as `%24`), which names the same page. Take each `{url}` below from there, never from the brief, which an older release may have written without that. When the call exits non-zero, log its error line as a warning and continue at §5's **Zero-content check**: nothing was fetched.
+
 If the result's `assembly_shape` is `whole-language-reference` (the brief carries at least one `doc_urls` entry with `source: language-registry`), set the in-context flag `whole_language_reference: true`. It changes only how §4a handles the registry-sourced corpora: their prose is kept as a **Language Guide** rather than shredded into per-export items.
 
 ### 2. Security Notice
@@ -80,13 +82,13 @@ uv run {detectDocsHelper} page-metrics --url='{url}' "{docs_staging}/page-{n}.md
 
 It prints `discover_subpages`, true when the page is a documentation root with little API content of its own (`uv run {detectDocsHelper} page-metrics --help` gives the test and the counts it prints with it). When it is false, the command exits non-zero, or the helper is missing, keep the page as it is and look for no subpages.
 
-**If `discover_subpages` is true:** look for the subpages, the cheapest source first. `{origin}` is `{url}`'s scheme and host, `{host}` its host name; run each command from `{project-root}`:
+**If `discover_subpages` is true:** look for the subpages, the cheapest source first. `{origin}` is `{url}`'s scheme and host, and `{h}` counts the hosts from 1; run each command from `{project-root}`:
 
-1. **Read robots.txt and list the files to try:** fetch `{origin}/robots.txt` once per host (a later root on the same `{host}` reuses the saved file; its first 1 MiB is kept, more than the ladder reads), then run the ladder:
+1. **Read robots.txt and list the files to try:** fetch `{origin}/robots.txt` once per host (a later root on the same host keeps that host's `{h}` and reuses the saved file; its first 1 MiB is kept, more than the ladder reads), then run the ladder:
 
    ```bash
-   curl -fsSL --max-time 30 '{origin}/robots.txt' | head -c 1048576 > '{run_dir}/robots-{host}.txt'
-   uv run {detectDocsHelper} docs-ladder --root='{url}' '{run_dir}/robots-{host}.txt' > "{run_dir}/docs-ladder-{n}.json"
+   curl -fsSL --max-time 30 '{origin}/robots.txt' | head -c 1048576 > "{run_dir}/robots-{h}.txt"
+   uv run {detectDocsHelper} docs-ladder --root='{url}' "{run_dir}/robots-{h}.txt" > "{run_dir}/docs-ladder-{n}.json"
    ```
 
    When your fetch tool reports the user agent it sends, add `--user-agent "{agent}"` to this call and to every `filter-urls` call below. The ladder lists in `llms[]` the `llms-full.txt` and `llms.txt` files to try, in `{url}`'s folder first, and in `sitemaps[]` the sitemaps to read, each one robots.txt allows (`uv run {detectDocsHelper} docs-ladder --help` gives the order and the rules). The ladder and `filter-urls` print each URL with a backslash in its http(s) path read as `/`, as browsers and fetch tools read it, and any whitespace, control character, quote, backtick, `$` or other backslash percent-encoded (`$` as `%24`, a space as `%20`), so no URL a crafted robots.txt, llms file or sitemap names can run a command through the quoted lines below, and a page such as `/docs/svelte/$state` is still fetched. A missing robots.txt leaves nothing out, and its rules judge only URLs on `{origin}`. When the ladder exits non-zero, try no llms file and read `{url}/sitemap.xml` in item 3.
@@ -94,7 +96,7 @@ It prints `discover_subpages`, true when the page is a documentation root with l
 2. **Try the llms files:** fetch each URL of `llms[]`, `{llms-url}`, in order (`{i}` counts them from 1) until one is used; a failed fetch (a missing file, or one over 5 MiB) is not used, nor is a file `filter-urls` exits non-zero on:
 
    ```bash
-   curl -fsSL --max-time 30 --max-filesize 5M '{llms-url}' -o "{run_dir}/llms-{n}-{i}.txt" && uv run {detectDocsHelper} filter-urls --root='{url}' --robots='{run_dir}/robots-{host}.txt' --from='{llms-url}' "{run_dir}/llms-{n}-{i}.txt"
+   curl -fsSL --max-time 30 --max-filesize 5M '{llms-url}' -o "{run_dir}/llms-{n}-{i}.txt" && uv run {detectDocsHelper} filter-urls --root='{url}' --robots "{run_dir}/robots-{h}.txt" --from='{llms-url}' "{run_dir}/llms-{n}-{i}.txt"
    ```
 
    Its `from.used` is true for a file these docs can use, and `from.reason` says why another is not: an `llms-full.txt` over 512 KiB, for one, would not fit as one page, and the next file is tried. A used `llms-full.txt` holds the whole docs: copy it to `{docs_staging}/subpage-{n}-1.md`, cite it `[EXT:{llms-url}]`, and fetch no other subpage for this root. A used `llms.txt` lists the docs pages: its `kept[]` are the subpages item 4 chooses from, and item 3 is skipped.
@@ -108,7 +110,7 @@ It prints `discover_subpages`, true when the page is a documentation root with l
    Keep the subpages of the root's own site: pass what discovery found to the helper on stdin: pipe each sitemap, `{sitemap-url}`, in as below, or write the map or crawl result (its JSON, or one URL per line) to `{run_dir}/found-{n}.txt` with a file write, never `echo` or a heredoc, and give the same command that file in place of `-`, with no `curl`:
 
    ```bash
-   curl -fsSL --max-time 30 --max-filesize 50M '{sitemap-url}' | uv run {detectDocsHelper} filter-urls --root='{url}' --robots='{run_dir}/robots-{host}.txt' -
+   curl -fsSL --max-time 30 --max-filesize 50M '{sitemap-url}' | uv run {detectDocsHelper} filter-urls --root='{url}' --robots "{run_dir}/robots-{h}.txt" -
    ```
 
    It lists in `kept[]` the URLs on the root page's own site that may hold API content, each with the API words its path or title holds (`terms`), and in `sitemaps[]` the sitemaps a sitemap index names: filter each of them the same way (`uv run {detectDocsHelper} filter-urls --help` gives the rules). When it exits non-zero, leave that input out.
@@ -158,7 +160,7 @@ When it fails, or the helper is missing, warn "The Language Guide was not saved:
 - **`source_type: "docs-only"`**: the doc-fetch inventory IS the extraction inventory. Its T3 items fill the empty inventory step 3 wrote, since there was no source code to extract from.
 - **`source_type: "source"` (supplemental mode)**: the T3 items join the exports step 3 extracted.
 
-Either way, merge them into `{extraction_inventory}`, the file step 3 §5 wrote, one object per item with its `[EXT:{url}]` citation and, when the item documents an export, its `export_name`. Use `{extractionInventoryHelper}` (SKF's `skf-extraction-inventory.py` helper under the module root) and, from `{project-root}`, run:
+Either way, merge them into `{extraction_inventory}`, the file step 3 §5 wrote, one object per item with its `[EXT:{url}]` citation and, when the item documents an export, its `export_name`. In the JSON, write each line break of an item's text as `\n`, so its lines stay inside the string and none can end the heredoc. Use `{extractionInventoryHelper}` (SKF's `skf-extraction-inventory.py` helper under the module root) and, from `{project-root}`, run:
 
 ```bash
 uv run {extractionInventoryHelper} add --inventory "{extraction_inventory}" --field t3_items <<'SKF_T3'
