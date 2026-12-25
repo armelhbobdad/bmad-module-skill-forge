@@ -782,9 +782,9 @@ jobs:
           # not say. Every cancelled job read here in December 2026 gives its
           # reason in an annotation of level failure, so a list without one
           # is read again: it may not be complete yet. The three reads span
-          # 20 seconds, and each of those lists was read minutes or more
-          # after its cancel, so how soon GitHub writes the reason is not
-          # known.
+          # 20 seconds. Only one cancel was read as it came, that of check-run
+          # 160128264309: its reason was there on the first read, 6 seconds
+          # after the cancel. The others were read minutes or more after.
           no_runner() {
             local NOTES ANSWER="" TRY
             for TRY in 1 2 3; do
