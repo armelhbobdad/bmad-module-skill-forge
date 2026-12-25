@@ -29,7 +29,10 @@ the pipeline result alike:
 
 Subcommands:
 
-  start    Read the whole invocation on stdin, parse it with
+  start    Read the whole invocation on stdin, or in the UTF-8 file that
+           --input-file names: the forger passes a file, so no word of the
+           invocation is typed into a command. step and finish take the
+           option too, for the text they read on stdin. Parse it with
            parse-pipeline.py (beside this script), and create the run folder
            and its journal: every step pending, the alias, the first
            workflow's args, and the session policy --sessions names
@@ -583,7 +586,7 @@ NEXT_ACTION_KEYS = ("offer", "kind", "repair", "user_action", "route", "halted_o
 # The errors a call causes by lacking something its message names: the same
 # call with it goes through, so a chain need not stop on them.
 RETRYABLE = frozenset({"bad-value", "gate-unreadable", "gate-mismatch", "gate-required", "reason-missing",
-                       "handoff-missing", "unfinished", "folders-missing", "line-of-an-earlier-test"})
+                       "input-unreadable", "handoff-missing", "unfinished", "folders-missing", "line-of-an-earlier-test"})
 
 
 class JournalError(Exception):
@@ -1175,15 +1178,25 @@ def _load_loop():
     return _load_sibling("skf_repair_loop", REPAIR_LOOP, "repair-loop-missing")
 
 
-def _read_stdin() -> str:
+def _read_input(path: str | None) -> str:
+    """The text a call reads: --input-file's as UTF-8, a byte-order mark dropped, else stdin's."""
+    if path is not None:
+        try:
+            return Path(path).read_text(encoding="utf-8-sig")
+        except (OSError, UnicodeDecodeError) as e:
+            why = e.reason if isinstance(e, UnicodeDecodeError) else e.strerror or e
+            raise JournalError("input-unreadable", f"--input-file {path} cannot be read: {why}. Write the text to it, "
+                                                   "then run this call again.") from None
     # A Windows console reads cp1252: the arrows, paths and gate messages need UTF-8.
     if hasattr(sys.stdin, "reconfigure"):
         sys.stdin.reconfigure(encoding="utf-8")
     return sys.stdin.read()
 
 
-def _read_result_text() -> str | None:
-    """The envelope text on stdin, a byte-order mark dropped, or None when it is not UTF-8."""
+def _read_result_text(path: str | None) -> str | None:
+    """The envelope text, a byte-order mark dropped, or None when stdin's is not UTF-8."""
+    if path is not None:
+        return _read_input(path)
     try:
         if hasattr(sys.stdin, "reconfigure"):
             sys.stdin.reconfigure(encoding="utf-8-sig", errors="strict")
@@ -1194,9 +1207,10 @@ def _read_result_text() -> str | None:
 
 
 def cmd_start(args) -> dict:
-    raw = _read_stdin().strip()
+    raw = _read_input(args.input_file).strip()
     if not raw:
-        raise JournalError("no-invocation", "No invocation on stdin: pass the whole pipeline invocation.")
+        raise JournalError("no-invocation", f"No invocation {'in --input-file' if args.input_file else 'on stdin'}: "
+                                            "pass the whole pipeline invocation.")
     parser = _load_parser()
     parsed = parser.parse_pipeline(raw)
     if parsed["removed_alias"] or not parsed["valid"]:
@@ -1493,7 +1507,7 @@ def cmd_step(args) -> dict:
     gated = steps[index].get("target")
     skill = gated.strip() if isinstance(gated, str) and gated.strip() else _skill_name(journal)
     if args.envelope:
-        text = _read_result_text()
+        text = _read_result_text(args.input_file)
         results, problem = read_envelope(args.code, text)
         test = _text(results[-1].get("run_id")) if looped and results else None  # US has none
         if test and _has_recorded(journal, test):
@@ -1513,10 +1527,10 @@ def cmd_step(args) -> dict:
             status, reason = ("halted", problem) if problem else envelopes_outcome(args.code, results)
         found, outputs = envelope_values(args.code, results)
     elif args.gate:
-        decision = _gate_decision(_read_stdin(), args.code)
+        decision = _gate_decision(_read_input(args.input_file), args.code)
     else:
         status = args.status
-        given = _read_stdin() if args.reason == "-" else args.reason
+        given = _read_input(args.input_file) if args.reason == "-" else args.reason
         reason = ((given or "").strip() or None) if status == "halted" else None
         if status == "completed" and args.code in GATED:
             raise JournalError("gate-required", f"{args.code} has a gate: record it with --envelope and the "
@@ -1638,8 +1652,8 @@ def _finish_with_no_step(result_dir: Path, run_id: str, now: datetime, reason: s
 def cmd_finish(args) -> dict:
     now = _now()
     result_dir = Path(args.result_dir)
-    given = _read_stdin() if args.halt_reason == "-" else args.halt_reason
-    halt_reason = (given or "").strip() or None  # an empty heredoc is no --halt-reason
+    given = _read_input(args.input_file) if args.halt_reason == "-" else args.halt_reason
+    halt_reason = (given or "").strip() or None  # an empty text is no --halt-reason
     if args.journal is None:
         if halt_reason is None:
             raise JournalError("reason-missing", "Without --journal, finish records a chain that stopped before its "
@@ -1995,6 +2009,7 @@ def _build_parser() -> argparse.ArgumentParser:
     start.add_argument("--run-root", required=True, help="The folder that holds the runs' folders.")
     start.add_argument("--sessions", choices=SESSION_POLICIES, default="single",
                        help="How the chain spreads over sessions (Sessions in the module docstring).")
+    start.add_argument("--input-file", metavar="PATH", help="Read the invocation in this UTF-8 file, not on stdin.")
     start.set_defaults(func=cmd_start)
 
     step = sub.add_parser("step", help="Record the step the chain just finished.")
@@ -2008,6 +2023,8 @@ def _build_parser() -> argparse.ArgumentParser:
                      help="Read the JSON pipeline-gate.py printed for the step on stdin and record its decision.")
     how.add_argument("--status", choices=STATUS_CHOICES, help="How a step with no envelope line to read ended.")
     step.add_argument("--reason", help="The halt reason, with --status halted; '-' reads it on stdin.")
+    step.add_argument("--input-file", metavar="PATH",
+                      help="Read what --envelope, --gate or `--reason -` reads in this UTF-8 file, not on stdin.")
     step.add_argument("--set", action="append", metavar="NAME=VALUE",
                       help="A value the step hands the next, by its Data Flow name (skill_name, brief_path, "
                            "architecture_doc_path); an envelope's value wins over it.")
@@ -2031,6 +2048,8 @@ def _build_parser() -> argparse.ArgumentParser:
     finish.add_argument("--journal", help="The run's journal; omitted for a chain that stopped before it started.")
     finish.add_argument("--halt-reason", help="Why the chain stopped, when no step call recorded it; '-' reads it on "
                                               "stdin, where an empty text is no reason.")
+    finish.add_argument("--input-file", metavar="PATH",
+                        help="Read the reason of `--halt-reason -` in this UTF-8 file, not on stdin.")
     finish.set_defaults(func=cmd_finish)
 
     resume = sub.add_parser("resume", help="The resume or repair offer a stopped chain leaves: the newest journal's, "

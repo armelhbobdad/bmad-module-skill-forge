@@ -673,10 +673,8 @@ def _step_1():
 
 def _step_1_call(values):
     """Step 1's parse call: its words after the script, each placeholder filled from `values`."""
-    m = re.search(r"```bash\n\s*uv run \"\{skill-root\}/scripts/parse-pipeline\.py\" (.+?) <<'(\w+)'\n\s*(<[^>\n]+>)\n\s*\2\n",
-                  _step_1())
-    assert m, "step 1 must hand the invocation to the parser over a quoted heredoc"
-    assert m.group(3) == "<the whole invocation>"
+    m = re.search(r"```bash\n\s*uv run \"\{skill-root\}/scripts/parse-pipeline\.py\" (.+)\n", _step_1())
+    assert m, "step 1 must hand the invocation to the parser"
     words = []
     for word in shlex.split(m.group(1)):
         for placeholder, value in values.items():
@@ -688,15 +686,29 @@ def _step_1_call(values):
 
 def test_step_1_call_runs_as_written(tmp_path):
     words = _step_1_call({"{forge_data_folder}": str(tmp_path / "forge"),
-                          "{skills_output_folder}": str(tmp_path / "skills")})
-    assert words[:5] == ["--stdin", "--forge-data-folder", str(tmp_path / "forge"), "--skills-output-folder",
-                         str(tmp_path / "skills")], words
-    p = subprocess.run(
-        [sys.executable, str(SCRIPT), *words],
-        input=f"forge {COGNEE_REPO} cognee\n", capture_output=True, text=True, encoding="utf-8",
-    )
+                          "{skills_output_folder}": str(tmp_path / "skills"), "{input_dir}": str(tmp_path)})
+    given = tmp_path / "invocation.txt"
+    assert words == ["--input-file", str(tmp_path) + "/invocation.txt", "--forge-data-folder", str(tmp_path / "forge"),
+                     "--skills-output-folder", str(tmp_path / "skills")], words
+
+    def parse() -> subprocess.CompletedProcess:
+        return subprocess.run([sys.executable, str(SCRIPT), *words], input="QS TS EX\n", capture_output=True, text=True,
+                              encoding="utf-8")
+
+    given.write_bytes(b"\xef\xbb\xbf" + f"forge {COGNEE_REPO} cognee\n".encode("utf-8"))
+    p = parse()
     assert p.returncode == 0, p.stdout
     assert json.loads(p.stdout)["args"] == {"target_repo": COGNEE_REPO, "skill_name": "cognee"}
+    # A file it cannot read prints no JSON and says why, and an empty one is no invocation: step 1 halts on both.
+    given.write_bytes("QS TS EX".encode("utf-16"))
+    p = parse()
+    assert (p.returncode, p.stdout) == (1, "") and "invocation.txt cannot be read: " in p.stderr
+    given.write_bytes(b"\n")
+    p = parse()
+    assert (p.returncode, p.stdout) == (1, "") and "no input provided" in p.stderr
+    given.unlink()
+    p = parse()
+    assert (p.returncode, p.stdout) == (1, "") and "invocation.txt cannot be read: " in p.stderr
 
 
 def _branch(step, label):
@@ -898,19 +910,21 @@ def test_resume_offer_skips_a_record_with_no_workflow(tmp_path):
     import shlex
 
     journal_script = REPO / "skills" / "skf-forger" / "scripts" / "pipeline-journal.py"
-    # #1168: the halt reason goes on stdin, through a quoted heredoc.
-    [(halt, _delimiter)] = re.findall(r"```bash\n\s*(uv run \"\{skill-root\}/scripts/pipeline-journal\.py\" finish --result-dir "
-                                   r".+?--halt-reason -) <<'(\w+)'\n\s*<the halt reason>\n\s*\2\n", _step_1())
+    # The halt reason goes in a file: no text of it is typed into a command.
+    [halt] = re.findall(r"^\s*(uv run \"\{skill-root\}/scripts/pipeline-journal\.py\" finish --result-dir .+)$", _step_1(),
+                        re.M)
+    (tmp_path / "reason.txt").write_bytes(b"unknown code TX\n")
     [resume] = re.findall(r"^\s*(uv run \"\{skill-root\}/scripts/pipeline-journal\.py\" resume .+)$", _read(FORGER_SKILL), re.M)
     values = {"{project-root}": str(tmp_path), "{sidecar_path}": str(tmp_path / "sidecar"),
-              "{forge_data_folder}": str(tmp_path / "forge-data"), "{skills_output_folder}": str(tmp_path / "skills")}
+              "{input_dir}": str(tmp_path), "{forge_data_folder}": str(tmp_path / "forge-data"),
+              "{skills_output_folder}": str(tmp_path / "skills")}
     outputs = []
-    for call, stdin in ((halt, "unknown code TX\n"), (resume, "")):
+    for call in (halt, resume):
         words = shlex.split(call)
         assert words[:3] == ["uv", "run", "{skill-root}/scripts/pipeline-journal.py"], words
         for placeholder, value in values.items():
             words = [w.replace(placeholder, value) for w in words]
-        p = subprocess.run([sys.executable, str(journal_script), *words[3:]], input=stdin, capture_output=True,
+        p = subprocess.run([sys.executable, str(journal_script), *words[3:]], input="", capture_output=True,
                            text=True, encoding="utf-8", timeout=60)
         assert p.returncode == 0, p.stdout + p.stderr
         outputs.append(json.loads(p.stdout))

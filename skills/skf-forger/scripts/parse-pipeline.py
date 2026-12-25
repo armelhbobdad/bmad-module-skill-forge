@@ -49,6 +49,9 @@ CLI usage:
   echo 'AN -> CS -> TS -> EX' | uv run scripts/parse-pipeline.py --stdin
   echo 'CS[hono] TS EX' | uv run scripts/parse-pipeline.py --stdin \\
       --forge-data-folder <dir> --skills-output-folder <dir>
+  uv run scripts/parse-pipeline.py --input-file <file>    # UTF-8, as the forger
+                                      # passes it: no word of the invocation
+                                      # is typed into a command
 
 Output (stdout, one object):
   {
@@ -718,6 +721,11 @@ def _build_parser():
         action="store_true",
         help="Read the whole pipeline invocation from stdin.",
     )
+    src.add_argument(
+        "--input-file",
+        metavar="PATH",
+        help="Read the whole pipeline invocation from this UTF-8 file.",
+    )
     parser.add_argument(
         "--forge-data-folder",
         help="The forge data folder: CS is warned about without a brief only when a CS skill has no "
@@ -732,6 +740,8 @@ def _build_parser():
 
 
 def _resolve_input(args):
+    if args.input_file is not None:
+        return Path(args.input_file).read_text(encoding="utf-8-sig").strip()
     if args.stdin:
         # A Windows console reads cp1252: the arrows and paths need UTF-8.
         if hasattr(sys.stdin, "reconfigure"):
@@ -745,10 +755,15 @@ def _resolve_input(args):
 def main(argv=None):
     parser = _build_parser()
     args = parser.parse_args(argv)
-    raw = _resolve_input(args)
+    try:
+        raw = _resolve_input(args)
+    except (OSError, UnicodeDecodeError) as e:
+        why = e.reason if isinstance(e, UnicodeDecodeError) else e.strerror or e
+        print(f"error: --input-file {args.input_file} cannot be read: {why}", file=sys.stderr)
+        return 1
     if not raw.strip():
         parser.print_usage(file=sys.stderr)
-        print("error: no input provided (positional arg or --stdin)", file=sys.stderr)
+        print("error: no input provided (positional arg, --stdin or --input-file)", file=sys.stderr)
         return 1
 
     result = parse_pipeline(raw, forge_data_folder=args.forge_data_folder,
