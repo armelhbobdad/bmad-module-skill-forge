@@ -31,6 +31,7 @@
 const path = require('node:path');
 const chalk = require('chalk');
 const { BACKUP_PREFIX, MigrateRefusal, REPORT_FILE, applyMigration, planMigration } = require('../lib/migrate');
+const { guideOptions } = require('../lib/prompts');
 const { describe } = require('../lib/python');
 const { commands } = require('../lib/steps');
 
@@ -191,7 +192,7 @@ function planJson(plan, extra) {
 
 async function confirmApply() {
   const { confirm, isCancel } = require('@clack/prompts');
-  const answer = await confirm({ message: 'Apply this migration?', initialValue: false });
+  const answer = await confirm({ message: 'Apply this migration?', initialValue: false, ...guideOptions() });
   return !isCancel(answer) && answer === true;
 }
 

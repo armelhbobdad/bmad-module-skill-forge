@@ -39,6 +39,8 @@
  *   folder): uninstall prints the bmad and skills CLI removal steps and
  *   changes nothing, and over a Skill Forge 12 install it refuses, naming
  *   each record, since its IDE step would delete the SKF 13 skf-* folders
+ * - The prompts of uninstall and migrate print no em dash where clack finds
+ *   no Unicode terminal, and help names the command people type
  *
  * Every test runs with HOME and USERPROFILE set to an empty temp folder, so
  * no skills folder in the user's home reaches a result.
@@ -2782,6 +2784,93 @@ async function testCliPrintsReportAndNotice() {
     await fs.remove(root);
   }
 
+  console.log('');
+}
+
+/**
+ * Where a terminal has no Unicode (TERM=linux; on Windows, none of the
+ * variables a newer console sets), clack ends a prompt's guide line with an
+ * em dash, which SKF prints nowhere. Both prompts of the CLI are answered Yes,
+ * with and without Unicode, on a stand-in for a terminal's stdin that types y
+ * once the question shows.
+ */
+async function testPromptsWithoutUnicode() {
+  console.log(`${colors.yellow}Test Suite 7b: The Prompts Print No Em Dash, Unicode or Not${colors.reset}\n`);
+
+  const root = await makeTempDir('cli-prompts');
+  try {
+    const registry = path.join(root, 'fake-registry.js');
+    await writeCliPreload(registry, '0.0.1');
+    const preload = path.join(root, 'terminal.js');
+    await fs.writeFile(
+      preload,
+      [
+        "require('./fake-registry.js');",
+        "const { PassThrough } = require('node:stream');",
+        'const stdin = Object.assign(new PassThrough(), { isTTY: true, setRawMode: () => stdin });',
+        "Object.defineProperty(process, 'stdin', { value: stdin });",
+        'const write = process.stdout.write.bind(process.stdout);',
+        'process.stdout.write = (chunk, ...rest) => {',
+        '  if (String(chunk).includes(process.env.SKF_TEST_QUESTION) && !stdin.asked) {',
+        '    stdin.asked = true;',
+        "    setTimeout(() => stdin.write('y'), 50);",
+        '  }',
+        '  return write(chunk, ...rest);',
+        '};',
+        '',
+      ].join('\n'),
+    );
+    const cli = path.join(__dirname, '..', 'tools', 'cli', 'skf-cli.js');
+    const consoles = new Set(['CI', 'WT_SESSION', 'TERMINUS_SUBLIME', 'CONEMUTASK', 'TERM_PROGRAM', 'TERMINAL_EMULATOR', 'TERM']);
+    const bare = Object.fromEntries(Object.entries(process.env).filter(([name]) => !consoles.has(name.toUpperCase())));
+    for (const [label, term, radio] of [
+      ['no Unicode', 'linux', 'Yes / > No'],
+      ['Unicode', 'xterm-256color', '\u25CB Yes / \u25CF No'],
+    ]) {
+      for (const [command, question, done, build] of [
+        ['uninstall', 'Proceed with uninstall?', 'SKF uninstalled successfully.', (dir) => installV12(dir)],
+        // migrate reads the config with Python, and stops before it asks where there is none.
+        ...(PYTHON ? [['migrate', 'Apply this migration?', ' entries moved into .skf-v12-backup-', (dir) => makeV13Project(dir)]] : []),
+      ]) {
+        const dir = path.join(root, `${command}-${term}`);
+        await fs.ensureDir(dir);
+        await build(dir);
+        const run = spawnSync(process.execPath, ['--require', preload, cli, command], {
+          cwd: dir,
+          env: { ...bare, TERM: term, SKF_TEST_QUESTION: question },
+          encoding: 'utf8',
+          timeout: 120_000,
+        });
+        const output = `${run.stdout}${run.stderr}`.replaceAll(TERMINAL_ESCAPES, '');
+        assert(
+          run.status === 0 && output.includes(question) && output.includes(radio) && output.includes(done),
+          `${command}, ${label}: it asks, takes the answer and finishes`,
+          `${run.status} ${run.error || ''} ${output}`,
+        );
+        assert(!output.includes('\u2014'), `${command}, ${label}: no em dash`, output);
+      }
+    }
+  } catch (error) {
+    assert(false, 'prompt test completes without error', error.stack);
+  } finally {
+    await fs.remove(root);
+  }
+
+  console.log('');
+}
+
+/** Help names the command people type, not this file. */
+function testCliHelpName() {
+  console.log(`${colors.yellow}Test Suite 7c: Help Names the Command People Type${colors.reset}\n`);
+  const cli = path.join(__dirname, '..', 'tools', 'cli', 'skf-cli.js');
+  for (const [args, usage] of [
+    [['--help'], 'Usage: bmad-module-skill-forge [options] [command]'],
+    [['help', 'pin'], 'Usage: bmad-module-skill-forge pin [options]'],
+  ]) {
+    const run = spawnSync(process.execPath, [cli, ...args], { encoding: 'utf8', timeout: 120_000 });
+    assert(run.status === 0 && run.stdout.startsWith(usage) && !run.stdout.includes('skf-cli'), `${args.join(' ')}: ${usage}`, run.stdout);
+  }
+  assert(!require('../package.json').description.includes('\u2014'), "the npm package's description has no em dash");
   console.log('');
 }
 
@@ -6022,6 +6111,8 @@ async function runTests() {
     await testMigrateConfigLayers();
     await testCommandsReturn();
     await testCliPrintsReportAndNotice();
+    await testPromptsWithoutUnicode();
+    testCliHelpName();
     await testCliStartsNoProbeWithoutReport();
     await testToolReport();
     await testToolReportHangingStub();
