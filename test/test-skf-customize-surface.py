@@ -467,14 +467,16 @@ def test_customize_toml_names_each_folder_the_default_skips(skill):
     comment = " ".join(line.lstrip("#").strip() for line in _comment_above(skill, "persistent_facts").splitlines())
     helper = _script_module("bmod-skf", "skf-resolve-customization.py")
     *folders, last = helper.INSTALL_FOLDERS
+    *repos, last_repo = helper.REPO_ENTRIES
     assert ("The default below loads every project-context.md under {project-root}, except in a hidden folder, a "
             f"folder reached through a link, any folder named {', '.join(folders)} or {last} (package managers write "
-            f"these), another git repository (a folder below {{project-root}} that holds a {helper.GIT_ENTRY}: a "
-            f"clone or a submodule), a Python environment (one that holds a {helper.VENV_FILE} or a "
-            f"{helper.CONDA_FOLDER} folder) or {{project-root}}/_bmad-output/.skf-run/. An override entry that spells "
-            "such a folder's name out still loads from it, except from .skf-run/. Any other folder is read, so a dependency "
-            "kept in one is loaded like the project's own files: to load only files you name, add a `file:` entry for "
-            "each after the `!` entry below.") in comment, skill
+            f"these), another repository (a folder below {{project-root}} that holds a {', '.join(repos)} or "
+            f"{last_repo}: a clone or a submodule), a Python environment (a folder below {{project-root}} that holds a "
+            f"{helper.VENV_FILE} or a {helper.CONDA_FOLDER} folder) or {{project-root}}/_bmad-output/.skf-run/. An "
+            "override entry that spells such a folder's name out still loads from it, except from .skf-run/. Any other "
+            "folder is read, a git work tree with no .git in it (its git folder lies elsewhere) included, so a "
+            "dependency kept in one is loaded like the project's own files: to load only files you name, add a `file:` "
+            "entry for each after the `!` entry below.") in comment, skill
 
 
 @pytest.mark.parametrize("skill", ("skf-campaign", "skf-drop-skill", "skf-forger"))
