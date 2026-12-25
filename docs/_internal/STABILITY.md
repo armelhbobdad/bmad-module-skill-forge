@@ -51,7 +51,7 @@ The rest of the record (its `SKILL.md`, `roster.toml`, `help/routing.toml`, the 
 
 ### Installation Layout
 
-Skill Forge 13 installs in two steps: the skills CLI (`npx skills add armelhbobdad/bmad-module-skill-forge#v<version> --skill "*"`, from the release tag of that version) copies the record and its member skills into an agent's skills folder, and `bmad setup skf` records the `[modules.skf]` config and installs the record's declared scripts. Which skills folder the skills CLI writes is its own choice, not part of this contract. SKF then creates or modifies the following on-disk paths (the folder names are config values; defaults are shown). Renaming any path, changing a path's semantics, or removing a path from this list is breaking.
+Skill Forge 13 installs in two steps: the skills CLI (`npx skills@~1.12.2 add "armelhbobdad/bmad-module-skill-forge#v<version>" --skill "*"`, from the release tag of that version) copies the record and its member skills into an agent's skills folder, and `bmad setup skf` records the `[modules.skf]` config and installs the record's declared scripts. Which skills folder the skills CLI writes is its own choice, not part of this contract. SKF then creates or modifies the following on-disk paths (the folder names are config values; defaults are shown). Renaming any path, changing a path's semantics, or removing a path from this list is breaking.
 
 - `_bmad/skf/scripts/`: the SKF module root, which `bmad setup skf` installs from the record's `scripts/` folder. Which files it holds is `@internal`, except `_bmad/skf/scripts/schemas/`, whose schemas are covered (see [§ Workflow Contract Surfaces](#workflow-contract-surfaces)).
 - `_bmad/_memory/forger-sidecar/` (the `sidecar_path` default): Ferris agent runtime state directory, which `skf-init-forge` writes. The directory's existence and location are covered. File formats inside are `@internal` (not a downstream-consumable schema); state there is kept when SKF is updated, and `migrate` never touches it.
@@ -110,7 +110,7 @@ The following surfaces are explicitly excluded from this contract. Changes to an
 
 ## How to Use This Contract
 
-Pin SKF by its major version to get minor and patch updates and nothing breaking: install it with the skills CLI at a release tag of that major (`npx skills add armelhbobdad/bmad-module-skill-forge#v14.2.0 --skill "*"`, then move to a newer `v14.x.y` tag), and run the helper CLI as `npx bmad-module-skill-forge@14`. A package that depends on the helper CLI pins it with a caret range:
+Pin SKF by its major version to get minor and patch updates and nothing breaking: install it with the skills CLI at a release tag of that major (`npx skills@~1.12.2 add "armelhbobdad/bmad-module-skill-forge#v14.2.0" --skill "*"`, then move to a newer `v14.x.y` tag), and run the helper CLI as `npx bmad-module-skill-forge@14`. A package that depends on the helper CLI pins it with a caret range:
 
 ```json
 "bmad-module-skill-forge": "^14.0.0"

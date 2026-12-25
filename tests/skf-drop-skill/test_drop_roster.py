@@ -242,7 +242,7 @@ def test_without_the_inventory_helper_only_manifest_skills_are_offered(tmp_path,
     assert code == 0 and result["inventory"] is False and "skf-skill-inventory.py" in result["inventory_error"]
     # the purge guard quotes this error, so it names the step that brings the skills folder's file back
     assert result["inventory_error"].endswith("then ask the bmad skill to run bmad setup skf from the project root")
-    assert 'npx skills add armelhbobdad/bmad-module-skill-forge#v<version> --skill "*"' in result["inventory_error"]
+    assert 'npx skills@~1.12.2 add "armelhbobdad/bmad-module-skill-forge#vX.Y.Z" --skill "*"' in result["inventory_error"]
     roster = _by_name(result)
     assert list(roster) == ["cognee", "gone"], "SKF cannot check a folder the manifest does not list"
     assert result["not_offered"] == []

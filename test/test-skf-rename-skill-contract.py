@@ -643,7 +643,7 @@ def test_the_rename_names_the_installed_copies_it_leaves():
             "`installed-copy-not-renamed:`, which the next steps name.") in report
     steps = report[report.index("Close with the next steps:"):]
     for token in ("For each path in `installed_copies`", "the rebuilt rows point at the same folder under `{new_name}`",
-                  "run `npx skills add {new_skill_group}/{version}/{new_name}`, then reload the IDE.",
+                  "run `npx skills@~1.12.2 add {new_skill_group}/{version}/{new_name}`, then reload the IDE.",
                   "`{version}` is `target_version`, else the first of `renamed_versions` (newest first)",
                   "`{new_skill_group}` is absolute, as export requires"):
         assert token in steps, token

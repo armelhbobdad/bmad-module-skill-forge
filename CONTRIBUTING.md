@@ -48,8 +48,8 @@ That install stays on your machine: git ignores `_bmad/`, `_bmad-output/`, `.cla
 
 ```bash
 mkdir -p ~/skf-scratch && cd ~/skf-scratch && git init
-npx skills add bmad-code-org/BMAD-METHOD/skills/core-tools#v7.2.1 --skill '*'
-npx skills add /path/to/bmad-module-skill-forge --skill '*'
+npx skills@~1.12.2 add "bmad-code-org/BMAD-METHOD/skills/core-tools#v7.2.1" --skill "*"
+npx skills@~1.12.2 add /path/to/bmad-module-skill-forge --skill "*"
 ```
 
 Then ask your agent in that project to run `bmad setup skf`, which installs the record's scripts into `_bmad/skf/scripts/` and writes `[modules.skf]`, and start Ferris. After each change, run the second `npx skills add` again, then `bmad setup skf` again, so the project gets your new skills and scripts.
@@ -57,8 +57,10 @@ Then ask your agent in that project to run `bmad setup skf`, which installs the 
 **Dogfooding a release in the checkout.** To forge skills with Skill Forge inside this repository, for example skills for the tools SKF itself uses, install a released version from its tag, never from the working tree:
 
 ```bash
-npx skills add armelhbobdad/bmad-module-skill-forge#v14.2.0 --skill '*' -a claude-code --copy -y
+npx skills@~1.12.2 add "armelhbobdad/bmad-module-skill-forge#v14.2.0" --skill "*" -a claude-code --copy
 ```
+
+Run it in your own terminal, not through an agent, and read the security findings it shows before you answer its last question.
 
 When `bmad setup skf` asks, set the skills folder to `{project-root}/_bmad-output/skf-skills` and the forge workspace to `{project-root}/_bmad-output/forge-data`. The default skills folder, `{project-root}/skills`, is SKF's own source tree, where `npm test` rejects any skill that is not SKF's. git and the linters ignore `_bmad-output/`, the installed skills under `.claude/`, the `CLAUDE.md` that Export Skill writes, and the `.cocoindex_code/` folder Setup Forge's `ccc init` creates, so a dogfood install leaves `git status` clean.
 
