@@ -44,11 +44,11 @@ Identify the skill the user wants to rename, validate the new name against the a
    uv run {emitEnvelopeHelper} record --run-dir "{run_dir}" --warning "run-lock-not-released: {forge_data_folder}/.skf-rename-{old_name}.lock"
    ```
 
-2. In `{headless_mode}`, pass the halt to the shared emitter, which builds the payload from the options and prints its envelope on **stderr**. The heredoc holds the message the halt displays, as displayed and unescaped: helper JSON values, the lists it printed, the user's argument and paths included. Where that message quotes the stderr of the call that just failed, write `<message>` in its place: the emitter takes the diagnostic from `--stderr-from "{run_dir}/call.err"` and folds it to one line. Leave out `--stderr-from` for a halt that quotes no stderr, `--path` for a halt that names none (`<path>` written with `/`), `--old-name` until §4 binds `{old_name}` and `--new-name` until §5 binds `{new_name}`, and pass `--run-dir "{run_dir}"` once §1 has bound it, even when the folder could not be created:
+2. In `{headless_mode}`, pass the halt to the shared emitter, which builds the payload from the options and prints its envelope on **stderr**. The heredoc holds the message the halt displays, unescaped and on one line, each line break in it a space, so none of it can end the heredoc: helper JSON values, the lists it printed, the user's argument and paths included. Where that message quotes the stderr of the call that just failed, write `<message>` in its place: the emitter takes the diagnostic from `--stderr-from "{run_dir}/call.err"` and folds it to one line. Leave out `--stderr-from` for a halt that quotes no stderr, `--path` for a halt that names none (`<path>` written with `/`), `--old-name` until §4 binds `{old_name}` and `--new-name` until §5 binds `{new_name}`, and pass `--run-dir "{run_dir}"` once §1 has bound it, even when the folder could not be created:
 
    ```bash
    uv run {emitEnvelopeHelper} emit-halt --workflow skf-rename-skill --run-dir "{run_dir}" --target stderr --phase '<phase>' --halt-reason '<halt_reason>' --path "<path>" --old-name "{old_name}" --new-name "{new_name}" --stderr-from "{run_dir}/call.err" --reason - <<'SKF_REASON'
-   <the message the halt displays>
+   <the message the halt displays, on one line>
    SKF_REASON
    ```
 
@@ -78,7 +78,7 @@ done
 - When a helper is missing, or `run-id` exits non-zero or prints no JSON: HALT (exit code 4, `halt_reason: "write-failed"`, `emit-halt` phase `select:start-run`) with "**Rename Skill cannot start:** {the missing helper (`skf-run-lock.py`, `skf-emit-result-envelope.py`, `skf-manifest-ops.py`, `skf-skill-inventory.py`, `skf-skill-roster.py` or `skf-rewrite-skill-name.py`), or the helper's error}. Nothing was changed. Ask the bmad skill to run `bmad setup skf` from the project root, then re-run." With no run id yet, its `emit-halt` leaves out `--run-dir "{run_dir}"`.
 - When the loop exits non-zero: HALT (exit code 4, `halt_reason: "write-failed"`, `emit-halt` phase `select:write-probe`, with the folder its stderr names as `path`) with "**Cannot write to `{that folder}`.** Nothing was changed. Check that the path exists as a folder you can write to and that the disk has free space, then re-run."
 
-Neither halt has a run folder to save stderr in: its heredoc holds the helper's error, or the folder, as displayed, with no `--stderr-from`.
+Neither halt has a run folder to save stderr in: its heredoc holds the helper's error, or the folder, with no `--stderr-from`.
 
 Once the loop passes and `{customization_resolver_unavailable}` is set (SKILL.md On Activation step 3), record the reason in the run sink: write `customization_resolver_unavailable: {customization_resolver_unavailable}` to `{run_dir}/resolver-warning.txt` with a file write, never `echo` (the reason can hold quotes or `$( )`), then run `uv run {emitEnvelopeHelper} record --run-dir "{run_dir}" --warning "$(cat "{run_dir}/resolver-warning.txt")"`, and delete that file (`rm -f "{run_dir}/resolver-warning.txt"`), so the report step's `rmdir` still finds the folder empty.
 

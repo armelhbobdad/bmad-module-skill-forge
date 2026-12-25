@@ -239,10 +239,10 @@ Run only when `{source_tree_status}` is `ready` and `{workspace_clone}` is not n
 ```bash
 uv run {sourceTreeHelper} advance \
     --clone "{workspace_clone}" \
-    --source-repo "{source_repo}" \
+    --source-repo='{source_repo}' \
     --expect-commit "{source_commit}" \
     --target "{target_commit}" \
-    --target-ref "{target_ref}" \
+    --target-ref='{target_ref}' \
     --tree "{source_tree}" \
     --timeout "{tree_timeout}" \
     [--hygiene-helper "{cccGitHygieneHelper}"] \

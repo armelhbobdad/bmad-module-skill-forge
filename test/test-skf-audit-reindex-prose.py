@@ -101,7 +101,8 @@ _spec = importlib.util.spec_from_file_location("skf_extraction_snapshot_for_rein
 SNAPSHOT_MOD = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(SNAPSHOT_MOD)
 CLI_TEMPLATE_RE = re.compile(
-    r'^ast-grep scan -r \{recipe_file\} --json=stream \{path\} \| uv run python -c "\n(.*?)^" \| head -\{HEAD_CAP\}$',
+    r"^ast-grep scan -r \{recipe_file\} --json=stream '\{path\}' \| uv run python -c \"\n(.*?)^\" "
+    r"\['<exclude glob>'\]\.\.\. \| head -\{HEAD_CAP\}$",
     re.M | re.S,
 )
 
@@ -338,7 +339,7 @@ def test_protocol_holds_the_anchors_re_index_cites() -> None:
     protocol = _slice(patterns, "## AST Extraction Protocol", "### YAML Rule Recipes by Language")
     assert "use the filtered count" in protocol.lower() and "decision tree input" in protocol
     assert "find_code_by_rule(" in protocol and 'output_format="json"' in protocol
-    assert f"{CLI_COMMAND} {{path}}" in protocol
+    assert f"{CLI_COMMAND} '{{path}}'" in protocol
     assert "`| head -N`" in protocol and "max_results=" in protocol
     assert "metaVariables.single.NAME.range.start.line + 1" in protocol
     limitations = _slice(patterns, "### Known ast-grep Limitations", "### Re-Export Tracing and Script/Asset Extraction")
@@ -365,7 +366,7 @@ def test_tool_resolution_ast_bridge_rows_name_the_recipes() -> None:
     co_imports = rows["`detect_co_imports()`"]
     assert co_imports["Claude Code"] == co_imports["Cursor"] == "create-skill step 3 §4's helper call"
     assert co_imports["CLI"] == ("`uv run skf-scan-manifests.py scan {root}` piped to `uv run skf-count-imports.py "
-                                 "count {root} --deps - --threshold 2 [--exclude \"<glob>\"]...`")
+                                 "count {root} --deps - --threshold 2 [--exclude='<glob>']...`")
     assert co_imports["Fallback"] == "`co_imports: []` with a warning, never a hand count"
     for old in ("sg run", "ast-grep -p", "ast-grep run -p"):
         assert old not in text, old
@@ -432,8 +433,7 @@ def test_cli_template_over_a_batch_prints_only_the_batch(tmp_path: Path) -> None
     rule.parent.mkdir()
     rule.write_text(_recipe("python-public-functions"), encoding="utf-8")
     (code,) = CLI_TEMPLATE_RE.findall(_read(PATTERNS))
-    code = (code.replace("{exclude_patterns}", "[]").replace("{recipe_id}", "python-public-functions")
-            .replace("{node_kind}", "function_definition"))
+    code = code.replace("{recipe_id}", "python-public-functions").replace("{node_kind}", "function_definition")
     stream = subprocess.run(
         [AST_GREP, "scan", "-r", str(rule), "--json=stream", *BATCH],
         capture_output=True, text=True, encoding="utf-8", check=True, cwd=root,

@@ -75,7 +75,7 @@ Bind `{docs_staging}` ← `{project-root}/_bmad-output/{skill-name}-docs`, the f
 A documentation root page often holds no API content of its own: Mintlify, Docusaurus, ReadTheDocs and GitBook sites render it on subpages. Use `{detectDocsHelper}` (SKF's `skf-detect-docs.py` helper under the module root) and measure each saved page, from `{project-root}`:
 
 ```bash
-uv run {detectDocsHelper} page-metrics --url "{url}" "{docs_staging}/page-{n}.md"
+uv run {detectDocsHelper} page-metrics --url='{url}' "{docs_staging}/page-{n}.md"
 ```
 
 It prints `discover_subpages`, true when the page is a documentation root with little API content of its own (`uv run {detectDocsHelper} page-metrics --help` gives the test and the counts it prints with it). When it is false, the command exits non-zero, or the helper is missing, keep the page as it is and look for no subpages.
@@ -85,8 +85,8 @@ It prints `discover_subpages`, true when the page is a documentation root with l
 1. **Read robots.txt and list the files to try:** fetch `{origin}/robots.txt` once per host (a later root on the same `{host}` reuses the saved file; its first 1 MiB is kept, more than the ladder reads), then run the ladder:
 
    ```bash
-   curl -fsSL --max-time 30 "{origin}/robots.txt" | head -c 1048576 > "{run_dir}/robots-{host}.txt"
-   uv run {detectDocsHelper} docs-ladder --root "{url}" "{run_dir}/robots-{host}.txt" > "{run_dir}/docs-ladder-{n}.json"
+   curl -fsSL --max-time 30 '{origin}/robots.txt' | head -c 1048576 > '{run_dir}/robots-{host}.txt'
+   uv run {detectDocsHelper} docs-ladder --root='{url}' '{run_dir}/robots-{host}.txt' > "{run_dir}/docs-ladder-{n}.json"
    ```
 
    When your fetch tool reports the user agent it sends, add `--user-agent "{agent}"` to this call and to every `filter-urls` call below. The ladder lists in `llms[]` the `llms-full.txt` and `llms.txt` files to try, in `{url}`'s folder first, and in `sitemaps[]` the sitemaps to read, each one robots.txt allows (`uv run {detectDocsHelper} docs-ladder --help` gives the order and the rules). The ladder and `filter-urls` print each URL with a backslash in its http(s) path read as `/`, as browsers and fetch tools read it, and any whitespace, control character, quote, backtick, `$` or other backslash percent-encoded (`$` as `%24`, a space as `%20`), so no URL a crafted robots.txt, llms file or sitemap names can run a command through the quoted lines below, and a page such as `/docs/svelte/$state` is still fetched. A missing robots.txt leaves nothing out, and its rules judge only URLs on `{origin}`. When the ladder exits non-zero, try no llms file and read `{url}/sitemap.xml` in item 3.
@@ -94,7 +94,7 @@ It prints `discover_subpages`, true when the page is a documentation root with l
 2. **Try the llms files:** fetch each URL of `llms[]`, `{llms-url}`, in order (`{i}` counts them from 1) until one is used; a failed fetch (a missing file, or one over 5 MiB) is not used, nor is a file `filter-urls` exits non-zero on:
 
    ```bash
-   curl -fsSL --max-time 30 --max-filesize 5M "{llms-url}" -o "{run_dir}/llms-{n}-{i}.txt" && uv run {detectDocsHelper} filter-urls --root "{url}" --robots "{run_dir}/robots-{host}.txt" --from "{llms-url}" "{run_dir}/llms-{n}-{i}.txt"
+   curl -fsSL --max-time 30 --max-filesize 5M '{llms-url}' -o "{run_dir}/llms-{n}-{i}.txt" && uv run {detectDocsHelper} filter-urls --root='{url}' --robots='{run_dir}/robots-{host}.txt' --from='{llms-url}' "{run_dir}/llms-{n}-{i}.txt"
    ```
 
    Its `from.used` is true for a file these docs can use, and `from.reason` says why another is not: an `llms-full.txt` over 512 KiB, for one, would not fit as one page, and the next file is tried. A used `llms-full.txt` holds the whole docs: copy it to `{docs_staging}/subpage-{n}-1.md`, cite it `[EXT:{llms-url}]`, and fetch no other subpage for this root. A used `llms.txt` lists the docs pages: its `kept[]` are the subpages item 4 chooses from, and item 3 is skipped.
@@ -105,10 +105,10 @@ It prints `discover_subpages`, true when the page is a documentation root with l
    - Crawl: if a crawl tool is available, use it with depth=1 on the root URL
    - If no discovery tool is available, keep the root page content as-is and continue
 
-   Keep the subpages of the root's own site: pass what discovery found to the helper on stdin: pipe each sitemap, `{sitemap-url}`, in as below, or feed the map or crawl result (its JSON, or one URL per line) to the same command through a heredoc:
+   Keep the subpages of the root's own site: pass what discovery found to the helper on stdin: pipe each sitemap, `{sitemap-url}`, in as below, or write the map or crawl result (its JSON, or one URL per line) to `{run_dir}/found-{n}.txt` with a file write, never `echo` or a heredoc, and give the same command that file in place of `-`, with no `curl`:
 
    ```bash
-   curl -fsSL --max-time 30 --max-filesize 50M "{sitemap-url}" | uv run {detectDocsHelper} filter-urls --root "{url}" --robots "{run_dir}/robots-{host}.txt" -
+   curl -fsSL --max-time 30 --max-filesize 50M '{sitemap-url}' | uv run {detectDocsHelper} filter-urls --root='{url}' --robots='{run_dir}/robots-{host}.txt' -
    ```
 
    It lists in `kept[]` the URLs on the root page's own site that may hold API content, each with the API words its path or title holds (`terms`), and in `sitemaps[]` the sitemaps a sitemap index names: filter each of them the same way (`uv run {detectDocsHelper} filter-urls --help` gives the rules). When it exits non-zero, leave that input out.

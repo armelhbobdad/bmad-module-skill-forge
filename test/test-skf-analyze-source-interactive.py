@@ -532,8 +532,8 @@ def test_a_remote_shorthand_is_cloned_over_https(target):
     """git reads `acme/mono` as a local folder: the clone gets the URL the
     helper gives, which the [auto] path reads too (step 5b determinism-4)."""
     text = _read(SCAN_ROOT)
-    assert 'git clone --quiet --depth 1 {ref_flag} "{clone_url}" "{run_dir}/source-{i}"' in text
-    assert '"{path}" "{run_dir}/source-{i}"' not in text and '"{url}"' not in text
+    assert "git clone --quiet --depth 1 {ref_flag} '{clone_url}' \"{run_dir}/source-{i}\"" in text
+    assert "'{path}' \"{run_dir}/source-{i}\"" not in text and "{url}" not in text
     assert "skillInventoryHelper:" in _frontmatter(text)
     [call] = [line for line in _bash_lines(text) if "{skillInventoryHelper}" in line]
     assert call == 'uv run {skillInventoryHelper} derive-name --target "{path}" --probe-git'
@@ -1088,10 +1088,11 @@ def test_the_auto_routing_reads_the_target_kind():
     for row in ("| `docs` | Documentation URL |", "| `local` | Local filesystem path |",
                 "| `remote` | Repo URL, cloned from `clone_url` |"):
         assert row in text, row
-    for gone in ("Starts with `/`", "or is an existing directory", "a bare hostname", "{path} \"{run_dir}/clone-{i}\""):
+    for gone in ("Starts with `/`", "or is an existing directory", "a bare hostname", "{path}' \"{run_dir}/clone-{i}\""):
         assert gone not in text, gone
-    assert text.count('--repo-url "{clone_url}"') == 2 and "--repo-url {project_path}" not in text
-    clone = 'git clone --filter=blob:none --no-checkout --depth 1 {pinned_branch_flag} "{clone_url}" "{run_dir}/clone-1"'
+    assert text.count('--repo-url=\'{clone_url}\'') == 2 and "--repo-url {project_path}" not in text
+    clone = ("git clone --filter=blob:none --no-checkout --depth 1 {pinned_branch_flag} '{clone_url}' "
+             '"{run_dir}/clone-1"')
     assert clone in text
     assert "- **`kind` is `local`:** scan it directly." in text and "- **`kind` is `remote`:**" in text
 

@@ -71,7 +71,7 @@ Then run Source Commit Capture and Version Reconciliation from `{sourceResolutio
 **The run's version.** Bind `{version}` ← the working version Version Reconciliation set (for a docs-only brief, the brief's `target_version`, else its `version`) with one leading `v` or `V` before a digit dropped, the rule Quick Skill's metadata renderer applies: `v2.0.3` gives `2.0.3`, while `vnext` and `2.0.3+build.5` stay as they are. A brief written before SKF 14.0 can hold a tag pin's `v`, which would name a `v2.0.3` folder and a `[{name} vv2.0.3]` snippet header, while the version folders hold the release. When the rule dropped a `v`, bind `{brief_version}` ← the version as the brief wrote it (`v2.0.3`) and check both version folders as step 7 §1 will, with `{skillInventoryHelper}` (SKF's `skf-skill-inventory.py` helper under the module root): this call, then the same call with `{brief_version}` in place of `{version}`:
 
 ```bash
-uv run {skillInventoryHelper} {skills_output_folder} --skill {name} --write-check --write-version {version} --forge-data-folder {forge_data_folder}
+uv run {skillInventoryHelper} {skills_output_folder} --skill {name} --write-check --write-version '{version}' --forge-data-folder {forge_data_folder}
 ```
 
 When both calls give status `ok`, the second gives `write_check.verdict` `"ok"` and one of these holds, write the skill to `{brief_version}`, as Create Skill did before SKF 14.0, in every mode and without asking:
@@ -160,10 +160,10 @@ uv run {extractPublicApiHelper} --mode full \
 **Co-import counts (Forge tier and above, AST tools or not):** `{scanManifestsHelper}`, `{countImportsHelper}` and `{pairIntersectHelper}` are SKF's `skf-scan-manifests.py`, `skf-count-imports.py` and `skf-pair-intersect.py` helpers under the module root. From `{project-root}`, count the files of `{source_root}` that import each runtime dependency its manifests declare, matched on module boundaries (`react-dom` is not `react`), with one `--exclude` for each glob of the brief's `scope.exclude` (none when it lists none), so the files the brief leaves out, such as an `examples/` app, are not counted:
 
 ```bash
-uv run {scanManifestsHelper} scan "{source_root}" | uv run {countImportsHelper} count "{source_root}" --deps - --threshold 2 [--exclude "<glob>"]... > "{co_imports_json}"
+uv run {scanManifestsHelper} scan "{source_root}" | uv run {countImportsHelper} count "{source_root}" --deps - --threshold 2 [--exclude='<glob>']... > "{co_imports_json}"
 ```
 
-Each `dependencies[]` entry of `{co_imports_json}` has its `file_count`, its `files` (each with the line that imports it) and `above_threshold` (2 or more files), which §5's `co_imports` reads. When the files that import two of them together would help an integration point suggestion, `uv run {pairIntersectHelper} intersect --counts "{co_imports_json}" --only "{a},{b}"` lists them. When `{scanManifestsHelper}` or `{countImportsHelper}` is missing, or the call exits non-zero (a `{source_root}` that is no local folder included), run `rm -f "{co_imports_json}"`, warn "Co-imports were not counted: {the first stderr line, or '`{the missing script}` is missing; ask the bmad skill to run `bmad setup skf` from the project root'}." and send the warning with §5's `add --field warnings`: never count imports by hand.
+Each `dependencies[]` entry of `{co_imports_json}` has its `file_count`, its `files` (each with the line that imports it) and `above_threshold` (2 or more files), which §5's `co_imports` reads. When the files that import two of them together would help an integration point suggestion, `uv run {pairIntersectHelper} intersect --counts "{co_imports_json}" --only='{a},{b}'` lists them. When `{scanManifestsHelper}` or `{countImportsHelper}` is missing, or the call exits non-zero (a `{source_root}` that is no local folder included), run `rm -f "{co_imports_json}"`, warn "Co-imports were not counted: {the first stderr line, or '`{the missing script}` is missing; ask the bmad skill to run `bmad setup skf` from the project root'}." and send the warning with §5's `add --field warnings`: never count imports by hand.
 
 **If AST tools are unavailable at Forge, Forge+ or Deep tier** (no ast-grep can run the recipes: see `{tierDegradationRulesData}` for full rules):
 

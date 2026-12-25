@@ -642,12 +642,13 @@ def _documented_call(section: str, helper: str, tag: str) -> tuple[list[str], st
 
 
 def _parse_target(target: str, cwd: Path) -> dict:
-    """What step 1 §3.1's documented parse-target call returns for `target`."""
-    args, payload = _documented_call(_section(_read(GATHER_INTENT), "#### 3.1 Collect target"),
-                                     "resolvePackageHelper", "SKF_TARGET")
-    proc = subprocess.run([sys.executable, str(RESOLVE_PACKAGE), *args],
-                          input=payload.replace("{target}", target) + "\n", capture_output=True, text=True,
-                          encoding="utf-8", timeout=60, check=False, cwd=cwd)
+    """What step 1 §3.1's documented parse-target call returns for `target`, written to the file it names."""
+    [block] = _blocks(_section(_read(GATHER_INTENT), "#### 3.1 Collect target"), "{resolvePackageHelper}")
+    argv = shlex.split(block.replace("{run_dir}", cwd.as_posix()))
+    assert argv[:3] == ["uv", "run", "{resolvePackageHelper}"], argv
+    (cwd / "target.txt").write_bytes((target + "\n").encode("utf-8"))
+    proc = subprocess.run([sys.executable, str(RESOLVE_PACKAGE), *argv[3:]], stdin=subprocess.DEVNULL,
+                          capture_output=True, text=True, encoding="utf-8", timeout=60, check=False, cwd=cwd)
     assert proc.returncode == 0, proc.stderr
     return json.loads(proc.stdout)
 

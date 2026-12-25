@@ -113,7 +113,7 @@ uv run {classifyChangedFilesHelper} classify \
     --tree-status "{source_tree_status}" \
     --diff-status "{source_diff_status}" \
     --changed-files "{source_changed_files}" \
-    [--exclude "<promoted document path>"] \
+    [--exclude='<promoted document path>'] \
     --lists-dir "{run_dir}" \
     > "{run_dir}/category-a.json"
 ```

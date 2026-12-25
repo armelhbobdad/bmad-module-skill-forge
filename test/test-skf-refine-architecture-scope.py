@@ -240,7 +240,7 @@ def _init_terms() -> str:
 
 
 SCOPE_CALL = ('uv run {enumerateStackSkillsHelper} scope --inventory "{run_dir}/skill-inventory.json" '
-              '--in-scope "{in_scope_names}"')
+              "--in-scope='{in_scope_names}'")
 TERMS_CALL = ('uv run {enumerateStackSkillsHelper} terms --inventory "{run_dir}/skill-inventory.json" '
               '-o "{run_dir}/skill-terms.json"')
 
@@ -938,7 +938,7 @@ def test_helper_calls_quote_every_placeholder():
     assert calls.count(RESOLVER_CALL) == 1, calls
     for call in calls:
         if call != RESOLVER_CALL:
-            assert "{" not in re.sub(r'"[^"]*"', "", call), f"quote each placeholder of: {call}"
+            assert "{" not in re.sub(r"\"[^\"]*\"|'[^']*'", "", call), f"quote each placeholder of: {call}"
 
 
 # The report JSON keys the steps name; each must be one the helper emits.
@@ -965,7 +965,7 @@ def test_the_report_keys_the_steps_read_are_the_helpers(tmp_path):
 EXPORTS_CALL = ('uv run {preservationScript} exports --inventory "{run_dir}/skill-inventory.json" '
                 '--claims "{run_dir}/claimed-names.json"')
 VERDICTS_CALL = ('uv run {preservationScript} verdicts --report "{vs_report_path}" --generated-at "{vs_generated_at}" '
-                 '--skills "{run_dir}/skill-terms.json" --in-scope "{in_scope_names}" --rules "{refinementRulesData}"')
+                 '--skills "{run_dir}/skill-terms.json" --in-scope=\'{in_scope_names}\' --rules "{refinementRulesData}"')
 
 
 def test_issue_detection_joins_the_verdicts_with_the_script():

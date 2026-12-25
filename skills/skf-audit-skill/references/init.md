@@ -196,7 +196,7 @@ If `{legacy_stack_provenance}` is true: log a note that this stack uses the v1 p
 **Otherwise**, ask the remote once, whatever the baseline: the helper decides itself when there is nothing to ask (a `baseline_ref` that is `local`, null or unset, no `baseline_commit`, a code-mode stack's per-repository commits), and still returns the audit-ref values step 6 renders. Use `{checkWorkspaceDriftHelper}` (SKF's `skf-check-workspace-drift.py` helper under the module root) and, from `{project-root}`, run (a null baseline value passes as an empty string):
 
 ```bash
-uv run {checkWorkspaceDriftHelper} upstream --source-root "{source_root}" --baseline-commit "{baseline_commit}" --baseline-ref "{baseline_ref}"
+uv run {checkWorkspaceDriftHelper} upstream --source-root "{source_root}" --baseline-commit='{baseline_commit}' --baseline-ref='{baseline_ref}'
 ```
 
 Never compare refs by hand. Bind from its JSON `latest_tag` ← `latest_tag`, `remote_head` ← `remote_head`, `{baseline_commit_short}` ← `baseline_commit_short`, `{remote_head_short}` ← `remote_head_short`, `{upstream_commit}` ← `upstream_commit` and `{upstream_commit_short}` ← `upstream_commit_short`, then act on its `status`:

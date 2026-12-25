@@ -65,11 +65,11 @@ uv run {emitEnvelopeHelper} emit-halt --workflow skf-test-skill --target stderr 
 SKF_TS_HALT
 ```
 
-A halt whose message quotes a helper's text (its `error`, its `message` or its stderr, which can hold the backslashes of a Windows path) passes its fields as options instead, so no step types that text into JSON: add `--skill-name "{skill_name}"` once §1 named the skill and `--path "<path>"` when the halt names one, and pass the message on stdin in a quoted heredoc:
+A halt whose message quotes a helper's text (its `error`, its `message` or its stderr, which can hold the backslashes of a Windows path) passes its fields as options instead, so no step types that text into JSON: add `--skill-name "{skill_name}"` once §1 named the skill and `--path "<path>"` when the halt names one, and pass the message on stdin in a quoted heredoc, on one line, each line break in it a space, so none of it can end the heredoc:
 
 ```bash
 uv run {emitEnvelopeHelper} emit-halt --workflow skf-test-skill --target stderr --phase '<phase>' --halt-reason '<halt_reason>' --skill-name "{skill_name}" --reason - <<'SKF_REASON'
-<the halt message>
+<the halt message, on one line>
 SKF_REASON
 ```
 
@@ -252,7 +252,7 @@ The guard runs through `{checkWorkspaceDriftHelper}`, never through `git` comman
 Run it once per source tree, from `{project-root}`, passing `--allow-drift` only when the user passed `--allow-workspace-drift`:
 
 ```bash
-uv run {checkWorkspaceDriftHelper} "{tree}" --pinned-commit "{pinned_commit}" [--source-ref "{source_ref}"] [--allow-drift] --workflow test-skill
+uv run {checkWorkspaceDriftHelper} "{tree}" --pinned-commit='{pinned_commit}' [--source-ref='{source_ref}'] [--allow-drift] --workflow test-skill
 ```
 
 - **One tree:** `{tree}` is `{source_path}`, `{pinned_commit}` is `metadata.source_commit` (an empty string when it is null), and `{source_ref}` is `metadata.source_ref` when it is set. When metadata.json records no `source_root` (null, empty or absent), make no call and log `workspace_drift_check: skipped (metadata.json records no source_root)`.

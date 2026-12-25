@@ -807,7 +807,7 @@ def _create_skill_json(name: str, repo: str = "acme/lib"):
     sections = (REPO / CREATE_SECTIONS).read_text(encoding="utf-8")
     assert '"source_library": "{library-name (defaults to skill name for single skills)}"' in sections
     doc_step = DOC_SOURCES_STEP.read_text(encoding="utf-8")
-    assert "uv run {detectDocsHelper} record-sources" in doc_step and '--source-repo "{source_repo}"' in doc_step
+    assert "uv run {detectDocsHelper} record-sources" in doc_step and '--source-repo=\'{source_repo}\'' in doc_step
     source = {"source_repo": f"https://github.com/{repo}",
               "source_commit": "2b5553f32895739befe549da1ceb6dee4fa1cd0b", "source_ref": "v1.0.0"}
     metadata = _fill(_template_json(CREATE_SECTIONS, "## metadata.json Structure"))

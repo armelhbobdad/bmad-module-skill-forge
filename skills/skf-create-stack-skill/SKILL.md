@@ -17,6 +17,7 @@ Produces a consolidated stack skill documenting how libraries connect. **Code-mo
 - `{skill-root}` resolves to this skill's installed directory (where `customize.toml` lives, if present).
 - `{project-root}`-prefixed paths resolve from the project working directory.
 - `{skill-name}` resolves to the skill directory's basename.
+- Commands need a POSIX shell: keep the single quotes they show around a value, each `'` in it written `'\''`, or its text may run.
 
 ## Role
 

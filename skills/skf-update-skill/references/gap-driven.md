@@ -158,8 +158,8 @@ Otherwise, before reading any source, run the guard via `{checkWorkspaceDriftHel
 
 ```bash
 uv run {checkWorkspaceDriftHelper} <source-root> \
-    --pinned-commit "<metadata.source_commit>" \
-    [--source-ref "<metadata.source_ref>"] \
+    --pinned-commit='<metadata.source_commit>' \
+    [--source-ref='<metadata.source_ref>'] \
     [--allow-drift]
 ```
 

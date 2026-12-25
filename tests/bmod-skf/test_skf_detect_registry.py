@@ -1043,10 +1043,10 @@ class TestComponentExtractionProse:
         the source root (or reads a remote tree's listing) and writes the lists."""
         phase_1 = _phase(1)
         assert ('uv run {detectRegistryHelper} demo --source-root "{source_root}" --brief "{brief_file}" '
-                '[--pattern "{glob}"] --files-to "{component_scan}/files.txt" '
+                '[--pattern=\'{glob}\'] --files-to "{component_scan}/files.txt" '
                 '--kept-to "{component_scan}/kept.txt"') in phase_1
         flat = " ".join(phase_1.split())
-        assert ("pipe it the repository's file list, `gh api \"repos/{owner}/{repo}/git/trees/{source_ref}?recursive=1\" "
+        assert ("pipe it the repository's file list, `gh api 'repos/{owner}/{repo}/git/trees/{source_ref}?recursive=1' "
                 "--jq '.tree[] | select(.type == \"blob\") | .path'`, with `--files-from -` in place of `--source-root`") in flat
         assert "Write the filtered file list" not in _text()
         assert "Count matches per pattern category" not in _text()
@@ -1090,7 +1090,7 @@ class TestComponentExtractionProse:
 
     def test_phase_3_maps_the_entries_the_helper_lists(self):
         phase_3 = _phase(3)
-        assert 'uv run {detectRegistryHelper} registry --source-root "{source_root}" --path "{registry_file}" --entries' in phase_3
+        assert 'uv run {detectRegistryHelper} registry --source-root "{source_root}" --path=\'{registry_file}\' --entries' in phase_3
         assert "`[SRC:{registry_file}:L{line}]`, with the entry's `line`" in phase_3
         # #1146: Step 4's call maps the entries it wrote; with no helper there is no by-eye read, since the call
         # needs the same script

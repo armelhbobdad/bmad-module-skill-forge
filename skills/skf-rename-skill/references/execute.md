@@ -45,11 +45,11 @@ Carry out step 1's rename of `{old_name}` to `{new_name}` as a transaction: the 
    uv run {emitEnvelopeHelper} record --run-dir "{run_dir}" --warning "run-lock-not-released: {forge_data_folder}/.skf-rename-{old_name}.lock"
    ```
 
-2. In `{headless_mode}`, pass the halt to the shared emitter, which builds the payload from the options and prints its envelope on **stderr** with the decisions and warnings the run recorded, step 1's included. The heredoc holds the message the halt displays, as displayed and unescaped: helper JSON values, the lists it printed and paths included. Where that message quotes the stderr of the call that just failed, write `<message>` in its place: the emitter takes the diagnostic from `--stderr-from "{run_dir}/call.err"` and folds it to one line. Leave out `--stderr-from` for a halt that quotes no stderr, and `--path` for a halt that names none (`<path>` written with `/`):
+2. In `{headless_mode}`, pass the halt to the shared emitter, which builds the payload from the options and prints its envelope on **stderr** with the decisions and warnings the run recorded, step 1's included. The heredoc holds the message the halt displays, unescaped and on one line, each line break in it a space, so none of it can end the heredoc: helper JSON values, the lists it printed and paths included. Where that message quotes the stderr of the call that just failed, write `<message>` in its place: the emitter takes the diagnostic from `--stderr-from "{run_dir}/call.err"` and folds it to one line. Leave out `--stderr-from` for a halt that quotes no stderr, and `--path` for a halt that names none (`<path>` written with `/`):
 
    ```bash
    uv run {emitEnvelopeHelper} emit-halt --workflow skf-rename-skill --run-dir "{run_dir}" --target stderr --phase '<phase>' --halt-reason '<halt_reason>' --path "<path>" --old-name "{old_name}" --new-name "{new_name}" --stderr-from "{run_dir}/call.err" --reason - <<'SKF_REASON'
-   <the message the halt displays>
+   <the message the halt displays, on one line>
    SKF_REASON
    ```
 

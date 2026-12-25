@@ -512,7 +512,7 @@ class TestRecordSources:
         section = _record_section()
         assert _record_command() == (
             'uv run {detectDocsHelper} record-sources "_bmad-output/.skf-stage/{skill-name}/metadata.json" '
-            '[--detected "{run_dir}/doc-detection.json"] [--source-repo "{source_repo}" --ref "{source_ref}" '
+            '[--detected "{run_dir}/doc-detection.json"] [--source-repo=\'{source_repo}\' --ref=\'{source_ref}\' '
             '[--local-root "{source_root}"]]')
         assert "Add `--local-root` when `{source_root}` is a local folder" in section
         assert "Pass `--detected` when §1 wrote `{run_dir}/doc-detection.json`" in section

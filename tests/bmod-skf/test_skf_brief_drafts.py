@@ -280,12 +280,12 @@ def _documented_blocks() -> dict[str, str]:
     return blocks
 
 
-def test_step_one_documents_both_calls_with_the_target_in_a_quoted_heredoc():
+def test_step_one_documents_both_calls_with_the_target_in_a_file():
     blocks = _documented_blocks()
     assert sorted(blocks) == ["briefs", "find"]
     for command, body in blocks.items():
         assert body == (f'uv run {{briefDraftsHelper}} {command} --forge-data "{{forge_data_folder}}" '
-                        "<<'SKF_TARGET'\n{target}\nSKF_TARGET\n"), body
+                        '< "{run_dir}/draft-target.txt"\n'), body
     text = GATHER_INTENT.read_text(encoding="utf-8")
     assert re.search(r"^briefDraftsHelper: '\{project-root\}/_bmad/skf/scripts/skf-brief-drafts\.py'\n", text, re.M)
     assert "skills/bmod-skf/" not in text
@@ -300,10 +300,11 @@ def test_the_documented_calls_keep_a_quote_and_a_dollar_in_the_target(tmp_path):
     _draft(forge, "draft", {"target_repo": str(library), "scope": {"type": "full-library"}})
     _brief(forge, "done", f"name: done\nsource_repo: {json.dumps(str(library))}\n")
     blocks = _documented_blocks()
+    (tmp_path / "draft-target.txt").write_bytes(b"./it's-$HOME")
     out = {}
     for command, body in blocks.items():
         script = (body.replace("uv run {briefDraftsHelper}", f'"{sys.executable}" "{HELPER.as_posix()}"')
-                  .replace("{forge_data_folder}", forge.as_posix()).replace("{target}", "./it's-$HOME"))
+                  .replace("{forge_data_folder}", forge.as_posix()).replace("{run_dir}", tmp_path.as_posix()))
         proc = subprocess.run([BASH, "-c", script], capture_output=True, text=True, encoding="utf-8", timeout=120,
                               check=False, cwd=work)
         assert proc.returncode == 0, proc.stderr

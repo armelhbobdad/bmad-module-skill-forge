@@ -923,10 +923,10 @@ def test_a_dynamic_python_version_comes_from_the_extractor(tmp_path, files, expe
     rule = _section(_read(BRIEF_SCHEMA_DOC), "## Version Detection", "## Scope Object")
     command = _one_command(rule, "--resolve-version")
     assert command == ('uv run {extractPublicApiHelper} --mode quick --language python --source-root "{scan_root}" '
-                       '--manifest-file "<the manifest>" --entry-file "<package>/__init__.py" --resolve-version')
+                       "--manifest-file='<the manifest>' --entry-file='<package>/__init__.py' --resolve-version")
     if not (root / "acme" / "__init__.py").is_file():
         assert "Leave `--entry-file` out when the scan root holds no `<package>/__init__.py`" in rule
-        command = command.replace(' --entry-file "<package>/__init__.py"', "")
+        command = command.replace(" --entry-file='<package>/__init__.py'", "")
     command = command.replace("<the manifest>", manifest["path"]).replace("<package>", "acme")
     proc = _run(command, {"extractPublicApiHelper": str(EXTRACT), "scan_root": str(root)})
     assert proc.returncode == 0, proc.stderr
@@ -1212,7 +1212,7 @@ def test_each_boundary_takes_its_patterns_from_its_own_listing(tmp_path):
 SPLIT_WARNING = ("`uv run {emitEnvelopeHelper} record --run-dir \"{run_dir}\" --warning 'split: <boundary path> left "
                  "out: no source file in a language SKF detects'`")
 SPLIT_CALL = ('uv run {shapeDetectHelper} --repo-url "{project_path}" --manifests-file "{run_dir}/manifests-1.json" '
-              '--manifest-dir "{scan_root}" --member "<boundary path>" --tree-file "{run_dir}/tree-{c}.txt"')
+              '--manifest-dir "{scan_root}" --member=\'<boundary path>\' --tree-file "{run_dir}/tree-{c}.txt"')
 
 
 def test_each_boundary_is_classified_by_one_documented_call(tmp_path):
@@ -1223,7 +1223,7 @@ def test_each_boundary_is_classified_by_one_documented_call(tmp_path):
     out by its count, the setup.py package (exit 1) takes full-library, and a package git does not
     track yet (its listing is empty, so the call exits 2) is left out without halting."""
     awk, call = _split_block()
-    assert awk == ("awk -v p=\"<boundary path>/\" 'p == \"./\" || index($0, p) == 1' \"{run_dir}/tree.txt\" > "
+    assert awk == ("awk -v p='<boundary path>/' 'p == \"./\" || index($0, p) == 1' \"{run_dir}/tree.txt\" > "
                    "\"{run_dir}/tree-{c}.txt\"")
     assert call == SPLIT_CALL
     section = _section(_read(SPLIT), "### 4a.", "### 5a.")
@@ -1432,9 +1432,9 @@ def test_the_auto_step_states_each_rule_once():
 @pytest.mark.skipif(os.name == "nt" or shutil.which("bash") is None, reason="needs a POSIX shell")
 def test_a_home_relative_target_is_listed(tmp_path):
     """§0 routes `~/...` as a local path, and the §2 commands quote every path,
-    where bash does not expand `~`: the scan root writes the tilde as $HOME."""
+    where bash does not expand `~`: the scan root writes the tilde as the home folder's path."""
     section = _section(_read(AUTO), "### 2. Manifest Scan", "### 3.")
-    assert "with a leading `~` written as `$HOME`" in section
+    assert "with a leading `~` written as the home folder's full path" in section
     home = tmp_path / "home"
     (home / "lib" / "src").mkdir(parents=True)
     (home / "lib" / "src" / "core.py").write_bytes(b"x = 1\n")
@@ -1447,7 +1447,7 @@ def test_a_home_relative_target_is_listed(tmp_path):
         return subprocess.run(["bash", "-c", command], capture_output=True, timeout=60, env=env)
 
     assert listed("~/lib").returncode != 0, "a quoted ~ does not expand"
-    assert listed("~/lib".replace("~", "$HOME", 1)).returncode == 0
+    assert listed("~/lib".replace("~", home.as_posix(), 1)).returncode == 0
     assert (run_dir / "tree.txt").read_bytes().decode("utf-8").split() == ["src/core.py"]
 
 
@@ -1891,10 +1891,10 @@ def test_each_record_is_written_from_the_extractors_output():
     parser_line, recipe_line = _record_lines()
     # Each line makes the folder its extraction writes to, so the line runs as it stands.
     assert parser_line.startswith('mkdir -p "{run_dir}/extract" && uv run {extractPublicApiHelper} --mode quick '
-                                  '--language {language} --source-root "{unit_root}" --all-sources '
+                                  '--language {language} --source-root=\'{unit_root}\' --all-sources '
                                   '> "{run_dir}/extract/{unit_name}.json"; ')
     assert recipe_line.startswith('mkdir -p "{run_dir}/extract" && uv run {extractPublicApiHelper} --mode full '
-                                  '--source-root "{unit_root}" --scope-type {unit_scope_type} --tier {forge_tier} '
+                                  '--source-root=\'{unit_root}\' --scope-type {unit_scope_type} --tier {forge_tier} '
                                   '-o "{run_dir}/extract/{unit_name}.json"; ')
     for line in (parser_line, recipe_line):
         assert '--exit-code $? --unit-name "{unit_name}" --files-count {files_count} --language {language}' in line

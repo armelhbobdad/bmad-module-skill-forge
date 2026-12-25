@@ -121,7 +121,7 @@ RM_VERIFY = 'rm -f "{verify_json}"'
 VERIFY_CALL = "uv run {verifyProvenanceCompletenessHelper} verify"
 FIX_CALL = "uv run {verifyProvenanceCompletenessHelper} fix"
 KIND_AT_CALL = "uv run {verifyProvenanceCompletenessHelper} kind-at"
-CO_IMPORT_EXCLUDES = ' [--exclude "<glob>"]...'
+CO_IMPORT_EXCLUDES = ' [--exclude=\'<glob>\']...'
 CO_IMPORT_CALL = ('uv run {scanManifestsHelper} scan "{source_root}" | uv run {countImportsHelper} count '
                   '"{source_root}" --deps - --threshold 2' + CO_IMPORT_EXCLUDES + ' > "{co_imports_json}"')
 COMPONENTS_CALL = "uv run {detectRegistryHelper} components"
@@ -476,8 +476,8 @@ def test_tool_resolution_names_the_qmd_tool_qmd_registers() -> None:
     # top-level. `query` reranks unless `rerank` is false; `qmd search` and `qmd vsearch` never rerank.
     assert ("`searches` (each `{type, query}`, `type` one of `lex`, `vec` and `hyde`), `collections` and an optional "
             "top-level `intent`") in rows[0]
-    assert "| `query` with one `lex` search and `rerank: false` " in rows[1] and "`qmd search \"{query}\"`" in rows[1]
-    assert "| `query` with one `vec` search and `rerank: false` " in rows[2] and "`qmd vsearch \"{query}\"`" in rows[2]
+    assert "| `query` with one `lex` search and `rerank: false` " in rows[1] and "`qmd search '{query}'`" in rows[1]
+    assert "| `query` with one `vec` search and `rerank: false` " in rows[2] and "`qmd vsearch '{query}'`" in rows[2]
     assert "so `intent` goes beside `searches`" in resolution
     enrich_calls = [line for line in _read(REFS / "enrich.md").splitlines() if "qmd_bridge.query(searches=" in line]
     assert len(enrich_calls) == 4 and not [line for line in enrich_calls if "intent" in line], enrich_calls
@@ -1133,7 +1133,7 @@ def test_relabel_rule_looks_the_kind_up_with_kind_at() -> None:
     rule = _read(RELABEL)
     call = _call(rule, KIND_AT_CALL)
     assert call == ('uv run {verifyProvenanceCompletenessHelper} kind-at --source-root "{source_root}" '
-                    '--file "{source_file}" --line {source_line} --name "{export_name}" '
+                    '--file=\'{source_file}\' --line {source_line} --name=\'{export_name}\' '
                     '--recipes "{extractionPatternsData}"')
     words = _fill(call, {"verifyProvenanceCompletenessHelper": "v.py", "source_root": "src", "source_file": "a.py",
                          "source_line": "3", "export_name": "f", "extractionPatternsData": "p.md"})

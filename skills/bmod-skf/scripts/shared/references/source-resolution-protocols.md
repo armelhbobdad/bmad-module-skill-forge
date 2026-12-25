@@ -2,7 +2,7 @@
 
 ## Shell Path Quoting
 
-Every shell snippet in this document and in step 3 §2a uses `{...}` placeholders for paths. **Always wrap path interpolations in double quotes** when emitting the actual command: `uv run {sourceTreeHelper} resolve --source-repo "{source_repo}"`, `cd "{remote_clone_path}"`, `cd "{project-root}"`. Home folders on macOS often contain spaces, which break unquoted shell, and WSL2 and Windows paths do too, so the quoting convention applies on every platform.
+Every shell snippet in this document and in step 3 §2a uses `{...}` placeholders for paths. **Always quote what you put in** when emitting the actual command. A folder of this machine goes in double quotes: `cd "{remote_clone_path}"`, `cd "{project-root}"`. What the source, a registry or the brief gives (a URL, a ref, a version, the path of a source file) goes in single quotes, each `'` in it written `'\''`, since a shell still runs `$(...)` and backticks inside double quotes: `uv run {sourceTreeHelper} resolve --source-repo='{source_repo}'`. Home folders on macOS often contain spaces, which break unquoted shell, and WSL2 and Windows paths do too, so the quoting convention applies on every platform.
 
 ## Tag Resolution
 
@@ -82,7 +82,7 @@ After the source path is accessible, capture the current commit hash for provena
 
 - **Local path:** `git -C "{source_root}" rev-parse HEAD`, if the path is a git repo
 - **Remote source at Forge tier or above:** the `source_commit` resolve printed in step 3 §2a, the commit the tree holds
-- **Quick tier (remote, no clone):** `gh api repos/{owner}/{repo}/commits/{source_ref} --jq '.sha'`
+- **Quick tier (remote, no clone):** `gh api 'repos/{owner}/{repo}/commits/{source_ref}' --jq '.sha'`
 
 Store the result as `source_commit` in context. If capture fails (not a git repo, API unavailable), set `source_commit: null`; this is not an error.
 
@@ -104,10 +104,10 @@ After the source path is accessible (local path from step 1, or the private tree
 uv run {extractPublicApiHelper} --mode quick --language "{brief.language}" --source-root "{source_root}" --resolve-version --package-name "{brief.name}"
 ```
 
-**A remote source with no local tree** (Quick tier, or one §2a could not read into a tree): first stage the version file, picked from the repository's file listing by the order above, with `{githubFetchHelper}` (bind it ← {project-root}/_bmad/skf/scripts/skf-github-fetch.py), then run the call above with `--source-root "{run_dir}/files"` and `--manifest-file "<version file>"` in place of `--package-name`, since that folder holds the one file staged:
+**A remote source with no local tree** (Quick tier, or one §2a could not read into a tree): first stage the version file, picked from the repository's file listing by the order above, with `{githubFetchHelper}` (bind it ← {project-root}/_bmad/skf/scripts/skf-github-fetch.py), then run the call above with `--source-root "{run_dir}/files"` and `--manifest-file='<version file>'` in place of `--package-name`, since that folder holds the one file staged:
 
 ```bash
-gh api "repos/{owner}/{repo}/git/trees/{source_ref}?recursive=1" --jq '.tree[] | select(.type == "blob") | .path' | uv run {githubFetchHelper} --repo "{owner}/{repo}" --ref "{source_ref}" --tree-file - --dest "{run_dir}/files" "<version file>"
+gh api 'repos/{owner}/{repo}/git/trees/{source_ref}?recursive=1' --jq '.tree[] | select(.type == "blob") | .path' | uv run {githubFetchHelper} --repo "{owner}/{repo}" --ref='{source_ref}' --tree-file - --dest "{run_dir}/files" -- '<version file>'
 ```
 
 **The source version** is the JSON's `version` when its `version_source` is `manifest` or starts with `file:`. Keep `brief.version`, with no mismatch warning, when `version` is null or `version_source` starts with `tag:` (no file of the source states that version), and when a call exits non-zero or prints no JSON, or its helper is missing. Record the JSON's `warnings` in context for the evidence report (step 8).

@@ -795,7 +795,7 @@ def test_writer_sites_check_ownership_before_writing(rel):
     frontmatter = text.split("\n---\n", 1)[0] + "\n"
     assert _binds_the_inventory_helper(frontmatter), ONE_PATH
     assert MISSING_GATE_RE.search(text), "a missing helper continues only when nothing exists at the folder"
-    for needle in ("--write-check", "--forge-data-folder {forge_data_folder}", "--write-version {version}",
+    for needle in ("--write-check", "--forge-data-folder {forge_data_folder}", "--write-version '{version}'",
                    "`{write_verdict}` ← `write_check.verdict`", "`{write_folder}` ← `write_check.folder`",
                    "`{write_detail}` ← `write_check.detail`",
                    "not even a broken link", "no `write_check`",
@@ -913,7 +913,7 @@ def test_stack_gate_runs_in_two_phases():
     calls = [line for line in text.splitlines() if line.startswith("uv run {skillInventoryHelper}")
              and "--write-check" in line]
     assert calls == ["uv run {skillInventoryHelper} {skills_output_folder} --skill {stack_name} --write-check "
-                     "--write-version {version} --forge-data-folder {forge_data_folder}"]
+                     "--write-version '{version}' --forge-data-folder {forge_data_folder}"]
     assert text.index("**Prior stack.**") < text.index("**Pre-flight: ownership, phase 2.**") \
         < text.index("stage-dir --target {skill_package}")
     exit_codes = _section(_read(SS_CONTRACT), "## Exit Codes", "## Result Contract")
@@ -1189,7 +1189,7 @@ def test_compose_mode_reads_only_confirmed_skf_skills():
     # Explicitly named skills pass the same roster gate as discovered ones: the
     # enumerate helper's candidates mode gates both, and no step joins by hand.
     assert "Use the explicit dependency list directly" not in detect
-    assert 'uv run {enumerateStackSkillsHelper} candidates {skills_output_folder} [--explicit "<names>"]' in detect
+    assert 'uv run {enumerateStackSkillsHelper} candidates {skills_output_folder} [--explicit=\'<names>\']' in detect
     for needle in ("`--explicit` with the `explicit_deps` entries as given",
                    "`not_skf_output`", "`excluded[]`", "`stale_manifest_keys`",
                    "`skill_package_path` ← `{skills_output_folder}/{path}`", "one resolution"):
@@ -2003,7 +2003,7 @@ def test_rename_halts_emit_through_the_shared_emitter():
         assert _fenced_calls(procedure, "{runLockHelper} release") == [RENAME_RELEASE]
         # The halt stages no file, so it emits its line where it cannot write the run folder too.
         assert _fenced_calls(procedure, "emit-halt") == [RENAME_EMIT_HALT]
-        assert _heredoc(procedure, "SKF_REASON") == "<the message the halt displays>"
+        assert _heredoc(procedure, "SKF_REASON") == "<the message the halt displays, on one line>"
         for stale in ("halt.json", "Write each string as JSON", "<<'SKF_HALT'", "to the payload below",
                       "fix the payload once"):
             assert stale not in text, f"{rel}: {stale}"
@@ -2012,8 +2012,8 @@ def test_rename_halts_emit_through_the_shared_emitter():
         assert options == {"phase", "halt_reason", "path", "old_name", "new_name", "stderr_from", "reason"}
         assert {"phase", "reason", "path"} <= error_fields
         assert {"halt_reason", "old_name", "new_name"} <= set(_schema()["properties"])
-        assert ("The heredoc holds the message the halt displays, as displayed and unescaped: helper JSON values, "
-                "the lists it printed") in procedure
+        assert ("The heredoc holds the message the halt displays, unescaped and on one line, each line break in it a "
+                "space, so none of it can end the heredoc: helper JSON values, the lists it printed") in procedure
         assert ("Where that message quotes the stderr of the call that just failed, write `<message>` in its "
                 'place: the emitter takes the diagnostic from `--stderr-from "{run_dir}/call.err"`') in procedure
         assert "Leave out `--stderr-from` for a halt that quotes no stderr" in procedure
@@ -2052,7 +2052,7 @@ def test_rename_halt_emits_without_a_run_folder(tmp_path):
     start = _section(select, "### 1. Start the Run", "### 2. ")
     assert 'With no run id yet, its `emit-halt` leaves out `--run-dir "{run_dir}"`.' in start
     assert ("Neither halt has a run folder to save stderr in: its heredoc holds the helper's error, or the "
-            "folder, as displayed, with no `--stderr-from`.") in start
+            "folder, with no `--stderr-from`.") in start
     assert "displays its message alone" not in start, "a missing run folder never silences a halt"
 
     def halt(documented: str, values: dict, reason: str, drop: tuple[str, ...], **fill: str) -> dict:

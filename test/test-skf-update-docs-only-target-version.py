@@ -156,14 +156,14 @@ def test_baseline_takes_a_docs_only_version_from_the_flag_or_the_brief():
 def test_the_documented_order_call_picks_the_docs_only_version(target, version, order, major_minor):
     """The docs-only paragraph runs §6c's own `version order` fence: a higher version binds
     `{source_version_detected}` ← `a.normalized`, and only a lower major or minor warns."""
-    assert "run the `version order` call above with that version as `{the source's version}`" in \
+    assert "run the `version order` call above with that version as `{source_version}`" in \
         _docs_only_paragraph()
     call = _fence(_six_c(), ORDER_CALL)
     rest = call.split("uv run {skillInventoryHelper}", 1)[1].replace("\\\n", " ")
     argv = []
     # split first, fill after: a filled value never meets shlex
     for arg in shlex.split(rest):
-        arg = arg.replace("{the source's version}", target).replace("{version}", version)
+        arg = arg.replace("{source_version}", target).replace("{version}", version)
         assert "{" not in arg, arg
         argv.append(arg)
     proc = subprocess.run([sys.executable, str(INVENTORY), *argv], capture_output=True, encoding="utf-8")

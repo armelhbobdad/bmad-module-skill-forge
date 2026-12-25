@@ -1309,7 +1309,7 @@ def test_an_interactive_run_corrects_an_invalid_pin() -> None:
     # An empty answer or a null pin is the latest release, so the decision line never ends on nothing.
     assert "(`latest release` for an empty or null pin), then run §3 again." in first
     assert gate.startswith("**GATE [default: HALT]**: in headless mode, HALT (exit code 5, `invalid-pin`)")
-    for token in ("listing each skill, its attempted pin and the script's suggestions",
+    for token in ("listing each skill, its attempted pin, the script's suggestions and any `message`",
                   "run `campaign resume` interactively (no `--headless`, `headless_mode` off), which asks for the "
                   "corrected pins here", "since a headless resume checks the same pin again",
                   "run `campaign`, choose overwrite and give the archived `campaign-brief.yaml` with corrected pins"):

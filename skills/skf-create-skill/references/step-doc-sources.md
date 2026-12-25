@@ -52,8 +52,8 @@ Invoke the detect-docs script with `{source_repo}` as the brief writes it, savin
 
 ```bash
 uv run {detectDocsHelper} \
-  --repo-url {source_repo} \
-  --ref "{source_ref}" \
+  --repo-url='{source_repo}' \
+  --ref='{source_ref}' \
   [--skip-pages-api] > "{run_dir}/doc-detection.json"
 ```
 
@@ -87,7 +87,7 @@ A docs-only brief has no repository README to track. Continue at §3.
 One `record-sources` call writes `doc_sources` into the staging `_bmad-output/.skf-stage/{skill-name}/metadata.json` that compile (step 5) wrote, replacing what an earlier compile left there. It keeps each detected entry's `url`, `detected_via` and `content_hash`, stamps its `recorded_at`, and leaves every other field of the file as it was. From `{project-root}`, run:
 
 ```bash
-uv run {detectDocsHelper} record-sources "_bmad-output/.skf-stage/{skill-name}/metadata.json" [--detected "{run_dir}/doc-detection.json"] [--source-repo "{source_repo}" --ref "{source_ref}" [--local-root "{source_root}"]]
+uv run {detectDocsHelper} record-sources "_bmad-output/.skf-stage/{skill-name}/metadata.json" [--detected "{run_dir}/doc-detection.json"] [--source-repo='{source_repo}' --ref='{source_ref}' [--local-root "{source_root}"]]
 ```
 
 Pass `--detected` when §1 wrote `{run_dir}/doc-detection.json`, §2's call exited 0 or 1, or §2a's exited 0. Pass `--source-repo` and `--ref` only for a source brief with a `{source_repo}` (never docs-only, whose `source_repo` is the documentation site): the helper then keeps a detected README, or adds the README entry `readme-entry` builds, the raw GitHub file at the ref step 3 resolved (a `file://` URL for a local source), hashed as `skf-audit-skill`'s `compare-hashes` hashes it again. Add `--local-root` when `{source_root}` is a local folder: the local source, or the private tree step 3 read a remote source into. Without it the helper lists the top of a GitHub repository through the GitHub API.

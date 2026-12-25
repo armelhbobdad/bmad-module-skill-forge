@@ -76,6 +76,7 @@ from __future__ import annotations
 
 import json
 import re
+import shlex
 import subprocess
 import sys
 from pathlib import Path
@@ -581,7 +582,7 @@ def _call(text: str, command: str) -> list[str]:
     [line] = [line.strip() for line in text.splitlines()
               if line.strip().startswith(f"uv run {{preservationScript}} {command} ")]
     rest = line.split("{preservationScript} ", 1)[1]
-    return [quoted or bare for quoted, bare in re.findall(r'"([^"]*)"|(\S+)', rest)]
+    return shlex.split(rest)
 
 
 def _helper_call(text: str, helper: str, command: str) -> list[str]:
@@ -589,7 +590,7 @@ def _helper_call(text: str, helper: str, command: str) -> list[str]:
     prefix = f"uv run {{{helper}}} {command} "
     [line] = [line.strip() for line in text.splitlines() if line.strip().startswith(prefix)]
     rest = line.split(f"{{{helper}}} ", 1)[1].split(" > ", 1)[0]
-    return [quoted or bare for quoted, bare in re.findall(r'"([^"]*)"|(\S+)', rest)]
+    return shlex.split(rest)
 
 
 def _bind(argv: list[str], values: dict) -> list[str]:

@@ -25,8 +25,8 @@ and display the line it prints verbatim. Write the payload as valid JSON: in the
 Each workspace package of the §2 manifest scan with its own manifest is a candidate boundary, the scan root's own package (boundary path `.`) too when its manifest is not `private` and the scan's `candidates[]` lists `.` (code of its own beside the workspace, as a Cargo root `[package]` holds), less a member outside the folders `scope_hint` focuses on or under a folder it skips. For candidate `{c}`, list its files (every file for the scan root's package) and classify it from its own manifest and files:
 
 ```bash
-awk -v p="<boundary path>/" 'p == "./" || index($0, p) == 1' "{run_dir}/tree.txt" > "{run_dir}/tree-{c}.txt"
-uv run {shapeDetectHelper} --repo-url "{project_path}" --manifests-file "{run_dir}/manifests-1.json" --manifest-dir "{scan_root}" --member "<boundary path>" --tree-file "{run_dir}/tree-{c}.txt"
+awk -v p='<boundary path>/' 'p == "./" || index($0, p) == 1' "{run_dir}/tree.txt" > "{run_dir}/tree-{c}.txt"
+uv run {shapeDetectHelper} --repo-url "{project_path}" --manifests-file "{run_dir}/manifests-1.json" --manifest-dir "{scan_root}" --member='<boundary path>' --tree-file "{run_dir}/tree-{c}.txt"
 ```
 
 - **Exit 2:** when `tree-{c}.txt` is empty (git tracks none of the member's files: an untracked or submodule folder), a trivial member; leave it out. Otherwise HARD HALT (exit code 3, `halt_reason: "resolution-failure"`, phase `step-auto-scope-split:4a`): "Shape detection failed for <boundary path>: {the `error` its stderr JSON names}."

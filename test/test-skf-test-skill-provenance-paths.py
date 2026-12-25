@@ -1010,12 +1010,12 @@ EFFECTIVE_CALL = ('uv run {forgeTierRwHelper} effective --target "{sidecarFile}"
 # The command a step 1 HALT runs, before any run folder exists: its fields as options, its message in a heredoc.
 ACTIVATION_HALT = ("uv run {emitEnvelopeHelper} emit-halt --workflow skf-test-skill --target stderr --phase '<phase>' "
                    "--halt-reason '<halt_reason>' --reason - <<'SKF_REASON'\n"
-                   "<the halt message>\n"
+                   "<the halt message, on one line>\n"
                    "SKF_REASON")
 # The same form in init.md, for a halt before §6b whose message quotes a helper's text.
 INIT_OPTION_HALT = ("uv run {emitEnvelopeHelper} emit-halt --workflow skf-test-skill --target stderr --phase '<phase>' "
                     "--halt-reason '<halt_reason>' --skill-name \"{skill_name}\" --reason - <<'SKF_REASON'\n"
-                    "<the halt message>\n"
+                    "<the halt message, on one line>\n"
                     "SKF_REASON")
 FORGE_TIER_MISSING = ('HALT (`halt_reason: "forge-tier-missing"`, phase `init:forge-tier`, `"path": "{sidecarFile}"`) '
                       'with "**Cannot proceed.** forge-tier.yaml not found at `{sidecarFile}`. Please run the **setup** '
@@ -1030,7 +1030,7 @@ FORGE_TIER_UNUSABLE = ('HALT (`halt_reason: "forge-tier-missing"`, phase `init:f
 def _emit_by_options(block: str, values: dict[str, str], message: str) -> dict:
     """Run a documented option-form halt with `message` as its heredoc's body; the envelope it prints."""
     first, body, end = block.splitlines()
-    assert first.endswith(" <<'SKF_REASON'") and (body, end) == ("<the halt message>", "SKF_REASON")
+    assert first.endswith(" <<'SKF_REASON'") and (body, end) == ("<the halt message, on one line>", "SKF_REASON")
     rest = first.removesuffix(" <<'SKF_REASON'").removeprefix("uv run {emitEnvelopeHelper} ")
     for key, value in values.items():
         rest = rest.replace(key, value)
@@ -1290,8 +1290,8 @@ def test_the_contract_names_the_new_halt_sites():
 # --------------------------------------------------------------------------
 
 
-DRIFT_CMD = ('uv run {checkWorkspaceDriftHelper} "{tree}" --pinned-commit "{pinned_commit}" '
-             '[--source-ref "{source_ref}"] [--allow-drift] --workflow test-skill')
+DRIFT_CMD = ('uv run {checkWorkspaceDriftHelper} "{tree}" --pinned-commit=\'{pinned_commit}\' '
+             '[--source-ref=\'{source_ref}\'] [--allow-drift] --workflow test-skill')
 GIT_LOCATION_VARS = ("GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_PREFIX", "GIT_COMMON_DIR",
                      "GIT_OBJECT_DIRECTORY", "GIT_ALTERNATE_OBJECT_DIRECTORIES", "GIT_NAMESPACE")
 
@@ -1340,7 +1340,7 @@ def test_drift_guard_runs_through_the_helper():
 ], ids=["ok", "mismatch", "overridden", "no-pin"])
 def test_the_prose_drift_command_runs(tmp_path, pin, allow, status, code):
     first, head = _repo(tmp_path / "src")
-    command = DRIFT_CMD.replace(' [--source-ref "{source_ref}"]', ' --source-ref "v1.0.0"')
+    command = DRIFT_CMD.replace(' [--source-ref=\'{source_ref}\']', ' --source-ref "v1.0.0"')
     command = command.replace(" [--allow-drift]", " --allow-drift" if allow else "")
     pinned = {"head": head, "first": first, "local": "local"}[pin]
     proc = _run(command, {"{tree}": (tmp_path / "src").as_posix(), "{pinned_commit}": pinned}, tmp_path)
@@ -1467,7 +1467,7 @@ def test_the_drift_guard_checks_the_tree_the_producer_records(tmp_path, producer
 
 
 QUICK_CMD = ('uv run {extractPublicApiHelper} --mode quick --language <language> --source-root "{source_path}" '
-             '--manifest-file <manifest path> --entry-file <entry path>')
+             "--manifest-file='<manifest path>' --entry-file='<entry path>'")
 # #780: the brief's scope.exclude leaves its paths out of the tree, so a workspace whose members it drops is
 # no workspace; the flag is left out when the skill has no brief.
 WORKSPACES_BRIEF = '--brief "{forge_data_folder}/{skill_name}/skill-brief.yaml"'

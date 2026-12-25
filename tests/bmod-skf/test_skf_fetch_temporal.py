@@ -706,7 +706,7 @@ class TestFetchTemporalProse:
 
     def test_eligibility_asks_the_helper_for_the_repository(self):
         eligibility = " ".join(_section("### 1. Check Eligibility", "### 2.").split())
-        assert 'uv run {fetchTemporalHelper} repo --source-repo "{source_repo}"' in eligibility
+        assert 'uv run {fetchTemporalHelper} repo --source-repo=\'{source_repo}\'' in eligibility
         assert ("Skip silently when the command exits non-zero, when its `skip_reason` is not null, and when the "
                 "helper is missing.") in eligibility
         assert "strip `.git`" not in _step()
@@ -717,7 +717,7 @@ class TestFetchTemporalProse:
 
     def test_fetch_runs_the_helper_on_the_feeder(self):
         fetch = _section("### 3. Fetch Temporal Context", "### 4.")
-        assert 'uv run {fetchTemporalHelper} fetch --repo "{temporal_repo}" --feeder "{temporal_feeder}"' in fetch
+        assert 'uv run {fetchTemporalHelper} fetch --repo=\'{temporal_repo}\' --feeder "{temporal_feeder}"' in fetch
         assert "**Exit 0** (`status: \"replaced\"`)" in fetch
         assert "**Exit 3** (`status: \"kept\"`" in fetch
 

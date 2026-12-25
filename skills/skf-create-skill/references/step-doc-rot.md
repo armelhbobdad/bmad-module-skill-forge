@@ -42,7 +42,7 @@ uv run {scanDocRotHelper} \
   --skill-md "{project-root}/_bmad-output/.skf-stage/{skill-name}/SKILL.md" \
   --provenance "{project-root}/_bmad-output/.skf-stage/{skill-name}/provenance-map.json" \
   --version "{version}" \
-  --package "{skill-name}" --package "{source_repo}" \
+  --package "{skill-name}" --package='{source_repo}' \
   "{project-root}/_bmad-output/.skf-stage/{skill-name}/evidence-report.md" \
   "{project-root}/_bmad-output/.skf-stage/{skill-name}/provenance-map.json" \
   "{forge_data_folder}/{skill-name}/.skf-temporal/"*.md

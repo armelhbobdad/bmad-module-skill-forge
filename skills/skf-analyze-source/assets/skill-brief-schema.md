@@ -21,7 +21,7 @@ A brief's `detected_version` starts from the manifest scan: it is the `version` 
 - **A `version_dynamic` manifest** (Python, a version computed at build time): the extractor looks it up (`skf-extract-public-api.py --help` gives its order), `<package>` being the import package's folder under the scan root. Where the scan root holds only the manifests (step-auto-scope's remote fetch), first bring in the files it reads: `git -C "{scan_root}" sparse-checkout add '/<package>/__init__.py' '/<package>/_version.py' '/<the setup.py beside the manifest>'`. Then run:
 
   ```bash
-  uv run {extractPublicApiHelper} --mode quick --language python --source-root "{scan_root}" --manifest-file "<the manifest>" --entry-file "<package>/__init__.py" --resolve-version
+  uv run {extractPublicApiHelper} --mode quick --language python --source-root "{scan_root}" --manifest-file='<the manifest>' --entry-file='<package>/__init__.py' --resolve-version
   ```
 
   Leave `--entry-file` out when the scan root holds no `<package>/__init__.py` (a single module, a namespace package): the extractor exits 2 on an entry file it cannot read, and without one still reads the setup.py and the release tag. Its `version` is the version, and its `version_source` (`file:<path>` or `tag:<tag>`) says where it came from. A non-zero exit or a null `version` leaves `detected_version` null.

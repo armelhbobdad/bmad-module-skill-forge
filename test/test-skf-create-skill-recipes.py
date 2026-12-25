@@ -75,7 +75,8 @@ FENCE_RE = re.compile(r"^```yaml\n(.*?)^```", re.M | re.S)
 # The inline example is a JSON string: `\n` a line break, `\"` a quote, `\\` a backslash.
 INLINE_RULE_RE = re.compile(r'^\s*yaml="(id: (?:[^"\\]|\\.)*)",?$', re.M)
 CLI_TEMPLATE_RE = re.compile(
-    r'^ast-grep scan -r \{recipe_file\} --json=stream \{path\} \| uv run python -c "\n(.*?)^" \| head -\{HEAD_CAP\}$',
+    r"^ast-grep scan -r \{recipe_file\} --json=stream '\{path\}' \| uv run python -c \"\n(.*?)^\" "
+    r"\['<exclude glob>'\]\.\.\. \| head -\{HEAD_CAP\}$",
     re.M | re.S,
 )
 
@@ -1926,12 +1927,16 @@ def test_kind_at_gives_each_recipe_kind(source: Path, fixture_dir: Path) -> None
 def test_cli_template_cites_the_name_line(recipe_id: str, wanted: str, fixture_dir: Path, tmp_path: Path) -> None:
     (code,) = CLI_TEMPLATE_RE.findall(PATTERNS.read_text(encoding="utf-8"))
     (_, block, doc) = [r for r in RECIPES if r[2]["id"] == recipe_id][0]
-    code = (code.replace("{exclude_patterns}", "[]").replace("{recipe_id}", recipe_id)
-            .replace("{node_kind}", KINDS[recipe_id]))
+    code = code.replace("{recipe_id}", recipe_id).replace("{node_kind}", KINDS[recipe_id])
     stream = _scan(AST_GREP, block, fixture_dir, tmp_path)
-    out = subprocess.run([sys.executable, "-c", code], input=stream, capture_output=True,
-                         text=True, encoding="utf-8", check=True).stdout
-    assert any(line.startswith("[AST:") and line.endswith(wanted) for line in out.splitlines()), out
+
+    def cited(*excludes: str) -> bool:
+        out = subprocess.run([sys.executable, "-c", code, *excludes], input=stream, capture_output=True,
+                             text=True, encoding="utf-8", check=True).stdout
+        return any(line.startswith("[AST:") and line.endswith(wanted) for line in out.splitlines())
+
+    # The brief's exclude globs are the program's arguments, none when it has none.
+    assert cited() and cited("*.py", "docs/**") and not cited("*.py", "*decls.ts")
 
 
 # --------------------------------------------------------------------------

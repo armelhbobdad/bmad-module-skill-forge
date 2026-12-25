@@ -147,7 +147,7 @@ def test_the_upstream_check_is_one_helper_call():
     section = _upstream()
     assert _fenced(section, "{checkWorkspaceDriftHelper}") == (
         'uv run {checkWorkspaceDriftHelper} upstream --source-root "{source_root}" '
-        '--baseline-commit "{baseline_commit}" --baseline-ref "{baseline_ref}"')
+        '--baseline-commit=\'{baseline_commit}\' --baseline-ref=\'{baseline_ref}\'')
     init = _read(INIT)
     for by_hand in ("fetch --tags", "rev-parse origin/HEAD", "origin/main", "for-each-ref", "semver-equals",
                     "git -C {source_root}"):
@@ -161,8 +161,8 @@ def test_the_upstream_check_is_one_helper_call():
 def test_c_reads_the_upstream_ref_into_a_private_tree():
     section = _checkout()
     resolve = _fenced(section, "{sourceTreeHelper} resolve")
-    assert resolve == ('uv run {sourceTreeHelper} resolve --source-repo "{source_repo}" --source-root '
-                       '"{source_root}" --target-ref "{upstream_ref}" --timeout "{tree_timeout}"')
+    assert resolve == ('uv run {sourceTreeHelper} resolve --source-repo=\'{source_repo}\' --source-root '
+                       '"{source_root}" --target-ref=\'{upstream_ref}\' --timeout "{tree_timeout}"')
     assert "--update-clone" not in resolve
     flow = _flow(section)
     # #1133: the Rules hold what the call leaves alone; the call itself passes no --update-clone (above)

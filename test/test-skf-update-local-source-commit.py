@@ -301,7 +301,7 @@ def test_write_binds_one_commit_to_record():
 
 def test_the_metadata_call_records_the_folder_commit_and_keeps_source_ref_local(tmp_path):
     call = _fence(_read(WRITE_META), "uv run {buildChangeManifestHelper} metadata")
-    assert '[--source-commit "{record_commit}"] [--source-ref "{target_ref}"]' in call
+    assert "[--source-commit \"{record_commit}\"] [--source-ref='{target_ref}']" in call
     assert "{target_commit}" not in call
     package, run_dir = tmp_path / "pkg", tmp_path / "run"
     package.mkdir()
@@ -430,7 +430,7 @@ def test_an_older_local_skill_is_told_how_to_record_its_commit(tmp_path):
     folder = repo / "libs" / "tinylib"
     _commit(repo, "skills/tinylib/0.1.0/tinylib/SKILL.md", "---\nname: tinylib\n---\n")
     _commit(repo, "libs/tinylib/b.py", "x = 1\n")
-    assert '[--source-ref "{source_ref}"]' in _read(TS_INIT)
+    assert '[--source-ref=\'{source_ref}\']' in _read(TS_INIT)
     code, out = _run(DRIFT, [str(folder), "--pinned-commit", pin, "--workflow", "test-skill"])
     assert (code, out["status"]) == (2, "mismatch")
     message = out["halt_message"]

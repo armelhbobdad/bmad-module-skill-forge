@@ -1656,7 +1656,7 @@ def test_the_temporal_fetch_reads_top_exports_from_the_inventory(tmp_path):
     empty = _write(tmp_path, {"extraction_mode": "docs-only", "exports": [], "top_exports": []})
     assert fetch.read_exports(str(empty)) == []
     prose = (REPO / "skills" / "skf-create-skill" / "references" / "fetch-temporal.md").read_text(encoding="utf-8")
-    assert ('uv run {fetchTemporalHelper} fetch --repo "{temporal_repo}" --feeder "{temporal_feeder}" '
+    assert ('uv run {fetchTemporalHelper} fetch --repo=\'{temporal_repo}\' --feeder "{temporal_feeder}" '
             '--exports "{extraction_inventory}"') in prose
     assert "SKF_TOP_EXPORTS" not in prose and "as a JSON list" not in prose
 

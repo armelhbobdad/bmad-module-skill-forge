@@ -100,10 +100,10 @@ Store `{in_scope_skills}`, `{out_of_scope_skills}` and `{unverified_technologies
 Now that §2b fixed the scope, split the library pairs once with the enumerate helper (`{enumerateStackSkillsHelper}`, SKF's `skf-enumerate-stack-skills.py` helper under the module root). It reads every skill name from the inventory Step 01 §2 saved, builds every unique pair of those skills and splits the pairs by the scope:
 
 ```bash
-uv run {enumerateStackSkillsHelper} scope --inventory "{run_dir}/skill-inventory.json" --in-scope "{in_scope_names}"
+uv run {enumerateStackSkillsHelper} scope --inventory "{run_dir}/skill-inventory.json" --in-scope='{in_scope_names}'
 ```
 
-`{in_scope_names}` is every name in `{in_scope_skills}`, comma-separated, and empty under the §2b safe default. If the helper is missing, `uv` cannot start it, or the command exits non-zero, HALT (exit code 3, `halt_reason: "resolution-failure"`) at phase `gap-analysis:split`: "Refine Architecture cannot split the skill pairs by scope: {its first stderr line, or with the helper missing: `skf-enumerate-stack-skills.py` is not installed. Ask the bmad skill to run `bmad setup skf` from the project root, then re-run Refine Architecture.}" No step lists the skill names or builds a pair by hand. Act on its JSON:
+`{in_scope_names}` is every name in `{in_scope_skills}`, comma-separated, and empty under the §2b safe default. Keep its single quotes, each `'` in it written `'\''`. If the helper is missing, `uv` cannot start it, or the command exits non-zero, HALT (exit code 3, `halt_reason: "resolution-failure"`) at phase `gap-analysis:split`: "Refine Architecture cannot split the skill pairs by scope: {its first stderr line, or with the helper missing: `skf-enumerate-stack-skills.py` is not installed. Ask the bmad skill to run `bmad setup skf` from the project root, then re-run Refine Architecture.}" No step lists the skill names or builds a pair by hand. Act on its JSON:
 
 - Bind `{in_scope_skills}` ← `in_scope`, `{out_of_scope_skills}` ← `out_of_scope`, `{in_scope_pairs}` ← `in_scope_pairs` and `{out_of_scope_pairs}` ← `out_of_scope_pairs`. A pair is in scope when both of its libraries are, and each pair lands in exactly one list.
 - When `unknown` is not empty, name those entries once: "Not an inventory skill, left out of the scope: {unknown}." They come from `--scope-skills`, since a derived scope and the §2b edits hold only inventory skills. Record the warning `unknown_scope_skills: <the unknown names, comma-separated>`.

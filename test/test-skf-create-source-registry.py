@@ -141,9 +141,9 @@ def _dispatch() -> str:
 def test_resolve_command_takes_the_brief_fields_and_moves_the_clone():
     command = _resolve_command()
     assert command.startswith("uv run {sourceTreeHelper} resolve ")
-    for part in ('--source-repo "{source_repo}"', '[--target-ref "{brief.target_ref}"]',
-                 '[--version "{brief.target_version}" --name "{brief.name}"]',
-                 '[--version "{brief.version}" --implicit]', "--update-clone",
+    for part in ('--source-repo=\'{source_repo}\'', '[--target-ref=\'{brief.target_ref}\']',
+                 '[--version=\'{brief.target_version}\' --name "{brief.name}"]',
+                 '[--version=\'{brief.version}\' --implicit]', "--update-clone",
                  '[--hygiene-helper "{cccGitHygieneHelper}"]', '--timeout "{tree_timeout}"'):
         assert part in command, part
     section = _remote_block()
@@ -154,8 +154,8 @@ def test_resolve_command_takes_the_brief_fields_and_moves_the_clone():
                 "| none of them |"):
         assert row in table, row
     # The field-to-flag mapping is written once, in §2a's command.
-    for flag in ('--target-ref "{brief.target_ref}"', '--version "{brief.target_version}"',
-                 '--version "{brief.version}"', '--name "{brief.name}"'):
+    for flag in ('--target-ref=\'{brief.target_ref}\'', '--version=\'{brief.target_version}\'',
+                 '--version=\'{brief.version}\'', '--name "{brief.name}"'):
         assert flag not in _read(PROTOCOLS), flag
 
 
@@ -246,7 +246,7 @@ def test_only_the_tag_choice_stays_in_prose():
     assert "auto-decisions.jsonl" not in several, "the sink mechanics live in the Workflow Rules"
     assert "Setting `target_ref` in the brief skips this question next time." in several
     ambiguous = _slice(_dispatch(), "- **`ambiguous`**", "\n")
-    assert ('run the command again with `--target-ref "{chosen tag}"` (`HEAD` for the default branch) in '
+    assert ('run the command again with `--target-ref=\'{chosen tag}\'` (`HEAD` for the default branch) in '
             "place of `--version`, `--name`, `--implicit` and any `--target-ref` from the brief") in ambiguous
     gates = next(line for line in _read(CS_CONTRACT).splitlines() if line.startswith("| **Gates** |"))
     assert "step 3: Tag Choice Gate" in gates
@@ -380,8 +380,8 @@ def _documented_resolve(brief: dict) -> list[str]:
     command = _resolve_command()
     keep = {
         "--target-ref": "target_ref" in brief,
-        '--version "{brief.target_version}"': "target_version" in brief,
-        '--version "{brief.version}"': "version" in brief and "target_version" not in brief,
+        '--version=\'{brief.target_version}\'': "target_version" in brief,
+        '--version=\'{brief.version}\'': "version" in brief and "target_version" not in brief,
         "--hygiene-helper": True,
     }
 

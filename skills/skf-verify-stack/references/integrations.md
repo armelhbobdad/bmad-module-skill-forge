@@ -91,7 +91,7 @@ For every skill step 2 matched to a Covered technology (the Skill Match column),
 **Merge the summaries.** Once every subagent has reported, as above, run the helper with `--skills` naming every skill this section reads and `--subagent-skills` the ones a subagent read, each list comma-separated as `{inventoryFile}` names the skills, and empty when no skill is read; the fallback leaves out `--subagent-skills`:
 
 ```bash
-uv run {skillSummariesScript} merge --dir "{run_dir}/summaries" --inventory "{inventoryFile}" --skills "<every name>" --subagent-skills "<names>" -o "{run_dir}/skill-summaries.json"
+uv run {skillSummariesScript} merge --dir "{run_dir}/summaries" --inventory "{inventoryFile}" --skills='<every name>' --subagent-skills='<names>' -o "{run_dir}/skill-summaries.json"
 ```
 
 It writes `{run_dir}/skill-summaries.json`, the file the requirements stage reads, and prints `accepted`, `rejected[]` (each `skill` with its `reason`), `malformed_ratio` and `over_budget` (run `uv run {skillSummariesScript} --help` for the contract). Each summary takes the skill's `language`, `exports_documented` and its inventory `exports` (as `inventory_exports`) from `{inventoryFile}`, which the enumerate helper read from `metadata.json`, so the parent never opens it. When it exits 2, its JSON `error` names a skill the call should not hold: fix the names and run it again. When it exits 3, it could not write `{run_dir}/skill-summaries.json`: HALT (exit code 4, `halt_reason: "write-failed"`) at phase `integrations:api-surfaces`, with `"path": "{run_dir}/skill-summaries.json"`, naming its JSON `error`. When it exits 1 or prints no JSON, HALT (exit code 3, `halt_reason: "resolution-failure"`) at phase `integrations:api-surfaces`.

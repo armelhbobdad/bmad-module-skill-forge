@@ -30,7 +30,7 @@ Set `{temporal_feeder}` to null first, so that in a `--batch` run one brief's fe
 2. **The source is a GitHub repository `gh` can read:** use `{fetchTemporalHelper}` (SKF's `skf-fetch-temporal.py` helper under the module root) and, from `{project-root}`, run:
 
    ```bash
-   uv run {fetchTemporalHelper} repo --source-repo "{source_repo}"
+   uv run {fetchTemporalHelper} repo --source-repo='{source_repo}'
    ```
 
    Skip silently when the command exits non-zero, when its `skip_reason` is not null, and when the helper is missing. Otherwise bind `{temporal_repo}` ← its `repo`, and when its `via` is `origin`, log: "**Local source with GitHub remote detected:** {temporal_repo}. Fetching temporal context."
@@ -61,7 +61,7 @@ Skip to section 5 (auto-proceed).
 Fetch through the helper, from `{project-root}`. `--exports` names the extraction inventory step 3 §5 wrote, `{extraction_inventory}`: the helper reads its `top_exports` for the targeted issue searches, and an empty list (docs-only mode, or a source extraction with no public exports) runs none:
 
 ```bash
-uv run {fetchTemporalHelper} fetch --repo "{temporal_repo}" --feeder "{temporal_feeder}" --exports "{extraction_inventory}"
+uv run {fetchTemporalHelper} fetch --repo='{temporal_repo}' --feeder "{temporal_feeder}" --exports "{extraction_inventory}"
 ```
 
 It fetches into a fresh folder beside `{temporal_feeder}` and replaces the feeder with it only when the fetch returned something (`uv run {fetchTemporalHelper} --help` describes the files it writes and the swap).

@@ -783,7 +783,7 @@ def test_write_records_commit_and_never_writes_tree():
     text = _read(WRITE)
     two = _slice(text, "### 2. Prepare the Write Inputs", "### 3.")
     # the `metadata` call writes them (v4.0.0 quality gate run 1, skf-update-skill determinism-1)
-    for token in ('pass `--source-commit "{record_commit}"`', '`--source-ref "{target_ref}"`',
+    for token in ('pass `--source-commit "{record_commit}"`', "`--source-ref='{target_ref}'`",
                   "The call leaves `source_root`", "never write `{source_tree}`"):
         assert token in two, token
     three = _slice(text, "### 3. Write Updated provenance-map.json", "### 3b.")
@@ -1331,7 +1331,7 @@ def test_a_code_skill_read_at_a_tag_takes_the_tags_version(capsys):
                   "source's version is that tag's name, `{target_ref}`",
                   "the call below reads `v1.4.0` as 1.4.0, and exits 1 for a name that is no version, such as "
                   "`cocoindex-v1.4.0`",
-                  "Otherwise compare the source's version with the metadata.json `version`"):
+                  "Otherwise compare the source's version, `{source_version}`, with the metadata.json `version`"):
         assert token in six_c, token
     # the tag rule comes after the version file read and before the comparison it feeds
     order = [six_c.index(t) for t in ("read the source's version from `{source_root}`", "§6b read a tag",
@@ -1344,11 +1344,11 @@ def test_a_code_skill_read_at_a_tag_takes_the_tags_version(capsys):
         code = inventory.main(_argv(order_call, "skillInventoryHelper", values))
         return code, json.loads(capsys.readouterr().out)
 
-    code, out = run({"the source's version": "v1.4.0", "version": "1.0.0"})
+    code, out = run({"source_version": "v1.4.0", "version": "1.0.0"})
     assert code == 0 and (out["order"], out["a"]["normalized"]) == ("higher", "1.4.0")
-    code, out = run({"the source's version": "1.4.0", "version": "1.0.0"})
+    code, out = run({"source_version": "1.4.0", "version": "1.0.0"})
     assert code == 0 and (out["order"], out["a"]["normalized"]) == ("higher", "1.4.0")
-    code, out = run({"the source's version": "cocoindex-v1.4.0", "version": "1.0.0"})
+    code, out = run({"source_version": "cocoindex-v1.4.0", "version": "1.0.0"})
     assert code == 1 and out["code"] == "NOT_A_VERSION"  # the Exit 1 bullet: the next patch, as before
 
 
@@ -1377,13 +1377,13 @@ def test_versions_come_from_the_inventory_helper(capsys):
         code = inventory.main(_argv(call, "skillInventoryHelper", values))
         return code, json.loads(capsys.readouterr().out)
 
-    code, out = run(order, {"the source's version": "v1.10.0+build.7", "version": "1.9.0"})
+    code, out = run(order, {"source_version": "v1.10.0+build.7", "version": "1.9.0"})
     assert code == 0 and out["order"] == "higher" and out["a"]["normalized"] == "1.10.0"
-    code, out = run(order, {"the source's version": "1.2.0", "version": "1.2.1"})
+    code, out = run(order, {"source_version": "1.2.0", "version": "1.2.1"})
     assert code == 0 and (out["order"], out["major_minor"]) == ("lower", "equal")  # no source-version-lower
-    code, out = run(order, {"the source's version": "1.9.4", "version": "2.0.1"})
+    code, out = run(order, {"source_version": "1.9.4", "version": "2.0.1"})
     assert code == 0 and (out["order"], out["major_minor"]) == ("lower", "lower")
-    code, out = run(order, {"the source's version": "dynamic", "version": "1.0.0"})
+    code, out = run(order, {"source_version": "dynamic", "version": "1.0.0"})
     assert code == 1 and out["code"] == "NOT_A_VERSION"
     code, out = run(next_patch.group(1), {"version": "1.2.3"})
     assert code == 0 and out["next_patch"] == "1.2.4"
@@ -1623,8 +1623,9 @@ UNQUOTED_OK = {"{source_line}", "{dry-run|detect-only}"}  # a line number and a 
 
 
 def _unquoted_placeholders(call: str, helper: str) -> list[str]:
-    """The `{...}` values of a documented call outside double quotes, less a line number."""
-    rest = call.split("uv run {" + helper + "}", 1)[1]
+    """The `{...}` values of a documented call outside quotes, less a line number. A value the source
+    repository picks, such as a tag, is in single quotes, where a shell reads none of it."""
+    rest = re.sub(r"(?<=[= ])'\{[^{}']+\}'", "''", call.split("uv run {" + helper + "}", 1)[1])
     outside = rest.split('"')[::2]  # the text around each quoted argument
     return [p for part in outside for p in re.findall(r"\{[^{}]+\}", part) if p not in UNQUOTED_OK]
 
@@ -1633,7 +1634,7 @@ def test_documented_helper_calls_quote_every_path():
     """A project path with a space (common under Windows and macOS user folders) stays one argument in every
     helper call this change documents: each path it passes sits in double quotes. _argv fills the values after
     the split, so it cannot see an unquoted one."""
-    assert _unquoted_placeholders('uv run {h} x --a {p}/b "{q}" --line {source_line}', "h") == ["{p}"]
+    assert _unquoted_placeholders('uv run {h} x --a {p}/b "{q}" --r=\'{s}\' \'{t}\' --line {source_line}', "h") == ["{p}"]
     calls = [(call, "runLockHelper") for call in _lock_calls().values()]
     six_c = _slice(_read(LOAD_BASELINE), "### 6c. Detect the Source Version", "### 7.")
     calls.append((_fence(six_c, "uv run {skillInventoryHelper} version order"), "skillInventoryHelper"))
@@ -6142,7 +6143,7 @@ def test_manual_decisions_amend_the_inventory_before_the_staged_check(tmp_path):
 
 
 def test_the_run_state_calls_quote_every_path():
-    """Every path the calls this change adds pass sits in double quotes, as the earlier calls' do."""
+    """Every path the calls this change adds pass sits in quotes, as the earlier calls' do."""
     detect, merge, write, init, report = (_read(p) for p in (DETECT, MERGE_WRITE, WRITE_META, INIT, REPORT))
     calls = [
         (_fence(detect, "uv run {compareDocHashesHelper} compare-hashes"), "compareDocHashesHelper"),
@@ -6747,7 +6748,7 @@ def test_write_runs_in_its_numbered_order():
     assert "`{generation_date}` is the value §2 bound" in three
     assert "`{map_source_commit}` and `{map_source_ref}` are the values §2 bound" in three
     for flag in ('--generation-date "{generation_date}"', '--source-commit "{map_source_commit}"',
-                 '--source-ref "{map_source_ref}"', '--metadata-in "{skill_package}/metadata.json"'):
+                 '--source-ref=\'{map_source_ref}\'', '--metadata-in "{skill_package}/metadata.json"'):
         assert flag in _apply_call(), flag
     # the version is one line, which §8 and §8a still read as `{version}`
     version = [line for line in two.splitlines() if '`--version "{new_version}"`' in line]
@@ -7429,7 +7430,7 @@ def test_source_root_is_refused_for_a_remote_skill_in_every_mode(tmp_path, monke
     six = _slice(_read(LOAD_BASELINE), "### 6. Resolve the Source", "### 6b.")
     refusal = _slice(six, "**A remote skill takes no `--source-root`.**", "\n")
     call = re.search(r"`(uv run \{sourceTreeHelper\} classify [^`]*)`", refusal).group(1)
-    assert call == 'uv run {sourceTreeHelper} classify --source-repo "{source_repo}" --source-root "{source_root}"'
+    assert call == 'uv run {sourceTreeHelper} classify --source-repo=\'{source_repo}\' --source-root "{source_root}"'
     for token in ("When `{source_root_override}` is set", "It makes no network call and builds no tree",
                   "in every mode, gap-driven included", "`{source_tree_reason}` = `source-root-needs-local-source`",
                   "HALT the same way with `helper-failed`"):

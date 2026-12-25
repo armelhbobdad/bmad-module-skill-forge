@@ -35,10 +35,10 @@ mkdir -p "{project-root}/_bmad-output/.skf-run" && mktemp -d "{project-root}/_bm
 `{detectRegistryHelper}` is SKF's `skf-detect-registry.py` helper under the module root. It lists the files of the brief's scope under `{source_root}`, the tree extraction reads, and counts the demo files among them. From `{project-root}`, run it with one `--pattern` for each glob of the brief's `scope.demo_patterns` when it sets them:
 
 ```bash
-uv run {detectRegistryHelper} demo --source-root "{source_root}" --brief "{brief_file}" [--pattern "{glob}"] --files-to "{component_scan}/files.txt" --kept-to "{component_scan}/kept.txt"
+uv run {detectRegistryHelper} demo --source-root "{source_root}" --brief "{brief_file}" [--pattern='{glob}'] --files-to "{component_scan}/files.txt" --kept-to "{component_scan}/kept.txt"
 ```
 
-With no local tree (`{source_root}` is not a folder: a Quick-tier remote source, or one step 3 §2a could not read into a tree), pipe it the repository's file list, `gh api "repos/{owner}/{repo}/git/trees/{source_ref}?recursive=1" --jq '.tree[] | select(.type == "blob") | .path'`, with `--files-from -` in place of `--source-root`.
+With no local tree (`{source_root}` is not a folder: a Quick-tier remote source, or one step 3 §2a could not read into a tree), pipe it the repository's file list, `gh api 'repos/{owner}/{repo}/git/trees/{source_ref}?recursive=1' --jq '.tree[] | select(.type == "blob") | .path'`, with `--files-from -` in place of `--source-root`.
 
 It writes the brief's files to `files.txt` and those no demo pattern matches to `kept.txt`, and prints `patterns[]` (each glob, its `files` count and a `sample`), `excluded`, `directories` and `also_matched[]`: `uv run {detectRegistryHelper} --help` describes them.
 
@@ -63,10 +63,10 @@ Bind `{scan_list}`, the filtered file list for the rest of this step: `{componen
 
 The component registry is the primary API surface for component libraries. Score it with the helper, from `{project-root}`:
 
-- **If the brief sets `scope.registry_path`:** `uv run {detectRegistryHelper} registry --source-root "{source_root}" --path "{scope.registry_path}"`. Its `selected` file is the registry whatever its score: continue to Phase 3 with no prompt. When `selected` is null (`candidates[0].error` says why), warn "The brief's scope.registry_path `{scope.registry_path}` could not be read ({error}): detecting the registry instead.", set `registry_path_unreadable` ← true, and run the next command.
+- **If the brief sets `scope.registry_path`:** `uv run {detectRegistryHelper} registry --source-root "{source_root}" --path='{scope.registry_path}'`. Its `selected` file is the registry whatever its score: continue to Phase 3 with no prompt. When `selected` is null (`candidates[0].error` says why), warn "The brief's scope.registry_path `{scope.registry_path}` could not be read ({error}): detecting the registry instead.", set `registry_path_unreadable` ← true, and run the next command.
 - **Otherwise:** `uv run {detectRegistryHelper} registry --files-from "{scan_list}" --source-root "{source_root}"`.
 
-With no local tree, first fetch the files the command reads into `{component_scan}/registry/`, each at its own relative path (`gh api "repos/{owner}/{repo}/contents/{path}?ref={source_ref}" -H "Accept: application/vnd.github.raw"`): the brief's `scope.registry_path` or a path the user gives below, else the paths `uv run {detectRegistryHelper} registry --files-from "{scan_list}" --candidates-only` prints, one per line. Then pass `--source-root "{component_scan}/registry"`.
+With no local tree, first fetch the files the command reads into `{component_scan}/registry/`, each at its own relative path (`gh api 'repos/{owner}/{repo}/contents/{path}?ref={source_ref}' -H "Accept: application/vnd.github.raw"`): the brief's `scope.registry_path` or a path the user gives below, else the paths `uv run {detectRegistryHelper} registry --files-from "{scan_list}" --candidates-only` prints, one per line. Then pass `--source-root "{component_scan}/registry"`.
 
 It prints `selected` (the best qualifying candidate, or null), `headless_accept` and `candidates[]`, each with its `path`, `score` out of 9, `entry_count` and `sample` (its first entries): `uv run {detectRegistryHelper} --help` gives the candidate rules and the score rubric. When it exits non-zero, go on as when no registry was found.
 
@@ -113,7 +113,7 @@ It reads the brief again (step 3 §2b may have amended it since step 1 loaded it
 If a registry was confirmed, bind `{registry_file}` ← its path (the brief's `scope.registry_path`, `selected` or the path the user gave) and write its entries to `{component_scan}/registry.json`, from `{project-root}`, with the `--source-root` Phase 2 used:
 
 ```bash
-uv run {detectRegistryHelper} registry --source-root "{source_root}" --path "{registry_file}" --entries > "{component_scan}/registry.json"
+uv run {detectRegistryHelper} registry --source-root "{source_root}" --path='{registry_file}' --entries > "{component_scan}/registry.json"
 ```
 
 Its selected candidate lists `entries[]`, one per object literal of the registry's array, each with its `line`, its `keys` and the `id`, `name`, `component`, `category`, `tags` and `description` it has. Phase 4's Step 4 call maps each entry, keyed by its `id` (else `name`, else `component`), to one `component_catalog[]` entry: its `name`, `description`, `category` and `tags`, the variants that hold its components (`available_in`) and their files (`code_paths`), and its citation, `[SRC:{registry_file}:L{line}]`, with the entry's `line`.

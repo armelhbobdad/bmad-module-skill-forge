@@ -69,12 +69,10 @@ Wait for user response. **Parse the response for any of the fields the later sec
 
 - Empty input, `cancel`, `exit`, `[X]`, `q`, or `:q` → Remove the run folder (`case "{run_dir}" in "{project-root}/_bmad-output/.skf-run/skf-brief-skill-"*) rm -rf "{run_dir}" ;; esac`), display `"Cancelled: no brief was written."` and HALT (exit code 6, `halt_reason: "user-cancelled"`).
 - Any other free-form question (e.g. "what is this?", "show me an example", "how does SKF work?") → answer briefly, re-display the prompt
-- Otherwise read the target the response names (the URL, path or package name, without the sentence around it) with `{resolvePackageHelper}` (SKF's `skf-resolve-package.py` helper under the module root). Write the target exactly as given on the line between the markers, quotes, backticks and `$` included. `--local-first` reads a target that names an existing file or folder (relative to the working folder, `~` expanded) as a `local-path`, whatever its shape: `skill-brief.yaml`, `briefs/skill-brief.yaml`, `libs/mylib` or a path with a space.
+- Otherwise read the target the response names (the URL, path or package name, without the sentence around it) with `{resolvePackageHelper}` (SKF's `skf-resolve-package.py` helper under the module root). Write the target exactly as given, quotes, backticks and `$` included, to `{run_dir}/target.txt` with a file write, never `echo` or a heredoc, so no text of it reaches the shell. `--local-first` reads a target that names an existing file or folder (relative to the working folder, `~` expanded) as a `local-path`, whatever its shape: `skill-brief.yaml`, `briefs/skill-brief.yaml`, `libs/mylib` or a path with a space.
 
 ```bash
-uv run {resolvePackageHelper} parse-target --local-first <<'SKF_TARGET'
-{target}
-SKF_TARGET
+uv run {resolvePackageHelper} parse-target --local-first --target-file "{run_dir}/target.txt"
 ```
 
   Route on the `kind` it returns:
@@ -82,7 +80,7 @@ SKF_TARGET
   - `github` → §3.3, with its `url` as the target. A pinned version (`target_version` not null, as in `owner/repo@1.2.0`) pre-fills `target_version`, which §3b checks before it keeps it: a full X.Y.Z is acknowledged, and a partial pin (`owner/repo@1.2`) is only a hint that §3b names when it asks again; a `/tree/<ref>/<folder>` URL pre-fills `target_ref` ← `ref` and adds `subdir` to the scope hints.
   - `package` or `registry-page` (`lodash`, `@scope/name@2.1.0`, `requests==2.31.0`, an npmjs.com, pypi.org or crates.io page) → §3.1b, which finds its repository; its `target_version`, when not null, pre-fills `target_version` the same way (`react@18` is a partial pin).
   - `other-host`: documentation pages (a docs site, an API reference) → §3.2; a repository on another git host (GitLab, Bitbucket, Codeberg, a self-hosted forge) → display "**Brief Skill reads GitHub repositories and local folders.** `{url}` is on `{host}`: clone it and give me the local path, or paste its GitHub URL if it has one." and re-display the prompt.
-  - `unparsed`: several documentation URLs → §3.2; anything else → answer briefly and re-display the prompt.
+  - `unparsed`: with `refused_ref` set (a GitHub `/tree/` URL) → display "**Brief Skill cannot use the ref `{refused_ref}` of this URL.** It holds a character that a shell reads inside quotes. Give the same URL with a tag, another branch or a commit SHA in its place." and re-display the prompt; several documentation URLs → §3.2; anything else → answer briefly and re-display the prompt.
 
   When `{resolvePackageHelper}` is missing, or the call prints no JSON, route the target by reading it yourself, by the same kinds (a path that exists is a `local-path`).
 
@@ -95,7 +93,7 @@ The target is a `skill-brief.yaml`, or a folder holding one, that another workfl
 The target names a package (or its registry page), not a repository. Ask the registries for the repository it is published from, with the same helper:
 
 ```bash
-uv run {resolvePackageHelper} resolve "{package_name}" --timeout 10 [--registry {registry}]
+uv run {resolvePackageHelper} resolve '{package_name}' --timeout 10 [--registry {registry}]
 ```
 
 Pass `--registry` when parse-target set `registry` (a registry page's, PyPI for a `==` pin, npm for a scoped name). The JSON's `status` is `ok`, `ambiguous` or `fallthrough` (exit 0, 3 or 1):
@@ -112,15 +110,13 @@ Pass `--registry` when parse-target set `registry` (a registry page's, PyPI for 
 - Set `source_authority: "community"` (forced for docs-only: T3 external documentation)
 - Note: `source_repo` becomes optional (can be set to the main doc site URL for reference)
 
-Use `{checkUrlsHelper}` (SKF's `skf-check-urls.py` helper under the module root) and pass the URLs one per line, without their labels:
+Use `{checkUrlsHelper}` (SKF's `skf-check-urls.py` helper under the module root): write the URLs, one per line and without their labels, to `{run_dir}/urls.txt` with a file write, never `echo` or a heredoc, then run:
 
 ```bash
-uv run {checkUrlsHelper} --timeout 5 --urls-file - <<'SKF_URLS'
-<the URLs, one per line>
-SKF_URLS
+uv run {checkUrlsHelper} --timeout 5 --urls-file "{run_dir}/urls.txt"
 ```
 
-It prints `[{url, ok, status, error}]` in input order: each URL is asked with HEAD, redirects followed, and again with GET when the server answers 403, 405 or 501. When `{checkUrlsHelper}` is missing, run `curl -sIL --max-time 5 "{url}"` for each URL instead and take a 2xx or 3xx on its last status line as `ok`.
+It prints `[{url, ok, status, error}]` in input order: each URL is asked with HEAD, redirects followed, and again with GET when the server answers 403, 405 or 501. When `{checkUrlsHelper}` is missing, run `curl -sIL --max-time 5 '{url}'` for each URL instead and take a 2xx or 3xx on its last status line as `ok`.
 
 Skip §3.3 and continue at the draft-resume check below.
 
@@ -136,14 +132,12 @@ Skip §3.3 and continue at the draft-resume check below.
 
 ---
 
-**Draft-resume check.** Right after the target is validated, before step 1 asks anything else, offer to resume an in-progress draft that already covers this exact target, so a returning user re-types nothing, and then a finished brief to revise. Keying on the target (not the not-yet-derived skill name) is what lets the offer fire this early. Use `{briefDraftsHelper}` (SKF's `skf-brief-drafts.py` helper under the module root). Both calls below read `{target}`, the target §3.2 or §3.3 took: the repo URL (for a package, §3.1b's `resolved_url`, not the name typed), the local path or the primary doc URL, written exactly as it is on the line between the markers, and the helper matches it however it is written: letter case, a trailing slash, `.git`, `owner/repo` or a relative path. When `{briefDraftsHelper}` is missing, or a call prints no JSON, offer nothing, warn nothing and continue at §3b: the check is a convenience, as the checkpoint write is.
+**Draft-resume check.** Right after the target is validated, before step 1 asks anything else, offer to resume an in-progress draft that already covers this exact target, so a returning user re-types nothing, and then a finished brief to revise. Keying on the target (not the not-yet-derived skill name) is what lets the offer fire this early. Use `{briefDraftsHelper}` (SKF's `skf-brief-drafts.py` helper under the module root). Both calls below read the target §3.2 or §3.3 took from `{run_dir}/draft-target.txt`: write the repo URL (for a package, §3.1b's `resolved_url`, not the name typed), the local path or the primary doc URL there exactly as it is, with a file write, never `echo` or a heredoc. The helper matches it however it is written: letter case, a trailing slash, `.git`, `owner/repo` or a relative path. When `{briefDraftsHelper}` is missing, or a call prints no JSON, offer nothing, warn nothing and continue at §3b: the check is a convenience, as the checkpoint write is.
 
 **A draft.** Find the newest draft whose `target_repo` names the target, or a docs-only draft whose `doc_urls` do, in a folder that holds no finished `skill-brief.yaml`:
 
 ```bash
-uv run {briefDraftsHelper} find --forge-data "{forge_data_folder}" <<'SKF_TARGET'
-{target}
-SKF_TARGET
+uv run {briefDraftsHelper} find --forge-data "{forge_data_folder}" < "{run_dir}/draft-target.txt"
 ```
 
 It prints `{name, path, mtime, holds_scope}`, or `null`. On a draft, load `{draftCheckpointFile}` and follow Half 1 (Resume Check) with that result. On `[Y]` resume, Half 1 restores every answer the draft holds and jumps straight to §8, or to step 4 when the draft holds the scope too: **§3b, §4, §6, §7, and §7b are all skipped**. On `null`, or on `[N]`, look for a finished brief.
@@ -151,9 +145,7 @@ It prints `{name, path, mtime, holds_scope}`, or `null`. On a draft, load `{draf
 **A finished brief.** List the briefs whose `source_repo` names the target, and the docs-only briefs whose `doc_urls` do, newest first:
 
 ```bash
-uv run {briefDraftsHelper} briefs --forge-data "{forge_data_folder}" <<'SKF_TARGET'
-{target}
-SKF_TARGET
+uv run {briefDraftsHelper} briefs --forge-data "{forge_data_folder}" < "{run_dir}/draft-target.txt"
 ```
 
 It prints `[{name, path, mtime}]`, and `[]` continues at §3b. For one brief, present:

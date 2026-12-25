@@ -39,7 +39,7 @@ No import is counted: every skill step 2 picked is in scope unless `scope_overri
 Pipe the names of `raw_dependencies` (the skills step 2 stored) on stdin as a JSON array. Pass the first bracketed flag only when `scope_overrides` is set, after writing it as JSON to `{run_dir}/scope-overrides.json` with a file write, and the second group only on a rerun (`{prior_libraries}` set; read it and `{prior_stack_version}` from `{runFile}` if lost), with the published libraries comma-separated:
 
 ```bash
-uv run {countImportsHelper} scope --names - [--overrides "{run_dir}/scope-overrides.json"] [--prior-version "{prior_stack_version}" --prior-libraries "{prior_libraries}"] > "{scopeFile}"
+uv run {countImportsHelper} scope --names - [--overrides "{run_dir}/scope-overrides.json"] [--prior-version "{prior_stack_version}" --prior-libraries='{prior_libraries}'] > "{scopeFile}"
 ```
 
 A non-zero exit means the call is malformed: fix it and run it again. `{scopeFile}` holds what the scope gate shows and records: `scope`, the skills in; `dropped`, each skill left out with its `reason` (a published one's led by `in v{prior_stack_version}: `); `prior_kept`, always `[]` here; and `unknown_overrides`, the `scope_overrides` keys that name no skill step 2 picked, which the helper skips. Append one `workflow_warnings[]` entry per `unknown_overrides[]` key (`step: "step-03"`, `severity: "warn"`, `code: "scope-override-unknown"`, `message`: "scope_override: unknown dependency '{key}', skipped"); an unknown key never halts the run.
@@ -48,7 +48,7 @@ A non-zero exit means the call is malformed: fix it and run it again. `{scopeFil
 
 ```bash
 uv run {enumerateStackSkillsHelper} enumerate {skills_output_folder} > "{run_dir}/skill-roster.json"
-uv run {enumerateStackSkillsHelper} terms --inventory "{run_dir}/skill-roster.json" --only "<raw_dependencies names>" -o "{run_dir}/skill-terms.json"
+uv run {enumerateStackSkillsHelper} terms --inventory "{run_dir}/skill-roster.json" --only='<raw_dependencies names>' -o "{run_dir}/skill-terms.json"
 uv run {comentionHelper} mentions --doc "{architecture_doc_path}" --skills "{run_dir}/skill-terms.json"
 ```
 
