@@ -967,7 +967,7 @@ def test_hook_comments_match_when_the_hooks_run():
     assert "a dry run, a HALT or a failed record write never calls it" in on_complete
     hook = _section(_read(REPORT), "### Post-drop hook", "### 3. ")
     assert "`{result_json_path}` is not null" in hook
-    assert 'display "on_complete hook failed (exit {code}): {its first stderr line}"' in hook
+    assert 'display "on_complete hook failed (exit {code})" as a line of its own, with nothing the hook printed' in hook
     for text in (toml, hook):
         assert "workflow_warnings" not in text, "nothing reads that list"
 

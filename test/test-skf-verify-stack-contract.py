@@ -1967,12 +1967,14 @@ def test_the_hook_runs_after_the_run_folder_is_deleted_and_never_ends_the_run():
     report = _read(REFERENCES / "report.md")
     finish = _section(report, "### 5. Finish", "the health-check step is the true terminal step")
     order = ['rm -rf "{run_dir}"', "If `{workflow.on_complete}` is non-empty, carry out that instruction now",
-             "When it fails, display `on_complete failed: {reason}` on a line of its own and continue",
+             "When it fails, display `on_complete failed` on a line of its own, without the reason, which can repeat the "
+             "instruction, and continue",
              "execute `{nextStepFile}`, even when the instruction started another workflow"]
     at = [finish.index(token) for token in order]
     assert at == sorted(at), order
     assert "the hook never fails the run, whose report and result files are written" in finish
-    assert "in headless, display one line naming what it did" in finish and "log the action" not in finish
+    # What the instruction did can repeat its text, which a headless run's output must not hold.
+    assert "naming what it did" not in finish and "log the action" not in finish
     [line] = [line for line in _read(SKILL / "SKILL.md").splitlines() if "`workflow.on_complete`" in line]
     assert "report.md §5 executes it, if non-empty, at the end of step 6, before the health check." in line
     toml = _read(SKILL / "customize.toml")
