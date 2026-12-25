@@ -6,6 +6,8 @@
 
 const https = require('node:https');
 const chalk = require('chalk');
+const { readLockPin } = require('./lock-pin');
+const { readProjectState } = require('./project-state');
 
 const PACKAGE_NAME = 'bmad-module-skill-forge';
 const REGISTRY_URL = `https://registry.npmjs.org/${PACKAGE_NAME}/latest`;
@@ -138,11 +140,26 @@ function compareVersions(current, latest) {
 }
 
 /**
+ * The subcommand the update notice names for the project in `root`: pin when
+ * Skill Forge is installed there pinned to a tag, which only adding it again
+ * moves, else update, whose steps fit every other project.
+ */
+async function noticeSubcommand(root) {
+  try {
+    if (!(await readLockPin(root))?.tag) return 'update';
+    const { records } = await readProjectState(root);
+    return records.some((record) => record.scope === 'project') ? 'pin' : 'update';
+  } catch {
+    return 'update';
+  }
+}
+
+/**
  * Start an async version check. Call the returned function after your
  * command finishes to print the update notice (if any).
  */
 function startVersionCheck(currentVersion) {
-  const checkPromise = fetchLatestVersion().then((latestVersion) => {
+  const checkPromise = fetchLatestVersion().then(async (latestVersion) => {
     if (!latestVersion || !compareVersions(currentVersion, latestVersion)) {
       return null;
     }
@@ -150,7 +167,7 @@ function startVersionCheck(currentVersion) {
       '\n' +
       chalk.hex('#F59E0B')(`  Update available: ${chalk.dim(currentVersion)} → ${chalk.hex('#FBBF24').bold(latestVersion)}`) +
       '\n' +
-      chalk.dim(`  Run: npx bmad-module-skill-forge@latest install`) +
+      chalk.dim(`  Run: npx bmad-module-skill-forge@latest ${await noticeSubcommand(process.cwd())}`) +
       '\n'
     );
   });

@@ -2810,8 +2810,10 @@ async function testCliPrintsReportAndNotice() {
         );
       }
       assert(
-        run.stderr.includes('Update available') && run.stderr.includes('999.0.0'),
-        `the update notice prints after ${command}`,
+        run.stderr.includes('Update available') &&
+          run.stderr.includes('999.0.0') &&
+          run.stderr.includes('Run: npx bmad-module-skill-forge@latest update\n'),
+        `the update notice prints after ${command}, and names update`,
         run.stderr,
       );
     }
