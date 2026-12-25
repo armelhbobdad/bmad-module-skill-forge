@@ -3251,9 +3251,11 @@ def test_the_docs_claim_only_what_a_reader_can_check():
 
 
 def test_the_audit_starts_where_the_files_are():
-    """The skills CLI copies a skill without its metadata.json (1.10.1 and 1.12.2 leave that name out) and records in
-    skills-lock.json where the skill came from, and the provenance map never leaves the forge folder. So the README,
-    "Why Skill Forge?" and Verifying a Skill send a reader who installed a skill to the repository it came from."""
+    """The skills CLI copies a skill without its metadata.json (1.10.1 and 1.12.2 leave that name out), and the provenance
+    map never leaves the forge folder. So the README, "Why Skill Forge?" and Verifying a Skill send a reader who
+    installed a skill to the place it came from. The CLI records that place in a lock file: the project's
+    skills-lock.json, or for a global install `~/.agents/.skill-lock.json`, which XDG_STATE_HOME moves (1.12.2). A skill
+    installed from a folder on disk has that folder as its `source` and no `skillPath`."""
     readme = _slice(_read(README), "## Verifying a Skill", "For docs-only skills")
     steps = re.findall(r"^\d\. (.*)$", readme, re.M)
     assert len(steps) == 3, steps
@@ -3261,8 +3263,8 @@ def test_the_audit_starts_where_the_files_are():
     assert steps[1].startswith("**Find the export's citation** in `SKILL.md` or a file in `references/`"), steps
     assert steps[2].endswith("The signature in the skill should match the one you're reading."), steps
     for token in ("Start in the skill's original folder, not in an installed copy: `npx skills add` does not copy `metadata.json`",
-                  "For a skill you installed, it is in the repository you installed it from: the `skills-lock.json` in your "
-                  "project names the repository and the path.",
+                  "For a skill you installed, it is in the repository, or the folder on your disk, that you installed it from.",
+                  "in your project's `skills-lock.json`, or for a global install in `~/.agents/.skill-lock.json` (by default).",
                   "It is not in the skill's folder", "for a skill you installed only when its repository shares it",
                   "When it does not, you cannot look up a stack skill's commits.",
                   "Almost every export has a file and a line there, not all"):
@@ -3275,8 +3277,14 @@ def test_the_audit_starts_where_the_files_are():
                   "the citations are `[EXT:{url}]` instead of a file and line"):
         assert token in why, token
     first = _slice(_read(VERIFYING), "### 1. Open the skill's `metadata.json`", "### 2.")
-    for token in ("`npx skills add` does not copy that file, so an installed skill has none: open it in the repository",
-                  "that repository (`source`) and the path of the `SKILL.md` in it (`skillPath`) in your project's `skills-lock.json`"):
+    for token in ("in `skills/{name}/{version}/{name}/` by default.",
+                  "`npx skills add` does not copy that file, so an installed skill has none: open it where you installed the skill from.",
+                  "- **Installed in a project:** `skills-lock.json` in the project.",
+                  "- **Installed globally:** `~/.agents/.skill-lock.json`, or `$XDG_STATE_HOME/skills/.skill-lock.json` when that "
+                  "variable is set.",
+                  "`source` is the repository and `skillPath` is the path of the `SKILL.md` in it.",
+                  "from a folder on your disk, `source` is that folder and there is no `skillPath`.",
+                  "Note two fields of `metadata.json`:\n\n- `source_commit`:"):
         assert token in first, token
 
 
