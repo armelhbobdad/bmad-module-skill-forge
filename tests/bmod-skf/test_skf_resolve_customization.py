@@ -11,8 +11,9 @@ With `--facts` (#1106) the helper also resolves persistent_facts in core's
 JSON, which core's merge only appends: each `!` entry drops the earlier
 entries it names, each `file:` glob becomes one entry per file, matched by a
 walk that enters no hidden folder, no folder reached through a directory
-link, none with a package manager's folder name, no other git checkout and no
-Python environment unless the pattern spells its name out, no file under
+link, none with a package manager's folder name, no other checkout (git,
+Mercurial, Jujutsu or Sapling) and no Python environment unless the pattern
+spells its name out, no file under
 `_bmad-output/.skf-run/`, where a halted run keeps its source clones, is
 named, and each file is named once. Campaign's kickoff script runs the same functions.
 
@@ -853,9 +854,9 @@ def test_the_walk_stops_at_a_folder_it_skips(tmp_path, monkeypatch):
 
 
 def test_the_markers_cost_no_stat(tmp_path, monkeypatch):
-    """The walk reads each marker from the listing it makes anyway. It asks the file system about no marker by name,
-    and each folder costs the link checks os.walk and _linked make and nothing more: one more `lstat` per folder is
-    what once made a wide tree a fifth slower."""
+    """The walk reads each marker from the listing it makes anyway. It lists each folder once and asks the file system
+    about no marker by name, and a folder and all it holds cost the link checks os.walk and _linked make on the folder,
+    nothing more: one more `lstat` per folder is what once made a wide tree a fifth slower."""
     root = tmp_path / "project"
     docs = _context(root / "docs")
     plain = [root / "wide" / f"{i:02d}" for i in range(20)]
@@ -877,25 +878,31 @@ def test_the_markers_cost_no_stat(tmp_path, monkeypatch):
 
         monkeypatch.setattr(owner, name, call)
 
-    # The os.path names too: some are C functions on Windows, which call neither os.stat nor os.lstat.
-    for name in ("stat", "lstat", "access", "readlink"):
+    # The os.path names too: on Windows, newer Pythons make them C functions, which call neither os.stat nor os.lstat.
+    # islink is then the one call the spy sees; elsewhere its lstat is a second. Python 3.11 has no isjunction.
+    for name in ("stat", "lstat", "access", "readlink", "scandir", "listdir"):
         spy(os, name)
-    for name in ("exists", "lexists", "isfile", "isdir"):
-        spy(os.path, name)
+    for name in ("exists", "lexists", "isfile", "isdir", "islink", "isjunction"):
+        if hasattr(os.path, name):
+            spy(os.path, name)
     found = _names(root, "**/project-context.md")
     walked = list(asked)
-    # What the two link checks ask of one folder here: a junction check adds a call on Windows.
+    # What the two link checks ask of one folder on this system and Python.
     asked.clear()
     os.path.islink(str(plain[0]))
     helper._linked(str(plain[0]))
     checks = len(asked)
     monkeypatch.undo()
     assert found == [_file(docs)]
-    assert checks >= 2 or os.name == "nt", "the spy saw no link check"
+    assert checks >= 2, "the spy saw no link check"
     markers = {*REPO_ENTRIES, "pyvenv.cfg", "conda-meta"}
     assert [call for call in walked if call[1].name in markers] == []
+    listed = [path for name, path in walked if name in ("scandir", "listdir")]
+    assert len(listed) == len(set(listed)) and set(plain) <= set(listed), "a folder is listed twice, or not at all"
     for folder in plain:
-        assert len([call for call in walked if call[1] == folder]) <= checks, folder
+        assert [call for call in walked if folder in call[1].parents] == []
+        asked_of_it = [name for name, path in walked if path == folder and name not in ("scandir", "listdir")]
+        assert len(asked_of_it) <= checks, (folder, asked_of_it)
 
 
 @pytest.mark.parametrize("core", sorted(CORES))
