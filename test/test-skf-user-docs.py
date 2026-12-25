@@ -3505,8 +3505,8 @@ REGISTRY_CLAIMS = ("access to the agentskills.io registry", "publish to your ski
 def test_no_page_or_skill_names_a_publish_command_the_skills_cli_lacks():
     """The skills CLI has no `publish` command (1.12.2 prints its general help for it) and agentskills.io has no
     registry: people add a skill from the repository that holds it. Of several versions, the short `<owner>/<repo>`
-    address installs the one whose folder name sorts first, so Export Skill prints the address of the version's folder,
-    and Examples and Skill Model give that address too."""
+    address and `--skill <name>` install the one whose folder name sorts first, so Export Skill prints the address of
+    the version's folder, Examples and Skill Model give that address too, and Troubleshooting says to keep it."""
     for command in ("npx skills publish x", "npx skills@~1.12.2 publish x", 'npx "skills@~1.12.2" publish', "npx -y skills@1.12.2 publish",
                     "bunx skills publish", "bun x skills publish x", "pnpm dlx skills publish", "pnpx skills publish x",
                     "npm exec skills publish x", "npm exec -- skills@1.12.2 publish x", "npm x skills publish", "`skills publish`",
@@ -3536,7 +3536,13 @@ def test_no_page_or_skill_names_a_publish_command_the_skills_cli_lacks():
                   "lists a skill once people install it that way", f"{first} (of `1.9.0`, `1.10.0` and `2.0.0`, it installs `1.10.0`)",
                   "`npx skills@~1.12.2 add https://github.com/<owner>/<repo>/tree/<ref>/skills/<name>/<version>/<name>`"):
         assert token in scenario, token
-    for text in (official, scenario):
+    entry = _slice(_read(TROUBLESHOOTING), "### `npx skills add` finds no skill in a repository you published", "\n### ")
+    for token in ("Do not replace the address with `--skill <name>`: when a repository holds several versions of a skill, the "
+                  "skills CLI installs the one whose folder name sorts first, which may not be the newest.",
+                  "The commands Export Skill prints are not affected: the one for your own project installs from a folder on "
+                  "your disk, and the one an official skill's readers run names a version that holds the fix."):
+        assert token in entry, token
+    for text in (official, scenario, entry):
         assert "install the oldest" not in text
     row = next(line for line in _read(SKILL_MODEL).splitlines() if line.startswith("| OSS library (maintainer generates) |"))
     assert "people add it with `npx skills@~1.12.2 add` and the web address of the version's folder" in row

@@ -260,9 +260,9 @@ When Tessl Review produces no score, Test Skill's External Validation uses SKF S
 
 ### `npx skills add` finds no skill in a repository you published
 
-Skill Forge keeps a symbolic link named `active` beside the versions of each skill. Version 1.11.0 of the skills CLI stops with `No valid skills found` when someone installs from the web address of a folder in a repository that holds such links, for example `https://github.com/<owner>/<repo>/tree/main/skills/<name>/<version>/<name>`. Version 1.12.1 fixed it ([vercel-labs/skills#3130](https://github.com/vercel-labs/skills/issues/3130)). The command Export Skill prints is not affected: it installs from a folder on your disk.
+Skill Forge keeps a symbolic link named `active` beside the versions of each skill. Version 1.11.0 of the skills CLI stops with `No valid skills found` when someone installs from the web address of a folder in a repository that holds such links, for example `https://github.com/<owner>/<repo>/tree/main/skills/<name>/<version>/<name>`. Version 1.12.1 fixed it ([vercel-labs/skills#3130](https://github.com/vercel-labs/skills/issues/3130)). The commands Export Skill prints are not affected: the one for your own project installs from a folder on your disk, and the one an official skill's readers run names a version that holds the fix.
 
-**Fix:** give your readers the command with a version that holds the fix, `npx skills@~1.12.2 add <address>`. Do not replace the address with `--skill <name>`: when a repository holds several versions of a skill, the skills CLI can install the oldest one.
+**Fix:** give your readers the command with a version that holds the fix, `npx skills@~1.12.2 add <address>`. Do not replace the address with `--skill <name>`: when a repository holds several versions of a skill, the skills CLI installs the one whose folder name sorts first, which may not be the newest.
 
 ### "Description sanitization failed"
 
