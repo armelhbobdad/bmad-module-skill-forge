@@ -2587,7 +2587,7 @@ def test_the_persistent_facts_default_says_how_to_drop_it():
     """#596 decision: a `!` entry in an override drops the default, which the customization helper applies (#1106)."""
     assert _customize()["persistent_facts"] == ["file:{project-root}/**/project-context.md"]
     comment = _comment_before("persistent_facts")
-    for needle in ("loads every project-context.md under {project-root}",
+    for needle in ("loads every project-context.md under {project-root}, except in a hidden folder",
                    "set in {project-root}/_bmad/custom/skf-quick-skill.toml:",
                    'persistent_facts = ["!file:{project-root}/**/project-context.md"]'):
         assert needle in comment, needle

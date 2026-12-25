@@ -997,12 +997,15 @@ def test_campaign_persistent_facts_line_follows_the_kickoff_loader(tmp_path):
         assert token in line, token
     entry = "file:{project-root}/**/project-context.md"
     assert tomllib.loads(_read(SRC / "skf-campaign" / "customize.toml"))["workflow"]["persistent_facts"] == []
-    for token in ("It ships empty: Brief, Create and Test Skill already load every `project-context.md` in your "
-                  "project in their own runs, so listing those files here would put them in each skill's context "
+    for token in ("It ships empty: Brief, Create and Test Skill already load your project's `project-context.md` "
+                  "files in their own runs, so listing those files here would put them in each skill's context "
                   "twice.",
                   # Into the list already there: a second persistent_facts line is a TOML duplicate key.
                   f'add `"{entry}"` to the `persistent_facts` list under `[workflow]` in `_bmad/custom/skf-campaign.toml` '
                   f'(`persistent_facts = ["{entry}"]` when the file has no such list)',
+                  "its `**` never enters the folders [Customizing a Workflow]"
+                  "(/docs/workflows.md#customizing-a-workflow) lists, such as hidden folders, any folder named "
+                  "`node_modules` or `vendor`, and other git repositories inside your project",
                   "An entry that starts with `!` adds nothing and removes every earlier entry it names",
                   f'`persistent_facts = ["!{entry}"]` under `[workflow]` in `_bmad/custom/skf-campaign.user.toml` '
                   "keeps those files out of your Tier A kickoffs when the team override adds that same entry"):
@@ -2375,8 +2378,11 @@ def test_customizing_section_and_chain_docs_follow_the_activation():
     [facts] = [line for line in settings.splitlines() if line.startswith("- `persistent_facts`:")]
     for skill in ("skf-init-forge", "skf-drop-skill", "skf-campaign"):
         assert _settings(skill)["persistent_facts"] == [], skill
-    for token in ("Every workflow except Setup Forge, Drop Skill and Campaign loads any `project-context.md` in your "
-                  "project by default. In a team or personal override, an entry that starts with `!` drops each "
+    helper = _kickoff()._resolve_customization()
+    folders = [f"`{name}`" for name in helper.INSTALL_FOLDERS]
+    for token in ("Every workflow except Setup Forge, Drop Skill and Campaign loads every `project-context.md` in your "
+                  "project by default, at any depth, except in the folders this entry lists below. In a team or "
+                  "personal override, an entry that starts with `!` drops each "
                   "earlier entry it names and loads nothing itself. To turn that default off for one workflow, add "
                   f'`persistent_facts = ["!{DEFAULT_FACT}"]` under `[workflow]` in `_bmad/custom/<skill-name>.toml`. '
                   "Drop Skill and Campaign ship no default: Drop Skill never reads the project context, and each "
@@ -2386,11 +2392,20 @@ def test_customizing_section_and_chain_docs_follow_the_activation():
                   "list under `[workflow]` in `_bmad/custom/skf-drop-skill.toml` or `_bmad/custom/skf-campaign.toml` "
                   f'(`persistent_facts = ["{DEFAULT_FACT}"]` when the file has no such list).',
                   "SKF's customization helper applies each such entry and expands each glob before a workflow "
-                  "reads the list", "a `**` never enters a hidden folder or a folder reached through a link",
+                  "reads the list", "a `**` never enters a hidden folder, a folder reached through a link, any "
+                  f"folder named {', '.join(folders[:-1])} or {folders[-1]} (package managers write these, and "
+                  "one you wrote yourself, such as `apps/vendor/`, is skipped too), another git repository inside "
+                  f"your project (a folder that holds a `{helper.GIT_ENTRY}`: a clone or a submodule) or a Python "
+                  f"environment (a folder that holds a `{helper.VENV_FILE}` or a `{helper.CONDA_FOLDER}` folder)",
                   "never loads a file under `_bmad-output/.skf-run/`",
+                  "To load a file from one of the other folders, spell the folder's name out in an entry of your own",
+                  "Any other folder is read, so a `project-context.md` from a dependency kept in one is loaded like "
+                  "your own files. To load only files you name, turn the default off with the `!` entry and add a "
+                  f'`file:` entry for each after it, such as `persistent_facts = ["!{DEFAULT_FACT}", '
+                  '"file:{project-root}/project-context.md"]`.',
                   # The helper exits before its facts pass whenever BMAD core's resolver cannot run.
                   "When the customization script cannot run, the workflow reads the bundled list as written and "
-                  "loads each file its glob matches itself, again none under `_bmad-output/.skf-run/`.",
+                  "loads each file its glob matches itself, skipping the same folders.",
                   "Campaign's kickoff loader runs the same code"):
         assert token in facts, token
     assert "Brief, Create, Update and Rename Skill" not in facts

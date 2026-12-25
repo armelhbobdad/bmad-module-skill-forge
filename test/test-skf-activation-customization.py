@@ -80,8 +80,11 @@ COMMAND = ('uv run {resolveCustomizationHelper} --skill "{skill-root}" '
 # folder it never loads from.
 FACTS_POINTER = ("if the resolver ran, `--facts` has applied each `!` entry, which drops each earlier entry it names, "
                  "and expanded each glob, so a `file:` entry names one file")
-FACTS_NOTE = ("(the bundled default loads every `project-context.md` under `{project-root}`, none in "
-              f"`{{project-root}}/_bmad-output/.skf-run/`; {FACTS_POINTER})")
+# The comment above the list, in the customize.toml the activation then reads, names every folder the walk skips.
+FACTS_DEFAULT = ("the bundled default loads every `project-context.md` under `{project-root}`, except in "
+                 "a folder its comment in `customize.toml` lists, such as `node_modules`, another git repository or "
+                 "`{project-root}/_bmad-output/.skf-run/`; ")
+FACTS_NOTE = f"({FACTS_DEFAULT}{FACTS_POINTER})"
 # One path under the module root: SKF 13 keeps no checkout fallback.
 BINDING = f"Bind `{{resolveCustomizationHelper}}` ← {{project-root}}/_bmad/skf/scripts/{HELPER},"
 CHECKOUT_PATHS = ("{project-root}/skills/", "{project-root}/src/", "the first that exists")
