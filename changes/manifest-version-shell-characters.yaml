@@ -1,5 +1,5 @@
 type: fixed
 scope: skf-analyze-source, skf-brief-skill, skf-create-skill, skf-update-skill
 summary: |
-  `skf-extract-public-api.py` reads a version that holds a quote, a backtick, `$`, `\`, `;`, `&`, `|`, `<`, `>`, a parenthesis or a control character as none, and a warning names it: the steps type the version into their commands and name folders after it. That includes Maven's `${revision}`, which was taken as the version. With `--resolve-version` the version is then looked up as for a manifest that states none (a version file, then a release tag). When nothing gives one, Create Skill keeps the brief's version and Update Skill writes the next patch version. Any other version is taken as before.
+  `skf-extract-public-api.py` no longer takes a version that holds a quote, a backtick, `$`, `\`, `;`, `&`, `|`, `<`, `>`, a parenthesis or a control character, such as Maven's `${revision}`: the steps type the version into their commands and name folders after it. A warning names it, `version` is null, and `--resolve-version` looks none up in its place. Brief Skill then writes `1.0.0`, as before; Create Skill keeps the brief's version, and Update Skill writes the next patch version. Any other version is taken as before.
 prs: [1472]
