@@ -53,7 +53,7 @@ Setup then drafts the campaign and shows it once for you to correct: the campaig
 - `name`: the skill name
 - `repo_url`: the GitHub repository, as a URL, an SSH URL or `owner/repo`. Setup writes it as `https://github.com/<owner>/<repo>` and rejects another host or a path inside a repository
 - `tier`: `A` (full pipeline) or `B` (quick batch), see [Tier A vs Tier B](#tier-a-vs-tier-b). `A` unless you say otherwise
-- `pin`: empty for the latest release (the default). A Tier A pin must be a full `X.Y.Z` version (a `v` prefix is allowed), because brief-skill builds a Tier A skill from a release version only; a Tier B pin may also be a branch
+- `pin`: empty for the latest release (the default). When that release's tag holds a character a shell acts on (a quote, a backtick, `$` or `\`), Pin Validation stops and asks for a pin. A Tier A pin must be a full `X.Y.Z` version (a `v` prefix is allowed), because brief-skill builds a Tier A skill from a release version only; a Tier B pin may also be a branch
 - `depends_on`: the other skills in this campaign that it depends on, none by default
 
 After your corrections, Setup asks only about what is still missing or ambiguous, such as a target with no repository URL or a dependency that names no target, all in one question.
@@ -79,7 +79,7 @@ Campaign runs through 11 stages, numbered 0 to 10. Most run on their own. Setup 
 |-------|------|--------------|----------------|
 | 0 | Setup | Asks for the campaign name and the libraries to skill, writes `_campaign-state.yaml`, and generates `campaign-brief.yaml` | Yes, for its questions (not with `--brief` or `--manifest`) |
 | 1 | Strategy | Works out the build order so each skill comes after the skills it depends on, stops on a circular or unknown dependency, and shows you the plan | Yes: `[P]roceed`, `[U]nattended` or `[C]ancel` |
-| 2 | Pin Validation | Checks every version pin against the repository's real releases and branches, and fills an empty pin with the latest release: its tag for Tier B, its version for Tier A (`4.0.0` for `ai@4.0.0`). A Tier A pin stays empty when the release tag names no version that Brief Skill and Create Skill resolve to the same tag (`ai@4.0.0` for a skill not named `ai`), and the decision log says so | Only to correct an invalid pin (headless stops with exit code 5) |
+| 2 | Pin Validation | Checks every version pin against the repository's real releases and branches, and fills an empty pin with the latest release: its tag for Tier B, its version for Tier A (`4.0.0` for `ai@4.0.0`). A Tier A pin stays empty when the release tag names no version that Brief Skill and Create Skill resolve to the same tag (`ai@4.0.0` for a skill not named `ai`), and the decision log says so | Only to correct an invalid pin, or to give one when the latest release's tag cannot be used (headless stops with exit code 5) |
 | 3 | Provenance | Checks that every repository is reachable and records the exact commit each skill is built from | No |
 | 4 | Skill Loop | Builds each Tier A skill in order through brief (BS), compile (CS) and test (TS). Export waits for stage 9 | Only when a skill's dependencies have not completed, unless the run is unattended |
 | 5 | Tier B Batch | Builds every Tier B skill in one Quick Skill batch run (`skf-quick-skill --batch`) | No |

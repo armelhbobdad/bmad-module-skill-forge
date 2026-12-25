@@ -191,7 +191,7 @@ Validation and the security checks need nothing from this table beyond Python an
 
 **Linux and Windows** are tested automatically on every pull request. On **macOS**, every pull request runs SKF's Python tests, which cover the scripts the workflows run; the Node tests, which cover the helper CLI, run on Linux and Windows only, since macOS behaves like Linux for them. If you hit a macOS-specific bug, please [file an issue](https://github.com/armelhbobdad/bmad-module-skill-forge/issues).
 
-On Windows, SKF transparently falls back to NTFS junctions when symlink privilege isn't held, so no Developer Mode or admin rights are required. Git Bash (bundled with [Git for Windows](https://git-scm.com/download/win)), PowerShell, and WSL2 all work.
+On Windows, SKF transparently falls back to NTFS junctions when symlink privilege isn't held, so no Developer Mode or admin rights are required. The workflows' commands need a POSIX shell, so PowerShell alone is not enough: install [Git for Windows](https://git-scm.com/download/win), whose Git Bash Claude Code then uses, or work in WSL2.
 
 ---
 
