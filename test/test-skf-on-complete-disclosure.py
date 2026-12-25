@@ -164,11 +164,11 @@ def test_no_record_command_carries_the_value():
 # What each step says of a hook that failed. Setup Forge's step displays no line of its own for it.
 FAILED = {
     "skf-analyze-source/references/auto-docs-only.md":
-        'display "on_complete failed (exit {code})", or "on_complete failed (timed out)", with nothing the hook printed',
+        'Display a failure as "on_complete failed: {reason}" (`exit {code}` or `timed out`, and nothing the hook printed)',
     "skf-analyze-source/references/generate-briefs.md":
-        'display "on_complete failed (exit {code})", or "on_complete failed (timed out)", with nothing the hook printed',
+        'Display a failure as "on_complete failed: {reason}" (`exit {code}` or `timed out`, and nothing the hook printed)',
     "skf-analyze-source/references/step-auto-scope.md":
-        'display "on_complete failed (exit {code})", or "on_complete failed (timed out)", with nothing the hook printed',
+        'Display a failure as "on_complete failed: {reason}" (`exit {code}` or `timed out`, and nothing the hook printed)',
     "skf-audit-skill/references/report.md":
         "tell the user that it failed, with its exit code or that it timed out and nothing the hook printed",
     "skf-brief-skill/references/step-auto-validate.md":
