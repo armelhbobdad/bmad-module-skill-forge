@@ -65,6 +65,7 @@ When the parser's `target_version` is not `null`, store it as `target_version` i
 
   - **`other-host`**: "**Quick Skill reads GitHub repositories only.** `{url}` is on `{host}`. Paste the project's GitHub URL if it has one, or clone it and run `/skf-brief-skill` on the local clone, then `/skf-create-skill`."
   - **`local-path`**: "**Quick Skill reads GitHub repositories, not local folders.** To make a skill from `{path}`, run `/skf-brief-skill` with that path, then `/skf-create-skill`. Or paste the GitHub URL of its repository."
+  - **`unparsed`** with `refused_ref` set: a GitHub `/tree/` URL whose ref Quick Skill does not use: "**Quick Skill cannot use the ref `{refused_ref}` of this URL.** It holds a character Quick Skill does not pass to a shell: a quote, a backtick, a `$`, a `\` or a control character. Give the same URL with a tag, another branch or a commit SHA in its place, or the repository's URL alone for its default branch."
   - **`unparsed`** with `targets` set: the user typed several package names or GitHub URLs, such as `lodash axios zod` or `lodash, axios, zod`, and `targets` lists them. Point at batch mode:
 
     "**Quick Skill compiles one target per run.** Your input names {the number of `targets`} targets ({the `targets`, comma-separated}). To compile them all, put one per line in a file and run Quick Skill with `--batch <file>`: every target then runs headless, with no review gate. Or name the one target to start with."
@@ -79,14 +80,14 @@ When the parser's `target_version` is not `null`, store it as `target_version` i
 
     Otherwise, paste the package name or GitHub URL of the library you want to wrap, and quick-skill will resolve it."
 
-**GATE [default: HALT]**: in headless mode, after the web search above when the input qualifies for it, emit the redirect for the kind (for `unparsed`, the one `targets` selects) and HARD HALT with **exit code 3 (resolution-failure)**: stage `{"phase": "resolve-target", "halt_reason": "resolution-failure", "reason": "<the redirect's first sentence>", "skill_package": null, "details": {"kind": "<kind>"}}` as `{run_dir}/halt.json`.
+**GATE [default: HALT]**: in headless mode, after the web search above when the input qualifies for it, emit the redirect for the kind (for `unparsed`, the one `refused_ref` or `targets` selects) and HARD HALT with **exit code 3 (resolution-failure)**: stage `{"phase": "resolve-target", "halt_reason": "resolution-failure", "reason": "<the redirect's first sentence>", "skill_package": null, "details": {"kind": "<kind>"}}` as `{run_dir}/halt.json`.
 
 ### 3. Registry Resolution
 
 Run the shared resolver (resolved in §1b), which asks every deterministic registry (npm, PyPI, crates.io):
 
 ```bash
-uv run {packageResolver} resolve '{package_name}' --timeout 10 [--registry {registry}] [--language '{language_hint}']
+uv run {packageResolver} resolve '{package_name}' --timeout 10 [--registry {registry}] [--language='{language_hint}']
 ```
 
 Pass `--registry` when §2 set `registry`, and `--language` when a language hint was given: a JavaScript, TypeScript, Python or Rust hint makes the resolver ask that language's registry alone. It prints JSON whose `status` is `ok`, `ambiguous` or `fallthrough` (exit 0, 3 or 1).
@@ -136,7 +137,7 @@ When the target carried a version (§1b), verify the tag exists in the resolved 
 List the repository's tags once, looking for every form a tag gives the version: `0.5.0`, `v0.5.0`, or a monorepo package's `<name>@0.5.0`:
 
 ```bash
-uv run {githubProbe} tags --repo {owner}/{repo} --version '{target_version}' --name '{package_name or repo_name}' --limit 5
+uv run {githubProbe} tags --repo {owner}/{repo} --version='{target_version}' --name='{package_name or repo_name}' --limit 5
 ```
 
 - **`status: "ok"` with `match` set**: set `source_ref` ← `match`, which replaces a `/tree/` URL's ref. Step 3's ref-aware source reading uses this value to fetch from the tagged commit. Proceed to §4.
@@ -166,7 +167,7 @@ A listing no probe could read halts in interactive mode too: only a listing that
 **List the repository's files once**, at the ref step 3 reads. `{githubProbe}` is `{githubProbeHelper}`, SKF's `skf-github-probe.py` helper under the module root (§3a may have resolved it already). Write the listing into the run folder, where the language helper below and step 3 read it, so no step lists the tree again and no path list passes through the model:
 
 ```bash
-uv run {githubProbe} tree --repo {owner}/{repo} --ref '{source_ref or HEAD}' > "{run_dir}/tree.json"
+uv run {githubProbe} tree --repo {owner}/{repo} --ref='{source_ref or HEAD}' > "{run_dir}/tree.json"
 ```
 
 The probe reads the tree through gh, and through GitHub's unauthenticated API when gh is missing or logged out, so a public repository needs no login. A `truncated` listing (GitHub cut a very large tree short) is still read.
@@ -188,7 +189,7 @@ Determine primary language:
 3. **Auto-pick**: set `language` to the returned `language`. If `detected_languages` is empty (the script recognized no manifest and no source extensions: `language` is `"unknown"`), the repository may still ship agent skills written in Markdown alone, which step 3 documents as a skills module. Use `{skillsModuleHelper}` (SKF's `skf-skills-module.py` helper under the module root) and ask it:
 
    ```bash
-   uv run {skillsModuleHelper} sniff --tree-file "{run_dir}/tree.json" [--scope-hint '{scope_hint}']
+   uv run {skillsModuleHelper} sniff --tree-file "{run_dir}/tree.json" [--scope-hint='{scope_hint}']
    ```
 
    Pass `--scope-hint` when `scope_hint` is set, as step 3 does, so both steps classify the same folder.

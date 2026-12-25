@@ -31,6 +31,7 @@ import re
 import string
 import subprocess
 import sys
+import urllib.parse
 from pathlib import Path
 
 import pytest
@@ -130,7 +131,7 @@ class TestParseGithubUrl:
 
 
 NONE = dict.fromkeys(("target_version", "dist_tag", "owner", "repo", "url", "ref", "subdir", "package_name",
-                      "registry", "skill_name", "host", "path", "targets"))
+                      "registry", "skill_name", "host", "path", "targets", "refused_ref"))
 
 
 def _parsed(kind: str, **fields) -> dict:
@@ -271,8 +272,10 @@ class TestParseTarget:
                 subdir = f"{before}/{after}" if char == "\\" else None
                 assert (folder["kind"], folder["ref"], folder["subdir"]) == ("github", "main", subdir), text
                 assert folder["skill_name"] == (after.rpartition("/")[2] if subdir else "r")
-            ref = mod.parse_target(f"https://github.com/o/r/tree/v1{text}x/packages/a")
-            assert (ref["kind"], ref["ref"], ref["subdir"]) == ("unparsed", None, None), text
+            for name in (f"v1{text}x", f"{text}v1", f"v1{text}"):
+                raw = f"https://github.com/o/r/tree/{name}/packages/a"
+                ref = mod.parse_target(raw)
+                assert ref == _parsed("unparsed") | {"input": raw, "refused_ref": urllib.parse.unquote(name)}, name
 
     @pytest.mark.parametrize("ref, folder", [
         ("v1.2.0", "packages/core"), ("feat+x", "libs/@scope/a_b-c.d"), ("main", "apps/(group)/[slug]"),
@@ -498,8 +501,8 @@ class TestRegistryPayloadParsers:
     @pytest.mark.parametrize("char", SHELL_ACTIVE, ids=_code_point)
     def test_a_registry_url_keeps_its_repository_whatever_its_ref_holds(self, monkeypatch, char):
         """resolve and the GitHub probe never hand that ref on, so it costs neither the repository nor the folder."""
-        for text in _written(char):
-            url = f"https://github.com/o/r/tree/v1{text}x/packages/pkg"
+        for text in (written for name in ("v1{}x", "{}v1", "v1{}") for written in map(name.format, _written(char))):
+            url = f"https://github.com/o/r/tree/{text}/packages/pkg"
             for repository in ({"url": url, "directory": "packages/pkg"}, url):
                 self._patch_http(monkeypatch, {"repository": repository})
                 assert mod.try_npm("pkg", 5) == (("https://github.com/o/r", "o", "r", "packages/pkg"), "ok"), text
