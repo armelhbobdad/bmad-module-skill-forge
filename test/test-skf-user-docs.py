@@ -1544,6 +1544,8 @@ def test_campaign_doc_follows_the_state_helper_and_the_result_line():
     assert "a shell command, run from your project root" in hook and "run it from `{project-root}`." in maintenance
     assert ("Unlike BMad core, where `on_complete` is an instruction, Campaign hands the value to the shell, so an "
             'instruction such as "run Test Skill" fails.') in hook
+    assert "the campaign logs the exit code, without what the command printed, and still succeeds." in hook
+    assert DOCS_HOOK_SECRET in hook
     schema = json.loads(_read(SCHEMAS / "skf-campaign-result-envelope.v1.json"))
     assert {"exit_code", "halt_reason", "export_verdicts", "skills_excluded"} <= set(schema["required"])
     for token in ("`skf-campaign-result-envelope.v1.json`", "`export_verdicts`", "`skills_excluded`", "`stage_outcomes`",
@@ -2290,6 +2292,9 @@ HOOK_FORMS = {
     "skf-verify-stack": "Instruction executed at the end of step 6, before the health check",
 }
 # #1109: the sentence the docs add, that the shell meaning departs from BMad core's.
+# As in every customize.toml comment on the setting (test-skf-customize-surface.py).
+DOCS_HOOK_SECRET = ("Never write a secret in this value: the agent reads it and may show its start. Keep the secret in "
+                    "an environment variable or in a script the hook calls.")
 DOCS_HOOK_CONTRAST = ("Unlike BMad core, where `on_complete` is an instruction, these workflows hand the value to the "
                       'shell, so an instruction such as "run Test Skill" fails.')
 CHAIN_HALT = "`<CODE> needs <input> before the pipeline can start: give it as <CODE>[<input>]`"
@@ -2402,9 +2407,12 @@ def test_customizing_section_and_chain_docs_follow_the_activation():
                   "reads the list", "a `**` never enters a hidden folder, a folder reached through a link, any "
                   f"folder named {', '.join(folders[:-1])} or {folders[-1]} (package managers write these, and "
                   "one you wrote yourself, such as `apps/vendor/`, is skipped too), another repository (a folder "
-                  f"below your project root that holds a {', '.join(repos[:-1])} or {repos[-1]}: a clone or a "
-                  "submodule) or a Python environment (a folder below your project root that holds a "
+                  f"below the one the walk starts from that holds a {', '.join(repos[:-1])} or {repos[-1]}: a clone "
+                  "or a submodule) or a Python environment (a folder below the one the walk starts from that holds a "
                   f"`{helper.VENV_FILE}` or a `{helper.CONDA_FOLDER}` folder)",
+                  # The helper's own rule: an entry can name a folder outside the project.
+                  "The walk starts from the folder before the entry's first wildcard, your project root for the "
+                  "default entry, and that folder is read whatever it holds.",
                   "never loads a file under `_bmad-output/.skf-run/`",
                   "To load a file from one of the other folders, spell the folder's name out in an entry of your own",
                   "Any other folder is read, a git work tree with no `.git` in it (its git folder lies elsewhere) "
@@ -2449,9 +2457,13 @@ def test_customizing_section_and_chain_docs_follow_the_activation():
                   "Campaign runs it from your project root too, with `--report-path=<report>` when it wrote its report",
                   "Setup Forge and Verify Stack carry it out as an instruction once they finish (Verify Stack at the "
                   "end of step 6, once its run folder is deleted, before the health check).",
-                  "A failing command never fails the workflow"):
+                  "A failing command never fails the workflow, and the line that reports it gives the exit code and "
+                  "nothing the command printed, since an error can repeat the command: run it by hand to see why it "
+                  "failed.", DOCS_HOOK_SECRET):
         assert token in on_complete, token
     assert "no argument" not in on_complete
+    # It read as leave to keep a token there.
+    assert "a URL or token you keep" not in on_complete
 
     aliases = _paragraph(_read(AGENTS), "Ferris can run several workflows in one command.")
     for token in ("such as `QS[cocoindex] TS EX`", "every step runs in headless mode",
