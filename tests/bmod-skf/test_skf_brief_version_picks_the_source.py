@@ -9,10 +9,10 @@ https://github.com/acme/lib, and `gh` is a stub that fails, so the tag
 listing goes through git: no test reaches GitHub.
 
 pom.xml's `<version>${revision}</version>` names a property. The brief then
-holds 1.0.0, as it did before SKF 14.2.1, and Create Skill reads the
-default branch: the newest tag that is a plain X.Y.Z can be years older
-than the source, when a project changed how it names its tags, and a brief
-for a newer module would match no file there.
+holds 1.0.0, as it did before SKF 14.3.0, and Create Skill reads the
+default branch when no tag matches 1.0.0: the newest tag that is a plain
+X.Y.Z can be years older than the source, when a project changed how it
+names its tags, and a brief for a newer module would match no file there.
 """
 
 from __future__ import annotations

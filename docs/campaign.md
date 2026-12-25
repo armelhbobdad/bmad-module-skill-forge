@@ -53,7 +53,7 @@ Setup then drafts the campaign and shows it once for you to correct: the campaig
 - `name`: the skill name
 - `repo_url`: the GitHub repository, as a URL, an SSH URL or `owner/repo`. Setup writes it as `https://github.com/<owner>/<repo>` and rejects another host or a path inside a repository
 - `tier`: `A` (full pipeline) or `B` (quick batch), see [Tier A vs Tier B](#tier-a-vs-tier-b). `A` unless you say otherwise
-- `pin`: empty for the latest release (the default). When that release's tag holds a character a shell acts on (a quote, a backtick, `$` or `\`), Pin Validation stops and asks for a pin. A Tier A pin must be a full `X.Y.Z` version (a `v` prefix is allowed), because brief-skill builds a Tier A skill from a release version only; a Tier B pin may also be a branch
+- `pin`: empty for the latest release (the default). When that release's tag starts with `-` or holds a character a shell acts on (such as a quote, a backtick, `$` or `\`), Pin Validation stops and asks for a pin. A Tier A pin must be a full `X.Y.Z` version (a `v` prefix is allowed), because brief-skill builds a Tier A skill from a release version only; a Tier B pin may also be a branch
 - `depends_on`: the other skills in this campaign that it depends on, none by default
 
 After your corrections, Setup asks only about what is still missing or ambiguous, such as a target with no repository URL or a dependency that names no target, all in one question.
