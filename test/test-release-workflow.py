@@ -926,6 +926,46 @@ def test_the_wait_starts_the_checks_again_at_most_max_restarts_times(tmp_path):
 
 
 @needs_shell
+def test_a_second_new_run_starts_at_the_time_a_second_cancel_comes(tmp_path):
+    # As in the cuts of 2026-12-22 and 23, the wait has lasted 880 seconds when
+    # it reads the first cancel; the second one comes at about 1780.
+    first, second = 880 // 20, 1780 // 20
+    cancelled = run_of(0, lint="cancelled", validate=None)
+    again = cancelled + run_of(15, lint="cancelled", validate=None)
+    # One read for the registration poll, then one a tick; a failed read counts its 20 s too, and is quicker here.
+    reads = [run_of(0, lint=None, validate=None)] + [None] * first + [cancelled]
+    reads += [cancelled + run_of(15, lint=None, validate=None)] + [None] * (second - first - 2) + [again]
+    result = run_step(tmp_path, WAIT, WAIT_ENV, gh=restart_rules([*reads, again + run_of(30)]))
+    assert result.code == 0, result.out
+    assert started(result) == 2
+    for elapsed in (880, 1780):
+        assert f"(elapsed {elapsed}s of {wait_timeout()}s)" in result.out
+    assert result.slept(20) == second + 1
+
+
+@needs_shell
+@pytest.mark.parametrize("bound", ["the most new runs", "too little room left"])
+def test_a_cancel_for_another_reason_past_a_bound_gets_no_word_of_the_bound(tmp_path, bound):
+    # The reason is read first: "GitHub had no runner again" would be false of a check a person cancelled.
+    notes = {("lint", minute): [ok(json.dumps(NOT_ACQUIRED))] for minute in (0, 15)}
+    if bound == "the most new runs":
+        most, by_a_person = assigned_number(WAIT, "MAX_RESTARTS"), 30
+        two = run_of(0, lint="cancelled", validate=None) + run_of(15, lint="cancelled", validate=None)
+        reads = [two[:2], two[:2], two, two + run_of(30, lint="cancelled", validate=None)]
+    else:
+        most, by_a_person = 0, 0
+        late = (wait_timeout() - assigned_number(WAIT, "RESTART_ROOM")) // 20 + 1
+        reads = [run_of(0, lint=None, validate=None)] + [None] * late + [run_of(0, lint="cancelled", validate=None)]
+    notes[("lint", by_a_person)] = [ok(json.dumps(BY_A_PERSON))]
+    result = run_step(tmp_path, WAIT, WAIT_ENV, gh=restart_rules(reads, notes))
+    error = the_error(result)
+    assert started(result) == most
+    assert len(result.called("gh", "/annotations")) == most + 1
+    assert f"@{MINUTE.format(by_a_person)})" in error
+    assert error.endswith(f'read docs/_internal/RELEASING.md, "{NO_RUNNER}".')
+
+
+@needs_shell
 @pytest.mark.parametrize("room", [True, False], ids=["just enough room", "a tick too late"])
 def test_no_new_run_once_the_wait_has_too_little_room_left(tmp_path, room):
     last_tick = (wait_timeout() - assigned_number(WAIT, "RESTART_ROOM")) // 20
