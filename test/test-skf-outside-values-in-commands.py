@@ -3,7 +3,9 @@
 The steps under skills/ hold commands with placeholders, which an agent fills in and types into a shell. A
 repository names its tags, its files and its version, a registry its packages, and a web page its links. So:
 
-- each such value sits in single quotes, and its apostrophes are written `'\\''` (SKILL.md's Conventions);
+- a path, a folder or a glob the repository picked is in no command: the command reads it from a file, which a
+  helper or a file write of the step wrote;
+- each other such value sits in single quotes, and its apostrophes are written `'\\''` (SKILL.md's Conventions);
 - the scripts that hand a tag, a URL or a version on refuse or encode one that a shell reads inside quotes;
 - text of any kind goes to a file with a file write, or into a heredoc on one line, where none of it can be the
   line that ends the heredoc.
@@ -73,7 +75,8 @@ def _in_shell(shell: str, command: str, work: Path) -> subprocess.CompletedProce
 # The name of a tag
 # --------------------------------------------------------------------------
 
-TAG = "v1.0.0$(id)"
+# A name that double quotes would change: the shell puts the value of `$HOME` there.
+TAG = "v1.0.0$HOME"
 
 
 def _git(cwd: Path, *args: str) -> str:
@@ -119,7 +122,7 @@ def _pins(monkeypatch, tags: list[str], release: str | None, listed_by: str = "g
     return mod
 
 
-@pytest.mark.parametrize("tag", [TAG, "v1.0.0`id`", "v1.0.0'x", 'v1.0.0"x', "v1.0.0\\x", "v1.0.0\u2019x", "-v1.0.0"])
+@pytest.mark.parametrize("tag", [TAG, "v1.0.0`x", "v1.0.0'x", 'v1.0.0"x', "v1.0.0\\x", "v1.0.0\u2019x", "-v1.0.0"])
 def test_no_script_hands_on_a_tag_a_shell_would_read(monkeypatch, tag):
     """The pin check, the tag listing and the drift check each leave the tag out, and say why where it was asked
     for: an ordinary tag beside it is found as before."""
@@ -154,7 +157,7 @@ def test_no_script_hands_on_a_tag_a_shell_would_read(monkeypatch, tag):
 # A link of the README
 # --------------------------------------------------------------------------
 
-LINK = "https://docs.example.com/guide/$(id)/index"
+LINK = "https://docs.example.com/guide/$HOME/index"
 
 
 @POSIX
@@ -178,7 +181,7 @@ def test_the_detector_gives_a_link_a_shell_cannot_read(monkeypatch):
     readme = (f'# x\n\n<a href="{LINK}">Documentation</a>\n[API](https://docs.example.com/api/v1.0?a=1&b=(x);c#top)\n'
               "[Guide](https://docs.example.com/a%20b/%24x/~me)\n")
     body = json.dumps({"content": base64.b64encode(readme.encode("utf-8")).decode("ascii")})
-    homepage = "https://docs.example.com/`id`/it's"
+    homepage = "https://docs.example.com/`me/it's"
 
     def gh(args, *rest, **kw):
         if "readme" in args[1]:
@@ -187,10 +190,10 @@ def test_the_detector_gives_a_link_a_shell_cannot_read(monkeypatch):
 
     monkeypatch.setattr(mod, "_run_gh", gh)
     urls = [entry["url"] for entry in mod.detect("https://github.com/o/r")]
-    assert any("/guide/%24(id)/index" in url for url in urls), urls
-    assert {"https://docs.example.com/a%20b/%24x/~me", "https://docs.example.com/%60id%60/it%27s"} <= set(urls), urls
+    assert any("/guide/%24HOME/index" in url for url in urls), urls
+    assert {"https://docs.example.com/a%20b/%24x/~me", "https://docs.example.com/%60me/it%27s"} <= set(urls), urls
     assert not [url for url in urls if re.search(r"[\"'`$\\\s]", url)], urls
-    assert mod.shell_encoded(homepage) == "https://docs.example.com/%60id%60/it%27s"
+    assert mod.shell_encoded(homepage) == "https://docs.example.com/%60me/it%27s"
     for plain in ("https://docs.example.com/api/v1.0?a=1&b=(x);c#top", "https://docs.example.com/a%20b/%24x"):
         assert mod.shell_encoded(plain) == plain
 
@@ -199,7 +202,7 @@ def test_the_detector_gives_a_link_a_shell_cannot_read(monkeypatch):
 # The version a manifest states
 # --------------------------------------------------------------------------
 
-VERSION = "9.9.9$(id)"
+VERSION = "9.9.9$HOME"
 VERSION_COMMANDS = [
     pytest.param("skf-create-skill/references/extract.md", "--write-check --write-version", id="create-extract"),
     pytest.param("skf-create-skill/references/generate-artifacts.md", "--write-check --write-version",
@@ -234,16 +237,16 @@ def _extracted(root: Path, language: str, manifest: str) -> dict:
     return json.loads(done.stdout)
 
 
-@pytest.mark.parametrize("version", [VERSION, "1.0.0`id`", "1.0.0;id", "1.0.0&id", "1.0.0|id", "1.0.0>x", "1.0.0<x",
-                                     "1.0.0(id)", "1.0.0'x", '1.0.0"x', "1.0.0\\x", "1.0.0\nid", "1.0.0\u2019x"])
+@pytest.mark.parametrize("version", [VERSION, "1.0.0`x", "1.0.0;x", "1.0.0&x", "1.0.0|x", "1.0.0>x", "1.0.0<x", "1.0.0(x",
+                                     "1.0.0)x", "1.0.0'x", '1.0.0"x', "1.0.0\\x", "1.0.0\nx", "1.0.0\u2019x"])
 def test_the_extractor_reads_such_a_version_as_none(tmp_path, version):
-    """The run then keeps the brief's version, or looks the version up as for a manifest that states none."""
+    """Brief Skill then writes 1.0.0, Create Skill keeps the brief's version, and no tag is looked up."""
     (tmp_path / "package.json").write_bytes(json.dumps({"name": "demo", "version": version}).encode("utf-8"))
     out = _extracted(tmp_path, "javascript", "package.json")
     assert (out["version"], out["version_source"]) == (None, None)
     [warning] = [w for w in out["warnings"] if w.startswith("manifest version ")]
     assert warning == (f"manifest version {version!r} holds a character that no version has and a shell acts on, so "
-                       "the manifest states none")
+                       "it is not used")
 
 
 @pytest.mark.parametrize("version", ["1.0.0", "v2.3.4", "1.2.3-rc.1+build.5", "1!2.0.post1", "2024.01.05", "1.0~rc1",
@@ -261,7 +264,7 @@ def test_a_version_file_and_a_maven_property_are_read_the_same_way(tmp_path):
     (tmp_path / "pyproject.toml").write_bytes(b'[project]\nname = "demo"\ndynamic = ["version"]\n')
     (tmp_path / "demo").mkdir()
     init = tmp_path / "demo" / "__init__.py"
-    for text, version in (("1.4.0$(id)", None), ("1.4.0;id", None), ("1.4.0", "1.4.0")):
+    for text, version in (("1.4.0$HOME", None), ("1.4.0;x", None), ("1.4.0", "1.4.0")):
         init.write_bytes(f'__version__ = "{text}"\n'.encode("utf-8"))
         done = subprocess.run([sys.executable, str(SCRIPTS / "skf-extract-public-api.py"), "--mode", "quick",
                                "--language", "python", "--source-root", str(tmp_path), "--manifest-file",
@@ -278,24 +281,27 @@ def test_a_version_file_and_a_maven_property_are_read_the_same_way(tmp_path):
 # --------------------------------------------------------------------------
 
 # What a repository, a registry or a web page picks, by the names the steps give it: a tag, branch or commit, a
-# version, a URL, a path or glob of a file, and the name of a package, a dependency or an export.
+# version, a URL, and the name of a package, a dependency or a stack's library.
 OUTSIDE_VALUES = frozenset({
     "{analysis_ref}", "{source_ref}", "{source_ref or HEAD}", "{target_ref}", "{target_ref_override}", "{ref}",
     "{map_source_ref}", "{upstream_ref}", "{baseline_ref}", "{baseline_commit}", "{pinned_commit}",
-    "{brief.target_ref}", "{pin_value}", "{pinned_ref}", "{chosen tag}", "{branch}", "<tag>", "<metadata.source_ref>", "<metadata.source_commit>",
+    "{brief.target_ref}", "{pin_value}", "{pinned_ref}", "{chosen tag}", "{branch}", "<tag>", "<metadata.source_ref>",
+    "<metadata.source_commit>",
     "{brief.target_version}", "{brief.version}", "{source_version}",
-    "{clone_url}", "{origin}", "{host}", "{llms-url}", "{sitemap-url}", "{url-1}", "{url-2}", "{url}",
-    "{temporal_repo}", "{source_repo}",
-    "{file}", "{source_file}", "{unit_root}", "{registry_file}", "{scope.registry_path}", "{pattern}", "{glob}",
-    "{monorepo_workspace}", "{the first line it printed}", "<entry path>", "<manifest path>", "<entry-file>",
-    "<the manifest>", "<package>", "<path or glob>", "<glob>", "<exclude glob>", "<include glob>", "<folder>",
-    "<that folder>",
-    "<boundary path>", "<version file>", "<promoted document path>", "<the setup.py beside the manifest>",
-    "<its module_folders[] entry>",
-    "{export_name}", "{libA}", "{libB}", "{a}", "{b}", "{skillName}", "{prior_libraries}", "{stack_libraries}",
+    "{clone_url}", "{origin}", "{llms-url}", "{sitemap-url}", "{url}", "{temporal_repo}", "{source_repo}",
+    "{the first line it printed}",
+    "{libA}", "{libB}", "{a}", "{b}", "{skillName}", "{prior_libraries}", "{stack_libraries}",
     "{in_scope_names}", "{package_name}", "{package_name or repo_name}", "<dependency>", "<raw_dependencies names>",
-    "<every name>", "<names>", "<confirmed names>",
-    "{query}",  # search words, an export's name among them
+    "<every name>", "<names>", "<confirmed names>", "<import name>", "<variant>", "<prefix>",
+})
+# The paths, folders and globs a repository picks, the exports its source names, and the search words made of them.
+# No command holds one, quoted or not.
+PATH_VALUES = frozenset({
+    "{file}", "{source_file}", "{unit_root}", "{registry_file}", "{scope.registry_path}", "{pattern}", "{glob}",
+    "{monorepo_workspace}", "{scope_hint}", "<entry path>", "<manifest path>", "<entry-file>", "<the manifest>",
+    "<package>", "<path or glob>", "<glob>", "<exclude glob>", "<include glob>", "<folder>", "<that folder>",
+    "<boundary path>", "<version file>", "<promoted document path>", "<the setup.py beside the manifest>",
+    "<its module_folders[] entry>", "{export_name}", "{query}",
 })
 # The same names where the user typed the value: the documentation URL of an Analyze Source run, a target.
 TYPED_BY_THE_USER = {("auto-docs-only.md", "{url}"), ("gather-intent.md", "{url}")}
@@ -347,11 +353,16 @@ def _bare(command: str) -> list[str]:
     return out
 
 
-def _outside_commands() -> list[tuple[str, int, str, bool]]:
-    """(file, line, command, whole) of every command under skills/ that holds a value from outside."""
+def _every_command() -> list[tuple[str, int, str, bool]]:
+    """(file, line, command, whole) of every command under skills/."""
     return [(path.relative_to(SKILLS).as_posix(), line, command, whole) for path in sorted(SKILLS.rglob("*.md"))
-            for line, command, whole in _commands(path.read_text(encoding="utf-8"))
-            if any(value in command and (path.name, value) not in TYPED_BY_THE_USER for value in OUTSIDE_VALUES)]
+            for line, command, whole in _commands(path.read_text(encoding="utf-8"))]
+
+
+def _outside_commands() -> list[tuple[str, int, str, bool]]:
+    """Those that hold a value from outside."""
+    return [(path, line, command, whole) for path, line, command, whole in _every_command()
+            if any(value in command and (Path(path).name, value) not in TYPED_BY_THE_USER for value in OUTSIDE_VALUES)]
 
 
 def test_the_reader_sees_every_form_a_command_takes():
@@ -400,7 +411,7 @@ def _filled(command: str) -> str:
     other placeholder its name as one word."""
     command = command.replace("\\\n", " ")
     for _ in range(3):  # `[--x='<v>']`, `['<v>']...`, one inside another
-        command = re.sub(r"\[((?:--|'<|\"<)[^\[\]]*(?:\[\] entry>'[^\[\]]*)?)\](?:\.\.\.)?", r"\1", command)
+        command = re.sub(r"\[((?:--|'<|\"<)[^\[\]]*)\](?:\.\.\.)?", r"\1", command)
     command = re.sub(r"(?<=[\w'\">])\s*\.\.\.(?=\s|$)", "", command)
     return PLACEHOLDER_RE.sub(lambda m: _quoted(ANY_TEXT) if m.group(0) in OUTSIDE_VALUES else
                               re.sub(r"\W+", "_", m.group(0)), command)
@@ -448,7 +459,7 @@ def test_each_command_hands_on_a_value_from_outside_as_it_is(tmp_path, shell):
         for made in named:
             made.unlink()
         checked += 1
-    assert checked > 90, checked
+    assert checked > 75, checked
     # The stub does see a call.
     subprocess.run([shutil.which(shell), "-c", "id"], cwd=work, timeout=60, env={"PATH": tools.as_posix()})
     assert called.exists()
@@ -495,33 +506,185 @@ def test_a_value_that_starts_with_a_dash_is_no_option():
 
 
 # --------------------------------------------------------------------------
+# A path the repository picked: in a file, never in a command
+# --------------------------------------------------------------------------
+
+# How a command takes such a path from a file: `"$(cat "<file>")"`, an option of a helper, a tool's stdin.
+FROM_FILE_RE = re.compile(r'\$\(cat "([^"\n]+)"\)|--(?:patterns|exclude|entries)-file "([^"\n]+)"|'
+                          r'sparse-checkout (?:add|set) --stdin < "([^"\n]+)"|^tr \S+ \S+ < "([^"\n]+)"', re.M)
+# The files that hold another text of the run: a warning or a reason.
+OTHER_TEXTS_RE = re.compile(r"warning\.txt$|unavailable\.txt$|version-kept\.txt$|not-run\.txt$")
+PATH_TEXT = "-it's $HOME/`x \"two  words\"\\n"
+
+
+def _path_files() -> list[tuple[str, int, str, bool, str]]:
+    """(file, line, command, whole, the file it reads) of each command that takes a path from a file."""
+    return [(path, line, command, whole, named) for path, line, command, whole in _every_command()
+            for m in FROM_FILE_RE.finditer(command) for named in [next(filter(None, m.groups()))]
+            if not OTHER_TEXTS_RE.search(named)]
+
+
+def test_no_command_holds_a_path_the_repository_picked():
+    held = [(path, line, value) for path, line, command, _whole in _every_command() for value in PATH_VALUES
+            if value in command]
+    assert held == [], "write it to a file with a file write, and have the command read that file"
+
+
+def test_the_file_a_command_reads_a_path_from_is_written_by_a_helper_or_a_file_write():
+    """The step names the file where it says to write it, or a command of the step prints it there."""
+    read = _path_files()
+    assert len({(path, named) for path, _line_, _command, _whole, named in read}) > 25, read
+    for path, line, _command, _whole, named in read:
+        text = _read(path)
+        by_command = re.search(rf'(?:> |--fetch-list |--files-to |-o ){re.escape(chr(34) + named + chr(34))}', text)
+        name = named.rsplit("/", 1)[-1]
+        by_step = any("file write" in text[max(0, m.start() - 400):m.end() + 400]
+                      for m in re.finditer(re.escape(name), text))
+        assert by_command or by_step, (path, line, named)
+
+
+@POSIX
+@pytest.mark.parametrize("shell", SHELLS)
+def test_a_path_reaches_its_tool_as_the_file_holds_it(tmp_path, shell):
+    """Each `"$(cat "<file>")"` and each file on stdin, typed as it is: the tool gets the path the file holds, byte
+    for byte."""
+    tools = tmp_path / "bin"
+    tools.mkdir()
+    for name in ("cat", "mkdir"):
+        (tools / name).symlink_to(shutil.which(name))
+    for name in ("uv", "git", "ccc", "qmd"):
+        (tools / name).write_text('#!/bin/sh\n{ printf \'%s\\036\' "$@"; cat; } >> "$ARGV_LOG"\n', encoding="utf-8")
+        (tools / name).chmod(0o755)
+    log, work, checked = tmp_path / "argv.log", tmp_path / "work", 0
+    for path, line, command, whole, named in _path_files():
+        if f'cat "{named}"' not in command and "--stdin < " not in command:
+            continue  # a helper reads the file itself: its own tests
+        text = _filled(command if whole else f"uv {command}")
+        target = work / PLACEHOLDER_RE.sub(lambda m: re.sub(r"\W+", "_", m.group(0)), named)
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_text(f"{PATH_TEXT}\n", encoding="utf-8")
+        for folder in re.findall(r"(?:^|\s)cd \"?([\w/.-]+)", text):
+            (work / folder).mkdir(parents=True, exist_ok=True)
+            (work / folder / target.relative_to(work)).parent.mkdir(parents=True, exist_ok=True)
+            (work / folder / target.relative_to(work)).write_text(f"{PATH_TEXT}\n", encoding="utf-8")
+        log.write_bytes(b"")
+        subprocess.run([shutil.which(shell), "-c", text], cwd=work, capture_output=True, timeout=60,
+                       stdin=subprocess.DEVNULL, env={"PATH": tools.as_posix(), "ARGV_LOG": log.as_posix(),
+                                                      "HOME": "/elsewhere"})
+        assert PATH_TEXT in log.read_text(encoding="utf-8"), f"{path}:{line}\n{text}"
+        checked += 1
+    assert checked > 15, checked
+
+
+# --------------------------------------------------------------------------
 # Every heredoc: no text in it can be the line that ends it
 # --------------------------------------------------------------------------
 
 HEREDOC_RE = re.compile(r"(?<!<)<<-?\s*'(\w+)'[^\n]*\n(.*?)^[ \t]*\1[ \t]*$", re.M | re.S)
 # The line a skill's emitter printed: JSON on one line, after its own `SKF_..._RESULT_JSON: ` prefix.
 ENVELOPE_LINE_RE = re.compile(r"<the (?:SKF_\w+_RESULT_JSON line \w+|envelope line the workflow) printed>")
+ONE_LINE_RE = re.compile(r"<[^\n]*(?:\bJSON (?:object|array)\b[^\n]*|, on one line)>")
+JSON_STRING_RE = re.compile(r'"(?:[^"\\\n]|\\.)*"')
+BARE_VALUE_RE = re.compile(r"<[^<>]*>|\{[A-Za-z][^{}\n:]*\}|\.\.\.")
+# The placeholders a JSON body holds outside a string, a string inside one read as "": each stands for a value that
+# is JSON itself (a number, true, null, a list of quoted names). A new one is looked at, then listed here.
+JSON_VALUES = frozenset({
+    "...", "<N>", "<T>", "<bool>", "<ratio>", "<true|false>", "<name>", "<private>", "<its private flag>",
+    "<manifest.name>", "<manifest.private>", "<manifest_rekeyed>", "<member names>", "<module names, or nothing>",
+    "<module_count from step 2 \u00a74.3>", "<its value as JSON>", '<"" or null>',
+    '<"" when {auto_mode} is true, else null>',
+    "<true when neither {headless_mode} nor {auto_mode} is true, else false>",
+    "<the --exports names as a JSON list, or null>", "<context_files_updated as a JSON array>",
+    "<context_files_updated>", "<context_files_failed>", "<forge_left_in_place, or null>",
+    "<affected_versions as a JSON array>", "<each rescope's amendment object>",
+    "<total_export_changes, or the map's number as said above>", "<the files written>", "<the staged files_written>",
+    "<each artifact write.md wrote and verified: SKILL.md, references (when this run wrote, added or removed a "
+    "references/*.md file, as the files on disk show), metadata.json, provenance-map.json, evidence-report.md, "
+    "context-snippet.md, active-symlink>",
+    "<what stands: none after a rollback; the artifacts write.md and this step wrote when the helper kept a live "
+    "version>",
+    "<what stands: none after a rollback; the artifacts this step wrote when the helper kept a live version>",
+    "{allow_degraded}", "{allow_workspace_drift}", "{degraded_mode}", "{detect_only_mode}", "{detected_languages}",
+    "{dry_run_mode}", "{exports_documented}", "{headless_mode}", "{language_resolution}", "{observed_prefixes}",
+    "{quality_score}", "{repo_shape}", "{result_contract}", "{source_moved}", "{test_results}", "{tree_timeout}",
+    "{validation_issues}", "{zero_exports_rescue}",
+})
+
+
+def _json_problem(body: str) -> str | None:
+    """Why `body` is no JSON once each placeholder is a value: a string with a raw line break, a line of plain text,
+    or a placeholder outside a string that JSON_VALUES does not list."""
+    plain = JSON_STRING_RE.sub('""', body)
+    unknown = sorted(set(BARE_VALUE_RE.findall(plain)) - JSON_VALUES)
+    if unknown:
+        return f"outside a string, a value that JSON_VALUES does not list: {unknown}"
+    try:
+        json.loads(BARE_VALUE_RE.sub("0", plain))
+    except ValueError as exc:
+        return f"no JSON: {exc}"
+    return None
+
+
+def _heredocs(text: str) -> tuple[int, list[str]]:
+    """How many heredocs `text` holds, and the problem of each whose text could end it."""
+    text = re.sub(r"`<<'\w+'`", "", text)  # a marker that a sentence names
+    problems = [f"write the marker as <<'WORD': {m.group(0)}" for m in re.finditer(r"<<[^\n]*", text)
+                if not re.match(r"<<-?\s*'\w+'(?![\w'\"\\$])", m.group(0))]
+    found = list(HEREDOC_RE.finditer(text))
+    if not problems and len(found) != text.count("<<"):
+        problems.append("a heredoc with no line that ends it")
+    for m in found:
+        body = m.group(2).strip()
+        if "\n" not in body and (ENVELOPE_LINE_RE.fullmatch(body) or ONE_LINE_RE.fullmatch(body)):
+            continue
+        problem = _json_problem(body)
+        if problem:
+            problems.append(f"{problem}: {body}")
+    return len(found), problems
 
 
 def test_no_heredoc_can_be_ended_by_its_text():
-    """A line of the text that equals the marker ends a heredoc, and the shell runs what follows. JSON holds no raw
-    line break in a string and an envelope is one line; any other text goes to a file with a file write, or, where a
-    step has no folder to write to, on one line."""
-    others, seen = [], 0
+    """A line of the text that equals the marker ends a heredoc, and the shell reads what follows. JSON holds no raw
+    line break in a string and an envelope is one line; any other text goes to a file with a file write, or, for a
+    halt's message or an invocation's arguments, on one line."""
+    counts, problems = [], []
     for path in sorted(SKILLS.rglob("*.md")):
-        text = path.read_text(encoding="utf-8")
-        bodies = [m.group(2).strip() for m in HEREDOC_RE.finditer(re.sub(r"`<<'\w+'`", "", text))]
-        opened = [m for m in re.findall(r"(?<!<)<<-?\s*(['\"]?)[A-Za-z_]\w*", re.sub(r"`<<'\w+'`", "", text))]
-        assert opened == ["'"] * len(bodies), f"{path}: an unquoted marker, or a heredoc with no end"
-        assert "<<<" not in text, path
-        for body in bodies:
-            seen += 1
-            plain = re.fullmatch(r"[^\n]*", body)
-            if re.fullmatch(r"\{\s*\".*\}|\[.*\]", body, re.S) or plain and (
-                    ENVELOPE_LINE_RE.fullmatch(body) or re.fullmatch(r"<[^\n]*(?:\bJSON (?:object|array)\b[^\n]*|, on one line)>", body)):
-                continue
-            others.append((path.relative_to(SKILLS).as_posix(), body))
-    assert others == [] and seen > 100, (seen, others)
+        count, found = _heredocs(path.read_text(encoding="utf-8"))
+        counts.append(count)
+        problems += [(path.relative_to(SKILLS).as_posix(), problem) for problem in found]
+    assert problems == [] and sum(counts) > 100, (sum(counts), problems)
+
+
+@pytest.mark.parametrize(("opener", "body", "problem"), [
+    ("<<'NOTE'", '{"a": "x", "b": [<N>, ...], "c": <"y" or null>}', None),
+    ("<<'NOTE'", "<the message, on one line>", None),
+    ("<<\\NOTE", '{"a": "x"}', "write the marker"),
+    ("<<NOTE", '{"a": "x"}', "write the marker"),
+    ('<<"NOTE"', '{"a": "x"}', "write the marker"),
+    ("<<N'OTE'", '{"a": "x"}', "write the marker"),
+    ("<<'NO'TE", '{"a": "x"}', "write the marker"),
+    ("<<'NOTE'", "<the note, as the helper printed it>", "does not list"),
+    ("<<'NOTE'", "[\n<the notes, one per line, as the helper printed them>\n]", "does not list"),
+    ("<<'NOTE'", '{"a": "x"\nany line\n}', "no JSON"),
+    ("<<'NOTE'", '{"a": "one\ntwo"}', "no JSON"),
+    ("<<'NOTE'", "one line\nand another", "no JSON"),
+    ("<<'OTHER'", '{"a": "x"}', "no line that ends it"),
+])
+def test_the_heredoc_reader_sees_every_form(opener, body, problem):
+    """A marker in any other quotes, or in none, and a body that only starts and ends as JSON does are each a
+    problem."""
+    _count, problems = _heredocs(f"Run:\n\n```bash\ntool record {opener}\n{body}\nNOTE\n```\n")
+    assert problems == [] if problem is None else len(problems) == 1 and problem in problems[0], problems
+
+
+@pytest.mark.parametrize("path", ["skf-create-skill/references/extract.md", "skf-create-skill/references/fetch-docs.md"])
+def test_a_json_heredoc_that_holds_source_text_says_how_to_write_a_line_break(path):
+    """A signature of several lines and an example of a docs page go into a JSON string: its line breaks are
+    written `\\n`."""
+    text = _read(path)
+    before = text[:re.search(r"<<'SKF_(?:INVENTORY|T3)'\n\[", text).start()]
+    assert re.search(r"In the JSON, write each line break of [^.]+ as `\\n`, so its lines stay inside the string and none "
+                     r"can end the heredoc", before[-6000:]), path
 
 
 @pytest.mark.parametrize("path", [
@@ -594,8 +757,8 @@ def _one_line_heredocs() -> list[tuple[str, str]]:
 @POSIX
 @pytest.mark.parametrize("shell", SHELLS)
 def test_a_line_of_text_in_a_heredoc_reaches_its_helper_whole(tmp_path, shell):
-    """Before a run has a folder, a halt's message and an invocation's arguments go into a heredoc, on one line: no
-    part of the line can be the marker's own line."""
+    """A halt's message and an invocation's arguments go into a heredoc on one line where the step writes no file for
+    them: no part of the line can be the marker's own line."""
     blocks = _one_line_heredocs()
     assert len(blocks) == 10, [path for path, _block in blocks]
     for path, block in blocks:
