@@ -2945,8 +2945,6 @@ UNPINNED = {
     ("docs/_internal/STABILITY.md", "(`npx skills update` updates only an install from the default branch)"),
     ("docs/_internal/RELEASING.md", "an install that is not pinned follows `main` on `npx skills update`"),
     ("docs/getting-started.md", "the install above is pinned to a tag, and `npx skills update` keeps it on that tag"),
-    ("docs/getting-started.md", "An install on a commit is told that `npx skills update` keeps it on that commit"),
-    ("docs/getting-started.md", "has nothing to move: `npx skills update` updates one from a branch"),
     ("docs/upgrading-to-13.md", "Step 2 pinned Skill Forge to a tag, which `npx skills update` keeps"),
     ("docs/upgrading-to-13.md", "since `npx skills update` keeps an install on the tag it was added at"),
     # Another way to start a skill, in the table that compares them with SKF.
@@ -3166,8 +3164,10 @@ def test_the_install_pages_quote_the_skills_cli_question_and_leave_the_answer_to
     assert [asks.index(prompt) for prompt in order] == sorted(asks.index(prompt) for prompt in order)
     for token in ("When it detects no agent, it asks which agents first, then the scope.",
                   "When it detects only one, it does not ask which agents.",
-                  # An empty value counts as unset: 1.12.2 trims it, puts it in lower case, and takes `0` and `false` as no.
-                  "`DO_NOT_TRACK` or `DISABLE_TELEMETRY` is set, unless its value is empty, `0` or `false`, in any letter case.",
+                  # 1.12.2 takes an empty value as unset, then trims the value, puts it in lower case, and takes `0` and `false`
+                  # as no: a value of spaces alone counts as set.
+                  "`DO_NOT_TRACK` or `DISABLE_TELEMETRY` is set, unless its value is empty, or is `0` or `false` in any letter "
+                  "case, with or without spaces around it.",
                   f"Read the skills' pages on skills.sh yourself before you answer: {both}.",
                   "`SKILLS_AUDIT_BLOCKED`", "The agent must then hand the command to you", 'If it prints "Agent detected"'):
         assert token in asks, token
@@ -3199,6 +3199,19 @@ def test_the_docs_give_the_commands_the_helper_cli_prints():
     assert f"prints the removal steps (the `bmad` skill, then `{SKILLS_CLI} remove`)" in surface
     helper = _slice(_read(GETTING_STARTED), "### The helper CLI", "### The tool report")
     assert f"ask your agent to run `bmad remove module skf`, then remove what is left with `{SKILLS_CLI} remove`" in helper
+    # The command that adds Skill Forge again names the scope, and pin's lines on an install from a commit or a branch the version.
+    assert "{ project: ' -p', global: ' -g' }" in steps
+    for token in ("names the scope of your install, `-p` for the project or `-g` for the home folder",
+                  "The command has `-p` for an install in the project and `-g` for one in the home folder.",
+                  f"An install on a commit is told that `{SKILLS_CLI} update` keeps it on that commit.",
+                  f"has nothing to move: `{SKILLS_CLI} update` updates one from a branch.",
+                  "or `pin` for a project install pinned to a tag and for one only in the home folder."):
+        assert token in helper, token
+    for token in ("with `-p` for an install in the project and `-g` for one found only in the home folder.",
+                  "a re-add at `#v<version>`, with `-p` or `-g` as `pin` has it,"):
+        assert token in surface, token
+    # What the guide says of BMAD's installer, the helper says under the step that runs it.
+    assert "Do not count on it for a security review" in guide and "Do not count on it for a security review" in steps
 
 
 def test_the_docs_say_what_pin_tells_after_a_no():
@@ -3207,13 +3220,15 @@ def test_the_docs_say_what_pin_tells_after_a_no():
     started = _read(GETTING_STARTED)
     assert "When you answer No, it says that nothing moved." in started
     assert "then says whether the install moved: a No moves nothing, and is no failure." in started
+    assert "When a coding agent ran it, the skills CLI asked nothing, so `pin` says so and links the skills.sh pages" in started
     surface = _slice(_read(STABILITY), "### CLI Command Surface", "### Programmatic API")
     for token in ("with no flag that answers the skills CLI's security review, then says whether the install moved",
                   "runs a command that succeeds (the skills CLI exits `0` in a terminal on a No to its security review too, "
                   "which moves nothing)"):
         assert token in surface, token
     pin = _read(REPO_ROOT / "tools" / "cli" / "commands" / "pin.js")
-    assert "`Nothing moved: ${stays}`" in pin and "moveResult(plan.move, await readProjectState(root), await readLockPin(root))" in pin
+    assert "so it asked no question. Read the findings on these skills yourself: ${FINDINGS_PAGES}.`" in pin
+    assert "`Nothing moved: ${stays}`" in pin and "moveResult(plan.move, await readProjectState(root), await readLockPin(root), agent)" in pin
 
 
 def test_bmad_v6_custom_module_advice_leads_with_the_helper_bmad_v6_names():
