@@ -3310,6 +3310,9 @@ def test_the_docs_say_what_pin_tells_after_a_no():
             "skills.sh pages") in started
     # A BMAD v6 project stays on Skill Forge 12, so pin gives update's advice there and no command.
     assert "In a BMAD v6 project `pin` says to stay on Skill Forge 12, as `update` does, and `--yes` runs nothing." in started
+    # So there it needs neither the version, npm nor the skills CLI, whose failures exit 1 in any other project.
+    assert ("It exits 1 when it finds no Skill Forge 13 or later, or, outside a BMAD v6 project, cannot tell which version is "
+            "installed, cannot read the registry, or, with `--yes`, runs a command that fails.") in started
     surface = _slice(_read(STABILITY), "### CLI Command Surface", "### Programmatic API")
     for token in ("with no flag that answers the skills CLI's security review, then says whether the install moved",
                   "runs a command that succeeds (the skills CLI exits `0` in a terminal on a No to its security review too, "
