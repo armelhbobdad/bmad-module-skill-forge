@@ -764,7 +764,7 @@ async function testRunByAgent() {
     'a Devin machine: an agent',
   );
 
-  const ADVICE = 'run the skills CLI command yourself, in your own terminal, to see the security review';
+  const ADVICE = 'run the skills CLI command yourself, in a terminal that no coding agent opened, to see the security review';
   const advised = (run) => run.output.split('\n').filter((line) => line.includes(ADVICE)).length;
   const agent = { CLAUDECODE: '1' };
   const dir = await project({ lock: tagged('v14.0.2') });
@@ -811,14 +811,14 @@ async function testRunByAgent() {
   const stopped = await yes(1, {}, agent);
   assert(
     stopped.status === 1 &&
-      after(stopped, `Run by an agent, it stops while a scanner rates a skill critical: ${ADVICE}.`) &&
+      after(stopped, `Run by an agent, it stops when it could fetch a critical rating: ${ADVICE}.`) &&
       !stopped.output.includes(UNASKED),
     'an agent runs pin --yes and the skills CLI stops: the advice to run it in your own terminal',
     stopped.output,
   );
   const person = await yes(0, release, {});
   assert(
-    !person.output.includes('coding agent') && noted(person) === 1,
+    !person.output.includes('A coding agent') && noted(person) === 1,
     'a person runs pin --yes: the note, and nothing on agents',
     person.output,
   );

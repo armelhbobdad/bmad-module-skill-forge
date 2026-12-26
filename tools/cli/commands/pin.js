@@ -45,7 +45,7 @@ const { fetchReleases } = require('../lib/version-check');
 const brand = { gold: chalk.hex('#FBBF24') };
 const STABLE = /^(\d+)\.\d+\.\d+$/;
 /** What a person does instead of an agent, whose run of the skills CLI asks nothing. */
-const RUN_IT_YOURSELF = 'run the skills CLI command yourself, in your own terminal, to see the security review';
+const RUN_IT_YOURSELF = 'run the skills CLI command yourself, in a terminal that no coding agent opened, to see the security review';
 
 /** The major of an x.y.z version (a prerelease included), or null. */
 function majorOf(version) {
@@ -223,7 +223,7 @@ function moveResult({ newest, installed, record, pin, before }, state, lock, age
  */
 function runNotes({ finished, agent, node = process.versions.node }) {
   if (!finished) {
-    return [...(agent ? [`Run by an agent, it stops while a scanner rates a skill critical: ${RUN_IT_YOURSELF}.`] : []), ...nodeNote(node)];
+    return [...(agent ? [`Run by an agent, it stops when it could fetch a critical rating: ${RUN_IT_YOURSELF}.`] : []), ...nodeNote(node)];
   }
   return [
     ...(agent

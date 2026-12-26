@@ -918,7 +918,7 @@ async function testInstallAndUpdateSteps() {
     // What to know before a skills CLI command that installs, under the steps that hold one.
     const review = [
       'Before you answer the skills CLI:',
-      '  - Run its commands yourself, in your own terminal. Run by an agent, it asks nothing: it stops while a scanner rates a skill critical, and installs otherwise.',
+      '  - Run its commands yourself, in your own terminal. Use a terminal that no coding agent opened, or the skills CLI asks nothing: it then stops only when it could fetch a critical rating, and installs otherwise.',
       '  - When it could fetch findings from third-party scanners, it shows them before it installs: add in a "Security Risk Assessments" table, update for each skill a scanner flagged. Read them before you answer.',
       "  - With no findings shown, read the skills' pages on skills.sh yourself: https://skills.sh/armelhbobdad/bmad-module-skill-forge (Skill Forge) and https://skills.sh/bmad-code-org/BMAD-METHOD (BMAD's core tools).",
     ].join('\n');
@@ -2056,7 +2056,7 @@ async function testMigrateRuns() {
     );
     const homeEnv = { ...process.env, HOME: recordHome, USERPROFILE: recordHome };
     const addFor = (version) =>
-      `Install Skill Forge ${version} for them with ${SKILLS} add "armelhbobdad/bmad-module-skill-forge#v${version}" --skill "*"`;
+      `Install Skill Forge ${version} for them with ${SKILLS} add "armelhbobdad/bmad-module-skill-forge#v${version}" --skill "*" -p and pick those agents.`;
     await setRecord('version = "13.0.7"');
     const recordedText = runCli(preload, ['migrate', '--dry-run'], recorded, homeEnv);
     assert(

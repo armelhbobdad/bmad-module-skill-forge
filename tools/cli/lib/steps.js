@@ -102,17 +102,19 @@ function cmd(text) {
 
 /**
  * What to know before running a skills CLI command that installs, in the
- * docs' words (Getting Started, "What the skills CLI asks"): who runs it, the
- * findings to read before answering (skills 1.12.2 shows them in a table when
- * it adds skills, and one flagged skill at a time when it updates them), and
- * where they are when it shows none. It names no flag that skips the review.
+ * docs' words (Getting Started, "What the skills CLI asks"): who runs it and
+ * where (skills 1.12.2 takes a shell for an agent's by the variables it
+ * carries, whoever types in it), the findings to read before answering (it
+ * shows them in a table when it adds skills, and one flagged skill at a time
+ * when it updates them), and where they are when it shows none. It names no
+ * flag that skips the review.
  */
 function reviewNote() {
   return [
     '',
     'Before you answer the skills CLI:',
     ...[
-      'Run its commands yourself, in your own terminal. Run by an agent, it asks nothing: it stops while a scanner rates a skill critical, and installs otherwise.',
+      'Run its commands yourself, in your own terminal. Use a terminal that no coding agent opened, or the skills CLI asks nothing: it then stops only when it could fetch a critical rating, and installs otherwise.',
       'When it could fetch findings from third-party scanners, it shows them before it installs: add in a "Security Risk Assessments" table, update for each skill a scanner flagged. Read them before you answer.',
       `With no findings shown, read the skills' pages on skills.sh yourself: ${FINDINGS_PAGES}.`,
     ].map((line) => chalk.dim(`  - ${line}`)),

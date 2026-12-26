@@ -33,7 +33,7 @@ const chalk = require('chalk');
 const { BACKUP_PREFIX, MigrateRefusal, REPORT_FILE, applyMigration, planMigration } = require('../lib/migrate');
 const { guideOptions } = require('../lib/prompts');
 const { describe } = require('../lib/python');
-const { commands, nodeNote, reviewNote } = require('../lib/steps');
+const { addAgainCommand, nodeNote, reviewNote } = require('../lib/steps');
 
 const brand = { amber: chalk.hex('#F59E0B'), gold: chalk.hex('#FBBF24') };
 /** The backup folder as a plan that is not applied in this run names it. */
@@ -137,16 +137,16 @@ function planLines(plan, { preview = false } = {}) {
  * The warnings for IDEs that are left with no Skill Forge 13 skills, with the
  * command that adds Skill Forge 13 at the installed record's version, or at
  * this helper's `version` when no record gives one, and what to know before
- * running it.
+ * running it. The command has -p wherever Skill Forge is installed: the
+ * folders named are the project's.
  */
 function agentLines(plan, version) {
   if (plan.agentsLeft.length === 0) return [];
   const at = plan.installedVersion ?? version;
-  const c = commands(at);
   return [
     chalk.yellow('These IDEs had Skill Forge 12 and have no skills of Skill Forge 13 or later in their skills folder:'),
     ...plan.agentsLeft.map((agent) => chalk.yellow(`  ${agent.name} (${agent.folder}/)`)),
-    chalk.dim(`Install Skill Forge ${at} for them with ${c.skf} and pick those agents.`),
+    chalk.dim(`Install Skill Forge ${at} for them with ${addAgainCommand(at, 'project')} and pick those agents.`),
     ...reviewNote(),
     ...nodeNote(),
   ];
