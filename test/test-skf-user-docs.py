@@ -3221,8 +3221,8 @@ def test_no_page_tells_the_reader_to_say_yes_to_the_security_review():
                  *(f". Do not answer any of them{stop} but a Yes or a No is yours." for stop in ",:;"),
                  *(f". Do not press any key{stop} Tab but a Yes or a No is yours." for stop in ",:;"),
                  *(f". Do not answer for {word} but a Yes or a No is yours." for word in ("many of them", "anyone")),
-                 # A ninth word after the verb, and a third one after "any".
-                 ". Do not answer before you have read what each of them does, but Yes or No is yours.",
+                 # A ninth word before "besides", and a third one after "any".
+                 ". Press no key before you have read all the findings: besides, Yes is not the default.",
                  ". Do not answer for any of the others but a Yes or a No is yours."):
         assert _tells_to_say_yes(asked + tail) == [], tail
 
