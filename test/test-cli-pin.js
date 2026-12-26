@@ -36,11 +36,15 @@
  *   security review that install and update print
  * - No command printed or run carries a flag that answers the skills CLI's
  *   security review
- * - Under a coding agent, by the signals skills 1.12.2 reads, the printed
- *   command comes with the advice to run it in a terminal of one's own; on a
- *   Node older than the skills CLI needs, one line says so. With --yes, which
- *   runs it at once, pin says after the run what happened instead: an agent's
- *   asked nothing, or this Node is not supported
+ * - In a shell skills 1.12.2 takes for a coding agent's, by the signals it
+ *   reads, the printed command comes with the advice to run it in a terminal
+ *   no agent opened, and what to read first in a hosted shell; on a Node older
+ *   than the skills CLI needs, one line says so. With --yes, which runs it at
+ *   once, pin says after the run what happened instead: no security question
+ *   was asked in such a shell, or this Node is not supported
+ * - In a BMAD v6 project, whatever is installed, pin gives the lines update
+ *   gives there and no skills CLI command, reads no registry, and runs nothing
+ *   with --yes: exit 0, and 1 still when nothing is installed
  * - Every skills CLI command in tools/cli is built from the one constant in
  *   lib/skills-cli.js
  * - The update notice names pin for a project install pinned to a tag and for
@@ -970,14 +974,79 @@ function testOneSkillsCliVersion() {
   );
 }
 
+/** `dir` as a project BMAD v6 installed, with the manifest's `modules` and none of BMAD v7's files. */
+async function v6(dir, modules = 'modules: []\n') {
+  const text = `installation:\n  version: 6.12.4\n${modules}ides:\n  - claude-code\n`;
+  await fs.outputFile(path.join(dir, '_bmad', '_config', 'manifest.yaml'), text);
+  return dir;
+}
+
+// Skill Forge 13 or later does not run on BMAD v6, so pin gives no command that moves the install, as migrate refuses there.
+async function testBmadV6Project() {
+  console.log(`\n${colors.yellow}A BMAD v6 project${colors.reset}`);
+  const home = path.join(root, 'global-home');
+  const custom =
+    'modules:\n  - name: core\n  - name: skf\n    source: custom\n' + `    repoUrl: https://github.com/${REPOSITORY}\n    version: main\n`;
+  const SKF_12 = path.join('_bmad', '_config', 'skf-manifest.yaml');
+  const withSkf12 = await v6(await project({ lock: tagged('v14.0.2') }));
+  await fs.outputFile(path.join(withSkf12, SKF_12), 'version: 12.0.1\n');
+  // What a command prints between its title and its last line, `This command changed nothing.`
+  const body = (run) => run.output.split('\n').slice(3, -4).join('\n');
+  const STAY = 'This project uses BMAD v6 (_bmad/_config/manifest.yaml, and no BMAD v7 core tools).';
+  const none = 'No Skill Forge 13 or later installed through the skills CLI was found here, in the project or the home folder.\n\n';
+  for (const [label, dir, stays, options = {}, status = 0] of [
+    ['an install pinned to a tag', await v6(await project({ lock: tagged('v14.0.2') })), '@12 install'],
+    ['an install pinned to a tag, and Skill Forge 12', withSkf12, '@12 update'],
+    ['an install only in the home folder', await v6(await project({ version: null })), '@12 install', { home }],
+    ['an install on a commit', await v6(await project({ lock: tagged(COMMIT) })), '@12 install'],
+    ['an install from the default branch', await v6(await project({ lock: { source: REPOSITORY, sourceType: 'github' } })), '@12 install'],
+    ['an install at the newest release', await v6(await project({ version: '14.1.0', lock: tagged('v14.1.0') })), '@12 install'],
+    ['a record with no version', await v6(await project({ recordText: '[bmod]\ncode = "skf"\n' })), '@12 install'],
+    [
+      "Skill Forge 12 as a custom module of BMAD v6's installer",
+      await v6(await project(), custom),
+      'bmad-method@6 install --custom-source',
+    ],
+    ['no install', await v6(await project({ version: null })), '@12 install', {}, 1],
+  ]) {
+    const before = await snapshot(dir);
+    const update = await runPin(dir, FAKE, { ...options, command: 'update' });
+    const run = await runPin(dir, FAKE, options);
+    const expected = `${status === 1 ? none : ''}${body(update)}`;
+    assert(
+      body(update).startsWith(STAY) && body(update).includes(stays) && body(run) === expected,
+      `${label}: pin says what update says there`,
+      run.output,
+    );
+    assert(run.status === status && !run.fetched, `${label}: exit ${status}, and no registry read`, `${run.status} ${run.fetched}`);
+    assert(!/npx \S*skills@/.test(run.output) && noted(run) === 0, `${label}: no skills CLI command, and no review to note`, run.output);
+    // An agent's shell, an old Node and a registry that cannot be read change nothing of it.
+    const env = { CLAUDECODE: '1', SKF_TEST_NODE: '22.12.0' };
+    const same = await runPin(dir, { error: 'ENOTFOUND' }, { ...options, env });
+    assert(same.status === status && same.output === run.output, `${label}: the same offline, for an agent, on an old Node`, same.output);
+    const stub = await npxStub(0, { [RECORD]: record('14.1.0') });
+    const yes = await runPin(dir, FAKE, { ...options, args: ['--yes'], env: stub.env });
+    assert(
+      yes.status === status && yes.output === run.output && !(await fs.pathExists(stub.log)) && (await snapshot(dir)) === before,
+      `${label}: --yes says the same and runs nothing`,
+      yes.output,
+    );
+  }
+
+  // Once BMAD v7's core tools are there, the project is no BMAD v6 one, whatever its old manifest.
+  const moved = await v6(await project({ lock: tagged('v14.0.2') }));
+  await fs.outputFile(path.join(moved, '.agents', 'skills', 'bmod-core-tools', 'bmod.toml'), '[bmod]\ncode = "bmad"\nversion = "7.2.1"\n');
+  const run = await runPin(moved, FAKE);
+  assert(
+    run.status === 0 && addLines(run.output)[0] === addLine('14.1.0'),
+    'a BMAD v6 manifest and the v7 core tools: the command',
+    run.output,
+  );
+}
+
 async function testUpdateNotice() {
   console.log(`\n${colors.yellow}The update notice${colors.reset}`);
   const home = path.join(root, 'global-home');
-  // A project BMAD v6 installed, with none of BMAD v7's files.
-  const v6 = async (dir) => {
-    await fs.outputFile(path.join(dir, '_bmad', '_config', 'manifest.yaml'), 'installation:\n  version: 6.12.4\nmodules: []\nides: []\n');
-    return dir;
-  };
   for (const [label, dir, subcommand, options] of [
     ['a project install pinned to a tag', await project({ lock: tagged('v14.0.2') }), 'pin'],
     // pin adds it again with -g; the project's lock, a tag or none, says nothing about it.
@@ -1022,6 +1091,7 @@ async function main() {
     await testRunByAgent();
     await testNodeNote();
     testOneSkillsCliVersion();
+    await testBmadV6Project();
     await testUpdateNotice();
   } finally {
     await fs.remove(root);

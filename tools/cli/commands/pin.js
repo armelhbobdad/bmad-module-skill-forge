@@ -23,6 +23,9 @@
  * so an install on a prerelease tag moves to the newest stable release of
  * its major once that release is newer than the prerelease.
  *
+ * A BMAD v6 project stays on Skill Forge 12, so there pin gives update's
+ * advice instead of a command, and --yes runs nothing.
+ *
  * With --yes the skills CLI shows its security review and asks, so the
  * command never carries a flag that answers for the person. In a terminal the
  * skills CLI exits 0 on a No too, so the lock and the records are read again
@@ -38,7 +41,7 @@ const chalk = require('chalk');
 const { LOCK_FILE, readLockPin } = require('../lib/lock-pin');
 const { readProjectState } = require('../lib/project-state');
 const { SKILLS_CLI_NODE, runByAgent } = require('../lib/skills-cli');
-const { FINDINGS_PAGES, addAgainCommand, commands, compareReleases, nodeNote, reviewNote } = require('../lib/steps');
+const { FINDINGS_PAGES, addAgainCommand, commands, compareReleases, nodeNote, reviewNote, stayOn12Lines } = require('../lib/steps');
 const { REPOSITORY } = require('../lib/v13-defaults');
 const { fetchReleases } = require('../lib/version-check');
 
@@ -84,15 +87,18 @@ function pinName(pin) {
  */
 async function pinPlan(state, lock, version, { fetch = fetchReleases, agent = false, yes = false } = {}) {
   const record = state.records[0];
+  const stay = state.v6Only ? stayOn12Lines({ command: state.v12 ? 'update' : 'install', version, v6Install: state.v6Install }) : null;
   if (!record) {
     return {
       exitCode: 1,
       lines: [
         'No Skill Forge 13 or later installed through the skills CLI was found here, in the project or the home folder.',
-        `${commands(version).helperInstall} prints the steps that install it.`,
+        ...(stay ? ['', ...stay] : [`${commands(version).helperInstall} prints the steps that install it.`]),
       ],
     };
   }
+  // Before the rest, as in update: whatever is installed, and wherever, a BMAD v6 project cannot use a later release.
+  if (stay) return { exitCode: 0, lines: stay };
   // A lock entry describes the project's install only.
   const pin = record.scope === 'global' ? null : lock;
   const where = `installed through the skills CLI (${record.path})`;
