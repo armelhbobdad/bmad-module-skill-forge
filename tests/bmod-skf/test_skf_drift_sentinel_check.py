@@ -50,6 +50,8 @@ def _load(name: str, path: Path):
 mod = _load("skf_drift_sentinel_commands", SCRIPT)
 inventory = _load("skf_skill_inventory_for_drift", SCRIPTS / "skf-skill-inventory.py")
 v7 = _load("v7_project_for_drift", REPO / "test" / "fixtures" / "bmad-v7" / "v7_project.py")
+HELD_CLOCK = REPO / "test" / "held_clock.py"
+clock_at = _load("held_clock_for_drift", HELD_CLOCK).clock_at
 _AST_GREP_PIN_SPEC = importlib.util.spec_from_file_location("ast_grep_pin", REPO / "test" / "ast_grep_pin.py")
 AST_GREP_PIN = importlib.util.module_from_spec(_AST_GREP_PIN_SPEC)
 _AST_GREP_PIN_SPEC.loader.exec_module(AST_GREP_PIN)
@@ -108,16 +110,6 @@ class Remote:
     def vanish(self) -> None:
         """No longer answer. Moved, not deleted: Windows refuses to delete git's object files, which are read-only."""
         self.bare.rename(self.bare.with_name(f"{self.bare.name}-away"))
-
-
-def clock_at(moment: datetime) -> type[datetime]:
-    """A `datetime` for the script whose now() is always `moment`."""
-    class Held(datetime):
-        @classmethod
-        def now(cls, tz=None):
-            return moment.astimezone(tz) if tz else moment.astimezone().replace(tzinfo=None)
-
-    return Held
 
 
 def _noon() -> datetime:
@@ -184,6 +176,12 @@ def project(tmp_path, monkeypatch) -> Project:
     monkeypatch.setattr(tempfile, "tempdir", None)
     monkeypatch.setattr(mod, "datetime", clock_at(_noon()))
     return made
+
+
+def _command_at(moment: datetime, command: str, project: Project) -> list[str]:
+    """The script's command as a process of its own, whose clock stands at `moment`."""
+    return [sys.executable, str(HELD_CLOCK), moment.isoformat(), str(SCRIPT), command, "--project-root",
+            str(project.root)]
 
 
 def _saved(path: Path) -> dict:
@@ -1418,11 +1416,33 @@ def test_a_check_read_after_midnight_was_made_yesterday(project, monkeypatch) ->
     result = project.skill("demo", library, "v1.0.0", library.push(ONE, "v1.0.0"))
     assert project.run("check").code == 0
     assert datetime.fromisoformat(_saved(result)["checked_at"]).astimezone().strftime("%H:%M:%S") == "12:00:00"
-    last = datetime(2026, 12, 21, 23, 59, 59).astimezone()
+    last = _noon().replace(hour=23, minute=59, second=59)
     monkeypatch.setattr(mod, "datetime", clock_at(last))
     assert project.run("check").lines == {"demo": "up to date with v1.0.0 (checked today)."}
     monkeypatch.setattr(mod, "datetime", clock_at(last + timedelta(seconds=1)))
     assert project.run("line").lines == {"demo": "up to date with v1.0.0 (checked yesterday)."}
+
+
+def test_a_day_ends_at_midnight_here_not_in_utc(project) -> None:
+    """A midnight in a zone 14 hours ahead of UTC. The script runs as a process of its own: on Windows a process that
+    runs cannot change its time zone."""
+    library = Remote(project.tmp, "lib")
+    project.skill("demo", library, "v1.0.0", library.push(ONE, "v1.0.0"))
+    last = datetime(2026, 12, 21, 9, 59, 59, tzinfo=timezone.utc)  # 23:59:59 there
+    for moment, command, says in ((last, "check", "today"), (last, "line", "today"),
+                                  (last + timedelta(seconds=1), "line", "yesterday")):
+        done = subprocess.run(_command_at(moment, command, project), capture_output=True, timeout=120,
+                              env={**os.environ, "TZ": "SKF-14"})
+        assert done.stdout.decode().strip() == f"demo: up to date with v1.0.0 (checked {says}).", done.stderr
+
+
+def test_a_result_is_made_old_by_the_clock_the_script_reads(project, monkeypatch) -> None:
+    """Were `_older` to count back from the real clock, a midnight since `project` held its own would take a day off."""
+    monkeypatch.setattr(mod, "datetime", clock_at(datetime(2026, 3, 1, 12).astimezone()))
+    path = project.skill("demo", None, "v1", "a" * 40, source_repo="https://github.com/acme/lib")
+    _write(path.parent, {path.name: json.dumps(_result())})
+    _older(path)
+    assert project.run("line").lines["demo"].endswith("(checked 12 days ago).")
 
 
 def test_the_folders_come_from_the_project_s_configuration(project) -> None:
@@ -1888,15 +1908,14 @@ def test_two_checks_of_one_skill_at_once(project) -> None:
     first = library.push(ONE, "v1.0.0")
     library.push(TWO, "v1.1.0")
     result = project.skill("demo", library, "v1.0.0", first)
-    command = [sys.executable, str(SCRIPT), "check", "--project-root", str(project.root)]
+    command = _command_at(datetime(2026, 12, 21, 12, tzinfo=timezone.utc), "check", project)
     both = [subprocess.Popen(command, stdout=subprocess.PIPE, stderr=subprocess.PIPE) for _ in range(2)]
     for one in both:
-        out = one.communicate(timeout=120)[0].decode().strip()
-        # A process of its own reads the real clock: midnight can pass between its check and its line.
-        said = f"demo: pinned to v1.0.0, upstream is v1.1.0 {NEWS} (checked "
-        assert out in (f"{said}today).", f"{said}yesterday).")
+        out = one.communicate(timeout=120)[0].decode()
+        assert out.strip() == f"demo: pinned to v1.0.0, upstream is v1.1.0 {NEWS} (checked today)."
         assert one.returncode == 0
-    assert (_saved(result)["counts"], project.left()) == (FOUND, [])
+    saved = _saved(result)
+    assert (saved["checked_at"], saved["counts"], project.left()) == ("2026-12-21T12:00:00Z", FOUND, [])
 
 
 def test_a_result_is_whole_at_every_moment(project) -> None:

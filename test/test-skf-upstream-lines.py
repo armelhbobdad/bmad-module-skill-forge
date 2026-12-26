@@ -62,6 +62,7 @@ def _load(name: str, path: Path):
 
 
 v7 = _load("v7_project_for_upstream_lines", REPO / "test" / "fixtures" / "bmad-v7" / "v7_project.py")
+clock_at = _load("held_clock_for_upstream_lines", REPO / "test" / "held_clock.py").clock_at
 
 
 def _read(path: Path) -> str:
@@ -425,7 +426,8 @@ def test_symlink_target_tells_the_version_line_reads_from_another(project):
 
 @pytest.mark.parametrize("here", ["UTC0", "SKF-11", "SKF+12"])
 def test_each_line_is_read_at_noon_whatever_the_time_here(project, here, monkeypatch):
-    """`_run_call` gives the sentinel a zone where it is noon: 11 hours ago is today and 13 hours ago is yesterday."""
+    """`_run_call` gives the sentinel a zone where it is about noon: 11 hours ago is today and 13 hours ago is
+    yesterday, so it is 11:00 to 12:59 there."""
     monkeypatch.setenv("TZ", here)
     set_results(project, "saved")
     for hours, says in ((11, "today"), (13, "yesterday")):
@@ -750,12 +752,13 @@ def test_the_ferris_page_s_ws_row_names_the_line():
 
 def test_the_words_the_steps_read_are_the_lines_words():
     """Export Skill's rule and WS's offer read words the sentinel writes: kept in step with its `describe`."""
-    sentinel = _load("skf_drift_sentinel_for_lines", SENTINEL)
+    sentinel, noon = _load("skf_drift_sentinel_for_lines", SENTINEL), datetime(2026, 3, 1, 12).astimezone()
+    sentinel.datetime = clock_at(noon)
     counts = {"new": 0, "new_outside_scope": 0, "documented_removed": 0, "documented_changed": 0, "unread": 0,
               "unread_outside_scope": 0}
-    base = json.loads(_saved("compared", 31))
+    base = json.loads(_saved("compared", 31, checked_at=(noon - timedelta(days=31)).isoformat()))
     none = sentinel.describe({**base, "counts": counts})
     some = sentinel.describe({**base, "counts": {**counts, "documented_changed": 1}})
-    assert "no name this skill documents changed or went" in none and re.search(r"\(checked \d+ days ago\)\.$", none)
+    assert "no name this skill documents changed or went" in none and none.endswith(" (checked 31 days ago).")
     assert "1 name this skill documents changed or went" in some
     assert sentinel.describe(None) == NOT_CHECKED

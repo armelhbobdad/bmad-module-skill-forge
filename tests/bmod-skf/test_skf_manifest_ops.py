@@ -21,6 +21,14 @@ spec = importlib.util.spec_from_file_location(
 )
 mod = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(mod)
+_CLOCK_SPEC = importlib.util.spec_from_file_location("held_clock_for_manifest_ops",
+                                                     Path(__file__).parents[2] / "test" / "held_clock.py")
+held_clock = importlib.util.module_from_spec(_CLOCK_SPEC)
+_CLOCK_SPEC.loader.exec_module(held_clock)
+clock_at = held_clock.clock_at
+
+# One day in UTC. In any other time zone its first second or its last falls in another day.
+FIRST, LAST = (datetime(2026, 12, 21, *at, tzinfo=timezone.utc) for at in ((0, 0, 0), (23, 59, 59)))
 
 
 @pytest.fixture
@@ -436,9 +444,18 @@ def _cli(folder: Path, *args: str) -> tuple[int, dict]:
 
 
 def _today() -> set[str]:
-    """Today's UTC date, and yesterday's: midnight can pass between the write and this call, which comes after it."""
+    """Today's UTC date, and yesterday's: midnight can pass between the write and this call, which comes after it.
+    For a write by a process of its own, on the real clock."""
     now = datetime.now(timezone.utc)
     return {now.strftime("%Y-%m-%d"), (now - timedelta(days=1)).strftime("%Y-%m-%d")}
+
+
+def test_a_date_written_just_before_midnight_is_one_of_today_s(manifest_path, monkeypatch):
+    monkeypatch.setattr(mod, "datetime", clock_at(LAST))
+    mod.cmd_set(manifest_path, "cocoindex", "1.0.0")
+    monkeypatch.setitem(globals(), "datetime", clock_at(LAST + timedelta(seconds=1)))
+    written = mod.cmd_get(manifest_path, "cocoindex")["entry"]["versions"]["1.0.0"]["last_exported"]
+    assert (written, _today()) == ("2026-12-21", {"2026-12-21", "2026-12-22"})
 
 
 @pytest.mark.skipif(sys.platform == "win32", reason="POSIX permission bits")
@@ -528,13 +545,15 @@ class TestDropKeepAndOlderVersions:
         assert (versions["0.6.0"]["status"], versions["0.6.0"]["last_exported"]) == ("archived", "2026-02-01")
         assert versions["0.1.0"]["status"] == "deprecated"
 
-    def test_set_keep_last_exported_stamps_today_on_a_version_with_no_date(self, seeded):
+    def test_set_keep_last_exported_stamps_today_on_a_version_with_no_date(self, seeded, monkeypatch):
+        monkeypatch.setattr(mod, "datetime", clock_at(FIRST))
         mod.cmd_set(seeded, "cognee", "0.4.0", keep_last_exported=True)
-        assert self._versions(seeded)["0.4.0"]["last_exported"] in _today()
+        assert self._versions(seeded)["0.4.0"]["last_exported"] == "2026-12-21"
 
-    def test_set_without_the_flag_still_stamps_today(self, seeded):
+    def test_set_without_the_flag_still_stamps_today(self, seeded, monkeypatch):
+        monkeypatch.setattr(mod, "datetime", clock_at(LAST))
         mod.cmd_set(seeded, "cognee", "0.5.0")
-        assert self._versions(seeded)["0.5.0"]["last_exported"] in _today()
+        assert self._versions(seeded)["0.5.0"]["last_exported"] == "2026-12-21"
 
     def test_cli_set_keep_last_exported(self, seeded):
         code, out = _cli(seeded.parent, "set", "cognee", "0.5.0", "--keep-last-exported")
