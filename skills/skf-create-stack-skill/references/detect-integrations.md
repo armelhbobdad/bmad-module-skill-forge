@@ -44,10 +44,10 @@ Of the N*(N-1)/2 pairs of `confirmed_dependencies`, only those whose per-library
 **Compute the intersection deterministically via the shared script.** `{pairIntersectHelper}` is SKF's `skf-pair-intersect.py` helper under the module root. If it is missing, HALT (exit 3, `halt_reason: "helper-missing"`, phase `detect-integrations:pair-intersect`) with "**Cannot proceed.** `skf-pair-intersect.py` is missing, so no library pair can be found. Ask the bmad skill to run `bmad setup skf` from the project root, then re-run."
 
 ```bash
-uv run {pairIntersectHelper} intersect --counts "{importCountsFile}" --only='<names>' > "{pairsFile}"
+uv run {pairIntersectHelper} intersect --counts "{importCountsFile}" --bundle "{bundleFile}" > "{pairsFile}"
 ```
 
-`{importCountsFile}` is the step 3 import-count JSON, read as it stands, and `--only` names the confirmed libraries, comma-separated, less those step 4 reported an extraction failure for. Its JSON, in `{pairsFile}`, holds `pairs[]` (`a`, `b`, `intersection_count` and `files[]`, each `{path, line_a, line_b}`: a file that imports both libraries, with the first line that imports each), sorted by `intersection_count` and capped at the Top-K below, with `truncated` and `total_pairs`. Use `pairs[]` as the candidate-pair set for §2 onward.
+`{importCountsFile}` is the step 3 import-count JSON, read as it stands, and `--bundle` names the libraries to pair: the confirmed ones, less those step 4 reported an extraction failure for. Its JSON, in `{pairsFile}`, holds `pairs[]` (`a`, `b`, `intersection_count` and `files[]`, each `{path, line_a, line_b}`: a file that imports both libraries, with the first line that imports each), sorted by `intersection_count` and capped at the Top-K below, with `truncated` and `total_pairs`. Use `pairs[]` as the candidate-pair set for §2 onward.
 
 **Top-K cap:** When the script reports `truncated: true`, warn the user and append a `workflow_warnings[]` entry (`step: "step-05"`, `severity: "warn"`, `code: "pair-cap-truncated"`, `message`: "non-empty-intersection pair count {total_pairs} exceeds cap: analyzing top 20 by intersection size; {total_pairs - 20} pairs skipped"), which the evidence report lists.
 

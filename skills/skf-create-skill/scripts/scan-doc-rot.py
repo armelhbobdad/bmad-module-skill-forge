@@ -124,8 +124,10 @@ CLI usage:
                      (`owner/repo`, a URL, a folder), repeatable: a release
                      heading that starts with that name before its version
                      (`lib@2.3.0`, `@scope/lib@2.3.0`, `lib-v2.3.0`) is
-                     dated for --version. Without it, or under another name
-                     (`typescript@5.0`), such a heading dates nothing.
+                     dated for --version. The source_repo the --provenance
+                     map records counts as one too, so no command holds it.
+                     Under any other name (`typescript@5.0`), such a heading
+                     dates nothing.
 
   Missing or empty files are skipped silently (not an error), matching §1's
   "attempt to load; if it does not exist or is empty, skip it."
@@ -170,6 +172,7 @@ import argparse
 import bisect
 import itertools
 import json
+import os
 import re
 import sys
 from pathlib import Path
@@ -608,10 +611,12 @@ def package_names(values: list[str] | tuple[str, ...] | None) -> frozenset[str]:
     """The names a release heading may give the documented package before
     its version, lowercased: each value as given, the last path part of a
     repository (`owner/repo`, a URL, a folder), and `lib` for a scoped
-    `@scope/lib`."""
+    `@scope/lib`. The current folder (`.`, as the provenance map records a
+    source that is the project itself) goes by its own name."""
     names: set[str] = set()
     for value in values or ():
         value = value.strip().rstrip("/\\")
+        value = os.path.abspath(value) if value == "." else value
         value = value[:-4] if value.endswith(".git") else value
         if value.startswith("@") and value.count("/") == 1:
             names.update({value, value.split("/")[1]})
@@ -764,19 +769,28 @@ def _load(path: str) -> str | None:
     return text
 
 
+def _load_map(path: str | None) -> dict:
+    """The JSON object of a provenance map; empty when the path is None, missing, empty or holds no object."""
+    text = _load(path) if path else None
+    try:
+        data = json.loads(text) if text is not None else None
+    except ValueError:
+        data = None
+    return data if isinstance(data, dict) else {}
+
+
 def load_exports(path: str | None) -> frozenset[str]:
     """The entries[].export_name values of a provenance map; empty when the
     path is None, missing, empty or not a provenance map."""
-    text = _load(path) if path else None
-    if text is None:
-        return frozenset()
-    try:
-        data = json.loads(text)
-    except ValueError:
-        return frozenset()
-    entries = data.get("entries") if isinstance(data, dict) else None
+    entries = _load_map(path).get("entries")
     names = {e.get("export_name") for e in entries or [] if isinstance(e, dict)}
     return frozenset(n for n in names if isinstance(n, str) and n and n not in IGNORED_EXPORT_NAMES)
+
+
+def load_repositories(path: str | None) -> list[str]:
+    """The source_repo of a provenance map, a list of them item by item; empty when load_exports is."""
+    recorded = _load_map(path).get("source_repo")
+    return [repo for repo in (recorded if isinstance(recorded, list) else [recorded]) if isinstance(repo, str)]
 
 
 def scan_files(
@@ -820,7 +834,8 @@ def scan_files(
     matches, front_excluded = apply_frontmatter_exclusion(matches, skill_md, skill_md_text)
     matches, section_excluded = apply_migration_exclusion(matches, skill_md, skill_md_text)
     matches, deduped = collapse_duplicates(matches)
-    matches, capped = apply_cap(matches, max_candidates, skill_md, version, package_names(packages))
+    names = package_names([*(packages or ()), *load_repositories(provenance)])
+    matches, capped = apply_cap(matches, max_candidates, skill_md, version, names)
     for match in matches:
         match.pop("_sections", None)
     return {

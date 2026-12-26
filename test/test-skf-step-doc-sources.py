@@ -259,7 +259,7 @@ class TestDocsOnlyBranch:
 
     def test_readme_entry_is_skipped_for_docs_only(self, text: str) -> None:
         body = _section(text, r"3\.\s+Record the Doc Sources")
-        assert ("Pass `--source-repo` and `--ref` only for a source brief with a `{source_repo}` "
+        assert ("Pass `--brief` and `--ref` only for a source brief with a `{source_repo}` "
                 "(never docs-only, whose `source_repo` is the documentation site)") in body, (
             "§3 must track no README for a docs-only brief: there is no repository README, "
             "and a README URL built from the documentation site would be fabricated"
@@ -390,14 +390,18 @@ def _documented_argv(run_dir: pathlib.Path, *, detected: bool, source_repo: str 
 
     def group(m: re.Match) -> str:
         body = m.group(1)
-        keep = (source_repo is not None if "--source-repo" in body
+        keep = (source_repo is not None if "--brief" in body
                 else source_root is not None if "--local-root" in body
                 else detected)
         return body if keep else ""
 
     while re.search(r"\[([^\[\]]*)\]", command):
         command = re.sub(r"\[([^\[\]]*)\]", group, command)
-    for key, value in {"{skill-name}": "lib", "{run_dir}": run_dir.as_posix(), "{source_repo}": source_repo or "",
+    brief = run_dir / "skill-brief.yaml"
+    if source_repo is not None:
+        run_dir.mkdir(parents=True, exist_ok=True)
+        brief.write_text(json.dumps({"name": "lib", "source_repo": source_repo}), encoding="utf-8")  # JSON is YAML
+    for key, value in {"{skill-name}": "lib", "{run_dir}": run_dir.as_posix(), "{brief_path}": brief.as_posix(),
                        "{source_ref}": source_ref or "", "{source_root}": source_root or ""}.items():
         command = command.replace(key, value)
     assert "{" not in command, command
@@ -512,7 +516,7 @@ class TestRecordSources:
         section = _record_section()
         assert _record_command() == (
             'uv run {detectDocsHelper} record-sources "_bmad-output/.skf-stage/{skill-name}/metadata.json" '
-            '[--detected "{run_dir}/doc-detection.json"] [--source-repo=\'{source_repo}\' --ref=\'{source_ref}\' '
+            '[--detected "{run_dir}/doc-detection.json"] [--brief "{brief_path}" --ref=\'{source_ref}\' '
             '[--local-root "{source_root}"]]')
         assert "Add `--local-root` when `{source_root}` is a local folder" in section
         assert "Pass `--detected` when §1 wrote `{run_dir}/doc-detection.json`" in section
@@ -659,7 +663,7 @@ class TestRecordSources:
         assert _recorded(staged) == []
 
     def test_a_docs_only_brief_records_what_hash_urls_hashed(self, project, tmp_path) -> None:
-        """§2a's fence saves hash-urls' object; §3's fence, with no --source-repo, records its entries."""
+        """§2a's fence saves hash-urls' object; §3's fence, with no --brief, records its entries."""
         root, staged, run_dir = project
         page = tmp_path / "guide.html"
         page.write_bytes(b"<h1>Guide</h1>\n")

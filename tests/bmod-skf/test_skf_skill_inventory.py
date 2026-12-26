@@ -2718,6 +2718,9 @@ def test_cli_version(tmp_path):
     assert (code, out["code"]) == (1, "BAD_INPUT")
     for argv in (
         ["version", "bump", "--prior-metadata", "m.json"],
+        ["version", "bump", "--prior-metadata", "m.json", "--libraries", "a", "--bundle", "b.json"],
+        ["version", "bump", "--bundle", "b.json"],
+        ["version", "bump", "--prior-metadata", "m.json", "--bundle"],
         ["version", "bump", "--prior-metadata", "m.json", "--prior", "1.0.0", "--libraries", "a"],
         ["version", "bump", "--prior-metadata", "m.json", "--prior-libraries", "a", "--libraries", "a"],
         ["version", "bump", "--libraries", "a"],
@@ -2733,6 +2736,32 @@ def test_cli_version(tmp_path):
         code, out, err = _run_inventory(*argv)
         assert (code, out["status"], out["code"]) == (1, "error", "USAGE"), argv
         assert "Usage:" in err, argv
+
+
+def test_bump_reads_the_libraries_of_a_bundle(tmp_path):
+    """--bundle gives what --libraries with the bundle's libraries gives, in both modes, and a name with a comma
+    stays one name."""
+    bundle, prior = tmp_path / "bundle.json", ["--prior", "3.0.5", "--prior-libraries", "react, zod"]
+    for mode in ("code", "compose"):
+        for names in (["react"], ["react", "zod", "it's `$HOME`"], ["zod ", "react"]):
+            _write(bundle, {"mode": mode, "per_library_extractions": [{"library": name} for name in names]})
+            typed = _run_inventory("version", "bump", *prior, "--libraries", ",".join(names))
+            given = _run_inventory("version", "bump", *prior, "--bundle", str(bundle))
+            assert given == typed and given[0] == 0, names
+    _write(bundle, {"per_library_extractions": [{"library": "a,b"}]})
+    assert _run_inventory("version", "bump", *prior, "--bundle", str(bundle))[1]["added"] == ["a,b"]
+    for bad, field in (("{", "cannot read the extraction bundle"), ("[]", "per_library_extractions must be an array"),
+                       ('{"per_library_extractions": [{"library": "a"}, {}]}', "per_library_extractions[1].library")):
+        _write(bundle, bad)
+        code, out, _ = _run_inventory("version", "bump", *prior, "--bundle", str(bundle))
+        assert (code, out["code"]) == (1, "BAD_INPUT") and field in out["error"], bad
+    _write(bundle, {"per_library_extractions": []})
+    code, out, _ = _run_inventory("version", "bump", "--prior", "nope", "--prior-libraries", "a", "--bundle",
+                                  str(bundle))
+    assert (code, out["code"]) == (1, "NOT_A_VERSION")
+    for argv in ((), ("--libraries", "a", "--bundle", str(bundle))):
+        code, out, _ = _run_inventory("version", "bump", *prior, *argv)
+        assert code != 0 and "needs --libraries or --bundle" in out["error"], argv
 
 
 # A code-mode extraction bundle (create-stack-skill step 4) and the candidate list it stands for.

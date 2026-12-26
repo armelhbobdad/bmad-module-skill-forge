@@ -32,7 +32,8 @@ section 3, generate-output sections 6 and 7):
   - `library-tiers` makes a code-mode library T1 only when it has export
     records and an ast-grep rule matched every one, T1-low otherwise (a
     library with no record included), in the order --libraries gives; a
-    record naming a library --libraries does not list exits 2
+    record naming a library --libraries does not list exits 2, and --bundle
+    gives what --libraries with the bundle's libraries gives
   - combine_pair_tier gives a pair the weaker of its two tiers, the same
     rule in code mode and compose mode, for the six cases of the old compose
     matrix and every pair with a T3 member
@@ -227,6 +228,32 @@ def test_library_tiers_reads_a_file(tmp_path):
     assert result.returncode == 0, result.stderr
     assert [(e["name"], e["tier"]) for e in json.loads(result.stdout)["libraries"]] == [("café", "T1"), ("zod", "T1-low")]
     assert result.stdout.isascii(), "non-ASCII names are escaped for a Windows console"
+
+
+def test_library_tiers_reads_the_libraries_of_a_bundle(tmp_path):
+    names = ["liba", "it's a `$HOME`", "a,b"]
+    rows, bundle = tmp_path / "export-records.json", tmp_path / "extraction-bundle.json"
+    rows.write_text(json.dumps(records(("liba", "ast_bridge"), (names[1], "source_reading"))), encoding="utf-8")
+
+    def tiers(*option):
+        result = run("library-tiers", "--records", str(rows), *option)
+        return result.returncode, result.stdout, result.stderr
+
+    def write(libraries):
+        bundle.write_text(json.dumps({"per_library_extractions": libraries}), encoding="utf-8")
+
+    write([{"library": name, "confidence": None} for name in names[:2]])
+    given = tiers("--bundle", str(bundle))
+    assert given == tiers("--libraries", ",".join(names[:2])) and given[0] == 0, given
+    write([{"library": name} for name in names])
+    assert [row["name"] for row in json.loads(tiers("--bundle", str(bundle))[1])["libraries"]] == names
+    for libraries, needle in (([], "non-empty `per_library_extractions`"), (None, "non-empty `per_library_extractions`"),
+                              ([{"library": "liba"}, {}], "per_library_extractions[1].library"),
+                              ([{"library": "liba"}] * 2, "is listed twice"),
+                              ([{"library": "liba"}], "is not one of the bundle's libraries")):
+        write(libraries)
+        code, out, err = tiers("--bundle", str(bundle))
+        assert (code, out) == (2, "") and needle in err, (libraries, err)
 
 
 def test_library_tiers_reads_stdin():
@@ -1422,6 +1449,7 @@ def test_an_input_error_exits_2_with_one_line(args, stdin, needle, tmp_path):
 
 @pytest.mark.parametrize("args", [(), ("metadata",), ("pair-tiers", "--input"), ("render", "--input", "-"),
                                   ("library-tiers", "--records", "-"), ("library-tiers", "--libraries", "a"),
+                                  ("library-tiers", "--records", "-", "--libraries", "a", "--bundle", "b.json"),
                                   ("relabel",), ("provenance", "--records", "r.json", "--input", "-"),
                                   ("provenance", "--records", "r.json", "--input", "-", "--target", "p.json"),
                                   ("references", "--bundle", "b.json"),
@@ -1432,7 +1460,8 @@ def test_an_input_error_exits_2_with_one_line(args, stdin, needle, tmp_path):
                                   ("snippet", "--bundle", "b.json", "--stack-name", "s", "--version", "1.0.0"),
                                   ("snippet", "--bundle", "b.json", "--version", "1.0.0", "--target", "c.md")],
                          ids=["no-command", "no-input", "input-without-value", "unknown-command",
-                              "records-without-libraries", "libraries-without-records", "relabel-without-records",
+                              "records-without-libraries", "libraries-without-records", "libraries-and-a-bundle",
+                              "relabel-without-records",
                               "provenance-without-target", "provenance-without-bundle", "references-without-mode",
                               "references-unknown-mode", "evidence-report-without-target",
                               "evidence-report-without-run-dir", "snippet-without-target",

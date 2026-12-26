@@ -680,6 +680,23 @@ class TestGhCall:
         assert proc.returncode == 0, proc.stderr
         assert json.loads(proc.stdout) == {"repo": "acme/lib", "via": "url", "gh": "ok", "skip_reason": None}
 
+    def test_cli_repo_reads_the_brief(self, fake_gh, tmp_path):
+        """--brief prints what --source-repo with the brief's source_repo prints."""
+        brief = tmp_path / "skill-brief.yaml"
+        for repo, reason in (("https://github.com/acme/lib", None), ("https://gitlab.com/acme/lib", "not-github"),
+                             ("it's a `$HOME` folder", "not-a-git-repo"), ("", "not-a-git-repo")):
+            brief.write_text(f"---\n{json.dumps({'source_repo': repo})}\n---\n", encoding="utf-8")
+            given, typed = (subprocess.run([sys.executable, str(HELPER), "repo", *argv], capture_output=True,
+                                           cwd=str(tmp_path), timeout=60)
+                            for argv in (("--brief", str(brief)), (f"--source-repo={repo}",)))
+            assert given.returncode == typed.returncode == 0 and given.stdout == typed.stdout, given.stderr
+            assert json.loads(given.stdout)["skip_reason"] == reason
+        for text in ("a: b: c", None):
+            brief.write_text(text, encoding="utf-8") if text else brief.unlink()
+            proc = subprocess.run([sys.executable, str(HELPER), "repo", "--brief", str(brief)], capture_output=True,
+                                  timeout=60)
+            assert proc.returncode == 2 and b"cannot read --brief" in proc.stderr and proc.stdout == b"", text
+
 
 # --------------------------------------------------------------------------
 # fetch-temporal.md: the step calls the helper
@@ -706,7 +723,7 @@ class TestFetchTemporalProse:
 
     def test_eligibility_asks_the_helper_for_the_repository(self):
         eligibility = " ".join(_section("### 1. Check Eligibility", "### 2.").split())
-        assert 'uv run {fetchTemporalHelper} repo --source-repo=\'{source_repo}\'' in eligibility
+        assert 'uv run {fetchTemporalHelper} repo --brief "{brief_path}"' in eligibility
         assert ("Skip silently when the command exits non-zero, when its `skip_reason` is not null, and when the "
                 "helper is missing.") in eligibility
         assert "strip `.git`" not in _step()

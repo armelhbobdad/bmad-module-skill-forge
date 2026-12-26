@@ -1,6 +1,6 @@
 # /// script
 # requires-python = ">=3.11"
-# dependencies = []
+# dependencies = ["pyyaml"]
 # ///
 """SKF Fetch Temporal: a GitHub repository's issues, pull requests, release
 notes and changelog, written as create-skill's temporal feeder.
@@ -13,13 +13,14 @@ helper owns the fetches, the release loop and the markdown each file holds.
 The step keeps the eligibility checks and what it tells the user.
 
 CLI:
-  uv run skf-fetch-temporal.py repo --source-repo <repo or local path>
+  uv run skf-fetch-temporal.py repo --brief <skill-brief.yaml> | --source-repo <repo or local path>
   uv run skf-fetch-temporal.py fetch --repo <owner/repo> --feeder <folder> \\
       [--exports <file>] [--timeout <seconds>]
 
 repo
 ----
-Which GitHub repository a brief's source_repo names: an https, ssh or git
+Which GitHub repository a brief's source_repo (read from --brief, so no
+command holds it, or given as --source-repo) names: an https, ssh or git
 URL, `git@github.com:owner/repo` or the `owner/repo` shorthand, read by
 skf-source-tree.py's parse_remote (the sibling in this folder), or a local
 path whose git repository has a GitHub `origin` remote. When it names one,
@@ -240,6 +241,17 @@ def github_repo(value: str | None) -> str | None:
     if host != "github.com" or len(owners) != 1:
         return None
     return f"{owners[0]}/{repo}"
+
+
+def brief_source_repo(path: str) -> str:
+    """The source_repo of the skill brief at `path`, empty when it names none, read as skf-source-tree.py reads a
+    brief. Raises UsageError for a file that cannot be read or parsed."""
+    try:
+        brief = _sibling()._parse_brief(Path(path).read_bytes())
+    except (OSError, ValueError) as exc:
+        raise UsageError(f"cannot read --brief {Path(path).as_posix()}: {exc}") from exc
+    value = brief.get("source_repo") if isinstance(brief, dict) else None
+    return value if isinstance(value, str) else ""
 
 
 def resolve_repo(source_repo: str) -> dict:
@@ -620,7 +632,9 @@ def _build_parser() -> argparse.ArgumentParser:
     )
     sub = parser.add_subparsers(dest="command", required=True)
     repo = sub.add_parser("repo", help="which GitHub repository a source names, and whether gh can read it")
-    repo.add_argument("--source-repo", required=True, help="the brief's source_repo: a URL, owner/repo or a local path")
+    source = repo.add_mutually_exclusive_group(required=True)
+    source.add_argument("--source-repo", help="the brief's source_repo: a URL, owner/repo or a local path")
+    source.add_argument("--brief", help="the skill brief, whose source_repo is read in place of --source-repo")
     fetch_cmd = sub.add_parser("fetch", help="fetch issues, pull requests, releases and the changelog")
     fetch_cmd.add_argument("--repo", required=True, help="owner/repo, as the repo command printed it")
     fetch_cmd.add_argument("--feeder", required=True, help="the feeder folder, named .skf-temporal")
@@ -635,7 +649,7 @@ def main(argv: list[str] | None = None) -> int:
     args = _build_parser().parse_args(argv)
     try:
         if args.command == "repo":
-            result, code = resolve_repo(args.source_repo), 0
+            result, code = resolve_repo(args.source_repo if args.brief is None else brief_source_repo(args.brief)), 0
         else:
             if not _REPO_RE.match(args.repo or ""):
                 raise UsageError(f"--repo must be owner/repo, got {args.repo!r}")

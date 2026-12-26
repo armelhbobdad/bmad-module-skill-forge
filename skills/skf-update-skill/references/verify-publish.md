@@ -239,7 +239,6 @@ Run only when `{source_tree_status}` is `ready` and `{workspace_clone}` is not n
 ```bash
 uv run {sourceTreeHelper} advance \
     --clone "{workspace_clone}" \
-    --source-repo='{source_repo}' \
     --metadata "{skill_group}/{baseline_version}/{skill_name}/metadata.json" \
     --target "{target_commit}" \
     --target-ref='{target_ref}' \
@@ -249,7 +248,7 @@ uv run {sourceTreeHelper} advance \
     [--drift-helper "{checkWorkspaceDriftHelper}"]
 ```
 
-Pass `--hygiene-helper` and `--drift-helper` only when they exist. `--metadata` names the package the update started from, whose `source_commit` the clone must still hold (this run's own package records `{target_commit}` since write.md §3b), and `{tree_timeout}` is the time limit load-baseline.md §6b chose: the helper stops itself within it.
+Pass `--hygiene-helper` and `--drift-helper` only when they exist. `--metadata` names the package the update started from, whose `source_repo` the clone holds, and whose `source_commit` it must still hold (this run's own package records `{target_commit}` since write.md §3b), and `{tree_timeout}` is the time limit load-baseline.md §6b chose: the helper stops itself within it.
 
 Bind `{advance_status}` ← `status`, `{advance_skip_reason}` ← `skip_reason`, `{advance_head}` ← `head_sha`, `{advance_log}` ← `log_message` and `{advance_warnings}` ← `warnings`. Log `{advance_log}` in the evidence report and add each `{advance_warnings}` entry to `warnings[]` as `source-tree: <entry>`.
 

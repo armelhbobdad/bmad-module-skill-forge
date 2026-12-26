@@ -41,7 +41,7 @@ CLI: uv run skf-skill-inventory.py <skills-output-folder>
      uv run skf-skill-inventory.py version order <a> <b> | <a> --version-of <metadata.json>
      uv run skf-skill-inventory.py version next-patch <version> | --version-of <metadata.json>
      uv run skf-skill-inventory.py version bump --prior-metadata <metadata.json> | --prior <version>
-         --prior-libraries <a,b> --libraries <a,c>
+         --prior-libraries <a,b> --libraries <a,c> | --bundle <extraction-bundle.json>
      uv run skf-skill-inventory.py version primary <candidates.json|->
      uv run skf-skill-inventory.py version primary --bundle <extraction-bundle.json>
 
@@ -2920,7 +2920,8 @@ USAGE = ("Usage: uv run skf-skill-inventory.py <skills-output-folder> "
          "       uv run skf-skill-inventory.py version normalize <version>\n"
          "       uv run skf-skill-inventory.py version order <a> <b> | <a> --version-of <metadata.json>\n"
          "       uv run skf-skill-inventory.py version next-patch <version> | --version-of <metadata.json>\n"
-         "       uv run skf-skill-inventory.py version bump --prior-metadata <metadata.json> --libraries <a,c>\n"
+         "       uv run skf-skill-inventory.py version bump --prior-metadata <metadata.json> "
+         "--bundle <extraction-bundle.json>\n"
          "       uv run skf-skill-inventory.py version bump --prior <version> "
          "--prior-libraries <a,b> --libraries <a,c>\n"
          "       uv run skf-skill-inventory.py version primary <candidates.json|->\n"
@@ -3153,6 +3154,24 @@ def _read_candidates(source):
     return data
 
 
+def _bundled_libraries(source):
+    """The `library` of each per_library_extractions[] entry of an extraction bundle file (create-stack-skill), in
+    order. Raises ValueError naming the bundle field."""
+    try:
+        data = json.loads(Path(source).read_text(encoding="utf-8"))
+    except (OSError, ValueError) as e:
+        raise ValueError(f"cannot read the extraction bundle {source}: {e}") from e
+    entries = data.get("per_library_extractions") if isinstance(data, dict) else None
+    if not isinstance(entries, list):
+        raise ValueError("the extraction bundle's per_library_extractions must be an array")
+    names = [entry.get("library") if isinstance(entry, dict) else None for entry in entries]
+    for i, name in enumerate(names):
+        if not isinstance(name, str) or not name.strip():
+            raise ValueError(f"the extraction bundle's per_library_extractions[{i}].library must be a non-empty string: "
+                             f"{name!r}")
+    return names
+
+
 def _bundle_candidates(source):
     """The candidate list of `version primary --bundle`: one {name,
     import_count, version} per per_library_extractions[] entry of a code-mode
@@ -3217,16 +3236,25 @@ def _main_version(argv):
                 prior_libraries = _flag_value(args, "--prior-libraries", required=True)
                 prior_metadata = _flag_value(args, "--prior-metadata", required=True)
                 libraries = _flag_value(args, "--libraries", required=True)
-                _check_flag_pairs(args, ("--prior", "--prior-libraries", "--prior-metadata", "--libraries"))
+                bundle = _flag_value(args, "--bundle", required=True)
+                _check_flag_pairs(args, ("--prior", "--prior-libraries", "--prior-metadata", "--libraries",
+                                         "--bundle"))
                 given = prior is not None, prior_libraries is not None
-                if libraries is None or (any(given) if prior_metadata is not None else not all(given)):
-                    raise ValueError("bump needs --libraries, and --prior-metadata, or --prior and --prior-libraries")
+                if (libraries is None) == (bundle is None) or (
+                        any(given) if prior_metadata is not None else not all(given)):
+                    raise ValueError("bump needs --libraries or --bundle, and --prior-metadata, or --prior and "
+                                     "--prior-libraries")
             except ValueError as e:
                 return _usage_error(str(e))
             before = _library_list(prior_libraries or "")
             if prior_metadata is not None:
                 prior, before = _recorded_version(prior_metadata), _recorded_libraries(prior_metadata)
-            result = compose_bump(prior, before, _library_list(libraries))
+            after = _library_list(libraries or "")
+            if bundle is not None:
+                code = "BAD_INPUT"
+                after = [name.strip() for name in _bundled_libraries(bundle)]
+                code = "NOT_A_VERSION"
+            result = compose_bump(prior, before, after)
         elif command == "primary" and args[:1] == ["--bundle"]:
             if len(args) != 2:
                 return _usage_error("version primary --bundle takes one extraction bundle file")

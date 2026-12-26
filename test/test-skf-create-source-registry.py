@@ -141,14 +141,14 @@ def _dispatch() -> str:
 def test_resolve_command_takes_the_brief_fields_and_moves_the_clone():
     command = _resolve_command()
     assert command.startswith("uv run {sourceTreeHelper} resolve ")
-    for part in ('--source-repo=\'{source_repo}\'', '--brief "{brief_path}"', "--update-clone",
+    for part in ('--brief "{brief_path}"', "--update-clone",
                  '[--hygiene-helper "{cccGitHygieneHelper}"]', '--timeout "{tree_timeout}"'):
         assert part in command, part
     section = _remote_block()
     # the helper takes the ref from the brief's own fields, so the command types none of them
     assert ("The helper reads the ref from the brief: its `target_ref`, else the tag of its `target_version`, else "
-            "the tag of its `version` as a hint.") in section
-    assert "{brief." not in command
+            "the tag of its `version` as a hint. The repository is the brief's `source_repo`.") in section
+    assert "{brief." not in command and "{source_repo}" not in command
     table = _slice(_read(PROTOCOLS), "| The brief sets |", "\n\n")
     for row in ("| `target_ref` (it takes priority) |", "| `target_version` |", "| only `version` |",
                 "| none of them |"):
@@ -245,8 +245,8 @@ def test_only_the_tag_choice_stays_in_prose():
     assert "auto-decisions.jsonl" not in several, "the sink mechanics live in the Workflow Rules"
     assert "Setting `target_ref` in the brief skips this question next time." in several
     ambiguous = _slice(_dispatch(), "- **`ambiguous`**", "\n")
-    assert ('run the command again with `--target-ref=\'{chosen tag}\'` (`HEAD` for the default branch) in '
-            "place of `--brief`, and dispatch on that result") in ambiguous
+    assert ('run the command again with `--target-ref=\'{chosen tag}\'` (`HEAD` for the default branch) added, '
+            "which takes the place of the brief's ref and version, and dispatch on that result") in ambiguous
     gates = next(line for line in _read(CS_CONTRACT).splitlines() if line.startswith("| **Gates** |"))
     assert "step 3: Tag Choice Gate" in gates
     for by_hand in ("--paginate", "ls-remote", "semver sort", "refs/tags/", "Closest available tags"):
@@ -376,17 +376,15 @@ def upstream(tmp_path, monkeypatch):
 
 def _documented_resolve(brief: dict | None, folder: Path, chosen: str | None = None) -> list[str]:
     """§2a's command for a brief that holds `brief`, written under `folder`; with `chosen`, the command the
-    `ambiguous` bullet gives, which passes the chosen tag in place of --brief."""
+    `ambiguous` bullet gives, which adds the chosen tag."""
     command = _resolve_command()
-    if chosen is None:
-        path = folder / "skill-brief.yaml"
-        path.write_bytes(yaml.safe_dump({**brief, "source_repo": URL}).encode("utf-8"))
-        command = command.replace("{brief_path}", path.as_posix())
-    else:
-        command = command.replace('--brief "{brief_path}"', f"--target-ref='{chosen}'")
+    path = folder / "skill-brief.yaml"
+    path.write_bytes(yaml.safe_dump({**brief, "source_repo": URL}).encode("utf-8"))
+    command = command.replace("{brief_path}", path.as_posix())
+    if chosen is not None:
+        command += f" --target-ref='{chosen}'"
     command = re.sub(r"\[([^\[\]]*)\]", r"\1", command).replace("uv run {sourceTreeHelper} ", "", 1)
-    for key, value in {"{source_repo}": URL, "{cccGitHygieneHelper}": HYGIENE.as_posix(),
-                       "{tree_timeout}": "100"}.items():
+    for key, value in {"{cccGitHygieneHelper}": HYGIENE.as_posix(), "{tree_timeout}": "100"}.items():
         command = command.replace(key, value)
     assert "{" not in command, command
     words = shlex.split(command)

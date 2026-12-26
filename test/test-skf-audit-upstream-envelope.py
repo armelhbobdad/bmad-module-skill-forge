@@ -390,7 +390,7 @@ def upstream(tmp_path, monkeypatch):
         return json.loads(proc.stdout)
 
     baseline = _git(clone, "rev-parse", "HEAD")
-    values = {"{source_root}": str(clone), "{source_repo}": URL, "{tree_timeout}": "100"}
+    values = {"{source_root}": str(clone), "{tree_timeout}": "100"}
     return clone, baseline, release, run, values
 
 
@@ -400,7 +400,7 @@ def test_a_tag_pinned_clone_reads_unchanged_then_moved_and_c_leaves_it_alone(ups
     clone, baseline, release, run, values = upstream
     # the map records no commit, as an older one: the helper then takes metadata.json's
     check, files = _upstream_call(tmp_path / "pkg", {"source_commit": None, "source_ref": "v1.0.0"},
-                                  {"source_commit": baseline, "source_ref": "v1.0.0"})
+                                  {"source_commit": baseline, "source_ref": "v1.0.0", "source_repo": URL})
     values.update(files)
     result = run(check, values)
     assert (result["status"], result["upstream_ref"]) == ("unchanged", None)

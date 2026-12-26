@@ -2166,11 +2166,20 @@ def test_the_primary_version_call_runs_as_written(tmp_path):
     assert _inventory(argv)["version"] == "1.0.0"
 
 
+def _bundle_of(tmp_path: Path, libraries: list[str]) -> dict[str, str]:
+    """An extraction bundle of these libraries, and the value of `{bundleFile}`."""
+    path = tmp_path / "extraction-bundle.json"
+    path.write_text(json.dumps({"mode": "compose", "per_library_extractions": [{"library": name} for name in libraries]}),
+                    encoding="utf-8")
+    return {"{bundleFile}": str(path)}
+
+
 def test_the_compose_bump_call_runs_as_written(tmp_path):
     call = _version_call("bump")
-    values = {**_published_stack(tmp_path, "3.0.5", ["react", "express"]), "{stack_libraries}": "react,express,zod"}
+    values = {**_published_stack(tmp_path, "3.0.5", ["react", "express"]),
+              **_bundle_of(tmp_path, ["react", "express", "zod"])}
     assert _inventory(_argv(call, "skillInventoryHelper", values))["version"] == "3.1.0"
-    values["{stack_libraries}"] = "react,zod"
+    _bundle_of(tmp_path, ["react", "zod"])
     out = _inventory(_argv(call, "skillInventoryHelper", values))
     assert (out["bump"], out["version"], out["removed"]) == ("major", "4.0.0", ["express"])
     values |= _published_stack(tmp_path, "latest", ["react", "express"])
@@ -2185,17 +2194,15 @@ def _shell_filled(call: str, helper: str, values: dict[str, str]) -> list[str]:
     return shlex.split(rest)
 
 
-def test_a_list_with_spaces_survives_the_bump_call(tmp_path):
-    """A list written with a space after a comma reaches the helper whole, so a 3.0.5 stack is never reset."""
+def test_no_name_is_typed_in_the_bump_call(tmp_path):
+    """The bump call reads this run's libraries from the bundle: a name with a space or a quote reaches the helper as
+    it is, and a 3.0.5 stack is never reset."""
     call = _version_call("bump")
-    values = {**_published_stack(tmp_path, "3.0.5", ["react", "express"]), "{stack_libraries}": "react, express, zod"}
+    names = ["react", "express", "it's a `$HOME`, too"]
+    values = {**_published_stack(tmp_path, "3.0.5", names[:2]), **_bundle_of(tmp_path, names)}
     out = _inventory(_shell_filled(call, "skillInventoryHelper", values))
-    assert (out["bump"], out["version"]) == ("minor", "3.1.0")
-    # Unquoted, the shell splits the list and the helper refuses the call: USAGE, which the step fixes and reruns.
-    unquoted = call.replace("'", "")
-    refused = _inventory(_shell_filled(unquoted, "skillInventoryHelper", values))
-    assert (refused["status"], refused["code"]) == ("error", "USAGE")
-    assert "unexpected argument" in refused["error"]
+    assert (out["bump"], out["version"], out["added"]) == ("minor", "3.1.0", names[2:])
+    assert "--libraries" not in call
 
 
 def _snippet_call(mode: str) -> tuple[str, str]:

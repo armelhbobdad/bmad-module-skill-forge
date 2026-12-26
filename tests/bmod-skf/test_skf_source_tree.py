@@ -716,7 +716,8 @@ def test_classify_tells_a_remote_skill_with_no_network(env):
     clone and SKF's clone itself all read as remote, and a local folder does not. No network call, no tree."""
     six = INIT.read_text(encoding="utf-8").split("### 6. Resolve the Source", 1)[1].split("### 6b.", 1)[0]
     call = re.search(r"`(uv run \{sourceTreeHelper\} classify [^`]*)`", six).group(1)
-    assert call == 'uv run {sourceTreeHelper} classify --source-repo=\'{source_repo}\' --source-root "{source_root}"'
+    assert call == ('uv run {sourceTreeHelper} classify --metadata "{skill_package}/metadata.json" '
+                    '--source-root "{source_root}"')
     local = env.tmp_path / "local"
     local.mkdir()
     env.clone_at("v2")
@@ -730,8 +731,9 @@ def test_classify_tells_a_remote_skill_with_no_network(env):
         (URL, str(env.clone), (True, None, str(env.clone), True)),
     ]
     for repo, root, expected in cases:
+        (env.tmp_path / "metadata.json").write_text(json.dumps({"source_repo": repo}), encoding="utf-8")
         r = env.run(*shlex.split(call.replace("uv run {sourceTreeHelper} ", "")
-                                 .replace("{source_repo}", repo.replace("\\", "/"))
+                                 .replace("{skill_package}", env.tmp_path.as_posix())
                                  .replace("{source_root}", root.replace("\\", "/"))))
         assert r.rc == 0, r.stdout + r.stderr
         assert (r.json["remote"], r.json["skip_reason"], r.json["clone"] and str(Path(r.json["clone"])),
@@ -1789,6 +1791,59 @@ class TestTheFileInPlaceOfItsValues:
             r = _advance(env, "--metadata", str(metadata), "--target-ref", "v2", target=env.sha("v2"))
             assert (r.json["status"], r.json["skip_reason"]) == (status, reason), r.stdout
             assert _g(env.clone, "rev-parse", "HEAD") == env.sha(head)
+
+    # A repository's address as a file may record it: read as text, it needs no quote and runs no command.
+    ODD_REPO = "https://example.com/it's a `$HOME`/lib"
+
+    def _recorded(self, env, name="metadata.json", **fields) -> str:
+        path = env.tmp_path / name
+        path.write_text(json.dumps(fields), encoding="utf-8")
+        return str(path)
+
+    def test_each_command_reads_the_repository_from_its_file(self, env):
+        """What each command prints with the file alone is what it prints with the same file and --source-repo."""
+        env.clone_at("v1")
+        tree = env.open(pin=env.sha("v1"), ref="v2").json["tree"]
+        old = {"source_ref": "v1", "source_commit": env.sha("v1")}
+        for repo in (URL, "./lib", "", self.ODD_REPO):
+            brief, metadata = _brief(env, source_repo=repo, target_ref="v1"), self._recorded(env, source_repo=repo, **old)
+            root = ("--source-root", str(env.clone))
+            moved = ("--clone", str(env.clone), "--target", env.sha("v1"), "--tree", tree, "--target-ref", "v1")
+            for argv in (("resolve", "--brief", brief), ("resolve", "--metadata", metadata, *root, "--target-ref", "v1"),
+                         ("open", "--metadata", metadata, *root), ("classify", "--metadata", metadata, *root),
+                         ("advance", "--metadata", metadata, *moved)):
+                given, typed = env.run(*argv), env.run(*argv, f"--source-repo={repo}")
+                assert given.json is not None and given.stderr == typed.stderr == "", (argv, given.stderr)
+                paths = ("tree", "source_root", "changed_files")
+                same = [(r.rc, {k: v for k, v in r.json.items() if k not in paths}) for r in (given, typed)]
+                assert same[0] == same[1], argv
+                if argv[0] in ("resolve", "open") and repo == URL:
+                    assert given.json["status"] == "ready", given.stdout
+
+    def test_a_file_that_names_no_repository_gives_an_empty_one(self, env):
+        for fields in ({}, {"source_repo": None}, {"source_repo": [URL]}):
+            for argv in (("resolve", "--brief", _brief(env, **fields)),
+                         ("resolve", "--metadata", self._recorded(env, **fields)),
+                         ("open", "--metadata", self._recorded(env, **fields))):
+                r = env.run(*argv)
+                assert (r.rc, r.json["status"], r.json["skip_reason"]) == (0, "skipped", "not-remote"), (argv, r.stdout)
+
+    def test_a_repository_on_the_command_line_stands_in_place_of_the_files(self, env):
+        r = env.run("resolve", "--brief", _brief(env, source_repo="./lib", target_ref="v1"), "--source-repo", URL)
+        assert (r.rc, r.json["status"], r.json["source_ref"]) == (0, "ready", "v1"), r.stdout
+
+    def test_metadata_gives_resolve_the_repository_and_no_ref(self, env):
+        metadata = self._recorded(env, source_repo=URL, target_ref="v1", version="1", name="lib")
+        r = env.run("resolve", "--metadata", metadata)
+        assert (r.rc, r.json["source_ref"]) == (0, "HEAD"), r.stdout
+
+    def test_resolve_and_advance_need_a_repository_or_its_file(self, env):
+        for argv in (("resolve",), ("resolve", "--target-ref", "v1"),
+                     ("advance", "--clone", str(env.clone), "--target", env.sha("v1"))):
+            r = env.run(*argv)
+            assert r.rc == 2 and "needs --source-repo, or the file that records it" in r.stderr, (argv, r.stderr)
+        both = env.run("resolve", "--brief", _brief(env, source_repo=URL), "--metadata", self._recorded(env))
+        assert both.rc == 2 and "not allowed with argument" in both.stderr
 
     @pytest.mark.parametrize("text", [None, "[1]", "{", "a: b: c"])
     def test_a_file_that_gives_nothing_is_a_usage_error(self, env, text):

@@ -696,6 +696,45 @@ class TestGracefulDegradation:
 # Tests: subprocess CLI wiring (subtask 2.11)
 # --------------------------------------------------------------------------
 
+class TestTheBriefInPlaceOfTheUrl:
+    """--brief stands for --repo-url with the brief's source_repo."""
+
+    def _main(self, monkeypatch, capsys, *argv: str):
+        seen = []
+        monkeypatch.setattr(mod, "_check_gh_available", lambda: True)
+        monkeypatch.setattr(mod, "detect", lambda *args: seen.append(args[:4]) or [{"url": "https://docs.lib.dev"}])
+        monkeypatch.setattr(sys, "argv", ["skf-detect-docs.py", *argv])
+        code = mod.main()
+        captured = capsys.readouterr()
+        return code, seen, captured.out, captured.err
+
+    def test_it_detects_what_the_url_detects(self, tmp_path, monkeypatch, capsys):
+        brief = tmp_path / "skill-brief.yaml"
+        url = "https://github.com/acme/lib.git"
+        brief.write_text(json.dumps({"name": "lib", "source_repo": url}), encoding="utf-8")
+        given = self._main(monkeypatch, capsys, "--brief", str(brief), "--ref", "v1", "--skip-pages-api")
+        typed = self._main(monkeypatch, capsys, "--repo-url", url, "--ref", "v1", "--skip-pages-api")
+        assert given == typed == (0, [(url, None, True, "v1")], '[{"url":"https://docs.lib.dev"}]\n', "")
+
+    def test_a_source_that_is_no_github_repository_is_named(self, tmp_path, monkeypatch, capsys):
+        brief = tmp_path / "skill-brief.yaml"
+        repo = "it's a `$HOME` folder"
+        brief.write_text(json.dumps({"source_repo": repo}), encoding="utf-8")
+        given = self._main(monkeypatch, capsys, "--brief", str(brief))
+        assert given == self._main(monkeypatch, capsys, "--repo-url", repo)
+        assert given[:2] == (2, []) and json.loads(given[3]) == {"error": f"Not a GitHub URL: {repo}",
+                                                                 "code": "INVALID_URL"}
+
+    def test_a_brief_that_gives_no_repository_is_an_error(self, tmp_path, monkeypatch, capsys):
+        brief = tmp_path / "skill-brief.yaml"
+        for text in (None, "a: b: c", "[1]", "{}"):
+            if text is not None:
+                brief.write_text(text, encoding="utf-8")
+            code, seen, out, err = self._main(monkeypatch, capsys, "--brief", str(brief))
+            assert (code, seen, out) == (2, [], "") and json.loads(err)["code"] == "INVALID_BRIEF", text
+            assert brief.as_posix() in json.loads(err)["error"]
+
+
 class TestSubprocessCli:
     def test_missing_repo_url_exits_nonzero(self):
         result = subprocess.run(
@@ -1777,6 +1816,42 @@ class TestRecordSources:
         ]}
         assert meta.read_bytes() == _metadata_bytes(expected)
         assert [p.name for p in tmp_path.iterdir() if p.name.startswith(".")] == []
+
+    @pytest.mark.parametrize("repo", ["https://github.com/acme/lib", "https://gitlab.com/acme/it's `$HOME`"])
+    def test_a_brief_gives_the_repository(self, tmp_path, repo):
+        """--brief records what --source-repo with the brief's source_repo records."""
+        (tmp_path / "README.md").write_bytes(b"# lib\n")
+        brief = tmp_path / "skill-brief.yaml"
+        brief.write_text(f"---\n{json.dumps({'source_repo': repo})}\n---\n", encoding="utf-8")  # as SKF 1.x closed it
+        given = json.dumps([{"url": "https://raw.githubusercontent.com/acme/lib/v1/README.md", "content_hash": None}])
+        detected = tmp_path / "doc-detection.json"
+        detected.write_text(given if "github.com" in repo else "[]", encoding="utf-8")
+        outs = []
+        for source in (("--brief", str(brief)), (f"--source-repo={repo}",)):
+            meta = tmp_path / "metadata.json"
+            meta.write_bytes(_metadata_bytes(self.STAGED))
+            result = _record(str(meta), "--detected", str(detected), *source, "--ref", "v1",
+                             "--local-root", str(tmp_path))
+            assert result.returncode == 0, result.stderr
+            sources = json.loads(meta.read_bytes())["doc_sources"]
+            outs.append((result.stdout, [{**entry, "recorded_at": None} for entry in sources]))
+        assert outs[0] == outs[1]
+        assert json.loads(outs[0][0])["skip_reason"] == (None if "github.com" in repo else "not-github")
+
+    def test_a_brief_that_gives_no_repository_leaves_the_file(self, tmp_path):
+        meta, brief = tmp_path / "metadata.json", tmp_path / "skill-brief.yaml"
+        meta.write_bytes(_metadata_bytes(self.STAGED))
+        for text in (None, "a: b: c", "[1]", "{}", '{"source_repo": ""}', '{"source_repo": 3}'):
+            if text is not None:
+                brief.write_text(text, encoding="utf-8")
+            result = _record(str(meta), "--brief", str(brief), "--ref", "v1")
+            error = json.loads(result.stderr)
+            assert (result.returncode, error["code"]) == (2, "INVALID_INPUT"), text
+            assert brief.as_posix() in error["error"] and meta.read_bytes() == _metadata_bytes(self.STAGED)
+        brief.write_text('{"source_repo": "https://github.com/acme/lib"}', encoding="utf-8")
+        for argv in (("--brief", str(brief)), ("--brief", str(brief), "--source-repo", "x", "--ref", "v1")):
+            result = _record(str(meta), *argv)
+            assert result.returncode == 2 and "usage:" in result.stderr, argv
 
     def test_no_readme_appends_the_readme_entry(self, tmp_path, monkeypatch):
         tree = tmp_path / "tree"

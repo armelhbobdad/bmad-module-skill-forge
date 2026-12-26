@@ -757,7 +757,7 @@ def test_audit_reads_a_private_tree_and_moves_no_clone():
         for gone in ("cccGitHygiene", "git checkout", "git stash", "stash pop"):
             assert gone not in _read(path), (path.name, gone)
     upstream = _slice(_read(AUDIT_CHECKOUT), "**Gate handling:**", "**GATE [default: C]**")
-    assert 'uv run {sourceTreeHelper} resolve --source-repo=\'{source_repo}\'' in upstream
+    assert 'uv run {sourceTreeHelper} resolve --metadata "{resolved_skill_package}/metadata.json" --source-root' in upstream
     assert "--update-clone" not in upstream
     rules = _slice(_read(AUDIT_CHECKOUT), "## Rules", "## MANDATORY SEQUENCE")
     assert "SKF's clone at `{source_root}` keeps the commit it holds, and this step takes no lock" in rules

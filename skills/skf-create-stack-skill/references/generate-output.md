@@ -58,10 +58,10 @@ Display the line it prints and stop with the halt's exit code (`references/invoc
   ```
 
 - **Compose mode, new stack** (`{prior_stack_version}` unset): `1.0.0`; the constituent versions stay in `dependencies[]`, which §6 writes from the helper.
-- **Compose mode, re-composition:** bind `{version}` ← `version`, with this run's libraries, comma-separated, as `{stack_libraries}` (the helper reads the prior version and libraries from the published stack's metadata.json):
+- **Compose mode, re-composition:** bind `{version}` ← `version` (the helper reads this run's libraries from `{bundleFile}`, and the prior version and libraries from the published stack's metadata.json):
 
   ```bash
-  uv run {skillInventoryHelper} version bump --prior-metadata "{skill_group}"/'{prior_active_version}'/"{stack_name}/metadata.json" --libraries '{stack_libraries}'
+  uv run {skillInventoryHelper} version bump --prior-metadata "{skill_group}"/'{prior_active_version}'/"{stack_name}/metadata.json" --bundle "{bundleFile}"
   ```
 
 Narrate the version and the helper's `reason` or `bump`. On `BAD_INPUT` or `USAGE` the call, or in code mode the bundle field its `error` names, is malformed: fix it and run it again. Start a new release line at `1.0.0` only when the helper is missing, the call prints no JSON, or the prior `version` names none (`NOT_A_VERSION`), and append a `workflow_warnings[]` entry (`code: "stack-version-default"`, `message`: the helper's `error`, or why it did not run).
@@ -125,8 +125,8 @@ If step 6 extracted the catalog, copy `{draftFolder}/stack-catalog.md` to `{skil
 Write the snippet's gotchas, the one or two most critical integration pitfalls on one line separated by `; ` (an empty file when there is none), to `{run_dir}/snippet-gotchas.txt` with a file write, never an `echo` (a pitfall can quote backticks or `$( )`, which a shell runs), then run the call of the run's mode with the helper §3 resolved:
 
 ```bash
-uv run {renderStackMetadataHelper} snippet --bundle "{bundleFile}" --pairs "{pairsFile}" --stack-name "{stack_name}" --version='{version}' --gotchas - --budget 120 --target "{skill_staging}/context-snippet.md" < "{run_dir}/snippet-gotchas.txt"
-uv run {renderStackMetadataHelper} snippet --bundle "{bundleFile}" --stack-name "{stack_name}" --version='{version}' --gotchas - --budget 120 --target "{skill_staging}/context-snippet.md" < "{run_dir}/snippet-gotchas.txt"
+uv run {renderStackMetadataHelper} snippet --bundle "{bundleFile}" --pairs "{pairsFile}" --stack-name '{stack_name}' --version='{version}' --gotchas - --budget 120 --target "{skill_staging}/context-snippet.md" < "{run_dir}/snippet-gotchas.txt"
+uv run {renderStackMetadataHelper} snippet --bundle "{bundleFile}" --stack-name '{stack_name}' --version='{version}' --gotchas - --budget 120 --target "{skill_staging}/context-snippet.md" < "{run_dir}/snippet-gotchas.txt"
 ```
 
 It writes the snippet lines of the bundled `assets/stack-skill-template.md` from `{bundleFile}`, with the `{version}` §1 resolved, and trims them while the snippet's tokens, as step 8's validator counts them, exceed the budget, never the `IMPORTANT:` line. Bind `{token_estimate}` ← its `tokens`; when its `over_budget` is true, append a `workflow_warnings[]` entry (`code: "snippet-over-budget"`, `message`: the `{token_estimate}` and its `trims_applied`). On exit `2` its stderr `error:` line names the input it refused (fix it and run the call again) or the write that failed (invoke the rollback contract from §1), unless it reads `invalid choice: 'snippet'`: the installed helper has no `snippet`. Only then, or when the call cannot run or prints no JSON otherwise, write the snippet yourself in the context-snippet format of `{stackSkillTemplatePath}`, untrimmed, and append a `workflow_warnings[]` entry (`code: "snippet-unmeasured"`, `message`: why the call did not run).

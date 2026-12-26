@@ -1141,6 +1141,31 @@ def test_package_names(values, names):
     assert mod.package_names(values) == names
 
 
+def test_the_map_gives_the_repositorys_name(tmp_path, monkeypatch):
+    """The source_repo a provenance map records names the package as --package with that value does, so the step
+    types no repository. A source that is the project itself is recorded as `.`, and goes by its folder's name."""
+    changelog = tmp_path / "releases.md"
+    changelog.write_text("## lib@1.0.0\n- `a` was renamed to `x`.\n\n## 4.1.0\n- `b` was renamed to `y`.\n", encoding="utf-8")
+    project = tmp_path / "lib"
+    project.mkdir()
+    monkeypatch.chdir(project)
+    provenance = tmp_path / "provenance-map.json"
+
+    def kept(source_repo, packages=()):
+        provenance.write_text(json.dumps({"source_repo": source_repo, "entries": []}), encoding="utf-8")
+        out = scan_files([str(changelog)], None, version="4.1.0", max_candidates=1, provenance=str(provenance),
+                         packages=packages)
+        return [m["context_line"] for m in out["matches"]]
+
+    newest, first = ["- `b` was renamed to `y`."], ["- `a` was renamed to `x`."]
+    for repo in ("https://github.com/o/lib.git", "o/lib", "~/it's a `$HOME`/lib", ".", "./", ["https://x/y", "o/lib"]):
+        assert kept(repo) == newest, repo
+        if isinstance(repo, str):
+            assert kept(None, [repo]) == newest, repo
+    for repo in ("o/other", None, 3, {}):
+        assert kept(repo) == first, repo
+
+
 def test_cli_package_flag_dates_a_release_under_the_package_name(tmp_path):
     lines = ["# Changelog", "", "## lib@3.2.0", "", "### Added", "", "- `Client.reconnect` now retries.", ""]
     for i in range(60):

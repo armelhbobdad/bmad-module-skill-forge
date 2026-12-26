@@ -139,7 +139,7 @@ def test_only_a_local_folder_or_another_host_skips_doc_detection():
     # Every other source runs the detector, whose exit 2 the result envelope carries as a warning.
     other = _slice(detect, "**For every other `{source_repo}`, a github.com repository in whatever form the brief gives it:**",
                    "**Handle exit codes:**")
-    assert detect.index(skip) < detect.index(other) and "--repo-url='{source_repo}'" in other
+    assert detect.index(skip) < detect.index(other) and '{detectDocsHelper} \\\n  --brief "{brief_path}"' in other
     form = ("`https://github.com/<owner>/<repo>`", "`http://` or a `www.` host too, optionally ending in `.git` or `/`)")
     assert f"The helper reads {form[0]} ({form[1]} and exits 2" in other
     brief = _read(REPO / "skills" / "skf-brief-skill" / "references" / "step-auto-brief.md")

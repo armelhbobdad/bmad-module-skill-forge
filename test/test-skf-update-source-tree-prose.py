@@ -408,13 +408,13 @@ def test_init_6_reads_metadata():
 
 def test_init_6b_flags_match_parser():
     open_flags = set(FLAG_RE.findall(_fence(_init_6b(), "uv run {sourceTreeHelper} open")))
-    # the two by hand are for a caller with no metadata.json: the step's helper reads both fields from the file
-    assert _subparser_flags("open") - open_flags == {"--source-ref", "--pinned-commit"}
+    # the three by hand are for a caller with no metadata.json: the step's helper reads the fields from the file
+    assert _subparser_flags("open") - open_flags == {"--source-repo", "--source-ref", "--pinned-commit"}
     assert open_flags <= _subparser_flags("open") and "--metadata" in open_flags
     advance_flags = set(FLAG_RE.findall(_fence(_write_9(), "uv run {sourceTreeHelper} advance")))
     assert advance_flags <= _subparser_flags("advance")
     assert "--metadata" in advance_flags
-    assert _subparser_flags("advance") - advance_flags == {"--lock-timeout", "--expect-commit"}
+    assert _subparser_flags("advance") - advance_flags == {"--lock-timeout", "--source-repo", "--expect-commit"}
     health = _read(HEALTH)
     call = re.search(r"`uv run \{sourceTreeHelper\} close ([^`]*)`", health)
     assert call, "health-check runs no close"
@@ -7454,7 +7454,8 @@ def test_source_root_is_refused_for_a_remote_skill_in_every_mode(tmp_path, monke
     six = _slice(_read(LOAD_BASELINE), "### 6. Resolve the Source", "### 6b.")
     refusal = _slice(six, "**A remote skill takes no `--source-root`.**", "\n")
     call = re.search(r"`(uv run \{sourceTreeHelper\} classify [^`]*)`", refusal).group(1)
-    assert call == 'uv run {sourceTreeHelper} classify --source-repo=\'{source_repo}\' --source-root "{source_root}"'
+    assert call == ('uv run {sourceTreeHelper} classify --metadata "{skill_package}/metadata.json" '
+                    '--source-root "{source_root}"')
     for token in ("When `{source_root_override}` is set", "It makes no network call and builds no tree",
                   "in every mode, gap-driven included", "`{source_tree_reason}` = `source-root-needs-local-source`",
                   "HALT the same way with `helper-failed`"):
@@ -7482,9 +7483,11 @@ def test_source_root_is_refused_for_a_remote_skill_in_every_mode(tmp_path, monke
     for repo, root, remote, skip in ((url, url, True, "not-workspace-clone"),
                                      (url, str(local), True, "not-workspace-clone"),
                                      (str(local), str(local), False, "not-remote")):
-        code, out = _run_script(HELPER, _argv(call, "sourceTreeHelper", {"source_repo": repo, "source_root": root}))
+        (tmp_path / "metadata.json").write_text(json.dumps({"source_repo": repo}), encoding="utf-8")
+        code, out = _run_script(HELPER, _argv(call, "sourceTreeHelper",
+                                              {"skill_package": tmp_path.as_posix(), "source_root": root}))
         assert (code, out["remote"], out["skip_reason"]) == (0, remote, skip), out
-    assert _subparser_flags("classify") == {"--source-repo", "--source-root"}
+    assert _subparser_flags("classify") == {"--source-repo", "--metadata", "--source-root"}
     assert not (tmp_path / "ws").exists()
 
 

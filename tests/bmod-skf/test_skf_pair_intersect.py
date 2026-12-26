@@ -435,6 +435,31 @@ class TestCounts:
         assert [(p["a"], p["b"]) for p in payload["pairs"]] == [("react-dom", "zustand")]
         assert payload["total_pairs"] == 1
 
+    def test_a_bundle_names_the_libraries(self, tmp_path: Path) -> None:
+        """--bundle gives what --only with the bundle's libraries gives, and a name with a comma stays one name."""
+        counts, bundle = tmp_path / "counts.json", tmp_path / "extraction-bundle.json"
+        odd = "it's `$HOME`, too"
+        counts.write_text(json.dumps({"dependencies": [*COUNTS["dependencies"], _counted(odd, {"src/main.tsx": 9})]}),
+                          encoding="utf-8")
+
+        def pairs(*option: str) -> list:
+            result = _run_cli("intersect", "--counts", str(counts), *option)
+            assert result.returncode == 0, result.stderr
+            return json.loads(result.stdout)["pairs"]
+
+        for names in (["react-dom", "zustand"], ["zustand"], ["react", "zustand", "gone"], []):
+            bundle.write_text(json.dumps({"per_library_extractions": [{"library": name} for name in names]}),
+                              encoding="utf-8")
+            assert pairs("--bundle", str(bundle)) == pairs("--only", ",".join(names)), names
+        bundle.write_text(json.dumps({"per_library_extractions": [{"library": odd}, {"library": "zustand"}]}),
+                          encoding="utf-8")
+        assert [(p["a"], p["b"]) for p in pairs("--bundle", str(bundle))] == [(odd, "zustand")]
+        for bad in ("{", "[]", '{"per_library_extractions": [{}]}'):
+            bundle.write_text(bad, encoding="utf-8")
+            result = _run_cli("intersect", "--counts", str(counts), "--bundle", str(bundle))
+            assert result.returncode == 1 and result.stdout == "" and result.stderr.startswith("error: "), bad
+        assert _run_cli("intersect", "--counts", str(counts), "--bundle", str(bundle), "--only", "a").returncode == 2
+
     def test_units_pair_and_same_names_merge(self) -> None:
         counts = {
             "dependencies": [_counted("yaml", {"a.py": 4}), _counted("yaml", {"a.py": 2, "b.py": 1})],

@@ -937,7 +937,7 @@ def test_the_auto_path_hands_every_upstream_field_back_to_the_writer(tmp_path):
     # §2 keeps skf-detect-docs.py's JSON in the run folder, and §3's one merge call maps it and reads the upstream
     # brief's doc_urls itself, so no entry is typed (v4.0.0 quality gate run 2, skf-brief-skill determinism-1)
     [detect] = _blocks(_section(text, "### 2. Run Doc Detection"), "{detectDocsHelper}")
-    assert detect.strip() == "uv run {detectDocsHelper} --repo-url='{source_repo}' > \"{run_dir}/detected.json\""
+    assert detect.strip() == 'uv run {detectDocsHelper} --brief "{brief_path}" > "{run_dir}/detected.json"'
     three = _section(text, "### 3. Enrich Brief with Detected Docs")
     [merge] = _blocks(three, "{mergeDocUrlsHelper}")
     redirect = ' > "{run_dir}/doc-urls-merged.json"'
