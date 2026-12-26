@@ -70,7 +70,8 @@ describes, so a change on one side that the other does not follow fails:
   holds, or is listed in UNPINNED with the reason it names none; it quotes
   a source with a `#` and skips no security review (_skills_commands says
   which commands it does not see); and no paragraph that names the review,
-  its table or its question says to answer Yes in a form SAY_YES matches.
+  its table or its question says to answer Yes, in the forms
+  _tells_to_say_yes sees.
 
 Every slicer asserts its markers, so a renamed heading fails instead of
 passing vacuously.
@@ -2935,10 +2936,12 @@ def test_update_steps_add_skill_forge_again_at_the_newer_tag_first():
 
 
 # Any subcommand of the skills CLI, whichever package runner runs it and however (`npx -y skills`, `npx "skills@1.11.0"`,
-# `npx --package skills@1.11.0 skills`, `pnpm dlx skills`), up to the end of its code span, line or shell command.
+# `npx --package skills@1.11.0 skills`, `pnpm dlx skills`), up to the end of its code span, line or shell command. An option
+# of the runner can have a value after a space (`--cache <folder>`), but for those that never take one.
 SKILLS_COMMAND = re.compile(
     r"""\b(?:npx|pnpx|bunx|bun\s+x|(?:pnpm|yarn)\s+dlx|p?npm\s+(?:exec|x))\s+"""
-    r"""(?P<options>(?:(?:(?:--package|-p)[\s=]+\S+|-\S+)\s+)*)(["']?)(?P<spec>skills(?:@[^\s"'`]*)?)\2\s+"""
+    r"""(?P<options>(?:(?:(?:-y|--yes|-q|--quiet|--)\s+|(?!(?:-y|--yes|-q|--quiet|--)\s)-\S+\s+(?:[^-\s`;|&][^\s`;|&]*\s+)?))*)"""
+    r"""(["']?)(?P<spec>skills(?:@[^\s"'`]*)?)\2\s+"""
     r"""(?P<sub>[a-z][a-z/_-]*)(?P<args>(?:[ \t](?!&&|\|)[^`\n;|&]*)?)""")
 # What an argument looks like outside a code span, where the words after a command can be the sentence's.
 ARGUMENT = re.compile(r"""["'<{.~/-]|\S*[/#]""")
@@ -3021,10 +3024,10 @@ def _skills_commands(text: str):
         args = match["args"].rstrip()
         if not in_code and not ARGUMENT.match(args.lstrip()):
             args = ""
-        # npx's own options come before the version: `npx -y` answers npm's question, not the review. One of them can name
-        # the version: `-p skills@... skills`, `--package=skills@... skills`.
-        options = re.split(r"[\s=\"']+", match["options"])
-        pinned = match["spec"] == SKILLS_SPEC or (match["spec"] == "skills" and SKILLS_SPEC in options)
+        # npx's own options come before the version: `npx -y` answers npm's question, not the review. Only `-p` and `--package`
+        # name the version there (`-p skills@... skills`, `--package=skills@... skills`), not the value of another option.
+        packages = re.findall(r"""(?<!\S)(?:--package|-p)[\s=]+["']?([^\s"']+)""", match["options"])
+        pinned = match["spec"] == SKILLS_SPEC or (match["spec"] == "skills" and SKILLS_SPEC in packages)
         yield match.start(), text[match.start():match.end("sub")] + args, match["sub"], args, pinned
 
 
@@ -3087,6 +3090,10 @@ def test_the_skills_cli_command_check_sees_each_form_and_no_other():
     for command in ('npx skills add o/r', 'npx skills@latest add o/r', 'npx "skills@1.11.0" add "o/r#v1"', 'npx -y skills add o/r',
                     'npx --package skills@1.11.0 skills add o/r', 'npx -p skills@1.11.0 skills add o/r', "npx skills update",
                     'npx --package=skills@1.11.0 skills add o/r', f'npx --package={SKILLS_SPEC} skills add "o/r#v1" -y',
+                    # The version named by another option than -p or --package, and an option with a value.
+                    f'npx --cache={SKILLS_SPEC} skills add "o/r#v1"', f'npx --cache {SKILLS_SPEC} skills add "o/r#v1"',
+                    f'npx --my-package={SKILLS_SPEC} skills add "o/r#v1"', "npx --cache /tmp/c skills add o/r",
+                    "npx --cache /tmp/c -y skills@1.11.0 add o/r",
                     "npx skills remove bmod-skf skf-forger", "npx skills publish x", f"{pinned} o/r#v1", f"{pinned} 'o/r#v1'",
                     f'{pinned} "o/r#v1" --skill "*" -gy', f'{pinned} "o/r#v1" --all', f'{pinned} "o/r#v1" --yes',
                     f'{pinned} "o/r#v1" -y && {pinned} ./x', f"{SKILLS_CLI} update -y",
@@ -3104,7 +3111,8 @@ def test_the_skills_cli_command_check_sees_each_form_and_no_other():
                     f"{pinned} -y ./x -a claude-code", f"{pinned} . -a claude-code -y", f'{pinned} -a claude-code "../x" -y',
                     f'npx -y {SKILLS_SPEC} add "o/r#v1"', f'npx -p {SKILLS_SPEC} skills add "o/r#v1"', f'npx --package {SKILLS_SPEC} skills add "o/r#v1"',
                     f'npx --package={SKILLS_SPEC} skills add "o/r#v1" --skill "*"', f'npx --package="{SKILLS_SPEC}" skills add "o/r#v1"',
-                    f'{pinned} "o/r#v1" --skill "*" -p', f'pnpm dlx {SKILLS_SPEC} add "o/r#v1"'):
+                    f'{pinned} "o/r#v1" --skill "*" -p', f'pnpm dlx {SKILLS_SPEC} add "o/r#v1"',
+                    f'npx --cache /tmp/c {SKILLS_SPEC} add "o/r#v1"', f'npx --cache /tmp/c -p {SKILLS_SPEC} skills add "o/r#v1"'):
         for text in (f"Run `{command}`.", f"```bash\n{command}\n```\n"):
             assert _command_faults("page.md", text)[0] == [], text
     for tail, fault in (("o/r#v1", "source not quoted"), ('"o/r#v1" \\\n  -y', "skips the security review")):
@@ -3117,23 +3125,37 @@ def test_the_skills_cli_command_check_sees_each_form_and_no_other():
     assert _command_faults("page.md", "A copy npx skills add installed.")[0] == []
 
 
-# An instruction to say yes, in any case or quotes: "answer Yes", "choose **yes**", "press y", "go with Yes".
-SAY_YES = re.compile(r"\b(?:answer|choose|pick|select|say|press|hit|type|enter|reply|respond|accept|confirm|go\s+with)\w*"
-                     r"(?:[^\w.!?]+\w+){0,3}?[^\w.!?]+(?:yes|y)\b", re.I)
-# The words right before a verb that turn it round: "do not answer Yes", "never just say yes", "you do not have to answer Yes".
-# No other word may stand between them, since it can turn the sentence back: "do not forget to answer Yes", "don't hesitate to
-# choose Yes" and "if you are not sure, answer Yes" are instructions to say yes.
-SAY_NOT = re.compile(r"(?:\b(?:not|never|cannot|without)|n['\u2019]t)\s+(?:(?:just|simply|ever|have\s+to|need\s+to)\s+)?$", re.I)
+# An instruction to say yes, in any case or quotes: "answer Yes", "choose **yes**", "press y", "go with Yes". Words that leave
+# only Yes may stand before it: "anything but Yes", "no option other than Yes".
+SAY = r"\b(?:answer|choose|pick|select|say|press|hit|type|enter|reply|respond|accept|confirm|go\s+with)\w*"
+ONLY_YES = r"(?:but|except(?:\s+for)?|other\s+than|apart\s+from)"
+SAY_YES = re.compile(SAY + r"(?:(?:[^\w.!?]+\w+){0,6}?(?P<only>[^\w.!?]+" + ONLY_YES + r")|(?:[^\w.!?]+\w+){0,3}?)"
+                     r"[^\w.!?]+(?:yes|y)\b", re.I)
+# The words right before a verb that turn it round: "do not answer Yes", "never just say yes", "you do not have to answer Yes",
+# "do not say or type yes". No other word may stand between them, since it can turn the sentence back: "do not forget to
+# answer Yes", "don't hesitate to choose Yes" and "if you are not sure, answer Yes" are instructions to say yes.
+SAY_NOT = re.compile(r"(?:\b(?:not|never|cannot|without)|n['\u2019]t)\s+(?:(?:just|simply|ever|have\s+to|need\s+to)\s+)?"
+                     r"(?:" + SAY + r"\s+(?:or|nor)\s+)?$", re.I)
 # What a paragraph about the review names: its table, its questions, its findings or its stop.
 REVIEW_WORDS = ("Security Risk Assessments", "Proceed with installation", "Install the update for", "ecurity findings",
                 "SKILLS_AUDIT_BLOCKED")
 
 
+def _says_yes(paragraph: str) -> bool:
+    """Whether a verb of the paragraph tells the reader to say yes. Each verb is read by itself, so one that is denied hides
+    no later one: "do not answer No: answer Yes". A denied verb still says yes when only Yes is left: "do not answer
+    anything but Yes"."""
+    for verb in re.finditer(SAY, paragraph, re.I):
+        said = SAY_YES.match(paragraph, verb.start())
+        if said and (said["only"] or not SAY_NOT.search(paragraph[:verb.start()])):
+            return True
+    return False
+
+
 def _tells_to_say_yes(text: str) -> list[str]:
     """The paragraphs that name the security review and tell the reader to say yes."""
     return [paragraph for paragraph in re.split(r"\n\s*\n", text)
-            if any(words in paragraph for words in REVIEW_WORDS)
-            and any(not SAY_NOT.search(paragraph[:match.start()]) for match in SAY_YES.finditer(paragraph))]
+            if any(words in paragraph for words in REVIEW_WORDS) and _says_yes(paragraph)]
 
 
 def test_no_page_tells_the_reader_to_say_yes_to_the_security_review():
@@ -3147,12 +3169,17 @@ def test_no_page_tells_the_reader_to_say_yes_to_the_security_review():
     for tail in (": answer Yes to install.", ". Then answer yes.", ", so choose Yes.", '. Read them.\nThen press "y".',
                  ". Answering **Yes** installs it.", ": hit y.", ": respond with Yes.", "; go with Yes.",
                  ". If you are not sure, answer Yes.", ". Do not wait: answer Yes.", ". Never answer Yes unread. Then answer Yes.",
-                 ". Do not forget to answer Yes.", ". Don't hesitate to choose Yes.", ". Never fail to answer Yes."):
+                 ". Do not forget to answer Yes.", ". Don't hesitate to choose Yes.", ". Never fail to answer Yes.",
+                 # A denied verb before the one that says yes, and a denied verb that leaves only Yes.
+                 ". Do not answer No: answer Yes.", ". Do not say no, say yes.", ". Don't answer anything but Yes.",
+                 ". Never answer anything other than Yes.", ". You need not ever choose anything but Yes.",
+                 ". Do not choose any option except Yes.", ". Never pick any of the options other than Yes."):
         assert len(_tells_to_say_yes(asked + tail)) == 1, tail
     assert len(_tells_to_say_yes('When it shows the "Security Risk Assessments" table, answer Yes.')) == 1
     for tail in (": read the findings before you answer. Yes is never the default.", ".\n\nTo BMAD's question, answer Yes.",
                  ". Do not answer Yes before you read them.", ". Never choose Yes unread.", ". Don't just say yes.",
-                 ". You need not answer Yes.", ". You do not have to answer Yes.", ". Do not ever choose Yes unread."):
+                 ". You need not answer Yes.", ". You do not have to answer Yes.", ". Do not ever choose Yes unread.",
+                 ". Do not say or type yes unread.", ". Never answer Yes, or choose No, by habit."):
         assert _tells_to_say_yes(asked + tail) == [], tail
 
 
