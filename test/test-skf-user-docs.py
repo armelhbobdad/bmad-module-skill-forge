@@ -3126,10 +3126,12 @@ def test_the_skills_cli_command_check_sees_each_form_and_no_other():
 
 
 # An instruction to say yes, in any case or quotes: "answer Yes", "choose **yes**", "press y", "go with Yes". Words that leave
-# only Yes may stand before it: "anything but Yes", "no option other than Yes".
+# only Yes may stand before it, up to eight words after the verb, with up to two more between them and the yes, but no other
+# denial and no comma: "anything but Yes", "no option other than a plain Yes".
 SAY = r"\b(?:answer|choose|pick|select|say|press|hit|type|enter|reply|respond|accept|confirm|go\s+with)\w*"
-ONLY_YES = r"(?:but|except(?:\s+for)?|other\s+than|apart\s+from)"
-SAY_YES = re.compile(SAY + r"(?:(?:[^\w.!?]+\w+){0,6}?(?P<only>[^\w.!?]+" + ONLY_YES + r")|(?:[^\w.!?]+\w+){0,3}?)"
+ONLY_YES = (r"(?:but|except(?:\s+for)?|other\s+than|apart\s+from|besides|save(?:\s+for)?)"
+            r"(?:[^\w.!?,:;]+(?!(?:no|nor|not|never|without)\b)\w+(?=[^\w.!?,:;]+\w)){0,2}?")
+SAY_YES = re.compile(SAY + r"(?:(?:[^\w.!?]+\w+){0,8}?(?P<only>[^\w.!?]+" + ONLY_YES + r")|(?:[^\w.!?]+\w+){0,3}?)"
                      r"[^\w.!?]+(?:yes|y)\b", re.I)
 # The words right before a verb that turn it round: "do not answer Yes", "never just say yes", "you do not have to answer Yes",
 # "do not say or type yes". No other word may stand between them, since it can turn the sentence back: "do not forget to
@@ -3173,13 +3175,19 @@ def test_no_page_tells_the_reader_to_say_yes_to_the_security_review():
                  # A denied verb before the one that says yes, and a denied verb that leaves only Yes.
                  ". Do not answer No: answer Yes.", ". Do not say no, say yes.", ". Don't answer anything but Yes.",
                  ". Never answer anything other than Yes.", ". You need not ever choose anything but Yes.",
-                 ". Do not choose any option except Yes.", ". Never pick any of the options other than Yes."):
+                 ". Do not choose any option except Yes.", ". Never pick any of the options other than Yes.",
+                 # Up to two words between them and the yes, and up to eight after the verb.
+                 ". Do not answer anything but a Yes.", ". Do not answer anything other than a plain **Yes**.",
+                 ". Do not answer it except with a Yes.", ". Do not answer anything besides Yes.",
+                 ". Never answer with anything save Yes.", ". Do not choose any one of the options it shows except Yes."):
         assert len(_tells_to_say_yes(asked + tail)) == 1, tail
     assert len(_tells_to_say_yes('When it shows the "Security Risk Assessments" table, answer Yes.')) == 1
     for tail in (": read the findings before you answer. Yes is never the default.", ".\n\nTo BMAD's question, answer Yes.",
                  ". Do not answer Yes before you read them.", ". Never choose Yes unread.", ". Don't just say yes.",
                  ". You need not answer Yes.", ". You do not have to answer Yes.", ". Do not ever choose Yes unread.",
-                 ". Do not say or type yes unread.", ". Never answer Yes, or choose No, by habit."):
+                 ". Do not say or type yes unread.", ". Never answer Yes, or choose No, by habit.",
+                 ". Do not choose No by habit, but never answer Yes unread.", ". Do not answer in haste, but read them: Yes installs.",
+                 ". Never answer anything but No to Yes or No unread."):
         assert _tells_to_say_yes(asked + tail) == [], tail
 
 
