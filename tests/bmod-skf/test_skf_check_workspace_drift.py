@@ -1722,10 +1722,11 @@ class TestTheFileInPlaceOfItsValues:
             done = _run_cli(str(repo), "--metadata", path)
             out = json.loads(done.stdout)
             assert (done.returncode, out["status"], out["pinned_commit"]) == (0, "ok", heads[str(repo)])
-        _add_commit(two)  # only a halt names the ref
-        moved = _run_cli(str(two), "--metadata", path)
-        message = json.loads(moved.stdout)["halt_message"]
-        assert moved.returncode == 2 and "v2.0.0" in message and "v1.0.0" not in message, message
+        for repo, ref, other in ((two, "v2.0.0", "v1.0.0"), (one, "v1.0.0", "v2.0.0")):
+            _add_commit(repo)  # only a halt names the ref
+            moved = _run_cli(str(repo), "--metadata", path)
+            message = json.loads(moved.stdout)["halt_message"]
+            assert moved.returncode == 2 and ref in message and other not in message, message
         done = _run_cli(str(tmp_path), "--metadata", path)
         assert (done.returncode, done.stdout) == (1, "") and str(tmp_path) in done.stderr, "no entry: never a pass"
 

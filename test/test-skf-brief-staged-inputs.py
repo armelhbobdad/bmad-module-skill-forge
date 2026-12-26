@@ -322,7 +322,11 @@ def test_step_two_lists_the_repository_through_the_probe():
     [call] = [line for line in section.splitlines() if line.startswith("uv run {githubProbeHelper} tree")]
     assert call == ('uv run {githubProbeHelper} tree --repo "{owner}/{repo}" --ref=\'{analysis_ref}\' '
                     '--out "{run_dir}/tree.json"')
-    assert "--out" in _run("skf-github-probe.py", "tree", "--help").stdout
+    # a ratify run's ref is the brief's: this first command that names it reads it from the validator's saved line
+    ratify = ('In a ratify run the brief holds it, so run the listing below, the first command that names it, with '
+              '`--ref-from "{run_dir}/ratify-validation.json"` in place of `--ref`')
+    assert ratify in section[:section.index(call)]
+    assert {"--out", "--ref-from"} <= set(_run("skf-github-probe.py", "tree", "--help").stdout.replace("]", " ").split())
     assert "Branch on that line." in section and "Read the fields" not in section
     assert "gh auth status" not in section and "git/trees" not in section and "git/refs/tags" not in section
     assert "base64" not in _read(ANALYZE_TARGET) and "base64" not in _read(VERSION_RESOLUTION)

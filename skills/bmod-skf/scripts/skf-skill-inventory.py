@@ -2946,9 +2946,10 @@ def _flag_value(argv, flag, required=False):
     return None
 
 
-# A shell acts on each of these, on some inside quotes and on the others outside them: the set for a value that stands
-# between quotes. A bare position also needs the characters the docstring of _can_be_typed names. Keep identical to
-# _VERSION_SHELL_RE in skf-extract-public-api.py (tests/bmod-skf/test_skf_skill_inventory.py pins the copies).
+# The characters SKF does not take in a version. A shell acts on most of them, on some inside quotes and on others outside
+# them; a curly quote and most control characters are plain text to it. The set is for a value that stands between quotes:
+# a bare position also needs the characters the docstring of _can_be_typed names. Keep identical to _VERSION_SHELL_RE in
+# skf-extract-public-api.py (tests/bmod-skf/test_skf_skill_inventory.py pins the copies).
 _VERSION_SHELL_RE = re.compile(r"[\"'`$\\;&|<>()\s\x00-\x1f\x7f\u2018-\u201f]")
 
 
