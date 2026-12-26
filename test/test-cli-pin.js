@@ -935,8 +935,9 @@ function testOneSkillsCliVersion() {
 
   // A package runner before the skills CLI, in one string or as a list of arguments, by its name or its .cmd on Windows,
   // with options of its own or none, each with a value or none (-y, -q and -- take none); the spec; or npx before a value.
-  // It does not see a runner held in a variable, `spawn(npx, ['skills', ...])`, an option between the two words of a runner,
-  // `spawn('pnpm', ['--silent', 'dlx', 'skills'])`, or an option's value that holds a comma, `['--cache', join(a, b), 'skills']`.
+  // It does not see a runner held in a variable, `spawn(runner, ['skills', ...])`, an option between the two words of a runner,
+  // `spawn('pnpm', ['--silent', 'dlx', 'skills'])`, or an option's value that holds a comma, `['--cache', join(a, b), 'skills']`,
+  // or one that holds a space.
   const GAP = /[\s"'`,[]+/.source;
   const EXE = /(?:\.cmd|\.exe)?/.source;
   const RUNNER = `(?:(?:p?npx|bunx)${EXE}|bun${EXE}${GAP}x|(?:pnpm|yarn)${EXE}${GAP}dlx|p?npm${EXE}${GAP}(?:exec|x))`;
