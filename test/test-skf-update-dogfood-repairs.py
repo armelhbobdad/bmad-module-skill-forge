@@ -337,7 +337,7 @@ def test_a_docs_only_repair_runs_no_drift_guard():
     three = _slice(_read(GAP_DRIVEN), "### 3. Verify the Workspace Holds the Pinned Commit", None)
     assert DOCS_ONLY_GUARD in three
     assert three.index(DOCS_ONLY_GUARD) < three.index("Otherwise, before reading any source, run the guard") < \
-        three.index("uv run {checkWorkspaceDriftHelper} <source-root>")
+        three.index('uv run {checkWorkspaceDriftHelper} "{source_root}"')
     assert "- **`ok` or `skipped`** (helper exit 0)" in three
 
 

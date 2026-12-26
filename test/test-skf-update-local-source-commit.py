@@ -63,7 +63,7 @@ SOURCE_TREE = SCRIPTS / "skf-source-tree.py"
 CLASSIFY = SCRIPTS / "skf-classify-changed-files.py"
 DOCS = REPO_ROOT / "docs"
 DRIFT_PATH = "{project-root}/_bmad/skf/scripts/skf-check-workspace-drift.py"
-DRIFT_CALL = ('uv run {checkWorkspaceDriftHelper} "{source_root}" --pinned-commit "{source_commit}" '
+DRIFT_CALL = ('uv run {checkWorkspaceDriftHelper} "{source_root}" --metadata "{skill_package}/metadata.json" '
               "--allow-drift --workflow update-skill")
 GIT_LOCATION_VARS = ("GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_PREFIX", "GIT_COMMON_DIR",
                      "GIT_OBJECT_DIRECTORY", "GIT_ALTERNATE_OBJECT_DIRECTORIES", "GIT_NAMESPACE")
@@ -105,6 +105,13 @@ def _argv(call: str, helper: str, values: dict, keep: tuple = ()) -> list[str]:
         assert "{" not in arg, arg
         argv.append(arg)
     return argv
+
+
+def _drift_argv(package: Path, folder: Path, commit: str | None, ref: str = "local") -> list[str]:
+    """§6b's call for a skill whose metadata.json, written to `package`, records `commit` and `ref`."""
+    package.mkdir(exist_ok=True)
+    (package / "metadata.json").write_bytes(json.dumps({"source_commit": commit, "source_ref": ref}).encode("utf-8"))
+    return _argv(DRIFT_CALL, "checkWorkspaceDriftHelper", {"source_root": str(folder), "skill_package": str(package)})
 
 
 def _run(script: Path, argv: list[str]) -> tuple[int, dict]:
@@ -179,8 +186,8 @@ def test_a_skipped_source_binds_the_commit_the_folder_is_on():
 def test_the_documented_drift_call_gives_the_commit_the_folder_is_on(tmp_path):
     repo, pin = _project(tmp_path)
     folder = repo / "libs" / "tinylib"
-    values = {"source_root": str(folder), "source_commit": pin}
-    argv = _argv(DRIFT_CALL, "checkWorkspaceDriftHelper", values)
+    package = tmp_path / "pkg"
+    argv = _drift_argv(package, folder, pin)
 
     # nothing moved: HEAD is the pin
     code, out = _run(DRIFT, argv)
@@ -193,7 +200,7 @@ def test_the_documented_drift_call_gives_the_commit_the_folder_is_on(tmp_path):
 
     # a commit elsewhere in the project: the folder's files are the pin's, and HEAD is still the commit read
     elsewhere = _commit(repo, "libs/other/notes.txt", "two\n")
-    code, out = _run(DRIFT, _argv(DRIFT_CALL, "checkWorkspaceDriftHelper", {**values, "source_commit": head}))
+    code, out = _run(DRIFT, _drift_argv(package, folder, head))
     assert (code, out["status"], out["match_kind"], out["head_sha"]) == (0, "ok", "tree-unchanged", elsewhere)
 
 
@@ -226,8 +233,12 @@ def test_a_local_folder_with_or_without_a_source_ref_is_not_remote(tmp_path, sou
     relative or absolute, so the gate binds the folder's commit for it as for one that records `local`."""
     repo, pin = _project(tmp_path)
     folder = repo / "libs" / "tinylib"
+    package = tmp_path / "pkg"
+    package.mkdir()
+    recorded = {"source_commit": pin, **({"source_ref": source_ref} if source_ref else {})}
+    (package / "metadata.json").write_bytes(json.dumps(recorded).encode("utf-8"))
     values = {"source_repo": source_repo.replace("{folder}", str(folder)), "source_root": str(folder),
-              "source_ref": source_ref, "source_commit": pin, "tree_timeout": "30"}
+              "skill_package": str(package), "tree_timeout": "30"}
     argv = _argv(_open_call(), "sourceTreeHelper", values)
     proc = subprocess.run([sys.executable, str(SOURCE_TREE), *argv], capture_output=True, encoding="utf-8",
                           cwd=repo, timeout=60)
@@ -240,8 +251,11 @@ def test_a_remote_skill_outside_the_clone_keeps_its_commit(tmp_path):
     `not-workspace-clone`, which the gate does not take, so the skill keeps its recorded commit."""
     repo, pin = _project(tmp_path)
     folder = repo / "libs" / "tinylib"
-    values = {"source_repo": "https://github.com/acme/tinylib", "source_root": str(folder), "source_ref": "main",
-              "source_commit": pin, "tree_timeout": "30"}
+    package = tmp_path / "pkg"
+    package.mkdir()
+    (package / "metadata.json").write_bytes(json.dumps({"source_commit": pin, "source_ref": "main"}).encode("utf-8"))
+    values = {"source_repo": "https://github.com/acme/tinylib", "source_root": str(folder),
+              "skill_package": str(package), "tree_timeout": "30"}
     argv = _argv(_open_call(), "sourceTreeHelper", values)
     proc = subprocess.run([sys.executable, str(SOURCE_TREE), *argv], capture_output=True, encoding="utf-8",
                           cwd=repo, timeout=60)
@@ -252,11 +266,10 @@ def test_a_remote_skill_outside_the_clone_keeps_its_commit(tmp_path):
 
 def test_no_recorded_commit_or_no_git_binds_nothing(tmp_path):
     repo, _ = _project(tmp_path)
-    for values in ({"source_root": str(repo / "libs" / "tinylib"), "source_commit": "local"},
-                   {"source_root": str(repo / "libs" / "tinylib"), "source_commit": ""},
-                   {"source_root": str(tmp_path), "source_commit": "a" * 40}):
-        code, out = _run(DRIFT, _argv(DRIFT_CALL, "checkWorkspaceDriftHelper", values))
-        assert (code, out["status"], out["head_sha"]) == (0, "skipped", None), values
+    folder = repo / "libs" / "tinylib"
+    for where, commit in ((folder, "local"), (folder, ""), (folder, None), (tmp_path, "a" * 40)):
+        code, out = _run(DRIFT, _drift_argv(tmp_path / "pkg", where, commit))
+        assert (code, out["status"], out["head_sha"]) == (0, "skipped", None), (where, commit)
 
 
 def test_the_baseline_shows_the_move_and_the_run_context_keeps_it():
@@ -287,16 +300,16 @@ def test_write_binds_one_commit_to_record():
                              "load-baseline.md §6b bound it (a local git folder outside gap-driven mode: the commit "
                              "the folder was on); else leave it unset (gap-driven mode, docs-only, a folder outside "
                              "git).")
-    for token in ('When `{record_commit}` is set, pass `--source-commit "{record_commit}"`',
+    for token in ('When `{record_commit}` is set, pass `--source-commit "{record_commit}"` to §3\'s `apply` and §3b\'s '
+                  "`metadata` call",
                   # #1353 review R1353-FU-b: a skill made before SKF recorded source_ref records none
                   "A local folder's `source_ref` stays as recorded (`local`, or none): pass it no `--source-ref`.",
-                  "With `{record_commit}` unset pass neither, which keeps both.",
-                  "Bind `{map_source_commit}` ← `{record_commit}` when it is set, else the `source_commit` "
-                  "metadata.json records"):
+                  "With `{record_commit}` unset pass neither: `metadata` keeps both as metadata.json records them, and "
+                  "`apply` writes the same two to the map."):
         assert token in bullet, token
     assert '--source-commit "{target_commit}"' not in bullet
     three = _slice(_read(WRITE), "### 3. Write Updated provenance-map.json", "### 3b.")
-    assert '--source-commit "{map_source_commit}"' in three
+    assert '[--source-commit "{record_commit}"]' in _fence(three, "uv run {buildChangeManifestHelper} apply")
 
 
 def test_the_metadata_call_records_the_folder_commit_and_keeps_source_ref_local(tmp_path):
@@ -382,8 +395,7 @@ def test_an_update_that_finds_no_change_names_the_way_past_the_halt(tmp_path):
             f'git -C "{folder}" checkout - Or run update-skill') in flat
 
     # the update reads the new HEAD ...
-    code, out = _run(DRIFT, _argv(DRIFT_CALL, "checkWorkspaceDriftHelper",
-                                  {"source_root": str(folder), "source_commit": pin}))
+    code, out = _run(DRIFT, _drift_argv(tmp_path / "pkg", folder, pin))
     assert (code, out["status"], out["head_sha"]) == (0, "overridden", head)
 
     # ... and Category A, run as detect-changes.md documents it for a local folder, finds no changed file
@@ -423,15 +435,17 @@ def test_an_update_that_finds_no_change_names_the_way_past_the_halt(tmp_path):
 
 def test_an_older_local_skill_is_told_how_to_record_its_commit(tmp_path):
     """#1351 review RC2-unset-ref / F1 (repro verify-prose/run.sh): a skill made from a folder of the project before
-    SKF recorded `source_ref` records none, so Test Skill's init.md call passes no `--source-ref`. Update Skill treats
+    SKF recorded `source_ref` records none, and Test Skill's init.md call reads that from metadata.json. Update Skill treats
     it as local and records the folder's commit, so the halt says so, with the whole-repository sentence, as for
     `local`."""
     repo, pin = _project(tmp_path)
     folder = repo / "libs" / "tinylib"
     _commit(repo, "skills/tinylib/0.1.0/tinylib/SKILL.md", "---\nname: tinylib\n---\n")
     _commit(repo, "libs/tinylib/b.py", "x = 1\n")
-    assert '[--source-ref=\'{source_ref}\']' in _read(TS_INIT)
-    code, out = _run(DRIFT, [str(folder), "--pinned-commit", pin, "--workflow", "test-skill"])
+    (tmp_path / "metadata.json").write_bytes(json.dumps({"source_commit": pin}).encode("utf-8"))
+    call = _fence(_read(TS_INIT), 'uv run {checkWorkspaceDriftHelper} "{tree}"')
+    code, out = _run(DRIFT, _argv(call, "checkWorkspaceDriftHelper",
+                                  {"tree": str(folder), "resolved_skill_package": str(tmp_path)}))
     assert (code, out["status"]) == (2, "mismatch")
     message = out["halt_message"]
     assert "pinned ref (metadata.source_ref): unset\n" in message
@@ -449,8 +463,7 @@ def test_committing_the_skill_keeps_no_action_required(tmp_path):
     repo, pin = _project(tmp_path)
     folder = repo / "libs" / "tinylib"
     head = _commit(repo, "skills/tinylib/0.1.0/tinylib/SKILL.md", "---\nname: tinylib\n---\n")
-    code, out = _run(DRIFT, _argv(DRIFT_CALL, "checkWorkspaceDriftHelper",
-                                  {"source_root": str(folder), "source_commit": pin}))
+    code, out = _run(DRIFT, _drift_argv(tmp_path / "pkg", folder, pin))
     assert (code, out["status"], out["match_kind"], out["head_sha"]) == (0, "ok", "tree-unchanged", head)
     # §6b binds both from that result; the report's sentence fires on the status alone
     bullet = _skipped_bullet()

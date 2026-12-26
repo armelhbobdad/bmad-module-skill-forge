@@ -1290,8 +1290,8 @@ def test_the_contract_names_the_new_halt_sites():
 # --------------------------------------------------------------------------
 
 
-DRIFT_CMD = ('uv run {checkWorkspaceDriftHelper} "{tree}" --pinned-commit=\'{pinned_commit}\' '
-             '[--source-ref=\'{source_ref}\'] [--allow-drift] --workflow test-skill')
+DRIFT_CMD = ('uv run {checkWorkspaceDriftHelper} "{tree}" --metadata "{resolved_skill_package}/metadata.json" '
+             '[--allow-drift] --workflow test-skill')
 GIT_LOCATION_VARS = ("GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_PREFIX", "GIT_COMMON_DIR",
                      "GIT_OBJECT_DIRECTORY", "GIT_ALTERNATE_OBJECT_DIRECTORIES", "GIT_NAMESPACE")
 
@@ -1340,10 +1340,11 @@ def test_drift_guard_runs_through_the_helper():
 ], ids=["ok", "mismatch", "overridden", "no-pin"])
 def test_the_prose_drift_command_runs(tmp_path, pin, allow, status, code):
     first, head = _repo(tmp_path / "src")
-    command = DRIFT_CMD.replace(' [--source-ref=\'{source_ref}\']', ' --source-ref "v1.0.0"')
-    command = command.replace(" [--allow-drift]", " --allow-drift" if allow else "")
+    command = DRIFT_CMD.replace(" [--allow-drift]", " --allow-drift" if allow else "")
     pinned = {"head": head, "first": first, "local": "local"}[pin]
-    proc = _run(command, {"{tree}": (tmp_path / "src").as_posix(), "{pinned_commit}": pinned}, tmp_path)
+    (tmp_path / "metadata.json").write_bytes(json.dumps({"source_commit": pinned, "source_ref": "v1.0.0"}).encode())
+    proc = _run(command, {"{tree}": (tmp_path / "src").as_posix(), "{resolved_skill_package}": tmp_path.as_posix()},
+                tmp_path)
     assert proc.returncode == code, proc.stderr
     out = json.loads(proc.stdout)
     assert out["status"] == status
@@ -1450,10 +1451,8 @@ def test_the_drift_guard_checks_the_tree_the_producer_records(tmp_path, producer
     tree = json.loads(resolved.stdout)[key.group(1)]
     assert tree and Path(tree).is_dir(), (f"metadata.json holds no tree under `{key.group(1)}`, so §5b makes no call "
                                           "and records `workspaceDrift: not-checked` on a drifted workspace")
-    keep = tuple(flag for flag, on in (("--source-ref", bool(metadata.get("source_ref"))), ("--allow-drift", allow)) if on)
-    command = _choose(_command(INIT, "uv run {checkWorkspaceDriftHelper}"), keep)
-    proc = _run(command, {"{tree}": tree, "{pinned_commit}": metadata.get("source_commit") or "",
-                          "{source_ref}": metadata.get("source_ref") or ""}, tmp_path)
+    command = _choose(_command(INIT, "uv run {checkWorkspaceDriftHelper}"), ("--allow-drift",) if allow else ())
+    proc = _run(command, {"{tree}": tree, "{resolved_skill_package}": tmp_path.as_posix()}, tmp_path)
     assert proc.returncode == code, proc.stderr
     out = json.loads(proc.stdout)
     assert out["status"] == status
@@ -5075,7 +5074,7 @@ def test_init_section_2_dispatches_on_the_reason_value():
     assert len(re.findall(r"^  - ", dispatch, re.M)) == 3, "the flat-layout case keeps its three sub-bullets"
     assert not re.search(r"^\d+\. ", dispatch, re.M)
     assert ('\n- Any other error, or no JSON: HALT (`halt_reason: "helper-failed"`, phase `init:resolve`) with the '
-            "helper's stderr message.") in dispatch
+            "helper's `error`, or its first stderr line when it printed no JSON.") in dispatch
     flow = _flow(section)
     for cited in ("When `migrate` exits 1, HALT as the any-other-error case says, with its `error`.",
                   "take the `flat-layout` case's Otherwise branch", "**Not found** (the `missing` case)",

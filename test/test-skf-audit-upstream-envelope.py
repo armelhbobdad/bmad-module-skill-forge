@@ -143,11 +143,22 @@ def _checkout() -> str:
 # --------------------------------------------------------------------------
 
 
+def _upstream_call(package: Path, provenance_map: dict, metadata: dict | None = None) -> tuple[str, dict[str, str]]:
+    """§5b's command, on the two files it names; without `metadata` it leaves the optional flag out."""
+    package.mkdir(exist_ok=True)
+    (package / "provenance-map.json").write_bytes(json.dumps(provenance_map).encode("utf-8"))
+    if metadata is not None:
+        (package / "metadata.json").write_bytes(json.dumps(metadata).encode("utf-8"))
+    line = _fenced(_upstream(), "{checkWorkspaceDriftHelper}")
+    return (re.sub(r" \[(--metadata [^\]]*)\]", r" \1" if metadata is not None else "", line),
+            {"{provenanceMap}": str(package / "provenance-map.json"), "{resolved_skill_package}": str(package)})
+
+
 def test_the_upstream_check_is_one_helper_call():
     section = _upstream()
     assert _fenced(section, "{checkWorkspaceDriftHelper}") == (
         'uv run {checkWorkspaceDriftHelper} upstream --source-root "{source_root}" '
-        '--baseline-commit=\'{baseline_commit}\' --baseline-ref=\'{baseline_ref}\'')
+        '--provenance-map "{provenanceMap}" [--metadata "{resolved_skill_package}/metadata.json"]')
     init = _read(INIT)
     for by_hand in ("fetch --tags", "rev-parse origin/HEAD", "origin/main", "for-each-ref", "semver-equals",
                     "git -C {source_root}"):
@@ -379,16 +390,18 @@ def upstream(tmp_path, monkeypatch):
         return json.loads(proc.stdout)
 
     baseline = _git(clone, "rev-parse", "HEAD")
-    values = {"{source_root}": str(clone), "{baseline_commit}": baseline, "{baseline_ref}": "v1.0.0",
-              "{source_repo}": URL, "{tree_timeout}": "100"}
+    values = {"{source_root}": str(clone), "{source_repo}": URL, "{tree_timeout}": "100"}
     return clone, baseline, release, run, values
 
 
-def test_a_tag_pinned_clone_reads_unchanged_then_moved_and_c_leaves_it_alone(upstream):
+def test_a_tag_pinned_clone_reads_unchanged_then_moved_and_c_leaves_it_alone(upstream, tmp_path):
     """The #588 acceptance fixture: a `--depth 1 --branch <tag>` clone has no
     origin/HEAD, which made the prose read every audit as moved."""
     clone, baseline, release, run, values = upstream
-    check = _fenced(_upstream(), "{checkWorkspaceDriftHelper}")
+    # the map records no commit, as an older one: the helper then takes metadata.json's
+    check, files = _upstream_call(tmp_path / "pkg", {"source_commit": None, "source_ref": "v1.0.0"},
+                                  {"source_commit": baseline, "source_ref": "v1.0.0"})
+    values.update(files)
     result = run(check, values)
     assert (result["status"], result["upstream_ref"]) == ("unchanged", None)
     new = release("v1.1.0")
@@ -497,16 +510,21 @@ def test_the_upstream_check_runs_whatever_the_baseline():
     assert "**Otherwise**, ask the remote once, whatever the baseline" in section
 
 
-@pytest.mark.parametrize("ref,commit,reason,source", [("local", "", "no-baseline-ref", "unavailable"),
-                                                      ("", "", "no-baseline-ref", "unavailable"),
-                                                      ("v1.0.0", "", "no-baseline-commit", "baseline")],
-                         ids=["local-ref", "no-ref", "no-commit"])
+@pytest.mark.parametrize("ref,commit,reason,source", [
+    ("local", None, "no-baseline-ref", "unavailable"),
+    (None, None, "no-baseline-ref", "unavailable"),
+    ("v1.0.0", None, "no-baseline-commit", "baseline"),
+    # a code-mode stack: one commit per repository
+    ("v1.0.0", {"libs/a": "a" * 40, "libs/b": "b" * 40}, "no-baseline-commit", "baseline"),
+], ids=["local-ref", "no-ref", "no-commit", "stack"])
 def test_the_helper_skips_a_run_with_no_baseline(tmp_path, ref, commit, reason, source):
-    """The prose's one call, with the values a non-git source or a code-mode
-    stack (one commit per repository, so none here) leaves, skips by itself and returns the audit-ref values step 6
+    """The prose's one call, on the map a non-git source or a code-mode
+    stack leaves, skips by itself and returns the audit-ref values step 6
     renders, without touching the source root."""
-    words = shlex.split(_fenced(_upstream(), "{checkWorkspaceDriftHelper}"))
-    values = {"{source_root}": str(tmp_path / "nowhere"), "{baseline_commit}": commit, "{baseline_ref}": ref}
+    line, values = _upstream_call(tmp_path / "pkg", {"source_commit": commit, "source_ref": ref},
+                                  None if isinstance(commit, dict) else {"source_commit": commit, "source_ref": ref})
+    words = shlex.split(line)
+    values["{source_root}"] = str(tmp_path / "nowhere")
     args = []
     for word in words[3:]:
         for name, value in values.items():

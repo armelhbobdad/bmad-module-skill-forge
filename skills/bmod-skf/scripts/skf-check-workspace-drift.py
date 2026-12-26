@@ -975,8 +975,19 @@ def upstream(
     return newer(latest, latest_commit, "newer-tag")
 
 
+class _UpstreamParser(argparse.ArgumentParser):
+    """Refuses a baseline given in neither form, in both or in half."""
+
+    def parse_args(self, args=None, namespace=None):
+        given = super().parse_args(args, namespace)
+        typed = given.baseline_commit is not None, given.baseline_ref is not None
+        if any(typed) if given.provenance_map is not None else not all(typed) or given.metadata is not None:
+            self.error("give --provenance-map (and --metadata), or --baseline-commit and --baseline-ref")
+        return given
+
+
 def _build_upstream_parser() -> argparse.ArgumentParser:
-    parser = argparse.ArgumentParser(
+    parser = _UpstreamParser(
         prog="skf-check-workspace-drift upstream",
         description=(
             "Tell whether the remote moved past the commit and ref a skill was "
@@ -1014,11 +1025,7 @@ def _build_upstream_parser() -> argparse.ArgumentParser:
 
 
 def upstream_main(argv: list[str]) -> int:
-    parser = _build_upstream_parser()
-    args = parser.parse_args(argv)
-    given = args.baseline_commit is not None, args.baseline_ref is not None
-    if any(given) if args.provenance_map is not None else not all(given) or args.metadata is not None:
-        parser.error("give --provenance-map (and --metadata), or --baseline-commit and --baseline-ref")
+    args = _build_upstream_parser().parse_args(argv)
     try:
         commit, ref = args.baseline_commit, args.baseline_ref
         if args.provenance_map is not None:
