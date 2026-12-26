@@ -3210,13 +3210,27 @@ def test_the_install_pages_quote_the_skills_cli_question_and_leave_the_answer_to
     assert [asks.index(prompt) for prompt in order] == sorted(asks.index(prompt) for prompt in order)
     for token in ("When it detects no agent, it asks which agents first, then the scope.",
                   "When it detects only one, it does not ask which agents.",
-                  # 1.12.2 takes an empty value as unset, then trims the value, puts it in lower case, and takes `0` and `false`
-                  # as no: a value of spaces alone counts as set.
-                  "`DO_NOT_TRACK` or `DISABLE_TELEMETRY` is set, unless its value is empty, or is `0` or `false` in any letter "
-                  "case, with or without spaces around it.",
+                  # 1.12.2 (isEnvOptOut in audit.mjs, isOptOutEnv in telemetry.mjs) takes an empty value as unset, then trims the
+                  # value, puts it in lower case, and takes `0` and `false` as no: a value of spaces alone counts as set.
+                  "The environment variables `DO_NOT_TRACK` and `DISABLE_TELEMETRY` can turn the ratings off. The skills CLI trims "
+                  "their value and compares it in any letter case: an empty value, `0` and `false` keep the ratings on, and any "
+                  "other value, spaces alone included, turns them off.",
                   f"Read the skills' pages on skills.sh yourself before you answer: {both}.",
-                  "`SKILLS_AUDIT_BLOCKED`", "The agent must then hand the command to you", 'If it prints "Agent detected"'):
+                  "When it could fetch a critical rating, it stops and installs nothing. The agent must then hand the command to you",
+                  # The variables are listed in the helper's skills-cli.js: a shell carries them whoever types in it.
+                  "when it carries the environment variables a coding agent sets, even when you type the command yourself. A hosted "
+                  "shell, such as Replit's, counts as an agent's too", 'If it prints "Agent detected"'):
         assert token in asks, token
+    # An agent's install stops only on a rating that could be fetched. No page quotes the message of that stop, whose own
+    # advice gets an agent past it.
+    assert "An agent's install stops when the skills CLI could fetch a critical rating: run the command in your own terminal" in _read(README)
+    assert "Run by an agent, it asks nothing, and stops only when it could fetch a critical rating" in _read(UPGRADING)
+    for name, text in _printed_texts():
+        if not name.startswith("skills/"):
+            assert "SKILLS_AUDIT_BLOCKED" not in text and "while a scanner rates" not in text, name
+            # A shell a coding agent opened carries its variables, so a terminal of one's own is not enough.
+            if "skills CLI" in text and "your own terminal" in text:
+                assert "Use a terminal that no coding agent opened, or the skills CLI asks nothing." in text, name
     # BMAD's installer is not a way round that review, and no page says its questions hold one.
     assert "Run with `--yes`, it shows no security review, so it does not replace that one" in _read(GETTING_STARTED)
     assert ("Do not count on it for a security review: with `--yes` it shows none, and SKF has not tested whether it shows "
@@ -3239,7 +3253,17 @@ def test_the_docs_give_the_commands_the_helper_cli_prints():
     guide = _read(UPGRADING)
     assert "prints these two installs, Skill Forge's at its own version, and the steps below" in guide
     left = _paragraph(guide, "When Skill Forge 12 was installed for several IDEs")
-    assert f"To add Skill Forge for it at the version you installed in step 2, run `{SKILLS_CLI} add " in left
+    # As migrate prints it: for the project's folders, so with -p.
+    assert (f'To add Skill Forge for it at the version you installed in step 2, run `{SKILLS_CLI} add '
+            '"armelhbobdad/bmad-module-skill-forge#v14.x.y" --skill "*" -p` in your own terminal') in left
+    assert "addAgainCommand(at, 'project')" in _read(REPO_ROOT / "tools" / "cli" / "commands" / "migrate.js")
+    # The commands the pages give to update have no scope, and the skills CLI proposes the last one chosen, for any skill.
+    scope = "When it asks for the scope, choose the same one as in your first install."
+    updating = _slice(_read(GETTING_STARTED), "### Updating Skill Forge", "### The helper CLI")
+    for paragraph in (_paragraph(updating, "From your project folder, in your own terminal, add SKF again"),
+                      _paragraph(guide, "Step 2 pinned Skill Forge to a tag"),
+                      _paragraph(guide, "1. **Add Skill Forge again at a 14 tag**")):
+        assert f'{SKILLS_CLI} add "armelhbobdad/bmad-module-skill-forge#v14.x.y" --skill "*"`' in paragraph and scope in paragraph, paragraph
     surface = _slice(_read(STABILITY), "### CLI Command Surface", "### Programmatic API")
     assert f'`{SKILLS_CLI} add "armelhbobdad/bmad-module-skill-forge#v<version>" --skill "*"` (after BMAD v7\'s core tools' in surface
     assert f"prints the removal steps (the `bmad` skill, then `{SKILLS_CLI} remove`)" in surface
@@ -3247,13 +3271,20 @@ def test_the_docs_give_the_commands_the_helper_cli_prints():
     assert f"ask your agent to run `bmad remove module skf`, then remove what is left with `{SKILLS_CLI} remove`" in helper
     # The command that adds Skill Forge again names the scope, and pin's lines on an install from a commit or a branch the version.
     assert "{ project: ' -p', global: ' -g' }" in steps
-    for token in ("names the scope of your install, `-p` for the project or `-g` for the home folder",
-                  "The command has `-p` for an install in the project and `-g` for one in the home folder.",
+    # In the home folder itself, where both scopes use the same .agents/skills/, they name none (installScope is null there).
+    assert ("In the home folder itself, where both scopes use the same `.agents/skills/`, the command names none and the skills "
+            "CLI asks: choose the same scope as in your first install.") in updating
+    for token in ("names the scope of your install, `-p` for the project or `-g` for the home folder, so the skills CLI does not "
+                  "ask for it. Run in the home folder itself, they name none, and it asks.",
+                  "The command has `-p` for an install in the project and `-g` for one in the home folder, and neither when you run "
+                  "`pin` in the home folder itself.",
                   f"An install on a commit is told that `{SKILLS_CLI} update` keeps it on that commit.",
                   f"has nothing to move: `{SKILLS_CLI} update` updates one from a branch.",
-                  "or `pin` for a project install pinned to a tag and for one only in the home folder."):
+                  "or `pin` for a project install pinned to a tag and for one only in the home folder, unless you run the command "
+                  "there. In a BMAD v6 project it always names `update`."):
         assert token in helper, token
-    for token in ("with `-p` for an install in the project and `-g` for one found only in the home folder.",
+    for token in ("with `-p` for an install in the project and `-g` for one found only in the home folder, and neither when it "
+                  "runs in the home folder itself, where both scopes use the same `.agents/skills/`.",
                   "a re-add at `#v<version>`, with `-p` or `-g` as `pin` has it,"):
         assert token in surface, token
     # What the guide says of BMAD's installer, the helper says under the step that runs it.
@@ -3264,7 +3295,7 @@ def test_the_docs_say_what_pin_tells_after_a_no():
     """skills 1.12.2 exits 0 in a terminal when the person answers No, so pin reads the lock and the records again and says
     whether the install moved, and exits 0 as it did."""
     started = _read(GETTING_STARTED)
-    assert "When you answer No, it says that nothing moved." in started
+    assert "When you answer No, `pin` says that nothing moved." in started
     assert "then says whether the install moved: a No moves nothing, and is no failure." in started
     assert "When a coding agent ran it, the skills CLI asked nothing, so `pin` says so and links the skills.sh pages" in started
     surface = _slice(_read(STABILITY), "### CLI Command Surface", "### Programmatic API")
