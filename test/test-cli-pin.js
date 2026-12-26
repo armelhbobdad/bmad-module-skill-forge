@@ -96,6 +96,9 @@ const AGENT_SIGNALS = [
 ];
 // The flags that answer the skills CLI's questions, or skip its review: -y in a group of short flags too.
 const ANSWERS_THE_REVIEW = /(?:^|\s)(?:-[A-Za-z]*y[A-Za-z]*|--yes|--all|--bypass-audit)(?=[\s=]|$)/;
+// The same flags named in a sentence, with a quote, a backtick or a stop beside them, and the name of the skills CLI's stop,
+// whose own message gives them. A word or a path that only holds "-y" or "--all" is neither.
+const NAMES_A_WAY_PAST = /bypass|SKILLS_AUDIT|--yes|(?<![\w/-])(?:-[A-Za-z]*y[A-Za-z]*|--all)(?![\w/-])/;
 
 /** The line that adds Skill Forge again at `version`, as pin prints it: with -p for a project's install. */
 const addLine = (version, flag = ' -p') => `npx ${SKILLS_CLI} add "${REPOSITORY}#v${version}" --skill "*"${flag}`;
@@ -745,9 +748,27 @@ async function testNoCommandAnswersTheReview() {
       `${label}: pin --yes passes the skills CLI none, run by an agent or not`,
       `${logged}\n${run.output}`,
     );
-    assert(!/--yes\b|--all\b|--bypass-audit|\s-y\b/.test(run.output), `${label}: and its output names none`, run.output);
+    assert(!NAMES_A_WAY_PAST.test(run.output), `${label}: and its output names none`, run.output);
   }
-  assert(!/--yes\b|--all\b|--bypass-audit|\s-y\b/.test(NOTE), 'nor does the note on the review', NOTE);
+  assert(!NAMES_A_WAY_PAST.test(NOTE), 'nor does the note on the review', NOTE);
+  for (const text of [
+    'Or add -y to the command.',
+    'Or add `-y`.',
+    "Or add '-gy', then",
+    'Or add --all to the command.',
+    'Or add `--all`.',
+    'Or add --yes.',
+    'Or run it with --bypass-audit.',
+    'It stops with SKILLS_AUDIT_BLOCKED.',
+  ])
+    assert(NAMES_A_WAY_PAST.test(text), `the check of an output sees: ${text}`);
+  for (const text of [
+    'Read /srv/my-yard/skills and ~/x/-y/skills.',
+    'A key-y, a well-y-shaped word and pre--all.',
+    'The --allow-scripts and --all-agents options.',
+    'With -p or -g, in 14.x-y.',
+  ])
+    assert(!NAMES_A_WAY_PAST.test(text), `and leaves alone: ${text}`);
 }
 
 async function testRunByAgent() {
@@ -843,7 +864,7 @@ async function testRunByAgent() {
     'and under it what to read first in a hosted shell, with both skills.sh pages',
     stopped.output,
   );
-  assert(!/bypass|SKILLS_AUDIT|--yes/.test(stopped.output), 'and no flag that skips the review', stopped.output);
+  assert(!NAMES_A_WAY_PAST.test(stopped.output), 'and no flag that skips the review', stopped.output);
   const person = await yes(0, release, {});
   assert(
     !person.output.includes('this shell') && noted(person) === 1,
@@ -938,7 +959,7 @@ function testOneSkillsCliVersion() {
   // with options of its own or none, each with a value or none (-y, -q and -- take none); the spec; or npx before a value.
   // It does not see a runner held in a variable, `spawn(runner, ['skills', ...])`, an option between the two words of a runner,
   // `spawn('pnpm', ['--silent', 'dlx', 'skills'])`, or an option's value that holds a comma, `['--cache', join(a, b), 'skills']`,
-  // or one that holds a space.
+  // or one that holds a space, or a command joined from strings, `'npx ' + 'skills ...'`.
   const GAP = /[\s"'`,[]+/.source;
   const EXE = /(?:\.cmd|\.exe)?/.source;
   const RUNNER = `(?:(?:p?npx|bunx)${EXE}|bun${EXE}${GAP}x|(?:pnpm|yarn)${EXE}${GAP}dlx|p?npm${EXE}${GAP}(?:exec|x))`;
@@ -1017,6 +1038,9 @@ async function testBmadV6Project() {
   const STAY = 'This project uses BMAD v6 (_bmad/_config/manifest.yaml, and no BMAD v7 core tools).';
   // update's first rule: whether Skill Forge 12 is there is not known, so neither is the step that is left.
   const FIX_FIRST = '_bmad/skf/ could not be read (EACCES), so what it holds is not known. Fix its permissions';
+  const { version } = require('../package.json');
+  // The one difference between the two: each names itself as the command to run again once that is fixed.
+  const again = (command) => `, then run npx bmad-module-skill-forge@${version} ${command} again.`;
   const LOCKED = { env: { SKF_TEST_FAIL_READDIR: '_bmad/skf' } };
   const locked = async (options) => {
     const dir = await v6(await project(options));
@@ -1038,9 +1062,6 @@ async function testBmadV6Project() {
       'bmad-method@6 install --custom-source',
     ],
     ['no install', await v6(await project({ version: null })), '@12 install', {}, 1],
-  const { version } = require('../package.json');
-  // The one difference between the two: each names itself as the command to run again once that is fixed.
-  const again = (command) => `, then run npx bmad-module-skill-forge@${version} ${command} again.`;
     ['an install pinned to a tag, _bmad/skf/ out of reach', await locked({ lock: tagged('v14.0.2') }), FIX_FIRST, LOCKED],
     ['an install only in the home folder, _bmad/skf/ out of reach', await locked({ version: null }), FIX_FIRST, { home, ...LOCKED }],
     ['no install, _bmad/skf/ out of reach', await locked({ version: null }), FIX_FIRST, LOCKED, 1],
@@ -1054,6 +1075,11 @@ async function testBmadV6Project() {
     assert(
       body(update).startsWith(first) && body(update).includes(stays) && body(run) === expected,
       `${label}: pin says what update says there`,
+      run.output,
+    );
+    assert(
+      parts.length === (first === FIX_FIRST ? 2 : 1) && !run.output.includes(`${version} update`),
+      `${label}: and names itself, not update, as the command to run again`,
       run.output,
     );
     assert(run.status === status && !run.fetched, `${label}: exit ${status}, and no registry read`, `${run.status} ${run.fetched}`);
@@ -1077,11 +1103,6 @@ async function testBmadV6Project() {
   const run = await runPin(moved, FAKE);
   assert(
     run.status === 0 && addLines(run.output)[0] === addLine('14.1.0'),
-    assert(
-      parts.length === (first === FIX_FIRST ? 2 : 1) && !run.output.includes(`${version} update`),
-      `${label}: and names itself, not update, as the command to run again`,
-      run.output,
-    );
     'a BMAD v6 manifest and the v7 core tools: the command',
     run.output,
   );
