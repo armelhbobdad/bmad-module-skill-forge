@@ -755,6 +755,7 @@ async function testNoCommandAnswersTheReview() {
     'Or add -y to the command.',
     'Or add `-y`.',
     "Or add '-gy', then",
+    'Or add -yg.',
     'Or add --all to the command.',
     'Or add `--all`.',
     'Or add --yes.',
@@ -763,9 +764,9 @@ async function testNoCommandAnswersTheReview() {
   ])
     assert(NAMES_A_WAY_PAST.test(text), `the check of an output sees: ${text}`);
   for (const text of [
-    'Read /srv/my-yard/skills and ~/x/-y/skills.',
+    'Read /srv/my-yard/skills, ~/x/-y and -y/skills.',
     'A key-y, a well-y-shaped word and pre--all.',
-    'The --allow-scripts and --all-agents options.',
+    'The --allow-scripts, --all-agents and --yarn options.',
     'With -p or -g, in 14.x-y.',
   ])
     assert(!NAMES_A_WAY_PAST.test(text), `and leaves alone: ${text}`);
