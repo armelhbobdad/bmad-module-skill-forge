@@ -3186,26 +3186,35 @@ EVERY_EXPORT_CITES = re.compile(
     r"(?: (?:that )?(?:a|the|your) skill documents| (?:that )?it documents)?(?: in the body)?"
     r" (?:cites?\b|comes? from\b|(?:is |are )?tied to\b|(?:links?|points?|traces?)(?: back)? to\b"
     r"|(?:carr(?:y|ies)|has|have|comes? with)\b[^.]{0,30}\b(?:citations?|receipts?|sources?|provenance|file and)\b)")
-# A reader checks a citation in a minute or in seconds, in other words, with the time first or last. Quick Skill's draft
-# is that fast, the health check is no check of a citation, and "check the time limit in seconds" names a unit.
-_IN_A_MINUTE = (r"\b(?:in|within|takes?|under)(?: (?:just|only|about|roughly|less than))*"
-                r" (?:(?:a|one|1) minute|(?:60|sixty) seconds)\b")
-_IN_SECONDS = r"\b(?:in|within|takes?)(?: (?:just|only|a few))* seconds\b"
-_A_CHECK = (r"\b(?:trac|(?<!health )check|audit|verif|falsif|prov|confirm)"
-            r"(?:e|es|ed|en|ing|s|y|ies|ied|ying)?\b")
+# A reader checks a citation in a minute, in other words, with the time first or last. Quick Skill's draft is that fast,
+# and the health check is no check of a citation.
+_CHECK = r"\b(?:trac|check|audit|verif|falsif|prov|confirm)"
+_A_CHECK = r"(?<!health )" + _CHECK + r"(?:e|es|ing|s|y|ies|ying)?\b"
+_IN_A_MINUTE = r"\b(?:in|within|takes?|under)(?: less than)? (?:(?:a|one) minute|(?:60|sixty) seconds)\b"
 _SAME_CLAUSE = r"(?:(?!quick skill)[^.;]|\.(?=\S))"
-_A_UNIT = r"\b(?:time|timeout|limit|long)\b"
-CHECKED_IN_A_MINUTE = re.compile(f"{_A_CHECK}(?:{_SAME_CLAUSE}{{0,80}}?{_IN_A_MINUTE}"
-                                 f"|(?:(?!{_A_UNIT}){_SAME_CLAUSE}){{0,80}}?{_IN_SECONDS})"
-                                 f"|(?<!health check )(?:{_IN_A_MINUTE}|{_IN_SECONDS}),?"
-                                 f" (?:to|(?:you|anyone|a reader) can) {_A_CHECK}")
+CHECKED_IN_A_MINUTE = re.compile(f"{_A_CHECK}{_SAME_CLAUSE}{{0,80}}?{_IN_A_MINUTE}"
+                                 f"|(?<!health check ){_IN_A_MINUTE},? (?:to|(?:you|anyone|a reader) can) {_A_CHECK}")
+# The same in seconds or in about a minute. An install or a step can be that fast, and "checks the interval in seconds"
+# names a unit, so the check is one of a citation: the words stand next to each other. "Trace
+# it" and "tracing" speak of one too.
+_CHECKED = _CHECK + r"(?:e|es|ed|en|ing|s|y|ies|ied|ying)?\b"
+_SOON = (r"\b(?:in|within|takes?|under)(?: (?:just|only|about|roughly|under|less than|a few))*"
+         r" (?:seconds|(?:a|one|1) minute|(?:60|sixty) seconds)\b")
+_A_CITATION = (r"(?:(?:a|an|any|one|each|every|the|its|your|all) )?(?:[\w-]+ )?"
+               r"(?:citations?|receipts?|(?:back )?to its source(?: line)?)")
+_A_TRACE = r"\btrac(?:e it|ing(?: it)?)"
+CHECKED_SOON = re.compile(f"(?:{_CHECKED} {_A_CITATION}(?: yourself| in `[^`]+`)?|{_A_TRACE}) {_SOON}"
+                          f"|\\b(?:citations?|receipts?) (?:can be|is|are) {_CHECKED} {_SOON}"
+                          f"|\\b(?:citations?|receipts?) {_SOON} to {_CHECKED}"
+                          f"|{_SOON},? (?:to|(?:you|anyone|a reader) can) (?:{_CHECKED} {_A_CITATION}|{_A_TRACE})")
 
 
 def _disproved_claims(text: str) -> list[str]:
     """The disproved claims the text makes, whatever its line breaks, letter case and emphasis marks."""
     flat = " ".join(re.sub(r"[*_]", "", text).lower().split())
     return [stale for stale in DISPROVED_CLAIMS if stale in flat] + [
-        match.group(0) for pattern in (EVERY_EXPORT_CITES, CHECKED_IN_A_MINUTE) for match in pattern.finditer(flat)]
+        match.group(0) for pattern in (EVERY_EXPORT_CITES, CHECKED_IN_A_MINUTE, CHECKED_SOON)
+        for match in pattern.finditer(flat)]
 
 
 def _public_pages() -> dict[str, str]:
@@ -3244,13 +3253,17 @@ def _command_lines(pattern: re.Pattern, words: tuple[str, ...], text: str):
 def test_the_docs_claim_only_what_a_reader_can_check():
     """Almost every documented export cites its source, but overviews and notes may cite none, and a skill can pass its
     test with a wrong sentence in it: README, CONTRIBUTING and the docs hold none of the wordings in DISPROVED_CLAIMS,
-    EVERY_EXPORT_CITES and CHECKED_IN_A_MINUTE, and the README's oh-my-skills paragraph links the scores and copies
-    none, since they age."""
+    EVERY_EXPORT_CITES, CHECKED_IN_A_MINUTE and CHECKED_SOON, and the README's oh-my-skills paragraph links the scores
+    and copies none, since they age."""
     times = [f"{start} {amount}" for start in ("in", "within", "in just", "in only", "in about", "in roughly", "in under", "in less than")
              for amount in ("a minute", "one minute", "1 minute", "60 seconds", "sixty seconds")]
-    checks = ("trace", "traces", "traced", "tracing", "check", "checks", "audit", "audited", "verify", "verifies", "verified",
-              "verifying", "falsify", "prove", "proven", "confirm")
+    checks = ("trace", "traces", "tracing", "check", "checks", "checking", "audit", "verify", "verifies", "verifying", "falsify", "prove", "confirm")
+    checked = ("traced", "checked", "audited", "verified", "falsified", "proven", "confirmed")
     for claim in (*(f"You can trace a citation {time}." for time in times), *(f"{check} it under one minute" for check in checks),
+                  *(f"{check} a citation in seconds" for check in checks), *(f"A citation can be {done} in seconds." for done in checked),
+                  *(f"Trace {each} hand-picked citation in seconds." for each in ("a", "any", "one", "each", "every", "the", "its", "your", "all")),
+                  *(f"Tracing {what} takes seconds." for what in ("a receipt", "receipts", "each export citation", "an export back to its source",
+                                                                  "any export to its source line")),
                   *(f"{all_of} exports cite a source" for all_of in ("Each of the", "Every one: any", "All of the", "All the", "All")),
                   *(f"Every export {has} a file and a line" for has in ("carries", "has", "comes with")),
                   *(f"All exports {have} {what}" for have in ("carry", "have", "come with")
@@ -3260,12 +3273,18 @@ def test_the_docs_claim_only_what_a_reader_can_check():
                   "All symbols are tied to a line", "All exports link to it", "All exports point to it", "All exports trace to it",
                   "All exports come from a file", "Every export the skill documents cites it", "Every export that it documents cites it",
                   "Every export it documents cites it", "Every export that your skill documents cites it",
-                  "Tracing takes about a minute.", "Traces take a minute.", "It takes a minute to check a citation.",
-                  "In a minute, a reader can check it.", "In a minute anyone can check it.", "A citation can be checked in seconds.",
+                  "Tracing takes about a minute.", "Tracing it takes seconds.", "Anyone can trace it in seconds.",
+                  "In about a minute, you can trace it.", "Traces take a minute.", "It takes a minute to check a citation.",
+                  "In a minute, you can check it.", "Check it within a minute.", "It takes 60 seconds to check it.", "It takes sixty seconds to check it.",
+                  "In a minute, a reader can check it.", "In a minute anyone can check it.", "It takes less than a minute to check it.",
                   "You can check a citation in seconds.", "You can check `SKILL.md` in a minute.", "Check a citation in seconds.",
-                  "A reader checks a citation in seconds.", "Citations can be verified within seconds.", "It takes seconds to check it.",
-                  "Tracing a citation takes seconds.", "Traces take only seconds.", "Audit it in just a few seconds.",
-                  "In seconds, you can check a citation.", "A citation takes roughly a minute to check.",
+                  "A reader checks a citation in seconds.", "Citations can be verified within seconds.", "It takes seconds to check a citation.",
+                  "Audits of all citations take seconds: checking your citations takes only seconds.", "Audit any citation in just a few seconds.",
+                  "In seconds, you can check a citation.", "In seconds anyone can trace a citation.", "In seconds, a reader can verify its citations.",
+                  "A citation takes roughly a minute to check.", "Citations take seconds to check.", "A receipt takes seconds to check.",
+                  "Receipts take a few seconds to check.", "Each citation is checked in seconds.", "Citations are verified under a minute.",
+                  "A receipt can be checked in seconds.", "Receipts are checked in seconds.", "Check a citation yourself in seconds.",
+                  "Check a citation in `SKILL.md` in seconds.", "Each export can be traced to its source in seconds.",
                   "Nothing is made up.", "Nothing is *made up*.", "**Nothing** is\nmade up.", "Checked in 60 seconds.",
                   "Every export a skill documents cites a file and a line.", "Each documented export in the body cites its source",
                   "every documented export carries a citation", "All the exports have a receipt.",
@@ -3280,10 +3299,15 @@ def test_the_docs_claim_only_what_a_reader_can_check():
                  "Quick Skill generates a skill in under a minute; check it before you use it.",
                  "Quick Skill is cheap insurance: it takes under a minute and you can check its draft later.",
                  "Check the draft that Quick Skill writes in under a minute.", "The health check takes a minute.",
-                 "The health check takes about a minute to verify the install.",
-                 "The health check waits 60 seconds before it gives up.", "It can check the time limit, in seconds.",
-                 "The script checks the timeout in seconds.", "It checks the time in seconds.",
-                 "Check the limit in seconds.", "It checks how long a run took, in seconds.",
+                 "The health check takes a minute to verify the install.", "The health check takes about a minute to verify the install.",
+                 "The health check verifies the install within seconds.", "The health check waits 60 seconds before it gives up.",
+                 *(f"The script checks the {what} in seconds." for what in ("interval", "delay", "duration", "timeout", "time", "limit",
+                                                                            "citation timeout", "timeout per citation", "age of a citation")),
+                 "Check the delay in seconds.", "It can check the time limit, in seconds.", "It checks how long a run took, in seconds.",
+                 "Timeouts are checked and given in seconds.", "The verify step finishes in seconds.",
+                 "Confirm the prompt, and the install finishes in seconds.", "Verify a citation, and the export finishes in seconds.",
+                 "The CI checks run in about a minute.", "An audit of the whole skill takes about a minute.", "The brief is checked in a minute.",
+                 "In seconds, you can check the install.", "It takes roughly a minute to verify the install.",
                  "Check the brief; a draft takes a minute.", "Check the brief; in seconds a draft is there.",
                  "You can check the time each step takes. It is written in seconds.", "Check the brief. A draft takes a minute.",
                  "Almost every documented export carries a citation.", "Each export has its own confidence label.",
@@ -3344,143 +3368,160 @@ def test_the_audit_starts_where_the_files_are():
         assert token in first, token
 
 
+# A command that a sentence tells a person to run: the skills CLI's `remove`, or its short forms `rm` and `r`.
+TOLD_TO_REMOVE = re.compile(r"""(?:(?<!not )(?<!n't )(?<!never )\b(?:run|use|try|with)\s+|:\s*)`?(?:[\w-]+\s+){0,3}["']?skills(?:@\S+)?["']?"""
+                            r"""\s+(?:remove|rm|r)\b""", re.I)
+# What says that the command is for a global install, and not only that there is such a thing.
+FOR_A_GLOBAL_INSTALL = re.compile(r"(?<!not )\b(?:for|on|remove) (?:(?:a|the|your|each|any) )?global\b"
+                                  r"|\binstalled (?:\w+ ){0,3}globally\b|\bglobally installed\b|\bglobal installs?:", re.I)
+
+
+def _is_a_skill_lock_file(path: str) -> bool:
+    """Whether the skills CLI writes a lock file there (1.12.2). A project's is skills-lock.json, in any folder but the
+    home folder and a hidden one. The global one is .skill-lock.json, in `~/.agents` or, when XDG_STATE_HOME is set, in
+    `skills` there: `~/.local/state` is that variable's usual value. `$HOME` is `~`, `${...}` is `$...`, and a file name
+    alone is fine, as in a Windows path."""
+    folder, _, name = re.sub(r"\$\{(\w+)\}", r"$\1", path).rpartition("/")
+    folder = re.sub(r"^\$HOME\b", "~", folder)
+    if name == "skills-lock.json":
+        return folder != "~" and not re.search(r"(?:^|/)\.\w|\$XDG_STATE_HOME", folder)
+    return name == ".skill-lock.json" and folder in {"", "~/.agents", "$XDG_STATE_HOME/skills", "~/.local/state/skills"}
+
+
+def _install_faults(text: str) -> list[str]:
+    """Each path of a skill lock file that is not one, whatever quotes, emphasis or link marks stand around it, and each
+    sentence that tells a person to run `remove` for a global install and names no `-g`."""
+    return [path for path in re.findall(r"[\w.~${}/-]*skills?-lock\.json", text) if not _is_a_skill_lock_file(path)] + [
+        sentence for sentence in re.split(r"[.!?](?=\s)|\n\s*\n", text) if TOLD_TO_REMOVE.search(sentence)
+        and FOR_A_GLOBAL_INSTALL.search(sentence) and not re.search(r"(?<![\w-])(?:-g|--global)\b", sentence)]
+
+
 def test_every_page_and_step_names_a_real_skill_lock_file_and_removes_a_global_copy_with_its_flag():
     """The tests of the audit and of an official rename pin exact sentences. This one reads every other sentence for two
-    things: a skill lock file is one of the three the skills CLI writes (1.12.2), and a sentence that has a person run its
-    `remove` for a global install names `-g`, without which it finds nothing. No test reads other sentences for what
-    `update` does."""
-    lock_files = {"skills-lock.json", "~/.agents/.skill-lock.json", "$XDG_STATE_HOME/skills/.skill-lock.json"}
-
-    def faults(text: str) -> list[str]:
-        named = re.findall(r"[^\s`\"'(]*skills?-lock\.json", text)
-        sentences = re.split(r"[.!?](?=\s)|\n\s*\n", text)
-        return [path for path in named if path not in lock_files] + [
-            sentence for sentence in sentences if re.search(r"\bskills(?:@\S+)?\s+remove\b", sentence)
-            and "global" in sentence.lower() and not re.search(r"(?<![\w-])(?:-g|--global)\b", sentence)]
-
+    things: a skill lock file is one the skills CLI writes, in a spelling _is_a_skill_lock_file takes, and a sentence
+    that tells a person to run its `remove`, `rm` or `r` for a global install names `-g`, without which it finds nothing
+    (1.12.2). No test reads other sentences for what `update` does."""
     for wrong in ("It is in `~/.skills-lock.json`.", "It is in `~/.agents/skill-lock.json`.", "See $XDG_STATE_HOME/.skill-lock.json",
+                  "It is in `~/.agents/skills-lock.json`.", "It is in `~/skills-lock.json`.", "It is in `$HOME/skills-lock.json`.",
+                  "It is in `.claude/skills-lock.json`.", "It is in `~/.my-cli/skills-lock.json`.", "It is in `$XDG_STATE_HOME/skills/skills-lock.json`.",
+                  "It is in `${XDG_STATE_HOME}/skills-lock.json`.", "It is in `~/.agent/.skill-lock.json`.",
                   "People who installed it globally run `npx skills@~1.12.2 remove x`.", "Global installs: `skills remove x-g`.",
-                  "Run `skills remove x` (`-p` for a global install)."):
-        assert faults(wrong), wrong
+                  "Run `skills remove x` (`-p` for a global install).", 'For a global install, run `npx "skills@~1.12.2" remove x`.',
+                  *(f"For {a} global install, {run} `npx skills remove x`." for a, run in (
+                      ("a", "try"), ("the", "use"), ("your", "Run"), ("each", "run"), ("any", "run"))),
+                  *(f"People who installed it globally run `{command} {{old_name}}`." for command in (
+                      "npx skills rm", "npx skills r", "skills rm", "pnpm dlx skills rm", "npm exec -- skills rm", "npx 'skills' rm", 'npx "skills" rm')),
+                  "Remove it with npx skills rm x on a global install.", "To remove a global copy, run `npx skills remove x`.",
+                  "If a skill is globally installed, run `skills rm x`.", "Global install: `skills rm x`.", "For global installs, run `skills rm x`.",
+                  "If you installed the skill x globally, run `skills rm x`."):
+        assert _install_faults(wrong), wrong
     for right in ("Your project's `skills-lock.json`, `~/.agents/.skill-lock.json` or `$XDG_STATE_HOME/skills/.skill-lock.json`.",
+                  "The project's `./skills-lock.json` records it.", "See `../skills-lock.json`.", "See `~/my-app/skills-lock.json`.",
+                  "A global install records it in `$HOME/.agents/.skill-lock.json`.", "See `${HOME}/.agents/.skill-lock.json`.",
+                  "It is `${XDG_STATE_HOME}/skills/.skill-lock.json`.", "It is `~/.local/state/skills/.skill-lock.json`.",
+                  "Open **skills-lock.json** in the project.", "See [skills-lock.json](https://example.com) in your project.",
+                  'path = f"{root}/skills-lock.json"', "The global `.skill-lock.json` has it.",
+                  "On Windows it is `%USERPROFILE%\\.agents\\.skill-lock.json`.",
+                  "`npx skills remove x` removes the project copy, not the global one.",
+                  "Run `npx skills remove x` in the project; global installs are unaffected.",
+                  "Run `npx skills remove x`, but not for a global install.", "`skills remove x` does nothing for a global install.",
+                  *(f"If you installed it globally, {do_not} run `skills remove x` alone." for do_not in ("do not", "don't", "never")),
                   "For a global install, run `npx skills@~1.12.2 remove x -g`.", "Run `skills remove x` (with `-g` for a global install).",
-                  "For a global install: `skills remove --global x`.", "Run `skills remove x`. A global install is another matter.",
-                  "Run `skills remove x`\n\nA global install is another matter."):
-        assert faults(right) == [], right
+                  "For a global install: `skills remove --global x`.", "Run `skills remove x`. For a global install, ask first.",
+                  "Run `skills remove x`\n\nFor a global install, ask first."):
+        assert _install_faults(right) == [], right
     for name, text in {**_public_pages(), **_skill_texts()}.items():
-        assert faults(text) == [], name
+        assert _install_faults(text) == [], name
 
 
-# A publish command of the skills CLI, with or without a version, quotes or options: after a package runner, or by its
-# bare name in code, at the start of a line or heading, or after a verb such as "run".
+# A publish command of the skills CLI, with or without a version, quotes or options: after a package runner; by its bare
+# name in code, at the start of a line, a heading, a list item, a table cell or a second command, or after a verb such as
+# "run"; or in words, as the publish command of the skills CLI. In a list item, a table cell or a second command,
+# "skills publish their notes" is no command.
 PUBLISH_COMMAND = re.compile(
-    r"""(?<!\bno\s)(?<!\bno\s`)(?:"""
     r"""\b(?:npx|pnpx|bunx|dlx|(?:p?npm|yarn)\s+exec|p?npm\s+x|bun\s+x)\b[^`\n]*?[\s"']skills(?:@\S+)?["']?"""
     r"""(?:\s+-[\w-]+)*\s+publish\b"""
-    r"""|(?:`|^[ \t>$#]*|\b(?:run|use|call|type|try|with|via|through|p?npm|yarn)\s+)skills(?:@\S+)?(?: +-[\w-]+)* +publish\b"""
-    r"""|\bskills\s+add/publish\b)""", re.M | re.I)
-# Where the sentence around the command ends: a list item, a table cell and a fence line start one of their own.
-SENTENCE_END = re.compile(r"[.!?](?=\s)|\||\n(?= *(?:[-*+] |```))")
-# What a sentence says when it denies the command: right after it, before it, or on either side of it.
-DENIED_AFTER = re.compile(r"(?:[^`]*`)?\W*(?:does(?: not|n't) exist|never existed)\b", re.I)
-DENIED_BEFORE = re.compile(r"\b(?:no|never had a) `?publish`? (?:sub)?command\b|\bnever had\W*$", re.I)
-NO_SUCH_COMMAND = re.compile(r"\bno such (?:sub)?command\b|\bskills`? CLI has no `?publish`? (?:sub)?command\b", re.I)
-# What makes it no denial: a condition, or words that send the reader to the command and are not negated in their clause.
-A_CONDITION = re.compile(r"\b(?:if|when|unless)\b", re.I)
-SENT_TO_IT = re.compile(r"\b(?:run|use|call|type|try|with|via|through)\W*$", re.I)
-NEGATED = re.compile(r"(?:\b(?:not|never|cannot)|n't)\b", re.I)
+    r"""|(?:`|^[ \t>$#]*|(?P<item>(?:^[ \t>]*(?:[-*+]|\d+[.)])|\||&&)[ \t$]+(?=(?-i:s)))"""
+    r"""|\b(?:run|use|call|type|try|with|via|through|p?npm|yarn)\s+)skills(?:@\S+)?(?: +-[\w-]+)* +publish\b"""
+    r"""(?(item)(?! (?:a|an|the|its|their)\b))"""
+    r"""|\bskills\s+add/publish\b"""
+    r"""|\bskills`?\s+CLI(?:'s)?(?:\s+(?!\S*[,;:.!?]\s)\S+){0,4}?\s+`?publish`?\s+(?:sub)?command\b"""
+    r"""|\bpublish`?\s+(?:sub)?command\s+(?:in|of|for|from)\s+the\s+`?skills`?\s+CLI\b""", re.M | re.I)
+# The true sentences that name the command to say there is none, each with the one file it stands in. A new one is added
+# here on purpose.
+PUBLISH_DENIALS = (
+    ("docs/examples.md", "To share it, push it to a public repository: people add it with `npx skills@~1.12.2 add <owner>/<repo>`, "
+                         "the skills CLI has no publish command, and [skills.sh](https://skills.sh) lists a skill once people "
+                         "install it that way."),
+)
 
 
-def _is_denied(before: str, after: str) -> bool:
-    """Whether the sentence, given as its text before and after the command, says that there is no such command."""
-    if NO_SUCH_COMMAND.search(before) or DENIED_BEFORE.search(before):
-        said = before
-    elif denial := DENIED_AFTER.match(after) or NO_SUCH_COMMAND.search(after):
-        said = before + after[:denial.end()]
-    else:
-        return False
-    sent = SENT_TO_IT.search(before)
-    return not A_CONDITION.search(said) and not (sent and not NEGATED.search(re.split(r"[,:;]", before[:sent.start()])[-1]))
+def _publish_commands(text: str, file: str) -> list[str]:
+    """Each publish command of the skills CLI that the text of the file names, whatever words surround it, a denial too.
+    Only the sentences PUBLISH_DENIALS lists for that file pass, word for word, with any line breaks."""
+    for listed_in, sentence in PUBLISH_DENIALS:
+        if listed_in == file:
+            text = re.sub(r"\s+".join(map(re.escape, sentence.split())), "", text)
+    return [match.group(0) for match, _ in _command_lines(PUBLISH_COMMAND, ("publish",), text)]
 
 
-def _publish_commands(text: str) -> list[str]:
-    """Each publish command of the skills CLI in the text, but for one that its own sentence denies: with "does not exist"
-    or "never existed" right after it, "no publish command" or "never had" before it, or "no such command" or "the
-    skills CLI has no publish command" on either side. An "if", "when" or "unless" up to the denial undoes it, and so
-    does a "run", "use" or "with" right before the command, unless that is negated. A line that begins with the command,
-    outside backticks, is a sentence of its own."""
-    found = []
-    for match, around in _command_lines(PUBLISH_COMMAND, ("publish",), text):
-        before = SENTENCE_END.split(around[:match.start()])[-1]
-        after = SENTENCE_END.split(around[match.end():])[0]
-        if not before.split("\n")[-1].strip(" \t>$") and not match.group(0).startswith("`"):
-            before, after = "", after.split("\n")[0]
-        if not _is_denied(before, after):
-            found.append(match.group(0))
-    return found
-
-
-def test_the_publish_check_sees_each_form_and_lets_a_denial_pass():
-    """The check finds the command after each package runner, by its bare name, and in a heading. It passes a sentence that
-    says there is no such command, and no sentence that says so of something else, such as a page."""
+def test_the_publish_check_refuses_each_mention_but_a_listed_sentence_in_its_file():
+    """The check finds the command after each package runner, by its bare name and in words, and no denial, condition,
+    fence, table cell, blockquote or list item around it lets it pass. The sentences PUBLISH_DENIALS lists pass, each in
+    its own file and nowhere else, and each stands there today."""
     runners = ("npx", "npx -y", "pnpx", "bunx", "bun x", "pnpm dlx", "yarn dlx", "npm exec", "npm exec --", "pnpm exec",
-               "yarn exec", "npm x", "pnpm x", "yarn", "pnpm")
+               "yarn exec", "npm x", "pnpm x", "yarn", "pnpm", "npm")
     verbs = ("Run", "use", "call", "type", "try", "with", "via", "through")
     for command in (*(f"{runner} skills publish x" for runner in runners), *(f"{verb} skills publish to share it." for verb in verbs),
-                    "npx skills@~1.12.2 publish x", 'npx "skills@~1.12.2" publish', "npx skills -y publish",
-                    "npx skills@1.12.2 --yes publish", "run skills --yes publish", "`skills publish`", "`skills@1.12.2 publish`",
-                    "```bash\nskills publish my-skill\n```", "  $ skills publish", "> skills publish", "## skills publish",
-                    "`npx skills add/publish`", "Then run npx skills@~1.12.2\npublish my-skill.",
-                    "If `npx skills publish` fails, run it again.", "There is no reason not to use `npx skills publish`.",
-                    "That page does not exist. Run `npx skills publish`.", "Run `npx skills publish`. The page does not exist.",
-                    "Run `npx skills publish` to create the page if it does not exist.", "npx skills@~1.12.2 \\\n  publish my-skill",
-                    "- `npx skills@~1.12.2 publish my-skill`\n- Create the folder first if it does not exist.",
-                    "```bash\nnpx skills publish my-skill   # creates the entry if it does not exist\n```",
-                    "| Share | `skills publish my-skill` | creates the listing if it does not exist |",
-                    "If the listing does not exist yet, run `npx skills@~1.12.2 publish {skill_name}`.",
-                    "If the page does not exist, run `npx skills publish`.", "The page does not exist: `npx skills publish` creates it.",
-                    "`npx skills publish` creates a page that never existed.", "You never had a page: `npx skills publish` makes one.",
-                    "If `npx skills publish` does not exist, update npm.", "When there is no such command, `npx skills publish` helps.",
-                    "Unless npm has no publish command, `npx skills publish` waits.",
-                    *(f"The site has no publish command, so {verb} `npx skills publish`." for verb in verbs),
-                    *(f"There is no such command, do not wait{mark} run `npx skills publish`." for mark in ",:;"),
-                    *(f"The site has no publish command{end} `npx skills publish` creates the page." for end in ".!?"),
-                    "`npx skills publish` creates the page. There is no such command in npm.", "npx 'skills' publish",
-                    'npx "skills" publish',
-                    "`npx skills publish` fails, as `page.md` does not exist.", "- npm has no publish command\n  - `npx skills publish`",
-                    "It can't wait: use `npx skills publish`, no such command is as fast.",
-                    "- npm has no publish command\n- `npx skills publish`", "npm has no publish command\n* `npx skills publish`",
-                    "npm has no publish command\n+ `npx skills publish`", "| no such command | `npx skills publish` |",
-                    "npm has no publish command:\n```npx skills publish```", "# npm has no publish command\nnpx skills publish my-skill",
-                    "npm has no publish command\n  $ npx skills publish", "npm has no publish command\n> npx skills publish",
-                    "npm has no publish command\n\tnpx skills publish", "\tskills publish",
-                    "npx skills publish my-skill\nThere is no such command in npm."):
-        assert _publish_commands(command), command
-    for other in ("npx skills add x", "the skills CLI has no publish command", "oh-my-skills publishes its reports",
-                  "(there is no `skills publish`)", "There is no `npx skills publish`.", "There is no skills publish.",
-                  "`npx skills publish` does not exist: share the repository instead.", "`npx skills publish` doesn't exist.",
-                  "### `npx skills publish` does not exist", "`npx skills publish`\ndoes not exist.",
-                  "The skills CLI never had `npx skills publish`.", "`npx skills publish` never existed.",
-                  "Do not run `npx skills publish`: there is no such command.",
-                  "The `skills` CLI has no publish subcommand, so `skills publish` fails.",
-                  "The skills CLI has no `publish` command, so `npx skills publish` stops with `Unknown command: publish`.",
-                  "There is no `publish` subcommand: `skills publish` fails.", "There is no such command:\n`skills publish` fails.",
-                  "There is no such command in 1.12.2: `skills publish` fails.",
+                    "npx skills@~1.12.2 publish x", 'npx "skills@~1.12.2" publish', "npx skills -y publish", 'npx "skills" publish',
+                    "npx 'skills' publish", "npx skills@1.12.2 --yes publish", "run skills --yes publish", "`skills publish`",
+                    "`skills@1.12.2 publish`", "```bash\nskills publish my-skill\n```", "  $ skills publish", "\tskills publish",
+                    "> skills publish", "## skills publish", "- skills publish my-skill", "* skills publish x", "+ skills publish x",
+                    "1. skills publish x", "2) skills publish x", "> - skills publish x", "  - $ skills@1.12.2 publish x", "-\tskills publish x", "\t- skills publish x",
+                    "| Share | skills publish x |", "cd x && skills publish", "- skills --yes publish x", "`npx skills add/publish`",
+                    "Then run npx skills@~1.12.2\npublish my-skill.", "npx skills@~1.12.2 \\\n  publish my-skill",
+                    *(f"The skills CLI {has} publish command." for has in ("has a", "has no", "never had a", "(1.12.2) never had a")),
+                    "Use the skills CLI's publish command.", "The `skills` CLI has no `publish` subcommand.",
+                    "The skills CLI has no\npublish command.", *(f"There is no publish command {of} the skills CLI." for of in ("in", "of", "for", "from")),
+                    "There is no `publish` subcommand in the `skills` CLI.",
+                    # What the reviews of this check found: an instruction next to a denial of something else.
+                    *(f"{text.format(command)}" for command in ("npx skills publish", "npx skills@~1.12.2 publish") for text in (
+                        "Run `{} my-skill` to create the page if it does not exist.",
+                        "- `{} my-skill`\n- Create the folder first if it does not exist.",
+                        "```bash\n{} my-skill   # creates the entry if it does not exist\n```",
+                        "| Share | `{} my-skill` | creates the listing if it does not exist |",
+                        "If the listing does not exist yet, run `{} my-skill`.",
+                        "Skill Forge has no publish command: `{} my-skill` lists the skill once you push it.",
+                        "`{} my-skill` lists the skill on skills.sh, though versions before 1.13 print no such command.",
+                        "```bash\n{} my-skill   # no such command before 1.13\n```",
+                        "> npm has no such command\n> `{} my-skill` shares the skill.",
+                        "There is no such command in npm, so it is not hard to run `{}`.",
+                        "npm has no such command, so `{} my-skill` lists the skill.",
+                        "Skill Forge has no publish command.\nInstead, `{} my-skill` lists it.",
+                        "There is no such command in npm, so never mind and run `{}`.",
+                        "`{}` does not exist yet: run it after 1.13 ships.",
+                        # True, and still not listed.
+                        "`{}` does not exist: share the repository instead.", "There is no `{}`.", "There is no {}.",
+                        "Do not run `{}`: there is no such command.")),
+                    "(there is no `skills publish`)"):
+        for file in ("docs/examples.md", "docs/troubleshooting.md", "skills/skf-export-skill/references/summary.md"):
+            assert _publish_commands(command, file), (command, file)
+    for other in ("npx skills add x", "oh-my-skills publishes its reports", "These skills publish their evidence.",
                   "With `npx skills add`, these skills publish their notes.", "Add it with npx\nand the skills publish their notes.",
-                  "There is no publish command: `skills publish` fails.", "It never had a publish command, so `skills publish` fails.",
-                  "The skills CLI never had\n`npx skills publish`.", "`npx skills publish my-skill` does not exist.",
-                  "| Share it | `skills publish` does not exist |", "- `skills publish` does not exist\n- Share the repository",
-                  "npx skills publish does not exist", "`npx skills publish` does not exist: share the skill when it is ready.",
-                  "`npx skills publish` fails: the skills CLI has no publish command.",
-                  "`skills publish` fails, as the `skills` CLI has no `publish` subcommand.",
-                  "There is no such command, so do not run `npx skills publish`.",
-                  "There is no such subcommand, so you cannot use `npx skills publish`.",
-                  "There is no such command, so never run `npx skills publish`.",
-                  "There is no such command, so don't run `npx skills publish`.",
-                  '`npx skills publish` does not exist. `npx "skills@~1.12.2" publish --help` prints the CLI\'s general help, which '
-                  "lists no such command.",
-                  "These skills publish their evidence.", "npx skills add x, then publish the notes"):
-        assert _publish_commands(other) == [], other
+                  "npx skills add x, then publish the notes", "- Skills publish notes", "| skills publish the notes |",
+                  *(f"- skills publish {what} note" for what in ("a", "an", "the", "its", "their")),
+                  *(f"The skills CLI adds it{mark} npm's publish command is another matter." for mark in ",;:.!?"),
+                  "Skill Forge has no publish command.", "npm's publish command needs a login."):
+        assert _publish_commands(other, "docs/examples.md") == [], other
+    pages = {**_public_pages(), **_skill_texts()}
+    for file, sentence in PUBLISH_DENIALS:
+        assert re.search(rf"[.!?] {re.escape(sentence)}(?: |$)", " ".join(pages[file].split())), sentence
+        for listed in (sentence, sentence.replace(" publish command", "\n  publish\ncommand"), f"Before it. {sentence} After it."):
+            assert _publish_commands(listed, file) == [], listed
+            for other_file in sorted(set(pages) - {file}):
+                assert _publish_commands(listed, other_file), (listed, other_file)
+        for changed in (sentence[:-1], sentence.replace(" no ", " a "), f"{sentence} Run `skills publish`.", sentence.lower()):
+            assert _publish_commands(changed, file), changed
 
 
 # A registry at agentskills.io that holds skills: what the pages and the skills said of publishing there.
@@ -3503,13 +3544,12 @@ def test_no_page_or_skill_names_a_publish_command_the_skills_cli_lacks():
                     "npm exec skills publish x", "npm exec -- skills@1.12.2 publish x", "npm x skills publish", "`skills publish`",
                     "```bash\nskills publish my-skill\n```", "  $ skills publish", "Run skills publish to share it.",
                     "`npx skills add/publish`", "Then run npx skills@~1.12.2\npublish my-skill."):
-        assert _publish_commands(command), command
-    for other in ("npx skills add x", "the skills CLI has no publish command", "oh-my-skills publishes its reports",
-                  "(there is no `skills publish`)", "There is no `npx skills publish`.", "These skills publish their evidence.",
+        assert _publish_commands(command, "README.md"), command
+    for other in ("npx skills add x", "oh-my-skills publishes its reports", "These skills publish their evidence.",
                   "npx skills add x, then publish the notes"):
-        assert _publish_commands(other) == [], other
+        assert _publish_commands(other, "README.md") == [], other
     for name, text in {**_public_pages(), **_skill_texts()}.items():
-        assert _publish_commands(text) == [], name
+        assert _publish_commands(text, name) == [], name
         flat = " ".join(re.sub(r"(?m)^#", "", text).split())
         for stale in REGISTRY_CLAIMS:
             assert stale not in flat, (name, stale)
@@ -3540,18 +3580,28 @@ NO_PROMPTS = re.compile(r"dangerously[-_ ]?(?:skip|bypass)|(?:skip|bypass)[-_ ]?
                         r"|(?<!-)\bcodex\s(?:[^`\n;|&]*\s)?-a\W*never\b"
                         r"|(?<!-)\bgemini(?:-cli)?(?:@\S+)?(?P<gemini>\s(?:(?!gemini\S*\s)[^`\n;|&])*?)(?<=\s)-y\b", re.I)
 NO_PROMPTS_WORDS = ("dangerously", "permissions", "yolo", "never", "gemini")  # a match ends on a line with one of them
-# A `-y` after the name Gemini is not Gemini CLI's when another command comes between them, before any option, or when the
-# name is in the list of an `-a` or `--agent`: the skills CLI and the package runners have a `-y` of their own.
-ANOTHER_COMMAND = re.compile(r"\b(?:npx|pnpx|bunx|bun|p?npm|yarn)\b"
-                             r"|\bskills\s+(?:add|install|remove|update|upgrade|use|sync)\b", re.I)
-AN_AGENT_LIST = re.compile(r"\s(?:-a|--agent)[\s=]+(?:(?!(?:and|then)\b)[\w*-]+\s+)*$", re.I)
+# A `-y` after the name Gemini is not Gemini CLI's when another command starts between them, outside quotes: a package
+# runner or the skills CLI, after a verb such as "run" or a mark such as a comma.
+_A_SKILLS_COMMAND = r"skills(?:@\S+)?\s+(?:add|install|remove|rm|update|upgrade|use|sync|experimental_\w+)\b"
+ANOTHER_COMMAND = re.compile(r"(?:[:,(]|\b(?:runs?|use|call|type|try|with|via|then|and|or)\b)\s*(?:npx|pnpx|bunx"
+                             r"|(?:p?npm|yarn|bun)\s+(?:exec|x|dlx|init|install|add|create)|" + _A_SKILLS_COMMAND + r")\b"
+                             r"|\bnpx\s+(?:-\S+\s+)*" + _A_SKILLS_COMMAND, re.I)
+# Nor when the name is an argument of another command: one of the agents of an `-a`, `--agent` or `--tools`, up to the
+# next option, or what the skills CLI adds or removes.
+AN_ARGUMENT = re.compile(r"\s(?:-a|--agent|--tools)[\s=]+(?:(?!(?:and|or|then|to|before|after)\b)(?:\*|\w[\w-]*)(?:,|\s+))*$"
+                         r"|\bskills(?:@\S+)?[\"']?\s+(?:add|install|remove|rm|update|use)\s+\S*$", re.I)
+
+
+def _unquoted(text: str) -> str:
+    """The text without its quoted sentences, such as the prompt of an agent. A quoted word stays, without its quotes."""
+    return re.sub(r"""(?<!\w)(["'])(.*?)\1(?!\w)""", lambda quoted: "" if " " in quoted[2] else quoted[2], text)
 
 
 def _no_prompt_flags(text: str) -> list[str]:
     """Each flag or setting in the text that runs an agent with no permission prompts."""
     return [match.group(0) for match, around in _command_lines(NO_PROMPTS, NO_PROMPTS_WORDS, text)
-            if match["gemini"] is None or not (ANOTHER_COMMAND.search(re.split(r"\s-", match["gemini"])[0])
-                                               or AN_AGENT_LIST.search(around[:match.start()]))]
+            if match["gemini"] is None or not (ANOTHER_COMMAND.search(_unquoted(match["gemini"]))
+                                               or AN_ARGUMENT.search(around[:match.start()]))]
 
 
 def test_no_page_suggests_turning_off_the_permission_prompts():
@@ -3568,11 +3618,18 @@ def test_no_page_suggests_turning_off_the_permission_prompts():
                    for name in ("dangerously-bypass", "skip-permissions", "bypass-permissions", "approval-mode: yolo")),
                  "Install with npx skills@~1.12.2 add ./x, then start gemini -y.", "npx skills add ./x -a codex then gemini -y",
                  "npx skills add ./x -a codex and start gemini -y", "gemini -p 'run npx skills add ./x' -y", "gemini \\\n  -y",
-                 "With Gemini CLI: npx -y skills add ./x, then gemini -y", "Ask gemini to run npx skills add ./x, then gemini-cli@1.2 -y"):
+                 "With Gemini CLI: npx -y skills add ./x, then gemini -y", "Ask gemini to run npx skills add ./x, then gemini-cli@1.2 -y",
+                 "gemini 'run npx skills add ./x' -y", 'gemini "run npm install x" -y', "gemini 'they don't run npx skills add x' -y",
+                 'Run `gemini "fix the npm build" -y` in a container.', 'gemini "use npm to build it" -y',
+                 'gemini "npx" -y', "Open gemini in your bun project with -y", "Run gemini in a yarn workspace -y", "Run gemini with npm scripts -y",
+                 "Run gemini in an npx sandbox -y", "Start gemini with skills installed -y",
+                 *(f"Install with npx skills add ./x -a codex {word} start gemini -y." for word in ("and", "or", "then", "to", "before", "after")),
+                 "npx skills add ./x -a codex -g gemini -y", "npx skills add ./x -a codex, start gemini -y", "npx skills list ./gemini -y",
+                 "npx -y @google/gemini-cli -y", "npx skills add ./x gemini -y"):
         assert _no_prompt_flags(flag), flag
     verbs = ("add", "install", "remove", "update", "upgrade", "use", "sync")
     calls = ("npx skills add", "bunx skills@1.12.2 install", 'npx "skills@~1.12.2" remove', "skills update", "skills upgrade",
-             "npx skills use", "skills sync")
+             "npx skills use", "skills sync", "skills@1.12.2 add", "skills rm", "skills experimental_install")
     for other in (*(f"{call} ./x -a claude-code gemini-cli -y" for call in calls), *(f"Gemini CLI users run {call} -y" for call in calls),
                   *(f"Gemini CLI users run skills {verb} ./x -y" for verb in verbs),
                   *(f"{agent} exec x {end} other {flag}" for agent, flag in (("codex", "-a never"), ("gemini", "-y")) for end in "`\n;|&"),
@@ -3582,6 +3639,17 @@ def test_no_page_suggests_turning_off_the_permission_prompts():
                   "npx skills@~1.12.2 add ./x \\\n  -a gemini-cli -y", "npx skills add ./x -a claude-code \\\n  gemini-cli -y",
                   "npx skills add ./x --agent gemini-cli -y", "npx skills add ./x --agent=gemini-cli -y",
                   "npx skills add ./x -a * gemini-cli -y", "oh-my-codex -a never", "oh-my-gemini -y",
+                  *(f"Gemini CLI users {start} npx some-tool -y" for start in ("run", "use", "call", "type", "try", "with", "via", "then", "and", "or",
+                                                                               ":", ",", "(")),
+                  *(f"Gemini CLI runs npm {verb} x -y" for verb in ("exec", "x", "dlx", "init", "install", "add", "create")),
+                  *(f"Gemini CLI users run {runner} init -y" for runner in ("npm", "pnpm", "yarn", "bun")),
+                  "Gemini CLI needs npx skills add ./x -y", "Gemini CLI needs npx --yes skills add ./x -y", "Gemini CLI: npx skills add 'a b' -y",
+                  "Gemini CLI's users run npx skills add 'a b' -y",
+                  'Gemini CLI needs npx "skills@~1.12.2" add ./x -y', "Start gemini --version, then run npx skills add ./x -y",
+                  "npx bmad-method install --tools gemini -y", "npx bmad-method install --tools claude-code,gemini-cli -y",
+                  *(f"npx skills {verb} gemini-cli -y" for verb in ("add", "install", "remove", "rm", "update", "use")),
+                  'npx "skills" add google-gemini/gemini-cli -y', "npx 'skills' add google-gemini/gemini-cli -y", "npx skills@1.12.2 add ./gemini-cli -y",
+                  "npx skills add ./x -a gemini-cli -g -y", "npx skills add ./x -a claude-code -a gemini-cli -y",
                   "npx skills add ./x -a gemini -y", "npx skills add ./x -a codex -y", "With Gemini CLI: pnpm dlx skills add ./x -y",
                   "codex -a on-request", "gemini -yes-to-nothing", "Keep the Permission Prompts"):
         assert _no_prompt_flags(other) == [], other
