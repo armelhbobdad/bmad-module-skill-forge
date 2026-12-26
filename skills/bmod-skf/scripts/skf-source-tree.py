@@ -290,6 +290,7 @@ from __future__ import annotations
 import argparse
 import bisect
 import errno
+import importlib.util
 import json
 import os
 import re
@@ -307,6 +308,9 @@ if os.name == "nt":
     import msvcrt
 else:
     import fcntl
+
+# Shipped scripts are consumer files, not a place for interpreter caches.
+sys.dont_write_bytecode = True
 
 TOOL = "skf-source-tree"
 TREE_PREFIX = "skf-tree-"
@@ -1849,6 +1853,18 @@ def _text(value) -> str:
     return value if isinstance(value, str) else ""
 
 
+def _parse_brief(raw: bytes):
+    """The skill brief in `raw`, read by skf-resolve-authoritative-files.py's parse_brief_yaml (beside this file)."""
+    path = Path(__file__).resolve().parent / "skf-resolve-authoritative-files.py"
+    spec = importlib.util.spec_from_file_location("skf_resolve_authoritative_files", path)
+    resolver = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(resolver)
+    try:
+        return resolver.parse_brief_yaml(raw.decode("utf-8-sig"))
+    except resolver.yaml.YAMLError as exc:
+        raise ValueError(f"it is not valid YAML: {exc}") from exc
+
+
 def _read_recorded(args: argparse.Namespace) -> None:
     """Fill the arguments --metadata (open, advance) or --brief (resolve) stands for. Raises ValueError."""
     path = getattr(args, "metadata", "") or getattr(args, "brief", "")
@@ -1856,13 +1872,8 @@ def _read_recorded(args: argparse.Namespace) -> None:
         return
     try:
         raw = Path(path).read_bytes()
-        if args.cmd == "resolve":
-            import yaml  # only a brief is YAML
-
-            data = yaml.safe_load(raw)
-        else:
-            data = json.loads(raw)
-    except (OSError, ValueError, RecursionError, getattr(sys.modules.get("yaml"), "YAMLError", ValueError)) as exc:
+        data = _parse_brief(raw) if args.cmd == "resolve" else json.loads(raw)
+    except (OSError, ValueError, RecursionError) as exc:
         raise ValueError(f"cannot read {Path(path).as_posix()}: {exc}") from exc
     if not isinstance(data, dict):
         raise ValueError(f"{Path(path).as_posix()} holds no object of fields")

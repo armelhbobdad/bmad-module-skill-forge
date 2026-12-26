@@ -1727,8 +1727,9 @@ class TestNearestTags:
 
 
 def _brief(env, **fields) -> str:
+    """A brief as SKF 1.x wrote it, closed by a second `---`. Its one value is JSON, which is YAML."""
     path = env.tmp_path / "skill-brief.yaml"
-    path.write_text(json.dumps(fields), encoding="utf-8")  # JSON is YAML
+    path.write_text(f"---\n{json.dumps(fields)}\n---\n", encoding="utf-8")
     return str(path)
 
 

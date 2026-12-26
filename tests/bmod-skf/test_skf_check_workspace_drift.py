@@ -1722,6 +1722,9 @@ class TestTheFileInPlaceOfItsValues:
             done = _run_cli(str(repo), "--metadata", path)
             out = json.loads(done.stdout)
             assert (done.returncode, out["status"], out["pinned_commit"]) == (0, "ok", heads[str(repo)])
+        _add_commit(one)  # only a halt names the ref
+        moved = _run_cli(str(one), "--metadata", path)
+        assert moved.returncode == 2 and "v1" in json.loads(moved.stdout)["halt_message"], moved.stdout
         done = _run_cli(str(tmp_path), "--metadata", path)
         assert (done.returncode, done.stdout) == (1, "") and str(tmp_path) in done.stderr, "no entry: never a pass"
 

@@ -8,7 +8,7 @@ parse_brief_yaml reads the stream, skips a document that holds no value
 (empty, or an explicit null) and refuses more than one document that holds
 a value; every script that reads a skill brief parses it with it.
 
-The parser's rows first, then each of the ten scripts that read a brief,
+The parser's rows first, then each of the eleven scripts that read a brief,
 given a 1.x brief (accepted) and a brief of two documents (refused through
 the script's own YAML error, the text naming "a single document").
 """
@@ -36,6 +36,7 @@ WRITER = SHARED / "skf-write-skill-brief.py"
 EXTRACTOR = SHARED / "skf-extract-public-api.py"
 CLASSIFIER = SHARED / "skf-classify-changed-files.py"
 REGISTRY = SHARED / "skf-detect-registry.py"
+SOURCE_TREE = SHARED / "skf-source-tree.py"
 COVERAGE_INPUTS = REPO / "skills" / "skf-test-skill" / "scripts" / "load-coverage-inputs.py"
 
 
@@ -136,7 +137,7 @@ def test_load_brief_reads_a_legacy_brief(tmp_path):
 
 
 # --------------------------------------------------------------------------
-# The ten scripts that read a skill brief
+# The eleven scripts that read a skill brief
 # --------------------------------------------------------------------------
 
 
@@ -296,6 +297,17 @@ def test_classify_changed_files(brief, tmp_path):
         out = json.loads(proc.stdout)
         assert out["mode"] == "full"
         assert out["category_a"]["modified"] == ["src/pkg/__init__.py"]
+    else:
+        _refused(proc, 1, "is not valid YAML")
+
+
+def test_source_tree_resolve(brief, tmp_path):
+    """A local source, so the call ends once it has read the brief."""
+    kind, path = brief
+    proc = _run(SOURCE_TREE, "resolve", "--source-repo", str(_source(tmp_path)), "--brief", str(path))
+    if kind == "legacy":
+        assert proc.returncode == 0, proc.stderr
+        assert json.loads(proc.stdout)["skip_reason"] == "not-remote"
     else:
         _refused(proc, 1, "is not valid YAML")
 

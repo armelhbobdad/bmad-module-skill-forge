@@ -6,8 +6,9 @@ repository names its tags, its files and its version, a registry its packages, a
 - a path, a folder or a glob the repository picked is in no command: the command reads it from a file, which a
   helper or a file write of the step wrote;
 - each other such value sits in single quotes, and its apostrophes are written `'\\''` (SKILL.md's Conventions);
-- the scripts that hand a tag, a URL or a version on refuse or encode one that a shell reads inside quotes, and so
-  do the ones that read a brief, metadata.json or the provenance map an earlier release wrote;
+- the scripts that hand a tag, a URL or a version on refuse or encode one that a shell reads inside quotes;
+- a ref, a commit or a version that metadata.json or the provenance map stored, or a brief's ref, is in no command: the
+  script that needs it reads it from that file, whatever it holds;
 - text of any kind goes to a file with a file write, or into a heredoc on one line, where none of it can be the
   line that ends the heredoc.
 
@@ -28,6 +29,7 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 import pytest
+import yaml
 
 REPO = Path(__file__).resolve().parents[1]
 SKILLS = REPO / "skills"
@@ -292,6 +294,7 @@ OUTSIDE_VALUES = frozenset({
     "{clone_url}", "{origin}", "{llms-url}", "{sitemap-url}", "{url}", "{temporal_repo}", "{source_repo}",
     "{the first line it printed}",
     "{libA}", "{libB}", "{a}", "{b}", "{skillName}", "{stack_libraries}",
+    "{prior_active_version}",
     "{in_scope_names}", "{package_name}", "{package_name or repo_name}", "<dependency>", "<raw_dependencies names>",
     "<every name>", "<names>", "<confirmed names>", "<import name>", "<variant>", "<prefix>",
 })
@@ -511,6 +514,88 @@ def test_no_command_holds_a_value_a_file_stored():
     assert held == [], "have the helper read it from the file that records it"
 
 
+# Each call that needs a stored value, by helper and subcommand, with the option that names the file it stands in. Audit
+# Skill resolves the ref an upstream check picked in this run, not one a brief holds.
+FILE_OPTIONS = {
+    ("checkWorkspaceDriftHelper", ""): "--metadata", ("checkWorkspaceDriftHelper", "upstream"): "--provenance-map",
+    ("sourceTreeHelper", "open"): "--metadata", ("sourceTreeHelper", "advance"): "--metadata",
+    ("sourceTreeHelper", "resolve"): "--brief|--target-ref='{upstream_ref}'",
+    ("buildChangeManifestHelper", "rename-candidates"): "--metadata",
+    ("skillInventoryHelper", "version order"): "--version-of",
+    ("skillInventoryHelper", "version bump"): "--prior-metadata",
+    ("countImportsHelper", "scope"): "--prior-metadata", ("renderMetadataStatsHelper", ""): "--lists",
+    ("rewriteSkillNameHelper", ""): "--versions-file", ("verifyNoTraceHelper", ""): "--versions-file",
+}
+# The options of the same helpers that take such a value typed. They stay for a caller of the script.
+TYPED_OPTION_RE = re.compile(r"--(?:pinned-commit|baseline-commit|baseline-ref|sizes-commit|expect-commit|commit|"
+                             r"drift-pinned|prior|prior-version|prior-libraries|versions)(?=[ =\]]|$)")
+# source-resolution-protocols.md shows how to quote a value with the start of this call.
+QUOTING_EXAMPLE = "uv run {sourceTreeHelper} resolve --source-repo='{source_repo}'"
+
+
+def test_each_call_that_needs_a_stored_value_names_its_file():
+    seen = set()
+    for path, line, command, _whole in _every_command():
+        for call in re.sub(r"\s*\\\n\s*", " ", command).splitlines():
+            assert not ("uv run {" in call and TYPED_OPTION_RE.search(call)), (path, line, call)
+            for (helper, sub), option in FILE_OPTIONS.items():
+                m = re.search(rf"uv run \{{{helper}\}} ((?:[a-z][a-z-]* )*)", call)
+                if (m and m.group(1).strip() == sub and call != QUOTING_EXAMPLE
+                        and not re.search(r" --(?:check|help)\b", call)):
+                    seen.add((helper, sub))
+                    assert any(f"{name} " in call for name in option.split("|")), (path, line, call)
+    assert seen == set(FILE_OPTIONS), "a call is gone, or takes another form"
+
+
+@POSIX
+@pytest.mark.parametrize("shell", SHELLS)
+def test_each_stats_call_counts_the_scripts_and_assets_of_its_file(tmp_path, shell):
+    """Create Skill's call and Update Skill's three, as typed. The payload holds the two export counts and no list."""
+    run_dir = tmp_path / "run"
+    run_dir.mkdir()
+    lists = {"scripts": [{"file": "scripts/a.sh", "purpose": "prints the user's $HOME"}],
+             "assets": [{"file": "assets/a"}, {"file": "assets/b"}]}
+    (run_dir / "metadata-lists.json").write_text(json.dumps(lists), encoding="utf-8")
+    (run_dir / "inventory.json").write_text(json.dumps({f"{k}_inventory": v for k, v in lists.items()}),
+                                            encoding="utf-8")
+    entry = {"export_name": "a", "signature_source": "T2", "extraction_method": "qmd"}
+    (run_dir / "provenance-map.json").write_text(json.dumps({"entries": [entry]}), encoding="utf-8")
+    (run_dir / "SKILL.md").write_text("## Pattern Surface\n\n| Pattern | File |\n| --- | --- |\n| a | a.py |\n",
+                                      encoding="utf-8")
+    stats_helper = (SCRIPTS / "skf-render-metadata-stats.py").as_posix()
+    values = {"uv run {renderMetadataStatsHelper}": f'{PYTHON} "{stats_helper}"',
+              "{N}": "1", "{M}": "0", "{extraction_inventory}": f"{run_dir.as_posix()}/inventory.json",
+              "{stats_json}": f"{run_dir.as_posix()}/stats.json", "{run_dir}": run_dir.as_posix(),
+              "{forge_version}": run_dir.as_posix(), "<staging-skill-dir>": run_dir.as_posix(),
+              "{skill_package}": run_dir.as_posix()}
+    calls = [(path, command) for path, _line_, command, whole in _every_command()
+             if whole and "uv run {renderMetadataStatsHelper}" in command and " -o " in command]
+    assert [path.split("/")[0] for path, _command in calls] == ["skf-create-skill"] + ["skf-update-skill"] * 3
+    for path, command in calls:
+        for placeholder, value in values.items():
+            command = command.replace(placeholder, value)
+        (run_dir / "stats.json").unlink(missing_ok=True)
+        done = _in_shell(shell, command, tmp_path / "work")
+        assert done.returncode == 0, (path, command, done.stdout, done.stderr)
+        stats = json.loads((run_dir / "stats.json").read_text(encoding="utf-8"))["stats"]
+        assert (stats["scripts_count"], stats["assets_count"]) == (1, 2), (path, command)
+
+
+@POSIX
+@pytest.mark.parametrize("shell", SHELLS)
+@pytest.mark.parametrize(("path", "needle", "placeholder"), [
+    ("skf-audit-skill/references/init.md", "--version '", "{active_version}"),
+    ("skf-export-skill/references/load-skill.md", "{findTestReportHelper} find ", "{resolved_version}"),
+    ("skf-export-skill/references/update-context.md", "{manifestOpsHelper} {skills_output_folder} set ", "{version}")])
+def test_a_checked_version_reaches_its_helper_as_one_word(tmp_path, shell, path, needle, placeholder):
+    """`resolve` takes a version with a brace or a `*`, which bash reads outside quotes."""
+    (tmp_path / "1.0.0-rc.1").touch()
+    for version in ("1.0.0-rc.{1,2}", "1.0.0-rc.*"):
+        command = re.sub(r"uv run \{\w+\}", "", _line(path, needle)).replace(placeholder, version)
+        done = _in_shell(shell, "printf '%s\\n' " + re.sub(r"[\[\]](?=--|$)", "", command), tmp_path)
+        assert version in done.stdout.replace("--version=", "").splitlines(), done.stdout
+
+
 def _block_call(path: str, needle: str) -> str:
     """The one `uv run` call of a step file's shell blocks that holds `needle`, its continuation lines joined."""
     calls = [line.strip() for block in FENCE_RE.finditer(_read(path))
@@ -541,10 +626,10 @@ HELPERS = {"sourceRootHelper": "skf-source-root.py", "checkWorkspaceDriftHelper"
 
 @POSIX
 @pytest.mark.parametrize("shell", SHELLS)
-@pytest.mark.parametrize("ref", ["v1.0.0", "the user's local copy, `id` $(id); $HOME"], ids=["a-tag", "prose"])
+@pytest.mark.parametrize("ref", ["v1.0.0", "the user's local copy, $HOME"], ids=["a-tag", "prose"])
 def test_a_stored_value_with_a_quote_stops_no_workflow(tmp_path, shell, ref):
-    """Test, Audit, Update and Create Skill each go on over a skill whose recorded ref is prose with an apostrophe:
-    every reader exits 0, as with a tag."""
+    """Test, Audit, Update and Create Skill each go on over a skill of a local source whose recorded ref is prose with
+    an apostrophe: every reader exits 0, as with a tag. The brief ends in the `---` SKF 1.x wrote."""
     source = tmp_path / "source"
     source.mkdir()
     (source / "a.py").write_bytes(b"x = 1\n")
@@ -561,11 +646,10 @@ def test_a_stored_value_with_a_quote_stops_no_workflow(tmp_path, shell, ref):
     provenance, brief = tmp_path / "provenance-map.json", tmp_path / "skill-brief.yaml"
     provenance.write_text(json.dumps({"skill_name": "demo", "entries": [], "last_update": "2026-01-01T00:00:00Z",
                                       **stored}), encoding="utf-8")
-    brief.write_text(json.dumps({"name": "demo", "version": "1.0.0", "source_repo": source.as_posix(),
-                                 "language": "python", "description": "Runs.", "forge_tier": "Quick",
-                                 "created": "2026-01-01", "created_by": "me", "target_ref": ref,
-                                 "scope": {"type": "full-library", "include": ["**"], "exclude": [], "notes": ""}}),
-                     encoding="utf-8")
+    fields = {"name": "demo", "version": "1.0.0", "source_repo": source.as_posix(), "language": "python",
+              "description": "Runs.", "forge_tier": "Quick", "created": "2026-01-01", "created_by": "me",
+              "target_ref": ref, "scope": {"type": "full-library", "include": ["**"], "exclude": [], "notes": ""}}
+    brief.write_text(f"---\n{yaml.safe_dump(fields)}---\n", encoding="utf-8")
     values = {"resolved_skill_package": package, "skill_package": package, "tree": source, "source_root": source,
               "source_path": source, "source_repo": source, "brief.source_repo": source, "provenanceMap": provenance,
               "provenance_map_path": provenance, "brief_path": brief, "forge_data_folder": tmp_path / "forge",
@@ -579,7 +663,7 @@ def test_a_stored_value_with_a_quote_stops_no_workflow(tmp_path, shell, ref):
                          if isinstance(values[m.group(1)], Path) else values[m.group(1)], command)
         done = _in_shell(shell, command, tmp_path / "work")
         assert done.returncode == 0, (path, command, done.stdout, done.stderr)
-        assert "uid=" not in done.stdout + done.stderr, (path, command)
+        assert f"local copy, {os.environ['HOME']}" not in done.stdout + done.stderr, (path, command)
 
 
 def test_a_value_that_starts_with_a_dash_is_no_option():
