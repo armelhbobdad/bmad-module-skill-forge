@@ -1,5 +1,5 @@
 type: fixed
 scope: helper-cli
 summary: |
-  The update notice now names the command that updates Skill Forge: `update`, or `pin` for a project install pinned to a release tag and for an install only in the home folder. It named `install`. The help text shows the command you type, `bmad-module-skill-forge`, in place of `skf-cli`. In a terminal without Unicode, the questions of `uninstall` and `migrate` and the last line of `uninstall` print without the guide line on their left, whose end was drawn as a long dash; in any other terminal they look the same.
+  The update notice now names the command that updates Skill Forge: `update`, or `pin` for a project install pinned to a release tag and for an install only in the home folder, unless you run it there. In a BMAD v6 project, which stays on Skill Forge 12, it always names `update`. It named `install`. The help text shows the command you type, `bmad-module-skill-forge`, in place of `skf-cli`. In a terminal without Unicode, the questions of `uninstall` and `migrate` and the last line of `uninstall` print without the guide line on their left, whose end was drawn as a long dash; in any other terminal they look the same.
 prs: [1477]
