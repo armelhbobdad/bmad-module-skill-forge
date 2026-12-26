@@ -938,7 +938,8 @@ def test_helper_calls_quote_every_placeholder():
     assert calls.count(RESOLVER_CALL) == 1, calls
     for call in calls:
         if call != RESOLVER_CALL:
-            assert "{" not in re.sub(r"\"[^\"]*\"|'[^']*'", "", call), f"quote each placeholder of: {call}"
+            plain = re.sub(r"\"[^\"]*\"|'[^']*'", "", re.sub(r'\$\(cat "[^"]*"\)', "", call))
+            assert "{" not in plain, f"quote each placeholder of: {call}"
 
 
 # The report JSON keys the steps name; each must be one the helper emits.
@@ -1776,17 +1777,13 @@ def test_the_split_records_the_skills_left_out():
 
 
 RECORDED_WARNING_RE = re.compile(r"[Rr]ecord the warning `([^`]+)`")
-RECORD_WARNING_CMD = "uv run {emitEnvelopeHelper} record --run-dir \"{run_dir}\" --warning '<the warning>'"
+RECORD_WARNING_CMD = 'uv run {emitEnvelopeHelper} record --run-dir "{run_dir}" --warning "$(cat "{run_dir}/warning.txt")"'
 
 
-def test_no_recorded_warning_holds_a_single_quote():
-    # The record command single-quotes the warning, so an apostrophe in one
-    # ends the quote early and bash never runs the command.
+def test_each_recorded_warning_goes_through_a_file():
     commands = [path.name for path in REFS.glob("*.md") if RECORD_WARNING_CMD in _read(path)]
     assert sorted(commands) == ["gap-analysis.md", "init.md"], commands
     warnings = [(path.name, w) for path in sorted(REFS.glob("*.md")) for w in RECORDED_WARNING_RE.findall(_read(path))]
     assert len(warnings) >= 6, warnings
-    for name, warning in warnings:
-        assert "'" not in warning, f"{name}: {warning}"
-        command = RECORD_WARNING_CMD.replace("<the warning>", warning)
-        assert shlex.split(command)[-1] == warning, f"{name}: {warning}"
+    assert "Write a warning to `{run_dir}/warning.txt` with a file write; it goes in with the second:" in _read(REFS / "init.md")
+    assert "Write it to `{run_dir}/warning.txt` with a file write, then run:" in _read(REFS / "gap-analysis.md")

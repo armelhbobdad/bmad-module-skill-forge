@@ -519,11 +519,11 @@ def test_a_missing_registry_helper_never_halts(path):
         assert not ("{forgeTierRwHelper}" in line and "HALT" in line), line[:100]
 
 
-def test_a_warning_recorded_in_a_double_quoted_argument_holds_no_backtick():
-    """#1315 item 15: step 7 records each warning with `--warning "<the warning>"`, so a warning that put its remedy
-    in backticks would run `bmad setup skf` as a command substitution, and the recorded warning would lose it."""
+def test_a_warning_the_writing_step_records_holds_no_backtick():
+    """#1315 item 15: step 7 records each warning as one argument, in single quotes, and its text gives the remedy
+    `bmad setup skf` with no backtick, so it reads the same in either quotes."""
     text = _read(GENERATE)
-    assert 'record --run-dir "{run_dir}" --warning "<the warning>"' in text
+    assert "record --run-dir \"{run_dir}\" --warning '<the warning>'" in text
     warnings = re.findall(r'\bwarn "([^"\n]*)"', text)
     assert any("bmad setup skf" in warning for warning in warnings), warnings
     assert [warning for warning in warnings if "`" in warning or "$" in warning] == []
@@ -632,7 +632,7 @@ def test_a_skipped_embed_registers_the_collection_as_pending(site):
     assert ("Anything else (`documents` 0, `embedded` null, a non-zero exit, no JSON, or no helper path): "
             f"true. Record the warning `QMD embed verification failed for {name}: the collection may not be "
             f"searchable yet. Run qmd embed -c {name}`.") in text, path.name
-    assert 'uv run {emitEnvelopeHelper} record --run-dir "{run_dir}" --warning "<the warning>"' in text, path.name
+    assert "uv run {emitEnvelopeHelper} record --run-dir \"{run_dir}\" --warning '<the warning>'" in text, path.name
     assert f'"status": "pending"` to the object when `{flag}` is true' in text, path.name
     # The check comes after the embed and before the registration it decides.
     assert text.index("qmd embed --collection") < text.index("verify-collection") < text.index(

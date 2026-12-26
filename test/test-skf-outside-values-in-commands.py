@@ -538,6 +538,30 @@ def test_each_command_hands_on_a_quoted_value_as_it_is(tmp_path, shell):
     assert called.exists()
 
 
+# What a warning typed into a command may hold beside its own words: a skill's name, a folder, a count, a code, who holds
+# a lock and since when, and the marks for a whole warning that such words make up. Any other warning goes to a file.
+WARNING_PARTS = frozenset({
+    "{name}", "{skill-name}", "{skill_name}", "{old_name}", "{path}", "{forge_data_folder}", "{source_tree}",
+    "{count}", "{fetch_failed}", "{skipped_null_hash}", "<empty, blank, or N characters long>", "<code>",
+    "<the problem codes>", "{manifest_kind}", "{stale_replaced.held_by}", "{stale_replaced.held_since}",
+    "<the warning>", "<the warning to record>", "<warning>", "<another>",
+})
+WARNING_RE = re.compile(r"""--warning[ =]('[^']*'|"(?:\$\(cat "[^"]*"\)|[^"])*")""")
+
+
+def test_a_warning_typed_into_a_command_is_sentences_of_the_step():
+    """A warning that quotes the user, a helper, a page or the repository goes through a file, which the command reads."""
+    typed, files = set(), 0
+    for path, line, command, _whole in _every_command():
+        for text in WARNING_RE.findall(command):
+            words = re.sub(r'\$\(cat "[^"]*"\)', "", text)
+            files += words != text
+            held = {m.group(0) for m in PLACEHOLDER_RE.finditer(words)}
+            assert held <= WARNING_PARTS, (path, line, text)
+            typed |= held
+    assert typed == WARNING_PARTS and files > 40, (WARNING_PARTS - typed, files)
+
+
 def _helper_options() -> dict[tuple[str, str], set[str]]:
     """(script, subcommand) of each helper call that gives an option a value from outside, with those options."""
     scripts = {name: script for path in sorted(SKILLS.rglob("*.md"))

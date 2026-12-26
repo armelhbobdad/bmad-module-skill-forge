@@ -47,7 +47,7 @@ Each boundary's skill name is its `names[].name`: boundaries whose names would c
 uv run {emitEnvelopeHelper} record --run-dir "{run_dir}" --warning 'coexistence: {name} exists, forging {name}-wiki alongside'
 ```
 
-(a single quote in the name written as a backtick; if the command fails, go on). Then append `{coexistence_suffix}` to every name that does not already end with it, when it is non-empty.
+(if it fails, go on). Then append `{coexistence_suffix}` to every name that does not already end with it, when it is non-empty.
 
 ### 5a. Generate Multi-Scope Patterns
 

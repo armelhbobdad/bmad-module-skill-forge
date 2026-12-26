@@ -100,10 +100,10 @@ It writes `{run_dir}/skill-summaries.json`, the file the requirements stage read
 
 **If `over_budget` is true**, HALT (exit code 7, `halt_reason: "inventory-unreliable"`) at phase `integrations:api-surfaces` with "API-surface reads failed for more than 20% of the skills; the skills themselves may be fine: re-run [VS]." Only the skills a subagent read count toward it, after their re-read, so the fallback never halts here.
 
-**A skill still rejected is unreadable.** A pair involving it is not rated: its row in every table and in `verdict-rows.json` (§4) carries the verdict `Risky` and the rationale "API surface unreadable: re-run [VS]", the requirements stage names the skill as not read, and each such skill is recorded once in the run sink:
+**A skill still rejected is unreadable.** A pair involving it is not rated: its row in every table and in `verdict-rows.json` (§4) carries the verdict `Risky` and the rationale "API surface unreadable: re-run [VS]", the requirements stage names the skill as not read, and each such skill is recorded once in the run sink. Write the JSON array `["skill_summary_unreadable: <skill>", ...]`, one string per skill, to `{run_dir}/unreadable-skills.json` with a file write, then run:
 
 ```bash
-uv run {emitEnvelopeHelper} record --run-dir "{run_dir}" --warning 'skill_summary_unreadable: <skill>'
+uv run {emitEnvelopeHelper} record --run-dir "{run_dir}" --warnings-file "{run_dir}/unreadable-skills.json"
 ```
 
 A pair with a skill the mid-run check below also names takes that check's rationale instead; record both warnings.
@@ -114,10 +114,10 @@ A pair with a skill the mid-run check below also names takes that check's ration
 uv run {enumerateStackSkillsHelper} enumerate "{skills_output_folder}" --expect-hashes "{inventoryFile}" > "{run_dir}/inventory-recheck.json"
 ```
 
-If the helper is missing, or the command exits non-zero, HALT (exit code 3, `halt_reason: "resolution-failure"`) at phase `integrations:change-check`. Read only its `changed_skills` and `missing_skills`: a pair involving one of those skills is not rated. Its row in every table and in `verdict-rows.json` (§4) carries the verdict `Risky` and the rationale "skill modified mid-run: re-run [VS]", and each such skill is recorded once in the run sink:
+If the helper is missing, or the command exits non-zero, HALT (exit code 3, `halt_reason: "resolution-failure"`) at phase `integrations:change-check`. Read only its `changed_skills` and `missing_skills`: a pair involving one of those skills is not rated. Its row in every table and in `verdict-rows.json` (§4) carries the verdict `Risky` and the rationale "skill modified mid-run: re-run [VS]", and each such skill is recorded once in the run sink. Write the JSON array `["skill_modified_mid_run: <skill>", ...]`, one string per skill, to `{run_dir}/modified-skills.json` with a file write, then run:
 
 ```bash
-uv run {emitEnvelopeHelper} record --run-dir "{run_dir}" --warning 'skill_modified_mid_run: <skill>'
+uv run {emitEnvelopeHelper} record --run-dir "{run_dir}" --warnings-file "{run_dir}/modified-skills.json"
 ```
 
 The recheck's `new_skills` appeared after step 1 and are not part of this run.

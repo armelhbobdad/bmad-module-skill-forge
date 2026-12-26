@@ -625,9 +625,9 @@ def test_no_stage_keeps_a_warning_list_or_flattens_an_object():
     """#1134 (architecture-6, determinism-2): the sink is the run's one list, and the emitter turns a {field,
     message} warning into its line, so no brief file keeps `workflow_warnings[]` or spells out the conversion."""
     rules = " ".join(_section(_read(SKILL_MD), "## Workflow Rules").split())
-    for needle in ("Record each warning the moment it is raised, each `warn:` line a step logs included",
-                   f'`{RECORD}--warning "<text>"`', "or `--warnings-file` on a helper's saved JSON",
-                   "write it to `{run_dir}/warning.txt`, then pass `--warning \"$(cat \"{run_dir}/warning.txt\")\"`"):
+    for needle in ("Record each warning the moment it is raised, each `warn:` line a step logs included: write it to "
+                   "`{run_dir}/warning.txt` with a file write, never `echo`, then run "
+                   f"{RECORD_FILE}, or `--warnings-file` on a helper's saved JSON",):
         assert needle in rules, needle
     for path in sorted(SKILL_DIR.rglob("*")):
         if path.is_file():

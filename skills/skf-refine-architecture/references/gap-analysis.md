@@ -111,10 +111,10 @@ uv run {enumerateStackSkillsHelper} scope --inventory "{run_dir}/skill-inventory
 - `pair_count` equals `{skill_count}*({skill_count}-1)/2`, the number of unique pairs of the `{skill_count}` skills Step 01 §2 counted. When it does not, `{skill_count}` was lost: bind it again from `skill_count` in `{run_dir}/skill-inventory.json`.
 - Once these bindings are final, when `{out_of_scope_skills}` is not empty, record the warning `out_of_scope_skills: <n> skills left out of the scope of this run: <the names, comma-separated>`, so every headless envelope names what this run did not check, a scope from `--scope-skills` included.
 
-Each warning goes into the run sink as it is raised, so the envelope and the result file report it (the command single-quotes it, so no warning holds a `'`):
+Each warning goes into the run sink as it is raised, so the envelope and the result file report it. Write it to `{run_dir}/warning.txt` with a file write, then run:
 
 ```bash
-uv run {emitEnvelopeHelper} record --run-dir "{run_dir}" --warning '<the warning>'
+uv run {emitEnvelopeHelper} record --run-dir "{run_dir}" --warning "$(cat "{run_dir}/warning.txt")"
 ```
 
 Append the scope under a `<!-- [RA-SCOPE] ... -->` block of the RA state file (`{forge_data_folder}/ra-state-{project_name}.md`) once these bindings are final, before §4 reads a surface: `{in_scope_skills}`, `{out_of_scope_skills}`, how the scope was set (`--scope-skills`, derived, derived then edited at the §2b confirmation, or every skill by the safe default), any name this section reported as not an inventory skill, `{in_scope_pairs}`, `{out_of_scope_pairs}` and `{unverified_technologies}`. A run appends it once: §4, Step 03, Step 04 and Step 05 read the block back if context degrades on a long run.

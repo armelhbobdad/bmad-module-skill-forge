@@ -1582,7 +1582,21 @@ def _zero_unit_payload() -> dict:
 
 
 SCAN_DECISION = 'uv run {emitEnvelopeHelper} record --workflow skf-analyze-source --run-dir "{run_dir}" --decision < "{run_dir}/decision.json"'
-WARNING_RECORD = "uv run {emitEnvelopeHelper} record --run-dir \"{run_dir}\" --warning '<the warning>'"
+WARNING_RECORD = 'uv run {emitEnvelopeHelper} record --run-dir "{run_dir}" --warning "$(cat "{run_dir}/warning.txt")"'
+
+
+def _record_warning(sentence: str, run_dir: Path, given: dict[str, str]) -> str:
+    """The warning a step's sentence has written to its file, with the values of `given`, recorded with the command the
+    sentence gives."""
+    [warning] = re.findall(r"[Ww]rite `([^`]+)` to `\{run_dir\}/warning\.txt` with a file write", sentence)
+    assert f"`{WARNING_RECORD}`" in sentence
+    for placeholder, value in given.items():
+        assert placeholder in warning, warning
+        warning = warning.replace(placeholder, value)
+    (run_dir / "warning.txt").write_text(warning, encoding="utf-8")
+    proc = _run(WARNING_RECORD, {"emitEnvelopeHelper": str(EMITTER), "run_dir": str(run_dir)})
+    assert proc.returncode == 0, proc.stderr
+    return warning
 
 
 @pytest.mark.skipif(os.name == "nt" or shutil.which("bash") is None, reason="needs a POSIX shell")
@@ -1603,7 +1617,8 @@ def test_a_resumed_session_takes_the_earlier_run_folder_over(tmp_path):
     assert proc.returncode == 0, proc.stderr
     resolver = "customization_resolver_unavailable: no JSON"
     for folder, warning in ((earlier, "hono: missing key api_surface"), (fresh, resolver)):
-        proc = _run(WARNING_RECORD.replace("<the warning>", warning), {**emitter, "run_dir": str(folder)})
+        (folder / "warning.txt").write_text(warning, encoding="utf-8")
+        proc = _run(WARNING_RECORD, {**emitter, "run_dir": str(folder)})
         assert proc.returncode == 0, proc.stderr
     (fresh / "resolver-warning.txt").write_bytes(resolver.encode("utf-8"))
     values = {"project-root": str(tmp_path), "earlier_run_dir": str(earlier), "run_dir": str(fresh)}
@@ -1644,11 +1659,8 @@ def test_a_report_with_no_run_folder_to_take_keeps_the_fresh_one(tmp_path, named
     assert _bash(check, values).returncode != 0, value
     for folder in (earlier, earlier / "source-1", elsewhere, other, fresh):
         assert folder.is_dir(), folder
-    [record] = re.findall(r"`(uv run \{emitEnvelopeHelper\} record [^`]*)`", read)
-    [placeholder] = re.findall(r"<[^<>]+>", record)
     named_dir = value or "none"
-    proc = _run(record.replace(placeholder, named_dir), {"emitEnvelopeHelper": str(EMITTER), "run_dir": str(fresh)})
-    assert proc.returncode == 0, proc.stderr
+    _record_warning(read, fresh, {"<the run_dir the report names, or none>": named_dir})
     (fresh / "halt.json").write_bytes(json.dumps(
         {"phase": "scan-project:2", "reason": "x", "halt_reason": "resolution-failure"}).encode("utf-8"))
     envelope = _envelope(_run(HALT_COMMAND, {"emitEnvelopeHelper": str(EMITTER), "run_dir": str(fresh)}).stderr)
@@ -1737,12 +1749,10 @@ def test_an_unfinished_report_resumes_only_when_the_inputs_match(tmp_path):
     assert same.index("**The inputs match:**") < same.index("{continueFile}") < same.index("**An input differs:**")
     assert '"**The inputs changed: archived as <name>; starting a fresh analysis.**"' in same
     assert "changed inputs" in section[section.index("**To archive a report**"):]
-    [record] = re.findall(r"`(uv run \{emitEnvelopeHelper\} record [^`]*)`", same)
     run_dir = _run_dir(tmp_path)
-    name = "/fd/analyze-source-report-p-20261003-101500.md"
+    name = "/fd/it's $HOME/analyze-source-report-p-20261003-101500.md"
     values = {"emitEnvelopeHelper": str(EMITTER), "run_dir": str(run_dir)}
-    proc = _run(record.replace("<name>", name), values)
-    assert proc.returncode == 0, proc.stderr
+    _record_warning(same, run_dir, {"<name>": name})
     (run_dir / "halt.json").write_bytes(json.dumps(
         {"phase": "scan-project:2", "reason": "x", "halt_reason": "resolution-failure"}).encode("utf-8"))
     envelope = _envelope(_run(HALT_COMMAND, values).stderr)
@@ -1868,7 +1878,8 @@ def test_every_warning_a_step_raises_goes_to_the_run_sink(tmp_path):
     # The records' warnings name files of the repository, so section 4's check writes them to the file this reads.
     assert record == ('uv run {emitEnvelopeHelper} record --run-dir "{run_dir}" --warnings-file '
                       '"{run_dir}/unit-warnings.json"')
-    assert "uv run {emitEnvelopeHelper} record --run-dir \"{run_dir}\" --warning '<the warning>'" in _read(CORPORA)
+    assert ("uv run {emitEnvelopeHelper} record --run-dir \"{run_dir}\" --warning 'language_corpora_unavailable: "
+            "skf-language-corpora.py is missing'`") in _read(CORPORA)
     run_dir = _run_dir(tmp_path)
     records = run_dir / "unit-records"
     records.mkdir()
@@ -2396,13 +2407,11 @@ def test_a_missing_git_goes_docs_only_with_a_warning_naming_it(tmp_path):
     leaves a warning that names git as missing (gate run 7 fix round 8)."""
     check = _section(_read(DOCS), "### 1. Validate URL reachability", "```bash")
     assert check.startswith("### 1. Validate URL reachability\n\nWhen §0's `derive-name` call gave `git_probe` "
-                            "`no-git` (git is missing, so nothing asked whether `{url}` is a repository), run "), check
-    [record] = re.findall(r"`(uv run \{emitEnvelopeHelper\} record [^`]*)`", check)
+                            "`no-git` (git is missing, so nothing asked whether `{url}` is a repository), write "), check
     assert "HARD HALT" not in check
     run_dir = _run_dir(tmp_path)
-    url = "https://docs.example.com/guide/"
-    proc = _run(record.replace("{url}", url), {"emitEnvelopeHelper": str(EMITTER), "run_dir": str(run_dir)})
-    assert proc.returncode == 0, proc.stderr
+    url = "https://docs.example.com/it's/$HOME/"
+    _record_warning(check, run_dir, {"{url}": url})
     reason = f"Documentation URL unreachable: {url}: 404"
     (run_dir / "halt.json").write_bytes(json.dumps(
         {"phase": "auto-docs-only:1", "reason": reason, "halt_reason": "resolution-failure", "mode": "auto",

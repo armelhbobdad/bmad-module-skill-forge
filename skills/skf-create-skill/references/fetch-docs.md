@@ -220,7 +220,7 @@ SKF_T3
    - `embedded` false: true. Record the warning `QMD embed skipped for {skill-name}-docs: another qmd embed was running, so the collection has no vectors yet. Run qmd embed -c {skill-name}-docs once it ends`.
    - Anything else (`documents` 0, `embedded` null, a non-zero exit, no JSON, or no helper path): true. Record the warning `QMD embed verification failed for {skill-name}-docs: the collection may not be searchable yet. Run qmd embed -c {skill-name}-docs`.
 
-   Record a warning with `uv run {emitEnvelopeHelper} record --run-dir "{run_dir}" --warning "<the warning>"` and keep it for the evidence report's Remaining Warnings (step 6 adds it there).
+   Record a warning with `uv run {emitEnvelopeHelper} record --run-dir "{run_dir}" --warning '<the warning>'` and keep it for the evidence report's Remaining Warnings (step 6 adds it there).
 4. Register the collection in the `qmd_collections` array (only if step 2 `add` succeeded). The helper replaces the entry with the same `name` or appends it, and stamps its `created_at` from the clock. Add `"status": "pending"` to the object when `{docs_embed_pending}` is true, as Brief Skill marks a brief whose embed check failed:
 
    ```bash

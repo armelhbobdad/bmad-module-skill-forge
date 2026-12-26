@@ -114,7 +114,7 @@ fi
 - `embedded` false: true. Record the warning `QMD embed skipped for {skill-name}-temporal: another qmd embed was running, so the collection has no vectors yet. Run qmd embed -c {skill-name}-temporal once it ends`.
 - Anything else (`documents` 0, `embedded` null, a non-zero exit, no JSON, or no helper path): true. Record the warning `QMD embed verification failed for {skill-name}-temporal: the collection may not be searchable yet. Run qmd embed -c {skill-name}-temporal`.
 
-Record a warning with `uv run {emitEnvelopeHelper} record --run-dir "{run_dir}" --warning "<the warning>"` and keep it for the evidence report's Remaining Warnings (step 6 adds it there).
+Record a warning with `uv run {emitEnvelopeHelper} record --run-dir "{run_dir}" --warning '<the warning>'` and keep it for the evidence report's Remaining Warnings (step 6 adds it there).
 
 **Register the collection** only when `qmd collection add` succeeded, adding `"status": "pending"` to the object when `{temporal_embed_pending}` is true, as Brief Skill marks a brief whose embed check failed. The helper replaces the entry with `name: "{skill-name}-temporal"` or appends it, stamps its `created_at` from the clock, and its lock keeps concurrent batch runs from losing each other's entries:
 

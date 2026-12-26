@@ -209,7 +209,7 @@ Scope the embed to this collection: an unscoped `qmd embed` re-embeds every coll
 - `embedded` false: true. Record the warning `QMD embed skipped for {name}-extraction: another qmd embed was running, so the collection has no vectors yet. Run qmd embed -c {name}-extraction once it ends`.
 - Anything else (`documents` 0, `embedded` null, a non-zero exit, no JSON, or no helper path): true. Record the warning `QMD embed verification failed for {name}-extraction: the collection may not be searchable yet. Run qmd embed -c {name}-extraction`.
 
-Record a warning with `uv run {emitEnvelopeHelper} record --run-dir "{run_dir}" --warning "<the warning>"`: step 8 lists it with the run's other warnings.
+Record a warning with `uv run {emitEnvelopeHelper} record --run-dir "{run_dir}" --warning '<the warning>'`: step 8 lists it with the run's other warnings.
 
 **Registry update:** only when `qmd collection add` succeeded, register the collection. The helper replaces the entry with the same `name`, or appends one, and stamps its `created_at` from the clock. Add `"status": "pending"` to the object when `{extraction_embed_pending}` is true, as Brief Skill marks a brief whose embed check failed:
 

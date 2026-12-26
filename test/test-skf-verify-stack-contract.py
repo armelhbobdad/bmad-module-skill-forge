@@ -373,8 +373,10 @@ def _documented_warnings() -> list[str]:
     coverage = _read(REFERENCES / "coverage.md")
     assert RECORD_WARNING + "'<the warning to record>'" in coverage
     found += re.findall(r"Record `([a-z_]+: [^`]+)`", coverage)
-    for name in ("integrations.md", "report.md"):
-        found += re.findall(re.escape(RECORD_WARNING) + r"'([a-z_]+: [^']+)'", _read(REFERENCES / name))
+    integrations = _read(REFERENCES / "integrations.md")
+    found += re.findall(r'Write the JSON array `\["([a-z_]+: <skill>)", \.\.\.\]`', integrations)
+    for text in (integrations, _read(REFERENCES / "report.md")):
+        found += re.findall(re.escape(RECORD_WARNING) + r"'([a-z_]+: [^']+)'", text)
     return found
 
 
@@ -806,7 +808,9 @@ def test_a_pair_whose_skill_changed_mid_run_is_a_risky_row():
     check = _section(text, "**Mid-run change check.**", "### 4.")
     assert 'carries the verdict `Risky` and the rationale "skill modified mid-run: re-run [VS]"' in check
     assert "in every table and in `verdict-rows.json`" in check
-    assert RECORD_WARNING + "'skill_modified_mid_run: <skill>'" in check
+    assert '`["skill_modified_mid_run: <skill>", ...]`, one string per skill, to `{run_dir}/modified-skills.json`' in check
+    assert ('uv run {emitEnvelopeHelper} record --run-dir "{run_dir}" --warnings-file "{run_dir}/modified-skills.json"\n'
+            in check)
     risky = _section(_read(REFERENCES / "synthesize.md"), "**Risky integration (from Step 03):**", "**Plausible integration")
     assert "If a skill changed mid-run" in risky and "re-run **[VS]**" in risky
 

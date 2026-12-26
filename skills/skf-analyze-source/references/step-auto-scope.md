@@ -88,7 +88,7 @@ Handle exit codes:
 
 - **Exit 0** (`status: "resolved"`): Store `{pinned_ref}` = `resolved_ref`, `{pinned_ref_type}` = `ref_type`, `{pinned_version}` = `version`. Log: "Default pin resolved: {resolved_ref}". Continue to §0c.
 - **Exit 1** (no release to use): Set `{pinned_ref}` = null, `{pinned_ref_type}` = null, `{pinned_version}` = null. Log its `message` and "Using HEAD." when it gives one (a name a shell would act on), else "No release tags found; using HEAD." Continue to §0c without pinning.
-- **Exit 2**: record the warning with `uv run {emitEnvelopeHelper} record --run-dir "{run_dir}" --warning 'pin_unresolved: <the helper message, a single quote written as a backtick>'` (if it fails, go on), then continue to §0c without pinning, as on exit 1.
+- **Exit 2**: write `pin_unresolved: <the helper message>` to `{run_dir}/warning.txt` with a file write, run `uv run {emitEnvelopeHelper} record --run-dir "{run_dir}" --warning "$(cat "{run_dir}/warning.txt")"` (if it fails, go on), then continue to §0c without pinning, as on exit 1.
 
 ### 0c. Coexistence Detection
 

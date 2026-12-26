@@ -12,7 +12,7 @@ The sole publishing gate: create-skill and update-skill produce drafts, and only
 ## Conventions
 
 - Bare paths (e.g. `references/<name>.md`) resolve from the skill root, inside a `references/` file too: only a stage's frontmatter `nextStepFile` names a file beside it.
-- **Module-level path exception:** bare paths beginning with `knowledge/` or `shared/` resolve from the SKF module root ({project-root}/_bmad/skf/scripts/), not the skill root; for example `knowledge/version-paths.md` and `shared/health-check.md`.
+- **Module-level path exception:** bare paths beginning with `knowledge/` or `shared/` resolve from the SKF module root ({project-root}/_bmad/skf/scripts/), not the skill root.
 - **Other SKF skills:** no stage reads another skill's folder: files several skills read sit in `shared/references/`.
 - `references/` holds the workflow stages, chained by frontmatter `nextStepFile`; the files a stage loads when it needs them (`load-skill.md` loads `preflight-snippet-root-probe.md`, `update-context.md` loads `orphan-context-detection.md` and `orphan-row-detection.md`); `manifest-rebuild.md`, the v2 manifest shape `update-context.md` §9b names, which no step loads; and the headless contract (`invocation-contract.md`, `result-envelope.md`). `assets/` holds the snippet and managed-section templates.
 - `{skill-root}` resolves to this skill's installed directory (where `customize.toml` lives, if present).
@@ -32,7 +32,7 @@ You are Ferris in Delivery mode, a packaging specialist: you check a developer's
 - At any interactive prompt, the inputs `cancel`, `exit`, `[X]`, `q`, or `:q` exit cleanly with exit code 6 (`halt_reason: "user-cancelled"`)
 - If `{headless_mode}` is true, auto-proceed through confirmation gates with their default action and record each auto-decision in the run sink (`references/result-envelope.md`)
 - Every HALT names its exit code, `halt_reason` and phase; in headless mode it first emits its envelope as `references/result-envelope.md` states
-- **Run log:** in a headless run, record each warning a step displays, under the code the step names: `uv run {emitEnvelopeHelper} record --run-dir "{run_dir}" --warning '<code>: <skill>: <detail>'` (`references/result-envelope.md`, Run Folder). A failed `record` never stops the run.
+- **Run log:** in a headless run, record each warning a step displays, under the code the step names: write `<code>: <skill>: <detail>` to `{run_dir}/warning.txt` with a file write, then run `uv run {emitEnvelopeHelper} record --run-dir "{run_dir}" --warning "$(cat "{run_dir}/warning.txt")"` (`references/result-envelope.md`, Run Folder). A failed `record` never stops the run.
 - **Snippet timing:** step 2 only stages each `context-snippet.md` outside the project; step 3 §9c copies it into the skill package after its [C] gate, as step 3's last write. A cancel, a dry run or a halt before §9c leaves every snippet, and a carried gotchas line's one `[CARRIED]` cycle, as it was.
 
 ## Stages

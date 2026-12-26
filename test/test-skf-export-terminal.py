@@ -435,7 +435,7 @@ def test_the_run_folder_holds_what_on_activation_created():
     item = _section(skill, "4. **Resolve the helpers and create the run folder.**", "5. **Pre-flight write check.**")
     assert item.rstrip().endswith("When `{headless_mode}` is true, create the run folder "
                                   "(`references/result-envelope.md`, Run Folder).")
-    assert "{run_dir}" not in skill.replace('--run-dir "{run_dir}"', "")
+    assert "{run_dir}" not in skill.replace('--run-dir "{run_dir}"', "").replace("{run_dir}/warning.txt", "")
 
 
 def test_a_refused_batch_draft_halts_at_4c(tmp_path):

@@ -1099,8 +1099,8 @@ def test_the_auto_routing_reads_the_target_kind():
 
 def test_the_auto_warnings_reach_the_run_sink():
     text = _read(AUTO)
-    exit2 = next(line for line in text.splitlines() if line.startswith("- **Exit 2**: record the warning"))
-    assert "--warning 'pin_unresolved: " in exit2 and "Log warning" not in text
+    exit2 = next(line for line in text.splitlines() if line.startswith("- **Exit 2**: write `pin_unresolved"))
+    assert "write `pin_unresolved: <the helper message>` to `{run_dir}/warning.txt` with a file write" in exit2 and "Log warning" not in text
     split = _read(SPLIT)
     assert "--warning 'coexistence: {name} exists, forging {name}-wiki alongside'" in split
 
