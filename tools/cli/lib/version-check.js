@@ -140,15 +140,16 @@ function compareVersions(current, latest) {
 }
 
 /**
- * The subcommand the update notice names for the project in `root`: pin when
- * Skill Forge is installed there pinned to a tag, which only adding it again
- * moves, or only in the home folder, whose install pin moves with -g; else
- * update, whose steps fit every other project.
+ * The subcommand the update notice names for the project in `root`: update in
+ * a BMAD v6 project, which update keeps on Skill Forge 12 whatever is
+ * installed; pin when Skill Forge is installed there pinned to a tag, which
+ * only adding it again moves, or only in the home folder, whose install pin
+ * moves with -g; else update, whose steps fit every other project.
  */
 async function noticeSubcommand(root) {
   try {
-    const { records } = await readProjectState(root);
-    if (records.length === 0) return 'update';
+    const { records, v6Only } = await readProjectState(root);
+    if (v6Only || records.length === 0) return 'update';
     // Records in the project come first, and its lock describes no install in the home folder.
     return records[0].scope === 'global' || (await readLockPin(root))?.tag ? 'pin' : 'update';
   } catch {

@@ -946,12 +946,20 @@ function testOneSkillsCliVersion() {
 async function testUpdateNotice() {
   console.log(`\n${colors.yellow}The update notice${colors.reset}`);
   const home = path.join(root, 'global-home');
+  // A project BMAD v6 installed, with none of BMAD v7's files.
+  const v6 = async (dir) => {
+    await fs.outputFile(path.join(dir, '_bmad', '_config', 'manifest.yaml'), 'installation:\n  version: 6.12.4\nmodules: []\nides: []\n');
+    return dir;
+  };
   for (const [label, dir, subcommand, options] of [
     ['a project install pinned to a tag', await project({ lock: tagged('v14.0.2') }), 'pin'],
     // pin adds it again with -g; the project's lock, a tag or none, says nothing about it.
     ['an install only in the home folder', await project({ version: null }), 'pin', { home }],
     ['an install only in the home folder, a tag in the lock', await project({ version: null, lock: tagged('v14.0.2') }), 'pin', { home }],
     ['installs in the project, with no lock, and in the home folder', await project(), 'update', { home }],
+    // Such a project stays on Skill Forge 12, as update says above the notice, whatever is installed.
+    ['a BMAD v6 project, an install only in the home folder', await v6(await project({ version: null })), 'update', { home }],
+    ['a BMAD v6 project, an install pinned to a tag', await v6(await project({ lock: tagged('v14.0.2') })), 'update'],
     ['an install from the default branch', await project({ lock: { source: REPOSITORY, sourceType: 'github' } }), 'update'],
     ['an install with no lock', await project(), 'update'],
     ['a fork at a tag', await project({ lock: { ...tagged('v14.0.2'), source: 'someone/fork' } }), 'update'],
