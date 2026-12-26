@@ -589,7 +589,7 @@ def test_the_audit_upstream_call_runs_through_the_upstream_parser():
     assert words[0] == "upstream"
     args = _upstream_parser().parse_args(words[1:])
     assert all(OPAQUE in value for value in (args.source_root, args.provenance_map, args.metadata))
-    # the baseline comes from the files: no command holds a commit or a ref a skill records
+    # this call takes the baseline's commit and ref from the files
     assert (args.baseline_commit, args.baseline_ref) == (None, None)
     assert call_error(WORKSPACE_DRIFT, call.rest) is None
 

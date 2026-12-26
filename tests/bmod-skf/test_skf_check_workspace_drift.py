@@ -1717,14 +1717,15 @@ class TestTheFileInPlaceOfItsValues:
     def test_a_stack_gives_the_pair_of_the_tree_it_is_asked_for(self, tmp_path: Path) -> None:
         one, two = tmp_path / "one", tmp_path / "two"
         heads = {str(one): _init_repo(one), str(two): _init_repo(two, initial_content="other\n")}
-        path = _recorded(tmp_path, source_commit=heads, source_ref={str(one): "v1"})
+        path = _recorded(tmp_path, source_commit=heads, source_ref={str(one): "v1.0.0", str(two): "v2.0.0"})
         for repo in (one, two):
             done = _run_cli(str(repo), "--metadata", path)
             out = json.loads(done.stdout)
             assert (done.returncode, out["status"], out["pinned_commit"]) == (0, "ok", heads[str(repo)])
-        _add_commit(one)  # only a halt names the ref
-        moved = _run_cli(str(one), "--metadata", path)
-        assert moved.returncode == 2 and "v1" in json.loads(moved.stdout)["halt_message"], moved.stdout
+        _add_commit(two)  # only a halt names the ref
+        moved = _run_cli(str(two), "--metadata", path)
+        message = json.loads(moved.stdout)["halt_message"]
+        assert moved.returncode == 2 and "v2.0.0" in message and "v1.0.0" not in message, message
         done = _run_cli(str(tmp_path), "--metadata", path)
         assert (done.returncode, done.stdout) == (1, "") and str(tmp_path) in done.stderr, "no entry: never a pass"
 

@@ -592,7 +592,7 @@ def _baseline(paths: dict, tier: str = "Forge", now: str = BASELINE_NOW, *extra:
 
 
 class TestAStoredValueNoCommandCanHold:
-    """No step types what the map or metadata.json records, so prose with an apostrophe in a field stops no run."""
+    """The helper reads the map and metadata.json itself, and prose with an apostrophe in a field leaves its exit code 0."""
 
     @pytest.mark.parametrize("field", ["version", "source_ref", "source_commit"])
     @pytest.mark.parametrize("value", ["the user's local copy", "v1.0.0$HOME"])

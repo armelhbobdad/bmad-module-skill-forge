@@ -6,11 +6,12 @@ YAML reads that closing marker as a second, empty document, which
 refused every 1.x brief. skf-resolve-authoritative-files.py's
 parse_brief_yaml reads the stream, skips a document that holds no value
 (empty, or an explicit null) and refuses more than one document that holds
-a value; every script that reads a skill brief parses it with it.
+a value.
 
-The parser's rows first, then each of the eleven scripts that read a brief,
-given a 1.x brief (accepted) and a brief of two documents (refused through
-the script's own YAML error, the text naming "a single document").
+The parser's rows first, then twelve scripts that read a brief with it, by
+the constants below, each given a 1.x brief (accepted) and a brief of two
+documents (refused through the script's own YAML error, the text naming "a
+single document"). A script that is not among them is not checked here.
 """
 
 from __future__ import annotations
@@ -37,6 +38,7 @@ EXTRACTOR = SHARED / "skf-extract-public-api.py"
 CLASSIFIER = SHARED / "skf-classify-changed-files.py"
 REGISTRY = SHARED / "skf-detect-registry.py"
 SOURCE_TREE = SHARED / "skf-source-tree.py"
+COUNT_IMPORTS = SHARED / "skf-count-imports.py"
 COVERAGE_INPUTS = REPO / "skills" / "skf-test-skill" / "scripts" / "load-coverage-inputs.py"
 
 
@@ -137,7 +139,7 @@ def test_load_brief_reads_a_legacy_brief(tmp_path):
 
 
 # --------------------------------------------------------------------------
-# The eleven scripts that read a skill brief
+# Twelve scripts that read a skill brief
 # --------------------------------------------------------------------------
 
 
@@ -308,6 +310,23 @@ def test_source_tree_resolve(brief, tmp_path):
     if kind == "legacy":
         assert proc.returncode == 0, proc.stderr
         assert json.loads(proc.stdout)["skip_reason"] == "not-remote"
+    else:
+        _refused(proc, 1, "is not valid YAML")
+
+
+def test_count_imports_count(brief, tmp_path):
+    """Create Skill's co-import count, less the files the brief's scope.exclude globs match: `**/test_*` takes out a file
+    that the count would keep."""
+    kind, path = brief
+    root = _source(tmp_path)
+    for name in ("a.ts", "test_a.ts"):
+        _write(root / "src" / "pkg" / name, "import 'yaml';\n")
+    proc = _run(COUNT_IMPORTS, "count", str(root), "--deps", str(_write(tmp_path / "deps.json", '["yaml"]')),
+                "--brief", str(path))
+    if kind == "legacy":
+        assert proc.returncode == 0, proc.stderr
+        [dependency] = json.loads(proc.stdout)["dependencies"]
+        assert [entry["path"] for entry in dependency["files"]] == ["src/pkg/a.ts"]
     else:
         _refused(proc, 1, "is not valid YAML")
 

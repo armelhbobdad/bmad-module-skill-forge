@@ -930,7 +930,7 @@ def _run_cli(*args: str) -> subprocess.CompletedProcess:
 
 @POSIX_ONLY
 class TestVersionOf:
-    """--version-of: the version a metadata.json records, which no command holds."""
+    """--version-of: the version a metadata.json records, read from the file."""
 
     def _group(self, tmp_path: Path, version: object) -> tuple[Path, Path]:
         group = _make_group(tmp_path, "1.0.0", "1.0;x's")

@@ -1519,7 +1519,7 @@ def test_a_versions_file_that_names_no_folders_moves_nothing(tmp_path, text, mes
 
 
 def test_a_version_folder_with_any_name_is_renamed_from_the_file(tmp_path):
-    """An earlier release named the folder as the source did: the file names it, and no command does."""
+    """An earlier release named the folder as the source did: `--versions-file` names it."""
     group, odd = tmp_path / NEW, "1.0;x's"
     _package(group, odd, OLD, snippet_name=OLD)
     path = tmp_path / "affected-versions.json"

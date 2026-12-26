@@ -388,7 +388,7 @@ class TestTheResolveCommand:
         {"source_ref": "the user's local copy", "source_commit": "v1`0", "version": "1.0.0$HOME"},
         {"source_ref": {"a": "v1.0.0", "b": "v1.0.0'x"}}, {"description": "It's `$HOME`"}])
     def test_what_the_other_fields_hold_stops_nothing(self, tmp_path, fields):
-        """`resolve` gives the source root alone: no step types the rest."""
+        """`resolve` gives the source root alone, whatever the other fields hold."""
         assert _ok(self._resolve(tmp_path, {"source_root": URL, **fields}))["source_root"] == URL
 
 
