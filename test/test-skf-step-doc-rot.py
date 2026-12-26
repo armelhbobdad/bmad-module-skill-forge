@@ -147,6 +147,10 @@ class TestCandidateScan:
         # R2-F6: the names a release heading may give the package before its version
         # (the helper takes the repository from the staged map)
         assert args.packages == ["{skill-name}"]
+        # a source that is the project itself is a `.` in that map: its folder names the package
+        [own] = re.findall(r"A brief whose `source_repo` is the path of the project itself needs `([^`]+)` too", _scan_section())
+        args = parser.parse_args([*words[3:], *shlex.split(own.replace("{project-root}", root))])
+        assert args.packages == ["{skill-name}", root]
         assert args.positional_feeders == [
             f"{stage}/evidence-report.md",
             f"{stage}/provenance-map.json",
