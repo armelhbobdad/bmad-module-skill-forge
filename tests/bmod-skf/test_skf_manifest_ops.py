@@ -436,9 +436,9 @@ def _cli(folder: Path, *args: str) -> tuple[int, dict]:
 
 
 def _today() -> set[str]:
-    """Today's UTC date, and tomorrow's in case the call runs across midnight."""
+    """Today's UTC date, and yesterday's: midnight can pass between the write and this call, which comes after it."""
     now = datetime.now(timezone.utc)
-    return {now.strftime("%Y-%m-%d"), (now + timedelta(days=1)).strftime("%Y-%m-%d")}
+    return {now.strftime("%Y-%m-%d"), (now - timedelta(days=1)).strftime("%Y-%m-%d")}
 
 
 @pytest.mark.skipif(sys.platform == "win32", reason="POSIX permission bits")
