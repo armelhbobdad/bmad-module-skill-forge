@@ -189,7 +189,10 @@ def _argv(command: str, values: dict) -> list[str]:
     command = re.sub(r"\[(--[a-z-]+) [^\]]*\]", "", command)  # an optional flag the fixture leaves out
     words = []
     for word in shlex.split(re.sub(r"\{([\w-]+)\}", r"@@\1@@", command)):
-        words.append(re.sub(r"@@([\w-]+)@@", lambda m: values[m.group(1)], word))
+        word = re.sub(r"@@([\w-]+)@@", lambda m: values[m.group(1)], word)
+        # a `"$(cat "<file>")"` hands on what the file holds, less the line ends at its end
+        words.append(re.sub(r"\$\(cat ([^()]+)\)",
+                            lambda m: Path(m.group(1)).read_text(encoding="utf-8").rstrip("\n"), word))
     assert words[:2] == ["uv", "run"], words
     return [sys.executable, *words[2:]]
 
@@ -909,7 +912,7 @@ def test_both_brief_steps_resolve_the_extractor_or_halt(path, phase):
 def test_a_dynamic_python_version_comes_from_the_extractor(tmp_path, files, expected):
     """#1127 determinism-9: the scan gives a `version_dynamic` manifest no version, and the schema
     asset's documented call finds it, with where it came from; for a package with no `__init__.py`
-    the call leaves `--entry-file` out, as the rule says, so setup.py is still read."""
+    the file the call reads names no entry file, as the rule says, so setup.py is still read."""
     root = tmp_path / "acme-src"
     root.mkdir()
     (root / "pyproject.toml").write_text('[project]\nname = "acme"\ndynamic = ["version"]\n', encoding="utf-8")
@@ -923,12 +926,17 @@ def test_a_dynamic_python_version_comes_from_the_extractor(tmp_path, files, expe
     rule = _section(_read(BRIEF_SCHEMA_DOC), "## Version Detection", "## Scope Object")
     command = _one_command(rule, "--resolve-version")
     assert command == ('uv run {extractPublicApiHelper} --mode quick --language python --source-root "{scan_root}" '
-                       '--manifest-file "<the manifest>" --entry-file "<package>/__init__.py" --resolve-version')
+                       '--entries-file "{run_dir}/version-source.json" --resolve-version')
+    # No path of the repository sits in the command: the step writes them to the file it reads.
+    [written] = re.findall(r'write `(\{"manifest": [^`]*\})` to `\{run_dir\}/version-source\.json`', rule)
+    source = json.loads(written.replace("<the manifest>", manifest["path"]).replace("<package>", "acme"))
+    assert source == {"manifest": "pyproject.toml", "entry_files": ["acme/__init__.py"]}
     if not (root / "acme" / "__init__.py").is_file():
-        assert "Leave `--entry-file` out when the scan root holds no `<package>/__init__.py`" in rule
-        command = command.replace(' --entry-file "<package>/__init__.py"', "")
-    command = command.replace("<the manifest>", manifest["path"]).replace("<package>", "acme")
-    proc = _run(command, {"extractPublicApiHelper": str(EXTRACT), "scan_root": str(root)})
+        assert "Leave `entry_files` empty (`[]`) when the scan root holds no `<package>/__init__.py`" in rule
+        source["entry_files"] = []
+    run_dir = _run_dir(tmp_path)
+    (run_dir / "version-source.json").write_text(json.dumps(source), encoding="utf-8")
+    proc = _run(command, {"extractPublicApiHelper": str(EXTRACT), "scan_root": str(root), "run_dir": str(run_dir)})
     assert proc.returncode == 0, proc.stderr
     result = json.loads(proc.stdout)
     assert (result["version"], result["version_source"]) == expected
@@ -951,8 +959,10 @@ def test_the_schema_asset_keeps_only_what_the_brief_steps_read():
     assert "Look a version up only in two cases" in rule
     assert "`skf-extract-public-api.py --help` gives its order" in rule
     dynamic = _section(rule, "- **A `version_dynamic` manifest**", "- **A private workspace root")
-    sparse = "sparse-checkout add '/<package>/__init__.py' '/<package>/_version.py' '/<the setup.py beside the manifest>'"
-    assert dynamic.index(sparse) < dynamic.index("--resolve-version")
+    listed = ("write `/<package>/__init__.py`, `/<package>/_version.py` and `/<the setup.py beside the manifest>` to "
+              "`{run_dir}/version-files.txt`, one per line, with a file write")
+    sparse = 'sparse-checkout add --stdin < "{run_dir}/version-files.txt"'
+    assert dynamic.index(listed) < dynamic.index(sparse) < dynamic.index("--resolve-version")
     assert "A non-zero exit or a null `version` leaves `detected_version` null." in dynamic
     assert "Read those files in the scan root" not in rule
     recommend = _read(RECOMMEND)
@@ -1166,22 +1176,19 @@ def test_a_merged_monorepo_takes_patterns_over_every_member(tmp_path):
     assert (out["language"], out["include"], out["exclude"][-1]) == ("typescript", ["**/*.ts"], "scripts/**")
 
 
-def _split_block() -> tuple[str, str]:
-    """The awk line and the shape detection call of the split's §4a block."""
+def _split_call() -> str:
+    """The shape detection call of the split's §4a block."""
     [block, *_] = _fenced(_section(_read(SPLIT), "### 4a.", "### 5a."), "bash")
-    awk, call = block.strip().split("\n")
-    return awk, call
+    [call] = block.strip().split("\n")
+    return call
 
 
-def _list_boundary(awk: str, tree: list[str], boundary: str, run_dir: Path, c: int) -> None:
-    """Run the documented awk line for candidate `c`, writing `{run_dir}/tree-{c}.txt`."""
-    awk = awk.replace("<boundary path>", boundary).replace("{run_dir}", run_dir.as_posix())
-    command, _, out = awk.partition(" > ")
-    if shutil.which("awk"):
-        listed = subprocess.run(shlex.split(command), capture_output=True, check=True, timeout=60).stdout
-    else:  # the paths awk keeps: those that start with "<boundary path>/", every one for "."
-        listed = "".join(f"{p}\n" for p in tree if boundary == "." or p.startswith(boundary + "/")).encode("utf-8")
-    Path(out.strip('"').replace("{c}", str(c))).write_bytes(listed)
+def _classify_boundary(boundary: str, repo: Path, run_dir: Path, c: int) -> subprocess.CompletedProcess:
+    """Write candidate `c`'s boundary path as §4a says and run the documented call, which lists its files in
+    `{run_dir}/tree-{c}.txt`."""
+    (run_dir / f"boundary-{c}.txt").write_text(f"{boundary}\n", encoding="utf-8")
+    return _run(_split_call(), {"shapeDetectHelper": str(SHAPE), "project_path": repo.as_posix(),
+                                "run_dir": str(run_dir), "scan_root": str(repo), "c": str(c)})
 
 
 def test_each_boundary_takes_its_patterns_from_its_own_listing(tmp_path):
@@ -1195,13 +1202,17 @@ def test_each_boundary_takes_its_patterns_from_its_own_listing(tmp_path):
     assert "from `tree-{c}.txt`, the file list §4a wrote for it as candidate `{c}`" in split
     assert "{detectLanguageHelper}" not in _section(split, "### 6a.", "### 7."), "6a reuses the language 5a detected"
     assert "default pattern table" not in split
-    assert "list its files" not in _section(split, "### 5a.", "### 6a."), "§4a listed them"
+    assert "--member-tree-to" not in _section(split, "### 5a.", "### 6a."), "§4a listed them"
     run_dir = _run_dir(tmp_path)
     tree = ["package.json", "packages/auth/package.json", "packages/auth/tsconfig.json", "packages/auth/lib/index.ts",
             "packages/auth/test/index.test.ts", "packages/auth-ui/package.json", "packages/auth-ui/src/a.ts"]
     (run_dir / "tree.txt").write_bytes("".join(f"{p}\n" for p in tree).encode("utf-8"))
-    awk, _ = _split_block()
-    _list_boundary(awk, tree, "packages/auth", run_dir, 1)
+    (run_dir / "manifests-1.json").write_text(
+        json.dumps({"manifests": [{"path": "packages/auth/package.json"}]}), encoding="utf-8")
+    repo = tmp_path / "mono"
+    (repo / "packages" / "auth").mkdir(parents=True)
+    (repo / "packages" / "auth" / "package.json").write_text('{"name": "@mono/auth"}\n', encoding="utf-8")
+    assert _classify_boundary("packages/auth", repo, run_dir, 1).returncode in (0, 1)
     values = {"run_dir": str(run_dir), "detectLanguageHelper": str(LANGUAGE), "c": "1"}
     language = json.loads(_run(detect, values).stdout)["language"]
     printed = _run(patterns.replace("<its language>", language), values)
@@ -1209,10 +1220,11 @@ def test_each_boundary_takes_its_patterns_from_its_own_listing(tmp_path):
     assert (language, json.loads(printed.stdout)["include"]) == ("typescript", ["packages/auth/lib/**/*.ts"])
 
 
-SPLIT_WARNING = ("`uv run {emitEnvelopeHelper} record --run-dir \"{run_dir}\" --warning 'split: <boundary path> left "
-                 "out: no source file in a language SKF detects'`")
+SPLIT_WARNING = "split: <boundary path> left out: no source file in a language SKF detects"
+SPLIT_RECORD = 'uv run {emitEnvelopeHelper} record --run-dir "{run_dir}" --warning "$(cat "{run_dir}/warning.txt")"'
 SPLIT_CALL = ('uv run {shapeDetectHelper} --repo-url "{project_path}" --manifests-file "{run_dir}/manifests-1.json" '
-              '--manifest-dir "{scan_root}" --member "<boundary path>" --tree-file "{run_dir}/tree-{c}.txt"')
+              '--manifest-dir "{scan_root}" --member="$(cat "{run_dir}/boundary-{c}.txt")" --tree-file '
+              '"{run_dir}/tree.txt" --member-tree-to "{run_dir}/tree-{c}.txt"')
 
 
 def test_each_boundary_is_classified_by_one_documented_call(tmp_path):
@@ -1222,23 +1234,22 @@ def test_each_boundary_is_classified_by_one_documented_call(tmp_path):
     package: the CLI and the library take the printed scope type, the source-less package is left
     out by its count, the setup.py package (exit 1) takes full-library, and a package git does not
     track yet (its listing is empty, so the call exits 2) is left out without halting."""
-    awk, call = _split_block()
-    assert awk == ("awk -v p=\"<boundary path>/\" 'p == \"./\" || index($0, p) == 1' \"{run_dir}/tree.txt\" > "
-                   "\"{run_dir}/tree-{c}.txt\"")
-    assert call == SPLIT_CALL
+    assert _split_call() == SPLIT_CALL
     section = _section(_read(SPLIT), "### 4a.", "### 5a.")
-    for needle in ("- **Exit 2:** when `tree-{c}.txt` is empty (git tracks none of the member's files: an untracked "
+    for needle in ("write its boundary path to `{run_dir}/boundary-{c}.txt` with a file write",
+                   "- **Exit 2:** when `tree-{c}.txt` is empty (git tracks none of the member's files: an untracked "
                    "or submodule folder), a trivial member; leave it out.",
                    'Otherwise HARD HALT (exit code 3, `halt_reason: "resolution-failure"`, phase '
                    '`step-auto-scope-split:4a`): "Shape detection failed for <boundary path>: {the `error` its stderr '
                    'JSON names}."',
-                   "sparse-checkout add '/<boundary path>/README*'",
+                   "write `/<boundary path>/README*` to `{run_dir}/readme-{c}.txt` with a file write and run "
+                   '`git -C "{scan_root}" sparse-checkout add --stdin < "{run_dir}/readme-{c}.txt"`',
                    "the case you choose sets this boundary's shape, never the run's `{shape}`",
                    "`shape`, `confidence`, `export_count`, `package_count` and `{scope_type}` feed §6a",
                    "- **`source_file_count` 0** (on exit 0 or 1): no file in a language `skf-detect-language.py` "
                    "reads: a trivial member, or one whose code is all `.vue`, `.svelte`, C or another language it "
-                   "does not read; leave it out and record it as a warning, so it reaches the envelope: "
-                   + SPLIT_WARNING,
+                   "does not read; leave it out and record it as a warning, so it reaches the envelope: write "
+                   f"`{SPLIT_WARNING}` to `{{run_dir}}/warning.txt` with a file write, then run `{SPLIT_RECORD}`",
                    "- **Exit 0:** `{scope_type}` ← its `scope_type`. When its `signals` hold "
                    "`app_or_library:framework_dep` or `language_or_user:parser_dep`, judge and record it as "
                    "step-auto-scope.md §4 does",
@@ -1285,21 +1296,20 @@ def test_each_boundary_is_classified_by_one_documented_call(tmp_path):
     scan = subprocess.run([sys.executable, str(SCAN_MANIFESTS), "scan", str(repo)], capture_output=True, timeout=60)
     assert scan.returncode == 0, scan.stderr
     (run_dir / "manifests-1.json").write_bytes(scan.stdout)
-    values = {"shapeDetectHelper": str(SHAPE), "project_path": repo.as_posix(), "run_dir": str(run_dir),
-              "scan_root": str(repo)}
     kept = {}
     for c, boundary in enumerate(("packages/cli", "packages/core", "packages/fresh", "packages/types",
                                   "packages/legacy"), 1):
-        _list_boundary(awk, tree, boundary, run_dir, c)
-        proc = _run(call.replace("<boundary path>", boundary), {**values, "c": str(c)})
-        if not (run_dir / f"tree-{c}.txt").read_bytes().strip():
-            assert proc.returncode == 2 and json.loads(proc.stderr)["code"] == "TREE_FILE_ERROR"
+        proc = _classify_boundary(boundary, repo, run_dir, c)
+        listed = (run_dir / f"tree-{c}.txt").read_text(encoding="utf-8").splitlines()
+        assert listed == [p for p in tree if p.startswith(f"{boundary}/")]
+        if not listed:
+            assert proc.returncode == 2 and json.loads(proc.stderr)["code"] == "MEMBER_EMPTY"
             continue
         assert proc.returncode in (0, 1), proc.stderr
         out = json.loads(proc.stdout)
         if out["source_file_count"] == 0:
-            command = SPLIT_WARNING.strip("`").replace("<boundary path>", boundary)
-            record = _run(command, {"emitEnvelopeHelper": str(EMITTER), "run_dir": str(run_dir)})
+            (run_dir / "warning.txt").write_text(SPLIT_WARNING.replace("<boundary path>", boundary), encoding="utf-8")
+            record = _run(SPLIT_RECORD, {"emitEnvelopeHelper": str(EMITTER), "run_dir": str(run_dir)})
             assert record.returncode == 0, record.stderr
             continue
         kept[boundary] = (proc.returncode, out["shape"], out["scope_type"] if proc.returncode == 0 else "full-library")
@@ -1311,7 +1321,7 @@ def test_each_boundary_is_classified_by_one_documented_call(tmp_path):
     warnings = (run_dir / "warnings.jsonl").read_text(encoding="utf-8")
     assert "split: packages/types left out: no source file in a language SKF detects" in warnings
     assert "packages/fresh" not in warnings, "an untracked package is left out by its empty listing"
-    proc = _run(call.replace("<boundary path>", "packages/nope"), {**values, "c": "9"})
+    proc = _classify_boundary("packages/nope", repo, run_dir, 9)
     assert proc.returncode == 2 and json.loads(proc.stderr)["code"] == "MEMBER_NOT_FOUND", "§4a halts"
 
 
@@ -1323,7 +1333,7 @@ def test_a_root_package_is_listed_whole_and_kept_by_its_count(tmp_path):
     section = _section(_read(SPLIT), "### 4a.", "### 5a.")
     assert ("the scan root's own package (boundary path `.`) too when its manifest is not `private` and the scan's "
             "`candidates[]` lists `.`") in section
-    assert "list its files (every file for the scan root's package)" in section
+    assert "lists in `{run_dir}/tree-{c}.txt` (every file for the scan root's package)" in section
     assert ("the scan root's package, which lists every file, also excludes `<path>/**` for each other kept "
             "boundary") in _section(_read(SPLIT), "### 5a.", "### 6a.")
     repo = tmp_path / "ws"
@@ -1346,15 +1356,11 @@ def test_a_root_package_is_listed_whole_and_kept_by_its_count(tmp_path):
     envelope = json.loads(scan.stdout)
     assert [c["path"] for c in envelope["candidates"]] == [".", "crates/a"]
     assert next(m for m in envelope["manifests"] if m["path"] == "Cargo.toml")["private"] is False
-    awk, call = _split_block()
-    values = {"shapeDetectHelper": str(SHAPE), "project_path": repo.as_posix(), "run_dir": str(run_dir),
-              "scan_root": str(repo)}
     for c, boundary in enumerate((".", "crates/a"), 1):
-        _list_boundary(awk, tree, boundary, run_dir, c)
+        proc = _classify_boundary(boundary, repo, run_dir, c)
+        assert proc.returncode == 0, proc.stderr
         listed = (run_dir / f"tree-{c}.txt").read_text(encoding="utf-8").split()
         assert listed == (tree if boundary == "." else [p for p in tree if p.startswith("crates/a/")])
-        proc = _run(call.replace("<boundary path>", boundary), {**values, "c": str(c)})
-        assert proc.returncode == 0, proc.stderr
         out = json.loads(proc.stdout)
         assert (out["shape"], out["package_count"]) == ("library-API", 1), "its own manifest alone"
         assert out["source_file_count"] > 0, boundary
@@ -1432,9 +1438,9 @@ def test_the_auto_step_states_each_rule_once():
 @pytest.mark.skipif(os.name == "nt" or shutil.which("bash") is None, reason="needs a POSIX shell")
 def test_a_home_relative_target_is_listed(tmp_path):
     """§0 routes `~/...` as a local path, and the §2 commands quote every path,
-    where bash does not expand `~`: the scan root writes the tilde as $HOME."""
+    where bash does not expand `~`: the scan root writes the tilde as the home folder's path."""
     section = _section(_read(AUTO), "### 2. Manifest Scan", "### 3.")
-    assert "with a leading `~` written as `$HOME`" in section
+    assert "with a leading `~` written as the home folder's full path" in section
     home = tmp_path / "home"
     (home / "lib" / "src").mkdir(parents=True)
     (home / "lib" / "src" / "core.py").write_bytes(b"x = 1\n")
@@ -1447,7 +1453,7 @@ def test_a_home_relative_target_is_listed(tmp_path):
         return subprocess.run(["bash", "-c", command], capture_output=True, timeout=60, env=env)
 
     assert listed("~/lib").returncode != 0, "a quoted ~ does not expand"
-    assert listed("~/lib".replace("~", "$HOME", 1)).returncode == 0
+    assert listed("~/lib".replace("~", home.as_posix(), 1)).returncode == 0
     assert (run_dir / "tree.txt").read_bytes().decode("utf-8").split() == ["src/core.py"]
 
 
@@ -1859,21 +1865,45 @@ def test_every_warning_a_step_raises_goes_to_the_run_sink(tmp_path):
     assert "returns only that file's path" in text and "pass it that path and the `to_read` list" in text
     assert "Save each subagent's reply as it came" not in text
     record = next(line.strip("` ") for line in re.findall(r"`uv run \{emitEnvelopeHelper\} record [^`]*`", text))
-    assert record == "uv run {emitEnvelopeHelper} record --run-dir \"{run_dir}\" --warning '<the warning>'"
-    for path in (CORPORA,):
-        assert record in _read(path), path.name
+    # The records' warnings name files of the repository, so section 4's check writes them to the file this reads.
+    assert record == ('uv run {emitEnvelopeHelper} record --run-dir "{run_dir}" --warnings-file '
+                      '"{run_dir}/unit-warnings.json"')
+    assert "uv run {emitEnvelopeHelper} record --run-dir \"{run_dir}\" --warning '<the warning>'" in _read(CORPORA)
     run_dir = _run_dir(tmp_path)
-    warning = "hono: missing key api_surface"
-    proc = _run(record.replace("<the warning>", warning), {"emitEnvelopeHelper": str(EMITTER), "run_dir": str(run_dir)})
-    assert proc.returncode == 0, proc.stderr
+    records = run_dir / "unit-records"
+    records.mkdir()
+    whole = {"unit_name": "hono", "exports_count": 1, "export_pattern": "", "api_surface": ["it"], "imports": [],
+             "files_count": 1, "strategy_used": "parser", "confidence": "T1",
+             "warnings": ["file issue: src/it's `$HOME`.ts (syntax-errors)"]}
+    for name, reply in (("hono", {k: v for k, v in whole.items() if k != "api_surface"}),
+                        ("earlier", {**whole, "unit_name": "earlier"})):
+        (records / f"{name}.json").write_text(json.dumps(reply), encoding="utf-8")
+    values = {"emitEnvelopeHelper": str(EMITTER), "run_dir": str(run_dir), "unit_name": "hono",
+              "checkUnitRecordsHelper": str(SCRIPTS / "skf-check-unit-records.py")}
+    check = _one_command(text, "{checkUnitRecordsHelper} --dir").replace('[--unit "{unit_name}" ...]',
+                                                                         '--unit "{unit_name}"')
+    for command in (check, record):
+        proc = _run(command, values)
+        assert proc.returncode == 0, proc.stderr
+    problems = [f"hono: {p['problem']}" for p in json.loads(_run(check, values).stdout)["problems"]
+                if p["unit_name"] == "hono"]
+    assert "hono: missing key api_surface" in problems
     (run_dir / "halt.json").write_bytes(json.dumps(
         {"phase": "map-and-detect:3", "reason": "x", "halt_reason": "resolution-failure"}).encode("utf-8"))
     envelope = _envelope(_run(HALT_COMMAND, {"emitEnvelopeHelper": str(EMITTER), "run_dir": str(run_dir)}).stderr)
-    assert envelope["warnings"] == [warning]
+    assert envelope["warnings"] == [*problems, f"hono: {whole['warnings'][0]}"], "the units this pass read, no other"
 
 
 UNIT_EXPORTS = REFS / "map-unit-exports.md"
 HEURISTICS = REFS / "unit-detection-heuristics.md"
+
+
+def _units_file(tmp_path: Path, name: str, path: str) -> str:
+    """A units file as skf-disqualify-candidates.py units writes it, down to the keys the lines read."""
+    units = tmp_path / "analyze-source-units-mono.json"
+    units.write_text(json.dumps({"units": [{"name": "other", "path": "packages/other"},
+                                           {"name": name, "path": path}]}), encoding="utf-8")
+    return units.as_posix()
 
 
 def _record_lines() -> tuple[str, str]:
@@ -1891,10 +1921,12 @@ def test_each_record_is_written_from_the_extractors_output():
     parser_line, recipe_line = _record_lines()
     # Each line makes the folder its extraction writes to, so the line runs as it stands.
     assert parser_line.startswith('mkdir -p "{run_dir}/extract" && uv run {extractPublicApiHelper} --mode quick '
-                                  '--language {language} --source-root "{unit_root}" --all-sources '
+                                  '--language {language} --source-root "{scan_root}" --units-file "{unitsFile}" '
+                                  '--unit "{unit_name}" --all-sources '
                                   '> "{run_dir}/extract/{unit_name}.json"; ')
     assert recipe_line.startswith('mkdir -p "{run_dir}/extract" && uv run {extractPublicApiHelper} --mode full '
-                                  '--source-root "{unit_root}" --scope-type {unit_scope_type} --tier {forge_tier} '
+                                  '--source-root "{scan_root}" --units-file "{unitsFile}" --unit "{unit_name}" '
+                                  '--scope-type {unit_scope_type} --tier {forge_tier} '
                                   '-o "{run_dir}/extract/{unit_name}.json"; ')
     for line in (parser_line, recipe_line):
         assert '--exit-code $? --unit-name "{unit_name}" --files-count {files_count} --language {language}' in line
@@ -1917,7 +1949,8 @@ def test_the_documented_parser_line_and_check_give_a_java_unit_its_parser_record
     parser_line, _ = _record_lines()
     values = {"extractPublicApiHelper": SCRIPTS / "skf-extract-public-api.py",
               "checkUnitRecordsHelper": SCRIPTS / "skf-check-unit-records.py",
-              "language": "java", "unit_root": unit_root.as_posix(), "run_dir": run_dir.as_posix(),
+              "language": "java", "scan_root": (tmp_path / "mono").as_posix(), "run_dir": run_dir.as_posix(),
+              "unitsFile": _units_file(tmp_path, "billing", "services/billing"),
               "unit_name": "billing", "files_count": "4"}
     script = parser_line.replace("uv run ", f"{shlex.quote(sys.executable)} ")
     for key, value in values.items():
@@ -1962,7 +1995,8 @@ def _run_recipe_line(tmp_path: Path, env: dict | None = None) -> tuple[dict, dic
     _, recipe_line = _record_lines()
     values = {"extractPublicApiHelper": SCRIPTS / "skf-extract-public-api.py",
               "checkUnitRecordsHelper": SCRIPTS / "skf-check-unit-records.py",
-              "language": "typescript", "unit_root": unit_root.as_posix(), "run_dir": run_dir.as_posix(),
+              "language": "typescript", "scan_root": (tmp_path / "mono").as_posix(), "run_dir": run_dir.as_posix(),
+              "unitsFile": _units_file(tmp_path, "auth", "packages/auth"),
               "unit_name": "auth", "files_count": "4", "unit_scope_type": "full-library", "forge_tier": "Forge"}
     script = recipe_line.replace("uv run ", f"{shlex.quote(sys.executable)} ")
     for key, value in values.items():

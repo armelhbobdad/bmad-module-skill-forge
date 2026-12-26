@@ -434,6 +434,31 @@ class TestTree:
         assert (out["status"], out["ref"]) == ("ok", "HEAD")
         assert script.calls == [("gh", _tree_path())]
 
+    @pytest.mark.parametrize("ref, listed", [("tokio/v1.0.0", "tokio/v1.0.0"), (None, "HEAD"), ("the user's $HOME", None)])
+    def test_ref_from_reads_the_briefs_ref(self, script, tmp_path, capsys, ref, listed):
+        """The brief's validator prints it; one GitHub could not list is a ref that is not there, as when typed."""
+        path = tmp_path / "ratify-validation.json"
+        path.write_text(json.dumps({"valid": True, "brief": {"target_ref": ref}}), encoding="utf-8")
+        if listed:
+            script.gh[_tree_path(listed)] = ("ok", _tree_json())
+        results = []
+        for flags in ([f"--ref-from={path}"], [f"--ref={ref}"]):
+            code = _mod().main(["tree", "--repo", "acme/lib", *flags])
+            results.append((code, json.loads(capsys.readouterr().out)))
+        assert results[0] == results[1]
+        assert (results[0][1]["status"] == "ok") is (listed is not None)
+
+    @pytest.mark.parametrize("text", [None, "[]", "{}", '{"brief": null}'])
+    def test_ref_from_a_file_with_no_brief_lists_nothing(self, script, tmp_path, capsys, text):
+        path = tmp_path / "ratify-validation.json"
+        if text is not None:
+            path.write_text(text, encoding="utf-8")
+        try:
+            code = _mod().main(["tree", "--repo", "acme/lib", "--ref-from", str(path)])
+        except SystemExit as stop:
+            code = stop.code
+        assert code not in (0, None) and script.calls == [] and path.name in "".join(capsys.readouterr())
+
     def test_refs_with_a_slash_are_encoded(self, script):
         script.gh[_tree_path("tokio/v1.0.0")] = ("ok", _tree_json())
         out = _mod().probe_tree("acme", "lib", "tokio/v1.0.0")

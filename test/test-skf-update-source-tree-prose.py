@@ -196,6 +196,9 @@ SKILL = UPDATE / "SKILL.md"
 CONTRACT = REFS / "invocation-contract.md"
 HELPER = SRC / "bmod-skf" / "scripts" / "skf-source-tree.py"
 STATS_HELPER = SRC / "bmod-skf" / "scripts" / "skf-render-metadata-stats.py"
+# write-metadata.md §3b's stats call of a library skill: the one with no --shape
+STATS_LIBRARY = ('| uv run {renderMetadataStatsHelper} {forge_version}/provenance-map.json '
+                 '--lists "{run_dir}/metadata-lists.json" -o "{run_dir}/stats.json"')
 SCHEMA = SRC / "bmod-skf" / "scripts" / "schemas" / "skf-update-result-envelope.v1.json"
 INSTALL_TEST = REPO_ROOT / "test" / "test-installation-components.js"
 
@@ -405,10 +408,13 @@ def test_init_6_reads_metadata():
 
 def test_init_6b_flags_match_parser():
     open_flags = set(FLAG_RE.findall(_fence(_init_6b(), "uv run {sourceTreeHelper} open")))
-    assert open_flags == _subparser_flags("open")
+    # the two by hand are for a caller with no metadata.json: the step's helper reads both fields from the file
+    assert _subparser_flags("open") - open_flags == {"--source-ref", "--pinned-commit"}
+    assert open_flags <= _subparser_flags("open") and "--metadata" in open_flags
     advance_flags = set(FLAG_RE.findall(_fence(_write_9(), "uv run {sourceTreeHelper} advance")))
     assert advance_flags <= _subparser_flags("advance")
-    assert _subparser_flags("advance") - advance_flags == {"--lock-timeout"}
+    assert "--metadata" in advance_flags
+    assert _subparser_flags("advance") - advance_flags == {"--lock-timeout", "--expect-commit"}
     health = _read(HEALTH)
     call = re.search(r"`uv run \{sourceTreeHelper\} close ([^`]*)`", health)
     assert call, "health-check runs no close"
@@ -640,9 +646,9 @@ def test_category_a_takes_every_file_change_from_git_in_a_tree(tmp_path):
     category_a = _slice(_read(DETECT), "**Category A: file-level changes.**", "**Category B")
     one_c = _from(_read(RECONCILE), "### 1c. Major-Version Scope Reconciliation")
     assert "detect-changes.md §2 Category A will pick up matching files as ADDED" in one_c and "`category: \"scope-expansion\"`" in one_c
-    assert "no `--exclude`" in one_c
+    assert "so no line of `--exclude-file`" in one_c
     excludes = _slice(_read(DETECT), "#### 2.0 Change-Detection Excludes", "#### 2.1")
-    assert "Category A leaves each of them out with `--exclude`" in excludes
+    assert "Category A leaves each out with `--exclude-file`" in excludes
     assert "change_detection_excludes" not in _read(DETECT)  # one input the helper reads, no set built by hand
     for rule in ("The categories by hand", "A tracked file with an `M` or `A` row is MODIFIED"):
         assert rule not in category_a, rule  # the helper's rules, never restated
@@ -677,7 +683,8 @@ def test_category_a_takes_every_file_change_from_git_in_a_tree(tmp_path):
         "source_root": str(src), "provenance_map_path": str(provenance), "forge_data_folder": str(forge),
         "skill_name": "lib", "language": "python", "source_tree_status": "ready", "source_diff_status": "ok",
         "source_changed_files": str(changed), "run_dir": str(run_dir),
-        "brief_path": str(forge / "lib" / "skill-brief.yaml")}, {"<promoted document path>": "docs/AGENTS.md"})
+        "brief_path": str(forge / "lib" / "skill-brief.yaml")})
+    (run_dir / "promoted-docs.txt").write_bytes(b"docs/AGENTS.md\n")  # the step writes it, one path per line
     code, out = _run_script(CLASSIFY_HELPER, argv)
     assert code == 0 and out["mode"] == "diff", out
     # the unchanged `__init__.py` is not ADDED; the promoted glob's file is, changed or not; the excluded
@@ -783,11 +790,11 @@ def test_write_records_commit_and_never_writes_tree():
     text = _read(WRITE)
     two = _slice(text, "### 2. Prepare the Write Inputs", "### 3.")
     # the `metadata` call writes them (v4.0.0 quality gate run 1, skf-update-skill determinism-1)
-    for token in ('pass `--source-commit "{record_commit}"`', '`--source-ref "{target_ref}"`',
-                  "The call leaves `source_root`", "never write `{source_tree}`"):
+    for token in ('pass `--source-commit "{record_commit}"`', "`--source-ref='{target_ref}'`",
+                  "The `metadata` call leaves `source_root`", "never write `{source_tree}`"):
         assert token in two, token
     three = _slice(text, "### 3. Write Updated provenance-map.json", "### 3b.")
-    assert "top-level `source_commit` and `source_ref`" in three
+    assert "`--source-commit` and `--source-ref` go here as §2 says: audit-skill reads its baseline from the map's" in three
     four = _slice(text, "### 4. Write Updated evidence-report.md", "### 5.")
     assert "**Source commit:** {source_commit_line}" in four
 
@@ -798,7 +805,7 @@ def test_write_9_advance_contract():
     assert marks == sorted(marks)
     six_b = _write_9()
     command = _fence(six_b, "uv run {sourceTreeHelper} advance")
-    for token in ('--expect-commit "{source_commit}"', '--target "{target_commit}"',
+    for token in ('--metadata "{skill_group}/{baseline_version}/{skill_name}/metadata.json"', '--target "{target_commit}"',
                   '--hygiene-helper "{cccGitHygieneHelper}"', '--drift-helper "{checkWorkspaceDriftHelper}"',
                   '--clone "{workspace_clone}"', '--tree "{source_tree}"'):
         assert token in command, token
@@ -1074,6 +1081,14 @@ def _module(path: Path, name: str):
     return module
 
 
+def _recorded(folder: Path, values: dict) -> dict:
+    """`values` for a call that reads the skill's `version` from its metadata.json, which this writes under `folder`."""
+    if "version" not in values:
+        return values
+    (folder / "metadata.json").write_bytes(json.dumps({"version": values["version"]}).encode("utf-8"))
+    return {**{k: v for k, v in values.items() if k != "version"}, "skill_package": str(folder)}
+
+
 def _argv(call: str, helper: str, values: dict, optional: bool = False) -> list[str]:
     """The arguments of one documented helper call, split as a shell splits them and then filled in.
 
@@ -1316,7 +1331,7 @@ def test_the_documented_run_lock_calls_hold_across_runs(tmp_path, capsys):
 # --------------------------------------------------------------------------
 
 
-def test_a_code_skill_read_at_a_tag_takes_the_tags_version(capsys):
+def test_a_code_skill_read_at_a_tag_takes_the_tags_version(tmp_path, capsys):
     """cocoindex v1.4.0 states no version in a file (a dynamic pyproject version, 999.0.0 in Cargo.toml and
     _version.py until a release rewrites them), so an update at `--target-ref v1.4.0` took the next patch, 1.0.1.
     §6c now takes the tag's name as the source's version when §6b read a tag, through the same version order call,
@@ -1331,7 +1346,7 @@ def test_a_code_skill_read_at_a_tag_takes_the_tags_version(capsys):
                   "source's version is that tag's name, `{target_ref}`",
                   "the call below reads `v1.4.0` as 1.4.0, and exits 1 for a name that is no version, such as "
                   "`cocoindex-v1.4.0`",
-                  "Otherwise compare the source's version with the metadata.json `version`"):
+                  "Otherwise compare the source's version, `{source_version}`, with the metadata.json `version`"):
         assert token in six_c, token
     # the tag rule comes after the version file read and before the comparison it feeds
     order = [six_c.index(t) for t in ("read the source's version from `{source_root}`", "§6b read a tag",
@@ -1341,18 +1356,18 @@ def test_a_code_skill_read_at_a_tag_takes_the_tags_version(capsys):
     inventory = _module(INVENTORY_HELPER, "skf_skill_inventory_tag_version")
 
     def run(values: dict) -> tuple[int, dict]:
-        code = inventory.main(_argv(order_call, "skillInventoryHelper", values))
+        code = inventory.main(_argv(order_call, "skillInventoryHelper", _recorded(tmp_path, values)))
         return code, json.loads(capsys.readouterr().out)
 
-    code, out = run({"the source's version": "v1.4.0", "version": "1.0.0"})
+    code, out = run({"source_version": "v1.4.0", "version": "1.0.0"})
     assert code == 0 and (out["order"], out["a"]["normalized"]) == ("higher", "1.4.0")
-    code, out = run({"the source's version": "1.4.0", "version": "1.0.0"})
+    code, out = run({"source_version": "1.4.0", "version": "1.0.0"})
     assert code == 0 and (out["order"], out["a"]["normalized"]) == ("higher", "1.4.0")
-    code, out = run({"the source's version": "cocoindex-v1.4.0", "version": "1.0.0"})
+    code, out = run({"source_version": "cocoindex-v1.4.0", "version": "1.0.0"})
     assert code == 1 and out["code"] == "NOT_A_VERSION"  # the Exit 1 bullet: the next patch, as before
 
 
-def test_versions_come_from_the_inventory_helper(capsys):
+def test_versions_come_from_the_inventory_helper(tmp_path, capsys):
     """init §6c orders the source's version against the skill's, merge §6b takes the next patch (#597)."""
     for path in (INIT, LOAD_BASELINE, MERGE_WRITE):
         assert yaml.safe_load(_frontmatter(_read(path)))["skillInventoryHelper"] == INVENTORY_PATH, path.name
@@ -1374,16 +1389,16 @@ def test_versions_come_from_the_inventory_helper(capsys):
     inventory = _module(INVENTORY_HELPER, "skf_skill_inventory_prose")
 
     def run(call: str, values: dict) -> tuple[int, dict]:
-        code = inventory.main(_argv(call, "skillInventoryHelper", values))
+        code = inventory.main(_argv(call, "skillInventoryHelper", _recorded(tmp_path, values)))
         return code, json.loads(capsys.readouterr().out)
 
-    code, out = run(order, {"the source's version": "v1.10.0+build.7", "version": "1.9.0"})
+    code, out = run(order, {"source_version": "v1.10.0+build.7", "version": "1.9.0"})
     assert code == 0 and out["order"] == "higher" and out["a"]["normalized"] == "1.10.0"
-    code, out = run(order, {"the source's version": "1.2.0", "version": "1.2.1"})
+    code, out = run(order, {"source_version": "1.2.0", "version": "1.2.1"})
     assert code == 0 and (out["order"], out["major_minor"]) == ("lower", "equal")  # no source-version-lower
-    code, out = run(order, {"the source's version": "1.9.4", "version": "2.0.1"})
+    code, out = run(order, {"source_version": "1.9.4", "version": "2.0.1"})
     assert code == 0 and (out["order"], out["major_minor"]) == ("lower", "lower")
-    code, out = run(order, {"the source's version": "dynamic", "version": "1.0.0"})
+    code, out = run(order, {"source_version": "dynamic", "version": "1.0.0"})
     assert code == 1 and out["code"] == "NOT_A_VERSION"
     code, out = run(next_patch.group(1), {"version": "1.2.3"})
     assert code == 0 and out["next_patch"] == "1.2.4"
@@ -1623,8 +1638,9 @@ UNQUOTED_OK = {"{source_line}", "{dry-run|detect-only}"}  # a line number and a 
 
 
 def _unquoted_placeholders(call: str, helper: str) -> list[str]:
-    """The `{...}` values of a documented call outside double quotes, less a line number."""
-    rest = call.split("uv run {" + helper + "}", 1)[1]
+    """The `{...}` values of a documented call outside quotes, less a line number. A value the source
+    repository picks, such as a tag, is in single quotes, where a shell reads none of it."""
+    rest = re.sub(r"(?<=[= ])'\{[^{}']+\}'", "''", call.split("uv run {" + helper + "}", 1)[1])
     outside = rest.split('"')[::2]  # the text around each quoted argument
     return [p for part in outside for p in re.findall(r"\{[^{}]+\}", part) if p not in UNQUOTED_OK]
 
@@ -1633,7 +1649,7 @@ def test_documented_helper_calls_quote_every_path():
     """A project path with a space (common under Windows and macOS user folders) stays one argument in every
     helper call this change documents: each path it passes sits in double quotes. _argv fills the values after
     the split, so it cannot see an unquoted one."""
-    assert _unquoted_placeholders('uv run {h} x --a {p}/b "{q}" --line {source_line}', "h") == ["{p}"]
+    assert _unquoted_placeholders('uv run {h} x --a {p}/b "{q}" --r=\'{s}\' \'{t}\' --line {source_line}', "h") == ["{p}"]
     calls = [(call, "runLockHelper") for call in _lock_calls().values()]
     six_c = _slice(_read(LOAD_BASELINE), "### 6c. Detect the Source Version", "### 7.")
     calls.append((_fence(six_c, "uv run {skillInventoryHelper} version order"), "skillInventoryHelper"))
@@ -2758,11 +2774,11 @@ def test_write_adds_the_cited_export_entry_and_names_the_drift(tmp_path, capsys)
         assert gone not in three, gone
     assert "never by hand" in _slice(three, "### 3. Write Updated provenance-map.json", "```bash")
     call = _apply_call()
-    for token in ('--drift-head "{head_short_sha}" --drift-pinned "{pinned_short_sha}"',
+    for token in ('[--drift-head "{head_short_sha}"]',
                   '--reextract-records "{run_dir}/reextract-records.json"', '--merge-records "{run_dir}/merge-records.json"',
                   '--manual-sections-preserved "{manual_sections_preserved}"', '-o "{forge_version}/provenance-map.json"'):
         assert token in call, token
-    assert "Pass `--drift-head` and `--drift-pinned` only when `{workspace_drift_status}` is `overridden`" in three
+    assert "Pass `--drift-head` only when `{workspace_drift_status}` is `overridden`" in three
     six = _slice(three, "- **0:**", "\n")
     assert "Bind `{provenance_spot_check_warnings}` ← its `warnings`" in six
     # run the documented call: the pinned cited export gets its source-read entry, every WARN names the drift
@@ -2785,12 +2801,14 @@ def test_write_adds_the_cited_export_entry_and_names_the_drift(tmp_path, capsys)
         {"export_name": "fresh", "export_type": "function", "params": ["x"]}]}).encode("utf-8"))
     skill_package = tmp_path / "skills" / "lib" / "1.0.0" / "lib"
     skill_package.mkdir(parents=True)
-    (skill_package / "metadata.json").write_bytes(json.dumps({"exports": ["search"]}).encode("utf-8"))
+    # the commit and the ref apply writes, and the short pinned commit of the drift note, come from metadata.json
+    pinned = "abcdef0" + "1" * 33
+    (skill_package / "metadata.json").write_bytes(json.dumps({"exports": ["search"], "source_commit": pinned,
+                                                              "source_ref": "v1"}).encode("utf-8"))
     values = {"update_type": "gap-driven", "forge_version": str(forge_version), "run_dir": str(run_dir),
               "provenance_map_path": str(forge_version / "provenance-map.json"),
               "skill_name": "lib", "generation_date": "2026-10-01T10:00:00Z", "test_report_run_id": "r1",
-              "forge_tier": "Forge", "manual_sections_preserved": "0", "map_source_commit": "abc",
-              "map_source_ref": "v1", "head_short_sha": "1234567", "pinned_short_sha": "abcdef0",
+              "forge_tier": "Forge", "manual_sections_preserved": "0", "head_short_sha": "1234567",
               "skill_package": str(skill_package)}
     argv = _argv_with(call, "buildChangeManifestHelper", values, keep=(
         "--provenance-map", "--reextract-records", "--merge-records", "--test-report-run-id", "--drift-head"))
@@ -2805,7 +2823,7 @@ def test_write_adds_the_cited_export_entry_and_names_the_drift(tmp_path, capsys)
     note = DRIFT_NOTE.replace("{head_short_sha}", "1234567").replace("{pinned_short_sha}", "abcdef0")
     assert summary["warnings"] == [
         f"provenance: search: unknown {note}; no line taken from HEAD; definition lines per the test report: [7])"]
-    assert (written["test_report_run_id"], written["source_commit"]) == ("r1", "abc")
+    assert (written["test_report_run_id"], written["source_commit"], written["source_ref"]) == ("r1", pinned, "v1")
     # the exports[] §3b's metadata call writes: the name apply mapped joins the ones metadata.json held
     assert json.loads((run_dir / "metadata-lists.json").read_bytes())["exports"] == ["search", "fresh"]
 
@@ -2852,7 +2870,7 @@ def test_write_apply_reads_the_map_init_bound(tmp_path):
     values = {"update_type": "gap-driven", "forge_version": str(forge_version), "run_dir": str(run_dir),
               "provenance_map_path": str(flat_map), "skill_name": "lib", "generation_date": "2026-10-01T10:00:00Z",
               "test_report_run_id": "r1", "forge_tier": "Forge", "manual_sections_preserved": "0",
-              "map_source_commit": "abc", "map_source_ref": "v1", "skill_package": str(skill_package)}
+              "skill_package": str(skill_package)}
     argv = _argv_with(call, "buildChangeManifestHelper", values, keep=(
         "--provenance-map", "--reextract-records", "--merge-records", "--test-report-run-id"))
     code, out = _run_script(BUILD_MANIFEST, argv)
@@ -2945,7 +2963,7 @@ def test_a_repair_creates_the_version_forge_folder_before_apply(tmp_path):
         values = {"update_type": "gap-driven", "forge_version": str(forge_version), "run_dir": str(run_dir),
                   "provenance_map_path": str(the_map), "skill_name": "lib", "generation_date": "2026-10-01T10:00:00Z",
                   "test_report_run_id": "r1", "forge_tier": "Forge", "manual_sections_preserved": "0",
-                  "map_source_commit": "abc", "map_source_ref": "v1", "skill_package": str(skill_package)}
+                  "skill_package": str(skill_package)}
         return forge_version, the_map, _argv_with(call, "buildChangeManifestHelper", values, keep=(
             "--provenance-map", "--reextract-records", "--merge-records", "--test-report-run-id"))
 
@@ -3476,7 +3494,7 @@ def test_write_keeps_a_documented_defensive_halt(tmp_path):
     values = {"update_type": "gap-driven", "forge_version": str(forge_version), "run_dir": str(run_dir),
               "provenance_map_path": str(forge_version / "provenance-map.json"),
               "skill_name": "lib", "generation_date": "2026-10-01T10:00:00Z", "forge_tier": "Quick",
-              "manual_sections_preserved": "0", "map_source_commit": "", "map_source_ref": "",
+              "manual_sections_preserved": "0",
               "skill_package": str(tmp_path)}
     argv = _argv_with(_apply_call(), "buildChangeManifestHelper", values,
                       keep=("--provenance-map", "--reextract-records"))
@@ -3568,7 +3586,7 @@ def test_a_public_api_update_maps_and_documents_only_its_public_surface(tmp_path
     values = {"update_type": "incremental", "forge_version": str(forge_version), "run_dir": str(run_dir),
               "provenance_map_path": str(forge_version / "provenance-map.json"),
               "skill_name": "lib", "generation_date": "2026-10-01T10:00:00Z", "forge_tier": "Forge",
-              "manual_sections_preserved": "0", "map_source_commit": "", "map_source_ref": "",
+              "manual_sections_preserved": "0",
               "skill_package": str(tmp_path)}
     code, out = _run_script(BUILD_MANIFEST, _argv_with(_apply_call(), "buildChangeManifestHelper", values, keep=(
         "--provenance-map", "--manifest", "--extraction", "--reextract-records")))
@@ -3613,7 +3631,7 @@ def test_write_writes_metadata_json_through_its_documented_calls(tmp_path, monke
     values = {"update_type": "incremental", "forge_version": str(forge_version), "run_dir": str(run_dir),
               "provenance_map_path": str(forge_version / "provenance-map.json"),
               "skill_name": "lib", "generation_date": "2026-10-01T10:00:00Z", "forge_tier": "Forge",
-              "manual_sections_preserved": "0", "map_source_commit": "bbb", "map_source_ref": "v1",
+              "manual_sections_preserved": "0",
               "skill_package": str(skill_package), "source_root": str(src), "new_version": "1.1.0",
               "target_commit": "bbb", "record_commit": "bbb"}
     code, out = _run_script(BUILD_MANIFEST, _argv_with(_apply_call(), "buildChangeManifestHelper", values, keep=(
@@ -3624,13 +3642,11 @@ def test_write_writes_metadata_json_through_its_documented_calls(tmp_path, monke
                "confidence": "T1-low"}
     assert lists == {"exports": ["search"], "scripts": [kept_row, new_row], "assets": []}
     two = _read(WRITE_META)
-    library = _fence(two, '    | uv run {renderMetadataStatsHelper} {forge_version}/provenance-map.json -o "{run_dir}')
-    # the scripts / assets inventory arrays are the lists apply wrote
-    block = library.replace("{scripts-inventory-or-[]}", json.dumps(lists["scripts"])).replace(
-        "{assets-inventory-or-[]}", json.dumps(lists["assets"]))
-    payload = re.search(r"echo '(.*)' \\", block).group(1).replace("{N}", "1").replace("{M}", "0")
+    library = _fence(two, STATS_LIBRARY)
+    # the scripts / assets inventories come from the lists file apply wrote
+    payload = re.search(r"echo '(.*)' \\", library).group(1).replace("{N}", "1").replace("{M}", "0")
     argv = [arg.replace("{forge_version}", str(forge_version)).replace("{run_dir}", str(run_dir))
-            for arg in shlex.split(block.split("uv run {renderMetadataStatsHelper}", 1)[1])]
+            for arg in shlex.split(library.split("uv run {renderMetadataStatsHelper}", 1)[1])]
     stats = _module(STATS_HELPER, "skf_render_metadata_stats_metadata_call")
     monkeypatch.setattr(sys, "stdin", io.StringIO(payload))
     assert stats.main(argv) == 0, capsys.readouterr()
@@ -3643,7 +3659,8 @@ def test_write_writes_metadata_json_through_its_documented_calls(tmp_path, monke
     (run_dir / "extraction.json").write_bytes(b'{"ast_grep": {"path": "ast-grep", "version": "0.45.3"}, "exports": []}')
     values.update({"project-root": str(tmp_path), "qmd_version": "2.0.1"})
     code, out = _run_script(BUILD_MANIFEST, _argv_with(meta_call, "buildChangeManifestHelper", values,
-                                                       keep=("--source-commit", "--extraction", "--qmd-version")))
+                                                       keep=("--version", "--source-commit", "--extraction",
+                                                             "--qmd-version")))
     tools = {"ast_grep": "0.45.3", "qmd": "2.0.1", "skf": "4.0.0"}
     assert code == 0 and out == {"status": "written", "metadata": (skill_package / "metadata.json").as_posix(),
                                  "version": "1.1.0", "exports": 1, "scripts": 2, "assets": 0, "tool_versions": tools,
@@ -4059,9 +4076,9 @@ def _stats_main(block: str, forge_version: Path, monkeypatch, capsys) -> tuple[i
     """Run one of write §3b's fenced helper calls, as written, through the helper's own main(). `{skill_package}`
     is `forge_version` too: a reference app's SKILL.md lies there."""
     payload = re.search(r"echo '(.*)' \\", block).group(1)
-    for placeholder, value in (("{N}", "4"), ("{M}", "1"), ("{scripts-inventory-or-[]}", "[]"),
-                               ("{assets-inventory-or-[]}", "[]")):
+    for placeholder, value in (("{N}", "4"), ("{M}", "1")):
         payload = payload.replace(placeholder, value)
+    (forge_version / "metadata-lists.json").write_bytes(b'{"exports": [], "scripts": [], "assets": []}')
     # split the template, then fill it in: POSIX shlex.split would drop the backslashes of a Windows path
     argv = [arg.replace("{forge_version}", str(forge_version)).replace("{run_dir}", str(forge_version))
             .replace("{skill_package}", str(forge_version))
@@ -4090,7 +4107,7 @@ def test_the_documented_stats_calls_run(tmp_path, monkeypatch, capsys):
         b"# app\n\n## Pattern Surface\n\n| Surface | File |\n|---|---|\n| search | src/app.py |\n| fetch | src/app.py |\n"
         b"\n## Other\n\n| a |\n|---|\n| b |\n")
     two = _read(WRITE_META)
-    library = _fence(two, '    | uv run {renderMetadataStatsHelper} {forge_version}/provenance-map.json -o "{run_dir}')
+    library = _fence(two, STATS_LIBRARY)
     app = _fence(two, "--shape reference-app --skill-md")
     assert library != app and "--shape" not in library and '--skill-md "{skill_package}/SKILL.md"' in app
     assert "pattern_surfaces_documented" not in app  # the helper counts it, never the payload (#1191)
@@ -4139,7 +4156,8 @@ def test_write_passes_the_effective_denominator_create_skill_decides():
         assert gone not in bullet, gone
     # a payload bullet, after the two counts it is judged beside and before the inventories
     exports_at = two.index("  - `exports_public_api` and `exports_internal`, unless the drift override below applies")
-    assert two.index("  **Payload (passed") < exports_at < two.index(bullet) < two.index("  - `scripts` / `assets`:")
+    assert two.index("  **Payload (passed") < exports_at < two.index(bullet) < two.index(
+        "  - the scripts and assets are not in the payload")
     assert "\u2014" not in bullet and "\u2013" not in bullet
     # the decision both stages read is the one compile.md §4 reads
     compile_ = _slice(_read(SRC / "skf-create-skill" / "references" / "compile.md"),
@@ -4158,16 +4176,16 @@ def test_the_documented_library_call_keeps_the_effective_denominator_it_is_passe
     (forge_version / "provenance-map.json").write_text(json.dumps({"entries": entries}), encoding="utf-8")
     (forge_version / "SKILL.md").write_bytes(b"## Pattern Surface\n\n| a |\n|---|\n| b |\n")
     two = _read(WRITE_META)
-    library = _fence(two, '    | uv run {renderMetadataStatsHelper} {forge_version}/provenance-map.json -o "{run_dir}')
+    library = _fence(two, STATS_LIBRARY)
     app = _fence(two, "--shape reference-app --skill-md")
-    key = '"exports_internal": {M}, '
+    key = '"exports_internal": {M}'
     assert key in library and key in app
-    code, out = _stats_main(library.replace(key, key + '"effective_denominator": 7, '), forge_version,
+    code, out = _stats_main(library.replace(key, key + ', "effective_denominator": 7'), forge_version,
                             monkeypatch, capsys)
     assert code == 0 and out["stats"]["effective_denominator"] == 7
     code, out = _stats_main(library, forge_version, monkeypatch, capsys)
     assert code == 0 and "effective_denominator" not in out["stats"]  # left out: nothing to keep
-    code, out = _stats_main(app.replace(key, key + '"effective_denominator": 7, '), forge_version,
+    code, out = _stats_main(app.replace(key, key + ', "effective_denominator": 7'), forge_version,
                             monkeypatch, capsys)
     assert code == 0 and "effective_denominator" not in out["stats"]
 
@@ -6142,7 +6160,7 @@ def test_manual_decisions_amend_the_inventory_before_the_staged_check(tmp_path):
 
 
 def test_the_run_state_calls_quote_every_path():
-    """Every path the calls this change adds pass sits in double quotes, as the earlier calls' do."""
+    """Every path the calls this change adds pass sits in quotes, as the earlier calls' do."""
     detect, merge, write, init, report = (_read(p) for p in (DETECT, MERGE_WRITE, WRITE_META, INIT, REPORT))
     calls = [
         (_fence(detect, "uv run {compareDocHashesHelper} compare-hashes"), "compareDocHashesHelper"),
@@ -6540,12 +6558,16 @@ def test_the_report_reads_the_validation_write_recorded():
     # the derived-artifact read-back is gone: one write-error halt beside the halt procedure, and the symlink
     # check (leanness-3)
     six = _slice(_read(VERIFY), "### 8a. Verify the Active Symlink", "### 9.")
+    # §8 and §8a take the version from metadata.json: a gap-driven run keeps the one an older SKF recorded
+    for verb in ("update", "verify"):
+        assert '--version-of "{skill_package}/metadata.json"' in _fence(
+            _read(VERIFY), f"uv run {{updateActiveSymlinkHelper}} {verb} "), verb
     assert "Read back the file" not in write + _read(VERIFY) and "| File | Status |" not in write + _read(VERIFY)
     errors = _slice(write, "The halt leaves `{run_dir}` in place.", "**Warnings go to the run log.**")
     assert "A `Write` or `Edit` call in §2 to §5 that errors" in errors and '`phase: "write:artifact-write"`' in errors
     assert _fence(six, "uv run {updateActiveSymlinkHelper} verify").split() == [
         "uv", "run", "{updateActiveSymlinkHelper}", "verify", "\\", "--skill-group", "{skill_group}", "\\",
-        "--version", "{version}"]
+        "--version-of", '"{skill_package}/metadata.json"']
 
 
 QUICK_WRITE = SRC / "skf-quick-skill" / "references" / "write-and-validate.md"
@@ -6741,18 +6763,20 @@ def test_write_runs_in_its_numbered_order():
     assert "**Invoke**: the helper reads the `entries[]` of the map write.md §3's `apply` wrote" in three_b
     # §2 binds every value §3 reads from it, so §3 never waits on a later section
     assert two.index(WRITE_TWO_LEAD) < two.index("- Bind `{generation_date}` ←") < two.index(
-        "Bind `{map_source_commit}` ← `{record_commit}` when it is set, else the "
-        "`source_commit` metadata.json records, and `{map_source_ref}` ← `{target_ref}` when `{target_ref_override}` "
-        "is set, else its `source_ref`, each `\"\"` for a null one")
+        "pass `--source-commit \"{record_commit}\"` to §3's `apply` and §3b's `metadata` call, and, when "
+        "`{target_ref_override}` is set, `--source-ref='{target_ref}'` to both") < two.index(
+        "With `{record_commit}` unset pass neither: `metadata` keeps both as metadata.json records them, and `apply` "
+        "writes the same two to the map")
     assert "`{generation_date}` is the value §2 bound" in three
-    assert "`{map_source_commit}` and `{map_source_ref}` are the values §2 bound" in three
-    for flag in ('--generation-date "{generation_date}"', '--source-commit "{map_source_commit}"',
-                 '--source-ref "{map_source_ref}"', '--metadata-in "{skill_package}/metadata.json"'):
+    assert "{map_source_commit}" not in write and "{map_source_ref}" not in write
+    for flag in ('--generation-date "{generation_date}"', '[--source-commit "{record_commit}"]',
+                 '[--source-ref=\'{target_ref}\']', '--metadata-in "{skill_package}/metadata.json"'):
         assert flag in _apply_call(), flag
     # the version is one line, which §8 and §8a still read as `{version}`
     version = [line for line in two.splitlines() if '`--version "{new_version}"`' in line]
-    assert version == ['- `--version "{new_version}"` is the version merge-write.md §6b chose; never pick another. From here '
-                       'on `{version}` is `{new_version}`.']
+    assert version == ['- `--version "{new_version}"` is the version merge-write.md §6b chose; never pick another. In '
+                       'gap-driven mode leave it out: the `metadata` call then keeps the `version` metadata.json records. '
+                       'From here on `{version}` is `{new_version}`.']
     assert "not-public.json" not in write and "--not-public-out" not in write
     # every other section names the part that moved by its new number; §2 keeps the lock renewal and the inputs
     for stale in ("§2's `metadata`", "§2's stats", "§2's `stats`", "§2 relabels", "§2 and §6 relabel", "§2's public",
@@ -7430,7 +7454,7 @@ def test_source_root_is_refused_for_a_remote_skill_in_every_mode(tmp_path, monke
     six = _slice(_read(LOAD_BASELINE), "### 6. Resolve the Source", "### 6b.")
     refusal = _slice(six, "**A remote skill takes no `--source-root`.**", "\n")
     call = re.search(r"`(uv run \{sourceTreeHelper\} classify [^`]*)`", refusal).group(1)
-    assert call == 'uv run {sourceTreeHelper} classify --source-repo "{source_repo}" --source-root "{source_root}"'
+    assert call == 'uv run {sourceTreeHelper} classify --source-repo=\'{source_repo}\' --source-root "{source_root}"'
     for token in ("When `{source_root_override}` is set", "It makes no network call and builds no tree",
                   "in every mode, gap-driven included", "`{source_tree_reason}` = `source-root-needs-local-source`",
                   "HALT the same way with `helper-failed`"):

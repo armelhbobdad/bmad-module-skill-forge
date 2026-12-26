@@ -44,11 +44,11 @@ Identify the skill the user wants to rename, validate the new name against the a
    uv run {emitEnvelopeHelper} record --run-dir "{run_dir}" --warning "run-lock-not-released: {forge_data_folder}/.skf-rename-{old_name}.lock"
    ```
 
-2. In `{headless_mode}`, pass the halt to the shared emitter, which builds the payload from the options and prints its envelope on **stderr**. The heredoc holds the message the halt displays, as displayed and unescaped: helper JSON values, the lists it printed, the user's argument and paths included. Where that message quotes the stderr of the call that just failed, write `<message>` in its place: the emitter takes the diagnostic from `--stderr-from "{run_dir}/call.err"` and folds it to one line. Leave out `--stderr-from` for a halt that quotes no stderr, `--path` for a halt that names none (`<path>` written with `/`), `--old-name` until §4 binds `{old_name}` and `--new-name` until §5 binds `{new_name}`, and pass `--run-dir "{run_dir}"` once §1 has bound it, even when the folder could not be created:
+2. In `{headless_mode}`, pass the halt to the shared emitter, which builds the payload from the options and prints its envelope on **stderr**. The heredoc holds the message the halt displays, unescaped and on one line, each line break in it a space, so none of it can end the heredoc: helper JSON values, the lists it printed, the user's argument and paths included. Where that message quotes the stderr of the call that just failed, write `<message>` in its place: the emitter takes the diagnostic from `--stderr-from "{run_dir}/call.err"` and folds it to one line. Leave out `--stderr-from` for a halt that quotes no stderr, `--path` for a halt that names none (`<path>` written with `/`), `--old-name` until §4 binds `{old_name}` and `--new-name` until §5 binds `{new_name}`, and pass `--run-dir "{run_dir}"` once §1 has bound it, even when the folder could not be created:
 
    ```bash
    uv run {emitEnvelopeHelper} emit-halt --workflow skf-rename-skill --run-dir "{run_dir}" --target stderr --phase '<phase>' --halt-reason '<halt_reason>' --path "<path>" --old-name "{old_name}" --new-name "{new_name}" --stderr-from "{run_dir}/call.err" --reason - <<'SKF_REASON'
-   <the message the halt displays>
+   <the message the halt displays, on one line>
    SKF_REASON
    ```
 
@@ -78,7 +78,7 @@ done
 - When a helper is missing, or `run-id` exits non-zero or prints no JSON: HALT (exit code 4, `halt_reason: "write-failed"`, `emit-halt` phase `select:start-run`) with "**Rename Skill cannot start:** {the missing helper (`skf-run-lock.py`, `skf-emit-result-envelope.py`, `skf-manifest-ops.py`, `skf-skill-inventory.py`, `skf-skill-roster.py` or `skf-rewrite-skill-name.py`), or the helper's error}. Nothing was changed. Ask the bmad skill to run `bmad setup skf` from the project root, then re-run." With no run id yet, its `emit-halt` leaves out `--run-dir "{run_dir}"`.
 - When the loop exits non-zero: HALT (exit code 4, `halt_reason: "write-failed"`, `emit-halt` phase `select:write-probe`, with the folder its stderr names as `path`) with "**Cannot write to `{that folder}`.** Nothing was changed. Check that the path exists as a folder you can write to and that the disk has free space, then re-run."
 
-Neither halt has a run folder to save stderr in: its heredoc holds the helper's error, or the folder, as displayed, with no `--stderr-from`.
+Neither halt has a run folder to save stderr in: its heredoc holds the helper's error, or the folder, with no `--stderr-from`.
 
 Once the loop passes and `{customization_resolver_unavailable}` is set (SKILL.md On Activation step 3), record the reason in the run sink: write `customization_resolver_unavailable: {customization_resolver_unavailable}` to `{run_dir}/resolver-warning.txt` with a file write, never `echo` (the reason can hold quotes or `$( )`), then run `uv run {emitEnvelopeHelper} record --run-dir "{run_dir}" --warning "$(cat "{run_dir}/resolver-warning.txt")"`, and delete that file (`rm -f "{run_dir}/resolver-warning.txt"`), so the report step's `rmdir` still finds the folder empty.
 
@@ -221,7 +221,7 @@ Take `source_authority` from the `metadata.json` of the version `resolve` picks 
 uv run {skillInventoryHelper} resolve "{skills_output_folder}" --skill {old_name} --forge-data-folder "{forge_data_folder}"
 ```
 
-From its `resolve` object bind `{source_authority}` ← `source_authority` (null when that version has no `metadata.json`, or the file gives no such string). When the call fails, treat `source_authority` as absent.
+From its `resolve` object bind `{source_authority}` ← `source_authority` (null when that version has no `metadata.json`, or the file gives no such string). When the call fails with `code` `UNUSABLE_VERSION`, the skill's version has a name no command can hold: HALT (exit code 4, `halt_reason: "write-failed"`, `emit-halt` phase `select:source-authority`) with "**Rename Skill cannot rename `{old_name}`:** {its `error`}. Nothing was changed." When it fails any other way, treat `source_authority` as absent.
 
 **If `source_authority == "official"`:**
 
@@ -262,10 +262,10 @@ When `record` exits non-zero, the decision cannot reach the audit trail: HALT (e
 Enumerate every version the rename must touch, the manifest's and the ones on disk, through the `affected-versions` action of `{manifestOpsHelper}`:
 
 ```bash
-uv run {manifestOpsHelper} {skills_output_folder} affected-versions {old_name} 2> "{run_dir}/call.err"
+uv run {manifestOpsHelper} {skills_output_folder} affected-versions {old_name} > "{run_dir}/affected-versions.json" 2> "{run_dir}/call.err"
 ```
 
-Store `affected_versions` = `result.affected_versions` (newest first) and `affected_versions_count` = `result.count`. When it prints no JSON, or its `status` is not `"ok"`, HALT (exit code 4, `halt_reason: "write-failed"`, `emit-halt` phase `select:affected-versions`) with "**Rename Skill cannot list the versions of `{old_name}`:** {its `error`, or the helper's stderr}. Nothing was changed." An interactive run reads that stderr in `{run_dir}/call.err`.
+It writes its JSON to that file, from which the rewrite reads the versions. Store `affected_versions` ← its `affected_versions` (newest first) and `affected_versions_count` ← its `count`. When it prints no JSON, or its `status` is not `"ok"`, HALT (exit code 4, `halt_reason: "write-failed"`, `emit-halt` phase `select:affected-versions`) with "**Rename Skill cannot list the versions of `{old_name}`:** {its `error`, or the helper's stderr}. Nothing was changed." An interactive run reads that stderr in `{run_dir}/call.err`.
 
 Also bind the four outer paths, each absolute and without a trailing `/`:
 
@@ -280,7 +280,7 @@ Step 2 §5 rolls the rename back when `{old_name}` stays where it must not. Chec
 
 ```bash
 uv run {rewriteSkillNameHelper} --predict --skill-group "{old_skill_group}" \
-  --versions {comma-separated affected_versions} \
+  --versions-file "{run_dir}/affected-versions.json" \
   --old-name {old_name} --new-name {new_name} --moved-folder "{skills_output_folder}" \
   [--forge-group "{old_forge_group}" --moved-folder "{forge_data_folder}"] 2> "{run_dir}/call.err"
 ```
@@ -340,7 +340,7 @@ uv run {emitEnvelopeHelper} emit --workflow skf-rename-skill --run-dir "{run_dir
 Without `--result-dir` it writes no result file. It prints the complete line, `SKF_RENAME_SKILL_RESULT_JSON: {"status":"dry-run","old_name":"{old_name}","new_name":"{new_name}","versions_renamed":[<affected_versions>],"manifest_rekeyed":false,"context_files_updated":[],"exit_code":0,"halt_reason":null,"headless_decisions":[<the §6 source-authority decision, when it fired>],"run_id":"{run_id}","result_path":null,"cost":{<the run's start time and wall time, and the session's effort level when Claude Code exposes it>}}` (with `warnings` after `headless_decisions` when the run recorded one). When it exits non-zero or prints no line, display its error, keep `{run_dir}` and say in one line that it holds the run's decisions, its warnings and the payload the emitter refused. Otherwise, in both modes, delete the run folder:
 
 ```bash
-rm -f "{run_dir}/result-context.json" "{run_dir}/decision.json" "{run_dir}/headless-decisions.jsonl" "{run_dir}/warnings.jsonl" "{run_dir}/call.err" && rmdir "{run_dir}"
+rm -f "{run_dir}/result-context.json" "{run_dir}/decision.json" "{run_dir}/affected-versions.json" "{run_dir}/headless-decisions.jsonl" "{run_dir}/warnings.jsonl" "{run_dir}/call.err" && rmdir "{run_dir}"
 ```
 
 Then, in a headless run, display the line the emitter printed verbatim, after the delete and with nothing after it, so a `claude -p` caller reads it as the final message. In both modes, and whether or not the emitter printed a line, the dry run then ends with exit code 0: no copy, no manifest re-key, no delete.

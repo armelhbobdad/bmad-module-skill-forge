@@ -591,6 +591,19 @@ def _baseline(paths: dict, tier: str = "Forge", now: str = BASELINE_NOW, *extra:
     return payload
 
 
+class TestAStoredValueNoCommandCanHold:
+    """The helper reads the map and metadata.json itself, and prose with an apostrophe in a field leaves its exit code 0."""
+
+    @pytest.mark.parametrize("field", ["version", "source_ref", "source_commit"])
+    @pytest.mark.parametrize("value", ["the user's local copy", "v1.0.0$HOME"])
+    def test_it_is_read_as_any_other(self, tmp_path: Path, field, value) -> None:
+        result = _run_cli("normalize", str(_write_json(tmp_path / "p.json", {**FRESH_MAP, field: value})))
+        assert result.returncode == 0, result.stderr
+        key = {"source_ref": "baseline_ref", "source_commit": "baseline_commit"}.get(field)
+        assert key is None or json.loads(result.stdout)[key] == value
+        _baseline(_skill(tmp_path, {"name": "demo", field: value}, {**FRESH_MAP, field: value}))
+
+
 class TestBaselineCommand:
     @pytest.mark.parametrize("metadata, expected", [
         ({"forge_tier": "Deep", "confidence_tier": "Forge"}, "Deep"),

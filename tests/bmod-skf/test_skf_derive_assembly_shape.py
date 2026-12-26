@@ -115,6 +115,43 @@ class TestNegativeControls:
         assert mod.derive_assembly_shape(brief)["assembly_shape"] == "standard"
 
 
+class TestDocUrls:
+    """The step that fetches the docs takes each URL from this output, never from the brief."""
+
+    def test_a_character_a_shell_reads_is_percent_encoded(self):
+        out = mod.doc_urls(_brief(doc_urls=[
+            {"url": " https://docs.example.com/it's/$state/a b ", "label": "Guide", "source": "homepage"},
+            {"url": "https://docs.example.com/`x\"\\"},
+            {"url": "https://docs.example.com/a%20b/%24x/v1.0?a=1&b=(x);c#top"},
+        ]))
+        assert out == [
+            {"url": "https://docs.example.com/it%27s/%24state/a%20b", "label": "Guide", "source": "homepage"},
+            {"url": "https://docs.example.com/%60x%22%5C"},
+            {"url": "https://docs.example.com/a%20b/%24x/v1.0?a=1&b=(x);c#top"},
+        ]
+
+    def test_a_file_of_the_users_own_keeps_its_path(self):
+        url = "file:///home/me/My docs/it's.md"
+        assert mod.doc_urls(_brief(doc_urls=[{"url": url}])) == [{"url": url}]
+
+    def test_a_bare_url_an_entry_with_none_and_no_list(self):
+        assert mod.doc_urls(_brief(doc_urls=["https://x.com/$a", {"label": "no url"}, {"url": " "}, 3, None])) == [
+            {"url": "https://x.com/%24a"}]
+        assert mod.doc_urls(_brief()) == [] and mod.doc_urls(_brief(doc_urls="https://x.com")) == []
+
+    def test_the_cli_prints_them_and_the_step_reads_them(self, tmp_path):
+        brief = tmp_path / "skill-brief.yaml"
+        brief.write_text(json.dumps(_brief(doc_urls=[{"url": "https://x.com/$a"}])), encoding="utf-8")
+        proc = subprocess.run([sys.executable, str(SCRIPT_PATH), str(brief)], capture_output=True, text=True,
+                              timeout=30)
+        assert json.loads(proc.stdout) == {"assembly_shape": "standard", "gate_signal": None,
+                                           "doc_urls": [{"url": "https://x.com/%24a"}]}
+        step = (ROOT / "skills" / "skf-create-skill" / "references" / "fetch-docs.md").read_text(encoding="utf-8")
+        assert "Take each `{url}` below from there, never from the brief" in step
+        assert step.index("uv run {deriveAssemblyShapeHelper} {brief_path}") < step.index("Take each `{url}` below")
+        assert step.index("Take each `{url}` below") < step.index("### 2. Security Notice")
+
+
 class TestCli:
     def test_cli_stdin_whole_language(self):
         brief = _brief(doc_urls=[

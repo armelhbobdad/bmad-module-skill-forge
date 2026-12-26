@@ -30,7 +30,7 @@ Display the line it prints, then stop with the halt's exit code (`references/inv
 Pick the constituent skills with the shared helper, which keeps only the skills SKF generated (a `metadata.json` SKF marker: see `knowledge/version-paths.md` Ownership) and gates every candidate in one call. When step 1 kept `{skill_candidates}`, use that result: it ran this same call. Otherwise use `{enumerateStackSkillsHelper}` (SKF's `skf-enumerate-stack-skills.py` helper under the module root; if it is missing, HALT (exit 3, `halt_reason: "helper-missing"`, phase `compose-skills:enumerate`) with "**Cannot proceed.** `skf-enumerate-stack-skills.py` is missing, so no constituent skill can be picked. Ask the bmad skill to run `bmad setup skf` from the project root, then re-run.") and run it, passing `--explicit` with the `explicit_deps` entries as given, comma-separated, when step 1 bound them (the helper reduces a package path to its skill folder):
 
 ```bash
-uv run {enumerateStackSkillsHelper} candidates {skills_output_folder} [--explicit "<names>"]
+uv run {enumerateStackSkillsHelper} candidates {skills_output_folder} [--explicit='<names>']
 ```
 
 Render its JSON as it stands, never re-joining candidates by hand. An exit `1` (no skills folder) counts as an empty `kept[]`:

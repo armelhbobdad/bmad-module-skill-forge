@@ -1,6 +1,6 @@
 # /// script
 # requires-python = ">=3.11"
-# dependencies = []
+# dependencies = ["pyyaml"]
 # ///
 """SKF Count Imports: count, for each dependency, the source files that import it.
 
@@ -23,8 +23,9 @@ to import names.
 
 Subcommands:
   count <root> [--deps <json-file-or-'-'>] [--units <json-file-or-'-'>]
-               [--threshold N] [--exclude GLOB]... [--format full|libraries]
-               [--relative-to DIR] [--module DIST=IMPORT]...
+               [--threshold N] [--exclude GLOB]... [--brief FILE]
+               [--format full|libraries] [--relative-to DIR]
+               [--module DIST=IMPORT]...
 
       Walk <root>, read every source file of the languages the targets need,
       and count the files that import each target. At least one of --deps
@@ -66,6 +67,10 @@ Subcommands:
                        (default 2: two or more importing files)
       --exclude GLOB   another path to leave out, added to the defaults below
                        (repeatable)
+      --brief FILE     leave out what the scope.exclude globs of this
+                       skill-brief.yaml match too, each as an --exclude
+                       (read by skf-resolve-authoritative-files.py beside
+                       this script)
       --format         `full` (default) prints the envelope below;
                        `libraries` prints [{"name", "files": [<path>, ...]}]
                        for every dependency, then every unit: the input of
@@ -193,7 +198,8 @@ Subcommands:
 
   scope [<counts-file-or-'-'>] [--names <json-file-or-'-'>]
         [--overrides <json-file-or-'-'>]
-        [--prior-version V --prior-libraries <a,b>]
+        [--prior-metadata <metadata.json> |
+         --prior-version V --prior-libraries <a,b>]
 
       Work out a stack's recommended scope: the libraries it includes, and
       each one it leaves out with the reason. Code mode reads a saved
@@ -202,7 +208,8 @@ Subcommands:
       of the two. --overrides is the `scope_overrides` input,
       {"<name>": "include" | "exclude"}, or null for none. --prior-version
       and --prior-libraries (comma-separated) name the published stack a
-      rerun builds on: pass both or neither. Only one input may read stdin.
+      rerun builds on: pass both or neither, or --prior-metadata, the
+      metadata.json that records them. Only one input may read stdin.
 
       Emit JSON:
         {
@@ -320,6 +327,7 @@ Exit codes:
   0  success (including: no dependency imported, no source file found)
   1  user error (root not a directory, unreadable or malformed JSON input,
      a bad dependency or unit entry, both inputs on stdin, bad --threshold,
+     a --brief that cannot be read or is no YAML mapping,
      a --relative-to that is not a folder holding <root>, a summary input
      that is not a `count --units` envelope or a manifest scan, bad
      --max-files; a units-from input it cannot use: a units file with no
@@ -341,6 +349,7 @@ from __future__ import annotations
 
 import argparse
 import ast
+import importlib.util
 import json
 import os
 import posixpath
@@ -348,6 +357,9 @@ import re
 import sys
 import warnings
 from pathlib import Path
+
+# Shipped scripts are consumer files, not a place for interpreter caches.
+sys.dont_write_bytecode = True
 
 
 DEFAULT_THRESHOLD = 2
@@ -657,6 +669,22 @@ SWIFT_IMPORT_NAMES: dict[str, tuple[str, ...]] = {
 
 class InputError(Exception):
     """A malformed input: exit code 1."""
+
+
+def _brief_excludes(value: str) -> list[str]:
+    """The scope.exclude globs of the skill brief at `value`, read by
+    skf-resolve-authoritative-files.py. Raises InputError."""
+    path = Path(__file__).resolve().parent / "skf-resolve-authoritative-files.py"
+    name = "skf_resolve_authoritative_files_for_counts"
+    try:
+        spec = importlib.util.spec_from_file_location(name, path)
+        resolver = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(resolver)
+        return resolver.extract_scope(resolver.load_brief(Path(value)))[1]
+    except (ImportError, OSError) as exc:  # no PyYAML (`uv run` installs it), or no sibling
+        raise InputError(f"--brief needs {path.name} beside this script and PyYAML: {exc}") from exc
+    except ValueError as exc:
+        raise InputError(f"--brief: {exc}") from exc
 
 
 def _read_json_source(source: str, what: str) -> object:
@@ -2050,6 +2078,7 @@ def _cmd_count(args: argparse.Namespace) -> int:
         return 1
     try:
         prefix = "" if args.relative_to is None else _relative_prefix(root, Path(args.relative_to))
+        excludes = args.exclude + ([] if args.brief is None else _brief_excludes(args.brief))
         dependencies: list[dict] = []
         units: list[dict] | None = None
         if args.deps is not None:
@@ -2071,7 +2100,7 @@ def _cmd_count(args: argparse.Namespace) -> int:
             dependencies,
             units=units,
             threshold=args.threshold,
-            extra_excludes=args.exclude,
+            extra_excludes=excludes,
         )
     except OSError as exc:
         print(f"error: filesystem error during scan: {exc}", file=sys.stderr)
@@ -2144,16 +2173,27 @@ def _cmd_scope(args: argparse.Namespace) -> int:
     if args.prior_version is not None and not args.prior_version.strip():
         print("error: --prior-version is empty", file=sys.stderr)
         return 1
+    if args.prior_metadata is not None and args.prior_version is not None:
+        print("error: pass --prior-metadata, or --prior-version and --prior-libraries", file=sys.stderr)
+        return 1
     prior = None
+    prior_version = None if args.prior_version is None else args.prior_version.strip()
     if args.prior_libraries is not None:
         prior = [name.strip() for name in args.prior_libraries.split(",") if name.strip()]
     try:
+        if args.prior_metadata is not None:
+            published = _read_json_source(args.prior_metadata, "--prior-metadata")
+            if not isinstance(published, dict):
+                raise InputError("--prior-metadata must be a JSON object")
+            libraries = published.get("libraries")
+            prior = [name.strip() for name in libraries if isinstance(name, str) and name.strip()] \
+                if isinstance(libraries, list) else []
+            prior_version = str(published.get("version") or "unknown").strip()
         counts = None if args.counts is None else _read_json_source(args.counts, "counts")
         names = None if args.names is None else scope_names(_read_json_source(args.names, "--names"))
         overrides = None if args.overrides is None else scope_overrides(
             _read_json_source(args.overrides, "--overrides"))
-        output = scope_of(counts, names, overrides, prior,
-                          None if args.prior_version is None else args.prior_version.strip())
+        output = scope_of(counts, names, overrides, prior, prior_version)
     except InputError as exc:
         print(f"error: {exc}", file=sys.stderr)
         return 1
@@ -2206,6 +2246,12 @@ def _build_parser() -> argparse.ArgumentParser:
             "another path glob to leave out, added to the defaults (repeatable; "
             "a leading / or ./ anchors it to the root)"
         ),
+    )
+    p_count.add_argument(
+        "--brief",
+        default=None,
+        metavar="FILE",
+        help="a skill-brief.yaml: leave out what its scope.exclude globs match too",
     )
     p_count.add_argument(
         "--format",
@@ -2302,6 +2348,10 @@ def _build_parser() -> argparse.ArgumentParser:
         "--overrides",
         default=None,
         help='scope_overrides, a JSON file or \'-\' for stdin: {"<name>": "include" | "exclude"} or null',
+    )
+    p_scope.add_argument(
+        "--prior-metadata", default=None, metavar="FILE",
+        help="the published stack's metadata.json, in place of --prior-version and --prior-libraries",
     )
     p_scope.add_argument(
         "--prior-version", default=None, metavar="V",

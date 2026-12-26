@@ -182,7 +182,7 @@ It is **not run**, for the first of these reasons that holds:
 - `a stack skill`: the `skill_type` in `{skillDir}/metadata.json` is `stack`.
 - `a docs-only skill`: the `{outputFile}` frontmatter has `docsOnly: true`.
 - `no local source tree`: `{source_path}` (init.md §5) is null or names no folder.
-- `no pinned commit`: `source_commit` in that metadata.json, `{source_commit}` below, is null, empty or `local`.
+- `no pinned commit`: `source_commit` in that metadata.json is null, empty or `local`.
 - `the source tree is at another commit`: the `{outputFile}` frontmatter has `workspaceDrift: overridden`, and the judge searches that tree.
 - `this host has no subagents`. The main thread never judges in its place: it tested this skill, so it is no second reader.
 
@@ -191,7 +191,7 @@ For such a reason, and when one of the two `{claimsLedgerScript}` commands below
 Pick the claims, from `{project-root}` (`{claimsLedgerScript}` resolves relative to the skill root):
 
 ```bash
-uv run {claimsLedgerScript} plan --skill-dir "{skillDir}" --source-root "{source_path}" --commit "{source_commit}" --ledger "{claimsLedgerFile}" --plan "{run_dir}/claims-plan.json" --batch "{run_dir}/claims-batch.md" --mode {judge_claims}
+uv run {claimsLedgerScript} plan --skill-dir "{skillDir}" --source-root "{source_path}" --ledger "{claimsLedgerFile}" --plan "{run_dir}/claims-plan.json" --batch "{run_dir}/claims-batch.md" --mode {judge_claims}
 ```
 
 Bind `{claims_plan_sha256}` ← its `plan_sha256`, the sum of the plan it wrote. When its `judge` is false there is nothing left to read: start no subagent and go on to the script's `record` below. Otherwise start one subagent, the claims judge, with one Agent call and this prompt, the braces filled with absolute paths:

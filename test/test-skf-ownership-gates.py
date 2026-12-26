@@ -428,7 +428,7 @@ def test_drop_purge_guard_reads_the_purge_check():
     text = _read(DROP_SELECT)
     guard = _section(text, "### 8b. Purge Guard", "### 9. Compute Affected Directories")
     assert ('uv run {skillInventoryHelper} "{skills_output_folder}" --skill {target_skill} --purge-check '
-            '[--purge-version {version}] --forge-data-folder "{forge_data_folder}"') in guard, (
+            "[--purge-version '{version}'] " '--forge-data-folder "{forge_data_folder}"') in guard, (
         "a project path with a space must stay one argument")
     for binding in ("`{purge_verdict}` ← `verdict`", "`{purge_reason}` ← `reason`", "`{purge_detail}` ← `detail`",
                     "`{purge_entries}` ← `offending_entries`",
@@ -603,7 +603,7 @@ def test_rename_recreates_active_with_flip_link():
     fix = _section(execute, "### 4. Fix the `active` Symlink", "### 5. Verify")
     assert ('uv run {atomicWriteHelper} flip-link \\\n'
             '     --link "{new_skill_group}/active" \\\n'
-            '     --target "{target_version}"') in fix
+            "     --target='{target_version}'") in fix
     # #1180 determinism-4: the version comes from `resolve`, which names it only for a link to a version
     # folder of the old skill's own folder; a link anywhere else, a broken one or a real folder rolls back.
     for stale in ("readlink", "basename", "{old_active_link}", "Repointed from", "[ ! -L"):
@@ -795,7 +795,7 @@ def test_writer_sites_check_ownership_before_writing(rel):
     frontmatter = text.split("\n---\n", 1)[0] + "\n"
     assert _binds_the_inventory_helper(frontmatter), ONE_PATH
     assert MISSING_GATE_RE.search(text), "a missing helper continues only when nothing exists at the folder"
-    for needle in ("--write-check", "--forge-data-folder {forge_data_folder}", "--write-version {version}",
+    for needle in ("--write-check", "--forge-data-folder {forge_data_folder}", "--write-version '{version}'",
                    "`{write_verdict}` ← `write_check.verdict`", "`{write_folder}` ← `write_check.folder`",
                    "`{write_detail}` ← `write_check.detail`",
                    "not even a broken link", "no `write_check`",
@@ -908,12 +908,15 @@ def test_stack_gate_runs_in_two_phases():
     text = _read(SS_GENERATE)
     assert "{skills_output_folder}/{project_name}-stack/active/{project_name}-stack/metadata.json" not in text, (
         "prior stack metadata is read only from a version SKF generated")
-    assert "{prior_active_version}/{stack_name}/metadata.json" not in text, "step 7 reads no published metadata.json"
+    # The version bump alone takes the published metadata.json, by the version step 1 checked, before the first write.
+    [read] = [line.strip() for line in text.splitlines() if "{prior_active_version}'/\"{stack_name}/metadata.json" in line]
+    assert read.startswith("uv run {skillInventoryHelper} version bump --prior-metadata ")
+    assert text.index(read) < text.index("Before the first write below, check the version folder this run writes")
     assert "marked_active_version" not in text and "**Prior stack.**" in text
     calls = [line for line in text.splitlines() if line.startswith("uv run {skillInventoryHelper}")
              and "--write-check" in line]
     assert calls == ["uv run {skillInventoryHelper} {skills_output_folder} --skill {stack_name} --write-check "
-                     "--write-version {version} --forge-data-folder {forge_data_folder}"]
+                     "--write-version '{version}' --forge-data-folder {forge_data_folder}"]
     assert text.index("**Prior stack.**") < text.index("**Pre-flight: ownership, phase 2.**") \
         < text.index("stage-dir --target {skill_package}")
     exit_codes = _section(_read(SS_CONTRACT), "## Exit Codes", "## Result Contract")
@@ -1085,8 +1088,9 @@ def test_rename_verifies_only_the_versions_it_renamed():
     assert "`renamed_versions` ← `renamed_versions` (the versions whose package it moved: §4 and §5 read only these)" \
         in inner
     verify = _section(execute, "### 5. Verify", "### 6. ")
-    assert "--versions {comma-separated renamed_versions}" in verify
-    assert "--versions {comma-separated affected_versions}" not in verify
+    # The helper reads the version folders' names from the record §2's call wrote.
+    assert '--versions-file "{run_dir}/rename-rewrite.json"' in verify
+    assert "affected-versions.json" not in verify and "--versions " not in verify
 
 
 def test_rename_recovery_deletes_only_a_copy():
@@ -1189,7 +1193,7 @@ def test_compose_mode_reads_only_confirmed_skf_skills():
     # Explicitly named skills pass the same roster gate as discovered ones: the
     # enumerate helper's candidates mode gates both, and no step joins by hand.
     assert "Use the explicit dependency list directly" not in detect
-    assert 'uv run {enumerateStackSkillsHelper} candidates {skills_output_folder} [--explicit "<names>"]' in detect
+    assert 'uv run {enumerateStackSkillsHelper} candidates {skills_output_folder} [--explicit=\'<names>\']' in detect
     for needle in ("`--explicit` with the `explicit_deps` entries as given",
                    "`not_skf_output`", "`excluded[]`", "`stale_manifest_keys`",
                    "`skill_package_path` ← `{skills_output_folder}/{path}`", "one resolution"):
@@ -1454,7 +1458,7 @@ def test_export_records_the_manifest_with_passive_context_off():
     # #1375: the route also passes §9d, the re-scan, so a passive-context-off export is re-scanned too
     assert "Run §9b, then §9d, then auto-proceed to {nextStepFile}." in passive
     manifest = _section(text, "### 9b. Update Export Manifest", "**Dry-run mode:**")
-    assert ("uv run {manifestOpsHelper} {skills_output_folder} set {skill-name} {version} "
+    assert ("uv run {manifestOpsHelper} {skills_output_folder} set {skill-name} '{version}' "
             "[--ides {ides_written}]") in manifest
     assert "with passive context off `ides_written` is empty" in manifest
     assert "It exits 0 with `status: \"ok\"` only once the manifest is written, so that result confirms the write." \
@@ -1763,7 +1767,7 @@ def test_drop_and_rename_calls_name_what_the_operation_removed():
     assert "--dropped {target_skill}" in _call("drop", "rebuild", "rebuild")
     assert "--renamed {old_name}:{new_name}" in _call("rename", "assemble", "assemble")
     export = _call("export", "assemble", "assemble")
-    assert "--include {batch_includes}" in export and '--out "{export_stage_dir}/previews/' in export
+    assert "--include='{batch_includes}'" in export and '--out "{export_stage_dir}/previews/' in export
 
 
 # --------------------------------------------------------------------------
@@ -2003,7 +2007,7 @@ def test_rename_halts_emit_through_the_shared_emitter():
         assert _fenced_calls(procedure, "{runLockHelper} release") == [RENAME_RELEASE]
         # The halt stages no file, so it emits its line where it cannot write the run folder too.
         assert _fenced_calls(procedure, "emit-halt") == [RENAME_EMIT_HALT]
-        assert _heredoc(procedure, "SKF_REASON") == "<the message the halt displays>"
+        assert _heredoc(procedure, "SKF_REASON") == "<the message the halt displays, on one line>"
         for stale in ("halt.json", "Write each string as JSON", "<<'SKF_HALT'", "to the payload below",
                       "fix the payload once"):
             assert stale not in text, f"{rel}: {stale}"
@@ -2012,8 +2016,8 @@ def test_rename_halts_emit_through_the_shared_emitter():
         assert options == {"phase", "halt_reason", "path", "old_name", "new_name", "stderr_from", "reason"}
         assert {"phase", "reason", "path"} <= error_fields
         assert {"halt_reason", "old_name", "new_name"} <= set(_schema()["properties"])
-        assert ("The heredoc holds the message the halt displays, as displayed and unescaped: helper JSON values, "
-                "the lists it printed") in procedure
+        assert ("The heredoc holds the message the halt displays, unescaped and on one line, each line break in it a "
+                "space, so none of it can end the heredoc: helper JSON values, the lists it printed") in procedure
         assert ("Where that message quotes the stderr of the call that just failed, write `<message>` in its "
                 'place: the emitter takes the diagnostic from `--stderr-from "{run_dir}/call.err"`') in procedure
         assert "Leave out `--stderr-from` for a halt that quotes no stderr" in procedure
@@ -2052,7 +2056,7 @@ def test_rename_halt_emits_without_a_run_folder(tmp_path):
     start = _section(select, "### 1. Start the Run", "### 2. ")
     assert 'With no run id yet, its `emit-halt` leaves out `--run-dir "{run_dir}"`.' in start
     assert ("Neither halt has a run folder to save stderr in: its heredoc holds the helper's error, or the "
-            "folder, as displayed, with no `--stderr-from`.") in start
+            "folder, with no `--stderr-from`.") in start
     assert "displays its message alone" not in start, "a missing run folder never silences a halt"
 
     def halt(documented: str, values: dict, reason: str, drop: tuple[str, ...], **fill: str) -> dict:
@@ -2369,7 +2373,8 @@ def test_rename_dry_run_restates_its_complete_envelope(tmp_path):
     restated = re.search(r"It prints the complete line, `SKF_RENAME_SKILL_RESULT_JSON: (\{.*?\})`", dry).group(1)
     assert re.findall(r'"(\w+)":', restated) == list(envelope)
     assert _fenced_calls(dry, "rmdir") == [
-        'rm -f "{run_dir}/result-context.json" "{run_dir}/decision.json" "{run_dir}/headless-decisions.jsonl" '
+        'rm -f "{run_dir}/result-context.json" "{run_dir}/decision.json" "{run_dir}/affected-versions.json" '
+        '"{run_dir}/headless-decisions.jsonl" '
         '"{run_dir}/warnings.jsonl" "{run_dir}/call.err" && rmdir "{run_dir}"']
     # When the emitter printed no line, the run folder is the only record of the decisions.
     keep = dry.index("keep `{run_dir}` and say in one line that it holds the run's decisions, its warnings and "
@@ -2478,7 +2483,8 @@ def test_rename_report_runs_one_terminal_sequence():
     assert "before chaining to step 4" not in contract
     release = _section(report, order[3], order[4])
     assert _fenced_calls(release, "rmdir") == [
-        'rm -f "{run_dir}/result-context.json" "{run_dir}/decision.json" "{run_dir}/headless-decisions.jsonl" '
+        'rm -f "{run_dir}/result-context.json" "{run_dir}/decision.json" "{run_dir}/affected-versions.json" '
+        '"{run_dir}/headless-decisions.jsonl" '
         '"{run_dir}/warnings.jsonl" "{run_dir}/rename-rewrite.json" "{run_dir}/export-manifest.backup.json" '
         '"{run_dir}/call.err" && rmdir "{run_dir}"']
     # The run folder goes only once the emitter printed the line that carries its decisions.

@@ -100,15 +100,13 @@ From `normalized`, before step 2 runs:
 
      It seeds from the description the target's own root manifest gives its package (package.json, pyproject.toml, Cargo.toml and the other manifests SKF reads a version from: the manifest of `language_hint`, else the one root manifest that gives a description, never one that marks itself private or unpublished, nor a template's placeholder), then from the README tagline (the first sentence after its title), then from any other root manifest, and adds `Use when working with {skill_name}.`; with neither, or for a URL, its `description` is `"The {skill_name} skill, from {target_repo}. Use when working with code or content from {target_repo}."`. None of these is the user's words, so log a warning whatever the `seed`: `"warn: description synthesized without intent or repo description: seeded from {seed_source}."` when it is `manifest` or `readme`, and `"warn: description synthesized without intent or repo description: narrow registry text."` when it is `fallback` or the helper is missing (write that sentence yourself then). Write the warning to `{run_dir}/warning.txt` with a file write, never `echo`, then run `uv run {emitEnvelopeHelper} record --run-dir "{run_dir}" --warning "$(cat "{run_dir}/warning.txt")"`.
 
-Use `{checkUrlsHelper}` (SKF's `skf-check-urls.py` helper under the module root) and pass the `doc_urls` URLs one per line, without their labels:
+Use `{checkUrlsHelper}` (SKF's `skf-check-urls.py` helper under the module root): write the `doc_urls` URLs, one per line and without their labels, to `{run_dir}/urls.txt` with a file write, never `echo` or a heredoc, then run:
 
 ```bash
-uv run {checkUrlsHelper} --timeout 5 --urls-file - <<'SKF_URLS'
-<the doc_urls URLs, one per line>
-SKF_URLS
+uv run {checkUrlsHelper} --timeout 5 --urls-file "{run_dir}/urls.txt"
 ```
 
-It prints `[{url, ok, status, error}]` in input order: each URL is asked with HEAD, redirects followed, and again with GET when the server answers 403, 405 or 501. When `{checkUrlsHelper}` is missing, run `curl -sIL --max-time 5 "{url}"` for each URL instead and take a 2xx or 3xx on its last status line as `ok`.
+It prints `[{url, ok, status, error}]` in input order: each URL is asked with HEAD, redirects followed, and again with GET when the server answers 403, 405 or 501. When `{checkUrlsHelper}` is missing, skip the check and say so: never type a URL into a command in its place.
 
 **Check the description**, whichever seed gave it, with `{composeDescriptionHelper}`, which counts its length in UTF-16 units as SKF Skill Check does. Stage it as JSON in a file, so no quote, backtick or `$` in it passes through the shell:
 

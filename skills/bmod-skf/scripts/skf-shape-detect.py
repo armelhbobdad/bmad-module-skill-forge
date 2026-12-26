@@ -52,7 +52,7 @@ CLI:
       --tree-file <file>
   uv run skills/bmod-skf/scripts/skf-shape-detect.py \\
       --repo-url <url> --manifests-file <scan.json> --manifest-dir <root> \\
-      --member <folder> --tree-file <the member's file list>
+      --member <folder> --tree-file <file> --member-tree-to <file>
 
 Input:
   --repo-url      repository URL (required; context only, no cloning)
@@ -80,6 +80,14 @@ Input:
                   reach. Only with --manifests-file; a folder the envelope
                   lists no manifest of any type in is an error
                   (MEMBER_NOT_FOUND)
+  --member-tree-to
+                  a file the script writes the member's own file list to, one
+                  path per line as --tree-file lists it, and classifies the
+                  member from: --tree-file is then the whole repository's
+                  list, so no caller filters it. The scan root's package
+                  (`.`) takes every file. With no file of the member in the
+                  list, the file is written empty and the call is an error
+                  (MEMBER_EMPTY). Only with --member and --tree-file
   --tree-file     the repository's whole file list (`-` reads it from stdin),
                   read by skf-detect-language.py's read_tree_file() (the
                   sibling in this folder, which must sit beside this
@@ -135,7 +143,7 @@ Exit codes:
   2  error (invalid args, missing/unreadable files, a tree listing that
      cannot be read, holds no path or reports a failure, a manifests file
      that is not a scan envelope, a --member folder it lists no manifest
-     in, parse failure)
+     in or --member-tree-to finds no file of, parse failure)
 """
 
 from __future__ import annotations
@@ -1239,7 +1247,12 @@ def main(argv: list[str]) -> int:
         "--member", default=None,
         help="One package of the --manifests-file envelope, by its folder as the "
              "envelope spells paths: only its manifests are classified (with --tree-file, "
-             "pass that package's own file list)",
+             "pass that package's own file list, or the whole list and --member-tree-to)",
+    )
+    parser.add_argument(
+        "--member-tree-to", default=None, metavar="FILE",
+        help="With --member and --tree-file, the repository's whole list: write the "
+             "package's own files here, one per line as listed, and classify it from them",
     )
     parser.add_argument(
         "--tree-file", default=None,
@@ -1260,6 +1273,9 @@ def main(argv: list[str]) -> int:
 
     if args.member is not None and (args.manifests_file is None or args.manifests is not None):
         _die("--member goes with --manifests-file alone, the envelope that lists its manifests", "INVALID_ARGS")
+    if args.member_tree_to is not None and (args.member is None or args.tree_file is None):
+        _die("--member-tree-to goes with --member and --tree-file, the whole list it takes the package's files from",
+             "INVALID_ARGS")
     member = None
     manifest_dir = args.manifest_dir
     if args.manifests_file is not None:
@@ -1290,6 +1306,14 @@ def main(argv: list[str]) -> int:
             files, truncated = listing.read_tree_file(args.tree_file)
         except (ImportError, ValueError) as exc:  # ValueError: the sibling's TreeListingError
             _die(str(exc), "TREE_FILE_ERROR")
+        if args.member_tree_to is not None:
+            files = [f for f in files if not member or f.startswith(member + "/")]
+            try:
+                Path(args.member_tree_to).write_text("".join(f"{f}\n" for f in files), encoding="utf-8", newline="\n")
+            except OSError as exc:
+                _die(f"cannot write --member-tree-to {args.member_tree_to}: {exc}", "TREE_FILE_ERROR")
+            if not files:
+                _die(f"{args.tree_file} lists no file in the folder {member}", "MEMBER_EMPTY")
         if member:
             files = [f[len(member) + 1:] if f.startswith(member + "/") else f for f in files]
         grammar_files, tree_paths = tree_signals(files)

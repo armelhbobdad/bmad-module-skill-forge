@@ -18,6 +18,7 @@ Detects drift between a skill and its current source code and writes a severity-
 - `{skill-root}` resolves to this skill's installed directory (where `customize.toml` lives, if present).
 - `{project-root}`-prefixed paths resolve from the project working directory.
 - `{skill-name}` resolves to the skill directory's basename.
+- Commands need a POSIX shell: keep the single quotes they show around a value, each `'` in it written `'\''`, or its text may run.
 - **Shared extraction rules:** `re-index.md` loads `extraction-patterns.md` and `tier-degradation-rules.md`, the rules create-skill extracts by, from `shared/references/`.
 
 ## Role
@@ -74,11 +75,11 @@ Stage 1b returns to init.md at §5b's **Record for report**, then §6. Step 1 §
    - `timestamp` ← the output of `date -u +%Y%m%d-%H%M%S` (UTC, as Verify Stack and Refine Architecture stamp), run once now, and fixed for the whole run once step 4 below has made the run folder (it moves on by a second when an audit that started in the same second already holds that name)
    - `run_dir` ← `{project-root}/_bmad-output/.skf-run/skf-audit-skill-{timestamp}`, the run folder step 4 below creates
 
-   If the call exits non-zero or prints no JSON, or the preflight is missing, HALT (exit code 3) at phase `on-activation:config` with "Audit Skill cannot load its config: {its `error` and `code`, else its first stderr line, else `skf-preflight.py` is missing, so SKF is not set up in this project: ask the bmad skill to run `bmad setup skf`}". Its `code` sets the `halt_reason`: `SIDECAR_UNDEFINED` and `SIDECAR_MISSING` (no forger sidecar to read the forge tier from) take `halt_reason: "forge-tier-missing"`; `CONFIG_MISSING`, `CONFIG_LEGACY`, `CONFIG_MALFORMED`, any other code, no JSON and a missing preflight take `halt_reason: "helper-missing"`. Nothing is written. Under `--headless` or `-H` (step 2 has not run yet), the halt first prints its envelope; with no run folder yet, it passes its fields as options and the message, which quotes preflight's error and its absolute paths, in a quoted heredoc:
+   If the call exits non-zero or prints no JSON, or the preflight is missing, HALT (exit code 3) at phase `on-activation:config` with "Audit Skill cannot load its config: {its `error` and `code`, else its first stderr line, else `skf-preflight.py` is missing, so SKF is not set up in this project: ask the bmad skill to run `bmad setup skf`}". Its `code` sets the `halt_reason`: `SIDECAR_UNDEFINED` and `SIDECAR_MISSING` (no forger sidecar to read the forge tier from) take `halt_reason: "forge-tier-missing"`; `CONFIG_MISSING`, `CONFIG_LEGACY`, `CONFIG_MALFORMED`, any other code, no JSON and a missing preflight take `halt_reason: "helper-missing"`. Nothing is written. Under `--headless` or `-H` (step 2 has not run yet), the halt first prints its envelope; with no run folder yet, it passes its fields as options and the message, which quotes preflight's error and its absolute paths, in a quoted heredoc, on one line, each line break in it a space, so none of it can end the heredoc:
 
    ```bash
    uv run {emitEnvelopeHelper} emit-halt --workflow skf-audit-skill --target stderr --phase on-activation:config --halt-reason '<halt_reason>' --reason - <<'SKF_REASON'
-   <the halt message>
+   <the halt message, on one line>
    SKF_REASON
    ```
 

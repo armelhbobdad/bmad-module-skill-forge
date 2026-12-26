@@ -408,3 +408,25 @@ def test_map_unit_exports_runs_from_extract_after_each_extraction():
     assert '"strategy_used": "ast-grep|parser|source-read"' in text
     for gone in ("`exports_count` ← `counts.exports_public_api`", "`api_surface` ← the names in"):
         assert gone not in text, gone
+
+
+def test_the_warnings_go_to_a_file_for_the_units_named(tmp_path):
+    """They name files of the repository, so the emitter reads them from a file. Without --unit all go there, and a
+    record with no unit_name always does."""
+    odd = "file issue: src/it's `$HOME`.ts"
+    replies = {"auth.json": {**GOOD, "warnings": [odd]}, "old.json": {**GOOD, "unit_name": "old"},
+               "nameless.json": {k: v for k, v in GOOD.items() if k != "unit_name"}}
+    folder = _folder(tmp_path, {name: json.dumps(reply) for name, reply in replies.items()})
+    out = tmp_path / "unit-warnings.json"
+    plain = _run("--dir", str(folder))
+
+    def written(*flags: str) -> list[str]:
+        done = _run("--dir", str(folder), "--warnings-to", str(out), *flags)
+        assert (done.returncode, done.stdout) == (0, plain.stdout), done.stderr
+        return json.loads(out.read_text(encoding="utf-8"))
+
+    everything, one = written(), written("--unit", GOOD["unit_name"])
+    assert f"{GOOD['unit_name']}: {odd}" in one and "nameless.json: missing key unit_name" in one
+    assert [line for line in everything if line not in one] == [f"old: {GOOD['warnings'][0]}"]
+    assert written("--unit", GOOD["unit_name"], "--unit", "old") == everything
+    assert _run("--dir", str(folder), "--warnings-to", str(tmp_path)).returncode == 2

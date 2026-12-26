@@ -1,6 +1,6 @@
 # /// script
 # requires-python = ">=3.11"
-# dependencies = []
+# dependencies = ["pyyaml"]
 # ///
 """SKF Source Tree: read a remote skill's source at one commit.
 
@@ -19,22 +19,30 @@ tag into a private tree, and moves the shared clone there when asked.
 CLI:
 
   uv run skf-source-tree.py open --source-repo <repo> --source-root <path> \\
-      --source-ref <ref> --pinned-commit <sha> [--target-ref <ref>] \\
-      [--timeout <seconds>]
+      --metadata <metadata.json> | --source-ref <ref> --pinned-commit <sha> \\
+      [--target-ref <ref>] [--timeout <seconds>]
   uv run skf-source-tree.py resolve --source-repo <repo> \\
-      [--source-root <path>] [--target-ref <ref>] \\
+      [--source-root <path>] [--brief <skill-brief.yaml>] [--target-ref <ref>] \\
       [--version <version> [--name <name>] [--implicit]] \\
       [--update-clone] [--hygiene-helper <path>] \\
       [--lock-timeout <seconds>] [--timeout <seconds>]
   uv run skf-source-tree.py advance --clone <path> --source-repo <repo> \\
-      --target <sha> [--expect-commit <sha>] [--target-ref <ref>] \\
-      [--tree <path>] [--hygiene-helper <path>] [--drift-helper <path>] \\
+      --target <sha> [--metadata <metadata.json> | --expect-commit <sha>] \\
+      [--target-ref <ref>] [--tree <path>] [--hygiene-helper <path>] [--drift-helper <path>] \\
       [--lock-timeout <seconds>] [--timeout <seconds>]
   uv run skf-source-tree.py close --tree <path>
   uv run skf-source-tree.py classify --source-repo <repo> --source-root <path>
 
 --tree (advance and close) takes the `tree` path open or resolve printed,
 or the run folder that holds it.
+
+A caller passes the file that records a ref, a commit or a version, so no
+command holds the value: --metadata gives open the skill's `source_ref` and
+`source_commit` (--source-ref and --pinned-commit below) and advance the
+`source_commit` the clone must still hold (--expect-commit), and --brief
+gives resolve the brief's `target_ref`, and its `target_version` with its
+`name`, else its `version` as an --implicit one. A --target-ref, or a
+--version, on the command line stands in place of everything --brief gives.
 
 Time limit. open, resolve and advance finish within --timeout seconds
 (100 by default, so a shell tool that stops commands after two minutes
@@ -181,6 +189,8 @@ resolve
                         "requested": the --version (or --target-ref) or null,
                         "candidates": [matching tags],
                         "nearest": [up to five tags, newest first],
+                        (neither holds a tag with a character a shell reads
+                        inside quotes, or one that starts with `-`)
                         "reason": null | "no-matching-tag" |
                                   "target-ref-not-found"}
     clone_status       null (no --update-clone) | "advanced" | "ok" | "skipped"
@@ -280,6 +290,7 @@ from __future__ import annotations
 import argparse
 import bisect
 import errno
+import importlib.util
 import json
 import os
 import re
@@ -297,6 +308,9 @@ if os.name == "nt":
     import msvcrt
 else:
     import fcntl
+
+# Shipped scripts are consumer files, not a place for interpreter caches.
+sys.dont_write_bytecode = True
 
 TOOL = "skf-source-tree"
 TREE_PREFIX = "skf-tree-"
@@ -334,6 +348,9 @@ SHA40_RE = re.compile(r"^[0-9a-f]{40}$")
 # No leading `-`; a scoped `@scope/pkg@1.0.0` tag is allowed.
 REF_RE = re.compile(r"^[A-Za-z0-9_@][A-Za-z0-9._/+@-]*$")
 HEAD_ALIASES = {"", "null", "none", "head"}
+# What a shell still reads inside quotes. Keep identical to _SHELL_ACTIVE_RE in the scripts
+# tests/bmod-skf/test_skf_source_tree.py names, which pins the copies.
+_SHELL_ACTIVE_RE = re.compile(r"[\"'`$\\\x00-\x1f\x7f\u2018-\u201f]")
 STAMP_FORMAT = "%Y%m%dT%H%M%SZ"
 # Every git call that writes a checkout (checkout, clone) passes these.
 CHECKOUT_OPTS = ("-c", "core.longpaths=true", "-c", "advice.detachedHead=false")
@@ -950,13 +967,21 @@ def list_tags(url: str) -> tuple[dict | None, str | None]:
     return tags, None
 
 
+def can_be_typed(tag: str) -> bool:
+    """True for a tag a step may type into a command. A repository names its
+    own tags and git takes `v1$(...)`, so match_tags and nearest_tags, whose
+    tags a step types, leave out one that holds a character a shell reads
+    inside quotes or that starts with `-`."""
+    return not tag.startswith("-") and not _SHELL_ACTIVE_RE.search(tag)
+
+
 def match_tags(tags, version: str, name: str | None = None, implicit: bool = False) -> list[str]:
     """The tags that name `version`, in the order the forms are tried.
 
     Implicit: the version as given and `v<version>`. Otherwise also, with
     name, `<name>@<v>`, `@<scope>/<name>@<v>` (any scope, by name),
     `<name>/v<v>`, `<name>/<v>` and `<name>-v<v>`, where <v> drops a
-    leading `v` of the version.
+    leading `v` of the version. Only tags can_be_typed takes.
     """
     bare = version[1:] if re.match(r"^[vV]\d", version) else version
     forms = [version, f"v{bare}"]
@@ -964,15 +989,16 @@ def match_tags(tags, version: str, name: str | None = None, implicit: bool = Fal
         scoped = re.compile(rf"@[^/@]+/{re.escape(name)}@{re.escape(bare)}")
         forms += [f"{name}@{bare}", *sorted(t for t in tags if scoped.fullmatch(t)),
                   f"{name}/v{bare}", f"{name}/{bare}", f"{name}-v{bare}"]
-    return [tag for tag in dict.fromkeys(forms) if tag in tags]
+    return [tag for tag in dict.fromkeys(forms) if tag in tags and can_be_typed(tag)]
 
 
 def nearest_tags(tags, version: str, count: int = NEAREST_TAGS) -> list[str]:
-    """Up to `count` tags that sort next to `version` by version, newest first."""
+    """Up to `count` tags can_be_typed takes that sort next to `version` by version, newest first."""
     wanted = split_version(version)
     if wanted is None:
         return []
-    keyed = sorted((split[1], tag) for tag in tags if (split := split_version(tag)) is not None)
+    keyed = sorted((split[1], tag) for tag in tags
+                   if can_be_typed(tag) and (split := split_version(tag)) is not None)
     at = bisect.bisect_left([key for key, _tag in keyed], wanted[1])
     lo, hi, picked = at - 1, at, []
     while len(picked) < count and (lo >= 0 or hi < len(keyed)):
@@ -1759,6 +1785,8 @@ def _build_parser() -> argparse.ArgumentParser:
     p_open = sub.add_parser("open", help="prepare this run's private source tree")
     p_open.add_argument("--source-repo", default="", help="metadata.json source_repo")
     p_open.add_argument("--source-root", default="", help="metadata.json source_root")
+    p_open.add_argument("--metadata", default="",
+                        help="the skill's metadata.json, in place of --source-ref and --pinned-commit")
     p_open.add_argument("--source-ref", default="", help="metadata.json source_ref")
     p_open.add_argument("--pinned-commit", default="", help="metadata.json source_commit")
     p_open.add_argument("--target-ref", default="", help="tag, branch, HEAD or commit to read instead")
@@ -1770,6 +1798,8 @@ def _build_parser() -> argparse.ArgumentParser:
     p_resolve.add_argument("--source-repo", required=True, help="the remote repository (URL or owner/repo)")
     p_resolve.add_argument("--source-root", default="",
                            help="SKF's clone of it, when not at the workspace path (metadata.json source_root)")
+    p_resolve.add_argument("--brief", default="",
+                           help="the skill brief, in place of --target-ref, --version, --name and --implicit")
     p_resolve.add_argument("--target-ref", default="", help="tag, branch, HEAD or commit to read")
     p_resolve.add_argument("--version", default="", help="version to find among the tags")
     p_resolve.add_argument("--name", default="", help="skill name, for the monorepo tag forms")
@@ -1787,6 +1817,8 @@ def _build_parser() -> argparse.ArgumentParser:
     p_advance.add_argument("--clone", required=True, help="the workspace clone open reported")
     p_advance.add_argument("--source-repo", required=True, help="metadata.json source_repo")
     p_advance.add_argument("--target", required=True, help="the 40-hex commit the update recorded")
+    p_advance.add_argument("--metadata", default="",
+                           help="the metadata.json the update started from, in place of --expect-commit")
     p_advance.add_argument("--expect-commit", default="", help="the skill's previous source_commit")
     p_advance.add_argument("--target-ref", default="", help="the ref the update read")
     p_advance.add_argument("--tree", default="",
@@ -1817,9 +1849,50 @@ def classify_source(args: argparse.Namespace) -> dict:
             "clone": found["clone"], "usable": found["usable"], "warnings": found["warnings"]}
 
 
+def _text(value) -> str:
+    return value if isinstance(value, str) else ""
+
+
+def _parse_brief(raw: bytes):
+    """The skill brief in `raw`, read by skf-resolve-authoritative-files.py's parse_brief_yaml (beside this file)."""
+    path = Path(__file__).resolve().parent / "skf-resolve-authoritative-files.py"
+    spec = importlib.util.spec_from_file_location("skf_resolve_authoritative_files", path)
+    resolver = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(resolver)
+    try:
+        return resolver.parse_brief_yaml(raw.decode("utf-8-sig"))
+    except resolver.yaml.YAMLError as exc:
+        raise ValueError(f"it is not valid YAML: {exc}") from exc
+
+
+def _read_recorded(args: argparse.Namespace) -> None:
+    """Fill the arguments --metadata (open, advance) or --brief (resolve) stands for. Raises ValueError."""
+    path = getattr(args, "metadata", "") or getattr(args, "brief", "")
+    if not path:
+        return
+    try:
+        raw = Path(path).read_bytes()
+        data = _parse_brief(raw) if args.cmd == "resolve" else json.loads(raw)
+    except (OSError, ValueError, RecursionError) as exc:
+        raise ValueError(f"cannot read {Path(path).as_posix()}: {exc}") from exc
+    if not isinstance(data, dict):
+        raise ValueError(f"{Path(path).as_posix()} holds no object of fields")
+    if args.cmd == "open":
+        args.source_ref, args.pinned_commit = _text(data.get("source_ref")), _text(data.get("source_commit"))
+    elif args.cmd == "advance":
+        args.expect_commit = _text(data.get("source_commit"))
+    elif not (args.target_ref or args.version):
+        args.target_ref, args.version = _text(data.get("target_ref")), _text(data.get("target_version"))
+        if args.version:
+            args.name = _text(data.get("name"))
+        else:
+            args.version, args.implicit = _text(data.get("version")), True
+
+
 def main(argv: list[str] | None = None) -> int:
     args = _build_parser().parse_args(argv)
     try:
+        _read_recorded(args)
         if args.cmd == "open":
             code, out = open_tree(args)
         elif args.cmd == "resolve":

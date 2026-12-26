@@ -63,7 +63,7 @@ Nothing the upstream brief carries is rebuilt or dropped: §4's writer starts fr
 Invoke doc detection to discover documentation URLs for the source repo, keeping its JSON in the run folder:
 
 ```bash
-uv run {detectDocsHelper} --repo-url "{source_repo}" > "{run_dir}/detected.json"
+uv run {detectDocsHelper} --repo-url='{source_repo}' > "{run_dir}/detected.json"
 ```
 
 **Handle exit codes:**

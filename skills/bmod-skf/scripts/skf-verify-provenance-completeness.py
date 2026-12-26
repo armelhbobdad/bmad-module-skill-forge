@@ -779,8 +779,9 @@ Subcommands:
     failed: an error in their walk or their alias check keeps only them
     fabricated, and clears no other name's answer.
 
-  kind-at --file <path> --line <n> --recipes <recipes>
-          [--language <lang>] [--name <export_name>]
+  kind-at (--file <path> --line <n> [--name <export_name>]
+           | --provenance <provenance-map.json> --entry <i>)
+          --recipes <recipes> [--language <lang>]
           [--source-root <path>] [-o <out.json>]
 
     The `kind` the matching recipe declares for a source line, the value an
@@ -796,6 +797,9 @@ Subcommands:
     `ast-grep scan --stdin` on the file's bytes, from a temporary folder
     with a minimal sgconfig.yml. A recipe matches when its `$NAME` is on
     `--line` (and, with `--name`, is that name's last segment).
+    `--provenance` with `--entry` takes the file, line and name from entry
+    `<i>` of a provenance map (its `source_file`, `source_line` and
+    `export_name`), so no caller types them into the command.
 
     Emit JSON:
       {
@@ -895,6 +899,9 @@ CLI examples:
   uv run skf-verify-provenance-completeness.py kind-at \\
       --source-root {source_root} --file src/api.ts --line 12 --name Store \\
       --recipes {extractionPatternsData}
+  uv run skf-verify-provenance-completeness.py kind-at \\
+      --source-root {source_root} --recipes {extractionPatternsData} \\
+      --provenance {forge_version}/provenance-map.json --entry 3
   uv run skf-verify-provenance-completeness.py relabel \\
       --provenance {forge_version}/provenance-map.json \\
       --violations {run_dir}/stats.json --recipes {extractionPatternsData} \\
@@ -6629,7 +6636,39 @@ def _cmd_classify_stale(args: argparse.Namespace) -> int:
     return 0 if _emit(result, args.output) else 2
 
 
+def _entry_place(map_path: Path, index: int) -> tuple[str, int, str | None]:
+    """(source_file, source_line, export_name) of entry `index` of a
+    provenance map. Raises ValueError."""
+    entries = load_json_object(map_path, "provenance map").get("entries")
+    if not isinstance(entries, list) or not 0 <= index < len(entries):
+        count = len(entries) if isinstance(entries, list) else 0
+        raise ValueError(f"the provenance map holds {count} entries, so none at index {index}: {map_path}")
+    entry = entries[index] if isinstance(entries[index], dict) else {}
+    source_file, line, name = (entry.get(key) for key in ("source_file", "source_line", "export_name"))
+    if not isinstance(source_file, str) or not source_file.strip() or not isinstance(line, int) \
+            or isinstance(line, bool):
+        raise ValueError(f"entry {index} of the provenance map names no source_file and source_line: {map_path}")
+    return source_file, line, name if isinstance(name, str) and name else None
+
+
 def _cmd_kind_at(args: argparse.Namespace) -> int:
+    typed = args.file is not None or args.line is not None or args.name is not None
+    from_map = args.provenance is not None or args.entry is not None
+    if typed == from_map or (typed and None in (args.file, args.line)) or (
+        from_map and None in (args.provenance, args.entry)
+    ):
+        print("error: kind-at takes --file and --line, or --provenance and --entry", file=sys.stderr)
+        return 2
+    if from_map:
+        map_path = Path(args.provenance)
+        if not map_path.is_file():
+            print(f"error: provenance map not found: {map_path}", file=sys.stderr)
+            return 2
+        try:
+            args.file, args.line, args.name = _entry_place(map_path, args.entry)
+        except ValueError as exc:
+            print(f"error: {exc}", file=sys.stderr)
+            return 2
     # a `source_file` as a provenance entry records it, as `verify` reads it
     path = Path(args.file.strip().replace("\\", "/"))
     if args.source_root and not path.is_absolute():
@@ -7107,11 +7146,23 @@ def _build_parser() -> argparse.ArgumentParser:
     )
     p.add_argument(
         "--file",
-        required=True,
+        default=None,
         help="source file, relative to --source-root when that is given",
     )
     p.add_argument(
-        "--line", type=int, required=True, help="the line $NAME must be on"
+        "--line", type=int, default=None, help="the line $NAME must be on"
+    )
+    p.add_argument(
+        "--provenance",
+        default=None,
+        help="with --entry, in place of --file, --line and --name: the provenance map",
+    )
+    p.add_argument(
+        "--entry",
+        type=int,
+        default=None,
+        metavar="N",
+        help="with --provenance: the index of the entry whose file, line and name to take",
     )
     p.add_argument(
         "--recipes",

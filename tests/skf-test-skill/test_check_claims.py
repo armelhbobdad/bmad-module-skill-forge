@@ -143,6 +143,19 @@ def test_a_docs_page_doc_sources_records_with_hash_and_date_is_pinned(tmp_path):
     assert "(2 citations)" in found[0]["reason"]  # an anchor on the same page is the same page
 
 
+@pytest.mark.parametrize(("cited", "recorded"), [("$state", "%24state"), ("%24state", "$state"), ("it's", "it%27s")])
+def test_a_page_is_the_same_page_however_the_shell_characters_are_spelled(tmp_path, cited, recorded):
+    """skf-detect-docs.py records `$state` as `%24state`, and a brief an older release wrote cites it raw."""
+    base = "https://docs.example.dev/docs/"
+    entry = {"url": base + recorded, "content_hash": "sha256:00", "recorded_at": "2026-12-16T00:00:00Z"}
+    root = make_package(tmp_path / "p", {"name": "pkg", "version": "1.0.0", "doc_sources": [entry]},
+                        {"SKILL.md": skill_md([f"- a [EXT:{base}{cited}]"])})
+    assert findings_of(root) == []
+    other = make_package(tmp_path / "q", {"name": "pkg", "version": "1.0.0", "doc_sources": [entry]},
+                         {"SKILL.md": skill_md([f"- a [EXT:{base}{cited}2]"])})
+    assert [f["rule"] for f in findings_of(other)] == ["unversioned docs page"]
+
+
 def test_a_versioned_docs_url_and_a_repo_url_at_a_tag_are_pinned(tmp_path):
     body = ["- a [EXT:https://docs.python.org/3.11/library/json.html]",
             "- b [EXT:https://github.com/o/r/blob/v1.0.0/README.md]",

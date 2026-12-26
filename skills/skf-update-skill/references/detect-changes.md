@@ -96,7 +96,7 @@ Bind `{brief_path}` ← `{run_dir}/skill-brief.yaml` when that copy exists (reco
 
 #### 2.0 Change-Detection Excludes
 
-`promoted_docs_new[]` (reconcile-scope.md §1b) holds documents that reach the provenance map as `file_entries[]` rows through step 5's `apply`, never through code extraction. Category A leaves each of them out with `--exclude`: each is in scope and the map does not name it yet, so it would read as ADDED, and step 3 would send it to AST extraction, producing ghost entries. A path a `file_entries[]` row already names (a tracked document, script or asset) needs no exclude: Category A never lists one, and Category D compares its hash.
+`promoted_docs_new[]` (reconcile-scope.md §1b) holds documents that reach the provenance map as `file_entries[]` rows through step 5's `apply`, never through code extraction. Category A leaves each out with `--exclude-file`: it is in scope and not yet in the map, so it would read as ADDED, and step 3 would make ghost entries of it. A path a `file_entries[]` row already names needs none: Category A never lists one, and Category D compares its hash.
 
 #### 2.1 Categories A, B and C, in Order
 
@@ -113,12 +113,12 @@ uv run {classifyChangedFilesHelper} classify \
     --tree-status "{source_tree_status}" \
     --diff-status "{source_diff_status}" \
     --changed-files "{source_changed_files}" \
-    [--exclude "<promoted document path>"] \
+    [--exclude-file "{run_dir}/promoted-docs.txt"] \
     --lists-dir "{run_dir}" \
     > "{run_dir}/category-a.json"
 ```
 
-Pass `--provenance-map` whenever load-baseline.md §4 found one; `--brief` (as reconcile-scope.md §1c left it) when that file exists (a skill built without a brief, such as a quick skill after its degraded update, has none); `--language` when metadata.json records one; one `--exclude` for each `promoted_docs_new[]` path; and the three load-baseline.md §6b values as bound (an empty or `null` value counts as not given). In a tree it takes the changed files from git's list at `{source_changed_files}`, never from file times or sizes, which a checkout rewrites. Add each of its `warnings[]` to `warnings[]`. It writes `{run_dir}/modified-files.json` (the files Category B diffs) and `{run_dir}/extract-files.json` (the modified and added files and each moved file's new path, which Category B and step 3 read): never retype or re-derive a list. On exit 1 (an input it cannot read, named on stderr), no JSON, or the helper is missing: HALT with status `blocked` (halt procedure: `phase: "detect-changes:category-a"`, the helper's message as `reason`).
+Pass `--provenance-map` whenever load-baseline.md §4 found one; `--brief` (as reconcile-scope.md §1c left it) when that file exists (a skill built without a brief has none); `--language` when metadata.json records one; `--exclude-file` when `promoted_docs_new[]` holds a path (write each to `{run_dir}/promoted-docs.txt`, one per line, with a file write, never `echo` or a heredoc); and the three load-baseline.md §6b values as bound (an empty or `null` value counts as not given). In a tree it takes the changed files from git's list at `{source_changed_files}`, never from file times or sizes, which a checkout rewrites. Add each of its `warnings[]` to `warnings[]`. It writes `{run_dir}/modified-files.json` (the files Category B diffs) and `{run_dir}/extract-files.json` (the modified and added files and each moved file's new path, which Category B and step 3 read): never retype or re-derive a list. On exit 1 (an input it cannot read, named on stderr), no JSON, or the helper is missing: HALT with status `blocked` (halt procedure: `phase: "detect-changes:category-a"`, the helper's message as `reason`).
 
 **Category B: export-level changes.** Skip it when `{run_dir}/extract-files.json` lists no file.
 
@@ -173,11 +173,11 @@ uv run {buildChangeManifestHelper} rename-candidates \
     [--export-details "{run_dir}/export-details.json"] \
     --tier "{forge_tier}" \
     --source-root "{source_root}" \
-    [--sizes-commit "{source_commit}"] \
+    [--metadata "{skill_package}/metadata.json"] \
     -o "{run_dir}/category-c.json"
 ```
 
-Pass `--category-b-diff`, `--extraction` and `--export-details` when Category B wrote them, and `--sizes-commit` only when `{source_tree_status}` is `ready` or `offline`: in that tree the helper reads a deleted file's size at the pinned commit (`git cat-file -s`), while in a local source the file is gone and the size test is skipped. Skip Category C in degraded mode (there is no map). Content similarity above 80% (fixed, not configurable) is a rename: at Quick tier a file size within 20% and export names that overlap above 70% (export names above 80% alike), at Forge and above equal export signatures. The helper keeps a pair only when it is each side's best match, so a tie pairs nothing, and writes `category_c` (`renamed_files: [{old_path, new_path}]`, `renamed_exports: [{old_name, new_name, file, old_file?}]`, `old_file` only when it differs from `file`), the `evidence` of each pair and what it left `unpaired`. On exit 1, no JSON, or the helper is missing: HALT with status `blocked` (halt procedure: `phase: "detect-changes:category-c"`, its stderr as `reason`). Category A's `moved_files[]` (same-content moves) are not Category C's to pair, and §3's helper takes each pair out of the lists it was found in.
+Pass `--category-b-diff`, `--extraction` and `--export-details` when Category B wrote them, and `--metadata` only when `{source_tree_status}` is `ready` or `offline`: in that tree the helper reads a deleted file's size at the pinned commit (`git cat-file -s`), while in a local source the file is gone and the size test is skipped. Skip Category C in degraded mode (there is no map). Content similarity above 80% (fixed, not configurable) is a rename: at Quick tier a file size within 20% and export names that overlap above 70% (export names above 80% alike), at Forge and above equal export signatures. The helper keeps a pair only when it is each side's best match, so a tie pairs nothing, and writes `category_c` (`renamed_files: [{old_path, new_path}]`, `renamed_exports: [{old_name, new_name, file, old_file?}]`, `old_file` only when it differs from `file`), the `evidence` of each pair and what it left `unpaired`. On exit 1, no JSON, or the helper is missing: HALT with status `blocked` (halt procedure: `phase: "detect-changes:category-c"`, its stderr as `reason`). Category A's `moved_files[]` (same-content moves) are not Category C's to pair, and §3's helper takes each pair out of the lists it was found in.
 
 **CCC check (Forge+ and Deep, a local source only).** When the tier (tier_override applied, init.md §3) is Forge+ or Deep, `tools.ccc` is true and `{source_tree_status}` is neither `ready` nor `offline` (the tree load-baseline.md §6b prepared has no ccc index, and a search there could start indexing a folder step 7 deletes), you may pair what the rules left in `unpaired`: a deleted file with an added one that CCC ranks as the same code (`ccc_bridge.search` over the deleted file's export names; **Tool resolution:** `/ccc` skill search, ccc MCP or `ccc search`). This is the one judgment in Category C: add a pair only on CCC's evidence, name it in the report as a CCC pairing, and never undo a pair the rules made. Write only these pairs, with each path as `unpaired` gives it, to `{run_dir}/ccc-pairs.json` as `{"renamed_files": [{"old_path": "<deleted>", "new_path": "<added>"}]}`; the helpers below read `{run_dir}/category-c.json` themselves, so never copy its pairs.
 

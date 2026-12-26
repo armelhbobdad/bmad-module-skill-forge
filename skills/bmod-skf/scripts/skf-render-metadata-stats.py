@@ -108,6 +108,8 @@ Judgment payload (stdin JSON, compute mode)::
       "exports_documented":  0,           # int: stack only (own-barrel count, usually 0)
       "scripts": [ ... ],                 # list: scripts[] array (or "scripts_count": int)
       "assets":  [ ... ]                  # list: assets[]  array (or "assets_count":  int)
+                                          # both come from --lists <file> when given: they hold
+                                          # the repository's file names, so they go through a file
     }
 
 With `--shape docs-only` the helper reads neither `exports_public_api` nor
@@ -713,6 +715,15 @@ def _read_stdin_judgment() -> dict:
     return payload
 
 
+def _read_lists(path: str) -> dict:
+    """The scripts and assets lists of `path`: create-skill's extraction inventory, or update-skill's lists."""
+    data = load_json(Path(path))
+    if not isinstance(data, dict):
+        raise ValueError(f"--lists file must hold a JSON object: {path}")
+    found = {kind: data.get(kind, data.get(f"{kind}_inventory")) for kind in ("scripts", "assets")}
+    return {kind: value if isinstance(value, list) else [] for kind, value in found.items()}
+
+
 def _emit(result: dict, out_path: str | None) -> None:
     text = json.dumps(result, indent=2)
     if out_path:
@@ -763,6 +774,11 @@ def build_parser() -> argparse.ArgumentParser:
         "--validation-status", choices=_VALIDATION_STATUSES, default=None,
         help="with --check: write this validation_status into the metadata.json",
     )
+    parser.add_argument(
+        "--lists", metavar="FILE",
+        help="compute mode: the JSON file that holds the scripts and assets lists (`scripts` and `assets`, or "
+             "`scripts_inventory` and `assets_inventory`), in place of the payload's",
+    )
     parser.add_argument("-o", "--output", dest="output", help="write JSON here (default: stdout)")
     parser.add_argument("--verbose", action="store_true", help="diagnostics to stderr")
     return parser
@@ -773,6 +789,8 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
     if not args.check and (args.fix or args.validation_status):
         parser.error("--fix and --validation-status need --check")
+    if args.check and args.lists:
+        parser.error("--lists goes with compute mode, not --check")
 
     prov_path = Path(args.provenance_map)
     if not prov_path.is_file():
@@ -821,7 +839,9 @@ def main(argv: list[str] | None = None) -> int:
     else:
         try:
             judgment = _read_stdin_judgment()
-        except (ValueError, json.JSONDecodeError) as exc:
+            if args.lists:
+                judgment.update(_read_lists(args.lists))
+        except (OSError, ValueError) as exc:
             sys.stderr.write(f"error: {exc}\n")
             return 2
         shape = args.shape or "library"

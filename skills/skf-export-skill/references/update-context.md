@@ -65,7 +65,7 @@ For each target, run:
 ```bash
 uv run {rebuildManagedSectionsHelper} assemble "{context_path}" \
   --skills-folder "{skills_output_folder}" --skill-root "{target_skill_root}" \
-  --include {batch_includes} --snippet-dir "{export_stage_dir}/drafts" \
+  --include='{batch_includes}' --snippet-dir "{export_stage_dir}/drafts" \
   --orphan-sources {target_paths} --orphans {orphan_mode} \
   --out "{export_stage_dir}/previews/{context_file}.skf-content" \
   [--skill-root-override "{snippet_skill_root_override}"]
@@ -242,7 +242,7 @@ It exits 0 and prints `points_to` once the link names the version: report "**`ac
 For each skill, run `set`, with `--ides` only when `ides_written` is not empty:
 
 ```bash
-uv run {manifestOpsHelper} {skills_output_folder} set {skill-name} {version} [--ides {ides_written}]
+uv run {manifestOpsHelper} {skills_output_folder} set {skill-name} '{version}' [--ides {ides_written}]
 ```
 
 `{ides_written}` is comma-joined. `set` does the whole update, migrating a v1 manifest first, and writes the manifest atomically (the v2 shape is in `references/manifest-rebuild.md`). It exits 0 with `status: "ok"` only once the manifest is written, so that result confirms the write. Once every `set` has exited 0, bind `{manifest_path}` ← `{skills_output_folder}/.export-manifest.json`, which step 5 reports; it stays null on a dry run and after a failed write.

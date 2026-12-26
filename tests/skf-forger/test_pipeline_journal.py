@@ -63,6 +63,7 @@ import shlex
 import shutil
 import subprocess
 import sys
+import time
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
@@ -1030,8 +1031,8 @@ def test_a_headless_resume_the_user_must_act_on_first_leaves_the_offer(chain):
     assert offer["user_action"] == mod.USER_ACTIONS["add-evidence"]
     chain.clock.tick(3600)
     reason = f"user-action-required: {offer['user_action']}"
-    out = chain.cli(*_argv(_pipeline_mode_calls()["parse-halt"], {"{sidecar_path}": str(chain.sidecar)}),
-                    stdin=reason + "\n")
+    out = chain.cli(*_from_file(_pipeline_mode_calls()["parse-halt"], {"{sidecar_path}": str(chain.sidecar)},
+                                reason + "\n", chain.root / "input"))
     assert (out["pipeline_status"], out["halt_reason"]) == ("failed", reason)
     assert json.loads(_read(chain.sidecar / "pipeline-result-latest.json"))["summary"]["steps"] == []
     again = chain.resume()
@@ -1044,8 +1045,8 @@ def test_a_headless_resume_with_no_offer_writes_its_failed_result(chain):
     none = chain.resume()
     assert none["status"] == "none"
     reason = f"nothing-to-resume: {none['message']}"
-    out = chain.cli(*_argv(_pipeline_mode_calls()["parse-halt"], {"{sidecar_path}": str(chain.sidecar)}),
-                    stdin=reason + "\n")
+    out = chain.cli(*_from_file(_pipeline_mode_calls()["parse-halt"], {"{sidecar_path}": str(chain.sidecar)},
+                                reason + "\n", chain.root / "input"))
     assert (out["pipeline_status"], out["halt_reason"]) == ("failed", reason)
 
 
@@ -1068,8 +1069,8 @@ def test_a_headless_resume_whose_reopen_fails_writes_its_failed_result(chain):
     chain.cli("discard", "--journal", offer["journal"])
     failed = chain.cli(*_argv(_pipeline_mode_calls()["reopen"], _reopen_values(chain, offer)), code=1)
     assert failed["status"] == "error" and failed["message"]
-    out = chain.cli(*_argv(_pipeline_mode_calls()["parse-halt"], {"{sidecar_path}": str(chain.sidecar)}),
-                    stdin=failed["message"] + "\n")
+    out = chain.cli(*_from_file(_pipeline_mode_calls()["parse-halt"], {"{sidecar_path}": str(chain.sidecar)},
+                                failed["message"] + "\n", chain.root / "input"))
     assert (out["pipeline_status"], out["halt_reason"]) == ("failed", failed["message"])
     written = json.loads(_read(chain.sidecar / "pipeline-result-latest.json"))
     assert (written["summary"]["halt_reason"], written["summary"]["steps"]) == (failed["message"], [])
@@ -2083,10 +2084,10 @@ def test_the_run_id_and_the_record_names_are_the_shared_helpers(tmp_path):
 # --------------------------------------------------------------------------
 
 
-def _run(*argv: str, stdin: str = "", rc: int = 0) -> dict:
+def _run(*argv: str, stdin: str = "", rc: int | None = 0) -> dict:
     p = subprocess.run([sys.executable, str(SCRIPT), *argv], input=stdin, capture_output=True,
                        text=True, encoding="utf-8", timeout=60)
-    assert p.returncode == rc, p.stdout + p.stderr
+    assert rc is None or p.returncode == rc, p.stdout + p.stderr
     return json.loads(p.stdout)
 
 
@@ -2103,6 +2104,14 @@ def _argv(call: str, values: dict[str, str]) -> list[str]:
     return out
 
 
+def _from_file(call: str, values: dict[str, str], text: str, folder: Path) -> list[str]:
+    """_argv of a call that reads --input-file, once `text` is in the file it names under `{input_dir}`, `folder`."""
+    folder.mkdir(parents=True, exist_ok=True)
+    argv = _argv(call, {**values, "{input_dir}": str(folder)})
+    Path(argv[argv.index("--input-file") + 1]).write_bytes(text.encode("utf-8"))
+    return argv
+
+
 def _heredoc_call(text: str, pattern: str) -> tuple[str, str, str]:
     """A documented journal call over a quoted heredoc: (the call, its delimiter, its one placeholder line)."""
     m = re.search(rf"```bash\n\s*(uv run \"\{{skill-root\}}/scripts/pipeline-journal\.py\" {pattern}) <<'(\w+)'\n\s*(<[^>\n]+>)\n\s*\2\n",
@@ -2117,14 +2126,17 @@ def _journal_step_of_activation() -> str:
 
 
 def _pipeline_mode_calls() -> dict[str, str]:
-    """pipeline-mode.md's documented journal calls, by name, and each heredoc's placeholder as `<name>-stdin`."""
+    """pipeline-mode.md's documented journal calls, by name, and the envelope heredoc's placeholder as
+    `envelope-stdin`. `finish` is step 5's call without its optional reason, `finish-reason` with it."""
     text = _read(PIPELINE_MODE)
     calls = {}
-    for name, pattern in (("start", r"start .+?"), ("envelope", r"step .+?--envelope"),
-                          ("status", r"step .+?--status halted --reason -"),
-                          ("finish", r"finish --journal .+?--halt-reason -"),
-                          ("parse-halt", r"finish --result-dir .+?--halt-reason -")):
-        calls[name], _, calls[f"{name}-stdin"] = _heredoc_call(text, pattern)
+    calls["envelope"], _, calls["envelope-stdin"] = _heredoc_call(text, r"step .+?--envelope")
+    for name, pattern in (("start", r"start .+"), ("status", r"step .+?--status halted .+"),
+                          ("finish", r"finish --journal .+"), ("parse-halt", r"finish --result-dir .+")):
+        [calls[name]] = re.findall(rf"^\s*(uv run \"\{{skill-root\}}/scripts/pipeline-journal\.py\" {pattern})$", text,
+                                   re.M)
+    base, optional = re.fullmatch(r"(.+) \[(--halt-reason - .+)\]", calls["finish"]).groups()
+    calls["finish"], calls["finish-reason"] = base, f"{base} {optional}"
     [calls["reopen"]] = re.findall(r"^\s*(uv run \"\{skill-root\}/scripts/pipeline-journal\.py\" reopen .+)$", text, re.M)
     assert len(re.findall(r"uv run \"\{skill-root\}/scripts/pipeline-journal\.py\" step ", text)) == 2
     assert len(re.findall(r"uv run \"\{skill-root\}/scripts/pipeline-journal\.py\" finish ", text)) == 2
@@ -2151,14 +2163,11 @@ def test_the_activation_call_runs_as_written(tmp_path):
 
 def test_the_pipeline_mode_calls_run_as_written(tmp_path):
     """#1168: `maintain` from start to finish, every step recorded by the one call step d documents, each
-    reason given on stdin."""
+    reason given in a file of the folder step 4 binds."""
     calls = _pipeline_mode_calls()
-    assert (calls["start-stdin"], calls["envelope-stdin"], calls["status-stdin"]) == (
-        "<the whole invocation>", "<the envelope line the workflow printed>", "<the line SF displayed>")
-    assert (calls["finish-stdin"], calls["parse-halt-stdin"]) == ("<the reason the chain stopped with>",
-                                                                  "<the halt reason>")
+    assert calls["envelope-stdin"] == "<the envelope line the workflow printed>"
     values = _documented_values(tmp_path)
-    started = _run(*_argv(calls["start"], values), stdin="maintain cocoindex\n")
+    started = _run(*_from_file(calls["start"], values, "maintain cocoindex\n", tmp_path / "input"))
     values["<journal>"] = started["journal"]
     assert Path(started["run_dir"]).parent == tmp_path / "_bmad-output" / ".skf-run"
 
@@ -2172,7 +2181,7 @@ def test_the_pipeline_mode_calls_run_as_written(tmp_path):
     # TS: FAIL halts.
     out = record("TS", envelope("TS", verdict="FAIL", next_workflow="update-skill", exit_code=2))
     assert (out["recorded"]["reason"], out["next"]) == ("FAIL", None)
-    finished = _run(*_argv(calls["finish"], values), stdin="")  # a step call recorded the stop: an empty heredoc
+    finished = _run(*_argv(calls["finish"], values), stdin="")  # a step call recorded the stop: no reason to pass
     assert (finished["run_dir_kept"], finished["route"]) == (True, "US cocoindex --from-test-report, then TS EX")
     assert [r["code"] for r in _run(*_argv(calls["reopen"], values))["run"]] == ["US", "TS", "EX"]
     # US, TS and EX run the repaired chain to its end.
@@ -2180,11 +2189,12 @@ def test_the_pipeline_mode_calls_run_as_written(tmp_path):
     assert record("TS", envelope("TS", skill_name="cocoindex"))["next"]["code"] == "EX"
     assert record("EX", envelope("EX"))["next"] is None
     assert _run(*_argv(calls["finish"], values), stdin="")["pipeline_status"] == "success"
-    out = _run(*_argv(calls["parse-halt"], values), stdin="unknown code TX\n")
+    out = _run(*_from_file(calls["parse-halt"], values, "unknown code TX\n", tmp_path / "input"))
     assert (out["pipeline_status"], out["halt_reason"]) == ("failed", "unknown code TX")
     # SF displayed a line that is no envelope line: that line is the halt reason.
-    started = _run(*_argv(calls["start"], values), stdin="SF QS[cognee] TS EX\n")
-    out = _run(*_argv(calls["status"], {**values, "<journal>": started["journal"]}), stdin="uv: command not found\n")
+    started = _run(*_from_file(calls["start"], values, "SF QS[cognee] TS EX\n", tmp_path / "input"))
+    out = _run(*_from_file(calls["status"], {**values, "<journal>": started["journal"]}, "uv: command not found\n",
+                           Path(started["run_dir"])))
     assert (out["recorded"]["code"], out["recorded"]["status"], out["recorded"]["reason"]) == (
         "SF", "halted", "uv: command not found")
 
@@ -2226,9 +2236,9 @@ def current_skill(forge: Path, skills: Path, sidecar: Path, name: str) -> None:
 
 def _step_1_parse_call(values: dict[str, str]) -> list[str]:
     """pipeline-mode.md step 1's parse call: its words after the script, placeholders filled."""
-    m = re.search(r"```bash\n\s*uv run \"\{skill-root\}/scripts/parse-pipeline\.py\" (.+?) <<'(\w+)'\n\s*<the whole invocation>\n\s*\2\n",
+    m = re.search(r"```bash\n\s*uv run \"\{skill-root\}/scripts/parse-pipeline\.py\" (--input-file .+)\n",
                   _read(PIPELINE_MODE))
-    assert m, "step 1 shows no parse call over a quoted heredoc"
+    assert m, "step 1 shows no parse call that reads a file"
     words = []
     for word in shlex.split(m.group(1)):
         for placeholder, value in values.items():
@@ -2246,12 +2256,14 @@ def test_maintain_on_a_current_skill_passes_over_us_ts_and_ex_as_documented(tmp_
     values = _documented_values(tmp_path)
     current_skill(Path(values["{forge_data_folder}"]), Path(values["{skills_output_folder}"]),
                   Path(values["{sidecar_path}"]), "cocoindex")
+    (tmp_path / "input").mkdir()
+    (tmp_path / "input" / "invocation.txt").write_bytes(b"maintain cocoindex\n")
     parse = subprocess.run([sys.executable, str(SRC / "skf-forger" / "scripts" / "parse-pipeline.py"),
-                            *_step_1_parse_call(values)], input="maintain cocoindex\n", capture_output=True,
-                           text=True, encoding="utf-8", timeout=60)
+                            *_step_1_parse_call({**values, "{input_dir}": str(tmp_path / "input")})],
+                           stdin=subprocess.DEVNULL, capture_output=True, text=True, encoding="utf-8", timeout=60)
     assert parse.returncode == 0, parse.stdout + parse.stderr
     assert json.loads(parse.stdout)["anti_patterns"] == []
-    started = _run(*_argv(calls["start"], values), stdin="maintain cocoindex\n")
+    started = _run(*_from_file(calls["start"], values, "maintain cocoindex\n", tmp_path / "input"))
     values["<journal>"] = started["journal"]
     out = _run(*_argv(calls["envelope"], {**values, "<code>": "AS"}),
                stdin=envelope("AS", drift_score="CLEAN", next_workflow=None) + "\n")
@@ -2265,7 +2277,7 @@ def test_maintain_on_a_current_skill_passes_over_us_ts_and_ex_as_documented(tmp_
                                                                                                 False)
     # A tier set after that test (SF ran since) keeps TS and EX.
     os.utime(Path(values["{sidecar_path}"]) / "forge-tier.yaml", None)
-    started = _run(*_argv(calls["start"], values), stdin="maintain cocoindex\n")
+    started = _run(*_from_file(calls["start"], values, "maintain cocoindex\n", tmp_path / "input"))
     out = _run(*_argv(calls["envelope"], {**values, "<journal>": started["journal"], "<code>": "AS"}),
                stdin=envelope("AS", drift_score="CLEAN", next_workflow=None) + "\n")
     assert ([s["code"] for s in out["skipped"]], out["gate"]["reason"], out["next"]["code"]) == (["US"], "CLEAN", "TS")
@@ -2333,19 +2345,19 @@ def test_pipeline_mode_documents_no_hand_copied_value_and_no_quoting_rule():
 
 def test_a_failed_step_call_still_leaves_this_runs_result(tmp_path):
     """A step call that fails stops the chain, and step 5's call, given the failure as the halt reason in
-    its heredoc, writes this run's result: the latest record is never the previous run's."""
+    its file, writes this run's result: the latest record is never the previous run's."""
     calls = _pipeline_mode_calls()
     values = _documented_values(tmp_path)
     (tmp_path / "sidecar").mkdir()
     earlier = {"skill": "skf-forger", "status": "success", "run_id": "20260930T080000Z-0000beef",
                "summary": {"status": "success", "steps": [{"code": "QS"}]}}
     (tmp_path / "sidecar" / "pipeline-result-latest.json").write_bytes(json.dumps(earlier).encode("utf-8"))
-    started = _run(*_argv(calls["start"], values), stdin="maintain cocoindex\n")
+    started = _run(*_from_file(calls["start"], values, "maintain cocoindex\n", tmp_path / "input"))
     values["<journal>"] = started["journal"]
     _run(*_argv(calls["envelope"], {**values, "<code>": "AS"}), stdin=envelope("AS"))
     failed = _run(*_argv(calls["envelope"], {**values, "<code>": "TS"}), stdin=envelope("TS"), rc=1)
     assert (failed["error"], failed["retry"]) == ("out-of-order", False)
-    out = _run(*_argv(calls["finish"], values), stdin=failed["message"] + "\n")
+    out = _run(*_from_file(calls["finish-reason"], values, failed["message"] + "\n", Path(started["run_dir"])))
     assert (out["pipeline_status"], out["halt_reason"]) == ("partial", failed["message"])
     latest = json.loads(_read(tmp_path / "sidecar" / "pipeline-result-latest.json"))
     assert latest["run_id"] == started["run_id"]
@@ -2353,37 +2365,149 @@ def test_a_failed_step_call_still_leaves_this_runs_result(tmp_path):
         ("AS", "completed"), ("US", "halted"), ("TS", "pending"), ("EX", "pending")]
 
 
-def _bash_heredoc(name: str, values: dict[str, str], body: str) -> str:
-    """The documented call `name` and its heredoc as a bash script, `body` in the heredoc's place."""
-    call, delimiter, _ = _heredoc_call(_read(PIPELINE_MODE), {
-        "status": r"step .+?--status halted --reason -", "finish": r"finish --journal .+?--halt-reason -"}[name])
-    call = call.replace('uv run "{skill-root}/scripts/pipeline-journal.py"',
-                        f"{shlex.quote(sys.executable)} {shlex.quote(str(SCRIPT))}", 1)
+def _in_shell(shell: str, call: str, values: dict[str, str], cwd: Path) -> subprocess.CompletedProcess:
+    """A documented call, its placeholders filled as text, typed into `shell`."""
+    script = Path(re.match(r'uv run "\{skill-root\}/scripts/([a-z-]+\.py)"', call).group(1))
+    call = call.replace(f'uv run "{{skill-root}}/scripts/{script}"',
+                        f"{shlex.quote(sys.executable)} {shlex.quote(str(SCRIPT.with_name(str(script))))}", 1)
     for placeholder, value in values.items():
         call = call.replace(placeholder, value)
-    return f"{call} <<'{delimiter}'\n{body}\n{delimiter}\n"
+    return subprocess.run([shell, "-c", call], cwd=cwd, capture_output=True, text=True, encoding="utf-8", timeout=60,
+                          stdin=subprocess.DEVNULL)
 
 
-@pytest.mark.skipif(os.name == "nt" or shutil.which("bash") is None, reason="runs the documented call through bash")
-def test_a_reason_with_shell_characters_survives_the_documented_heredoc(tmp_path):
-    """#1168: the reason goes in a quoted heredoc, as given: a quote, backticks, `$( )` and a backslash
-    reach the journal unchanged, and the shell runs nothing in them."""
+SHELLS = [pytest.param(shell, marks=pytest.mark.skipif(os.name == "nt" or shutil.which(shell) is None,
+                                                       reason="runs the documented call through a POSIX shell"))
+          for shell in ("bash", "sh")]
+
+
+@pytest.mark.parametrize("shell", SHELLS)
+def test_a_reason_with_shell_characters_survives_the_documented_calls(tmp_path, shell):
+    """#1168: the reason goes in a file, as given: a quote, backticks, `$( )`, a backslash and each of
+    its lines reach the journal unchanged, and the shell runs nothing in them."""
+    calls = _pipeline_mode_calls()
+    reason = f"{SHELL_REASON}\non a second line"
     started = _run("start", "--run-root", str(tmp_path / "runs"), stdin="SF QS[cognee] TS EX\n")
-    script = _bash_heredoc("status", {"<journal>": started["journal"]}, SHELL_REASON)
-    p = subprocess.run(["bash", "-c", script], cwd=tmp_path, capture_output=True, text=True, encoding="utf-8",
-                       timeout=60)
+    folder = Path(started["run_dir"])
+    (folder / "reason.txt").write_bytes(reason.encode("utf-8"))
+    values = {"<journal>": started["journal"], "{input_dir}": str(folder), "{sidecar_path}": str(tmp_path / "sidecar")}
+    p = _in_shell(shell, calls["status"], values, tmp_path)
     assert p.returncode == 0, p.stdout + p.stderr
-    assert json.loads(p.stdout)["recorded"]["reason"] == SHELL_REASON
-    # The finish heredoc: empty after a step call recorded the stop, the reason itself when none did.
-    for invocation, body in (("SF QS[cognee] TS EX", ""), ("QS[cognee] TS EX", SHELL_REASON)):
-        journal = started["journal"] if not body else _run("start", "--run-root", str(tmp_path / "runs"),
-                                                           stdin=invocation + "\n")["journal"]
-        script = _bash_heredoc("finish", {"<journal>": journal, "{sidecar_path}": str(tmp_path / "sidecar")}, body)
-        p = subprocess.run(["bash", "-c", script], cwd=tmp_path, capture_output=True, text=True, encoding="utf-8",
-                           timeout=60)
-        assert p.returncode == 0, p.stdout + p.stderr
-        assert json.loads(p.stdout)["halt_reason"] == SHELL_REASON, invocation
+    assert json.loads(p.stdout)["recorded"]["reason"] == reason
+    # Step 5 passes no reason after a step call recorded the stop, and the reason itself when none did.
+    p = _in_shell(shell, calls["finish"], values, tmp_path)
+    assert p.returncode == 0, p.stdout + p.stderr
+    assert json.loads(p.stdout)["halt_reason"] == reason
+    started = _run("start", "--run-root", str(tmp_path / "runs"), stdin="QS[cognee] TS EX\n")
+    values |= {"<journal>": started["journal"], "{input_dir}": started["run_dir"]}
+    (Path(started["run_dir"]) / "reason.txt").write_bytes(reason.encode("utf-8"))
+    p = _in_shell(shell, calls["finish-reason"], values, tmp_path)
+    assert p.returncode == 0, p.stdout + p.stderr
+    assert json.loads(p.stdout)["halt_reason"] == reason
     assert not (tmp_path / "pwned").exists()
+
+
+INVOCATIONS = ["forge-quick lodash\nTS EX\nend", "forge-quick $HOME", "forge-quick `x", 'forge-quick "x"; \'y\'',
+               "QS[it's $HOME `x \" \\ #] TS"]
+
+
+@pytest.mark.parametrize("shell", SHELLS)
+def test_no_text_of_an_invocation_reaches_the_shell(tmp_path, shell):
+    """Steps 1 and 4 as typed: the parser and the journal read the invocation in the file the forger wrote it to,
+    whatever a line of it holds."""
+    text = _read(PIPELINE_MODE)
+    assert "<<'SKF_PIPELINE'" not in text and "<<'SKF_REASON'" not in text
+    [make] = re.findall(r"^\s*(mkdir -p .+ && mktemp -d .+)$", text, re.M)
+    [parse] = re.findall(r"^\s*(uv run \"\{skill-root\}/scripts/parse-pipeline\.py\" .+)$", text, re.M)
+    values = _documented_values(tmp_path)
+    made = subprocess.run([shell, "-c", make.replace("{project-root}", str(tmp_path))], capture_output=True, text=True,
+                          timeout=60, check=True).stdout.strip()
+    assert Path(made).is_dir() and not Path(made).name.startswith(mod.RUN_PREFIX)  # `resume` never reads it
+    values["{input_dir}"] = made
+    for invocation in INVOCATIONS:
+        (Path(made) / "invocation.txt").write_bytes(invocation.encode("utf-8"))
+        p = _in_shell(shell, parse, values, tmp_path)
+        assert json.loads(p.stdout)["raw"] == invocation, p.stdout + p.stderr
+        started = _in_shell(shell, _pipeline_mode_calls()["start"], values, tmp_path)
+        assert json.loads(started.stdout)["status"] in ("ok", "error"), started.stderr
+    [remove] = set(re.findall(r"^\s*(case \"\{input_dir\}\" in .+ esac)$", text, re.M))
+    journal_folder = tmp_path / "_bmad-output" / ".skf-run" / f"{mod.RUN_PREFIX}20261224T101500Z-ab12"
+    for folder, stays in ((made, False), (str(tmp_path / "sidecar"), True), (str(journal_folder), True)):
+        Path(folder).mkdir(exist_ok=True)
+        subprocess.run([shell, "-c", remove.replace("{project-root}", str(tmp_path)).replace("{input_dir}", folder)],
+                       timeout=60, check=True)
+        assert Path(folder).is_dir() is stays, folder
+
+
+@pytest.mark.parametrize("shell", SHELLS)
+def test_a_new_run_first_removes_the_folders_cut_off_runs_left(tmp_path, shell):
+    """Step 1's sweep, as typed, before it makes its own folder: a skf-pipeline-* folder nothing changed in for a week
+    goes, and a newer one, a journal's folder and another workflow's stay."""
+    text = _read(PIPELINE_MODE)
+    [sweep] = re.findall(r"`(uv run [^`]* sweep-runs [^`]*)`", text)
+    assert text.index(sweep) < text.index("mktemp -d") and "display nothing about it, and go on however it ends" in text
+    runs = tmp_path / "_bmad-output" / ".skf-run"
+    names = {"skf-pipeline-old00000": 8, "skf-pipeline-new00000": 1, "skf-forger-20261201T101500Z-ab12": 30,
+             "skf-setup-old00000": 30}
+    for name, days in names.items():
+        (runs / name).mkdir(parents=True)
+        (runs / name / "invocation.txt").write_bytes(b"QS TS EX\n")
+        for path in (runs / name / "invocation.txt", runs / name):
+            os.utime(path, (time.time() - days * 86400,) * 2)
+    helper = SCRIPT.parents[2] / "bmod-skf" / "scripts" / "skf-emit-result-envelope.py"
+    command = (sweep.replace('uv run "{project-root}/_bmad/skf/scripts/skf-emit-result-envelope.py"',
+                             f"{shlex.quote(sys.executable)} {shlex.quote(str(helper))}")
+               .replace("{project-root}", str(tmp_path)))
+    done = subprocess.run([shell, "-c", command], capture_output=True, text=True, timeout=60, check=False)
+    assert done.returncode == 0, done.stderr
+    assert sorted(p.name for p in runs.iterdir() if p.is_dir()) == sorted(set(names) - {"skf-pipeline-old00000"})
+
+
+def test_a_halt_with_no_folder_to_write_its_reason_to_still_gives_a_result(tmp_path):
+    """When step 1's folder cannot be made there is no reason.txt, so the finish call as the step types it leaves
+    --input-file out and names the halt itself."""
+    text = _read(PIPELINE_MODE)
+    assert ("when it cannot be made, run the call with `--halt-reason run-folder-failed` and no `--input-file`") in text
+    block = text[:text.index("when it cannot be made, run the call with")].rsplit("```bash\n", 1)[1].split("```", 1)[0]
+    [call] = [line.strip() for line in re.sub(r"\s*\\\n\s*", " ", block).splitlines() if " finish " in line]
+    call = re.sub(r" --input-file \"[^\"]*\"", "", call)
+    call = re.sub(r"--halt-reason (?:\"[^\"]*\"|\S+)", "--halt-reason run-folder-failed", call)
+    assert "--halt-reason run-folder-failed" in call and "--input-file" not in call, call
+    done = _run(*_argv(call, {"{sidecar_path}": str(tmp_path / "sidecar")}))
+    results = [json.loads(p.read_text(encoding="utf-8")) for p in (tmp_path / "sidecar").glob("*.json")]
+    assert results and all(r["summary"]["halt_reason"] == "run-folder-failed" and r["summary"]["status"] == "failed"
+                           for r in results), (done, results)
+
+
+def test_input_file_stands_in_for_stdin(tmp_path):
+    """start, step and finish read --input-file in place of stdin, a byte-order mark dropped; without it, stdin as
+    before. A file the call cannot read stops it, with `retry` true: nothing is recorded."""
+    given = tmp_path / "given.txt"
+    given.write_bytes(b"\xef\xbb\xbfQS[cognee] TS EX\n")
+    started = _run("start", "--run-root", str(tmp_path / "runs"), "--input-file", str(given), stdin="maintain x\n")
+    assert [s["code"] for s in started["steps"]] == ["QS", "TS", "EX"]
+    journal = ("--journal", started["journal"])
+    before = Path(started["journal"]).read_bytes()
+    for bad, content in (("missing.txt", None), ("utf16.txt", "QS".encode("utf-16"))):
+        path = tmp_path / bad
+        if content is not None:
+            path.write_bytes(content)
+        for call in (("start", "--run-root", str(tmp_path / "runs")), ("step", *journal, "--code", "QS", "--envelope"),
+                     ("step", *journal, "--code", "QS", "--status", "halted", "--reason", "-"),
+                     ("finish", *journal, "--result-dir", str(tmp_path / "sidecar"), "--halt-reason", "-")):
+            out = _run(*call, "--input-file", str(path), stdin="QS TS EX\n", rc=1)
+            assert (out["error"], out["retry"]) == ("input-unreadable", True) and bad in out["message"], call
+    assert Path(started["journal"]).read_bytes() == before and not (tmp_path / "sidecar").exists()
+    given.write_bytes(b"  \n")
+    out = _run("start", "--run-root", str(tmp_path / "runs"), "--input-file", str(given), rc=1)
+    assert (out["error"], out["message"]) == ("no-invocation",
+                                              "No invocation in --input-file: pass the whole pipeline invocation.")
+    given.write_bytes(envelope("QS").encode("utf-8"))
+    out = _run("step", *journal, "--code", "QS", "--envelope", "--input-file", str(given))
+    assert (out["recorded"]["status"], out["next"]["code"]) == ("completed", "TS")
+    given.write_bytes(json.dumps({"decision": "halt", "code": "TS", "reason": "FAIL"}).encode("utf-8"))
+    out = _run("step", *journal, "--code", "TS", "--gate", "--input-file", str(given), stdin="", rc=None)
+    assert out.get("error") != "input-unreadable"
 
 
 def test_the_discard_call_runs_as_written(tmp_path):
@@ -2820,7 +2944,7 @@ def test_the_contracts_and_the_run_procedure_document_the_session_policies():
     assert "SKF_PIPELINE_HANDOFF_JSON: " in _section(contracts, "## Sessions")
     assert "The forger never starts a session itself" in contracts
     text = _read(PIPELINE_MODE)
-    assert '--sessions {pipeline_sessions} <<\'SKF_PIPELINE\'' in text
+    assert '--sessions {pipeline_sessions} --input-file "{input_dir}/invocation.txt"' in text
     assert 'reopen --journal "<journal>" --sessions {pipeline_sessions}' in text
     hand_off = text.split("7. **End a parked session.**", 1)[1].split("\n## ", 1)[0]
     for token in ("writes no pipeline result", "`prompt`", "`--split-sessions`",

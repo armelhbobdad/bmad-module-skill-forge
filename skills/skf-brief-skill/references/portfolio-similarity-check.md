@@ -6,12 +6,10 @@ This check catches **semantic near-duplicates** that exact-name collision misses
 
 ## Procedure
 
-The brief portfolio is already indexed in QMD collections, one `<name>-brief` collection per existing brief, registered by step 5 §3b (step-auto-validate.md §3 on an `[auto]` run) of every prior Deep-tier run. Use `{qmdPortfolioSimilarityHelper}` (SKF's `skf-qmd-portfolio-similarity.py` helper under the module root) and compare the proposed name and the §4 intent with them in one call:
+The brief portfolio is already indexed in QMD collections, one `<name>-brief` collection per existing brief, registered by step 5 §3b (step-auto-validate.md §3 on an `[auto]` run) of every prior Deep-tier run. Use `{qmdPortfolioSimilarityHelper}` (SKF's `skf-qmd-portfolio-similarity.py` helper under the module root) and compare the proposed name and the §4 intent with them in one call: write the intent to `{run_dir}/intent.txt` with a file write, never `echo` or a heredoc, then run:
 
 ```bash
-uv run {qmdPortfolioSimilarityHelper} similar --name "{name}" --text-file - --cap 12 --concurrency 4 --timeout 20 --min-score 0.6 --top 3 <<'SKF_QUERY'
-<the §4 intent>
-SKF_QUERY
+uv run {qmdPortfolioSimilarityHelper} similar --name "{name}" --text-file "{run_dir}/intent.txt" --cap 12 --concurrency 4 --timeout 20 --min-score 0.6 --top 3
 ```
 
 It asks the first 12 `-brief` collections QMD lists, never the proposed name's own, at most 4 at a time and each for at most 20 seconds, since each query cold-starts an embedding model. It prints `{hits, skipped}`: `hits` holds the 3 best `{name, collection, score, description}` at or above 0.6, best first, and `skipped` a `{collection, reason}` for each query that timed out or failed. If any hits come back, show them in the step 1 §7 message as a heads-up, *not* a HALT, where the user can give another name; whether to rename stays the user's call at §8:

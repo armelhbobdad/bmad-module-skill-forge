@@ -1673,3 +1673,92 @@ class TestSibling:
         )
         assert result.returncode == 0, result.stderr
         assert json.loads(result.stdout)["status"] == "ok"
+
+
+# --------------------------------------------------------------------------
+# --metadata and --provenance-map: the helper reads what the skill records
+# --------------------------------------------------------------------------
+
+
+def _recorded(tmp_path: Path, name: str = "metadata.json", **fields) -> str:
+    path = tmp_path / name
+    path.write_text(json.dumps(fields), encoding="utf-8")
+    return str(path)
+
+
+class TestTheFileInPlaceOfItsValues:
+    def test_the_pin_is_the_metadatas(self, tmp_path: Path) -> None:
+        repo = tmp_path / "repo"
+        head = _init_repo(repo)
+        for commit, code, status in ((head, 0, "ok"), ("0" * 40, 2, "mismatch"), ("local", 0, "skipped"),
+                                     (None, 0, "skipped")):
+            given = _run_cli(str(repo), "--metadata", _recorded(tmp_path, source_commit=commit, source_ref="v1"))
+            typed = _run_cli(str(repo), "--pinned-commit", commit or "", "--source-ref", "v1")
+            assert (given.returncode, given.stdout) == (typed.returncode, typed.stdout)
+            assert (given.returncode, json.loads(given.stdout)["status"]) == (code, status), commit
+
+    @pytest.mark.parametrize("ref", ["the user's local copy", "v1$HOME", "--help", 7, None])
+    def test_prose_in_the_ref_stops_no_run(self, tmp_path: Path, ref) -> None:
+        repo = tmp_path / "repo"
+        head = _init_repo(repo)
+        done = _run_cli(str(repo), "--metadata", _recorded(tmp_path, source_commit=head, source_ref=ref))
+        assert (done.returncode, json.loads(done.stdout)["status"]) == (0, "ok"), done.stderr
+
+    def test_a_ref_a_shell_would_split_is_quoted_in_the_command_a_halt_shows(self, tmp_path: Path) -> None:
+        repo = tmp_path / "repo"
+        pinned = _init_repo(repo)
+        _add_commit(repo)
+        for ref, shown in (("a;b's", " 'a;b'\"'\"'s'\n"), ("v1.0.0", " v1.0.0\n")):
+            _g(repo, "tag", ref, pinned)
+            done = _run_cli(str(repo), "--metadata", _recorded(tmp_path, source_commit=pinned, source_ref=ref))
+            message = json.loads(done.stdout)["halt_message"]
+            assert done.returncode == 2 and shown in message, message
+
+    def test_a_stack_gives_the_pair_of_the_tree_it_is_asked_for(self, tmp_path: Path) -> None:
+        one, two = tmp_path / "one", tmp_path / "two"
+        heads = {str(one): _init_repo(one), str(two): _init_repo(two, initial_content="other\n")}
+        path = _recorded(tmp_path, source_commit=heads, source_ref={str(one): "v1.0.0", str(two): "v2.0.0"})
+        for repo in (one, two):
+            done = _run_cli(str(repo), "--metadata", path)
+            out = json.loads(done.stdout)
+            assert (done.returncode, out["status"], out["pinned_commit"]) == (0, "ok", heads[str(repo)])
+        _add_commit(two)  # only a halt names the ref
+        moved = _run_cli(str(two), "--metadata", path)
+        message = json.loads(moved.stdout)["halt_message"]
+        assert moved.returncode == 2 and "v2.0.0" in message and "v1.0.0" not in message, message
+        done = _run_cli(str(tmp_path), "--metadata", path)
+        assert (done.returncode, done.stdout) == (1, "") and str(tmp_path) in done.stderr, "no entry: never a pass"
+
+    @pytest.mark.parametrize("argv", [(), ("--source-ref", "v1"), ("--metadata", "m", "--pinned-commit", "a"),
+                                      ("--metadata", "m", "--source-ref", "v1")])
+    def test_one_of_the_two_forms_is_given(self, tmp_path: Path, argv) -> None:
+        assert _run_cli(str(tmp_path), *argv).returncode == 2 and "usage:" in _run_cli(str(tmp_path), *argv).stderr
+
+    def test_a_file_that_cannot_be_read_is_an_error(self, tmp_path: Path) -> None:
+        (tmp_path / "list.json").write_text("[]", encoding="utf-8")
+        for name in ("none.json", "list.json"):
+            for argv in ((str(tmp_path), "--metadata"), ("upstream", "--source-root", str(tmp_path), "--provenance-map")):
+                done = _run_cli(*argv, str(tmp_path / name))
+                assert (done.returncode, done.stdout) == (1, "") and name in done.stderr, done.stderr
+
+    def test_upstream_reads_the_map_and_falls_back_to_the_metadata(self, tmp_path: Path, upstream_repo) -> None:
+        source = upstream_repo.clone("v1.0.0")
+        head = _g(source, "rev-parse", "HEAD")
+        typed = _run_cli("upstream", "--source-root", str(source), "--baseline-commit", head, "--baseline-ref", "v1.0.0")
+        assert json.loads(typed.stdout)["status"] != "skipped", typed.stdout
+        metadata = _recorded(tmp_path, source_commit=head, source_ref="other")
+        whole = _recorded(tmp_path, "whole.json", source_commit=head, source_ref="v1.0.0")
+        bare = _recorded(tmp_path, "bare.json", source_ref="v1.0.0")
+        for argv in (("--provenance-map", whole), ("--provenance-map", whole, "--metadata", _recorded(
+                tmp_path, "wrong.json", source_commit="0" * 40)), ("--provenance-map", bare, "--metadata", metadata)):
+            given = _run_cli("upstream", "--source-root", str(source), *argv)
+            assert (given.returncode, given.stdout) == (typed.returncode, typed.stdout), argv
+        alone = _run_cli("upstream", "--source-root", str(source), "--provenance-map", bare)
+        assert json.loads(alone.stdout)["skip_reason"] == "no-baseline-commit"
+
+    @pytest.mark.parametrize("argv", [(), ("--metadata", "m"), ("--baseline-commit", "a"), ("--baseline-ref", "v1"),
+                                      ("--provenance-map", "p", "--baseline-ref", "v1"),
+                                      ("--metadata", "m", "--baseline-commit", "a", "--baseline-ref", "v1")])
+    def test_upstream_takes_one_of_the_two_forms(self, tmp_path: Path, argv) -> None:
+        done = _run_cli("upstream", "--source-root", str(tmp_path), *argv)
+        assert done.returncode == 2 and "give --provenance-map" in done.stderr

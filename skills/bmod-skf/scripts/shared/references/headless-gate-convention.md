@@ -87,7 +87,7 @@ uv run {emitEnvelopeHelper} record --run-dir "{run_dir}" --warning "<warning>" [
 uv run {emitEnvelopeHelper} record --run-dir "{run_dir}" --warnings-file "{run_dir}/<helper output>.json"
 ```
 
-`--warning` repeats, one per warning. `--warnings-file` records, in one call, every warning in a helper's saved JSON output: an array of strings, or an object whose `warnings` is one; an entry that is a `{field, message}` object, as the brief validators return, is recorded as `field: message`. A blank or non-string warning, or a file with no such list, records nothing and exits 1; an empty list records nothing and exits 0.
+`--warning` repeats, one per warning. Text that quotes a helper, the repository or the user goes into `{run_dir}/warning.txt` with a file write, and the call takes `--warning "$(cat "{run_dir}/warning.txt")"`. `--warnings-file` records, in one call, every warning in a helper's saved JSON output: an array of strings, or an object whose `warnings` is one; an entry that is a `{field, message}` object, as the brief validators return, is recorded as `field: message`. A blank or non-string warning, or a file with no such list, records nothing and exits 1; an empty list records nothing and exits 0.
 
 With `--workflow`, a decision the workflow's envelope schema rejects fails here, at the gate; without it, the emitter leaves the decision out when the run ends and adds a `headless_decision_invalid` warning. Because the sink is on disk, the trail survives context compaction, and a HARD HALT reports every decision taken before it.
 
@@ -103,11 +103,11 @@ uv run {emitEnvelopeHelper} emit-halt --workflow <workflow> --run-dir "{run_dir}
 ```
 
 - `result-context.json` holds the envelope's fields, and optionally the `result_contract` object for the run's result files. `halt.json` holds the halt's `phase`, `reason`, `halt_reason`, `exit_code` and `path`, plus any envelope field the halt already knows, such as the skill name.
-- A halt whose message quotes a helper's error, or any text the model did not write, passes its fields as options instead, so no step types that text into JSON or a shell argument: `--phase`, `--halt-reason`, `--path` (and `--skill-name`, `--old-name`, `--new-name` where the schema has them), and `--reason -` with the message in a quoted heredoc. Save the failed call's stderr in the run folder and write `<message>` where the message quotes it: `--stderr-from` fills it with the error's diagnostic line, folded to one line. A halt whose payload carries a field these options do not, such as Quick Skill's `details` and `skill_package`, may instead stage a `reason` it wrote and show the quoted text in its display alone. Rename Skill's halt procedures use the option form:
+- A halt whose message quotes a helper's error, or any text the model did not write, passes its fields as options instead, so no step types that text into JSON or a shell argument: `--phase`, `--halt-reason`, `--path` (and `--skill-name`, `--old-name`, `--new-name` where the schema has them), and `--reason -` with the message in a quoted heredoc, on one line, each line break in it a space, so none of it can end the heredoc (a message of several lines goes to a file of the run folder with a file write, read with `<`). Save the failed call's stderr in the run folder and write `<message>` where the message quotes it: `--stderr-from` fills it with the error's diagnostic line, folded to one line. A halt whose payload carries a field these options do not, such as Quick Skill's `details` and `skill_package`, may instead stage a `reason` it wrote and show the quoted text in its display alone. Rename Skill's halt procedures use the option form:
 
   ```bash
   uv run {emitEnvelopeHelper} emit-halt --workflow <workflow> --run-dir "{run_dir}" --phase '<phase>' --halt-reason '<halt_reason>' --path "<path>" --stderr-from "{run_dir}/call.err" --reason - <<'SKF_REASON'
-  <the message the halt displays>
+  <the message the halt displays, on one line>
   SKF_REASON
   ```
 
