@@ -910,10 +910,19 @@ function testOneSkillsCliVersion() {
   assert(/^skills@~\d+\.\d+\.\d+$/.test(SKILLS_CLI), 'the constant is a patch range of one version', SKILLS_CLI);
   assert(skillsCli('update') === `npx ${SKILLS_CLI} update`, 'skillsCli() runs that version through npx');
 
-  // A package runner before the skills CLI, with options of its own or none, in one string or as a list of arguments; the
-  // spec; or npx before a value.
-  const SPELLED =
-    /\b(?:npx|pnpx|bunx|bun x|pnpm dlx|yarn dlx|npm exec|npm x)\b(?:[\s"'`,[]+-[^\s"'`,\]]*)*[\s"'`,[]+skills(?![\w.])|\bskills@|\bnpx \$\{(?!SKILLS_CLI\} \$\{args\})/g;
+  // A package runner before the skills CLI, in one string or as a list of arguments, by its name or its .cmd on Windows,
+  // with options of its own or none, each with a value or none (-y, -q and -- take none); the spec; or npx before a value.
+  // It does not see a runner held in a variable, `spawn(npx, ['skills', ...])`.
+  const GAP = /[\s"'`,[]+/.source;
+  const EXE = /(?:\.cmd|\.exe)?/.source;
+  const RUNNER = `(?:(?:p?npx|bunx)${EXE}|bun${EXE}${GAP}x|(?:pnpm|yarn)${EXE}${GAP}dlx|p?npm${EXE}${GAP}(?:exec|x))`;
+  const ALONE = /(?:-y|--yes|-q|--quiet|--)(?=[\s"'`,\]])/.source;
+  const VALUE = `${GAP}${/(?!skills\b)[^\s"'`,[\]-][^\s"'`,\]]*/.source}`;
+  const OPTION = `${GAP}(?:${ALONE}|(?!${ALONE})${/-[^\s"'`,\]]*/.source}(?:${VALUE})?)`;
+  const SPELLED = new RegExp(
+    `\\b${RUNNER}(?:${OPTION})*${GAP}skills(?![\\w.])|\\bskills@|\\bnpx \\$\\{(?!SKILLS_CLI\\} \\$\\{args\\})`,
+    'g',
+  );
   const spelled = (text) => [...text.matchAll(SPELLED)].map((match) => match[0]);
   for (const text of [
     'npx skills update',
@@ -926,9 +935,27 @@ function testOneSkillsCliVersion() {
     "spawn('npx', ['--yes', '--', 'skills', 'add'])",
     'npm exec -- skills add x',
     '`npx ${spec} add`',
+    // Windows, an option with a value, and a runner of two words as a list of arguments.
+    "spawnSync('npx.cmd', ['skills', 'add', 'o/r'])",
+    "spawnSync('pnpm.cmd', ['dlx', 'skills', 'add', 'o/r'])",
+    "spawnSync('npx', ['--cache', '/tmp/c', 'skills', 'add', 'o/r'])",
+    "spawnSync('npx', ['--cache', '/tmp/c', '--registry=https://r.example', '-y', 'skills', 'add', 'o/r'])",
+    'npx --cache /tmp/c skills add o/r',
+    "spawnSync('pnpm', ['dlx', 'skills', 'add', 'o/r'])",
+    "spawnSync('yarn', ['dlx', 'skills', 'add', 'o/r'])",
+    "spawnSync('bun', ['x', 'skills', 'add', 'o/r'])",
+    "spawnSync('npm', ['exec', '--', 'skills', 'add'])",
+    "spawnSync('npm', ['x', '--yes', '--', 'skills', 'add'])",
+    'pnpm exec skills add o/r',
   ])
     assert(spelled(text).length > 0, `the check sees ${text}`);
-  for (const text of ['npx bmad-method@7 install, the skills CLI and https://skills.sh', "spawn('npx', ['-y', 'bmad-method', 'skills'])"])
+  for (const text of [
+    'npx bmad-method@7 install, the skills CLI and https://skills.sh',
+    "spawn('npx', ['-y', 'bmad-method', 'skills'])",
+    "spawn('npx.cmd', ['--quiet', '--', 'bmad-method', 'skills'])",
+    "spawnSync('npm', ['install', 'skills'])",
+    "path.join('.claude', 'skills', 'bmod-skf')",
+  ])
     assert(spelled(text).length === 0, `and leaves alone ${text}`);
 
   const files = sources(CLI_FOLDER);
