@@ -7,6 +7,10 @@ per-test global git config, so every ls-remote and fetch runs git's own
 transport and none reaches the network. GIT_TRACE writes down each git command
 of a run, which is how the tests count requests and downloads. The comparison
 itself is in test_skf_drift_sentinel.py.
+
+A line gives the age of its check in calendar days here, so the clock the
+script reads in this process stands at noon (`project`): on the real one, a
+check saved just before midnight and read just after it is a day old.
 """
 
 from __future__ import annotations
@@ -106,6 +110,21 @@ class Remote:
         self.bare.rename(self.bare.with_name(f"{self.bare.name}-away"))
 
 
+def clock_at(moment: datetime) -> type[datetime]:
+    """A `datetime` for the script whose now() is always `moment`."""
+    class Held(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return moment.astimezone(tz) if tz else moment.astimezone().replace(tzinfo=None)
+
+    return Held
+
+
+def _noon() -> datetime:
+    """Noon today, by the calendar here."""
+    return datetime.now().replace(hour=12, minute=0, second=0, microsecond=0).astimezone()
+
+
 class Project:
     def __init__(self, root: Path) -> None:
         self.root, self.tmp = v7.make_v7_project(root / "project"), root
@@ -163,6 +182,7 @@ def project(tmp_path, monkeypatch) -> Project:
                         **dict.fromkeys(("TMPDIR", "TEMP", "TMP"), tmp_path / "t")}.items():
         monkeypatch.setenv(name, str(value))
     monkeypatch.setattr(tempfile, "tempdir", None)
+    monkeypatch.setattr(mod, "datetime", clock_at(_noon()))
     return made
 
 
@@ -172,7 +192,7 @@ def _saved(path: Path) -> dict:
 
 def _older(path: Path, days: int = 12) -> bytes:
     """Make a saved result `days` old; its bytes."""
-    then = datetime.now(timezone.utc) - timedelta(days=days)
+    then = mod.datetime.now(timezone.utc) - timedelta(days=days)
     path.write_text(json.dumps(_saved(path) | {"checked_at": then.strftime("%Y-%m-%dT%H:%M:%SZ")}), encoding="utf-8")
     return path.read_bytes()
 
@@ -873,8 +893,9 @@ def describe(fields: dict) -> str:
     return mod.describe(result)
 
 
-def test_the_age_and_the_brief_to_correct() -> None:
-    now = datetime.now().astimezone()
+def test_the_age_and_the_brief_to_correct(monkeypatch) -> None:
+    now = _noon()
+    monkeypatch.setattr(mod, "datetime", clock_at(now))
     for days, says in ((0, "checked today"), (1, "checked yesterday"), (2, "checked 2 days ago"),
                        (400, "checked 400 days ago"), (-0.9, "checked today")):  # another machine's clock
         assert f"({says})." in describe({"checked_at": (now - timedelta(days=days)).isoformat()})
@@ -1375,16 +1396,10 @@ def test_a_large_saved_result_is_read(project) -> None:
 
 @pytest.mark.skipif(not hasattr(time, "tzset"), reason="no time zone to set here")
 def test_the_time_is_saved_in_utc_and_the_age_is_by_the_calendar_here(project, monkeypatch) -> None:
-    class Fixed(datetime):
-        @classmethod
-        def now(cls, tz=None):
-            moment = datetime(2026, 12, 21, 1, 0, tzinfo=timezone.utc)
-            return moment.astimezone(tz) if tz else moment.astimezone().replace(tzinfo=None)
-
     monkeypatch.setenv("TZ", "Etc/GMT-14")  # 15:00 here on 21 December, 01:00 in UTC
     time.tzset()
     try:
-        monkeypatch.setattr(mod, "datetime", Fixed)
+        monkeypatch.setattr(mod, "datetime", clock_at(datetime(2026, 12, 21, 1, 0, tzinfo=timezone.utc)))
         library = Remote(project.tmp, "lib")
         result = project.skill("demo", library, "v1.0.0", library.push(ONE, "v1.0.0"))
         assert project.run("check").code == 0
@@ -1395,6 +1410,19 @@ def test_the_time_is_saved_in_utc_and_the_age_is_by_the_calendar_here(project, m
     finally:
         monkeypatch.undo()
         time.tzset()
+
+
+def test_a_check_read_after_midnight_was_made_yesterday(project, monkeypatch) -> None:
+    """Midnight passes between this check and its line. In the other tests the clock of `project` stands at noon."""
+    library = Remote(project.tmp, "lib")
+    result = project.skill("demo", library, "v1.0.0", library.push(ONE, "v1.0.0"))
+    assert project.run("check").code == 0
+    assert datetime.fromisoformat(_saved(result)["checked_at"]).astimezone().strftime("%H:%M:%S") == "12:00:00"
+    last = datetime(2026, 12, 21, 23, 59, 59).astimezone()
+    monkeypatch.setattr(mod, "datetime", clock_at(last))
+    assert project.run("check").lines == {"demo": "up to date with v1.0.0 (checked today)."}
+    monkeypatch.setattr(mod, "datetime", clock_at(last + timedelta(seconds=1)))
+    assert project.run("line").lines == {"demo": "up to date with v1.0.0 (checked yesterday)."}
 
 
 def test_the_folders_come_from_the_project_s_configuration(project) -> None:
@@ -1863,8 +1891,10 @@ def test_two_checks_of_one_skill_at_once(project) -> None:
     command = [sys.executable, str(SCRIPT), "check", "--project-root", str(project.root)]
     both = [subprocess.Popen(command, stdout=subprocess.PIPE, stderr=subprocess.PIPE) for _ in range(2)]
     for one in both:
-        out = one.communicate(timeout=120)[0].decode()
-        assert out.strip() == f"demo: pinned to v1.0.0, upstream is v1.1.0 {NEWS} (checked today)."
+        out = one.communicate(timeout=120)[0].decode().strip()
+        # A process of its own reads the real clock: midnight can pass between its check and its line.
+        said = f"demo: pinned to v1.0.0, upstream is v1.1.0 {NEWS} (checked "
+        assert out in (f"{said}today).", f"{said}yesterday).")
         assert one.returncode == 0
     assert (_saved(result)["counts"], project.left()) == (FOUND, [])
 

@@ -30,7 +30,7 @@ import shlex
 import subprocess
 import sys
 from collections import Counter
-from datetime import date, datetime, time, timedelta, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import NamedTuple
 
@@ -125,10 +125,14 @@ def make_project(tmp_path: Path) -> Path:
     return root
 
 
-def _days_ago(days: int) -> str:
-    """Noon here, `days` calendar days ago, in UTC: the sentinel counts days by the calendar here."""
-    then = datetime.combine(date.today() - timedelta(days=days), time(12)).astimezone()
-    return then.astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+def _noon_zone() -> str:
+    """The TZ of a zone where it is past noon and before one now: the sentinel counts days by the calendar here, so on
+    the machine's own zone a midnight between a saved time and the line that reads it would add a day."""
+    return f"SKF{datetime.now(timezone.utc).hour - 12:+d}"  # hours to add for UTC, as POSIX and Windows both read it
+
+
+def _ago(**age: int) -> str:
+    return (datetime.now(timezone.utc) - timedelta(**age)).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
 def _saved(status: str, days: int, **fields: object) -> bytes:
@@ -139,7 +143,7 @@ def _saved(status: str, days: int, **fields: object) -> bytes:
     names = {"added": [{"name": "fresh", "at": "src/a.py:2"}], "removed": [gone],
              "changed": [{**gone, "name": "other", "at": "src/a.py:3"}], "unread": []}
     compared = status == "compared"
-    result = {"schema_version": 1, "checked_at": _days_ago(days), "status": status, "reason": None,
+    result = {"schema_version": 1, "checked_at": _ago(days=days), "status": status, "reason": None,
               "pinned": {"ref": "v1.0.0", "commit": "a" * 40},
               "upstream": {"ref": "v1.1.0", "commit": "b" * 40} if compared else {"ref": "v1.0.0", "commit": "a" * 40},
               "inputs_sha256": "c" * 64 if compared else None, "commonjs": False if compared else None,
@@ -329,7 +333,7 @@ def _run_call(call: str, root: Path, helper: Path, skill: str = "beta", batch: t
     argv = words[3:]
     assert not re.search(r"[{<][A-Za-z_-]+[}>]", " ".join(argv)), argv
     return subprocess.run([sys.executable, str(helper), *argv], cwd=root, capture_output=True, text=True,
-                          encoding="utf-8", timeout=120, env={**os.environ, **(env or {})})
+                          encoding="utf-8", timeout=120, env={**os.environ, "TZ": _noon_zone(), **(env or {})})
 
 
 BETA = "beta: pinned to v1.0.0, upstream is v1.1.0 with 1 new name; 2 names this skill documents changed or went " \
@@ -417,6 +421,18 @@ def test_symlink_target_tells_the_version_line_reads_from_another(project):
              for name, found in (("beta", _resolve(project, "beta")), ("delta", _resolve(project, "delta")),
                                  ("epsilon", _resolve(project, "epsilon", "--version", "1.0.0")))}
     assert shown == {"beta": ("1.0.0", "1.0.0"), "delta": ("1.0.0", "3.0.0"), "epsilon": ("1.0.0", "2.0.0")}
+
+
+@pytest.mark.parametrize("here", ["UTC0", "SKF-11", "SKF+12"])
+def test_each_line_is_read_at_noon_whatever_the_time_here(project, here, monkeypatch):
+    """`_run_call` gives the sentinel a zone where it is noon: 11 hours ago is today and 13 hours ago is yesterday."""
+    monkeypatch.setenv("TZ", here)
+    set_results(project, "saved")
+    for hours, says in ((11, "today"), (13, "yesterday")):
+        saved = _saved("up-to-date", 0, checked_at=_ago(hours=hours))
+        _write(project / "forge-data" / "gamma" / "1.0.0" / RESULT, saved)
+        p = _run_call(documented_calls()["test"], project, SENTINEL, skill="gamma")
+        assert p.stdout == GAMMA.replace("today", says) + "\n", p.stderr
 
 
 def test_the_line_s_age_is_what_the_offer_reads(project):
@@ -740,6 +756,6 @@ def test_the_words_the_steps_read_are_the_lines_words():
     base = json.loads(_saved("compared", 31))
     none = sentinel.describe({**base, "counts": counts})
     some = sentinel.describe({**base, "counts": {**counts, "documented_changed": 1}})
-    assert "no name this skill documents changed or went" in none and "(checked 31 days ago)" in none
+    assert "no name this skill documents changed or went" in none and re.search(r"\(checked \d+ days ago\)\.$", none)
     assert "1 name this skill documents changed or went" in some
     assert sentinel.describe(None) == NOT_CHECKED
