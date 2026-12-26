@@ -1,5 +1,5 @@
 type: fixed
 scope: all workflows
 summary: |
-  A pipeline's invocation and its halt reasons, Brief Skill's target, URLs and intent, and Create Skill's list of discovered pages now go to a file in the run folder, which the script reads, in place of a shell heredoc: `parse-pipeline.py` and `pipeline-journal.py` take it as `--input-file`, and still read stdin. A halt before a run has a folder, and Init Forge's arguments, go into the heredoc on one line, with a space for each line break. A pipeline that cannot make its folder under `_bmad-output/.skf-run/` now stops before it starts: its pipeline result's `halt_reason` is `run-folder-failed`. A new pipeline removes the folders of this kind that a cut-off one left, once nothing in them changed for 7 days.
+  A pipeline's invocation and its halt reasons, Brief Skill's target, URLs and intent, and Create Skill's list of discovered pages now go to a file in the run folder, which the script reads: `parse-pipeline.py` and `pipeline-journal.py` take it as `--input-file`, and still read stdin. The message of a halt before a run has a folder, and Init Forge's arguments, are now passed on one line, with a space for each line break. A new pipeline removes the folders of this kind that a cut-off one left, once nothing in them changed for 7 days.
 prs: [1472]

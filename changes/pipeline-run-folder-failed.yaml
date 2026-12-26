@@ -1,0 +1,5 @@
+type: added
+scope: skf-forger
+summary: |
+  A pipeline that cannot make its folder under `_bmad-output/.skf-run/` now stops before it starts. In headless mode, its pipeline result gives the new `halt_reason` value `run-folder-failed`.
+prs: [1472]
