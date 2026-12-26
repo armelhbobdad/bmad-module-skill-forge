@@ -142,13 +142,15 @@ function compareVersions(current, latest) {
 /**
  * The subcommand the update notice names for the project in `root`: pin when
  * Skill Forge is installed there pinned to a tag, which only adding it again
- * moves, else update, whose steps fit every other project.
+ * moves, or only in the home folder, whose install pin moves with -g; else
+ * update, whose steps fit every other project.
  */
 async function noticeSubcommand(root) {
   try {
-    if (!(await readLockPin(root))?.tag) return 'update';
     const { records } = await readProjectState(root);
-    return records.some((record) => record.scope === 'project') ? 'pin' : 'update';
+    if (records.length === 0) return 'update';
+    // Records in the project come first, and its lock describes no install in the home folder.
+    return records[0].scope === 'global' || (await readLockPin(root))?.tag ? 'pin' : 'update';
   } catch {
     return 'update';
   }

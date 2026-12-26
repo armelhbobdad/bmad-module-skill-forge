@@ -49,7 +49,7 @@ function installLines(state, version) {
     return [
       `${installed} is already installed through the skills CLI (${record.path}).`,
       'To update it:',
-      ...updateSteps({ version, v12, installed: record.version }),
+      ...updateSteps({ version, v12, installed: record.version, scope: state.installScope }),
     ];
   }
   const lines = [`Skill Forge ${version} installs through the skills CLI and BMAD v7. Run these steps in the project folder:`];

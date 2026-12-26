@@ -359,7 +359,8 @@ async function readProjectState(projectDir, { homeDir = os.homedir() } = {}) {
   const root = path.resolve(projectDir);
   const folders = skillsFolders();
   const bases = [{ scope: 'project', dir: root }];
-  if (homeDir && path.resolve(homeDir) !== root) bases.push({ scope: 'global', dir: path.resolve(homeDir) });
+  const inHome = Boolean(homeDir) && path.resolve(homeDir) === root;
+  if (homeDir && !inHome) bases.push({ scope: 'global', dir: path.resolve(homeDir) });
 
   // The bmad skill, the v7 core-tools record and SKF 13 records, in every skills folder.
   const bmadSkill = [];
@@ -442,6 +443,9 @@ async function readProjectState(projectDir, { homeDir = os.homedir() } = {}) {
     // Set up by bmad setup skf: its [modules.skf] table, and the scripts it installs.
     setUp: moduleTableIn.length > 0 && v13Preflight,
     records,
+    // Where the first record's install is, as the skills CLI names a scope: `project` or `global`. Null with no record,
+    // and in the home folder itself, whose skills folders both scopes share.
+    installScope: inHome ? null : (records[0]?.scope ?? null),
     v13: records.length > 0,
     v12Signals,
     v12: v12Signals.length > 0,

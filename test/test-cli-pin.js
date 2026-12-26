@@ -24,19 +24,27 @@
  *   too, and never the claim that the skills CLI's update moves it (it
  *   resolves a tag or a commit to the same commit again); a branch lock is
  *   told to run that update
- * - An install in the home folder only gets -g
+ * - The command names the scope of the install: -p in the project, -g in the
+ *   home folder, neither when the project is the home folder itself; the
+ *   update steps' command to add Skill Forge again does the same
  * - --yes runs the exact line printed (a stub npx on PATH) and exits 1 when
  *   the skills CLI fails. When it exits 0, pin reads the lock and the records
  *   again: moved, or not (the person said No), or installed in the home
- *   folder instead
+ *   folder instead, or already there before the run, which a Yes and a No
+ *   leave alike
+ * - Every skills CLI command pin gives to run comes with the note on the
+ *   security review that install and update print
  * - No command printed or run carries a flag that answers the skills CLI's
  *   security review
  * - Under a coding agent, by the signals skills 1.12.2 reads, the printed
  *   command comes with the advice to run it in a terminal of one's own; on a
- *   Node older than the skills CLI needs, one line says so
+ *   Node older than the skills CLI needs, one line says so. With --yes, which
+ *   runs it at once, pin says after the run what happened instead: an agent's
+ *   asked nothing, or this Node is not supported
  * - Every skills CLI command in tools/cli is built from the one constant in
  *   lib/skills-cli.js
- * - The update notice names pin for an install pinned to a tag, else update
+ * - The update notice names pin for a project install pinned to a tag and for
+ *   one only in the home folder, else update
  *
  * Usage: node test/test-cli-pin.js
  */
@@ -46,9 +54,9 @@ const os = require('node:os');
 const { spawnSync } = require('node:child_process');
 const fs = require('fs-extra');
 
-const { addCommand, newestInMajor, readLockPin } = require('../tools/cli/commands/pin');
+const { newestInMajor, readLockPin } = require('../tools/cli/commands/pin');
 const { SKILLS_CLI, SKILLS_CLI_NODE, runByAgent, skillsCli } = require('../tools/cli/lib/skills-cli');
-const { commands, nodeNote } = require('../tools/cli/lib/steps');
+const { FINDINGS_PAGES, addAgainCommand, commands, nodeNote, reviewNote } = require('../tools/cli/lib/steps');
 const { RELEASES_URL } = require('../tools/cli/lib/version-check');
 
 const colors = { reset: '\u001B[0m', green: '\u001B[32m', red: '\u001B[31m', yellow: '\u001B[33m', dim: '\u001B[2m' };
@@ -82,8 +90,12 @@ const AGENT_SIGNALS = [
 // The flags that answer the skills CLI's questions, or skip its review: -y in a group of short flags too.
 const ANSWERS_THE_REVIEW = /(?:^|\s)(?:-[A-Za-z]*y[A-Za-z]*|--yes|--all|--bypass-audit)(?=[\s=]|$)/;
 
-/** The line that adds Skill Forge at `version`, as pin prints it. */
-const addLine = (version, global = false) => `npx ${SKILLS_CLI} add "${REPOSITORY}#v${version}" --skill "*"${global ? ' -g' : ''}`;
+/** The line that adds Skill Forge again at `version`, as pin prints it: with -p for a project's install. */
+const addLine = (version, flag = ' -p') => `npx ${SKILLS_CLI} add "${REPOSITORY}#v${version}" --skill "*"${flag}`;
+/** The note on the security review, as it prints. */
+const NOTE = reviewNote().join('\n').replaceAll(TERMINAL_ESCAPES, '');
+/** How many times a run printed the note, and its last line, whole. */
+const noted = (run) => run.output.split(NOTE).length - 1;
 
 let passed = 0;
 let failed = 0;
@@ -269,13 +281,24 @@ async function testPinnedProject() {
   assert(run.output.includes('Add --yes'), 'it says --yes runs the line');
   assert(!run.output.includes('\u2014'), 'it prints no em dash');
   assert((await snapshot(dir)) === before, 'it changes nothing');
+  // pin is where the update notice sends an install pinned to a tag, so it says what update says of the review.
+  assert(
+    NOTE.includes('Before you answer the skills CLI:') && NOTE.includes(FINDINGS_PAGES) && noted(run) === 1,
+    'it says once how to read the security review, with both skills.sh pages',
+    run.output,
+  );
+  assert(
+    run.output.indexOf(NOTE) > run.output.indexOf('Then ask your agent to run bmad setup'),
+    'and says it after the last step',
+    run.output,
+  );
 
   const noLock = await runPin(await project(), FAKE);
   assert(addLines(noLock.output)[0] === addLine('14.1.0'), 'with no skills-lock.json it reads the record version');
 
   const newest = await runPin(await project({ version: '14.1.0', lock: tagged('v14.1.0') }), FAKE);
   assert(newest.status === 0 && addLines(newest.output).length === 0, 'at the newest 14.x there is nothing to move');
-  assert(newest.output.includes('nothing to move'), 'and it says so', newest.output);
+  assert(newest.output.includes('nothing to move') && noted(newest) === 0, 'and it says so, with no note on a review', newest.output);
 
   const past = await runPin(await project({ version: '14.1.1', lock: tagged('v14.1.1') }), FAKE);
   assert(
@@ -395,6 +418,7 @@ async function testRegistryUnreadable() {
       run.output.includes(`https://github.com/${REPOSITORY}/releases`) && run.output.includes(addLine('14.x.y')),
       `${label}: it names the releases page and the line to fill in`,
     );
+    assert(noted(run) === 1, `${label}: the note on the review under that line`, run.output);
     assert(!(await fs.pathExists(stub.log)), `${label}: --yes runs nothing`);
   }
 }
@@ -403,7 +427,7 @@ async function testNothingToRead() {
   console.log(`\n${colors.yellow}Installs with no pin to move${colors.reset}`);
   const none = await runPin(await project({ version: null }), FAKE);
   assert(none.status === 1 && none.output.includes('was found here'), 'no install: exit 1', none.output);
-  assert(!none.fetched, 'no install: the registry is not read');
+  assert(!none.fetched && noted(none) === 0, 'no install: the registry is not read, and there is no review to note');
 
   const branch = await runPin(await project({ lock: { source: REPOSITORY, sourceType: 'github' } }), FAKE);
   assert(
@@ -412,6 +436,7 @@ async function testNothingToRead() {
     branch.output,
   );
   assert(!branch.fetched && addLines(branch.output).length === 0, 'the default branch: no registry read and no add line');
+  assert(noted(branch) === 1, 'the default branch: the note on the review under the update command', branch.output);
 
   const ref = await runPin(await project({ lock: tagged('next/v15') }), FAKE);
   assert(ref.status === 0 && ref.output.includes('the ref next/v15'), 'another ref: named, nothing to move', ref.output);
@@ -423,7 +448,7 @@ async function testNothingToRead() {
 
   const local = await runPin(await project({ lock: { source: '../skf/skills', sourceType: 'local' } }), FAKE);
   assert(
-    local.status === 0 && local.output.includes('from ../skf/skills') && !local.fetched,
+    local.status === 0 && local.output.includes('from ../skf/skills') && !local.fetched && noted(local) === 0,
     'a local folder: nothing to move, no registry read',
     local.output,
   );
@@ -446,7 +471,46 @@ async function testGlobalInstall() {
   // A lock in the project folder describes a project install, not this one.
   const dir = await project({ version: null, lock: { source: '../elsewhere', sourceType: 'local' } });
   const run = await runPin(dir, FAKE, { home });
-  assert(JSON.stringify(addLines(run.output)) === JSON.stringify([addLine('14.1.0', true)]), 'the line adds -g', run.output);
+  assert(JSON.stringify(addLines(run.output)) === JSON.stringify([addLine('14.1.0', ' -g')]), 'the line adds -g', run.output);
+  assert(noted(run) === 1, 'and the note on the review comes under it', run.output);
+
+  // Run in the home folder, both scopes share its skills folders: the skills CLI asks which one the install is.
+  const inHome = await runPin(home, FAKE, { home });
+  assert(
+    JSON.stringify(addLines(inHome.output)) === JSON.stringify([addLine('14.1.0', '')]),
+    'run in the home folder: no scope',
+    inHome.output,
+  );
+
+  // The update steps add Skill Forge again at this package's version, in the same place. An install set up here, so they are update's.
+  const setUp = async (options) => {
+    const made = await project(options);
+    await fs.outputFile(path.join(made, '_bmad', 'config.toml'), '[modules.skf]\nskills_output_folder = "{project-root}/skills"\n');
+    await fs.outputFile(path.join(made, '_bmad', 'skf', 'scripts', 'skf-preflight.py'), '');
+    return made;
+  };
+  const { version } = require('../package.json');
+  for (const command of ['install', 'update']) {
+    for (const [label, cwd, flag] of [
+      ['a project install', await setUp({ version: '14.0.2' }), ' -p'],
+      ['a home folder install', await setUp({ version: null }), ' -g'],
+      ['both: the project install comes first', await setUp({ version: '14.0.2', folder: '.claude/skills' }), ' -p'],
+    ]) {
+      const steps = await runPin(cwd, FAKE, { home, command });
+      assert(
+        steps.output.includes('1. Add Skill Forge again at this version: ') &&
+          JSON.stringify(addLines(steps.output)) === JSON.stringify([addLine(version, flag)]),
+        `${command}, ${label}: the command to add it again has${flag}`,
+        steps.output,
+      );
+    }
+  }
+  const fresh = await runPin(await project({ version: null }), FAKE, { command: 'install' });
+  assert(
+    addLines(fresh.output).length === 2 && addLines(fresh.output).every((line) => !/ -[pg]\b/.test(line)),
+    'a first install names no scope: the skills CLI asks',
+    fresh.output,
+  );
 }
 
 /**
@@ -497,9 +561,14 @@ async function testYesRunsTheLine() {
   assert(run.status === 0, '--yes: pin exits 0 when the skills CLI does', `${run.status}\n${run.output}`);
   const logged = await loggedArgs(ok);
   const expected = IS_WINDOWS
-    ? `${SKILLS_CLI} add "${REPOSITORY}#v14.1.0" --skill "*"`
-    : [SKILLS_CLI, 'add', `${REPOSITORY}#v14.1.0`, '--skill', '*'].join('\n');
+    ? `${SKILLS_CLI} add "${REPOSITORY}#v14.1.0" --skill "*" -p`
+    : [SKILLS_CLI, 'add', `${REPOSITORY}#v14.1.0`, '--skill', '*', '-p'].join('\n');
   assert(logged === expected, '--yes: npx gets the exact line printed', JSON.stringify(logged));
+  assert(
+    noted(run) === 1 && run.output.indexOf(NOTE) < run.output.indexOf('Running: '),
+    '--yes: the note on the review comes before the run, for the person about to answer',
+    run.output,
+  );
 
   const fails = await npxStub(3);
   const failing = await runPin(await project({ lock: tagged('v14.0.2') }), FAKE, { args: ['--yes'], env: fails.env });
@@ -562,17 +631,40 @@ async function testYesSaysWhetherItMoved() {
     assert((await snapshot(dir)) === before, `answered No, ${label}: nothing changed`);
   }
 
-  // Another agent's copy was at the release before the run, so finding it there says nothing.
+  // A copy that was at the release before the run: a Yes that installs it again and a No leave the same files, so pin
+  // names the copy and does not say that the person answered No.
+  const COPY = '.cursor/skills/bmod-skf/bmod.toml';
+  const atRelease = path.join(root, 'release-home');
+  await fs.outputFile(path.join(atRelease, RECORD), record('14.1.0'));
   const two = await pinned();
-  await fs.outputFile(path.join(two, '.cursor', 'skills', 'bmod-skf', 'bmod.toml'), record('14.1.0'));
-  const beside = await yes(two, {});
-  assert(
-    beside.ran && beside.output.includes('Nothing moved: Skill Forge is still 14.0.2 ') && !beside.output.includes('finished'),
-    'answered No beside a copy already at the release: it says nothing moved',
-    beside.output,
-  );
+  await fs.outputFile(path.join(two, COPY), record('14.1.0'));
+  for (const [label, dir, files, options, where] of [
+    ['answered No beside a copy already at the release', two, {}, {}, COPY],
+    ['answered Yes for that copy', two, { [COPY]: record('14.1.0') }, {}, COPY],
+    ['the release already in the home folder', await pinned(), {}, { home: atRelease }, `~/${RECORD}`],
+    [
+      'the release installed again in the home folder',
+      await pinned(),
+      { [path.join(atRelease, RECORD)]: record('14.1.0') },
+      { home: atRelease },
+      `~/${RECORD}`,
+    ],
+    ['the release already in both', two, {}, { home: atRelease }, `${COPY} and ~/${RECORD}`],
+  ]) {
+    const run = await yes(dir, files, options);
+    assert(
+      run.status === 0 &&
+        run.ran &&
+        run.output.includes('Nothing moved: Skill Forge is still 14.0.2 ') &&
+        run.output.includes(`14.1.0 was already at ${where} before this run.\n`) &&
+        !run.output.includes('answer No') &&
+        !run.output.includes('finished'),
+      `${label}: it says nothing moved and names where the release was, not that the answer was No`,
+      run.output,
+    );
+  }
 
-  // The skills CLI asks for the scope: Global installs the release in the home folder and leaves the project's install.
+  // The release in the home folder instead of the project, new there: -p rules it out, so this is for a skills CLI that asks anyway.
   const home = path.join(root, 'scope-home');
   const elsewhere = await yes(await pinned(), { [path.join(home, '.agents/skills/bmod-skf/bmod.toml')]: record('14.1.0') }, { home });
   assert(
@@ -581,7 +673,7 @@ async function testYesSaysWhetherItMoved() {
       elsewhere.output.includes('The skills CLI installed 14.1.0 at ~/.agents/skills/bmod-skf/bmod.toml instead.') &&
       !elsewhere.output.includes('Nothing moved') &&
       !elsewhere.output.includes('finished'),
-    'Global chosen for a project install: it says the project did not move, and where the release went',
+    'a project install whose release went to the home folder: it says the project did not move, and where the release went',
     elsewhere.output,
   );
 
@@ -616,7 +708,7 @@ async function testNoCommandAnswersTheReview() {
   console.log(`\n${colors.yellow}No command answers the security review${colors.reset}`);
   for (const flag of ['-y', '-gy', '--yes', '--all', '--bypass-audit', '--yes=true'])
     assert(ANSWERS_THE_REVIEW.test(`${addLine('14.1.0')} ${flag}`), `the check sees ${flag}`);
-  const given = [...Object.values(commands('14.1.0')), ...[false, true].map((global) => addCommand('14.1.0', global))];
+  const given = [...Object.values(commands('14.1.0')), ...['project', 'global'].map((scope) => addAgainCommand('14.1.0', scope))];
   const skills = given.filter((command) => /\bskills@/.test(command));
   assert(
     skills.length === 6 && skills.every((command) => !ANSWERS_THE_REVIEW.test(command)),
@@ -639,6 +731,7 @@ async function testNoCommandAnswersTheReview() {
     );
     assert(!/--yes\b|--all\b|--bypass-audit|\s-y\b/.test(run.output), `${label}: and its output names none`, run.output);
   }
+  assert(!/--yes\b|--all\b|--bypass-audit|\s-y\b/.test(NOTE), 'nor does the note on the review', NOTE);
 }
 
 async function testRunByAgent() {
@@ -691,12 +784,49 @@ async function testRunByAgent() {
   assert(advised(await runPin(branch, FAKE, { env: agent })) === 1, 'an install from a branch, with the update command: the advice too');
   const newest = await runPin(await project({ version: '14.1.0', lock: tagged('v14.1.0') }), FAKE, { env: agent });
   assert(advised(newest) === 0, 'nothing to move: no command, so no advice');
-  const stub = await npxStub(0, { [RECORD]: record('14.1.0'), 'skills-lock.json': lockText('v14.1.0') });
-  const run = await runPin(await project({ lock: tagged('v14.0.2') }), FAKE, { args: ['--yes'], env: { ...stub.env, ...agent } });
+  assert(noted(byAgent) === 1, 'and the note on the review stays', byAgent.output);
+
+  // --yes runs the command at once: no advice before it, then what the run left unread.
+  const UNASKED = `A coding agent ran the skills CLI, so it asked no question. Read the findings on these skills yourself: ${FINDINGS_PAGES}.`;
+  const release = { [RECORD]: record('14.1.0'), 'skills-lock.json': lockText('v14.1.0') };
+  const yes = async (code, files, extra) => {
+    const stub = await npxStub(code, files);
+    const run = await runPin(await project({ lock: tagged('v14.0.2') }), FAKE, { args: ['--yes'], env: { ...stub.env, ...extra } });
+    return { ...run, ran: (await loggedArgs(stub)) !== '' };
+  };
+  const after = (run, text) => run.output.lastIndexOf(text) > run.output.indexOf('Running: ') && run.output.split(text).length === 2;
+  const run = await yes(0, release, agent);
   assert(
-    run.status === 0 && advised(run) === 1 && (await loggedArgs(stub)) !== '',
-    'an agent runs pin --yes: the advice, then the run it always did',
+    run.status === 0 && run.ran && run.output.includes('The skills CLI finished.') && after(run, UNASKED),
+    'an agent runs pin --yes: it runs as it always did, then says that no question was asked, with both skills.sh pages',
     run.output,
+  );
+  assert(advised(run) === 0 && noted(run) === 0, 'and gives no advice that the run contradicts', run.output);
+  const still = await yes(0, {}, agent);
+  assert(
+    still.status === 0 && still.output.includes('Nothing moved: ') && after(still, UNASKED) && !still.output.includes('answer No'),
+    'an agent runs pin --yes and nothing moves: no word of an answer nobody gave',
+    still.output,
+  );
+  const stopped = await yes(1, {}, agent);
+  assert(
+    stopped.status === 1 &&
+      after(stopped, `Run by an agent, it stops while a scanner rates a skill critical: ${ADVICE}.`) &&
+      !stopped.output.includes(UNASKED),
+    'an agent runs pin --yes and the skills CLI stops: the advice to run it in your own terminal',
+    stopped.output,
+  );
+  const person = await yes(0, release, {});
+  assert(
+    !person.output.includes('coding agent') && noted(person) === 1,
+    'a person runs pin --yes: the note, and nothing on agents',
+    person.output,
+  );
+  const failing = await yes(1, {}, {});
+  assert(
+    failing.status === 1 && !failing.output.includes(ADVICE),
+    'a person runs pin --yes and it fails: nothing on agents',
+    failing.output,
   );
 }
 
@@ -712,8 +842,8 @@ async function testNodeNote() {
   ])
     assert(nodeNote(node).length === (noted ? 1 : 0), `Node ${node}: ${noted ? 'one line' : 'no line'}`);
 
-  const NOTE = `The skills CLI needs Node.js ${SKILLS_CLI_NODE} or later, and this is Node.js 22.12.0: update Node.js before you run its commands.`;
-  const count = (run) => run.output.split('\n').filter((line) => line.trim() === NOTE).length;
+  const NEEDS = `The skills CLI needs Node.js ${SKILLS_CLI_NODE} or later, and this is Node.js 22.12.0: update Node.js before you run its commands.`;
+  const count = (run) => run.output.split('\n').filter((line) => line.trim() === NEEDS).length;
   const pinned = await project({ lock: tagged('v14.0.2') });
   await fs.outputFile(path.join(pinned, '_bmad', 'config.toml'), '[modules.skf]\nskills_output_folder = "{project-root}/skills"\n');
   await fs.outputFile(path.join(pinned, '_bmad', 'skf', 'scripts', 'skf-preflight.py'), '');
@@ -732,11 +862,36 @@ async function testNodeNote() {
     const current = await runPin(dir, FAKE, { command, env: { SKF_TEST_NODE: SKILLS_CLI_NODE } });
     assert(old.status === 0 && count(old) === 1, `${label}: an older Node gets one line`, old.output);
     assert(
-      current.status === 0 && current.output === old.output.replace(`${NOTE}\n`, '') && !current.output.includes(NOTE),
+      current.status === 0 && current.output === old.output.replace(`${NEEDS}\n`, '') && !current.output.includes(NEEDS),
       `${label}: and nothing else differs`,
       `${old.output}\n${current.output}`,
     );
   }
+
+  // --yes runs the command on this Node whatever it is: it says so afterwards, and advises another Node only when the run failed.
+  const RAN = `The skills CLI ran on Node.js 22.12.0, which it does not support: it needs Node.js ${SKILLS_CLI_NODE} or later.`;
+  const yes = async (code, node) => {
+    const stub = await npxStub(code, code === 0 ? { [RECORD]: record('14.1.0') } : {});
+    const run = await runPin(await project({ lock: tagged('v14.0.2') }), FAKE, {
+      args: ['--yes'],
+      env: { ...stub.env, SKF_TEST_NODE: node },
+    });
+    return { ...run, before: run.output.split('Running: ')[0], after: run.output.split('Running: ')[1] ?? '' };
+  };
+  const ran = await yes(0, '22.12.0');
+  assert(
+    ran.status === 0 && ran.after.includes('The skills CLI finished.') && ran.after.includes(RAN) && !ran.output.includes(NEEDS),
+    'pin --yes on an older Node: it says after the run that this Node is not supported',
+    ran.output,
+  );
+  const broke = await yes(3, '22.12.0');
+  assert(
+    broke.status === 1 && broke.after.includes(NEEDS) && !broke.before.includes(NEEDS) && !broke.output.includes(RAN),
+    'pin --yes on an older Node, and the skills CLI fails: it says which Node to use',
+    broke.output,
+  );
+  const fine = await yes(0, SKILLS_CLI_NODE);
+  assert(!/Node\.js/.test(fine.output), 'pin --yes on a Node that will do: no word of it', fine.output);
 }
 
 /** Every .js file under `folder`. */
@@ -792,13 +947,17 @@ async function testUpdateNotice() {
   console.log(`\n${colors.yellow}The update notice${colors.reset}`);
   const home = path.join(root, 'global-home');
   for (const [label, dir, subcommand, options] of [
-    ['an install pinned to a tag', await project({ lock: tagged('v14.0.2') }), 'pin'],
+    ['a project install pinned to a tag', await project({ lock: tagged('v14.0.2') }), 'pin'],
+    // pin adds it again with -g; the project's lock, a tag or none, says nothing about it.
+    ['an install only in the home folder', await project({ version: null }), 'pin', { home }],
+    ['an install only in the home folder, a tag in the lock', await project({ version: null, lock: tagged('v14.0.2') }), 'pin', { home }],
+    ['installs in the project, with no lock, and in the home folder', await project(), 'update', { home }],
     ['an install from the default branch', await project({ lock: { source: REPOSITORY, sourceType: 'github' } }), 'update'],
     ['an install with no lock', await project(), 'update'],
     ['a fork at a tag', await project({ lock: { ...tagged('v14.0.2'), source: 'someone/fork' } }), 'update'],
     ['no install', await project({ version: null }), 'update'],
-    // pin would find nothing to move in the project: the skills are not there yet.
-    ['a tag in the lock and no install', await project({ version: null, lock: tagged('v14.0.2') }), 'update', { home }],
+    // pin would find nothing to move: the skills are not there yet.
+    ['a tag in the lock and no install', await project({ version: null, lock: tagged('v14.0.2') }), 'update'],
   ]) {
     const run = await runPin(dir, FAKE, { ...options, command: 'update', env: { SKF_TEST_LATEST: '99.0.0' } });
     const named = [...run.output.matchAll(/Run: npx bmad-module-skill-forge@latest (\S+)/g)].map((match) => match[1]);

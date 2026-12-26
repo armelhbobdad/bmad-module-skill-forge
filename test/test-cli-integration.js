@@ -8,8 +8,9 @@
  *   Skill Forge 12 install, "stay on Skill Forge 12" in a BMAD v6 project, and
  *   the update steps once Skill Forge 13 is installed; every command they
  *   name carries this package's version, every skills CLI command the one
- *   version of lib/skills-cli.js, and under steps that install with it comes
- *   the note on its security review
+ *   version of lib/skills-cli.js, and under steps that install with it, and
+ *   migrate's command for the IDEs left without Skill Forge 13, comes the
+ *   note on its security review
  * - migrate, on a copy of test/fixtures/v12-install (written by the 12.0.1
  *   installer) with Skill Forge 13 installed and set up beside it (a stub
  *   _bmad/scripts/resolve_config.py honouring the config layers): it refuses
@@ -477,6 +478,7 @@ let FIXTURE = null;
 const PACKAGE_VERSION = require('../package.json').version;
 // How every skills CLI command the CLI prints starts (test/test-cli-pin.js holds it to one constant).
 const SKILLS = `npx ${require('../tools/cli/lib/skills-cli').SKILLS_CLI}`;
+const { reviewNote } = require('../tools/cli/lib/steps');
 // Every migrate command the CLI prints pins this package's major, so npx finds the newest release of that line,
 // and gives the one form skf-preflight.py and the docs give: a dry run, then the same with --yes.
 const MIGRATE_CLI = `npx bmad-module-skill-forge@${PACKAGE_VERSION.split('.')[0]} migrate`;
@@ -917,8 +919,8 @@ async function testInstallAndUpdateSteps() {
     const review = [
       'Before you answer the skills CLI:',
       '  - Run its commands yourself, in your own terminal. Run by an agent, it asks nothing: it stops while a scanner rates a skill critical, and installs otherwise.',
-      '  - When it could fetch findings from third-party scanners, it shows them before it installs. Read them before you answer.',
-      "  - With no table, read the skills' pages on skills.sh yourself: https://skills.sh/armelhbobdad/bmad-module-skill-forge (Skill Forge) and https://skills.sh/bmad-code-org/BMAD-METHOD (BMAD's core tools).",
+      '  - When it could fetch findings from third-party scanners, it shows them before it installs: add in a "Security Risk Assessments" table, update for each skill a scanner flagged. Read them before you answer.',
+      "  - With no findings shown, read the skills' pages on skills.sh yourself: https://skills.sh/armelhbobdad/bmad-module-skill-forge (Skill Forge) and https://skills.sh/bmad-code-org/BMAD-METHOD (BMAD's core tools).",
     ].join('\n');
     // Every pinned ref in an output: SKF's at this package's version, the core tools' at 7.2.1.
     const pins = (output) => [...output.matchAll(/#v(\S+?)(?=['"\s]|$)/gm)].map((match) => match[1]);
@@ -1089,7 +1091,8 @@ async function testInstallAndUpdateSteps() {
       inOrder(v6Install, [
         'upgrade the project to BMAD v7 first',
         'Back up _bmad/ and _bmad-output/',
-        'npx bmad-method@7 install',
+        // The upgrade guide's caution on that installer: it runs in your own terminal and shows no review to count on.
+        'npx bmad-method@7 install\n       Run it in your own terminal. Do not count on it for a security review: read https://skills.sh/bmad-code-org/BMAD-METHOD yourself.\n',
         'bmad setup',
         `npx bmad-module-skill-forge@${version} install again`,
       ]),
@@ -1388,7 +1391,7 @@ async function testInstallAndUpdateSteps() {
       );
       // The skills CLI keeps an install pinned to a tag on it, so its update alone does nothing for one.
       assert(
-        output.includes(`1. Add Skill Forge again at this version: ${skf}`) &&
+        output.includes(`1. Add Skill Forge again at this version: ${skf} -p\n`) &&
           output.includes(`Installed from the default branch, not a tag? ${SKILLS} update updates it.`),
         `Skill Forge 13 install: ${command} leads with adding Skill Forge again at this version, the skills CLI's update as the option`,
         output,
@@ -2075,6 +2078,26 @@ async function testMigrateRuns() {
       oddText.status === 0 && oddText.stdout.includes(addFor(PACKAGE_VERSION)) && !oddText.stdout.includes('echo nope'),
       "an IDE left without Skill Forge 13, a record version that is no version: the command names this helper's version",
       oddText.stdout,
+    );
+    // That command installs, so what install says of the security review and of the Node version comes under it.
+    const noted = (output) => output.split(reviewNote().join('\n').replaceAll(TERMINAL_ESCAPES, '')).length - 1;
+    assert(
+      noted(oddText.stdout) === 1 &&
+        oddText.stdout.indexOf('Before you answer the skills CLI:') > oddText.stdout.indexOf(addFor(PACKAGE_VERSION)),
+      'an IDE left without Skill Forge 13: the note on the security review comes under the command',
+      oddText.stdout,
+    );
+    const oldNode = path.join(root, 'old-node.js');
+    await fs.writeFile(
+      oldNode,
+      "require('./fake-registry.js');\nObject.defineProperty(process, 'versions', { value: { ...process.versions, node: '22.12.0' } });\n",
+    );
+    const needs = 'The skills CLI needs Node.js 22.20.0 or later, and this is Node.js 22.12.0: update Node.js before you run its commands.';
+    const oldText = runCli(oldNode, ['migrate', '--dry-run'], recorded);
+    assert(
+      oldText.status === 0 && oldText.stdout.split(needs).length === 2 && !oddText.stdout.includes('The skills CLI needs Node.js'),
+      'an IDE left without Skill Forge 13, on a Node older than the skills CLI needs: one line says so',
+      oldText.stdout,
     );
     assert(
       dry?.notes.some((note) => note.startsWith('user_name is not read any more')),

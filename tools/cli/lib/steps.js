@@ -29,6 +29,8 @@ const FINDINGS = {
     .split('/', 2)
     .join('/')}`,
 };
+/** Both pages, named, as a sentence about the findings gives them. */
+const FINDINGS_PAGES = `${FINDINGS.skf} (Skill Forge) and ${FINDINGS.bmad} (BMAD's core tools)`;
 
 /** The last Skill Forge 12 release: the tag a BMAD v6 custom source stays on. */
 const LAST_V12_TAG = 'v12.0.1';
@@ -78,6 +80,17 @@ function commands(version = PACKAGE_VERSION) {
   };
 }
 
+/**
+ * The command that adds Skill Forge again at `version` where it is installed:
+ * -p for the project (scope `project`), -g for the home folder (`global`).
+ * With neither, the skills CLI asks for the scope and proposes the last one
+ * chosen, whatever skill that was for, so an Enter could put a second copy in
+ * the other place. No scope (null) leaves it that question.
+ */
+function addAgainCommand(version, scope) {
+  return `${commands(version).skf}${{ project: ' -p', global: ' -g' }[scope] ?? ''}`;
+}
+
 /** A numbered step: its title, then each command indented under it. */
 function step(number, title, lines = []) {
   return [`  ${number}. ${title}`, ...lines.map((line) => `       ${line}`)];
@@ -90,8 +103,9 @@ function cmd(text) {
 /**
  * What to know before running a skills CLI command that installs, in the
  * docs' words (Getting Started, "What the skills CLI asks"): who runs it, the
- * findings to read before answering, and where they are when it shows none.
- * It names no flag that skips the review.
+ * findings to read before answering (skills 1.12.2 shows them in a table when
+ * it adds skills, and one flagged skill at a time when it updates them), and
+ * where they are when it shows none. It names no flag that skips the review.
  */
 function reviewNote() {
   return [
@@ -99,8 +113,8 @@ function reviewNote() {
     'Before you answer the skills CLI:',
     ...[
       'Run its commands yourself, in your own terminal. Run by an agent, it asks nothing: it stops while a scanner rates a skill critical, and installs otherwise.',
-      'When it could fetch findings from third-party scanners, it shows them before it installs. Read them before you answer.',
-      `With no table, read the skills' pages on skills.sh yourself: ${FINDINGS.skf} (Skill Forge) and ${FINDINGS.bmad} (BMAD's core tools).`,
+      'When it could fetch findings from third-party scanners, it shows them before it installs: add in a "Security Risk Assessments" table, update for each skill a scanner flagged. Read them before you answer.',
+      `With no findings shown, read the skills' pages on skills.sh yourself: ${FINDINGS_PAGES}.`,
     ].map((line) => chalk.dim(`  - ${line}`)),
   ];
 }
@@ -154,7 +168,9 @@ function v6UpgradeSteps() {
   const c = commands('0');
   return [
     ...step(1, 'Back up _bmad/ and _bmad-output/, or commit them.'),
-    ...step(2, `Install BMAD v7: ${cmd(c.bmadV7Install)}`),
+    ...step(2, `Install BMAD v7: ${cmd(c.bmadV7Install)}`, [
+      chalk.dim(`Run it in your own terminal. Do not count on it for a security review: read ${FINDINGS.bmad} yourself.`),
+    ]),
     ...step(3, `Ask your agent to run ${cmd(c.setupAll)} ${chalk.dim('(Claude Code: /bmad setup)')}: it cleans up what BMAD v6 left.`),
   ];
 }
@@ -358,9 +374,10 @@ function helperTag(installed) {
  * still comes first, since the re-add at a tag that put that version there
  * needs it, the migrate step's command pins the installed version's major
  * (a newer major than this helper's included), and a last line names a newer
- * helper's update for a later release. The notes on the skills CLI follow.
+ * helper's update for a later release. The re-add names the scope of the
+ * install (`scope`, addAgainCommand). The notes on the skills CLI follow.
  */
-function updateSteps({ version, v12, installed = null }) {
+function updateSteps({ version, v12, installed = null, scope = null }) {
   const c = commands(version);
   const order = installed ? compareReleases(installed, version) : null;
   const atOrPast = order !== null && order >= 0;
@@ -381,7 +398,7 @@ function updateSteps({ version, v12, installed = null }) {
     );
   } else {
     lines.push(
-      ...step(number++, `Add Skill Forge again at this version: ${cmd(c.skf)}`, [
+      ...step(number++, `Add Skill Forge again at this version: ${cmd(addAgainCommand(version, scope))}`, [
         chalk.dim(`Installed from the default branch, not a tag? ${c.skillsUpdate} updates it.`),
       ]),
       ...step(number++, `Apply the update: ask your agent to run ${cmd(c.setupAll)} ${chalk.dim('(Claude Code: /bmad setup)')}`),
@@ -420,11 +437,14 @@ function removeSteps() {
 }
 
 module.exports = {
+  FINDINGS_PAGES,
+  addAgainCommand,
   commands,
   compareReleases,
   installSteps,
   nodeNote,
   removeSteps,
+  reviewNote,
   stayOn12Lines,
   updateSteps,
   v6PinCommand,
