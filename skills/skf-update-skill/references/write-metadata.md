@@ -93,7 +93,7 @@ The `metadata` call below writes `{skill_package}/metadata.json` from the map an
       --lists "{run_dir}/metadata-lists.json" \
       --stats "{run_dir}/stats.json" \
       --skill-md "{skill_package}/SKILL.md" \
-      [--version "{new_version}"] \
+      [--version='{new_version}'] \
       --generation-date='{generation_date}' \
       --skf-root "{project-root}/_bmad/skf" \
       [--extraction "{run_dir}/extraction.json"] [--qmd-version "{qmd_version}"] \

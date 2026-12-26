@@ -95,7 +95,7 @@ When the helper exits 0 (`status: "ok"`), set context flag `manifest_updated = t
 Rebuild the managed section of each context file step 1 counted the way export-skill writes it, through `{rebuildManagedSectionsHelper}`. `rebuild` resolves `target_context_files` again from the same `{ides}` (the comma-joined `ides` list of SKF's config, as select.md §9b passed it), so it rebuilds the files §10 counted:
 
 ```bash
-uv run {rebuildManagedSectionsHelper} rebuild --project-root "{project-root}" --ides "{ides}" --skills-folder "{skills_output_folder}" --dropped '{target_skill}' [--skill-root-override "{snippet_skill_root_override}"]
+uv run {rebuildManagedSectionsHelper} rebuild --project-root "{project-root}" --ides='{ides}' --skills-folder "{skills_output_folder}" --dropped '{target_skill}' [--skill-root-override "{snippet_skill_root_override}"]
 ```
 
 Add `--skill-root-override` only when `snippet_skill_root_override` is set in SKF's config. For each file the helper builds the body export-skill would write for the manifest section 2 left, with that file's own skill root and the rows of skills the manifest does not know (orphan rows) kept verbatim, and replaces the section; `--dropped '{target_skill}'` keeps the dropped skill's old rows from staying as orphan rows. A file with no section is skipped, since export-skill adds one on its next run. The drop does not halt on a context file: section 2 already updated the manifest, which is the canonical state, and the next `[EX] Export Skill` run rebuilds a file once it is repaired.

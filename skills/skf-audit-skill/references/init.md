@@ -108,7 +108,7 @@ If `{skillInventoryHelper}` is missing, SKF can neither choose the version nor c
 `{forgeTierRwHelper}` is SKF's `skf-forge-tier-rw.py` helper under the module root (On Activation checked that one exists). From `{project-root}`, run it once, with an unset `tier_override` input passed as an empty string:
 
 ```bash
-uv run {forgeTierRwHelper} effective --target "{sidecar_path}/forge-tier.yaml" --preferences "{sidecar_path}/preferences.yaml" --tier-override="{tier_override}"
+uv run {forgeTierRwHelper} effective --target "{sidecar_path}/forge-tier.yaml" --preferences "{sidecar_path}/preferences.yaml" --tier-override='{tier_override}'
 ```
 
 **Apply tier override:** the helper reads `{sidecar_path}/forge-tier.yaml` and applies the override chain: the invocation's `tier_override` input wins, then `tier_override` in `{sidecar_path}/preferences.yaml`, then the detected tier, each only when it is one of Quick, Forge, Forge+ or Deep. Act on its result:

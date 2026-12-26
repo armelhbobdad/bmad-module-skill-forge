@@ -837,7 +837,7 @@ def test_the_library_tier_call_runs_as_written(tmp_path):
     entries = _liba_records() + [dict(_liba_records()[0], source_library="libb")]
     records.write_text(json.dumps({"entries": entries}), encoding="utf-8")
     argv = _argv(_library_tiers_call(), "renderStackMetadataHelper",
-                 {"{exportRecordsFile}": str(records), "<names>": "liba,libb,libc"})
+                 {"{exportRecordsFile}": str(records), **_bundle_of(tmp_path, ["liba", "libb", "libc"])})
     result = subprocess.run([sys.executable, str(STACK_METADATA), *argv], capture_output=True, text=True)
     assert result.returncode == 0, result.stderr
     tiers = {row["name"]: row["tier"] for row in json.loads(result.stdout)["libraries"]}
@@ -2128,7 +2128,7 @@ def test_the_stack_version_comes_from_the_inventory_helper():
     (rule,) = [line for line in one.splitlines() if line.startswith("Narrate the version")]
     fix, default = rule.split("Start a new release line at `1.0.0` only when", 1)
     assert "`BAD_INPUT` or `USAGE`" in fix and "run it again" in fix
-    assert "in code mode the bundle field its `error` names" in fix, "the code-mode call reads the bundle as written"
+    assert "or the bundle field its `error` names" in fix, "the code-mode call reads the bundle as written"
     assert "`NOT_A_VERSION`" in default and "`USAGE`" not in default and "`NOT_INCREASING`" not in default
 
 
@@ -2667,7 +2667,7 @@ def test_the_scan_count_and_pair_calls_run_as_written(tmp_path):
     def run(script: Path, call: str, helper: str, scan_root: Path, stdin: str | None = None,
             names: str = "") -> dict:
         argv = _argv(call, helper, {"{scan_root}": str(scan_root), "{project_root}": str(project),
-                                    "<names>": names, "{importCountsFile}": str(counts_file)})
+                                    **_bundle_of(tmp_path, names.split(",")), "{importCountsFile}": str(counts_file)})
         result = subprocess.run([sys.executable, str(script), *argv], input=stdin, capture_output=True, text=True)
         assert result.returncode == 0, result.stderr
         return json.loads(result.stdout)

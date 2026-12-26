@@ -1126,7 +1126,7 @@ def _write_manifest(skills: Path, name: str, active: str, statuses: dict) -> Non
 def _roster_entry(skills: Path, forge: Path, name: str) -> dict:
     """The roster entry of `name`, from select.md §2's documented call with its `--skill` group kept."""
     command = _one_command(_section(_read(SELECT), "### 2. Read the Roster", "### 3. "), "{dropRosterHelper} skills")
-    command = command.replace('[--skill "{skill_name}"]', '--skill "{skill_name}"')
+    command = command.replace("[--skill '{skill_name}']", "--skill '{skill_name}'")
     proc = _run(command, {"dropRosterHelper": str(ROSTER), "skills_output_folder": str(skills),
                           "forge_data_folder": str(forge), "skill_name": name})
     result = json.loads(proc.stdout.decode("utf-8"))
@@ -1281,7 +1281,7 @@ def test_the_guard_recovery_lets_the_drop_through(tmp_path):
     resolved = _export_resolve(skills, forge, "cognee", keep)
     assert (resolved["chosen_version"], resolved["reason"], resolved["skill_package_exists"]) == (
         "0.5.0", "requested", True)
-    # Export's manifest step points `active` at it, then records the version in the exported package's metadata.json.
+    # Export's manifest step points `active` at it, then records it as `resolve` chose it.
     update = _section(_read(EXPORT_UPDATE), "### 9b. Update Export Manifest", "### 9c. ")
     flip = _one_command(update, "{atomicWriteHelper} flip-link")
     proc = _run(flip.replace("{skill-name}", "{skill_name}"),
@@ -1464,7 +1464,7 @@ def test_the_roster_comes_from_one_helper_call():
     roster = _section(select, "### 2. Read the Roster", "### 3. ")
     assert _one_command(roster, "{dropRosterHelper} skills") == (
         'uv run {dropRosterHelper} skills "{skills_output_folder}" --forge-data-folder "{forge_data_folder}" '
-        '[--skill "{skill_name}"]')
+        "[--skill '{skill_name}']")
     assert "dropRosterHelper: 'scripts/drop-roster.py'" in select.split("\n---\n", 1)[0]
     for stale in ("{manifestOpsHelper}", "affected-versions", "manifest.exports", "result.skills[]",
                   "result.not_skf_output"):
@@ -1712,7 +1712,7 @@ def test_no_step_decides_what_a_helper_computes():
             assert gone not in text, f"{rel}: {gone}"
     rebuild = _section(_read(EXECUTE), "### 3. Rebuild Context Files", "### 4. ")
     assert _one_command(rebuild, "{rebuildManagedSectionsHelper}") == (
-        'uv run {rebuildManagedSectionsHelper} rebuild --project-root "{project-root}" --ides "{ides}" '
+        "uv run {rebuildManagedSectionsHelper} rebuild --project-root \"{project-root}\" --ides='{ides}' "
         "--skills-folder \"{skills_output_folder}\" --dropped '{target_skill}' "
         '[--skill-root-override "{snippet_skill_root_override}"]')
     assert ("`rebuild` resolves `target_context_files` again from the same `{ides}` (the comma-joined `ides` list of "
@@ -1724,7 +1724,7 @@ def test_no_step_decides_what_a_helper_computes():
     remaining = _section(_read(REPORT), "### 1. Determine Remaining Versions", "### 2. ")
     assert _one_command(remaining, "{dropRosterHelper}") == (
         'uv run {dropRosterHelper} skills "{skills_output_folder}" --forge-data-folder "{forge_data_folder}" '
-        '--skill "{target_skill}"')
+        "--skill '{target_skill}'")
     assert "whose `in_manifest` is true, in the roster's order" in remaining
     assert "dropRosterHelper: 'scripts/drop-roster.py'" in _read(REPORT).split("\n---\n", 1)[0]
 

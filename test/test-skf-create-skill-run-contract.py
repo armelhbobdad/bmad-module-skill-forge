@@ -821,7 +821,7 @@ def test_the_inventory_is_written_at_the_end_of_extraction():
     five = _section(extract, "### 5. Build Extraction Inventory", "### 6.")
     helper = 'uv run {extractionInventoryHelper} '
     inventory = '--inventory "{extraction_inventory}"'
-    for call in (f'{helper}init {inventory} --skill "{{name}}" --mode {{source|component-library}} --tier "{{tier}}" '
+    for call in (f'{helper}init {inventory} --skill \'{{name}}\' --mode {{source|component-library}} --tier "{{tier}}" '
                  '[--extraction "{extraction_json}"] [--detected "{detected_json}"]',
                  f"{helper}patch {inventory} <<'SKF_INVENTORY'",
                  f"{helper}add {inventory} --field exports <<'SKF_INVENTORY'",
@@ -835,7 +835,7 @@ def test_the_inventory_is_written_at_the_end_of_extraction():
         assert runner_field not in five, runner_field
     assert "From the runner's JSON, `init` writes each export as the runner recorded it" in five
     three = _section(extract, "### 3. Check for Docs-Only Mode", "### 4.")
-    assert (f'{helper}init {inventory} --skill "{{name}}" --mode docs-only --tier "{{tier}}"') in three
+    assert (f'{helper}init {inventory} --skill \'{{name}}\' --mode docs-only --tier "{{tier}}"') in three
     four_c = _section(extract, "### 4c.", "### 5.")
     assert '[--max-lines 500] > "{detected_json}"' in four_c
 
@@ -862,8 +862,8 @@ def test_later_steps_read_and_extend_the_inventory():
     assert "the export's `ast_recipe` names in the extraction inventory step 3 §5 wrote" in seven_a
     rules = _section(_read(REFS / "generate-artifacts.md"), "### 2. Generate extraction-rules.yaml", "### 3.")
     assert "its `extraction_rules`" in rules and "{extraction_inventory}" in rules
-    assert ('uv run {extractionInventoryHelper} rules --inventory "{extraction_inventory}" --language '
-            '"{brief.language}" --target "<staging-skill-dir>/extraction-rules.yaml"') in rules
+    assert ('uv run {extractionInventoryHelper} rules --inventory "{extraction_inventory}" '
+            '--language=\'{brief.language}\' --target "<staging-skill-dir>/extraction-rules.yaml"') in rules
     assert "{extraction-rules YAML}" not in rules
 
 
@@ -1632,7 +1632,7 @@ def test_the_documented_reconciliation_keeps_the_brief_version_over_a_placeholde
         subprocess.run(["git", *args], cwd=root, env=env, check=True, capture_output=True)
     values = {"{extractPublicApiHelper}": EXTRACTOR.as_posix(), "{brief.language}": language,
               "{source_root}": root.as_posix(), "{brief.name}": "semrel"}
-    argv = [values.get(arg, arg) for arg in shlex.split(_reconcile_call())[2:]]
+    argv = [re.sub(r"\{[a-zA-Z_.]+\}", lambda m: values[m[0]], arg) for arg in shlex.split(_reconcile_call())[2:]]
     proc = subprocess.run([sys.executable, *argv], capture_output=True, text=True, encoding="utf-8", env=env,
                           timeout=120, check=False)
     assert proc.returncode == 0, proc.stderr

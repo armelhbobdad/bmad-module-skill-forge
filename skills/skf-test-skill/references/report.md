@@ -48,7 +48,7 @@ resolveCustomizationHelper: '{project-root}/_bmad/skf/scripts/skf-resolve-custom
 
 Publish the run. Every run that reaches this step, a blocked one included, ends through one sequence, and a check that fails stops it before anything is published: §4b records the discovery outcome in the gap ledger (a run the hard gate blocked comes here straight from step 4c and skips it), §4c renders the Gap Report from the ledger, runs the advisory claim checks and, when the run asked for it, the claims judge, compares the signatures by script beside the judges, checks that every stage ran and wrote its section and that the health check is installed, then builds the result payload, publishes the report, writes the result contract and runs the on_complete hook, §6 presents the result, §6b keeps the headless envelope for the run's last line, and §7 releases the run lock and hands over to the health check. Do not recalculate scores (step 5 ran them) or classify the stages' gaps again (each stage recorded its own).
 
-**Halt envelope.** Every HALT in this step names its `halt_reason` and phase and carries exit code 1. Before anything below, it stops a claims judge still at work, by the rule SKILL.md's Workflow Rules give for the inventory reader. It releases the run lock first, whatever the release prints: from `{project-root}`, run `uv run {runLockHelper} release --lock "{forge_version}/.test-skill.lock" --owner "{run_owner}"` (SKILL.md Workflow Rules). In headless mode it then writes `{"phase": "<phase>", "reason": "<the halt message>", "halt_reason": "<halt_reason>", "skill_name": "{skill_name}", "report_path": "{report_file}"}`, adding `"path"` when the halt names one, to `{run_dir}/halt.json` and runs:
+**Halt envelope.** Every HALT in this step names its `halt_reason` and phase and carries exit code 1. Before anything below, it stops a claims judge still at work, by the rule SKILL.md's Workflow Rules give for the inventory reader. It releases the run lock first, whatever the release prints: from `{project-root}`, run `uv run {runLockHelper} release --lock "{forge_version}/.test-skill.lock" --owner '{run_owner}'` (SKILL.md Workflow Rules). In headless mode it then writes `{"phase": "<phase>", "reason": "<the halt message>", "halt_reason": "<halt_reason>", "skill_name": "{skill_name}", "report_path": "{report_file}"}`, adding `"path"` when the halt names one, to `{run_dir}/halt.json` and runs:
 
 ```bash
 uv run {emitEnvelopeHelper} emit-halt --workflow skf-test-skill --run-dir "{run_dir}" --target stderr < "{run_dir}/halt.json"
@@ -259,7 +259,7 @@ the SKF module.
 **Renew the run lock** before anything below writes. The lock init.md §6a took goes stale 60 minutes after it was taken or last renewed, and the steps since the last renewal can outlast that; an acquire by the owner that holds the lock renews it. From `{project-root}`, run:
 
 ```bash
-uv run {runLockHelper} acquire --lock "{forge_version}/.test-skill.lock" --owner "{run_owner}"
+uv run {runLockHelper} acquire --lock "{forge_version}/.test-skill.lock" --owner '{run_owner}'
 ```
 
 - Exit 0: the lock is this run's again; continue.
@@ -312,7 +312,7 @@ Run it from `{project-root}` with a bounded timeout (default 60s). On success, c
 
 ### 6. Present Final Report
 
-First, when init.md §2's `resolve` object names `{resolved_version}` as its `symlink_target` (`line` reads the version the `active` link names, so the line is this run's), from `{project-root}`, run `uv run "{driftSentinelHelper}" line --project-root "{project-root}" --skill "{skill_name}"`: the script reads the skill's saved result with no network and no git. Bind `{upstream_line}` ← the text after `{skill_name}: ` on the line it prints, else empty: another `symlink_target`, a missing helper, a non-zero exit or no line leaves it empty, and the run goes on. That line is for this message alone, never for the report, the score or §4c's result files.
+First, when init.md §2's `resolve` object names `{resolved_version}` as its `symlink_target` (`line` reads the version the `active` link names, so the line is this run's), from `{project-root}`, run `uv run "{driftSentinelHelper}" line --project-root "{project-root}" --skill '{skill_name}'`: the script reads the skill's saved result with no network and no git. Bind `{upstream_line}` ← the text after `{skill_name}: ` on the line it prints, else empty: another `symlink_target`, a missing helper, a non-zero exit or no line leaves it empty, and the run goes on. That line is for this message alone, never for the report, the score or §4c's result files.
 
 "**Test summary for {skill_name}**
 
@@ -383,12 +383,12 @@ If `{headless_mode}`, bind `{result_envelope_line}` ← `{result_line}`, the `SK
 
 ### 7. Health-Check Dispatch
 
-**`--no-health-check` flag bypass.** If `no_health_check: true` is set in workflow context (from the `--no-health-check` flag, `init.md` §1), §4c already recorded `health_check_dispatched: false` in the report and `healthCheckDispatched: false` in the result files. Release the run lock now, from `{project-root}`, with `uv run {runLockHelper} release --lock "{forge_version}/.test-skill.lock" --owner "{run_owner}"`, and remove the run folder with `rm -rf "{project-root}/_bmad-output/.skf-run/skf-test-skill-{run_id}"`. Log Info note "health-check: skipped, --no-health-check flag set", then, in `{headless_mode}`, display `{result_envelope_line}` verbatim as the run's last line, with nothing after it. The workflow ends there (non-headless, after the §6 presentation): do not chain to `{nextStepFile}`. This flag is the one path where §7 does not dispatch the health-check.
+**`--no-health-check` flag bypass.** If `no_health_check: true` is set in workflow context (from the `--no-health-check` flag, `init.md` §1), §4c already recorded `health_check_dispatched: false` in the report and `healthCheckDispatched: false` in the result files. Release the run lock now, from `{project-root}`, with `uv run {runLockHelper} release --lock "{forge_version}/.test-skill.lock" --owner '{run_owner}'`, and remove the run folder with `rm -rf "{project-root}/_bmad-output/.skf-run/skf-test-skill-{run_id}"`. Log Info note "health-check: skipped, --no-health-check flag set", then, in `{headless_mode}`, display `{result_envelope_line}` verbatim as the run's last line, with nothing after it. The workflow ends there (non-headless, after the §6 presentation): do not chain to `{nextStepFile}`. This flag is the one path where §7 does not dispatch the health-check.
 
 **Release the run lock:** §4c's write of the result files was the run's last, and the health check writes none, so no run waits on this one while the health check runs. From `{project-root}`, run:
 
 ```bash
-uv run {runLockHelper} release --lock "{forge_version}/.test-skill.lock" --owner "{run_owner}"
+uv run {runLockHelper} release --lock "{forge_version}/.test-skill.lock" --owner '{run_owner}'
 ```
 
 Then remove the run folder init.md §6b created: no later step reads it.

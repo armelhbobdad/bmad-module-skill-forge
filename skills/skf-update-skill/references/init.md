@@ -43,7 +43,7 @@ Resolve the skill to update and the run's flags, take the run lock, check the sk
 
 ```bash
 uv run {runStateHelper} halt --run-dir "{run_dir}" \
-    [--lock "{forge_data_folder}/{skill_name}/.skf-update.lock" --owner "{lock_owner}"] \
+    [--lock "{forge_data_folder}/{skill_name}/.skf-update.lock" --owner '{lock_owner}'] \
     [--emit] <<'SKF_JSON'
 {"status": "<status>", "phase": "<phase>", "path": "<path; leave the key out when the halt names none>", "reason": "<reason>", "skill_name": "<{skill_name}, or unknown before §1 resolves it>", "version": "<the metadata.json version, or unknown before §2 reads it>", "previous_version": "<the same>", "update_mode": "<normal or gap-driven; normal before §1 decides>"}
 SKF_JSON
@@ -103,7 +103,7 @@ It chooses the version by the Reading Workflows rules of `knowledge/version-path
 ```bash
 uv run {findTestReportHelper} find \
     --forge-data-folder "{forge_data_folder}" \
-    --skill-name "{skill_name}" \
+    --skill-name '{skill_name}' \
     [--version='{active_version}']
 ```
 
@@ -153,7 +153,7 @@ Use `{runLockHelper}` (SKF's `skf-run-lock.py` helper under the module root); it
 ```bash
 uv run {runLockHelper} acquire \
     --lock "{forge_data_folder}/{skill_name}/.skf-update.lock" \
-    --owner "update-skill:{skill_name}:{run_id}" \
+    --owner 'update-skill:{skill_name}:{run_id}' \
     --stale-after 60
 ```
 
@@ -168,8 +168,8 @@ It prints one JSON line. Dispatch on its exit code:
 ```bash
 uv run {runStateHelper} rollback \
     --run-root "{project-root}/_bmad-output/.skf-run" \
-    --owner "{stale_replaced.held_by}" \
-    --skill "{skill_name}" \
+    --owner '{stale_replaced.held_by}' \
+    --skill '{skill_name}' \
     --remove-run-dir
 ```
 

@@ -42,7 +42,7 @@ and display the line it prints verbatim. Write the payload as valid JSON: in the
 Read every skill this drop can offer in one call:
 
 ```bash
-uv run {dropRosterHelper} skills "{skills_output_folder}" --forge-data-folder "{forge_data_folder}" [--skill "{skill_name}"]
+uv run {dropRosterHelper} skills "{skills_output_folder}" --forge-data-folder "{forge_data_folder}" [--skill '{skill_name}']
 ```
 
 Pass `--skill` when a `skill_name` argument was supplied: the roster then holds that skill only. Bind `{roster}` ← the result.
@@ -234,7 +234,7 @@ Compute the three scalars §10's `Scope:` line shows:
 - **`context_files_count`**: the number of context files step 2 rebuilds. Map the `ides` list of SKF's config (On Activation's `ides`) through the IDE mapping export-skill writes the section with, using `{rebuildManagedSectionsHelper}`:
 
   ```bash
-  uv run {rebuildManagedSectionsHelper} resolve-targets --ides "{ides}"
+  uv run {rebuildManagedSectionsHelper} resolve-targets --ides='{ides}'
   ```
 
   `{ides}` is the comma-joined list. Store `targets` as `target_context_files` (one `{context_file, skill_root, ides}` entry per file; an IDE the mapping does not list, and an empty list, resolve to AGENTS.md with `.agents/skills/`), set `context_files_count` to its length, and show each `warnings[]` and `notes[]` line. When the helper exits non-zero, HALT (exit code 4, `halt_reason: "context-rebuild-failed"`, phase `select:context-files`), with `skill: "{target_skill}"` and `drop_mode: "{drop_mode}"` in the halt envelope: "SKF cannot resolve the context files to rebuild: {the helper's `error`, or its stderr when stdout holds no JSON}. Nothing was changed. Ask the bmad skill to run `bmad setup skf` from the project root."

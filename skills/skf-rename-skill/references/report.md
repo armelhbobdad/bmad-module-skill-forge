@@ -94,7 +94,7 @@ Release the lock step 1 §4b took, naming it by its full path. From `{project-ro
 ```bash
 uv run {runLockHelper} release \
     --lock "{forge_data_folder}/.skf-rename-{old_name}.lock" \
-    --owner "{lock_owner}"
+    --owner '{lock_owner}'
 ```
 
 Never stop on the result:

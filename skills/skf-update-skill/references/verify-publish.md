@@ -66,7 +66,7 @@ Check the package write.md wrote (its provenance, SKF Skill Check, the [MANUAL] 
 ```bash
 uv run {runStateHelper} halt --run-dir "{run_dir}" \
     [--tree "{source_tree}"] \
-    [--lock "{forge_data_folder}/{skill_name}/.skf-update.lock" --owner "{lock_owner}"] \
+    [--lock "{forge_data_folder}/{skill_name}/.skf-update.lock" --owner '{lock_owner}'] \
     [--emit] <<'SKF_JSON'
 {"status": "<status>", "phase": "<phase>", "path": "<path; leave the key out when the halt names none>", "reason": "<reason>", "skill_name": "{skill_name}", "version": "<the metadata.json version the run started from>", "previous_version": "<the same>", "update_mode": "<normal, gap-driven or degraded>", "files_written": [<what stands: none after a rollback; the artifacts write.md and this step wrote when the helper kept a live version>]}
 SKF_JSON

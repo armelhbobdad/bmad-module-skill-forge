@@ -490,7 +490,7 @@ def test_the_tier_override_input_wins():
     assert ("the helper reads `{sidecar_path}/forge-tier.yaml` and applies the override chain: the invocation's "
             "`tier_override` input wins, then `tier_override` in `{sidecar_path}/preferences.yaml`, then the detected "
             "tier, each only when it is one of Quick, Forge, Forge+ or Deep") in tier
-    assert '--tier-override="{tier_override}"' in _read(INIT)
+    assert "--tier-override='{tier_override}'" in _read(INIT)
     found = _flow(_slice(_read(INIT), "**If found** (exit 0 with `exists` true)", "\n"))
     assert "log the tier with its `tier_source` (`invocation`, `override` or `detected`)" in found
     headless = _slice(_read(SKILL), "| **Headless** |", "\n")

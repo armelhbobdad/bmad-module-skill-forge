@@ -625,9 +625,9 @@ def _write_tree(root: Path, files: dict[str, str]) -> Path:
 
 
 LOCK_ARGS = '--lock "{forge_version}/.test-skill.lock"'
-ACQUIRE = f'uv run {{runLockHelper}} acquire {LOCK_ARGS} --owner "test-skill:{{skill_name}}"'
-RENEW = f'uv run {{runLockHelper}} acquire {LOCK_ARGS} --owner "{{run_owner}}"'
-RELEASE = f'uv run {{runLockHelper}} release {LOCK_ARGS} --owner "{{run_owner}}"'
+ACQUIRE = f'uv run {{runLockHelper}} acquire {LOCK_ARGS} --owner \'test-skill:{{skill_name}}\''
+RENEW = f'uv run {{runLockHelper}} acquire {LOCK_ARGS} --owner \'{{run_owner}}\''
+RELEASE = f'uv run {{runLockHelper}} release {LOCK_ARGS} --owner \'{{run_owner}}\''
 # Each step after the lock writes the release command out before its first HALT.
 STEP_RELEASE = f"It releases the run lock first, whatever the release prints: from `{{project-root}}`, run `{RELEASE}`"
 # ... and, headless, prints its envelope through the shared emitter.
@@ -1014,7 +1014,7 @@ ACTIVATION_HALT = ("uv run {emitEnvelopeHelper} emit-halt --workflow skf-test-sk
                    "SKF_REASON")
 # The same form in init.md, for a halt before §6b whose message quotes a helper's text.
 INIT_OPTION_HALT = ("uv run {emitEnvelopeHelper} emit-halt --workflow skf-test-skill --target stderr --phase '<phase>' "
-                    "--halt-reason '<halt_reason>' --skill-name \"{skill_name}\" --reason - <<'SKF_REASON'\n"
+                    "--halt-reason '<halt_reason>' --skill-name '{skill_name}' --reason - <<'SKF_REASON'\n"
                     "<the halt message, on one line>\n"
                     "SKF_REASON")
 FORGE_TIER_MISSING = ('HALT (`halt_reason: "forge-tier-missing"`, phase `init:forge-tier`, `"path": "{sidecarFile}"`) '

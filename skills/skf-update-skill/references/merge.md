@@ -37,7 +37,7 @@ Merge freshly extracted export data into the existing SKILL.md and its reference
 ```bash
 uv run {runStateHelper} halt --run-dir "{run_dir}" \
     [--tree "{source_tree}"] \
-    [--lock "{forge_data_folder}/{skill_name}/.skf-update.lock" --owner "{lock_owner}"] \
+    [--lock "{forge_data_folder}/{skill_name}/.skf-update.lock" --owner '{lock_owner}'] \
     [--emit] <<'SKF_JSON'
 {"status": "<status>", "phase": "<phase>", "path": "<path; leave the key out when the halt names none>", "reason": "<reason>", "skill_name": "{skill_name}", "version": "<the metadata.json version>", "previous_version": "<the same>", "update_mode": "<normal, gap-driven or degraded>"}
 SKF_JSON

@@ -65,7 +65,7 @@ Store the resolved selection as `skill_batch`: a list of one or more skill names
 Map the `ides` list of SKF's config (On Activation's `ides`) to the context files through the helper, which holds the IDE mapping of `shared/data/ide-context-files.json` and its rules: one target per context file with the first configured IDE's skill root, AGENTS.md with `.agents/skills/` for an IDE the mapping does not list (with a warning) and for an empty list (with a note):
 
 ```bash
-uv run {rebuildManagedSectionsHelper} resolve-targets --ides "{ides}"
+uv run {rebuildManagedSectionsHelper} resolve-targets --ides='{ides}'
 ```
 
 `{ides}` is the comma-joined `ides` list. Store `targets` as `target_context_files` (each entry `{context_file, skill_root, ides}`), bind `{other_context_files}` ← `other_context_files` (the known context files no configured IDE maps to, which step 3 §3b checks for a stale section), and display each `warnings[]` and `notes[]` line (a `warnings[]` line under code `unknown_ide`).

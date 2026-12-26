@@ -153,7 +153,7 @@ Keep its `confidence_distribution` (one count per record, never `metadata.json`'
 uv run {renderStackMetadataHelper} library-tiers --records "{exportRecordsFile}" --bundle "{bundleFile}"
 ```
 
-Set each library's `per_library_extractions[].confidence` in `{bundleFile}` to its `tier`, the helper's one rule for a code-mode library. On exit `2` its stderr names the input it refused, such as a record whose `source_library` is not a stack library: fix the record or the list and run it again. Step 5 takes each integration's tier from these tiers, and step 7 bins each library once by them.
+Set each library's `per_library_extractions[].confidence` in `{bundleFile}` to its `tier`, the helper's one rule for a code-mode library. On exit `2` its stderr names the input it refused, such as a record whose `source_library` is not a stack library: fix the record or the bundle and run it again. Step 5 takes each integration's tier from these tiers, and step 7 bins each library once by them.
 
 ### 4. Display Extraction Summary
 

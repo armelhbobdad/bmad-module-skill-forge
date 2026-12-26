@@ -42,7 +42,7 @@ Both conditions must pass to proceed to section 2. Then bind `{temporal_feeder}`
 Use `{forgeTierRwHelper}` (SKF's `skf-forge-tier-rw.py` helper under the module root) and ask the registry whether the `{skill-name}-temporal` collection is fresh, from `{project-root}`:
 
 ```bash
-uv run {forgeTierRwHelper} read --target "{forgeTierConfig}" --fresh-within-hours 168 --name "{skill-name}-temporal"
+uv run {forgeTierRwHelper} read --target "{forgeTierConfig}" --fresh-within-hours 168 --name '{skill-name}-temporal'
 ```
 
 The helper reads the entry's `created_at` against the clock, and never calls an entry marked `status: "pending"` fresh, so a run indexes it again. 168 hours is a week: temporal context (issues, PRs, changelogs) rarely changes meaningfully on shorter horizons, and a week balances freshness against re-fetch cost and GitHub rate limits. Bind `{temporal_fresh}` ← its `fresh` and `{temporal_age_hours}` ← its `age_hours`: false and null when the command fails or the helper is missing.
@@ -106,9 +106,9 @@ fi
 
 **Rollback rule:** when that `add` fails, the block above has removed the registry entry and embedded nothing: warn in the evidence report and register nothing below; enrichment runs without QMD this run.
 
-**Scope the embed:** always pass `--collection '{skill-name}-temporal'` to `qmd embed`: an unscoped embed re-embeds every collection. If the installed `qmd` CLI does not accept `--collection`, before the block above run `uv run {forgeTierRwHelper} read --target "{forgeTierConfig}" --fresh-within-hours 24 --name "{skill-name}-temporal"`, and when its `fresh` is true skip the embed and log the skip in the evidence report.
+**Scope the embed:** always pass `--collection '{skill-name}-temporal'` to `qmd embed`: an unscoped embed re-embeds every collection. If the installed `qmd` CLI does not accept `--collection`, before the block above run `uv run {forgeTierRwHelper} read --target "{forgeTierConfig}" --fresh-within-hours 24 --name '{skill-name}-temporal'`, and when its `fresh` is true skip the embed and log the skip in the evidence report.
 
-**Check that the embed ran.** When the freshness check skipped the embed, bind `{temporal_embed_pending}` ← false and skip this check. Otherwise use `{qmdPortfolioSimilarityHelper}` (SKF's `skf-qmd-portfolio-similarity.py` helper under the module root) and run `uv run {qmdPortfolioSimilarityHelper} verify-collection "{skill-name}-temporal" --embed-log "{run_dir}/qmd-embed-temporal.log"`. It prints `{name, documents, embedded}`: `documents` is the file count QMD lists for the collection (null from a QMD that lists bare names), which `qmd collection add` sets before any vector is built, and `embedded` is false when the embed printed `Another embed process is already running. Skipping.`: another embed held QMD's index, so this one exited 0 and built no vector. Bind `{temporal_embed_pending}`:
+**Check that the embed ran.** When the freshness check skipped the embed, bind `{temporal_embed_pending}` ← false and skip this check. Otherwise use `{qmdPortfolioSimilarityHelper}` (SKF's `skf-qmd-portfolio-similarity.py` helper under the module root) and run `uv run {qmdPortfolioSimilarityHelper} verify-collection '{skill-name}-temporal' --embed-log "{run_dir}/qmd-embed-temporal.log"`. It prints `{name, documents, embedded}`: `documents` is the file count QMD lists for the collection (null from a QMD that lists bare names), which `qmd collection add` sets before any vector is built, and `embedded` is false when the embed printed `Another embed process is already running. Skipping.`: another embed held QMD's index, so this one exited 0 and built no vector. Bind `{temporal_embed_pending}`:
 
 - `embedded` true and `documents` above 0 or null: false. Register the collection below with no `status`.
 - `embedded` false: true. Record the warning `QMD embed skipped for {skill-name}-temporal: another qmd embed was running, so the collection has no vectors yet. Run qmd embed -c {skill-name}-temporal once it ends`.

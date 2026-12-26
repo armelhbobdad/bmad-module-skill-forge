@@ -239,7 +239,7 @@ class TestDocsOnlyBranch:
         body = _section(text, r"2\.\s+Run Doc Detection")
         assert "docs-only" in body, (
             "§2 must branch on source_type docs-only before invoking detect-docs "
-            "(its --repo-url path rejects a documentation-site URL as INVALID_URL)"
+            "(its detection rejects a documentation-site URL as INVALID_URL)"
         )
 
     def test_docs_only_branch_hashes_via_hash_urls(self, text: str) -> None:

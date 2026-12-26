@@ -224,7 +224,7 @@ DRIFT_PATH = _module_path("skf-check-workspace-drift.py")
 HALT_PROCEDURE = "**Halt procedure.**"
 HALT_CALL = 'uv run {runStateHelper} halt --run-dir "{run_dir}"'
 HALT_FLAGS = ('[--tree "{source_tree}"]',
-              '[--lock "{forge_data_folder}/{skill_name}/.skf-update.lock" --owner "{lock_owner}"]',
+              "[--lock \"{forge_data_folder}/{skill_name}/.skf-update.lock\" --owner '{lock_owner}']",
               "[--emit] <<'SKF_JSON'")
 STEP_FILES = (INIT, LOAD_BASELINE, RECONCILE, DETECT, GAP, GAP_CHECK, RE_EXTRACT, MERGE, MERGE_WRITE, WRITE, VERIFY)
 # #1196: a stage split out of a step keeps that step's error.phase prefix
@@ -1120,7 +1120,7 @@ def _lock_calls() -> dict[str, str]:
                           "uv run {runLockHelper} release"),
     }
     for path in STEP_FILES:
-        lock = re.search(r'\[(--lock "[^"]+" --owner "[^"]+")\]', _fence(_halt_procedure(path), HALT_CALL))
+        lock = re.search(r"""\[(--lock "[^"]+" --owner '[^']+')\]""", _fence(_halt_procedure(path), HALT_CALL))
         assert lock, path.name
         calls[f"halt-{path.name}"] = "uv run {runLockHelper} release " + lock.group(1)
     return calls
@@ -1140,10 +1140,10 @@ def test_run_lock_replaces_the_pid_guard():
     for name, call in calls.items():
         assert f'--lock "{LOCK_FILE}"' in call, name  # the full path, never a shell variable of an earlier call
     # the owner carries the run folder's id, so the next update can find what an interrupted run left
-    assert '--owner "update-skill:{skill_name}:{run_id}"' in calls["acquire"]
+    assert "--owner 'update-skill:{skill_name}:{run_id}'" in calls["acquire"]
     for name in calls:
         if name != "acquire":
-            assert '--owner "{lock_owner}"' in calls[name], name
+            assert "--owner '{lock_owner}'" in calls[name], name
     # the stale time is stated once, as the flag every acquire passes, never restated in the prose
     for name in ("acquire", "renew"):
         assert "--stale-after 60" in calls[name], name
@@ -1638,9 +1638,9 @@ UNQUOTED_OK = {"{source_line}", "{dry-run|detect-only}"}  # a line number and a 
 
 
 def _unquoted_placeholders(call: str, helper: str) -> list[str]:
-    """The `{...}` values of a documented call outside quotes, less a line number. A value the source
-    repository picks, such as a tag, is in single quotes, where a shell reads none of it."""
-    rest = re.sub(r"(?<=[= ])'\{[^{}']+\}'", "''", call.split("uv run {" + helper + "}", 1)[1])
+    """The `{...}` values of a documented call outside quotes, less a line number. A tag, a version or a skill's
+    name is in single quotes, where a shell reads none of it."""
+    rest = re.sub(r"(?<=[= ])'[^']*'", "''", call.split("uv run {" + helper + "}", 1)[1])
     outside = rest.split('"')[::2]  # the text around each quoted argument
     return [p for part in outside for p in re.findall(r"\{[^{}]+\}", part) if p not in UNQUOTED_OK]
 
@@ -2760,7 +2760,7 @@ def _argv_with(call: str, helper: str, values: dict, keep: tuple = ()) -> list[s
     """A documented call's arguments, cut at its first redirection, with only the `[--flag ...]` groups `keep`
     names, filled in; `{project-root}`, when the case gives none, is a folder that holds none of its files."""
     call = re.split(r"\s>\s", call.replace("\\\n", " "), maxsplit=1)[0]
-    kept = re.sub(r"\[(--[^\]]*)\]", lambda m: m.group(1) if m.group(1).split()[0] in keep else "", call)
+    kept = re.sub(r"\[(--[^\]]*)\]", lambda m: m.group(1) if re.split("[ =]", m.group(1))[0] in keep else "", call)
     return _argv(kept, helper, {"project-root": "/a/project", **values})
 
 
@@ -5175,7 +5175,7 @@ def _cmd_args(call: str, helper: str, values: dict, keep: tuple = ()) -> list[st
     """A documented call's arguments, cut at its first redirection or heredoc, with the `[--flag ...]` groups
     `keep` names, filled in."""
     call = re.split(r"\s(?:<<|<|>)\s?", call.replace("\\\n", " "), maxsplit=1)[0]
-    kept = re.sub(r"\[(--[^\]]*)\]", lambda m: m.group(1) if m.group(1).split()[0] in keep else "", call)
+    kept = re.sub(r"\[(--[^\]]*)\]", lambda m: m.group(1) if re.split("[ =]", m.group(1))[0] in keep else "", call)
     return _argv(kept, helper, values)
 
 
@@ -5314,8 +5314,8 @@ def test_an_interrupted_update_is_cleaned_up_by_the_next_one(tmp_path, capsys):
     cleanup = _fence(_slice(guard, "**Clean up an interrupted update.**", "**Release contract:**"),
                      "uv run {runStateHelper} rollback")
     # the helper finds the run folder from the owner: no run id parsed or path built by hand
-    for token in ('--run-root "{project-root}/_bmad-output/.skf-run"', '--owner "{stale_replaced.held_by}"',
-                  '--skill "{skill_name}"', "--remove-run-dir"):
+    for token in ('--run-root "{project-root}/_bmad-output/.skf-run"', "--owner '{stale_replaced.held_by}'",
+                  "--skill '{skill_name}'", "--remove-run-dir"):
         assert token in cleanup, token
     assert "<its run id>" not in cleanup
     record = _slice(_read(MERGE_WRITE), "**Record what this run writes**", "**Create the version folder**")
@@ -6773,8 +6773,8 @@ def test_write_runs_in_its_numbered_order():
                  '[--source-ref=\'{target_ref}\']', '--metadata-in "{skill_package}/metadata.json"'):
         assert flag in _apply_call(), flag
     # the version is one line, which §8 and §8a still read as `{version}`
-    version = [line for line in two.splitlines() if '`--version "{new_version}"`' in line]
-    assert version == ['- `--version "{new_version}"` is the version merge-write.md §6b chose; never pick another. In '
+    version = [line for line in two.splitlines() if "`--version='{new_version}'`" in line]
+    assert version == ["- `--version='{new_version}'` is the version merge-write.md §6b chose; never pick another. In "
                        'gap-driven mode leave it out: the `metadata` call then keeps the `version` metadata.json records. '
                        'From here on `{version}` is `{new_version}`.']
     assert "not-public.json" not in write and "--not-public-out" not in write
@@ -7508,7 +7508,7 @@ def test_an_emptied_next_version_folder_is_skipped(tmp_path, capsys):
         assert token in skip, token
     assert choose.index("- **Every other mode**") < choose.index(skip)
     assert "- **Gap-driven mode**" not in skip
-    step = re.search(r"`(uv run \{skillInventoryHelper\} version next-patch \"\{new_version\}\")`", skip).group(1)
+    step = re.search(r"`(uv run \{skillInventoryHelper\} version next-patch '\{new_version\}')`", skip).group(1)
     for path in (REPO_ROOT / "docs" / "workflows.md", REPO_ROOT / "docs" / "troubleshooting.md"):
         assert "`version-folder-skipped`" in _read(path), path.name
     warnings = json.loads(_read(SCHEMA))["properties"]["skf_update"]["properties"]["warnings"]["description"]

@@ -64,7 +64,7 @@ Display the line it prints and stop with the halt's exit code (`references/invoc
   uv run {skillInventoryHelper} version bump --prior-metadata "{skill_group}"/'{prior_active_version}'/"{stack_name}/metadata.json" --bundle "{bundleFile}"
   ```
 
-Narrate the version and the helper's `reason` or `bump`. On `BAD_INPUT` or `USAGE` the call, or in code mode the bundle field its `error` names, is malformed: fix it and run it again. Start a new release line at `1.0.0` only when the helper is missing, the call prints no JSON, or the prior `version` names none (`NOT_A_VERSION`), and append a `workflow_warnings[]` entry (`code: "stack-version-default"`, `message`: the helper's `error`, or why it did not run).
+Narrate the version and the helper's `reason` or `bump`. On `BAD_INPUT` or `USAGE` the call, or the bundle field its `error` names, is malformed: fix it and run it again. Start a new release line at `1.0.0` only when the helper is missing, the call prints no JSON, or the prior `version` names none (`NOT_A_VERSION`), and append a `workflow_warnings[]` entry (`code: "stack-version-default"`, `message`: the helper's `error`, or why it did not run).
 
 **Pre-flight: ownership, phase 2.** Before the first write below, check the version folder this run writes: run the call below, bind `{write_verdict}` ← `write_check.verdict`, `{write_folder}` ← `write_check.folder` and `{write_detail}` ← `write_check.detail`, and apply the ownership refusals below:
 

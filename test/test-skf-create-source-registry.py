@@ -145,7 +145,7 @@ def test_resolve_command_takes_the_brief_fields_and_moves_the_clone():
                  '[--hygiene-helper "{cccGitHygieneHelper}"]', '--timeout "{tree_timeout}"'):
         assert part in command, part
     section = _remote_block()
-    # the helper takes the ref from the brief's own fields, so the command types none of them
+    # the helper takes the repository and the ref from the brief's own fields, so the command types none of them
     assert ("The helper reads the ref from the brief: its `target_ref`, else the tag of its `target_version`, else "
             "the tag of its `version` as a hint. The repository is the brief's `source_repo`.") in section
     assert "{brief." not in command and "{source_repo}" not in command
@@ -374,7 +374,7 @@ def upstream(tmp_path, monkeypatch):
     return {"shas": shas, "ws": ws, "cwd": tmp_path}
 
 
-def _documented_resolve(brief: dict | None, folder: Path, chosen: str | None = None) -> list[str]:
+def _documented_resolve(brief: dict, folder: Path, chosen: str | None = None) -> list[str]:
     """§2a's command for a brief that holds `brief`, written under `folder`; with `chosen`, the command the
     `ambiguous` bullet gives, which adds the chosen tag."""
     command = _resolve_command()
@@ -415,11 +415,12 @@ def test_documented_resolve_reads_the_tag_into_a_private_tree(upstream, tmp_path
 
 
 def test_several_matching_tags_then_the_chosen_one(upstream, tmp_path):
-    out = _run(_documented_resolve({"name": "lib", "target_version": "1.0.0"}, tmp_path), upstream["cwd"])
+    brief = {"name": "lib", "target_version": "1.0.0"}
+    out = _run(_documented_resolve(brief, tmp_path), upstream["cwd"])
     assert out["status"] == "ambiguous" and out["tree"] is None
     assert out["tag_resolution"]["candidates"] == ["1.0.0", "v1.0.0"]
     chosen = out["tag_resolution"]["candidates"][0]  # the headless default
-    again = _run(_documented_resolve(None, tmp_path, chosen), upstream["cwd"])
+    again = _run(_documented_resolve(brief, tmp_path, chosen), upstream["cwd"])
     assert (again["status"], again["source_ref"], again["tag_resolution"]["status"]) == ("ready", "1.0.0",
                                                                                           "target-ref")
     assert again["source_commit"] == upstream["shas"]["1.0.0"]
@@ -564,14 +565,14 @@ def test_cache_and_embed_checks_read_the_helper_freshness():
     """#1145: the helper judges a collection's age against the clock; no stage compares times by hand."""
     cache = _slice(_read(FETCH_TEMPORAL), "### 2. Check Cache", "### 3.")
     assert ('uv run {forgeTierRwHelper} read --target "{forgeTierConfig}" --fresh-within-hours 168 '
-            '--name "{skill-name}-temporal"') in cache
+            "--name '{skill-name}-temporal'") in cache
     assert ("Bind `{temporal_fresh}` ← its `fresh` and `{temporal_age_hours}` ← its `age_hours`: false and null "
             "when the command fails or the helper is missing.") in cache
     assert "fresh ({temporal_age_hours} hours old)" in cache
     assert "Read `forge-tier.yaml` from the sidecar path." not in cache
     embed = _slice(_read(FETCH_TEMPORAL), "**Scope the embed:**", "\n")
-    assert '--fresh-within-hours 24 --name "{skill-name}-temporal"`, and when its `fresh` is true skip' in embed
-    gates = ((FETCH_DOCS, ("### 5b.", "### 6."), '--fresh-within-hours 24 --name "{skill-name}-docs"'),
+    assert "--fresh-within-hours 24 --name '{skill-name}-temporal'`, and when its `fresh` is true skip" in embed
+    gates = ((FETCH_DOCS, ("### 5b.", "### 6."), "--fresh-within-hours 24 --name '{skill-name}-docs'"),
              (GENERATE, ("### 6. ", "### 6b."), "--fresh-within-hours 24 --name '{name}-extraction'"))
     for path, section, call in gates:
         text = _slice(_read(path), *section)
@@ -615,7 +616,7 @@ def test_a_skipped_embed_registers_the_collection_as_pending(site):
     text = _slice(_read(path), *bounds)
     log = f'"{{run_dir}}/qmd-embed-{label}.log"'
     assert f"qmd embed --collection '{name}' > {log}" in text, path.name
-    assert (f'uv run {{qmdPortfolioSimilarityHelper}} verify-collection "{name}" --embed-log {log}') in text, path.name
+    assert (f'uv run {{qmdPortfolioSimilarityHelper}} verify-collection \'{name}\' --embed-log {log}') in text, path.name
     assert ("qmdPortfolioSimilarityHelper: '{project-root}/_bmad/skf/scripts/skf-qmd-portfolio-similarity.py'"
             in _read(path)), path.name
     assert "`Another embed process is already running. Skipping.`" in text, path.name

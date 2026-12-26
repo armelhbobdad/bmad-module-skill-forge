@@ -57,7 +57,7 @@ coverageInputsScript: 'scripts/load-coverage-inputs.py'
 
 Discover and validate the target skill, load forge tier state to determine analysis depth, create the test report document from template, and start the inventory reader.
 
-**Halt envelope.** Every HALT in this step names its `halt_reason` and phase and carries exit code 1. Once §6a took the run lock, it releases the lock first, whatever the release prints: from `{project-root}`, run `uv run {runLockHelper} release --lock "{forge_version}/.test-skill.lock" --owner "{run_owner}"`. In headless mode it prints its envelope through `{emitEnvelopeHelper}` (§0). Until §6b has created the run folder, pass the payload on stdin, adding `"skill_name": "{skill_name}"` once §1 named the skill and `"path"` when the halt names one:
+**Halt envelope.** Every HALT in this step names its `halt_reason` and phase and carries exit code 1. Once §6a took the run lock, it releases the lock first, whatever the release prints: from `{project-root}`, run `uv run {runLockHelper} release --lock "{forge_version}/.test-skill.lock" --owner '{run_owner}'`. In headless mode it prints its envelope through `{emitEnvelopeHelper}` (§0). Until §6b has created the run folder, pass the payload on stdin, adding `"skill_name": "{skill_name}"` once §1 named the skill and `"path"` when the halt names one:
 
 ```bash
 uv run {emitEnvelopeHelper} emit-halt --workflow skf-test-skill --target stderr <<'SKF_TS_HALT'
@@ -65,10 +65,10 @@ uv run {emitEnvelopeHelper} emit-halt --workflow skf-test-skill --target stderr 
 SKF_TS_HALT
 ```
 
-A halt whose message quotes a helper's text (its `error`, its `message` or its stderr, which can hold the backslashes of a Windows path) passes its fields as options instead, so no step types that text into JSON: add `--skill-name "{skill_name}"` once §1 named the skill and `--path "<path>"` when the halt names one, and pass the message on stdin in a quoted heredoc, on one line, each line break in it a space, so none of it can end the heredoc:
+A halt whose message quotes a helper's text (its `error`, its `message` or its stderr, which can hold the backslashes of a Windows path) passes its fields as options instead, so no step types that text into JSON: add `--skill-name '{skill_name}'` once §1 named the skill and `--path "<path>"` when the halt names one, and pass the message on stdin in a quoted heredoc, on one line, each line break in it a space, so none of it can end the heredoc:
 
 ```bash
-uv run {emitEnvelopeHelper} emit-halt --workflow skf-test-skill --target stderr --phase '<phase>' --halt-reason '<halt_reason>' --skill-name "{skill_name}" --reason - <<'SKF_REASON'
+uv run {emitEnvelopeHelper} emit-halt --workflow skf-test-skill --target stderr --phase '<phase>' --halt-reason '<halt_reason>' --skill-name '{skill_name}' --reason - <<'SKF_REASON'
 <the halt message, on one line>
 SKF_REASON
 ```
@@ -162,7 +162,7 @@ Check that the skill package contains required files:
 **Not found** (the `missing` case): the name may be mistyped or partial, so list the skills there are to test, closest to it first, rather than sending the user to create a skill that already exists:
 
 ```bash
-uv run {skillInventoryHelper} "{skillsOutputFolder}" --near "{skill_name}"
+uv run {skillInventoryHelper} "{skillsOutputFolder}" --near '{skill_name}'
 ```
 
 Its `near[]` lists every skill SKF generated that has a SKILL.md, the `close` names first (one name holds the other, or they are similar). Say "**No version of `{skill_name}` is on disk.** {the helper's `detail` or `error`}", then show each `close` entry's `name` and `active_version`, or, when none is close, every entry, adding "If `{skill_name}` is a new skill, run the **create-skill** workflow first." When the helper exits non-zero, or `near[]` is absent or empty (a `{skillsOutputFolder}` that does not exist, say), show no list, only that create-skill line. Interactively, ask for the skill name again and run this section anew with it. In `{headless_mode}`, HALT (`halt_reason: "target-inaccessible"`, phase `init:resolve`) with that message, the close names written as "Did you mean: {names}?".
@@ -271,7 +271,7 @@ Log each call's `log_message`, then act on the statuses together:
 **6a. Take the run lock and the run id.** A run spans many tool calls and turns, so no process can hold a lock for it: the lock is a file, `{forge_version}/.test-skill.lock`, that names its owner and the time, and it keeps two test-skill runs against this version from writing the same result files. Use `{runLockHelper}` (SKF's `skf-run-lock.py` helper under the module root); it stays bound for the rest of the run. If it is missing, HALT (`halt_reason: "helper-missing"`, phase `init:run-lock`) with: "Error: cannot locate skf-run-lock.py at {project-root}/_bmad/skf/scripts/skf-run-lock.py. Ask the bmad skill to run `bmad setup skf` from the project root." From `{project-root}`, run:
 
 ```bash
-uv run {runLockHelper} acquire --lock "{forge_version}/.test-skill.lock" --owner "test-skill:{skill_name}"
+uv run {runLockHelper} acquire --lock "{forge_version}/.test-skill.lock" --owner 'test-skill:{skill_name}'
 ```
 
 The owner names no run id, so the helper adds one. Bind `{run_id}` ← `run_id` (the UTC time and a random suffix, safe in file names) and `{run_owner}` ← `owner`. Every per-run artifact of this and the later steps carries `{run_id}`, and every release names `{run_owner}` (SKILL.md Workflow Rules).
@@ -338,7 +338,7 @@ Reading the skill under test is the run's longest wait, and the subagent that do
 
 ```bash
 uv run {coverageInputsScript} floor --skill-dir "{resolved_skill_package}" --output "{run_dir}/inventory-floor.json" &&
-uv run {runLockHelper} acquire --lock "{forge_version}/.test-skill.lock" --owner "{run_owner}" --stale-after 180
+uv run {runLockHelper} acquire --lock "{forge_version}/.test-skill.lock" --owner '{run_owner}' --stale-after 180
 ```
 
 When `floor` exits 1, it printed its error on stderr: HALT with it (`halt_reason: "helper-failed"`, phase `init:inventory`). A renewal that fails HALTs as SKILL.md Workflow Rules say. Then start the reader with one Agent call, whose whole prompt is this line, each path absolute:

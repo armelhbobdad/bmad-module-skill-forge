@@ -2498,8 +2498,8 @@ class TestGotchasResolve:
 
 # Drop §3's documented call, with the override group as its last word.
 DROP_REBUILD = (
-    'uv run {rebuildManagedSectionsHelper} rebuild --project-root "{project-root}" --ides "{ides}" '
-    f'--skills-folder "{{skills_output_folder}}" --dropped {{target_skill}} {OVERRIDE_GROUP}'
+    'uv run {rebuildManagedSectionsHelper} rebuild --project-root "{project-root}" --ides=\'{ides}\' '
+    f'--skills-folder "{{skills_output_folder}}" --dropped \'{{target_skill}}\' {OVERRIDE_GROUP}'
 )
 
 

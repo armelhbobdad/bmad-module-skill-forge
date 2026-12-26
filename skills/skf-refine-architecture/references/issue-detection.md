@@ -82,7 +82,7 @@ If `vs_report_available` is false, skip this section: issue detection proceeds w
 **Join the verdicts to the scope.** The report's verdicts span the whole skill set, which may exceed this architecture's surface. One call reads its verdict rows (`pairVerdicts`) again through the shared feasibility-report reader and joins them to the skill names and aliases in `{run_dir}/skill-terms.json` (Step 01 §2), the scope Step 02 §3 settled and the VS Report Integration table of `{refinementRulesData}`:
 
 ```bash
-uv run {preservationScript} verdicts --report "{vs_report_path}" --generated-at "{vs_generated_at}" --skills "{run_dir}/skill-terms.json" --in-scope='{in_scope_names}' --rules "{refinementRulesData}"
+uv run {preservationScript} verdicts --report "{vs_report_path}" --generated-at='{vs_generated_at}' --skills "{run_dir}/skill-terms.json" --in-scope='{in_scope_names}' --rules "{refinementRulesData}"
 ```
 
 `{vs_report_path}` and `{vs_generated_at}` are the `path` and `generatedAt` of `{vs_report}` (an empty string when `generatedAt` is null), and `{in_scope_names}` every name in `{in_scope_skills}`, comma-separated. If they are no longer in context, read them from the `[RA-VS]` and `[RA-SCOPE]` blocks of the RA state file (`{forge_data_folder}/ra-state-{project_name}.md`), and `{run_dir}` and `{refinementRulesPath}` from its `<!-- [RA-RUN] ... -->` block when they are no longer bound. Branch on its exit code:

@@ -39,7 +39,7 @@ The helpers below pass their JSON to steps 4 and 5 through `{run_dir}`, the run 
 
 ```bash
 uv run {runStateHelper} halt --run-dir "{run_dir}" \
-    [--lock "{forge_data_folder}/{skill_name}/.skf-update.lock" --owner "{lock_owner}"] \
+    [--lock "{forge_data_folder}/{skill_name}/.skf-update.lock" --owner '{lock_owner}'] \
     [--emit] <<'SKF_JSON'
 {"status": "<status>", "phase": "<phase>", "path": "<path; leave the key out when the halt names none>", "reason": "<reason>", "skill_name": "{skill_name}", "version": "<the metadata.json version>", "previous_version": "<the same>", "update_mode": "gap-driven"}
 SKF_JSON

@@ -1891,8 +1891,8 @@ def test_every_warning_a_step_raises_goes_to_the_run_sink(tmp_path):
         (records / f"{name}.json").write_text(json.dumps(reply), encoding="utf-8")
     values = {"emitEnvelopeHelper": str(EMITTER), "run_dir": str(run_dir), "unit_name": "hono",
               "checkUnitRecordsHelper": str(SCRIPTS / "skf-check-unit-records.py")}
-    check = _one_command(text, "{checkUnitRecordsHelper} --dir").replace('[--unit "{unit_name}" ...]',
-                                                                         '--unit "{unit_name}"')
+    check = _one_command(text, "{checkUnitRecordsHelper} --dir").replace("[--unit '{unit_name}' ...]",
+                                                                         "--unit '{unit_name}'")
     for command in (check, record):
         proc = _run(command, values)
         assert proc.returncode == 0, proc.stderr
@@ -1933,14 +1933,14 @@ def test_each_record_is_written_from_the_extractors_output():
     # Each line makes the folder its extraction writes to, so the line runs as it stands.
     assert parser_line.startswith('mkdir -p "{run_dir}/extract" && uv run {extractPublicApiHelper} --mode quick '
                                   "--language='{language}' --source-root \"{scan_root}\" --units-file \"{unitsFile}\" "
-                                  '--unit "{unit_name}" --all-sources '
+                                  "--unit '{unit_name}' --all-sources "
                                   '> "{run_dir}/extract/{unit_name}.json"; ')
     assert recipe_line.startswith('mkdir -p "{run_dir}/extract" && uv run {extractPublicApiHelper} --mode full '
-                                  '--source-root "{scan_root}" --units-file "{unitsFile}" --unit "{unit_name}" '
+                                  "--source-root \"{scan_root}\" --units-file \"{unitsFile}\" --unit '{unit_name}' "
                                   '--scope-type {unit_scope_type} --tier {forge_tier} '
                                   '-o "{run_dir}/extract/{unit_name}.json"; ')
     for line in (parser_line, recipe_line):
-        assert "--exit-code $? --unit-name \"{unit_name}\" --files-count {files_count} --language='{language}'" in line
+        assert "--exit-code $? --unit-name '{unit_name}' --files-count {files_count} --language='{language}'" in line
     text = _read(UNIT_EXPORTS)
     assert "Java, Kotlin, Swift, C#" not in text
 

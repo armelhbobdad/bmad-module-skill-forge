@@ -32,7 +32,7 @@ qmd embed -c '{skill-name}-brief' > "{run_dir}/qmd-embed.log"
 After `qmd embed` completes, check that the collection holds the brief and that its embed ran: use `{qmdPortfolioSimilarityHelper}` (SKF's `skf-qmd-portfolio-similarity.py` helper under the module root) and run
 
 ```bash
-uv run {qmdPortfolioSimilarityHelper} verify-collection "{skill-name}-brief" --embed-log "{run_dir}/qmd-embed.log"
+uv run {qmdPortfolioSimilarityHelper} verify-collection '{skill-name}-brief' --embed-log "{run_dir}/qmd-embed.log"
 ```
 
 It prints `{name, documents, embedded}`: `documents` is the number of files QMD lists for the collection (0 when it is not listed, null when QMD gives no count), which `qmd collection add` sets before any vector is built, and `embedded` is false when the embed printed `Another embed process is already running. Skipping.`: another embed held QMD's index, so this one exited 0 without building the brief's vectors. `embedded` is true only when the log holds a line qmd ends a finished embed on, and null when it holds neither, as when the embed stopped on an error, which qmd prints on stderr, outside the log.

@@ -29,7 +29,7 @@ skillCheckHelper: '{project-root}/_bmad/skf/scripts/skf-skill-check.py'
 
 Run the external validators (SKF Skill Check on every test, and Tessl Review when the user opted in) against the skill directory, capture their scores and findings, and write their results into the test report. These tools catch complementary issues that internal coverage and coherence checks miss: SKF Skill Check validates spec compliance, while Tessl Review's AI judges score the description and the content of the whole skill folder.
 
-**Halt envelope.** Every HALT in this step names its `halt_reason` and phase and carries exit code 1. Before anything below, it stops an inventory reader still at work (SKILL.md Workflow Rules). It releases the run lock first, whatever the release prints: from `{project-root}`, run `uv run {runLockHelper} release --lock "{forge_version}/.test-skill.lock" --owner "{run_owner}"` (SKILL.md Workflow Rules). In headless mode it then writes `{"phase": "<phase>", "reason": "<the halt message>", "halt_reason": "<halt_reason>", "skill_name": "{skill_name}", "report_path": "{report_file}"}`, adding `"path"` when the halt names one, to `{run_dir}/halt.json` and runs:
+**Halt envelope.** Every HALT in this step names its `halt_reason` and phase and carries exit code 1. Before anything below, it stops an inventory reader still at work (SKILL.md Workflow Rules). It releases the run lock first, whatever the release prints: from `{project-root}`, run `uv run {runLockHelper} release --lock "{forge_version}/.test-skill.lock" --owner '{run_owner}'` (SKILL.md Workflow Rules). In headless mode it then writes `{"phase": "<phase>", "reason": "<the halt message>", "halt_reason": "<halt_reason>", "skill_name": "{skill_name}", "report_path": "{report_file}"}`, adding `"path"` when the halt names one, to `{run_dir}/halt.json` and runs:
 
 ```bash
 uv run {emitEnvelopeHelper} emit-halt --workflow skf-test-skill --run-dir "{run_dir}" --target stderr < "{run_dir}/halt.json"
@@ -80,7 +80,7 @@ uv run {tesslReviewHelper} submit "{skillDir}" --preferences "{preferencesFile}"
 A review takes Tessl about two minutes, so no call waits for all of it. When the review is on, `submit` sends a copy of the skill to Tessl and returns `pending` with Tessl's run id as soon as Tessl accepts it; when it is off or cannot run, `submit` returns that result instead. While `{tessl_status}` is `pending`, collect the review, at most six times, and add `--final` to the sixth call, which turns a review still running into `timeout`:
 
 ```bash
-uv run {tesslReviewHelper} collect "{tessl_run_id}" --workspace "{tessl_workspace}" --tessl-version "{tessl_version}" > "{run_dir}/tessl.json"
+uv run {tesslReviewHelper} collect '{tessl_run_id}' --workspace='{tessl_workspace}' --tessl-version='{tessl_version}' > "{run_dir}/tessl.json"
 ```
 
 Each call writes its JSON to `{run_dir}/tessl.json`, in place of the one before it: read the bindings below from that file after the `submit` call and again after each `collect` call. A stopped call leaves the file empty, which section 4 reads as no Tessl Review score.

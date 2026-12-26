@@ -103,7 +103,7 @@ uv run {emitEnvelopeHelper} record --run-dir "{run_dir}" --warning "$(cat "{run_
 **Find the previous report first.** When `{previous_report_path}` is null, run the previous-report helper without `--provided` before the prompt; the resolve block below runs the same command with `--provided`:
 
 ```bash
-uv run {previousReportScript} --folder "{outputFolderPath}" --slug "{project_slug}" --timestamp "{timestamp}" [--provided "<path>"]
+uv run {previousReportScript} --folder "{outputFolderPath}" --slug='{project_slug}' --timestamp "{timestamp}" [--provided "<path>"]
 ```
 
 It never returns a file this run writes (`{outputFile}` or `{outputFileLatest}`); without `--provided` it picks the newest earlier report that finished. When it prints no JSON (exit 2, a usage error), the line it prints names the flag it rejected: fix that flag's value and run it again. Otherwise branch on `status`:

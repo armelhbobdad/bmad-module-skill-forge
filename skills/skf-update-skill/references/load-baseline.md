@@ -54,7 +54,7 @@ Load the skill's provenance map, offer an unconsumed test report, capture the [M
 ```bash
 uv run {runStateHelper} halt --run-dir "{run_dir}" \
     [--tree "{source_tree}"] \
-    [--lock "{forge_data_folder}/{skill_name}/.skf-update.lock" --owner "{lock_owner}"] \
+    [--lock "{forge_data_folder}/{skill_name}/.skf-update.lock" --owner '{lock_owner}'] \
     [--emit] <<'SKF_JSON'
 {"status": "<status>", "phase": "<phase>", "path": "<path; leave the key out when the halt names none>", "reason": "<reason>", "skill_name": "{skill_name}", "version": "<the metadata.json version>", "previous_version": "<the same>", "update_mode": "<normal, gap-driven or degraded>"}
 SKF_JSON
@@ -113,7 +113,7 @@ Continue to §4b, which skips itself in degraded mode.
 ```bash
 uv run {findTestReportHelper} find \
     --forge-data-folder "{forge_data_folder}" \
-    --skill-name "{skill_name}" \
+    --skill-name '{skill_name}' \
     [--version='{active_version}'] \
     --newer-than='{generation_date}' \
     --provenance-map "{provenance_map_path}"

@@ -96,7 +96,7 @@ VERIFY_PROVENANCE = REPO_ROOT / "skills" / "bmod-skf" / "scripts" / "skf-verify-
 
 LEDGER_BINDING = "{forge_version}/test-findings-{run_id}.json"
 GATE_CMD = (
-    'uv run {hardGateScript} check --ledger "{ledgerFile}" --skill-name "{skill_name}" '
+    "uv run {hardGateScript} check --ledger \"{ledgerFile}\" --skill-name '{skill_name}' "
     '--report-path "{publishedReportFile}" --require-stage coverage-check --require-stage coherence-check '
     "--require-stage external-validators"
 )
@@ -132,7 +132,7 @@ HEADINGS_LOOP = "while IFS= read -r heading; do"
 RUN_ID = "20260930T101010Z-ab12cd34"
 # The rule each step after the lock states before its first HALT.
 HALT_RELEASE = ('It releases the run lock first, whatever the release prints: from `{project-root}`, run '
-                '`uv run {runLockHelper} release --lock "{forge_version}/.test-skill.lock" --owner "{run_owner}"`')
+                "`uv run {runLockHelper} release --lock \"{forge_version}/.test-skill.lock\" --owner '{run_owner}'`")
 PUBLISHED = "{forge_version}/test-report-{skill_name}-{run_id}.md"
 
 

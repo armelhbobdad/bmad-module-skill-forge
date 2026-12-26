@@ -1295,7 +1295,7 @@ def test_the_parse_call_hands_the_target_over_unchanged(target, tmp_path):
 
 
 # The values that come from outside SKF: from the user (the target, a hint, the batch file), the target or a registry
-# (a name, a version, a ref) and the repository (a tag taken as `source_ref`). A path of the repository is in no command: PATH_VALUES.
+# (a name, a version, a ref) and the repository (a tag taken as `source_ref`).
 OUTSIDE_VALUES = ("{target}", "{package_name}", "{package_name or repo_name}", "{language_hint}", "{language}",
                   "{target_version}", "{source_ref or HEAD}", "{batch_file}")
 # The repository's own paths and the folder a scope hint names: a command reads each from a file.

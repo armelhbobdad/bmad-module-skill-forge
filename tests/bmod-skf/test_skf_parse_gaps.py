@@ -1507,7 +1507,7 @@ def test_update_skill_takes_only_with_a_test_report_and_hands_it_to_translate():
     assert init.index("**If `--from-test-report` was provided") < init.index(rule)
     gap_driven = (skill / "references" / "gap-driven.md").read_text(encoding="utf-8")
     call = gap_driven[gap_driven.index("uv run {parseGapsHelper} translate"):].split("```", 1)[0]
-    assert '[--only "{only_gaps}"]' in call
+    assert "[--only='{only_gaps}']" in call
     assert ("Pass `--only` in every call when init.md §1 bound `{only_gaps}`, which `only_gaps` in "
             "`{run_dir}/run-context.json` gives when the context lost it") in gap_driven
     for name in ("SKILL.md", "references/invocation-contract.md"):

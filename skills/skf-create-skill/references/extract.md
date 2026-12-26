@@ -91,7 +91,7 @@ Every other case, a missing helper included, keeps the plain `{version}`. Step 7
 
 ```bash
 mkdir -p "{project-root}/_bmad-output/.skf-stage"
-uv run {extractionInventoryHelper} init --inventory "{extraction_inventory}" --skill "{name}" --mode {source|docs-only|component-library} --tier "{tier}"
+uv run {extractionInventoryHelper} init --inventory "{extraction_inventory}" --skill '{name}' --mode {source|docs-only|component-library} --tier "{tier}"
 uv run {extractionInventoryHelper} set --inventory "{extraction_inventory}" <<'SKF_INVENTORY'
 {"run": {"run_dir": "{run_dir}", "source_ref": "<source_ref>", "source_commit": "<source_commit>", "tag_resolution": null, "source_tree": "<source_tree>", "resolved_source_path": "<resolved-source-path>", "version": "<version>"}}
 SKF_INVENTORY
@@ -130,7 +130,7 @@ Skip this section for a `docs-only` brief. When `scope.type` is `"component-libr
 Start the empty inventory with §5's `init` (resolve `{extractionInventoryHelper}` and halt as §5 says), from `{project-root}`:
 
 ```bash
-uv run {extractionInventoryHelper} init --inventory "{extraction_inventory}" --skill "{name}" --mode docs-only --tier "{tier}"
+uv run {extractionInventoryHelper} init --inventory "{extraction_inventory}" --skill '{name}' --mode docs-only --tier "{tier}"
 ```
 
 It writes `extraction_mode: "docs-only"` with no export and no `top_exports`, keeping the `run` §2a recorded: steps 3b and 4 skip their per-export work on it, and step 3c merges its T3 items into it. When it fails twice, halt as §5 says. Auto-proceed through Gate 2 (section 6): display the empty inventory and note that the doc-fetcher step produces the T3 content.
@@ -223,7 +223,7 @@ It writes `scripts_inventory[]` and `assets_inventory[]` (each entry with `name`
 **Start the inventory** with `init`, which replaces any file at `{extraction_inventory}`, keeping only the `run` §2a recorded there:
 
 ```bash
-uv run {extractionInventoryHelper} init --inventory "{extraction_inventory}" --skill "{name}" --mode {source|component-library} --tier "{tier}" [--extraction "{extraction_json}"] [--detected "{detected_json}"]
+uv run {extractionInventoryHelper} init --inventory "{extraction_inventory}" --skill '{name}' --mode {source|component-library} --tier "{tier}" [--extraction "{extraction_json}"] [--detected "{detected_json}"]
 ```
 
 Pass `--mode component-library` for a component library (§2c), else `source`. Pass `--extraction` when §4's runner, or step 3d's Phase 4 for a component library, left a JSON at `{extraction_json}`, and `--detected` when §4c's detector exited 0. From the runner's JSON, `init` writes each export as the runner recorded it (T1, `ast-grep`, with its `source_file`, `source_line`, `citation`, `ast_recipe`, `ast_node_type` and `export_type`), marked `internal: true` when §4b's `internal` lists it and, under a `public-api` scope, `public: true` or `public: false` by §4b's public surface; `files_scanned` (the runner's `files_in_scope`); its `aggregates`, `counts` and `arms`; `extraction_rules` (its `recipe_set`, the `recipes` ids, its `scope` and `ast_grep.version`), from which step 7 writes `extraction-rules.yaml`; and the runner warnings in `warnings`, one line each: the head-cap warning (§4), each `errors[]` item, each `file_issues[]` file, each extension `files_without_recipes` counts, and each of its `warnings`. From the detector's JSON it writes `scripts_inventory` and `assets_inventory`.

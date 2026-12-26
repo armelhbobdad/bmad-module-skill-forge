@@ -77,7 +77,7 @@ confirmed_units:
 The brief's description is the one `{composeDescriptionHelper}` (SKF's `skf-compose-description.py` helper under the module root) composes for a target with no local folder:
 
 ```bash
-uv run {composeDescriptionHelper} compose --skill-name "{skill_name}" --target='{url}'
+uv run {composeDescriptionHelper} compose --skill-name '{skill_name}' --target='{url}'
 ```
 
 Bind `{description}` ← the `description` it prints, used as written: `The {skill_name} skill, from {url}. Use when working with code or content from {url}.` When the helper is missing, write that sentence yourself.

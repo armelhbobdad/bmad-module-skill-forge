@@ -34,7 +34,7 @@ Set `remaining_versions_display = "(skill fully removed)"`.
 Read the target skill's versions from the roster:
 
 ```bash
-uv run {dropRosterHelper} skills "{skills_output_folder}" --forge-data-folder "{forge_data_folder}" --skill "{target_skill}"
+uv run {dropRosterHelper} skills "{skills_output_folder}" --forge-data-folder "{forge_data_folder}" --skill '{target_skill}'
 ```
 
 List each `versions` row of its one `skills` entry whose `in_manifest` is true, in the roster's order (newest first, so `0.10.0` precedes `0.9.0`), with its `status`, and mark the row whose `active` is true with a trailing `*`; that list is `remaining_versions_display`.

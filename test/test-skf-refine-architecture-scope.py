@@ -965,7 +965,7 @@ def test_the_report_keys_the_steps_read_are_the_helpers(tmp_path):
 
 EXPORTS_CALL = ('uv run {preservationScript} exports --inventory "{run_dir}/skill-inventory.json" '
                 '--claims "{run_dir}/claimed-names.json"')
-VERDICTS_CALL = ('uv run {preservationScript} verdicts --report "{vs_report_path}" --generated-at "{vs_generated_at}" '
+VERDICTS_CALL = ("uv run {preservationScript} verdicts --report \"{vs_report_path}\" --generated-at='{vs_generated_at}' "
                  '--skills "{run_dir}/skill-terms.json" --in-scope=\'{in_scope_names}\' --rules "{refinementRulesData}"')
 
 

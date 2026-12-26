@@ -302,8 +302,8 @@ def test_each_file_binds_the_helper_and_makes_one_call_where_it_shows_the_line()
     calls = documented_calls()
     assert calls == {
         "ws": 'uv run "{driftSentinelHelper}" line --project-root "{project-root}"',
-        "test": 'uv run "{driftSentinelHelper}" line --project-root "{project-root}" --skill "{skill_name}"',
-        "export": 'uv run "{driftSentinelHelper}" line --project-root "{project-root}" --skill "<name>"...'}
+        "test": "uv run \"{driftSentinelHelper}\" line --project-root \"{project-root}\" --skill '{skill_name}'",
+        "export": "uv run \"{driftSentinelHelper}\" line --project-root \"{project-root}\" --skill '<name>'..."}
     # One call each in the whole file, fenced or inline, and none in any other file: none in a section that writes a
     # report or a result.
     assert Counter(call.rel for call in _tree_calls()) == {
@@ -316,11 +316,11 @@ def _run_call(call: str, root: Path, helper: Path, skill: str = "beta", batch: t
     """Run a documented call from the project root as a shell splits it. Its placeholders are filled first: the
     helper with its installed path under the project root, the root and the skill's name, each escaped for the
     double quotes the call may write around it, so a Windows path keeps its backslashes. The call is split after:
-    a placeholder the call leaves bare splits at a blank in the root. Export Skill's `--skill "<name>"...` is one
+    a placeholder the call leaves bare splits at a blank in the root. Export Skill's `--skill '<name>'...` is one
     `--skill` for each skill of `batch`, its `skill_batch`. `uv run` itself is not run: `python` runs `helper`, the
     repository's sentinel or a path that does not exist, with the words after the installed path."""
     installed = INSTALLED.replace("{project-root}", str(root))
-    call = call.replace(' --skill "<name>"...', "".join(f' --skill "{name}"' for name in batch))
+    call = call.replace(" --skill '<name>'...", "".join(f' --skill "{name}"' for name in batch))
     for placeholder, value in (("{driftSentinelHelper}", installed), ("{project-root}", str(root)),
                                ("{skill_name}", skill)):
         call = call.replace(placeholder, value.replace("\\", "\\\\").replace('"', '\\"'))
@@ -458,7 +458,7 @@ def test_check_on_a_project_with_only_a_brief_is_not_a_missing_helper(tmp_path):
     _write(root / "forge-data" / "alpha" / "skill-brief.yaml", "name: alpha\n")
     bullet = _dispatch_bullet()
     call = _dispatch_call()
-    every = call.replace(' [--skill "<name>"]...', "")
+    every = call.replace(" [--skill '<name>']...", "")
     assert every != call, call
     temp = tmp_path / "t"
     temp.mkdir()
@@ -497,7 +497,7 @@ def test_check_runs_with_the_longest_timeout_and_a_stopped_run_keeps_what_it_fin
 # --------------------------------------------------------------------------
 
 
-DISPATCH_CALL = 'uv run "{driftSentinelHelper}" check --project-root "{project-root}" [--skill "<name>"]...'
+DISPATCH_CALL = "uv run \"{driftSentinelHelper}\" check --project-root \"{project-root}\" [--skill '<name>']..."
 
 
 def test_only_a_person_s_request_runs_check():
@@ -524,7 +524,7 @@ PLANTS = {
     "fenced, in Test Skill's section 6": [(
         "skf-test-skill/references/report.md", "### 6. Present Final Report\n",
         '### 6. Present Final Report\n\n```bash\nuv run {driftSentinelHelper} check --project-root "{project-root}" '
-        '--skill "{skill_name}"\n```\n')],
+        "--skill '{skill_name}'\n```\n")],
     "under another name, inline, in Test Skill's 4c": [
         ("skf-test-skill/references/report.md", f"driftSentinelHelper: '{INSTALLED}'\n",
          f"driftSentinelHelper: '{INSTALLED}'\nsentinelHelper: '{INSTALLED}'\n"),
@@ -632,7 +632,7 @@ WS_UPSTREAM_GROUP = (
 TEST_SKILL_OPENING = (
     "First, when init.md §2's `resolve` object names `{resolved_version}` as its `symlink_target` (`line` "
     "reads the version the `active` link names, so the line is this run's), from `{project-root}`, run "
-    '`uv run "{driftSentinelHelper}" line --project-root "{project-root}" --skill "{skill_name}"`: the '
+    "`uv run \"{driftSentinelHelper}\" line --project-root \"{project-root}\" --skill '{skill_name}'`: the "
     "script reads the skill's saved result with no network and no git. Bind `{upstream_line}` ← the text "
     'after `{skill_name}: ` on the line it prints, else empty: another `symlink_target`, a missing '
     'helper, a non-zero exit or no line leaves it empty, and the run goes on. That line is for this '
@@ -640,7 +640,7 @@ TEST_SKILL_OPENING = (
 )
 EXPORT_SKILL_OPENING = (
     'First, from `{project-root}`, run `uv run "{driftSentinelHelper}" line --project-root '
-    '"{project-root}" --skill "<name>"...`, with one `--skill` for each skill in `skill_batch` whose '
+    "\"{project-root}\" --skill '<name>'...`, with one `--skill` for each skill in `skill_batch` whose "
     '`active` link names the version this run exports: the script reads their saved results with no '
     "network and no git, and prints one line per skill, `<name>: <line>`. A skill's link names that "
     "version when step 1 §2's `resolve` object names its `{resolved_version}` as its `symlink_target`, or "

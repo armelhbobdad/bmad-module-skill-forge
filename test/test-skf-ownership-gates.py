@@ -551,7 +551,7 @@ def test_rename_names_a_foreign_folder_before_the_empty_list_halt():
     refusal = empty.index("is in `{not_skf_output}`")
     assert refusal < empty.index('"nothing-to-rename"')
     assert "§4a refusal" in empty and "in either mode" in empty
-    assert 'with `--old-name "{old_name}"`' in empty
+    assert "with `--old-name '{old_name}'`" in empty
     assert "Left untouched (not SKF output): {not_skf_output}" in empty
 
 
@@ -1409,7 +1409,7 @@ def test_the_retired_settings_are_gone():
 ])
 def test_context_files_resolve_through_the_shared_mapping(rel, start, end):
     section = _section(_read(rel), start, end)
-    assert 'uv run {rebuildManagedSectionsHelper} resolve-targets --ides "{ides}"' in section
+    assert "uv run {rebuildManagedSectionsHelper} resolve-targets --ides='{ides}'" in section
     assert "Store `targets` as `target_context_files`" in section
     assert "each `warnings[]` and `notes[]` line" in section, "the note for an empty `ides` list is shown too"
     assert "IDE → Context File Mapping" not in section and "mapping table" not in section
@@ -1784,10 +1784,10 @@ EMITTER_PY = SRC / "bmod-skf" / "scripts" / "skf-emit-result-envelope.py"
 VALIDATOR_PY = SRC / "skf-rename-skill" / "scripts" / "skf-validate-rename-name.py"
 RENAME_SCHEMA = SRC / "bmod-skf" / "scripts" / "schemas" / "skf-rename-skill-result-envelope.v1.json"
 RENAME_RELEASE = ('uv run {runLockHelper} release --lock "{forge_data_folder}/.skf-rename-{old_name}.lock" '
-                  '--owner "{lock_owner}"')
+                  "--owner '{lock_owner}'")
 RENAME_EMIT_HALT = ('uv run {emitEnvelopeHelper} emit-halt --workflow skf-rename-skill --run-dir "{run_dir}" '
                     "--target stderr --phase '<phase>' --halt-reason '<halt_reason>' --path \"<path>\" "
-                    '--old-name "{old_name}" --new-name "{new_name}" --stderr-from "{run_dir}/call.err" '
+                    "--old-name '{old_name}' --new-name '{new_name}' --stderr-from \"{run_dir}/call.err\" "
                     "--reason - <<'SKF_REASON'")
 # The warning a halt records when its lock release failed (#1119: no payload to add it to).
 RENAME_RECORD_UNRELEASED = ('uv run {emitEnvelopeHelper} record --run-dir "{run_dir}" --warning '
@@ -1892,7 +1892,7 @@ def test_rename_run_lock_goes_through_the_shared_helper():
     lock = _section(select, "### 4b. Concurrency Guard", "### 5. Ask for New Name")
     assert _fenced_calls(lock, "{runLockHelper} acquire") == [
         'uv run {runLockHelper} acquire --lock "{forge_data_folder}/.skf-rename-{old_name}.lock" '
-        '--owner "rename-skill:{old_name}:{run_id}" --stale-after 60' + CALL_ERR]
+        "--owner 'rename-skill:{old_name}:{run_id}' --stale-after 60" + CALL_ERR]
     assert "**Skip this section when `{dry_run}` is true:**" in lock, "a dry run never blocks a rename"
     assert "bind `{lock_owner}` ← `owner`" in lock
     held = _section(lock, "- **3** (`acquired` false)", "- **Any other exit")
@@ -1911,7 +1911,7 @@ def test_rename_run_lock_goes_through_the_shared_helper():
     copy = _section(execute, "### 1. Copy skill_group and forge_group", "### 2. ")
     assert _fenced_calls(copy, "{runLockHelper} acquire") == [
         'uv run {runLockHelper} acquire --lock "{forge_data_folder}/.skf-rename-{old_name}.lock" '
-        '--owner "{lock_owner}" --stale-after 60' + CALL_ERR]
+        "--owner '{lock_owner}' --stale-after 60" + CALL_ERR]
     assert copy.index("**Renew the run lock first.**") < copy.index(
         "1. If `{new_skill_group}` or `{new_forge_group}` exists on disk")
     renew = _section(copy, "- **Exit 0 with `refreshed` false, or exit 3:**", "- **Any other exit")

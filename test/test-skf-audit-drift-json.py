@@ -2203,7 +2203,7 @@ def test_section_2_takes_the_tier_from_the_helper_and_records_an_ignored_overrid
     flow = _flow(section)
     assert _fenced_line(section, " effective ") == (
         'uv run {forgeTierRwHelper} effective --target "{sidecar_path}/forge-tier.yaml" --preferences '
-        '"{sidecar_path}/preferences.yaml" --tier-override="{tier_override}"')
+        "\"{sidecar_path}/preferences.yaml\" --tier-override='{tier_override}'")
     assert "with an unset `tier_override` input passed as an empty string" in flow
     assert ("display `warn: tier_override {value} ({where}) is not one of Quick, Forge, Forge+, Deep and was "
             "ignored`") in flow
@@ -2259,7 +2259,7 @@ def test_section_2_ignores_a_bad_input_override_and_the_envelope_names_it(tmp_pa
 
 
 def test_section_2_passes_an_override_that_starts_with_a_dash_as_its_value(tmp_path):
-    """`--tier-override="{tier_override}"` keeps a value such as `-Deep` the
+    """`--tier-override='{tier_override}'` keeps a value such as `-Deep` the
     flag's own, so it is ignored with the warning instead of failing the
     call as a missing argument, which §2 would read as an unreadable file."""
     sidecar = tmp_path / "sidecar"

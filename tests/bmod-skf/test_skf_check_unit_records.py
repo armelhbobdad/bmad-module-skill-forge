@@ -402,7 +402,7 @@ def test_map_unit_exports_runs_from_extract_after_each_extraction():
     for line in lines:
         extraction, _, record = line.partition("; ")
         assert record == ('uv run {checkUnitRecordsHelper} from-extract --extract "{run_dir}/extract/{unit_name}.json" '
-                          '--exit-code $? --unit-name "{unit_name}" --files-count {files_count} '
+                          "--exit-code $? --unit-name '{unit_name}' --files-count {files_count} "
                           "--language='{language}' --dir \"{run_dir}/unit-records\"")
         assert extraction.endswith('"{run_dir}/extract/{unit_name}.json"')
     assert '"strategy_used": "ast-grep|parser|source-read"' in text

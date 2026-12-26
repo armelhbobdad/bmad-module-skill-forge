@@ -1268,7 +1268,7 @@ def test_require_tier_is_bound_raw_and_checked_by_the_detector():
     detect = _section(_read(REFS / "detect-and-tier.md"), "### 1.")
     # The = form: a raw value that starts with a dash is still the flag's
     # value, so the detector's own message names the valid tiers.
-    assert '[--tier-override="{tier_override}"] [--require-tier="{require_tier}"]' in detect
+    assert "[--tier-override='{tier_override}'] [--require-tier='{require_tier}']" in detect
     assert "with the value exactly as activation bound it, even when it names no tier" in detect
 
 

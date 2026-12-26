@@ -709,7 +709,7 @@ def test_a_skipped_embed_registers_the_brief_as_pending():
     embeds = [line for line in creation.splitlines() if line.startswith("qmd embed")]
     assert embeds == ["qmd embed -c '{skill-name}-brief' > \"{run_dir}/qmd-embed.log\""] * 2, embeds
     verification = _section(qmd, "## Embed Verification")
-    assert ('uv run {qmdPortfolioSimilarityHelper} verify-collection "{skill-name}-brief" --embed-log '
+    assert ("uv run {qmdPortfolioSimilarityHelper} verify-collection '{skill-name}-brief' --embed-log "
             '"{run_dir}/qmd-embed.log"') in verification
     assert "`Another embed process is already running. Skipping.`" in verification
     bullets = [line for line in verification.splitlines() if line.startswith("- ")]
@@ -1672,7 +1672,7 @@ def test_each_doc_url_check_is_one_helper_call(path, heading, outcome):
                      section)
     assert "A URL that is `ok` passes silently." in section
     assert outcome in section and "with `{status or error}` from its entry" in section
-    # No header dump is read by hand, and no command holds a URL.
+    # The step names no header dump to read by hand.
     for gone in ("curl ", "HEAD-check", "parallel Bash calls"):
         assert gone not in text, gone
     assert NO_HELPER in section
@@ -1800,7 +1800,7 @@ def test_the_portfolio_and_embed_checks_are_helper_calls():
     assert _frontmatter(QMD_REGISTRATION)["qmdPortfolioSimilarityHelper"] == PORTFOLIO_HELPER
     assert "qmdPortfolioSimilarityHelper" not in _read(WRITE_BRIEF)
     portfolio = _read(PORTFOLIO_CHECK)
-    assert ('```bash\nuv run {qmdPortfolioSimilarityHelper} similar --name "{name}" --text-file "{run_dir}/intent.txt" '
+    assert ("```bash\nuv run {qmdPortfolioSimilarityHelper} similar --name '{name}' --text-file \"{run_dir}/intent.txt\" "
             "--cap 12 --concurrency 4 --timeout 20 --min-score 0.6 --top 3\n```") in portfolio
     assert "`{run_dir}/intent.txt` with a file write, never `echo` or a heredoc" in portfolio
     procedure = _section(portfolio, "## Procedure")
@@ -1814,7 +1814,7 @@ def test_the_portfolio_and_embed_checks_are_helper_calls():
     assert "No `-brief` collection is no failure" in warn and "nothing is recorded" in warn
     verify = _section(_read(QMD_REGISTRATION), "## Embed Verification")
     [call] = [line for line in verify.splitlines() if line.startswith("uv run {qmdPortfolioSimilarityHelper}")]
-    assert call == ('uv run {qmdPortfolioSimilarityHelper} verify-collection "{skill-name}-brief" --embed-log '
+    assert call == ("uv run {qmdPortfolioSimilarityHelper} verify-collection '{skill-name}-brief' --embed-log "
                     '"{run_dir}/qmd-embed.log"')
     [above] = [line for line in verify.splitlines() if line.startswith("- `documents` above 0 and `embedded` true:")]
     assert "proceed to registry update with no `status` field" in above

@@ -36,7 +36,7 @@ Carry out step 1's rename of `{old_name}` to `{new_name}` as a transaction: the 
 1. Release the run lock step 1 §4b took (a release never removes a lock another run holds). From `{project-root}`:
 
    ```bash
-   uv run {runLockHelper} release --lock "{forge_data_folder}/.skf-rename-{old_name}.lock" --owner "{lock_owner}"
+   uv run {runLockHelper} release --lock "{forge_data_folder}/.skf-rename-{old_name}.lock" --owner '{lock_owner}'
    ```
 
    When it exits non-zero or prints no JSON, tell the user in one line that the lock file stays. In `{headless_mode}`, also record that in the run sink, where the emitter reads it for the halt's envelope; when `record` exits non-zero, show its message in one line and go on with the halt:
@@ -48,7 +48,7 @@ Carry out step 1's rename of `{old_name}` to `{new_name}` as a transaction: the 
 2. In `{headless_mode}`, pass the halt to the shared emitter, which builds the payload from the options and prints its envelope on **stderr** with the decisions and warnings the run recorded, step 1's included. The heredoc holds the message the halt displays, unescaped and on one line, each line break in it a space, so none of it can end the heredoc: helper JSON values, the lists it printed and paths included. Where that message quotes the stderr of the call that just failed, write `<message>` in its place: the emitter takes the diagnostic from `--stderr-from "{run_dir}/call.err"` and folds it to one line. Leave out `--stderr-from` for a halt that quotes no stderr, and `--path` for a halt that names none (`<path>` written with `/`):
 
    ```bash
-   uv run {emitEnvelopeHelper} emit-halt --workflow skf-rename-skill --run-dir "{run_dir}" --target stderr --phase '<phase>' --halt-reason '<halt_reason>' --path "<path>" --old-name "{old_name}" --new-name "{new_name}" --stderr-from "{run_dir}/call.err" --reason - <<'SKF_REASON'
+   uv run {emitEnvelopeHelper} emit-halt --workflow skf-rename-skill --run-dir "{run_dir}" --target stderr --phase '<phase>' --halt-reason '<halt_reason>' --path "<path>" --old-name '{old_name}' --new-name '{new_name}' --stderr-from "{run_dir}/call.err" --reason - <<'SKF_REASON'
    <the message the halt displays, on one line>
    SKF_REASON
    ```
@@ -84,7 +84,7 @@ If any helper is missing, HALT (exit code 4, `halt_reason: "write-failed"`, `emi
 ```bash
 uv run {runLockHelper} acquire \
     --lock "{forge_data_folder}/.skf-rename-{old_name}.lock" \
-    --owner "{lock_owner}" \
+    --owner '{lock_owner}' \
     --stale-after 60 2> "{run_dir}/call.err"
 ```
 
@@ -256,7 +256,7 @@ After §6 re-keys the manifest from `{old_name}` to `{new_name}`, every IDE's co
 **7a. Resolve the context files.** Map the `ides` list of SKF's config (On Activation's `ides`) through the IDE mapping export-skill writes the section with:
 
 ```bash
-uv run {rebuildManagedSectionsHelper} resolve-targets --ides "{ides}"
+uv run {rebuildManagedSectionsHelper} resolve-targets --ides='{ides}'
 ```
 
 `{ides}` is the comma-joined list. Store `targets` as `target_context_files` (one `{context_file, skill_root, ides}` entry per file; an IDE the mapping does not list, and an empty list, resolve to AGENTS.md with `.agents/skills/`), and show each `warnings[]` and `notes[]` line. When the helper exits non-zero, rebuild nothing: leave `context_files_updated` empty, set `context_files_failed` to the one entry `all context files: resolve-targets failed: {error}` (the helper's stderr when stdout holds no JSON), and go to §7c.
