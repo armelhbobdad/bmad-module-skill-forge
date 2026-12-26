@@ -3201,8 +3201,10 @@ def test_no_page_tells_the_reader_to_say_yes_to_the_security_review():
                  ". Do not answer before you read them, but a Yes or a No is yours to give.",
                  ". Do not answer by habit, but the Yes is yours to give.", ". Do not answer by habit: but a Yes or a No is yours.",
                  ". Do not answer before you read them but either Yes or No is yours.", ". Never answer at once, but not Yes unread.",
+                 ". Do not answer for any of them, but a Yes or a No is yours.",
                  # Another denial, a comma, a colon or a semicolon, or a third word between them and the yes.
                  *(f". Press any key but {word} Yes unread." for word in ("no", "nor", "not", "never", "without")),
+                 *(f". Press no key yet, besides{stop} weigh Yes and No first." for stop in ",:;"),
                  *(f". Press any key but Tab{stop} weigh Yes and No first." for stop in ",:;"),
                  *(f". Press any key but Tab{stop} Yes and No come later." for stop in ",:;"),
                  ". Press any key but the one for Yes or for No.",
