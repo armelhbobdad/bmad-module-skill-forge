@@ -697,6 +697,15 @@ class TestGhCall:
                                   timeout=60)
             assert proc.returncode == 2 and b"cannot read --brief" in proc.stderr and proc.stdout == b"", text
 
+    def test_cli_repo_takes_a_repository_or_a_brief(self, tmp_path):
+        """One of the two: both, or neither, is a usage error."""
+        brief = tmp_path / "skill-brief.yaml"
+        brief.write_text("source_repo: https://github.com/acme/lib\n", encoding="utf-8")
+        for argv, said in ((("--brief", str(brief), "--source-repo=acme/lib"), b"not allowed with argument"),
+                           ((), b"one of the arguments --source-repo --brief is required")):
+            proc = subprocess.run([sys.executable, str(HELPER), "repo", *argv], capture_output=True, timeout=60)
+            assert proc.returncode == 2 and said in proc.stderr and proc.stdout == b"", argv
+
 
 # --------------------------------------------------------------------------
 # fetch-temporal.md: the step calls the helper

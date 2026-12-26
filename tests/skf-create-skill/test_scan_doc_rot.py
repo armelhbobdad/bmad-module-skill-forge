@@ -1135,6 +1135,7 @@ def test_older_release_reads_a_package_name_only_when_it_is_given():
     (["C:\\src\\consola"], {"consola"}),
     (["@Scope/Lib"], {"@scope/lib", "lib"}),
     (["", "  "], set()),
+    ([".", "./"], {"."}),
     (None, set()),
 ])
 def test_package_names(values, names):
@@ -1143,7 +1144,8 @@ def test_package_names(values, names):
 
 def test_the_map_gives_the_repositorys_name(tmp_path, monkeypatch):
     """The source_repo a provenance map records names the package as --package with that value does, so the step
-    types no repository. A source that is the project itself is recorded as `.`, and goes by its folder's name."""
+    types no repository. A source that is the project itself is recorded as `.`, which names nothing, whatever
+    folder the scan runs in: the step then gives the project's folder as --package."""
     changelog = tmp_path / "releases.md"
     changelog.write_text("## lib@1.0.0\n- `a` was renamed to `x`.\n\n## 4.1.0\n- `b` was renamed to `y`.\n", encoding="utf-8")
     project = tmp_path / "lib"
@@ -1158,12 +1160,13 @@ def test_the_map_gives_the_repositorys_name(tmp_path, monkeypatch):
         return [m["context_line"] for m in out["matches"]]
 
     newest, first = ["- `b` was renamed to `y`."], ["- `a` was renamed to `x`."]
-    for repo in ("https://github.com/o/lib.git", "o/lib", "~/it's a `$HOME`/lib", ".", "./", ["https://x/y", "o/lib"]):
+    for repo in ("https://github.com/o/lib.git", "o/lib", "~/it's a `$HOME`/lib", ["https://x/y", "o/lib"]):
         assert kept(repo) == newest, repo
         if isinstance(repo, str):
             assert kept(None, [repo]) == newest, repo
-    for repo in ("o/other", None, 3, {}):
+    for repo in ("o/other", None, 3, {}, ".", "./"):
         assert kept(repo) == first, repo
+    assert kept(None, [".", "./"]) == first and kept(".", [str(project)]) == newest
 
 
 def test_cli_package_flag_dates_a_release_under_the_package_name(tmp_path):

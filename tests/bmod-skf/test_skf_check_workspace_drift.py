@@ -336,7 +336,7 @@ class TestCheckoutTarget:
                 "committed to it after the pin leaves the disk, and test-skill cannot\n"
                 "find it, until you return the repository to where it was:\n"
                 "\n"
-                '  git -C "{source_root}" checkout -\n'
+                '  git -C {typed_root} checkout -\n'
                 "\n"
                 "Or run update-skill, then re-run test-skill. An update that writes\n"
                 "records the folder's current commit; one that finds no change keeps\n"
@@ -349,7 +349,7 @@ class TestCheckoutTarget:
                 "committed to it after the pin leaves the disk, and update-skill cannot\n"
                 "find it, until you return the repository to where it was:\n"
                 "\n"
-                '  git -C "{source_root}" checkout -\n'
+                '  git -C {typed_root} checkout -\n'
                 "\n"
                 "Or run update-skill without `--from-test-report`, then re-run test-skill.\n"
                 "An update that writes records the folder's current commit; one that\n"
@@ -372,7 +372,7 @@ class TestCheckoutTarget:
         R1353-SWITCH-DETACHED)."""
         sha1 = _init_repo(tmp_path / "repo")
         _add_commit(tmp_path / "repo")
-        hint = hint.replace("{source_root}", str(tmp_path / "repo"))
+        hint = hint.replace("{typed_root}", f'"{tmp_path / "repo"}"')
         message = mod.check(
             tmp_path / "repo",
             pinned_commit=sha1,
@@ -411,7 +411,8 @@ class TestCheckoutTarget:
         local = mod.check(
             folder, pinned_commit=pin, source_ref="local", allow_drift=False, workflow=workflow
         )["halt_message"]
-        assert f'checkout {pin}\n{mod.RECORD_HINTS[workflow].format(source_root=folder)}\nOr' in message
+        hint = mod.RECORD_HINTS[workflow].format(typed_root=f'"{folder}"')
+        assert f'checkout {pin}\n{hint}\nOr' in message
         assert message.replace(
             f"pinned ref (metadata.source_ref): {source_ref or 'unset'}\n",
             "pinned ref (metadata.source_ref): local\n",
@@ -453,6 +454,25 @@ class TestCheckoutTarget:
         assert (_git(repo, "rev-parse", "HEAD"), _git(repo, "branch", "--show-current")) == before
         assert (repo / "skills" / "tinylib" / "SKILL.md").is_file()
         assert _git(project, "branch", "--show-current") == outer
+
+    @pytest.mark.skipif(os.name == "nt", reason="a Windows folder's name holds no double quote, and cmd.exe has no single ones")
+    @pytest.mark.parametrize("name", ["it's a lib", 'a "$HOME" `lib`', "back\\slash"])
+    def test_a_folder_of_any_name_is_typed_as_one_word(self, tmp_path: Path, name) -> None:
+        """The message's git lines name the folder as it is: in double quotes, as before, unless a shell reads a
+        character of its name inside them."""
+        folder = tmp_path / name
+        pin = _init_repo(folder)
+        _add_commit(folder)
+        message = mod.check(
+            folder, pinned_commit=pin, source_ref="local", allow_drift=False, workflow="test-skill"
+        )["halt_message"]
+        lines = [line.strip() for line in message.splitlines() if line.startswith("  git -C ")]
+        typed = f'"{folder}"' if name == "it's a lib" else f"'{folder}'"
+        assert lines == [f"git -C {typed} checkout {pin}", f"git -C {typed} checkout -"]
+        assert f"workspace HEAD ({folder}):" in message
+        env = {k: v for k, v in os.environ.items() if k not in mod.GIT_LOCATION_VARS}
+        subprocess.run(["sh", "-c", lines[0]], cwd=tmp_path, check=True, capture_output=True, env=env)
+        assert _git(folder, "rev-parse", "HEAD") == pin
 
     @pytest.mark.parametrize("workflow", ["update-skill", "test-skill"])
     @pytest.mark.parametrize("source_ref", ["HEAD", "main", "v1.0.0"])
@@ -502,6 +522,7 @@ class TestCheckoutTarget:
             pinned_commit=sha1,
             source_ref="main",
             source_root=str(tmp_path / "repo"),
+            typed_root=f'"{tmp_path / "repo"}"',
             head_sha=sha2,
             checkout_target="main",
             record_hint="",

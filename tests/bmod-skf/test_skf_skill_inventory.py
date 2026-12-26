@@ -2392,8 +2392,8 @@ class TestMigrate:
     @pytest.mark.parametrize("version,folder", [("1.0", "1.0.0"), ("v1.2.3", "1.2.3"), ("^2.1.0", "2.1.0"),
                                                 ("v1.2.3+b.1", "1.2.3"), (2, "2.0.0")])
     def test_a_version_not_written_as_its_folder_name_is_refused(self, tmp_path, version, folder):
-        """Export records metadata.json's `version` in the manifest unchanged, so a folder named by another
-        spelling of it never matches the manifest, and `resolve` reads `manifest-lags-link` on every run."""
+        """The context snippet shows metadata.json's `version` unchanged, so with a folder named by another
+        spelling of it the context files would show a version that no folder has."""
         skills, forge, group = _flat_lib(tmp_path, version=version)
         before = _tree(skills, forge)
         out = mod.migrate_skill(skills, "lib", forge)
@@ -2751,7 +2751,8 @@ def test_bump_reads_the_libraries_of_a_bundle(tmp_path):
     _write(bundle, {"per_library_extractions": [{"library": "a,b"}]})
     assert _run_inventory("version", "bump", *prior, "--bundle", str(bundle))[1]["added"] == ["a,b"]
     for bad, field in (("{", "cannot read the extraction bundle"), ("[]", "per_library_extractions must be an array"),
-                       ('{"per_library_extractions": [{"library": "a"}, {}]}', "per_library_extractions[1].library")):
+                       ('{"per_library_extractions": [{"library": "a"}, {}]}', "per_library_extractions[1].library"),
+                       ('{"per_library_extractions": [{"library": "  "}]}', "per_library_extractions[0].library must be")):
         _write(bundle, bad)
         code, out, _ = _run_inventory("version", "bump", *prior, "--bundle", str(bundle))
         assert (code, out["code"]) == (1, "BAD_INPUT") and field in out["error"], bad

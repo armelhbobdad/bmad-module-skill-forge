@@ -125,7 +125,8 @@ CLI usage:
                      heading that starts with that name before its version
                      (`lib@2.3.0`, `@scope/lib@2.3.0`, `lib-v2.3.0`) is
                      dated for --version. The source_repo the --provenance
-                     map records counts as one too, so no command holds it.
+                     map records counts as one too, so no command holds it
+                     (a `.`, the project itself, names none).
                      Under any other name (`typescript@5.0`), such a heading
                      dates nothing.
 
@@ -172,7 +173,6 @@ import argparse
 import bisect
 import itertools
 import json
-import os
 import re
 import sys
 from pathlib import Path
@@ -611,12 +611,11 @@ def package_names(values: list[str] | tuple[str, ...] | None) -> frozenset[str]:
     """The names a release heading may give the documented package before
     its version, lowercased: each value as given, the last path part of a
     repository (`owner/repo`, a URL, a folder), and `lib` for a scoped
-    `@scope/lib`. The current folder (`.`, as the provenance map records a
-    source that is the project itself) goes by its own name."""
+    `@scope/lib`. A `.`, as the provenance map records a source that is the
+    project itself, names no package."""
     names: set[str] = set()
     for value in values or ():
         value = value.strip().rstrip("/\\")
-        value = os.path.abspath(value) if value == "." else value
         value = value[:-4] if value.endswith(".git") else value
         if value.startswith("@") and value.count("/") == 1:
             names.update({value, value.split("/")[1]})

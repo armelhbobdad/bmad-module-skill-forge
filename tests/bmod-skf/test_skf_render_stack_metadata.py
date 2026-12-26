@@ -249,6 +249,7 @@ def test_library_tiers_reads_the_libraries_of_a_bundle(tmp_path):
     assert [row["name"] for row in json.loads(tiers("--bundle", str(bundle))[1])["libraries"]] == names
     for libraries, needle in (([], "non-empty `per_library_extractions`"), (None, "non-empty `per_library_extractions`"),
                               ([{"library": "liba"}, {}], "per_library_extractions[1].library"),
+                              ([{"library": "  "}], "per_library_extractions[0].library must be a non-empty string"),
                               ([{"library": "liba"}] * 2, "is listed twice"),
                               ([{"library": "liba"}], "is not one of the bundle's libraries")):
         write(libraries)
