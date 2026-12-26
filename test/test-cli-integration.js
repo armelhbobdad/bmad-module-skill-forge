@@ -2087,16 +2087,22 @@ async function testMigrateRuns() {
       'an IDE left without Skill Forge 13: the note on the security review comes under the command',
       oddText.stdout,
     );
-    const oldNode = path.join(root, 'old-node.js');
-    await fs.writeFile(
-      oldNode,
-      "require('./fake-registry.js');\nObject.defineProperty(process, 'versions', { value: { ...process.versions, node: '22.12.0' } });\n",
-    );
-    const needs = 'The skills CLI needs Node.js 22.20.0 or later, and this is Node.js 22.12.0: update Node.js before you run its commands.';
-    const oldText = runCli(oldNode, ['migrate', '--dry-run'], recorded);
+    // Both runs report a Node of their own, so the check holds on whichever one runs the suite.
+    const onNode = async (node) => {
+      const reports = path.join(root, `node-${node}.js`);
+      await fs.writeFile(
+        reports,
+        `require('./fake-registry.js');\nObject.defineProperty(process, 'versions', { value: { ...process.versions, node: '${node}' } });\n`,
+      );
+      return runCli(reports, ['migrate', '--dry-run'], recorded);
+    };
+    const needs =
+      'The skills CLI needs Node.js 22.20.0 or later, and this is Node.js 22.12.0: update Node.js before you run its commands.\n';
+    const oldText = await onNode('22.12.0');
+    const newText = await onNode('22.20.0');
     assert(
-      oldText.status === 0 && oldText.stdout.split(needs).length === 2 && !oddText.stdout.includes('The skills CLI needs Node.js'),
-      'an IDE left without Skill Forge 13, on a Node older than the skills CLI needs: one line says so',
+      oldText.status === 0 && oldText.stdout.split(needs).length === 2 && oldText.stdout.replace(needs, '') === newText.stdout,
+      'an IDE left without Skill Forge 13, on a Node older than the skills CLI needs: one line says so, and nothing else changes',
       oldText.stdout,
     );
     assert(
