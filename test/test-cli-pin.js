@@ -755,9 +755,10 @@ function testOneSkillsCliVersion() {
   assert(/^skills@~\d+\.\d+\.\d+$/.test(SKILLS_CLI), 'the constant is a patch range of one version', SKILLS_CLI);
   assert(skillsCli('update') === `npx ${SKILLS_CLI} update`, 'skillsCli() runs that version through npx');
 
-  // A package runner before the skills CLI, in one string or as a list of arguments; the spec; or npx before a value.
+  // A package runner before the skills CLI, with options of its own or none, in one string or as a list of arguments; the
+  // spec; or npx before a value.
   const SPELLED =
-    /\b(?:npx|pnpx|bunx|bun x|pnpm dlx|yarn dlx|npm exec|npm x)\b(?:\s+-\S+)*[\s"'`,[]+skills(?![\w.])|\bskills@|\bnpx \$\{(?!SKILLS_CLI\} \$\{args\})/g;
+    /\b(?:npx|pnpx|bunx|bun x|pnpm dlx|yarn dlx|npm exec|npm x)\b(?:[\s"'`,[]+-[^\s"'`,\]]*)*[\s"'`,[]+skills(?![\w.])|\bskills@|\bnpx \$\{(?!SKILLS_CLI\} \$\{args\})/g;
   const spelled = (text) => [...text.matchAll(SPELLED)].map((match) => match[0]);
   for (const text of [
     'npx skills update',
@@ -766,10 +767,14 @@ function testOneSkillsCliVersion() {
     'pnpm dlx skills add x',
     'npx skills@1.12.2 add',
     "spawn('npx', ['skills', 'add'])",
+    "spawnSync('npx', ['-y', 'skills', 'add', 'o/r'])",
+    "spawn('npx', ['--yes', '--', 'skills', 'add'])",
+    'npm exec -- skills add x',
     '`npx ${spec} add`',
   ])
     assert(spelled(text).length > 0, `the check sees ${text}`);
-  assert(spelled('npx bmad-method@7 install, the skills CLI and https://skills.sh').length === 0, 'and leaves other text alone');
+  for (const text of ['npx bmad-method@7 install, the skills CLI and https://skills.sh', "spawn('npx', ['-y', 'bmad-method', 'skills'])"])
+    assert(spelled(text).length === 0, `and leaves alone ${text}`);
 
   const files = sources(CLI_FOLDER);
   const found = files.flatMap((file) =>
