@@ -102,7 +102,7 @@ If `{onCompleteCommand}` is non-empty and `{result_json_path}` is not null, invo
 {onCompleteCommand} --result-path="{result_json_path}"
 ```
 
-Run it from `{project-root}`. When it exits non-zero, display "on_complete hook failed (exit {code}): {its first stderr line}" as a line of its own, and never fail the workflow on a hook error: the drop has already completed and may be irreversible. When `{onCompleteCommand}` is empty (bundled default), skip the invocation entirely.
+Run it from `{project-root}`. When it exits non-zero, display "on_complete hook failed (exit {code})" as a line of its own, with nothing the hook printed, and never fail the workflow on a hook error: the drop has already completed and may be irreversible. When `{onCompleteCommand}` is empty (bundled default), skip the invocation entirely.
 
 **Say that it ran.** Once the hook has run, display the line {project-root}/_bmad/skf/scripts/shared/references/on-complete-disclosure.md section 2 gives.
 

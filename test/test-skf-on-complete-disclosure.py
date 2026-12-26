@@ -9,7 +9,9 @@ holds the two things every run does about it, and each step that runs the hook p
   set, so a headless or quiet caller, which reads only the envelope, sees it (Campaign records it after
   its hook, which runs before its envelope);
 - section 2: once the hook has run, display "Ran the on_complete hook from your customization: ...", the
-  value's first 80 characters in an interactive run only.
+  value's first 80 characters in an interactive run only. No other line holds any part of the value: a
+  failure line gives the exit code or the timeout, and nothing the hook printed, since a shell's error
+  repeats the command.
 
 The value never reaches a result file or headless output (review round 1 of #1375): a user may keep a
 webhook URL or a token in it, in the `.user.toml` file git ignores, while result files sit in committed
@@ -157,6 +159,96 @@ def test_no_record_command_carries_the_value():
         for line in _read(SRC / site).splitlines():
             if "record --run-dir" in line:
                 assert "onComplete" not in line and "on_complete}" not in line, (site, line)
+
+
+# What each step says of a hook that failed. Setup Forge's step displays no line of its own for it.
+FAILED = {
+    "skf-analyze-source/references/auto-docs-only.md":
+        'Display a failure as "on_complete failed: {reason}" (`exit {code}` or `timed out`, and nothing the hook printed)',
+    "skf-analyze-source/references/generate-briefs.md":
+        'Display a failure as "on_complete failed: {reason}" (`exit {code}` or `timed out`, and nothing the hook printed)',
+    "skf-analyze-source/references/step-auto-scope.md":
+        'Display a failure as "on_complete failed: {reason}" (`exit {code}` or `timed out`, and nothing the hook printed)',
+    "skf-audit-skill/references/report.md":
+        "tell the user that it failed, with its exit code or that it timed out and nothing the hook printed",
+    "skf-brief-skill/references/step-auto-validate.md":
+        "`on_complete hook failed (exit {code})`, with nothing the hook printed",
+    "skf-brief-skill/references/write-brief.md":
+        "`on_complete hook failed (exit {code})`, with nothing the hook printed",
+    "skf-campaign/references/step-11-maintenance.md":
+        'Log the outcome (type `event`) as "on_complete ran", "on_complete failed (exit {code})" or "on_complete failed '
+        '(timed out)", with nothing the hook printed: the workspace keeps the decision log.',
+    "skf-create-skill/references/report.md":
+        'display "on_complete failed for `{name}`: exit {code}" (or "timed out"), with nothing the hook printed',
+    "skf-create-stack-skill/references/report.md":
+        "`on_complete failed (exit {N})` or `on_complete failed (timed out)`, with nothing the hook printed",
+    "skf-drop-skill/references/report.md":
+        'display "on_complete hook failed (exit {code})" as a line of its own, with nothing the hook printed',
+    "skf-export-skill/references/summary.md":
+        'display "**Warning:** on_complete failed: {reason}" (`exit {N}` or `timed out`, and nothing the hook printed)',
+    "skf-quick-skill/references/finalize.md":
+        "Log success or failure, a timeout counting as a failure, with the exit code and nothing the hook printed",
+    "skf-refine-architecture/references/report.md":
+        'display "**Warning:** on_complete failed: {reason}" (`exit {N}` or `timed out`, and nothing the hook printed)',
+    "skf-rename-skill/references/report.md":
+        "Log success, or a failure with its exit code and nothing the hook printed",
+    "skf-test-skill/references/report.md":
+        "keep the reason (`exit {N}` or `timed out`, and nothing the hook printed) for a line of its own in \u00a76",
+    "skf-update-skill/references/report.md":
+        "tell the user in one line with the reason, `exit {N}` or `timed out`, and nothing the hook printed",
+    "skf-verify-stack/references/report.md":
+        "display `on_complete failed` on a line of its own, without the reason, which can repeat the instruction",
+}
+# Words that hand a line the command, or what the hook printed: a shell's error repeats the command.
+TELLS = re.compile(r"\{command\}|std(err|out)|error line|first line|failed and why|naming what it did|invoked \{")
+# What a line on the hook may fill in: the exit code, the skill's name, and a reason the test above pins.
+FILLS = {"{code}", "<code>", "{N}", "{name}", "{reason}", "{the reason}"}
+# A line on the hook as a step quotes it, in double quotes or in backticks.
+SAID = r"on_complete(?: hook)?(?: failed| skipped| ran|:)"
+QUOTED = re.compile(rf'"([^"\n]*\b{SAID}[^"\n]*)"|`({SAID}[^`\n]*)`')
+
+
+def _hook_section(site: str) -> str:
+    """From the call to the line on section 2 and the rest of its paragraph."""
+    text = _read(SRC / site)
+    start = RUNS_HOOK.search(text).start()
+    return text[start:text.index("\n", text.index(f"{POINTER} section 2 gives", start))]
+
+
+@pytest.mark.parametrize("site", sorted(SITES))
+def test_the_step_shows_nothing_the_hook_printed(site):
+    """1473r0-texts-3: section 2's interactive line is the only one that shows any of the value."""
+    section = _hook_section(site)
+    assert TELLS.findall(section) == [], site
+    if site == "skf-init-forge/references/report.md":
+        assert "fail" not in section, "a failure line needs its rule here"
+    else:
+        assert section.count(FAILED[site]) == 1, site
+
+
+def test_no_line_on_the_hook_names_its_value():
+    """Every line a workflow quotes about the hook, in any file of its folder, fills in nothing but the fields above."""
+    lines = [(path.relative_to(SRC).as_posix(), double or ticked)
+             for path in sorted([*SRC.glob("skf-*/**/*.md"), *SRC.glob("skf-*/customize.toml")])
+             for double, ticked in QUOTED.findall(_read(path))]
+    assert len(lines) >= len(FAILED), lines
+    for name, line in lines:
+        assert set(re.findall(r"\{[^}]*\}|<[^>]*>", line)) <= FILLS, (name, line)
+
+
+def test_the_shared_reference_keeps_the_value_out_of_every_other_line():
+    second = _read(SHARED).split("## 2. ", 1)[1]
+    assert ("No other line a run displays or logs holds any part of the value. When the hook fails, the step's own "
+            "line gives its exit code, or says that it timed out, and nothing the hook printed: an error often "
+            "repeats the command, as in `sh: 1: <command>: not found`. An instruction has no exit code, so its line "
+            "says only that it failed.") in second
+
+
+@pytest.mark.skipif(os.name == "nt" or shutil.which("sh") is None, reason="POSIX shell")
+def test_a_shell_error_repeats_the_command():
+    """Why a failure line holds nothing the hook printed."""
+    proc = subprocess.run(["sh", "-c", "./notify-T0KEN --quiet"], capture_output=True, text=True, timeout=60)
+    assert proc.returncode == 127 and "T0KEN" in proc.stderr
 
 
 def test_setup_forge_names_the_hook_only_in_the_quiet_envelope():

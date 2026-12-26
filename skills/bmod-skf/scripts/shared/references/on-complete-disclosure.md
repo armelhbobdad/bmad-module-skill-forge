@@ -23,4 +23,6 @@ Once the hook has run, whether it succeeded, failed or timed out, display one li
 - In an interactive run: "Ran the on_complete hook from your customization: <its first 80 characters>", the value with each line break written as a space, cut after its 80th character, with `...` added when it was longer.
 - In a headless run: "Ran the on_complete hook from your customization.", without the value. The envelope line stays the run's last, since the health check displays it after everything else.
 
+No other line a run displays or logs holds any part of the value. When the hook fails, the step's own line gives its exit code, or says that it timed out, and nothing the hook printed: an error often repeats the command, as in `sh: 1: <command>: not found`. An instruction has no exit code, so its line says only that it failed. To see the error, the user runs the hook by hand.
+
 A quiet Setup Forge run, which displays nothing but its envelope, displays neither line: its envelope names the hook (section 1). When the step skips the hook, because no result file was written, display the skip line the step gives instead.
