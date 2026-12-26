@@ -3297,14 +3297,25 @@ def test_the_docs_say_what_pin_tells_after_a_no():
     started = _read(GETTING_STARTED)
     assert "When you answer No, `pin` says that nothing moved." in started
     assert "then says whether the install moved: a No moves nothing, and is no failure." in started
-    assert "When a coding agent ran it, the skills CLI asked nothing, so `pin` says so and links the skills.sh pages" in started
+    # Worded for the shell: a person may have typed the command in one that carries an agent's variables.
+    assert ("In a shell it takes for an agent's, the skills CLI asks no security question, so `pin` then says so and links the "
+            "skills.sh pages") in started
+    # A BMAD v6 project stays on Skill Forge 12, so pin gives update's advice there and no command.
+    assert "In a BMAD v6 project `pin` says to stay on Skill Forge 12, as `update` does, and `--yes` runs nothing." in started
     surface = _slice(_read(STABILITY), "### CLI Command Surface", "### Programmatic API")
     for token in ("with no flag that answers the skills CLI's security review, then says whether the install moved",
                   "runs a command that succeeds (the skills CLI exits `0` in a terminal on a No to its security review too, "
-                  "which moves nothing)"):
+                  "which moves nothing)",
+                  "In a BMAD v6 project, which stays on Skill Forge 12, it prints what `update` prints there and no command that "
+                  "moves the install, and `--yes` runs nothing.",
+                  "says how a BMAD v6 project stays on Skill Forge 12, or runs a command that succeeds"):
         assert token in surface, token
     pin = _read(REPO_ROOT / "tools" / "cli" / "commands" / "pin.js")
-    assert "so it asked no question. Read the findings on these skills yourself: ${FINDINGS_PAGES}.`" in pin
+    assert ("`The skills CLI took this shell for an agent's, so it asked no security question. Read the findings on these skills "
+            "yourself: ${FINDINGS_PAGES}.`") in pin
+    # The advice for a hosted shell, as Getting Started gives it with an example.
+    assert "before you run the command there, read the skills' pages on skills.sh." in pin
+    assert "before you run the command there, read the skills' pages on skills.sh." in started
     assert "`Nothing moved: ${stays}`" in pin and "moveResult(plan.move, await readProjectState(root), await readLockPin(root), agent)" in pin
 
 

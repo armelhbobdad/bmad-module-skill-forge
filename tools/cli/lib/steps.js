@@ -114,7 +114,7 @@ function reviewNote() {
     '',
     'Before you answer the skills CLI:',
     ...[
-      'Run its commands yourself, in your own terminal. Use a terminal that no coding agent opened, or the skills CLI asks nothing: it then stops only when it could fetch a critical rating, and installs otherwise.',
+      'Run its commands yourself, in your own terminal. Use a terminal that no coding agent opened, or the skills CLI asks no security question: it then stops only when it could fetch a critical rating, and installs otherwise.',
       'When it could fetch findings from third-party scanners, it shows them before it installs: add in a "Security Risk Assessments" table, update for each skill a scanner flagged. Read them before you answer.',
       `With no findings shown, read the skills' pages on skills.sh yourself: ${FINDINGS_PAGES}.`,
     ].map((line) => chalk.dim(`  - ${line}`)),

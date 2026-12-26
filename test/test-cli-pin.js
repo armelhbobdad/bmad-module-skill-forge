@@ -769,29 +769,35 @@ async function testRunByAgent() {
   );
 
   const ADVICE = 'run the skills CLI command yourself, in a terminal that no coding agent opened, to see the security review';
-  const advised = (run) => run.output.split('\n').filter((line) => line.includes(ADVICE)).length;
+  // Every line is worded for the shell: a person may have typed the command in one that carries an agent's variables.
+  const TAKEN = `The skills CLI takes this shell for an agent's: ${ADVICE}.`;
+  const HOSTED = "A hosted shell can count as an agent's too: before you run the command there, read the skills' pages on skills.sh.";
+  const advised = (run) => run.output.split('\n').filter((line) => line.includes(ADVICE) || line.includes(HOSTED)).length;
   const agent = { CLAUDECODE: '1' };
   const dir = await project({ lock: tagged('v14.0.2') });
   const byAgent = await runPin(dir, FAKE, { env: agent });
   const lines = byAgent.output.split('\n');
   assert(
     byAgent.status === 0 &&
-      advised(byAgent) === 1 &&
-      lines.findIndex((line) => line.includes(ADVICE)) > lines.indexOf(`    ${addLine('14.1.0')}`),
-    'an agent runs pin: one line under the command says to run it in your own terminal',
+      advised(byAgent) === 2 &&
+      lines.indexOf(TAKEN) > lines.indexOf(`    ${addLine('14.1.0')}`) &&
+      lines[lines.indexOf(TAKEN) + 1] === HOSTED,
+    'an agent runs pin: under the command, to run it in a terminal no agent opened, and what to read first in a hosted shell',
     byAgent.output,
   );
+  const replit = await runPin(dir, FAKE, { env: { REPL_ID: 'x' } });
+  assert(replit.output === byAgent.output, 'a person types it in a hosted shell: the same lines', replit.output);
   assert(advised(await runPin(dir, FAKE)) === 0, 'a person runs pin: no such line');
   assert(advised(await runPin(dir, FAKE, { env: { CURSOR_TRACE_ID: 'x' } })) === 0, 'CURSOR_TRACE_ID alone: no such line');
-  assert(advised(await runPin(dir, { error: 'ENOTFOUND' }, { env: agent })) === 1, 'offline, with the line to fill in: the advice too');
+  assert(advised(await runPin(dir, { error: 'ENOTFOUND' }, { env: agent })) === 2, 'offline, with the line to fill in: the advice too');
   const branch = await project({ lock: { source: REPOSITORY, sourceType: 'github' } });
-  assert(advised(await runPin(branch, FAKE, { env: agent })) === 1, 'an install from a branch, with the update command: the advice too');
+  assert(advised(await runPin(branch, FAKE, { env: agent })) === 2, 'an install from a branch, with the update command: the advice too');
   const newest = await runPin(await project({ version: '14.1.0', lock: tagged('v14.1.0') }), FAKE, { env: agent });
   assert(advised(newest) === 0, 'nothing to move: no command, so no advice');
   assert(noted(byAgent) === 1, 'and the note on the review stays', byAgent.output);
 
   // --yes runs the command at once: no advice before it, then what the run left unread.
-  const UNASKED = `A coding agent ran the skills CLI, so it asked no question. Read the findings on these skills yourself: ${FINDINGS_PAGES}.`;
+  const UNASKED = `The skills CLI took this shell for an agent's, so it asked no security question. Read the findings on these skills yourself: ${FINDINGS_PAGES}.`;
   const release = { [RECORD]: record('14.1.0'), 'skills-lock.json': lockText('v14.1.0') };
   const yes = async (code, files, extra) => {
     const stub = await npxStub(code, files);
@@ -815,14 +821,14 @@ async function testRunByAgent() {
   const stopped = await yes(1, {}, agent);
   assert(
     stopped.status === 1 &&
-      after(stopped, `Run by an agent, it stops when it could fetch a critical rating: ${ADVICE}.`) &&
+      after(stopped, `The skills CLI takes this shell for an agent's, so it stops when it could fetch a critical rating: ${ADVICE}.`) &&
       !stopped.output.includes(UNASKED),
     'an agent runs pin --yes and the skills CLI stops: the advice to run it in your own terminal',
     stopped.output,
   );
   const person = await yes(0, release, {});
   assert(
-    !person.output.includes('A coding agent') && noted(person) === 1,
+    !person.output.includes('this shell') && noted(person) === 1,
     'a person runs pin --yes: the note, and nothing on agents',
     person.output,
   );

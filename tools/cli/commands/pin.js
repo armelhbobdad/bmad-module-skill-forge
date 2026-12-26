@@ -32,8 +32,9 @@
  * after it, and pin says whether the install moved. What to know before
  * running the command is printed with it; --yes leaves out what no longer
  * applies (the advice to run it elsewhere, or on another Node), and says
- * after the run what happened instead: that an agent's run asked nothing, or
- * that it ran on a Node the skills CLI does not support.
+ * after the run what happened instead: that the skills CLI took the shell for
+ * an agent's and asked no security question, or that it ran on a Node the
+ * skills CLI does not support.
  */
 
 const { spawnSync } = require('node:child_process');
@@ -47,7 +48,7 @@ const { fetchReleases } = require('../lib/version-check');
 
 const brand = { gold: chalk.hex('#FBBF24') };
 const STABLE = /^(\d+)\.\d+\.\d+$/;
-/** What a person does instead of an agent, whose run of the skills CLI asks nothing. */
+/** What a person does instead in a shell the skills CLI takes for an agent's, where it asks no security question. */
 const RUN_IT_YOURSELF = 'run the skills CLI command yourself, in a terminal that no coding agent opened, to see the security review';
 
 /** The major of an x.y.z version (a prerelease included), or null. */
@@ -81,9 +82,12 @@ function pinName(pin) {
  * and for one the project's lock does not describe (no entry, or an
  * install in the home folder). It never runs for an install from a branch,
  * another ref or another source. The notes on the skills CLI follow each
- * command it gives to run; `agent` (a coding agent runs this) adds the advice
- * to run it in a terminal of one's own. `yes` (the command to move runs next)
- * keeps only the note on the review, for the person about to answer it.
+ * command it gives to run; `agent` (the skills CLI takes this shell for an
+ * agent's, whoever types in it) adds the advice to run it in another terminal,
+ * and what to read first in a hosted shell, which can have no other. `yes`
+ * (the command to move runs next) keeps only the note on the review, for the
+ * person about to answer it. A BMAD v6 project gets what update prints there,
+ * and no command.
  */
 async function pinPlan(state, lock, version, { fetch = fetchReleases, agent = false, yes = false } = {}) {
   const record = state.records[0];
@@ -103,7 +107,16 @@ async function pinPlan(state, lock, version, { fetch = fetchReleases, agent = fa
   const pin = record.scope === 'global' ? null : lock;
   const where = `installed through the skills CLI (${record.path})`;
   // Under each skills CLI command given to run.
-  const notes = [...reviewNote(), ...(agent ? [`A coding agent is running this helper: ${RUN_IT_YOURSELF}.`] : []), ...nodeNote()];
+  const notes = [
+    ...reviewNote(),
+    ...(agent
+      ? [
+          `The skills CLI takes this shell for an agent's: ${RUN_IT_YOURSELF}.`,
+          "A hosted shell can count as an agent's too: before you run the command there, read the skills' pages on skills.sh.",
+        ]
+      : []),
+    ...nodeNote(),
+  ];
   if (pin?.source) {
     return {
       exitCode: 0,
@@ -196,8 +209,8 @@ async function pinPlan(state, lock, version, { fetch = fetchReleases, agent = fa
  * says that nothing moved, or, when the release went to the other scope, where
  * the skills CLI put it instead. A copy that was at the release before the run
  * is named: a Yes that installs it again leaves the same files as a No, so
- * the lines then say neither. An agent's run (`agent`) asked nothing, so it
- * gets no line on a No either.
+ * the lines then say neither. In a shell the skills CLI takes for an agent's
+ * (`agent`) it asked nothing, so there is no line on a No either.
  */
 function moveResult({ newest, installed, record, pin, before }, state, lock, agent = false) {
   const had = new Set(before.filter((entry) => entry.version === newest).map((entry) => entry.path));
@@ -223,17 +236,25 @@ function moveResult({ newest, installed, record, pin, before }, state, lock, age
 }
 
 /**
- * What else to say once the skills CLI ran: what an agent's run left unread,
- * and that this Node is older than it supports. After a run that failed
- * (`finished` false), the same two as advice for the next one.
+ * What else to say once the skills CLI ran: what it left unread in a shell it
+ * takes for an agent's (`agent`), worded for the shell, since a person may
+ * have typed the command, and that this Node is older than it supports. After
+ * a run that failed (`finished` false), the same two as advice for the next one.
  */
 function runNotes({ finished, agent, node = process.versions.node }) {
   if (!finished) {
-    return [...(agent ? [`Run by an agent, it stops when it could fetch a critical rating: ${RUN_IT_YOURSELF}.`] : []), ...nodeNote(node)];
+    return [
+      ...(agent
+        ? [`The skills CLI takes this shell for an agent's, so it stops when it could fetch a critical rating: ${RUN_IT_YOURSELF}.`]
+        : []),
+      ...nodeNote(node),
+    ];
   }
   return [
     ...(agent
-      ? [`A coding agent ran the skills CLI, so it asked no question. Read the findings on these skills yourself: ${FINDINGS_PAGES}.`]
+      ? [
+          `The skills CLI took this shell for an agent's, so it asked no security question. Read the findings on these skills yourself: ${FINDINGS_PAGES}.`,
+        ]
       : []),
     ...(nodeNote(node).length > 0
       ? [`The skills CLI ran on Node.js ${node}, which it does not support: it needs Node.js ${SKILLS_CLI_NODE} or later.`]
