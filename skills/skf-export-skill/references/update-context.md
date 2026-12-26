@@ -65,7 +65,7 @@ For each target, run:
 ```bash
 uv run {rebuildManagedSectionsHelper} assemble "{context_path}" \
   --skills-folder "{skills_output_folder}" --skill-root "{target_skill_root}" \
-  --include {batch_includes} --snippet-dir "{export_stage_dir}/drafts" \
+  --include='{batch_includes}' --snippet-dir "{export_stage_dir}/drafts" \
   --orphan-sources {target_paths} --orphans {orphan_mode} \
   --out "{export_stage_dir}/previews/{context_file}.skf-content" \
   [--skill-root-override "{snippet_skill_root_override}"]

@@ -2945,8 +2945,9 @@ def _flag_value(argv, flag, required=False):
     return None
 
 
-# What a shell acts on outside quotes or inside them. Keep identical to _VERSION_SHELL_RE in
-# skf-extract-public-api.py (tests/bmod-skf/test_skf_skill_inventory.py pins the copies).
+# A shell acts on each of these, on some inside quotes and on the others outside them: the set for a value that stands
+# between quotes. A bare position also needs the characters the docstring of _can_be_typed names. Keep identical to
+# _VERSION_SHELL_RE in skf-extract-public-api.py (tests/bmod-skf/test_skf_skill_inventory.py pins the copies).
 _VERSION_SHELL_RE = re.compile(r"[\"'`$\\;&|<>()\s\x00-\x1f\x7f\u2018-\u201f]")
 
 

@@ -1998,8 +1998,9 @@ def _detect_placeholder_version(version: str | None) -> str | None:
 
 
 # The repository writes its version, and the steps type it into commands and name folders after it. No release's
-# version holds one of these, which a shell acts on outside quotes or inside them; pom.xml's `${revision}` does.
-# White space around a version is no part of it.
+# version holds one of these; pom.xml's `${revision}` does. A shell acts on each, on some inside quotes and on the
+# others outside them: the set for a value that stands between quotes. A bare position also needs the characters the
+# docstring of _can_be_typed in skf-skill-inventory.py names. White space around a version is no part of it.
 _VERSION_SHELL_RE = re.compile(r"[\"'`$\\;&|<>()\s\x00-\x1f\x7f\u2018-\u201f]")
 
 

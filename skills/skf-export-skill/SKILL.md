@@ -19,6 +19,7 @@ The sole publishing gate: create-skill and update-skill produce drafts, and only
 - `{project-root}`-prefixed paths resolve from the project working directory.
 - `{skill-name}` resolves to the skill directory's basename.
 - **Cross-skill data coupling:** export-skill, drop-skill and rename-skill write the managed section only through the module root's `skf-rebuild-managed-sections.py`, in the format `shared/references/managed-section-format.md` documents, and change `.export-manifest.json` only through the module root's `skf-manifest-ops.py` (v2 schema in `references/manifest-rebuild.md`). A change to either contract changes all three skills.
+- Commands need a POSIX shell: keep the single quotes they show around a value, each `'` in it written `'\''`, or its text may run.
 
 ## Role
 

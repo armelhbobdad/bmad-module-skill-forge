@@ -1088,7 +1088,7 @@ def test_rename_verifies_only_the_versions_it_renamed():
     assert "`renamed_versions` ← `renamed_versions` (the versions whose package it moved: §4 and §5 read only these)" \
         in inner
     verify = _section(execute, "### 5. Verify", "### 6. ")
-    # The helper reads them from the record §2's call wrote: no command holds a version folder's name.
+    # The helper reads the version folders' names from the record §2's call wrote.
     assert '--versions-file "{run_dir}/rename-rewrite.json"' in verify
     assert "affected-versions.json" not in verify and "--versions " not in verify
 
@@ -1767,7 +1767,7 @@ def test_drop_and_rename_calls_name_what_the_operation_removed():
     assert "--dropped {target_skill}" in _call("drop", "rebuild", "rebuild")
     assert "--renamed {old_name}:{new_name}" in _call("rename", "assemble", "assemble")
     export = _call("export", "assemble", "assemble")
-    assert "--include {batch_includes}" in export and '--out "{export_stage_dir}/previews/' in export
+    assert "--include='{batch_includes}'" in export and '--out "{export_stage_dir}/previews/' in export
 
 
 # --------------------------------------------------------------------------

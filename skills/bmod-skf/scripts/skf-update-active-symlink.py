@@ -34,7 +34,7 @@ Three subcommands:
       Make {skill-group}/active point at {version}. Atomic.
       Idempotent: returns status=ok with action=no-op when the link
       already points there. --version-of takes the `version` the skill's
-      metadata.json records, so no command holds it.
+      metadata.json records, so the command need not hold it.
 
   verify --skill-group <path> --version <name> | --version-of <metadata.json>
       Read-only: check that {skill-group}/active currently points at

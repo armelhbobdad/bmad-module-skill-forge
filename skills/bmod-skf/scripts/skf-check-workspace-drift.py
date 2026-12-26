@@ -39,7 +39,7 @@ Inputs:
                     print always names the absolute path).
   --metadata        The skill's metadata.json, whose `source_commit` and
                     `source_ref` are the two values below: a step passes
-                    the file, so no command holds what it records. A stack
+                    the file, so its command need not hold them. A stack
                     skill records one of each per repository, and the pair
                     read is the one under <source-root> as given.
   --pinned-commit   The pinned commit SHA (full or short). Pass an empty

@@ -114,7 +114,7 @@ the main thread instead.
 strings, for skf-emit-result-envelope.py record --warnings-file: each
 problem as "<unit_name>: <problem>", then each of `warnings`. With --unit
 (repeatable) it holds those of the named units alone. They name files of the
-repository, so no command holds them.
+repository, so they go through a file.
 
 Exit codes (--dir):
   0  the folder was read (whatever the replies held)

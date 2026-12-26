@@ -265,7 +265,7 @@ Enumerate every version the rename must touch, the manifest's and the ones on di
 uv run {manifestOpsHelper} {skills_output_folder} affected-versions {old_name} > "{run_dir}/affected-versions.json" 2> "{run_dir}/call.err"
 ```
 
-It writes its JSON to that file, which every later call reads: no command holds a version's name. Store `affected_versions` ← its `affected_versions` (newest first) and `affected_versions_count` ← its `count`. When it prints no JSON, or its `status` is not `"ok"`, HALT (exit code 4, `halt_reason: "write-failed"`, `emit-halt` phase `select:affected-versions`) with "**Rename Skill cannot list the versions of `{old_name}`:** {its `error`, or the helper's stderr}. Nothing was changed." An interactive run reads that stderr in `{run_dir}/call.err`.
+It writes its JSON to that file, from which the rewrite reads the versions. Store `affected_versions` ← its `affected_versions` (newest first) and `affected_versions_count` ← its `count`. When it prints no JSON, or its `status` is not `"ok"`, HALT (exit code 4, `halt_reason: "write-failed"`, `emit-halt` phase `select:affected-versions`) with "**Rename Skill cannot list the versions of `{old_name}`:** {its `error`, or the helper's stderr}. Nothing was changed." An interactive run reads that stderr in `{run_dir}/call.err`.
 
 Also bind the four outer paths, each absolute and without a trailing `/`:
 

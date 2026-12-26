@@ -109,7 +109,7 @@ Judgment payload (stdin JSON, compute mode)::
       "scripts": [ ... ],                 # list: scripts[] array (or "scripts_count": int)
       "assets":  [ ... ]                  # list: assets[]  array (or "assets_count":  int)
                                           # both come from --lists <file> when given: they hold
-                                          # the repository's file names, which no command types
+                                          # the repository's file names, so they go through a file
     }
 
 With `--shape docs-only` the helper reads neither `exports_public_api` nor
