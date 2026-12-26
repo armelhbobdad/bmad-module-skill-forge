@@ -227,7 +227,12 @@ class TestSetupOpening:
 
     def test_paste_goes_through_the_manifest_parser(self, intake: str) -> None:
         assert '`uv run {manifestScript} "<manifest-file>"`' in intake
-        assert "piped to `uv run {manifestScript} -`" in intake
+        # A pasted list goes in through a file, in a run folder this step makes and removes.
+        written = "written to `{run_dir}/targets.txt` with a file write, never `echo` or a heredoc, then parsed with `uv run "
+        assert written + '{manifestScript} "{run_dir}/targets.txt"`' in intake
+        assert '"{project-root}/_bmad-output/.skf-run/skf-campaign-XXXXXXXX"`, with `{run_dir}`' in intake
+        setup = (CAMPAIGN_DIR / "references" / "step-01-setup.md").read_text(encoding="utf-8")
+        assert 'remove it once `init` exits 0: `rm -rf "{run_dir}"`' in setup
 
     def test_paste_takes_the_documented_manifest_format(self, intake: str) -> None:
         # One copy of the line format, here beside the parser call that reads it, not in SKILL.md.
