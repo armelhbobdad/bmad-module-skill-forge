@@ -3129,14 +3129,15 @@ def test_the_skills_cli_command_check_sees_each_form_and_no_other():
 # only Yes may stand before it, up to eight words after the verb, with up to two more between them and the yes, but no other
 # denial and no comma: "anything but Yes", "no option other than a plain Yes". A "but" can also join two sentences, "read them
 # first, but a Yes or a No is yours", so words may follow it only after "any", "anything" or "nothing" and up to two words
-# more: "anything but a Yes", "anything at all but a Yes".
+# more: "anything but a Yes", "anything at all but a Yes". Any other "but" counts only right before the yes and within six
+# words of the verb: "do not answer No, but Yes", not "do not answer until you have read all the findings, but Yes is ...".
 SAY = r"\b(?:answer|choose|pick|select|say|press|hit|type|enter|reply|respond|accept|confirm|go\s+with)\w*"
 ANY_BUT = r"[^\w.!?]+(?:any|anything|nothing)(?:\s+\w+){0,2}?[\s*\"'`]+but"
 EXCEPT = r"[^\w.!?]+(?:except(?:\s+for)?|other\s+than|apart\s+from|besides|save(?:\s+for)?)"
 WORDS_BEFORE_YES = r"(?:[^\w.!?,:;]+(?!(?:no|nor|not|never|without)\b)\w+(?=[^\w.!?,:;]+\w)){0,2}?"
-ONLY_YES = r"(?:[^\w.!?]+but|(?:" + ANY_BUT + "|" + EXCEPT + ")" + WORDS_BEFORE_YES + ")"
-SAY_YES = re.compile(SAY + r"(?:(?:[^\w.!?]+\w+){0,8}?(?P<only>" + ONLY_YES + r")|(?:[^\w.!?]+\w+){0,3}?)"
-                     r"[^\w.!?]+(?:yes|y)\b", re.I)
+ONLY_YES = (r"(?:(?:[^\w.!?]+\w+){0,6}?[^\w.!?]+but"
+            r"|(?:[^\w.!?]+\w+){0,8}?(?:" + ANY_BUT + "|" + EXCEPT + ")" + WORDS_BEFORE_YES + ")")
+SAY_YES = re.compile(SAY + r"(?:(?P<only>" + ONLY_YES + r")|(?:[^\w.!?]+\w+){0,3}?)[^\w.!?]+(?:yes|y)\b", re.I)
 # The words right before a verb that turn it round: "do not answer Yes", "never just say yes", "you do not have to answer Yes",
 # "do not say or type yes". No other word may stand between them, since it can turn the sentence back: "do not forget to
 # answer Yes", "don't hesitate to choose Yes" and "if you are not sure, answer Yes" are instructions to say yes.
@@ -3187,7 +3188,12 @@ def test_no_page_tells_the_reader_to_say_yes_to_the_security_review():
                  ". Do not choose any single one of the options it shows except Yes.", ". Do not answer anything apart from Yes.",
                  ". Do not answer anything except for a plain Yes.", ". Do not answer anything save for a plain Yes.",
                  ". Do not answer anything at all but a Yes.", ". Do not choose any option but a Yes.",
-                 ". Answer nothing but a plain Yes.", ". Do not answer No, but Yes."):
+                 ". Answer nothing but a plain Yes.", ". Do not answer No, but Yes.",
+                 # A sixth word before a "but" with the yes right after it.
+                 ". Do not answer with the No it proposes first, but Yes.",
+                 # Stars, quotes or backticks around "anything", and a word that only starts like a denial.
+                 *(f". Do not answer {mark}anything{mark} but a Yes." for mark in ("**", '"', "'", "`")),
+                 ". Do not answer anything but a normal Yes."):
         assert len(_tells_to_say_yes(asked + tail)) == 1, tail
     assert len(_tells_to_say_yes('When it shows the "Security Risk Assessments" table, answer Yes.')) == 1
     for tail in (": read the findings before you answer. Yes is never the default.", ".\n\nTo BMAD's question, answer Yes.",
@@ -3208,6 +3214,13 @@ def test_no_page_tells_the_reader_to_say_yes_to_the_security_review():
                  *(f". Press any key but Tab{stop} weigh Yes and No first." for stop in ",:;"),
                  *(f". Press any key but Tab{stop} Yes and No come later." for stop in ",:;"),
                  ". Press any key but the one for Yes or for No.",
+                 # A seventh word before a "but" with the yes right after it.
+                 ". Do not answer until you have read all the findings, but Yes is not the default.",
+                 ". Do not answer before you have read each of them, but Yes or No is yours.",
+                 # A comma, a colon or a semicolon between "any", its words and the "but", and a word that only holds "any".
+                 *(f". Do not answer any of them{stop} but a Yes or a No is yours." for stop in ",:;"),
+                 *(f". Do not press any key{stop} Tab but a Yes or a No is yours." for stop in ",:;"),
+                 *(f". Do not answer for {word} but a Yes or a No is yours." for word in ("many of them", "anyone")),
                  # A ninth word after the verb, and a third one after "any".
                  ". Do not answer before you have read what each of them does, but Yes or No is yours.",
                  ". Do not answer for any of the others but a Yes or a No is yours."):
