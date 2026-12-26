@@ -823,8 +823,8 @@ def _batch_call(run_dir: Path, existing: list[str], paths: list[str], roots: lis
     """Section 3b's documented call, its lists filled in quoted, its glob left for the script."""
     command = _one_command(_section(_read(GENERATE), "**3b. Batch checks.**", "### 4."), BATCH_CALL)
     assert '--contexts "{run_dir}"/brief-*.json' in command
-    for placeholder, words in (('<each existing_skills name, quoted>', existing),
-                               ("<each project_paths entry, quoted>", paths),
+    for placeholder, words in (('<each existing_skills name, in single quotes>', existing),
+                               ("<each project_paths entry, in single quotes>", paths),
                                ("<the scan_roots entry of each, quoted, in the same order>", roots)):
         assert placeholder in command, placeholder
         command = command.replace(placeholder, " ".join(shlex.quote(word) for word in words))
@@ -1222,7 +1222,7 @@ def test_each_boundary_takes_its_patterns_from_its_own_listing(tmp_path):
 
 SPLIT_WARNING = "split: <boundary path> left out: no source file in a language SKF detects"
 SPLIT_RECORD = 'uv run {emitEnvelopeHelper} record --run-dir "{run_dir}" --warning "$(cat "{run_dir}/warning.txt")"'
-SPLIT_CALL = ('uv run {shapeDetectHelper} --repo-url "{project_path}" --manifests-file "{run_dir}/manifests-1.json" '
+SPLIT_CALL = ('uv run {shapeDetectHelper} --repo-url=\'{project_path}\' --manifests-file "{run_dir}/manifests-1.json" '
               '--manifest-dir "{scan_root}" --member="$(cat "{run_dir}/boundary-{c}.txt")" --tree-file '
               '"{run_dir}/tree.txt" --member-tree-to "{run_dir}/tree-{c}.txt"')
 
@@ -1791,8 +1791,8 @@ def test_the_import_graph_is_read_through_the_summary(path, root, units, imports
         assert gone not in block, gone
     imports = imports.replace("1", "{i}", 1)
     first = block.strip().split("\n")[0]
-    assert first == ('uv run {countImportsHelper} units-from --units-file "{unitsFile}" --project-path '
-                     f'"{{project_path}}" > "{{run_dir}}/{units.replace("1", "{i}", 1)}"')
+    assert first == ('uv run {countImportsHelper} units-from --units-file "{unitsFile}" '
+                     f'--project-path=\'{{project_path}}\' > "{{run_dir}}/{units.replace("1", "{i}", 1)}"')
     summaries = [line for line in block.split("\n") if "{countImportsHelper} summary" in line]
     assert summaries == [
         f'uv run {{countImportsHelper}} summary "{{run_dir}}/{imports}" --manifests "{{run_dir}}/manifests-{{i}}.json"',
@@ -2133,8 +2133,7 @@ def test_both_call_sites_probe_the_page_address_with_git(path, exit_code, stderr
     unanswered stops the run instead of going docs-only (fix round 8)."""
     [call] = [line for block in _fenced(_read(path), "bash") for line in block.split("\n")
               if " derive-name --target " in line]
-    assert call.endswith('derive-name --target "{project_path}" --probe-git' if path == AUTO
-                         else 'derive-name --target "{path}" --probe-git'), call
+    assert call.endswith("derive-name --target '{project_path}' --probe-git"), call
     argv = _argv(call, {"skillInventoryHelper": INVENTORY.as_posix(), "project_path": PAGE_ADDRESS,
                         "path": PAGE_ADDRESS})
     assert argv[2] == "derive-name", argv

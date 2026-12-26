@@ -45,7 +45,7 @@ Display: "**Resolving target...**"
 - If `target_version` is set: resolve it to a tag with `{validatePinsHelper}` (SKF's `skf-validate-pins.py` helper under the module root), which tries every form a tag writes a version in and prints one JSON line:
 
   ```bash
-  uv run {validatePinsHelper} --repo-url "https://github.com/{owner}/{repo}" --pin='{target_version}' --format tag
+  uv run {validatePinsHelper} --repo-url='https://github.com/{owner}/{repo}' --pin='{target_version}' --format tag
   ```
 
   - Exit 0: set `{analysis_ref}` to its `resolved_ref`.
@@ -58,7 +58,7 @@ Display: "**Resolving target...**"
 **List the repository.** `{githubProbeHelper}` is SKF's `skf-github-probe.py` helper under the module root. Write its listing to the run folder in one call:
 
 ```bash
-uv run {githubProbeHelper} tree --repo "{owner}/{repo}" --ref='{analysis_ref}' --out "{run_dir}/tree.json"
+uv run {githubProbeHelper} tree --repo='{owner}/{repo}' --ref='{analysis_ref}' --out "{run_dir}/tree.json"
 ```
 
 `--out` writes the listing to `{run_dir}/tree.json`, where the helpers read it, and the call prints the rest as one JSON line: `status`, `cause`, `message`, `gh`, `count` and `truncated`. Branch on that line. Every branch below that halts emits its halt envelope first:
@@ -81,10 +81,10 @@ uv run {githubProbeHelper} tree --repo "{owner}/{repo}" --ref='{analysis_ref}' -
   On `[L]`: shallow-clone the repository into the run folder at `{analysis_ref}`:
 
   ```bash
-  git clone --depth 1 --branch='{analysis_ref}' "https://github.com/{owner}/{repo}.git" "{run_dir}/clone"
+  git clone --depth 1 --branch='{analysis_ref}' 'https://github.com/{owner}/{repo}.git' "{run_dir}/clone"
   ```
 
-  Leave `--branch` out when `{analysis_ref}` is `HEAD`. A commit SHA is no `--branch` value: clone it with `git clone --filter=blob:none --no-checkout "https://github.com/{owner}/{repo}.git" "{run_dir}/clone"`, then `git -C "{run_dir}/clone" checkout --quiet '{analysis_ref}'`. Set `{source_path}` ← `{run_dir}/clone` and restart this section for that local path: its listing replaces `{run_dir}/tree.json`, and every later `{source_path}`, in this step and in step 3, is the clone. Before any later HALT, remove the clone (`rm -rf "{run_dir}/clone"`): a halt keeps the files the run staged, never a copy of the repository. If a clone or checkout command fails, remove what it left (`rm -rf "{run_dir}/clone"`), warn `"Could not clone {owner}/{repo} at {analysis_ref} ({the first line of its stderr}); proceeding with the partial tree."`, write it to `{run_dir}/warning.txt` with a file write, never `echo`, run `uv run {emitEnvelopeHelper} record --run-dir "{run_dir}" --warning "$(cat "{run_dir}/warning.txt")"`, and continue as `[P]`.
+  Leave `--branch` out when `{analysis_ref}` is `HEAD`. A commit SHA is no `--branch` value: clone it with `git clone --filter=blob:none --no-checkout 'https://github.com/{owner}/{repo}.git' "{run_dir}/clone"`, then `git -C "{run_dir}/clone" checkout --quiet '{analysis_ref}'`. Set `{source_path}` ← `{run_dir}/clone` and restart this section for that local path: its listing replaces `{run_dir}/tree.json`, and every later `{source_path}`, in this step and in step 3, is the clone. Before any later HALT, remove the clone (`rm -rf "{run_dir}/clone"`): a halt keeps the files the run staged, never a copy of the repository. If a clone or checkout command fails, remove what it left (`rm -rf "{run_dir}/clone"`), warn `"Could not clone {owner}/{repo} at {analysis_ref} ({the first line of its stderr}); proceeding with the partial tree."`, write it to `{run_dir}/warning.txt` with a file write, never `echo`, run `uv run {emitEnvelopeHelper} record --run-dir "{run_dir}" --warning "$(cat "{run_dir}/warning.txt")"`, and continue as `[P]`.
   **GATE [default: P]**: on `[P]`, and under headless: record `tree_truncated: true` in the analysis summary and continue without HALT.
 
 **For local paths:** `{source_path}` is the path.
@@ -105,7 +105,7 @@ Delegate workspace detection to `{detectWorkspacesHelper}`: it reads the file li
 
 ```bash
 uv run {detectWorkspacesHelper} --tree-file "{run_dir}/tree.json" --manifest-files > "{run_dir}/manifests.txt"
-uv run {githubFetchHelper} --repo "{owner}/{repo}" --ref='{analysis_ref}' --tree-file "{run_dir}/tree.json" --dest "{run_dir}/files" --patterns-file "{run_dir}/manifests.txt"
+uv run {githubFetchHelper} --repo='{owner}/{repo}' --ref='{analysis_ref}' --tree-file "{run_dir}/tree.json" --dest "{run_dir}/files" --patterns-file "{run_dir}/manifests.txt"
 uv run {detectWorkspacesHelper} --tree-file "{run_dir}/tree.json" --manifest-dir "{run_dir}/files" > "{run_dir}/workspaces.json"
 ```
 
@@ -180,16 +180,16 @@ Display `Listing the exports...`. This section runs exactly one of §4.1 (script
 **Java, Kotlin and Swift** declare a type public in whatever file it sits, so their public surface is every source file, as Analyze Source counts it, not the first few files entries mode lists: they run this fetch and parse in place of steps 1 and 2, then steps 3 and 4. The fetch stages the manifests and the language's source files less the tests (`<extension>` is `java`, `kt` or `swift`), and the parse reads each one the language's scope patterns include (`--all-sources`). `<manifest name>` is the file name of the language's manifest at the top of `<source root>`, relative to the `--source-root` the parse passes, never an absolute path or one under `{run_dir}`: `pom.xml` for Java, `build.gradle.kts` else `build.gradle` for Kotlin, `Package.swift` for Swift (no `--manifest-file` when it is not there). When §1b picked a workspace, write each fetch pattern, prefixed with `{monorepo_workspace}/`, to `{run_dir}/patterns.txt` as above, pass `--patterns-file "{run_dir}/patterns.txt"` in place of the patterns, and give the parse `--source-root "<source root>/$(cat "{run_dir}/workspace.txt")"`.
 
 ```bash
-uv run {githubFetchHelper} --repo "{owner}/{repo}" --ref='{analysis_ref}' --tree-file "{run_dir}/tree.json" --dest "{run_dir}/files" --exclude "**/src/test/**" --exclude "**/Tests/**" "**/pom.xml" "**/build.gradle.kts" "**/build.gradle" "**/Package.swift" "**/*.<extension>"
-uv run {extractPublicApiHelper} --mode quick --language='<language>' --source-root "<source root>" --manifest-file "<manifest name>" --all-sources --resolve-version [--repo "{owner}/{repo}" --ref='{analysis_ref}'] > "{run_dir}/extract.json"
+uv run {githubFetchHelper} --repo='{owner}/{repo}' --ref='{analysis_ref}' --tree-file "{run_dir}/tree.json" --dest "{run_dir}/files" --exclude "**/src/test/**" --exclude "**/Tests/**" "**/pom.xml" "**/build.gradle.kts" "**/build.gradle" "**/Package.swift" "**/*.<extension>"
+uv run {extractPublicApiHelper} --mode quick --language='<language>' --source-root "<source root>" --manifest-file "<manifest name>" --all-sources --resolve-version [--repo='{owner}/{repo}' --ref='{analysis_ref}'] > "{run_dir}/extract.json"
 ```
 
 1. **Find the entry files.** Fetch the manifest candidates (the listing decides which exist), let the extractor find the entry files in the listing by full mode's rules, and fetch the files it lists:
 
    ```bash
-   uv run {githubFetchHelper} --repo "{owner}/{repo}" --ref='{analysis_ref}' --tree-file "{run_dir}/tree.json" --dest "{run_dir}/files" package.json pyproject.toml setup.py setup.cfg Cargo.toml go.mod pom.xml build.gradle.kts build.gradle
+   uv run {githubFetchHelper} --repo='{owner}/{repo}' --ref='{analysis_ref}' --tree-file "{run_dir}/tree.json" --dest "{run_dir}/files" package.json pyproject.toml setup.py setup.cfg Cargo.toml go.mod pom.xml build.gradle.kts build.gradle
    uv run {extractPublicApiHelper} --mode entries --language='<language>' --tree-file "{run_dir}/tree.json" --source-root "<source root>" [--scope="$(cat "{run_dir}/workspace.txt")"] --fetch-list "{run_dir}/entries.txt" > "{run_dir}/entries.json"
-   uv run {githubFetchHelper} --repo "{owner}/{repo}" --ref='{analysis_ref}' --tree-file "{run_dir}/tree.json" --dest "{run_dir}/files" --patterns-file "{run_dir}/entries.txt"
+   uv run {githubFetchHelper} --repo='{owner}/{repo}' --ref='{analysis_ref}' --tree-file "{run_dir}/tree.json" --dest "{run_dir}/files" --patterns-file "{run_dir}/entries.txt"
    ```
 
    `{run_dir}/entries.json` names the `manifest` the extractor read and its `entry_files`: never pick an entry file yourself. Its `unresolved` and `warnings` join the extraction warnings §5 shows; when the call exits 0, record the `warnings` with `uv run {emitEnvelopeHelper} record --run-dir "{run_dir}" --warnings-file "{run_dir}/entries.json"`. When the entries call exits non-zero, or it names neither a manifest nor an entry file, there is nothing to parse: skip the rest of §4.1 and take §4.2.
@@ -197,7 +197,7 @@ uv run {extractPublicApiHelper} --mode quick --language='<language>' --source-ro
 2. **Parse them and follow their re-exports.** `--entries-file` reads the `manifest` and the `entry_files` `{run_dir}/entries.json` names, each relative to `<source root>`, so type none of them. For a GitHub source, a listed file the fetch could not read is left out, and a warning names it:
 
    ```bash
-   uv run {extractPublicApiHelper} --mode quick --language='<language>' --source-root "<source root>" --tree-file "{run_dir}/tree.json" --entries-file "{run_dir}/entries.json" --follow --resolve-version [--repo "{owner}/{repo}" --ref='{analysis_ref}'] > "{run_dir}/extract.json"
+   uv run {extractPublicApiHelper} --mode quick --language='<language>' --source-root "<source root>" --tree-file "{run_dir}/tree.json" --entries-file "{run_dir}/entries.json" --follow --resolve-version [--repo='{owner}/{repo}' --ref='{analysis_ref}'] > "{run_dir}/extract.json"
    ```
 
    `--follow` reads each module an `export *` or a star import passes names on from, round after round, so a chain is read to its end, and lists them in `followed`; for a GitHub source, `--repo` and `--ref` fetch each into `{run_dir}/files` first. A module it could not read stays in `unlisted[]`, and a warning names it. `--resolve-version` looks up a version the manifest does not state.

@@ -533,11 +533,11 @@ def test_a_remote_shorthand_is_cloned_over_https(target):
     helper gives, which the [auto] path reads too (step 5b determinism-4)."""
     text = _read(SCAN_ROOT)
     assert "git clone --quiet --depth 1 {ref_flag} '{clone_url}' \"{run_dir}/source-{i}\"" in text
-    assert "'{path}' \"{run_dir}/source-{i}\"" not in text and "{url}" not in text
+    assert "path}' \"{run_dir}/source-{i}\"" not in text and "{url}" not in text
     assert "skillInventoryHelper:" in _frontmatter(text)
     [call] = [line for line in _bash_lines(text) if "{skillInventoryHelper}" in line]
-    assert call == 'uv run {skillInventoryHelper} derive-name --target "{path}" --probe-git'
-    proc = _run(call, {"skillInventoryHelper": str(INVENTORY), "path": target})
+    assert call == "uv run {skillInventoryHelper} derive-name --target '{project_path}' --probe-git"
+    proc = _run(call, {"skillInventoryHelper": str(INVENTORY), "project_path": target})
     assert proc.returncode == 0, proc.stderr
     out = json.loads(proc.stdout)
     # A remote target is never probed: only a docs one runs git (gate run 7 determinism-1).
@@ -579,7 +579,7 @@ def test_a_local_path_with_a_ref_is_read_at_the_ref(tmp_path, folder):
     assert clear == 'rm -rf "{run_dir}/source-{i}"', clear
     run_dir = _run_dir(tmp_path)
     path = (mono / folder).as_posix()
-    printed = subprocess.run(shlex.split(show.replace("{path}", path)), capture_output=True, timeout=60)
+    printed = subprocess.run(shlex.split(show.replace("{project_path}", path)), capture_output=True, timeout=60)
     assert printed.returncode == 0, printed.stderr
     top, prefix = (printed.stdout.decode("utf-8").splitlines() + [""])[:2]
     clone = (clone.replace("{ref}", "v1.0.0").replace("{the first line it printed}", top)
@@ -825,7 +825,7 @@ def test_no_unit_catalog_or_matrix_table_is_typed():
             (DISCOVER, "### 4. Map the New Units", "### 5.", "discover-{i}-units.json", "discover-{i}-imports.json")):
         lines = _bash_lines(_section(_read(path), start, end))
         assert lines[0] == (f'uv run {{countImportsHelper}} units-from --units-file "{{unitsFile}}" '
-                            f'--project-path "{{project_path}}" > "{{run_dir}}/{units}"'), path.name
+                            f'--project-path=\'{{project_path}}\' > "{{run_dir}}/{units}"'), path.name
         assert f'uv run {{countImportsHelper}} summary "{{run_dir}}/{imports}" --format markdown' in lines, path.name
         assert "--module='<unit name>=<import name>'" in _section(_read(path), start, end), path.name
     graph = _section(_read(MAP), "### 3. Map Import Graph", "### 4.")
@@ -1108,7 +1108,7 @@ def test_the_auto_warnings_reach_the_run_sink():
 def test_shape_detection_reads_the_scan_envelope_by_file():
     text = _read(AUTO)
     [call] = [line for line in _bash_lines(text) if "{shapeDetectHelper}" in line]
-    assert call == ('uv run {shapeDetectHelper} --repo-url "{project_path}" --manifests-file '
+    assert call == ('uv run {shapeDetectHelper} --repo-url=\'{project_path}\' --manifests-file '
                     '"{run_dir}/manifests-1.json" --manifest-dir "{scan_root}" --tree-file "{run_dir}/tree.txt"')
     assert "comma-joined" not in text and "<comma_separated_manifest_paths>" not in text
 

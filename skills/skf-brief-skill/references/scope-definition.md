@@ -113,7 +113,7 @@ Judge the meaning, never a word: a negated or contrasted mention sets nothing ("
 
 ```bash
 uv run {recommendScopeTypeHelper} --tree-file "{run_dir}/tree.json" --registry-files > "{run_dir}/registry-files.txt"
-uv run {githubFetchHelper} --repo "{owner}/{repo}" --ref='{analysis_ref}' --tree-file "{run_dir}/tree.json" --dest "{run_dir}/files" --patterns-file "{run_dir}/registry-files.txt"
+uv run {githubFetchHelper} --repo='{owner}/{repo}' --ref='{analysis_ref}' --tree-file "{run_dir}/tree.json" --dest "{run_dir}/files" --patterns-file "{run_dir}/registry-files.txt"
 uv run {recommendScopeTypeHelper} --tree-file "{run_dir}/tree.json" --entry-dir "{run_dir}/files" --extract-file "{run_dir}/extract.json" <<'SKF_SCOPE_PAYLOAD'
 {
   "signals": {
@@ -172,7 +172,7 @@ Its `include_match.unmatched` lists the globs that match no file, each as given.
   ```bash
   uv run {detectRegistryHelper} demo --files-from "{run_dir}/tree.json"
   uv run {detectRegistryHelper} registry --files-from "{run_dir}/tree.json" --candidates-only > "{run_dir}/registry-candidates.txt"
-  uv run {githubFetchHelper} --repo "{owner}/{repo}" --ref='{analysis_ref}' --tree-file "{run_dir}/tree.json" --dest "{run_dir}/files" --patterns-file "{run_dir}/registry-candidates.txt"
+  uv run {githubFetchHelper} --repo='{owner}/{repo}' --ref='{analysis_ref}' --tree-file "{run_dir}/tree.json" --dest "{run_dir}/files" --patterns-file "{run_dir}/registry-candidates.txt"
   uv run {detectRegistryHelper} registry --files-from "{run_dir}/tree.json" --source-root "<source folder>"
   ```
 

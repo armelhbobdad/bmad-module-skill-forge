@@ -1586,7 +1586,7 @@ def test_version_reconciliation_reads_the_version_through_the_extractor():
     assert "Record the JSON's `warnings` in context for the evidence report (step 8)." in text
     # A remote source with no tree stages the version file first, and the same call reads it there.
     [fetch] = re.findall(r"```bash\n(gh api [^\n]*)\n```", text)
-    assert fetch.endswith('| uv run {githubFetchHelper} --repo "{owner}/{repo}" --ref=\'{source_ref}\' --tree-file - '
+    assert fetch.endswith('| uv run {githubFetchHelper} --repo=\'{owner}/{repo}\' --ref=\'{source_ref}\' --tree-file - '
                           '--dest "{run_dir}/files" --patterns-file "{run_dir}/version-file.txt"')
     assert ('then run the call above with `--source-root "{run_dir}/files"` and `--entries-file '
             '"{run_dir}/version-source.json"` in place of `--package-name`') in text

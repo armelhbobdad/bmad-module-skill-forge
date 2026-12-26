@@ -58,7 +58,7 @@ Its candidate boundaries are that envelope's `candidates[]` ({heuristicsFile}'s 
 List each candidate's files and apply the deterministic disqualification rules in one call, one entry per candidate with its path relative to the scan root, `{project_path}` the new path:
 
 ```bash
-uv run {disqualifyCandidatesHelper} filter --boundaries - --source-root "{scan_root}" --tree-dir "{run_dir}/unit-trees/{i}" --project-path "{project_path}" > "{run_dir}/filter-{i}.json" <<'SKF_BOUNDARIES'
+uv run {disqualifyCandidatesHelper} filter --boundaries - --source-root "{scan_root}" --tree-dir "{run_dir}/unit-trees/{i}" --project-path='{project_path}' > "{run_dir}/filter-{i}.json" <<'SKF_BOUNDARIES'
 [{"name": "<candidate folder name>", "path": "<candidate path>"}, ...]
 SKF_BOUNDARIES
 ```
@@ -95,7 +95,7 @@ Load, read the entire file, then execute {unitExportsFile} for the new units tha
 **Import graph.** Run this block only when §3 kept a new unit that is not deferred: without one, the new path has no import graph. `units-from` writes the units JSON of the new units from {unitsFile} (add `--module='<unit name>=<import name>'` to it only for a folder without a manifest that code imports by name), then:
 
 ```bash
-uv run {countImportsHelper} units-from --units-file "{unitsFile}" --project-path "{project_path}" > "{run_dir}/discover-{i}-units.json"
+uv run {countImportsHelper} units-from --units-file "{unitsFile}" --project-path='{project_path}' > "{run_dir}/discover-{i}-units.json"
 uv run {countImportsHelper} count "{scan_root}" --units "{run_dir}/discover-{i}-units.json" --deps "{run_dir}/manifests-{i}.json" > "{run_dir}/discover-{i}-imports.json"
 uv run {countImportsHelper} summary "{run_dir}/discover-{i}-imports.json" --manifests "{run_dir}/manifests-{i}.json"
 uv run {countImportsHelper} summary "{run_dir}/discover-{i}-imports.json" --format markdown

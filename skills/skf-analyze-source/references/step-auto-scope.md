@@ -43,7 +43,7 @@ and display the line it prints verbatim. Write the payload as valid JSON: in the
 `{skillInventoryHelper}` is SKF's `skf-skill-inventory.py` helper under the module root. If it is missing, HARD HALT (exit code 3, `halt_reason: "resolution-failure"`, phase `step-auto-scope:0`): "`skf-skill-inventory.py` is missing. Ask the bmad skill to run `bmad setup skf` from the project root." The helper classifies `{project_path}`, the one entry of `project_paths[]` (init halts an `[auto]` run given several):
 
 ```bash
-uv run {skillInventoryHelper} derive-name --target "{project_path}" --probe-git
+uv run {skillInventoryHelper} derive-name --target '{project_path}' --probe-git
 ```
 
 | `kind` | Classification | Route |
@@ -97,7 +97,7 @@ This section checks for existing skills matching the target, whatever its kind, 
 Let the helper resolved in §0 compute the match set, from `{project-root}` (never match by hand):
 
 ```bash
-uv run {skillInventoryHelper} "{skills_output_folder}" --match-target "{project_path}"
+uv run {skillInventoryHelper} "{skills_output_folder}" --match-target '{project_path}'
 ```
 
 On a non-zero exit or an empty top-level `matches[]`, go on to the route silently. Otherwise load, read fully, then execute {coexistenceFile}, the coexistence gate: its [A]longside comes back here with `{coexistence_suffix}` set to `-wiki` and goes on to the route; its [M]erge and [S]kip end the run through §9.
@@ -155,7 +155,7 @@ The first lists a remote fetch (tree objects only: the blobless clone downloads 
 Classify the repository from the §2 manifest scan and file list:
 
 ```bash
-uv run {shapeDetectHelper} --repo-url "{project_path}" --manifests-file "{run_dir}/manifests-1.json" --manifest-dir "{scan_root}" --tree-file "{run_dir}/tree.txt"
+uv run {shapeDetectHelper} --repo-url='{project_path}' --manifests-file "{run_dir}/manifests-1.json" --manifest-dir "{scan_root}" --tree-file "{run_dir}/tree.txt"
 ```
 
 Parse the JSON output: `{shape, signals, confidence, export_count, package_count, scope_type}`

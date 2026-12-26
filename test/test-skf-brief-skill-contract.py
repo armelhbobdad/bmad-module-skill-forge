@@ -1553,7 +1553,7 @@ def test_step_two_and_the_recommender_show_the_same_export_count(tmp_path):
     # a local source: no --repo or --ref, and the entry files come from the file entries mode writes
     (run_dir / "entries.json").write_text(
         json.dumps({"manifest": "package.json", "entry_files": ["src/a.ts", "src/b.ts"]}), encoding="utf-8")
-    line = (re.sub(r" \[--repo [^\]]*\]", "", call.split(" > ", 1)[0])
+    line = (re.sub(r" \[--repo=[^\]]*\]", "", call.split(" > ", 1)[0])
             .replace("<language>", "typescript").replace("<source root>", source.as_posix())
             .replace("{run_dir}", run_dir.as_posix()))
     proc = _run([sys.executable, str(EXTRACTOR), *shlex.split(line)[3:]])

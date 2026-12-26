@@ -309,7 +309,7 @@ def test_halt_contract_runs_one_uv_command_for_the_activation_halts():
     `uv run`, with no chain of bare interpreters: the halts run one guarded command as written (#1117),
     and without uv the reason alone is the run's one line."""
     halt_contract = _halt_contract()
-    assert ("run `uv run <helper> emit-blocked --phase '<phase>' --reason '<reason>' --path \"<path>\"`"
+    assert ("run `uv run \"<helper>\" emit-blocked --phase '<phase>' --reason '<reason>' --path \"<path>\"`"
             in halt_contract)
     assert "<runner>" not in halt_contract and "runner" not in halt_contract
     assert ("so they run the command below as written, dropping `--path` or the `--stderr-from -` heredoc as the "
@@ -542,10 +542,10 @@ def _contract_call(text: str, run_dir: pathlib.Path | None = None) -> str:
     bash command: single-quoted phase and reason, the text in a quoted heredoc,
     and, with `run_dir`, the file option that names item 6's saved reason."""
     halt_contract = _halt_contract()
-    call = re.search(r"run `(uv run <helper> emit-blocked [^`]+)`", halt_contract).group(1)
-    assert call == "uv run <helper> emit-blocked --phase '<phase>' --reason '<reason>' --path \"<path>\"", call
+    call = re.search(r'run `(uv run "<helper>" emit-blocked [^`]+)`', halt_contract).group(1)
+    assert call == "uv run \"<helper>\" emit-blocked --phase '<phase>' --reason '<reason>' --path \"<path>\"", call
     runner = f"{shlex.quote(sys.executable)} {shlex.quote(EMIT_HELPER.as_posix())}"
-    command = (call.replace("uv run <helper>", runner)
+    command = (call.replace('uv run "<helper>"', runner)
                .replace("<phase>", "on-activation:config-malformed")
                .replace("<reason>", "Setup cannot proceed: <message>")
                .replace("<path>", "/project/_bmad"))

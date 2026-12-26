@@ -137,7 +137,7 @@ When the target carried a version (§1b), verify the tag exists in the resolved 
 List the repository's tags once, looking for every form a tag gives the version: `0.5.0`, `v0.5.0`, or a monorepo package's `<name>@0.5.0`:
 
 ```bash
-uv run {githubProbe} tags --repo {owner}/{repo} --version='{target_version}' --name='{package_name or repo_name}' --limit 5
+uv run {githubProbe} tags --repo='{owner}/{repo}' --version='{target_version}' --name='{package_name or repo_name}' --limit 5
 ```
 
 - **`status: "ok"` with `match` set**: set `source_ref` ← `match`, which replaces a `/tree/` URL's ref. Step 3's ref-aware source reading uses this value to fetch from the tagged commit. Proceed to §4.
@@ -167,7 +167,7 @@ A listing no probe could read halts in interactive mode too: only a listing that
 **List the repository's files once**, at the ref step 3 reads. `{githubProbe}` is `{githubProbeHelper}`, SKF's `skf-github-probe.py` helper under the module root (§3a may have resolved it already). Write the listing into the run folder, where the language helper below and step 3 read it, so no step lists the tree again and no path list passes through the model:
 
 ```bash
-uv run {githubProbe} tree --repo {owner}/{repo} --ref='{source_ref or HEAD}' > "{run_dir}/tree.json"
+uv run {githubProbe} tree --repo='{owner}/{repo}' --ref='{source_ref or HEAD}' > "{run_dir}/tree.json"
 ```
 
 The probe reads the tree through gh, and through GitHub's unauthenticated API when gh is missing or logged out, so a public repository needs no login. A `truncated` listing (GitHub cut a very large tree short) is still read.

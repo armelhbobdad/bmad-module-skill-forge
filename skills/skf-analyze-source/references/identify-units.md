@@ -52,7 +52,7 @@ For each detected boundary from the scan, apply the classification rules from {h
 Run it once per project path, the `{i}`-th entry of `project_paths[]` (`{project_path}`), over the boundaries found under it, with `{scan_root}` that path's scan root (never `{project-root}`, the forge workspace) and one entry per boundary, its path relative to the scan root (`.` for a boundary at the root), with forward slashes:
 
 ```bash
-uv run {disqualifyCandidatesHelper} filter --boundaries - --source-root "{scan_root}" --tree-dir "{run_dir}/unit-trees/{i}" --project-path "{project_path}" > "{run_dir}/filter-{i}.json" <<'SKF_BOUNDARIES'
+uv run {disqualifyCandidatesHelper} filter --boundaries - --source-root "{scan_root}" --tree-dir "{run_dir}/unit-trees/{i}" --project-path='{project_path}' > "{run_dir}/filter-{i}.json" <<'SKF_BOUNDARIES'
 [{"name": "<boundary folder name>", "path": "<boundary path>"}, ...]
 SKF_BOUNDARIES
 ```

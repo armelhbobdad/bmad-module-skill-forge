@@ -263,7 +263,7 @@ def test_degraded_index_repair_targets_settings():
     section = _read(CCC_CHECK)
     for token in (
         "uv run {mergeCccExclusionsHelper} --check-index \"{ccc_root}\" --language='{brief.language}' "
-        "--include-ext {ext}",
+        "--include-ext='{ext}'",
         "runs `ccc index` again (which waits for that pass, then makes a quick incremental one), up to 3 times",
         "index unverified",
         ".cocoindex_code/settings.yml",
@@ -345,7 +345,7 @@ def test_generate_6b_edits_include_patterns_only_in_skf_clones():
     assert "bind `{ccc_root}` ← `{remote_clone_path}` and `{ccc_settings_owner}` ← `skf`" in pick
     assert "bind `{ccc_root}` ← `{source_root}` and `{ccc_settings_owner}` ← `user`" in pick
     assert "`skf` when `{ccc_root}` is SKF's workspace clone of a remote source" in _read(CCC_CHECK)
-    assert 'uv run {mergeCccExclusionsHelper} --clone-root "{ccc_root}" --include-ext {ext}' in _check_branch("skf")
+    assert "uv run {mergeCccExclusionsHelper} --clone-root \"{ccc_root}\" --include-ext='{ext}'" in _check_branch("skf")
     assert "do not edit them" in _check_branch("user")
     assert "--clone-root" not in _check_branch("user")
 

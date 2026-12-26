@@ -214,7 +214,7 @@ def _nested_bash_block(text: str, needle: str) -> str:
 
 def test_step_1_lists_the_tree_once_into_the_run_folder():
     detect = _section(_read(RESOLVE_TARGET), "### 4. Detect Language", "### 5. ")
-    assert _bash_block(detect, " tree ") == ('uv run {githubProbe} tree --repo {owner}/{repo} '
+    assert _bash_block(detect, " tree ") == ('uv run {githubProbe} tree --repo=\'{owner}/{repo}\' '
                                             '--ref=\'{source_ref or HEAD}\' > "{run_dir}/tree.json"\n')
     assert _nested_bash_block(detect, "{detectLanguageHelper}") == \
         'uv run {detectLanguageHelper} --tree-file "{run_dir}/tree.json"\n'
@@ -473,7 +473,7 @@ def test_no_entry_file_is_derived_from_the_package_name():
         "uv run {publicApiExtractor} --mode entries --language='<lang>' --tree-file \"{run_dir}/tree.json\" "
         '--source-root "{run_dir}/src" [--scope="$(cat "{run_dir}/scope-hint.txt")"] '
         '--fetch-list "{run_dir}/entries.txt" > "{run_dir}/entries.json"',
-        'uv run {githubFetch} --repo {owner}/{repo} --ref=\'{source_ref or HEAD}\' --tree-file "{run_dir}/tree.json" '
+        'uv run {githubFetch} --repo=\'{owner}/{repo}\' --ref=\'{source_ref or HEAD}\' --tree-file "{run_dir}/tree.json" '
         '--dest "{run_dir}/src" --patterns-file "{run_dir}/entries.txt"']
     assert 'pass `--scope="$(cat "{run_dir}/scope-hint.txt")"` to the entries call' in fetch
     assert "Never derive an entry file from the package name yourself" in fetch
@@ -1550,7 +1550,7 @@ def test_the_tag_check_reads_the_github_probe_listing():
     check = _step("### 3a. Verify Target Version Tag", "### 4. ")
     assert "gh api" not in check
     block = _bash_block(check, " tags ")
-    assert block == ("uv run {githubProbe} tags --repo {owner}/{repo} --version='{target_version}' "
+    assert block == ("uv run {githubProbe} tags --repo='{owner}/{repo}' --version='{target_version}' "
                      "--name='{package_name or repo_name}' --limit 5\n")
     probe = _load(GITHUB_PROBE, "skf_github_probe_for_quick_contract")
     for field in ("match", "tags", "nearest"):

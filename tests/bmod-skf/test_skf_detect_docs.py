@@ -3367,7 +3367,7 @@ class TestFetchDocsProse:
             'filter-urls --root=\'{url}\' --robots "{run_dir}/robots-{h}.txt" --from=\'{llms-url}\' '
             '"{run_dir}/llms-{n}-{i}.txt"',
             "fetch `{origin}/robots.txt` once per host",
-            "add `--user-agent \"{agent}\"` to this call and to every `filter-urls` call below",
+            "add `--user-agent='{agent}'` to this call and to every `filter-urls` call below",
             "When the ladder exits non-zero, try no llms file and read `{url}/sitemap.xml` in item 3.",
             "copy it to `{docs_staging}/subpage-{n}-1.md`, cite it `[EXT:{llms-url}]`, and fetch no other "
             "subpage for this root",
