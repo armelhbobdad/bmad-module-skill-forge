@@ -2951,7 +2951,11 @@ _VERSION_SHELL_RE = re.compile(r"[\"'`$\\;&|<>()\s\x00-\x1f\x7f\u2018-\u201f]")
 
 
 def _can_be_typed(version):
-    """True for a version a step may type into a command, bare or in quotes."""
+    """True for a version with none of the characters of _VERSION_SHELL_RE, which a step may type between quotes.
+
+    A shell still reads some of the others outside quotes: a brace, `*`, `?`, `[`, `~`, `#` and `!`. Typed bare,
+    `1.0.0-rc.{1,2}` is two words to bash.
+    """
     return not _VERSION_SHELL_RE.search(version)
 
 

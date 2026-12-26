@@ -909,7 +909,7 @@ def test_stack_gate_runs_in_two_phases():
     assert "{skills_output_folder}/{project_name}-stack/active/{project_name}-stack/metadata.json" not in text, (
         "prior stack metadata is read only from a version SKF generated")
     # The version bump alone takes the published metadata.json, by the version step 1 checked, before the first write.
-    [read] = [line.strip() for line in text.splitlines() if "{prior_active_version}/{stack_name}/metadata.json" in line]
+    [read] = [line.strip() for line in text.splitlines() if "{prior_active_version}'/\"{stack_name}/metadata.json" in line]
     assert read.startswith("uv run {skillInventoryHelper} version bump --prior-metadata ")
     assert text.index(read) < text.index("Before the first write below, check the version folder this run writes")
     assert "marked_active_version" not in text and "**Prior stack.**" in text
@@ -1458,7 +1458,7 @@ def test_export_records_the_manifest_with_passive_context_off():
     # #1375: the route also passes §9d, the re-scan, so a passive-context-off export is re-scanned too
     assert "Run §9b, then §9d, then auto-proceed to {nextStepFile}." in passive
     manifest = _section(text, "### 9b. Update Export Manifest", "**Dry-run mode:**")
-    assert ("uv run {manifestOpsHelper} {skills_output_folder} set {skill-name} {version} "
+    assert ("uv run {manifestOpsHelper} {skills_output_folder} set {skill-name} '{version}' "
             "[--ides {ides_written}]") in manifest
     assert "with passive context off `ides_written` is empty" in manifest
     assert "It exits 0 with `status: \"ok\"` only once the manifest is written, so that result confirms the write." \

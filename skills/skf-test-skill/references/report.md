@@ -182,7 +182,7 @@ It is **not run**, for the first of these reasons that holds:
 - `a stack skill`: the `skill_type` in `{skillDir}/metadata.json` is `stack`.
 - `a docs-only skill`: the `{outputFile}` frontmatter has `docsOnly: true`.
 - `no local source tree`: `{source_path}` (init.md §5) is null or names no folder.
-- `no pinned commit`: `source_commit` in that metadata.json, `{source_commit}` below, is null, empty or `local`.
+- `no pinned commit`: `source_commit` in that metadata.json is null, empty or `local`.
 - `the source tree is at another commit`: the `{outputFile}` frontmatter has `workspaceDrift: overridden`, and the judge searches that tree.
 - `this host has no subagents`. The main thread never judges in its place: it tested this skill, so it is no second reader.
 

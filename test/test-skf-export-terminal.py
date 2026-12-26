@@ -193,7 +193,7 @@ def _argv(command: str, values: dict[str, str], *, keep: tuple[str, ...] = ()) -
     dropped otherwise; every `{name}` placeholder takes its value from `values`.
     """
     def group(m: re.Match) -> str:
-        return " " + m.group(1) + " " if m.group(1).split()[0] in keep else " "
+        return " " + m.group(1) + " " if re.split(r"[ =]", m.group(1))[0] in keep else " "
 
     command = re.sub(r"\[(--[^\[\]]+)\]", group, command)
     command = re.sub(r"\{([A-Za-z_][\w-]*)\}", lambda m: values[m.group(1)], command)
@@ -1007,7 +1007,7 @@ def test_the_test_report_comes_from_the_shared_helper_for_the_resolved_version()
     report = _section(load, "### 4b. Check Test Report (Quality Gate)", "### 5. ")
     assert [line for block in _fenced_blocks(report) for line in block] == [
         'uv run {findTestReportHelper} find --forge-data-folder "{forge_data_folder}" --skill-name {skill-name} '
-        "[--version {resolved_version}]"]
+        "[--version='{resolved_version}']"]
     assert "never the manifest's `active_version`" in report
     # The lookup order is the helper's to state: its docstring, not a copy here.
     assert "The shared helper finds the newest finished test report of the version §2 chose." in report

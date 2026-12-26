@@ -225,9 +225,10 @@ with --repo at the default branch, a manifest pre-release (`-alpha`,
 `-beta`, `-rc`, `-next`, `-canary`) gives way to the newest release, with
 a warning. When nothing gives a version, a warning says so. A version the
 manifest or a version file states that holds a character no version has and
-a shell acts on (a quote, a backtick, `$`, `\\`, `;`, `&`, `|`, `<`, `>`, a
-parenthesis or a control character, as in pom.xml's `${revision}`) is not
-used, and none is looked up in its place: `version` is null, with a warning.
+a shell acts on (a space, a quote, a backtick, `$`, `\\`, `;`, `&`, `|`, `<`,
+`>`, a parenthesis or a control character, as in pom.xml's `${revision}`) is
+not used, and none is looked up in its place: `version` is null, with a
+warning. White space around a version is dropped first.
 
 --package-name <name> (with --resolve-version and --source-root, and no
 --manifest-file) picks the version file under --source-root itself, so no

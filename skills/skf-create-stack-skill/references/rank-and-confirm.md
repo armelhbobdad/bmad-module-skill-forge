@@ -52,7 +52,7 @@ Pipe `raw_dependencies` on stdin: step 2's scan JSON as it stands, or, when step
 The same helper works out the recommended scope from those counts, `scope_overrides` and, on a rerun, the published stack, with every rule and reason. Pipe `scope_overrides` from step 1 on stdin as JSON (`null` when none). Pass the bracketed flag only on a rerun (`{prior_libraries}` set; read it and `{prior_active_version}` from `{runFile}` if lost), whose published version and libraries the helper reads there:
 
 ```bash
-uv run {countImportsHelper} scope "{importCountsFile}" --overrides - [--prior-metadata "{skill_group}/{prior_active_version}/{stack_name}/metadata.json"] > "{scopeFile}"
+uv run {countImportsHelper} scope "{importCountsFile}" --overrides - [--prior-metadata "{skill_group}"/'{prior_active_version}'/"{stack_name}/metadata.json"] > "{scopeFile}"
 ```
 
 A non-zero exit means the call is malformed: fix it and run it again. `{scopeFile}` holds what §3 shows and records: `scope`, the libraries in, in rank order; `dropped`, each library left out with its `reason` (a published one's led by `in v{prior_stack_version}: `); `prior_kept`, the published libraries kept only because the published stack holds them; and `unknown_overrides`, the `scope_overrides` keys that name no dependency, which the helper skips. Append one `workflow_warnings[]` entry per `unknown_overrides[]` key (`step: "step-03"`, `severity: "warn"`, `code: "scope-override-unknown"`, `message`: "scope_override: unknown dependency '{key}', skipped"); an unknown key never halts the run.

@@ -4146,7 +4146,7 @@ def test_a_rerun_marks_the_scope_against_the_published_stack():
     two, three = sections["2"], sections["3"]
     # #1153: the helper holds the rerun rule; §2 passes the published stack only on a rerun, from `{runFile}`
     # when lost (the rule itself runs in test_a_rerun_keeps_the_published_libraries_the_counts_find).
-    assert '[--prior-metadata "{skill_group}/{prior_active_version}/{stack_name}/metadata.json"]' in \
+    assert """[--prior-metadata "{skill_group}"/'{prior_active_version}'/"{stack_name}/metadata.json"]""" in \
         _call(two, "countImportsHelper", "scope")
     assert "only on a rerun (`{prior_libraries}` set; read it and `{prior_active_version}` from `{runFile}` if lost)" \
         in two
