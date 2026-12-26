@@ -3331,8 +3331,13 @@ def test_the_docs_say_what_pin_tells_after_a_no():
     # Worded for the shell: a person may have typed the command in one that carries an agent's variables.
     assert ("In a shell it takes for an agent's, the skills CLI asks no security question, so `pin` then says so and links the "
             "skills.sh pages") in started
-    # A BMAD v6 project stays on Skill Forge 12, so pin gives update's advice there and no command.
-    assert "In a BMAD v6 project `pin` says to stay on Skill Forge 12, as `update` does, and `--yes` runs nothing." in started
+    # A BMAD v6 project stays on Skill Forge 12, so pin gives update's advice there and no command. The advice is another when
+    # _bmad/skf/ cannot be read.
+    advice = "to stay on Skill Forge 12, or first to fix a `_bmad/skf/` it cannot read"
+    assert f"In a BMAD v6 project `pin` prints what `update` prints there: {advice}. `--yes` runs nothing there." in started
+    contract = _slice(_read(STABILITY), "### User-Facing Command Output Formats", "\n### ")
+    assert (f"in a BMAD v6 project it conveys what `update` prints there instead: {advice}, and `--yes` runs nothing there. It "
+            "changes nothing without `--yes`, and when `--yes` runs the command it says whether the install moved") in contract
     # So there it needs neither the version, npm nor the skills CLI, whose failures exit 1 in any other project.
     assert ("It exits 1 when it finds no Skill Forge 13 or later, or, outside a BMAD v6 project, cannot tell which version is "
             "installed, cannot read the registry, or, with `--yes`, runs a command that fails.") in started
@@ -3340,8 +3345,9 @@ def test_the_docs_say_what_pin_tells_after_a_no():
     for token in ("with no flag that answers the skills CLI's security review, then says whether the install moved",
                   "runs a command that succeeds (the skills CLI exits `0` in a terminal on a No to its security review too, "
                   "which moves nothing)",
-                  "In a BMAD v6 project, which stays on Skill Forge 12, it prints what `update` prints there and no command that "
-                  "moves the install, and `--yes` runs nothing.",
+                  "In a BMAD v6 project, which stays on Skill Forge 12, it prints what `update` prints there, with `pin` as the "
+                  "command to run again when it cannot read `_bmad/skf/`, and no command that moves the install, and `--yes` runs "
+                  "nothing.",
                   "prints in a BMAD v6 project what `update` prints there, or runs a command that succeeds",
                   "and when `pin` finds no Skill Forge 13 or later, or, outside a BMAD v6 project, cannot tell its version, cannot "
                   "read the npm registry, or runs a command that fails."):
