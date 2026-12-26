@@ -65,7 +65,7 @@ Close with the next steps:
 - For each path in `installed_copies`: "`{path}` is the copy `npx skills add` installed under `{old_name}`, and the rebuilt rows point at the same folder under `{new_name}`. Remove it, run `npx skills@~1.12.2 add {new_skill_group}/{version}/{new_name}`, then reload the IDE." `{version}` is `target_version`, else the first of `renamed_versions` (newest first), and `{new_skill_group}` is absolute, as export requires.
 - Run `@Ferris EX` if you want to re-verify the managed sections in platform context files.
 - If you had QMD collections or external tooling registered under `{old_name}`, re-run `@Ferris SF` (or your registration command) to re-index under `{new_name}`.
-- If you shared this skill from a repository, this rename is a LOCAL operation only: that repository keeps `{old_name}` until you push it. The push removes the folder an address you shared names, so share the new address (`@Ferris EX` prints it for an official skill). An address with a tag or a commit still installs `{old_name}`. People who installed the skill keep that copy: they run `npx skills@~1.12.2 remove {old_name}`, then add the skill from its new address.
+- If you shared this skill from a repository, this rename is a LOCAL operation only: that repository keeps `{old_name}` until you push it. The push removes the folder an address you shared names, so share the new address (`@Ferris EX` prints it for an official skill). An address with a tag or a commit still installs `{old_name}`. People who installed the skill keep that copy: they run `npx skills@~1.12.2 remove {old_name}` (with `-g` for a global install), then add the skill from its new address. If they installed it from the branch you pushed, `npx skills@~1.12.2 update` in a terminal tells them `{old_name}` was deleted upstream and offers to remove their copy, but does not install `{new_name}`.
 
 When `{headless_mode}` is true, bind `{result_envelope_line}` ← `{result_line}` (empty when §1's emitter printed no line, never the word `null`) and do not display it here: the shared health check displays it verbatim as the run's last line, after the hook, the run-lock release and everything else.
 
@@ -83,7 +83,7 @@ If `{onCompleteCommand}` is non-empty and `{result_path}` is not null, run it as
 {onCompleteCommand} --result-path="{result_path}"
 ```
 
-Log success/failure but never fail the workflow on a hook error: the rename is already committed. The hook runs after the emitter wrote the per-run record (`result_path` not null) so an audit-log emit, registry re-index, or notifier sees the completed rename. When `{onCompleteCommand}` is empty (bundled default), skip the invocation entirely; when `{result_path}` is null, skip it with one line saying no result file was written for it to read.
+Log success, or a failure with its exit code and nothing the hook printed, but never fail the workflow on a hook error: the rename is already committed. The hook runs after the emitter wrote the per-run record (`result_path` not null) so an audit-log emit, registry re-index, or notifier sees the completed rename. When `{onCompleteCommand}` is empty (bundled default), skip the invocation entirely; when `{result_path}` is null, skip it with one line saying no result file was written for it to read.
 
 **Say that it ran.** Once the hook has run, display the line {project-root}/_bmad/skf/scripts/shared/references/on-complete-disclosure.md section 2 gives.
 

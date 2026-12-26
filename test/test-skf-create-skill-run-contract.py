@@ -722,9 +722,9 @@ def test_on_complete_is_a_shell_command_run_only_after_a_result_contract():
     assert "batch-state.yaml" not in load_rules
     assert "Write nothing but the brief's run folder (§0) and the decisions recorded in it" in load_rules
     # #1109: a BMad-style instruction makes the shell exit 127, and the failure line then names the key's meaning.
-    assert ('display "on_complete failed for `{name}`: {its exit code and first stderr line}", and when it exited '
-            '127 (the shell found no such command) end that line with "; on_complete is a shell command in this '
-            'workflow, not an instruction", then go on.') in five
+    assert ('display "on_complete failed for `{name}`: exit {code}" (or "timed out"), with nothing the hook printed, '
+            'and when it exited 127 (the shell found no such command) end that line with "; on_complete is a shell '
+            'command in this workflow, not an instruction", then go on.') in five
 
 
 def test_the_documented_result_payload_is_schema_valid(tmp_path):

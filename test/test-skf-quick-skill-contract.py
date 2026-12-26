@@ -2618,7 +2618,7 @@ def test_the_on_complete_comment_is_the_call_finalize_makes():
     assert "Under `--batch` it runs once per target that reaches this section." in hook
     # #1109: the hook runs from the project root with a 60s timeout, and a timeout is a logged failure.
     assert ("Run it from `{project-root}` with a 60s timeout. Log success or failure, a timeout counting as a "
-            "failure, but never fail the workflow on a hook error") in hook
+            "failure, with the exit code and nothing the hook printed, but never fail the workflow on a hook error") in hook
     assert "Step 6 runs it from {project-root}, with a 60s timeout, once the success envelope is printed" in comment
 
 

@@ -485,9 +485,12 @@ def test_the_report_lists_what_it_shows():
 
 def test_an_official_rename_says_what_happens_to_a_shared_address():
     """Export Skill prints the web address of the version's folder, whose path holds the skill's name. Once a rename is
-    pushed, the skills CLI finds no skill at that address, still installs the old name from a tag or a commit, and
-    leaves an installed copy as it is. The warning before the rename, the report's next steps and the Workflows page say
-    so, and the report gives the command that removes the copy."""
+    pushed, the skills CLI finds no skill at that address and still installs the old name from a tag or a commit. An
+    installed copy stays until its owner removes it: for a copy installed from the pushed branch, `update` (1.12.2)
+    says the skill was deleted upstream and offers in a terminal to remove it. Without a terminal it leaves the copy,
+    and its `--prune` removes a project's copy only. It does not install the new name. The warning before the rename,
+    the report's next steps and the Workflows page say so, and the report gives the command that removes the copy,
+    which needs `-g` for a global install. The sentences are pinned as they are written here."""
     warning = _section(_read(SELECT), '**If `source_authority == "official"`:**', "**GATE [default: HALT in headless]**")
     shared = next(line for line in _read(REPORT).splitlines() if line.startswith("- If you shared this skill from a repository"))
     for name, text, tokens in (
@@ -500,10 +503,13 @@ def test_an_official_rename_says_what_happens_to_a_shared_address():
             "keeps `{old_name}` until you push it. The push removes the folder an address you shared names",
             "share the new address (`@Ferris EX` prints it for an official skill)",
             "An address with a tag or a commit still installs `{old_name}`.",
-            "they run `npx skills@~1.12.2 remove {old_name}`, then add the skill from its new address")),
+            "they run `npx skills@~1.12.2 remove {old_name}` (with `-g` for a global install), then add the skill from its new address",
+            "If they installed it from the branch you pushed, `npx skills@~1.12.2 update` in a terminal tells them `{old_name}` was "
+            "deleted upstream and offers to remove their copy, but does not install `{new_name}`.")),
         ("workflows.md", _read("docs/workflows.md"), (
             "keeps the old name until you push the rename, that push removes the folder an address you shared names, and "
-            "installed copies keep the old name until people remove them and add the skill from its new address",))):
+            "installed copies keep the old name until people remove them and add the skill from its new address; for a copy "
+            "installed from the branch you pushed, `npx skills@~1.12.2 update` in a terminal offers to remove it)",))):
         for token in tokens:
             assert token in text, (name, token)
 

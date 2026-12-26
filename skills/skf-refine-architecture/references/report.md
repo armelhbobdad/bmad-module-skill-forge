@@ -111,7 +111,7 @@ When `{onCompleteCommand}` is not empty and `{result_path}` is not null, invoke 
 {onCompleteCommand} --result-path="{result_path}"
 ```
 
-Run it with a bounded timeout. On success, continue. On a non-zero exit, a timeout or any other failure, display "**Warning:** on_complete failed: {reason}" (for example `exit {N}: {stderr_first_line}`) on its own line of this report, in headless too, and continue: the hook never fails the workflow, since the refined document and its result contract are already written. The warning is in neither the envelope nor the result file: the hook reads the result file, so both are written before it runs. When `{onCompleteCommand}` is empty (bundled default), skip the invocation entirely. When `{result_path}` is null, skip it too, with one line saying no result file was written for the hook to read.
+Run it with a bounded timeout. On success, continue. On a non-zero exit, a timeout or any other failure, display "**Warning:** on_complete failed: {reason}" (`exit {N}` or `timed out`, and nothing the hook printed) on its own line of this report, in headless too, and continue: the hook never fails the workflow, since the refined document and its result contract are already written. The warning is in neither the envelope nor the result file: the hook reads the result file, so both are written before it runs. When `{onCompleteCommand}` is empty (bundled default), skip the invocation entirely. When `{result_path}` is null, skip it too, with one line saying no result file was written for the hook to read.
 
 **Say that it ran.** Once the hook has run, display the line {project-root}/_bmad/skf/scripts/shared/references/on-complete-disclosure.md section 2 gives.
 

@@ -813,7 +813,7 @@ def test_hook_failure_is_displayed_after_the_envelope():
     for path, heading in ((WRITE_BRIEF, "### 6b. On-Complete Hook (pipeline integration)"),
                           (AUTO_VALIDATE, AUTO_SUCCESS)):
         section = _section(_read(path), heading)
-        assert "`on_complete hook failed (exit {code}): {first line of its stderr}`" in section, path.name
+        assert "`on_complete hook failed (exit {code})`, with nothing the hook printed, and continue" in section, path.name
         assert "does not carry this line" in section, path.name
         assert "workflow_warnings" not in section.split("**On-complete hook.**")[-1], path.name
 
@@ -823,7 +823,7 @@ def test_customize_toml_names_both_hook_sites():
     comment = text[:text.index('on_complete = ""')].rstrip().rsplit("\n\n", 1)[-1]
     flat = " ".join(line.lstrip("#").strip() for line in comment.splitlines())
     for needle in ("write-brief.md §6b", "step-auto-validate.md §3", "[auto]", "a shell command",
-                   "on_complete hook failed",
+                   '"on_complete hook failed (exit <code>)", which',
                    # An interactive run outside [auto] prints no envelope.
                    "once the brief is written (and, in a headless or [auto] run, the result envelope is built)"):
         assert needle in flat, needle

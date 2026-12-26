@@ -344,7 +344,7 @@ The line has no `result_path`: any `result_file_write_failed` entry means this r
 
 The hook never gets a `-latest` copy this run failed to write.
 
-Run it from `{project-root}` with a bounded timeout (default 60s). On success, log an Info note and continue; on non-zero exit, timeout, or any failure, tell the user in one line with the reason (the line and the result files are written before the hook runs, so they cannot carry its failure) and continue. The hook must never fail the workflow: it is integration glue (notify a CI router, chain audit/export/test) orthogonal to the update outcome. Empty `{onCompleteCommand}` = no-op, no log entry.
+Run it from `{project-root}` with a bounded timeout (default 60s). On success, continue; on non-zero exit, timeout, or any failure, tell the user in one line with the reason, `exit {N}` or `timed out`, and nothing the hook printed (the line and the result files are written before the hook runs, so they cannot carry its failure) and continue. The hook must never fail the workflow: it is integration glue (notify a CI router, chain audit/export/test) orthogonal to the update outcome. Empty `{onCompleteCommand}` = no-op, no log entry.
 
 **Say that it ran.** Once the hook has run, display the line {project-root}/_bmad/skf/scripts/shared/references/on-complete-disclosure.md section 2 gives.
 

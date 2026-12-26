@@ -540,7 +540,8 @@ def test_the_hook_failure_is_shown_and_the_resolver_fallback_is_a_warning():
     emitter's payload-only key."""
     report = _flow(_read(REPORT))
     assert "on_complete_failed" not in report
-    assert "When the hook fails, tell the user it failed and why, and go on" in report
+    assert ("When the hook fails, tell the user that it failed, with its exit code or that it timed out and nothing "
+            "the hook printed, and go on") in report
     assert ("When On Activation step 3 kept a `{customization_resolver_unavailable}` reason, first write it to "
             "`{run_dir}/resolver-unavailable.txt` with a file write, never `echo`") in report
     activation = _flow(_slice(_read(SKILL), "## On Activation", "5. Load, read the full file"))
