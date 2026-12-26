@@ -1310,7 +1310,7 @@ def test_map_and_detect_reads_exports_by_eye_where_no_recipe_runs() -> None:
     text = _read(UNIT_EXPORTS)
     parser_branch = text.split("A Java, Kotlin or Swift unit runs quick mode's parser", 1)[1]
     parser_line = parser_branch.split("```bash\n", 1)[1].split("\n", 1)[0]
-    for needle in ("--mode quick --language '{language}'", "--all-sources", "from-extract"):
+    for needle in ("--mode quick --language='{language}'", "--all-sources", "from-extract"):
         assert needle in parser_line, needle
     assert '`strategy_used: "parser"`' in parser_branch.split("```", 1)[0]
     branch = text.split("- `entry-point` or `unit-sources`:", 1)[1]

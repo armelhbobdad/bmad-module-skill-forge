@@ -114,8 +114,8 @@ Continue to §4b, which skips itself in degraded mode.
 uv run {findTestReportHelper} find \
     --forge-data-folder "{forge_data_folder}" \
     --skill-name "{skill_name}" \
-    [--version "{active_version}"] \
-    --newer-than "{generation_date}" \
+    [--version='{active_version}'] \
+    --newer-than='{generation_date}' \
     --provenance-map "{provenance_map_path}"
 ```
 

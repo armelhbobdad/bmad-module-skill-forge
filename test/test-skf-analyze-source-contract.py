@@ -823,7 +823,7 @@ def _batch_call(run_dir: Path, existing: list[str], paths: list[str], roots: lis
     """Section 3b's documented call, its lists filled in quoted, its glob left for the script."""
     command = _one_command(_section(_read(GENERATE), "**3b. Batch checks.**", "### 4."), BATCH_CALL)
     assert '--contexts "{run_dir}"/brief-*.json' in command
-    for placeholder, words in (("<each existing_skills name>", existing),
+    for placeholder, words in (('<each existing_skills name, quoted>', existing),
                                ("<each project_paths entry, quoted>", paths),
                                ("<the scan_roots entry of each, quoted, in the same order>", roots)):
         assert placeholder in command, placeholder
@@ -1932,7 +1932,7 @@ def test_each_record_is_written_from_the_extractors_output():
     parser_line, recipe_line = _record_lines()
     # Each line makes the folder its extraction writes to, so the line runs as it stands.
     assert parser_line.startswith('mkdir -p "{run_dir}/extract" && uv run {extractPublicApiHelper} --mode quick '
-                                  "--language '{language}' --source-root \"{scan_root}\" --units-file \"{unitsFile}\" "
+                                  "--language='{language}' --source-root \"{scan_root}\" --units-file \"{unitsFile}\" "
                                   '--unit "{unit_name}" --all-sources '
                                   '> "{run_dir}/extract/{unit_name}.json"; ')
     assert recipe_line.startswith('mkdir -p "{run_dir}/extract" && uv run {extractPublicApiHelper} --mode full '
@@ -1940,7 +1940,7 @@ def test_each_record_is_written_from_the_extractors_output():
                                   '--scope-type {unit_scope_type} --tier {forge_tier} '
                                   '-o "{run_dir}/extract/{unit_name}.json"; ')
     for line in (parser_line, recipe_line):
-        assert "--exit-code $? --unit-name \"{unit_name}\" --files-count {files_count} --language '{language}'" in line
+        assert "--exit-code $? --unit-name \"{unit_name}\" --files-count {files_count} --language='{language}'" in line
     text = _read(UNIT_EXPORTS)
     assert "Java, Kotlin, Swift, C#" not in text
 

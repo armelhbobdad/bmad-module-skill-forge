@@ -717,7 +717,7 @@ def test_setup_settles_the_gate_with_the_script(tmp_path, capsys):
     # Setup's init (campaign-state.py) runs this script's check before it writes the state.
     text = _text("step-01-setup.md")
     # #1142: the hard gate is no setting, so step-01 passes no --hard and init takes the only one.
-    assert ('init --state-file "{stateFile}" --targets-file - --name "<campaign_name>" '
+    assert ("init --state-file \"{stateFile}\" --targets-file - --name='<campaign_name>' "
             '--soft-target {qualityGateSoftTarget} --soft-fallback {qualityGateSoftFallback} [--brief-file "<brief-file>"]'
             ) in text
     assert "--hard" not in text and "{qualityGateHard}" not in text

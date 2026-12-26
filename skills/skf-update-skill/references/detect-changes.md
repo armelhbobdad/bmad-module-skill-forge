@@ -109,7 +109,7 @@ uv run {classifyChangedFilesHelper} classify \
     --source-root "{source_root}" \
     [--provenance-map "{provenance_map_path}"] \
     [--brief "{brief_path}"] \
-    [--language "{language}"] \
+    [--language='{language}'] \
     --tree-status "{source_tree_status}" \
     --diff-status "{source_diff_status}" \
     --changed-files "{source_changed_files}" \
@@ -128,8 +128,8 @@ Pass `--provenance-map` whenever load-baseline.md §4 found one; `--brief` (as r
    uv run {extractPublicApiHelper} --mode full \
        --source-root "{source_root}" \
        --files-from "{run_dir}/extract-files.json" \
-       [--language "{language}"] \
-       [--scope-type "{scope_type}"] \
+       [--language='{language}'] \
+       [--scope-type='{scope_type}'] \
        --head-cap 0 \
        -o "{run_dir}/extraction.json"
    ```

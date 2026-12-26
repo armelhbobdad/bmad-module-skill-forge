@@ -12,7 +12,7 @@ Step 3 §2a (deferred ccc discovery on SKF's workspace clone) and step 7 §6b (t
 Take the extensions of the `{brief.language}` files in step 3's §2 filtered file list, at most 3, and run, with one `--include-ext` per extension:
 
 ```bash
-uv run {mergeCccExclusionsHelper} --check-index "{ccc_root}" --language "{brief.language}" --include-ext {ext}
+uv run {mergeCccExclusionsHelper} --check-index "{ccc_root}" --language='{brief.language}' --include-ext {ext}
 ```
 
 It reads `ccc status` in `{ccc_root}` and, while a pass is still running, runs `ccc index` again (which waits for that pass, then makes a quick incremental one), up to 3 times, so run the call in the foreground with the shell's longest timeout: a call the shell stops prints no JSON. It runs no `ccc init` and never edits `settings.yml`. The language is indexed when ccc counts at least 10 chunks of it, or above 0 and at least 5% of all chunks in a smaller index (its `threshold`): an index of markdown and config chunks with the source language absent or near zero means the source code was never indexed, and searches over it return nothing useful. Branch on its `verdict`:

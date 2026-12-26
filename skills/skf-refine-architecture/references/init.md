@@ -80,7 +80,7 @@ Every halting pre-flight check has now passed: run each entry in `workflow.activ
 Unless `--vs-report-path` was passed, run the probe (the first command) before asking anything: it reads the `-latest` report [VS] wrote for `{project_name}`, whose file name the helper builds. A path from `--vs-report-path`, or one typed at the prompt, goes through the path mode (the second), which checks and reads that file exactly as `--locate` does and prints the same JSON:
 
 ```bash
-uv run {validateFeasibilityReportHelper} --locate "{forge_data_folder}" --project-name "{project_name}"
+uv run {validateFeasibilityReportHelper} --locate "{forge_data_folder}" --project-name='{project_name}'
 uv run {validateFeasibilityReportHelper} "{vs_report_path}"
 ```
 

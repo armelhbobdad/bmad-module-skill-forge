@@ -470,7 +470,7 @@ def test_no_entry_file_is_derived_from_the_package_name():
     fetch = _section(text, "### 2. Fetch Source Files", "### 3. ")
     assert "| Language | Manifest |\n| --- | --- |\n" in fetch and "Entry-point patterns" not in fetch
     assert _bash_block(fetch, "--mode entries").splitlines() == [
-        "uv run {publicApiExtractor} --mode entries --language '<lang>' --tree-file \"{run_dir}/tree.json\" "
+        "uv run {publicApiExtractor} --mode entries --language='<lang>' --tree-file \"{run_dir}/tree.json\" "
         '--source-root "{run_dir}/src" [--scope="$(cat "{run_dir}/scope-hint.txt")"] '
         '--fetch-list "{run_dir}/entries.txt" > "{run_dir}/entries.json"',
         'uv run {githubFetch} --repo {owner}/{repo} --ref=\'{source_ref or HEAD}\' --tree-file "{run_dir}/tree.json" '
@@ -507,7 +507,7 @@ def test_a_language_with_no_entries_rule_takes_no_entry_file(tmp_path):
     assert result.returncode == 1 and "unknown language" in (run_dir / "entries.json").read_text(encoding="utf-8")
     assert not (run_dir / "entries.txt").exists()
     # Nothing fetched yet, so the fetch folder does not exist: a known language still reads the listing.
-    script = script.replace("--language 'ruby'", "--language 'python'")
+    script = script.replace("--language='ruby'", "--language='python'")
     result = subprocess.run([_tool("bash"), "-c", script], capture_output=True, text=True, check=False)
     assert result.returncode == 0, result.stderr
     assert (run_dir / "entries.txt").read_bytes() == b""

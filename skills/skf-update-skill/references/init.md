@@ -104,7 +104,7 @@ It chooses the version by the Reading Workflows rules of `knowledge/version-path
 uv run {findTestReportHelper} find \
     --forge-data-folder "{forge_data_folder}" \
     --skill-name "{skill_name}" \
-    [--version "{active_version}"]
+    [--version='{active_version}']
 ```
 
 Pass `--version`: §1 always binds `{active_version}`. Never glob, sort or read a report's frontmatter by hand.

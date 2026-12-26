@@ -311,6 +311,15 @@ OUTSIDE_VALUES = frozenset({
 # The names that are from outside in one skill alone. Export Skill's `{version}` is the one metadata.json records, as the
 # file has it; other skills give the name to other versions.
 OUTSIDE_IN = {"{version}": "skf-export-skill/"}
+# What the user, a brief, metadata.json or SKF's config states: a version or a version folder's name, a language, a kind of
+# scope, a date, the name of a project or a package. Where one is a whole argument it sits in single quotes; it can be a
+# part of a path in double quotes.
+STATED_VALUES = frozenset({
+    "{version}", "<version>", "{requested_version}", "{resolved_version}", "{active_version}", "{baseline_version}",
+    "{target_version}", "{keep_version}", "{language}", "{brief.language}", "{language_hint}", "<language>", "<lang>",
+    "<its language>", "{scope_type}", "{generation_date}", "{project_name}", "<campaign_name>", "{brief.name}",
+    "{target_repo}",
+})
 # What a brief, metadata.json or the provenance map stored, the version folders on disk, and the lists that hold the
 # names and header comments of the repository's files, by the names that stood in commands before a helper read them from
 # their file.
@@ -333,10 +342,9 @@ PATH_VALUES = frozenset({
     "<boundary path>", "<version file>", "<promoted document path>", "<the setup.py beside the manifest>",
     "<its module_folders[] entry>", "{export_name}", "{query}",
 })
-# The same names where the user typed the value: the documentation URL of an Analyze Source run, a target.
-TYPED_BY_THE_USER = {("auto-docs-only.md", "{url}"), ("gather-intent.md", "{url}")}
 # An argument the user gives a workflow in the chat: no shell reads it.
-WORKFLOW_ARGUMENTS = {"--target-ref {upstream_ref}", "--scope-skills <names>"}
+WORKFLOW_ARGUMENTS = {"--target-ref {upstream_ref}", "--scope-skills <names>", "--version <version>", "--pin <version>",
+                      "--target-version <version>", "--language-hint <lang>"}
 FENCE_RE = re.compile(r"^[ \t]*(`{3,}|~{3,})([^\n]*)\n(.*?)^[ \t]*\1[ \t]*$", re.M | re.S)
 PLACEHOLDER_RE = re.compile(r"\{[A-Za-z][^{}\n\"]{0,200}\}|<[A-Za-z][^<>\n]{0,200}>")
 SPAN_RE = re.compile(r"(?<!`)(`+)(?!`)(.+?)(?<!`)\1(?!`)", re.S)
@@ -415,7 +423,7 @@ def _outside(path: str) -> frozenset[str]:
 def _outside_commands() -> list[tuple[str, int, str, bool]]:
     """Those that hold a value from outside."""
     return [(path, line, command, whole) for path, line, command, whole in _every_command()
-            if any(value in command and (Path(path).name, value) not in TYPED_BY_THE_USER for value in _outside(path))]
+            if any(value in command for value in _outside(path))]
 
 
 def test_the_reader_sees_every_form_a_command_takes():
@@ -433,8 +441,8 @@ def test_the_reader_sees_every_form_a_command_takes():
 def test_every_value_from_outside_sits_in_single_quotes():
     commands = _outside_commands()
     bare = [(path, line, value) for path, line, command, _whole in commands for value in _bare(command)
-            if value in _outside(path) and (Path(path).name, value) not in TYPED_BY_THE_USER]
-    assert bare == [], "a repository, a registry or a web page picks these: write each as '<value>'"
+            if value in _outside(path)]
+    assert bare == [], "somebody outside the project, or the user, picks these: write each as '<value>'"
     seen = {value for path, _line, command, _whole in commands for value in _outside(path) if value in command}
     assert seen == OUTSIDE_VALUES | set(OUTSIDE_IN), "no command holds this name: drop it from its list"
     # An option takes such a value after `=`, so one that starts with `-` is no option of its own.
@@ -442,6 +450,23 @@ def test_every_value_from_outside_sits_in_single_quotes():
               for m in re.finditer(r"--(?!quiet )[a-z-]+ '(?:\{[^{}'\n]+\}|<[^<>'\n]+>)'", command)
               if any(value in m.group(0) for value in _outside(path)) and "{skillInventoryHelper}" not in command]
     assert spaced == [], "write --option='<value>'"
+
+
+def test_a_stated_value_that_is_a_whole_argument_sits_in_single_quotes():
+    wrong, seen = [], set()
+    for path, line, command, whole in _every_command():
+        for m, quote in _placeholders(command):
+            if m.group(0) not in STATED_VALUES:
+                continue
+            seen.add(m.group(0))
+            around = command[max(m.start() - 1, 0)] + command[m.end():m.end() + 1]
+            before = command[:m.start()]
+            # After `=`, but for skf-skill-inventory.py, whose own parser takes it after a space.
+            spaced = whole and re.search(r"--[a-z-]+ '$", before) and "nventory" not in before
+            if not quote or quote == '"' and around == '""' or spaced:
+                wrong.append((path, line, command[max(m.start() - 40, 0):m.end() + 1]))
+    assert wrong == [], "write it as --option='<value>'"
+    assert seen == STATED_VALUES, STATED_VALUES - seen
 
 
 # The line of every workflow's SKILL.md, under Conventions, on the quotes of its commands.

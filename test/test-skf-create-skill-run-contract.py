@@ -1575,8 +1575,8 @@ def test_version_reconciliation_reads_the_version_through_the_extractor():
     section calls the extractor, which reports either as none, in place of reading a version file by eye, and
     update-skill init §6c reads the source's version through the same call."""
     text = _reconciliation()
-    assert _reconcile_call() == ('uv run {extractPublicApiHelper} --mode quick --language "{brief.language}" '
-                                 '--source-root "{source_root}" --resolve-version --package-name "{brief.name}"')
+    assert _reconcile_call() == ("uv run {extractPublicApiHelper} --mode quick --language='{brief.language}' "
+                                 "--source-root \"{source_root}\" --resolve-version --package-name='{brief.name}'")
     # #1193: the helper picks the version file, so a sibling package of a monorepo never names the version
     assert "The helper picks the version file itself, in this order, and reports it as `manifest_file`" in text
     assert "never from a version file by eye" in text and "Look for the first matching version file" not in text

@@ -77,7 +77,7 @@ uv run {detectDocsHelper} --repo-url='{source_repo}' > "{run_dir}/detected.json"
 **Merge via the canonical helper.** `{mergeDocUrlsHelper}` is SKF's `skf-merge-doc-urls.py` helper under the module root; HALT if it is missing. It maps each detected entry to the brief's `{url, label, source}`, reads the upstream brief's `doc_urls` itself and merges the two, so no entry is typed here:
 
 ```bash
-uv run {mergeDocUrlsHelper} --scope-type "{scope_type}" --detected-file "{run_dir}/detected.json" --existing-brief "{brief_path}" > "{run_dir}/doc-urls-merged.json"
+uv run {mergeDocUrlsHelper} --scope-type='{scope_type}' --detected-file "{run_dir}/detected.json" --existing-brief "{brief_path}" > "{run_dir}/doc-urls-merged.json"
 ```
 
 §4 hands the writer that file: its `doc_urls` are the merged list, every upstream entry kept with its `source`. On a non-zero exit, record the warning with `uv run {emitEnvelopeHelper} record --run-dir "{run_dir}" --warning "Doc merge failed: proceeding without doc enrichment."` and proceed to §4 with no doc enrichment.

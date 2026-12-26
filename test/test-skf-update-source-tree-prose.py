@@ -838,13 +838,13 @@ def test_clone_not_updated_names_commands_that_work():
     """test-skill's suggested checkout of source_ref never reaches a new branch or HEAD commit."""
     five = _slice(_read(REPORT), "### 5. Workflow Chaining Recommendations", "### 5b.")
     note = _slice(five, "When `{run_dir}/warnings.jsonl` holds a `workspace-clone-not-updated:` line", "\n")
-    assert '`git -C "{workspace_clone}" fetch --depth 1 origin {target_commit}`' in note
-    assert '`git -C "{workspace_clone}" checkout --detach {target_commit}`' in note
+    assert "`git -C \"{workspace_clone}\" fetch --depth 1 origin '{target_commit}'`" in note
+    assert "`git -C \"{workspace_clone}\" checkout --detach '{target_commit}'`" in note
     assert "`not-a-clone` or `clone-failed`" in note
     assert "shows how to re-sync" not in note
     # The limit stopped the helper's own checkout part way: a plain checkout stops on its files.
     interrupted = note[note.index("When that reason is `checkout-interrupted`"):]
-    assert '`git -C "{workspace_clone}" checkout --force --detach {target_commit}`' in interrupted
+    assert "`git -C \"{workspace_clone}\" checkout --force --detach '{target_commit}'`" in interrupted
     # advance deleted the ref that kept the target, so git may prune it: the fetch must stay.
     assert "keep the fetch and name" in interrupted and "in place of the plain checkout" in interrupted
     assert "in place of the two commands" not in interrupted
@@ -1894,7 +1894,7 @@ def test_forge_tier_follows_the_ast_extraction_protocol():
     category_b = _slice(_read(DETECT), "**Category B: export-level changes.**", "**Category C")
     call = _fence(category_b, "uv run {extractPublicApiHelper} --mode full")
     for token in ('--source-root "{source_root}"', '--files-from "{run_dir}/extract-files.json"',
-                  '[--language "{language}"]', '[--scope-type "{scope_type}"]', "--head-cap 0",
+                  "[--language='{language}']", "[--scope-type='{scope_type}']", "--head-cap 0",
                   '-o "{run_dir}/extraction.json"'):
         assert token in call, token
     # Category A applied the scope: with --brief the runner would skip a tracked file the scope now leaves out
@@ -1937,7 +1937,7 @@ def test_forge_tier_follows_the_ast_extraction_protocol():
         in worker
     zero_a = _slice(_read(GAP_CHECK), "### 4a. Targeted Re-Extraction Branch", "### 5.")
     own = _fence(zero_a, "uv run {extractPublicApiHelper} --mode full")
-    for token in ('--files-from "{run_dir}/remediation-files.json"', '[--scope-type "{scope_type}"]', "--head-cap 0"):
+    for token in ('--files-from "{run_dir}/remediation-files.json"', "[--scope-type='{scope_type}']", "--head-cap 0"):
         assert token in own, token
     # a test report may name a file the brief's scope leaves out as an export's home
     assert "--brief" not in own and "It takes no `--brief`" in zero_a
@@ -2290,8 +2290,8 @@ def test_write_counts_the_public_api_with_the_runner():
     assert "Judgment payload" not in two and "count of exports from public entry points" not in two
     call = _write_counts_call()
     for token in ('--mode full --source-root "{source_root}"',
-                  '[--brief "{forge_data_folder}/{skill_name}/skill-brief.yaml"]', '[--language "{language}"]',
-                  '[--scope-type "{scope_type}"]', "--head-cap 0", '-o "{run_dir}/public-api.json"'):
+                  '[--brief "{forge_data_folder}/{skill_name}/skill-brief.yaml"]', "[--language='{language}']",
+                  "[--scope-type='{scope_type}']", "--head-cap 0", '-o "{run_dir}/public-api.json"'):
         assert token in call, token
     assert "--files-from" not in call
     bullet = _slice(two, "  - `exports_public_api` and `exports_internal`", "\n")
@@ -2548,8 +2548,8 @@ def test_drift_gate_halts_before_merge_on_every_new_or_modified_export():
                   "{" + " | ".join(GATE_REASONS) + "}",
                   "pinned (metadata.source_commit): {source_commit}",
                   "{if source_ref is set: pinned ref (metadata.source_ref): {source_ref}}",
-                  'a) Check out the pinned commit: git -C "{source_root}" checkout {source_commit}',
-                  'If git lacks it and the remote still has it, first run: git -C "{source_root}" fetch origin {source_commit}\n'
+                  "a) Check out the pinned commit: git -C \"{source_root}\" checkout '{source_commit}'",
+                  "If git lacks it and the remote still has it, first run: git -C \"{source_root}\" fetch origin '{source_commit}'\n"
                   "     (git fetches only a full 40-digit commit id.)\n",
                   "Run a normal update (without --from-test-report)"):
         assert token in message, token
@@ -4585,7 +4585,7 @@ def test_a_normal_run_offers_an_unconsumed_failing_report(tmp_path, result, gene
     assert init.index("### 4. Load Provenance Map") < init.index("### 4b.") < init.index("### 6. Resolve the Source")
     assert "### 2b." not in init
     call = _fence(four_b, "uv run {findTestReportHelper} find")
-    assert '--newer-than "{generation_date}"' in call and '--provenance-map "{provenance_map_path}"' in call
+    assert "--newer-than='{generation_date}'" in call and '--provenance-map "{provenance_map_path}"' in call
     forge = tmp_path / "forge data"
     if result == "gone":
         _gone_report_fixture(forge / "lib" / "1.0.0")
@@ -6769,7 +6769,7 @@ def test_write_runs_in_its_numbered_order():
         "writes the same two to the map")
     assert "`{generation_date}` is the value §2 bound" in three
     assert "{map_source_commit}" not in write and "{map_source_ref}" not in write
-    for flag in ('--generation-date "{generation_date}"', '[--source-commit "{record_commit}"]',
+    for flag in ("--generation-date='{generation_date}'", '[--source-commit "{record_commit}"]',
                  '[--source-ref=\'{target_ref}\']', '--metadata-in "{skill_package}/metadata.json"'):
         assert flag in _apply_call(), flag
     # the version is one line, which §8 and §8a still read as `{version}`

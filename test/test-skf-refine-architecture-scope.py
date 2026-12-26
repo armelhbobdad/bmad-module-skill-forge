@@ -726,7 +726,7 @@ def test_no_step_builds_the_report_file_name_or_parses_the_report():
 def test_the_probe_runs_before_the_prompt():
     inputs = _init_inputs()
     probe = inputs.index(
-        'uv run {validateFeasibilityReportHelper} --locate "{forge_data_folder}" --project-name "{project_name}"'
+        "uv run {validateFeasibilityReportHelper} --locate \"{forge_data_folder}\" --project-name='{project_name}'"
     )
     prompt = inputs.index('"**Refine Architecture: Evidence-Backed Refinement**')
     assert probe < prompt

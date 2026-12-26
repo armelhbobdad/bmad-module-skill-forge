@@ -115,7 +115,7 @@ uv run {buildChangeManifestHelper} apply \
     [--source-root "{source_root}"] \
     --project-root "{project-root}" \
     --skill-name "{skill_name}" \
-    --generation-date "{generation_date}" \
+    --generation-date='{generation_date}' \
     [--test-report-run-id "{test_report_run_id}"] \
     --confidence-tier "{forge_tier}" \
     --manual-sections-preserved "{manual_sections_preserved}" \

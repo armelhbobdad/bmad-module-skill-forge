@@ -1249,9 +1249,9 @@ def _export_resolve(skills: Path, forge: Path, name: str, version: str | None = 
     """The version Export Skill exports: its load step's documented `resolve` call, with `--version` when given."""
     load = _section(_read(EXPORT_LOAD), "### 2. Load and Validate Skill Artifacts", "### 3. ")
     command = _one_command(load, "{skillInventoryHelper} resolve")
-    group = " [--version {requested_version}]"
+    group = " [--version '{requested_version}']"
     assert command.endswith(group), "§2 passes `--version` only when step 1 bound it"
-    command = command[:-len(group)] + (" --version {requested_version}" if version is not None else "")
+    command = command[:-len(group)] + (" --version '{requested_version}'" if version is not None else "")
     proc = _run(command.replace("{skill-name}", "{skill_name}"),
                 {"skillInventoryHelper": str(INVENTORY), "skills_output_folder": str(skills),
                  "forge_data_folder": str(forge), "skill_name": name, "requested_version": version})
@@ -1345,8 +1345,8 @@ def test_the_repair_is_one_helper_call_with_one_fallback_fix():
             ) in delete
     assert ('When the helper is missing, or it prints no JSON, record the same way the manual repair "if `active` '
             'still names `{version}`, run `uv run {atomicWriteHelper} flip-link --link '
-            '"{skills_output_folder}/{target_skill}/active" --target <the version the manifest lists as active, else the '
-            'newest one it does not list as deprecated>`, or remove the link when there is none", followed by its last '
+            "\"{skills_output_folder}/{target_skill}/active\" --target='<the version the manifest lists as active, else the "
+            "newest one it does not list as deprecated>'`, or remove the link when there is none\", followed by its last "
             'stderr line in parentheses, or '
             "by `(exit <code>)` when it prints nothing on stderr.") in delete
     assert "`{atomicWriteHelper}` is SKF's `skf-atomic-write.py` helper under the module root." in delete

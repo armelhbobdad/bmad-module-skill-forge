@@ -3772,7 +3772,7 @@ def test_no_page_or_skill_names_a_publish_command_the_skills_cli_lacks():
             assert stale not in flat, (name, stale)
     official = _slice(_read(SRC / "skf-export-skill" / "references" / "summary.md"), "**If `official`:**",
                       "**If `internal`:**")
-    assert re.search(r"^npx skills\S* add https://github\.com/<owner>/<repo>/tree/<ref>/\{package_path\}$", official, re.M)
+    assert re.search(r'^npx skills\S* add "https://github\.com/<owner>/<repo>/tree/<ref>/\{package_path\}"$', official, re.M)
     first = "that short form installs only one of them: the one whose folder name sorts first, which may not be the newest"
     assert f"With several versions, {first}." in official
     assert "`<ref>` the branch or tag you pushed):" in official

@@ -41,7 +41,7 @@ Run the scan in `{scanDocRotHelper}`, not in-prompt, and do not hand-grep the fe
 uv run {scanDocRotHelper} \
   --skill-md "{project-root}/_bmad-output/.skf-stage/{skill-name}/SKILL.md" \
   --provenance "{project-root}/_bmad-output/.skf-stage/{skill-name}/provenance-map.json" \
-  --version "{version}" \
+  --version='{version}' \
   --package "{skill-name}" --package='{source_repo}' \
   "{project-root}/_bmad-output/.skf-stage/{skill-name}/evidence-report.md" \
   "{project-root}/_bmad-output/.skf-stage/{skill-name}/provenance-map.json" \

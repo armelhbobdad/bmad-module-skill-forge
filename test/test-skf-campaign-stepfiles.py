@@ -1186,7 +1186,7 @@ def test_verify_and_refine_never_ask_for_the_architecture_document(name: str, st
     assert ARCH_PATHS[0] in steps[1] and ARCH_PATHS[1] in steps[1]
     assert steps[2].startswith(f"If still not found: skip {short} invocation with a warning; do not HALT.")
     assert f"Log that {stage} was skipped due to missing architecture doc (type `event`)" in steps[2]
-    persist = next(p for p in locate.split("\n\n") if "--architecture-doc-path <path>" in p)
+    persist = next(p for p in locate.split("\n\n") if '--architecture-doc-path "<path>"' in p)
     assert persist.startswith("When step 2 finds it, persist the path")
     _parse(_state_call(persist, "uv run {stateScript} set-campaign"))
 
@@ -1219,7 +1219,7 @@ def test_the_capstone_always_passes_its_own_stack_name() -> None:
     section = _section(_step("step-07-capstone.md"), 3)
     [line] = [line for line in section.splitlines() if line.startswith("- `stack_name`:")]
     for token in ("always the `stack_name` that "
-                  '`uv run {manifestScript} --stack-name "{stateFile}" --project-name "{project_name}"` prints',
+                  "`uv run {manifestScript} --stack-name \"{stateFile}\" --project-name='{project_name}'` prints",
                   "the campaign name as a skill name, less a trailing `-stack`, plus `-campaign`, cut so the `-stack` "
                   "SS appends still fits in 64 characters", "`acme-web` gives `acme-web-campaign-stack`",
                   "`campaign` when nothing usable is left",

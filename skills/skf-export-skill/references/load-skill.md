@@ -98,7 +98,7 @@ A non-zero exit (an unknown `--context-file` value, or an IDE mapping the helper
 The inventory helper chooses the version to export and binds its paths by the Reading Workflows rules of `knowledge/version-paths.md` (the Manifest-lag guard included), so this step never reads the export manifest or the `active` link by hand. Run:
 
 ```bash
-uv run {skillInventoryHelper} resolve "{skills_output_folder}" --skill '{skill-name}' --forge-data-folder "{forge_data_folder}" [--version {requested_version}]
+uv run {skillInventoryHelper} resolve "{skills_output_folder}" --skill '{skill-name}' --forge-data-folder "{forge_data_folder}" [--version '{requested_version}']
 ```
 
 Pass `--version` only when §1 bound `{requested_version}`. Bind from its `resolve` object `{resolved_version}` ← `chosen_version`, `{resolved_skill_package}` ← `skill_package`, `{forge_version}` ← `forge_version` (the version's forge folder) and `{forge_provenance_map}` ← `paths.provenance_map.path` (that folder's `provenance-map.json`, else the flat copy, else null), whose entries let step 2's api ranking keep a name metadata.json `exports` does not list, and whose `export_type` gives step 2 the `()` of an api name new to the line. Log each `resolve.errors` entry, and `resolve.manifest_error` when it is set, as an Info note, then act on `reason`:

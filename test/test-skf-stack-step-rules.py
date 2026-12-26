@@ -1618,7 +1618,7 @@ def test_step_8_reads_the_workspace_and_its_lines_from_the_validator():
     sections = _sections(_body(text))
     one = sections["1"]
     (call,) = [line for line in _fence_lines(one) if "{outputValidator}" in line]
-    for flag in ('--forge-version "{forge_version}"', '--active-link "{skill_group}"', '--expected-version "{version}"'):
+    for flag in ('--forge-version "{forge_version}"', '--active-link "{skill_group}"', "--expected-version='{version}'"):
         assert flag in call, flag
     assert "- `validation.stack_workspace`:" in one
     assert "each `validation.stack_workspace.issues[]` entry as an **ERROR** finding" in one
@@ -2058,7 +2058,7 @@ Skills.
 def test_the_vs_report_is_located_through_the_helper(tmp_path):
     branch = _compose_branch()
     call = _call(branch, "validateFeasibilityReportHelper")
-    assert "--locate" in call and '--project-name "{project_name}"' in call, call
+    assert "--locate" in call and "--project-name='{project_name}'" in call, call
     for path in (COMPOSE_PAIRS, DETECT, COMPOSE_RULES):
         assert "feasibility-report-{project_slug}" not in _read(path), f"{path.name} still builds the file name"
     for needle in ("`schemaVersionOk`", "schema-version-mismatch", "`unknownTokens`", "vs-report-unusable",

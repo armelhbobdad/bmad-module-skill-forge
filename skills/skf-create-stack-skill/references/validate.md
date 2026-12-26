@@ -27,7 +27,7 @@ Validate all written output files against their expected structure and verify co
 Run the shared deterministic output validator once against the committed package and the run's workspace: it checks the three core deliverable files' existence, SKILL.md frontmatter, context-snippet format/token, the workspace files and the `active` link in a single call, so this step consumes its JSON rather than re-deriving those by hand. `{outputValidator}` is `{outputValidatorHelper}`, SKF's `skf-validate-output.py` helper under the module root. If it is missing, log a WARNING (`"output validator unavailable: skf-validate-output.py missing"`) and fall back to the manual file/frontmatter/snippet checks below.
 
 ```bash
-uv run {outputValidator} "{skill_package}" --generated-by create-stack-skill --skill-type stack --forge-tier {forge_tier} --forge-version "{forge_version}" --active-link "{skill_group}" --expected-version "{version}"
+uv run {outputValidator} "{skill_package}" --generated-by create-stack-skill --skill-type stack --forge-tier {forge_tier} --forge-version "{forge_version}" --active-link "{skill_group}" --expected-version='{version}'
 ```
 
 `{forge_tier}` is the `forge_tier` of `{runFile}`, the run tier step 1 saved.

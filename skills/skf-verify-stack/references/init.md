@@ -64,7 +64,7 @@ On any non-zero exit: HALT (exit code 4, `halt_reason: "write-failed"`) at phase
 **Bind `{project_slug}`.** `{validateFeasibilityReportHelper}` is SKF's `skf-validate-feasibility-report.py` helper under the module root. Run:
 
 ```bash
-uv run {validateFeasibilityReportHelper} --locate "{outputFolderPath}" --project-name "{project_name}"
+uv run {validateFeasibilityReportHelper} --locate "{outputFolderPath}" --project-name='{project_name}'
 ```
 
 Bind `{project_slug}` ← `projectSlug`, whatever `status` says: this run needs only the slug, and the helper holds the one slug rule that the consumers of this report apply when they look for it. If the helper is missing, or the command prints no JSON: HALT (exit code 3, `halt_reason: "resolution-failure"`) at phase `init:project-slug`.

@@ -980,7 +980,7 @@ def test_load_skill_resolves_the_version_through_the_inventory_helper():
     load = _read(LOAD)
     step = _section(load, "### 2. Load and Validate Skill Artifacts", "**Validation (the export gate):**")
     resolve = ("uv run {skillInventoryHelper} resolve \"{skills_output_folder}\" --skill '{skill-name}' "
-               '--forge-data-folder "{forge_data_folder}" [--version {requested_version}]')
+               "--forge-data-folder \"{forge_data_folder}\" [--version '{requested_version}']")
     assert [line for block in _fenced_blocks(step) for line in block] == [resolve]
     for binding in ("`{resolved_version}` ← `chosen_version`", "`{resolved_skill_package}` ← `skill_package`",
                     "`{forge_version}` ← `forge_version`"):

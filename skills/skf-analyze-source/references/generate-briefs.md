@@ -114,7 +114,7 @@ uv run {validateBriefSchemaHelper} "{run_dir}/briefs/{unit-name}/skill-brief.yam
 **3b. Batch checks.** When every brief passed §3a, check them together, for a name another brief or `existing_skills` has (a step 5 rename can collide) and a `source_repo` that is neither an existing folder nor a project path whose scan root exists:
 
 ```bash
-uv run {validateBriefSchemaHelper} batch --contexts "{run_dir}"/brief-*.json --existing-skills <each existing_skills name> --project-paths <each project_paths entry, quoted> --scan-roots <the scan_roots entry of each, quoted, in the same order>
+uv run {validateBriefSchemaHelper} batch --contexts "{run_dir}"/brief-*.json --existing-skills <each existing_skills name, quoted> --project-paths <each project_paths entry, quoted> --scan-roots <the scan_roots entry of each, quoted, in the same order>
 ```
 
 Its `errors[]` have §3a's shape and are 3b failures: each names its `context` file, and its brief `name`, `field` and `message` are the {unit-name}, {check} and reason below. An exit 2 is a call it could not check, named on its stderr: correct the call and run it again; a second exit 2 counts as a failed `batch` check of the first unit in `confirmed_units`, its reason the first stderr line.

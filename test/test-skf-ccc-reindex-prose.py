@@ -262,7 +262,7 @@ def test_deferred_discovery_needs_no_refresh_flag():
 def test_degraded_index_repair_targets_settings():
     section = _read(CCC_CHECK)
     for token in (
-        'uv run {mergeCccExclusionsHelper} --check-index "{ccc_root}" --language "{brief.language}" '
+        "uv run {mergeCccExclusionsHelper} --check-index \"{ccc_root}\" --language='{brief.language}' "
         "--include-ext {ext}",
         "runs `ccc index` again (which waits for that pass, then makes a quick incremental one), up to 3 times",
         "index unverified",

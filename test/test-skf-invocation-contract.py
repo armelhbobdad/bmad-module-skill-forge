@@ -231,7 +231,7 @@ EXPORT_REFS = SRC / "skf-export-skill" / "references"
 # The flip helper's one path, under the module root: SKF 13 keeps no checkout fallback.
 ATOMIC_WRITE_HELPER = "\natomicWriteHelper: '{project-root}/_bmad/skf/scripts/skf-atomic-write.py'\n"
 FLIP_CALL = ('uv run {atomicWriteHelper} flip-link --link "{skills_output_folder}/{skill-name}/active" '
-             '--target "{requested_version}"')
+             "--target='{requested_version}'")
 SET_CALL = "uv run {manifestOpsHelper} \"{skills_output_folder}\" set '{skill-name}' '{version}' [--ides {ides_written}]"
 DRY_RUN_ACTIVE = "**[DRY RUN] `active` would point at v{requested_version} for {skill-name}.**"
 
@@ -274,7 +274,7 @@ def test_export_version_runs_from_the_contract_to_the_flip():
     assert "{atomicWriteHelper}" not in parsing
     resolve = _between(load, "### 2. Load and Validate Skill Artifacts", "**Validation (the export gate):**")
     [call] = [line for line in resolve.splitlines() if line.startswith("uv run {skillInventoryHelper} resolve ")]
-    assert call.endswith('--forge-data-folder "{forge_data_folder}" [--version {requested_version}]')
+    assert call.endswith("--forge-data-folder \"{forge_data_folder}\" [--version '{requested_version}']")
     requested = _between(resolve, "**`requested`** (a `--version` run):", "\n1. `manifest-and-link`")
     for token in ("`{replaced_version}` ← `symlink_target`, else `active_version`",
                   "`skill_package_exists` is false", '`status` `"deprecated"`',

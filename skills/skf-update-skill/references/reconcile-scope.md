@@ -148,7 +148,7 @@ The halt leaves `{run_dir}` in place, with the decisions the gates below recorde
    ```bash
    uv run {provenanceGapDispatchHelper} dispatch \
        --skill-name "{skill_name}" \
-       --baseline-version "{baseline_version}" \
+       --baseline-version='{baseline_version}' \
        --forge-data-folder "{forge_data_folder}" \
        --brief "{brief_path}" \
        --covered-amendments "{run_dir}/covered-amendments.json"

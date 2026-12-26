@@ -1465,7 +1465,7 @@ def test_the_drift_guard_checks_the_tree_the_producer_records(tmp_path, producer
 # --------------------------------------------------------------------------
 
 
-QUICK_CMD = ("uv run {extractPublicApiHelper} --mode quick --language '<language>' --source-root \"{source_path}\" "
+QUICK_CMD = ("uv run {extractPublicApiHelper} --mode quick --language='<language>' --source-root \"{source_path}\" "
              '--entries-file "{run_dir}/package-<n>.json"')
 # #780: the brief's scope.exclude leaves its paths out of the tree, so a workspace whose members it drops is
 # no workspace; the flag is left out when the skill has no brief.

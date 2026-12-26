@@ -99,7 +99,7 @@ Fetch the manifest for the detected language with the fetch call above, naming e
 Then, for a language of §3's list, the extractor finds the entry files in the listing from the manifest it reads; fetch the files it lists:
 
 ```bash
-uv run {publicApiExtractor} --mode entries --language '<lang>' --tree-file "{run_dir}/tree.json" --source-root "{run_dir}/src" [--scope="$(cat "{run_dir}/scope-hint.txt")"] --fetch-list "{run_dir}/entries.txt" > "{run_dir}/entries.json"
+uv run {publicApiExtractor} --mode entries --language='<lang>' --tree-file "{run_dir}/tree.json" --source-root "{run_dir}/src" [--scope="$(cat "{run_dir}/scope-hint.txt")"] --fetch-list "{run_dir}/entries.txt" > "{run_dir}/entries.json"
 uv run {githubFetch} --repo {owner}/{repo} --ref='{source_ref or HEAD}' --tree-file "{run_dir}/tree.json" --dest "{run_dir}/src" --patterns-file "{run_dir}/entries.txt"
 ```
 
@@ -120,7 +120,7 @@ uv run {githubFetch} --repo {owner}/{repo} --ref='{source_ref or HEAD}' --tree-f
 Run the shared extractor on the files §2 staged. The helper does manifest parse + export scan in one invocation, reads each file from `{run_dir}/src/` by its repo-relative path, and writes a structured envelope ready to feed §4's inventory. No manifest or entry-point file is parsed in the prompt.
 
 ```bash
-uv run {publicApiExtractor} --mode quick --language '<lang>' --source-root "{run_dir}/src" --tree-file "{run_dir}/tree.json" --entries-file "{run_dir}/entries.json" --follow --repo {owner}/{repo} --ref='{source_ref or HEAD}' --envelope-on-error > "{run_dir}/extract.json"
+uv run {publicApiExtractor} --mode quick --language='<lang>' --source-root "{run_dir}/src" --tree-file "{run_dir}/tree.json" --entries-file "{run_dir}/entries.json" --follow --repo {owner}/{repo} --ref='{source_ref or HEAD}' --envelope-on-error > "{run_dir}/extract.json"
 ```
 
 Where `<lang>` is one of `js`, `ts`, `javascript`, `typescript`, `python`, `rust`, `go`, `java`, `kotlin`. `--entries-file` reads the `manifest` and the `entry_files` `{run_dir}/entries.json` names, less those §2's fetch could not read, each named in a warning. The helper aggregates exports across every entry. `--follow` reads each module an `unlisted[]` record names, fetched into `{run_dir}/src` first, round after round, so an `export *` chain is followed to its end.

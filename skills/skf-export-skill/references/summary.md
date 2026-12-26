@@ -61,7 +61,7 @@ Your skill is ready to share from a public GitHub repository. There is no regist
 
 **Others can install with** (`<owner>` and `<repo>` are your GitHub repository's, `<ref>` the branch or tag you pushed):
 ```
-npx skills@~1.12.2 add https://github.com/<owner>/<repo>/tree/<ref>/{package_path}
+npx skills@~1.12.2 add "https://github.com/<owner>/<repo>/tree/<ref>/{package_path}"
 ```
 
 When your repository holds one version of each skill, `<owner>/<repo>` is enough as the address. With several versions, that short form installs only one of them: the one whose folder name sorts first, which may not be the newest.

@@ -234,7 +234,7 @@ uv run {rebuildManagedSectionsHelper} "{context_path}" clear
 **With `--version`** (§1 bound `{requested_version}`, so the batch is one skill), and not in a dry run, first point the skill's `active` link at that version through the `{atomicWriteHelper}` step 1 §1 resolved:
 
 ```bash
-uv run {atomicWriteHelper} flip-link --link "{skills_output_folder}/{skill-name}/active" --target "{requested_version}"
+uv run {atomicWriteHelper} flip-link --link "{skills_output_folder}/{skill-name}/active" --target='{requested_version}'
 ```
 
 It exits 0 and prints `points_to` once the link names the version: report "**`active` now points at v{requested_version}** for {skill-name}, in place of v{replaced_version}.", without the `in place of` clause when `{replaced_version}` is null or equals `{requested_version}`, then run `set` below, which records the version as `active_version` and archives the version the manifest had active. On a non-zero exit or no JSON (another run holds the flip lock, or `active` is a real folder, not a link), HALT (exit code 4, `halt_reason: "write-failed"`, phase `update-context §9b`) with the helper's error, before any `set`: the export manifest is unchanged, the context files §9 wrote or cleared stay so, and no snippet is written. Fix the cause, then re-run `[EX] Export Skill {skill-name} --version {requested_version}`.

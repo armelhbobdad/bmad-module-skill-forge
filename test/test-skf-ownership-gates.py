@@ -253,7 +253,7 @@ def _filled_argv(call: str, values: dict) -> list[str]:
 
     Placeholders (`{skill-name}` included) become sentinels before the words are split, so a
     path keeps its spaces and backslashes. An optional `[--flag ...]` group is left out, as a
-    run without that flag sends it (export's `[--version {requested_version}]`, #1172).
+    run without that flag sends it (export's `[--version '{requested_version}']`, #1172).
     """
     call = re.sub(r"\s*\[--[^\[\]]+\]", "", call)
     words = shlex.split(re.sub(r"\{([\w-]+)\}", r"@@\1@@", call))

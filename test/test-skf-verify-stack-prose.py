@@ -193,7 +193,7 @@ def test_the_slug_rule_lives_in_the_shared_helper():
     assert "validateFeasibilityReportHelper:" in init.split("\n---\n", 1)[0]
     bind = _section(init, "**Bind `{project_slug}`.**", "**Pre-flight: skills folder existence.**")
     call = next(line for line in bind.splitlines() if line.startswith("uv run {validateFeasibilityReportHelper}"))
-    assert call == 'uv run {validateFeasibilityReportHelper} --locate "{outputFolderPath}" --project-name "{project_name}"'
+    assert call == "uv run {validateFeasibilityReportHelper} --locate \"{outputFolderPath}\" --project-name='{project_name}'"
     assert "Bind `{project_slug}` ← `projectSlug`" in bind
     assert '(exit code 3, `halt_reason: "resolution-failure"`)' in bind
     # The call fits the helper's own parser.
