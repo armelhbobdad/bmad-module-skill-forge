@@ -1,0 +1,4 @@
+type: docs
+summary: |
+  Verifying a Skill now says where the skills CLI records what you installed a skill from, so you can find its `metadata.json`: in `skills-lock.json` for a project install, and in `~/.agents/.skill-lock.json` for a global one (or `$XDG_STATE_HOME/skills/.skill-lock.json` when that variable is set). For a skill installed from a folder on your disk, the `source` in that file is the folder, and there is no `skillPath`.
+prs: [1475]
