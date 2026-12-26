@@ -79,13 +79,13 @@ Show each of its `warnings`. Then:
 **Whose collection it is.** QMD's index is shared by every project and every checkout on the machine, and each one names a skill's collections alike, so first check whose folder `{skill-name}-temporal` indexes, from `{project-root}`:
 
 ```bash
-uv run {qmdPortfolioSimilarityHelper} owner {skill-name}-temporal --project-root "{project-root}" --own-folder "{skills_output_folder}" --own-folder "{forge_data_folder}"
+uv run {qmdPortfolioSimilarityHelper} owner '{skill-name}-temporal' --project-root "{project-root}" --own-folder "{skills_output_folder}" --own-folder "{forge_data_folder}"
 ```
 
 When it prints `"state": "other"`, the collection indexes a folder in another checkout: one that exists in a git checkout outside this project's folders (`{project-root}`, `{skills_output_folder}` and `{forge_data_folder}`), or one in a git worktree nested in them. Replacing it would point that checkout's collection at this one. Leave it as it is: run nothing else in this section (no `remove`, `add`, embed or registration; `{temporal_feeder}` is kept as below), and go on to section 5. Drop this project's registry entry of that name, so no later step reads the other checkout's files as this skill's, then record the warning, and keep it for the evidence report's Remaining Warnings (step 6 adds it there):
 
 ```bash
-uv run {forgeTierRwHelper} remove-qmd-collection --target "{forgeTierConfig}" --name {skill-name}-temporal
+uv run {forgeTierRwHelper} remove-qmd-collection --target "{forgeTierConfig}" --name '{skill-name}-temporal'
 uv run {emitEnvelopeHelper} record --run-dir "{run_dir}" --warning "QMD collection {skill-name}-temporal indexes another checkout's folder, so this run left it as it is and indexed nothing for this skill. qmd collection show {skill-name}-temporal names that folder: remove the collection once that checkout no longer needs it, then re-run Create Skill."
 ```
 
@@ -94,19 +94,19 @@ Any other answer (`absent`, `ours`, or `unknown`, a non-zero exit, no JSON or no
 If a `{skill-name}-temporal` collection already exists, remove and recreate for atomic replace. **Wrap the remove + add pair with rollback on `add` failure:** a `remove` that succeeds followed by an `add` that fails must not leave the registry claiming a collection that no longer exists in QMD. The registry changes below go through `{forgeTierRwHelper}` (resolved in section 2), which holds `{sidecar_path}/forge-tier.yaml.lock` for its one read-modify-write, so no step takes a lock of its own:
 
 ```bash
-qmd collection remove {skill-name}-temporal
-if ! qmd collection add "{temporal_feeder}" --name {skill-name}-temporal --mask "*.md"; then
+qmd collection remove '{skill-name}-temporal'
+if ! qmd collection add "{temporal_feeder}" --name '{skill-name}-temporal' --mask "*.md"; then
   # add failed after remove succeeded: the collection is gone from QMD, so its registry entry goes too.
-  uv run {forgeTierRwHelper} remove-qmd-collection --target "{forgeTierConfig}" --name {skill-name}-temporal
+  uv run {forgeTierRwHelper} remove-qmd-collection --target "{forgeTierConfig}" --name '{skill-name}-temporal'
   echo "WARN: qmd add failed after remove; registry entry for {skill-name}-temporal removed to keep forge-tier.yaml consistent with QMD state."
 else
-  qmd embed --collection {skill-name}-temporal > "{run_dir}/qmd-embed-temporal.log"
+  qmd embed --collection '{skill-name}-temporal' > "{run_dir}/qmd-embed-temporal.log"
 fi
 ```
 
 **Rollback rule:** when that `add` fails, the block above has removed the registry entry and embedded nothing: warn in the evidence report and register nothing below; enrichment runs without QMD this run.
 
-**Scope the embed:** always pass `--collection {skill-name}-temporal` to `qmd embed`: an unscoped embed re-embeds every collection. If the installed `qmd` CLI does not accept `--collection`, before the block above run `uv run {forgeTierRwHelper} read --target "{forgeTierConfig}" --fresh-within-hours 24 --name "{skill-name}-temporal"`, and when its `fresh` is true skip the embed and log the skip in the evidence report.
+**Scope the embed:** always pass `--collection '{skill-name}-temporal'` to `qmd embed`: an unscoped embed re-embeds every collection. If the installed `qmd` CLI does not accept `--collection`, before the block above run `uv run {forgeTierRwHelper} read --target "{forgeTierConfig}" --fresh-within-hours 24 --name "{skill-name}-temporal"`, and when its `fresh` is true skip the embed and log the skip in the evidence report.
 
 **Check that the embed ran.** When the freshness check skipped the embed, bind `{temporal_embed_pending}` ← false and skip this check. Otherwise use `{qmdPortfolioSimilarityHelper}` (SKF's `skf-qmd-portfolio-similarity.py` helper under the module root) and run `uv run {qmdPortfolioSimilarityHelper} verify-collection "{skill-name}-temporal" --embed-log "{run_dir}/qmd-embed-temporal.log"`. It prints `{name, documents, embedded}`: `documents` is the file count QMD lists for the collection (null from a QMD that lists bare names), which `qmd collection add` sets before any vector is built, and `embedded` is false when the embed printed `Another embed process is already running. Skipping.`: another embed held QMD's index, so this one exited 0 and built no vector. Bind `{temporal_embed_pending}`:
 

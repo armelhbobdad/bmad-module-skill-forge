@@ -593,7 +593,7 @@ def test_stages_1_to_5_write_only_the_timestamped_report(name):
     assert '--target "{outputFileLatest}"' not in text
     frontmatter = text.split("\n---\n", 1)[0]
     if name == "init.md":
-        writes = [m.start() for m in re.finditer(re.escape("write --target {outputFile}`"), text)]
+        writes = [m.start() for m in re.finditer(re.escape('write --target "{outputFile}"`'), text)]
         assert writes
         for at in writes:
             # Every write of the report names the write-failed halt right after it.
@@ -837,7 +837,7 @@ def test_integrations_takes_check_4_and_the_edges_from_the_scanner():
     # The matching rule lives in the scanner and the rules file, not here.
     check4 = _section(text, "### 4. Cross-Reference Each Integration Pair", "**Each verdict includes:**")
     assert "react-dom" not in check4 and "common word" not in check4
-    assert 'uv run {enumerateStackSkillsHelper} enumerate {skills_output_folder} --expect-hashes "{inventoryFile}"' in text
+    assert 'uv run {enumerateStackSkillsHelper} enumerate "{skills_output_folder}" --expect-hashes "{inventoryFile}"' in text
     assert "`changed_skills` and `missing_skills`" in text
     surfaces = _section(text, "### 3. Load Skill API Surfaces", "### 4.")
     assert "For every skill step 2 matched to a Covered technology" in surfaces
@@ -855,7 +855,7 @@ def test_no_verify_stack_file_restats_modification_times():
 def test_init_persists_the_inventory_in_the_run_folder():
     init = _read(REFERENCES / "init.md")
     assert "inventoryFile: '{run_dir}/skill-inventory.json'" in init.split("\n---\n", 1)[0]
-    assert 'uv run {enumerateStackSkillsHelper} enumerate {skills_output_folder} --reliability > "{inventoryFile}"' in init
+    assert 'uv run {enumerateStackSkillsHelper} enumerate "{skills_output_folder}" --reliability > "{inventoryFile}"' in init
     assert "Capture mtime" not in init
 
 
@@ -1619,7 +1619,7 @@ def test_init_checks_the_template_and_the_report_it_creates():
         'test -f "{reportTemplatePath}" && test -r "{reportTemplatePath}"',
         missing,
         "**Load** `{reportTemplatePath}`",
-        "uv run {atomicWriteHelper} write --target {outputFile}",
+        'uv run {atomicWriteHelper} write --target "{outputFile}"',
         'uv run {validateFeasibilityReportHelper} "{outputFile}" -o "{run_dir}/template-check.json"',
         broken,
         "**Check the Evidence Sources table**",
@@ -1830,7 +1830,7 @@ def test_step_1_checks_the_skills_before_any_prompt():
     first_prompt = init.index("### 1. Accept Input Documents")
     bind = init.index("**Bind `{project_slug}`.**")
     checks = ['(exit code 3, `halt_reason: "skills-folder-missing"`) at phase `init:skills-folder`',
-              'uv run {enumerateStackSkillsHelper} enumerate {skills_output_folder} --reliability > "{inventoryFile}"',
+              'uv run {enumerateStackSkillsHelper} enumerate "{skills_output_folder}" --reliability > "{inventoryFile}"',
               '(exit code 3, `halt_reason: "resolution-failure"`) at phase `init:inventory`',
               '(exit code 7, `halt_reason: "inventory-unreliable"`) at phase `init:inventory`',
               '(exit code 5, `halt_reason: "insufficient-skills"`) at phase `init:skill-count`']

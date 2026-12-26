@@ -26,7 +26,7 @@ Read the brief from `{forge_data_folder}/{skill_name}/skill-brief.yaml` (written
 Validate the brief against the schema:
 
 ```bash
-uv run {validateBriefSchemaHelper} {forge_data_folder}/{skill_name}/skill-brief.yaml > "{run_dir}/auto-validation.json"
+uv run {validateBriefSchemaHelper} "{forge_data_folder}/{skill_name}/skill-brief.yaml" > "{run_dir}/auto-validation.json"
 ```
 
 The script writes JSON `{valid, errors[], warnings[], halt_reason, brief}` to `{run_dir}/auto-validation.json`.

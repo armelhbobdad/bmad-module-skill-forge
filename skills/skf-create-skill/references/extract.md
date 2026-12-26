@@ -71,7 +71,7 @@ Then run Source Commit Capture and Version Reconciliation from `{sourceResolutio
 **The run's version.** Bind `{version}` ← the working version Version Reconciliation set (for a docs-only brief, the brief's `target_version`, else its `version`) with one leading `v` or `V` before a digit dropped, the rule Quick Skill's metadata renderer applies: `v2.0.3` gives `2.0.3`, while `vnext` and `2.0.3+build.5` stay as they are. A brief written before SKF 14.0 can hold a tag pin's `v`, which would name a `v2.0.3` folder and a `[{name} vv2.0.3]` snippet header, while the version folders hold the release. When the rule dropped a `v`, bind `{brief_version}` ← the version as the brief wrote it (`v2.0.3`) and check both version folders as step 7 §1 will, with `{skillInventoryHelper}` (SKF's `skf-skill-inventory.py` helper under the module root): this call, then the same call with `{brief_version}` in place of `{version}`:
 
 ```bash
-uv run {skillInventoryHelper} {skills_output_folder} --skill {name} --write-check --write-version '{version}' --forge-data-folder {forge_data_folder}
+uv run {skillInventoryHelper} "{skills_output_folder}" --skill '{name}' --write-check --write-version '{version}' --forge-data-folder "{forge_data_folder}"
 ```
 
 When both calls give status `ok`, the second gives `write_check.verdict` `"ok"` and one of these holds, write the skill to `{brief_version}`, as Create Skill did before SKF 14.0, in every mode and without asking:

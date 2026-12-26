@@ -628,9 +628,9 @@ def test_manifest_ops_commands_are_read_from_its_parser():
     ("skf-emit-brief-result-envelope.py", " emit --target stdlog"),
     ("skf-emit-brief-result-envelope.py", " emit --target {stdout|stdlog}"),
     # skf-manifest-ops.py: the folder left out, an unknown command, a missing argument.
-    ("skf-manifest-ops.py", " rename {old_name} {new_name}"),
+    ("skf-manifest-ops.py", " rename '{old_name}' '{new_name}'"),
     ("skf-manifest-ops.py", " {skills_output_folder} move {old_name} {new_name}"),
-    ("skf-manifest-ops.py", " {skills_output_folder} rename {old_name}"),
+    ("skf-manifest-ops.py", " \"{skills_output_folder}\" rename '{old_name}'"),
     # The flag-only stats helper: the map left out, a shape it lacks (spelled out
     # or inside a {a|b} placeholder), a misspelled flag, a stray argument.
     ("skf-render-metadata-stats.py", " --shape stack"),
@@ -641,7 +641,7 @@ def test_manifest_ops_commands_are_read_from_its_parser():
     # The names helper: the package left out, a map given without its flag,
     # an abbreviated flag.
     ("skf-names-present.py", " --provenance {forge_version}/provenance-map.json"),
-    ("skf-names-present.py", " {forge_version}/provenance-map.json --skill-dir {skill_staging}"),
+    ("skf-names-present.py", ' "{forge_version}/provenance-map.json" --skill-dir "{skill_staging}"'),
     ("skf-names-present.py", " --provenance {p}/provenance-map.json --skill-dir {s} --drop"),
     # The brief input validator: a field it does not know, the flag left without its field.
     ("skf-validate-brief-inputs.py", " --only version"),
@@ -683,14 +683,14 @@ def test_the_checker_rejects_broken_calls(script, rest):
     ("skf-atomic-write.py", " flip-link --link {x}/active --target <version>"),
     ("skf-forge-tier-rw.py", ' clean-stale --target "{t}" [--qmd-live-names "{n}"] [--prune-missing-ccc-paths]'),
     ("skf-emit-brief-result-envelope.py", " emit --target {stdout|stderr}"),
-    ("skf-manifest-ops.py", ' "{skills_output_folder}" rename {new_name} {old_name}'),
-    ("skf-manifest-ops.py", " {skills_output_folder} read"),
+    ("skf-manifest-ops.py", " \"{skills_output_folder}\" rename '{new_name}' '{old_name}'"),
+    ("skf-manifest-ops.py", ' "{skills_output_folder}" read'),
     ("skf-render-metadata-stats.py", " {forge_data_folder}/{project_name}-stack.skf-labels.json --shape stack"),
     ("skf-render-metadata-stats.py",
      " <staging-skill-dir>/provenance-map.json --check <staging-skill-dir>/metadata.json"),
     ("skf-render-metadata-stats.py", " {p}/provenance-map.json --shape {library|reference-app}"),
     ("skf-render-metadata-stats.py", " --help"),
-    ("skf-names-present.py", " --provenance {forge_version}/provenance-map.json --skill-dir {skill_staging}"),
+    ("skf-names-present.py", ' --provenance "{forge_version}/provenance-map.json" --skill-dir "{skill_staging}"'),
     ("skf-names-present.py", " --provenance {p}/provenance-map.json --skill-dir {s} --drop-absent"),
     ("skf-validate-brief-inputs.py", " --only target_version <<'SKF_JSON'"),
     ("skf-resolve-customization.py",

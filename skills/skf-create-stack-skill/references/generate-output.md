@@ -69,7 +69,7 @@ Narrate the version and the helper's `reason` or `bump`. On `BAD_INPUT` or `USAG
 **Pre-flight: ownership, phase 2.** Before the first write below, check the version folder this run writes: run the call below, bind `{write_verdict}` ← `write_check.verdict`, `{write_folder}` ← `write_check.folder` and `{write_detail}` ← `write_check.detail`, and apply the ownership refusals below:
 
 ```bash
-uv run {skillInventoryHelper} {skills_output_folder} --skill {stack_name} --write-check --write-version '{version}' --forge-data-folder {forge_data_folder}
+uv run {skillInventoryHelper} "{skills_output_folder}" --skill '{stack_name}' --write-check --write-version '{version}' --forge-data-folder "{forge_data_folder}"
 ```
 
 **Ownership refusals.** Continue only when the status is `ok` and `{write_verdict}` is `"ok"`, or, when the helper is missing, only when nothing exists at `{skill_group}` (no folder, no file, not even a broken link). Otherwise create nothing and refuse with "**`{stack_name}`: nothing was written.** {clause}", taking the clause of the first case that applies:
@@ -86,12 +86,12 @@ Each refusal is a HARD HALT (exit 5, `halt_reason: "not-skf-output"`, or `halt_r
 **Stage**, in write order: the staging folder `{skill_package}.skf-tmp/` (`{skill_staging}` below), its subfolders, then the workspace folder:
 
 ```bash
-uv run {atomicWriteHelper} stage-dir --target {skill_package}
-mkdir -p {skill_staging}/references/integrations
-mkdir -p {forge_version}
+uv run {atomicWriteHelper} stage-dir --target "{skill_package}"
+mkdir -p "{skill_staging}/references/integrations"
+mkdir -p "{forge_version}"
 ```
 
-**Rollback contract.** If a write of §2 to §9 fails, run `uv run {atomicWriteHelper} commit-dir --rollback --target {skill_package}`, purge any `{forge_version}/*-tmp` staging artifacts and HALT (exit 4, `halt_reason: "write-failure"`, phase `generate-output:write`, unless the section names another halt), keeping the run folder.
+**Rollback contract.** If a write of §2 to §9 fails, run `uv run {atomicWriteHelper} commit-dir --rollback --target "{skill_package}"`, purge any `{forge_version}/*-tmp` staging artifacts and HALT (exit 4, `halt_reason: "write-failure"`, phase `generate-output:write`, unless the section names another halt), keeping the run folder.
 
 ### 2. Stage SKILL.md
 
@@ -161,14 +161,14 @@ Write `{forge_version}/provenance-map.json`, the variant of the run's mode in `a
 
 ```bash
 uv run {verifyProvenanceCompletenessHelper} verify \
-    --metadata {skill_staging}/metadata.json \
-    --provenance {forge_version}/provenance-map.json \
-    --source-root {project_root} \
-    -o {forge_version}/provenance-verify.skf-tmp
+    --metadata "{skill_staging}/metadata.json" \
+    --provenance "{forge_version}/provenance-map.json" \
+    --source-root "{project_root}" \
+    -o "{forge_version}/provenance-verify.skf-tmp"
 uv run {verifyProvenanceCompletenessHelper} fix \
-    --verify {forge_version}/provenance-verify.skf-tmp \
-    --provenance {forge_version}/provenance-map.json \
-    --skill-dir {skill_staging}
+    --verify "{forge_version}/provenance-verify.skf-tmp" \
+    --provenance "{forge_version}/provenance-map.json" \
+    --skill-dir "{skill_staging}"
 ```
 
 Read the JSON, not the exit code, ignoring `missing` and `orphaned` (a stack's `exports` is `[]`). Record a `workflow_warnings[]` entry (`severity: "info"`, `code: "provenance-lines-fixed"`) naming the lines `fix` moved, and one (`code: "provenance-line-unverified"`, `message`: the item's `export_name`, `source_file`, `source_line`, `reason` and `definition_lines`, and, when it carries `folded_to`, that its line was checked against that base name) per `stale[]` item of the last `verify`. The check is advisory (`provenance-lines-unchecked`) and ends at a `summary.stale_check` of `skipped-no-source-root`. Delete `{forge_version}/provenance-verify.skf-tmp` at the end.
@@ -178,7 +178,7 @@ Read the JSON, not the exit code, ignoring `missing` and `orphaned` (a stack's `
 Catch in staging what step 8's SKF Skill Check `--fix` cannot correct, a `description` over 1024 characters or a body over 500 lines: resolve `{frontmatterValidator}` from `{frontmatterValidatorHelper}` and run it on the staged `SKILL.md` under the real skill name:
 
 ```bash
-uv run {frontmatterValidator} {skill_staging}/SKILL.md --skill-dir-name {stack_name} --max-body-lines 500 --max-body-tokens 5000
+uv run {frontmatterValidator} "{skill_staging}/SKILL.md" --skill-dir-name '{stack_name}' --max-body-lines 500 --max-body-tokens 5000
 ```
 
 Act on its `issues[]` severities, not its exit code (an over-long `description` is `medium` and exits `0`):
@@ -191,7 +191,7 @@ If the validator does not resolve or cannot run, the gate is advisory (`pre-comm
 **Compose-mode export names (compose mode only).** `skf-test-skill` counts an entry toward Export Coverage only when the package writes its `export_name`: use `{namesPresentHelper}` (SKF's `skf-names-present.py` helper under the module root) and run:
 
 ```bash
-uv run {namesPresentHelper} --provenance {forge_version}/provenance-map.json --skill-dir {skill_staging}
+uv run {namesPresentHelper} --provenance "{forge_version}/provenance-map.json" --skill-dir "{skill_staging}"
 ```
 
 When its `absent[]` is empty, go on to §8b. Otherwise rename each absent entry whose contract a staged file names by a literal identifier to that identifier in `{composeEntriesFile}` and run the §7 compose-mode `provenance` call again; then run the call above with `--drop-absent` to drop every entry still absent. Record a `workflow_warnings[]` entry (`message`: its `source_library` and `export_name`, old and new for a rename) per renamed entry (`code: "compose-export-name-renamed"`) and per `dropped[]` entry (`code: "compose-export-name-dropped"`). The check is advisory (`compose-export-names-unchecked`).
@@ -212,7 +212,7 @@ uv run {renderStackMetadataHelper} evidence-report --bundle "{bundleFile}" --run
 With §2 to §6 staged, swap the staging dir into place:
 
 ```bash
-uv run {atomicWriteHelper} commit-dir --target {skill_package}
+uv run {atomicWriteHelper} commit-dir --target "{skill_package}"
 ```
 
 On failure, invoke the rollback contract from §1. Then delete the working files no later step reads: `rm -rf "{draftFolder}" "{bundleFile}" "{exportRecordsFile}" "{importCountsFile}" "{pairsFile}" "{stackInventoryFile}" "{composeEntriesFile}"`; the run folder keeps its warnings and decisions for step 9's envelope.
@@ -222,7 +222,7 @@ On failure, invoke the rollback contract from §1. Then delete the working files
 Only after `commit-dir` succeeds, point `{skill_group}/active` at the committed `{version}`:
 
 ```bash
-uv run {atomicWriteHelper} flip-link --link {skill_group}/active --target='{version}'
+uv run {atomicWriteHelper} flip-link --link "{skill_group}/active" --target='{version}'
 ```
 
 If it fails, append a `workflow_warnings[]` entry (`code: "flip-link-failed"`, `message`: the helper's error) and continue: the committed package is valid.

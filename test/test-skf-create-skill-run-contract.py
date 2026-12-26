@@ -461,8 +461,9 @@ def test_validate_writes_metadata_through_the_stats_helper():
     assert "manual-only" not in validate and "--validation-status" not in validate
     seven = _section(validate, "### 7. Validate metadata.json", "### 7a.")
     [fence] = re.findall(r"```bash\n(.*?)```", seven, re.DOTALL)
-    assert fence.split() == ["uv", "run", "{renderMetadataStatsHelper}", "<staging-skill-dir>/provenance-map.json",
-                             "\\", "--check", "<staging-skill-dir>/metadata.json", "--fix"]
+    assert shlex.split(fence.replace("\\\n", "")) == [
+        "uv", "run", "{renderMetadataStatsHelper}", "<staging-skill-dir>/provenance-map.json", "--check",
+        "<staging-skill-dir>/metadata.json", "--fix"]
     assert "lists those fields in `fixed`" in seven
     assert 'record "Metadata: auto-fixed {N} computed-value discrepanc(y|ies)" listing its fields' in seven
     # A fix the first --fix call wrote before a relabel re-run is still recorded.
@@ -1215,8 +1216,8 @@ def test_the_detector_refuses_free_text(tmp_path, flag):
 
 
 # validate §2's and §4's guard lines: the snapshot is staged in the run folder and read back by path (#951)
-GUARD_CAPTURE = 'uv run {descriptionGuardHelper} capture <staging-skill-dir>/SKILL.md > "{run_dir}/description-guard.json"\n'
-GUARD_VERIFY = ('uv run {descriptionGuardHelper} verify-restore <staging-skill-dir>/SKILL.md \\\n'
+GUARD_CAPTURE = "uv run {descriptionGuardHelper} capture \"<staging-skill-dir>/SKILL.md\" > \"{run_dir}/description-guard.json\"\n"
+GUARD_VERIFY = ("uv run {descriptionGuardHelper} verify-restore \"<staging-skill-dir>/SKILL.md\" \\\n"
                 '    --captured-file "{run_dir}/description-guard.json"\n')
 
 
@@ -1229,7 +1230,7 @@ def test_validate_splits_the_body_by_one_rule_set():
     second guard and no copy of the splitter's statistics remain."""
     four = _section(_read(REFS / "validate.md"), "### 4. Split Oversized Body", "### 5. ")
     capture = four.index("uv run {descriptionGuardHelper} capture")
-    split = four.index("uv run {shardBodyHelper} <staging-skill-dir>/SKILL.md --budget 400")
+    split = four.index('uv run {shardBodyHelper} "<staging-skill-dir>/SKILL.md" --budget 400')
     restore = four.index("uv run {descriptionGuardHelper} verify-restore")
     assert capture < split < restore
     for line in (GUARD_CAPTURE, GUARD_VERIFY):  # #951: the snapshot goes by file
@@ -1262,8 +1263,8 @@ def test_validate_refreshes_the_score_after_section_4():
     assert "Then re-validate: the score refresh below is that call." in four
     for needle in ("A split or a §0 restore changes SKILL.md after §2 scored it.",
                    "Once §4 is done, split or not, run SKF Skill Check again, without `--fix`",
-                   '```bash\nuv run {skillCheckHelper} check <staging-skill-dir> --format json --profile parity '
-                   '--skill-dir-name {skill-name} > "{run_dir}/skill-check.json" 2> "{run_dir}/skill-check.stderr"\n```',
+                   "```bash\nuv run {skillCheckHelper} check \"<staging-skill-dir>\" --format json --profile parity "
+                   "--skill-dir-name '{skill-name}' > \"{run_dir}/skill-check.json\" 2> \"{run_dir}/skill-check.stderr\"\n```",
                    "If its quality score differs from section 2's, update the evidence-report with the newer score.",
                    "When the file does not start with a JSON object (exit 2, or a stopped call), keep section 2's "
                    "score."):
@@ -1281,7 +1282,7 @@ def test_validate_runs_skf_skill_check_on_every_pass():
     one = _section(validate, "### 1. SKF Skill Check", "### 2. ")
     for needle in ("a Python port of skill-check 1.2.0 that ships with SKF, so no download or probe comes first",
                    "Each of its calls in §2 and §4 runs with `--format json --profile parity --skill-dir-name "
-                   "{skill-name}`",
+                   "'{skill-name}'`",
                    "**Read the JSON, not the exit code.** SKF Skill Check exits 1 when `summary.errorCount` is above 0",
                    'record "Schema: not scored (SKF Skill Check failed: {the stderr line that names the cause, or its '
                    'last line})" in the evidence report and check the frontmatter by §3'):
@@ -1289,8 +1290,8 @@ def test_validate_runs_skf_skill_check_on_every_pass():
     calls = re.findall(r"uv run \{skillCheckHelper\} check [^\n`]*", validate)
     assert len(calls) == 2, calls
     for call in calls:
-        assert call.startswith("uv run {skillCheckHelper} check <staging-skill-dir> ")
-        assert "--format json --profile parity --skill-dir-name {skill-name}" in call
+        assert call.startswith('uv run {skillCheckHelper} check "<staging-skill-dir>" ')
+        assert "--format json --profile parity --skill-dir-name '{skill-name}'" in call
         assert "--fix-description" not in call
     assert sum("--fix " in call for call in calls) == 1
     three = _section(validate, "### 3. Validate Frontmatter (Fallback)", "### 4. ")
@@ -1315,7 +1316,7 @@ def test_validate_tells_a_fix_from_the_file_hash():
     (helpers,) = [line for line in _body(REFS / "validate.md").splitlines() if line.startswith("**Helpers.**")]
     assert "hashContent" not in helpers
     two = _section(validate, "### 2. Validate & Auto-Fix", "### 3. ")
-    hash_call = "uv run {hashContentHelper} hash <staging-skill-dir>/SKILL.md"
+    hash_call = 'uv run {hashContentHelper} hash "<staging-skill-dir>/SKILL.md"'
     assert two.count(hash_call) == 2
     marks = [two.index(hash_call), two.index("uv run {descriptionGuardHelper} capture"),
              two.index("uv run {descriptionGuardHelper} verify-restore"), two.rindex(hash_call)]

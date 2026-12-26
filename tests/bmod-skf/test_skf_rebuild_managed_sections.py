@@ -848,7 +848,7 @@ EXPORT_UPDATE = "skills/skf-export-skill/references/update-context.md"
 # Each rebuild section that runs check, assemble and replace itself, and the flag that tells assemble which rows
 # the operation removes. Drop's section 3 makes one `rebuild` call instead (#1158), which TestRebuild runs.
 REBUILD_STEPS = [
-    (RENAME_EXECUTE, "### 7. Rebuild Context Files", "### 8. ", "--renamed {old_name}:{new_name}"),
+    (RENAME_EXECUTE, "### 7. Rebuild Context Files", "### 8. ", "--renamed '{old_name}:{new_name}'"),
 ]
 BODY_CALL_RE = re.compile(r"\{rebuildManagedSectionsHelper\}\s+\S+\s+(replace|insert)\b")
 MARKER_LINE_RE = re.compile(r"^\s*<!--\s*SKF:(?:BEGIN|END)")

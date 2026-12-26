@@ -48,7 +48,7 @@ When the coherence check brought the run back here for §3, this section is done
 Run SKF Skill Check fresh on every test: a score cached in an evidence report can predate the SKILL.md under test, so no earlier result is reused. `{skillCheckHelper}` is SKF's `skf-skill-check.py` helper under the module root, a Python port of skill-check 1.2.0 that ships with SKF, so no probe or download comes first; it runs no security scan. Run it on the skill folder under the skill's name (it writes its output to the run folder, never into this context):
 
 ```bash
-uv run {skillCheckHelper} check "{skillDir}" --format json --profile parity --skill-dir-name {skill_name} > "{run_dir}/skill-check.json" 2> "{run_dir}/skill-check.stderr"; echo "skill-check exited $?"
+uv run {skillCheckHelper} check "{skillDir}" --format json --profile parity --skill-dir-name '{skill_name}' > "{run_dir}/skill-check.json" 2> "{run_dir}/skill-check.stderr"; echo "skill-check exited $?"
 ```
 
 Act on the call by the first outcome below that applies:

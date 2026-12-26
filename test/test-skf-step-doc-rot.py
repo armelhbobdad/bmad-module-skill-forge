@@ -892,7 +892,7 @@ class TestTemporalFeederLocation:
     def test_indexing_keeps_the_feeder(self) -> None:
         index = _section(_read(FETCH_TEMPORAL), "### 4. Index Into QMD", "### 5.")
         assert "rm -rf" not in index, "step 3b must not delete the feeder once it is indexed"
-        assert 'qmd collection add "{temporal_feeder}" --name {skill-name}-temporal' in index
+        assert "qmd collection add \"{temporal_feeder}\" --name '{skill-name}-temporal'" in index
 
 
 class TestTemporalFeederOnDisk:
@@ -1049,7 +1049,7 @@ class TestTemporalCorrectionCitation:
 
     def test_citation_names_the_collection_step_3b_indexes(self) -> None:
         index = _section(_read(FETCH_TEMPORAL), "### 4. Index Into QMD", "### 5.")
-        collection = re.search(r'qmd collection add "\{temporal_feeder\}" --name (\S+)', index).group(1)
+        collection = re.search(r"qmd collection add \"\{temporal_feeder\}\" --name '([^']+)'", index).group(1)
         annotate = _section(_read(STEP_DOC_ROT), "### §3.", "### §4.")
         assert f"`[QMD:{collection}:{{file name}}]`" in annotate
 

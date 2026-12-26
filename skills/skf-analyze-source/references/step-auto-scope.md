@@ -232,7 +232,7 @@ Read `{detected_language}`:
 **Take the patterns from the §2 listing**, never from the folders on disk (a remote scan root holds only the manifests): `scope.include` and `scope.exclude` are what this prints:
 
 ```bash
-uv run {detectLanguageHelper} scope-patterns --tree-file "{run_dir}/tree.txt" --language {detected_language}
+uv run {detectLanguageHelper} scope-patterns --tree-file "{run_dir}/tree.txt" --language '{detected_language}'
 ```
 
 **Apply `scope_hint`** when it is not empty: root the include patterns at the folders or packages it focuses on (`packages/auth/**/*.ts`), and add `<folder>/**` to the exclude patterns for each folder it skips. Name the hint in `scope.notes`.

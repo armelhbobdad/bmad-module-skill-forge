@@ -139,8 +139,8 @@ While `{unconsumed_test_report}` stays bound, step 6's no-change report points t
 **Capture the [MANUAL] inventory deterministically.** The workflow's headline rule is "[MANUAL] sections survive regeneration with zero content loss", and the pre-write inventory captured here is the exact baseline step 4 §4 amends with the user's decisions and write.md §1 verifies against, so it must be a per-block byte-exact hash, not an eyeballed marker count. Run the `manual-inventory` subcommand of `{hashContentHelper}` and persist its JSON beside the init.md §1b lock, never in a version folder: an update that writes leaves the previous version's folders unchanged (merge-write.md §6b).
 
 ```bash
-uv run {hashContentHelper} manual-inventory {resolved_skill_package}/SKILL.md \
-    > {forge_data_folder}/{skill_name}/.skf-update-manual-inventory.json
+uv run {hashContentHelper} manual-inventory "{resolved_skill_package}/SKILL.md" \
+    > "{forge_data_folder}/{skill_name}/.skf-update-manual-inventory.json"
 ```
 
 When `detect_only_mode` or `dry_run_mode` is true, run the same command without the redirect and read its output instead: those modes write nothing and never verify the inventory. The emitted JSON is `{"blocks":[{name, content_hash, byte_offset, parent_heading}...], "count":N}`: each `content_hash` covers the block's byte-exact interior, so a later interior truncation that leaves the marker count unchanged is still caught. Bind the persisted path as `{manual_inventory}` in context (the read-only modes bind none); step 4 §4 amends it and rebinds `{manual_inventory}` to the amended copy that later `manual-verify` calls read. Surface the block `count` in the baseline summary (§7 `{manual_count}`).

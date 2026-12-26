@@ -55,7 +55,7 @@ For boundary `{i}`, detect its language from `tree-{c}.txt`, the file list §4a 
 
 ```bash
 uv run {detectLanguageHelper} --tree-file "{run_dir}/tree-{c}.txt"
-uv run {detectLanguageHelper} scope-patterns --tree-file "{run_dir}/tree-{c}.txt" --language <its language>
+uv run {detectLanguageHelper} scope-patterns --tree-file "{run_dir}/tree-{c}.txt" --language '<its language>'
 ```
 
 ### 6a. Build Multi-Scope

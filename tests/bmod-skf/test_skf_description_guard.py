@@ -665,13 +665,13 @@ def test_protocol_commands_use_the_caller_resolved_helpers() -> None:
     guard = _slice(text, "## The Four-Phase Guard", "## Why Token-Stream Comparison")
     assert guard.count("uv run {descriptionGuardHelper} \\\n") == 2
     # #951: both examples stage the snapshot in the run folder, as every calling step does
-    assert "uv run {descriptionGuardHelper} \\\n    capture <skill-md-path> > <run-folder>/description-guard.json\n" in guard
-    assert ("uv run {descriptionGuardHelper} \\\n    verify-restore <skill-md-path> \\\n"
-            "    --captured-file <run-folder>/description-guard.json\n") in guard
+    assert "uv run {descriptionGuardHelper} \\\n    capture \"<skill-md-path>\" > \"<run-folder>/description-guard.json\"\n" in guard
+    assert ("uv run {descriptionGuardHelper} \\\n    verify-restore \"<skill-md-path>\" \\\n"
+            "    --captured-file \"<run-folder>/description-guard.json\"\n") in guard
     fenced = "".join(block.split("```", 1)[0] for block in guard.split("```bash\n")[1:])
     assert "--captured-description" not in fenced and "{guarded_description}" not in fenced
     revalidate = _slice(text, "## Post-Restore Re-Validation (Optional)", "## Why This Protocol Is Centralized")
-    assert "uv run {frontmatterValidator} <skill-md-path>" in revalidate
+    assert 'uv run {frontmatterValidator} "<skill-md-path>"' in revalidate
 
 
 def test_protocol_keeps_the_rules_the_steps_repeat() -> None:
@@ -1098,7 +1098,7 @@ class TestQuickSkillGuardProse:
         capture = section.index(
             'uv run {descriptionGuardHelper} capture "{skill_package}/SKILL.md" > "{run_dir}/description-guard.json"\n')
         fix = section.index('uv run {skillCheckHelper} check "{skill_package}" --fix --format json --profile parity '
-                            '--skill-dir-name {repo_name} '
+                            "--skill-dir-name '{repo_name}' "
                             '> "{run_dir}/skill-check.json" 2> "{run_dir}/skill-check.stderr"; '
                             'echo "skill-check exited $?"\n')
         verify = section.index(
@@ -1140,7 +1140,7 @@ class TestQuickSkillGuardProse:
         rule = _slice(_read(QS_WRITE), "**If `{descriptionGuardHelper}` is missing**", "\n")
         assert "never run `--fix` unguarded" in rule
         assert ('Run `uv run {skillCheckHelper} check "{skill_package}" --format json --profile parity '
-                '--skill-dir-name {repo_name}` instead') in rule
+                "--skill-dir-name '{repo_name}'` instead") in rule
         assert "SKF Skill Check ran without `--fix`" in rule
 
     def test_the_protocol_lists_quick_skill_as_a_caller(self) -> None:
@@ -1462,7 +1462,7 @@ def test_quick_skill_rebuilds_before_the_guarded_block() -> None:
     assert "the §3 rebuild note when the frontmatter was rebuilt" in report
     assert "which count nothing: the rebuild notes, the rewrite note" in report
     protocol = _read(PROTOCOL_MD)
-    assert "uv run {descriptionGuardHelper} \\\n    rebuild <skill-md-path> --metadata <metadata.json>\n" in protocol
+    assert "uv run {descriptionGuardHelper} \\\n    rebuild \"<skill-md-path>\" --metadata \"<metadata.json>\"\n" in protocol
     assert "and first rebuilds a frontmatter that does not parse from the package's `metadata.json`" in protocol
 
 
@@ -1612,8 +1612,8 @@ class TestCreateUpdateGuardCall:
 
 
 CS_VALIDATE = REPO_ROOT / "skills" / "skf-create-skill" / "references" / "validate.md"
-CS_FIX_CALL = ('uv run {skillCheckHelper} check <staging-skill-dir> --fix --format json --profile parity '
-               '--skill-dir-name {skill-name} > "{run_dir}/skill-check.json" 2> "{run_dir}/skill-check.stderr"')
+CS_FIX_CALL = ('uv run {skillCheckHelper} check "<staging-skill-dir>" --fix --format json --profile parity '
+               "--skill-dir-name '{skill-name}' > \"{run_dir}/skill-check.json\" 2> \"{run_dir}/skill-check.stderr\"")
 
 
 def test_create_skill_runs_its_fix_call_inside_the_guard() -> None:
@@ -1622,7 +1622,7 @@ def test_create_skill_runs_its_fix_call_inside_the_guard() -> None:
     text = _read(CS_VALIDATE)
     assert text.count(CS_FIX_CALL) == 1, "the --fix call appears once in the file"
     two = _slice(text, "### 2. Validate & Auto-Fix", "### 3. ")
-    hash_call = "uv run {hashContentHelper} hash <staging-skill-dir>/SKILL.md"
+    hash_call = 'uv run {hashContentHelper} hash "<staging-skill-dir>/SKILL.md"'
     marks = [two.index(hash_call), two.index("uv run {descriptionGuardHelper} capture"), two.index(CS_FIX_CALL),
              two.index("uv run {descriptionGuardHelper} verify-restore"), two.rindex(hash_call)]
     assert marks == sorted(marks), "hash, capture, --fix, verify-restore, hash"

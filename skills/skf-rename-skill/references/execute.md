@@ -59,7 +59,7 @@ The halt leaves `{run_dir}` in place.
 
 ## MANDATORY SEQUENCE
 
-**Transactional boundary.** After section 1 (copy), the old skill is untouched; a failure in any of sections 2-6 deletes the new skill folder and, when `{forge_move}` is true, the new forge folder, reports, and halts with the old skill intact. That rollback is `rm -rf {new_skill_group}`, plus `rm -rf {new_forge_group}` when `{forge_move}` is true (this run created it), each without a trailing `/`. Section 7 (context-file rebuild) is best-effort and never rolls back: by then the manifest and the skill folders are consistent under the new name, so a context file that fails to rebuild is recorded in `context_files_failed`, `{new_skill_group}` stays, and the rename goes on. Section 8 (delete old) is the only irreversible point.
+**Transactional boundary.** After section 1 (copy), the old skill is untouched; a failure in any of sections 2-6 deletes the new skill folder and, when `{forge_move}` is true, the new forge folder, reports, and halts with the old skill intact. That rollback is `rm -rf "{new_skill_group}"`, plus `rm -rf "{new_forge_group}"` when `{forge_move}` is true (this run created it), each without a trailing `/`. Section 7 (context-file rebuild) is best-effort and never rolls back: by then the manifest and the skill folders are consistent under the new name, so a context file that fails to rebuild is recorded in `context_files_failed`, `{new_skill_group}` stays, and the rename goes on. Section 8 (delete old) is the only irreversible point.
 
 ### 0. Resolve Helpers
 
@@ -94,7 +94,7 @@ uv run {runLockHelper} acquire \
 
 1. If `{new_skill_group}` or `{new_forge_group}` exists on disk (a file or link counts): halt with "**Collision detected at execution time.** `{new_skill_group}` or `{new_forge_group}` now exists on disk; it did not exist during step 1 selection. Aborting before any files are touched." HALT (exit code 4, `halt_reason: "copy-failed"`, `emit-halt` phase `execute:copy`).
 
-2. Copy `{old_skill_group}` to `{new_skill_group}`, naming both without a trailing `/`, as `cp -a {old_skill_group} {new_skill_group}` does, its stderr saved in the run folder (`2> "{run_dir}/call.err"`). §4a refused a linked skill folder and one holding a linked version, so the only link the copy can meet is `active`. The copy carries it as a link, or as a copy of the folder it points to in a shell that cannot create links; §4 creates `{new_skill_group}/active` again either way.
+2. Copy `{old_skill_group}` to `{new_skill_group}`, naming both without a trailing `/`, as `cp -a "{old_skill_group}" "{new_skill_group}"` does, its stderr saved in the run folder (`2> "{run_dir}/call.err"`). §4a refused a linked skill folder and one holding a linked version, so the only link the copy can meet is `active`. The copy carries it as a link, or as a copy of the folder it points to in a shell that cannot create links; §4 creates `{new_skill_group}/active` again either way.
    - If the copy fails: delete whatever the copy created at `{new_skill_group}` (§1.1 confirmed nothing was there), then halt with "**Copy failed:** `{old_skill_group}` → `{new_skill_group}`: {error}. No files were modified. Old skill is intact." HALT (exit code 4, `halt_reason: "copy-failed"`, `emit-halt` phase `execute:copy`). `{error}` is the copy's stderr, which an interactive run reads in `{run_dir}/call.err`.
 
 3. Only when `{forge_move}` is true, copy `{old_forge_group}` to `{new_forge_group}` the same way, its stderr in `{run_dir}/call.err`. If the copy fails: **rollback** by deleting `{new_skill_group}` and whatever the copy created at `{new_forge_group}` (§1.1 confirmed nothing was there), then halt with "**Copy failed:** `{old_forge_group}` → `{new_forge_group}`: {error}. Rolled back the new directories. Old skill is intact." HALT (exit code 4, `halt_reason: "copy-failed"`, `emit-halt` phase `execute:copy`), `{error}` being the copy's stderr, as above. When `{forge_move}` is false, skip this copy: the forge folder is absent, left in place (`{forge_left_in_place}`), or, with `{same_folder}`, already copied with the skill folder.
@@ -108,7 +108,7 @@ Report: "**Copied** `{old_skill_group}` → `{new_skill_group}`{if forge_move: '
 ```bash
 uv run {rewriteSkillNameHelper} --skill-group "{new_skill_group}" \
   --versions-file "{run_dir}/affected-versions.json" \
-  --old-name {old_name} --new-name {new_name} --moved-folder "{skills_output_folder}" \
+  --old-name '{old_name}' --new-name '{new_name}' --moved-folder "{skills_output_folder}" \
   [--forge-group "{new_forge_group}" --moved-folder "{forge_data_folder}"] \
   --result-to "{run_dir}/rename-rewrite.json" 2> "{run_dir}/call.err"
 ```
@@ -145,7 +145,7 @@ The §1 copy carries `{old_skill_group}/active` into `{new_skill_group}` as it f
 1. Read the old link through `{skillInventoryHelper}`, never by hand: `resolve` names the version only for a link that leads to a version folder directly in `{old_skill_group}`:
 
    ```bash
-   uv run {skillInventoryHelper} resolve "{skills_output_folder}" --skill {old_name} --forge-data-folder "{forge_data_folder}" 2> "{run_dir}/call.err"
+   uv run {skillInventoryHelper} resolve "{skills_output_folder}" --skill '{old_name}' --forge-data-folder "{forge_data_folder}" 2> "{run_dir}/call.err"
    ```
 
    When it exits non-zero or prints no JSON, take the rollback below with its `error`, or its stderr read from `{run_dir}/call.err`, as the reason. When an entry of `resolve.errors` starts with `` `active` `` (a real folder, a broken link, or a link that leads anywhere else), take the rollback below with the reason: "{that entry}. Remove `{old_skill_group}/active` (a folder only once you have checked that it just copies a version folder), or point it at the version the export manifest has active (any of the skill's version folders when the manifest does not list it) with `uv run {atomicWriteHelper} flip-link --link "{old_skill_group}/active" --target <version>`, so the link and the manifest name the same version, then re-run the rename." Otherwise, when `resolve.symlink_target` is null, skip to the report at the end of this section: there is no link to carry over. Else set `{target_version}` ← `symlink_target`.
@@ -182,7 +182,7 @@ This is the commit-point check: if any structural reference to `{old_name}` rema
 ```bash
 uv run {verifyNoTraceHelper} "{new_skill_group}" \
   --forge-group "{new_forge_group}" \
-  --old-name {old_name} --new-name {new_name} \
+  --old-name '{old_name}' --new-name '{new_name}' \
   --versions-file "{run_dir}/rename-rewrite.json"
 ```
 
@@ -202,7 +202,7 @@ Report: "**Verified:** no structural references to `{old_name}` remain inside th
 Ask the manifest helper whether the manifest has an entry for `{old_name}`, never reading the file by eye:
 
 ```bash
-uv run {manifestOpsHelper} {skills_output_folder} get {old_name} 2> "{run_dir}/call.err"
+uv run {manifestOpsHelper} "{skills_output_folder}" get '{old_name}' 2> "{run_dir}/call.err"
 ```
 
 Branch on the `status` it prints, whatever its exit code:
@@ -221,7 +221,7 @@ Branch on the `status` it prints, whatever its exit code:
 2. **Re-key via the helper:**
 
    ```bash
-   uv run {manifestOpsHelper} {skills_output_folder} rename {old_name} {new_name} 2> "{run_dir}/call.err"
+   uv run {manifestOpsHelper} "{skills_output_folder}" rename '{old_name}' '{new_name}' 2> "{run_dir}/call.err"
    ```
 
    It prints its result as JSON on stdout, errors included, and exits 0 only when `status` is `"ok"`. On a non-zero exit, bind `{manifest_error}` ← `error` and `{manifest_status}` ← `status`. A `not_found` result carries no `error`, because `exports.{old_name}` left the manifest after the check above: when `{manifest_status}` is `not_found`, set `{manifest_error}` to "`exports.{old_name}` is no longer in the manifest". When stdout holds no JSON (a Python traceback), set `{manifest_error}` to the helper's stderr, read from `{run_dir}/call.err`. The rollback's `get` and restore calls below leave that file alone, so the halt still finds the failed call's stderr there.
@@ -231,8 +231,8 @@ Branch on the `status` it prints, whatever its exit code:
 - After a failed backup, set `{manifest_restore}` to `unchanged`. After a failed re-key, ask the manifest helper which state it left, never reading the file by eye:
 
   ```bash
-  uv run {manifestOpsHelper} {skills_output_folder} get {new_name}
-  uv run {manifestOpsHelper} {skills_output_folder} get {old_name}
+  uv run {manifestOpsHelper} "{skills_output_folder}" get '{new_name}'
+  uv run {manifestOpsHelper} "{skills_output_folder}" get '{old_name}'
   ```
 
   The helper writes the manifest in one rename at its very end, so the only change a failed re-key can leave is the finished re-key. Only when the first prints `status` `ok` and the second `status` `not_found` (`exports.{new_name}` is there and `exports.{old_name}` is gone), restore the backup:
@@ -243,7 +243,7 @@ Branch on the `status` it prints, whatever its exit code:
 
   Set `{manifest_restore}` to `restored` when it exits 0, else to `restore-failed`. In every other state (`exports.{old_name}` still there, `exports.{new_name}` absent, or a manifest that is missing or does not parse), this run did not change the manifest, and another process may have written it since step 1: set `{manifest_restore}` to `unchanged` and write nothing.
 - Take the rollback (Transactional boundary).
-- Halt with: "**Manifest update failed:** {manifest_error}. {if `{manifest_restore}` is `unchanged`: 'This run did not change the manifest.'}{if `restored`: 'Restored the manifest from the backup.'}{if `restore-failed`: 'Could not restore the manifest, which may still list `{new_name}` in place of `{old_name}`: re-key it back with `uv run {manifestOpsHelper} "{skills_output_folder}" rename {new_name} {old_name}`, or copy `{run_dir}/export-manifest.backup.json` back over it.'} Rolled back the new directories. Old skill is intact." HALT (exit code 4, `halt_reason: "manifest-write-failed"`, `emit-halt` phase `execute:manifest`).
+- Halt with: "**Manifest update failed:** {manifest_error}. {if `{manifest_restore}` is `unchanged`: 'This run did not change the manifest.'}{if `restored`: 'Restored the manifest from the backup.'}{if `restore-failed`: 'Could not restore the manifest, which may still list `{new_name}` in place of `{old_name}`: re-key it back with `uv run {manifestOpsHelper} "{skills_output_folder}" rename '{new_name}' '{old_name}'`, or copy `{run_dir}/export-manifest.backup.json` back over it.'} Rolled back the new directories. Old skill is intact." HALT (exit code 4, `halt_reason: "manifest-write-failed"`, `emit-halt` phase `execute:manifest`).
 
 Set context flag `manifest_rekeyed = true` when the re-key ran and exited 0.
 
@@ -278,11 +278,11 @@ A target's file is `{context_path}`, its `{context_file}` in `{project-root}`, i
    ```bash
    uv run {rebuildManagedSectionsHelper} assemble "{context_path}" \
      --skills-folder "{skills_output_folder}" --skill-root "{target_skill_root}" \
-     --renamed {old_name}:{new_name} --orphan-sources {target_paths} \
+     --renamed '{old_name}:{new_name}' --orphan-sources {target_paths} \
      [--skill-root-override "{snippet_skill_root_override}"]
    ```
 
-   Add `--skill-root-override` only when `snippet_skill_root_override` is set in SKF's config. The helper builds the body export-skill would write for the re-keyed manifest, with the rows of skills the manifest does not know (orphan rows) kept verbatim; `--renamed {old_name}:{new_name}` keeps the renamed skill's old rows from staying as orphan rows. It writes the body to `{context_path}.skf-content` and prints its result as JSON: show each `warnings[]` line and each `skipped_*` entry as a warning. On a non-zero exit, bind `{context_error}` ← `error` and take item 4.
+   Add `--skill-root-override` only when `snippet_skill_root_override` is set in SKF's config. The helper builds the body export-skill would write for the re-keyed manifest, with the rows of skills the manifest does not know (orphan rows) kept verbatim; `--renamed '{old_name}:{new_name}'` keeps the renamed skill's old rows from staying as orphan rows. It writes the body to `{context_path}.skf-content` and prints its result as JSON: show each `warnings[]` line and each `skipped_*` entry as a warning. On a non-zero exit, bind `{context_error}` ← `error` and take item 4.
 
 3. **Replace the section.** Feed the staged body to the helper on stdin. Never pass the body inline as `--content "…"` or through `echo`: the shell would expand the backticks and `$` the snippets carry.
 
@@ -317,7 +317,7 @@ Only when `{forge_move}` is true, add `"{old_forge_group}"` after `"{old_skill_g
 
 - Do NOT attempt any rollback: the new name is already committed and the old name's remnants can be removed manually
 
-Report: "**Deleted old directories:** `{old_skill_group}`{if forge_move: ' and `{old_forge_group}`'}. {if deletion_errors is non-empty: 'Errors: {list}. Remove manually with `rm -rf {path}`.'}"
+Report: "**Deleted old directories:** `{old_skill_group}`{if forge_move: ' and `{old_forge_group}`'}. {if deletion_errors is non-empty: 'Errors: {list}. Remove manually with `rm -rf "{path}"`.'}"
 
 **Installed copies.** A copy `npx skills add` installed in an IDE skill folder keeps the old name, while §7 pointed the rows at `{new_name}`. When `snippet_skill_root_override` is unset in SKF's config, list the copies under the `skill_root` of the `target_context_files` entries:
 

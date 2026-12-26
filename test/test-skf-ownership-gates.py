@@ -81,7 +81,7 @@ SS_CONTRACT = "skills/skf-create-stack-skill/references/invocation-contract.md"
 WRITER_SITES = {
     CS_GENERATE: ("promote --stage",),
     QS_WRITE: ("create the skill output directories", "`{skill_package}/metadata.json` exists, confirm with user"),
-    SS_GENERATE: ("stage-dir --target {skill_package}", "mkdir -p {forge_version}"),
+    SS_GENERATE: ('stage-dir --target "{skill_package}"', 'mkdir -p "{forge_version}"'),
 }
 WRITER_SKILLS = ("skills/skf-create-skill/SKILL.md", "skills/skf-quick-skill/SKILL.md", SS_SKILL)
 CONTRACT_FILES = {
@@ -352,7 +352,7 @@ def test_export_discovery_keeps_only_skf_skills():
     assert discovery.count('"Skipped (deprecated in the export manifest): {deprecated}"') == 1
     assert "`{not_skf_output}` ← `not_skf_output` and `{deprecated}` ← `deprecated`" in discovery
     for stale in ("`skf_skill` is true", "`flat_skf` is true", "`active_version` is not null",
-                  "uv run {skillInventoryHelper} {skills_output_folder}", "result.manifest.exports",
+                  'uv run {skillInventoryHelper} "{skills_output_folder}"', "result.manifest.exports",
                   "versions.{active_version}.status", "First-export fallback"):
         assert stale not in discovery, stale
     # On Activation halts when the helper is missing, so discovery has no scan without it.
@@ -427,7 +427,7 @@ def _inventory_reasons(function: str) -> set[str]:
 def test_drop_purge_guard_reads_the_purge_check():
     text = _read(DROP_SELECT)
     guard = _section(text, "### 8b. Purge Guard", "### 9. Compute Affected Directories")
-    assert ('uv run {skillInventoryHelper} "{skills_output_folder}" --skill {target_skill} --purge-check '
+    assert ("uv run {skillInventoryHelper} \"{skills_output_folder}\" --skill '{target_skill}' --purge-check "
             "[--purge-version '{version}'] " '--forge-data-folder "{forge_data_folder}"') in guard, (
         "a project path with a space must stay one argument")
     for binding in ("`{purge_verdict}` ← `verdict`", "`{purge_reason}` ← `reason`", "`{purge_detail}` ← `detail`",
@@ -565,7 +565,7 @@ def test_drop_version_purge_refuses_foreign_entries_inside_the_version():
 def test_rename_ownership_check_precedes_the_lock():
     text = _read(RENAME_SELECT)
     check = _section(text, "### 4a. Ownership Check", "### 4b. Concurrency Guard")
-    assert ('uv run {skillInventoryHelper} "{skills_output_folder}" --skill {old_name} --rename-check '
+    assert ("uv run {skillInventoryHelper} \"{skills_output_folder}\" --skill '{old_name}' --rename-check "
             '--forge-data-folder "{forge_data_folder}"') in check, "a project path with a space must stay one argument"
     assert "`{forge_move}` and `{forge_left_in_place}` come from the helper" in check
     assert "is SKF output or holds no file of its own" not in check, "the helper owns the forge_move rule"
@@ -609,7 +609,7 @@ def test_rename_recreates_active_with_flip_link():
     for stale in ("readlink", "basename", "{old_active_link}", "Repointed from", "[ ! -L"):
         assert stale not in fix, stale
     assert _fenced_calls(fix, "{skillInventoryHelper}") == [
-        'uv run {skillInventoryHelper} resolve "{skills_output_folder}" --skill {old_name} '
+        "uv run {skillInventoryHelper} resolve \"{skills_output_folder}\" --skill '{old_name}' "
         '--forge-data-folder "{forge_data_folder}"' + CALL_ERR]
     assert ("When it exits non-zero or prints no JSON, take the rollback below with its `error`, or its stderr read "
             "from `{run_dir}/call.err`, as the reason.") in fix
@@ -716,7 +716,7 @@ def test_rename_restores_the_manifest_with_write_target():
     assert "- Take the rollback (Transactional boundary)." in rollback
     assert "Release the lock" not in rollback, "the halt procedure releases the run lock after the rollback"
     assert '`halt_reason: "manifest-write-failed"`, `emit-halt` phase `execute:manifest`' in rollback
-    assert 'uv run {manifestOpsHelper} "{skills_output_folder}" rename {new_name} {old_name}' in manifest
+    assert "uv run {manifestOpsHelper} \"{skills_output_folder}\" rename '{new_name}' '{old_name}'" in manifest
     assert "Restored manifest from backup and rolled back" not in manifest, "say what the rollback did"
     assert "section 7 on failure" not in manifest, "§7 never rolls back"
     assert "{captured stderr}" not in manifest
@@ -795,7 +795,7 @@ def test_writer_sites_check_ownership_before_writing(rel):
     frontmatter = text.split("\n---\n", 1)[0] + "\n"
     assert _binds_the_inventory_helper(frontmatter), ONE_PATH
     assert MISSING_GATE_RE.search(text), "a missing helper continues only when nothing exists at the folder"
-    for needle in ("--write-check", "--forge-data-folder {forge_data_folder}", "--write-version '{version}'",
+    for needle in ("--write-check", '--forge-data-folder "{forge_data_folder}"', "--write-version '{version}'",
                    "`{write_verdict}` ← `write_check.verdict`", "`{write_folder}` ← `write_check.folder`",
                    "`{write_detail}` ← `write_check.detail`",
                    "not even a broken link", "no `write_check`",
@@ -888,9 +888,9 @@ def test_stack_gate_runs_in_two_phases():
     init = _read(SS_INIT)
     assert _binds_the_inventory_helper(init.split("\n---\n", 1)[0] + "\n"), ONE_PATH
     zero = _section(init, "### 0. Validate Project Config", "### 0b. ")
-    phase_1 = zero.index("uv run {skillInventoryHelper} {skills_output_folder} --skill {stack_name} --write-check "
-                         "--forge-data-folder {forge_data_folder}\n")
-    assert zero.index("uv run {frontmatterValidator} --check-name {stack_name}") < phase_1
+    phase_1 = zero.index("uv run {skillInventoryHelper} \"{skills_output_folder}\" --skill '{stack_name}' --write-check "
+                         "--forge-data-folder \"{forge_data_folder}\"\n")
+    assert zero.index("uv run {frontmatterValidator} --check-name '{stack_name}'") < phase_1
     assert "--write-version" not in init, "step 1 checks the stack's folder, not a version"
     for needle in ("`{write_verdict}` ← `write_check.verdict`", "`{write_folder}` ← `write_check.folder`",
                    "`{write_detail}` ← `write_check.detail`",
@@ -915,10 +915,10 @@ def test_stack_gate_runs_in_two_phases():
     assert "marked_active_version" not in text and "**Prior stack.**" in text
     calls = [line for line in text.splitlines() if line.startswith("uv run {skillInventoryHelper}")
              and "--write-check" in line]
-    assert calls == ["uv run {skillInventoryHelper} {skills_output_folder} --skill {stack_name} --write-check "
-                     "--write-version '{version}' --forge-data-folder {forge_data_folder}"]
+    assert calls == ["uv run {skillInventoryHelper} \"{skills_output_folder}\" --skill '{stack_name}' --write-check "
+                     "--write-version '{version}' --forge-data-folder \"{forge_data_folder}\""]
     assert text.index("**Prior stack.**") < text.index("**Pre-flight: ownership, phase 2.**") \
-        < text.index("stage-dir --target {skill_package}")
+        < text.index('stage-dir --target "{skill_package}"')
     exit_codes = _section(_read(SS_CONTRACT), "## Exit Codes", "## Result Contract")
     five = _row(exit_codes, "| 5 ")
     assert "state-conflict" in five and "step 1 §0" in five and "step 7 §1" in five
@@ -1026,7 +1026,7 @@ def test_rename_moves_only_an_skf_forge_folder():
     assert "Only when `{forge_move}` is true" in copy and "without a trailing `/`" in copy
     assert "whatever the copy created at `{new_forge_group}`" in copy
     for line in execute.splitlines():
-        if "rm -rf {new_forge_group}" in line:
+        if 'rm -rf "{new_forge_group}"' in line:
             assert "{forge_move}" in line, line
     delete = _section(execute, "### 8. Delete Old Directories", "### 9. ")
     assert "SKF never deletes through a link" in delete and "Only when `{forge_move}` is true" in delete
@@ -1193,7 +1193,7 @@ def test_compose_mode_reads_only_confirmed_skf_skills():
     # Explicitly named skills pass the same roster gate as discovered ones: the
     # enumerate helper's candidates mode gates both, and no step joins by hand.
     assert "Use the explicit dependency list directly" not in detect
-    assert 'uv run {enumerateStackSkillsHelper} candidates {skills_output_folder} [--explicit=\'<names>\']' in detect
+    assert "uv run {enumerateStackSkillsHelper} candidates \"{skills_output_folder}\" [--explicit='<names>']" in detect
     for needle in ("`--explicit` with the `explicit_deps` entries as given",
                    "`not_skf_output`", "`excluded[]`", "`stale_manifest_keys`",
                    "`skill_package_path` ← `{skills_output_folder}/{path}`", "one resolution"):
@@ -1458,7 +1458,7 @@ def test_export_records_the_manifest_with_passive_context_off():
     # #1375: the route also passes §9d, the re-scan, so a passive-context-off export is re-scanned too
     assert "Run §9b, then §9d, then auto-proceed to {nextStepFile}." in passive
     manifest = _section(text, "### 9b. Update Export Manifest", "**Dry-run mode:**")
-    assert ("uv run {manifestOpsHelper} {skills_output_folder} set {skill-name} '{version}' "
+    assert ("uv run {manifestOpsHelper} \"{skills_output_folder}\" set '{skill-name}' '{version}' "
             "[--ides {ides_written}]") in manifest
     assert "with passive context off `ides_written` is empty" in manifest
     assert "It exits 0 with `status: \"ok\"` only once the manifest is written, so that result confirms the write." \
@@ -1481,8 +1481,8 @@ def test_export_reads_the_manifest_only_through_the_helper():
             assert not re.search(r"\b(?:[Rr]ead|[Ll]oad) `\{skills_output_folder\}/\.export-manifest\.json`", line), (
                 f"{path.relative_to(REPO).as_posix()}: {line[:120]}")
     load = _read(EXPORT_LOAD)
-    assert "uv run {manifestOpsHelper} {skills_output_folder} read" in load
-    assert ('uv run {skillInventoryHelper} resolve "{skills_output_folder}" --skill {skill-name} '
+    assert 'uv run {manifestOpsHelper} "{skills_output_folder}" read' in load
+    assert ("uv run {skillInventoryHelper} resolve \"{skills_output_folder}\" --skill '{skill-name}' "
             '--forge-data-folder "{forge_data_folder}"') in load, "§2 chooses the version through the helper"
     # A run that names its skill reads the manifest first too, so a file that does not parse halts
     # with exit 3 at step 1, before the §1b probe, the §2 `resolve` or step 3 §9c writes a snippet.
@@ -1496,13 +1496,13 @@ def test_export_reads_the_manifest_only_through_the_helper():
     # The call sits in the shared snippet content rules, whose §2.5 the snippet step runs.
     snippet = _read(EXPORT_SNIPPET) + _read(SNIPPET_RULES)
     assert ('uv run {rebuildManagedSectionsHelper} gotchas prior "{resolved_skill_package}/context-snippet.md" '
-            '--skills-folder "{skills_output_folder}" --skill {skill-name}') in snippet
+            "--skills-folder \"{skills_output_folder}\" --skill '{skill-name}'") in snippet
     assert "{manifestOpsHelper}" not in snippet
     assert "uv run {skillRosterHelper} skills " in _section(
         _read(RENAME_SELECT), "### 2. Read the Skill Roster", "### 3. ")
     verify = _section(_read(DROP_EXECUTE), "### 5. Verify Final State", "### 7. ")
     # #1158: drop-roster.py verify reads the manifest through skf-manifest-ops.py.
-    assert 'uv run {dropRosterHelper} verify "{skills_output_folder}" --skill {target_skill}' in verify
+    assert "uv run {dropRosterHelper} verify \"{skills_output_folder}\" --skill '{target_skill}'" in verify
     assert "Re-read `{skills_output_folder}/.export-manifest.json`" not in verify
 
 
@@ -1764,8 +1764,8 @@ def test_export_drop_and_rename_write_byte_identical_sections(tmp_path, override
 
 def test_drop_and_rename_calls_name_what_the_operation_removed():
     """Without --dropped or --renamed, the removed skill's old rows would stay as orphan rows."""
-    assert "--dropped {target_skill}" in _call("drop", "rebuild", "rebuild")
-    assert "--renamed {old_name}:{new_name}" in _call("rename", "assemble", "assemble")
+    assert "--dropped '{target_skill}'" in _call("drop", "rebuild", "rebuild")
+    assert "--renamed '{old_name}:{new_name}'" in _call("rename", "assemble", "assemble")
     export = _call("export", "assemble", "assemble")
     assert "--include='{batch_includes}'" in export and '--out "{export_stage_dir}/previews/' in export
 
@@ -2220,9 +2220,9 @@ def test_rename_saves_the_stderr_each_quoting_halt_reads():
                          ("### 2. ", "### 3. ", "{rewriteSkillNameHelper}"),
                          ("### 4. ", "### 5. ", "{skillInventoryHelper} resolve"),
                          ("### 4. ", "### 5. ", "flip-link --link \"{new_skill_group}/active\""),
-                         ("### 6. ", "### 7. ", "{skills_output_folder} get {old_name} 2>"),
+                         ("### 6. ", "### 7. ", "\"{skills_output_folder}\" get '{old_name}' 2>"),
                          ("### 6. ", "### 7. ", 'cp "{skills_output_folder}/.export-manifest.json"'),
-                         ("### 6. ", "### 7. ", "{skills_output_folder} rename {old_name} {new_name}")],
+                         ("### 6. ", "### 7. ", "\"{skills_output_folder}\" rename '{old_name}' '{new_name}'")],
     }
     for rel, sites in redirected.items():
         sequence = _section(_read(rel), "## MANDATORY SEQUENCE", None)
@@ -2547,7 +2547,7 @@ def test_rename_reads_the_version_through_the_inventory_helper(tmp_path):
             assert stale not in text, f"{path.name}: {stale}"
     source = _section(_read(RENAME_SELECT), "### 6. Source Authority Check", "### 7. ")
     [call] = [c for c in _fenced_calls(source, "{skillInventoryHelper}")]
-    assert call == ('uv run {skillInventoryHelper} resolve "{skills_output_folder}" --skill {old_name} '
+    assert call == ("uv run {skillInventoryHelper} resolve \"{skills_output_folder}\" --skill '{old_name}' "
                     '--forge-data-folder "{forge_data_folder}"')
     assert "bind `{source_authority}` ← `source_authority`" in source
     # The documented call picks the manifest's version, and the link's when the manifest lags it.

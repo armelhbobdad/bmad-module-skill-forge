@@ -138,7 +138,7 @@ Store the selection as `old_name`.
 Rename copies the whole `{skills_output_folder}/{old_name}/` folder and its forge folder, then deletes the old ones, so it only renames a skill SKF generated in the versioned layout. The inventory helper decides that; never decide by hand whether SKF generated a folder. Run:
 
 ```bash
-uv run {skillInventoryHelper} "{skills_output_folder}" --skill {old_name} --rename-check --forge-data-folder "{forge_data_folder}"
+uv run {skillInventoryHelper} "{skills_output_folder}" --skill '{old_name}' --rename-check --forge-data-folder "{forge_data_folder}"
 ```
 
 From its `rename_check`, bind `{rename_verdict}` ← `verdict`, `{rename_reason}` ← `reason`, `{rename_detail}` ← `detail`, `{rename_entries}` ← `offending_entries`, `{target_errors}` ← `errors`, `{forge_move}` ← `forge_move`, `{forge_left_in_place}` ← `forge_left_in_place` and `{same_folder}` ← `same_folder`. The helper applies the rules below in order, to the skill folder and, unless both settings name one folder, to its forge folder, and returns the first that refuses. When the call exits non-zero, or its result has no `rename_check` (an installed `skf-skill-inventory.py` older than the flag), refuse with rule 1.
@@ -197,9 +197,9 @@ Wait for user input. Trim whitespace.
 
 ```bash
 uv run {renameNameValidator} \
-  --old-name {old_name} --new-name {candidate} \
-  --skills-output-folder {skills_output_folder} \
-  --forge-data-folder {forge_data_folder} 2> "{run_dir}/call.err"
+  --old-name '{old_name}' --new-name '{candidate}' \
+  --skills-output-folder "{skills_output_folder}" \
+  --forge-data-folder "{forge_data_folder}" 2> "{run_dir}/call.err"
 ```
 
 When it prints no JSON, HALT (exit code 4, `halt_reason: "write-failed"`, `emit-halt` phase `select:validate-new-name`) with "**Rename Skill cannot check the new name:** {the validator's stderr}. Nothing was changed. Add Skill Forge again with the skills CLI at the installed version (`npx skills@~1.12.2 add "armelhbobdad/bmad-module-skill-forge#v<version>" --skill "*"`, with -g for a global install; a person runs it in their own terminal and reads the security findings before answering, and an agent never runs it with a flag that skips them; `<version>` is the `version` under `[bmod]` in `bmod-skf/bmod.toml` in your skills folder), then ask the bmad skill to run `bmad setup skf` from the project root, and re-run." An interactive run reads that stderr in `{run_dir}/call.err`.
@@ -218,7 +218,7 @@ Read `valid`, `first_failure`, `checks`, `interrupted_rename`, `interrupted_afte
 Take `source_authority` from the `metadata.json` of the version `resolve` picks (the manifest's `active_version`, or the `active` link's when the manifest lags it), never by opening the file:
 
 ```bash
-uv run {skillInventoryHelper} resolve "{skills_output_folder}" --skill {old_name} --forge-data-folder "{forge_data_folder}"
+uv run {skillInventoryHelper} resolve "{skills_output_folder}" --skill '{old_name}' --forge-data-folder "{forge_data_folder}"
 ```
 
 From its `resolve` object bind `{source_authority}` ← `source_authority` (null when that version has no `metadata.json`, or the file gives no such string). When the call fails with `code` `UNUSABLE_VERSION`, the skill's version has a name no command can hold: HALT (exit code 4, `halt_reason: "write-failed"`, `emit-halt` phase `select:source-authority`) with "**Rename Skill cannot rename `{old_name}`:** {its `error`}. Nothing was changed." When it fails any other way, treat `source_authority` as absent.
@@ -262,7 +262,7 @@ When `record` exits non-zero, the decision cannot reach the audit trail: HALT (e
 Enumerate every version the rename must touch, the manifest's and the ones on disk, through the `affected-versions` action of `{manifestOpsHelper}`:
 
 ```bash
-uv run {manifestOpsHelper} {skills_output_folder} affected-versions {old_name} > "{run_dir}/affected-versions.json" 2> "{run_dir}/call.err"
+uv run {manifestOpsHelper} "{skills_output_folder}" affected-versions '{old_name}' > "{run_dir}/affected-versions.json" 2> "{run_dir}/call.err"
 ```
 
 It writes its JSON to that file, from which the rewrite reads the versions. Store `affected_versions` ← its `affected_versions` (newest first) and `affected_versions_count` ← its `count`. When it prints no JSON, or its `status` is not `"ok"`, HALT (exit code 4, `halt_reason: "write-failed"`, `emit-halt` phase `select:affected-versions`) with "**Rename Skill cannot list the versions of `{old_name}`:** {its `error`, or the helper's stderr}. Nothing was changed." An interactive run reads that stderr in `{run_dir}/call.err`.
@@ -281,7 +281,7 @@ Step 2 §5 rolls the rename back when `{old_name}` stays where it must not. Chec
 ```bash
 uv run {rewriteSkillNameHelper} --predict --skill-group "{old_skill_group}" \
   --versions-file "{run_dir}/affected-versions.json" \
-  --old-name {old_name} --new-name {new_name} --moved-folder "{skills_output_folder}" \
+  --old-name '{old_name}' --new-name '{new_name}' --moved-folder "{skills_output_folder}" \
   [--forge-group "{old_forge_group}" --moved-folder "{forge_data_folder}"] 2> "{run_dir}/call.err"
 ```
 

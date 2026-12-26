@@ -707,7 +707,7 @@ def test_a_skipped_embed_registers_the_brief_as_pending():
     qmd = _read(QMD_REGISTRATION)
     creation = _section(qmd, "## Collection Creation")
     embeds = [line for line in creation.splitlines() if line.startswith("qmd embed")]
-    assert embeds == ['qmd embed -c {skill-name}-brief > "{run_dir}/qmd-embed.log"'] * 2, embeds
+    assert embeds == ["qmd embed -c '{skill-name}-brief' > \"{run_dir}/qmd-embed.log\""] * 2, embeds
     verification = _section(qmd, "## Embed Verification")
     assert ('uv run {qmdPortfolioSimilarityHelper} verify-collection "{skill-name}-brief" --embed-log '
             '"{run_dir}/qmd-embed.log"') in verification
@@ -858,10 +858,10 @@ def test_ratify_version_line_names_the_r_pass():
     assert "this path never ran step 2" not in line
     # With a patch of the fields that changed, and without one when none did (dogfood finding ratify-patch).
     calls = [line for line in section.splitlines() if "--base-brief" in line]
-    assert calls == ['uv run {writeSkillBriefHelper} write --target {resolved-target-path} --held-amendments-only '
+    assert calls == ['uv run {writeSkillBriefHelper} write --target "{resolved-target-path}" --held-amendments-only '
                      '--base-brief "{ratify_source_path}" --patch-file "{run_dir}/ratify-patch.json" '
                      '> "{run_dir}/brief-write.json"',
-                     'uv run {writeSkillBriefHelper} write --target {resolved-target-path} --held-amendments-only '
+                     'uv run {writeSkillBriefHelper} write --target "{resolved-target-path}" --held-amendments-only '
                      '--base-brief "{ratify_source_path}" > "{run_dir}/brief-write.json"']
     confirm = _read(REFERENCES / "confirm-brief.md")
     assert "rely on the hydrated `version` (step 5 writes from the ratified file, which keeps it)" in confirm

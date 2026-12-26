@@ -17,7 +17,7 @@ Verifies that a skill is complete enough to be useful to an AI agent by checking
 - `{skill-root}` resolves to this skill's installed directory (where `customize.toml` lives, if present).
 - `{project-root}`-prefixed paths resolve from the project working directory.
 - `{skill-name}` resolves to the skill directory's basename.
-- Commands need a POSIX shell: keep the single quotes they show around a value, each `'` in it written `'\''`, or its text may run.
+- Commands need a POSIX shell. Keep the quotes they show, or a value's text may run: in single quotes write its `'` as `'\''`, in double quotes put `\` before its `"`, `$`, `` ` `` and `\`. Put double quotes around a bare path, a helper's too.
 
 ## Role
 

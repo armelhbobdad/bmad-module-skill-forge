@@ -929,9 +929,9 @@ def test_step_7_runs_the_verifier_on_the_code_mode_map():
     assert _helper_script(text, "verifyProvenanceCompleteness") == VERIFIER
     check = _from(_sections(_body(text))["7"], "**Source lines (code mode only).**")
     verify = _call(check, "verifyProvenanceCompletenessHelper", "verify")
-    assert "--source-root {project_root}" in verify and "--skill-dir" not in verify, verify
+    assert '--source-root "{project_root}"' in verify and "--skill-dir" not in verify, verify
     fix = _call(check, "verifyProvenanceCompletenessHelper", "fix")
-    assert "--provenance {forge_version}/provenance-map.json" in fix, fix
+    assert '--provenance "{forge_version}/provenance-map.json"' in fix, fix
     assert "`missing`" in check and "`orphaned`" in check
     assert "`workflow_warnings[]`" in check, "the line check leaves its warnings nowhere"
 
@@ -1666,9 +1666,9 @@ def test_section_3_tells_a_fix_from_the_file_hash():
     assert "fixed[]" not in text
     assert _helper_script(text, "hashContent") == HASH_CONTENT
     three = _sections(_body(text))["3"]
-    hash_call = "`uv run {hashContentHelper} hash <skill-dir>/SKILL.md`"
-    fix_call = ('`uv run {skillCheckHelper} check <skill-dir> --fix --format json --profile parity --skill-dir-name '
-                '{stack_name} > "{run_dir}/skill-check.json" 2> "{run_dir}/skill-check.stderr"`')
+    hash_call = '`uv run {hashContentHelper} hash "<skill-dir>/SKILL.md"`'
+    fix_call = ('`uv run {skillCheckHelper} check "<skill-dir>" --fix --format json --profile parity --skill-dir-name '
+                "'{stack_name}' > \"{run_dir}/skill-check.json\" 2> \"{run_dir}/skill-check.stderr\"`")
     assert three.count(hash_call) == 2 and three.count(fix_call) == 1
     assert three.index(hash_call) < three.index(fix_call) < three.rindex(hash_call), "hash, call, hash"
     assert "Use `{hashContentHelper}` (SKF's `skf-hash-content.py` helper under the module root), then run in " \
@@ -2269,7 +2269,7 @@ def test_compose_export_names_are_checked_before_the_commit():
         "the name check must run after the body split, which can move names into references/")
     names = _names_check()
     call = _call(names, "namesPresentHelper")
-    assert "--provenance {forge_version}/provenance-map.json" in call and "--skill-dir {skill_staging}" in call, call
+    assert '--provenance "{forge_version}/provenance-map.json" --skill-dir "{skill_staging}"' in call, call
     for needle in ("`absent[]`", "`--drop-absent`", "compose-export-name-renamed",
                    "compose-export-name-dropped", "`workflow_warnings[]`"):
         assert needle in names, needle
@@ -2415,7 +2415,7 @@ def test_the_stack_name_names_every_path_and_envelope():
     for path in sorted(REFS.glob("*.md")):
         for payload in re.findall(r'`(\{"phase": "<phase>".*?\})`', _read(path)):
             assert '"skill_name": "{stack_name}"' in payload, (path.name, payload)
-    assert "--skill-dir-name {stack_name}" in _read(GENERATE)
+    assert "--skill-dir-name '{stack_name}'" in _read(GENERATE)
 
 
 def test_every_envelope_carries_the_quality_score():
@@ -2446,7 +2446,7 @@ def test_the_stack_name_check_runs_as_written(given, verdict):
     zero = _sections(_body(init))["0"]
     assert _helper_script(init, "frontmatterValidator") == FRONTMATTER
     call = _call(zero, "frontmatterValidator")
-    assert call.strip() == "uv run {frontmatterValidator} --check-name {stack_name}"
+    assert call.strip() == "uv run {frontmatterValidator} --check-name '{stack_name}'"
     stack_name = given if given.endswith("-stack") else f"{given}-stack"
     argv = _argv(call, "frontmatterValidator", {"{stack_name}": stack_name})
     result = subprocess.run([sys.executable, str(FRONTMATTER), *argv], capture_output=True, text=True)
@@ -2476,13 +2476,13 @@ def test_step_1_binds_the_scan_root():
 
 def test_steps_2_3_and_5_stay_inside_the_scan_root():
     init, manifests, rank = _read(INIT), _read(MANIFESTS), _read(RANK)
-    scan = "uv run {scanManifestsHelper} scan {scan_root} --include-dev"
+    scan = 'uv run {scanManifestsHelper} scan "{scan_root}" --include-dev'
     assert _helper_script(init, "scanManifests") == SCAN_MANIFESTS == _helper_script(manifests, "scanManifests")
     assert _call(_sections(_body(init))["3"], "scanManifestsHelper", "scan").strip() == scan
     assert _call(_sections(_body(manifests))["2"], "scanManifestsHelper", "scan").strip() == scan
     assert _helper_script(rank, "countImports") == COUNT_IMPORTS
     count = _call(_sections(_body(rank))["1"], "countImportsHelper", "count").strip()
-    assert count == ('uv run {countImportsHelper} count {scan_root} --deps - --relative-to {project_root}'
+    assert count == ('uv run {countImportsHelper} count "{scan_root}" --deps - --relative-to "{project_root}"'
                      ' > "{importCountsFile}"')
     sections = _sections(_body(_read(DETECT)))
     assert "`{importCountsFile}`" in sections["1"]
@@ -2504,14 +2504,14 @@ def test_compose_candidates_come_from_the_helper():
     assert _helper_script(skills, "enumerateStackSkills") == ENUMERATE
     zero = _sections(_body(skills))["1"]
     call = _call(zero, "enumerateStackSkillsHelper", "candidates").strip()
-    assert call == 'uv run {enumerateStackSkillsHelper} candidates {skills_output_folder} [--explicit=\'<names>\']'
+    assert call == "uv run {enumerateStackSkillsHelper} candidates \"{skills_output_folder}\" [--explicit='<names>']"
     for field in ("`{skill_candidates}`", "`manifest_parse_error`", "`not_skf_output`", "`excluded[]`",
                   "`stale_manifest_keys`", "`kept[]`"):
         assert field in zero, field
     halts = [(code, reason) for code, reason, _ in _halts(zero)]
     assert halts == [(3, "helper-missing")] + [(3, "resolution-failure")] * 2, (
         "a missing helper is helper-missing; the stale-manifest and no-skill halts keep resolution-failure")
-    for stale in ("try/except", "visited set", "*/active/*/SKILL.md", "`{stack_roster}`", "enumerate {skills"):
+    for stale in ("try/except", "visited set", "*/active/*/SKILL.md", "`{stack_roster}`", 'enumerate "{skills'):
         assert stale not in zero, stale
     assert "An exit `1` (no skills folder) counts as an empty `kept[]`" in zero
     init = _read(INIT)
@@ -2720,9 +2720,9 @@ def test_blanket_rule_pattern_matches_a_no_write_rule(rule):
 @pytest.mark.parametrize("line", [
     "<json-content> | python3 {atomicWriteHelper} write \\",
     "python3 {atomicWriteHelper} commit-dir --target {skill_package}",
-    "uv run {skillCheckHelper} check <skill-dir> --fix --format json --profile parity --skill-dir-name {stack_name}",
+    "uv run {skillCheckHelper} check \"<skill-dir>\" --fix --format json --profile parity --skill-dir-name '{stack_name}'",
     "npx skill-check split-body <skill-dir> --write",
-    "mkdir -p {forge_version}",
+    'mkdir -p "{forge_version}"',
     'uv run {renderStackMetadataHelper} evidence-report --bundle "{bundleFile}" --run-dir "{run_dir}" '
     '--provenance "{forge_version}/provenance-map.json" --target "{forge_version}/evidence-report.md"',
     'uv run {renderStackMetadataHelper} references --mode compose --bundle "{bundleFile}" '
@@ -2733,7 +2733,7 @@ def test_write_pattern_matches_a_write(line):
 
 
 @pytest.mark.parametrize("line", [
-    "uv run {skillInventoryHelper} {skills_output_folder} --skill {stack_name} --write-check",
+    "uv run {skillInventoryHelper} \"{skills_output_folder}\" --skill '{stack_name}' --write-check",
     "uv run {skillCheckHelper} check <skill-dir> --format json --profile parity --skill-dir-name {stack_name}",
     'uv run {skillCheckHelper} diff "{a}" "{b}" --format json',
     'uv run {renderStackMetadataHelper} references --mode compose --bundle "{bundleFile}"',
@@ -3137,7 +3137,7 @@ def test_step_4_writes_the_compose_entries_from_the_helper_skeletons():
 
 def test_working_files_go_after_commit_and_the_folder_after_the_envelope():
     nine = _sections(_body(_read(GENERATE)))["9"]
-    assert nine.index("commit-dir --target {skill_package}") < nine.index(
+    assert nine.index('commit-dir --target "{skill_package}"') < nine.index(
         'rm -rf "{draftFolder}" "{bundleFile}" "{exportRecordsFile}"')
     three = _sections(_body(_read(REPORT)))["3"]
     two_b = _sections(_body(_read(REPORT)))["2b"]
@@ -3184,8 +3184,8 @@ def test_the_success_envelope_and_result_files_come_from_the_emitter(tmp_path):
     assert envelope["security_result"] == record["summary"]["security_result"] == "skipped"
     # The stable copy at the stack group root is copied from the emitter's -latest record.
     (copy,) = [line for line in _fence_lines(two_b) if "{atomicWriteHelper} write" in line]
-    assert copy.endswith("< {forge_version}/create-stack-skill-result-latest.json")
-    assert "--target {forge_data_folder}/{stack_name}/create-stack-skill-result-latest.json" in copy
+    assert copy.endswith('< "{forge_version}/create-stack-skill-result-latest.json"')
+    assert '--target "{forge_data_folder}/{stack_name}/create-stack-skill-result-latest.json"' in copy
 
 
 def test_a_headless_run_hands_its_line_to_the_health_check():
@@ -3376,7 +3376,7 @@ def test_generate_output_states_each_rule_once():
     text = _read(GENERATE)
     assert "#" not in _frontmatter(text), "generate-output's frontmatter still carries comments"
     one = _sections(_body(text))["1"]
-    assert one.index("**The atomic writer.**") < one.index("stage-dir --target {skill_package}")
+    assert one.index("**The atomic writer.**") < one.index('stage-dir --target "{skill_package}"')
     assert one.index("**Prior stack.**") < one.index("**Stack version.**") \
         < one.index("**Pre-flight: ownership, phase 2.**")
     assert "phase 1" not in one, "#1152: step 1 runs phase 1"
@@ -4068,7 +4068,7 @@ def test_step_1_reads_the_published_stack():
     assert _helper_script(init, "skillInventory") == INVENTORY
     zero = _sections(_body(init))["0"]
     phase_1 = _paragraph(zero, "**Ownership, phase 1.**")
-    assert zero.index("--check-name {stack_name}") < zero.index("**Ownership, phase 1.**")
+    assert zero.index("--check-name '{stack_name}'") < zero.index("**Ownership, phase 1.**")
     assert "`{skill_group}` (`{skills_output_folder}/{stack_name}/`)" in phase_1
     (binds,) = [p for p in zero.split("\n\n") if p.startswith("Bind `{write_verdict}`")]
     for token in ("`{prior_active_version}` ← `write_check.marked_active_version`",
@@ -4428,7 +4428,7 @@ def test_the_gate_shows_and_records_the_scope_file():
     assert gate.index("copies `{scopeFile}`'s") < gate.index('stage `{"gate"')
 
 
-ROSTER_CALL = 'uv run {enumerateStackSkillsHelper} enumerate {skills_output_folder} > "{run_dir}/skill-roster.json"'
+ROSTER_CALL = 'uv run {enumerateStackSkillsHelper} enumerate "{skills_output_folder}" > "{run_dir}/skill-roster.json"'
 SCOPE_TERMS_CALL = ('uv run {enumerateStackSkillsHelper} terms --inventory "{run_dir}/skill-roster.json" '
                     '--only=\'<raw_dependencies names>\' -o "{run_dir}/skill-terms.json"')
 PAIRS_TERMS_CALL = ('uv run {enumerateStackSkillsHelper} terms --inventory "{stackInventoryFile}" '

@@ -249,9 +249,9 @@ Use `{verifyProvenanceCompletenessHelper}` (SKF's `skf-verify-provenance-complet
 
 ```bash
 uv run {verifyProvenanceCompletenessHelper} verify \
-    --metadata {resolved_skill_package}/metadata.json \
-    --provenance {forge_version}/provenance-map.json \
-    --source-root {source_path} \
+    --metadata "{resolved_skill_package}/metadata.json" \
+    --provenance "{forge_version}/provenance-map.json" \
+    --source-root "{source_path}" \
     -o "{run_dir}/provenance-verify.json"
 ```
 

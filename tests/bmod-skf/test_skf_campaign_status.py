@@ -117,7 +117,7 @@ def test_cli_prints_one_json_line(tmp_path):
 
 def test_step_resume_reads_the_fields_this_script_prints():
     resume = (REPO_ROOT / "skills" / "skf-campaign" / "references" / "step-resume.md").read_text(encoding="utf-8")
-    assert "uv run {campaignStatusHelper} --state-file {stateFile}" in resume
+    assert 'uv run {campaignStatusHelper} --state-file "{stateFile}"' in resume
     for field in ("completed", "total", "pending", "active", "failed", "skipped"):
         assert f"`{field}`" in resume, field
 
@@ -174,7 +174,7 @@ def test_refine_scopes_by_the_folder_names_this_script_prints():
     frontmatter = yaml.safe_load(text.split("---", 2)[1])
     assert frontmatter["campaignStatusHelper"] == "{project-root}/_bmad/skf/scripts/skf-campaign-status.py"
     [scope] = [line for line in text.splitlines() if line.startswith("- `--scope-skills`:")]
-    assert ("the line `uv run {campaignStatusHelper} --state-file {stateFile} --export-names` prints, unchanged"
+    assert ('the line `uv run {campaignStatusHelper} --state-file "{stateFile}" --export-names` prints, unchanged'
             in scope)
     assert "Leave the flag out when that line is empty or the call exits non-zero." in scope
     assert 'status == "completed"' not in text

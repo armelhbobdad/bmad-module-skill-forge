@@ -197,7 +197,7 @@ CONTRACT = REFS / "invocation-contract.md"
 HELPER = SRC / "bmod-skf" / "scripts" / "skf-source-tree.py"
 STATS_HELPER = SRC / "bmod-skf" / "scripts" / "skf-render-metadata-stats.py"
 # write-metadata.md §3b's stats call of a library skill: the one with no --shape
-STATS_LIBRARY = ('| uv run {renderMetadataStatsHelper} {forge_version}/provenance-map.json '
+STATS_LIBRARY = ('| uv run {renderMetadataStatsHelper} "{forge_version}/provenance-map.json" '
                  '--lists "{run_dir}/metadata-lists.json" -o "{run_dir}/stats.json"')
 SCHEMA = SRC / "bmod-skf" / "scripts" / "schemas" / "skf-update-result-envelope.v1.json"
 INSTALL_TEST = REPO_ROOT / "test" / "test-installation-components.js"
@@ -4066,7 +4066,7 @@ def test_reference_app_stats_use_the_reference_app_shape():
     compile_ = _read(SRC / "skf-create-skill" / "references" / "compile.md")
     assert "pass `--shape reference-app`" in compile_ and "`pattern_surfaces_documented`" in compile_
     shape_ = _slice(compile_, "- **Shape:**", "\n")
-    assert "`--skill-md <staging-skill-dir>/SKILL.md` (the SKILL.md §2a wrote), with no " \
+    assert '`--skill-md "<staging-skill-dir>/SKILL.md"` (the SKILL.md §2a wrote), with no ' \
            "`pattern_surfaces_documented` in the payload" in shape_
     assert "(the Pattern Surface row count) in the payload" not in shape_
     assert "pass `--shape docs-only` with neither count in the payload" in shape_
@@ -4545,9 +4545,9 @@ def test_a_migrated_flat_skill_binds_the_version_folder():
     init = _read(INIT)
     paths = _slice(init, "**Version-Aware Path Resolution:**", "\n5. `missing`")
     step4 = paths[paths.index("\n4. `flat-layout`:"):]
-    migrate = ('`uv run {skillInventoryHelper} migrate "{skills_output_folder}" --skill {skill-name} '
+    migrate = ("`uv run {skillInventoryHelper} migrate \"{skills_output_folder}\" --skill '{skill-name}' "
                '--forge-data-folder "{forge_data_folder}"`')
-    resolve = ('`uv run {skillInventoryHelper} resolve "{skills_output_folder}" --skill {skill-name} '
+    resolve = ("`uv run {skillInventoryHelper} resolve \"{skills_output_folder}\" --skill '{skill-name}' "
                '--forge-data-folder "{forge_data_folder}"`')
     bind = ("bind from its `resolve` object `{active_version}` ← `chosen_version` and `{skill_package}` ← "
             "`skill_package`, and every other binding below, anew: they now name the version folder")
@@ -6230,12 +6230,12 @@ def test_skill_check_runs_in_write_once_and_again_after_a_split():
     assert sorted(calls) == ["references/body-split.md", "references/verify-publish.md"], calls
     assert calls["references/verify-publish.md"].startswith(
         '- Run `uv run {skillCheckHelper} check "{skill_package}" --fix --format json --profile parity '
-        '--skill-dir-name {skill_name}`')
+        "--skill-dir-name '{skill_name}'`")
     assert calls["references/body-split.md"].startswith("  After a split (the helper's `sections_extracted` is not "
                                                         "empty")
     assert re.findall(r"`uv run \{skillCheckHelper\} check [^`]*`", calls["references/body-split.md"]) == [
         '`uv run {skillCheckHelper} check "{skill_package}" --format json --profile parity --skill-dir-name '
-        '{skill_name} > "{run_dir}/skill-check-after-split.json" 2> "{run_dir}/skill-check-after-split.stderr"`']
+        "'{skill_name}' > \"{run_dir}/skill-check-after-split.json\" 2> \"{run_dir}/skill-check-after-split.stderr\"`"]
     # The re-run keeps its own file: §7's no-JSON branch reads `{run_dir}/skill-check.json` after the split, so only
     # the `--fix` call writes it, and a re-run that prints nothing never turns a validated run into `Diff: SKIP`.
     writers = sorted(rel for rel, text in _update_markdown().items() if '> "{run_dir}/skill-check.json"' in text)
@@ -6252,7 +6252,7 @@ def test_skill_check_runs_in_write_once_and_again_after_a_split():
     assert "SKF Skill Check runs once per update, here, against the written package, and once more after a body " \
            "split (below)" in seven
     assert ('`uv run {skillCheckHelper} check "{skill_package}" --fix --format json --profile parity '
-            '--skill-dir-name {skill_name}` **inside the §0 guard**') in seven
+            "--skill-dir-name '{skill_name}'` **inside the §0 guard**") in seven
     # the scan runs on its own, through skf-security-scan.py (#892)
     assert "it runs no security scan (**Security scan** below does)" in seven
     assert "a Python port of skill-check 1.2.0 that ships with SKF, so no probe comes first" in seven
@@ -6368,7 +6368,7 @@ def test_write_splits_the_body_on_tokens_as_well_as_lines(tmp_path):
                   # after a split: re-read, re-score, report
                   "re-read SKILL.md and each new `references/*.md` file into the in-context copy, as after `--fix`",
                   're-run `uv run {skillCheckHelper} check "{skill_package}" --format json --profile parity '
-                  '--skill-dir-name {skill_name} > "{run_dir}/skill-check-after-split.json" 2> '
+                  "--skill-dir-name '{skill_name}' > \"{run_dir}/skill-check-after-split.json\" 2> "
                   '"{run_dir}/skill-check-after-split.stderr"` and take the quality score and the remaining '
                   "`diagnostics[]` from it (keep the score verify-publish.md §7 read when the file holds no JSON "
                   "object)",
@@ -6566,7 +6566,7 @@ def test_the_report_reads_the_validation_write_recorded():
     errors = _slice(write, "The halt leaves `{run_dir}` in place.", "**Warnings go to the run log.**")
     assert "A `Write` or `Edit` call in §2 to §5 that errors" in errors and '`phase: "write:artifact-write"`' in errors
     assert _fence(six, "uv run {updateActiveSymlinkHelper} verify").split() == [
-        "uv", "run", "{updateActiveSymlinkHelper}", "verify", "\\", "--skill-group", "{skill_group}", "\\",
+        "uv", "run", "{updateActiveSymlinkHelper}", "verify", "\\", "--skill-group", '"{skill_group}"', "\\",
         "--version-of", '"{skill_package}/metadata.json"']
 
 
@@ -6579,11 +6579,11 @@ def test_the_security_scan_reads_the_helpers_result():
     finding an advisory warning. The checks are SKF's own and keyless."""
     seven = _slice(_read(VERIFY), "### 7. Run Post-Write Validation", "### 8.")
     run = _slice(seven, '- Run `uv run {skillCheckHelper} check "{skill_package}" --fix --format json --profile parity '
-                 '--skill-dir-name {skill_name}` **inside the §0 guard**', "\n")
+                 "--skill-dir-name '{skill_name}'` **inside the §0 guard**", "\n")
     # the call keeps its arguments, the capture in its own code span after it
     capture = '`> "{run_dir}/skill-check.json" 2> "{run_dir}/skill-check.stderr"; echo "skill-check exited $?"`'
     assert run.startswith('- Run `uv run {skillCheckHelper} check "{skill_package}" --fix --format json --profile '
-                          'parity --skill-dir-name {skill_name}` **inside the §0 guard**, with its output captured '
+                          "parity --skill-dir-name '{skill_name}'` **inside the §0 guard**, with its output captured "
                           f'apart ({capture} after it). ')
     assert ('When no "skill-check exited" line came back, the shell tool stopped the call before SKF Skill Check '
             "finished: still run the guard's `verify-restore` and the second `hash` call below before reading "
@@ -6633,7 +6633,7 @@ def test_write_rereads_skill_md_when_fix_changed_it():
     assert seven.count(call) == 2
     before = _slice(seven, "- **Hash before --fix:**", "\n")
     run = _slice(seven, '- Run `uv run {skillCheckHelper} check "{skill_package}" --fix --format json --profile parity '
-                 '--skill-dir-name {skill_name}`', "\n")
+                 "--skill-dir-name '{skill_name}'`", "\n")
     sync = _slice(seven, "- **Context sync after --fix:**", "\n")
     assert seven.index(before) < seven.index(run) < seven.index(sync)
     assert f"before the §0 guard's `capture` for the `--fix` call below, run {call}" in before
@@ -7199,7 +7199,7 @@ def test_init_resolves_the_version_with_the_inventory_helper(tmp_path):
     init = _read(INIT)
     paths = _version_resolution()
     call = _fence(paths, "uv run {skillInventoryHelper} resolve")
-    assert call.strip() == ('uv run {skillInventoryHelper} resolve "{skills_output_folder}" --skill {skill_name} '
+    assert call.strip() == ("uv run {skillInventoryHelper} resolve \"{skills_output_folder}\" --skill '{skill_name}' "
                             '--forge-data-folder "{forge_data_folder}"')
     assert yaml.safe_load(_frontmatter(init))["skillInventoryHelper"] == _module_path("skf-skill-inventory.py")
     assert ".export-manifest.json" not in init and "Resolve the path to an absolute skill folder location" not in init

@@ -11,7 +11,9 @@ below hold the placeholders of such values, and the tests check each command tha
 - STORED_VALUES, refs, commits, versions and lists an earlier run or step stored: FILE_OPTIONS names the calls that need
   one, with the option through which each reads it from its file.
 
-A placeholder that is on none of the lists is not checked. The scripts that hand a tag, a URL or a version on refuse or
+A folder or a file of this machine sits in double quotes, the name of a skill, a language or a collection in single
+quotes: a user's own folder may hold a space or a `$`. KEEP_QUOTES, the line every SKILL.md has, says how to write a value
+inside either. The scripts that hand a tag, a URL or a version on refuse or
 encode one that a shell reads inside quotes. Text of any kind goes to a file with a file write, or into a heredoc on one
 line, where none of it can be the line that ends the heredoc.
 
@@ -66,8 +68,13 @@ def _line(path: str, needle: str) -> str:
 
 
 def _quoted(value: str) -> str:
-    """`value` as SKILL.md's Conventions write it between single quotes."""
+    """`value` as KEEP_QUOTES writes it between single quotes."""
     return value.replace("'", "'\\''")
+
+
+def _escaped(value: str) -> str:
+    """`value` as KEEP_QUOTES writes it between double quotes."""
+    return re.sub(r'(["$`\\])', r"\\\1", value)
 
 
 def _in_shell(shell: str, command: str, work: Path) -> subprocess.CompletedProcess:
@@ -360,26 +367,38 @@ def _commands(text: str) -> list[tuple[int, str, bool]]:
     return found
 
 
-def _bare(command: str) -> list[str]:
-    """The placeholders of a command that are not inside single quotes."""
-    out, quote, i = [], "", 0
+def _placeholders(command: str) -> list[tuple[re.Match, str]]:
+    """Each placeholder of a command, with the quote it stands in: `'`, `"`, or "" for none. `$(` starts afresh, and a
+    `${name}` is no placeholder."""
+    out, outer, quote, i = [], [], "", 0
     while i < len(command):
         char = command[i]
         m = PLACEHOLDER_RE.match(command, i)
-        if m:
-            out += [m.group(0)] if quote != "'" else []
+        if m and command[max(i - 1, 0)] != "$":
+            out.append((m, quote))
             i = m.end()
             continue
         if quote == "'":
             quote = "" if char == "'" else quote
         elif char == "\\":
             i += 1
+        elif command.startswith("$(", i):
+            outer.append(quote)
+            quote = ""
+            i += 1
         elif char == '"':
             quote = "" if quote else '"'
         elif char == "'" and not quote:
             quote = "'"
+        elif char == ")" and not quote and outer:
+            quote = outer.pop()
         i += 1
     return out
+
+
+def _bare(command: str) -> list[str]:
+    """The placeholders of a command that are not inside single quotes."""
+    return [m.group(0) for m, quote in _placeholders(command) if quote != "'"]
 
 
 def _every_command() -> list[tuple[str, int, str, bool]]:
@@ -406,6 +425,9 @@ def test_the_reader_sees_every_form_a_command_takes():
             "```\nuv run {x} \\\n  --a {ref}\nthe ref is {b}\n```\n\n```\n{b}\n```\n")
     assert [_bare(command) for _line, command, _whole in _commands(text)] == [
         ["{ref}"], ["{ref}", "{b}"], [], ["{x}", "{ref}"], [], ["{ref}"]]
+    typed = """a {a} '{b}' "{c}" "x $(b '{d}' "{e}" {f}) {g}" ${HOME} \\"{h} "it's {i}\""""
+    assert [(m.group(0)[1], quote) for m, quote in _placeholders(typed)] == [
+        ("a", ""), ("b", "'"), ("c", '"'), ("d", "'"), ("e", '"'), ("f", ""), ("g", '"'), ("h", ""), ("i", '"')]
 
 
 def test_every_value_from_outside_sits_in_single_quotes():
@@ -422,81 +444,97 @@ def test_every_value_from_outside_sits_in_single_quotes():
     assert spaced == [], "write --option='<value>'"
 
 
-def test_each_skill_that_quotes_such_a_value_says_to_keep_the_quotes():
-    """An apostrophe in a value ends the quotes, so each skill whose commands hold one says how to write it."""
-    owners = {path.split("/", 1)[0] for path, *_rest in _outside_commands()} - {"bmod-skf"}
-    assert {"skf-analyze-source", "skf-brief-skill", "skf-create-skill", "skf-export-skill", "skf-quick-skill",
-            "skf-update-skill"} <= owners
-    # Refine Architecture says it beside its two commands: its SKILL.md is at the length its contract test allows.
-    beside = {path for path, *_rest in _outside_commands() if path.startswith("skf-refine-architecture/")}
-    assert len(beside) == 2 and all("eep its single quotes, each `'` in it written `'\\''`" in _read(p) for p in beside)
-    for owner in sorted(owners - {"skf-refine-architecture"}):
-        [rule] = [line for line in _read(f"{owner}/SKILL.md").splitlines() if "keep the single quotes" in line]
-        assert rule.startswith("- Commands need a POSIX shell: ") and "each `'` in it written `'\\''`" in rule, owner
-
-
-ANY_TEXT = "-a'$(id)`id`\"; id; #"
+# The line of every workflow's SKILL.md, under Conventions, on the quotes of its commands.
+KEEP_QUOTES = ("- Commands need a POSIX shell. Keep the quotes they show, or a value's text may run: in single quotes write "
+               "its `'` as `'\\''`, in double quotes put `\\` before its `\"`, `$`, `` ` `` and `\\`. Put double quotes "
+               "around a bare path, a helper's too.")
+# The tool that a shell runs when it reads a part of the texts below as a command: it makes a file the tests look for.
+MARK = "skf_marker"
+SUBSTITUTED = "$" + f"({MARK})" + "`" + MARK + "`"
+ANY_TEXT = f"-a'{SUBSTITUTED}\"; {MARK}; #"
+# The name of a folder of this machine.
+FOLDER = f"it's  $HOME \"{SUBSTITUTED}\" \\\\ & (b); *"
 STUBS = ("uv", "git", "gh", "curl", "ccc", "qmd", "ast-grep", "awk", "npx", "python3", "claude", "cat", "head", "rm",
-         "cp", "mv", "ls", "find", "grep", "xargs", "sort", "wc")
-REDIRECT_RE = re.compile(r"([<>])\s*\"([^\"\n]+)\"")
+         "cp", "mv", "ls", "find", "grep", "xargs", "sort", "wc", "tr", "sed", "ln", "mkdir", "rmdir", "mktemp",
+         "date", "timeout", "_onCompleteCommand_")
+# What the shell does itself, handed to a stub too, so that its words are seen and a chain of commands goes on.
+BUILTINS = "".join(f'{name}() {{ uv "$@"; }}\n' for name in ("cd", "echo", "printf", "test"))
+# A command with a part that a run may leave out or repeat: a branch, a loop, a variable.
+BRANCHES_RE = re.compile(r'\|\||(?:^|[\s;(])(?:(?:else|elif|case|for|while)\b|[!\[] |\w+=")', re.M)
 
 
-def _filled(path: str, command: str) -> str:
-    """A documented command of the file `path` as an agent types it: the optional parts kept, each value from outside ANY_TEXT, each
-    other placeholder its name as one word."""
-    command = command.replace("\\\n", " ")
-    for _ in range(3):  # `[--x='<v>']`, `['<v>']...`, one inside another
-        command = re.sub(r"\[((?:--|'<|\"<)[^\[\]]*)\](?:\.\.\.)?", r"\1", command)
-    command = re.sub(r"(?<=[\w'\">])\s*\.\.\.(?=\s|$)", "", command)
-    return PLACEHOLDER_RE.sub(lambda m: _quoted(ANY_TEXT) if m.group(0) in _outside(path) else
-                              re.sub(r"\W+", "_", m.group(0)), command)
+def test_every_workflow_says_how_to_write_a_value_inside_the_quotes():
+    owners = sorted(path.parent.name for path in SKILLS.glob("skf-*/SKILL.md"))
+    assert len(owners) == 16, owners
+    for owner in owners:
+        lines = [line for line in _read(f"{owner}/SKILL.md").splitlines() if "POSIX shell" in line]
+        assert lines == [KEEP_QUOTES], owner
 
 
 @POSIX
 @pytest.mark.parametrize("shell", SHELLS)
-def test_each_command_hands_on_a_value_from_outside_as_it_is(tmp_path, shell):
-    """Each command as typed, with stubs for the tools it names: a tool gets the value as it is, once per place, and
-    the shell reads no part of it as a command."""
-    tools = tmp_path / "bin"
+def test_a_text_written_as_that_line_says_stays_one_word(tmp_path, shell):
+    for text in (ANY_TEXT, FOLDER, "it's \"a\" $HOME `b` \\", "'", '"', "\\", "a\\\\'\"$"):
+        typed = f"printf '%s|' '{_quoted(text)}' \"{_escaped(text)}\""
+        assert _in_shell(shell, typed, tmp_path).stdout == f"{text}|{text}|"
+
+
+def _filled(command: str, redirects: bool = False) -> tuple[str, int]:
+    """A documented command as an agent types it, its optional parts kept, and how many texts it holds: ANY_TEXT for each
+    placeholder in single quotes, FOLDER for each one in double quotes. A bare one gets its name as one word. A heredoc
+    is left out, and without `redirects` the file a redirect names is one more argument."""
+    command = re.sub(r"<<-?\s*'\w+'", "", command.replace("\\\n", " "))
+    if not redirects:
+        command = re.sub(r'(\)|done)?[ ]*\d?(?<!<)(?:>>|[<>])\s*(?=")', lambda m: f"{m[1]}; uv " if m[1] else " ", command)
+    for _ in range(3):  # `[--x='<v>']`, `['<v>']...`, one inside another
+        command = re.sub(r"\[((?:--|&& |'<|\"<)[^\[\]]*)\](?:\.\.\.)?", r"\1", command)
+    command = re.sub(r"(?<=[\w'\">])\s*\.\.\.(?=\s|$)", "", command).replace("<...>", "x")
+    typed, end, texts = "", 0, 0
+    for m, quote in _placeholders(command):
+        text = {"'": _quoted(ANY_TEXT), '"': _escaped(FOLDER)}.get(quote) or re.sub(r"\W+", "_", m.group(0))
+        typed += command[end:m.start()] + text
+        end, texts = m.end(), texts + bool(quote)
+    return typed + command[end:], texts
+
+
+@POSIX
+@pytest.mark.parametrize("shell", SHELLS)
+def test_each_command_hands_on_a_quoted_value_as_it_is(tmp_path, shell):
+    """Each command as typed, with stubs for the tools it names: the shell can read it and runs no text of a value, and
+    a command with no branch, loop or variable hands each text on as it is, once per place."""
+    tools, called = tmp_path / "bin", tmp_path / "called"
     tools.mkdir()
-    (tools / "mkdir").symlink_to(shutil.which("mkdir"))
-    for name in STUBS:
-        stub = tools / name
-        # Its arguments, and its stdin when one of them is `-`.
-        stub.write_text('#!/bin/sh\nfor arg; do printf \'%s\\036\' "$arg" >> "$ARGV_LOG"; [ "$arg" != - ] || '
-                        f'{shutil.which("cat")} >> "$ARGV_LOG"; done\n', encoding="utf-8")
-        stub.chmod(0o755)
-    called = tmp_path / "called"
-    (tools / "id").write_text(f'#!/bin/sh\n: > "{called.as_posix()}"\n', encoding="utf-8")
-    (tools / "id").chmod(0o755)
-    log, work = tmp_path / "argv.log", tmp_path / "work"
-    work.mkdir()
-    checked = 0
-    for path, line, command, whole in _outside_commands():
-        if (Path(path).name, "{url}") in TYPED_BY_THE_USER and "{url}" in command:
-            continue
-        text = _filled(path, command if whole else f"uv {command}")
+    # Each stub logs its arguments, and its stdin when one of them is `-`.
+    scripts = dict.fromkeys(STUBS, 'for arg; do printf \'%s\\036\' "$arg" >> "$ARGV_LOG"; [ "$arg" != - ] || '
+                                   f'{shutil.which("cat")} >> "$ARGV_LOG"; done')
+    for name, script in {**scripts, MARK: f': > "{called.as_posix()}"'}.items():
+        (tools / name).write_text(f"#!/bin/sh\n{script}\n", encoding="utf-8")
+        (tools / name).chmod(0o755)
+    where: dict[tuple[str, int], str] = {}
+    for path, line, command, whole in _every_command():
+        where.setdefault(_filled(command if whole else f"uv {command}"), f"{path}:{line}")
+
+    def typed_in(number: int, typed: str) -> tuple[int, str]:
+        work, log = tmp_path / f"{number}", tmp_path / f"{number}.log"
+        work.mkdir()
         log.write_bytes(b"")
-        for direction, target in REDIRECT_RE.findall(text):  # the folder it writes to, the file it reads
-            if "$" not in target and "`" not in target:
-                (work / target).parent.mkdir(parents=True, exist_ok=True)
-                if direction == "<":
-                    (work / target).write_bytes(b"x\n")
-        for folder in re.findall(r"(?:^|\s)cd \"?([\w/.-]+)", text):
-            (work / folder).mkdir(parents=True, exist_ok=True)
-        subprocess.run([shutil.which(shell), "-c", text], cwd=work, capture_output=True, timeout=60,
-                       stdin=subprocess.DEVNULL, env={"PATH": tools.as_posix(), "ARGV_LOG": log.as_posix()})
-        where = f"{path}:{line}\n{text}"
-        assert not called.exists(), where
-        places = sum(command.count(value) for value in _outside(path))
-        named = [made for made in work.rglob("*") if ANY_TEXT in made.name]  # the file a redirect wrote to
-        assert log.read_text(encoding="utf-8").count(ANY_TEXT) + len(named) == places, where
-        for made in named:
-            made.unlink()
-        checked += 1
-    assert checked > 70, checked
+        done = subprocess.run([shutil.which(shell), "-c", BUILTINS + typed], cwd=work, capture_output=True, text=True,
+                              encoding="utf-8", timeout=60, stdin=subprocess.DEVNULL,
+                              env={"PATH": tools.as_posix(), "ARGV_LOG": log.as_posix(), "HOME": "/elsewhere"})
+        got = log.read_text(encoding="utf-8")
+        return got.count(ANY_TEXT) + got.count(FOLDER), done.stderr
+
+    with ThreadPoolExecutor(4) as pool:
+        results = list(pool.map(typed_in, range(len(where)), [typed for typed, _texts in where]))
+    wrong = [f"{place}: {got} of {texts}\n{typed}\n{errors}"
+             for ((typed, texts), place), (got, errors) in zip(where.items(), results)
+             if (got != texts and not BRANCHES_RE.search(typed))
+             or re.search("yntax error|nterminated|nexpected", errors)]
+    assert wrong == [], "\n\n".join(wrong)
+    assert not called.exists(), "a part of a value ran"
+    assert len(where) > 1000 and sum(texts for _typed, texts in where) > 1500, len(where)
     # The stub does see a call.
-    subprocess.run([shutil.which(shell), "-c", "id"], cwd=work, timeout=60, env={"PATH": tools.as_posix()})
+    subprocess.run([shutil.which(shell), "-c", MARK], cwd=tmp_path, timeout=60, env={"PATH": tools.as_posix()})
     assert called.exists()
 
 
@@ -758,18 +796,18 @@ def test_a_path_reaches_its_tool_as_the_file_holds_it(tmp_path, shell):
     for name in ("uv", "git", "ccc", "qmd"):
         (tools / name).write_text('#!/bin/sh\n{ printf \'%s\\036\' "$@"; cat; } >> "$ARGV_LOG"\n', encoding="utf-8")
         (tools / name).chmod(0o755)
-    log, work, checked = tmp_path / "argv.log", tmp_path / "work", 0
+    log, checked = tmp_path / "argv.log", 0
     for path, line, command, whole, named in _path_files():
         if f'cat "{named}"' not in command and "--stdin < " not in command:
             continue  # a helper reads the file itself: its own tests
-        text = _filled(path, command if whole else f"uv {command}")
-        target = work / PLACEHOLDER_RE.sub(lambda m: re.sub(r"\W+", "_", m.group(0)), named)
-        target.parent.mkdir(parents=True, exist_ok=True)
-        target.write_text(f"{PATH_TEXT}\n", encoding="utf-8")
-        for folder in re.findall(r"(?:^|\s)cd \"?([\w/.-]+)", text):
-            (work / folder).mkdir(parents=True, exist_ok=True)
-            (work / folder / target.relative_to(work)).parent.mkdir(parents=True, exist_ok=True)
-            (work / folder / target.relative_to(work)).write_text(f"{PATH_TEXT}\n", encoding="utf-8")
+        text, _texts = _filled(command if whole else f"uv {command}", redirects=True)
+        work = tmp_path / f"work-{checked}"
+        work.mkdir()
+        file, *folders = [PLACEHOLDER_RE.sub(lambda _m: FOLDER, name)
+                          for name in [named, *re.findall(r'(?:^|\s)cd "([^"\n]+)"', command)]]
+        for target in [work / folder / file for folder in folders] or [work / file]:
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_text(f"{PATH_TEXT}\n", encoding="utf-8")
         log.write_bytes(b"")
         subprocess.run([shutil.which(shell), "-c", text], cwd=work, capture_output=True, timeout=60,
                        stdin=subprocess.DEVNULL, env={"PATH": tools.as_posix(), "ARGV_LOG": log.as_posix(),
@@ -912,7 +950,7 @@ RAW_TEXT_CALLS = [
     ("scope-definition.md", "uv run {checkUrlsHelper} --timeout 5 --urls-file", "urls"),
     ("portfolio-similarity-check.md", 'uv run {qmdPortfolioSimilarityHelper} similar --name "{name}"', "intent"),
 ]
-TEXT = "it's `id` $(id)\nand \"a second line\"\nthe end"
+TEXT = f"it's {SUBSTITUTED}\nand \"a second line\"\nthe end"
 
 
 def _typed(shell: str, command: str, folder: Path) -> str:

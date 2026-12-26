@@ -128,7 +128,7 @@ Skip §3.3 and continue at the draft-resume check below.
     - `status: "ok"`: accept silently, a private repository that `gh` can read and a public one read without `gh` included.
     - `status: "unavailable"`: warn with its `message`, which names the cause (`cause`) and the fix, and offer `[K] Keep anyway` or a corrected URL, which is probed the same way. On `[K]`, keep the URL: step 2 §1 reports the cause again if it still holds.
     - No JSON (the helper is missing, or exits 1 or 2): continue silently; step 2 §1 checks the repository.
-  - **Local path:** verify the directory exists (`test -d {path}`). If not, warn `"Local path {path} does not exist."` and re-prompt.
+  - **Local path:** verify the directory exists (`test -d "{path}"`). If not, warn `"Local path {path} does not exist."` and re-prompt.
 
 ---
 

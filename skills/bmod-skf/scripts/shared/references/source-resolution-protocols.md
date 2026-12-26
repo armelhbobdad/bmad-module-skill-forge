@@ -2,7 +2,7 @@
 
 ## Shell Path Quoting
 
-Every shell snippet in this document and in step 3 §2a uses `{...}` placeholders for paths. **Always quote what you put in** when emitting the actual command. A folder of this machine goes in double quotes: `cd "{remote_clone_path}"`, `cd "{project-root}"`. What the source, a registry or the brief gives (a URL, a ref, a version, the path of a source file) goes in single quotes, each `'` in it written `'\''`, since a shell still runs `$(...)` and backticks inside double quotes: `uv run {sourceTreeHelper} resolve --source-repo='{source_repo}'`. Home folders on macOS often contain spaces, which break unquoted shell, and WSL2 and Windows paths do too, so the quoting convention applies on every platform.
+Every shell snippet in this document and in step 3 §2a uses `{...}` placeholders for paths. **Always quote what you put in** when emitting the actual command. A folder of this machine goes in double quotes, with a `\` before each `"`, `$`, `` ` `` and `\` of its name: `cd "{remote_clone_path}"`, `cd "{project-root}"`. What the source, a registry or the brief gives (a URL, a ref, a version, the path of a source file) goes in single quotes, each `'` in it written `'\''`, since a shell still runs `$(...)` and backticks inside double quotes: `uv run {sourceTreeHelper} resolve --source-repo='{source_repo}'`. Home folders on macOS often contain spaces, which break unquoted shell, and WSL2 and Windows paths do too, so the quoting convention applies on every platform.
 
 ## Tag Resolution
 

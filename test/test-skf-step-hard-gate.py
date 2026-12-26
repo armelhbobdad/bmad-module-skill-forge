@@ -2153,7 +2153,7 @@ class TestOutputFormats:
     def test_the_gap_report_format_is_the_scripts_alone(self, text: str, tmp_path: pathlib.Path) -> None:
         """The asset names the render and keeps no copy of its format or effort strings to drift."""
         pointer = _flow(_slice(text, "## Gap Report", "## Discovery Quality Subsection"))
-        assert ('`uv run "{skill-root}/scripts/gap-ledger.py" render --ledger <ledger> --heading` prints the Gap '
+        assert ('`uv run "{skill-root}/scripts/gap-ledger.py" render --ledger "<ledger>" --heading` prints the Gap '
                 "Report") in pointer
         for gone in ("## Gap Entry Format", "## Effort Estimation Guidelines", "**Total Gaps:**", "### GAP-{NNN}"):
             assert gone not in text, gone

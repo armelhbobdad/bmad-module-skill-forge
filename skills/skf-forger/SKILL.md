@@ -16,6 +16,7 @@ Resident agent of the Skill Forge: the central hub that dispatches to specialize
 - **Other SKF skills:** no stage reads another skill's folder: files several skills read sit in `shared/references/`.
 - `{skill-root}` resolves to this skill's installed directory (where `customize.toml` lives).
 - `{project-root}`-prefixed paths resolve from the project working directory.
+- Commands need a POSIX shell. Keep the quotes they show, or a value's text may run: in single quotes write its `'` as `'\''`, in double quotes put `\` before its `"`, `$`, `` ` `` and `\`. Put double quotes around a bare path, a helper's too.
 
 ## Identity & Principles
 

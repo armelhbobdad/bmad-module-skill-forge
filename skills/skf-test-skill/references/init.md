@@ -100,7 +100,7 @@ Bind `{skill_name}` from the workflow argument: a skill name, or a path inside `
 **No skill name given.** In `{headless_mode}` there is no one to ask: HALT (`halt_reason: "input-missing"`, phase `init:skill-name`, no `skill_name` in the payload): "**test-skill needs a skill name.** Re-run with the name of the skill to test." Interactively, list the skills there are to test, then ask. Use `{skillInventoryHelper}` (SKF's `skf-skill-inventory.py` helper under the module root) (§2 uses it too; if it is missing, HALT (`halt_reason: "helper-missing"`, phase `init:skill-name`) with §2's not-found message) and run:
 
 ```bash
-uv run {skillInventoryHelper} {skillsOutputFolder} --near ""
+uv run {skillInventoryHelper} "{skillsOutputFolder}" --near ""
 ```
 
 Show each `near[]` entry's `name` and `active_version` (`no active version` when it is null); when the helper exits non-zero, or `near[]` is absent or empty, show the create-skill line below instead. Then ask:
@@ -129,7 +129,7 @@ If `{pipeline_alias}` is set in the workflow data context (forwarded by the forg
 The inventory helper chooses the version to test and binds its paths by the Reading Workflows rules of the version-paths knowledge (the Manifest-lag guard included), so this step never walks the export manifest or the `active` link by hand. Use `{skillInventoryHelper}` (SKF's `skf-skill-inventory.py` helper under the module root) (unless §1 already did) and run:
 
 ```bash
-uv run {skillInventoryHelper} resolve {skillsOutputFolder} --skill {skill_name} --forge-data-folder {forge_data_folder}
+uv run {skillInventoryHelper} resolve "{skillsOutputFolder}" --skill '{skill_name}' --forge-data-folder "{forge_data_folder}"
 ```
 
 Bind from its `resolve` object:
@@ -144,8 +144,8 @@ Log each entry of `resolve.errors` (a broken `active` link, for example), and `r
 - `manifest-and-link`, `manifest` or `link`: the export manifest or the `active` link names the version, and its package is on disk. Continue.
 - `manifest-lags-link`: the `active` link names a version the manifest has not caught up with (the Manifest-lag guard). Continue, and emit the helper's `detail` as an Info note.
 - `flat-layout`: fall back to the flat path `{skillsOutputFolder}/{skill_name}/` (`SKILL.md` sits at the skill folder root, with no version folder yet). Check that SKF generated it before anything moves:
-  - Run `uv run {skillInventoryHelper} {skillsOutputFolder} --skill {skill_name}`, and bind `{group_flat_skf}` ← `skills[0].flat_skf` and `{group_errors}` ← `skills[0].errors`.
-  - **`{group_flat_skf}` is true:** run `uv run {skillInventoryHelper} migrate {skillsOutputFolder} --skill {skill_name} --forge-data-folder {forge_data_folder}` and show its `message` as an Info note, keeping `flat-skill-migrated: {its message}` as a warning §6b records, then run the `resolve` command above again and bind its values anew: they now name the version folder. When `migrate` exits 1, HALT as the any-other-error case says, with its `error`.
+  - Run `uv run {skillInventoryHelper} "{skillsOutputFolder}" --skill '{skill_name}'`, and bind `{group_flat_skf}` ← `skills[0].flat_skf` and `{group_errors}` ← `skills[0].errors`.
+  - **`{group_flat_skf}` is true:** run `uv run {skillInventoryHelper} migrate "{skillsOutputFolder}" --skill '{skill_name}' --forge-data-folder "{forge_data_folder}"` and show its `message` as an Info note, keeping `flat-skill-migrated: {its message}` as a warning §6b records, then run the `resolve` command above again and bind its values anew: they now name the version folder. When `migrate` exits 1, HALT as the any-other-error case says, with its `error`.
   - **Otherwise** (`{group_flat_skf}` is false, the status is not `ok`, `skills[]` has no entry, or the helper is missing): do not migrate. HALT before anything moves (`halt_reason: "not-skf-output"`, phase `init:ownership`) with this message: "**`{skill_name}` is not SKF output: nothing was moved.** `{skillsOutputFolder}/{skill_name}/SKILL.md` has no SKF marker in the `metadata.json` beside it, so SKF will not move or test it. A shared `{skillsOutputFolder}` is supported: SKF leaves the skills it did not generate alone, so manage `{skill_name}` yourself. Only if `{skillsOutputFolder}` holds a module's own source rather than skills, set `skills_output_folder` under `[modules.skf]` in `{project-root}/_bmad/custom/config.toml` to a folder of its own, move your SKF skills there and re-run `/skf-init-forge`." When there is another reason, show it in place of the marker sentence: `{group_errors}` when it is non-empty (for example, the folder is a link, which SKF never moves), the helper's `error` when the status is not `ok`, and, when the helper is missing, that SKF could not check the marker because `skf-skill-inventory.py` is missing, so ask the bmad skill to run `bmad setup skf` from the project root.
 - `missing`, or the helper stops with `SKILL_NOT_FOUND` or `DIR_NOT_FOUND`: no version of the skill is on disk, or the name names none. Take the not-found branch below.
 - `newest-on-disk`: version folders exist, but neither the export manifest nor a working `active` link names one. The Reading Workflows rules test only a version one of them names, so take the SKILL.md error below.
@@ -162,7 +162,7 @@ Check that the skill package contains required files:
 **Not found** (the `missing` case): the name may be mistyped or partial, so list the skills there are to test, closest to it first, rather than sending the user to create a skill that already exists:
 
 ```bash
-uv run {skillInventoryHelper} {skillsOutputFolder} --near "{skill_name}"
+uv run {skillInventoryHelper} "{skillsOutputFolder}" --near "{skill_name}"
 ```
 
 Its `near[]` lists every skill SKF generated that has a SKILL.md, the `close` names first (one name holds the other, or they are similar). Say "**No version of `{skill_name}` is on disk.** {the helper's `detail` or `error`}", then show each `close` entry's `name` and `active_version`, or, when none is close, every entry, adding "If `{skill_name}` is a new skill, run the **create-skill** workflow first." When the helper exits non-zero, or `near[]` is absent or empty (a `{skillsOutputFolder}` that does not exist, say), show no list, only that create-skill line. Interactively, ask for the skill name again and run this section anew with it. In `{headless_mode}`, HALT (`halt_reason: "target-inaccessible"`, phase `init:resolve`) with that message, the close names written as "Did you mean: {names}?".
@@ -181,7 +181,7 @@ This skill has not been created yet. Run the **create-skill** workflow first." I
 **3b. Run the validator (30s timeout: the deterministic validator should finish in under 1s, and the cap only guards against runaway python).**
 
 ```bash
-timeout 30s uv run {frontmatterScript} {resolved_skill_package}/SKILL.md --skill-dir-name {skill_name}
+timeout 30s uv run {frontmatterScript} "{resolved_skill_package}/SKILL.md" --skill-dir-name '{skill_name}'
 ```
 
 If the command trips the 30s wall-clock (exit code `124`), set

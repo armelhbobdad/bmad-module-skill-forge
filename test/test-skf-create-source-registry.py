@@ -553,7 +553,7 @@ def test_registered_entries_are_json_the_helper_accepts_and_rolls_back(path, tmp
         when = datetime.fromisoformat(stored[stamp])
         assert when.utcoffset() == timedelta(0) and abs(datetime.now(timezone.utc) - when) < timedelta(minutes=5)
         if subcommand == "register-qmd-collection":
-            rollback = f'remove-qmd-collection --target "{{forgeTierConfig}}" --name {json.loads(body)["name"]}'
+            rollback = f'remove-qmd-collection --target "{{forgeTierConfig}}" --name \'{json.loads(body)["name"]}\''
             assert rollback in text, rollback
             removed = _rw(target, "remove-qmd-collection", "--name", entry["name"])
             assert removed["action"] == "removed"
@@ -574,7 +574,7 @@ def test_cache_and_embed_checks_read_the_helper_freshness():
     embed = _slice(_read(FETCH_TEMPORAL), "**Scope the embed:**", "\n")
     assert '--fresh-within-hours 24 --name "{skill-name}-temporal"`, and when its `fresh` is true skip' in embed
     gates = ((FETCH_DOCS, ("### 5b.", "### 6."), '--fresh-within-hours 24 --name "{skill-name}-docs"'),
-             (GENERATE, ("### 6. ", "### 6b."), "--fresh-within-hours 24 --name {name}-extraction"))
+             (GENERATE, ("### 6. ", "### 6b."), "--fresh-within-hours 24 --name '{name}-extraction'"))
     for path, section, call in gates:
         text = _slice(_read(path), *section)
         assert f'uv run {{forgeTierRwHelper}} read --target "{{forgeTierConfig}}" {call}' in text, path.name
@@ -616,7 +616,7 @@ def test_a_skipped_embed_registers_the_collection_as_pending(site):
     path, bounds, name, label = site
     text = _slice(_read(path), *bounds)
     log = f'"{{run_dir}}/qmd-embed-{label}.log"'
-    assert f"qmd embed --collection {name} > {log}" in text, path.name
+    assert f"qmd embed --collection '{name}' > {log}" in text, path.name
     assert (f'uv run {{qmdPortfolioSimilarityHelper}} verify-collection "{name}" --embed-log {log}') in text, path.name
     assert ("qmdPortfolioSimilarityHelper: '{project-root}/_bmad/skf/scripts/skf-qmd-portfolio-similarity.py'"
             in _read(path)), path.name
@@ -647,14 +647,14 @@ def test_a_collection_another_checkout_holds_is_never_replaced(site):
     entry of that name is dropped and the run warns, and nothing is indexed, embedded or registered."""
     path, bounds, name, _label = site
     text = _slice(_read(path), *bounds)
-    owner = (f'uv run {{qmdPortfolioSimilarityHelper}} owner {name} --project-root "{{project-root}}" '
+    owner = (f"uv run {{qmdPortfolioSimilarityHelper}} owner '{name}' " '--project-root "{project-root}" '
              '--own-folder "{skills_output_folder}" --own-folder "{forge_data_folder}"')
     assert text.count(owner) == 1, path.name
     assert text.index(owner) < text.index("qmd collection remove"), path.name
     fences = _fences(text)
     other = next(fence for fence in fences if "--warning" in fence and "another checkout" in fence)
     assert text.index(other) < text.index("qmd collection add"), path.name
-    assert (f'uv run {{forgeTierRwHelper}} remove-qmd-collection --target "{{forgeTierConfig}}" --name {name}'
+    assert ('uv run {forgeTierRwHelper} remove-qmd-collection --target "{forgeTierConfig}" ' f"--name '{name}'"
             in other), path.name
     assert (f'uv run {{emitEnvelopeHelper}} record --run-dir "{{run_dir}}" --warning "QMD collection {name} '
             "indexes another checkout's folder, so this run left it as it is and indexed nothing for this skill. "

@@ -99,7 +99,7 @@ Fetch the manifest for the detected language with the fetch call above, naming e
 Then, for a language of §3's list, the extractor finds the entry files in the listing from the manifest it reads; fetch the files it lists:
 
 ```bash
-uv run {publicApiExtractor} --mode entries --language <lang> --tree-file "{run_dir}/tree.json" --source-root "{run_dir}/src" [--scope="$(cat "{run_dir}/scope-hint.txt")"] --fetch-list "{run_dir}/entries.txt" > "{run_dir}/entries.json"
+uv run {publicApiExtractor} --mode entries --language '<lang>' --tree-file "{run_dir}/tree.json" --source-root "{run_dir}/src" [--scope="$(cat "{run_dir}/scope-hint.txt")"] --fetch-list "{run_dir}/entries.txt" > "{run_dir}/entries.json"
 uv run {githubFetch} --repo {owner}/{repo} --ref='{source_ref or HEAD}' --tree-file "{run_dir}/tree.json" --dest "{run_dir}/src" --patterns-file "{run_dir}/entries.txt"
 ```
 
@@ -120,7 +120,7 @@ uv run {githubFetch} --repo {owner}/{repo} --ref='{source_ref or HEAD}' --tree-f
 Run the shared extractor on the files §2 staged. The helper does manifest parse + export scan in one invocation, reads each file from `{run_dir}/src/` by its repo-relative path, and writes a structured envelope ready to feed §4's inventory. No manifest or entry-point file is parsed in the prompt.
 
 ```bash
-uv run {publicApiExtractor} --mode quick --language <lang> --source-root "{run_dir}/src" --tree-file "{run_dir}/tree.json" --entries-file "{run_dir}/entries.json" --follow --repo {owner}/{repo} --ref='{source_ref or HEAD}' --envelope-on-error > "{run_dir}/extract.json"
+uv run {publicApiExtractor} --mode quick --language '<lang>' --source-root "{run_dir}/src" --tree-file "{run_dir}/tree.json" --entries-file "{run_dir}/entries.json" --follow --repo {owner}/{repo} --ref='{source_ref or HEAD}' --envelope-on-error > "{run_dir}/extract.json"
 ```
 
 Where `<lang>` is one of `js`, `ts`, `javascript`, `typescript`, `python`, `rust`, `go`, `java`, `kotlin`. `--entries-file` reads the `manifest` and the `entry_files` `{run_dir}/entries.json` names, less those §2's fetch could not read, each named in a warning. The helper aggregates exports across every entry. `--follow` reads each module an `unlisted[]` record names, fetched into `{run_dir}/src` first, round after round, so an `export *` chain is followed to its end.
@@ -149,7 +149,7 @@ Read `{run_dir}/extract.json` into the extraction context. The shape of the enve
 **Skills module** (`repo_shape: skills-module`): when §2 fetched a manifest, run the helper as above with `--manifest-file` and the manifest's name from §2's table in place of `--entries-file`, writing `{run_dir}/extract-manifest.json`. It still reads `package_name`, `version`, `description` and `dependencies`, and returns no exports. Then build the module's envelope from the staged `SKILL.md` files and, for a BMAD v6 module, `module-help.csv`:
 
 ```bash
-uv run {skillsModuleHelper} extract --sniff "{run_dir}/sniff.json" --source-root "{run_dir}/src" [--package "{run_dir}/extract-manifest.json"] --name {repo_name} > "{run_dir}/extract.json"
+uv run {skillsModuleHelper} extract --sniff "{run_dir}/sniff.json" --source-root "{run_dir}/src" [--package "{run_dir}/extract-manifest.json"] --name '{repo_name}' > "{run_dir}/extract.json"
 ```
 
 Pass `--package` only when that file exists; without it `package_name` is `{repo_name}`. Read the `exports[]` it lists: one `skill` per skill folder in the sniff's order, named by its frontmatter `name` (the folder name when it has none) with its `description`, then, for a BMAD v6 module, one `menu-code` per `module-help.csv` row that has a menu code, in file order. Its `usage_patterns[]` give §4 one usage pattern per row of a v6 `module-help.csv` (the `_meta` row and rows with no skill left out), and its `confidence` is the module's. Do not read the `SKILL.md` files or the CSV yourself: the helper parses them.

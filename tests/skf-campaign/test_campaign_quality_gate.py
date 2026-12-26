@@ -717,8 +717,8 @@ def test_setup_settles_the_gate_with_the_script(tmp_path, capsys):
     # Setup's init (campaign-state.py) runs this script's check before it writes the state.
     text = _text("step-01-setup.md")
     # #1142: the hard gate is no setting, so step-01 passes no --hard and init takes the only one.
-    assert ("init --state-file {stateFile} --targets-file - --name \"<campaign_name>\" "
-            "--soft-target {qualityGateSoftTarget} --soft-fallback {qualityGateSoftFallback} [--brief-file <brief-file>]"
+    assert ('init --state-file "{stateFile}" --targets-file - --name "<campaign_name>" '
+            '--soft-target {qualityGateSoftTarget} --soft-fallback {qualityGateSoftFallback} [--brief-file "<brief-file>"]'
             ) in text
     assert "--hard" not in text and "{qualityGateHard}" not in text
     assert "field by field" not in text
@@ -754,7 +754,7 @@ class TestSkillLoopProse:
         assert "Campaign runs no analyze-source pass" in self.TEXT
 
     def test_brief_skill_inputs_are_copied_from_the_script(self):
-        assert "uv run {gateScript} resolve --state-file {stateFile} --skill {skill_name} --brief-file {briefFile}" in self.TEXT
+        assert "uv run {gateScript} resolve --state-file \"{stateFile}\" --skill '{skill_name}' --brief-file \"{briefFile}\"" in self.TEXT
         bs = next(line for line in self.TEXT.splitlines() if "**BS** (`skf-brief-skill`)" in line)
         assert "each non-null field of §4's `brief_skill`" in bs
         assert "never read them out of the kickoff" in bs
@@ -762,7 +762,7 @@ class TestSkillLoopProse:
 
     def test_threshold_is_resolved_again_right_before_the_test(self):
         ts = next(line for line in self.TEXT.splitlines() if "**TS** (`skf-test-skill`)" in line)
-        resolve = ts.index("uv run {gateScript} resolve --state-file {stateFile} --skill {skill_name}")
+        resolve = ts.index("uv run {gateScript} resolve --state-file \"{stateFile}\" --skill '{skill_name}'")
         assert resolve < ts.index("--threshold={threshold}")
         assert "keep its `threshold`" not in self.TEXT
 
@@ -772,15 +772,15 @@ class TestSkillLoopProse:
         assert "--status completed --quality-score <quality_score>`, with its `quality_score`;" in completed
         assert "--skill-path" not in completed and "skill_package" not in completed
         cs = next(line for line in self.TEXT.splitlines() if "**CS** (`skf-create-skill`)" in line)
-        assert "--skill {skill_name} --skill-path <skill_package>`" in cs
+        assert "--skill '{skill_name}' --skill-path \"<skill_package>\"`" in cs
 
     def test_directive_problems_are_logged_once(self):
-        log = "uv run {stateScript} log --log-file {decisionLogFile} --type event --once --text '<directive_notice>'"
+        log = "uv run {stateScript} log --log-file \"{decisionLogFile}\" --type event --once --text '<directive_notice>'"
         gate = self.TEXT[self.TEXT.index("3. Resolve the skill's run"):self.TEXT.index("4. Run `uv run {depsScript}")]
-        assert gate.index("--brief-file {briefFile}") < gate.index(log) < gate.index("When `skip` is true")
+        assert gate.index('--brief-file "{briefFile}"') < gate.index(log) < gate.index("When `skip` is true")
         assert "when its `directive_notice` is not null, log it" in gate
         ts = next(line for line in self.TEXT.splitlines() if "**TS** (`skf-test-skill`)" in line)
-        resolve = ts.index("uv run {gateScript} resolve --state-file {stateFile} --skill {skill_name}")
+        resolve = ts.index("uv run {gateScript} resolve --state-file \"{stateFile}\" --skill '{skill_name}'")
         assert resolve < ts.index("log its `directive_notice` with `--once` as §4 does") < ts.index("--threshold=")
         assert "once per stage" not in self.TEXT
         assert "reports different ones" not in self.TEXT
@@ -790,12 +790,12 @@ class TestSkillLoopProse:
         assert "`pipeline_alias` set to `campaign`" in self.TEXT
 
     def test_result_comes_from_the_verdict(self):
-        assert "uv run {gateScript} record --skill {skill_name}" in self.TEXT
+        assert "uv run {gateScript} record --skill '{skill_name}'" in self.TEXT
         assert "never from an envelope's `status`" in self.TEXT
         assert "On success:" not in self.TEXT
 
     def test_skip_list_and_gate_resolved_per_skill(self):
-        assert "uv run {gateScript} resolve --state-file {stateFile} --skill {skill_name}" in self.TEXT
+        assert "uv run {gateScript} resolve --state-file \"{stateFile}\" --skill '{skill_name}'" in self.TEXT
 
     def test_blocked_dependency_has_an_exit_code_and_headless_skip(self):
         assert "exit code 13 (`dependency-blocked`)" in self.TEXT
@@ -805,26 +805,26 @@ class TestSkillLoopProse:
 
 def test_capstone_composes_only_skills_that_clear_the_gate():
     text = _text("step-07-capstone.md")
-    assert "uv run {gateScript} classify --state-file {stateFile}" in text
+    assert 'uv run {gateScript} classify --state-file "{stateFile}"' in text
     assert "The capstone composes the skills in its `export[]`" in text
     # The script names each skill (classify's export_name); the step no longer derives it.
     assert "Name each composed skill by the `export_name` of its row in `skills[]`" in text
     assert "- `skills`: the §2 `export_name` values" in text
     assert "its `skill_path` when the row has one" not in text
-    assert "uv run {manifestScript} --stack-name {stateFile}" in text
+    assert 'uv run {manifestScript} --stack-name "{stateFile}"' in text
     assert "lower-cased" not in text
 
 
 def test_export_takes_only_the_classified_candidates():
     text = _text("step-10-export.md")
-    assert "uv run {gateScript} classify --state-file {stateFile}" in text
+    assert 'uv run {gateScript} classify --state-file "{stateFile}"' in text
     assert "For each `skills[]` row of §3 whose `name` is in `export[]`" in text
     assert ("Show one row per `skills[]` entry with its name, tier, quality score, verdict, `export_name` and "
             "skill path, then each `excluded[]` skill with its score and `reason`") in text
     assert "For each completed skill (from §3)" not in text
     # #1141: Export logs the directive's problems as the skill loop does, one notice with --once.
     assert ("and the call's `directive_notice`, when not null, with `--once` as step-05 does: `uv run {stateScript} log "
-            "--log-file {decisionLogFile} --type event --once --text '<directive_notice>'`") in text
+            "--log-file \"{decisionLogFile}\" --type event --once --text '<directive_notice>'`") in text
     assert "each `unparsed` or `warnings` entry" not in text
 
 
@@ -832,8 +832,8 @@ def test_export_runs_under_the_export_name_and_records_each_outcome():
     text = _text("step-10-export.md")
     assert "skf-export-skill {export_name} --headless" in text
     assert "skf-export-skill {skill_name}" not in text
-    assert "--skill {name} --export exported" in text
-    assert "--skill {name} --export failed --export-exit-code <exit_code> [--export-halt-reason <halt_reason>]" in text
+    assert "--skill '{name}' --export exported" in text
+    assert "--skill '{name}' --export failed --export-exit-code <exit_code> [--export-halt-reason <halt_reason>]" in text
     assert _frontmatter("step-10-export.md")["stateScript"] == "scripts/campaign-state.py"
 
 

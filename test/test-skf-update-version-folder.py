@@ -205,7 +205,7 @@ def test_init_follows_the_active_link():
     """After an update, `active` names the new version and the manifest still the exported one: init.md §1's
     `resolve` takes the link's version (the Manifest-lag guard), and §1 binds every path from its result (#1193)."""
     paths = _slice(_read(INIT), "**Version-Aware Path Resolution:**", "\n5. `missing`")
-    assert ('uv run {skillInventoryHelper} resolve "{skills_output_folder}" --skill {skill_name} '
+    assert ("uv run {skillInventoryHelper} resolve \"{skills_output_folder}\" --skill '{skill_name}' "
             '--forge-data-folder "{forge_data_folder}"') in paths
     step2 = _slice(paths, "\n2. `manifest-lags-link`", "\n3. ")
     assert "(the **Manifest-lag guard**): bind below, which takes the link's version" in step2
@@ -473,8 +473,8 @@ def test_manual_inventory_stays_out_of_every_version_folder(tmp_path):
     fence = five[five.index("```bash\n") + len("```bash\n"):]
     fence = fence[:fence.index("```")]
     command, target = (part.strip() for part in fence.replace("\\\n", " ").split(">"))
-    assert command == "uv run {hashContentHelper} manual-inventory {resolved_skill_package}/SKILL.md"
-    assert target == "{forge_data_folder}/{skill_name}/.skf-update-manual-inventory.json"
+    assert command == 'uv run {hashContentHelper} manual-inventory "{resolved_skill_package}/SKILL.md"'
+    assert target == '"{forge_data_folder}/{skill_name}/.skf-update-manual-inventory.json"'
     assert "{forge_version}/.manual-inventory.json" not in text
     assert ("When `detect_only_mode` or `dry_run_mode` is true, run the same command without the redirect and "
             "read its output instead") in five
@@ -502,7 +502,7 @@ def test_manual_inventory_stays_out_of_every_version_folder(tmp_path):
     argv = shlex.split(_fill(command.replace("uv run {hashContentHelper}", ""), values))
     proc = subprocess.run([sys.executable, str(HASH_CONTENT), *argv], capture_output=True)
     assert proc.returncode == 0, proc.stderr
-    Path(_fill(target, values)).write_bytes(proc.stdout)
+    Path(_fill(target.strip('"'), values)).write_bytes(proc.stdout)
     assert _snapshot(old_forge) == before, "the previous version's forge folder changed"
     assert json.loads((forge / "lib" / ".skf-update-manual-inventory.json").read_bytes())["count"] == 1
     inventory = subprocess.run([sys.executable, str(INVENTORY), str(skills), "--skill", "lib",

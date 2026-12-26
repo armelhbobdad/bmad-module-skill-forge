@@ -38,7 +38,7 @@ To publish the staged skill byte for byte: the deliverables to `{skill_package}`
 **Ownership check.** Run it before creating any directory, `{forge_version}` included. Use `{skillInventoryHelper}` (SKF's `skf-skill-inventory.py` helper under the module root) and run:
 
 ```bash
-uv run {skillInventoryHelper} {skills_output_folder} --skill {name} --write-check --write-version '{version}' --forge-data-folder {forge_data_folder}
+uv run {skillInventoryHelper} "{skills_output_folder}" --skill '{name}' --write-check --write-version '{version}' --forge-data-folder "{forge_data_folder}"
 ```
 
 `--forge-data-folder` only tells the helper whether both settings name one folder, so the brief and forge files there count as SKF output.
@@ -112,7 +112,7 @@ Create or update the `active` symlink at `{skill_group}/active` pointing to `{ve
 
 ```bash
 uv run {atomicWriteHelper} flip-link \
-  --link {skill_group}/active \
+  --link "{skill_group}/active" \
   --target='{version}'
 ```
 
@@ -178,13 +178,13 @@ Index the generated skill artifacts into a QMD collection so that audit-skill an
 **Whose collection it is.** QMD's index is shared by every project and every checkout on the machine, and each one names a skill's collections alike, so first check whose folder `{name}-extraction` indexes, from `{project-root}`:
 
 ```bash
-uv run {qmdPortfolioSimilarityHelper} owner {name}-extraction --project-root "{project-root}" --own-folder "{skills_output_folder}" --own-folder "{forge_data_folder}"
+uv run {qmdPortfolioSimilarityHelper} owner '{name}-extraction' --project-root "{project-root}" --own-folder "{skills_output_folder}" --own-folder "{forge_data_folder}"
 ```
 
 When it prints `"state": "other"`, the collection indexes a folder in another checkout: one that exists in a git checkout outside this project's folders (`{project-root}`, `{skills_output_folder}` and `{forge_data_folder}`), or one in a git worktree nested in them. Replacing it would point that checkout's collection at this one. Leave it as it is: run nothing else in this section (no `remove`, `add`, embed or registration), and go on to §6b. Drop this project's registry entry of that name, so no later step reads the other checkout's files as this skill's, then record the warning: step 8 lists it with the run's other warnings:
 
 ```bash
-uv run {forgeTierRwHelper} remove-qmd-collection --target "{forgeTierConfig}" --name {name}-extraction
+uv run {forgeTierRwHelper} remove-qmd-collection --target "{forgeTierConfig}" --name '{name}-extraction'
 uv run {emitEnvelopeHelper} record --run-dir "{run_dir}" --warning "QMD collection {name}-extraction indexes another checkout's folder, so this run left it as it is and indexed nothing for this skill. qmd collection show {name}-extraction names that folder: remove the collection once that checkout no longer needs it, then re-run Create Skill."
 ```
 
@@ -193,15 +193,15 @@ Any other answer (`absent`, `ours`, or `unknown`, a non-zero exit, no JSON or no
 **Collection creation:** Create (or replace) a QMD collection from the skill artifacts. When `qmd collection add` fails after the `remove`, the collection is gone from QMD, so its registry entry goes too:
 
 ```bash
-qmd collection remove {name}-extraction 2>/dev/null  # no-op if new
-if qmd collection add {skill_package} --name {name}-extraction --mask "**/*"; then
-  qmd embed --collection {name}-extraction > "{run_dir}/qmd-embed-extraction.log"
+qmd collection remove '{name}-extraction' 2>/dev/null  # no-op if new
+if qmd collection add "{skill_package}" --name '{name}-extraction' --mask "**/*"; then
+  qmd embed --collection '{name}-extraction' > "{run_dir}/qmd-embed-extraction.log"
 else
-  uv run {forgeTierRwHelper} remove-qmd-collection --target "{forgeTierConfig}" --name {name}-extraction
+  uv run {forgeTierRwHelper} remove-qmd-collection --target "{forgeTierConfig}" --name '{name}-extraction'
 fi
 ```
 
-Scope the embed to this collection: an unscoped `qmd embed` re-embeds every collection. If the installed qmd CLI lacks `--collection`, before the block above run `uv run {forgeTierRwHelper} read --target "{forgeTierConfig}" --fresh-within-hours 24 --name {name}-extraction`, skip the embed when its `fresh` is true, and warn in evidence-report.
+Scope the embed to this collection: an unscoped `qmd embed` re-embeds every collection. If the installed qmd CLI lacks `--collection`, before the block above run `uv run {forgeTierRwHelper} read --target "{forgeTierConfig}" --fresh-within-hours 24 --name '{name}-extraction'`, skip the embed when its `fresh` is true, and warn in evidence-report.
 
 **Check that the embed ran.** When the freshness check skipped the embed, bind `{extraction_embed_pending}` ← false and skip this check. Otherwise use `{qmdPortfolioSimilarityHelper}` (SKF's `skf-qmd-portfolio-similarity.py` helper under the module root) and run `uv run {qmdPortfolioSimilarityHelper} verify-collection "{name}-extraction" --embed-log "{run_dir}/qmd-embed-extraction.log"`. It prints `{name, documents, embedded}`: `documents` is the file count QMD lists for the collection (null from a QMD that lists bare names), which `qmd collection add` sets before any vector is built, and `embedded` is false when the embed printed `Another embed process is already running. Skipping.`: another embed held QMD's index, so this one exited 0 and built no vector. Bind `{extraction_embed_pending}`:
 

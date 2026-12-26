@@ -32,7 +32,7 @@ A script owns the counting, the section boundaries, the size sort, the file writ
 Run:
 
 ```bash
-uv run {shardBodyHelper} <staging-skill-dir>/SKILL.md --budget 400
+uv run {shardBodyHelper} "<staging-skill-dir>/SKILL.md" --budget 400
 ```
 
 Read its JSON and set context directly:

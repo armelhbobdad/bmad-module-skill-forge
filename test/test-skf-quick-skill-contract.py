@@ -470,7 +470,7 @@ def test_no_entry_file_is_derived_from_the_package_name():
     fetch = _section(text, "### 2. Fetch Source Files", "### 3. ")
     assert "| Language | Manifest |\n| --- | --- |\n" in fetch and "Entry-point patterns" not in fetch
     assert _bash_block(fetch, "--mode entries").splitlines() == [
-        'uv run {publicApiExtractor} --mode entries --language <lang> --tree-file "{run_dir}/tree.json" '
+        "uv run {publicApiExtractor} --mode entries --language '<lang>' --tree-file \"{run_dir}/tree.json\" "
         '--source-root "{run_dir}/src" [--scope="$(cat "{run_dir}/scope-hint.txt")"] '
         '--fetch-list "{run_dir}/entries.txt" > "{run_dir}/entries.json"',
         'uv run {githubFetch} --repo {owner}/{repo} --ref=\'{source_ref or HEAD}\' --tree-file "{run_dir}/tree.json" '
@@ -507,7 +507,7 @@ def test_a_language_with_no_entries_rule_takes_no_entry_file(tmp_path):
     assert result.returncode == 1 and "unknown language" in (run_dir / "entries.json").read_text(encoding="utf-8")
     assert not (run_dir / "entries.txt").exists()
     # Nothing fetched yet, so the fetch folder does not exist: a known language still reads the listing.
-    script = script.replace("--language ruby", "--language python")
+    script = script.replace("--language 'ruby'", "--language 'python'")
     result = subprocess.run([_tool("bash"), "-c", script], capture_output=True, text=True, check=False)
     assert result.returncode == 0, result.stderr
     assert (run_dir / "entries.txt").read_bytes() == b""
@@ -1342,9 +1342,9 @@ def test_every_outside_value_a_command_holds_is_in_single_quotes():
     prose = _read(QUICK_EXTRACT)
     assert ("whose paths and globs it reads from `{run_dir}/fetch.txt`, one per line: write them there with a file "
             "write, never `echo` or a heredoc") in prose
-    [rule] = [line for line in _rules("SKILL.md").splitlines() if "keep the single quotes" in line]
-    assert rule.startswith("- Commands need a POSIX shell: "), "PowerShell writes an apostrophe another way"
-    assert "each `'` in it written `'\\''`" in rule
+    # test-skf-outside-values-in-commands.py holds the whole line, which every workflow's SKILL.md has.
+    [rule] = [line for line in _rules("SKILL.md").splitlines() if line.startswith("- Commands need a POSIX shell. ")]
+    assert "in single quotes write its `'` as `'\\''`" in rule, "PowerShell writes an apostrophe another way"
 
 
 @pytest.mark.skipif(sys.platform == "win32", reason="runs the steps' commands through a POSIX shell")
@@ -1505,7 +1505,7 @@ def test_every_route_names_the_skill_after_the_scripts_skill_name():
     assert "skill_name" in resolver.__doc__[resolver.__doc__.index("resolve output"):]
     write = _read(QS / "references" / "write-and-validate.md")
     assert "{skills_output_folder}/{repo_name}/{version}/{repo_name}/" in write
-    assert "--skill-dir-name {repo_name}" in write
+    assert "--skill-dir-name '{repo_name}'" in write
 
 
 def test_a_found_url_and_a_dist_tag_go_through_the_parser():
@@ -2231,7 +2231,7 @@ def test_step_5_counts_the_validation_issues_in_the_schema_shape():
     three = _section(text, "### 3. Validate SKILL.md via SKF Skill Check", "### 4. ")
     five = _section(text, "### 5. Validate Body, Snippet, and Metadata", "### 6. ")
     assert _bash_block(three, "{frontmatterValidator}") == (
-        'uv run {frontmatterValidator} "{skill_package}/SKILL.md" --skill-dir-name {repo_name} '
+        "uv run {frontmatterValidator} \"{skill_package}/SKILL.md\" --skill-dir-name '{repo_name}' "
         '> "{run_dir}/frontmatter.json"\n')
     assert _bash_block(five, "{outputValidator}") == (
         'uv run {outputValidator} "{skill_package}" --generated-by quick-skill --skip-frontmatter '
@@ -2953,7 +2953,7 @@ def test_step_5_captures_skill_check_and_reads_a_run_with_no_json():
     capture = '> "{run_dir}/skill-check.json" 2> "{run_dir}/skill-check.stderr"'
     call = _bash_block(four, "{skillCheckHelper} check").splitlines()[2]
     assert call == ('uv run {skillCheckHelper} check "{skill_package}" --fix --format json --profile parity '
-                    f'--skill-dir-name {{repo_name}} {capture}; echo "skill-check exited $?"')
+                    f"--skill-dir-name '{{repo_name}}' " f'{capture}; echo "skill-check exited $?"')
     assert "--fix-description" not in call
     assert "then run the five commands in order. `verify-restore` runs whatever SKF Skill Check exits" in four
     stopped = _section(four, '**If no "skill-check exited" line came back**', "\n")
@@ -2964,7 +2964,7 @@ def test_step_5_captures_skill_check_and_reads_a_run_with_no_json():
     assert four.index("```bash") < four.index(stopped) < four.index("**Guard outputs.**")
     fallback = _section(four, "**If `{descriptionGuardHelper}` is missing**", "\n")
     assert ('Run `uv run {skillCheckHelper} check "{skill_package}" --format json --profile parity '
-            '--skill-dir-name {repo_name}` instead, which validates without fixing') in fallback
+            "--skill-dir-name '{repo_name}'` instead, which validates without fixing") in fallback
     assert f"with the same capture (`{capture}`, its exit code noted)" in fallback
     # Exit 2 prints nothing on stdout, and the port prints nothing after its JSON (#1120).
     no_json = _section(four, "**If `{run_dir}/skill-check.json` does not start with a JSON object**", "\n")
@@ -3217,7 +3217,7 @@ def test_the_overwrite_question_names_the_build_from_the_write_check():
 def test_a_yes_over_another_generator_replaces_the_package_whole(tmp_path):
     """The guarded removal clears create-skill's leftovers and nothing outside the version package."""
     block = _nested_bash_block(_overwrite(), "rm -rf")
-    assert block.startswith('case "{skill_package}" in */{repo_name}/{version}/{repo_name})')
+    assert block.startswith("case \"{skill_package}\" in *'/{repo_name}/{version}/{repo_name}')")
     skills = tmp_path / "skills"
     package = skills / "cognee" / "1.0.0" / "cognee"
     for rel in ("SKILL.md", "metadata.json", "extraction-rules.yaml", "references/api.md"):

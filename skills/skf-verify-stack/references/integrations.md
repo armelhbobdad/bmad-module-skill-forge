@@ -111,7 +111,7 @@ A pair with a skill the mid-run check below also names takes that check's ration
 **Mid-run change check.** `{enumerateStackSkillsHelper}` is SKF's `skf-enumerate-stack-skills.py` helper under the module root. Re-enumerate against the inventory step 1 wrote, which compares each skill's `metadata_hash` with the one recorded then:
 
 ```bash
-uv run {enumerateStackSkillsHelper} enumerate {skills_output_folder} --expect-hashes "{inventoryFile}" > "{run_dir}/inventory-recheck.json"
+uv run {enumerateStackSkillsHelper} enumerate "{skills_output_folder}" --expect-hashes "{inventoryFile}" > "{run_dir}/inventory-recheck.json"
 ```
 
 If the helper is missing, or the command exits non-zero, HALT (exit code 3, `halt_reason: "resolution-failure"`) at phase `integrations:change-check`. Read only its `changed_skills` and `missing_skills`: a pair involving one of those skills is not rated. Its row in every table and in `verdict-rows.json` (§4) carries the verdict `Risky` and the rationale "skill modified mid-run: re-run [VS]", and each such skill is recorded once in the run sink:

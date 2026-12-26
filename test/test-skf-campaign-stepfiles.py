@@ -226,7 +226,7 @@ class TestSetupOpening:
         assert "open with this one question, and ask nothing before it" in intake
 
     def test_paste_goes_through_the_manifest_parser(self, intake: str) -> None:
-        assert "`uv run {manifestScript} <manifest-file>`" in intake
+        assert '`uv run {manifestScript} "<manifest-file>"`' in intake
         assert "piped to `uv run {manifestScript} -`" in intake
 
     def test_paste_takes_the_documented_manifest_format(self, intake: str) -> None:
@@ -257,7 +257,7 @@ def test_brief_keeps_every_field_of_a_target() -> None:
     setup = _step("step-01-setup.md")
     state = _section(setup, 2)
     # #1142: init writes the brief from the bundled template; no setting swaps it.
-    assert "--brief-out {briefFile} [--notes '<operator notes>']" in state
+    assert "--brief-out \"{briefFile}\" [--notes '<operator notes>']" in state
     assert "--brief-template" not in setup and "{templateFile}" not in setup
     assert "templateFile" not in _frontmatter(setup)
 
@@ -267,7 +267,7 @@ def test_setup_logs_each_gate_value_the_brief_set() -> None:
     # init's `gate_from_brief`, so the decision log says which values customize.toml did not decide.
     state = " ".join(_section(_step("step-01-setup.md"), 2).split())
     assert "the new brief keeps only those values" in state
-    call = ("uv run {stateScript} log --log-file {decisionLogFile} --type event --text "
+    call = ('uv run {stateScript} log --log-file "{decisionLogFile}" --type event --text '
             "'quality_gate.<key> <value> comes from the campaign brief, not customize.toml'")
     assert f"After `init` exits 0, log one entry per key of its `gate_from_brief`: `{call}`." in state
 
@@ -337,7 +337,7 @@ def test_a_sub_skill_with_no_line_is_recorded_no_result(
     assert f"Keep the `{line}` line it prints for §{section}" in invoke
     assert f"on stdout, or on stderr when {code} halts." in invoke
     assert "prints on stdout for" not in invoke
-    call = "uv run {stateScript} set-campaign --state-file {stateFile}"
+    call = 'uv run {stateScript} set-campaign --state-file "{stateFile}"'
     assert (f"When {skip}, record no {field} instead: `{call} --no-{field} --stage {stage}`.") in record
     assert (f"When {code} printed no `{line}` line on stdout or stderr, there is no result to read, whatever its "
             f"exit code: record it with `{call} --no-result {field} --stage {stage}`, log \"no {line} line "
@@ -381,7 +381,7 @@ def test_a_sub_skill_with_an_unparseable_line_is_recorded_result_unreadable(
                 f"\"unparseable {line} line\" (type `event`) and go on.")
     assert sentence in record
     # It follows the no-result sentence, and names no flag: the helper sets the reason, the step only logs it.
-    no_result = f"`uv run {{stateScript}} set-campaign --state-file {{stateFile}} --no-result {field} --stage {stage}`"
+    no_result = f'`uv run {{stateScript}} set-campaign --state-file "{{stateFile}}" --no-result {field} --stage {stage}`'
     assert record.index(no_result) < record.index(sentence)
     assert text.count(f"--no-{field}") == 1
     assert text.count("result-unreadable") == 1
@@ -444,7 +444,7 @@ def test_strategy_writes_the_plan_after_its_gate() -> None:
     text = _step("step-02-strategy.md")
     gate = _section(text, 6)
     assert "Plan Confirmation Gate" in re.search(r"^### §6\b.*$", text, re.M).group(0)
-    assert "uv run {stateScript} apply-plan --state-file {stateFile} --stage 1" in _section(text, 7)
+    assert 'uv run {stateScript} apply-plan --state-file "{stateFile}" --stage 1' in _section(text, 7)
     assert text.index("### §6") < text.index("apply-plan")
     assert "re-run `campaign` and choose overwrite" in gate
     assert "editing `campaign-brief.yaml` does not reach them" in gate
@@ -454,11 +454,11 @@ def test_strategy_writes_the_plan_after_its_gate() -> None:
 def test_resume_takes_its_point_from_the_helper() -> None:
     text = _step("step-resume.md")
     point = _section(text, 3)
-    assert "uv run {stateScript} resume --state-file {stateFile} [--from <skill>]" in point
+    assert "uv run {stateScript} resume --state-file \"{stateFile}\" [--from '<skill>']" in point
     assert "It returns the stage to resume, its `step_file` and a `reason`. Then:" in point
     assert "The batch step processes Tier B skills." not in text
     assert "BYPASSES" not in text and "Do not apply the `+1` again" not in text
-    assert "uv run {stateScript} recover --state-file {stateFile}" in _section(text, 1)
+    assert 'uv run {stateScript} recover --state-file "{stateFile}"' in _section(text, 1)
 
 
 def test_provenance_hint_sits_above_the_errors() -> None:
@@ -486,7 +486,7 @@ def test_sub_skill_envelopes_point_at_their_schema(name: str, schema: str) -> No
 def test_maintenance_terminal_sequence() -> None:
     text = _step("step-11-maintenance.md")
     order = [text.index(marker) for marker in (
-        "uv run {reportScript}", "set-stage --state-file {stateFile} --stage 10", "{onComplete} --report-path",
+        "uv run {reportScript}", 'set-stage --state-file "{stateFile}" --stage 10', "{onComplete} --report-path",
         "emit --workflow skf-campaign", "Chain to `{nextStepFile}`")]
     assert order == sorted(order)
     hook = _section(text, 4)
@@ -645,7 +645,7 @@ def test_a_refused_write_halts_with_its_stages_code(meaning: str, name: str, num
 STATE_RULE = (
     "- Write state and decision-log entries only through `{stateScript}`, and on a non-zero exit HALT with the "
     "same code (State Contract in `references/campaign-contracts.md`). A log entry is "
-    "`uv run {stateScript} log --log-file {decisionLogFile} --type <decision|auto|event> --text '<entry>'`."
+    "`uv run {stateScript} log --log-file \"{decisionLogFile}\" --type <decision|auto|event> --text '<entry>'`."
 )
 MECHANICS = ("rotates `{backupFile}`", "writes atomically", "stamps the time", "stamps every time")
 
@@ -672,7 +672,7 @@ def test_skill_md_keeps_one_state_rule() -> None:
 def test_setup_logs_through_the_helper() -> None:
     text = _step("step-01-setup.md")
     assert _frontmatter(text)["decisionLogFile"] == "{campaignWorkspacePath}/_campaign-decision-log.md"
-    assert "`uv run {stateScript} log --log-file {decisionLogFile} --type auto --text '<entry>'`" in _rules_section(text)
+    assert "`uv run {stateScript} log --log-file \"{decisionLogFile}\" --type auto --text '<entry>'`" in _rules_section(text)
 
 
 def test_model_built_text_is_single_quoted() -> None:
@@ -698,7 +698,7 @@ def test_halt_payload_comes_from_the_helper() -> None:
     result = _contract("Result Contract on HARD HALT")
     assert (
         'uv run "{skill-root}/scripts/campaign-state.py" halt-payload --state-file '
-        "{campaignWorkspacePath}/_campaign-state.yaml "
+        '"{campaignWorkspacePath}/_campaign-state.yaml" '
         "--phase <step slug> --halt-reason <class> <<'SKF_CAMPAIGN_HALT' | "
         "uv run {emitEnvelopeHelper} emit-halt --workflow skf-campaign --target stderr"
     ) in result
@@ -719,7 +719,7 @@ def test_a_finished_campaign_resumes_to_the_line_it_finished_with() -> None:
     # Whatever the reason: a `--from` resume that finds nothing open replays the finish too, and the
     # payload comes from the state helper, never a success line typed over failed skills.
     assert "whatever the `reason` (`complete`, or `nothing-after-from` after `--from`)" in complete
-    call = ("uv run {stateScript} finish-payload --state-file {stateFile} --context-file {resultContextFile} | "
+    call = ('uv run {stateScript} finish-payload --state-file "{stateFile}" --context-file "{resultContextFile}" | '
             "uv run {emitEnvelopeHelper} emit --workflow skf-campaign")
     assert call in complete
     finish = _state_parser().parse_args(["finish-payload", "--state-file", "s", "--context-file", "c"])
@@ -746,12 +746,12 @@ def test_resume_offers_no_recovery_from_a_newer_backup() -> None:
     for gone in ("primary_behind", "--backup-file", "[R]ecover", "[K]eep", "crash during the last write",
                  "crash-during-write"):
         assert gone not in text, gone
-    assert "When `uv run {validateScript} --state-file {backupFile}` fails, warn" in _section(text, 2)
+    assert 'When `uv run {validateScript} --state-file "{backupFile}"` fails, warn' in _section(text, 2)
     assert "the cause is a hand edit, disk damage, or a state written before v3.0.0" in _section(text, 1)
     # #1140: no `.bak` is the normal state after Setup, so only a backup that fails validation is warned about.
     assert re.search(r"^### §2: Backup Check$", text, re.M)
     assert ("Skip this check when §1 recovered from the backup or `{backupFile}` does not exist. When "
-            "`uv run {validateScript} --state-file {backupFile}` fails, warn \"Backup file fails validation: cannot "
+            '`uv run {validateScript} --state-file "{backupFile}"` fails, warn "Backup file fails validation: cannot '
             "use for recovery.\" and continue with the primary.") in _section(text, 2)
     assert "No backup file found" not in text
 
@@ -759,9 +759,9 @@ def test_resume_offers_no_recovery_from_a_newer_backup() -> None:
 def test_batch_records_results_only_after_the_record_call() -> None:
     record = _section(_step("step-06-batch.md"), 5)
     blocks = [b.strip() for b in re.findall(r"```\n(.*?)```", record, re.S)]
-    assert blocks[0] == "uv run {batchScript} --record <summary_path> --map {batchMapFile} > {batchResultsFile}"
+    assert blocks[0] == 'uv run {batchScript} --record "<summary_path>" --map "{batchMapFile}" > "{batchResultsFile}"'
     assert "When that call exits 0, record the results" in record
-    assert blocks[1].endswith("--results-file {batchResultsFile} --stage 5")
+    assert blocks[1].endswith('--results-file "{batchResultsFile}" --stage 5')
     assert blocks[2].endswith("--no-results --stage 5")
 
 
@@ -772,7 +772,7 @@ def test_batch_reads_the_batch_file_when_no_summary_was_written() -> None:
                   "`summary_write_failed` warning, type `event`"):
         assert token in execute, token
     record = _section(_step("step-06-batch.md"), 5)
-    assert "uv run {batchScript} --record <summary_path> --map {batchMapFile}" in record
+    assert 'uv run {batchScript} --record "<summary_path>" --map "{batchMapFile}"' in record
 
 
 def test_overwrite_archives_through_the_helper() -> None:
@@ -782,12 +782,12 @@ def test_overwrite_archives_through_the_helper() -> None:
     assert setup.index("### §0:") < setup.index("### §1:")
     archive = " ".join(_section(setup, 0).split())
     assert "Run this section only when `{stateFile}` or `{stateFile}.bak` exists; otherwise start at §1." in archive
-    call = "uv run {stateScript} archive --state-file {stateFile} --brief-file {briefFile}"
+    call = 'uv run {stateScript} archive --state-file "{stateFile}" --brief-file "{briefFile}"'
     assert f"`{call}`" in archive
-    parsed = _state_parser().parse_args(call.split()[3:])
+    parsed = _state_parser().parse_args(shlex.split(call)[3:])
     assert (parsed.op, parsed.state_file, parsed.brief_file) == ("archive", "{stateFile}", "{briefFile}")
     assert "log the `archive_dir` it returns (type `decision`)" in archive
-    assert "`uv run {stateScript} log --log-file {decisionLogFile} --type decision --text '" in archive
+    assert "`uv run {stateScript} log --log-file \"{decisionLogFile}\" --type decision --text '" in archive
     # A `write-failed` exit can come after the state moved, so the HALT claims nothing about what moved.
     assert "On exit 2, HALT (exit code 2, `invalid-input`) with its `error`." in archive
     assert "nothing was moved" not in archive
@@ -1032,8 +1032,8 @@ def _pipeline() -> tuple[str, str, str]:
 
 def test_the_skill_path_and_corrections_are_recorded_before_the_test() -> None:
     before_ts, ts, body = _pipeline()
-    path_write = "uv run {stateScript} set-skill --state-file {stateFile} --skill {skill_name} --skill-path <skill_package>"
-    doc_rot = ("uv run {stateScript} append-workarounds --state-file {stateFile} --skill {skill_name} --doc-rot-file "
+    path_write = "uv run {stateScript} set-skill --state-file \"{stateFile}\" --skill '{skill_name}' --skill-path \"<skill_package>\""
+    doc_rot = ("uv run {stateScript} append-workarounds --state-file \"{stateFile}\" --skill '{skill_name}' --doc-rot-file "
                '"{project-root}/_bmad-output/.skf-stage/{skill_name}/doc-rot-corrections.json"')
     assert path_write in before_ts and doc_rot in before_ts
     assert before_ts.index(path_write) < before_ts.index("     - **Doc-rot check:**") < before_ts.index(doc_rot)
@@ -1069,10 +1069,10 @@ def test_a_path_recorded_before_a_failed_test_stays(tmp_path: pathlib.Path, caps
         "skills": [skill], "dependency_graph": {"execution_order": ["core"], "circular_deps_detected": False},
     }, sort_keys=False), encoding="utf-8")
     failed = re.search(r"`(uv run \{stateScript\} set-skill [^`]*--status failed)[^`]*`", body).group(1)
-    for call in (re.search(r"`(uv run \{stateScript\} set-skill [^`]*--skill-path <skill_package>)`",
+    for call in (re.search(r"`(uv run \{stateScript\} set-skill [^`]*--skill-path \"<skill_package>\")`",
                            before_ts).group(1), failed):
-        argv = (call.replace("{stateFile}", str(path)).replace("{skill_name}", "core")
-                .replace("<skill_package>", "skills/core/1.2.0/core").split()[3:])
+        argv = [word.replace("{stateFile}", str(path)).replace("{skill_name}", "core")
+                .replace("<skill_package>", "skills/core/1.2.0/core") for word in shlex.split(call)[3:]]
         assert state.main(argv) == 0, call
     capsys.readouterr()
     [written] = yaml.safe_load(path.read_text(encoding="utf-8"))["skills"]
@@ -1082,7 +1082,7 @@ def test_a_path_recorded_before_a_failed_test_stays(tmp_path: pathlib.Path, caps
 def test_strategy_shows_the_view_campaign_deps_renders() -> None:
     text = _step("step-02-strategy.md")
     view = _section(text, 5)
-    assert ("Run `uv run {depsScript} --render --state-file {stateFile}` and show its output verbatim (display only: "
+    assert ('Run `uv run {depsScript} --render --state-file "{stateFile}"` and show its output verbatim (display only: '
             "it is not written to a file).") in view
     assert "then HALT as §3 and §4 say" in view
     for gone in ("DEPENDENCY MAP", "TIER DISTRIBUTION", "EXECUTION ORDER", "```"):
@@ -1172,7 +1172,7 @@ def test_setup_looks_for_the_architecture_document_in_both_modes() -> None:
         assert gone not in intake, gone
     assert ('"architecture doc: <path>" or "architecture doc: none found, so verification and refinement will be '
             'skipped"') in intake
-    assert "[--architecture-doc-path <architecture_doc_path>]" in _section(_step("step-01-setup.md"), 2)
+    assert '[--architecture-doc-path "<architecture_doc_path>"]' in _section(_step("step-01-setup.md"), 2)
 
 
 @pytest.mark.parametrize("name, stage, short", [("step-08-verify.md", "verification", "VS"),
@@ -1219,7 +1219,7 @@ def test_the_capstone_always_passes_its_own_stack_name() -> None:
     section = _section(_step("step-07-capstone.md"), 3)
     [line] = [line for line in section.splitlines() if line.startswith("- `stack_name`:")]
     for token in ("always the `stack_name` that "
-                  "`uv run {manifestScript} --stack-name {stateFile} --project-name \"{project_name}\"` prints",
+                  '`uv run {manifestScript} --stack-name "{stateFile}" --project-name "{project_name}"` prints',
                   "the campaign name as a skill name, less a trailing `-stack`, plus `-campaign`, cut so the `-stack` "
                   "SS appends still fits in 64 characters", "`acme-web` gives `acme-web-campaign-stack`",
                   "`campaign` when nothing usable is left",
@@ -1276,7 +1276,7 @@ def test_the_plan_gate_offers_unattended() -> None:
     assert "campaign.unattended" not in gate
     write = _section(text, 7)
     assert "On `[P]roceed` or `[U]nattended`" in write
-    call = "uv run {stateScript} apply-plan --state-file {stateFile} --stage 1 [--unattended]"
+    call = 'uv run {stateScript} apply-plan --state-file "{stateFile}" --stage 1 [--unattended]'
     assert call in write
     parsed = _parse(call.replace(" [--unattended]", " --unattended"))
     assert (parsed.op, parsed.stage, parsed.unattended) == ("apply-plan", 1, True)
@@ -1377,8 +1377,8 @@ def test_provenance_states_its_halt_rule_once() -> None:
 def test_the_skill_loop_records_why_a_skill_failed_or_was_skipped() -> None:
     loop = _step("step-05-skill-loop.md")
     gate, body = _section(loop, 4), _section(loop, 5)
-    directive = _parse(_state_call(gate, "uv run {stateScript} set-skill --state-file {stateFile} --skill "
-                                         "{skill_name} --status skipped --halt-reason 'directive"),
+    directive = _parse(_state_call(gate, 'uv run {stateScript} set-skill --state-file "{stateFile}" --skill '
+                                         "'{skill_name}' --status skipped --halt-reason 'directive"),
                        **{"{skill_name}": "core"})
     assert (directive.status, directive.halt_reason) == ("skipped", "directive Skip List: <skip_reason>")
     assert "with `'directive Skip List'` when `skip_reason` is null" in gate
@@ -1386,7 +1386,7 @@ def test_the_skill_loop_records_why_a_skill_failed_or_was_skipped() -> None:
     blocked = _parse(_state_call(skip, "uv run {stateScript} set-skill"), **{"{skill_name}": "core"})
     assert (blocked.status, blocked.halt_reason) == ("skipped", "unmet dependency: <dependency> is <status>")
     assert "one such clause per unmet dependency, joined by `, `" in skip
-    failed = _parse(_state_call(body, "uv run {stateScript} set-skill --state-file {stateFile} --skill {skill_name} "
+    failed = _parse(_state_call(body, "uv run {stateScript} set-skill --state-file \"{stateFile}\" --skill '{skill_name}' "
                                       "--status failed"),
                     **{"{skill_name}": "core", "[--quality-score <quality_score>]": "--quality-score 70"})
     assert (failed.status, failed.halt_reason, failed.quality_score) == ("failed", "<reason>", 70)

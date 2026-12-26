@@ -65,7 +65,7 @@ When §3's call prints no JSON (exit 2 on a usage or internal error, which print
 
 ### 3. Validate SKILL.md via SKF Skill Check
 
-Use `{hashContentHelper}` (SKF's `skf-hash-content.py` helper under the module root), then run in order: `uv run {hashContentHelper} hash <skill-dir>/SKILL.md`, `uv run {skillCheckHelper} check <skill-dir> --fix --format json --profile parity --skill-dir-name {stack_name} > "{run_dir}/skill-check.json" 2> "{run_dir}/skill-check.stderr"`, then `uv run {hashContentHelper} hash <skill-dir>/SKILL.md` again, keeping the `content_hash` each `hash` call prints.
+Use `{hashContentHelper}` (SKF's `skf-hash-content.py` helper under the module root), then run in order: `uv run {hashContentHelper} hash "<skill-dir>/SKILL.md"`, `uv run {skillCheckHelper} check "<skill-dir>" --fix --format json --profile parity --skill-dir-name '{stack_name}' > "{run_dir}/skill-check.json" 2> "{run_dir}/skill-check.stderr"`, then `uv run {hashContentHelper} hash "<skill-dir>/SKILL.md"` again, keeping the `content_hash` each `hash` call prints.
 
 This validates frontmatter, description, body limits, links and formatting, and auto-fixes deterministic issues; `--fix` leaves `description` alone, since this call never passes `--fix-description`. Read the JSON in `{run_dir}/skill-check.json`, not the exit code (it exits 1 when `summary.errorCount` is above 0): `scores[].score` (match the entry by `relativePath`/`skillId`) and `diagnostics[]`. SKILL.md changed across the `--fix` call when the two `content_hash` values differ, and is taken as changed, not hashed, when `{hashContentHelper}` is missing (run the SKF Skill Check call alone) or a `hash` call prints no `content_hash`.
 

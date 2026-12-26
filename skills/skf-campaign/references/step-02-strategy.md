@@ -16,14 +16,14 @@ Compute the execution order from dependency edges, detect circular dependencies,
 ## RULES
 
 - Write `campaign.current_stage` = 1 only in this stage's final state write, after every gate: step-resume resumes at `current_stage + 1`, so an early write skips unfinished work. Here that write follows the §6 plan gate, so a campaign cancelled at the plan shows the plan again when it resumes.
-- Write state and decision-log entries only through `{stateScript}`, and on a non-zero exit HALT with the same code (State Contract in `references/campaign-contracts.md`). A log entry is `uv run {stateScript} log --log-file {decisionLogFile} --type <decision|auto|event> --text '<entry>'`.
+- Write state and decision-log entries only through `{stateScript}`, and on a non-zero exit HALT with the same code (State Contract in `references/campaign-contracts.md`). A log entry is `uv run {stateScript} log --log-file "{decisionLogFile}" --type <decision|auto|event> --text '<entry>'`.
 - If `{headless_mode}` is true, auto-proceed through the plan gate with its default action and log the auto-decision; emit this stage's progress events, and at any HARD HALT the error envelope, per `references/campaign-contracts.md`.
 
 ## TASKS
 
 ### §1: Read + Validate State
 
-Load `{stateFile}`. Run `uv run {validateScript} --state-file {stateFile}`; on non-zero, HALT (exit 3) with the script's `errors[]`.
+Load `{stateFile}`. Run `uv run {validateScript} --state-file "{stateFile}"`; on non-zero, HALT (exit 3) with the script's `errors[]`.
 
 ### §2: Read Directive
 
@@ -34,7 +34,7 @@ If `campaign.directive_path` is set in state, load the file at that path and app
 Run the deterministic topological sort; do not hand-compute it:
 
 ```
-uv run {depsScript} --compute --state-file {stateFile}
+uv run {depsScript} --compute --state-file "{stateFile}"
 ```
 
 Parse the JSON output: `execution_order` (the ordered skill names), `circular_deps_detected` (bool), `cycle_participants` (the unplaced skills when a cycle exists, else null), `cycle_edges` (each `depends_on` edge between two of them, else null) and `tier_inversions` (each Tier A `skill` that `depends_on` a Tier B skill). Script exit 1 signals a plan the stages cannot follow (a cycle, a dangling `depends_on` reference or a tier inversion), handled at §4 before the §5 view shows any order. Script exit 2 signals the helper could not read/parse the state file; HALT (exit code 2, `invalid-input`) surfacing its error.
@@ -49,14 +49,14 @@ If the graph cannot be followed (script exit 1), HALT (exit code 4, `circular-de
 
 ### §5: Present Strategy View
 
-Run `uv run {depsScript} --render --state-file {stateFile}` and show its output verbatim (display only: it is not written to a file). It orders the skills as §3 did, so it exits non-zero only when the state changed since §3: then HALT as §3 and §4 say.
+Run `uv run {depsScript} --render --state-file "{stateFile}"` and show its output verbatim (display only: it is not written to a file). It orders the skills as §3 did, so it exits non-zero only when the state changed since §3: then HALT as §3 and §4 say.
 
 ### §6: Plan Confirmation Gate
 
 Present a confirmation gate:
 
 - `[P]roceed`: write the plan (§7), then chain to `{nextStepFile}`.
-- `[U]nattended`: write the plan as `[P]` does, with `--unattended` (§7), log it with `uv run {stateScript} log --log-file {decisionLogFile} --type decision --text 'unattended: chosen at the plan gate'`, then chain to `{nextStepFile}`. The skill loop then takes each blocked skill's headless default, and Export still asks.
+- `[U]nattended`: write the plan as `[P]` does, with `--unattended` (§7), log it with `uv run {stateScript} log --log-file "{decisionLogFile}" --type decision --text 'unattended: chosen at the plan gate'`, then chain to `{nextStepFile}`. The skill loop then takes each blocked skill's headless default, and Export still asks.
 - `[C]ancel`: log the cancel, then stop with exit code 12 (`user-cancelled`). Nothing of this stage is written, so the state is intact and a resume shows this plan again. To change targets, tiers, pins or dependencies, re-run `campaign` and choose overwrite: they live in the state that Setup wrote, and editing `campaign-brief.yaml` does not reach them.
 
 **HALT and wait for operator input.** **GATE [default: P]**: in headless mode, auto-proceed with `[P]` and log "headless: auto-proceed past plan-confirmation gate" (type `auto`).
@@ -66,7 +66,7 @@ Present a confirmation gate:
 On `[P]roceed` or `[U]nattended`, write the plan and the stage in one write, with `--unattended` on `[U]nattended` only:
 
 ```
-uv run {stateScript} apply-plan --state-file {stateFile} --stage 1 [--unattended]
+uv run {stateScript} apply-plan --state-file "{stateFile}" --stage 1 [--unattended]
 ```
 
 It sets `dependency_graph.execution_order` and `circular_deps_detected` from the same `campaign-deps.py --compute` §3 ran, which orders the skills as the §5 view does, so the order on disk is the order shown. On exit 4 (the graph can no longer be followed: the state changed since §3), HALT (exit code 4, `circular-deps`) with its `errors[]`; on exit 3, HALT (exit code 3, `invalid-state`).

@@ -128,8 +128,8 @@ These registries are orthogonal: they never reference each other, and their jani
 **Implementation:** Deep tier only. QMD's index is shared by every project and every checkout on the machine, so `skf-qmd-portfolio-similarity.py owner` first says whose folder a collection of that name indexes: one in another checkout (a git checkout outside this project's root and configured skills and forge data folders, or a git worktree nested in them) is left as it is, this project's registry entry of that name is dropped and the run records a warning, indexing nothing. Otherwise, atomic replace if collection exists:
 
 ```
-qmd collection remove {name}-extraction   (if exists)
-qmd collection add "{project-root}/skills/{name}" --name {name}-extraction --mask "**/*"
+qmd collection remove '{name}-extraction'   # if it exists
+qmd collection add "{project-root}/skills/{name}" --name '{name}-extraction' --mask "**/*"
 qmd embed
 ```
 

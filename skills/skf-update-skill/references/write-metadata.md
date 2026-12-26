@@ -49,14 +49,14 @@ The `metadata` call below writes `{skill_package}/metadata.json` from the map an
 
   ```bash
   echo '{"exports_public_api": {N}, "exports_internal": {M}}' \
-    | uv run {renderMetadataStatsHelper} {forge_version}/provenance-map.json --lists "{run_dir}/metadata-lists.json" -o "{run_dir}/stats.json"
+    | uv run {renderMetadataStatsHelper} "{forge_version}/provenance-map.json" --lists "{run_dir}/metadata-lists.json" -o "{run_dir}/stats.json"
   ```
 
   For a reference app, the same call with the shape and the SKILL.md whose Pattern Surface rows it counts:
 
   ```bash
   echo '{"exports_public_api": {N}, "exports_internal": {M}}' \
-    | uv run {renderMetadataStatsHelper} {forge_version}/provenance-map.json --lists "{run_dir}/metadata-lists.json" --shape reference-app --skill-md "{skill_package}/SKILL.md" -o "{run_dir}/stats.json"
+    | uv run {renderMetadataStatsHelper} "{forge_version}/provenance-map.json" --lists "{run_dir}/metadata-lists.json" --shape reference-app --skill-md "{skill_package}/SKILL.md" -o "{run_dir}/stats.json"
   ```
 
   On its exit 2 (SKILL.md has no `Pattern Surface` heading or cannot be read, or the scan helper beside it is missing), HALT with status `halted-for-write-failure` (halt procedure: `phase: "write:stats"`, `path: "{skill_package}/SKILL.md"`, its stderr as `reason`).
@@ -65,7 +65,7 @@ The `metadata` call below writes `{skill_package}/metadata.json` from the map an
 
   ```bash
   echo '{}' \
-    | uv run {renderMetadataStatsHelper} {forge_version}/provenance-map.json --lists "{run_dir}/metadata-lists.json" --shape docs-only -o "{run_dir}/stats.json"
+    | uv run {renderMetadataStatsHelper} "{forge_version}/provenance-map.json" --lists "{run_dir}/metadata-lists.json" --shape docs-only -o "{run_dir}/stats.json"
   ```
 
   With `--shape docs-only`, an exit 2 whose stderr names `exports_public_api` or `exports_internal` means the payload gave a count the helper makes: run the call once more with both left out.

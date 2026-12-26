@@ -91,7 +91,7 @@ SNAPSHOT_HELPER = SRC / "bmod-skf" / "scripts" / "skf-extraction-snapshot.py"
 PATTERNS_PATH = "shared/references/extraction-patterns.md"
 DEGRADATION_PATH = "shared/references/tier-degradation-rules.md"
 SNAPSHOT_WRITE = "**The snapshot.** The command writes `{forge_version}/extraction-snapshot.json`"
-CLI_COMMAND = "ast-grep scan -r {recipe_file} --json=stream"
+CLI_COMMAND = 'ast-grep scan -r "{recipe_file}" --json=stream'
 # The fields skf-structural-diff.py keeps from a snapshot export (#561).
 READ_BY_DIFF = ("name", "type", "signature", "file", "line", "confidence", "extraction_method")
 
@@ -101,7 +101,7 @@ _spec = importlib.util.spec_from_file_location("skf_extraction_snapshot_for_rein
 SNAPSHOT_MOD = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(SNAPSHOT_MOD)
 CLI_TEMPLATE_RE = re.compile(
-    r"^tr '\\n' '\\0' < \"\{paths_file\}\" \| xargs -0 ast-grep scan -r \{recipe_file\} --json=stream -- \| "
+    r"^tr '\\n' '\\0' < \"\{paths_file\}\" \| xargs -0 ast-grep scan -r \"\{recipe_file\}\" --json=stream -- \| "
     r"uv run python -c \"\n(.*?)^\" \"\{excludes_file\}\" \| head -\{HEAD_CAP\}$",
     re.M | re.S,
 )
@@ -366,8 +366,8 @@ def test_tool_resolution_ast_bridge_rows_name_the_recipes() -> None:
     # #1146: co-imports are counted by the helpers create-skill step 3 §4 runs, never by an ast-grep rule
     co_imports = rows["`detect_co_imports()`"]
     assert co_imports["Claude Code"] == co_imports["Cursor"] == "create-skill step 3 §4's helper call"
-    assert co_imports["CLI"] == ("`uv run skf-scan-manifests.py scan {root}` piped to `uv run skf-count-imports.py "
-                                 "count {root} --deps - --threshold 2 [--brief \"{brief_path}\"]`")
+    assert co_imports["CLI"] == ('`uv run skf-scan-manifests.py scan "{root}"` piped to `uv run skf-count-imports.py '
+                                 'count "{root}" --deps - --threshold 2 [--brief "{brief_path}"]`')
     assert co_imports["Fallback"] == "`co_imports: []` with a warning, never a hand count"
     for old in ("sg run", "ast-grep -p", "ast-grep run -p"):
         assert old not in text, old

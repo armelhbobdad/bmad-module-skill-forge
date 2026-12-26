@@ -230,7 +230,7 @@ If the `tier` step 0 §1 bound (tier_override applied) is Forge+ or Deep and `to
 **CCC Semantic Discovery:**
 - **Claude Code:** Use `/ccc search "{repo_name} public API exports modules"` from `{source_path}`. The query is variadic, so a trailing path is swallowed into the search string rather than selecting a project
 - **Cursor:** Use `ccc` MCP server `search` tool with query `"{repo_name} public API exports modules"` and path `{source_path}`
-- **CLI fallback:** `cd {source_path} && ccc search --limit 10 "{repo_name} public API exports modules"`. `ccc search` reads the index in the current working directory and has no project-selector flag (`--path` is a file-path glob filter *within* the index)
+- **CLI fallback:** `cd "{source_path}" && ccc search --limit 10 "{repo_name} public API exports modules"`. `ccc search` reads the index in the current working directory and has no project-selector flag (`--path` is a file-path glob filter *within* the index)
 
 See `knowledge/tool-resolution.md` for full bridge-to-tool mapping.
 

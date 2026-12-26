@@ -173,7 +173,7 @@ uv run {descriptionGuardHelper} verify-restore "{skill_package}/SKILL.md" \
 **Run SKF Skill Check:**
 
 - **Hash before --fix:** before the §0 guard's `capture` for the `--fix` call below, run `uv run {hashContentHelper} hash "{skill_package}/SKILL.md"` from `{project-root}` and keep the `content_hash` it prints.
-- Run `uv run {skillCheckHelper} check "{skill_package}" --fix --format json --profile parity --skill-dir-name {skill_name}` **inside the §0 guard**, with its output captured apart (`> "{run_dir}/skill-check.json" 2> "{run_dir}/skill-check.stderr"; echo "skill-check exited $?"` after it). One call validates the package against the spec, scores it and fixes what has one answer; it runs no security scan (**Security scan** below does), and its `--fix` leaves `description` alone, since this call never passes `--fix-description`. Read the JSON, not the exit code (it exits 1 when `summary.errorCount` is above 0): the quality score (`scores[].score`, the entry matching the skill) and the remaining `diagnostics[]`, from `{run_dir}/skill-check.json`, which holds nothing after the JSON. When no "skill-check exited" line came back, the shell tool stopped the call before SKF Skill Check finished: still run the guard's `verify-restore` and the second `hash` call below before reading `{run_dir}/skill-check.json`.
+- Run `uv run {skillCheckHelper} check "{skill_package}" --fix --format json --profile parity --skill-dir-name '{skill_name}'` **inside the §0 guard**, with its output captured apart (`> "{run_dir}/skill-check.json" 2> "{run_dir}/skill-check.stderr"; echo "skill-check exited $?"` after it). One call validates the package against the spec, scores it and fixes what has one answer; it runs no security scan (**Security scan** below does), and its `--fix` leaves `description` alone, since this call never passes `--fix-description`. Read the JSON, not the exit code (it exits 1 when `summary.errorCount` is above 0): the quality score (`scores[].score`, the entry matching the skill) and the remaining `diagnostics[]`, from `{run_dir}/skill-check.json`, which holds nothing after the JSON. When no "skill-check exited" line came back, the shell tool stopped the call before SKF Skill Check finished: still run the guard's `verify-restore` and the second `hash` call below before reading `{run_dir}/skill-check.json`.
 - **Context sync after --fix:** after that call's `verify-restore`, run `uv run {hashContentHelper} hash "{skill_package}/SKILL.md"` again. When the `content_hash` it prints differs from the one kept before the call, or either `hash` call printed no `content_hash`, re-read SKILL.md into the in-context copy, so the report does not work from a copy that differs from the file on disk. The §0 guard has already restored `description` if it diverged.
 - If `body.max_lines` or `body.max_tokens` is reported, load, read the full file and follow `references/body-split.md`, **inside the §0 guard**.
 - When a previous version is on disk (outside gap-driven mode), run `uv run {skillCheckHelper} diff "{skill_group}/{baseline_version}/{skill_name}" "{skill_package}" --format json > "{run_dir}/skill-check-diff.json"` and record as informational, from its JSON, the `onlyB` diagnostics (new in this version) and the `onlyA` ones (fixed since the previous version), with their `counts`; when the file holds no JSON object, record `Diff: SKIP (SKF Skill Check diff failed)`. Otherwise record `Diff: SKIP`.
@@ -201,7 +201,7 @@ Flip `{skill_group}/active` to point at the current `{version}` via the helper, 
 
 ```bash
 uv run {updateActiveSymlinkHelper} update \
-    --skill-group {skill_group} \
+    --skill-group "{skill_group}" \
     --version-of "{skill_package}/metadata.json"
 ```
 
@@ -224,7 +224,7 @@ Check, read-only, that the `active` link resolves to the version write.md §3b w
 
 ```bash
 uv run {updateActiveSymlinkHelper} verify \
-    --skill-group {skill_group} \
+    --skill-group "{skill_group}" \
     --version-of "{skill_package}/metadata.json"
 ```
 

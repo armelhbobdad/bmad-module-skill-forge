@@ -78,7 +78,7 @@ Bind `{project_slug}` ← `projectSlug`, whatever `status` says: this run needs 
 **Enumerate the skills with the shared helper:**
 
 ```bash
-uv run {enumerateStackSkillsHelper} enumerate {skills_output_folder} --reliability > "{inventoryFile}"
+uv run {enumerateStackSkillsHelper} enumerate "{skills_output_folder}" --reliability > "{inventoryFile}"
 ```
 
 If the command exits non-zero, HALT (exit code 3, `halt_reason: "resolution-failure"`) at phase `init:inventory`, naming its first stderr line. Read `{inventoryFile}` now: every later stage reads the inventory from it, not from context.
@@ -170,7 +170,7 @@ uv run {emitEnvelopeHelper} record --run-dir "{run_dir}" --warning "$(cat "{run_
 
 **Fill the per-run frontmatter keys** and keep every other template value: `projectName` ← `{project_name}`, `projectSlug` ← `{project_slug}`, `generatedAt` ← the ISO-8601 UTC time, `prdAvailable` (§1), `architectureDoc` ← `{architecture_doc_path}`, `prdDoc` ← `{prd_path}` (or `none`), `previousReport` (or empty), `skillsAnalyzed` ← `{analyzable_count}` and `stepsCompleted: ['init']`. The header lines under the title take the same values, with ` (not found)` after `{prdDoc}` when `prdAvailable` is false and `prdDoc` is not `none`.
 
-**Atomic write:** Pipe the staged content through `uv run {atomicWriteHelper} write --target {outputFile}`: a plain `rm`+rewrite risks a partial write corrupting the report.
+**Atomic write:** Pipe the staged content through `uv run {atomicWriteHelper} write --target "{outputFile}"`: a plain `rm`+rewrite risks a partial write corrupting the report.
 
 On a non-zero exit: HALT (exit code 4, `halt_reason: "write-failed"`) at phase `init:report`, with `"path": "{outputFile}"` and no `report_path`: the report was not written.
 

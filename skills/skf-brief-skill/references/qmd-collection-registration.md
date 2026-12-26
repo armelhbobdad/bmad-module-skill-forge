@@ -15,16 +15,16 @@ Index the skill brief into a QMD collection so portfolio-level searches can find
 Create a QMD collection targeting only the brief file, then embed that collection alone (`-c`: a bare `qmd embed` embeds every collection on the machine), saving what the embed prints in the run folder for the check below:
 
 ```bash
-qmd collection add {forge_data_folder}/{skill-name} --name {skill-name}-brief --mask "skill-brief.yaml"
-qmd embed -c {skill-name}-brief > "{run_dir}/qmd-embed.log"
+qmd collection add "{forge_data_folder}/{skill-name}" --name '{skill-name}-brief' --mask "skill-brief.yaml"
+qmd embed -c '{skill-name}-brief' > "{run_dir}/qmd-embed.log"
 ```
 
 If the collection already exists (re-briefing): remove and recreate for atomic replace:
 
 ```bash
-qmd collection remove {skill-name}-brief
-qmd collection add {forge_data_folder}/{skill-name} --name {skill-name}-brief --mask "skill-brief.yaml"
-qmd embed -c {skill-name}-brief > "{run_dir}/qmd-embed.log"
+qmd collection remove '{skill-name}-brief'
+qmd collection add "{forge_data_folder}/{skill-name}" --name '{skill-name}-brief' --mask "skill-brief.yaml"
+qmd embed -c '{skill-name}-brief' > "{run_dir}/qmd-embed.log"
 ```
 
 ## Embed Verification
@@ -49,7 +49,7 @@ It prints `{name, documents, embedded}`: `documents` is the number of files QMD 
 cat > "{run_dir}/qmd-entry.json" <<'SKF_JSON'
 {"name": "{skill-name}-brief", "type": "brief", "source_workflow": "brief-skill", "skill_name": "{skill-name}", "created_at": "{current ISO date}"}
 SKF_JSON
-uv run {forgeTierRwHelper} register-qmd-collection --target {forgeTierFile} < "{run_dir}/qmd-entry.json"
+uv run {forgeTierRwHelper} register-qmd-collection --target "{forgeTierFile}" < "{run_dir}/qmd-entry.json"
 ```
 
 The script upserts the entry by `name`.

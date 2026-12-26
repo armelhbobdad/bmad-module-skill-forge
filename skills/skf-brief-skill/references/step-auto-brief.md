@@ -34,7 +34,7 @@ Read the upstream brief path from `{brief_path}` (passed by the forger from AN's
 Validate the upstream brief against the schema:
 
 ```bash
-uv run {validateBriefSchemaHelper} {brief_path} > "{run_dir}/upstream-validation.json"
+uv run {validateBriefSchemaHelper} "{brief_path}" > "{run_dir}/upstream-validation.json"
 ```
 
 The script writes JSON `{valid, errors[], warnings[], halt_reason, brief}` to `{run_dir}/upstream-validation.json`.
@@ -91,7 +91,7 @@ uv run {mergeDocUrlsHelper} --scope-type "{scope_type}" --detected-file "{run_di
 Write the enriched brief through the canonical writer. It starts from the upstream brief file (`--base-brief`), keeps every field and the version it holds (less one leading `v`, which it drops with a warning), replaces `doc_urls` with the merged list (`--doc-urls-file`), validates the result and writes it atomically:
 
 ```bash
-uv run {writeSkillBriefHelper} write --target {forge_data_folder}/{skill_name}/skill-brief.yaml --base-brief "{brief_path}" --doc-urls-file "{run_dir}/doc-urls-merged.json" > "{run_dir}/brief-write.json"
+uv run {writeSkillBriefHelper} write --target "{forge_data_folder}/{skill_name}/skill-brief.yaml" --base-brief "{brief_path}" --doc-urls-file "{run_dir}/doc-urls-merged.json" > "{run_dir}/brief-write.json"
 ```
 
 Leave `--doc-urls-file` out when §2 and §3 were skipped or found nothing, or the merge failed.

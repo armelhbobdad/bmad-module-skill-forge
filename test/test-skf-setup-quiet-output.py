@@ -211,8 +211,9 @@ def test_skill_md_routes_unresolved_helpers_through_halt_contract():
     missing helper halts before any step runs; the step halts stay as a backstop."""
     conventions = _section(_read(SKILL_MD), "## Conventions")
     probe_line = next(line for line in conventions.splitlines() if "`<stem>Helper` scalar" in line)
-    assert ("On Activation item 4 resolves them all and halts (`on-activation:helper-missing`) on any helper "
-            "that is missing.") in probe_line
+    activation = _section(_read(SKILL_MD), "## On Activation")
+    assert ("- `code` starting `HELPERS_` (a helper of some step is missing, or a step's `*Helper` path cannot be read): "
+            "halt with phase `on-activation:helper-missing` for the helpers. No step file loads.") in activation
     # The Done when shortens the bullet: shorter than its 389 bytes before #1117.
     assert len(probe_line.encode("utf-8")) < 389
     assert "Run the first that exists" not in probe_line

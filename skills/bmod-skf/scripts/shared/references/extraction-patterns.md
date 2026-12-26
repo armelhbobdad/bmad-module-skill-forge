@@ -182,7 +182,7 @@ The `| head -N` at the end of the pipeline caps the exports kept, after the excl
 # fnmatch is not the Files in scope rule above: its `*` also crosses `/`, and `**/x`
 # needs a folder before x, so add x too for a top-level file ('test_*' beside '**/test_*').
 # The patterns match ast-grep's file paths, relative to the root they name (no ./).
-tr '\n' '\0' < "{paths_file}" | xargs -0 ast-grep scan -r {recipe_file} --json=stream -- | uv run python -c "
+tr '\n' '\0' < "{paths_file}" | xargs -0 ast-grep scan -r "{recipe_file}" --json=stream -- | uv run python -c "
 import sys, json, fnmatch, signal
 if hasattr(signal, 'SIGPIPE'):  # POSIX only; Windows has no SIGPIPE
     signal.signal(signal.SIGPIPE, signal.SIG_DFL)

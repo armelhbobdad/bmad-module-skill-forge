@@ -190,7 +190,7 @@ def test_an_old_qmd_skips_a_fresh_embed_and_logs_it():
     generate = _read(REFS / "generate-artifacts.md")
     assert ("Scope the embed to this collection: an unscoped `qmd embed` re-embeds every collection. If the installed "
             "qmd CLI lacks `--collection`, before the block above run `uv run {forgeTierRwHelper} read --target "
-            "\"{forgeTierConfig}\" --fresh-within-hours 24 --name {name}-extraction`, skip the embed when its "
+            "\"{forgeTierConfig}\" --fresh-within-hours 24 --name '{name}-extraction'`, skip the embed when its "
             "`fresh` is true, and warn in evidence-report.") in generate
 
 
