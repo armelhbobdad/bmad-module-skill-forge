@@ -1,22 +1,36 @@
 /**
  * SKF Steps - The commands install, update and uninstall print. Skill Forge
  * 13 is a BMAD v7 module: the skills CLI installs it and `bmad setup skf`
- * sets it up, so this package only says what to run. Every install command
- * is pinned: BMAD's core tools to the version SKF requires, Skill Forge to
- * this package's own version. So is every command of this package it prints:
+ * sets it up, so this package only says what to run. Every skills CLI command
+ * names the version in skills-cli.js, and every source in one is pinned:
+ * BMAD's core tools to the version SKF requires, Skill Forge to this
+ * package's own version. So is every command of this package it prints:
  * npx can reuse a cached Skill Forge 12 copy, which has no migrate, and npm's
  * latest can still be a 12 release. migrate is pinned to this package's
  * major (`@14` for a 14.x package), the one form every message gives,
  * skf-preflight.py's included: it finds the newest release of that major,
- * whose JSON keeps its keys across the major. `--skill "*"` is quoted with double quotes, which bash, zsh,
- * PowerShell and cmd.exe all pass on as `*`.
+ * whose JSON keeps its keys across the major. `--skill "*"` is quoted with
+ * double quotes, which bash, zsh, PowerShell and cmd.exe all pass on as `*`,
+ * and so is a source, whose `#` zsh with EXTENDED_GLOB takes for a pattern.
  */
 
 const chalk = require('chalk');
 const { version: PACKAGE_VERSION } = require('../../../package.json');
+const { SKILLS_CLI_NODE, skillsCli } = require('./skills-cli');
 const { MODULE_CODE, REPOSITORY, REQUIRED_BMAD } = require('./v13-defaults');
 
 const brand = { amber: chalk.hex('#F59E0B'), gold: chalk.hex('#FBBF24') };
+
+/** The skills.sh pages that show the scanners' findings on the skills the steps install. */
+const FINDINGS = {
+  skf: `https://skills.sh/${REPOSITORY}`,
+  bmad: `https://skills.sh/${REQUIRED_BMAD.source
+    .replace(/^github:/, '')
+    .split('/', 2)
+    .join('/')}`,
+};
+/** Both pages, named, as a sentence about the findings gives them. */
+const FINDINGS_PAGES = `${FINDINGS.skf} (Skill Forge) and ${FINDINGS.bmad} (BMAD's core tools)`;
 
 /** The last Skill Forge 12 release: the tag a BMAD v6 custom source stays on. */
 const LAST_V12_TAG = 'v12.0.1';
@@ -43,9 +57,8 @@ function commands(version = PACKAGE_VERSION) {
   const core = REQUIRED_BMAD.source.replace(/^github:/, '');
   const migrateCli = `npx bmad-module-skill-forge@${migratePin(version)} migrate`;
   return {
-    bmad: `npx skills add ${core}#v${REQUIRED_BMAD.version} --skill "*"`,
-    skf: `npx skills add ${REPOSITORY}#v${version} --skill "*"`,
-    skfThroughBmad: `npx bmad-method install -m ${REPOSITORY}/skills#v${version}`,
+    bmad: skillsCli(`add "${core}#v${REQUIRED_BMAD.version}" --skill "*"`),
+    skf: skillsCli(`add "${REPOSITORY}#v${version}" --skill "*"`),
     setup: 'bmad setup skf',
     migrate: 'bmad migrate skf',
     // The one way every message says to run migrate by hand (docs/troubleshooting.md and skf-preflight.py give the same):
@@ -53,18 +66,30 @@ function commands(version = PACKAGE_VERSION) {
     migrateByHand: `${migrateCli} --dry-run, then the same with --yes, from the project folder`,
     helperInstall: `npx bmad-module-skill-forge@${version} install`,
     helperUpdate: `npx bmad-module-skill-forge@${version} update`,
+    helperPin: `npx bmad-module-skill-forge@${version} pin`,
     helperStatus: `npx bmad-module-skill-forge@${version} status`,
     initForge: '/skf-init-forge',
     stayOn12Install: 'npx bmad-module-skill-forge@12 install',
     stayOn12Update: 'npx bmad-module-skill-forge@12 update',
     stayOn12Uninstall: 'npx bmad-module-skill-forge@12 uninstall',
-    skillsUpdate: 'npx skills update',
+    skillsUpdate: skillsCli('update'),
     setupAll: 'bmad setup',
     // BMAD v7's own installer, as BMAD-METHOD 7.2.1 documents the move from v6 (it asks which modules and agents).
     bmadV7Install: 'npx bmad-method@7 install',
-    skillsRemove: 'npx skills remove',
+    skillsRemove: skillsCli('remove'),
     removeModule: 'bmad remove module skf',
   };
+}
+
+/**
+ * The command that adds Skill Forge again at `version` where it is installed:
+ * -p for the project (scope `project`), -g for the home folder (`global`).
+ * With neither, the skills CLI asks for the scope and proposes the last one
+ * chosen, whatever skill that was for, so an Enter could put a second copy in
+ * the other place. No scope (null) leaves it that question.
+ */
+function addAgainCommand(version, scope) {
+  return `${commands(version).skf}${{ project: ' -p', global: ' -g' }[scope] ?? ''}`;
 }
 
 /** A numbered step: its title, then each command indented under it. */
@@ -77,10 +102,39 @@ function cmd(text) {
 }
 
 /**
+ * What to know before running a skills CLI command that installs, in the
+ * docs' words (Getting Started, "What the skills CLI asks"): who runs it and
+ * where (skills 1.12.2 takes a shell for an agent's by the variables it
+ * carries, whoever types in it), the findings to read before answering (it
+ * shows them in a table when it adds skills, and one flagged skill at a time
+ * when it updates them), and where they are when it shows none. It names no
+ * flag that skips the review.
+ */
+function reviewNote() {
+  return [
+    '',
+    'Before you answer the skills CLI:',
+    ...[
+      'Run its commands yourself, in your own terminal. Use a terminal that no coding agent opened, or the skills CLI asks no security question: it then stops only when it could fetch a critical rating, and installs otherwise.',
+      'When it could fetch findings from third-party scanners, it shows them before it installs: add in a "Security Risk Assessments" table, update for each skill a scanner flagged. Read them before you answer.',
+      `With no findings shown, read the skills' pages on skills.sh yourself: ${FINDINGS_PAGES}.`,
+    ].map((line) => chalk.dim(`  - ${line}`)),
+  ];
+}
+
+/** One line when `node`, the version this helper runs on, is older than the skills CLI needs; else none. */
+function nodeNote(node = process.versions.node) {
+  return compareReleases(node, SKILLS_CLI_NODE) === -1
+    ? [`The skills CLI needs Node.js ${SKILLS_CLI_NODE} or later, and this is Node.js ${node}: update Node.js before you run its commands.`]
+    : [];
+}
+
+/**
  * The install steps. `bmadFound` drops the core-tools step; `installed`
  * (Skill Forge 13 is in a skills folder already) drops the Skill Forge step;
  * `v12` adds the migrate step after setup, and to setup the advice to accept
  * its defaults, which the migration then replaces with the SKF 12 answers.
+ * The notes on the skills CLI follow when one of the steps runs it.
  */
 function installSteps({ version, bmadFound, v12, installed = false }) {
   const c = commands(version);
@@ -90,13 +144,7 @@ function installSteps({ version, bmadFound, v12, installed = false }) {
     lines.push(...step(number++, 'Install the bmad skill (BMAD v7 core tools):', [cmd(c.bmad)]));
   }
   if (!installed) {
-    lines.push(
-      ...step(number++, `Install Skill Forge ${version}:`, [
-        cmd(c.skf),
-        chalk.dim('or, through the BMAD installer:'),
-        cmd(c.skfThroughBmad),
-      ]),
-    );
+    lines.push(...step(number++, `Install Skill Forge ${version}:`, [cmd(c.skf)]));
   }
   lines.push(
     ...step(
@@ -114,6 +162,7 @@ function installSteps({ version, bmadFound, v12, installed = false }) {
     );
   }
   lines.push(...step(number, `Initialize the forge: ${cmd(c.initForge)} ${chalk.dim('(Ferris menu SF)')}`));
+  if (!bmadFound || !installed) lines.push(...reviewNote(), ...nodeNote());
   return lines;
 }
 
@@ -122,7 +171,9 @@ function v6UpgradeSteps() {
   const c = commands('0');
   return [
     ...step(1, 'Back up _bmad/ and _bmad-output/, or commit them.'),
-    ...step(2, `Install BMAD v7: ${cmd(c.bmadV7Install)}`),
+    ...step(2, `Install BMAD v7: ${cmd(c.bmadV7Install)}`, [
+      chalk.dim(`Run it in your own terminal. Do not count on it for a security review: read ${FINDINGS.bmad} yourself.`),
+    ]),
     ...step(3, `Ask your agent to run ${cmd(c.setupAll)} ${chalk.dim('(Claude Code: /bmad setup)')}: it cleans up what BMAD v6 left.`),
   ];
 }
@@ -326,9 +377,10 @@ function helperTag(installed) {
  * still comes first, since the re-add at a tag that put that version there
  * needs it, the migrate step's command pins the installed version's major
  * (a newer major than this helper's included), and a last line names a newer
- * helper's update for a later release.
+ * helper's update for a later release. The re-add names the scope of the
+ * install (`scope`, addAgainCommand). The notes on the skills CLI follow.
  */
-function updateSteps({ version, v12, installed = null }) {
+function updateSteps({ version, v12, installed = null, scope = null }) {
   const c = commands(version);
   const order = installed ? compareReleases(installed, version) : null;
   const atOrPast = order !== null && order >= 0;
@@ -349,7 +401,7 @@ function updateSteps({ version, v12, installed = null }) {
     );
   } else {
     lines.push(
-      ...step(number++, `Add Skill Forge again at this version: ${cmd(c.skf)}`, [
+      ...step(number++, `Add Skill Forge again at this version: ${cmd(addAgainCommand(version, scope))}`, [
         chalk.dim(`Installed from the default branch, not a tag? ${c.skillsUpdate} updates it.`),
       ]),
       ...step(number++, `Apply the update: ask your agent to run ${cmd(c.setupAll)} ${chalk.dim('(Claude Code: /bmad setup)')}`),
@@ -372,7 +424,7 @@ function updateSteps({ version, v12, installed = null }) {
       `${chalk.dim("For a later release, run a newer helper's update: ")}${cmd(`npx bmad-module-skill-forge@${helperTag(installed)} update`)}`,
     );
   }
-  return lines;
+  return [...lines, ...reviewNote(), ...nodeNote()];
 }
 
 /** The removal steps for a Skill Forge 13 install. */
@@ -383,14 +435,19 @@ function removeSteps() {
       chalk.dim('It lists what it removes before it does.'),
     ]),
     ...step(2, `Remove any skills left with the skills CLI: ${cmd(c.skillsRemove)} ${chalk.dim('(pick bmod-skf and the skf-* skills)')}`),
+    ...nodeNote(),
   ];
 }
 
 module.exports = {
+  FINDINGS_PAGES,
+  addAgainCommand,
   commands,
   compareReleases,
   installSteps,
+  nodeNote,
   removeSteps,
+  reviewNote,
   stayOn12Lines,
   updateSteps,
   v6PinCommand,

@@ -3,14 +3,14 @@
  * Prints the skills CLI command that moves a Skill Forge install pinned to a
  * release tag, a prerelease tag or a commit to the newest stable release of
  * its major, and runs it only with --yes. The skills CLI keeps such an
- * install on its commit (`npx skills update` moves only an install from a
+ * install on its commit (its update command moves only an install from a
  * branch), so each 14.x release means adding Skill Forge again at its tag.
  *
  * The installed version is the record's `[bmod] version`, or the lock's tag
  * when the record names none; its major is the one the command stays in,
  * so it never moves an install across a major.
  * The project's skills-lock.json, where the skills CLI records each skill's
- * source and ref, says how the install is pinned. `npx skills update`
+ * source and ref, says how the install is pinned. The skills CLI's update
  * resolves a ref as a branch, then as a tag, so it moves an install from the
  * default branch or another branch, and keeps one on a tag (a prerelease tag
  * included) or a commit on that same commit: only adding Skill Forge again at
@@ -22,28 +22,37 @@
  * CLI can install. A deprecated version and a prerelease are never picked,
  * so an install on a prerelease tag moves to the newest stable release of
  * its major once that release is newer than the prerelease.
+ *
+ * A BMAD v6 project stays on Skill Forge 12, so there pin gives update's
+ * lines (updateLines) instead of a command, and --yes runs nothing.
+ *
+ * With --yes the skills CLI shows its security review and asks, so the
+ * command never carries a flag that answers for the person. In a terminal the
+ * skills CLI exits 0 on a No too, so the lock and the records are read again
+ * after it, and pin says whether the install moved. What to know before
+ * running the command is printed with it; --yes leaves out what no longer
+ * applies (the advice to run it elsewhere, or on another Node), and says
+ * after the run what happened instead: that the skills CLI took the shell for
+ * an agent's and asked no security question, or that it ran on a Node the
+ * skills CLI does not support.
  */
 
-const path = require('node:path');
 const { spawnSync } = require('node:child_process');
 const chalk = require('chalk');
-const fs = require('fs-extra');
+const { LOCK_FILE, readLockPin } = require('../lib/lock-pin');
 const { readProjectState } = require('../lib/project-state');
-const { commands, compareReleases } = require('../lib/steps');
-const { RECORD_FOLDER, REPOSITORY } = require('../lib/v13-defaults');
+const { SKILLS_CLI_NODE, runByAgent } = require('../lib/skills-cli');
+const { FINDINGS_PAGES, addAgainCommand, commands, compareReleases, nodeNote, reviewNote } = require('../lib/steps');
+const { REPOSITORY } = require('../lib/v13-defaults');
 const { fetchReleases } = require('../lib/version-check');
+const { updateLines } = require('./update');
 
 const brand = { gold: chalk.hex('#FBBF24') };
-const LOCK_FILE = 'skills-lock.json';
 const STABLE = /^(\d+)\.\d+\.\d+$/;
-// A release or prerelease tag (v14.1.0, v14.1.0-rc.1), and a full commit SHA as the skills CLI takes one.
-const TAG = /^v\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$/;
-const COMMIT = /^[0-9a-f]{40}$/i;
-
-/** The command that adds Skill Forge at `version`, with -g for an install in the home folder. */
-function addCommand(version, global = false) {
-  return `npx skills add ${REPOSITORY}#v${version} --skill "*"${global ? ' -g' : ''}`;
-}
+/** What a person does instead in a shell the skills CLI takes for an agent's, where it asks no security question. */
+const RUN_IT_YOURSELF = 'run the skills CLI command yourself, in a terminal that no coding agent opened, to see the security review';
+/** What to do first in a hosted shell, which can have no other terminal. */
+const HOSTED_SHELL = "A hosted shell can count as an agent's too: before you run the command there, read the skills' pages on skills.sh.";
 
 /** The major of an x.y.z version (a prerelease included), or null. */
 function majorOf(version) {
@@ -62,56 +71,51 @@ function newestInMajor(versions, major) {
   return newest;
 }
 
-/**
- * How the project's skills-lock.json records Skill Forge's record: `{ tag }`
- * for a release or prerelease tag (`v14.0.2`, `v14.1.0-rc.1`), `{ commit }`
- * for a full commit SHA, `{ ref }` for another ref (a branch), `{ branch:
- * true }` for the default branch (no ref), `{ source }` for another source (a
- * folder, a fork), or null when it has no entry for the record.
- */
-async function readLockPin(root) {
-  let data;
-  try {
-    data = JSON.parse(await fs.readFile(path.join(root, LOCK_FILE), 'utf8'));
-  } catch {
-    return null;
-  }
-  const entry = data?.skills?.[RECORD_FOLDER];
-  if (!entry || typeof entry !== 'object') return null;
-  const source = String(entry.source ?? '')
-    .replace(/^https?:\/\/github\.com\//i, '')
-    .replace(/\.git$/i, '');
-  if (entry.sourceType !== 'github' || source.toLowerCase() !== REPOSITORY.toLowerCase()) {
-    return { source: String(entry.source || 'an unknown source') };
-  }
-  if (typeof entry.ref !== 'string' || entry.ref === '') return { branch: true };
-  if (TAG.test(entry.ref)) return { tag: entry.ref };
-  return COMMIT.test(entry.ref) ? { commit: entry.ref.toLowerCase() } : { ref: entry.ref };
+/** How a lock's pin reads in a sentence: `v14.0.2`, `the commit 3c3e2b4890d2`, or null for no pin. */
+function pinName(pin) {
+  if (pin?.tag) return pin.tag;
+  return pin?.commit ? `the commit ${pin.commit.slice(0, 12)}` : null;
 }
 
 /**
- * What pin does for a project: `{ lines, exitCode }`, plus `command` when
- * there is a newer release to move to. `fetch` reads the registry once the
+ * What pin does for a project: `{ lines, exitCode }`, plus, when there is a
+ * newer release to move to, `command` and `move`, what moveResult compares
+ * with once the command ran. `fetch` reads the registry once the
  * installed version is known: for an install pinned to a tag or a commit,
  * and for one the project's lock does not describe (no entry, or an
  * install in the home folder). It never runs for an install from a branch,
- * another ref or another source.
+ * another ref or another source. The notes on the skills CLI follow each
+ * command it gives to run; `agent` (the skills CLI takes this shell for an
+ * agent's, whoever types in it) adds the advice to run it in another terminal,
+ * and what to read first in a hosted shell, which can have no other. `yes`
+ * (the command to move runs next) keeps only the note on the review, for the
+ * person about to answer it. A BMAD v6 project gets what update prints there
+ * (what to fix before running pin again when _bmad/skf/ cannot be read, else
+ * how to stay on 12), and no command.
  */
-async function pinPlan(state, lock, version, fetch = fetchReleases) {
+async function pinPlan(state, lock, version, { fetch = fetchReleases, agent = false, yes = false } = {}) {
   const record = state.records[0];
+  const v6Lines = state.v6Only ? updateLines(state, version, commands(version).helperPin) : null;
   if (!record) {
     return {
       exitCode: 1,
       lines: [
         'No Skill Forge 13 or later installed through the skills CLI was found here, in the project or the home folder.',
-        `${commands(version).helperInstall} prints the steps that install it.`,
+        ...(v6Lines ? ['', ...v6Lines] : [`${commands(version).helperInstall} prints the steps that install it.`]),
       ],
     };
   }
-  const global = record.scope === 'global';
+  // Before the rest, as in update: whatever is installed, and wherever, a BMAD v6 project cannot use a later release.
+  if (v6Lines) return { exitCode: 0, lines: v6Lines };
   // A lock entry describes the project's install only.
-  const pin = global ? null : lock;
+  const pin = record.scope === 'global' ? null : lock;
   const where = `installed through the skills CLI (${record.path})`;
+  // Under each skills CLI command given to run.
+  const notes = [
+    ...reviewNote(),
+    ...(agent ? [`The skills CLI takes this shell for an agent's: ${RUN_IT_YOURSELF}.`, HOSTED_SHELL] : []),
+    ...nodeNote(),
+  ];
   if (pin?.source) {
     return {
       exitCode: 0,
@@ -125,6 +129,7 @@ async function pinPlan(state, lock, version, fetch = fetchReleases) {
       lines: [
         `Skill Forge is ${where} from ${follows}, not a release tag (${LOCK_FILE}): there is no pin to move.`,
         `${brand.gold(commands(version).skillsUpdate)} updates it, then ask your agent to run ${brand.gold('bmad setup')}.`,
+        ...notes,
       ],
     };
   }
@@ -136,8 +141,8 @@ async function pinPlan(state, lock, version, fetch = fetchReleases) {
       lines: [`Skill Forge is ${where}, but its record names no release version, so the major to stay in is not known.`],
     };
   }
-  const pinned = pin?.tag ? `, pinned to ${pin.tag}` : pin?.commit ? `, pinned to the commit ${pin.commit.slice(0, 12)}` : '';
-  // The skills CLI resolves a commit to itself, so `npx skills update` never moves this install.
+  const pinned = pinName(pin) ? `, pinned to ${pinName(pin)}` : '';
+  // The skills CLI resolves a commit to itself, so its update never moves this install.
   const keeps = pin?.commit
     ? [`${commands(version).skillsUpdate} keeps it on that commit: adding Skill Forge again at a release tag is what moves it.`]
     : [];
@@ -150,7 +155,8 @@ async function pinPlan(state, lock, version, fetch = fetchReleases) {
         ...keeps,
         `The npm registry could not be read (${result.error}), so the newest ${major}.x release is not known.`,
         `Check the network and run this again, or take the newest v${major}.x.y tag from https://github.com/${REPOSITORY}/releases and run, from the project folder:`,
-        `    ${brand.gold(addCommand(`${major}.x.y`, global))}`,
+        `    ${brand.gold(addAgainCommand(`${major}.x.y`, state.installScope))}`,
+        ...notes,
       ],
     };
   }
@@ -176,10 +182,11 @@ async function pinPlan(state, lock, version, fetch = fetchReleases) {
       lines: [`Skill Forge ${installed} is ${where}${pinned}: ${why}, so there is nothing to move.`, ...keeps, ...newerMajor],
     };
   }
-  const command = addCommand(newest, global);
+  const command = addAgainCommand(newest, state.installScope);
   return {
     exitCode: 0,
     command,
+    move: { newest, installed, record, pin, before: state.records },
     lines: [
       `Skill Forge ${installed} is ${where}${pinned}.`,
       ...keeps,
@@ -187,8 +194,75 @@ async function pinPlan(state, lock, version, fetch = fetchReleases) {
       `    ${brand.gold(command)}`,
       `Then ask your agent to run ${brand.gold('bmad setup')} ${chalk.dim('(Claude Code: /bmad setup)')}: it installs ${newest}'s scripts and offers any migration it brings.`,
       ...newerMajor,
+      ...(yes ? (agent ? [] : reviewNote()) : notes),
     ],
   };
+}
+
+/**
+ * What to say once the skills CLI exited 0, from the project's state and lock
+ * read again: `{ moved, lines }`. It exits 0 when the person answers No or
+ * stops it at a question too. The install moved when a record of its scope
+ * (project or home folder) is newly at the release, or the lock newly records
+ * its tag: a record that names no version shows only there. Anything else
+ * says that nothing moved, or, when the release went to the other scope, where
+ * the skills CLI put it instead. A copy that was at the release before the run
+ * is named: a Yes that installs it again leaves the same files as a No, so
+ * the lines then say neither. In a shell the skills CLI takes for an agent's
+ * (`agent`) it asked nothing, so there is no line on a No either.
+ */
+function moveResult({ newest, installed, record, pin, before }, state, lock, agent = false) {
+  const had = new Set(before.filter((entry) => entry.version === newest).map((entry) => entry.path));
+  const there = state.records.filter((entry) => entry.version === newest);
+  const added = there.filter((entry) => !had.has(entry.path));
+  const tag = `v${newest}`;
+  const lockMoved = record.scope !== 'global' && lock?.tag === tag && pin?.tag !== tag;
+  if (lockMoved || added.some((entry) => entry.scope === record.scope)) {
+    return { moved: true, lines: ['The skills CLI finished. bmad setup, above, is the step left.'] };
+  }
+  const still = pinName(pin) && pinName(lock) === pinName(pin) ? `, and ${LOCK_FILE} still records ${pinName(pin)}` : '';
+  const stays = `Skill Forge is still ${installed} (${record.path})${still}.`;
+  if (added.length > 0) {
+    return {
+      moved: false,
+      lines: [`This install did not move: ${stays}`, `The skills CLI installed ${newest} at ${added[0].path} instead.`],
+    };
+  }
+  const lines = [`Nothing moved: ${stays}`];
+  if (there.length > 0) lines.push(`${newest} was already at ${there.map((entry) => entry.path).join(' and ')} before this run.`);
+  else if (!agent) lines.push('The skills CLI ends this way when you answer No to one of its questions, or stop it.');
+  return { moved: false, lines };
+}
+
+/**
+ * What else to say once the skills CLI ran: what it left unread in a shell it
+ * takes for an agent's (`agent`), worded for the shell, since a person may
+ * have typed the command, and that this Node is older than it supports. After
+ * a run that failed (`finished` false), the same two as advice for the next
+ * one, with the skills.sh pages, which no note before the run gave.
+ */
+function runNotes({ finished, agent, node = process.versions.node }) {
+  if (!finished) {
+    return [
+      ...(agent
+        ? [
+            `The skills CLI takes this shell for an agent's, so it stops when it could fetch a critical rating: ${RUN_IT_YOURSELF}.`,
+            `${HOSTED_SHELL} They are ${FINDINGS_PAGES}.`,
+          ]
+        : []),
+      ...nodeNote(node),
+    ];
+  }
+  return [
+    ...(agent
+      ? [
+          `The skills CLI took this shell for an agent's, so it asked no security question. Read the findings on these skills yourself: ${FINDINGS_PAGES}.`,
+        ]
+      : []),
+    ...(nodeNote(node).length > 0
+      ? [`The skills CLI ran on Node.js ${node}, which it does not support: it needs Node.js ${SKILLS_CLI_NODE} or later.`]
+      : []),
+  ];
 }
 
 module.exports = {
@@ -196,7 +270,7 @@ module.exports = {
   description:
     'Print the skills CLI command that moves a Skill Forge install pinned to a tag or a commit to the newest stable release of its major (never another major); --yes runs it',
   options: [['--yes', 'run the skills CLI command instead of only printing it']],
-  addCommand,
+  moveResult,
   newestInMajor,
   pinPlan,
   readLockPin,
@@ -205,7 +279,8 @@ module.exports = {
     const version = require('../../../package.json').version;
     const root = process.cwd();
     const state = await readProjectState(root);
-    const plan = await pinPlan(state, await readLockPin(root), version);
+    const agent = runByAgent();
+    const plan = await pinPlan(state, await readLockPin(root), version, { agent, yes: Boolean(options.yes) });
     console.log('');
     console.log(chalk.hex('#F59E0B').bold('  Skill Forge: Pin'));
     console.log('');
@@ -218,12 +293,14 @@ module.exports = {
       const run = spawnSync(plan.command, { cwd: root, shell: true, stdio: 'inherit' });
       console.log('');
       if (run.status === 0) {
-        console.log(chalk.dim('  The skills CLI finished. bmad setup, above, is the step left.'));
+        const { moved, lines } = moveResult(plan.move, await readProjectState(root), await readLockPin(root), agent);
+        for (const line of lines) console.log(moved ? chalk.dim(`  ${line}`) : chalk.yellow(`  ${line}`));
       } else {
         const how = run.error ? run.error.message : run.signal ? `signal ${run.signal}` : `exit code ${run.status}`;
         console.log(chalk.dim(`  The skills CLI did not finish (${how}).`));
         process.exitCode = 1;
       }
+      for (const line of runNotes({ finished: run.status === 0, agent })) console.log(chalk.yellow(`  ${line}`));
     } else {
       const hint = plan.command ? ' Add --yes to run the skills CLI command.' : '';
       console.log(chalk.dim(`  This command changed nothing.${hint}`));

@@ -65,10 +65,13 @@ describes, so a change on one side that the other does not follow fails:
   record a commit SHA, why the skills CLI install shows no install
   message, and, on every pin page, that a later BMAD v6 run must keep
   Skill Forge selected; no page names a release candidate.
-- every skills CLI command the docs and skills give names one version of
-  it, or is listed in UNPINNED with the reason it names none; it quotes a
-  source with a `#` and skips no security review; and no page that speaks
-  of the review or its question says to answer Yes.
+- every skills CLI command the docs and skills give, run by npx or by
+  another package runner, names the version tools/cli/lib/skills-cli.js
+  holds, or is listed in UNPINNED with the reason it names none; it quotes
+  a source with a `#` and skips no security review (_skills_commands says
+  which commands it does not see); and no paragraph that names the review,
+  its table or its question says to answer Yes, in the forms
+  _tells_to_say_yes sees.
 
 Every slicer asserts its markers, so a renamed heading fails instead of
 passing vacuously.
@@ -115,6 +118,7 @@ STABILITY = DOCS / "_internal" / "STABILITY.md"
 MIGRATION_1 = SRC / "bmod-skf" / "migration-1.toml"
 MIGRATE_COMMAND = REPO_ROOT / "tools" / "cli" / "commands" / "migrate.js"
 STEPS = REPO_ROOT / "tools" / "cli" / "lib" / "steps.js"
+SKILLS_CLI_JS = REPO_ROOT / "tools" / "cli" / "lib" / "skills-cli.js"
 UPGRADING = DOCS / "upgrading-to-13.md"
 CHANGES = REPO_ROOT / "changes"
 # The pin that keeps a BMAD v6 custom module on Skill Forge 12, as run against bmad-method 6.12.4, in the form the docs
@@ -145,6 +149,18 @@ NUMBER_WORDS = {3: "three", 4: "four", 5: "five", 6: "six", 7: "seven"}
 def _read(path: Path) -> str:
     assert path.is_file(), f"missing file: {path}"
     return path.read_text(encoding="utf-8")
+
+
+def _skills_spec() -> str:
+    """The skills CLI version SKF's install was tested with and its later fixes, never the next minor: the one constant
+    every command of the helper CLI is built from (test/test-cli-pin.js), so an edit there moves this test too."""
+    found = re.findall(r"^const SKILLS_CLI = '(skills@~\d+\.\d+\.\d+)';$", _read(SKILLS_CLI_JS), re.M)
+    assert len(found) == 1, found
+    return found[0]
+
+
+SKILLS_SPEC = _skills_spec()
+SKILLS_CLI = f"npx {SKILLS_SPEC}"
 
 
 def _slice(text: str, start: str, end: str) -> str:
@@ -435,7 +451,7 @@ def test_troubleshooting_names_ferris_install_halts_and_the_installer():
         "`bmad setup skf`",
         "reinstalls the module scripts in `_bmad/skf/scripts/`",
         "add Skill Forge again with the skills CLI at the version you have installed",
-        'npx skills@~1.12.2 add "armelhbobdad/bmad-module-skill-forge#v<version>" --skill "*"',
+        f'{SKILLS_CLI} add "armelhbobdad/bmad-module-skill-forge#v<version>" --skill "*"',
         "Run the command in your own terminal, not through your agent, and read the security findings",
         "`version` under `[bmod]` in `bmod-skf/bmod.toml`",
     ):
@@ -2903,12 +2919,12 @@ def test_getting_started_says_when_uninstall_refuses_and_what_to_run():
 def test_update_steps_add_skill_forge_again_at_the_newer_tag_first():
     """The install the docs give is pinned to a tag, which `npx skills update` keeps, so the update steps lead with
     the re-add, as the helper's do, and name `npx skills update` only for an install from the default branch."""
-    readd = 'npx skills@~1.12.2 add "armelhbobdad/bmad-module-skill-forge#v14.x.y" --skill "*"'
+    readd = f'{SKILLS_CLI} add "armelhbobdad/bmad-module-skill-forge#v14.x.y" --skill "*"'
     for name, section in (
         ("getting-started", _slice(_read(GETTING_STARTED), "### Updating Skill Forge", "### The helper CLI")),
         ("upgrading-to-13", _slice(_read(UPGRADING), "## Updating Skill Forge 13 later", "## Rolling back")),
     ):
-        default_branch = "Installed from the default branch, not a tag? `npx skills@~1.12.2 update`"
+        default_branch = f"Installed from the default branch, not a tag? `{SKILLS_CLI} update`"
         assert readd in section and default_branch in section, name
         assert section.index(readd) < section.index(default_branch), name
         assert not re.search(r"Run `npx skills(@\S+)? update`", section), name
@@ -2919,35 +2935,31 @@ def test_update_steps_add_skill_forge_again_at_the_newer_tag_first():
     assert "once SKF is added again at a newer tag" in synergy
 
 
-# The skills CLI at the version SKF's install was tested with, and its later fixes (never the next minor).
-SKILLS_CLI = "npx skills@~1.12.2"
-# Any subcommand of the skills CLI, however npx is told to run it (`npx -y skills`, `npx "skills@1.11.0"`,
-# `npx --package skills@1.11.0 skills`), up to the end of its code span, line or shell command.
+# Any subcommand of the skills CLI, whichever package runner runs it and however (`npx -y skills`, `npx "skills@1.11.0"`,
+# `npx --package skills@1.11.0 skills`, `pnpm dlx skills`), up to the end of its code span, line or shell command. An option
+# of the runner can have a value after a space (`--cache <folder>`), but for those that never take one.
 SKILLS_COMMAND = re.compile(
-    r"""npx (?:(?:-\S+|(?<=package )\S+|(?<=-p )\S+) )*(["']?)skills(?:@[^\s"'`]*)?\1 (?P<sub>[a-z][a-z/-]*)"""
-    r"""(?P<args>(?: (?!&&|\|)[^`\n;|&]*)?)""")
+    r"""\b(?:npx|pnpx|bunx|bun\s+x|(?:pnpm|yarn)\s+dlx|p?npm\s+(?:exec|x))\s+"""
+    r"""(?P<options>(?:(?:(?:-y|--yes|-q|--quiet|--)\s+|(?!(?:-y|--yes|-q|--quiet|--)\s)-\S+\s+(?:[^-\s`;|&][^\s`;|&]*\s+)?))*)"""
+    r"""(["']?)(?P<spec>skills(?:@[^\s"'`]*)?)\2\s+"""
+    r"""(?P<sub>[a-z][a-z/_-]*)(?P<args>(?:[ \t](?!&&|\|)[^`\n;|&]*)?)""")
 # What an argument looks like outside a code span, where the words after a command can be the sentence's.
 ARGUMENT = re.compile(r"""["'<{.~/-]|\S*[/#]""")
-# The subcommands that show security findings, and the flags that skip the question about them: `-y` in a group of
-# short flags too, and `--all`, which answers every question.
-REVIEWED = ("add", "update", "upgrade", "use", "sync")
+# The subcommands that show security findings, each with its other names in 1.12.2, and the flags that skip the question
+# about them: `-y` in a group of short flags too, and `--all`, which answers every question.
+REVIEWED = ("add", "a", "install", "i", "update", "upgrade", "check", "use", "sync", "experimental_sync")
 SKIPS_REVIEW = re.compile(r"(?:^|\s)(?:-[A-Za-z]*y[A-Za-z]*|--yes|--all|--bypass-audit)(?=[\s=]|$)")
 # A folder on disk, which the skills CLI fetches no findings for: a path, or a placeholder a workflow fills with one.
-LOCAL_SOURCE = re.compile(r"""\s*["']?(?:\.{1,2}/|~?/|\{(?:resolved_skill_package|new_skill_group)\})""")
+LOCAL_SOURCE = re.compile(r"""["']?(?:\.{1,2}(?:/|["']?$)|~?/|\{(?:resolved_skill_package|new_skill_group)\})""")
+# The options of the skills CLI's add that take a value.
+TAKES_A_VALUE = ("-a", "--agent", "-s", "--skill")
 # The commands that name no version, each by file and the words it stands in, under the reason it names none. `npx
 # skills add` with nothing after it is no command to run, only the name of one, and needs no entry.
 UNPINNED = {
-    # What the helper CLI prints (tools/cli/lib/steps.js), quoted as it prints it.
-    ("docs/_internal/STABILITY.md", '`npx skills add armelhbobdad/bmad-module-skill-forge#v<version> --skill "*"` (after'),
-    ("docs/_internal/STABILITY.md", "prints the removal steps (the `bmad` skill, then `npx skills remove`)"),
-    ("docs/getting-started.md", "it prints the two removal steps and changes nothing: ask your agent to run `bmad remove "
-                                "module skf`, then remove what is left with `npx skills remove`"),
     # What an update does to an install, whatever version runs it: no step to run.
     ("docs/_internal/STABILITY.md", "(`npx skills update` updates only an install from the default branch)"),
     ("docs/_internal/RELEASING.md", "an install that is not pinned follows `main` on `npx skills update`"),
     ("docs/getting-started.md", "the install above is pinned to a tag, and `npx skills update` keeps it on that tag"),
-    ("docs/getting-started.md", "An install on a commit is told that `npx skills update` keeps it on that commit"),
-    ("docs/getting-started.md", "has nothing to move: `npx skills update` updates one from a branch"),
     ("docs/upgrading-to-13.md", "Step 2 pinned Skill Forge to a tag, which `npx skills update` keeps"),
     ("docs/upgrading-to-13.md", "since `npx skills update` keeps an install on the tag it was added at"),
     # Another way to start a skill, in the table that compares them with SKF.
@@ -2963,7 +2975,8 @@ UNPINNED = {
 
 def _printed_texts():
     """(name, text) of each file whose text a reader or an agent sees: the README, CONTRIBUTING, the docs, the site's
-    own pages, the skills' Markdown and TOML, and the strings of their scripts (their docstrings aside)."""
+    own pages, the skills' Markdown and TOML, and the strings of their scripts (their docstrings aside), an f-string with
+    the script's own constants filled in and any other value as `{...}`."""
     for path in (README, REPO_ROOT / "CONTRIBUTING.md", *sorted(DOCS.rglob("*.md"))):
         yield path.relative_to(REPO_ROOT).as_posix(), _read(path)
     site = REPO_ROOT / "website" / "src"
@@ -2975,32 +2988,69 @@ def _printed_texts():
         if path.suffix in {".md", ".toml"} and path.is_file():
             yield path.relative_to(REPO_ROOT).as_posix(), _read(path)
         elif path.suffix == ".py" and re.search(r"npx|Yes|--bypass-audit", source := _read(path)):
-            tree = ast.parse(source)
-            docstrings = {id(node.value) for node in ast.walk(tree) if isinstance(node, ast.Expr)}
-            strings = [node.value for node in ast.walk(tree)
-                       if isinstance(node, ast.Constant) and isinstance(node.value, str) and id(node) not in docstrings]
-            yield path.relative_to(REPO_ROOT).as_posix(), "\n".join(strings)
+            # A line between two strings, so no command starts in one and ends in the next.
+            yield path.relative_to(REPO_ROOT).as_posix(), "\n---\n".join(_strings(ast.parse(source)))
+
+
+def _strings(tree: ast.Module) -> list[str]:
+    """The strings of a script but its docstrings, each f-string as one."""
+    constants = {node.targets[0].id: node.value.value for node in tree.body
+                 if isinstance(node, ast.Assign) and isinstance(node.targets[0], ast.Name)
+                 and isinstance(node.value, ast.Constant) and isinstance(node.value.value, str)}
+    formatted = [node for node in ast.walk(tree) if isinstance(node, ast.JoinedStr)]
+    skipped = {id(node.value) for node in ast.walk(tree) if isinstance(node, ast.Expr)}
+    skipped |= {id(part) for node in formatted for part in node.values}
+
+    def filled(part: ast.expr) -> str:
+        if isinstance(part, ast.Constant):
+            return part.value
+        name = part.value.id if isinstance(part.value, ast.Name) else ""
+        return constants.get(name, "{...}")
+
+    return ["".join(filled(part) for part in node.values) for node in formatted] + [
+        node.value for node in ast.walk(tree)
+        if isinstance(node, ast.Constant) and isinstance(node.value, str) and id(node) not in skipped]
 
 
 def _skills_commands(text: str):
-    """(start, command, subcommand, arguments) of each skills CLI command in the text. Outside code, the words after a
-    subcommand are its arguments only when they look like some."""
+    """(start, command, subcommand, arguments, pinned) of each skills CLI command in the text, whose lines continued with a
+    backslash are joined (_joined). Outside code, the words after a subcommand are its arguments only when they look like
+    some. It does not see a command continued with a backtick or a caret (PowerShell, cmd.exe), one with an option
+    between `skills` and the subcommand, one an installed `skills` runs with no package runner, or one a script builds
+    from parts other than an f-string and the script's own constants."""
     for match in SKILLS_COMMAND.finditer(text):
         before = text[text.rfind("\n", 0, match.start()) + 1:match.start()]
         in_code = before.count("`") % 2 == 1 or not before.strip(" \t>$") or before.rstrip().endswith(("&&", ";", "|"))
         args = match["args"].rstrip()
         if not in_code and not ARGUMENT.match(args.lstrip()):
             args = ""
-        yield match.start(), text[match.start():match.end("sub")] + args, match["sub"], args
+        # npx's own options come before the version: `npx -y` answers npm's question, not the review. Only `-p` and `--package`
+        # name the version there (`-p skills@... skills`, `--package=skills@... skills`), not the value of another option.
+        packages = re.findall(r"""(?<!\S)(?:--package|-p)[\s=]+["']?([^\s"']+)""", match["options"])
+        pinned = match["spec"] == SKILLS_SPEC or (match["spec"] == "skills" and SKILLS_SPEC in packages)
+        yield match.start(), text[match.start():match.end("sub")] + args, match["sub"], args, pinned
+
+
+def _joined(text: str) -> str:
+    """The text with each line that ends in a backslash joined to the next, as a shell reads it."""
+    return re.sub(r"[ \t]*\\\r?\n[ \t]*", " ", text)
+
+
+def _from_a_folder(args: str) -> bool:
+    """Whether the first source among a command's arguments is a folder on disk."""
+    words = re.findall(r""""[^"]*"|'[^']*'|\S+""", args)
+    sources = [word for before, word in zip(["", *words], words) if not word.startswith("-") and before not in TAKES_A_VALUE]
+    return bool(sources) and bool(LOCAL_SOURCE.match(sources[0]))
 
 
 def _command_faults(name: str, text: str) -> tuple[list, set, int]:
     """The faults of the skills CLI commands in one file, the UNPINNED entries it uses, and how many are pinned."""
     faults, used, pinned = [], set(), 0
+    text = _joined(text)
     listed = [(entry, at.start(), at.end()) for entry in UNPINNED if entry[0] == name
               for at in re.finditer(re.escape(entry[1]), text)]
-    for start, command, sub, args in _skills_commands(text):
-        if command.startswith(f"{SKILLS_CLI} "):
+    for start, command, sub, args, names_the_version in _skills_commands(text):
+        if names_the_version:
             pinned += 1
         elif sub != "add" or args:
             exempt = {entry for entry, first, last in listed if first <= start < last}
@@ -3012,14 +3062,14 @@ def _command_faults(name: str, text: str) -> tuple[list, set, int]:
             faults.append((name, "source not quoted", command))
         if re.search(r"'[^']*#[^']*'", args):
             faults.append((name, "source in single quotes, which cmd.exe passes on", command))
-        if sub in REVIEWED and SKIPS_REVIEW.search(args) and not LOCAL_SOURCE.match(args):
+        if sub in REVIEWED and SKIPS_REVIEW.search(args) and not _from_a_folder(args):
             faults.append((name, "skips the security review", command))
     return faults, used, pinned
 
 
 def test_every_skills_cli_command_is_pinned_quoted_and_reviewed():
-    """Each skills CLI command the docs and skills give names the one tested version, or is listed in UNPINNED with its
-    reason. A source with a `#` is in double quotes, since zsh with EXTENDED_GLOB reads the `#` as a pattern and stops
+    """Each skills CLI command the docs and skills give names the version the helper CLI prints, or is listed in UNPINNED
+    with its reason. A source with a `#` is in double quotes, since zsh with EXTENDED_GLOB reads the `#` as a pattern and stops
     with "no matches found", and cmd.exe passes single quotes on. A command that installs from a repository carries no
     flag that skips the security review; a folder on disk has none, so the unattended build's `-y` stays."""
     faults, used, pinned = [], set(), 0
@@ -3028,50 +3078,152 @@ def test_every_skills_cli_command_is_pinned_quoted_and_reviewed():
         found = _command_faults(name, text)
         faults, used, pinned = faults + found[0], used | found[1], pinned + found[2]
     assert faults == []
-    assert pinned >= 25 and used == UNPINNED, (pinned, UNPINNED - used)
+    # The five scripts that say to add Skill Forge again build the command in an f-string.
+    assert pinned >= 45 and used == UNPINNED, (pinned, UNPINNED - used)
 
 
 def test_the_skills_cli_command_check_sees_each_form_and_no_other():
-    """The check above finds a command however npx runs it and whatever its subcommand, reads each command of a line
-    by itself, and leaves alone a folder on disk, a bare name and the words of a sentence."""
+    """The check above finds a command whatever runs it and whatever its subcommand, on one line or continued with a
+    backslash, reads each command of a line by itself, and leaves alone a folder on disk, a bare name and the words of a
+    sentence."""
     pinned = f"{SKILLS_CLI} add"
     for command in ('npx skills add o/r', 'npx skills@latest add o/r', 'npx "skills@1.11.0" add "o/r#v1"', 'npx -y skills add o/r',
                     'npx --package skills@1.11.0 skills add o/r', 'npx -p skills@1.11.0 skills add o/r', "npx skills update",
+                    'npx --package=skills@1.11.0 skills add o/r', f'npx --package={SKILLS_SPEC} skills add "o/r#v1" -y',
+                    # The version named by another option than -p or --package, and an option with a value.
+                    f'npx --cache={SKILLS_SPEC} skills add "o/r#v1"', f'npx --cache {SKILLS_SPEC} skills add "o/r#v1"',
+                    f'npx --my-package={SKILLS_SPEC} skills add "o/r#v1"', "npx --cache /tmp/c skills add o/r",
+                    "npx --cache /tmp/c -y skills@1.11.0 add o/r",
                     "npx skills remove bmod-skf skf-forger", "npx skills publish x", f"{pinned} o/r#v1", f"{pinned} 'o/r#v1'",
                     f'{pinned} "o/r#v1" --skill "*" -gy', f'{pinned} "o/r#v1" --all', f'{pinned} "o/r#v1" --yes',
-                    f'{pinned} "o/r#v1" -y && {pinned} ./x', f"{SKILLS_CLI} update -y"):
+                    f'{pinned} "o/r#v1" -y && {pinned} ./x', f"{SKILLS_CLI} update -y",
+                    # Other runners, more spaces, and add's other names.
+                    "bunx skills add o/r", "bun x skills add o/r", "pnpm dlx skills add o/r", "yarn dlx skills add o/r",
+                    "npm exec skills add o/r", "npm exec -- skills add o/r", "npx  skills add o/r",
+                    f'bunx {SKILLS_SPEC} add "o/r#v1" -y', f'{SKILLS_CLI} install "o/r#v1" -y', f'{SKILLS_CLI} i "o/r#v1" -y',
+                    f'{SKILLS_CLI} a "o/r#v1" -y', f"{SKILLS_CLI} check -y", f"{SKILLS_CLI} experimental_sync -y",
+                    # A folder after the repository, or as an option's value, does not make it a folder's install.
+                    f'{pinned} "o/r#v1" ./x -y', f'{pinned} -a ./x "o/r#v1" -y'):
         for text in (f"Run `{command}`.", f"```bash\n{command}\n```\n", f"Run {command}"):
             assert len(_command_faults("page.md", text)[0]) == 1, text
     for command in (f'{pinned} "o/r#v1" --skill "*" -g --copy', f"{pinned} ./x -a claude-code --copy -y", f"{pinned} /abs/x -y",
-                    f"{pinned} ~/x -y", f"{SKILLS_CLI} update", f"{SKILLS_CLI} remove", "npx skills add"):
+                    f"{pinned} ~/x -y", f"{SKILLS_CLI} update", f"{SKILLS_CLI} remove", "npx skills add",
+                    f"{pinned} -y ./x -a claude-code", f"{pinned} . -a claude-code -y", f'{pinned} -a claude-code "../x" -y',
+                    f'npx -y {SKILLS_SPEC} add "o/r#v1"', f'npx -p {SKILLS_SPEC} skills add "o/r#v1"', f'npx --package {SKILLS_SPEC} skills add "o/r#v1"',
+                    f'npx --package={SKILLS_SPEC} skills add "o/r#v1" --skill "*"', f'npx --package="{SKILLS_SPEC}" skills add "o/r#v1"',
+                    f'{pinned} "o/r#v1" --skill "*" -p', f'pnpm dlx {SKILLS_SPEC} add "o/r#v1"',
+                    f'npx --cache /tmp/c {SKILLS_SPEC} add "o/r#v1"', f'npx --cache /tmp/c -p {SKILLS_SPEC} skills add "o/r#v1"'):
         for text in (f"Run `{command}`.", f"```bash\n{command}\n```\n"):
             assert _command_faults("page.md", text)[0] == [], text
+    for tail, fault in (("o/r#v1", "source not quoted"), ('"o/r#v1" \\\n  -y', "skips the security review")):
+        for text in (f"```bash\n{pinned} \\\n  {tail}\n```\n", f"```bash\n{pinned} \\\r\n  {tail}\n```\n"):
+            assert [found[1] for found in _command_faults("page.md", text)[0]] == [fault], text
+    # A script's f-string is read as one string, with the script's own constants in it.
+    script = f'CLI = "{SKILLS_CLI}"\ndef remedy(tag):\n    return f"Run {{CLI}} add o/r#{{tag}}; npx skills add {{tag}}"\n'
+    faults = _command_faults("x.py", "\n".join(_strings(ast.parse(script))))[0]
+    assert [found[1] for found in faults] == ["source not quoted", "names no version, or another one"], faults
     assert _command_faults("page.md", "A copy npx skills add installed.")[0] == []
 
 
-# An instruction to say yes, in any case or quotes: "answer Yes", "choose **yes**", "press y".
-SAY_YES = re.compile(r"\b(?:answer|choose|pick|select|say|press|type|enter|reply|accept|confirm)\w*(?:[^\w.!?]+\w+){0,3}?"
-                     r"[^\w.!?]+(?:yes|y)\b", re.I)
-# What a paragraph about the review names: its questions, its findings or its stop.
-REVIEW_WORDS = ("Proceed with installation", "Install the update for", "ecurity findings", "SKILLS_AUDIT_BLOCKED")
+# An instruction to say yes, in any case or quotes: "answer Yes", "choose **yes**", "press y", "go with Yes". Words that leave
+# only Yes may stand before it, up to eight words after the verb, with up to two more between them and the yes, but no other
+# denial and no comma: "anything but Yes", "no option other than a plain Yes". A "but" can also join two sentences, "read them
+# first, but a Yes or a No is yours", so words may follow it only after "any", "anything" or "nothing" and up to two words
+# more: "anything but a Yes", "anything at all but a Yes". Any other "but" counts only right before the yes and within six
+# words of the verb: "do not answer No, but Yes", not "do not answer until you have read all the findings, but Yes is ...".
+SAY = r"\b(?:answer|choose|pick|select|say|press|hit|type|enter|reply|respond|accept|confirm|go\s+with)\w*"
+ANY_BUT = r"[^\w.!?]+(?:any|anything|nothing)(?:\s+\w+){0,2}?[\s*\"'`]+but"
+EXCEPT = r"[^\w.!?]+(?:except(?:\s+for)?|other\s+than|apart\s+from|besides|save(?:\s+for)?)"
+WORDS_BEFORE_YES = r"(?:[^\w.!?,:;]+(?!(?:no|nor|not|never|without)\b)\w+(?=[^\w.!?,:;]+\w)){0,2}?"
+ONLY_YES = (r"(?:(?:[^\w.!?]+\w+){0,6}?[^\w.!?]+but"
+            r"|(?:[^\w.!?]+\w+){0,8}?(?:" + ANY_BUT + "|" + EXCEPT + ")" + WORDS_BEFORE_YES + ")")
+SAY_YES = re.compile(SAY + r"(?:(?P<only>" + ONLY_YES + r")|(?:[^\w.!?]+\w+){0,3}?)[^\w.!?]+(?:yes|y)\b", re.I)
+# The words right before a verb that turn it round: "do not answer Yes", "never just say yes", "you do not have to answer Yes",
+# "do not say or type yes". No other word may stand between them, since it can turn the sentence back: "do not forget to
+# answer Yes", "don't hesitate to choose Yes" and "if you are not sure, answer Yes" are instructions to say yes.
+SAY_NOT = re.compile(r"(?:\b(?:not|never|cannot|without)|n['\u2019]t)\s+(?:(?:just|simply|ever|have\s+to|need\s+to)\s+)?"
+                     r"(?:" + SAY + r"\s+(?:or|nor)\s+)?$", re.I)
+# What a paragraph about the review names: its table, its questions, its findings or its stop.
+REVIEW_WORDS = ("Security Risk Assessments", "Proceed with installation", "Install the update for", "ecurity findings",
+                "SKILLS_AUDIT_BLOCKED")
+
+
+def _says_yes(paragraph: str) -> bool:
+    """Whether a verb of the paragraph tells the reader to say yes. Each verb is read by itself, so one that is denied hides
+    no later one: "do not answer No: answer Yes". A denied verb still says yes when only Yes is left: "do not answer
+    anything but Yes"."""
+    for verb in re.finditer(SAY, paragraph, re.I):
+        said = SAY_YES.match(paragraph, verb.start())
+        if said and (said["only"] or not SAY_NOT.search(paragraph[:verb.start()])):
+            return True
+    return False
 
 
 def _tells_to_say_yes(text: str) -> list[str]:
-    """The paragraphs that speak of the security review and tell the reader to say yes."""
+    """The paragraphs that name the security review and tell the reader to say yes."""
     return [paragraph for paragraph in re.split(r"\n\s*\n", text)
-            if any(words in paragraph for words in REVIEW_WORDS) and SAY_YES.search(paragraph)]
+            if any(words in paragraph for words in REVIEW_WORDS) and _says_yes(paragraph)]
 
 
 def test_no_page_tells_the_reader_to_say_yes_to_the_security_review():
     """The whole paragraph counts: the docs once wrote "with No as the default: answer Yes to install", and the
-    question itself ends in a `?`, so a check by sentence misses the answer that follows it."""
+    question itself ends in a `?`, so a check by sentence misses the answer that follows it. A paragraph that names
+    neither the review, its table, its question nor its stop is not read, so an "answer Yes" in the paragraph or the
+    spaced list after one that does is not caught: it can be about another question."""
     for name, text in _printed_texts():
         assert _tells_to_say_yes(text) == [], name
     asked = 'It asks "Security findings flagged above. Proceed with installation anyway?", with No as the default'
     for tail in (": answer Yes to install.", ". Then answer yes.", ", so choose Yes.", '. Read them.\nThen press "y".',
-                 ". Answering **Yes** installs it."):
+                 ". Answering **Yes** installs it.", ": hit y.", ": respond with Yes.", "; go with Yes.",
+                 ". If you are not sure, answer Yes.", ". Do not wait: answer Yes.", ". Never answer Yes unread. Then answer Yes.",
+                 ". Do not forget to answer Yes.", ". Don't hesitate to choose Yes.", ". Never fail to answer Yes.",
+                 # A denied verb before the one that says yes, and a denied verb that leaves only Yes.
+                 ". Do not answer No: answer Yes.", ". Do not say no, say yes.", ". Don't answer anything but Yes.",
+                 ". Never answer anything other than Yes.", ". You need not ever choose anything but Yes.",
+                 ". Do not choose any option except Yes.", ". Never pick any of the options other than Yes.",
+                 # Up to two words between them and the yes, and up to eight after the verb.
+                 ". Do not answer anything but a Yes.", ". Do not answer anything other than a plain **Yes**.",
+                 ". Do not answer it except with a Yes.", ". Do not answer anything besides Yes.",
+                 ". Never answer with anything save Yes.", ". Do not choose any one of the options it shows except Yes.",
+                 ". Do not choose any single one of the options it shows except Yes.", ". Do not answer anything apart from Yes.",
+                 ". Do not answer anything except for a plain Yes.", ". Do not answer anything save for a plain Yes.",
+                 ". Do not answer anything at all but a Yes.", ". Do not choose any option but a Yes.",
+                 ". Answer nothing but a plain Yes.", ". Do not answer No, but Yes.",
+                 # A sixth word before a "but" with the yes right after it.
+                 ". Do not answer with the No it proposes first, but Yes.",
+                 # Stars, quotes or backticks around "anything", and a word that only starts like a denial.
+                 *(f". Do not answer {mark}anything{mark} but a Yes." for mark in ("**", '"', "'", "`")),
+                 ". Do not answer anything but a normal Yes."):
         assert len(_tells_to_say_yes(asked + tail)) == 1, tail
-    for tail in (": read the findings before you answer. Yes is never the default.", ".\n\nTo BMAD's question, answer Yes."):
+    assert len(_tells_to_say_yes('When it shows the "Security Risk Assessments" table, answer Yes.')) == 1
+    for tail in (": read the findings before you answer. Yes is never the default.", ".\n\nTo BMAD's question, answer Yes.",
+                 ". Do not answer Yes before you read them.", ". Never choose Yes unread.", ". Don't just say yes.",
+                 ". You need not answer Yes.", ". You do not have to answer Yes.", ". Do not ever choose Yes unread.",
+                 ". Do not say or type yes unread.", ". Never answer Yes, or choose No, by habit.",
+                 ". Do not choose No by habit, but never answer Yes unread.", ". Do not answer in haste, but read them: Yes installs.",
+                 ". Never answer anything but No to Yes or No unread.",
+                 # A "but" that joins two sentences, with a comma, a colon or neither.
+                 ". Do not answer before you read them, but either Yes or No is yours.",
+                 ". Do not answer before you read them, but a Yes or a No is yours to give.",
+                 ". Do not answer by habit, but the Yes is yours to give.", ". Do not answer by habit: but a Yes or a No is yours.",
+                 ". Do not answer before you read them but either Yes or No is yours.", ". Never answer at once, but not Yes unread.",
+                 ". Do not answer for any of them, but a Yes or a No is yours.",
+                 # Another denial, a comma, a colon or a semicolon, or a third word between them and the yes.
+                 *(f". Press any key but {word} Yes unread." for word in ("no", "nor", "not", "never", "without")),
+                 *(f". Press no key yet, besides{stop} weigh Yes and No first." for stop in ",:;"),
+                 *(f". Press any key but Tab{stop} weigh Yes and No first." for stop in ",:;"),
+                 *(f". Press any key but Tab{stop} Yes and No come later." for stop in ",:;"),
+                 ". Press any key but the one for Yes or for No.",
+                 # A seventh word before a "but" with the yes right after it.
+                 ". Do not answer until you have read all the findings, but Yes is not the default.",
+                 ". Do not answer before you have read each of them, but Yes or No is yours.",
+                 # A comma, a colon or a semicolon between "any", its words and the "but", and a word that only holds "any".
+                 *(f". Do not answer any of them{stop} but a Yes or a No is yours." for stop in ",:;"),
+                 *(f". Do not press any key{stop} Tab but a Yes or a No is yours." for stop in ",:;"),
+                 *(f". Do not answer for {word} but a Yes or a No is yours." for word in ("many of them", "anyone")),
+                 # A ninth word before "besides", and a third one after "any".
+                 ". Press no key before you have read all the findings: besides, Yes is not the default.",
+                 ". Do not answer for any of the others but a Yes or a No is yours."):
         assert _tells_to_say_yes(asked + tail) == [], tail
 
 
@@ -3089,8 +3241,11 @@ def test_the_install_pages_quote_the_skills_cli_question_and_leave_the_answer_to
             assert question not in paragraph or "hen it could fetch findings" in paragraph, (path.name, paragraph)
         # The skills CLI prints a flag that gets an agent past its stop, so no page says the agent cannot go on.
         assert "agent cannot finish" not in text, path.name
+    # The findings of both commands, Skill Forge's and that of BMAD's core tools, each on its own page.
+    both = ("[Skill Forge's](https://skills.sh/armelhbobdad/bmad-module-skill-forge) and "
+            "[BMAD's core tools'](https://skills.sh/bmad-code-org/BMAD-METHOD)")
     for path in (README, DOCS / "index.md", UPGRADING):
-        assert "with no table, read the skills' pages on [skills.sh](" in _read(path), path.name
+        assert f"with no table, read the skills' pages on skills.sh yourself, {both}" in _read(path), path.name
     asks = _slice(_read(GETTING_STARTED), "### What the skills CLI asks\n", "\n### Updating Skill Forge")
     # npm's question comes before the skills CLI's own; their order is that of two or more agents detected.
     order = ['"Need to install the following packages"', "When it detects two or more agents, the skills CLI then asks, in this order:",
@@ -3099,23 +3254,124 @@ def test_the_install_pages_quote_the_skills_cli_question_and_leave_the_answer_to
     assert [asks.index(prompt) for prompt in order] == sorted(asks.index(prompt) for prompt in order)
     for token in ("When it detects no agent, it asks which agents first, then the scope.",
                   "When it detects only one, it does not ask which agents.",
-                  "`DO_NOT_TRACK` or `DISABLE_TELEMETRY` is set to anything but `0` or `false`",
-                  "`SKILLS_AUDIT_BLOCKED`", "The agent must then hand the command to you", 'If it prints "Agent detected"'):
+                  # 1.12.2 (isEnvOptOut in audit.mjs, isOptOutEnv in telemetry.mjs) takes an empty value as unset, then trims the
+                  # value, puts it in lower case, and takes `0` and `false` as no: a value of spaces alone counts as set.
+                  "The environment variables `DO_NOT_TRACK` and `DISABLE_TELEMETRY` can turn the ratings off. The skills CLI trims "
+                  "their value and compares it in any letter case: an empty value, `0` and `false` keep the ratings on, and any "
+                  "other value, spaces alone included, turns them off.",
+                  f"Read the skills' pages on skills.sh yourself before you answer: {both}.",
+                  "When it could fetch a critical rating, it stops and installs nothing. The agent must then hand the command to you",
+                  # The variables are listed in the helper's skills-cli.js: a shell carries them whoever types in it.
+                  "when it carries the environment variables a coding agent sets, even when you type the command yourself. A hosted "
+                  "shell, such as Replit's, counts as an agent's too", 'If it prints "Agent detected"'):
         assert token in asks, token
+    # An agent's install stops only on a rating that could be fetched. No page quotes the message of that stop, whose own
+    # advice gets an agent past it.
+    assert "An agent's install stops when the skills CLI could fetch a critical rating: run the command in your own terminal" in _read(README)
+    assert "Run by an agent, it asks nothing, and stops only when it could fetch a critical rating" in _read(UPGRADING)
+    for name, text in _printed_texts():
+        if not name.startswith("skills/"):
+            assert "SKILLS_AUDIT_BLOCKED" not in text and "while a scanner rates" not in text, name
+            # A shell a coding agent opened carries its variables, so a terminal of one's own is not enough.
+            if "skills CLI" in text and "your own terminal" in text:
+                assert "Use a terminal that no coding agent opened, or the skills CLI asks nothing." in text, name
     # BMAD's installer is not a way round that review, and no page says its questions hold one.
     assert "Run with `--yes`, it shows no security review, so it does not replace that one" in _read(GETTING_STARTED)
     assert ("Do not count on it for a security review: with `--yes` it shows none, and SKF has not tested whether it shows "
             "one without.") in _read(UPGRADING)
 
 
-def test_the_docs_do_not_quote_a_command_the_helper_cli_does_not_print():
-    """tools/cli prints its own form of the skills CLI commands, so a page that gives the pinned one says to run it, not
-    that the helper prints it."""
+def test_the_docs_give_the_commands_the_helper_cli_prints():
+    """The docs say the helper prints their install steps, and quote what it prints: both have one form of each command, and
+    neither a step that installs through BMAD's own installer, which shows no security review with `--yes`."""
+    steps = _read(STEPS)
+    for built in ('bmad: skillsCli(`add "${core}#v${REQUIRED_BMAD.version}" --skill "*"`),',
+                  'skf: skillsCli(`add "${REPOSITORY}#v${version}" --skill "*"`),',
+                  "skillsUpdate: skillsCli('update'),", "skillsRemove: skillsCli('remove'),"):
+        assert built in steps, built
+    assert "bmad-method install" not in steps
+    core = f'{SKILLS_CLI} add "bmad-code-org/BMAD-METHOD/skills/core-tools#v7.2.1" --skill "*"'
+    skf = re.compile(re.escape(f'{SKILLS_CLI} add "armelhbobdad/bmad-module-skill-forge#v') + r'\d+\.\d+\.\d+" --skill "\*"\n')
+    for path in (README, DOCS / "index.md", GETTING_STARTED, UPGRADING):
+        assert core in _read(path) and skf.search(_read(path)), path.name
     guide = _read(UPGRADING)
     assert "prints these two installs, Skill Forge's at its own version, and the steps below" in guide
     left = _paragraph(guide, "When Skill Forge 12 was installed for several IDEs")
-    assert "To add Skill Forge for it at the version you installed in step 2, run `npx skills@~1.12.2 add " in left
-    assert "prints the command" not in left
+    # As migrate prints it: for the project's folders, so with -p.
+    assert (f'To add Skill Forge for it at the version you installed in step 2, run `{SKILLS_CLI} add '
+            '"armelhbobdad/bmad-module-skill-forge#v14.x.y" --skill "*" -p` in your own terminal') in left
+    assert "addAgainCommand(at, 'project')" in _read(REPO_ROOT / "tools" / "cli" / "commands" / "migrate.js")
+    # The commands the pages give to update have no scope, and the skills CLI proposes the last one chosen, for any skill.
+    scope = "When it asks for the scope, choose the same one as in your first install."
+    updating = _slice(_read(GETTING_STARTED), "### Updating Skill Forge", "### The helper CLI")
+    for paragraph in (_paragraph(updating, "From your project folder, in your own terminal, add SKF again"),
+                      _paragraph(guide, "Step 2 pinned Skill Forge to a tag"),
+                      _paragraph(guide, "1. **Add Skill Forge again at a 14 tag**")):
+        assert f'{SKILLS_CLI} add "armelhbobdad/bmad-module-skill-forge#v14.x.y" --skill "*"`' in paragraph and scope in paragraph, paragraph
+    surface = _slice(_read(STABILITY), "### CLI Command Surface", "### Programmatic API")
+    assert f'`{SKILLS_CLI} add "armelhbobdad/bmad-module-skill-forge#v<version>" --skill "*"` (after BMAD v7\'s core tools' in surface
+    assert f"prints the removal steps (the `bmad` skill, then `{SKILLS_CLI} remove`)" in surface
+    helper = _slice(_read(GETTING_STARTED), "### The helper CLI", "### The tool report")
+    assert f"ask your agent to run `bmad remove module skf`, then remove what is left with `{SKILLS_CLI} remove`" in helper
+    # The command that adds Skill Forge again names the scope, and pin's lines on an install from a commit or a branch the version.
+    assert "{ project: ' -p', global: ' -g' }" in steps
+    # In the home folder itself, where both scopes use the same .agents/skills/, they name none (installScope is null there).
+    assert ("In the home folder itself, where both scopes use the same `.agents/skills/`, the command names none and the skills "
+            "CLI asks: choose the same scope as in your first install.") in updating
+    for token in ("names the scope of your install, `-p` for the project or `-g` for the home folder, so the skills CLI does not "
+                  "ask for it. Run in the home folder itself, they name none, and it asks.",
+                  "The command has `-p` for an install in the project and `-g` for one in the home folder, and neither when you run "
+                  "`pin` in the home folder itself.",
+                  f"An install on a commit is told that `{SKILLS_CLI} update` keeps it on that commit.",
+                  f"has nothing to move: `{SKILLS_CLI} update` updates one from a branch.",
+                  "or `pin` for a project install pinned to a tag and for one only in the home folder, unless you run the command "
+                  "there. In a BMAD v6 project it always names `update`."):
+        assert token in helper, token
+    for token in ("with `-p` for an install in the project and `-g` for one found only in the home folder, and neither when it "
+                  "runs in the home folder itself, where both scopes use the same `.agents/skills/`.",
+                  "a re-add at `#v<version>`, with `-p` or `-g` as `pin` has it,"):
+        assert token in surface, token
+    # What the guide says of BMAD's installer, the helper says under the step that runs it.
+    assert "Do not count on it for a security review" in guide and "Do not count on it for a security review" in steps
+
+
+def test_the_docs_say_what_pin_tells_after_a_no():
+    """skills 1.12.2 exits 0 in a terminal when the person answers No, so pin reads the lock and the records again and says
+    whether the install moved, and exits 0 as it did."""
+    started = _read(GETTING_STARTED)
+    assert "When you answer No, `pin` says that nothing moved." in started
+    assert "then says whether the install moved: a No moves nothing, and is no failure." in started
+    # Worded for the shell: a person may have typed the command in one that carries an agent's variables.
+    assert ("In a shell it takes for an agent's, the skills CLI asks no security question, so `pin` then says so and links the "
+            "skills.sh pages") in started
+    # A BMAD v6 project stays on Skill Forge 12, so pin gives update's advice there and no command. The advice is another when
+    # _bmad/skf/ cannot be read.
+    advice = "to stay on Skill Forge 12, or first to fix a `_bmad/skf/` it cannot read"
+    assert f"In a BMAD v6 project `pin` prints what `update` prints there: {advice}. `--yes` runs nothing there." in started
+    contract = _slice(_read(STABILITY), "### User-Facing Command Output Formats", "\n### ")
+    assert (f"in a BMAD v6 project it conveys what `update` prints there instead: {advice}, and `--yes` runs nothing there. It "
+            "changes nothing without `--yes`, and when `--yes` runs the command it says whether the install moved") in contract
+    # So there it needs neither the version, npm nor the skills CLI, whose failures exit 1 in any other project.
+    assert ("It exits 1 when it finds no Skill Forge 13 or later, or, outside a BMAD v6 project, cannot tell which version is "
+            "installed, cannot read the registry, or, with `--yes`, runs a command that fails.") in started
+    surface = _slice(_read(STABILITY), "### CLI Command Surface", "### Programmatic API")
+    for token in ("with no flag that answers the skills CLI's security review, then says whether the install moved",
+                  "runs a command that succeeds (the skills CLI exits `0` in a terminal on a No to its security review too, "
+                  "which moves nothing)",
+                  "In a BMAD v6 project, which stays on Skill Forge 12, it prints what `update` prints there, with `pin` as the "
+                  "command to run again when it cannot read `_bmad/skf/`, and no command that moves the install, and `--yes` runs "
+                  "nothing.",
+                  "prints in a BMAD v6 project what `update` prints there, or runs a command that succeeds",
+                  "and when `pin` finds no Skill Forge 13 or later, or, outside a BMAD v6 project, cannot tell its version, cannot "
+                  "read the npm registry, or runs a command that fails."):
+        assert token in surface, token
+    pin = _read(REPO_ROOT / "tools" / "cli" / "commands" / "pin.js")
+    assert ("`The skills CLI took this shell for an agent's, so it asked no security question. Read the findings on these skills "
+            "yourself: ${FINDINGS_PAGES}.`") in pin
+    # The advice for a hosted shell, as Getting Started gives it with an example.
+    assert "before you run the command there, read the skills' pages on skills.sh." in pin
+    assert "before you run the command there, read the skills' pages on skills.sh." in started
+    assert "`Nothing moved: ${stays}`" in pin and "moveResult(plan.move, await readProjectState(root), await readLockPin(root), agent)" in pin
 
 
 def test_bmad_v6_custom_module_advice_leads_with_the_helper_bmad_v6_names():
@@ -3780,9 +4036,9 @@ def test_no_page_or_skill_names_a_publish_command_the_skills_cli_lacks():
     assert not re.search(r"^\W*Publish\b", official, re.M)
     assert "`{package_path}` is `{resolved_skill_package}` relative to the root of the git repository" in official
     scenario = _slice(_read(EXAMPLES), "### Scenario H: OSS Maintainer Publishing Official Skills", "\n---\n")
-    for token in ("people add it with `npx skills@~1.12.2 add <owner>/<repo>`", "the skills CLI has no publish command",
+    for token in (f"people add it with `{SKILLS_CLI} add <owner>/<repo>`", "the skills CLI has no publish command",
                   "lists a skill once people install it that way", f"{first} (of `1.9.0`, `1.10.0` and `2.0.0`, it installs `1.10.0`)",
-                  "`npx skills@~1.12.2 add https://github.com/<owner>/<repo>/tree/<ref>/skills/<name>/<version>/<name>`"):
+                  f"`{SKILLS_CLI} add https://github.com/<owner>/<repo>/tree/<ref>/skills/<name>/<version>/<name>`"):
         assert token in scenario, token
     entry = _slice(_read(TROUBLESHOOTING), "### `npx skills add` finds no skill in a repository you published", "\n### ")
     for token in ("Do not replace the address with `--skill <name>`: when a repository holds several versions of a skill, the "
@@ -3793,7 +4049,7 @@ def test_no_page_or_skill_names_a_publish_command_the_skills_cli_lacks():
     for text in (official, scenario, entry):
         assert "install the oldest" not in text
     row = next(line for line in _read(SKILL_MODEL).splitlines() if line.startswith("| OSS library (maintainer generates) |"))
-    assert "people add it with `npx skills@~1.12.2 add` and the web address of the version's folder" in row
+    assert f"people add it with `{SKILLS_CLI} add` and the web address of the version's folder" in row
 
 
 # The flags and settings that run an agent with no permission prompts, in Claude Code, Codex and Gemini CLI, short forms

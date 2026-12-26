@@ -1,7 +1,7 @@
 /**
  * SKF Install Command
  * Prints the steps that install Skill Forge 13 and changes nothing: the
- * skills CLI installs it (npx skills add) and the bmad skill sets it up
+ * skills CLI installs it (its add command) and the bmad skill sets it up
  * (bmad setup skf). The steps are pinned to this package's version, add the
  * migrate step when a Skill Forge 12 install is found, and, in a BMAD v6
  * project, say to stay on Skill Forge 12 (even when Skill Forge 13 is
@@ -49,7 +49,7 @@ function installLines(state, version) {
     return [
       `${installed} is already installed through the skills CLI (${record.path}).`,
       'To update it:',
-      ...updateSteps({ version, v12, installed: record.version }),
+      ...updateSteps({ version, v12, installed: record.version, scope: state.installScope }),
     ];
   }
   const lines = [`Skill Forge ${version} installs through the skills CLI and BMAD v7. Run these steps in the project folder:`];
