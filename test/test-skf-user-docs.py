@@ -3316,7 +3316,9 @@ def test_the_docs_say_what_pin_tells_after_a_no():
                   "which moves nothing)",
                   "In a BMAD v6 project, which stays on Skill Forge 12, it prints what `update` prints there and no command that "
                   "moves the install, and `--yes` runs nothing.",
-                  "says how a BMAD v6 project stays on Skill Forge 12, or runs a command that succeeds"):
+                  "prints in a BMAD v6 project what `update` prints there, or runs a command that succeeds",
+                  "and when `pin` finds no Skill Forge 13 or later, or, outside a BMAD v6 project, cannot tell its version, cannot "
+                  "read the npm registry, or runs a command that fails."):
         assert token in surface, token
     pin = _read(REPO_ROOT / "tools" / "cli" / "commands" / "pin.js")
     assert ("`The skills CLI took this shell for an agent's, so it asked no security question. Read the findings on these skills "

@@ -44,7 +44,8 @@
  *   was asked in such a shell, or this Node is not supported
  * - In a BMAD v6 project, whatever is installed, pin gives the lines update
  *   gives there and no skills CLI command, reads no registry, and runs nothing
- *   with --yes: exit 0, and 1 still when nothing is installed
+ *   with --yes: exit 0, and 1 still when nothing is installed. When _bmad/skf/
+ *   cannot be read there, those lines say what to fix first
  * - Every skills CLI command in tools/cli is built from the one constant in
  *   lib/skills-cli.js
  * - The update notice names pin for a project install pinned to a tag and for
@@ -119,9 +120,18 @@ function assert(condition, testName, errorMessage = '') {
 // to the releases request ({ status, body }, { error }, { hang: true } or
 // { raw }); the update notice's request gets SKF_TEST_LATEST, or an old
 // version, so no notice prints. Each URL requested is appended to
-// SKF_TEST_HTTP_LOG. SKF_TEST_NODE is the Node version the run reports.
+// SKF_TEST_HTTP_LOG. SKF_TEST_NODE is the Node version the run reports, and
+// SKF_TEST_FAIL_READDIR the folder of the project it has no permission to list.
 const PRELOAD = [
   "const fs = require('node:fs');",
+  `const fsExtra = require(${JSON.stringify(require.resolve('fs-extra'))});`,
+  'const readdir = fsExtra.readdir;',
+  'fsExtra.readdir = async (target, ...rest) => {',
+  '  const locked = process.env.SKF_TEST_FAIL_READDIR;',
+  "  if (locked && String(target).replaceAll(String.fromCodePoint(92), '/').endsWith(`/${locked}`))",
+  "    throw Object.assign(new Error('EACCES: injected by the test'), { code: 'EACCES' });",
+  '  return readdir.call(fsExtra, target, ...rest);',
+  '};',
   "const https = require('node:https');",
   "const { EventEmitter } = require('node:events');",
   'if (process.env.SKF_TEST_NODE)',
@@ -1000,6 +1010,14 @@ async function testBmadV6Project() {
   // What a command prints between its title and its last line, `This command changed nothing.`
   const body = (run) => run.output.split('\n').slice(3, -4).join('\n');
   const STAY = 'This project uses BMAD v6 (_bmad/_config/manifest.yaml, and no BMAD v7 core tools).';
+  // update's first rule: whether Skill Forge 12 is there is not known, so neither is the step that is left.
+  const FIX_FIRST = '_bmad/skf/ could not be read (EACCES), so what it holds is not known. Fix its permissions';
+  const LOCKED = { env: { SKF_TEST_FAIL_READDIR: '_bmad/skf' } };
+  const locked = async (options) => {
+    const dir = await v6(await project(options));
+    await fs.outputFile(path.join(dir, '_bmad', 'skf', 'config.yaml'), 'skills_output_folder: "{project-root}/skills"\n');
+    return dir;
+  };
   const none = 'No Skill Forge 13 or later installed through the skills CLI was found here, in the project or the home folder.\n\n';
   for (const [label, dir, stays, options = {}, status = 0] of [
     ['an install pinned to a tag', await v6(await project({ lock: tagged('v14.0.2') })), '@12 install'],
@@ -1015,24 +1033,28 @@ async function testBmadV6Project() {
       'bmad-method@6 install --custom-source',
     ],
     ['no install', await v6(await project({ version: null })), '@12 install', {}, 1],
+    ['an install pinned to a tag, _bmad/skf/ out of reach', await locked({ lock: tagged('v14.0.2') }), FIX_FIRST, LOCKED],
+    ['an install only in the home folder, _bmad/skf/ out of reach', await locked({ version: null }), FIX_FIRST, { home, ...LOCKED }],
+    ['no install, _bmad/skf/ out of reach', await locked({ version: null }), FIX_FIRST, LOCKED, 1],
   ]) {
+    const first = stays === FIX_FIRST ? FIX_FIRST : STAY;
     const before = await snapshot(dir);
     const update = await runPin(dir, FAKE, { ...options, command: 'update' });
     const run = await runPin(dir, FAKE, options);
     const expected = `${status === 1 ? none : ''}${body(update)}`;
     assert(
-      body(update).startsWith(STAY) && body(update).includes(stays) && body(run) === expected,
+      body(update).startsWith(first) && body(update).includes(stays) && body(run) === expected,
       `${label}: pin says what update says there`,
       run.output,
     );
     assert(run.status === status && !run.fetched, `${label}: exit ${status}, and no registry read`, `${run.status} ${run.fetched}`);
     assert(!/npx \S*skills@/.test(run.output) && noted(run) === 0, `${label}: no skills CLI command, and no review to note`, run.output);
     // An agent's shell, an old Node and a registry that cannot be read change nothing of it.
-    const env = { CLAUDECODE: '1', SKF_TEST_NODE: '22.12.0' };
+    const env = { ...options.env, CLAUDECODE: '1', SKF_TEST_NODE: '22.12.0' };
     const same = await runPin(dir, { error: 'ENOTFOUND' }, { ...options, env });
     assert(same.status === status && same.output === run.output, `${label}: the same offline, for an agent, on an old Node`, same.output);
     const stub = await npxStub(0, { [RECORD]: record('14.1.0') });
-    const yes = await runPin(dir, FAKE, { ...options, args: ['--yes'], env: stub.env });
+    const yes = await runPin(dir, FAKE, { ...options, args: ['--yes'], env: { ...options.env, ...stub.env } });
     assert(
       yes.status === status && yes.output === run.output && !(await fs.pathExists(stub.log)) && (await snapshot(dir)) === before,
       `${label}: --yes says the same and runs nothing`,
@@ -1049,6 +1071,10 @@ async function testBmadV6Project() {
     'a BMAD v6 manifest and the v7 core tools: the command',
     run.output,
   );
+  // In any other project pin does not look at that folder, and still gives its command.
+  await fs.ensureDir(path.join(moved, '_bmad', 'skf'));
+  const beside = await runPin(moved, FAKE, LOCKED);
+  assert(beside.status === 0 && beside.output === run.output, 'the same with _bmad/skf/ out of reach: the command still', beside.output);
 }
 
 async function testUpdateNotice() {
