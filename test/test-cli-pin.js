@@ -46,7 +46,8 @@
  * - In a BMAD v6 project, whatever is installed, pin gives the lines update
  *   gives there and no skills CLI command, reads no registry, and runs nothing
  *   with --yes: exit 0, and 1 still when nothing is installed. When _bmad/skf/
- *   cannot be read there, those lines say what to fix first
+ *   cannot be read there, those lines say what to fix first, and pin's name
+ *   itself, not update, as the command to run again
  * - Every skills CLI command in tools/cli is built from the one constant in
  *   lib/skills-cli.js
  * - The update notice names pin for a project install pinned to a tag and for
@@ -1037,6 +1038,9 @@ async function testBmadV6Project() {
       'bmad-method@6 install --custom-source',
     ],
     ['no install', await v6(await project({ version: null })), '@12 install', {}, 1],
+  const { version } = require('../package.json');
+  // The one difference between the two: each names itself as the command to run again once that is fixed.
+  const again = (command) => `, then run npx bmad-module-skill-forge@${version} ${command} again.`;
     ['an install pinned to a tag, _bmad/skf/ out of reach', await locked({ lock: tagged('v14.0.2') }), FIX_FIRST, LOCKED],
     ['an install only in the home folder, _bmad/skf/ out of reach', await locked({ version: null }), FIX_FIRST, { home, ...LOCKED }],
     ['no install, _bmad/skf/ out of reach', await locked({ version: null }), FIX_FIRST, LOCKED, 1],
@@ -1045,7 +1049,8 @@ async function testBmadV6Project() {
     const before = await snapshot(dir);
     const update = await runPin(dir, FAKE, { ...options, command: 'update' });
     const run = await runPin(dir, FAKE, options);
-    const expected = `${status === 1 ? none : ''}${body(update)}`;
+    const parts = body(update).split(again('update'));
+    const expected = `${status === 1 ? none : ''}${parts.join(again('pin'))}`;
     assert(
       body(update).startsWith(first) && body(update).includes(stays) && body(run) === expected,
       `${label}: pin says what update says there`,
@@ -1072,6 +1077,11 @@ async function testBmadV6Project() {
   const run = await runPin(moved, FAKE);
   assert(
     run.status === 0 && addLines(run.output)[0] === addLine('14.1.0'),
+    assert(
+      parts.length === (first === FIX_FIRST ? 2 : 1) && !run.output.includes(`${version} update`),
+      `${label}: and names itself, not update, as the command to run again`,
+      run.output,
+    );
     'a BMAD v6 manifest and the v7 core tools: the command',
     run.output,
   );

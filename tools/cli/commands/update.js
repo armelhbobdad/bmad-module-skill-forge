@@ -14,9 +14,13 @@ const { installLines, unreadableLines } = require('./install');
 const { readProjectState } = require('../lib/project-state');
 const { commands, installSteps, stayOn12Lines, updateSteps } = require('../lib/steps');
 
-/** The lines update prints for a project's state. In a BMAD v6 project, pin prints them too. */
-function updateLines(state, version) {
-  if (state.moduleUnreadable) return unreadableLines(state, commands(version).helperUpdate);
+/**
+ * The lines update prints for a project's state. In a BMAD v6 project, pin
+ * prints them too, with its own command as the one to run again (`again`)
+ * once _bmad/skf/ can be read.
+ */
+function updateLines(state, version, again = commands(version).helperUpdate) {
+  if (state.moduleUnreadable) return unreadableLines(state, again);
   // Before the rest: a BMAD v6 project stays on 12, even when Skill Forge 13 is installed for the user, in the home folder.
   if (state.v6Only) return stayOn12Lines({ command: state.v12 ? 'update' : 'install', version, v6Install: state.v6Install });
   // Installed by the skills CLI and not set up yet: bmad setup skf comes before any update, and migrate refuses until then.
