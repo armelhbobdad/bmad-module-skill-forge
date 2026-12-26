@@ -51,6 +51,8 @@ const brand = { gold: chalk.hex('#FBBF24') };
 const STABLE = /^(\d+)\.\d+\.\d+$/;
 /** What a person does instead in a shell the skills CLI takes for an agent's, where it asks no security question. */
 const RUN_IT_YOURSELF = 'run the skills CLI command yourself, in a terminal that no coding agent opened, to see the security review';
+/** What to do first in a hosted shell, which can have no other terminal. */
+const HOSTED_SHELL = "A hosted shell can count as an agent's too: before you run the command there, read the skills' pages on skills.sh.";
 
 /** The major of an x.y.z version (a prerelease included), or null. */
 function majorOf(version) {
@@ -111,12 +113,7 @@ async function pinPlan(state, lock, version, { fetch = fetchReleases, agent = fa
   // Under each skills CLI command given to run.
   const notes = [
     ...reviewNote(),
-    ...(agent
-      ? [
-          `The skills CLI takes this shell for an agent's: ${RUN_IT_YOURSELF}.`,
-          "A hosted shell can count as an agent's too: before you run the command there, read the skills' pages on skills.sh.",
-        ]
-      : []),
+    ...(agent ? [`The skills CLI takes this shell for an agent's: ${RUN_IT_YOURSELF}.`, HOSTED_SHELL] : []),
     ...nodeNote(),
   ];
   if (pin?.source) {
@@ -241,13 +238,17 @@ function moveResult({ newest, installed, record, pin, before }, state, lock, age
  * What else to say once the skills CLI ran: what it left unread in a shell it
  * takes for an agent's (`agent`), worded for the shell, since a person may
  * have typed the command, and that this Node is older than it supports. After
- * a run that failed (`finished` false), the same two as advice for the next one.
+ * a run that failed (`finished` false), the same two as advice for the next
+ * one, with the skills.sh pages, which no note before the run gave.
  */
 function runNotes({ finished, agent, node = process.versions.node }) {
   if (!finished) {
     return [
       ...(agent
-        ? [`The skills CLI takes this shell for an agent's, so it stops when it could fetch a critical rating: ${RUN_IT_YOURSELF}.`]
+        ? [
+            `The skills CLI takes this shell for an agent's, so it stops when it could fetch a critical rating: ${RUN_IT_YOURSELF}.`,
+            `${HOSTED_SHELL} They are ${FINDINGS_PAGES}.`,
+          ]
         : []),
       ...nodeNote(node),
     ];

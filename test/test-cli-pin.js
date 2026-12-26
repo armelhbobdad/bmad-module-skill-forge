@@ -41,7 +41,8 @@
  *   no agent opened, and what to read first in a hosted shell; on a Node older
  *   than the skills CLI needs, one line says so. With --yes, which runs it at
  *   once, pin says after the run what happened instead: no security question
- *   was asked in such a shell, or this Node is not supported
+ *   was asked in such a shell, or this Node is not supported; when the run
+ *   failed in such a shell, both pieces of advice and the skills.sh pages
  * - In a BMAD v6 project, whatever is installed, pin gives the lines update
  *   gives there and no skills CLI command, reads no registry, and runs nothing
  *   with --yes: exit 0, and 1 still when nothing is installed. When _bmad/skf/
@@ -836,6 +837,12 @@ async function testRunByAgent() {
     'an agent runs pin --yes and the skills CLI stops: the advice to run it in your own terminal',
     stopped.output,
   );
+  assert(
+    after(stopped, `${HOSTED} They are ${FINDINGS_PAGES}.`) && stopped.output.indexOf(HOSTED) > stopped.output.indexOf(ADVICE),
+    'and under it what to read first in a hosted shell, with both skills.sh pages',
+    stopped.output,
+  );
+  assert(!/bypass|SKILLS_AUDIT|--yes/.test(stopped.output), 'and no flag that skips the review', stopped.output);
   const person = await yes(0, release, {});
   assert(
     !person.output.includes('this shell') && noted(person) === 1,
@@ -843,11 +850,7 @@ async function testRunByAgent() {
     person.output,
   );
   const failing = await yes(1, {}, {});
-  assert(
-    failing.status === 1 && !failing.output.includes(ADVICE),
-    'a person runs pin --yes and it fails: nothing on agents',
-    failing.output,
-  );
+  assert(failing.status === 1 && advised(failing) === 0, 'a person runs pin --yes and it fails: nothing on agents', failing.output);
 }
 
 async function testNodeNote() {
