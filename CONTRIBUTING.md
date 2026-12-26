@@ -57,7 +57,7 @@ Then ask your agent in that project to run `bmad setup skf`, which installs the 
 **Dogfooding a release in the checkout.** To forge skills with Skill Forge inside this repository, for example skills for the tools SKF itself uses, install a released version from its tag, never from the working tree:
 
 ```bash
-npx skills@~1.12.2 add "armelhbobdad/bmad-module-skill-forge#v14.2.0" --skill "*" -a claude-code --copy
+npx skills@~1.12.2 add "armelhbobdad/bmad-module-skill-forge#v14.3.0" --skill "*" -a claude-code --copy
 ```
 
 Run it in your own terminal, not through an agent, and read the security findings it shows before you answer its last question.
