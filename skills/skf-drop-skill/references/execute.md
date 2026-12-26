@@ -59,7 +59,7 @@ When `keep_version` is bound (select.md §7), make it the active version first, 
 
 ```bash
 uv run {updateActiveSymlinkHelper} update --skill-group "{skills_output_folder}/{target_skill}" --version='{keep_version}'
-uv run {manifestOpsHelper} "{skills_output_folder}" set '{target_skill}' '{keep_version}' --keep-last-exported
+uv run {manifestOpsHelper} "{skills_output_folder}" set --keep-last-exported -- '{target_skill}' '{keep_version}'
 ```
 
 When the helper is missing, or `update` exits non-zero or prints no JSON, HALT (exit code 4, `halt_reason: "write-failed"`, phase `execute:keep-active`) in every mode, before `set` runs, with the resolved `skill`, `drop_mode` and `versions_affected` in the halt envelope: "**SKF cannot make `{keep_version}` the active version:** {its `halt_message`, its first stderr line, or "the active-link helper is missing; ask the bmad skill to run `bmad setup skf` from the project root"}. Nothing was changed. Re-run the drop once the cause is fixed." A `set` that exits non-zero takes the manifest-write HALT below.
@@ -67,7 +67,7 @@ When the helper is missing, or `update` exits non-zero or prints no JSON, HALT (
 Then deprecate every version in scope in one call:
 
 ```bash
-uv run {manifestOpsHelper} "{skills_output_folder}" deprecate '{target_skill}' {each version in target_versions, each in single quotes, space-separated}
+uv run {manifestOpsHelper} "{skills_output_folder}" deprecate -- '{target_skill}' {each version in target_versions, each in single quotes, space-separated}
 ```
 
 The helper checks every version before it marks any, sets the `status` of each to `"deprecated"` and writes the manifest atomically, once. It leaves `active_version` as it is: after a keep it names `{keep_version}`; otherwise, when the dropped version was the active one (the step 1 guard lets that through only for the last non-deprecated version), it still names it, and every consumer leaves deprecated versions out of exports.
@@ -77,7 +77,7 @@ The helper checks every version before it marks any, sets the `status` of each t
 - **Deprecate (`drop_mode == "deprecate"`):** mark every version deprecated and keep the entry, so the soft drop stays reversible. With no version, the helper sets the `status` of every version under `exports.{target_skill}.versions` to `"deprecated"` and leaves `active_version` as it is:
 
   ```bash
-  uv run {manifestOpsHelper} "{skills_output_folder}" deprecate '{target_skill}'
+  uv run {manifestOpsHelper} "{skills_output_folder}" deprecate -- '{target_skill}'
   ```
 
 - **Purge:** the helper deletes the `exports.{target_skill}` key entirely:

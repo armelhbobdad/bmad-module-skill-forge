@@ -600,7 +600,7 @@ def test_manifest_path_is_bound_only_once_the_manifest_is_written():
     manifest = _section(update, "### 9b. Update Export Manifest", "### 9c. ")
     bind = "Once every `set` has exited 0, bind `{manifest_path}` ← `{skills_output_folder}/.export-manifest.json`"
     assert bind in manifest
-    assert manifest.index("[--ides {ides_written}]") < manifest.index(bind)
+    assert manifest.index("[--ides='{ides_written}']") < manifest.index(bind)
     meaning = SCHEMA["properties"]["manifest_path"]["description"]
     assert "Null when no manifest write completed: every dry run, and every halt before the manifest write" in meaning
 
@@ -1143,9 +1143,8 @@ def test_a_version_run_makes_an_earlier_version_active_again(tmp_path):
         proc = _run(_argv(flip_call, filled))
         assert proc.returncode == 0, proc.stderr
         assert json.loads(proc.stdout)["points_to"] == version
-        # `set` records the version in the exported package's metadata.json.
-        metadata = json.loads((Path(resolved["skill_package"]) / "metadata.json").read_text(encoding="utf-8"))
-        proc = _run(_argv(set_call, {**filled, "version": metadata["version"]}))
+        # `set` records the version folder `resolve` chose.
+        proc = _run(_argv(set_call, {**filled, "resolved_version": resolved["chosen_version"]}))
         assert proc.returncode == 0, proc.stderr
         return resolved
 

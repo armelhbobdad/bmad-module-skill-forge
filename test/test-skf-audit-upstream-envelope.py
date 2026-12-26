@@ -172,7 +172,7 @@ def test_the_upstream_check_is_one_helper_call():
 def test_c_reads_the_upstream_ref_into_a_private_tree():
     section = _checkout()
     resolve = _fenced(section, "{sourceTreeHelper} resolve")
-    assert resolve == ('uv run {sourceTreeHelper} resolve --source-repo=\'{source_repo}\' --source-root '
+    assert resolve == ('uv run {sourceTreeHelper} resolve --metadata "{resolved_skill_package}/metadata.json" --source-root '
                        '"{source_root}" --target-ref=\'{upstream_ref}\' --timeout "{tree_timeout}"')
     assert "--update-clone" not in resolve
     flow = _flow(section)

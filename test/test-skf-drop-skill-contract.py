@@ -1289,11 +1289,10 @@ def test_the_guard_recovery_lets_the_drop_through(tmp_path):
                  "skill_name": "cognee", "requested_version": keep})
     assert proc.returncode == 0, proc.stderr
     assert json.loads(proc.stdout)["points_to"] == "0.5.0"
-    metadata = json.loads((Path(resolved["skill_package"]) / "metadata.json").read_text(encoding="utf-8"))
-    command = _one_command(update, "{manifestOpsHelper}").replace(" [--ides {ides_written}]", "")
+    command = _one_command(update, "{manifestOpsHelper}").replace(" [--ides='{ides_written}']", "")
     proc = _run(command.replace("{skill-name}", "{skill_name}"),
                 {"manifestOpsHelper": str(MANIFEST_OPS), "skills_output_folder": str(skills),
-                 "skill_name": "cognee", "version": metadata["version"]})
+                 "skill_name": "cognee", "resolved_version": resolved["chosen_version"]})
     assert proc.returncode == 0, proc.stderr
     entry = _roster_entry(skills, forge, "cognee")
     assert entry["active_version"] == "0.5.0"
