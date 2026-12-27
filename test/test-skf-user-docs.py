@@ -2350,8 +2350,9 @@ def test_customizing_section_and_chain_docs_follow_the_activation():
     customizing = _slice(doc, "## Customizing a Workflow", "Settings every workflow has:")
     # The resolver reads the `[workflow]` table only, the first table of every bundled file.
     opening = _paragraph(customizing, "Every workflow ships a `customize.toml`")
-    assert ("Start the file with a `[workflow]` line, as the bundled file does: a setting above it is ignored "
-            "without a warning.") in opening
+    assert ("Start the file with a `[workflow]` line, as the bundled file does: the workflow ignores a setting above "
+            "it without a warning of its own, while from BMAD 7.3.0 `bmad setup` lists it under "
+            "`custom_incompatible`.") in opening
     for skill in _workflow_skills():
         tables = re.findall(r"^\[[^\]]+\]", _read(SRC / skill / "customize.toml"), flags=re.M)
         assert tables[:1] == ["[workflow]"], skill
@@ -2379,7 +2380,8 @@ def test_customizing_section_and_chain_docs_follow_the_activation():
         assert token in resolver, token
     forger = _paragraph(customizing, "Ferris reads `_bmad/custom/skf-forger.toml`")
     # Ferris resolves `--key agent`: his override opens with `[agent]`, not the `[workflow]` the opening names.
-    assert "under an `[agent]` line, as his bundled file does (a `[workflow]` table there is ignored)" in forger
+    assert ("under an `[agent]` line, as his bundled file does (he ignores a `[workflow]` table there, and from BMAD "
+            "7.3.0 `bmad setup` lists it under `custom_incompatible`)") in forger
     tables = re.findall(r"^\[[^\]]+\]", _read(SRC / "skf-forger" / "customize.toml"), flags=re.M)
     assert tables[:1] == ["[agent]"], tables
     assert "--key agent" in _read(SRC / "skf-forger" / "SKILL.md")
@@ -4285,4 +4287,3 @@ def test_the_docs_name_the_description_seeds_of_brief_and_analyze_source():
     fallback = _module("skf-compose-description.py").FALLBACK
     assert fallback.format(name="<name>", target="<url>") in analyze
     assert fallback.format(name="<name>", target="<target>") in brief
-

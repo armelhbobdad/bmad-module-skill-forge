@@ -919,7 +919,8 @@ def test_the_guard_is_set_under_the_workflow_table():
     comment = _comment(_read(CUSTOMIZE), "# --- Optional safety scalar ---", 'forbid_purge_in_headless = ""')
     for token in ("In {project-root}/_bmad/custom/skf-drop-skill.toml (or .user.toml) write it under the table, "
                   'as two lines: `[workflow]` then `forbid_purge_in_headless = "true"`.',
-                  "A key above the `[workflow]` line is ignored without a warning, which leaves the guard off."):
+                  "The workflow ignores a key above the `[workflow]` line, without a warning of its own, which leaves "
+                  "the guard off. From BMAD 7.3.0, bmad setup lists such a key under custom_incompatible"):
         assert token in comment, token
     headless = next(line for line in _read(CONTRACT).splitlines() if line.startswith("| **Headless** |"))
     assert "set under `[workflow]` in a team or personal override" in headless

@@ -81,6 +81,28 @@ Since Skill Forge 14.0, a halt message names the step that brings back a missing
 
 Then re-run the workflow that stopped. Neither step touches the skills you generated or your forge data.
 
+### `bmad setup` lists an SKF override as incompatible
+
+From BMAD 7.3.0, `bmad setup` compares each override file, `_bmad/custom/<skill-name>.toml` and `_bmad/custom/<skill-name>.user.toml`, with the `customize.toml` its skill ships. It lists under `custom_incompatible`, and calls the install not current until you fix it:
+
+- a value of another type than the bundled one, such as the TOML boolean `true` for `force_source_authority_in_headless` or `forbid_purge_in_headless`, a number without quotes for `default_threshold`, or a number in quotes for `quality_gate_soft_target`;
+- a key the bundled file does not have there, such as one written above the `[workflow]` line, or Test Skill's `scoring_rules_path`, which SKF removed;
+- a file that does not parse.
+
+BMAD may add that the skill will halt on its next run, and that you should update or remove the override. No SKF workflow halts because of this report: each one reads the file as it did before BMAD 7.3.0. The four settings above work in either form, a key above the `[workflow]` line is ignored, and a file that does not parse makes the workflow warn and use its bundled settings.
+
+**Fix:** correct how the setting is written, and do not delete it to clear the report. Without `forbid_purge_in_headless`, nothing blocks a headless purge, and without `force_source_authority_in_headless`, a headless rename of an official skill halts unless you pass `--acknowledge-official`. Write each setting under the `[workflow]` line (for Ferris, `[agent]`), in the type of its bundled value:
+
+| Setting | How to write it |
+| --- | --- |
+| Drop Skill `forbid_purge_in_headless` | `forbid_purge_in_headless = "true"` |
+| Rename Skill `force_source_authority_in_headless` | `force_source_authority_in_headless = "true"` |
+| Test Skill `default_threshold` | `default_threshold = "85"` |
+| Campaign `quality_gate_soft_target` | `quality_gate_soft_target = 85` |
+| Campaign `quality_gate_soft_fallback` | `quality_gate_soft_fallback = 75` |
+
+A setting you move from above the `[workflow]` line to below it takes effect from then on. Delete only a key that SKF removed, such as `scoring_rules_path`: it does nothing. Then ask your agent to run `bmad setup skf` again. [Customizing a Workflow](/docs/workflows.md#customizing-a-workflow) describes the settings.
+
 ### Forge reports ast-grep is unavailable
 
 If setup reports that ast-grep was not detected, install it to unlock the Forge tier: <https://ast-grep.github.io>. Re-run `@Ferris SF` afterward and your tier upgrades automatically. If `tier_override` is set in `_bmad/_memory/forger-sidecar/preferences.yaml`, setup keeps that tier instead; set it to `~` to use the detected one.

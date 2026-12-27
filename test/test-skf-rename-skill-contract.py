@@ -344,22 +344,27 @@ def test_the_setting_stays_a_standing_approval():
     assert tomllib.loads(toml)["workflow"]["force_source_authority_in_headless"] == ""
     comment = _section(toml, "# --- Optional safety scalar ---", '\nforce_source_authority_in_headless = ""')
     assert FLAG in comment and "standing approval" in comment and "TOML boolean" in comment
+    # From BMAD 7.3.0, `bmad setup` lists the boolean under custom_incompatible, so neither text offers it to write.
+    words = " ".join(line.lstrip("#").strip() for line in comment.splitlines())
+    assert 'Set it to "true", in quotes, in a team or personal override' in words
+    assert "(or the TOML boolean" not in words and "(or the TOML boolean" not in _read("docs/workflows.md")
     binding = next(line for line in _read(SKILL).splitlines() if "`{forceSourceAuthorityInHeadless}` ←" in line)
     assert 'is `"true"` or the TOML boolean `true`' in binding, "a TOML bool true must not halt"
 
 
 def test_the_setting_is_written_under_the_workflow_table():
     """#1108: the resolver reads `--key workflow`, so a key written above the `[workflow]` line lands at the
-    file's root, never reaches the gate and warns nothing. The comment, the halt, the Headless row and the docs
-    give the `[workflow]` form, and TOML bears the comment's two lines out."""
+    file's root and never reaches the gate, and the run warns nothing. The comment, the halt, the Headless row and
+    the docs give the `[workflow]` form, and TOML bears the comment's two lines out."""
     toml = CUSTOMIZE.read_text(encoding="utf-8")
     comment = " ".join(line.lstrip("#").strip() for line in _section(
         toml, "# --- Optional safety scalar ---", '\nforce_source_authority_in_headless = ""').splitlines())
     for token in ("records the decision in its headless_decisions. In {project-root}/_bmad/custom/"
                   "skf-rename-skill.toml (or .user.toml) write it under the table, as two lines: `[workflow]` then "
                   '`force_source_authority_in_headless = "true"`.',
-                  "A key above the `[workflow]` line is ignored without a warning, and headless renames of an "
-                  "official skill keep halting."):
+                  "The workflow ignores a key above the `[workflow]` line, without a warning of its own, and headless "
+                  "renames of an official skill keep halting. From BMAD 7.3.0, bmad setup lists such a key under "
+                  "custom_incompatible"):
         assert token in comment, token
     # The comment's two lines, written as an override file, set the key the gate reads.
     lines = re.search(r"as two lines: `(\[workflow\])` then `([^`]+)`", comment).groups()

@@ -74,13 +74,15 @@ on_complete = ""
 # is off. Quote the value, as in "true". In
 # {project-root}/_bmad/custom/skf-drop-skill.toml (or .user.toml) write it
 # under the table, as two lines: `[workflow]` then
-# `forbid_purge_in_headless = "true"`. A key above the `[workflow]` line is
-# ignored without a warning, which leaves the guard off. With the guard
-# on, a headless run with `mode=purge` HALTs at activation with exit code 6
-# (`halt_reason: "headless-purge-forbidden"`) instead of deleting files:
-# re-run with `mode=deprecate`, or interactively. A draft skill with no
-# manifest entry cannot be deprecated, so it needs an interactive run or
-# the guard off. The drop mode has no default: every run passes `mode` or
-# answers the prompt. Empty string = no guard (default).
+# `forbid_purge_in_headless = "true"`. The workflow ignores a key above the
+# `[workflow]` line, without a warning of its own, which leaves the guard
+# off. From BMAD 7.3.0, bmad setup lists such a key under
+# custom_incompatible, and a TOML true or false too, which still turns the
+# guard on. With the guard on, a headless run with `mode=purge` HALTs at
+# activation with exit code 6 (`halt_reason: "headless-purge-forbidden"`)
+# instead of deleting files: re-run with `mode=deprecate`, or interactively.
+# A draft skill with no manifest entry cannot be deprecated, so it needs an
+# interactive run or the guard off. The drop mode has no default: every run
+# passes `mode` or answers the prompt. Empty string = no guard (default).
 
 forbid_purge_in_headless = ""
