@@ -1,0 +1,5 @@
+type: fixed
+scope: helper-cli
+prs: [1485]
+summary: |
+  When `migrate` warns that IDEs are left with no Skill Forge 13 skills, what it tells you to do now matches what the skills CLI offers for each IDE it names. It says to run the command from the project folder, and which IDEs the command is for. It says to pick Claude Code, CodeBuddy and Trae if the skills CLI lists them to pick, and that the skills CLI includes the others without asking, unless it lists them to pick. For iFlow, it says that the skills CLI cannot add Skill Forge. For Kiro, it says that Kiro's docs name `.agents/skills/` for Kiro CLI 3.7.1 or later only and, when Skill Forge is already in an `.agents/skills/`, whether that is the project's or your home folder's. It gives no command for an IDE the command could do nothing for: iFlow, and Kiro when Skill Forge is already there. It used to tell you to pick every IDE it named, but the skills CLI does not have iFlow, and lists most of the others to pick only when it detects no agent.

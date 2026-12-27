@@ -491,8 +491,12 @@ function runMigrate(root, project, ...args) {
       ].join('\n'),
     );
   }
+  // No Skill Forge in the home folder of whoever runs the tests reaches the plan: os.homedir() reads one of the two.
+  const home = path.join(root, 'home');
+  fs.mkdirSync(home, { recursive: true });
   const run = spawnSync(process.execPath, ['--require', preload, CLI, 'migrate', '--project-root', project, ...args, '--json'], {
     cwd: root,
+    env: { ...process.env, HOME: home, USERPROFILE: home },
     encoding: 'utf8',
     timeout: 120_000,
   });
@@ -560,6 +564,29 @@ test('the detect signals are the ones the CLI finds on test/fixtures/v12-install
     assert.ok(signals.includes(signal), `the CLI finds no ${signal} on the fixture: ${signals.join(', ')}`);
   }
   assert.ok(!signals.includes('.claude/skills/skf-forger/'), 'an SKF 13 skill, which carries a bmod.toml, is no signal');
+});
+
+test('the guide gives an IDE left without SKF 13 the command migrate prints for it', () => {
+  const { addAgainCommand } = require('../tools/cli/lib/steps.js');
+  const relay = migration()
+    .guide.split('\n')
+    .find((line) => line.includes('`agents_left` entry'));
+  const command = addAgainCommand('<version>', 'project');
+  assert.match(command, / -p$/, 'migrate names no scope, so the skills CLI asks for one');
+  assert.ok(relay.includes(`\`${command}\``), `the guide does not give ${command}`);
+  // -p installs into the folder the command runs in, and the skills CLI picks the agents chosen last, not the one left.
+  const told = relay.slice(relay.indexOf(command));
+  assert.ok(
+    told.includes('to run from the project folder, choosing that agent '),
+    'the guide does not say where to run it and what to pick',
+  );
+  assert.ok(relay.includes('For iFlow, say that the skills CLI cannot add SKF.'), 'the guide gives iFlow a command that cannot add it');
+  assert.ok(
+    relay.includes(
+      'For each entry except iFlow, and except Kiro when `bmod-skf/bmod.toml` is in `.agents/skills` of the project or of the home folder, give the user',
+    ),
+    'the guide gives Kiro a command that migrate does not, with Skill Forge in one of the two .agents/skills',
+  );
 });
 
 test('migrate refuses and changes nothing when [modules.skf] is missing, as the precautions say', () => {
