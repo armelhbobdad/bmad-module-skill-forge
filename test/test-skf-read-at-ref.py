@@ -149,6 +149,14 @@ PINS = {
     "audit-tools": ("skf-audit-skill/references/re-index.md",
                     "**Tool resolution:** `gh_bridge` → direct file I/O under `{source_root}`, never the GitHub API: the audit "
                     "compares the skill with that folder, and GitHub would answer with its default branch."),
+    # Test Skill with neither the source nor an inventory of its own
+    "test-remote": (SHARED + "source-access-protocol.md",
+                    "read the entry point remotely, at the ref metadata.json records (its `source_commit`, else its `source_ref`), to "
+                    "build the export inventory from scratch."),
+    "test-fallback": (SHARED + "source-access-protocol.md",
+                      "When neither names one (null, empty, `HEAD` or `local`), or it cannot be read there, read the default branch "
+                      "instead and say so on the **Impact** line of the report's Access Degradation Notice: its exports can be another "
+                      "version's. Set `analysis_confidence: remote-only`."),
     # Brief Skill's auto path: the docs of the version the skill is built from
     "auto-docs-ref": ("skf-brief-skill/references/step-auto-brief.md",
                       "Pass `--ref` when the brief holds a `target_ref` and its `forge_tier` is not `Quick`: the helper then reads the "

@@ -1,0 +1,4 @@
+type: fixed
+scope: skf-test-skill
+summary: |
+  When Test Skill has neither the source on disk nor a list of exports recorded with the skill, it reads the package's entry point from the remote repository. It now reads it at the commit or ref the skill's `metadata.json` records, where no ref was named and the default branch could be compared with a skill of an older version. When none is recorded, or it cannot be read there, the default branch is read as before and the report's Access Degradation Notice says so.
