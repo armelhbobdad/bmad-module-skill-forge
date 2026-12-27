@@ -60,7 +60,7 @@ When SKF reads a definition by eye instead, the receipt says so: `[SRC:...]`, wi
 Requires [Node.js](https://nodejs.org/) >= 22, [Python](https://www.python.org/) >= 3.11, and [uv](https://docs.astral.sh/uv/), the tool SKF uses to run its Python scripts. The skills CLI that installs it needs Node.js 22.20 or later. Skill Forge is a BMAD v7 module: install it with the skills CLI at a release tag, adding BMAD v7's `bmad` skill first when your project does not have it:
 
 ```bash
-npx skills@~1.12.2 add "bmad-code-org/BMAD-METHOD/skills/core-tools#v7.2.1" --skill "*"
+npx skills@~1.12.2 add "bmad-code-org/BMAD-METHOD/skills/core-tools#v7.3.0" --skill "*"
 npx skills@~1.12.2 add "armelhbobdad/bmad-module-skill-forge#v14.4.0" --skill "*"
 ```
 
