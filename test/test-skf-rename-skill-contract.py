@@ -355,22 +355,24 @@ def test_the_setting_stays_a_standing_approval():
 def test_the_setting_is_written_under_the_workflow_table():
     """#1108: the resolver reads `--key workflow`, so a key written above the `[workflow]` line lands at the
     file's root and never reaches the gate, and the run warns nothing. The comment, the halt, the Headless row and
-    the docs give the `[workflow]` form, and TOML bears the comment's two lines out."""
+    the docs name the `[workflow]` line, and TOML bears the comment's form out."""
     toml = CUSTOMIZE.read_text(encoding="utf-8")
     comment = " ".join(line.lstrip("#").strip() for line in _section(
         toml, "# --- Optional safety scalar ---", '\nforce_source_authority_in_headless = ""').splitlines())
     for token in ("records the decision in its headless_decisions. In {project-root}/_bmad/custom/"
-                  "skf-rename-skill.toml (or .user.toml) write it under the table, as two lines: `[workflow]` then "
-                  '`force_source_authority_in_headless = "true"`.',
+                  "skf-rename-skill.toml (or .user.toml) write it under the file's `[workflow]` line (add one if the "
+                  'file has none): `force_source_authority_in_headless = "true"`.',
                   "The workflow ignores a key above the `[workflow]` line, without a warning of its own, and headless "
                   "renames of an official skill keep halting. From BMAD 7.3.0, bmad setup lists such a key under "
                   "custom_incompatible"):
         assert token in comment, token
-    # The comment's two lines, written as an override file, set the key the gate reads.
-    lines = re.search(r"as two lines: `(\[workflow\])` then `([^`]+)`", comment).groups()
-    assert tomllib.loads("\n".join(lines))["workflow"] == {"force_source_authority_in_headless": "true"}
+    # The comment's form, under the one `[workflow]` line of a file that holds another setting, is the key the gate
+    # reads. A second `[workflow]` line would stop the file from parsing.
+    form = re.search(r"under the file's `\[workflow\]` line \(add one if the file has none\): `([^`]+)`", comment).group(1)
+    written = tomllib.loads(f"[workflow]\npersistent_facts = []\n{form}\n")["workflow"]
+    assert written["force_source_authority_in_headless"] == "true"
     # The same key without the table line parses, but `workflow` holds no setting: the gate keeps halting.
-    bare = tomllib.loads(lines[1])
+    bare = tomllib.loads(form)
     assert bare == {"force_source_authority_in_headless": "true"}
     assert "force_source_authority_in_headless" not in bare.get("workflow", {})
     halt = next(line for line in _source_authority().splitlines() if '"source-authority-blocked"' in line)
@@ -382,7 +384,8 @@ def test_the_setting_is_written_under_the_workflow_table():
             "every headless run.") in headless
     assert "(SKILL.md On Activation step 3 names the files)" not in headless
     docs = next(line for line in _read("docs/workflows.md").splitlines() if line.startswith("- Rename Skill: pass"))
-    assert docs.endswith('Write it as two lines, `[workflow]` then `force_source_authority_in_headless = "true"`.')
+    assert docs.endswith("Write it under the file's `[workflow]` line (add one if the file has none): "
+                         '`force_source_authority_in_headless = "true"`.')
 
 
 def _decision_reasons() -> list[str]:

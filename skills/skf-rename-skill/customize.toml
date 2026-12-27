@@ -85,7 +85,7 @@ on_complete = ""
 # rename of an official skill proceed; each run still records the decision in
 # its headless_decisions. In
 # {project-root}/_bmad/custom/skf-rename-skill.toml (or .user.toml) write it
-# under the table, as two lines: `[workflow]` then
+# under the file's `[workflow]` line (add one if the file has none):
 # `force_source_authority_in_headless = "true"`. The workflow ignores a key
 # above the `[workflow]` line, without a warning of its own, and headless
 # renames of an official skill keep halting. From BMAD 7.3.0, bmad setup

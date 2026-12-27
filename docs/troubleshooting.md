@@ -85,13 +85,13 @@ Then re-run the workflow that stopped. Neither step touches the skills you gener
 
 From BMAD 7.3.0, `bmad setup` compares each override file, `_bmad/custom/<skill-name>.toml` and `_bmad/custom/<skill-name>.user.toml`, with the `customize.toml` its skill ships. It lists under `custom_incompatible`, and calls the install not current until you fix it:
 
-- a value of another type than the bundled one, such as the TOML boolean `true` for `force_source_authority_in_headless` or `forbid_purge_in_headless`, a number without quotes for `default_threshold`, or a number in quotes for `quality_gate_soft_target`;
-- a key the bundled file does not have there, such as one written above the `[workflow]` line, or Test Skill's `scoring_rules_path`, which SKF removed;
+- a value of another type than the bundled one, such as the TOML boolean `true` for `force_source_authority_in_headless` or `forbid_purge_in_headless`, a number without quotes for `default_threshold`, or a number in quotes for `quality_gate_soft_target` (for `on_complete`, `bmad setup` also accepts a list of strings, while SKF needs one string);
+- a key the bundled file does not have there, such as one written above the `[workflow]` line, one under `[workflow]` in Ferris's file, or Test Skill's `scoring_rules_path`, which SKF removed;
 - a file that does not parse.
 
 BMAD may add that the skill will halt on its next run, and that you should update or remove the override. No SKF workflow halts because of this report: each one reads the file as it did before BMAD 7.3.0. The four settings above work in either form, a key above the `[workflow]` line is ignored, and a file that does not parse makes the workflow warn and use its bundled settings.
 
-**Fix:** correct how the setting is written, and do not delete it to clear the report. Without `forbid_purge_in_headless`, nothing blocks a headless purge, and without `force_source_authority_in_headless`, a headless rename of an official skill halts unless you pass `--acknowledge-official`. Write each setting under the `[workflow]` line (for Ferris, `[agent]`), in the type of its bundled value:
+**Fix:** correct how the setting is written, and do not delete one that is in effect just to clear the report: without `forbid_purge_in_headless`, the headless purge guard is off, and without `force_source_authority_in_headless`, a headless rename of an official skill halts unless you pass `--acknowledge-official`. Write each setting under the file's `[workflow]` line (`[agent]` for Ferris; add the line if the file has none), in the type of its bundled value:
 
 | Setting | How to write it |
 | --- | --- |
@@ -101,7 +101,9 @@ BMAD may add that the skill will halt on its next run, and that you should updat
 | Campaign `quality_gate_soft_target` | `quality_gate_soft_target = 85` |
 | Campaign `quality_gate_soft_fallback` | `quality_gate_soft_fallback = 75` |
 
-A setting you move from above the `[workflow]` line to below it takes effect from then on. Delete only a key that SKF removed, such as `scoring_rules_path`: it does nothing. Then ask your agent to run `bmad setup skf` again. [Customizing a Workflow](/docs/workflows.md#customizing-a-workflow) describes the settings.
+Keep the value you meant: the table turns the purge guard and the rename approval on. `force_source_authority_in_headless = ""` (or `"false"`) keeps the approval off. `forbid_purge_in_headless = ""` turns the guard off, while `"false"` leaves it on.
+
+A key above the `[workflow]` line has never applied, so deleting it changes nothing, while moving it below the line turns it on. A setting you move under the right table (`[workflow]`, or `[agent]` for Ferris) takes effect from then on. Ferris has no `on_complete`, so delete it from his file. Delete a key that SKF removed too, such as `scoring_rules_path`: it does nothing. Then ask your agent to run `bmad setup skf` again. [Customizing a Workflow](/docs/workflows.md#customizing-a-workflow) describes the settings.
 
 ### Forge reports ast-grep is unavailable
 

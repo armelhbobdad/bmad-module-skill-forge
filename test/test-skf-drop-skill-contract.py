@@ -915,22 +915,23 @@ def test_any_non_empty_forbid_value_turns_the_purge_guard_on():
 def test_the_guard_is_set_under_the_workflow_table():
     """Step 5b run 2 customization-1: the resolver reads `--key workflow`, so a key written above the
     `[workflow]` line lands at the file's root, never reaches the guard and warns nothing. The comment and
-    the Headless row give the two-line form and say what a header-less key does, and TOML bears both out."""
+    the Headless row say where to write it and what a header-less key does, and TOML bears both out."""
     comment = _comment(_read(CUSTOMIZE), "# --- Optional safety scalar ---", 'forbid_purge_in_headless = ""')
-    for token in ("In {project-root}/_bmad/custom/skf-drop-skill.toml (or .user.toml) write it under the table, "
-                  'as two lines: `[workflow]` then `forbid_purge_in_headless = "true"`.',
+    for token in ("In {project-root}/_bmad/custom/skf-drop-skill.toml (or .user.toml) write it under the file's "
+                  '`[workflow]` line (add one if the file has none): `forbid_purge_in_headless = "true"`.',
                   "The workflow ignores a key above the `[workflow]` line, without a warning of its own, which leaves "
                   "the guard off. From BMAD 7.3.0, bmad setup lists such a key under custom_incompatible"):
         assert token in comment, token
     headless = next(line for line in _read(CONTRACT).splitlines() if line.startswith("| **Headless** |"))
     assert "set under `[workflow]` in a team or personal override" in headless
-    assert ("A key written without the `[workflow]` line is ignored with no warning, and the guard stays off."
-            in headless)
-    # The comment's two lines, written as an override file, set the key the guard reads.
-    lines = re.search(r"as two lines: `(\[workflow\])` then `([^`]+)`", comment).groups()
-    assert tomllib.loads("\n".join(lines))["workflow"] == {"forbid_purge_in_headless": "true"}
+    assert ("A key written without the `[workflow]` line is ignored with no warning, and the guard stays off. From BMAD "
+            "7.3.0, `bmad setup` lists it under `custom_incompatible`.") in headless
+    # The comment's form, under the one `[workflow]` line of a file that holds another setting, is the key the guard
+    # reads. A second `[workflow]` line would stop the file from parsing.
+    form = re.search(r"under the file's `\[workflow\]` line \(add one if the file has none\): `([^`]+)`", comment).group(1)
+    assert tomllib.loads(f"[workflow]\npersistent_facts = []\n{form}\n")["workflow"]["forbid_purge_in_headless"] == "true"
     # The same key without the table line parses, but `workflow` holds no guard: the warning stays true.
-    bare = tomllib.loads(lines[1])
+    bare = tomllib.loads(form)
     assert bare == {"forbid_purge_in_headless": "true"}
     assert "forbid_purge_in_headless" not in bare.get("workflow", {})
 

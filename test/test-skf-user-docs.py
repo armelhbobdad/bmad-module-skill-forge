@@ -2290,7 +2290,8 @@ def test_settings_list_names_only_settings_that_take_effect():
                   'An override file that fails to parse, the team one or your personal one, stops the '
                   'customization script: the run warns as above and ignores both override files, which leaves '
                   'the guard off, so write the value quoted, such as `"true"`.',
-                  'Write it as two lines, `[workflow]` then `forbid_purge_in_headless = "true"`.',
+                  "Write it under the file's `[workflow]` line (add one if the file has none): "
+                  '`forbid_purge_in_headless = "true"`.',
                   "`--acknowledge-official`", "the TOML boolean `true`", "the six house-style tables"):
         assert token in settings, token
     rules = _headings(RA_REFS / "refinement-rules.md")
@@ -2393,7 +2394,9 @@ def test_customizing_section_and_chain_docs_follow_the_activation():
     arrays = sorted(key for key, value in agent.items() if isinstance(value, list))
     assert arrays == ["activation_steps_append", "activation_steps_prepend", "persistent_facts"], arrays
     for token in [f"`{key}`" for key in arrays] + ["`_bmad/custom/skf-forger.user.toml`",
-                                                   "roster values stay as shipped", "he has no `on_complete`",
+                                                   "His own run keeps his name, title and the other agent roster values as "
+                                                   "shipped, while BMAD's roster shows an `[agent]` name, title or "
+                                                   "icon override.", "He has no `on_complete`.",
                                                    "the warning line opens his greeting"]:
         assert token in forger, token
     assert "on_complete" not in agent
@@ -2465,6 +2468,7 @@ def test_customizing_section_and_chain_docs_follow_the_activation():
         _read(SRC / "skf-rename-skill" / "customize.toml"), "on_complete")
     [on_complete] = [line for line in settings.splitlines() if line.startswith("- `on_complete`:")]
     for token in ("`on_complete`: a shell command to run after", DOCS_HOOK_CONTRAST,
+                  "Write it as one string: BMad core's list form is not read as a command here.",
                   "Every workflow except Campaign, Verify Stack and Setup Forge (Quick Skill and Stack Skill "
                   "included) calls it from your project root with",
                   "`--result-path=<result file>`", "the hook is skipped when the emitter wrote no result file",
@@ -4415,18 +4419,20 @@ def test_the_docs_say_which_type_to_write_and_what_bmad_setup_lists():
                   "without quotes where it is a whole number (`quality_gate_soft_target = 85`)",
                   "as a list of strings where it is a list",
                   "From BMAD 7.3.0, `bmad setup` lists a value of another type, or a key the bundled file does not have "
-                  "there, under `custom_incompatible`. That report does not change how a workflow reads your file.",
+                  "there, under `custom_incompatible`. The one exception is `on_complete`, where `bmad setup` also "
+                  "accepts a list of strings, while SKF needs one string. That report does not change how a workflow "
+                  "reads your file.",
                   "(/docs/troubleshooting.md#bmad-setup-lists-an-skf-override-as-incompatible)"):
         assert token in types, token
     settings = _slice(_read(WORKFLOWS), "Useful settings in specific workflows:", "\n---\n")
-    for token in ("The bundled value is a string, so write the number in quotes, as two lines: `[workflow]` then "
-                  '`default_threshold = "85"`.',
+    for token in ("The bundled value is a string, so write the number in quotes, under the file's `[workflow]` line (add "
+                  'one if the file has none): `default_threshold = "85"`.',
                   "From BMAD 7.3.0, `bmad setup` also lists a TOML `true` or `false` here under `custom_incompatible`.",
                   "Write the value quoted: SKF reads the TOML boolean `true` the same way, but from BMAD 7.3.0 `bmad "
                   "setup` lists it under `custom_incompatible`."):
         assert token in settings, token
-    assert ('write two lines in `_bmad/custom/skf-test-skill.toml`, `[workflow]` then `default_threshold = "85"`, with '
-            "the number in quotes") in _read(VERIFYING)
+    assert ('write `default_threshold = "85"`, with the number in quotes, under the `[workflow]` line of '
+            "`_bmad/custom/skf-test-skill.toml` (add one if the file has none)") in _read(VERIFYING)
     assert ("Write each under `[workflow]` as a whole number without quotes, such as `quality_gate_soft_target = 85`: "
             "from BMAD 7.3.0, `bmad setup` lists a quoted or decimal number here under `custom_incompatible`."
             ) in _read(CAMPAIGN_DOC)
@@ -4440,8 +4446,9 @@ def test_the_docs_say_which_type_to_write_and_what_bmad_setup_lists():
      "From BMAD 7.3.0, bmad setup lists such a key under custom_incompatible, and a TOML true or false too, which "
      "still turns the guard on."),
     ("skf-test-skill", "default_threshold",
-     "In {project-root}/_bmad/custom/skf-test-skill.toml (or .user.toml) write it with the number in quotes, as two "
-     'lines: `[workflow]` then `default_threshold = "85"`. This workflow reads a number without quotes the same way, '
+     "In {project-root}/_bmad/custom/skf-test-skill.toml (or .user.toml) write it with the number in quotes, under "
+     "the file's `[workflow]` line (add one if the file has none): "
+     '`default_threshold = "85"`. This workflow reads a number without quotes the same way, '
      "but from BMAD 7.3.0 bmad setup lists it under custom_incompatible."),
     ("skf-campaign", "quality_gate_soft_target",
      "Write both as whole numbers without quotes, as below. Campaign reads a quoted or decimal number the same way, "
@@ -4458,18 +4465,26 @@ def test_troubleshooting_corrects_a_listed_override_and_keeps_the_setting():
     for token in ("From BMAD 7.3.0, `bmad setup` compares each override file",
                   "lists under `custom_incompatible`, and calls the install not current until you fix it",
                   "the TOML boolean `true` for `force_source_authority_in_headless` or `forbid_purge_in_headless`, a "
-                  "number without quotes for `default_threshold`, or a number in quotes for `quality_gate_soft_target`",
-                  "one written above the `[workflow]` line, or Test Skill's `scoring_rules_path`, which SKF removed",
+                  "number without quotes for `default_threshold`, or a number in quotes for `quality_gate_soft_target` "
+                  "(for `on_complete`, `bmad setup` also accepts a list of strings, while SKF needs one string);",
+                  "one written above the `[workflow]` line, one under `[workflow]` in Ferris's file, or Test Skill's "
+                  "`scoring_rules_path`, which SKF removed",
                   "- a file that does not parse.",
                   "No SKF workflow halts because of this report: each one reads the file as it did before BMAD 7.3.0.",
                   "The four settings above work in either form",
-                  "correct how the setting is written, and do not delete it to clear the report. Without "
-                  "`forbid_purge_in_headless`, nothing blocks a headless purge, and without "
+                  "correct how the setting is written, and do not delete one that is in effect just to clear the "
+                  "report: without `forbid_purge_in_headless`, the headless purge guard is off, and without "
                   "`force_source_authority_in_headless`, a headless rename of an official skill halts unless you pass "
                   "`--acknowledge-official`.",
-                  "under the `[workflow]` line (for Ferris, `[agent]`), in the type of its bundled value",
-                  "A setting you move from above the `[workflow]` line to below it takes effect from then on.",
-                  "Delete only a key that SKF removed, such as `scoring_rules_path`: it does nothing.",
+                  "under the file's `[workflow]` line (`[agent]` for Ferris; add the line if the file has none), in "
+                  "the type of its bundled value",
+                  "Keep the value you meant: the table turns the purge guard and the rename approval on. "
+                  '`force_source_authority_in_headless = ""` (or `"false"`) keeps the approval off. '
+                  '`forbid_purge_in_headless = ""` turns the guard off, while `"false"` leaves it on.',
+                  "A key above the `[workflow]` line has never applied, so deleting it changes nothing, while moving it "
+                  "below the line turns it on. A setting you move under the right table (`[workflow]`, or `[agent]` for "
+                  "Ferris) takes effect from then on. Ferris has no `on_complete`, so delete it from his file. Delete a "
+                  "key that SKF removed too, such as `scoring_rules_path`: it does nothing.",
                   "ask your agent to run `bmad setup skf` again"):
         assert token in entry, token
     rows = re.findall(r"^\| (\w+)(?: Skill)? `([a-z_]+)` \| `([^`]+)` \|$", entry, re.M)
@@ -4481,7 +4496,8 @@ def test_troubleshooting_corrects_a_listed_override_and_keeps_the_setting():
     # "work in either form": the two readers that are scripts, then the bindings of the two an agent reads.
     activation = _script(SRC / "skf-drop-skill" / "scripts" / "drop-roster.py").activation
     for table, on in (({"forbid_purge_in_headless": "true"}, True), ({"forbid_purge_in_headless": True}, True),
-                      ({"forbid_purge_in_headless": False}, True), ({}, False)):
+                      ({"forbid_purge_in_headless": False}, True), ({"forbid_purge_in_headless": "false"}, True),
+                      ({"forbid_purge_in_headless": ""}, False), ({}, False)):
         assert activation(json.dumps({"workflow": table}).encode("utf-8"))[0]["purge_forbidden"] is on, table
     number = _script(SRC / "skf-campaign" / "scripts" / "campaign-quality-gate.py")._number
     assert (number("85"), number("77.5")) == (85, 77.5)
