@@ -2227,7 +2227,7 @@ def test_section_0_halts_with_the_helpers_message_before_any_docs_only_work(tmp_
     assert envelope["error"] == {"phase": "step-auto-scope:0", "reason": reason, "path": target}
     docs = _section(_read(SCAN_ROOT), "- **A documentation URL**", "When a command fails")
     assert ("Treat it as a command that failed with its `halt_message` as the first stderr line when it gives one "
-            "(the message the [auto] path halts with), else with \"{path} is a documentation URL: run the analysis "
+            "(the message the [auto] path halts with), else with \"{project_path} is a documentation URL: run the analysis "
             "with [auto] for a docs-only brief\"." in docs), docs
 
 
