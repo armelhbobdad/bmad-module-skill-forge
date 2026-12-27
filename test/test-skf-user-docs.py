@@ -62,7 +62,7 @@ describes, so a change on one side that the other does not follow fails:
 - the 13.0.1 follow-ups of #1315: the docs give one command form for
   running migrate by hand, say how `ides` lists add up across config
   files (read through the vendored BMAD v7 resolver), which workflows
-  record a commit SHA, why the skills CLI install shows no install
+  record a commit SHA (a tagline speaks of one in one sentence only), why the skills CLI install shows no install
   message, and, on every pin page, that a later BMAD v6 run must keep
   Skill Forge selected; no page names a release candidate.
 - every override form the docs, the skills' Markdown and the customize.toml
@@ -3675,34 +3675,300 @@ def test_the_docs_say_how_ides_lists_add_up_across_config_files(tmp_path):
     assert ides("claude-code,cursor") == ["claude-code", "cursor"]
 
 
+# The words of a step that reads or names a commit, and of one that looks for uncommitted changes. Both are word lists: a step
+# that says it in other words passes. Each part has a sample in test_the_step_patterns_see_each_way_to_say_it.
+_READS_A_COMMIT = re.compile(r"source_commit|(?<!pre-)\bcommits?\b(?!-dir)|rev-parse|rev-list|ls-remote|for-each-ref|cat-file|merge-base|name-rev"
+                             r"|commit_sha|branches/|git/refs?/|\b(?-i:HEAD)\b|\bgit\b[^\n`]*\b(?:log|show|describe)\b", re.I)
+_CHECKS_THE_TREE = re.compile(r"uncommitted|not (?:yet )?committed|local(?:ly)? modif|--porcelain|update-index|\bdirty\b|\bworking[- ]tree\b"
+                              r"|\bgit\b[^\n`]*\b(?:status|diff|stash|ls-files)\b", re.I)
+# What Stack Skill and its render script say of a commit today: a field that no step fills, and the folder swap.
+_STACK_COMMIT_WORDS = (
+    '"source_commit": {"{repo_1}": "{hash_1}", "{repo_2}": "{hash_2}"}', '"source_commit": null', "(`source_repo` / `source_commit` / `source_ref`)",
+    "`source_repo` and `source_commit` capture the upstream anchor(s)", "(`source_repo`, `source_commit`, `source_ref`) are `null`",
+    "`source_repo`, `source_commit` and `generated_at`", "source_commit, source_ref and generated_at)", "which §9 commits whole",
+    "### 9. Commit Staging Directory")
+# What Create Skill's extract step says of one: where the capture is described, the field of the run's record, and the default branch.
+_EXTRACT_COMMIT_WORDS = ("source-commit capture, version reconciliation", "Source Commit Capture and Version Reconciliation",
+                         "`source_ref`, `source_commit`, `tag_resolution` (the object", '"source_commit": "<source_commit>"', "its `source_ref` is `HEAD`")
+_DOCS_FOLLOW = ("a step now speaks of a commit or of uncommitted changes. When it makes a row of the table in Verifying a Skill false, change the docs "
+                "first. When it does not, add its words to the known ones above.")
+
+
+def _beyond(texts: dict[str, str], pattern: re.Pattern, known: tuple[str, ...] = ()) -> list[str]:
+    """Where the pattern matches the texts, once the known words are taken out."""
+    found = []
+    for name, text in texts.items():
+        for words in known:
+            text = text.replace(words, "")
+        found += [f"{name}: {match.group(0)}" for match in pattern.finditer(text)]
+    return found
+
+
+def test_the_step_patterns_see_each_way_to_say_it():
+    for text in ("git rev-parse main", "git rev-list -1 main", "git ls-remote origin", "the commit_sha field", "gh api repos/o/r/commits/main",
+                 "the project's HEAD", "`git -C {project-root} log -1 --format=%H`", "git show -s", "git describe --always", "git for-each-ref",
+                 "git cat-file -t main", "git merge-base a b", "git name-rev main", "gh api repos/o/r/branches/main --jq .sha",
+                 "gh api repos/o/r/git/ref/heads/main", "gh api repos/o/r/git/refs/heads/main", "Fill `source_commit`.",
+                 "the commit its lock file pins", "Record the commits.", "COMMIT ID"):
+        assert _READS_A_COMMIT.search(text), text
+    for text in ("Halt on uncommitted changes", "Uncommitted changes halt the run", "edits that are not committed", "status --porcelain", "a dirty folder", "the working tree",
+                 "the working-tree", "`git -C {source_root} status --short`", "`git diff --quiet main`", "git stash list", "git ls-files -m",
+                 "changes not yet committed", "local modifications", "a locally modified file", "git update-index --refresh"):
+        assert _CHECKS_THE_TREE.search(text), text
+    for text in ("the committed package", "`commit-dir` puts it in place", "the pre-commit gate", "git clone the repository", "`git fetch`, then log the result",
+                 "gh api repos/o/r/git/trees/main", "the head of the list", "the status of the run", "a git work tree with no .git in it", "Do not modify the inventory."):
+        assert not _READS_A_COMMIT.search(text) and not _CHECKS_THE_TREE.search(text), text
+    # Known words are taken out, and what stands next to them is still seen.
+    assert _beyond({"step": "It writes `source_commit`."}, _READS_A_COMMIT, ("It writes `source_commit`.",)) == []
+    assert _beyond({"step": "It writes `source_commit` from HEAD."}, _READS_A_COMMIT, ("It writes `source_commit`",)) == ["step: HEAD"]
+
+
 def test_the_docs_say_which_workflows_record_a_commit_sha():
-    """Create Skill records the commit it read the source at in metadata.json and Stack Skill one per repository in
-    its provenance map, while Quick Skill stages the ref it read, empty on the default branch, as `source_commit`: the
-    README and docs say so instead of promising every skill a commit SHA."""
-    assert '"source_commit": "<source_ref or empty>"' in _read(QUICK / "references" / "compile.md")
-    assert '"source_commit": {"{repo_1}": "{hash_1}"' in _read(
-        SRC / "skf-create-stack-skill" / "assets" / "provenance-map-schema.md")
-    quick = "holds only the tag or ref it read (empty for the default branch)"
+    """Create Skill records the commit it read when it clones a remote repository. At Quick tier it records what GitHub
+    gives for the default branch, after a failed clone null beside the ref it read, and for a local folder the HEAD of the
+    folder's repository, read as it stands. No step of Stack Skill says which commit its provenance map holds, and its
+    metadata.json has no field for one. Quick Skill records the ref it read. The README and the docs say so.
+
+    What it reads of the skills: the sentences below, and two word lists. _CHECKS_THE_TREE runs on every text file of
+    skf-create-skill and skf-create-stack-skill, on source-resolution-protocols.md and on skf-render-stack-metadata.py.
+    _READS_A_COMMIT runs on skf-create-stack-skill and skf-render-stack-metadata.py, and on Create Skill's extract.md alone,
+    since its other steps read commits on purpose. It fails on a new hit, until the docs follow or the words are known. It does
+    not see a step that uses other words, or a change in another script of bmod-skf that the steps come to call."""
+    texts = _skill_texts()
+    shared, scripts = "skills/bmod-skf/scripts/shared/references/", "skills/bmod-skf/scripts/"
+    protocols, render = texts[f"{shared}source-resolution-protocols.md"], texts[f"{scripts}skf-render-stack-metadata.py"]
+    create = {name: text for name, text in texts.items() if name.startswith("skills/skf-create-skill/")}
+    stack = {name: text for name, text in texts.items() if name.startswith("skills/skf-create-stack-skill/")}
+    quick = {name: text for name, text in texts.items() if name.startswith("skills/skf-quick-skill/")}
+    assert create and stack and quick
+    # Create Skill: a clone, no clone, a local folder, the tags.
+    access = create["skills/skf-create-skill/references/remote-source-access.md"]
+    extract = create["skills/skf-create-skill/references/extract.md"]
+    tree_helper = texts[f"{scripts}skf-source-tree.py"]
+    unavailable = _slice(tree_helper, "def _unavailable(", "\ndef ")
+    resolve = _slice(tree_helper, "\ndef resolve(args", "_unavailable_or_late(\"fetch-failed\"")
+    capture = _slice(protocols, "## Source Commit Capture", "\n## ")
+    for text, token in ((access, "`source_commit` ← `source_commit`"), (access, "- **`unavailable`** (exit 3): no commit could be read"),
+                        (unavailable, '"source_commit"'),
+                        # A failed clone keeps the ref resolve picked, and the steps read the files at it.
+                        (access, "bind `source_ref` ← `source_ref` when it is not null and `HEAD` otherwise, and extract with the Quick tier strategy"),
+                        (resolve, "out.update(source_ref=ref, ref_kind=kind)"),
+                        *((text, "'repos/{owner}/{repo}/git/trees/{source_ref}?recursive=1'") for text in (
+                            texts[f"{shared}entry-points-by-hand.md"], create["skills/skf-create-skill/references/component-extraction.md"], protocols)),
+                        (protocols, "--ref='{source_ref}'"),
+                        (create["skills/skf-create-skill/references/compile.md"], "and `source_ref` (a tag, a branch or `HEAD`) from the inventory's `run`"),
+                        (extract, "A Quick-tier remote source is read through `gh_bridge`"),
+                        (extract, "its `source_ref` is `HEAD`"), (texts[f"{shared}extraction-patterns.md"], "`gh_bridge.read_file(owner, repo, path)`"),
+                        (capture, '- **Local path:** `git -C "{source_root}" rev-parse HEAD`, if the path is a git repo'),
+                        (capture, "- **Quick tier (remote, no clone):** `gh api"),
+                        (capture, "(not a git repo, API unavailable), set `source_commit: null`"),
+                        *((texts[f"{shared}skill-sections.md"], f"[{tag}:") for tag in ("AST", "SRC", "EXT"))):
+        assert token in text, token
+    assert '"source_ref"' not in unavailable, "a failed clone keeps no ref: the docs say source_ref names it"
+    assert _beyond({**create, **stack, "protocols": protocols, "render": render}, _CHECKS_THE_TREE) == [], _DOCS_FOLLOW
+    assert _beyond({"extract": extract}, _READS_A_COMMIT, _EXTRACT_COMMIT_WORDS) == [], _DOCS_FOLLOW
+    # Stack Skill: the map's field, no field in metadata.json, no step that fills the map's, the two citation forms.
+    schema = stack["skills/skf-create-stack-skill/assets/provenance-map-schema.md"]
+    assert '"source_commit": {"{repo_1}": "{hash_1}"' in schema and '"source_commit": null' in schema
+    contract = _slice(stack["skills/skf-create-stack-skill/assets/metadata-contract.md"], "```json", "\n```\n")
+    assert '"skill_type": "stack"' in contract and "source_commit" not in contract and "source_repo" not in contract
+    assert _beyond({**stack, "render": render}, _READS_A_COMMIT, _STACK_COMMIT_WORDS) == [], _DOCS_FOLLOW
+    assert "[from skill: {library}]" in render and '({_flat(source)}:{number})' in render
+    # Quick Skill: the ref it read, no provenance map and no citation.
+    assert '"source_commit": "<source_ref or empty>"' in quick["skills/skf-quick-skill/references/compile.md"]
+    assert [name for name, text in quick.items() if re.search(r"provenance-map|\[(?:AST|SRC|EXT):", text)] == []
+
+    ref_only = "holds only the tag or ref it read (empty for the default branch)"
     receipt = _slice(_read(GETTING_STARTED), "## What a skill looks like", "## Install")
-    for token in ("Create Skill records the commit SHA those lines were read at in the skill's `metadata.json`",
-                  "and Stack Skill one per repository in its provenance map",
-                  "Quick Skill records only the tag or ref it read, and nothing when it read the default branch"):
+    for token in ("When Create Skill clones the source repository, the skill's `metadata.json` also records the commit SHA it read.",
+                  "Quick Skill writes no receipts for its exports: it records only the tag or ref it read, and nothing when it read the default branch.",
+                  "A stack skill cites your project's code and installed libraries, or the skills it was composed from, and its `metadata.json` "
+                  "names no commit."):
         assert token in receipt, token
     readme = _slice(_read(README), "## Verifying a Skill", "## Help SKF Improve")
-    for token in (f"it keeps no provenance map, and its `source_commit` {quick}",
-                  "A stack skill lists them per repository in its `provenance-map.json` instead."):
+    for token in ("In a skill that Create Skill compiled from a remote repository it cloned, or from a folder that git tracks, with no uncommitted "
+                  "changes, you can check for yourself", "\nOther kinds of skill record less:\n",
+                  f"it has no provenance map and no citations for its exports, and its `source_commit` {ref_only}",
+                  "- **A stack skill:** its `metadata.json` names no repository and no commit.",
+                  "- **A skill built from any other local folder:**",
+                  "`source_commit` is the commit its git repository was on, or `null` outside git. Changes you had not committed are read too, "
+                  "and nothing marks them as uncommitted. A folder that git ignores gets the commit of the project around it, which holds none of its files.",
+                  "- **A skill built from a repository that Create Skill did not clone:** its files were read from GitHub one by one. At Quick tier, they "
+                  "come from the default branch, and `source_commit` is the commit GitHub gave for that branch, if it gave one. After a failed clone, they "
+                  "come from the ref Create Skill resolved (the `source_ref` in `metadata.json`), or from the default branch when it resolved none, and "
+                  "`source_commit` is `null`.",
+                  "/verifying-a-skill/#what-each-workflow-records)"):
         assert token in readme, token
-    audit = _slice(_read(VERIFYING), "## The three-step audit", "### 2. Open the skill's `provenance-map.json`")
-    for token in ("their `source_commit` holds only the tag or ref Quick Skill read (empty for the default branch)",
-                  "- `source_commit`: the exact commit SHA Create Skill compiled the skill from"):
-        assert token in audit, token
+    records = _slice(_read(VERIFYING), "## What each workflow records", "\n## ")
+    assert ("The audit below fits a skill that Create Skill compiled from a remote repository it cloned, or from a folder that git tracks, with no "
+            "uncommitted changes.") in records
+    rows = dict(re.findall(r"^\| ((?:Create|Stack|Quick) Skill[^|]*) \| (.*) \|$", records, re.M))
+    for row, tokens in {
+        "Create Skill, from a remote repository it cloned (Forge tier and above)": (
+            "A file and a line in the repository | The commit the files were read at",),
+        "Create Skill at Quick tier, from a remote repository (it clones none)": (
+            "read from GitHub one by one, from the default branch, whatever version you target | The commit GitHub gave for that branch when the run asked, "
+            "or `null` when it gave none",),
+        "Create Skill, from a remote repository it failed to clone (Forge tier and above)": (
+            "read from GitHub one by one, at the ref Create Skill resolved (the `source_ref` in `metadata.json`), or from the default branch when it "
+            "resolved none | `null`",),
+        "Create Skill, from a local folder": (
+            "which `source_repo` names | The commit the folder's git repository was on, or `null` outside git.",
+            "does not check for uncommitted changes", "A folder that git ignores inside your project gets your project's commit"),
+        "Create Skill, docs only": ("(`[EXT:...]`) | `null`",),
+        "Stack Skill, from your project's code": (
+            "in your own code or in a library's installed copy | Not in `metadata.json`.",
+            "no step of the workflow says which commit goes there, so do not rely on it"),
+        "Stack Skill, composed from other skills": ("(`[from skill: ...]`) | None",),
+        "Quick Skill": ("Nothing for its exports, and it keeps no provenance map.", "Only the tag or ref Quick Skill read (empty for the default branch)"),
+    }.items():
+        cells = rows.pop(row, "")
+        for token in tokens:
+            assert token in cells, (row, token)
+    assert rows == {}, "a row this test does not read"
     why = _slice(_read(DOCS / "why-skf.md"), "## How you check a citation", "\n## ")
-    for token in ("A stack skill lists them per repository in its `provenance-map.json` instead.",
-                  f"no provenance map, and its `source_commit` {quick}"):
+    for token in (f"no provenance map and no citations for its exports, and its `source_commit` {ref_only}",
+                  "A stack skill (SS) records no repository and no commit in its `metadata.json`",
+                  "`source_commit` is `null` outside git, and nothing marks a change you had not committed as uncommitted.",
+                  "the commit Create Skill recorded for it (`source_commit`)",
+                  "When Create Skill did not clone the repository, it read the files from GitHub one by one. At Quick tier, they come from the default "
+                  "branch, and `source_commit` is the commit GitHub gave for that branch, if it gave one. After a failed clone, they come from the ref Create "
+                  "Skill resolved (`source_ref`), or from the default branch when it resolved none, and `source_commit` is `null`."):
         assert token in why, token
-    for name, text in (("getting-started", receipt), ("README", readme), ("verifying-a-skill", audit), ("why-skf", why)):
-        assert "`metadata.json` records the commit SHA" not in text, name
-        assert "the exact commit SHA the skill was compiled from" not in text, name
+
+
+def test_the_docs_say_that_a_version_is_a_label_at_quick_tier():
+    """At Quick tier Create Skill reads the default branch of a remote repository. A version the brief targets, which forge-auto
+    sets from its pin or from the latest release, still becomes the skill's version, and nothing warns. The docs say so where
+    they speak of versions and pins."""
+    texts = _skill_texts()
+    protocols = texts["skills/bmod-skf/scripts/shared/references/source-resolution-protocols.md"]
+    auto_scope = texts["skills/skf-analyze-source/references/step-auto-scope.md"]
+    for text, token in ((protocols, "A Quick-tier remote source reads `HEAD`."),
+                        (protocols, "If `brief.target_version` is present, use it as the authoritative version for the skill. Do not warn about a "
+                                    "brief-vs-source version mismatch"),
+                        (auto_scope, "**For repo URLs when `--pin` is not provided (default):**"),
+                        (auto_scope, '| `"tag"` | `{pinned_version}` | `{pinned_ref}` |')):
+        assert token in text, token
+    for page, tokens in {
+        "concepts.md": ("With Create Skill at Quick tier, a version you target is a label only, as described below.",
+                        "At Quick tier, Create Skill does read the default branch, whatever version you target: the skill still carries that version, and no "
+                        "warning says that its code came from the default branch."),
+        "forge-auto.md": ("Without `--pin`, SKF targets a GitHub repo's latest release tag, and otherwise uses the latest commit. Both need Forge tier or "
+                          "above: at Quick tier, Create Skill reads the default branch, whatever you pin, while the skill still carries the version of the "
+                          "tag you pinned, or of the latest release SKF found, and no warning says that its code came from the default branch.",),
+    }.items():
+        for token in tokens:
+            assert token in _read(DOCS / page), (page, token)
+
+
+def test_each_page_keeps_the_scope_of_its_claims():
+    """The parts of the scope that no wording in DISPROVED_CLAIMS can hold, since a page would lack them: a mismatch is no bug
+    when a folder held uncommitted changes, forge-auto runs Create Skill, and what the two metadata.json fields hold."""
+    not_a_bug = "unless the skill was built from a local folder with changes you had not committed."
+    for page, tokens in {
+        README: (not_a_bug, "compiles it with Create Skill, then tests and exports it",
+                 "describes a skill that Create Skill compiled from a repository it cloned, or from documentation pages it could fetch."),
+        REPO_ROOT / "CONTRIBUTING.md": (
+            "in a skill that Create Skill compiled from a remote repository doesn't resolve to the claimed line at the claimed commit",
+            "first check that the folder held no uncommitted changes, since nothing in the skill says that it did."),
+        DOCS / "bmad-synergy.md": ("(a Quick Skill draft names the repository, and a stack composed from skills names those skills)",),
+        DOCS / "how-it-works.md": ("that path also reads a remote repository at one commit when it can clone it, and records that commit.",),
+        DOCS / "why-skf.md": (not_a_bug,),
+        DOCS / "index.md": ("It scopes the skill, compiles it with Create Skill, tests it and exports it",
+                            "Instructions for your AI, built from real source code and docs you can check them against.",
+                            f"{TAGLINE_COMMIT} Create Skill clones a remote repository at Forge tier and above.\n"),
+        DOCS / "examples.md": ("its draft has no citations for its exports.",),
+        VERIFYING: (not_a_bug, "- `source_commit`: the commit SHA Create Skill recorded for the source ([what it says about each kind of source]"
+                    "(#what-each-workflow-records))", "- `source_repo`: the source repository, or the local folder",
+                    "records the commit the folder's git repository is on, or `null` outside git, without checking for uncommitted changes.",
+                    "| What commit was the source at? | `skills/{name}/{version}/{name}/metadata.json` → `source_commit` (see [What each workflow "
+                    "records](#what-each-workflow-records)) |"),
+    }.items():
+        for token in tokens:
+            assert token in _read(page), (page.name, token)
+
+
+def _plain(text: str, marks: str = "*") -> str:
+    """The text on one line, without the marks and the underscores of emphasis. One inside a name, as in `source_commit`,
+    stays."""
+    return " ".join(re.sub(rf"[{marks}]|(?<!\w)_|_(?!\w)", "", text).split())
+
+
+# The one sentence with which a tagline may speak of a commit: it is true for each row of the table in Verifying a Skill.
+# TAGLINE_CITES is the model of one that says exports cite their source. A new true sentence is added here on purpose.
+TAGLINE_COMMIT = "When Create Skill clones the source repository, the skill also records the commit it read."
+TAGLINE_CITES = "In a skill compiled with Create Skill, almost every documented export cites its source."
+TAGLINE_ADVICE = (f"A tagline speaks of a commit in these words only: {TAGLINE_COMMIT!r} To say that exports cite their source, follow this one: "
+                  f"{TAGLINE_CITES!r} It names Create Skill and no other workflow, and says 'almost every'. What a Quick Skill draft or a stack "
+                  "skill lacks is true too, but belongs further down the page.")
+_A_COMMIT = re.compile(r"(?<![^\W_])(?:commit(?:s|ted)?|shas?|revisions?|pin(?:s|ned)?|hash(?:es)?|tags?|snapshots?|(?-i:HEAD))(?![^\W_])", re.I)
+_CITES_ITS_SOURCE = re.compile(r"\b(?:cit(?:e|es|ed|ing)|(?<!check a )citations?|receipts?|file:line|files? and lines?"
+                               r"|(?:an?|the|its|exact) lines?|(?:link(?:s|ed)?|point(?:s|ed)?|trac(?:e|es|ed|eable)|tied|anchored) (?:back|to))\b", re.I)
+_CITES_ELSEWHERE = re.compile(r"\b(?:(?:quick|stack) skills?|QS|SS|forge-quick|capstones?|other workflows?)\b", re.I)
+
+
+def _tagline_faults(text: str) -> list[str]:
+    """Each sentence of a tagline that promises more than every skill keeps: one that speaks of a commit and is not
+    TAGLINE_COMMIT, or one that says exports cite their source and does not name Create Skill alone or say "almost
+    every". "Check a citation" invites, and promises nothing. The three patterns are word lists: a promise in other words
+    passes."""
+    return [sentence for sentence in re.split(r"(?<=[.!?])\s+", _plain(text, "*`"))
+            if (_A_COMMIT.search(sentence) and sentence != TAGLINE_COMMIT)
+            or (_CITES_ITS_SOURCE.search(sentence) and not (
+                "Create Skill" in sentence and "almost every" in sentence.lower() and not _CITES_ELSEWHERE.search(sentence)))]
+
+
+def test_no_tagline_promises_a_commit_or_a_citation_for_every_skill():
+    """A Quick Skill draft has no citations for its exports, a stack skill cites other places, and what a skill records of a
+    commit depends on its workflow and its source (test_the_docs_say_which_workflows_record_a_commit_sha). So the taglines of the README and the site, the site's description and
+    the first lines of CONTRIBUTING speak of a commit in one sentence only, and say whose exports cite their source."""
+    for wrong in (
+            # Taglines before this check, and a commit under other names.
+            "The exports a skill documents link back to their upstream: a specific `file:line` at a pinned commit.",
+            "Instructions for your AI that cite their source: a file and line at a pinned commit, or a documentation URL.",
+            "When the source is in git, the skill records its commit too.",
+            *(f"Every skill is built {what}." for what in ("at a commit", "from commits", "from committed code", "at a SHA", "from SHAs", "at one revision",
+                                                           "from known revisions", "from a pinned source", "from source it pins", "on a pin",
+                                                           "at a git hash", "from hashes", "at its source's HEAD", "at a tag", "from tags",
+                                                           "from an upstream snapshot", "from snapshots")),
+            TAGLINE_COMMIT.upper(), "Every skill records the tag it was built from.", "Every skill is anchored to the exact upstream snapshot.",
+            "Every skill records its `source_commit`.", f"{TAGLINE_CITES} Every skill records its `source_commit`.",
+            f"{TAGLINE_CITES} Every skill records its commit too.", f"{TAGLINE_COMMIT} So every skill has a commit.",
+            # Exports that cite, with no scope or half of one.
+            *(f"Its exports {do} their source." for do in ("cite", "cited", "are citing")), "Each export cites its source.",
+            *(f"Its exports {verb} {where} their source." for where in ("to", "back to") for verb in (
+                "link", "links", "are linked", "point", "points", "are pointed", "trace", "traces", "are traced", "are traceable")),
+            *(f"Each export has {what}." for what in ("a citation", "citations", "a receipt", "receipts", "a file:line", "a file and line",
+                                                      "a file and a line", "a file and the line", "files and lines", "a `file` and a `line`")),
+            "In a skill compiled with Create Skill, every documented export cites its source.",
+            "In a skill, almost every documented export cites its source.", "Create Skill almost always cites every export.",
+            "Each export is tied to its source.", "Each export is anchored to its source.", "Instructions for your AI, each tied to a line of real source code.",
+            *(f"Each export names {line} it came from." for line in ("the line", "a line", "an exact line", "its line", "the exact lines")),
+            # Another workflow beside Create Skill, before it or after it.
+            *(TAGLINE_CITES.replace("Create Skill", names) for names in (
+                "Create Skill or Quick Skill", "Stack Skill or Create Skill", "Create Skill, Quick Skill or Stack Skill", "Create Skill (or QS)",
+                "Create Skill or SS", "Create Skill or forge-quick", "Create Skill or a campaign's capstone", "Create Skill (or one of the capstones)")),
+            f"{TAGLINE_CITES[:-1]}, and so does every other workflow's skill.", f"{TAGLINE_CITES[:-1]}, as in other workflows.",
+            "In stack skills and what Create Skill writes, almost every export cites its source.",
+            "In quick skills and what Create Skill writes, almost every export cites its source."):
+        assert _tagline_faults(wrong), wrong
+    for true in (TAGLINE_CITES, TAGLINE_COMMIT, f"{TAGLINE_CITES} {TAGLINE_COMMIT}", f"_{TAGLINE_CITES}_ **{TAGLINE_COMMIT}**",
+                 "Instructions for your AI, built from source code and docs.", "Head to the docs to see how.",
+                 "Create Skill cites the file and line, or the documentation URL, for almost every export it documents.",
+                 "Almost every documented export cites its source in a skill compiled with Create Skill.", "Install it with one line in a terminal.",
+                 "Check a citation yourself, in three steps."):
+        assert _tagline_faults(true) == [], true
+    front = yaml.safe_load(_read(DOCS / "index.md").split("---\n")[1])
+    readme, contributing = _paragraph(_read(README), "_Skill Forge analyzes"), _paragraph(_read(REPO_ROOT / "CONTRIBUTING.md"), "SKF turns code and docs")
+    for name, text in {"README": readme, "site": front["hero"]["tagline"], "site description": front["description"],
+                       "CONTRIBUTING": contributing}.items():
+        assert _tagline_faults(text) == [], f"{name}: {TAGLINE_ADVICE}"
+    assert len(front["hero"]["tagline"]) <= 100, "the hero is one short line: keep it to 100 characters"
+    assert len(front["description"]) <= 160, "a search result cuts a longer description: keep it to 160 characters"
+    for text in (readme, contributing):
+        assert "In a skill compiled with Create Skill, almost every documented export cites" in text, TAGLINE_ADVICE
+    assert readme.endswith(f"{TAGLINE_COMMIT}_"), TAGLINE_ADVICE
 
 
 # Claims the public pages made and a reader could disprove, in lower case with single spaces and no emphasis marks. A
@@ -3728,14 +3994,36 @@ DISPROVED_CLAIMS = (
     "one command. one verified skill",
     # What the project does with a bug report is not automatic.
     "skf will republish the skill",
+    # Each skill has a commit, and a stack skill one for each repository, or its exports cite one.
+    "line at a pinned commit", "`file:line` at a pinned commit", "ast + pinned commit", "a line at one commit", "structure at the pinned commit",
+    "back to an upstream commit", "to upstream repo commits", "when the source is in git", "the skill records its commit", "records the exact commit it read",
+    "the exact commit each skill is built from", "every skill records the exact version", "a skill and its citations describe one commit",
+    "citations always describe one commit", "below are read at this commit", "lists them per repository", "stack skill one per repository",
+    "one commit per repository", "look up a stack skill's commits", "trace to library repos",
+    "`metadata.json` records the commit sha", "the exact commit sha the skill was compiled from",
+    # Each skill's exports cite their source, whichever workflow wrote it.
+    "with create skill or stack skill, almost", "documented exports cite", "documented exports in the body cite", "exports it documents come",
+    "what it extracts cites", "each instruction to its source", "each instruction cites", "with citations to real source code",
+    "instructions with citations", "frozen with citations", "line of a compiled skill has a citation", "any export a skill cites", "tracing any export",
+    "where each documented symbol came from", "machine-readable provenance for every skill", "always bugs",
+    # Some instructions of a Quick Skill draft have a citation, or it is the one kind of skill that lacks them.
+    "no receipt on each instruction", "no citation on each instruction", "per-line receipts", "quick skill (qs) is the exception",
+    "quick skill (`@ferris qs`) is the exception", "skills compiled at the quick tier",
+    # Create Skill reads the tag of the version at each tier, and each skill has both files, with or without Export Skill.
+    "git tag and clones from it", "locked to that exact api surface", "every skill ships two files", "every skill skf compiles ships", "every skill generates both", "every skill is shipped",
+    # An editor's built-in context knows the project's own code.
+    "uses generic training data, not your project",
 )
+DISPROVED_ADVICE = ("These words are kept out of the public pages wherever they stand, in a denial, a quotation or a code block too. Say a true sentence "
+                    "in other words: 'almost every documented export' and 'in a skill compiled with Create Skill' for a citation, "
+                    f"{TAGLINE_COMMIT!r} word for word for a commit, 'names no commit' or 'no citations for its exports' for what a skill lacks.")
 # Each documented export cites its source, in other words. "Not all exports cite one", "almost every export does", "if
 # each export cites one" and "checks that each export has one" say something else.
 EVERY_EXPORT_CITES = re.compile(
     r"(?<!almost )(?<!nearly )(?<!not )(?<!if )(?<!whether )(?<!check that )(?<!checks that )"
     r"\b(?:each|every|any|all)(?: of)?(?: the)? (?:documented )?(?:exports?|symbols?)"
     r"(?: (?:that )?(?:a|the|your) skill documents| (?:that )?it documents)?(?: in the body)?"
-    r" (?:cites?\b|comes? from\b|(?:is |are )?tied to\b|(?:links?|points?|traces?)(?: back)? to\b"
+    r" (?:cites?\b|comes? from\b|(?:is |are )?(?:tied|traceable) to\b|(?:links?|points?|traces?)(?: back)? to\b"
     r"|(?:carr(?:y|ies)|has|have|comes? with)\b[^.]{0,30}\b(?:citations?|receipts?|sources?|provenance|file and)\b)")
 # A reader checks a citation in a minute, in other words, with the time first or last. Quick Skill's draft is that fast,
 # and the health check is no check of a citation.
@@ -3762,7 +4050,7 @@ CHECKED_SOON = re.compile(f"(?:{_CHECKED} {_A_CITATION}(?: yourself| in `[^`]+`)
 
 def _disproved_claims(text: str) -> list[str]:
     """The disproved claims the text makes, whatever its line breaks, letter case and emphasis marks."""
-    flat = " ".join(re.sub(r"[*_]", "", text).lower().split())
+    flat = _plain(text).lower()
     return [stale for stale in DISPROVED_CLAIMS if stale in flat] + [
         match.group(0) for pattern in (EVERY_EXPORT_CITES, CHECKED_IN_A_MINUTE, CHECKED_SOON)
         for match in pattern.finditer(flat)]
@@ -3771,6 +4059,41 @@ def _disproved_claims(text: str) -> list[str]:
 def _public_pages() -> dict[str, str]:
     return {path.relative_to(REPO_ROOT).as_posix(): _read(path)
             for path in (README, REPO_ROOT / "CONTRIBUTING.md", *sorted(DOCS.glob("*.md")))}
+
+
+# Products an approach could be named after, and a rules file, which names one. A page may list a platform SKF supports anywhere
+# else, a table that compares nothing included.
+_PRODUCT = re.compile(r"\b(?:copilot|cursor|windsurf|cline|codeium|tabnine|context7)|\.\w+rules\b", re.I)
+
+
+def _compared(text: str) -> list[list[str]]:
+    """For each table that sets approaches beside Skill Forge, its header and the first cell of each row: the approaches stand in
+    the one or in the other."""
+    tables = []
+    for table in re.findall(r"(?:^\|.*\n?)+", text, re.M):
+        rows = [[_plain(cell) for cell in re.split(r"(?<!\\)\|", line.strip()[1:-1])] for line in table.splitlines()]
+        cells = [*rows[0], *(row[0] for row in rows[1:])]
+        if "Skill Forge" in cells:
+            tables.append(cells)
+    return tables
+
+
+def test_a_comparison_names_an_approach_and_no_product():
+    by_row = "| Approach | Good at |\n|---|---|\n| {} | Zero setup |\n| **Skill Forge** | Citations |\n"
+    by_column = "| | **Skill Forge** | {} |\n|---|---|---|\n| Cost | zero | zero |\n"
+    for table in (by_row, by_column):
+        for named in ("IDE built-in context (Copilot, Cursor)", "IDE built-in context (Cursor, Copilot)", "IDE built-in context (GitHub Copilot)",
+                      "Hand-edited `.cursorrules`", "Hand-edited `.windsurfrules`", "Cursor", "Windsurf", "Cline", "Codeium", "Tabnine", "Context7", "Hand-edited `.airules`"):
+            assert any(_PRODUCT.search(cell) for cells in _compared(f"Text.\n\n{table.format(named)}\nMore.") for cell in cells), (table, named)
+        for approach in ("IDE built-in context", "Hand-edited rules files", "MCP doc servers", "Skill scaffolding (`npx skills init`)"):
+            assert [_PRODUCT.findall(" ".join(cells)) for cells in _compared(table.format(approach))] == [[]], (table, approach)
+    # A platform outside a comparison, and in another cell of one, may be named.
+    assert _compared("It works in Cursor.\n\n| Platform | File |\n|---|---|\n| Cursor | `.cursorrules` |\n") == []
+    assert not any("Cursor" in cell for cells in _compared(by_row.format("RAG").replace("Citations", "Works in Cursor")) for cell in cells)
+    tables = {name: _compared(text) for name, text in _public_pages().items()}
+    assert {name for name, found in tables.items() if found} >= {"README.md", "docs/index.md", "docs/why-skf.md"}, "a comparison table this test no longer finds"
+    for name, found in tables.items():
+        assert [cell for cells in found for cell in cells if _PRODUCT.search(cell)] == [], f"{name}: name the approach, not the product"
 
 
 SKILL_TEXTS = {".md", ".toml", ".py", ".json", ".yaml", ".txt", ".csv"}
@@ -3819,7 +4142,7 @@ def test_the_docs_claim_only_what_a_reader_can_check():
                   *(f"Every export {has} a file and a line" for has in ("carries", "has", "comes with")),
                   *(f"All exports {have} {what}" for have in ("carry", "have", "come with")
                     for what in ("a citation", "citations", "a receipt", "receipts", "a source", "sources", "provenance")),
-                  *(f"Every symbol {does} its source" for does in ("cites", "comes from", "is tied to", "tied to", "links to",
+                  *(f"Every symbol {does} its source" for does in ("cites", "comes from", "is tied to", "tied to", "is traceable to", "links to",
                                                                    "links back to", "points to", "traces back to")),
                   "All symbols are tied to a line", "All exports link to it", "All exports point to it", "All exports trace to it",
                   "All exports come from a file", "Every export the skill documents cites it", "Every export that it documents cites it",
@@ -3836,7 +4159,33 @@ def test_the_docs_claim_only_what_a_reader_can_check():
                   "Receipts take a few seconds to check.", "Each citation is checked in seconds.", "Citations are verified under a minute.",
                   "A receipt can be checked in seconds.", "Receipts are checked in seconds.", "Check a citation yourself in seconds.",
                   "Check a citation in `SKILL.md` in seconds.", "Each export can be traced to its source in seconds.",
-                  "Nothing is made up.", "Nothing is *made up*.", "**Nothing** is\nmade up.", "Checked in 60 seconds.",
+                  # What the pages said before they told the workflows apart.
+                  "A file and line at a pinned commit, or a documentation URL.", "A `file:line` at a pinned commit when source is available.",
+                  "AST + pinned commit (or pinned doc URL)", "The citation names a file and a line at one commit, or a documentation page.",
+                  "Extracted from the code's structure at the pinned commit.", "How to trace an export back to an upstream commit.",
+                  "It points to upstream repo commits, files, and line ranges.", "When the source is in git, its commit is on record.",
+                  "And the skill records its commit too.", "That path records the exact commit it read.", "It records the exact commit each skill is built from.",
+                  "Every skill records the exact version (or commit) of its source.", "SKF checks that a skill and its citations describe one commit.",
+                  "Its citations always describe one commit.", "The files and lines below are read at this commit.",
+                  "A stack skill lists them per repository in its provenance map.", "Create Skill records the commit, and Stack Skill one per repository.",
+                  "`source_commit` lists one commit per repository.", "When it does not, you cannot look up a stack skill's commits.",
+                  "Component references trace to library repos.",
+                  "In a skill compiled with Create Skill or Stack Skill, almost every documented export carries a citation.",
+                  "Documented exports cite upstream.", "Documented exports in the body cite their source.", "The exports it documents come with a receipt.",
+                  "What it extracts cites where it came from.", "The tags trace each instruction to its source.",
+                  "`SKILL.md`: the compiled skill, where each instruction cites the source it came from.", "The instructions, with citations to real source code.",
+                  "It compiles it into instructions with citations.", "SKF skills are a workflow's output, *frozen with citations*.",
+                  "Not every line of a compiled skill has a citation.", "Pick any export a skill cites.", "Audit a skill by tracing any export it cites.",
+                  "`provenance-map.json` (where each documented symbol came from)", "Machine-readable provenance for every skill:",
+                  "**Provenance failures are always bugs.**", "A draft with no receipt on each instruction.", "A draft with no citation on each instruction.",
+                  "Quick Skill output carries no per-line receipts.", "Quick Skill (QS) is the exception.", "Quick Skill (`@Ferris QS`) is the exception:",
+                  "Skills compiled at the Quick tier still cite their sources.", "SKF finds the matching git tag and clones from it.",
+                  "With `--pin`, the skill is locked to that exact API surface.",
+                  "**Every skill ships two files:**", "Every skill SKF compiles ships as two files.", "Every skill generates both:",
+                  "This is why every skill is shipped as both.", "Uses generic training data, not your project's specific integration patterns",
+                  "The skill's `metadata.json` records the commit SHA those lines were read at.", "Every `metadata.json` records the commit SHA.",
+                  "`source_commit`: the exact commit SHA the skill was compiled from", "Its `source_commit` is the exact commit SHA the skill was compiled from.",
+                  "Nothing is made up.", "Nothing is *made up*.", "_Nothing_ is _made_ up.", "**Nothing** is\nmade up.", "Checked in 60 seconds.",
                   "Every export a skill documents cites a file and a line.", "Each documented export in the body cites its source",
                   "every documented export carries a citation", "All the exports have a receipt.",
                   "Each export a skill documents links back to its upstream", "where each documented export comes from",
@@ -3861,16 +4210,18 @@ def test_the_docs_claim_only_what_a_reader_can_check():
                  "In seconds, you can check the install.", "It takes roughly a minute to verify the install.",
                  "Check the brief; a draft takes a minute.", "Check the brief; in seconds a draft is there.",
                  "You can check the time each step takes. It is written in seconds.", "Check the brief. A draft takes a minute.",
-                 "Almost every documented export carries a citation.", "Each export has its own confidence label.",
+                 "Almost every documented export carries a citation.", "Each export has its own confidence label.", TAGLINE_CITES, TAGLINE_COMMIT,
+                 "A stack skill's `metadata.json` names no commit.", "A Quick Skill draft has no citations for its exports.",
                  "Test Skill compares the signature of each documented export with the source.",
                  "Add a provenance map entry for each documented export the map lacks.",
                  "Quick Skill generates a skill in under a minute. Check it before you use it."):
         assert _disproved_claims(true) == [], true
     pages = _public_pages()
     for name, text in pages.items():
-        assert _disproved_claims(text) == [], name
+        assert _disproved_claims(text) == [], f"{name}: {DISPROVED_ADVICE}"
     intro = _slice(pages["docs/verifying-a-skill.md"], "**Don't take a skill's word for it.**", "## The three-step audit")
-    for token in ("a file and a line at a pinned commit for a skill built from source",
+    for token in ("In a skill compiled with Create Skill, almost every documented export carries a citation: a file and a line for a skill "
+                  "built from source", "When Create Skill clones the source repository, the skill's `metadata.json` also records the commit it read.",
                   "or a documentation URL (`[EXT:...]`) for a docs-only one",
                   "It does not show that each sentence about that export is right, and not every sentence has one.",
                   "A skill can pass that test and still hold a wrong sentence"):
@@ -3897,7 +4248,6 @@ def test_the_audit_starts_where_the_files_are():
                   "For a skill you installed, it is in the repository, or the folder on your disk, that you installed it from.",
                   "in your project's `skills-lock.json`, or for a global install in `~/.agents/.skill-lock.json` (by default).",
                   "It is not in the skill's folder", "for a skill you installed only when its repository shares it",
-                  "When it does not, you cannot look up a stack skill's commits.",
                   "Almost every export has a file and a line there, not all"):
         assert token in readme, token
     why = _slice(_read(DOCS / "why-skf.md"), "## How you check a citation", "\n## ")
