@@ -459,9 +459,10 @@ def missing_commit_text(source_root: Path, pinned_commit: str, workflow: str, lo
 
 def typed_folder(folder: Path) -> str:
     """The folder as the commands of a halt message type it: in double quotes, as before. One whose name holds a
-    character a POSIX shell reads inside them goes in single quotes; cmd.exe knows no others than the double ones."""
+    character a POSIX shell reads inside them (`!` in an interactive one) goes in single quotes; cmd.exe knows no others
+    than the double ones."""
     text = str(folder)
-    return shlex.quote(text) if os.name != "nt" and re.search(r'["$`\\]', text) else f'"{text}"'
+    return shlex.quote(text) if os.name != "nt" and re.search(r'["$`\\!]', text) else f'"{text}"'
 
 
 def is_local_folder(source_root: Path, ref: str) -> bool:

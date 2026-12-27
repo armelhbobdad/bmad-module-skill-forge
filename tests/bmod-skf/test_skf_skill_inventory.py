@@ -2399,6 +2399,7 @@ class TestMigrate:
         out = mod.migrate_skill(skills, "lib", forge)
         _assert_refused(out, "NOT_A_VERSION")
         assert out["version"] is None and f"set `version` to {folder!r}" in out["error"], out
+        assert "so the context files would show a version that no folder has;" in out["error"]
         assert str(group / "metadata.json") in out["error"]
         assert _tree(skills, forge) == before
 
