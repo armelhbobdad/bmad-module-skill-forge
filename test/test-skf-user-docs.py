@@ -173,8 +173,9 @@ SKILLS_CLI = f"npx {SKILLS_SPEC}"
 
 
 def _core_tools_release() -> str:
-    """The BMAD core-tools release the helper CLI's install steps add (CORE_TOOLS_RELEASE in v13-defaults.js), which each
-    command of the docs that adds the core tools names too. It is not the minimum SKF accepts (REQUIRED_BMAD there)."""
+    """The BMAD core-tools release the helper CLI's install steps add (CORE_TOOLS_RELEASE in v13-defaults.js). Each skills
+    CLI command of the docs that adds the core tools names it too, and no page names another one to add
+    (_module_refs). It is not the minimum SKF accepts (REQUIRED_BMAD there)."""
     found = re.findall(r"^const CORE_TOOLS_RELEASE = '(\d+\.\d+\.\d+)';$", _read(V13_DEFAULTS_JS), re.M)
     assert len(found) == 1, found
     return found[0]
@@ -3405,6 +3406,45 @@ def test_synergy_says_which_bmad_release_it_describes():
             assert "bmad-build" not in line, line
 
 
+# The BMAD modules the docs give a command for.
+BMAD_MODULES = "core-tools|method|toolsmith"
+
+
+def _module_refs(text: str) -> set[str]:
+    """Each ref the text gives one of BMAD_MODULES to add, led by its `#`, in the three forms that can name one: after
+    the module's name, as in the skills CLI's source and in the `-m` or `--modules` value of BMAD's own installer, and in the
+    folder's address on GitHub. A skills CLI `add` with the source right after it and no ref gives an empty one. A
+    command of BMAD's installer that names no release (`npx bmad-method@7 install`) gives none: it takes the default
+    branch, and the pages for a project on BMAD v6 give it on purpose."""
+    source = rf"bmad-code-org/BMAD-METHOD/skills/(?:{BMAD_MODULES})"
+    return {*re.findall(rf"add [\"']?{source}([^\s\"'`]*)", text, re.I),
+            *re.findall(rf"(?<![\w-])(?:{BMAD_MODULES})(#[^\s\"'`,)]*)", text, re.I),
+            *(f"#{ref}" for ref in re.findall(rf"BMAD-METHOD/tree/([^\s\"'`)]+?)/skills/(?:{BMAD_MODULES})(?![\w-])", text, re.I))}
+
+
+@pytest.mark.parametrize("text,refs", [
+    ('npx skills@~1.12.2 add "bmad-code-org/BMAD-METHOD/skills/core-tools#v1.2.3" --skill "*"', {"#v1.2.3"}),
+    ("npx skills@~1.12.2 add bmad-code-org/BMAD-METHOD/skills/core-tools --skill bmad", {""}),
+    ('npx skills add "bmad-code-org/BMAD-METHOD/skills/core-tools#main"', {"#main"}),
+    ("npx bmad-method@7.2.1 install -m 'core-tools#v1.2.3' -t claude-code", {"#v1.2.3"}),
+    ("npx bmad-method install --modules=method#v7.3.0,core-tools#v1.2.3,toolsmith#dev -y", {"#v7.3.0", "#v1.2.3", "#dev"}),
+    ("npx bmad-method install \\\n  -m core-tools#main", {"#main"}),
+    ("Name a tag for each, as in `-m core-tools#v1.2.3`.", {"#v1.2.3"}),
+    ('npx skills add "https://github.com/bmad-code-org/BMAD-METHOD/tree/v1.2.3/skills/core-tools" --skill "*"', {"#v1.2.3"}),
+    ("[the core tools](https://github.com/bmad-code-org/bmad-method/tree/main/skills/core-tools)", {"#main"}),
+    ("https://github.com/bmad-code-org/BMAD-METHOD/tree/v1.2.3/skills/method", {"#v1.2.3"}),
+    # No release named, and no release of these modules.
+    ("npx bmad-method@7 install", set()),
+    ("npx bmad-method@7 install -m core-tools,method", set()),
+    ("npx bmad-method@7 install -m creative#v1.2.3", set()),
+    ("`github:bmad-code-org/BMAD-METHOD/skills/core-tools`", set()),
+    ("https://github.com/bmad-code-org/BMAD-METHOD/tree/v1.2.3/skills/creative", set()),
+], ids=["source", "no-ref", "branch", "installer", "installer-list", "installer-continued", "option-alone", "github-folder",
+        "github-link", "github-method", "installer-plain", "installer-no-ref", "installer-other-module", "record-source", "github-other-folder"])
+def test_the_refs_of_bmads_modules_are_read_in_each_form(text, refs):
+    assert _module_refs(text) == refs
+
+
 def test_the_docs_give_the_commands_the_helper_cli_prints():
     """The docs say the helper prints their install steps, and quote what it prints: both have one form of each command, and
     neither a step that installs through BMAD's own installer, which shows no security findings."""
@@ -3416,11 +3456,10 @@ def test_the_docs_give_the_commands_the_helper_cli_prints():
     assert "bmad-method install" not in steps
     core = f'{SKILLS_CLI} add "bmad-code-org/BMAD-METHOD/skills/core-tools#v{CORE_TOOLS_RELEASE}" --skill "*"'
     assert core in _read(REPO_ROOT / "CONTRIBUTING.md")
-    # No page adds a BMAD module at another release (the minimum included), at a branch, or at no ref.
-    source = r"bmad-code-org/BMAD-METHOD/skills/(?:core-tools|method|toolsmith)"
+    # Where a page or a skill names a release of one of these BMAD modules to add, it is this one: not the minimum, another
+    # release or a branch. _module_refs says which forms it reads, and that BMAD's own installer with no release passes.
     for name, text in _printed_texts():
-        for ref in re.findall(rf"add [\"']?{source}([^\s\"'`]*)", text) + re.findall(rf"{source}(#[^\s\"'`]*)", text):
-            assert ref == f"#v{CORE_TOOLS_RELEASE}", (name, ref)
+        assert _module_refs(text) <= {f"#v{CORE_TOOLS_RELEASE}"}, name
     skf = re.compile(re.escape(f'{SKILLS_CLI} add "armelhbobdad/bmad-module-skill-forge#v') + r'\d+\.\d+\.\d+" --skill "\*"\n')
     for path in (README, DOCS / "index.md", GETTING_STARTED, UPGRADING):
         assert core in _read(path) and skf.search(_read(path)), path.name

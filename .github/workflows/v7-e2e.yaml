@@ -4,9 +4,9 @@
 # install steps add (CORE_TOOLS_RELEASE in tools/cli/lib/v13-defaults.js). Every
 # job runs test/e2e/v7_e2e.py, which runs the same way on a developer machine
 # (its header says how), in a scratch project under RUNNER_TEMP, and installs
-# with the skills CLI users are told to run (SKILLS_CLI in
-# tools/cli/lib/skills-cli.js). test/test-v7-e2e-pins.py holds the jobs below to
-# those constants.
+# Skill Forge, and except on one leg the core tools, with the skills CLI users
+# are told to run (SKILLS_CLI in tools/cli/lib/skills-cli.js).
+# test/test-v7-e2e-pins.py holds the jobs below to those constants.
 #
 # - fresh: an empty project gets BMAD core-tools, then Skill Forge from this
 #   checkout, through `npx skills add`, and a headless setup (setup.py
@@ -24,8 +24,9 @@
 #   installer does, which is how a project comes from BMAD v6 to v7: with the
 #   older skills CLI that installer bundles. Skill Forge is added as above.
 # - bmad-upgrade: a project set up on 7.2.1, with answers that are not the
-#   defaults, moves to 7.3.0. Checks that the answers and _bmad/skf/scripts/
-#   are unchanged, then what fresh checks (all but validate_manifests.py).
+#   defaults, moves to 7.3.0. Checks that BMAD reports what its new core tools
+#   retire and removes it, that the answers and _bmad/skf/scripts/ are
+#   unchanged, then what fresh checks (all but validate_manifests.py).
 #
 # Seven legs: fresh on both releases on Linux and on 7.3.0 on Windows, upgrade
 # on both releases and once more through BMAD's installer's skills CLI, and

@@ -26,26 +26,28 @@ Three scenarios, each in a scratch project under a work folder outside this chec
            `setup.py --remove-retired` with each name the record's retired.toml
            retires. Checks each `checklist` item of
            migration-1.toml, that the sidecar, the output folders and the user's own
-           skill are untouched, and the fresh checks above.
+           skill are untouched, and the fresh checks above (all but
+           `validate_manifests.py`).
 
   bmad-upgrade
            An empty project, installed and set up as in fresh on the oldest BMAD release
            Skill Forge accepts, with answers that are not the defaults. It then moves to
            the --bmad release: core-tools added again at that tag, `setup.py`, and
-           `--remove-retired` with each skill BMAD reports retired. Checks that only
-           BMAD's own skills are retired, that the skf answers and `_bmad/skf/scripts/`
-           are unchanged, and the fresh checks above on the new release (all but
-           `validate_manifests.py`).
+           `--remove-retired` with each skill BMAD reports retired. Checks the installed
+           core-tools release before and after the move, that BMAD reports exactly the
+           installed skills its new record retires, that the skf answers and
+           `_bmad/skf/scripts/` are unchanged, and the fresh checks above on the new
+           release (all but `validate_manifests.py`).
 
 --bmad is the core-tools release: by default the one the helper CLI's install steps add
 (CORE_TOOLS_RELEASE in tools/cli/lib/v13-defaults.js), or the oldest one Skill Forge
 accepts (`required_skills` in skills/bmod-skf/bmod.toml). The skills CLI is the one the
-helper names (SKILLS_CLI in tools/cli/lib/skills-cli.js), so the test installs with what
-users are told to run.
+helper names (SKILLS_CLI in tools/cli/lib/skills-cli.js), so the test installs Skill
+Forge, and by default the core tools, with what users are told to run.
 
 --core-tools-by bmad-installer adds the core tools with the skills CLI that BMAD's own
-installer (`npx bmad-method`, the way from BMAD v6 to v7) bundles, and with the options
-it passes, but at the --bmad tag, where the installer takes the default branch unless it
+installer (`npx bmad-method`, the way from BMAD v6 to v7) bundles at that release, and with
+the options it passes, but at the --bmad tag, where the installer takes the default branch unless it
 is given a ref. Skill Forge is still added with SKILLS_CLI.
 
 Each project folder has a space in its name by default, so every command is known to take
@@ -63,8 +65,9 @@ It needs Python 3.11 or later, Node.js with npx, uv, and git; the upgrade scenar
 needs this checkout's node_modules (`npm ci`). The work folder is a new folder under
 TMPDIR, or `--work <folder>` (a folder that does not exist yet, or an empty one). It must
 be outside this checkout; nothing is installed into the checkout. The work folder is
-removed after a passing run unless `--keep`; after a failure it stays, with the output
-of every command under `<work>/logs/`.
+removed after a passing run unless `--keep`; one that cannot be removed in full is reported
+and does not fail the run. After a failure it stays, with the output of every command under
+`<work>/logs/`.
 
 The skills CLI also finds skills in a source's agent folders (`.claude/skills/` and the
 like), which a developer checkout may link to its own BMAD install. So Skill Forge is
@@ -119,17 +122,20 @@ CORE_TOOLS_RELEASE = cli_constant("v13-defaults.js", r"^const CORE_TOOLS_RELEASE
 REQUIRED_BMAD = required_bmad()
 # Oldest first: the minimum and what the install steps add, one release when the two are the same.
 BMAD_RELEASES = sorted({REQUIRED_BMAD, CORE_TOOLS_RELEASE}, key=lambda release: tuple(map(int, release.split("."))))
-# What the installer of BMAD-METHOD 7.2.1 and 7.3.0 runs: the version its package.json pins, and the options its
+# What BMAD's own installer runs, by BMAD-METHOD release: the skills CLI its package.json pins, and the options its
 # src/skills-cli.js passes (--metadata aside, which is for telemetry). It copies the skills when it installs for one
-# agent. Look at both again when CORE_TOOLS_RELEASE moves.
-INSTALLER_SKILLS_CLI = "skills@1.9.1"
-INSTALLER_FLAGS = ("-y", "--json")
+# agent. test/test-v7-e2e-pins.py asks for an entry for each release tested: read both files of a new one.
+INSTALLER = {
+    "7.2.1": ("skills@1.9.1", ("-y", "--json")),
+    "7.3.0": ("skills@1.9.1", ("-y", "--json")),
+}
 # Who adds the core tools: the docs' command, or BMAD's own installer.
 CORE_TOOLS_BY = ("skills-cli", "bmad-installer")
 AGENT = "claude-code"
 SKILLS_DIR = Path(".claude", "skills")
 MODULE = "skf"
 RECORD = "bmod-skf"
+CORE_TOOLS_RECORD = "bmod-core-tools"
 PREFLIGHT_REF = "{project-root}/_bmad/skf/scripts/skf-preflight.py"
 BACKUP_PREFIX = ".skf-v12-backup-"
 
@@ -333,23 +339,27 @@ class Context:
 
     def add_core_tools(self, project: Path, bmad: str, label: str) -> None:
         if self.core_tools_by == "bmad-installer":
-            self.skills_add(project, bmad_source(bmad), label, INSTALLER_SKILLS_CLI, INSTALLER_FLAGS)
+            self.skills_add(project, bmad_source(bmad), label, *INSTALLER[bmad])
         else:
             self.skills_add(project, bmad_source(bmad), label)
         skills = project / SKILLS_DIR
-        core = tomllib.loads((skills / "bmod-core-tools" / "bmod.toml").read_text(encoding="utf-8"))["bmod"]
+        core = self.record(project, CORE_TOOLS_RECORD)
         check(core["version"] == bmad, f"core-tools {bmad} installed in {SKILLS_DIR.as_posix()}/", core["version"])
         absent = [name for name in core["skills"] if not (skills / name / "SKILL.md").is_file()]
         check(not absent, f"all {len(core['skills'])} skills of core-tools {bmad} are there", {"absent": absent})
 
     def install(self, project: Path, bmad: str) -> None:
         source = self.source()
-        cli = INSTALLER_SKILLS_CLI if self.core_tools_by == "bmad-installer" else SKILLS_CLI
+        cli = INSTALLER[bmad][0] if self.core_tools_by == "bmad-installer" else SKILLS_CLI
         heading(f"Install BMAD core-tools {bmad} with {cli} and Skill Forge with {SKILLS_CLI}")
         self.add_core_tools(project, bmad, "skills-add-core-tools")
         self.skills_add(project, source, "skills-add-skf")
-        record = self.record(project)
-        members = record["skills"]
+        self.check_installed_skills(project)
+
+    def check_installed_skills(self, project: Path) -> None:
+        heading("Skill Forge's record and installed skills")
+        source = self.source()
+        members = self.record(project)["skills"]
         expected = sorted(
             entry.name
             for entry in (source / "skills").iterdir()
@@ -360,15 +370,15 @@ class Context:
             diff = differences(file_hashes(project / SKILLS_DIR / name), file_hashes(source / "skills" / name))
             check(not diff, f"{name}: the installed copy equals skills/{name}", {"differs": diff[:5]} if diff else "")
 
-    def retired(self, project: Path) -> dict[str, str | None]:
-        """Each skill the installed record's retired.toml retires, with the name it was renamed to (None if removed)."""
-        data = tomllib.loads((project / SKILLS_DIR / RECORD / "retired.toml").read_text(encoding="utf-8"))
+    def retired(self, project: Path, record: str = RECORD) -> dict[str, str | None]:
+        """Each skill an installed record's retired.toml retires, with the name it was renamed to (None if removed)."""
+        data = tomllib.loads((project / SKILLS_DIR / record / "retired.toml").read_text(encoding="utf-8"))
         names: dict[str, str | None] = {entry["from"]: entry["to"] for entry in data.get("renamed", [])}
         names.update(dict.fromkeys(data.get("removed", [])))
         return names
 
-    def record(self, project: Path) -> dict:
-        return tomllib.loads((project / SKILLS_DIR / RECORD / "bmod.toml").read_text(encoding="utf-8"))["bmod"]
+    def record(self, project: Path, name: str = RECORD) -> dict:
+        return tomllib.loads((project / SKILLS_DIR / name / "bmod.toml").read_text(encoding="utf-8"))["bmod"]
 
     def setup_py(self, project: Path, *flags: object, label: str, ok: tuple[int, ...] = (0,)) -> object:
         bmad = project / SKILLS_DIR / "bmad"
@@ -700,6 +710,7 @@ class Context:
             diff = differences(hashes, file_hashes(project / rel))
             check(not diff, f"{rel} is unchanged", {"differs": diff[:5]} if diff else "")
 
+        self.check_installed_skills(project)
         self.check_status(project, self.bmad)
         self.check_module_scripts(project)
         self.check_preflight_per_skill(project)
@@ -710,6 +721,8 @@ class Context:
         print(f"\n### bmad-upgrade, {REQUIRED_BMAD} to {self.bmad}: {project}")
         self.run([self.git, "init", "-q", "."], cwd=project, label="git-init-bmad-upgrade")
         self.install(project, REQUIRED_BMAD)
+        start = self.record(project, CORE_TOOLS_RECORD)["version"]
+        check(start == REQUIRED_BMAD, f"the project starts on core-tools {REQUIRED_BMAD}", {"installed": start})
         self.headless_setup(project, "bmad-upgrade", UPGRADE_ANSWERS)
         self.check_status(project, REQUIRED_BMAD)
         settings = self.skf_settings(project, "resolve-config-before")
@@ -722,6 +735,10 @@ class Context:
 
         heading(f"Move to BMAD core-tools {self.bmad}: add it again, set up, remove what it retires")
         self.add_core_tools(project, self.bmad, "skills-add-core-tools-again")
+        # What the new record retires of the skills that are there: the older release's, which the add leaves in place.
+        leaving = sorted(
+            name for name in self.retired(project, CORE_TOOLS_RECORD) if (project / SKILLS_DIR / name).exists()
+        )
         result = self.setup_py(project, label="setup-after-bmad-move")
         entries = result.get("retired_skills", [])
         retired = sorted(entry["skill"] for entry in entries)
@@ -730,14 +747,16 @@ class Context:
         check(not others, f"setup.py ran ({result.get('status')}), with no problem but the retired skills", others)
         check(result.get("pending_questions") == [], "no config question is left unanswered")
         check(
-            all(entry.get("module") == "core-tools" for entry in entries),
-            f"only skills of BMAD's core tools are retired: {', '.join(retired) or 'none'}",
-            {"retired_skills": entries},
+            retired == leaving and all(entry.get("module") == "core-tools" for entry in entries),
+            f"setup.py reports what the core tools retire, and nothing else: {', '.join(leaving) or 'none'}",
+            {"installed and retired": leaving, "retired_skills": entries},
         )
-        if retired:
-            self.setup_py(project, "--remove-retired", *retired, label="setup-remove-retired-bmad")
-            left = [name for name in retired if (project / SKILLS_DIR / name).exists()]
-            check(not left, "setup.py --remove-retired removed each of them", {"left": left})
+        if leaving:
+            self.setup_py(project, "--remove-retired", *leaving, label="setup-remove-retired-bmad")
+        left = [name for name in leaving if (project / SKILLS_DIR / name).exists()]
+        check(not left, f"the {len(leaving)} retired skills are gone", {"left": left})
+        end = self.record(project, CORE_TOOLS_RECORD)["version"]
+        check(end == self.bmad, f"the project is now on core-tools {self.bmad}", {"installed": end})
         after = self.skf_settings(project, "resolve-config-after")
         check(after == settings, "the skf answers are unchanged", {"before": settings, "after": after})
         diff = differences(scripts, file_hashes(project / "_bmad" / MODULE / "scripts"))
@@ -746,6 +765,7 @@ class Context:
             f"the {len(scripts)} files of _bmad/skf/scripts/ are unchanged",
             {"differs": diff[:5]},
         )
+        self.check_installed_skills(project)
         self.check_status(project, self.bmad)
         self.check_module_scripts(project)
         self.check_preflight_per_skill(project)
@@ -850,8 +870,8 @@ def main(argv: list[str] | None = None) -> int:
         "--core-tools-by",
         choices=CORE_TOOLS_BY,
         default=CORE_TOOLS_BY[0],
-        help=f"add the core tools with {SKILLS_CLI} as the docs say (the default), or with {INSTALLER_SKILLS_CLI} as "
-        "BMAD's own installer does",
+        help=f"add the core tools with {SKILLS_CLI} as the docs say (the default), or with the skills CLI that BMAD's own "
+        "installer bundles at that release",
     )
     parser.add_argument("--work", help="the work folder (default: a new folder under TMPDIR)")
     parser.add_argument("--keep", action="store_true", help="keep the work folder after a passing run")
