@@ -13,22 +13,30 @@ below hold the placeholders of such values, and the tests check each command tha
 
 A folder or a file of this machine (FOLDERS) sits in double quotes, the name of a skill, a language or a collection
 (NAMES, STATED_VALUES) in single quotes: a user's own folder may hold a space or a `$`. WORDS holds what may stand
-bare. So a name that no list holds fails until it stands in single quotes or is listed. KEEP_QUOTES, the line every
+bare. So a name that no list holds fails, in a form the tests read, until it stands in single quotes or is listed. KEEP_QUOTES, the line every
 skf-* SKILL.md has, says how to write a value inside either. skf-validate-pins.py, skf-source-tree.py,
 skf-github-probe.py and skf-check-workspace-drift.py leave out a tag that a shell reads inside quotes,
 skf-detect-docs.py encodes such a link, and skf-extract-public-api.py takes no such version. Export Skill's gate hands
 on the version metadata.json has as it is, which a step types for a flat skill in a dry run. Text goes to a file with a
 file write, or into a heredoc on one line, where none of it can be the line that ends the heredoc. Text that is typed:
-a title and a halt's mark (WORDS), and a warning of the step's own words with WARNING_PARTS.
+a title and a halt's mark (WORDS), a warning of the step's own words with WARNING_PARTS, and a text in single quotes, such as
+Campaign's log entries and the operator's notes.
 
 What the tests read as a command (_commands): each shell block; in a block that names no language, each line that starts with
-a tool of TOOL or an option; and in a sentence, each text in backticks that starts so. After a colon, an option with its value
-or a tool counts too, in such a block and in a shell block's comments. They do not read a command in a block of another
-language, one a sentence gives with no backticks, one in the text of a message or a warning, one that starts with a tool
-TOOL does not name, or a script's subcommand with no option (`version order <a> <b>`); nor what no shell reads: a call in the
-chat (`@Ferris ...`, USER_CALLS), one a helper runs itself (HELPER_CALLS), a bridge's (`qmd_bridge.query(...)`).
+a tool of TOOL or an option; and in a sentence, each text in backticks that starts so. In any other line of such a block, and
+in a shell block's comments, an option with its value counts too, and a tool after a colon. They do not read:
 
-The tests type the steps' own command text into bash and sh, and compare what each tool gets with the value.
+- a command in a block of another language, in an indented block with no fence, or in a fence inside a quote (`> `);
+- one a sentence gives with no backticks, or one in the text of a message or a warning;
+- one led by `$ `, `$(` or `NAME=`, or by a tool TOOL does not name, but for an option with its value in a block;
+- a script's subcommand with no option (`version order <a> <b>`);
+- a placeholder whose name starts with no letter and no `_` (`<1st tag>`);
+- a program in single quotes that another shell or an interpreter reads (`sh -c '...'`), whose values count as quoted;
+- what no shell reads: a call in the chat (`@Ferris ...`, USER_CALLS), one a helper runs itself (HELPER_CALLS), a bridge's
+  (`qmd_bridge.query(...)`).
+
+The tests type the steps' own command text into bash and sh, and for each command with no branch, loop or variable compare
+what each tool gets with the value.
 """
 from __future__ import annotations
 
@@ -345,8 +353,8 @@ STORED_VALUES = frozenset({
     "{comma-separated affected_versions}", "{comma-separated renamed_versions}",
     "{source_repo}", "{scripts_inventory-or-[]}", "{assets_inventory-or-[]}", "{scripts-inventory-or-[]}", "{assets-inventory-or-[]}",
 })
-# Every other name outside single quotes is a folder or a file of this machine (FOLDERS), in double quotes, or one of the
-# words below, by what keeps it one word as it stands. A name that is new to the commands is looked at, then listed here or
+# Every other name outside single quotes is a folder or a file of this machine (FOLDERS), in double quotes, a script that
+# `uv run` starts, which may stand bare, or one of the words below, by what keeps it one word as it stands. A name that is new to the commands is looked at, then listed here or
 # above: test_every_other_value_of_a_command_is_listed holds the lists and the commands to each other.
 WORDS = {
     "a number, or true or false": {
@@ -456,13 +464,13 @@ HELPER_CALLS = frozenset({
     "--captured-description <value>", "version bump --prior <v> --prior-libraries <a,b> --libraries <a,c>",
 })
 FENCE_RE = re.compile(r"^[ \t]*(`{3,}|~{3,})([^\n]*)\n(.*?)^[ \t]*\1[ \t]*$", re.M | re.S)
-PLACEHOLDER_RE = re.compile(r"\{[A-Za-z][^{}\n\"]{0,200}\}|<[A-Za-z][^<>\n]{0,200}>")
+PLACEHOLDER_RE = re.compile(r"\{[A-Za-z_][^{}\n\"]{0,200}\}|<[A-Za-z_][^<>\n]{0,200}>")
 SPAN_RE = re.compile(r"(?<!`)(`+)(?!`)(.+?)(?<!`)\1(?!`)", re.S)
-# What starts a command in a sentence: a tool; or, for a part of one, an option, a short one too, or a script's subcommand
-# with an option after it.
+# What starts a command in a sentence: a tool; or, for a part of one, an option, a short one or the `--` before the plain
+# arguments too, or a script's subcommand with an option after it.
 TOOL = (r"(?:uv run|uvx|git|gh|cat|cp|mv|rm|mkdir|printf|echo|npx|npm|python3?|ccc|qmd|ast-grep|find|grep|cd|test|curl|awk|"
         r"bash|sh|ln|case|head|xargs|tessl|claude|\{onComplete(?:Command)?\})\s")
-OPTION = r"\[?(?:--[a-z]|-[A-Za-z]\s)"
+OPTION = r"\[?(?:--[a-z\s]|-[A-Za-z]\s)"
 COMMAND_RE = re.compile(rf"{TOOL}|{OPTION}|[a-z][a-z-]*(?: [a-z][a-z-]*)? \[?--[a-z]")
 # A command after a colon, or an option with the value it takes, in a line that is no command itself.
 IN_LINE_RE = re.compile(rf"""(?<=: ){TOOL}.*|(?<![\w-]){OPTION}[\w-]*[= ]?(?:"[^"]*"|'[^']*'|[^\s"'(]*[{{<]\S*)""")
@@ -553,12 +561,13 @@ def test_the_reader_sees_every_form_a_command_takes():
             "```\nuv run {x} \\\n  --a {ref}\nthe ref is {b}\n```\n\n```\n{b}\n```\n")
     assert [_bare(command) for _line, command, _whole in _commands(text)] == [
         ["{ref}"], ["{ref}", "{b}"], [], ["{x}", "{ref}"], [], ["{ref}"]]
-    text = ("Add `-c {a}`, `| uv run {b} --x={c}`, `(cd \"{d}\" && ls)`, `sub --e \"{f}\"`, `{a} b`, `--tier <x\\|y>` or "
+    text = ("Add `-c {a}`, `-- {_a}`, `| uv run {b} --x={c}`, `(cd \"{d}\" && ls)`, `sub --e \"{f}\"`, `{a} b`, `--tier <x\\|y>` or "
             "`--pin <ref>`.\n\n```bash\n# with -c {a}/x.yml (see {b})\nls\n```\n\n```\nFirst run: git -C {d} log\n"
             "  → add --x \"{e}/f\" (or {b})\nthe {a}: {b}\n```\n")
     assert [(command, whole) for _line, command, whole in _commands(text)] == [
         ("\nls\n", True), ("-c {a}/x.yml", False), ("git -C {d} log", True), ('--x "{e}/f"', False), ("-c {a}", False),
-        ("uv run {b} --x={c}", True), ('(cd "{d}" && ls)', True), ('sub --e "{f}"', False), ("--tier <x\\|y>", False)]
+        ("-- {_a}", False), ("uv run {b} --x={c}", True), ('(cd "{d}" && ls)', True), ('sub --e "{f}"', False), ("--tier <x\\|y>", False)]
+    assert _bare("-- {_a} '{_b}' <_c>") == ["{_a}", "<_c>"]
     typed = """a {a} '{b}' "{c}" "x $(b '{d}' "{e}" {f}) {g}" ${HOME} \\"{h} "it's {i}\""""
     assert [(m.group(0)[1], quote) for m, quote in _placeholders(typed)] == [
         ("a", ""), ("b", "'"), ("c", '"'), ("d", "'"), ("e", '"'), ("f", ""), ("g", '"'), ("h", ""), ("i", '"')]
@@ -606,7 +615,8 @@ def _scripts() -> dict[str, str]:
 def test_every_other_value_of_a_command_is_listed():
     """Of each command, and each option a sentence gives: a value outside single quotes is one of WORDS, or stands in
     double quotes and is in FOLDERS, or in NAMES or STATED_VALUES, whose own test says where. A script `uv run` starts may
-    stand bare. No list holds a name of another, or one that no command holds."""
+    stand bare. No list holds a name of another, and WORDS and FOLDERS none that no command holds: OUTSIDE_VALUES,
+    STATED_VALUES and NAMES have a test of their own for that, and STORED_VALUES and PATH_VALUES are the names no command holds."""
     words, scripts, seen, wrong = set().union(*WORDS.values()), _scripts(), set(), []
     for path, line, command, _whole in _every_command():
         for m, quote in _placeholders(command):
@@ -670,7 +680,11 @@ def _filled(command: str, redirects: bool = False) -> tuple[str, int]:
     is left out, and without `redirects` the file a redirect names is one more argument."""
     command = re.sub(r"<<-?\s*'\w+'", "", command.replace("\\\n", " "))
     if not redirects:
+        # The `>"` that ends a `"<path>"` is no redirect, so each placeholder is out of the text meanwhile.
+        held = [m.group(0) for m in PLACEHOLDER_RE.finditer(command)]
+        command = PLACEHOLDER_RE.sub("\0", command)
         command = re.sub(r'(\)|done)?[ ]*\d?(?<!<)(?:>>|[<>])\s*(?=")', lambda m: f"{m[1]}; uv " if m[1] else " ", command)
+        command = re.sub("\0", lambda _m: held.pop(0), command)
     for _ in range(3):  # `[--x='<v>']`, `['<v>']...`, one inside another
         command = re.sub(r"\[((?:--|&& |'<|\"<)[^\[\]]*)\](?:\.\.\.)?", r"\1", command)
     command = re.sub(r"(?<=[\w'\">])\s*\.\.\.(?=\s|$)", "", command).replace("<...>", "x")
@@ -680,6 +694,14 @@ def _filled(command: str, redirects: bool = False) -> tuple[str, int]:
         typed += command[end:m.start()] + text
         end, texts = m.end(), texts + bool(quote)
     return typed + command[end:], texts
+
+
+def test_a_command_is_filled_with_a_text_in_every_quoted_place():
+    """A folder named `<...>` in double quotes too, whose `>"` is no redirect, beside three that are."""
+    word, folder = _quoted(ANY_TEXT), _escaped(FOLDER)
+    assert _filled("""uv run "<helper>" a '<reason>' --path "<path>" < "{b}/c" 2> "<d>" && (ls {e}) >> "{f}\"""") == (
+        f"""uv run "{folder}" a '{word}' --path "{folder}" "{folder}/c" "{folder}" && (ls _e_); uv "{folder}\"""", 6)
+    assert _filled('cat "<a>" > "<b>"', redirects=True) == (f'cat "{folder}" > "{folder}"', 2)
 
 
 @POSIX
@@ -799,7 +821,7 @@ FILE_OPTIONS = {
     ("sourceTreeHelper", "open"): "--metadata", ("sourceTreeHelper", "advance"): "--metadata",
     ("sourceTreeHelper", "resolve"): "--brief", ("sourceTreeHelper", "classify"): "--metadata",
     ("detectDocsHelper", ""): "--brief", ("detectDocsHelper", "record-sources"): "--brief",
-    ("fetchTemporalHelper", "repo"): "--brief",
+    ("fetchTemporalHelper", "repo"): "--brief", ("scanDocRotHelper", ""): "--brief",
     ("buildChangeManifestHelper", "rename-candidates"): "--metadata",
     ("skillInventoryHelper", "version order"): "--version-of",
     ("skillInventoryHelper", "version next-patch"): "--version-of",
