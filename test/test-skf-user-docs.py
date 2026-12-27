@@ -3898,6 +3898,7 @@ DISPROVED_CLAIMS = (
     "the exact commit each skill is built from", "every skill records the exact version", "a skill and its citations describe one commit",
     "citations always describe one commit", "below are read at this commit", "lists them per repository", "stack skill one per repository",
     "one commit per repository", "look up a stack skill's commits", "trace to library repos",
+    "`metadata.json` records the commit sha", "the exact commit sha the skill was compiled from",
     # Each skill's exports cite their source, whichever workflow wrote it.
     "with create skill or stack skill, almost", "documented exports cite", "documented exports in the body cite", "exports it documents come",
     "what it extracts cites", "each instruction to its source", "each instruction cites", "with citations to real source code",
@@ -4080,6 +4081,8 @@ def test_the_docs_claim_only_what_a_reader_can_check():
                   "With `--pin`, the skill is locked to that exact API surface.",
                   "**Every skill ships two files:**", "Every skill SKF compiles ships as two files.", "Every skill generates both:",
                   "This is why every skill is shipped as both.", "Uses generic training data, not your project's specific integration patterns",
+                  "The skill's `metadata.json` records the commit SHA those lines were read at.", "Every `metadata.json` records the commit SHA.",
+                  "`source_commit`: the exact commit SHA the skill was compiled from", "Its `source_commit` is the exact commit SHA the skill was compiled from.",
                   "Nothing is made up.", "Nothing is *made up*.", "_Nothing_ is _made_ up.", "**Nothing** is\nmade up.", "Checked in 60 seconds.",
                   "Every export a skill documents cites a file and a line.", "Each documented export in the body cites its source",
                   "every documented export carries a citation", "All the exports have a receipt.",
