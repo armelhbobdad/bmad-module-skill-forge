@@ -35,7 +35,7 @@
  * - Every skills CLI command pin gives to run comes with the note on the
  *   security review that install and update print
  * - No command printed or run carries a flag that answers the skills CLI's
- *   security review
+ *   security review, and no line pin --yes prints around the run names one
  * - In a shell skills 1.12.2 takes for a coding agent's, by the signals it
  *   reads, the printed command comes with the advice to run it in a terminal
  *   no agent opened, and what to read first in a hosted shell; on a Node older
@@ -653,8 +653,9 @@ async function testYesSaysWhetherItMoved() {
       run.output.includes('Nothing moved: Skill Forge is still 14.0.2 ') &&
         run.output.includes(still) &&
         run.output.includes(ends) &&
-        !run.output.includes('finished'),
-      `answered No, ${label}: it says nothing moved, and what the install still is`,
+        !run.output.includes('finished') &&
+        !NAMES_A_WAY_PAST.test(run.output),
+      `answered No, ${label}: it says nothing moved, and what the install still is, and names no flag that skips the review`,
       run.output,
     );
     assert((await snapshot(dir)) === before, `answered No, ${label}: nothing changed`);
@@ -687,8 +688,9 @@ async function testYesSaysWhetherItMoved() {
         run.output.includes('Nothing moved: Skill Forge is still 14.0.2 ') &&
         run.output.includes(`14.1.0 was already at ${where} before this run.\n`) &&
         !run.output.includes('answer No') &&
-        !run.output.includes('finished'),
-      `${label}: it says nothing moved and names where the release was, not that the answer was No`,
+        !run.output.includes('finished') &&
+        !NAMES_A_WAY_PAST.test(run.output),
+      `${label}: it says nothing moved and names where the release was, not that the answer was No, nor a flag that skips the review`,
       run.output,
     );
   }
@@ -701,7 +703,8 @@ async function testYesSaysWhetherItMoved() {
       elsewhere.output.includes('This install did not move: Skill Forge is still 14.0.2 ') &&
       elsewhere.output.includes('The skills CLI installed 14.1.0 at ~/.agents/skills/bmod-skf/bmod.toml instead.') &&
       !elsewhere.output.includes('Nothing moved') &&
-      !elsewhere.output.includes('finished'),
+      !elsewhere.output.includes('finished') &&
+      !NAMES_A_WAY_PAST.test(elsewhere.output),
     'a project install whose release went to the home folder: it says the project did not move, and where the release went',
     elsewhere.output,
   );
@@ -878,12 +881,16 @@ async function testRunByAgent() {
   assert(!NAMES_A_WAY_PAST.test(stopped.output), 'and no flag that skips the review', stopped.output);
   const person = await yes(0, release, {});
   assert(
-    !person.output.includes('this shell') && noted(person) === 1,
-    'a person runs pin --yes: the note, and nothing on agents',
+    !person.output.includes('this shell') && noted(person) === 1 && !NAMES_A_WAY_PAST.test(person.output),
+    'a person runs pin --yes: the note, nothing on agents, and no flag that skips the review',
     person.output,
   );
   const failing = await yes(1, {}, {});
-  assert(failing.status === 1 && advised(failing) === 0, 'a person runs pin --yes and it fails: nothing on agents', failing.output);
+  assert(
+    failing.status === 1 && advised(failing) === 0 && !NAMES_A_WAY_PAST.test(failing.output),
+    'a person runs pin --yes and it fails: nothing on agents, and no flag that skips the review',
+    failing.output,
+  );
 }
 
 async function testNodeNote() {
@@ -936,14 +943,22 @@ async function testNodeNote() {
   };
   const ran = await yes(0, '22.12.0');
   assert(
-    ran.status === 0 && ran.after.includes('The skills CLI finished.') && ran.after.includes(RAN) && !ran.output.includes(NEEDS),
-    'pin --yes on an older Node: it says after the run that this Node is not supported',
+    ran.status === 0 &&
+      ran.after.includes('The skills CLI finished.') &&
+      ran.after.includes(RAN) &&
+      !ran.output.includes(NEEDS) &&
+      !NAMES_A_WAY_PAST.test(ran.output),
+    'pin --yes on an older Node: it says after the run that this Node is not supported, and names no flag that skips the review',
     ran.output,
   );
   const broke = await yes(3, '22.12.0');
   assert(
-    broke.status === 1 && broke.after.includes(NEEDS) && !broke.before.includes(NEEDS) && !broke.output.includes(RAN),
-    'pin --yes on an older Node, and the skills CLI fails: it says which Node to use',
+    broke.status === 1 &&
+      broke.after.includes(NEEDS) &&
+      !broke.before.includes(NEEDS) &&
+      !broke.output.includes(RAN) &&
+      !NAMES_A_WAY_PAST.test(broke.output),
+    'pin --yes on an older Node, and the skills CLI fails: it says which Node to use, and names no flag that skips the review',
     broke.output,
   );
   const fine = await yes(0, SKILLS_CLI_NODE);
