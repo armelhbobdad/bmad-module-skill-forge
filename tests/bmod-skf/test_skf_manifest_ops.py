@@ -470,7 +470,8 @@ def test_the_date_written_is_the_one_in_utc_not_the_one_here(manifest_path, zone
 
     date_here = manifest_path.with_name("date_here.py")
     date_here.write_text("import datetime\nprint(datetime.datetime.now().date())\n", encoding="utf-8")
-    assert run(date_here) == here, "the process does not read this form of TZ"
+    assert run(date_here) == here, ("the process's date at the held moment is not the one in this zone (TZ not read, "
+                                    "or the clock not held)")
     run(SCRIPT, str(manifest_path.parent), "set", "cocoindex", "1.0.0")
     written = mod.cmd_get(manifest_path, "cocoindex")["entry"]["versions"]["1.0.0"]["last_exported"]
     assert written == "2026-12-21"
