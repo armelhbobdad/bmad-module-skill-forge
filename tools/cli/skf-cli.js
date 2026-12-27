@@ -26,6 +26,8 @@ const packageJson = require('../../package.json');
 const printUpdateNotice = startVersionCheck(packageJson.version);
 
 program
+  // The command people type: without a name, commander's help takes this file's.
+  .name('bmad-module-skill-forge')
   .version(packageJson.version)
   .description(
     'Skill Forge helper CLI. Skill Forge 13 or later installs through the skills CLI and bmad setup: install and update print the steps, pin moves a tag-pinned install to the newest release of its major, migrate converts a Skill Forge 12 install, status reports.',
