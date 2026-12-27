@@ -107,21 +107,23 @@ from typing import Iterable
 import yaml
 
 
-# skf-classify-changed-files.py loads this file for load_brief,
+# Among others, skf-classify-changed-files.py loads this file for load_brief,
 # extract_scope, glob_match, scope_match, normalize_rel_path and
 # EXCLUDED_DIR_NAMES (its load_scope, the brief-scope test that
 # skf-new-file-diff.py, skf-detect-scripts-assets.py --brief and
 # skf-compare-file-hashes.py --brief load from it, reads the brief through
 # them), skf-detect-registry.py for glob_match, load_brief
-# and extract_scope, skf-extract-public-api.py for glob_match and
-# parse_brief_yaml, and every other script that reads a skill brief
-# (skf-validate-brief-schema.py, skf-provenance-gap-dispatch.py,
-# skf-derive-assembly-shape.py, skf-write-skill-brief.py, skf-source-tree.py,
-# skf-detect-docs.py, skf-extraction-inventory.py, skf-load-provenance.py,
-# skf-merge-doc-urls.py, skf-verify-provenance-completeness.py,
-# skf-create-skill's scan-doc-rot.py and skf-test-skill's
-# load-coverage-inputs.py) for parse_brief_yaml, load-coverage-inputs.py also
-# for _amendment_action: keep those names and what they take and return.
+# and extract_scope, skf-count-imports.py for load_brief and extract_scope,
+# skf-drift-sentinel.py and skf-github-fetch.py for glob_match,
+# skf-extract-public-api.py for glob_match and parse_brief_yaml, and the
+# other scripts that parse a skill brief (skf-validate-brief-schema.py,
+# skf-provenance-gap-dispatch.py, skf-derive-assembly-shape.py,
+# skf-write-skill-brief.py, skf-source-tree.py, skf-detect-docs.py,
+# skf-extraction-inventory.py, skf-load-provenance.py, skf-merge-doc-urls.py,
+# skf-verify-provenance-completeness.py, skf-create-skill's scan-doc-rot.py
+# and skf-test-skill's load-coverage-inputs.py) for parse_brief_yaml,
+# load-coverage-inputs.py also for _amendment_action: keep those names and
+# what they take and return.
 
 
 # --------------------------------------------------------------------------
