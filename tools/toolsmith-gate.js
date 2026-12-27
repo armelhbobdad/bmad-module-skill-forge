@@ -8,10 +8,16 @@
  *
  *   - validate_manifests.py --project-root .   (every bmod.toml and help/ tree)
  *   - for every folder under skills/:
- *       init_skill.py --check <skill> --any-name
- *       scan_paths.py <skill>
- *       scan_scripts.py <skill>
- *   - scan_config_reads.py skills              (config reads against the record's questions)
+ *       check_skill.py skills/<skill> --project-root . --root <bmad's skills folder> --outside-bmad
+ *     (frontmatter and layout, paths, scripts, TOML, customization, and on the
+ *     record folder the config reads against the record's questions)
+ *
+ * check_skill.py runs on one skill folder at a time, never on . or skills/:
+ * there it finds skills/module.yaml, the stopper that keeps BMAD v6's
+ * installer off this module, reports `legacy_module` and checks nothing.
+ * Its advisories (customization findings other than an invalid token, menu
+ * target or id key, and help frontmatter findings) are counted and never fail
+ * the gate; its prose metrics (long paragraphs, repeated passages) are not read.
  *
  * Each finding is keyed by skill, path, rule and text (never its line, which
  * moves with any edit above it) and compared with the baseline. The gate
@@ -28,11 +34,11 @@
  * reads its PEP 723 header for its dependencies. To get the pinned release
  * outside an install, clone it beside this checkout, never inside it:
  *
- *   git clone --depth 1 --branch v7.2.1 https://github.com/bmad-code-org/BMAD-METHOD ../BMAD-METHOD-v7.2.1
- *   node tools/toolsmith-gate.js --bmad-root ../BMAD-METHOD-v7.2.1
+ *   git clone --depth 1 --branch v7.3.0 https://github.com/bmad-code-org/BMAD-METHOD ../BMAD-METHOD-v7.3.0
+ *   node tools/toolsmith-gate.js --bmad-root ../BMAD-METHOD-v7.3.0
  *
- * scan_paths reads the retired skill names from the retired.toml files beside
- * the skill it scans and beside its own skill, so the CI checkout
+ * check_skill reads the retired skill names from the retired.toml files beside
+ * the skill it checks and beside its own skill, so the CI checkout
  * (.github/workflows/quality.yaml, python job) holds every
  * skills/<module>/<skill>/retired.toml of the release as well as the scripts.
  *
@@ -62,11 +68,12 @@ const LAYOUTS = {
 };
 const SCRIPTS = {
   validate_manifests: ['bmad', 'validate_manifests.py'],
-  init_skill: ['toolsmith', 'init_skill.py'],
-  scan_paths: ['toolsmith', 'scan_paths.py'],
-  scan_scripts: ['toolsmith', 'scan_scripts.py'],
-  scan_config_reads: ['toolsmith', 'scan_config_reads.py'],
+  check_skill: ['toolsmith', 'check_skill.py'],
 };
+/** check_skill's customization findings that fail its run; the others are advisories. */
+const INVALID_CUSTOMIZATION = new Set(['unknown-token', 'menu-item-target', 'mixed-id-keys']);
+/** The lists of a check_skill skill entry this gate reads; its prose metrics are the ones it does not. */
+const SKILL_LISTS = ['init_findings', 'path_findings', 'script_findings', 'toml_errors', 'customize_findings', 'help_findings'];
 
 class GateError extends Error {}
 
@@ -131,9 +138,8 @@ function compareFindings(found, entries) {
 }
 
 /**
- * init_skill.py --check, scan_paths.py and scan_scripts.py print one JSON
- * object whose `findings` hold {path, line, rule, text, fix}, paths relative
- * to the skill.
+ * A list of {path, line, rule, text, fix}, paths relative to the skill: the
+ * init, path and script findings of check_skill.py.
  */
 function fromSkillReport(tool, skill, report) {
   if (!report || !Array.isArray(report.findings)) throw new GateError(`${tool} ${skill}: no findings list in its JSON`);
@@ -149,20 +155,21 @@ function fromSkillReport(tool, skill, report) {
 }
 
 /**
- * scan_config_reads.py prints `unasked` (a member reads a key its record
- * does not declare) and `unread` (a declared key no member reads), paths
- * relative to the module folder. A finding's skill is the member, or for an
- * unread key the record folder, and its path is relative to that skill.
+ * check_skill.py's `config_reads` (on the record folder's run) holds `unasked`
+ * (a member reads a key its record does not declare) and `unread` (a declared
+ * key no member reads), paths relative to the module folder, and `errors`
+ * (a module root it could not read). A finding's skill is the member, or for
+ * an unread key the record folder, and its path is relative to that skill.
  */
 function fromConfigReads(report) {
-  if (!report || !Array.isArray(report.unasked) || !Array.isArray(report.unread) || !Array.isArray(report.records)) {
-    throw new GateError('scan_config_reads: no records, unasked and unread lists in its JSON');
+  if (!['records', 'unasked', 'unread', 'errors'].every((list) => Array.isArray(report?.[list]))) {
+    throw new GateError('check_skill config_reads: no records, unasked, unread and errors lists in its JSON');
   }
   const findings = report.unasked.map((item) => {
     const prefix = `${item.skill}/`;
     const file = String(item.file);
     return {
-      tool: 'scan_config_reads',
+      tool: 'config_reads',
       skill: String(item.skill),
       path: file.startsWith(prefix) ? file.slice(prefix.length) : file,
       rule: 'unasked',
@@ -176,7 +183,7 @@ function fromConfigReads(report) {
     const record = report.records.find((entry) => entry.code === code);
     const [skill, ...rest] = String(record?.path ?? '').split('/');
     findings.push({
-      tool: 'scan_config_reads',
+      tool: 'config_reads',
       skill: record ? skill : '',
       path: record ? rest.join('/') : '',
       rule: 'unread',
@@ -184,7 +191,73 @@ function fromConfigReads(report) {
       fix: 'read the key in a member (`resolve_config.py --key modules.<code>`), or drop it from the record',
     });
   }
+  for (const item of report.errors) {
+    findings.push({ tool: 'config_reads', skill: '', path: '', rule: 'config-reads-error', text: String(item.error) });
+  }
   return findings;
+}
+
+/** The file and line of a customization finding's location, `file:line`. */
+function splitLocation(location) {
+  const match = /^(.*):(\d+)$/.exec(String(location));
+  return match ? { path: match[1], line: Number(match[2]) } : { path: String(location), line: undefined };
+}
+
+/**
+ * What one check_skill.py run on skills/<skill> found. Its JSON holds one
+ * entry in `skills`, the folder itself. A folder with no SKILL.md is a
+ * finding, whether check_skill exits 1 with only `no SKILL.md found` on
+ * stderr or checks the skills nested under it; so is an old-format module
+ * (`legacy_module`), whose run checks nothing.
+ *
+ * check_skill counts what fails its run (`counts`), its manifest check apart
+ * (`bmod`). That count must equal the findings read here, so that a kind of
+ * finding this gate does not know stops it instead of going unseen.
+ *
+ * @returns {{findings: object[], advisories: number, readFindings: object[]|null, bmodValidation: object|null}}
+ *   `readFindings` is null on every folder but the module record's, the one check_skill checks the config reads from
+ * @throws {GateError} when the run printed neither a report nor that refusal, or a report this gate cannot read in full
+ */
+function fromCheckSkill(skill, run) {
+  const only = (finding) => ({
+    findings: [{ tool: 'check_skill', skill, ...finding }],
+    advisories: 0,
+    readFindings: null,
+    bmodValidation: null,
+  });
+  const noSkill = only({ path: 'SKILL.md', rule: 'skill-md-missing', text: 'no SKILL.md', line: 1 });
+  if (run.status === 1 && /^check_skill: no SKILL\.md found under /m.test(run.stderr)) return noSkill;
+  const report = jsonReport('check_skill', skill, run, [0, 1]);
+  if (report.legacy_module) return only({ path: '', rule: 'legacy-module', text: String(report.message) });
+  if (!Array.isArray(report.skills)) throw new GateError(`check_skill ${skill}: no skills list in its JSON`);
+  if (report.skills.length !== 1 || report.skills[0].skill !== skill) return noSkill;
+
+  const [entry] = report.skills;
+  const missing = SKILL_LISTS.filter((list) => !Array.isArray(entry[list]));
+  if (missing.length > 0) throw new GateError(`check_skill ${skill}: no ${missing.join(', ')} list in its JSON`);
+  const findings = ['init_findings', 'path_findings', 'script_findings'].flatMap((list) =>
+    fromSkillReport('check_skill', skill, { findings: entry[list] }),
+  );
+  for (const item of entry.toml_errors) {
+    findings.push({ tool: 'check_skill', skill, path: String(item.path), rule: 'toml-error', text: String(item.error) });
+  }
+  const invalid = entry.customize_findings.filter((item) => INVALID_CUSTOMIZATION.has(item.rule));
+  for (const item of invalid) {
+    findings.push({ tool: 'check_skill', skill, ...splitLocation(item.location), rule: item.rule, text: String(item.detail) });
+  }
+  const readFindings = report.config_reads ? fromConfigReads(report.config_reads) : null;
+
+  const counted = report.counts?.total - report.counts?.bmod;
+  const read = findings.length + (readFindings?.length ?? 0);
+  if (counted !== read) {
+    throw new GateError(`check_skill ${skill} counts ${counted} findings besides its manifest check, and this gate read ${read}`);
+  }
+  return {
+    findings,
+    advisories: entry.customize_findings.length - invalid.length + entry.help_findings.length,
+    readFindings,
+    bmodValidation: report.bmod_validation ?? null,
+  };
 }
 
 /**
@@ -240,6 +313,8 @@ function resolveBmad(bmadRoot, version) {
     paths[tool] = path.join(scripts[owner], file);
     if (!fs.existsSync(paths[tool])) throw new GateError(`${paths[tool]} is missing. ${fetchHint}`);
   }
+  // check_skill's --root: the folder that holds the bmad skill, where it finds validate_manifests.py.
+  paths.validator_root = path.dirname(path.dirname(scripts.bmad));
   return paths;
 }
 
@@ -267,45 +342,67 @@ function jsonReport(tool, label, run, okStatuses) {
       // Falls through to the error below, with the output that did not parse.
     }
   }
-  const detail = (run.stderr || run.stdout || '').trim().split(/\r?\n/).slice(-5).join('\n    ');
-  throw new GateError(`${tool} ${label} exited ${run.status} without a JSON report:\n    ${detail}`);
+  throw new GateError(`${tool} ${label} exited ${run.status} without a JSON report:\n    ${tail(run.stderr || run.stdout || '')}`);
 }
 
-/** Every finding the validators report on `root`, and a count line per validator. */
-function collectFindings(root, scripts) {
-  const findings = [];
-  const summary = [];
-  const manifests = uvRun(root, scripts.validate_manifests, ['--project-root', '.']);
+/** The last lines a failed run printed, indented under the message that quotes them. */
+function tail(text) {
+  return text.trim().split(/\r?\n/).slice(-5).join('\n    ');
+}
+
+/**
+ * Every finding the validators report on `root`, and a count line per validator.
+ *
+ * @param {string} root - The repository
+ * @param {object} scripts - What resolveBmad returns
+ * @param {Function} uv - Runs a script from root: (root, script, args) => {status, stdout, stderr}
+ * @returns {{findings: object[], summary: string[]}}
+ * @throws {GateError} when a validator gives no report this gate can read
+ */
+function collectFindings(root, scripts, uv = uvRun) {
+  const manifests = uv(root, scripts.validate_manifests, ['--project-root', '.']);
   const manifestFindings = fromValidateManifests(manifests.status, manifests.stderr);
   if (manifestFindings === null) {
-    const detail = (manifests.stderr || manifests.stdout).trim().split(/\r?\n/).slice(-5).join('\n    ');
-    throw new GateError(`validate_manifests exited ${manifests.status} without its problem list:\n    ${detail}`);
+    throw new GateError(
+      `validate_manifests exited ${manifests.status} without its problem list:\n    ${tail(manifests.stderr || manifests.stdout)}`,
+    );
   }
-  findings.push(...manifestFindings);
-  summary.push(`validate_manifests: ${plural(manifestFindings.length, 'finding')}`);
 
   const skills = skillFolders(root);
-  const perSkill = [
-    ['init_skill', (dir) => ['--check', dir, '--any-name']],
-    ['scan_paths', (dir) => [dir]],
-    ['scan_scripts', (dir) => [dir]],
-  ];
-  for (const [tool, args] of perSkill) {
-    let count = 0;
-    for (const skill of skills) {
-      const run = uvRun(root, scripts[tool], args(`skills/${skill}`));
-      const found = fromSkillReport(tool, skill, jsonReport(tool, skill, run, [0, 1]));
-      count += found.length;
-      findings.push(...found);
+  const skillFindings = [];
+  let advisories = 0;
+  let readFindings = null;
+  for (const skill of skills) {
+    const args = [`skills/${skill}`, '--project-root', '.', '--root', scripts.validator_root, '--outside-bmad'];
+    const result = fromCheckSkill(skill, uv(root, scripts.check_skill, args));
+    skillFindings.push(...result.findings);
+    advisories += result.advisories;
+    if (result.readFindings) readFindings = [...(readFindings ?? []), ...result.readFindings];
+    // Each run checks the manifests again: what they hold is reported above, once.
+    if (result.bmodValidation?.ok === false && manifestFindings.length === 0) {
+      throw new GateError(
+        `check_skill ${skill}: its manifest check failed where validate_manifests passed:\n    ${tail(String(result.bmodValidation.output))}`,
+      );
     }
-    summary.push(`${tool}: ${plural(skills.length, 'skill')}, ${plural(count, 'finding')}`);
   }
-
-  const reads = uvRun(root, scripts.scan_config_reads, ['skills']);
-  const readFindings = fromConfigReads(jsonReport('scan_config_reads', 'skills', reads, [0]));
-  findings.push(...readFindings);
-  summary.push(`scan_config_reads: ${plural(readFindings.length, 'finding')}`);
-  return { findings, summary };
+  readFindings ??= [
+    {
+      tool: 'config_reads',
+      skill: '',
+      path: '',
+      rule: 'config-reads-missing',
+      text: 'check_skill found no module record under skills/ to check the config reads against',
+    },
+  ];
+  return {
+    findings: [...manifestFindings, ...skillFindings, ...readFindings],
+    summary: [
+      `validate_manifests: ${plural(manifestFindings.length, 'finding')}`,
+      `check_skill: ${plural(skills.length, 'skill')}, ${plural(skillFindings.length, 'finding')}, ` +
+        plural(advisories, 'advisory', 'advisories'),
+      `config_reads: ${plural(readFindings.length, 'finding')}`,
+    ],
+  };
 }
 
 /** `count` and its noun, plural when count is not 1. */
@@ -439,8 +536,10 @@ if (require.main === module) process.exitCode = main(process.argv.slice(2));
 
 module.exports = {
   GateError,
+  collectFindings,
   compareFindings,
   findingKey,
+  fromCheckSkill,
   fromConfigReads,
   fromSkillReport,
   fromValidateManifests,

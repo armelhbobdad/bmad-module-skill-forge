@@ -21,8 +21,9 @@ name: Quality & Validation
 #   table and every copy of those versions)
 # - Action pins (every `uses:` in .github/workflows/ names a commit SHA)
 # - Python script tests (pytest via uv, on the minimum Python)
-# - Toolsmith gate (BMAD-METHOD's validators, pinned at v7.2.1, run on skills/
-#   against test/toolsmith-baseline.json)
+# - Toolsmith gate (BMAD-METHOD's validators, pinned at v7.3.0, run on skills/
+#   against test/toolsmith-baseline.json), then the manifest check of v7.2.1,
+#   the oldest BMAD release SKF supports
 
 "on":
   pull_request:
@@ -480,8 +481,8 @@ jobs:
           --import-mode=importlib -o "python_files=test-*.py test_*.py *_test.py" -v
 
       # The Toolsmith gate (tools/toolsmith-gate.js) runs BMAD-METHOD's own
-      # validators over skills/ (validate_manifests, then init_skill --check,
-      # scan_paths and scan_scripts on every skill, then scan_config_reads)
+      # validators over skills/ (validate_manifests, then check_skill on every
+      # skill folder, which on the record folder also checks the config reads)
       # and fails on a finding test/toolsmith-baseline.json does not hold or
       # an entry of it no validator reports any more. It runs here, where uv
       # is set up, and not in a job of its own, so the required checks stay
@@ -493,12 +494,11 @@ jobs:
 
       # BMAD-METHOD at the release the baseline names (bmad_version), by its
       # commit, since a tag can move: the two script folders, the records
-      # whose version the gate checks, the memory-agent templates init_skill
-      # and scan_scripts compare copies with, and every
-      # skills/<module>/<skill>/retired.toml, where scan_paths reads the
-      # retired skill names. Read-only, so no credentials are kept. The
-      # checkout lands inside the workspace (the action allows no other
-      # place), after the Python tests have run.
+      # whose version the gate checks, the memory-agent templates check_skill
+      # compares copies with, and every skills/<module>/<skill>/retired.toml,
+      # where check_skill reads the retired skill names. Read-only, so no
+      # credentials are kept. The checkout lands inside the workspace (the
+      # action allows no other place), after the Python tests have run.
       - name: Check out BMAD-METHOD for the Toolsmith gate
         id: bmad-method
         if: ${{ !cancelled() }}
@@ -507,7 +507,7 @@ jobs:
         uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
           repository: bmad-code-org/BMAD-METHOD
-          ref: 5b9138e610fb5f9d16e302b4be3f5f031f440864 # v7.2.1
+          ref: 8ab4695d53138a554fb473030fd11cfb47c6dafc # v7.3.0
           path: bmad-method
           persist-credentials: false
           sparse-checkout-cone-mode: false
@@ -519,12 +519,30 @@ jobs:
             /skills/toolsmith/bmod-toolsmith/bmod.toml
             /skills/*/*/retired.toml
 
-      # GitHub at times answers that fetch with a 503 or a timeout, past the
+      # The oldest BMAD release SKF supports (required_skills in
+      # skills/bmod-skf/bmod.toml), for the last step of these: its manifest
+      # check needs only the bmad skill's scripts folder.
+      - name: Check out BMAD-METHOD at SKF's minimum
+        id: bmad-method-minimum
+        if: ${{ !cancelled() }}
+        continue-on-error: true
+        # Held on v5: v6 changes how it stores the git credentials, and release.yaml pushes with them.
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          repository: bmad-code-org/BMAD-METHOD
+          ref: 5b9138e610fb5f9d16e302b4be3f5f031f440864 # v7.2.1
+          path: bmad-method-minimum
+          persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /skills/core-tools/bmad/scripts/
+
+      # GitHub at times answers such a fetch with a 503 or a timeout, past the
       # action's own tries, and a required check that takes an hour then has to
       # run again. So a failed fetch is tried once more, a minute later, with
       # the same pin. A second failure fails the job.
       - name: Wait before fetching BMAD-METHOD again
-        if: ${{ !cancelled() && steps.bmad-method.outcome == 'failure' }}
+        if: ${{ !cancelled() && (steps.bmad-method.outcome == 'failure' || steps.bmad-method-minimum.outcome == 'failure') }}
         shell: bash
         run: sleep 60
 
@@ -534,7 +552,7 @@ jobs:
         uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
           repository: bmad-code-org/BMAD-METHOD
-          ref: 5b9138e610fb5f9d16e302b4be3f5f031f440864 # v7.2.1
+          ref: 8ab4695d53138a554fb473030fd11cfb47c6dafc # v7.3.0
           path: bmad-method
           persist-credentials: false
           sparse-checkout-cone-mode: false
@@ -546,9 +564,29 @@ jobs:
             /skills/toolsmith/bmod-toolsmith/bmod.toml
             /skills/*/*/retired.toml
 
+      - name: Check out BMAD-METHOD at SKF's minimum again after a failed try
+        if: ${{ !cancelled() && steps.bmad-method-minimum.outcome == 'failure' }}
+        # Held on v5: v6 changes how it stores the git credentials, and release.yaml pushes with them.
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          repository: bmad-code-org/BMAD-METHOD
+          ref: 5b9138e610fb5f9d16e302b4be3f5f031f440864 # v7.2.1
+          path: bmad-method-minimum
+          persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /skills/core-tools/bmad/scripts/
+
       - name: Toolsmith gate
         if: ${{ !cancelled() }}
         run: npm run toolsmith:gate -- --bmad-root bmad-method
+
+      # The gate runs a newer BMAD than the oldest one SKF supports, so this
+      # keeps the minimum behind a required check: a manifest that only a
+      # newer BMAD reads fails here.
+      - name: Check the manifests with BMAD's minimum
+        if: ${{ !cancelled() }}
+        run: uv run bmad-method-minimum/skills/core-tools/bmad/scripts/validate_manifests.py --project-root .
 
       # The Python tests again, on Python 3.15. Steps, not a second matrix
       # dimension: the job keeps its three checks, python (ubuntu-latest),
