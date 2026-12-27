@@ -3,7 +3,7 @@ title: How It Works
 description: A plain-English walkthrough of Skill Forge compiling one skill from a real library, end to end.
 ---
 
-Skill Forge reads your code, extracts what your AI agents actually need, and compiles it into instructions with citations. This page walks through what that looks like end-to-end. For the machinery behind it, see [Architecture](/docs/architecture.md). For what ships inside a skill, see [Skill Model](/docs/skill-model.md).
+Skill Forge reads your code, extracts what your AI agents actually need, and compiles it into instructions. With Create Skill, almost every documented export cites its source. This page walks through what that looks like end-to-end. For the machinery behind it, see [Architecture](/docs/architecture.md). For what ships inside a skill, see [Skill Model](/docs/skill-model.md).
 
 ---
 
@@ -35,7 +35,7 @@ He reads cognee's README, its manifest (`pyproject.toml` for a Python project) a
 
 Ferris assembles three files: `SKILL.md` (an overview, a description, the key exports and usage patterns), `context-snippet.md` and `metadata.json`. He shows you all three and waits. You can continue, edit the description, change the scope and extract again, or quit without writing anything. When you continue, he writes the files and checks them against the agentskills.io format with SKF Skill Check, SKF's own validator. Anything that check finds is reported as advice and does not stop the run.
 
-Quick Skill output carries no per-line receipts. Its `metadata.json` counts every export as T1-low: read from the source, but not structurally verified. Line-level receipts come from the brief-driven path described below.
+Quick Skill output carries no receipts for its exports. Its `metadata.json` counts every export as T1-low: read from the source, but not structurally verified. Line-level receipts come from the brief-driven path described below.
 
 ### 5. You get a skill package
 
@@ -47,7 +47,7 @@ Alongside the skill, Ferris leaves a `metadata.json` (the source repository, the
 
 That's the whole pipeline. One trigger in, one reviewed skill out, built from cognee's own source and README. Next, run `@Ferris TS` to score the skill, then `@Ferris EX` to export it.
 
-Quick Skill is the fastest path, not the most thorough one. When you want the documented exports tied to a file and a line, use the brief-driven [`create-skill`](/docs/workflows.md#create-skill-cs) path instead: describe the skill's scope with `@Ferris BS`, which writes a `skill-brief.yaml`, then compile it with `@Ferris CS`. That path also records the commit the source was at, when the source is in git, and with ast-grep installed each export an ast-grep rule matches carries a receipt like this one:
+Quick Skill is the fastest path, not the most thorough one. When you want the documented exports tied to a file and a line, use the brief-driven [`create-skill`](/docs/workflows.md#create-skill-cs) path instead: describe the skill's scope with `@Ferris BS`, which writes a `skill-brief.yaml`, then compile it with `@Ferris CS`. With ast-grep installed (Forge tier and above), that path also clones a remote repository and records the commit it read, and each export an ast-grep rule matches carries a receipt like this one:
 
 ```python
 await cognee.search(  # [AST:cognee/api/v1/search/search.py:L45]

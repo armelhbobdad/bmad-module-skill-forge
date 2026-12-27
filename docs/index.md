@@ -1,10 +1,10 @@
 ---
 title: Skill Forge (SKF)
-description: "Skills built from source code and docs. Create Skill cites a file and line, or a documentation URL, for almost every export it documents. Check a citation yourself, in three steps."
+description: "Skill Forge turns source code and docs into skills for your AI agent, and shows you how to check where an export comes from, in three steps."
 template: splash
 hero:
   title: Skill Forge
-  tagline: "Instructions for your AI, built from source code and docs. Create Skill cites the file and line, or the documentation URL, for almost every export it documents."
+  tagline: "Instructions for your AI, built from real source code and docs that you can open and check."
   actions:
     - text: Why Skill Forge?
       link: ./why-skf/
@@ -22,7 +22,7 @@ AI agents hallucinate API calls. They invent function names, guess parameter typ
 
 ## The fix
 
-Skill Forge reads a library's source code and docs and writes a skill: an instruction file (SKILL.md) your AI agent loads before it writes code. With Create Skill, almost every documented export comes with a receipt. The receipt points back to where the export came from: a file and line in the source, or the documentation page it was read from. When the source is in git, the skill also records the commit it was at.
+Skill Forge reads a library's source code and docs and writes a skill: an instruction file (SKILL.md) your AI agent loads before it writes code. With Create Skill, which [forge-auto](/docs/forge-auto.md) runs for you, almost every documented export comes with a receipt. The receipt points back to where the export came from: a file and line in the source, or the documentation page it was read from. When Create Skill clones the source repository, the skill also records the commit it read.
 
 <div class="receipt-sample">
   <span class="receipt-sample__label">An ast-grep receipt looks like</span>
@@ -30,7 +30,7 @@ Skill Forge reads a library's source code and docs and writes a skill: an instru
   <span class="receipt-sample__check" aria-label="verified">✓</span>
 </div>
 
-When SKF reads a definition by eye instead, the receipt says so: `[SRC:...]`, with a lower confidence label. SKF's rule is to leave out what it can't cite. The main exception is Quick Skill (QS), a fast, best-effort draft with no receipt on each instruction. A stack skill (SS) has receipts of another kind: they name your project's code and installed libraries, or the skills it was composed from.
+When SKF reads a definition by eye instead, the receipt says so: `[SRC:...]`, with a lower confidence label. SKF's rule is to leave out what it can't cite. The main exception is Quick Skill (QS), a fast, best-effort draft with no receipts for its exports. A stack skill (SS) cites your project's code and installed libraries, or the skills it was composed from, and its `metadata.json` names no commit.
 
 <!-- Raw HTML bypasses rehype-markdown-links, so this href ships verbatim and
      cannot take the `/docs/*.md` form the Markdown links use: nothing would
@@ -50,8 +50,8 @@ When SKF reads a definition by eye instead, the receipt says so: `[SRC:...]`, wi
 | LLM summarization | Understands context and intent | Generates plausible-sounding content that may not match the actual API |
 | RAG (retrieval) or pasting code into the prompt | Finds relevant code snippets | Hands over loose fragments, not a finished skill your agent can follow |
 | Manual authoring | High initial accuracy | Drifts as the source code changes, doesn't scale across dependencies |
-| IDE built-in context (Copilot, Cursor) | Convenient, zero setup | Uses generic training data, not your project's specific integration patterns |
-| **Skill Forge** | **With Create Skill, almost every documented export cites its source: a `file:line`, or a doc URL for docs-only skills. When the source is in git, the skill records its commit too. You can check a citation yourself, in three steps.** | **How deep it digs depends on which analysis tools you have installed. SKF detects them and picks a tier for you: Quick, Forge, Forge+ or Deep.** |
+| IDE built-in context | Convenient, zero setup | Uses generic training data, not your project's specific integration patterns |
+| **Skill Forge** | **With Create Skill, almost every documented export cites its source: a `file:line`, or a doc URL for docs-only skills. When Create Skill clones the source repository, the skill also records the commit it read. You can check a citation yourself, in three steps.** | **How deep it digs depends on which analysis tools you have installed. SKF detects them and picks a tier for you: Quick, Forge, Forge+ or Deep.** |
 
 </div>
 
@@ -74,4 +74,4 @@ Then ask your AI coding tool (Claude Code, Cursor, GitHub Copilot and others) to
 @Ferris QS <package>               # Or a quick best-effort draft from a package name
 ```
 
-[forge-auto](/docs/forge-auto.md) is the recommended starting point. Once SF has run, it takes one command and asks you nothing along the way. It scopes, compiles, tests, and exports the skill, then adds it to your agent's context file (such as CLAUDE.md or AGENTS.md). See [Getting Started](/docs/getting-started.md) for the newest release tag, platform support, the tools that decide your tier, and troubleshooting. Coming from Skill Forge 12? See [Upgrading to SKF 13](/docs/upgrading-to-13.md). Coming from Skill Forge 13? See [Upgrading from 13 to 14](/docs/upgrading-to-13.md#upgrading-from-13-to-14).
+[forge-auto](/docs/forge-auto.md) is the recommended starting point. Once SF has run, it takes one command and asks you nothing along the way. It scopes the skill, compiles it with Create Skill, tests it and exports it, then adds it to your agent's context file (such as CLAUDE.md or AGENTS.md). See [Getting Started](/docs/getting-started.md) for the newest release tag, platform support, the tools that decide your tier, and troubleshooting. Coming from Skill Forge 12? See [Upgrading to SKF 13](/docs/upgrading-to-13.md). Coming from Skill Forge 13? See [Upgrading from 13 to 14](/docs/upgrading-to-13.md#upgrading-from-13-to-14).

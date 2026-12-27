@@ -3,7 +3,7 @@ title: Verifying a Skill
 description: How to audit a skill compiled with Create Skill by tracing an export it cites back to its file and line, in three steps, and what the other workflows record.
 ---
 
-**Don't take a skill's word for it.** In a skill compiled with Create Skill, almost every documented export carries a citation: a file and a line for a skill built from source, or a documentation URL (`[EXT:...]`) for a docs-only one. The skill's provenance map lists them, and its `metadata.json` records the commit when the source is in git. If a skill says a function exists, you can open the source and see it with your own eyes. If the skill and the source disagree, that's a bug, and SKF treats it as one. Skills from the other workflows cite less, or cite something else: see [What each workflow records](#what-each-workflow-records).
+**Don't take a skill's word for it.** In a skill compiled with Create Skill, almost every documented export carries a citation: a file and a line for a skill built from source, or a documentation URL (`[EXT:...]`) for a docs-only one. The skill's provenance map lists them. When Create Skill clones the source repository, the skill's `metadata.json` also records the commit it read. If a skill says a function exists, you can open the source and see it with your own eyes. If the skill and the source it was read from disagree, that's a bug, and SKF treats it as one. Skills from the other workflows cite less, or cite something else: see [What each workflow records](#what-each-workflow-records).
 
 A citation shows where an export is defined. It does not show that each sentence about that export is right, and not every sentence has one. Test Skill scores how much of the source's exports a skill documents and how closely the signatures match, and its report lists the gaps. A skill can pass that test and still hold a wrong sentence: [oh-my-skills publishes the ones it found and corrected](https://github.com/armelhbobdad/oh-my-skills#corrected-versions).
 
@@ -11,16 +11,17 @@ A citation shows where an export is defined. It does not show that each sentence
 
 ## What each workflow records
 
-The audit below fits a skill that Create Skill compiled from a git repository. The other kinds of skill cite something else, or record no commit:
+The audit below fits a skill that Create Skill compiled from a remote repository it cloned, or from a local git folder with no uncommitted changes. This is what each kind of skill cites and records:
 
 | Skill | What a citation names | `source_commit` |
 |---|---|---|
-| Create Skill, from a remote repository | A file and a line in the repository | The commit the files were read at. At Quick tier the files are read from GitHub one by one, from the default branch, and this is the commit that branch was on when the run asked. It can be `null` when GitHub gave none, or when the repository could not be cloned |
-| Create Skill, from a local folder | A file and a line in that folder, which `source_repo` names | The commit the folder was on, or `null` when it is not in git. Create Skill reads the folder as it stands and does not check for uncommitted changes, so a cited line can come from an edit or a file that no commit holds |
+| Create Skill, from a remote repository it cloned (Forge tier and above) | A file and a line in the repository | The commit the files were read at |
+| Create Skill, from a remote repository it did not clone (Quick tier, or the clone failed) | A file and a line in the repository. The files are read from GitHub one by one, from the default branch | At Quick tier, the commit GitHub gave for that branch when the run asked, or `null` when it gave none. After a failed clone, `null` |
+| Create Skill, from a local folder | A file and a line in that folder, which `source_repo` names | The commit the folder's git repository was on, or `null` outside git. Create Skill reads the folder as it stands and does not check for uncommitted changes, so a cited line can come from an edit or a file that no commit holds. A folder that git ignores inside your project gets your project's commit, which holds none of its files |
 | Create Skill, docs only | A documentation URL (`[EXT:...]`) | `null`: open the page instead |
 | Stack Skill, from your project's code | A file and a line, such as `(src/app.js:12)`, in your own code or in a library's installed copy | Not in `metadata.json`. The provenance map has a field for commits, but no step of the workflow says which commit goes there, so do not rely on it |
 | Stack Skill, composed from other skills | The skill the export came from (`[from skill: ...]`) | None: follow the citation to that skill, and check it there |
-| Quick Skill | Nothing: it writes no citations and no provenance map, and names only the repository | Only the tag or ref Quick Skill read (empty for the default branch) |
+| Quick Skill | Nothing for its exports, and it keeps no provenance map. It names the repository | Only the tag or ref Quick Skill read (empty for the default branch) |
 
 ---
 
@@ -39,7 +40,7 @@ In the skill's entry, `source` is the repository and `skillPath` is the path of 
 
 Note two fields of `metadata.json`:
 
-- `source_commit`: the commit SHA the source was at when Create Skill read it
+- `source_commit`: the commit SHA Create Skill recorded for the source ([what it says about each kind of source](#what-each-workflow-records))
 - `source_repo`: the source repository, or the local folder
 
 This is the anchor: open the files and lines below at this commit.
@@ -76,9 +77,9 @@ If it doesn't, **that's a bug**, unless the skill was built from a local folder 
 
 ### Workflow-time enforcement
 
-SKF checks the same anchor while it works, so that a skill and its citations describe one commit.
+SKF checks the same anchor while it works. For a remote repository it clones, that keeps a skill and its citations on one commit.
 
-- **Create Skill (`@Ferris CS`)**, at Forge tier and above, reads a remote source in a private checkout at the commit it resolves from the brief: the ref its `target_ref` names, or the tag that matches its version. It records that commit as the skill's `source_commit`, and it moves SKF's shared clone of the repository to the same commit. If it could not move the clone, it says why, and the run skips ccc discovery and the ccc index registration. It reads a local folder as it stands, at every tier, and records the commit the folder is on, without checking for uncommitted changes.
+- **Create Skill (`@Ferris CS`)**, at Forge tier and above, reads a remote source in a private checkout at the commit it resolves from the brief: the ref its `target_ref` names, or the tag that matches its version. It records that commit as the skill's `source_commit`, and it moves SKF's shared clone of the repository to the same commit. If it could not move the clone, it says why, and the run skips ccc discovery and the ccc index registration. It reads a local folder as it stands, at every tier, and records the commit the folder's git repository is on, or `null` outside git, without checking for uncommitted changes.
 - **Update Skill (`@Ferris US`)**, for a skill built from a remote repository, reads the source in a private checkout at the commit that the skill's `source_ref` (or the `--target-ref` you pass) points to now. When it writes, it records that commit as the new `source_commit`. If it could not move SKF's shared clone to that commit, its report says why and how to move it. For a skill built from a local folder in a git repository, it reads the folder as it stands and, when it writes, records the commit the folder was on (`git rev-parse HEAD`) as the new `source_commit`.
 - **Test Skill (`@Ferris TS`)**, and **Update Skill with `--from-test-report`** (a repair driven by a test report's gaps), first compare the commit your local source is on (`git rev-parse HEAD`) with `metadata.source_commit`. For a source folder below its repository's top level, such as a folder of your own project, a commit that changes no file under that folder is not drift: they compare that folder's files at the two commits. If they differ, they stop before reading any source: Test Skill with `workspace-drift`, Update Skill with `halted-for-workspace-drift`. The message names the commit to check out or, when the repository does not hold that commit, what works instead, so a spot-check never quietly reads the wrong tree.
 - To read the current commit anyway, pass `--allow-workspace-drift`. The final report records the override. In Test Skill, a pass under this override is recorded as `pass-with-drift`, and SKF recommends Update Skill instead of export. Update Skill with `--from-test-report` takes nothing from the current commit: it never moves a provenance line to it or records one from it, and it reads no signature, parameter list, return type or node kind there. Every new or changed export in the test report, whatever its severity, needs one of those from the source, so it stops the run with `halted-for-workspace-drift` before it changes the skill, and the message lists what each gap needs. A rescope (a gap that takes an export out of the skill's scope) stops the run the same way, because recounting the public API needs the pinned tree: the run has not written the scope amendment to the skill brief yet, so the brief stays as it was and a re-run asks again. A report whose gaps are only provenance line fixes, structural fixes or metadata patches still runs: a line it would have moved is recorded as `unknown` instead, and a node kind it would have looked up in the source stays as it is, each with a warning, while the stats keep the public API counts `metadata.json` records.

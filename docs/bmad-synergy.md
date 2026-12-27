@@ -35,7 +35,7 @@ A BMAD project that also uses SKF ends up with two different kinds of `SKILL.md`
 | **Created by** | Installing a BMAD module (`npx skills add`, `npx bmad-method install` or a [plugin](#bmad-plugin-installs), then `bmad setup`) | `@Ferris CS` / `QS` / `SS` |
 | **File contains** | How a BMAD agent or workflow runs: its persona, steps and checks | The instructions themselves, built from real source code and docs |
 | **Updates when** | You reinstall or upgrade BMAD | You run `@Ferris US` after the upstream source changes |
-| **Provenance** | Ships with its BMAD module, at that module's version | Points to the source files and lines, or the documentation pages, behind the exports (a Quick Skill draft names only the repository) |
+| **Provenance** | Ships with its BMAD module, at that module's version | Points to the source files and lines, or the documentation pages, behind the exports (a Quick Skill draft names the repository, and a stack composed from skills names those skills) |
 | **Checked by** | `bmad-eval` (from Toolsmith), on eval cases you write and keep under `evals/`, such as those for a skill Smithy builds | `@Ferris TS` against its source, `@Ferris AS` for drift |
 | **Example** | `bmad-agent-pm/SKILL.md` runs John, who coaches a PRD | `skills/hono/4.6.0/hono/SKILL.md` contains verified Hono API signatures |
 
@@ -114,7 +114,7 @@ flowchart TD
 
 **SKF command:** `@Ferris QS <package>`. No brief needed.
 
-**What flows back:** A best-effort skill built from the library's own source and README that lists its real exports, so PM and architect read the same source. It has no receipt on each instruction. When the acceptance criteria need one, use forge-auto as described below.
+**What flows back:** A best-effort skill built from the library's own source and README that lists its real exports, so PM and architect read the same source. It has no receipts for its exports. When the acceptance criteria need them, use forge-auto as described below.
 
 **Why now, not later:** Quick Skill is cheap insurance. It takes under a minute and prevents a whole class of "actually that function doesn't exist" moments during story writing.
 

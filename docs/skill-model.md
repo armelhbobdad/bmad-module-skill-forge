@@ -3,7 +3,7 @@ title: Skill Model
 description: What a Skill Forge skill contains, from progressive capability tiers and the confidence model to output architecture, the dual-output strategy and the ownership model.
 ---
 
-A Skill Forge skill is more than a single markdown file. This page explains what ships when you compile and export a skill: the capability tier your forge runs at, the confidence level of each cited claim, the files in the output directory, and why every skill is shipped as both an active instruction manual and a passive context index. For a walkthrough of compilation, see [How It Works](/docs/how-it-works.md). For the audit recipe that ties this all together, see [Verifying a Skill](/docs/verifying-a-skill.md).
+A Skill Forge skill is more than a single markdown file. This page explains what ships when you compile and export a skill: the capability tier your forge runs at, the confidence level of each cited claim, the files in the output directory, and why a skill is exported as both an active instruction manual and a passive context index. For a walkthrough of compilation, see [How It Works](/docs/how-it-works.md). For the audit recipe that ties this all together, see [Verifying a Skill](/docs/verifying-a-skill.md).
 
 ---
 
@@ -181,7 +181,7 @@ The `scripts/` and `assets/` directories are optional. SKF creates them only whe
 
 The files in `scripts/` and `assets/` are copies of upstream files, so their license goes with them. Create Skill and Update Skill copy the upstream license or notice file nearest each copied file (in its folder, or the first folder above it that has one, up to the source folder the brief names) to the package root as `LICENSE-upstream` (`LICENSE-MIT-upstream`, `NOTICE-upstream` and so on), and record in `metadata.json`'s `upstream_files` each copied file's upstream path and commit and the license files that go with it. The search stops at that source folder, so a license above it, such as a monorepo's root `LICENSE` when the brief names one package's folder, is not read. When none is found, the run warns and `upstream_files.license_status` says so: check the upstream's terms before you publish the skill.
 
-SKF also keeps workspace files for each version outside the skill package, in `forge-data/{name}/{version}/` by default: `provenance-map.json` (where each documented symbol came from), `evidence-report.md`, `extraction-rules.yaml` and test reports. The brief, `skill-brief.yaml`, sits one level up in `forge-data/{name}/`. These files are not part of the installable package; see [Verifying a Skill](/docs/verifying-a-skill.md) for how to use them.
+SKF also keeps workspace files for each version outside the skill package, in `forge-data/{name}/{version}/` by default. For a skill compiled with Create Skill, these are `provenance-map.json` (where almost every documented export came from), `evidence-report.md`, `extraction-rules.yaml` and test reports, and the brief, `skill-brief.yaml`, sits one level up in `forge-data/{name}/`. A stack skill has a provenance map and an evidence report of its own there. A Quick Skill draft has no provenance map and no brief. These files are not part of the installable package; see [Verifying a Skill](/docs/verifying-a-skill.md) for how to use them.
 
 ### SKILL.md Format
 
@@ -207,7 +207,7 @@ description: >
 ---
 ```
 
-Documented exports in the body cite their source, with a tag that names the tool that read it (`[AST:]` for an ast-grep match, `[SRC:]` for a read by eye):
+In a skill compiled with Create Skill, almost every documented export cites its source, with a tag that names how it was read (`[AST:]` for an ast-grep match, `[SRC:]` for a read by eye, `[EXT:]` for a documentation page). [What each workflow records](/docs/verifying-a-skill.md#what-each-workflow-records) says what the other workflows cite. For example:
 
 ```python
 await cognee.search(  # [AST:cognee/api/v1/search/search.py:L45]
@@ -217,7 +217,7 @@ await cognee.search(  # [AST:cognee/api/v1/search/search.py:L45]
 
 ### metadata.json: The Birth Certificate
 
-Machine-readable provenance for every skill:
+SKF writes a `metadata.json` for each skill: a machine-readable record of what the skill holds and where it came from. What its `source_repo` and `source_commit` say depends on the workflow and the source, and a stack skill's has neither: see [What each workflow records](/docs/verifying-a-skill.md#what-each-workflow-records).
 
 This is a trimmed excerpt from the real [`oms-cognee/1.6.2/metadata.json`](https://github.com/armelhbobdad/oh-my-skills/blob/main/skills/oms-cognee/1.6.2/oms-cognee/metadata.json) in the oh-my-skills canonical output. oh-my-skills now ships version 1.6.14 of the skill and keeps 1.6.2 next to it, archived; this page quotes 1.6.2's file because its counts show the cases the paragraphs below explain. Every value below is copied from the file, not made up for illustration.
 
@@ -290,17 +290,17 @@ skills/{project}-stack/
                 └── pwa-auth.md   # Cross-library pattern
 ```
 
-In code-mode, the source is your project repo: SKF reads your dependency manifests and finds where libraries are imported together, and component references trace to library repos. In compose-mode, when there is no code yet, SKF builds the stack skill from skills you already compiled plus your architecture document, and labels any integration it infers. Either way, `metadata.json` records `skill_type: "stack"`.
+In code-mode, the source is your project repo: SKF reads your dependency manifests and finds where libraries are imported together, and the skill cites files and lines in your project and its installed libraries. In compose-mode, when there is no code yet, SKF builds the stack skill from skills you already compiled plus your architecture document, and labels any integration it infers. Either way, `metadata.json` records `skill_type: "stack"`.
 
 ---
 
 ## Dual-Output Strategy
 
-Every skill SKF compiles ships as **two** files on purpose, and the reason is empirical, not aesthetic.
+An exported skill has **two** files for your agent on purpose, and the reason is empirical, not aesthetic.
 
 > **[Vercel research](https://vercel.com/blog/agents-md-outperforms-skills-in-our-agent-evals):** a compressed docs index in passive context (`AGENTS.md`) reached a **100% pass rate** in Vercel's agent evals. Skills peaked at **79%**, and only when the agent was told explicitly to use them; left to decide on its own, the agent gained nothing from the skill over having no docs at all (53%). The dual-output strategy is built to close that 21-point gap.
 
-Every skill generates both:
+The two files are:
 
 1. **`SKILL.md`**: the active skill, loaded on trigger with the full instruction set. This is the instruction manual your agent opens when it knows it needs library guidance.
 2. **`context-snippet.md`**: passive context, a compressed index of the skill (the version, an instruction to read `SKILL.md`, section anchors, the top API names and inline gotchas). Once exported, every session in the project loads it. In practice it runs 650 to 1,400 bytes, about 160 to 350 tokens, and its longest line is usually the gotchas line. Only `export-skill` injects it into platform context files (`CLAUDE.md` / `AGENTS.md` / `.cursorrules`). This is the ambient index that tells your agent the skill exists in the first place and should be opened for relevant work.
