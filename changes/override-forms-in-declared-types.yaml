@@ -1,3 +1,4 @@
 type: docs
 summary: |
   The docs and the comments in `customize.toml` show each override in the type of its bundled value: `forbid_purge_in_headless = "true"`, `force_source_authority_in_headless = "true"` and `default_threshold = "85"` in quotes, `quality_gate_soft_target = 85` without. From BMAD 7.3.0, `bmad setup` lists an override of another type under `custom_incompatible`, such as the TOML boolean `true` the docs offered for `force_source_authority_in_headless`. No workflow halts because of it, and each reads your file as before. A new Troubleshooting entry says how to correct such an override, and why not to delete it: without `forbid_purge_in_headless`, nothing blocks a headless purge.
+prs: [1487]
