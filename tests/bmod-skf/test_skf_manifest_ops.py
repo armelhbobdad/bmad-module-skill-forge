@@ -531,7 +531,7 @@ class TestVersionOf:
         return path
 
     @pytest.mark.parametrize("stated", ["1.2.3", "1.2.3+build.5", "1.2.4", "v1.2.3", " 1.2.3 ", "it's 1.2.3", "-1.2.3", "1.2.3 \u00e9",
-                                        "--ides=cursor"])
+                                        "--ides=cursor", "--version-of=x"])
     def test_it_records_what_the_typed_version_records(self, manifest_path, metadata, stated):
         """The same entry as `set <name> <version>` with that text, whatever it holds."""
         before = {"schema_version": "2", "exports": {"demo": {"active_version": "1.0.0", "versions": {
