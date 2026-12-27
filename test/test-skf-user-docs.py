@@ -3624,7 +3624,7 @@ def test_the_step_patterns_see_each_way_to_say_it():
     for text in ("git rev-parse main", "git rev-list -1 main", "git ls-remote origin", "the commit_sha field", "gh api repos/o/r/commits/main",
                  "the project's HEAD", "`git -C {project-root} log -1 --format=%H`", "git show -s", "git describe --always"):
         assert _READS_A_COMMIT.search(text), text
-    for text in ("Halt on uncommitted changes", "edits that are not committed", "status --porcelain", "a dirty folder", "the working tree",
+    for text in ("Halt on uncommitted changes", "Uncommitted changes halt the run", "edits that are not committed", "status --porcelain", "a dirty folder", "the working tree",
                  "the working-tree", "`git -C {source_root} status --short`", "`git diff --quiet main`", "git stash list", "git ls-files -m"):
         assert _CHECKS_THE_TREE.search(text), text
     for text in ("Record the commit resolve read.", "git clone the repository", "`git fetch`, then log the result", "the status of the run", "a git work tree with no .git in it"):
@@ -3786,7 +3786,7 @@ def test_no_tagline_promises_a_commit_or_a_citation_for_every_skill():
             *(f"Its exports {verb} {where} their source." for where in ("to", "back to") for verb in (
                 "link", "links", "are linked", "point", "points", "are pointed", "trace", "traces", "are traced", "are traceable")),
             *(f"Each export has {what}." for what in ("a citation", "citations", "a receipt", "receipts", "a file:line", "a file and line",
-                                                      "a file and a line", "a file and the line", "files and lines")),
+                                                      "a file and a line", "a file and the line", "files and lines", "a `file` and a `line`")),
             "In a skill compiled with Create Skill, every documented export cites its source.",
             "In a skill, almost every documented export cites its source.",
             # Another workflow beside Create Skill, before it or after it.
@@ -3797,7 +3797,7 @@ def test_no_tagline_promises_a_commit_or_a_citation_for_every_skill():
             "In quick skills and what Create Skill writes, almost every export cites its source."):
         assert _tagline_faults(wrong), wrong
     for true in (TAGLINE_CITES, TAGLINE_COMMIT, f"{TAGLINE_CITES} {TAGLINE_COMMIT}", f"_{TAGLINE_CITES}_ **{TAGLINE_COMMIT}**",
-                 "Instructions for your AI, built from source code and docs.", "SKF is ahead of a hand-written file.",
+                 "Instructions for your AI, built from source code and docs.", "Head to the docs to see how.",
                  "Create Skill cites the file and line, or the documentation URL, for almost every export it documents.",
                  "Check a citation yourself, in three steps."):
         assert _tagline_faults(true) == [], true
@@ -3849,7 +3849,7 @@ DISPROVED_CLAIMS = (
     "no receipt on each instruction", "no citation on each instruction", "per-line receipts", "quick skill (qs) is the exception",
     "quick skill (`@ferris qs`) is the exception", "skills compiled at the quick tier",
     # Create Skill reads the tag of the version at each tier, and each skill has both files, with or without Export Skill.
-    "git tag and clones from it", "every skill ships two files", "every skill skf compiles ships", "every skill generates both", "every skill is shipped",
+    "git tag and clones from it", "locked to that exact api surface", "every skill ships two files", "every skill skf compiles ships", "every skill generates both", "every skill is shipped",
     # A comparison names an approach, not a product.
     "(copilot, cursor)",
 )
@@ -3984,9 +3984,10 @@ def test_the_docs_claim_only_what_a_reader_can_check():
                   "**Provenance failures are always bugs.**", "A draft with no receipt on each instruction.", "A draft with no citation on each instruction.",
                   "Quick Skill output carries no per-line receipts.", "Quick Skill (QS) is the exception.", "Quick Skill (`@Ferris QS`) is the exception:",
                   "Skills compiled at the Quick tier still cite their sources.", "SKF finds the matching git tag and clones from it.",
+                  "With `--pin`, the skill is locked to that exact API surface.",
                   "**Every skill ships two files:**", "Every skill SKF compiles ships as two files.", "Every skill generates both:",
                   "This is why every skill is shipped as both.", "IDE built-in context (Copilot, Cursor)",
-                  "Nothing is made up.", "Nothing is *made up*.", "**Nothing** is\nmade up.", "Checked in 60 seconds.",
+                  "Nothing is made up.", "Nothing is *made up*.", "_Nothing_ is _made_ up.", "**Nothing** is\nmade up.", "Checked in 60 seconds.",
                   "Every export a skill documents cites a file and a line.", "Each documented export in the body cites its source",
                   "every documented export carries a citation", "All the exports have a receipt.",
                   "Each export a skill documents links back to its upstream", "where each documented export comes from",
