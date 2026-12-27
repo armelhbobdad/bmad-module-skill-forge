@@ -1458,8 +1458,8 @@ def test_export_records_the_manifest_with_passive_context_off():
     # #1375: the route also passes §9d, the re-scan, so a passive-context-off export is re-scanned too
     assert "Run §9b, then §9d, then auto-proceed to {nextStepFile}." in passive
     manifest = _section(text, "### 9b. Update Export Manifest", "**Dry-run mode:**")
-    assert ("uv run {manifestOpsHelper} \"{skills_output_folder}\" set [--ides='{ides_written}'] -- '{skill-name}' "
-            "'{resolved_version}'") in manifest
+    assert ("uv run {manifestOpsHelper} \"{skills_output_folder}\" set [--ides='{ides_written}'] --version-of "
+            "\"{resolved_skill_package}/metadata.json\" -- '{skill-name}'") in manifest
     assert "with passive context off `ides_written` is empty" in manifest
     assert "It exits 0 with `status: \"ok\"` only once the manifest is written, so that result confirms the write." \
         in manifest

@@ -56,7 +56,7 @@ A file whose `case` is `regenerate` holds a managed section: add `{context_file,
 
 #### 4a. The Skills It Lists
 
-`assemble` lists each skill of the export manifest whose active version is not deprecated and, through `--include`, every skill in `skill_batch` at its `{resolved_version}`, the version folder step 1 §2 chose, so a first export, a batch member the manifest does not list yet, and a skill the step 1 manifest-lag guard resolved to a newer version all appear at the version this export publishes. Bind `{batch_includes}` to the comma-joined `{skill-name}@{resolved_version}` of every skill in `skill_batch`, with `{version}` for a skill whose `{resolved_version}` is null (a flat skill in a dry run). `--snippet-dir` hands it the drafts step 2 staged, so a batch skill's row is its new snippet.
+`assemble` lists each skill of the export manifest whose active version is not deprecated and, through `--include`, every skill in `skill_batch` at the version in its `{resolved_skill_package}/metadata.json`, so a first export, a batch member the manifest does not list yet, and a skill the step 1 manifest-lag guard resolved to a newer version all appear at the version this export publishes. Bind `{batch_includes}` to the comma-joined `{skill-name}@{resolved_version}` of every skill in `skill_batch`, the folder that holds its package, with `{version}` for a skill whose `{resolved_version}` is null (a flat skill in a dry run). `--snippet-dir` hands it the drafts step 2 staged, so a batch skill's row is its new snippet.
 
 #### 4b. Assemble One Body per Target
 
@@ -227,7 +227,7 @@ uv run {rebuildManagedSectionsHelper} "{context_path}" clear
 
 ### 9b. Update Export Manifest
 
-**This section runs once, after every target is written** (§1 sends a run with passive context off straight here; a dry run runs no `set`, as the dry-run paragraph below says). It records each skill in `skill_batch` at its `{resolved_version}`, the version folder this run exported, so the manifest names a folder that exists even when the package's `metadata.json` gives another version.
+**This section runs once, after every target is written** (§1 sends a run with passive context off straight here; a dry run runs no `set`, as the dry-run paragraph below says). It records each skill in `skill_batch` at the version in its `{resolved_skill_package}/metadata.json`, which `set` reads from that file.
 
 **`ides_written`** is the list of IDE identifiers from SKF's config `ides` (e.g. `claude-code`, `cursor`, `github-copilot`) whose context file §9 wrote: the `ides` of each `target_context_files` entry §9 wrote, joined, deduplicated and sorted. It is never a context file name (`CLAUDE.md`) or a skill root (`.claude/skills/`). A file §9 cleared adds no IDE, and with passive context off `ides_written` is empty.
 
@@ -242,7 +242,7 @@ It exits 0 and prints `points_to` once the link names the version: report "**`ac
 For each skill, run `set`, with `--ides` only when `ides_written` is not empty:
 
 ```bash
-uv run {manifestOpsHelper} "{skills_output_folder}" set [--ides='{ides_written}'] -- '{skill-name}' '{resolved_version}'
+uv run {manifestOpsHelper} "{skills_output_folder}" set [--ides='{ides_written}'] --version-of "{resolved_skill_package}/metadata.json" -- '{skill-name}'
 ```
 
 `{ides_written}` is comma-joined. `set` does the whole update, migrating a v1 manifest first, and writes the manifest atomically (the v2 shape is in `references/manifest-rebuild.md`). It exits 0 with `status: "ok"` only once the manifest is written, so that result confirms the write. Once every `set` has exited 0, bind `{manifest_path}` ← `{skills_output_folder}/.export-manifest.json`, which step 5 reports; it stays null on a dry run and after a failed write.

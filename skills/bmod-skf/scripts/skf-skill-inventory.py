@@ -1932,9 +1932,9 @@ def _migrate_version(group):
     A `version` that is missing, null or "" gives `1.0.0`; any other value
     is reduced by `normalize_version` (build metadata stripped), as the
     `version normalize` command does, and refused unless that folder name
-    is the value as written, build metadata aside: the context snippet
-    shows the metadata.json `version`, so with a `1.0.0` folder for `1.0`
-    (or `1.2.3` for `v1.2.3`) it would name a version no folder has.
+    is the value as written, build metadata aside: export records the
+    metadata.json `version` in the manifest, so a `1.0.0` folder for `1.0`
+    (or `1.2.3` for `v1.2.3`) would never match the manifest's version.
     """
     data, err = read_json_file(group / "metadata.json")
     if err is not None:
@@ -1951,7 +1951,7 @@ def _migrate_version(group):
                       f"({result['reason'] or 'not a folder name'})")
     if normalized != str(raw).partition("+")[0]:
         return None, (f"metadata.json's version {raw!r} is not written as its version folder name "
-                      f"{normalized!r}, so the context files would show a version that no folder has; set "
+                      f"{normalized!r}, so the export manifest would never match the folder; set "
                       f"`version` to {normalized!r} in {group / 'metadata.json'}, then re-run")
     return normalized, None
 

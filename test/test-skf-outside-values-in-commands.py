@@ -828,15 +828,17 @@ FILE_OPTIONS = {
     ("skillInventoryHelper", "version bump"): "--prior-metadata",
     ("countImportsHelper", "scope"): "--prior-metadata", ("renderMetadataStatsHelper", ""): "--lists",
     ("rewriteSkillNameHelper", ""): "--versions-file", ("verifyNoTraceHelper", ""): "--versions-file",
-    ("updateActiveSymlinkHelper", "update"): "--version-of",
+    ("manifestOpsHelper", "set"): "--version-of", ("updateActiveSymlinkHelper", "update"): "--version-of",
     ("updateActiveSymlinkHelper", "verify"): "--version-of",
 }
 # The calls of the same kind that one step gives another file or a value of its own run, each once: Audit Skill has no brief,
-# Update Skill's second `next-patch` takes the version the first one gave, and Drop Skill links the version the user keeps.
+# Update Skill's second `next-patch` takes the version the first one gave, and Drop Skill links and records the version the
+# user keeps.
 OTHER_FORMS = {
     ("skf-audit-skill/references/upstream-checkout.md", "sourceTreeHelper", "resolve"): "--metadata",
     ("skf-update-skill/references/merge-write.md", "skillInventoryHelper", "version next-patch"): "'{new_version}'",
     ("skf-drop-skill/references/execute.md", "updateActiveSymlinkHelper", "update"): "--version='{keep_version}'",
+    ("skf-drop-skill/references/execute.md", "manifestOpsHelper", "set"): "'{keep_version}'",
 }
 # The options of the same helpers that take such a value typed. They stay for a caller of the script.
 TYPED_OPTION_RE = re.compile(r"--(?:source-repo|pinned-commit|baseline-commit|baseline-ref|sizes-commit|expect-commit|commit|"
@@ -849,7 +851,8 @@ def test_each_listed_call_names_the_file_of_its_stored_value():
         for call in re.sub(r"\s*\\\n\s*", " ", command).splitlines():
             assert not (re.search(r'uv run "?\{', call) and TYPED_OPTION_RE.search(call)), (path, line, call)
             for (helper, sub), option in FILE_OPTIONS.items():
-                m = re.search(rf'uv run "?\{{{helper}\}}"? ((?:[a-z][a-z-]* )*)', call)
+                # skf-manifest-ops.py takes the skills folder before its command.
+                m = re.search(rf'uv run "?\{{{helper}\}}"? (?:"\{{skills_output_folder\}}" (?=[a-z]))?((?:[a-z][a-z-]* )*)', call)
                 if m and m.group(1).strip() == sub and not re.search(r" --(?:check|help)\b", call):
                     seen.add((helper, sub))
                     if f"{option} " not in f"{call} ":
@@ -924,9 +927,10 @@ def _block_call(path: str, needle: str) -> str:
 @pytest.mark.parametrize("shell", SHELLS)
 @pytest.mark.parametrize("stated", ["1.0.0", "1.0.0+build.5", "2.0.0", f"1.0.0'{SUBSTITUTED}"],
                          ids=["the-folder", "build-metadata", "another", "shell-text"])
-def test_export_records_the_version_folder_it_resolved(tmp_path, shell, stated):
-    """Export Skill's calls for one skill, as typed: `resolve`, the managed section and `set`. Whatever `version` the
-    package's metadata.json states, the manifest records the folder, and the next `resolve` finds it."""
+def test_export_records_the_version_its_package_states(tmp_path, shell, stated):
+    """Export Skill's calls for one skill, as typed: `resolve`, the managed section and `set`. The manifest records the
+    `version` of the package's metadata.json as it stands there, which no command holds, and the next `resolve` finds
+    the folder by the `active` link when that version names none."""
     package = tmp_path / "skills" / "demo" / "1.0.0" / "demo"
     package.mkdir(parents=True)
     (package / "SKILL.md").write_text("---\nname: demo\ndescription: Runs.\n---\n# demo\n", encoding="utf-8")
@@ -955,17 +959,19 @@ def test_export_records_the_version_folder_it_resolved(tmp_path, shell, stated):
         return json.loads(done.stdout)
 
     load, update = (f"skf-export-skill/references/{name}.md" for name in ("load-skill", "update-context"))
-    values["{resolved_version}"] = typed(load, "{skillInventoryHelper} resolve ")["resolve"]["chosen_version"]
-    values["{batch_includes}"] = f"demo@{values['{resolved_version}']}"
+    resolved = typed(load, "{skillInventoryHelper} resolve ")["resolve"]
+    values |= {"{batch_includes}": f"demo@{resolved['chosen_version']}", "{resolved_skill_package}": resolved["skill_package"]}
     assert "comma-joined `{skill-name}@{resolved_version}` of every skill in `skill_batch`" in _read(update)
     body = Path(typed(update, "{rebuildManagedSectionsHelper} assemble ")["content_file"]).read_text(encoding="utf-8")
     assert "[demo v1.0.0]" in body
     typed(update, "{manifestOpsHelper} ")
     entry = json.loads((tmp_path / "skills" / ".export-manifest.json").read_text(encoding="utf-8"))["exports"]["demo"]
-    assert (entry["active_version"], list(entry["versions"])) == ("1.0.0", ["1.0.0"])
-    assert entry["versions"]["1.0.0"]["ides"] == ["claude-code", "cursor"]
+    assert (entry["active_version"], list(entry["versions"])) == (stated, [stated])
+    assert entry["versions"][stated]["ides"] == ["claude-code", "cursor"]
     after = typed(load, "{skillInventoryHelper} resolve ")["resolve"]
-    assert (after["reason"], after["chosen_version"], after["errors"]) == ("manifest-and-link", "1.0.0", [])
+    assert after["chosen_version"] == "1.0.0"
+    assert after["reason"] == {"1.0.0": "manifest-and-link", "1.0.0+build.5": "manifest-lags-link",
+                               "2.0.0": "manifest-lags-link"}.get(stated, "link"), "one no folder can have is not used"
 
 
 @POSIX

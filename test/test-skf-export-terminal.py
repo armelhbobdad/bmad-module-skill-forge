@@ -1107,6 +1107,70 @@ def _restorable(resolved: dict) -> list[str]:
     return [row["version"] for row in resolved["versions"] if row["on_disk"] and row["status"] != "deprecated"]
 
 
+# What reads the export manifest after an export of the folder 1.2.3, by the version its metadata.json states: resolve's
+# reason, Ferris's next code and the pipeline gate's skip, Drop Skill's roster (the active version, the one offered to
+# keep, the older ones), and the row a later rebuild writes once `active` has moved on to 1.3.0. Changing one is a move
+# for a skill with build metadata, which Create Skill makes.
+READERS_AFTER = {
+    "1.2.3": ("manifest-and-link", None, "US TS EX", "1.2.3", "1.0.0", ["1.0.0"], "1.2.3"),
+    "1.2.3+build.5": ("manifest-lags-link", "EX demo", "US", "1.2.3+build.5", "1.2.3", ["1.2.3", "1.0.0"], "1.3.0"),
+    "1.2.4": ("manifest-lags-link", "EX demo", "US", "1.2.4", "1.2.3", ["1.2.3", "1.0.0"], "1.3.0"),
+}
+
+
+@pytest.mark.parametrize("stated", READERS_AFTER)
+def test_an_export_records_the_version_metadata_states_and_its_readers_go_by_it(tmp_path, stated):
+    """§9b's `set`, as documented, for a skill whose manifest already lists 1.2.3 and 1.0.0."""
+    skills, forge, sidecar, group = tmp_path / "skills", tmp_path / "forge", tmp_path / "side", tmp_path / "skills" / "demo"
+    for version in ("1.0.0", "1.2.3", "1.3.0"):
+        _package(skills, "demo", version)
+        (group / version / "demo" / "context-snippet.md").write_text(
+            f"[demo v{version}]|root: skills/demo/\n|IMPORTANT: demo v{version}\n", encoding="utf-8")
+    shutil.move(group / "1.3.0", tmp_path / "later")
+    metadata = group / "1.2.3" / "demo" / "metadata.json"
+    metadata.write_text(json.dumps({"name": "demo", "version": stated, "generated_by": "create-skill"}), encoding="utf-8")
+    _link_active(group, "1.2.3")
+    (skills / ".export-manifest.json").write_text(json.dumps({"schema_version": "2", "exports": {"demo": {
+        "active_version": "1.0.0", "versions": {v: {"ides": [], "last_exported": "2026-01-01", "status": status} for
+                                                v, status in (("1.0.0", "active"), ("1.2.3", "archived"))}}}}),
+        encoding="utf-8")
+    (forge / "demo" / "1.2.3").mkdir(parents=True)
+    (forge / "demo" / "1.2.3" / "skf-test-skill-result-latest.json").write_text(json.dumps(
+        {"runId": "r", "timestamp": "2026-03-01T12:00:00Z", "summary": {"result": "PASS"}}), encoding="utf-8")
+    sidecar.mkdir()
+    (sidecar / "forge-tier.yaml").write_text("tier: Forge\n", encoding="utf-8")
+    os.utime(sidecar / "forge-tier.yaml", (1_700_000_000, 1_700_000_000))
+    _, set_call = [line for block in _fenced_blocks(_section(_read(UPDATE), "### 9b. Update Export Manifest", "### 9c. "))
+                   for line in block]
+    proc = _run(_argv(set_call, {"manifestOpsHelper": MANIFEST_OPS.as_posix(), "skills_output_folder": skills.as_posix(),
+                                 "skill-name": "demo", "resolved_skill_package": metadata.parent.as_posix()}))
+    assert proc.returncode == 0, proc.stdout + proc.stderr
+
+    def read(script: Path, *args: str, stdin: str = "") -> dict:
+        proc = _run([sys.executable, str(script), *args], stdin)
+        assert proc.returncode == 0, (script.name, proc.stdout, proc.stderr)
+        return json.loads(proc.stdout)
+
+    folders = ["--forge-data-folder", str(forge), "--skills-output-folder", str(skills)]
+    resolved = read(INVENTORY, "resolve", str(skills), "--skill", "demo", "--forge-data-folder", str(forge))["resolve"]
+    [status] = read(SRC / "skf-forger" / "scripts" / "forge-status.py", *folders, "--project-root", str(tmp_path),
+                    "--run-root", str(tmp_path / "runs"), "--result-dir", str(sidecar), "--inventory",
+                    str(INVENTORY))["skills"]
+    gate = read(SRC / "skf-forger" / "scripts" / "pipeline-gate.py", "--code", "AS", "--next", "US", *folders, "--sidecar",
+                str(sidecar), "--skill", "demo",
+                stdin='SKF_AUDIT_RESULT_JSON: {"status": "success", "drift_score": "CLEAN", "next_workflow": null}\n')
+    [roster] = read(SRC / "skf-drop-skill" / "scripts" / "drop-roster.py", "skills", str(skills), "--forge-data-folder",
+                    str(forge), "--skill", "demo")["skills"]
+    shutil.move(tmp_path / "later", group / "1.3.0")
+    (group / "active").unlink() if (group / "active").is_symlink() else os.rmdir(group / "active")
+    _link_active(group, "1.3.0")
+    [row] = read(REBUILD, "assemble", str(tmp_path / "CLAUDE.md"), "--skills-folder", str(skills), "--skill-root",
+                 "skills/", "--out", str(tmp_path / "section.md"))["included"]
+    assert (resolved["reason"], status["next"], gate["skip"], roster["active_version"], roster["keep_candidate"],
+            roster["older_versions"], row["version"]) == READERS_AFTER[stated]
+    assert resolved["chosen_version"] == "1.2.3"
+
+
 def test_a_version_run_makes_an_earlier_version_active_again(tmp_path):
     """#1172: roll back to 1.0.0 with `--version`: §2's call, then §9b's flip and `set`, as the agent fills them."""
     skills, forge = tmp_path / "skills", tmp_path / "forge-data"
@@ -1143,8 +1207,8 @@ def test_a_version_run_makes_an_earlier_version_active_again(tmp_path):
         proc = _run(_argv(flip_call, filled))
         assert proc.returncode == 0, proc.stderr
         assert json.loads(proc.stdout)["points_to"] == version
-        # `set` records the version folder `resolve` chose.
-        proc = _run(_argv(set_call, {**filled, "resolved_version": resolved["chosen_version"]}))
+        # `set` records the version in the exported package's metadata.json.
+        proc = _run(_argv(set_call, {**filled, "resolved_skill_package": resolved["skill_package"]}))
         assert proc.returncode == 0, proc.stderr
         return resolved
 

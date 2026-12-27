@@ -2392,14 +2392,14 @@ class TestMigrate:
     @pytest.mark.parametrize("version,folder", [("1.0", "1.0.0"), ("v1.2.3", "1.2.3"), ("^2.1.0", "2.1.0"),
                                                 ("v1.2.3+b.1", "1.2.3"), (2, "2.0.0")])
     def test_a_version_not_written_as_its_folder_name_is_refused(self, tmp_path, version, folder):
-        """The context snippet shows metadata.json's `version` unchanged, so with a folder named by another
-        spelling of it the context files would show a version that no folder has."""
+        """Export records metadata.json's `version` in the manifest unchanged, so a folder named by another
+        spelling of it never matches the manifest, and `resolve` reads `manifest-lags-link` on every run."""
         skills, forge, group = _flat_lib(tmp_path, version=version)
         before = _tree(skills, forge)
         out = mod.migrate_skill(skills, "lib", forge)
         _assert_refused(out, "NOT_A_VERSION")
         assert out["version"] is None and f"set `version` to {folder!r}" in out["error"], out
-        assert "so the context files would show a version that no folder has;" in out["error"]
+        assert "so the export manifest would never match the folder;" in out["error"]
         assert str(group / "metadata.json") in out["error"]
         assert _tree(skills, forge) == before
 
