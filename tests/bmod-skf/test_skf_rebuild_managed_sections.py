@@ -1592,13 +1592,14 @@ class TestAssemble:
         r, body = forge.assemble(claude)
         assert _rows(body) == [] and r["orphan_rows"] == []
 
-    def _include(self, forge, stated, *more):
-        """`assemble --include fresh@1.0.0` over a package whose metadata.json states `stated`: (exit code, result)."""
+    def _include(self, forge, stated, *more, first=()):
+        """`assemble --include fresh@1.0.0`, after the skills of `first` and before those of `more`, over a package whose
+        metadata.json states `stated`: (exit code, result)."""
         held = stated if isinstance(stated, bytes) else json.dumps({"name": "fresh", "skill_type": "single", "version": stated}).encode()
         (forge.package("fresh", "1.0.0") / "metadata.json").write_bytes(held)
         out = forge.root / "section.md"
         proc = _run("assemble", str(forge.root / "CLAUDE.md"), "--skills-folder", str(forge.skills), "--skill-root",
-                    "skills/", "--include", ",".join(["fresh@1.0.0", *more]), "--out", str(out))
+                    "skills/", "--include", ",".join([*first, "fresh@1.0.0", *more]), "--out", str(out))
         assert out.exists() == (proc.returncode == 0)
         return proc.returncode, json.loads(proc.stdout)
 
@@ -1607,7 +1608,7 @@ class TestAssemble:
         "1.0.0,", "1.0.0, ", "1.0.0,,", "1.0.0,other@2.0.0", "1.0.0, other@2.0.0,",
         "", None, 1.4, b"{", b"[]", b"{}", b"\xff"])
     def test_include_takes_each_version_it_could_hold(self, forge, stated):
-        """--include names the folder, and the export then records the `version` of its metadata.json. Up to 14.3.0 the
+        """--include names the folder, and the export then records the `version` of its metadata.json. Up to 14.4.0 the
         --include held that version: what went through then goes through now, one that ends in a `,` or whose `,` starts
         another NAME@VERSION too. The export gate answers for a package that states none."""
         code, result = self._include(forge, stated)
@@ -1615,22 +1616,29 @@ class TestAssemble:
         assert [(i["skill_name"], i["active_version"]) for i in result["included"]] == [("fresh", "1.0.0")]
 
     @pytest.mark.parametrize(("stated", "why"), [
-        *((stated, "which is not a plain folder name") for stated in ("1/4", "1\\4", "1:1.0.0", ".", "..", "1.0.0,other@2/0")),
-        *((stated, "whose `,` --include reads as the start of another NAME@VERSION")
-          for stated in ("1,4", ",", "1.0.0,other", "1.0.0,other@", "1.0.0,@2.0.0", "1.0.0,fresh@2.0.0", "1.0.0,a@1,a@2"))])
+        *((stated, "which is not a plain folder name") for stated in (
+            "1/4", "1\\4", "1:1.0.0", ".", "..", "  ", ",", ".,", "..,", "1/4,", ",other@2.0.0", " , other@2.0.0", "..,other@2.0.0")),
+        *((stated, "whose `,` --include reads as the start of another NAME@VERSION") for stated in (
+            "1,4", "1.0.0,other", "1.0.0,other@", "1.0.0,@2.0.0", "1.0.0,other@2/0", "1.0.0,fresh@2.0.0", "1.0.0,a@1,a@2"))])
     def test_include_refuses_each_version_it_could_not_hold(self, forge, stated, why):
-        """The same versions stopped the export here when the --include held them, before anything was written: one that
-        no folder can have, and one whose `,` starts an entry that is no NAME@VERSION or names a skill again."""
+        """The same versions stopped the export here when the --include held them, before anything was written: one whose
+        text up to its first `,` no folder can have as its name, and one whose `,` starts an entry that is no NAME@VERSION
+        or names a skill again. The message says which of the two it is."""
         code, result = self._include(forge, stated)
         assert (code, result["status"]) == (1, "error")
         path = forge.skills / "fresh" / "1.0.0" / "fresh" / "metadata.json"
         assert result["error"] == f"{path} states the version {stated!r}, {why}: set `version` to '1.0.0' there. Nothing was written."
 
     def test_include_refuses_a_version_that_names_another_skill_of_the_call(self, forge):
-        """`--include fresh@1.0.0,other@2.0.0,other@2.0.0` named a skill twice."""
+        """`--include fresh@1.0.0,other@2.0.0,other@2.0.0` named a skill twice. Whichever of the two skills comes first, the
+        message names the file whose version holds the other's name."""
         forge.package("other", "2.0.0")
-        code, result = self._include(forge, "1.0.0,other@2.0.0", "other@2.0.0")
-        assert code == 1 and "states the version '1.0.0,other@2.0.0', whose `,` --include reads" in result["error"]
+        path = forge.skills / "fresh" / "1.0.0" / "fresh" / "metadata.json"
+        for order in ({"first": ["other@2.0.0"]}, {"first": ["other@2.0.0", "third@3.0.0"]}, None):
+            code, result = self._include(forge, "1.0.0,other@2.0.0", *([] if order else ["other@2.0.0"]), **(order or {}))
+            assert code == 1 and result["error"].startswith(
+                f"{path} states the version '1.0.0,other@2.0.0', whose `,` --include reads"), result
+            assert "set `version` to '1.0.0' there" in result["error"]
         code, result = self._include(forge, "1.0.0,", "other@2.0.0")
         assert (code, len(result["included"])) == (0, 2)
 

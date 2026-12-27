@@ -112,9 +112,9 @@ Action-first actions (the action name comes first):
                 `versions` that is not deprecated, plus each --include at its
                 version (which wins over the manifest; a package whose
                 metadata.json states a version that --include cannot hold is
-                an error: one that is no plain folder name, or one whose `,`
-                starts an entry that is no NAME@VERSION or names a skill
-                again). Each one's
+                an error: one whose text up to its first `,` is no plain
+                folder name, or whose `,` starts an entry that is no
+                NAME@VERSION or names a skill again). Each one's
                 context-snippet.md comes from its versioned package, else its
                 `active` link, else the flat layout (--snippet names the file
                 to use instead, and --snippet-dir a folder of staged drafts,
@@ -1028,7 +1028,7 @@ def _find_snippet(skills_folder, name, version, given):
 def _stated_version_error(skills_folder, includes):
     """An error for the first package whose metadata.json states a `version` that --include could not hold, else None.
 
-    Export's --include names the version folder, and the export then records that `version`. Up to Skill Forge 14.3.0
+    Export's --include names the version folder, and the export then records that `version`. Up to Skill Forge 14.4.0
     the --include held the version itself, so this puts it through the same parse and the same check for a name given
     twice, and refuses no other: `1.0.0,` and `1.0.0,other@2.0.0` go through, as they did.
     """
@@ -1049,7 +1049,7 @@ def _stated_version_error(skills_folder, includes):
     for path, stated, folder, items in read:
         if items is None or (len(items) > 1 and any(names.count(name) > 1 for name, _ in items)):
             why = "which is not a plain folder name"
-            if is_plain_name(stated.strip()):
+            if is_plain_name(stated.split(",")[0].strip()):
                 why = "whose `,` --include reads as the start of another NAME@VERSION"
             return f"{path} states the version {stated!r}, {why}: set `version` to {folder!r} there"
     return None
