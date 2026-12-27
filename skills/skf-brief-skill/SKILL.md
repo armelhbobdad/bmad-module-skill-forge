@@ -21,6 +21,7 @@ A pre-authored brief can be ratified instead: reviewed and written to `{forge_da
 - `{skill-root}` resolves to this skill's installed directory (where `customize.toml` lives, if present).
 - `{project-root}`-prefixed paths resolve from the project working directory.
 - `{skill-name}` is the brief's approved `name`, never this skill's folder name.
+- Commands need a POSIX shell: keep the single quotes they show around a value, each `'` in it written `'\''`, or its text may run.
 
 ## Role
 

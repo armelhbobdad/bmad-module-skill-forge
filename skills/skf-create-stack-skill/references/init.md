@@ -161,7 +161,7 @@ A `mode` other than `code` or `compose`, a `scope_overrides` value other than `i
    When its `manifests` is empty, list the skills compose mode could build from, passing `--explicit` with the `explicit_deps` entries as given, comma-separated, when this section bound them, and keep the JSON as `{skill_candidates}`, which step 2 reuses (an exit `1`, no skills folder, means none):
 
    ```bash
-   uv run {enumerateStackSkillsHelper} candidates {skills_output_folder} [--explicit "<names>"]
+   uv run {enumerateStackSkillsHelper} candidates {skills_output_folder} [--explicit='<names>']
    ```
 
    When its `kept[]` is not empty, suggest compose mode, naming its `{N}` skills, and ask for an optional architecture document path (ask again for a path that is not a readable file). If the user accepts, set `compose_mode: true` and store `architecture_doc_path` (`null` when the user gives none); if the user declines, code mode stays. In every other case the run uses code mode: step 2 ranks `explicit_deps` when given.

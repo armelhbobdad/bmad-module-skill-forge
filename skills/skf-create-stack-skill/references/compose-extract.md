@@ -42,7 +42,7 @@ Use `skill_package_path` directly: it points to the package the helper resolved.
 `{enumerateStackSkillsHelper}` is SKF's `skf-enumerate-stack-skills.py` helper under the module root. If it is missing, HALT (exit 3, `halt_reason: "helper-missing"`, phase `compose-extract:enumerate`) with "**Cannot proceed.** `skf-enumerate-stack-skills.py` is missing, so no constituent's exports can be read. Ask the bmad skill to run `bmad setup skf` from the project root, then re-run."
 
 ```bash
-uv run {enumerateStackSkillsHelper} enumerate {skills_output_folder} --bundle-entries "<names>" > "{stackInventoryFile}"
+uv run {enumerateStackSkillsHelper} enumerate {skills_output_folder} --bundle-entries='<names>' > "{stackInventoryFile}"
 ```
 
 `<names>` are the confirmed skills' `skill_dir`s, comma-separated. Its JSON, in `{stackInventoryFile}`, has the form:

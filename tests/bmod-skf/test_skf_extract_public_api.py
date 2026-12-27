@@ -7470,6 +7470,53 @@ class TestResolveVersion:
         out = self._resolve(capsys, root, "js", "package.json", ["index.js"], "--repo", "acme/lib")
         assert (out["version"], out["version_source"]) == ("3.2.1", "manifest") and probe.asked == []
 
+    @pytest.mark.parametrize("language, manifest, content, entry", [
+        ("java", "pom.xml", "<project><artifactId>a</artifactId><version>${revision}</version></project>", "A.java"),
+        ("js", "package.json", '{"name": "lib", "version": "1.0.0;x"}', "index.js"),
+        ("python", "pyproject.toml", '[project]\nname = "pkg"\nversion = "1.0 (x)"\n', "pkg/__init__.py"),
+        ("rust", "Cargo.toml", '[package]\nname = "m"\nversion = "`x"\n', "src/lib.rs"),
+    ])
+    def test_a_stated_version_that_cannot_be_used_is_not_looked_up(self, tmp_path, capsys, probe, language, manifest,
+                                                                   content, entry):
+        """The newest release tag can be far older than the source (alibaba/arthas: 3.1.0, its releases being
+        arthas-all-4.3.6), so none stands in for a version the manifest states."""
+        probe.answer["release"] = {"tag": "3.1.0", "version": "3.1.0"}
+        root = _stage(tmp_path / "files", {manifest: content, entry: '__version__ = "9.9.9"\n'})
+        out = self._resolve(capsys, root, language, manifest, [entry], "--repo", "acme/lib")
+        assert (out["version"], out["version_source"], probe.asked) == (None, None, [])
+        assert len([w for w in out["warnings"] if w.endswith("and a shell acts on, so it is not used")]) == 1
+        assert out["warnings"].count("a version is stated and cannot be used, so none is looked up in its place; "
+                                     "version is null") == 1
+        # The same manifest with no version at all still takes the release tag.
+        (root / manifest).write_text("<project/>" if language == "java" else "{}" if language == "js" else "",
+                                     encoding="utf-8")
+        (root / entry).write_text("", encoding="utf-8")
+        out = self._resolve(capsys, root, language, manifest, [entry], "--repo", "acme/lib")
+        assert (out["version"], out["version_source"]) == ("3.1.0", "tag:3.1.0")
+
+    @pytest.mark.parametrize("files, named", [
+        ({"src/pkg/__init__.py": '__version__ = "1.4.0$x"\n', "src/pkg/_version.py": '__version__ = "1.3.0"\n'},
+         "src/pkg/__init__.py"),
+        ({"src/pkg/__init__.py": "", "src/pkg/_version.py": '__version__ = "1.4.0;x"\n',
+          "setup.py": "from setuptools import setup\nsetup(name='pkg', version='1.3.0')\n"}, "src/pkg/_version.py"),
+        ({"src/pkg/__init__.py": "", "setup.py": "from setuptools import setup\nsetup(name='pkg', version='1.4 (x)')\n"},
+         "setup.py"),
+    ], ids=["init", "version-file", "setup-py"])
+    def test_a_version_file_that_states_one_ends_the_lookup_too(self, tmp_path, capsys, probe, files, named):
+        probe.answer["release"] = {"tag": "v1.0.0", "version": "1.0.0"}
+        root = _stage(tmp_path / "src", {"pyproject.toml": self.PYPROJECT, **files})
+        out = self._resolve(capsys, root, "python", "pyproject.toml", ["src/pkg/__init__.py"], "--repo", "acme/pkg")
+        assert (out["version"], out["version_source"], probe.asked) == (None, None, [])
+        assert len([w for w in out["warnings"] if f" of {named} holds a character that no version has" in w]) == 1
+
+    def test_a_cargo_workspace_version_that_cannot_be_used_ends_the_lookup_too(self, tmp_path, capsys, probe):
+        probe.answer["release"] = {"tag": "v1.0.0", "version": "1.0.0"}
+        root = _stage(tmp_path / "src", {"Cargo.toml": '[workspace]\nmembers = ["m"]\n[workspace.package]\nversion = "1$x"\n',
+                                         "m/Cargo.toml": '[package]\nname = "m"\nversion.workspace = true\n',
+                                         "m/src/lib.rs": "pub fn f() {}\n"})
+        out = self._resolve(capsys, root, "rust", "m/Cargo.toml", ["m/src/lib.rs"], "--repo", "acme/lib")
+        assert (out["version"], out["version_source"], probe.asked) == (None, None, [])
+
     def test_no_version_anywhere_is_null_with_a_warning(self, tmp_path, capsys, probe):
         root = _stage(tmp_path / "files", {"go.mod": "module example.com/x\n", "x.go": "package x\n"})
         out = self._resolve(capsys, root, "go", "go.mod", ["x.go"], "--repo", "acme/lib")
@@ -7967,3 +8014,161 @@ class TestPackageName:
         captured = capsys.readouterr()
         assert (code, captured.out) == (2, "")
         assert "--source-root is not a folder" in captured.err
+
+
+# --------------------------------------------------------------------------
+# A caller types no path the repository chose: --entries-file, --units-file
+# --------------------------------------------------------------------------
+
+ODD_FOLDER = "src/it's $HOME `a b"
+ODD_FILES = {f"{ODD_FOLDER}/package.json": '{"name": "odd", "version": "1.2.0"}',
+             f"{ODD_FOLDER}/index.js": "export function run() {}\n",
+             "lib/other.js": "export const other = 1;\n"}
+
+
+def _entries_file(tmp_path: Path, manifest, entry_files) -> str:
+    path = tmp_path / "entries.json"
+    path.write_text(json.dumps({"manifest": manifest, "entry_files": entry_files}), encoding="utf-8")
+    return str(path)
+
+
+def _remote(tmp_path: Path) -> tuple[str, ...]:
+    """The flags of a call that reads files fetched from a repository; nothing in ODD_FILES makes it fetch more."""
+    tree = tmp_path / "tree.txt"
+    tree.write_text("".join(f"{rel}\n" for rel in ODD_FILES), encoding="utf-8")
+    return "--follow", "--repo", "acme/odd", "--ref", "v1.2.0", "--tree-file", str(tree)
+
+
+class TestEntriesFile:
+    ENTRIES = [f"{ODD_FOLDER}/index.js", "lib/other.js"]
+
+    def test_it_reads_what_the_two_flags_read(self, tmp_path, capsys):
+        root = _stage(tmp_path / "staged", ODD_FILES)
+        listed = _entries_file(tmp_path, f"{ODD_FOLDER}/package.json", self.ENTRIES)
+        base = ("--language", "javascript", "--source-root", str(root))
+        code, by_file = _quick(capsys, *base, "--entries-file", listed)
+        assert (code, by_file["package_name"], [e["name"] for e in by_file["exports"]]) == (0, "odd", ["run", "other"])
+        assert _quick(capsys, *base, "--manifest-file", f"{ODD_FOLDER}/package.json", "--entry-file", self.ENTRIES[0],
+                      "--entry-file", self.ENTRIES[1]) == (0, by_file)
+
+    def test_what_entries_mode_prints_is_read_as_it_is(self, tmp_path, capsys):
+        """A null manifest is none, and the keys the reader does not know stay unread."""
+        root = _stage(tmp_path / "staged", ODD_FILES)
+        path = tmp_path / "entries.json"
+        path.write_text(json.dumps({"manifest": None, "entry_files": ["lib/other.js"], "warnings": ["x"]}),
+                        encoding="utf-8")
+        code, out = _quick(capsys, "--language", "javascript", "--source-root", str(root), "--entries-file", str(path))
+        assert (code, [e["name"] for e in out["exports"]]) == (0, ["other"])
+        assert any("no manifest content" in w for w in out["warnings"])
+
+    def test_with_repo_a_file_that_was_not_fetched_is_left_out_with_a_warning(self, tmp_path, capsys):
+        root = _stage(tmp_path / "staged", ODD_FILES)
+        listed = _entries_file(tmp_path, "gone.json", ["lib/other.js", "gone.js", "gone.js"])
+        base = ("--language", "javascript", "--source-root", str(root), "--entries-file", listed)
+        code, out = _quick(capsys, *base, *_remote(tmp_path))
+        assert (code, [e["name"] for e in out["exports"]]) == (0, ["other"])
+        assert out["warnings"][:2] == [f"{name} is listed in --entries-file and is not under --source-root, so it was "
+                                       "not read" for name in ("gone.json", "gone.js")]
+        assert mod.main(["--mode", "quick", *base]) == 2, "without --repo a missing file is an error, as for its flag"
+        assert "gone.json" in capsys.readouterr().err
+
+    @pytest.mark.parametrize("value", ["/no/such/file.js", "../gone.js"], ids=["absolute", "outside"])
+    def test_a_path_that_leads_outside_is_an_error_even_when_nothing_is_there(self, tmp_path, capsys, value):
+        """Only a file of the repository that was not fetched is left out."""
+        root = _stage(tmp_path / "staged", ODD_FILES)
+        code = mod.main(["--mode", "quick", "--language", "javascript", "--source-root", str(root), "--entries-file",
+                         _entries_file(tmp_path, None, ["lib/other.js", value]), *_remote(tmp_path)])
+        captured = capsys.readouterr()
+        assert (code, captured.out) == (2, "") and value in captured.err
+
+    @pytest.mark.parametrize("remote", [False, True], ids=["local", "remote"])
+    @pytest.mark.parametrize(("content", "message"), [
+        ('{"manifest": null, "entry_files": ["../outside.js"]}', "outside.js"),
+        ('{"manifest": null, "entry_files": ["/etc/hostname"]}', "/etc/hostname"),
+        ('{"manifest": null, "entry_files": []}', "names no file under --source-root"),
+        ('{"manifest": "", "entry_files": []}', "must hold `manifest`"),
+        ('{"manifest": null, "entry_files": "lib/other.js"}', "must hold `manifest`"),
+        ('{"manifest": null, "entry_files": [1]}', "must hold `manifest`"),
+        ('{"manifest": null}', "must hold `manifest`"),
+        ("[]", "is not a JSON object"), ("lib/other.js", "is not JSON"), (None, "cannot read --entries-file"),
+    ])
+    def test_what_it_cannot_take_exits_2(self, tmp_path, capsys, content, message, remote):
+        root = _stage(tmp_path / "staged", ODD_FILES)
+        _stage(tmp_path, {"outside.js": "export const outside = 1;\n"})
+        path = tmp_path / "entries.json"
+        if content is not None:
+            path.write_text(content, encoding="utf-8")
+        code = mod.main(["--mode", "quick", "--language", "javascript", "--source-root", str(root), "--entries-file",
+                         str(path), *(_remote(tmp_path) if remote else ())])
+        captured = capsys.readouterr()
+        assert (code, captured.out) == (2, "") and message in captured.err
+
+    @pytest.mark.parametrize("argv", [
+        ("--mode", "full", "--source-root", "ROOT"),
+        ("--mode", "quick", "--language", "javascript"),
+        ("--mode", "quick", "--language", "javascript", "--source-root", "ROOT", "--manifest-file", "package.json"),
+        ("--mode", "quick", "--language", "javascript", "--source-root", "ROOT", "--entry-file", "lib/other.js"),
+        ("--mode", "quick", "--language", "javascript", "--source-root", "ROOT", "--package-name", "odd"),
+    ])
+    def test_it_stands_in_for_the_other_flags_and_goes_with_none(self, tmp_path, capsys, argv):
+        root = _stage(tmp_path / "staged", ODD_FILES)
+        with pytest.raises(SystemExit) as stop:
+            mod.main([str(root) if a == "ROOT" else a for a in argv]
+                     + ["--entries-file", _entries_file(tmp_path, None, ["lib/other.js"])])
+        assert stop.value.code == 2 and "--entries-file" in capsys.readouterr().err
+
+
+class TestUnitsFile:
+    @staticmethod
+    def _units(tmp_path: Path, *units: object) -> str:
+        path = tmp_path / "units.json"
+        path.write_text(json.dumps({"units": list(units)}), encoding="utf-8")
+        return str(path)
+
+    def test_the_unit_s_folder_stands_for_the_source_root(self, tmp_path, capsys):
+        root = _stage(tmp_path / "staged", ODD_FILES)
+        units = self._units(tmp_path, {"name": "odd", "path": ODD_FOLDER}, {"name": "all", "path": "."})
+        flags = ("--language", "javascript", "--entry-file", "index.js", "--manifest-file", "package.json")
+        code, out = _quick(capsys, "--source-root", str(root), "--units-file", units, "--unit", "odd", *flags)
+        assert (code, out["package_name"]) == (0, "odd")
+        assert _quick(capsys, "--source-root", str(root / ODD_FOLDER), *flags) == (0, out)
+        code, out = _quick(capsys, "--source-root", str(root), "--units-file", units, "--unit", "all", "--language",
+                           "javascript", "--entry-file", "lib/other.js")
+        assert (code, [e["name"] for e in out["exports"]]) == (0, ["other"])
+
+    def test_full_mode_reads_the_unit_too(self, tmp_path, capsys, no_ast_grep):
+        root = _stage(tmp_path / "staged", ODD_FILES)
+        units = self._units(tmp_path, {"name": "odd", "path": ODD_FOLDER})
+        by_unit = _full(capsys, root, "--units-file", units, "--unit", "odd", "--language", "javascript")
+        assert by_unit == _full(capsys, root / ODD_FOLDER, "--language", "javascript") and by_unit[0] == 3
+
+    @pytest.mark.parametrize(("units", "message"), [
+        ([{"name": "other", "path": "lib"}], "lists 0 units named 'odd'"),
+        ([{"name": "odd", "path": "lib"}, {"name": "odd", "path": "src"}], "lists 2 units named 'odd'"),
+        ([{"name": "odd"}], "with their path, not one"), ([{"name": "odd", "path": "../else"}], "leads outside"),
+        ([{"name": "odd", "path": "/etc"}], "leads outside"),
+    ])
+    def test_a_unit_it_cannot_place_exits_2(self, tmp_path, capsys, units, message):
+        root = _stage(tmp_path / "staged", ODD_FILES)
+        code = mod.main(["--mode", "quick", "--language", "javascript", "--source-root", str(root), "--entry-file",
+                         "index.js", "--units-file", self._units(tmp_path, *units), "--unit", "odd"])
+        captured = capsys.readouterr()
+        assert (code, captured.out) == (2, "") and message in captured.err
+
+    def test_a_file_with_no_units_list_exits_2(self, tmp_path, capsys):
+        path = tmp_path / "units.json"
+        path.write_text("{}", encoding="utf-8")
+        assert mod.main(["--mode", "full", "--source-root", str(tmp_path), "--units-file", str(path), "--unit",
+                         "x"]) == 2
+        assert "holds no `units` list" in capsys.readouterr().err
+
+    @pytest.mark.parametrize("argv", [
+        ("--mode", "quick", "--source-root", "ROOT", "--unit", "odd"),
+        ("--mode", "quick", "--source-root", "ROOT", "--units-file", "units.json"),
+        ("--mode", "quick", "--units-file", "units.json", "--unit", "odd"),
+        ("--mode", "entries", "--source-root", "ROOT", "--units-file", "units.json", "--unit", "odd"),
+    ])
+    def test_the_two_go_together_with_a_source_root(self, tmp_path, capsys, argv):
+        with pytest.raises(SystemExit) as stop:
+            mod.main([str(tmp_path) if a == "ROOT" else a for a in argv])
+        assert stop.value.code == 2 and "--unit" in capsys.readouterr().err

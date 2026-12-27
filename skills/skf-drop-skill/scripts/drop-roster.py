@@ -38,6 +38,12 @@
       is neither "active" nor "deprecated", newest first. It is empty for a
       draft, and the same list when the roster holds the manifest rows alone.
 
+      A version whose name holds a space or a character a shell acts on (a
+      quote, `$`, `;` or the like) stands in no command: it is not in
+      `versions`, `older_versions` or `keep_candidate` but in
+      `unusable_versions`, with a message that says what to do. The counts
+      still count it, and a drop of the whole skill takes it too.
+
       Without skf-skill-inventory.py (an older or broken install), or when
       its scan or resolve fails, `inventory` is false and the roster holds
       the manifest skills alone: SKF cannot check that it generated a folder
@@ -89,7 +95,8 @@ Output (stdout, one JSON object):
                                      "last_exported", "ides"}],
                        "counts": {"non_deprecated", "on_disk"},
                        "keep_candidate": str|null,
-                       "older_versions": [str]}],
+                       "older_versions": [str],
+                       "unusable_versions": [{"version", "message"}]}],
            "not_offered": [{"name", "errors"}], "empty": bool}
   rows:   {"status": "ok", "skill", "versions": [...]|null,
            "rows": [{"file", "version"}], "unchecked": [{"file", "error"}]}
@@ -141,6 +148,9 @@ REVIEW = ("a person runs it in their own terminal and reads the security finding
           "runs it with a flag that skips them")
 SKF_RECORD = SHARED_SCRIPTS.parent / "bmod.toml"
 VERSION_RE = re.compile(r"\A[0-9A-Za-z][0-9A-Za-z.+-]*\Z")
+UNUSABLE = ("the version {version!r} cannot be dropped on its own: its name holds a space or a character a shell acts "
+            "on (a quote, `$`, `;` or the like), so no command can hold it. Drop the whole skill, or remove the "
+            "version's folders and its entry in the export manifest by hand")
 MANIFEST_FILE = ".export-manifest.json"
 # The headless-purge guard's setting, under the `workflow` table the resolver prints.
 FORBID_KEY = "forbid_purge_in_headless"
@@ -242,9 +252,14 @@ def _keep_candidate(symlink, active: str | None, rows: list[dict], link: str | N
     return symlink.pick_new_active(active, rows, active)
 
 
+def _can_be_typed(inventory, version: str) -> bool:
+    """skf-skill-inventory.py's rule for a version a step types; without that script, VERSION_RE."""
+    return bool(VERSION_RE.match(version)) if inventory is None else inventory._can_be_typed(version)
+
+
 def _skill(name, entry, ops, manifest_path, inventory, skills_folder, forge_folder, symlink=None) -> dict:
-    """One roster entry: the skill's versions newest first, with their manifest records, counts, keep_candidate
-    and older_versions."""
+    """One roster entry: the skill's versions newest first, with their manifest records, counts, keep_candidate,
+    older_versions and unusable_versions."""
     active, records = _manifest_rows(entry)
     in_manifest = entry is not None
     resolved, link = None, None
@@ -258,20 +273,23 @@ def _skill(name, entry, ops, manifest_path, inventory, skills_folder, forge_fold
         ordered = ops.cmd_affected_versions(manifest_path, skills_folder, name).get("sources", {}).get("manifest", [])
         rows = [_version_row(v, active, records, False) for v in ordered if v in records]
         layout = None
+    typed = [r for r in rows if _can_be_typed(inventory, r["version"])]
     return {
         "name": name,
         "in_manifest": in_manifest,
         "purge_only": not in_manifest,
         "active_version": active,
         "layout": layout,
-        "versions": rows,
+        "versions": typed,
         "counts": {
             "non_deprecated": sum(1 for r in rows if r["in_manifest"] and r["status"] != "deprecated"),
             "on_disk": sum(1 for r in rows if r["on_disk"]) if resolved is not None else None,
         },
-        "keep_candidate": _keep_candidate(symlink, active, rows, link),
-        "older_versions": [r["version"] for r in rows if r["in_manifest"] and not r["active"]
+        "keep_candidate": _keep_candidate(symlink, active, typed, link),
+        "older_versions": [r["version"] for r in typed if r["in_manifest"] and not r["active"]
                            and r["status"] not in ("active", "deprecated")],
+        "unusable_versions": [{"version": r["version"], "message": UNUSABLE.format(version=r["version"])}
+                              for r in rows if r not in typed],
     }
 
 

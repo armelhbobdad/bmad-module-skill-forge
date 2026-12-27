@@ -1041,7 +1041,7 @@ def test_the_skill_level_manifest_call_follows_the_drop_mode(tmp_path, drop_mode
 def test_the_whole_skill_deprecate_is_checked_and_reported_as_kept():
     verify = _section(_read(EXECUTE), "### 5. Verify Final State", "### 7. ")
     # drop-roster.py verify expects every version deprecated for a whole-skill deprecate, and no entry for a purge.
-    assert "--mode {drop_mode} [--version {version}]" in _one_command(verify, "{dropRosterHelper} verify")
+    assert "--mode {drop_mode} [--version='{version}']" in _one_command(verify, "{dropRosterHelper} verify")
     assert "Pass `--version` once per `target_versions` entry for a version-level drop." in verify
     remaining = _section(_read(REPORT), "### 1. Determine Remaining Versions", "### 2. ")
     assert '**If `is_skill_level == true` and `drop_mode == "purge"`:**' in remaining
@@ -1088,6 +1088,9 @@ def test_the_guard_and_the_blast_radius_read_the_roster_counts():
     select = _read(SELECT)
     versions = _section(select, "### 5. Display Version Details", "### 6. ")
     assert "Bind `{version_rows}` ← the `versions` of `{target_skill}`'s roster entry" in versions
+    assert ("For each entry of the roster entry's `unusable_versions`, in either case, display its `message`: no command "
+            "can hold that version's name, so `{version_rows}` leaves it out, and only a drop of the whole skill takes "
+            "it.") in versions
     assert "`{version_counts}` ← its `counts`" in versions
     assert "{skillInventoryHelper} resolve" not in versions, "the roster already holds the rows"
     guard = _section(select, "### 7. Active Version Guard", "### 8. ")
@@ -1336,7 +1339,7 @@ def test_the_repair_is_one_helper_call_with_one_fallback_fix():
     delete = _section(_read(EXECUTE), "### 4. Delete Files (Purge Mode Only)", "### 5. ")
     assert _one_command(delete, "repair-after-drop") == (
         'uv run {updateActiveSymlinkHelper} repair-after-drop --skill-group "{skills_output_folder}/{target_skill}" '
-        "--dropped {version}")
+        "--dropped='{version}'")
     assert ("A non-null `manual_fix` is the manual repair: record it in `verification_errors`, record the warning "
             "`active_link_dangling: {skills_output_folder}/{target_skill}/active: {the manual repair}`, and continue."
             ) in delete
@@ -1572,7 +1575,9 @@ def test_each_degraded_outcome_is_recorded_as_a_warning():
     """enhancement-2: a run that reads `success` still names what needs a manual fix."""
     execute = _read(EXECUTE)
     rules = _section(execute, "## Rules", "## MANDATORY SEQUENCE")
-    assert "`uv run {emitEnvelopeHelper} record --run-dir \"{run_dir}\" --warning '<the warning>'`" in rules
+    assert ('write the text to `{run_dir}/warning.txt` with a file write, never `echo` (a path or a helper\'s error can '
+            'hold quotes or `$( )`), then run `uv run {emitEnvelopeHelper} record --run-dir "{run_dir}" --warning '
+            '"$(cat "{run_dir}/warning.txt")"`') in rules
     sections = ["### 2. ", "### 3. ", "### 4. ", "### 5. ", "### 7. "]
     for name, (start, text) in WARNINGS.items():
         end = sections[sections.index(start[:7]) + 1]
@@ -1592,10 +1597,13 @@ def test_the_recorded_warnings_reach_the_envelope_and_the_record(tmp_path):
     command = re.search(r"`(uv run \{emitEnvelopeHelper\} record [^`]+)`", rules).group(1)
     run_dir = _run_dir(tmp_path)
     recorded = ["context_rebuild_failed: CLAUDE.md: CLAUDE.md is not UTF-8 text",
-                "active_link_dangling: /p/skills/cognee/active: ln -sfn 0.6.0 /p/skills/cognee/active"]
+                "active_link_dangling: /p/skills/cognee/active: ln -sfn 0.6.0 /p/skills/cognee/active",
+                "delete_failed: /p/skills/cognee/it's `$HOME`: denied"]
+    read = '"$(cat "{run_dir}/warning.txt")"'  # what the shell puts there: the file's text, as one argument
+    assert read in command
     for warning in recorded:
-        proc = _run(command.replace("<the warning>", warning), {"emitEnvelopeHelper": str(EMITTER),
-                                                                 "run_dir": str(run_dir)})
+        proc = _run(command.replace(read, '"{warning}"'), {"emitEnvelopeHelper": str(EMITTER),
+                                                           "run_dir": str(run_dir), "warning": warning})
         assert proc.returncode == 0, proc.stderr
     contract = _section(_read(REPORT), "### Result Contract", "### Post-drop hook")
     [template] = _fenced(contract, "json")
@@ -1659,7 +1667,7 @@ def test_the_context_check_reads_no_snippet_text():
     verify = _section(_read(EXECUTE), "### 5. Verify Final State", "### 7. ")
     assert _one_command(verify, "{dropRosterHelper} verify") == (
         'uv run {dropRosterHelper} verify "{skills_output_folder}" --skill {target_skill} --mode {drop_mode} '
-        "[--version {version}] {each file in context_files_updated, quoted}")
+        "[--version='{version}'] {each file in context_files_updated, quoted}")
     for gone in ("orphan-detect", "orphan_managed_rows", "{manifestOpsHelper}", "entry.versions", '"not_found"'):
         assert gone not in verify, gone
 
@@ -1680,7 +1688,7 @@ def test_execute_runs_the_final_state_check_it_documents(tmp_path, drop_mode, ve
     claude = tmp_path / "CLAUDE.md"
     claude.write_bytes(b"# Project\n")
     command = _one_command(_section(_read(EXECUTE), "### 5. Verify Final State", "### 7. "), "{dropRosterHelper} verify")
-    command = command.replace("[--version {version}]", "--version {version}" if versions else "")
+    command = command.replace("[--version='{version}']", "--version='{version}'" if versions else "")
     command = command.replace("{each file in context_files_updated, quoted}", "{context_file}")
     proc = _run(command, {"dropRosterHelper": str(ROSTER), "skills_output_folder": str(skills),
                           "target_skill": "cognee", "drop_mode": drop_mode, "version": "0.5.0",
@@ -1877,7 +1885,7 @@ def test_the_stages_cut_the_narration_of_helper_internals():
 # --------------------------------------------------------------------------
 
 UPDATE_ACTIVE = SCRIPTS / "skf-update-active-symlink.py"
-EACH_VERSION = "{each version in target_versions, space-separated}"
+EACH_VERSION = "{each version in target_versions, each in single quotes, space-separated}"
 # select.md §7's check of a `keep` argument, which _keep_is_valid restates over the roster's rows.
 KEEP_CHECK = ("When a `keep` argument was supplied, check it first, in either mode: it names a `{version_rows}` entry "
               "that is not in `target_versions`, with `in_manifest` and `on_disk` true and a `status` other than "
@@ -1923,7 +1931,7 @@ def _keep_is_valid(rows: dict, keep: str, target_versions) -> bool:
 def _final_state(skills: Path, versions: list[str]) -> dict:
     """execute.md §5's documented check of a version-level deprecate, one `--version` per dropped version."""
     verify = _one_command(_section(_read(EXECUTE), "### 5. Verify Final State", "### 7. "), "{dropRosterHelper} verify")
-    command = (verify.replace("[--version {version}]", " ".join(f"--version {v}" for v in versions))
+    command = (verify.replace("[--version='{version}']", " ".join(f"--version='{v}'" for v in versions))
                .replace(" {each file in context_files_updated, quoted}", ""))
     proc = _run(command, _values(skills, drop_mode="deprecate"))
     assert proc.returncode == 0, proc.stderr
@@ -1974,7 +1982,7 @@ def test_the_keep_path_makes_the_kept_version_active_then_drops(tmp_path, rerun)
     assert json.loads(proc.stdout)["action_taken"] == ("no-op" if rerun else "flipped")
     proc = _run(calls["set"], values)
     assert proc.returncode == 0, proc.stderr
-    proc = _run(calls["deprecate"].replace(EACH_VERSION, "0.6.0"), values)
+    proc = _run(calls["deprecate"].replace(EACH_VERSION, "'0.6.0'"), values)
     assert proc.returncode == 0, proc.stderr
     entry = _roster_entry(skills, forge, "cognee")
     assert entry["active_version"] == "0.5.0"
@@ -2115,7 +2123,7 @@ def test_a_keep_leaves_a_link_that_names_another_version_where_it_is(tmp_path, l
     proc = _run(calls["update"], values)
     assert proc.returncode == 0, proc.stderr
     assert json.loads(proc.stdout)["action_taken"] == "no-op"
-    for name, command in (("set", calls["set"]), ("deprecate", calls["deprecate"].replace(EACH_VERSION, "0.6.0"))):
+    for name, command in (("set", calls["set"]), ("deprecate", calls["deprecate"].replace(EACH_VERSION, "'0.6.0'"))):
         proc = _run(command, values)
         assert proc.returncode == 0, (name, proc.stderr)
     assert _roster_entry(skills, forge, "cognee")["active_version"] == "0.4.0"
@@ -2125,7 +2133,7 @@ def test_a_keep_leaves_a_link_that_names_another_version_where_it_is(tmp_path, l
 def _purge_check(skills: Path, forge: Path, version: str) -> dict:
     """select.md §8b's documented purge check of one version, as an agent fills it."""
     guard = _section(_read(SELECT), "### 8b. Purge Guard", "### 9. ")
-    command = _one_command(guard, "--purge-check").replace("[--purge-version {version}]", "--purge-version {version}")
+    command = _one_command(guard, "--purge-check").replace("[--purge-version '{version}']", "--purge-version '{version}'")
     proc = _run(command, _values(skills, forge_data_folder=str(forge), version=version))
     result = json.loads(proc.stdout)
     assert proc.returncode == 0 and result["status"] == "ok", result
@@ -2160,7 +2168,7 @@ def test_older_versions_drop_every_version_but_the_active_one_in_one_run(tmp_pat
     merged = _merge_purge_checks([_purge_check(skills, forge, v) for v in target_versions])
     assert (merged["verdict"], merged["forge_left_in_place"]) == ("ok", None)
     assert merged["affected_directories"] == [str(group / "0.6.0"), str(group / "0.5.0")]
-    proc = _run(_version_level_calls()["deprecate"].replace(EACH_VERSION, " ".join(target_versions)), _values(skills))
+    proc = _run(_version_level_calls()["deprecate"].replace(EACH_VERSION, " ".join(f"'{v}'" for v in target_versions)), _values(skills))
     assert proc.returncode == 0, proc.stderr
     delete = _section(_read(EXECUTE), "### 4. Delete Files (Purge Mode Only)", "### 5. ")
     assert "Run the call below once per `target_versions` entry, with `{version}` that entry." in delete

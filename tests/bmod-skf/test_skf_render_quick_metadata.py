@@ -406,11 +406,12 @@ class TestFileMode:
         """Every character a version can start with, and hold: the steps type it unquoted, so no glob, `~` or other
         character a shell reads in a word is one, and neither is a letter outside ASCII."""
         letters = set(string.ascii_letters + string.digits)
-        tried = [char for char in map(chr, range(0x180)) if not char.isspace()]  # whitespace around it is trimmed
-        tried += ["\u0660", "\u2019", "\uff11"]
+        tried = [*map(chr, range(0x180)), "\u0660", "\u2019", "\u2028", "\uff11"]
         for shape, allowed in (("1{}0", letters | set("._+!-")), ("{}1.0", letters)):
             kept = set()
             for char in tried:
+                if shape.startswith("{}") and char.isspace():
+                    continue  # whitespace around a version is trimmed
                 version = shape.format(char)
                 assert _render_files(tmp_path, extractions=({**EXTRACT, "version": version},),
                                      flags=["--keep-version-prefix"]) == 0

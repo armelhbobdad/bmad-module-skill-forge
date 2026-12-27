@@ -63,6 +63,9 @@ the kind has none):
                    a URL with such a ref is unparsed, and such a folder is
                    null, as one that leaves the repository is (a `\\` in a
                    folder is read as `/`)
+  refused_ref:     unparsed: the ref that made a `/tree/` URL of github.com
+                   unparsed, as the line above says, so a caller can name
+                   it instead of reading the URL as prose
   package_name:    package, registry-page: the name to resolve
   registry:        "npm" | "pypi" | "crates" | null: the one registry
                    that can hold the name: a registry page's, PyPI for a
@@ -439,7 +442,7 @@ def _parse_shape(text: str, local_first: bool = False) -> dict:
         raw = raw[1:-1].strip()
     out = {"kind": "unparsed", "input": raw, "target_version": None, "dist_tag": None, "owner": None,
            "repo": None, "url": None, "ref": None, "subdir": None, "package_name": None, "registry": None,
-           "skill_name": None, "host": None, "path": None, "targets": None}
+           "skill_name": None, "host": None, "path": None, "targets": None, "refused_ref": None}
     if raw and local_first and _on_disk(raw):
         out.update(kind="local-path", path=raw[7:] if raw[:7].lower() == "file://" else raw)
         return out
@@ -460,7 +463,9 @@ def _parse_shape(text: str, local_first: bool = False) -> dict:
     loc = github_target(body)
     if loc is not None:
         if loc["ref"] and _SHELL_ACTIVE_RE.search(loc["ref"]):
-            return out  # read without its ref, the URL would give the default branch in place of the one it names
+            # Read without its ref, the URL would give the default branch in place of the one it names.
+            out["refused_ref"] = loc["ref"]
+            return out
         folder = (loc["subdir"] or "").rpartition("/")[2]
         out.update(kind="github", owner=loc["owner"], repo=loc["repo"], ref=loc["ref"], subdir=loc["subdir"],
                    url=f"https://github.com/{loc['owner']}/{loc['repo']}", target_version=version,

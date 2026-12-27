@@ -387,10 +387,10 @@ def _filled_command(phase: str, reason: str, path: str | None, text: str | None)
     if path is None:
         command = command.replace(' --path "<path>"', "", 1)
     if text is None:
-        command = command.replace(" --stderr-from - <<'SKF_TEXT'\n<text>\nSKF_TEXT\n", "\n", 1)
+        command = command.replace(" --stderr-from - <<'SKF_TEXT'\n<the text, on one line>\nSKF_TEXT\n", "\n", 1)
         assert "SKF_TEXT" not in command
     return (command.replace("<helper>", EMIT_HELPER.as_posix()).replace("<phase>", phase)
-            .replace("<reason>", reason).replace("<path>", path or "").replace("<text>", text or ""))
+            .replace("<reason>", reason).replace("<path>", path or "").replace("<the text, on one line>", text or ""))
 
 
 @pytest.mark.skipif(os.name == "nt" or shutil.which("bash") is None, reason="POSIX shell")
@@ -516,8 +516,8 @@ def test_config_halts_name_bmad_setup(phase, code, start, commands):
 # The halt contract's rule for text from the user or a helper, in place of the
 # hand-typed JSON payload: it goes on stdin, and `--reason` holds `<message>`.
 QUOTE_RULE = ("Text from the user or a helper never goes into the single-quoted `--reason`: write `<message>` "
-              "there and pass the text on stdin with `--stderr-from -` and a quoted `<<'SKF_TEXT'` heredoc, "
-              "for the emitter to fold to one line and escape.")
+              "there and pass the text on stdin with `--stderr-from -` and a quoted `<<'SKF_TEXT'` heredoc, on one "
+              "line, each line break in it a space, so none of it can end the heredoc: the emitter escapes it.")
 # The resolver reason every halt passes once On Activation item 6 bound it (#595): the file
 # item 6 saved its stderr in, which the emitter reads, so no step escapes the reason (#1119).
 RESOLVER_FILE = '--customization-resolver-unavailable-from "{run_dir}/resolver.err"'

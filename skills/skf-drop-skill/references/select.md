@@ -87,6 +87,8 @@ Bind `{version_rows}` ← the `versions` of `{target_skill}`'s roster entry (the
 
 **If `target_in_manifest = false`**, display each `{version_rows}` entry whose `on_disk` is true, newest first, or "(flat layout)" when the roster entry's `layout` is "flat".
 
+For each entry of the roster entry's `unusable_versions`, in either case, display its `message`: no command can hold that version's name, so `{version_rows}` leaves it out, and only a drop of the whole skill takes it.
+
 ### 6. Ask Scope
 
 **GATE [default: use args]:** the `version` argument answers this section in either mode, so a supplied value is never asked for again: `all`, `older` or one version.
@@ -111,7 +113,7 @@ Wait for user selection.
 Wait for user input (a supplied `version` argument is the input). Validate that the version is a `{version_rows}` entry with `in_manifest` true.
 
 - **If it does not match (interactive):** repeat the prompt.
-- **If it does not match (headless, `{headless_mode}` is true):** the supplied `version` argument is not a `{version_rows}` entry with `in_manifest` true, and there is no further input to re-prompt for. HALT (exit code 2, `halt_reason: "input-invalid"`, phase `select:scope`), with `skill: "{target_skill}"` in the halt envelope: "headless mode: version argument `{supplied value}` does not exist in `{target_skill}`'s versions."
+- **If it does not match (headless, `{headless_mode}` is true):** the supplied `version` argument is not a `{version_rows}` entry with `in_manifest` true, and there is no further input to re-prompt for. HALT (exit code 2, `halt_reason: "input-invalid"`, phase `select:scope`), with `skill: "{target_skill}"` in the halt envelope: "headless mode: version argument `{supplied value}` does not exist in `{target_skill}`'s versions." When `{supplied value}` is the `version` of an `unusable_versions` entry, the message is that entry's `message`.
 
 Set `target_versions = [<selected version>]` and `is_skill_level = false`.
 
@@ -193,10 +195,10 @@ Set `drop_mode` to `"deprecate"` (on D) or `"purge"` (on P).
 **The purge check.** Run it at the scope §6 or §7 chose, once for a whole skill and once per `target_versions` entry for a version-level drop, and reuse its result wherever this step reads it (§8's menu, the guard below and §9). Use `{skillInventoryHelper}` (SKF's `skf-skill-inventory.py` helper under the module root):
 
 ```bash
-uv run {skillInventoryHelper} "{skills_output_folder}" --skill {target_skill} --purge-check [--purge-version {version}] --forge-data-folder "{forge_data_folder}"
+uv run {skillInventoryHelper} "{skills_output_folder}" --skill {target_skill} --purge-check [--purge-version '{version}'] --forge-data-folder "{forge_data_folder}"
 ```
 
-Pass `--purge-version {version}` with each version of a version-level drop (`is_skill_level = false`) and leave it out for a whole skill. From its `purge_check`, bind `{purge_verdict}` ← `verdict`, `{purge_reason}` ← `reason`, `{purge_detail}` ← `detail`, `{purge_entries}` ← `offending_entries`, `{affected_directories}` ← `affected_directories`, `{forge_left_in_place}` ← `forge_left_in_place` and `{forge_errors}` ← `forge_errors`. When §6 took [O] Older versions, merge the results in `target_versions` order, even a single one: the first whose `verdict` is not `"ok"` (else the first) gives `{purge_verdict}`, `{purge_reason}`, `{purge_detail}`, `{purge_entries}` and the `{version}` the guard's message names, `{affected_directories}` and `{forge_errors}` join every result's lists in order, and `{forge_left_in_place}` is the list of their non-null values, or null when every one is null. The helper alone decides what a purge may delete: `{purge_reason}` names the rule that refused, and `{forge_left_in_place}` the forge folder a purge leaves where it is because SKF did not generate it.
+Pass `--purge-version '{version}'` with each version of a version-level drop (`is_skill_level = false`) and leave it out for a whole skill. From its `purge_check`, bind `{purge_verdict}` ← `verdict`, `{purge_reason}` ← `reason`, `{purge_detail}` ← `detail`, `{purge_entries}` ← `offending_entries`, `{affected_directories}` ← `affected_directories`, `{forge_left_in_place}` ← `forge_left_in_place` and `{forge_errors}` ← `forge_errors`. When §6 took [O] Older versions, merge the results in `target_versions` order, even a single one: the first whose `verdict` is not `"ok"` (else the first) gives `{purge_verdict}`, `{purge_reason}`, `{purge_detail}`, `{purge_entries}` and the `{version}` the guard's message names, `{affected_directories}` and `{forge_errors}` join every result's lists in order, and `{forge_left_in_place}` is the list of their non-null values, or null when every one is null. The helper alone decides what a purge may delete: `{purge_reason}` names the rule that refused, and `{forge_left_in_place}` the forge folder a purge leaves where it is because SKF did not generate it.
 
 When `{skillInventoryHelper}` is missing, `{roster}.inventory` is false, the call exits non-zero, or its result has no `purge_check` (an installed `skf-skill-inventory.py` older than the flag), bind `{purge_verdict}` and `{purge_reason}` to `"unknown"`: SKF cannot check what it would delete. Over several versions, one such call makes the whole check `"unknown"`.
 

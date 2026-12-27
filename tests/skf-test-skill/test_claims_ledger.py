@@ -878,3 +878,31 @@ def test_usage_errors(tmp_path):
     missing = run("list", "--skill-dir", tmp_path / "none")
     assert missing.returncode == 2
     assert json.loads(missing.stdout)["code"] == "INVALID_INPUT"
+
+
+def test_plan_reads_the_commit_the_package_records(tmp_path, source):
+    """init.md passes no --commit: metadata.json's source_commit is it, and a value git would take for an option or
+    prose is a commit git does not find."""
+    root, commit = source
+    skill = package(tmp_path / "pkg", "This cites a file [SRC:src/a b.py:L1]\n")
+
+    def plan(name: str, *flags: str) -> tuple[int, str, str]:
+        folder = tmp_path / name
+        folder.mkdir()
+        done = subprocess.run([sys.executable, str(led.__file__), "plan", "--skill-dir", str(skill), "--source-root",
+                               str(root), "--ledger", str(folder / "claims-ledger-20261220T101500Z-0a1b2c3d.json"), "--plan",
+                               str(folder / "plan.json"), "--batch", str(folder / "batch.json"), *flags],
+                              capture_output=True, text=True, encoding="utf-8")
+        planned = folder / "plan.json"
+        return (done.returncode, planned.read_text(encoding="utf-8").replace(name, "") if planned.exists() else "",
+                done.stdout)
+
+    (skill / "metadata.json").write_text(json.dumps({"source_commit": commit}), encoding="utf-8")
+    code, recorded, out = plan("recorded")
+    assert code == 0 and commit in recorded, out
+    assert recorded == plan("typed", "--commit", commit)[1]
+    for at, value in enumerate((None, "", "the user's $HOME", "--all", {"a": commit})):
+        (skill / "metadata.json").write_text(json.dumps({"source_commit": value}), encoding="utf-8")
+        code, planned, out = plan(f"bad-{at}")
+        assert (code, planned) == (2, "") and "error" in json.loads(out), value
+        assert ("records no one source_commit" in out) == (value in (None, "") or isinstance(value, dict)), out

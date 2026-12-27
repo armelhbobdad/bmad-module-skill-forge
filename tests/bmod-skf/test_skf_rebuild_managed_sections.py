@@ -1046,7 +1046,7 @@ class TestCallersPassTheBody:
         [call] = _helper_calls(_part(text, "#### 4b. Assemble One Body per Target", "#### 4c. "))
         assert call == (
             'uv run {rebuildManagedSectionsHelper} assemble "{context_path}" --skills-folder "{skills_output_folder}" '
-            '--skill-root "{target_skill_root}" --include {batch_includes} --snippet-dir "{export_stage_dir}/drafts" '
+            '--skill-root "{target_skill_root}" --include=\'{batch_includes}\' --snippet-dir "{export_stage_dir}/drafts" '
             '--orphan-sources {target_paths} --orphans {orphan_mode} '
             '--out "{export_stage_dir}/previews/{context_file}.skf-content" ' + OVERRIDE_GROUP)
         assert "`{content_file}` ← `content_file`" in text

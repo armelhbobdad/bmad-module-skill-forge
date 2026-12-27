@@ -96,7 +96,7 @@ import stat
 import sys
 import tempfile
 from pathlib import Path
-from urllib.parse import urlsplit
+from urllib.parse import quote, urlsplit
 
 # The sibling script this loads must leave no __pycache__ in the installed skill.
 sys.dont_write_bytecode = True
@@ -290,11 +290,18 @@ def moving_ref(url: str) -> tuple[str, str] | None:
     return None
 
 
+# Keep identical to _SHELL_READ_RE in skf-detect-docs.py (tests/bmod-skf/test_skf_merge_doc_urls.py pins the copy).
+_SHELL_READ_RE = re.compile(r"[\"'`$\\\s\x00-\x1f\x7f-\x9f]")
+
+
 def _normal_url(url: str) -> str:
     """The page a URL names, for matching a citation with a doc_sources entry:
-    no scheme, query or fragment, the host in lower case, no trailing slash."""
+    no scheme, query or fragment, the host in lower case, no trailing slash.
+    skf-detect-docs.py gives a character a shell reads inside quotes
+    percent-encoded, so `$state` and `%24state` name one page."""
+    url = _SHELL_READ_RE.sub(lambda m: quote(m.group(), safe=""), url.strip())
     try:
-        parts = urlsplit(url.strip())
+        parts = urlsplit(url)
     except ValueError:
         return url.split("#", 1)[0].rstrip("/")
     return (parts.netloc.lower() + parts.path).rstrip("/")

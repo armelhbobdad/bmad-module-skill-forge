@@ -1123,7 +1123,7 @@ def test_the_documented_calls_run_a_repaired_chain(run, tmp_path):
     calls = journal._pipeline_mode_calls()
     chain = run("a", "")
     values = journal._documented_values(chain.chain.root)
-    out = journal._run(*journal._argv(calls["start"], values), stdin="TS[demo] EX --repair=gaps\n")
+    out = journal._run(*journal._from_file(calls["start"], values, "TS[demo] EX --repair=gaps\n", tmp_path / "input"))
     values["<journal>"] = out["journal"]
     codes = []
     while out["next"]:

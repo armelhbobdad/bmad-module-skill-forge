@@ -79,15 +79,13 @@ These will be included as T3 external references in the skill brief: change them
 
 Show them in the §2c message, with no wait of their own: a URL the check below fails joins that message with its correct/keep choice, and an answer that does not take the choice up keeps the URL. **GATE [default: keep them]**: headless keeps them as given; step 1's input gate has checked them, so skip the check below.
 
-Check the URLs with one call: use `{checkUrlsHelper}` (SKF's `skf-check-urls.py` helper under the module root) and pass them one per line, without their labels:
+Check the URLs with one call: use `{checkUrlsHelper}` (SKF's `skf-check-urls.py` helper under the module root), write them, one per line and without their labels, to `{run_dir}/urls.txt` with a file write, never `echo` or a heredoc, then run:
 
 ```bash
-uv run {checkUrlsHelper} --timeout 5 --urls-file - <<'SKF_URLS'
-<the URLs, one per line>
-SKF_URLS
+uv run {checkUrlsHelper} --timeout 5 --urls-file "{run_dir}/urls.txt"
 ```
 
-It prints `[{url, ok, status, error}]` in input order, each URL asked with HEAD, redirects followed, and again with GET on a 403, 405 or 501. A URL that is `ok` passes silently. For any other, warn `"Could not reach {url} ({status or error})."`, with `{status or error}` from its entry, and offer step 1 §3.2's correct/keep choice, a corrected URL checked the same way. When `{checkUrlsHelper}` is missing, run `curl -sIL --max-time 5 "{url}"` for each URL instead and take a 2xx or 3xx on its last status line as `ok`. The check is best-effort, so a URL it fails never halts the run, but the failure surfaces here instead of during compilation.
+It prints `[{url, ok, status, error}]` in input order, each URL asked with HEAD, redirects followed, and again with GET on a 403, 405 or 501. A URL that is `ok` passes silently. For any other, warn `"Could not reach {url} ({status or error})."`, with `{status or error}` from its entry, and offer step 1 §3.2's correct/keep choice, a corrected URL checked the same way. When `{checkUrlsHelper}` is missing, skip the check and say so: never type a URL into a command in its place. The check is best-effort, so a URL it fails never halts the run, but the failure surfaces here instead of during compilation.
 
 **If no supplemental doc_urls were collected:** Skip this subsection.
 
@@ -115,7 +113,7 @@ Judge the meaning, never a word: a negated or contrasted mention sets nothing ("
 
 ```bash
 uv run {recommendScopeTypeHelper} --tree-file "{run_dir}/tree.json" --registry-files > "{run_dir}/registry-files.txt"
-uv run {githubFetchHelper} --repo "{owner}/{repo}" --ref "{analysis_ref}" --tree-file "{run_dir}/tree.json" --dest "{run_dir}/files" --patterns-file "{run_dir}/registry-files.txt"
+uv run {githubFetchHelper} --repo "{owner}/{repo}" --ref='{analysis_ref}' --tree-file "{run_dir}/tree.json" --dest "{run_dir}/files" --patterns-file "{run_dir}/registry-files.txt"
 uv run {recommendScopeTypeHelper} --tree-file "{run_dir}/tree.json" --entry-dir "{run_dir}/files" --extract-file "{run_dir}/extract.json" <<'SKF_SCOPE_PAYLOAD'
 {
   "signals": {
@@ -174,7 +172,7 @@ Its `include_match.unmatched` lists the globs that match no file, each as given.
   ```bash
   uv run {detectRegistryHelper} demo --files-from "{run_dir}/tree.json"
   uv run {detectRegistryHelper} registry --files-from "{run_dir}/tree.json" --candidates-only > "{run_dir}/registry-candidates.txt"
-  uv run {githubFetchHelper} --repo "{owner}/{repo}" --ref "{analysis_ref}" --tree-file "{run_dir}/tree.json" --dest "{run_dir}/files" --patterns-file "{run_dir}/registry-candidates.txt"
+  uv run {githubFetchHelper} --repo "{owner}/{repo}" --ref='{analysis_ref}' --tree-file "{run_dir}/tree.json" --dest "{run_dir}/files" --patterns-file "{run_dir}/registry-candidates.txt"
   uv run {detectRegistryHelper} registry --files-from "{run_dir}/tree.json" --source-root "<source folder>"
   ```
 

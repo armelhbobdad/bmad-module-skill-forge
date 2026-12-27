@@ -1010,12 +1010,12 @@ EFFECTIVE_CALL = ('uv run {forgeTierRwHelper} effective --target "{sidecarFile}"
 # The command a step 1 HALT runs, before any run folder exists: its fields as options, its message in a heredoc.
 ACTIVATION_HALT = ("uv run {emitEnvelopeHelper} emit-halt --workflow skf-test-skill --target stderr --phase '<phase>' "
                    "--halt-reason '<halt_reason>' --reason - <<'SKF_REASON'\n"
-                   "<the halt message>\n"
+                   "<the halt message, on one line>\n"
                    "SKF_REASON")
 # The same form in init.md, for a halt before §6b whose message quotes a helper's text.
 INIT_OPTION_HALT = ("uv run {emitEnvelopeHelper} emit-halt --workflow skf-test-skill --target stderr --phase '<phase>' "
                     "--halt-reason '<halt_reason>' --skill-name \"{skill_name}\" --reason - <<'SKF_REASON'\n"
-                    "<the halt message>\n"
+                    "<the halt message, on one line>\n"
                     "SKF_REASON")
 FORGE_TIER_MISSING = ('HALT (`halt_reason: "forge-tier-missing"`, phase `init:forge-tier`, `"path": "{sidecarFile}"`) '
                       'with "**Cannot proceed.** forge-tier.yaml not found at `{sidecarFile}`. Please run the **setup** '
@@ -1030,7 +1030,7 @@ FORGE_TIER_UNUSABLE = ('HALT (`halt_reason: "forge-tier-missing"`, phase `init:f
 def _emit_by_options(block: str, values: dict[str, str], message: str) -> dict:
     """Run a documented option-form halt with `message` as its heredoc's body; the envelope it prints."""
     first, body, end = block.splitlines()
-    assert first.endswith(" <<'SKF_REASON'") and (body, end) == ("<the halt message>", "SKF_REASON")
+    assert first.endswith(" <<'SKF_REASON'") and (body, end) == ("<the halt message, on one line>", "SKF_REASON")
     rest = first.removesuffix(" <<'SKF_REASON'").removeprefix("uv run {emitEnvelopeHelper} ")
     for key, value in values.items():
         rest = rest.replace(key, value)
@@ -1290,8 +1290,8 @@ def test_the_contract_names_the_new_halt_sites():
 # --------------------------------------------------------------------------
 
 
-DRIFT_CMD = ('uv run {checkWorkspaceDriftHelper} "{tree}" --pinned-commit "{pinned_commit}" '
-             '[--source-ref "{source_ref}"] [--allow-drift] --workflow test-skill')
+DRIFT_CMD = ('uv run {checkWorkspaceDriftHelper} "{tree}" --metadata "{resolved_skill_package}/metadata.json" '
+             '[--allow-drift] --workflow test-skill')
 GIT_LOCATION_VARS = ("GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_PREFIX", "GIT_COMMON_DIR",
                      "GIT_OBJECT_DIRECTORY", "GIT_ALTERNATE_OBJECT_DIRECTORIES", "GIT_NAMESPACE")
 
@@ -1340,10 +1340,11 @@ def test_drift_guard_runs_through_the_helper():
 ], ids=["ok", "mismatch", "overridden", "no-pin"])
 def test_the_prose_drift_command_runs(tmp_path, pin, allow, status, code):
     first, head = _repo(tmp_path / "src")
-    command = DRIFT_CMD.replace(' [--source-ref "{source_ref}"]', ' --source-ref "v1.0.0"')
-    command = command.replace(" [--allow-drift]", " --allow-drift" if allow else "")
+    command = DRIFT_CMD.replace(" [--allow-drift]", " --allow-drift" if allow else "")
     pinned = {"head": head, "first": first, "local": "local"}[pin]
-    proc = _run(command, {"{tree}": (tmp_path / "src").as_posix(), "{pinned_commit}": pinned}, tmp_path)
+    (tmp_path / "metadata.json").write_bytes(json.dumps({"source_commit": pinned, "source_ref": "v1.0.0"}).encode())
+    proc = _run(command, {"{tree}": (tmp_path / "src").as_posix(), "{resolved_skill_package}": tmp_path.as_posix()},
+                tmp_path)
     assert proc.returncode == code, proc.stderr
     out = json.loads(proc.stdout)
     assert out["status"] == status
@@ -1450,10 +1451,8 @@ def test_the_drift_guard_checks_the_tree_the_producer_records(tmp_path, producer
     tree = json.loads(resolved.stdout)[key.group(1)]
     assert tree and Path(tree).is_dir(), (f"metadata.json holds no tree under `{key.group(1)}`, so §5b makes no call "
                                           "and records `workspaceDrift: not-checked` on a drifted workspace")
-    keep = tuple(flag for flag, on in (("--source-ref", bool(metadata.get("source_ref"))), ("--allow-drift", allow)) if on)
-    command = _choose(_command(INIT, "uv run {checkWorkspaceDriftHelper}"), keep)
-    proc = _run(command, {"{tree}": tree, "{pinned_commit}": metadata.get("source_commit") or "",
-                          "{source_ref}": metadata.get("source_ref") or ""}, tmp_path)
+    command = _choose(_command(INIT, "uv run {checkWorkspaceDriftHelper}"), ("--allow-drift",) if allow else ())
+    proc = _run(command, {"{tree}": tree, "{resolved_skill_package}": tmp_path.as_posix()}, tmp_path)
     assert proc.returncode == code, proc.stderr
     out = json.loads(proc.stdout)
     assert out["status"] == status
@@ -1467,7 +1466,7 @@ def test_the_drift_guard_checks_the_tree_the_producer_records(tmp_path, producer
 
 
 QUICK_CMD = ('uv run {extractPublicApiHelper} --mode quick --language <language> --source-root "{source_path}" '
-             '--manifest-file <manifest path> --entry-file <entry path>')
+             '--entries-file "{run_dir}/package-<n>.json"')
 # #780: the brief's scope.exclude leaves its paths out of the tree, so a workspace whose members it drops is
 # no workspace; the flag is left out when the skill has no brief.
 WORKSPACES_BRIEF = '--brief "{forge_data_folder}/{skill_name}/skill-brief.yaml"'
@@ -1538,8 +1537,7 @@ def test_quick_tier_parses_a_python_javascript_or_typescript_skill_with_its_pars
     })
     run = tmp_path / "run"
     run.mkdir()
-    proc = _run(QUICK_CMD, {"{source_path}": source.as_posix(), "<language>": "typescript",
-                            "<manifest path>": "package.json", "<entry path>": "src/index.ts"}, tmp_path)
+    proc = _run(QUICK_CMD, _package_values(run, source, "typescript"), tmp_path)
     assert proc.returncode == 0, proc.stderr
     (run / "quick-1.json").write_bytes(proc.stdout)
     forge = tmp_path / "forge-data"
@@ -1566,6 +1564,16 @@ QUICK_SURFACE_CMD = ('uv run {coverageInputsScript} surface --quick "{run_dir}/q
                      '--output "{run_dir}/surface.json"')
 
 
+def _package_values(run_dir: Path, source: Path, language: str) -> dict[str, str]:
+    """The values QUICK_CMD takes for package 1, whose manifest and entry point the step writes to its JSON file."""
+    assert ('write `{"manifest": "<manifest path>", "entry_files": ["<entry path>", ...]}`, each path relative to '
+            "`{source_path}`, to `{run_dir}/package-<n>.json` with a file write") in _flow(_quick_tier())
+    run_dir.mkdir(exist_ok=True)
+    (run_dir / "package-1.json").write_text(
+        json.dumps({"manifest": "package.json", "entry_files": ["src/index.ts"]}), encoding="utf-8")
+    return {"{source_path}": source.as_posix(), "<language>": language, "{run_dir}": run_dir.as_posix(), "<n>": "1"}
+
+
 def test_the_prose_quick_tier_surface_reads_the_brief(tmp_path):
     """determinism-5: a Quick-tier surface gets its scope sets, candidates and
     deflation guard from the brief, with no extraction."""
@@ -1575,9 +1583,7 @@ def test_the_prose_quick_tier_surface_reads_the_brief(tmp_path):
     })
     run = tmp_path / "run"
     run.mkdir()
-    values = {"{source_path}": source.as_posix(), "<language>": "ts", "<manifest path>": "package.json",
-              "<entry path>": "src/index.ts"}
-    proc = _run(QUICK_CMD, values, tmp_path)
+    proc = _run(QUICK_CMD, _package_values(run, source, "ts"), tmp_path)
     assert proc.returncode == 0, proc.stderr
     (run / "quick-1.json").write_bytes(proc.stdout)
     forge = tmp_path / "forge-data"
@@ -1630,9 +1636,7 @@ def test_the_prose_quick_command_runs(tmp_path):
         "src/index.ts": "export function fetchData(url: string) {}\n"
                         "export { parse as parseText } from './parse';\nconst note = 'it\\'s \"quoted\"';\n",
     })
-    values = {"{source_path}": source.as_posix(), "<language>": "ts", "<manifest path>": "package.json",
-              "<entry path>": "src/index.ts"}
-    proc = _run(QUICK_CMD, values, tmp_path)
+    proc = _run(QUICK_CMD, _package_values(tmp_path / "run", source, "ts"), tmp_path)
     assert proc.returncode == 0, proc.stderr
     out = json.loads(proc.stdout)
     assert [(e["name"], e["source_file"]) for e in out["exports"]] == [
@@ -3929,8 +3933,7 @@ def test_a_star_from_another_package_adds_no_name(tmp_path):
     })
     run = tmp_path / "run"
     run.mkdir()
-    proc = _run(QUICK_CMD, {"{source_path}": source.as_posix(), "<language>": "typescript",
-                            "<manifest path>": "package.json", "<entry path>": "src/index.ts"}, tmp_path)
+    proc = _run(QUICK_CMD, _package_values(run, source, "typescript"), tmp_path)
     assert proc.returncode == 0, proc.stderr
     parsed = json.loads(proc.stdout)
     assert [export["name"] for export in parsed["exports"]] == ["z", "spyOn"]
@@ -4241,8 +4244,8 @@ CARVED_TO_BRANCHES = {
         "  ```bash\n"
         "  uv run {coverageInputsScript} surface --provenance \"{forge_provenance_map}\" --metadata "
         "\"{resolved_skill_package}/metadata.json\" [--brief "
-        "\"{forge_data_folder}/{skill_name}/skill-brief.yaml\"] [--fold] [--keep <variant>] [--fold-prefix "
-        "<prefix>] [--monorepo] [--pattern-reference-intent] [--curated-subset] --output "
+        "\"{forge_data_folder}/{skill_name}/skill-brief.yaml\"] [--fold] [--keep='<variant>'] [--fold-prefix="
+        "'<prefix>'] [--monorepo] [--pattern-reference-intent] [--curated-subset] --output "
         "\"{run_dir}/surface.json\"\n"
         "  ```\n"
         "\n"
@@ -5071,7 +5074,7 @@ def test_init_section_2_dispatches_on_the_reason_value():
     assert len(re.findall(r"^  - ", dispatch, re.M)) == 3, "the flat-layout case keeps its three sub-bullets"
     assert not re.search(r"^\d+\. ", dispatch, re.M)
     assert ('\n- Any other error, or no JSON: HALT (`halt_reason: "helper-failed"`, phase `init:resolve`) with the '
-            "helper's stderr message.") in dispatch
+            "helper's `error`, or its first stderr line when it printed no JSON.") in dispatch
     flow = _flow(section)
     for cited in ("When `migrate` exits 1, HALT as the any-other-error case says, with its `error`.",
                   "take the `flat-layout` case's Otherwise branch", "**Not found** (the `missing` case)",

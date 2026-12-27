@@ -2166,15 +2166,14 @@ def test_the_primary_version_call_runs_as_written(tmp_path):
     assert _inventory(argv)["version"] == "1.0.0"
 
 
-def test_the_compose_bump_call_runs_as_written():
+def test_the_compose_bump_call_runs_as_written(tmp_path):
     call = _version_call("bump")
-    values = {"{prior_stack_version}": "3.0.5", "{prior_libraries}": "react,express",
-              "{stack_libraries}": "react,express,zod"}
+    values = {**_published_stack(tmp_path, "3.0.5", ["react", "express"]), "{stack_libraries}": "react,express,zod"}
     assert _inventory(_argv(call, "skillInventoryHelper", values))["version"] == "3.1.0"
     values["{stack_libraries}"] = "react,zod"
     out = _inventory(_argv(call, "skillInventoryHelper", values))
     assert (out["bump"], out["version"], out["removed"]) == ("major", "4.0.0", ["express"])
-    values["{prior_stack_version}"] = "latest"
+    values |= _published_stack(tmp_path, "latest", ["react", "express"])
     assert _inventory(_argv(call, "skillInventoryHelper", values))["code"] == "NOT_A_VERSION"
 
 
@@ -2186,15 +2185,14 @@ def _shell_filled(call: str, helper: str, values: dict[str, str]) -> list[str]:
     return shlex.split(rest)
 
 
-def test_a_list_with_spaces_survives_the_bump_call():
+def test_a_list_with_spaces_survives_the_bump_call(tmp_path):
     """A list written with a space after a comma reaches the helper whole, so a 3.0.5 stack is never reset."""
     call = _version_call("bump")
-    values = {"{prior_stack_version}": "3.0.5", "{prior_libraries}": "react, express",
-              "{stack_libraries}": "react, express, zod"}
+    values = {**_published_stack(tmp_path, "3.0.5", ["react", "express"]), "{stack_libraries}": "react, express, zod"}
     out = _inventory(_shell_filled(call, "skillInventoryHelper", values))
     assert (out["bump"], out["version"]) == ("minor", "3.1.0")
     # Unquoted, the shell splits the list and the helper refuses the call: USAGE, which the step fixes and reruns.
-    unquoted = call.replace('"', "")
+    unquoted = call.replace("'", "")
     refused = _inventory(_shell_filled(unquoted, "skillInventoryHelper", values))
     assert (refused["status"], refused["code"]) == ("error", "USAGE")
     assert "unexpected argument" in refused["error"]
@@ -2506,7 +2504,7 @@ def test_compose_candidates_come_from_the_helper():
     assert _helper_script(skills, "enumerateStackSkills") == ENUMERATE
     zero = _sections(_body(skills))["1"]
     call = _call(zero, "enumerateStackSkillsHelper", "candidates").strip()
-    assert call == 'uv run {enumerateStackSkillsHelper} candidates {skills_output_folder} [--explicit "<names>"]'
+    assert call == 'uv run {enumerateStackSkillsHelper} candidates {skills_output_folder} [--explicit=\'<names>\']'
     for field in ("`{skill_candidates}`", "`manifest_parse_error`", "`not_skf_output`", "`excluded[]`",
                   "`stale_manifest_keys`", "`kept[]`"):
         assert field in zero, field
@@ -2546,11 +2544,11 @@ def test_the_candidates_call_runs_as_written(tmp_path):
         assert result.returncode == 0, result.stderr
         return json.loads(result.stdout)
 
-    named = run(call.replace('[--explicit "<names>"]', '--explicit "alpha,app-stack,gone"'))
+    named = run(call.replace('[--explicit=\'<names>\']', '--explicit "alpha,app-stack,gone"'))
     assert [(e["name"], e["path"]) for e in named["kept"]] == [("alpha", "alpha/1.0.0/alpha")]
     # A campaign passes package paths: the helper reduces each to its skill folder.
     package = (skills / "alpha" / "1.0.0" / "alpha").as_posix()
-    paths = run(call.replace('[--explicit "<names>"]', f'--explicit "{package},{tmp_path.as_posix()}/x/y"'))
+    paths = run(call.replace('[--explicit=\'<names>\']', f'--explicit "{package},{tmp_path.as_posix()}/x/y"'))
     assert [e["name"] for e in paths["kept"]] == ["alpha"]
     assert [x["reason"] for x in paths["excluded"]] == ["outside-skills-root"]
     assert {x["skill_dir"]: x["reason"] for x in named["excluded"]} == {
@@ -2559,7 +2557,7 @@ def test_the_candidates_call_runs_as_written(tmp_path):
     # A manifest key whose folder is gone is the stale-manifest halt.
     (skills / ".export-manifest.json").write_text(json.dumps({"exports": {"alpha": {}, "gone": {}}}),
                                                   encoding="utf-8")
-    listed = run(call.replace(' [--explicit "<names>"]', ""))
+    listed = run(call.replace(' [--explicit=\'<names>\']', ""))
     assert [e["name"] for e in listed["kept"]] == ["alpha"] and listed["stale_manifest_keys"] == ["gone"]
 
 
@@ -2585,7 +2583,7 @@ def test_step_3_counts_imports_with_the_helper():
     # #1153 determinism-5: a known import name reruns the same count, whose output is the counts file; the
     # model never splices an entry into it.
     for token in ("run the command above again, unchanged, redirect included",
-                  "adding one `--module <name>=<import name>` per such entry (`--module acme-client=acme`)",
+                  "adding one `--module='<name>=<import name>'` per such entry (`--module='acme-client=acme'`)",
                   "the helper counts and ranks it with the others",
                   "§2 leaves every other unresolved entry out with its `reason`",
                   # The redirect empties the counts before the helper runs, so a refused `--module` is rerun.
@@ -3119,7 +3117,7 @@ def test_step_4_writes_the_compose_entries_from_the_helper_skeletons():
     halts on a name it no longer finds; §3 writes that entry as it stands and adds only what §2 returned."""
     sections = _sections(_body(_read(COMPOSE_EXTRACT)))
     call = _call(sections["1"], "enumerateStackSkillsHelper", "enumerate")
-    assert '--bundle-entries "<names>"' in call
+    assert '--bundle-entries=\'<names>\'' in call
     assert "`<names>` are the confirmed skills' `skill_dir`s, comma-separated" in sections["1"]
     halt = _slice(sections["1"], "If `bundle_entries_missing[]` names a confirmed skill", "re-run [SS].")
     assert "phase `compose-extract:constituent-gone`" in halt
@@ -4148,9 +4146,9 @@ def test_a_rerun_marks_the_scope_against_the_published_stack():
     two, three = sections["2"], sections["3"]
     # #1153: the helper holds the rerun rule; §2 passes the published stack only on a rerun, from `{runFile}`
     # when lost (the rule itself runs in test_a_rerun_keeps_the_published_libraries_the_counts_find).
-    assert '[--prior-version "{prior_stack_version}" --prior-libraries "{prior_libraries}"]' in \
+    assert """[--prior-metadata "{skill_group}"/'{prior_active_version}'/"{stack_name}/metadata.json"]""" in \
         _call(two, "countImportsHelper", "scope")
-    assert "only on a rerun (`{prior_libraries}` set; read it and `{prior_stack_version}` from `{runFile}` if lost)" \
+    assert "only on a rerun (`{prior_libraries}` set; read it and `{prior_active_version}` from `{runFile}` if lost)" \
         in two
     rerun = _paragraph(three, "**A rerun.**")
     for token in ("When `{prior_libraries}` is set (from `{runFile}` if lost)",
@@ -4231,15 +4229,23 @@ def _run_scope_call(path: Path, run_dir: Path, stdin: str, values: dict[str, str
     return scope
 
 
+def _published_stack(tmp_path: Path, version: str, libraries: list[str]) -> dict[str, str]:
+    """The values that name the metadata.json of the stack a rerun builds on, once it is written."""
+    group = tmp_path / "published" / "demo-stack"
+    package = group / version / "demo-stack"
+    package.mkdir(parents=True, exist_ok=True)
+    (package / "metadata.json").write_text(json.dumps({"version": version, "libraries": libraries}), encoding="utf-8")
+    return {"{skill_group}": group.as_posix(), "{prior_active_version}": version, "{stack_name}": "demo-stack"}
+
+
 def _code_scope(tmp_path: Path, counts: dict, prior: list[str], version: str, overrides: dict[str, str]) -> dict:
     """§2's scope call on the helper's counts: `scope_overrides` piped, the published stack passed on a rerun."""
     run_dir = tmp_path / "run"
     run_dir.mkdir(exist_ok=True)
     counts_file = run_dir / "import-counts.json"
     counts_file.write_text(json.dumps(counts), encoding="utf-8")
-    values = {"{importCountsFile}": str(counts_file), "{prior_stack_version}": version,
-              "{prior_libraries}": ",".join(prior)}
-    keep = ("--prior-version",) if prior else ()
+    values = {"{importCountsFile}": str(counts_file), **_published_stack(tmp_path, version, prior)}
+    keep = ("--prior-metadata",) if prior else ()
     return _run_scope_call(RANK, run_dir, json.dumps(overrides or None), values, keep)
 
 
@@ -4376,8 +4382,7 @@ def test_the_scope_calls_run_as_written(tmp_path):
     (run_dir / "scope-overrides.json").write_text(json.dumps({"c": "exclude", "x": "include"}), encoding="utf-8")
     raw_dependencies = [{"name": name, "language": "typescript", "source": "existing_skill"} for name in "abc"]
     compose = _run_scope_call(COMPOSE_SCOPE, run_dir, json.dumps([d["name"] for d in raw_dependencies]),
-                              {"{prior_stack_version}": "2.0.0", "{prior_libraries}": "a,d"},
-                              ("--overrides", "--prior-version"))
+                              _published_stack(tmp_path, "2.0.0", ["a", "d"]), ("--overrides", "--prior-metadata"))
     assert compose == {"scope": ["a", "b"],
                        "dropped": [{"library": "c", "reason": "excluded by scope_overrides"},
                                    {"library": "d", "reason": "in v2.0.0: not among this run's dependencies"}],
@@ -4425,9 +4430,9 @@ def test_the_gate_shows_and_records_the_scope_file():
 
 ROSTER_CALL = 'uv run {enumerateStackSkillsHelper} enumerate {skills_output_folder} > "{run_dir}/skill-roster.json"'
 SCOPE_TERMS_CALL = ('uv run {enumerateStackSkillsHelper} terms --inventory "{run_dir}/skill-roster.json" '
-                    '--only "<raw_dependencies names>" -o "{run_dir}/skill-terms.json"')
+                    '--only=\'<raw_dependencies names>\' -o "{run_dir}/skill-terms.json"')
 PAIRS_TERMS_CALL = ('uv run {enumerateStackSkillsHelper} terms --inventory "{stackInventoryFile}" '
-                    '--only "<confirmed names>" -o "{run_dir}/skill-terms.json"')
+                    '--only=\'<confirmed names>\' -o "{run_dir}/skill-terms.json"')
 COMENTION_CALL = 'uv run {comentionHelper} comention --doc "{architecture_doc_path}" --skills "{run_dir}/skill-terms.json"'
 
 

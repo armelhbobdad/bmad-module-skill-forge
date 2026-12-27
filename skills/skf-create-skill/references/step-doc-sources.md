@@ -52,8 +52,8 @@ Invoke the detect-docs script with `{source_repo}` as the brief writes it, savin
 
 ```bash
 uv run {detectDocsHelper} \
-  --repo-url {source_repo} \
-  --ref "{source_ref}" \
+  --repo-url='{source_repo}' \
+  --ref='{source_ref}' \
   [--skip-pages-api] > "{run_dir}/doc-detection.json"
 ```
 
@@ -66,15 +66,15 @@ uv run {detectDocsHelper} \
 
 ### 2a. Docs-Only: Hash the Brief's Documentation URLs
 
-Runs only when `source_type` is `"docs-only"` (§2 routed here). Build the URL list: every `doc_urls[].url` from the brief, in brief order, followed by every subpage URL that step 3c (fetch-docs) actually fetched through subpage discovery, the `[EXT:{url}]` provenance set of the doc-fetch inventory. Include a brief URL even if step 3c could not fetch it; the helper fetches independently of the agent's web tools.
+Runs only when `source_type` is `"docs-only"` (§2 routed here). Build the URL list: every `doc_urls[].url` step 3c §1's helper printed, in that order, followed by every subpage URL that step 3c (fetch-docs) actually fetched through subpage discovery, the `[EXT:{url}]` provenance set of the doc-fetch inventory. Include a brief URL even if step 3c could not fetch it; the helper fetches independently of the agent's web tools.
 
-Pipe the list to the `hash-urls` subcommand, saving what it prints. It fetches each URL and hashes the raw response bytes with the same primitive `skf-audit-skill` step 5a (`compare-hashes`) uses, so a hash recorded here compares byte-for-byte at audit time. Do not hash the markdown a web-fetch tool rendered in step 3c: the audit re-fetches raw bytes, and a rendered-markdown hash would report every page as drifted.
+Write the list to `{run_dir}/doc-urls.json`, a JSON array of URLs, with a file write, never `echo` or a heredoc, and give that file to the `hash-urls` subcommand, saving what it prints. It fetches each URL and hashes the raw response bytes with the same primitive `skf-audit-skill` step 5a (`compare-hashes`) uses, so a hash recorded here compares byte-for-byte at audit time. Do not hash the markdown a web-fetch tool rendered in step 3c: the audit re-fetches raw bytes, and a rendered-markdown hash would report every page as drifted.
 
 ```bash
-printf '%s' '["{url-1}", "{url-2}", "..."]' | uv run {detectDocsHelper} hash-urls - > "{run_dir}/doc-detection.json"
+uv run {detectDocsHelper} hash-urls "{run_dir}/doc-urls.json" > "{run_dir}/doc-detection.json"
 ```
 
-The input may also be the brief's `doc_urls` block verbatim: an array of `{url, label}` objects, or an object with a `doc_urls` array.
+The file may also hold the `doc_urls` step 3c §1's helper printed, verbatim: an array of `{url, label}` objects, or an object with a `doc_urls` array.
 
 **Handle exit codes:**
 - **Exit 0:** `{run_dir}/doc-detection.json` holds the entries for §3 (`detected_via: "brief_doc_urls"`, `content_hash` null for a URL that could not be fetched) and the `stats` its evidence note reads.
@@ -87,7 +87,7 @@ A docs-only brief has no repository README to track. Continue at §3.
 One `record-sources` call writes `doc_sources` into the staging `_bmad-output/.skf-stage/{skill-name}/metadata.json` that compile (step 5) wrote, replacing what an earlier compile left there. It keeps each detected entry's `url`, `detected_via` and `content_hash`, stamps its `recorded_at`, and leaves every other field of the file as it was. From `{project-root}`, run:
 
 ```bash
-uv run {detectDocsHelper} record-sources "_bmad-output/.skf-stage/{skill-name}/metadata.json" [--detected "{run_dir}/doc-detection.json"] [--source-repo "{source_repo}" --ref "{source_ref}" [--local-root "{source_root}"]]
+uv run {detectDocsHelper} record-sources "_bmad-output/.skf-stage/{skill-name}/metadata.json" [--detected "{run_dir}/doc-detection.json"] [--source-repo='{source_repo}' --ref='{source_ref}' [--local-root "{source_root}"]]
 ```
 
 Pass `--detected` when §1 wrote `{run_dir}/doc-detection.json`, §2's call exited 0 or 1, or §2a's exited 0. Pass `--source-repo` and `--ref` only for a source brief with a `{source_repo}` (never docs-only, whose `source_repo` is the documentation site): the helper then keeps a detected README, or adds the README entry `readme-entry` builds, the raw GitHub file at the ref step 3 resolved (a `file://` URL for a local source), hashed as `skf-audit-skill`'s `compare-hashes` hashes it again. Add `--local-root` when `{source_root}` is a local folder: the local source, or the private tree step 3 read a remote source into. Without it the helper lists the top of a GitHub repository through the GitHub API.

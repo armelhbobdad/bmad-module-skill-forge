@@ -848,6 +848,43 @@ class TestRenameCandidates:
                        "--provenance-map", str(tmp_path / "provenance-map.json"), "--tier", "Ultra")
         assert bad.returncode == 2  # argparse choices
 
+    def test_metadata_names_the_commit_the_sizes_are_read_at(self, tmp_path: Path) -> None:
+        """--metadata gives what --sizes-commit gives with its source_commit, and prose there reads no size."""
+        src = tmp_path / "src"
+        src.mkdir()
+
+        def git(*args: str) -> str:
+            return subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@example.invalid", "-c",
+                                   "commit.gpgsign=false", *args], cwd=src, check=True, capture_output=True,
+                                  text=True).stdout.strip()
+
+        git("init", "-q")
+        (src / "pkg").mkdir()
+        (src / "pkg" / "old.py").write_bytes(b"x" * 100)
+        git("add", "-A")
+        git("commit", "-qm", "one")
+        commit = git("rev-parse", "HEAD")
+        (src / "pkg" / "old.py").unlink()
+        (src / "pkg" / "new.py").write_bytes(b"y" * 130)
+        _runner, details = _added("pkg/new.py", ["connect", "close", "ping"])
+        for name, value in (("category-a.json", _classify(["pkg/old.py"], ["pkg/new.py"])),
+                            ("map.json", {"entries": OLD_ENTRIES}), ("details.json", details)):
+            (tmp_path / name).write_text(json.dumps(value), encoding="utf-8")
+        metadata = tmp_path / "metadata.json"
+
+        def found(*flags: str) -> dict:
+            done = _run_cli("rename-candidates", "--category-a", str(tmp_path / "category-a.json"), "--provenance-map",
+                            str(tmp_path / "map.json"), "--export-details", str(tmp_path / "details.json"), "--tier",
+                            "Quick", "--source-root", str(src), *flags)
+            assert done.returncode == 0, done.stderr
+            return json.loads(done.stdout)
+
+        typed = found("--sizes-commit", commit)
+        assert typed != found(), "the size the commit gives keeps the two files apart"
+        for recorded, wanted in ((commit, typed), ("the user's $HOME", found("--sizes-commit", "0" * 40)), (None, found())):
+            metadata.write_text(json.dumps({"source_commit": recorded}), encoding="utf-8")
+            assert found("--metadata", str(metadata)) == wanted, recorded
+
 
 # --------------------------------------------------------------------------
 # apply: the provenance map an update writes
@@ -2952,6 +2989,41 @@ class TestApplyFileRows:
         assert json.loads(lists.read_bytes()) == {"exports": ["search", "carried", "cognify"], "scripts": [],
                                                    "assets": []}
         assert "lists" not in json.loads(result.stdout)
+
+
+class TestApplyKeepsWhatMetadataRecords:
+    """A gap-driven write passes no commit, ref or pinned SHA: apply takes them from --metadata-in."""
+
+    def _apply(self, tmp_path: Path, recorded: dict, *flags: str) -> subprocess.CompletedProcess:
+        (tmp_path / "map.json").write_text(json.dumps({**_old_map(), "source_commit": "old", "source_ref": "old"}),
+                                           encoding="utf-8")
+        (tmp_path / "metadata.json").write_text(json.dumps({"exports": [], **recorded}), encoding="utf-8")
+        return _run_cli("apply", "--update-type", "gap-driven", "--provenance-map", str(tmp_path / "map.json"),
+                        "--metadata-in", str(tmp_path / "metadata.json"), "--lists-out", str(tmp_path / "lists.json"),
+                        "--skill-name", "lib", "--test-report-run-id", "r1", "--generation-date",
+                        "2026-10-01T10:00:00Z", "--confidence-tier", "Forge", "--manual-sections-preserved", "0",
+                        "-o", str(tmp_path / "new.json"), *flags)
+
+    @pytest.mark.parametrize("recorded, flags, wanted", [
+        ({"source_commit": "c1", "source_ref": "the user's $HOME"}, (), ("c1", "the user's $HOME")),
+        ({"source_commit": "c1", "source_ref": "v1"}, ("--source-commit", "c2", "--source-ref", "v2"), ("c2", "v2")),
+        ({"source_commit": "c1", "source_ref": "v1"}, ("--source-commit", "", "--source-ref", ""), (None, None)),
+        ({}, (), (None, None))], ids=["recorded", "given", "emptied", "none"])
+    def test_the_commit_and_the_ref(self, tmp_path: Path, recorded, flags, wanted) -> None:
+        done = self._apply(tmp_path, recorded, *flags)
+        assert done.returncode == 0, done.stderr
+        doc = json.loads((tmp_path / "new.json").read_bytes())
+        assert (doc["source_commit"], doc["source_ref"]) == wanted
+
+    def test_the_pinned_sha_of_the_drift_override(self, tmp_path: Path) -> None:
+        recorded = {"source_commit": "0123456789abcdef"}
+        given = self._apply(tmp_path, recorded, "--drift-head", "fedcba9", "--drift-pinned", "0123456")
+        first = (tmp_path / "new.json").read_bytes()
+        alone = self._apply(tmp_path, recorded, "--drift-head", "fedcba9")
+        assert (given.returncode, alone.returncode) == (0, 0), given.stderr + alone.stderr
+        assert (tmp_path / "new.json").read_bytes() == first and alone.stdout == given.stdout
+        refused = self._apply(tmp_path, recorded, "--drift-pinned", "0123456")
+        assert refused.returncode != 0 and "--drift-pinned goes with --drift-head" in refused.stderr
 
 
 LISTS = {"exports": ["search", "fresh"],
@@ -5695,3 +5767,18 @@ class TestAnInheritedMemberKeepsItsLine:
         assert changes == []
         assert {e["export_name"]: e["source_line"] for e in again["entries"]} == lines
         assert self._audit(tmp_path / "a2", src, again) == ([], "CLEAN")
+
+
+def test_metadata_without_a_version_keeps_the_recorded_one(tmp_path: Path) -> None:
+    """A gap-driven write names no version: the file records it."""
+    target, argv = _metadata_files(tmp_path)
+    at = argv.index("--version")
+    done = _run_cli(*argv[:at], *argv[at + 2:])
+    assert done.returncode == 0, done.stderr
+    assert json.loads(target.read_bytes())["version"] == "1.0.0"
+    for version in (None, " ", 3):
+        target, argv = _metadata_files(tmp_path, {**_skill_metadata(), "version": version})
+        before = target.read_bytes()
+        done = _run_cli(*argv[:at], *argv[at + 2:])
+        assert done.returncode == 1 and "names no version to keep" in done.stderr
+        assert target.read_bytes() == before

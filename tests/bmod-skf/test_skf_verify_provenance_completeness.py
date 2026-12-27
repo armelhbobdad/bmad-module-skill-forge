@@ -6073,6 +6073,46 @@ def _kind_at(tmp_path: Path, capsys, rel: str, text: str, line: int,
                       "--line", str(line), "--recipes", str(recipes), *flags)
 
 
+class TestKindAtEntry:
+    """`--provenance` with `--entry` stands for the file, line and name of one entry."""
+
+    REL = "lib/it's $HOME `x.py"
+    TEXT = "def run():\n    pass\n"
+
+    def _map(self, tmp_path: Path, *entries: object) -> str:
+        return str(_write_json(tmp_path / "provenance-map.json", {"entries": list(entries)}))
+
+    def test_an_entry_answers_as_the_typed_values_do(self, tmp_path: Path, capsys) -> None:
+        typed = _kind_at(tmp_path, capsys, self.REL, self.TEXT, 1, "--name", "run", "--language", "python")
+        listed = self._map(tmp_path, {}, {"source_file": self.REL, "source_line": 1, "export_name": "run"})
+        from_map = _main_json(capsys, "kind-at", "--source-root", str(tmp_path / "src"), "--recipes",
+                              str(EXTRACTION_PATTERNS), "--language", "python", "--provenance", listed, "--entry", "1")
+        assert from_map == typed
+
+    @pytest.mark.parametrize(("entry", "message"), [
+        ("2", "holds 2 entries, so none at index 2"), ("-1", "so none at index -1"),
+        ("0", "entry 0 of the provenance map names no source_file and source_line"),
+        ("1", "entry 1 of the provenance map names no source_file and source_line"),
+    ])
+    def test_an_entry_it_cannot_place_exits_2(self, tmp_path: Path, capsys, entry: str, message: str) -> None:
+        _write_text(tmp_path / "src", self.REL, self.TEXT)
+        listed = self._map(tmp_path, {"source_file": self.REL}, {"source_file": self.REL, "source_line": True})
+        code = mod.main(["kind-at", "--source-root", str(tmp_path / "src"), "--recipes", str(EXTRACTION_PATTERNS),
+                         "--provenance", listed, "--entry", entry])
+        captured = capsys.readouterr()
+        assert (code, captured.out) == (2, "") and message in captured.err
+
+    @pytest.mark.parametrize("args", [
+        (), ("--file", "a.py"), ("--line", "1"), ("--provenance", "map.json"), ("--entry", "0"),
+        ("--file", "a.py", "--line", "1", "--provenance", "map.json", "--entry", "0"),
+        ("--name", "run", "--provenance", "map.json", "--entry", "0"),
+    ])
+    def test_it_takes_one_of_the_two_forms(self, tmp_path: Path, capsys, args: tuple[str, ...]) -> None:
+        code = mod.main(["kind-at", "--source-root", str(tmp_path), "--recipes", str(EXTRACTION_PATTERNS), *args])
+        captured = capsys.readouterr()
+        assert (code, captured.out) == (2, "") and "--file and --line, or --provenance and --entry" in captured.err
+
+
 class TestLoadRecipes:
     def test_markdown_fences(self) -> None:
         recipes = mod.load_recipes(EXTRACTION_PATTERNS)

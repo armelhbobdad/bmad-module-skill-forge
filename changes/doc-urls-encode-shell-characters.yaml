@@ -1,0 +1,5 @@
+type: fixed
+scope: skf-brief-skill, skf-create-skill, skf-test-skill
+summary: |
+  `skf-detect-docs.py` percent-encodes a quote, a backtick, a `$`, a `\`, a space or a control character in each URL it takes from a repository's homepage, README links, GitHub Pages site and remote `docs/` files (`$state` becomes `%24state`), since the steps type those URLs into commands. The address names the same page, and every other URL is as the repository wrote it. Create Skill reads a brief that already holds such a URL the same way: `skf-derive-assembly-shape.py` prints the brief's `doc_urls` encoded, and the step fetches those; the brief itself is not changed. `skf-merge-doc-urls.py` and Test Skill's `check-claims.py` read both spellings as one page. When `skf-check-urls.py` is missing, Brief Skill now skips its check of the documentation URLs and says so, where 14.2.0 checked them with `curl`.
+prs: [1472]

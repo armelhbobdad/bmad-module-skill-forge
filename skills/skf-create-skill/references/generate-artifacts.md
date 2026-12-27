@@ -38,7 +38,7 @@ To publish the staged skill byte for byte: the deliverables to `{skill_package}`
 **Ownership check.** Run it before creating any directory, `{forge_version}` included. Use `{skillInventoryHelper}` (SKF's `skf-skill-inventory.py` helper under the module root) and run:
 
 ```bash
-uv run {skillInventoryHelper} {skills_output_folder} --skill {name} --write-check --write-version {version} --forge-data-folder {forge_data_folder}
+uv run {skillInventoryHelper} {skills_output_folder} --skill {name} --write-check --write-version '{version}' --forge-data-folder {forge_data_folder}
 ```
 
 `--forge-data-folder` only tells the helper whether both settings name one folder, so the brief and forge files there count as SKF output.
@@ -113,7 +113,7 @@ Create or update the `active` symlink at `{skill_group}/active` pointing to `{ve
 ```bash
 uv run {atomicWriteHelper} flip-link \
   --link {skill_group}/active \
-  --target {version}
+  --target='{version}'
 ```
 
 The helper exits 2, with a `{"status": "error", "message": …}` line on stderr, when `{skill_group}/active` already exists as a real directory or file rather than a symlink, or when it cannot take the flip lock on `{skill_group}/active.skf-lock`. In that case **HARD HALT** (exit code 5, `active-link-blocked`, phase `generate-artifacts`), with `"skill_package"`, `"outputs"` and `{skill_group}/active` as `"path"`: "Refusing to flip `{skill_group}/active`: {the `message` of the helper's stderr line, else its stderr}. Investigate manually; expected a symlink pointing at a version directory, with no other flip running."

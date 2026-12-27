@@ -18,6 +18,7 @@ Surgically updates existing skills when source code changes, preserving all [MAN
 - `{skill-root}` resolves to this skill's installed directory (where `customize.toml` lives, if present).
 - `{project-root}`-prefixed paths resolve from the project working directory.
 - `{skill-name}` resolves to the skill directory's basename.
+- Commands need a POSIX shell: keep the single quotes they show around a value, each `'` in it written `'\''`, or its text may run.
 - **Shared extraction rules:** stages load the extraction rules and templates create-skill uses from `shared/references/`, each named in the stage's frontmatter or where the stage reads it, so create and update extract alike.
 
 ## Role

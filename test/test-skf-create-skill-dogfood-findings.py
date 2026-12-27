@@ -106,8 +106,8 @@ def test_doc_detection_reads_the_docs_folder_at_the_resolved_ref():
     text = _read(REFS / "step-doc-sources.md")
     detect = _slice(text, "### 2. Run Doc Detection", "### 2a.")
     record = _slice(text, "### 3. Record the Doc Sources", "### 4.")
-    assert '  --ref "{source_ref}" \\\n' in detect
-    assert '--ref "{source_ref}"' in record
+    assert '  --ref=\'{source_ref}\' \\\n' in detect
+    assert '--ref=\'{source_ref}\'' in record
     assert ("`--ref` is the ref step 3 resolved, as §3 passes it to `record-sources`: the helper reads the README "
             "and the `docs/` folder at that ref") in detect
     assert "`HEAD` and `local` read the default branch." in detect
@@ -139,7 +139,7 @@ def test_only_a_local_folder_or_another_host_skips_doc_detection():
     # Every other source runs the detector, whose exit 2 the result envelope carries as a warning.
     other = _slice(detect, "**For every other `{source_repo}`, a github.com repository in whatever form the brief gives it:**",
                    "**Handle exit codes:**")
-    assert detect.index(skip) < detect.index(other) and "--repo-url {source_repo}" in other
+    assert detect.index(skip) < detect.index(other) and "--repo-url='{source_repo}'" in other
     form = ("`https://github.com/<owner>/<repo>`", "`http://` or a `www.` host too, optionally ending in `.git` or `/`)")
     assert f"The helper reads {form[0]} ({form[1]} and exits 2" in other
     brief = _read(REPO / "skills" / "skf-brief-skill" / "references" / "step-auto-brief.md")

@@ -65,11 +65,11 @@ uv run {emitEnvelopeHelper} emit-halt --workflow skf-test-skill --target stderr 
 SKF_TS_HALT
 ```
 
-A halt whose message quotes a helper's text (its `error`, its `message` or its stderr, which can hold the backslashes of a Windows path) passes its fields as options instead, so no step types that text into JSON: add `--skill-name "{skill_name}"` once §1 named the skill and `--path "<path>"` when the halt names one, and pass the message on stdin in a quoted heredoc:
+A halt whose message quotes a helper's text (its `error`, its `message` or its stderr, which can hold the backslashes of a Windows path) passes its fields as options instead, so no step types that text into JSON: add `--skill-name "{skill_name}"` once §1 named the skill and `--path "<path>"` when the halt names one, and pass the message on stdin in a quoted heredoc, on one line, each line break in it a space, so none of it can end the heredoc:
 
 ```bash
 uv run {emitEnvelopeHelper} emit-halt --workflow skf-test-skill --target stderr --phase '<phase>' --halt-reason '<halt_reason>' --skill-name "{skill_name}" --reason - <<'SKF_REASON'
-<the halt message>
+<the halt message, on one line>
 SKF_REASON
 ```
 
@@ -149,7 +149,7 @@ Log each entry of `resolve.errors` (a broken `active` link, for example), and `r
   - **Otherwise** (`{group_flat_skf}` is false, the status is not `ok`, `skills[]` has no entry, or the helper is missing): do not migrate. HALT before anything moves (`halt_reason: "not-skf-output"`, phase `init:ownership`) with this message: "**`{skill_name}` is not SKF output: nothing was moved.** `{skillsOutputFolder}/{skill_name}/SKILL.md` has no SKF marker in the `metadata.json` beside it, so SKF will not move or test it. A shared `{skillsOutputFolder}` is supported: SKF leaves the skills it did not generate alone, so manage `{skill_name}` yourself. Only if `{skillsOutputFolder}` holds a module's own source rather than skills, set `skills_output_folder` under `[modules.skf]` in `{project-root}/_bmad/custom/config.toml` to a folder of its own, move your SKF skills there and re-run `/skf-init-forge`." When there is another reason, show it in place of the marker sentence: `{group_errors}` when it is non-empty (for example, the folder is a link, which SKF never moves), the helper's `error` when the status is not `ok`, and, when the helper is missing, that SKF could not check the marker because `skf-skill-inventory.py` is missing, so ask the bmad skill to run `bmad setup skf` from the project root.
 - `missing`, or the helper stops with `SKILL_NOT_FOUND` or `DIR_NOT_FOUND`: no version of the skill is on disk, or the name names none. Take the not-found branch below.
 - `newest-on-disk`: version folders exist, but neither the export manifest nor a working `active` link names one. The Reading Workflows rules test only a version one of them names, so take the SKILL.md error below.
-- Any other error, or no JSON: HALT (`halt_reason: "helper-failed"`, phase `init:resolve`) with the helper's stderr message. Nothing is written.
+- Any other error, or no JSON: HALT (`halt_reason: "helper-failed"`, phase `init:resolve`) with the helper's `error`, or its first stderr line when it printed no JSON. Nothing is written.
 
 If the helper is missing, SKF can neither choose the version nor check a flat skill's marker. Nothing moves: when `{skillsOutputFolder}/{skill_name}/SKILL.md` exists, take the `flat-layout` case's Otherwise branch; else HALT (`halt_reason: "helper-missing"`, phase `init:resolve`) with "Error: cannot locate skf-skill-inventory.py at {project-root}/_bmad/skf/scripts/skf-skill-inventory.py. Ask the bmad skill to run `bmad setup skf` from the project root."
 
@@ -252,12 +252,12 @@ The guard runs through `{checkWorkspaceDriftHelper}`, never through `git` comman
 Run it once per source tree, from `{project-root}`, passing `--allow-drift` only when the user passed `--allow-workspace-drift`:
 
 ```bash
-uv run {checkWorkspaceDriftHelper} "{tree}" --pinned-commit "{pinned_commit}" [--source-ref "{source_ref}"] [--allow-drift] --workflow test-skill
+uv run {checkWorkspaceDriftHelper} "{tree}" --metadata "{resolved_skill_package}/metadata.json" [--allow-drift] --workflow test-skill
 ```
 
-- **One tree:** `{tree}` is `{source_path}`, `{pinned_commit}` is `metadata.source_commit` (an empty string when it is null), and `{source_ref}` is `metadata.source_ref` when it is set. When metadata.json records no `source_root` (null, empty or absent), make no call and log `workspace_drift_check: skipped (metadata.json records no source_root)`.
-- **A stack skill** (`metadata.source_commit` is a `{repo_path: commit}` map): one call per entry, with that repo path as `{tree}`, its commit as `{pinned_commit}`, and the same key's value of `metadata.source_ref` as `{source_ref}` when that is a map too. Check every repo: do not skip stack skills.
-- Make no call for a tree that is not on disk (coverage then reads the provenance map, State 2 of the source access protocol), and log `workspace_drift_check: skipped (no local source at {tree})`. The helper itself skips a tree with no pinned commit (`""` or `"local"`) and one that is not a git working tree.
+- **One tree:** `{tree}` is `{source_path}`. The helper reads the pinned commit and ref, `source_commit` and `source_ref`, from metadata.json. When metadata.json records no `source_root` (null, empty or absent), make no call and log `workspace_drift_check: skipped (metadata.json records no source_root)`.
+- **A stack skill** (`metadata.source_commit` is a `{repo_path: commit}` map): one call per entry, with that repo path as `{tree}`, written as the map writes it: the helper takes the commit and the ref of that key. Check every repo: do not skip stack skills.
+- Make no call for a tree that is not on disk (coverage then reads the provenance map, State 2 of the source access protocol), and log `workspace_drift_check: skipped (no local source at {tree})`. The helper itself skips a tree with no pinned commit (null, empty or `local`) and one that is not a git working tree.
 
 Log each call's `log_message`, then act on the statuses together:
 

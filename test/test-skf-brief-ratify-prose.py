@@ -171,7 +171,7 @@ def test_a_finished_brief_for_the_target_is_offered_for_revision():
     assert check.index("**A draft.**") < check.index("**A finished brief.**")
     assert "On `null`, or on `[N]`, look for a finished brief." in check
     finished = check[check.index("**A finished brief.**"):]
-    assert "uv run {briefDraftsHelper} briefs --forge-data \"{forge_data_folder}\" <<'SKF_TARGET'" in finished
+    assert 'uv run {briefDraftsHelper} briefs --forge-data "{forge_data_folder}" < "{run_dir}/draft-target.txt"' in finished
     for needle in ("  [U] Revise `{name}`: review it at step 4 and write it back\n",
                    "  [N] New brief: keep gathering\n", "list them as `[U1]`, `[U2]` and so on",
                    "end with `[N] New brief`", "On a `[U]` pick, load `{ratifyFile}` with that brief's `path`",

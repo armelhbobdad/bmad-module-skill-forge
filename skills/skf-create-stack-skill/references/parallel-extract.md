@@ -150,7 +150,7 @@ Keep its `confidence_distribution` (one count per record, never `metadata.json`'
 **Library tiers.** Run the same helper on the checked records, with every library of the bundle's `per_library_extractions[]`, comma-separated:
 
 ```bash
-uv run {renderStackMetadataHelper} library-tiers --records "{exportRecordsFile}" --libraries "<names>"
+uv run {renderStackMetadataHelper} library-tiers --records "{exportRecordsFile}" --libraries='<names>'
 ```
 
 Set each library's `per_library_extractions[].confidence` in `{bundleFile}` to its `tier`, the helper's one rule for a code-mode library. On exit `2` its stderr names the input it refused, such as a record whose `source_library` is not a stack library: fix the record or the list and run it again. Step 5 takes each integration's tier from these tiers, and step 7 bins each library once by them.

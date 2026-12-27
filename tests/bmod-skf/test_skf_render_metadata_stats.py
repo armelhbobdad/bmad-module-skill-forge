@@ -691,6 +691,31 @@ class TestCLI:
         assert out["stats"]["exports_documented"] == 59
         assert out["coherence"]["ok"] is True
 
+    @pytest.mark.parametrize("keys", [("scripts", "assets"), ("scripts_inventory", "assets_inventory")])
+    def test_lists_come_from_the_file_and_count_as_the_payloads(self, tmp_path, keys):
+        """The lists hold the repository's file names and header comments, so the payload a command types has none."""
+        prov = _write_json(tmp_path / "provenance-map.json", {"entries": _entries(4)})
+        scripts = [{"file": "scripts/it's.sh", "purpose": "prints `$HOME`"}, {"file": "scripts/b.sh"}]
+        payload = {"exports_public_api": 4, "exports_internal": 0}
+        path = _write_json(tmp_path / "lists.json", {keys[0]: scripts, keys[1]: [{"file": "assets/a"}], "exports": []})
+        read = _run([str(prov), "--lists", str(path)], stdin=json.dumps(payload))
+        typed = _run([str(prov)], stdin=json.dumps({**payload, "scripts": scripts, "assets": [{"file": "assets/a"}]}))
+        assert (read.returncode, read.stdout) == (0, typed.stdout), read.stderr
+        stats = json.loads(read.stdout)["stats"]
+        assert (stats["scripts_count"], stats["assets_count"]) == (2, 1)
+
+    def test_lists_that_cannot_be_read_stop_the_call(self, tmp_path):
+        prov = _write_json(tmp_path / "provenance-map.json", {"entries": _entries(4)})
+        _write_json(tmp_path / "list.json", [])
+        for name in ("none.json", "list.json"):
+            done = _run([str(prov), "--lists", str(tmp_path / name)], stdin='{"exports_public_api": 4}')
+            assert done.returncode not in (0, 1) and done.stdout == "" and name in done.stderr, (name, done.returncode)
+        check = _run([str(prov), "--check", str(prov), "--lists", str(tmp_path / "list.json")])
+        assert check.returncode == 2 and "--lists goes with compute mode" in check.stderr
+        empty = _run([str(prov), "--lists", str(_write_json(tmp_path / "bare.json", {"scripts": None}))],
+                     stdin='{"exports_public_api": 4}')
+        assert json.loads(empty.stdout)["stats"]["scripts_count"] == 0
+
     def test_check_mode_exit_1_on_violation(self, tmp_path):
         prov = _write_json(tmp_path / "provenance-map.json", {"entries": _entries(40, 5, 10, 4)})
         metadata = _write_json(tmp_path / "metadata.json", {

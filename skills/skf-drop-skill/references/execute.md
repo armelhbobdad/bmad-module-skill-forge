@@ -30,7 +30,7 @@ Execute the drop decisions recorded in step 1: update the export manifest, rebui
 - Do not re-prompt the user: decisions were made in step 1
 - Do not delete files in deprecate mode; do not widen deletion scope beyond `affected_directories`
 - Report each stage's outcome as it completes
-- Record each degraded outcome as a warning the moment it happens, with the text the section names, so the envelope and the result record carry it: `uv run {emitEnvelopeHelper} record --run-dir "{run_dir}" --warning '<the warning>'`, a single quote in it written as a backtick. If the command fails, go on: only that entry is lost.
+- Record each degraded outcome as a warning the moment it happens, with the text the section names, so the envelope and the result record carry it: write the text to `{run_dir}/warning.txt` with a file write, never `echo` (a path or a helper's error can hold quotes or `$( )`), then run `uv run {emitEnvelopeHelper} record --run-dir "{run_dir}" --warning "$(cat "{run_dir}/warning.txt")"`. If the command fails, go on: only that entry is lost.
 - When a helper is not bound, read it again from this file's frontmatter: `{emitEnvelopeHelper}`, `{manifestOpsHelper}` and `{rebuildManagedSectionsHelper}`.
 
 ## Halts
@@ -58,8 +58,8 @@ Write through `{manifestOpsHelper}`: atomic manifest mutation always goes throug
 When `keep_version` is bound (select.md §7), make it the active version first, so the drop never leaves the skill without one. Use `{updateActiveSymlinkHelper}` (SKF's `skf-update-active-symlink.py` helper under the module root), point `active` at it, then record it as the active version, keeping its `last_exported` date:
 
 ```bash
-uv run {updateActiveSymlinkHelper} update --skill-group "{skills_output_folder}/{target_skill}" --version {keep_version}
-uv run {manifestOpsHelper} {skills_output_folder} set {target_skill} {keep_version} --keep-last-exported
+uv run {updateActiveSymlinkHelper} update --skill-group "{skills_output_folder}/{target_skill}" --version='{keep_version}'
+uv run {manifestOpsHelper} {skills_output_folder} set {target_skill} '{keep_version}' --keep-last-exported
 ```
 
 When the helper is missing, or `update` exits non-zero or prints no JSON, HALT (exit code 4, `halt_reason: "write-failed"`, phase `execute:keep-active`) in every mode, before `set` runs, with the resolved `skill`, `drop_mode` and `versions_affected` in the halt envelope: "**SKF cannot make `{keep_version}` the active version:** {its `halt_message`, its first stderr line, or "the active-link helper is missing; ask the bmad skill to run `bmad setup skf` from the project root"}. Nothing was changed. Re-run the drop once the cause is fixed." A `set` that exits non-zero takes the manifest-write HALT below.
@@ -67,7 +67,7 @@ When the helper is missing, or `update` exits non-zero or prints no JSON, HALT (
 Then deprecate every version in scope in one call:
 
 ```bash
-uv run {manifestOpsHelper} {skills_output_folder} deprecate {target_skill} {each version in target_versions, space-separated}
+uv run {manifestOpsHelper} {skills_output_folder} deprecate {target_skill} {each version in target_versions, each in single quotes, space-separated}
 ```
 
 The helper checks every version before it marks any, sets the `status` of each to `"deprecated"` and writes the manifest atomically, once. It leaves `active_version` as it is: after a keep it names `{keep_version}`; otherwise, when the dropped version was the active one (the step 1 guard lets that through only for the last non-deprecated version), it still names it, and every consumer leaves deprecated versions out of exports.
@@ -123,7 +123,7 @@ Report: "**Rebuilt managed sections in:** {list of updated files}. {if any faile
 2. **Version-level purge: repair `active`** (a whole-skill purge skips this item). Run the call below once per `target_versions` entry, with `{version}` that entry. Each version folder is already gone, so a link problem never claims `delete-failed`. Use `{updateActiveSymlinkHelper}` (SKF's `skf-update-active-symlink.py` helper under the module root) and run:
 
    ```bash
-   uv run {updateActiveSymlinkHelper} repair-after-drop --skill-group "{skills_output_folder}/{target_skill}" --dropped {version}
+   uv run {updateActiveSymlinkHelper} repair-after-drop --skill-group "{skills_output_folder}/{target_skill}" --dropped='{version}'
    ```
 
    It changes `active` only when the link names `{version}`: it points it at the version the manifest lists as active, else at the newest one the manifest does not list as deprecated, else it removes the link. A non-null `manual_fix` is the manual repair: record it in `verification_errors`, record the warning `active_link_dangling: {skills_output_folder}/{target_skill}/active: {the manual repair}`, and continue. When the helper is missing, or it prints no JSON, record the same way the manual repair "if `active` still names `{version}`, run `uv run {atomicWriteHelper} flip-link --link "{skills_output_folder}/{target_skill}/active" --target <the version the manifest lists as active, else the newest one it does not list as deprecated>`, or remove the link when there is none", followed by its last stderr line in parentheses, or by `(exit <code>)` when it prints nothing on stderr. `{atomicWriteHelper}` is SKF's `skf-atomic-write.py` helper under the module root.
@@ -147,7 +147,7 @@ Report: "**Rebuilt managed sections in:** {list of updated files}. {if any faile
 Check the state the drop left, the manifest entry and the rows the rebuilt context files still hold for the dropped skill, in one call:
 
 ```bash
-uv run {dropRosterHelper} verify "{skills_output_folder}" --skill {target_skill} --mode {drop_mode} [--version {version}] {each file in context_files_updated, quoted}
+uv run {dropRosterHelper} verify "{skills_output_folder}" --skill {target_skill} --mode {drop_mode} [--version='{version}'] {each file in context_files_updated, quoted}
 ```
 
 Pass `--version` once per `target_versions` entry for a version-level drop. Each `failures` entry is one failed check: its `detail` is what failed and its `manual_fix` the fix. When the call exits non-zero, or prints no JSON, the check itself failed: what failed is the helper's `error` (its stderr when stdout holds no JSON), and the fix is to check the `{target_skill}` entry of `{skills_output_folder}/.export-manifest.json` by hand and re-run `[EX] Export Skill`.

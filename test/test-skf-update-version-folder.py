@@ -193,8 +193,8 @@ def test_report_and_contract_name_the_new_version():
     # --dry-run never reaches merge §6b, which binds {new_version}: it names the folder through the same helper
     assert "a new version folder beside the current one, `{dry_run_version}`" in dry and "{new_version}" not in dry
     assert "`{source_version_detected}` when load-baseline.md §6c recorded one" in dry
-    assert ('run `uv run {skillInventoryHelper} version next-patch "{version}"`' in dry
-            and "as merge-write.md §6b does" in dry)
+    assert ('run `uv run {skillInventoryHelper} version next-patch --version-of "{skill_package}/metadata.json"`, '
+            "as merge-write.md §6b does" in dry)
     outputs = _slice(_read(REFS / "invocation-contract.md"), "| **Outputs** |", "\n")
     assert "new version folder `{skill_group}/{new_version}/`" in outputs
     status = json.loads(_read(SCHEMA))["properties"]["skf_update"]["properties"]["status"]["description"]

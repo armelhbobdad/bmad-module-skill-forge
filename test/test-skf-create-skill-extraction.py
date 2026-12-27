@@ -121,9 +121,8 @@ RM_VERIFY = 'rm -f "{verify_json}"'
 VERIFY_CALL = "uv run {verifyProvenanceCompletenessHelper} verify"
 FIX_CALL = "uv run {verifyProvenanceCompletenessHelper} fix"
 KIND_AT_CALL = "uv run {verifyProvenanceCompletenessHelper} kind-at"
-CO_IMPORT_EXCLUDES = ' [--exclude "<glob>"]...'
 CO_IMPORT_CALL = ('uv run {scanManifestsHelper} scan "{source_root}" | uv run {countImportsHelper} count '
-                  '"{source_root}" --deps - --threshold 2' + CO_IMPORT_EXCLUDES + ' > "{co_imports_json}"')
+                  '"{source_root}" --deps - --threshold 2 --brief "{brief_path}" > "{co_imports_json}"')
 COMPONENTS_CALL = "uv run {detectRegistryHelper} components"
 SCAN_MANIFESTS = SCRIPTS / "skf-scan-manifests.py"
 COUNT_IMPORTS = SCRIPTS / "skf-count-imports.py"
@@ -396,9 +395,9 @@ def test_section_4_counts_co_imports_through_the_helpers() -> None:
     for phrase in ("`{scanManifestsHelper}`, `{countImportsHelper}` and `{pairIntersectHelper}` are SKF's "
                    "`skf-scan-manifests.py`, `skf-count-imports.py` and `skf-pair-intersect.py` helpers under the "
                    "module root.",
-                   "matched on module boundaries (`react-dom` is not `react`), with one `--exclude` for each glob of "
-                   "the brief's `scope.exclude` (none when it lists none), so the files the brief leaves out, such "
-                   "as an `examples/` app, are not counted:",
+                   "matched on module boundaries (`react-dom` is not `react`), less the files the brief's "
+                   "`scope.exclude` globs match (`--brief`), so the files the brief leaves out, such as an "
+                   "`examples/` app, are not counted:",
                    "When `{scanManifestsHelper}` or `{countImportsHelper}` is missing, or the call exits "
                    "non-zero (a `{source_root}` that is no local folder included), run `rm -f \"{co_imports_json}\"`, "
                    "warn \"Co-imports were not counted: {the first stderr line, or '`{the missing script}` is "
@@ -476,8 +475,10 @@ def test_tool_resolution_names_the_qmd_tool_qmd_registers() -> None:
     # top-level. `query` reranks unless `rerank` is false; `qmd search` and `qmd vsearch` never rerank.
     assert ("`searches` (each `{type, query}`, `type` one of `lex`, `vec` and `hyde`), `collections` and an optional "
             "top-level `intent`") in rows[0]
-    assert "| `query` with one `lex` search and `rerank: false` " in rows[1] and "`qmd search \"{query}\"`" in rows[1]
-    assert "| `query` with one `vec` search and `rerank: false` " in rows[2] and "`qmd vsearch \"{query}\"`" in rows[2]
+    assert "| `query` with one `lex` search and `rerank: false` " in rows[1] \
+        and '`qmd search "$(cat "{query_file}")"`' in rows[1]
+    assert "| `query` with one `vec` search and `rerank: false` " in rows[2] \
+        and '`qmd vsearch "$(cat "{query_file}")"`' in rows[2]
     assert "so `intent` goes beside `searches`" in resolution
     enrich_calls = [line for line in _read(REFS / "enrich.md").splitlines() if "qmd_bridge.query(searches=" in line]
     assert len(enrich_calls) == 4 and not [line for line in enrich_calls if "intent" in line], enrich_calls
@@ -1133,10 +1134,11 @@ def test_relabel_rule_looks_the_kind_up_with_kind_at() -> None:
     rule = _read(RELABEL)
     call = _call(rule, KIND_AT_CALL)
     assert call == ('uv run {verifyProvenanceCompletenessHelper} kind-at --source-root "{source_root}" '
-                    '--file "{source_file}" --line {source_line} --name "{export_name}" '
+                    '--provenance "<staging-skill-dir>/provenance-map.json" --entry <i> '
                     '--recipes "{extractionPatternsData}"')
-    words = _fill(call, {"verifyProvenanceCompletenessHelper": "v.py", "source_root": "src", "source_file": "a.py",
-                         "source_line": "3", "export_name": "f", "extractionPatternsData": "p.md"})
+    words = _fill(call.replace("<staging-skill-dir>", "staged").replace("<i>", "3"),
+                  {"verifyProvenanceCompletenessHelper": "v.py", "source_root": "src",
+                   "extractionPatternsData": "p.md"})
     _parses(VERIFIER_MOD._build_parser(), words)
     assert "record the `kind` it prints when `status` is `found`" in rule and "never invent a kind" in rule
     # both steps that follow the rule resolve the verifier it calls, where they relabel
@@ -1465,8 +1467,11 @@ def test_the_documented_hand_count_calls_run(tmp_path: Path) -> None:
     root = _tree_at(tmp_path / "source", HAND_COUNT_TREE)
     by_hand = " ".join(_read(SHARED_REFS / "entry-points-by-hand.md").split())
     quick = re.search(r"`(uv run \{extractPublicApiHelper\} --mode quick [^`]*)`", by_hand).group(1)
-    words = _fill(quick, {"extractPublicApiHelper": "runner.py", "language": "python",
-                          "source_root": root.as_posix(), "entry-file": "pkg/__init__.py"})
+    assert 'write `{"manifest": null, "entry_files": [<each entry file of the package>]}` beside' in by_hand
+    entries = tmp_path / "entries.json"
+    entries.write_text(json.dumps({"manifest": None, "entry_files": ["pkg/__init__.py"]}), encoding="utf-8")
+    words = _fill(quick.replace("<that file>", entries.as_posix()),
+                  {"extractPublicApiHelper": "runner.py", "language": "python", "source_root": root.as_posix()})
     result = _run(words, RUNNER, tmp_path)
     assert result.returncode == 0, result.stderr
     quick_json = tmp_path / "quick-1.json"
@@ -1728,13 +1733,14 @@ def _co_import_tree(root: Path) -> None:
 
 def _run_co_import_call(source_root: str, out: Path, excludes: tuple[str, ...] = ()) -> int:
     """Run §4's documented co-import pipe as the shell would: scan, its stdout into count, count's into the file,
-    with one `--exclude` per glob of the brief's `scope.exclude` in place of the synopsis group."""
+    with a brief whose `scope.exclude` lists `excludes`."""
     call = _call(_section(EXTRACT, "4"), "uv run {scanManifestsHelper}")
-    assert call.count(CO_IMPORT_EXCLUDES) == 1, call
-    call = call.replace(CO_IMPORT_EXCLUDES, "".join(f' --exclude "{glob}"' for glob in excludes))
+    brief = out.with_name("skill-brief.yaml")
+    brief.write_text("name: demo\nscope:\n  include: ['src/**']\n  exclude: " + json.dumps(list(excludes)) + "\n",
+                     encoding="utf-8")
     scan_part, count_part = call.split(" | ")
     values = {"scanManifestsHelper": "scan.py", "countImportsHelper": "count.py", "source_root": source_root,
-              "co_imports_json": out.as_posix()}
+              "co_imports_json": out.as_posix(), "brief_path": brief.as_posix()}
     scan_words, _, _ = _redirects(_fill(scan_part, values))
     count_words, _, target = _redirects(_fill(count_part, values))
     assert target == out.as_posix()
@@ -1776,8 +1782,8 @@ def test_the_documented_co_import_call_counts_on_module_boundaries(tmp_path: Pat
 def test_the_co_import_call_leaves_out_what_the_brief_excludes(tmp_path: Path) -> None:
     """The I/O matrix's Co-import scope row: an `examples/` app declares
     `next` and two of its pages import it. Counted over the whole tree,
-    `next` is a co-import of the library; with the `--exclude` the brief's
-    `scope.exclude` gives, its file count is 0."""
+    `next` is a co-import of the library; with a glob in the brief's
+    `scope.exclude`, its file count is 0."""
     root = tmp_path / "source"
     _co_import_tree(root)
     files = {"examples/app/package.json": '{"name": "app", "dependencies": {"next": "^14"}}\n',
@@ -1843,9 +1849,14 @@ def test_relabel_rule_kind_at_call_finds_the_recipe_kind(tmp_path: Path) -> None
     rule = _read(RELABEL)
     # {extractionPatternsData} as validate.md binds it, read from the module root this checkout installs
     patterns = _in_checkout(_frontmatter(_read(VALIDATE))["extractionPatternsDataHelper"])
-    words = _fill(_call(rule, KIND_AT_CALL), {
-        "verifyProvenanceCompletenessHelper": "v.py", "source_root": tmp_path.as_posix(), "source_file": "src/api.py",
-        "source_line": "2", "export_name": "search", "extractionPatternsData": patterns.as_posix()})
+    staged = tmp_path / "staged"
+    staged.mkdir()
+    (staged / "provenance-map.json").write_text(json.dumps({"entries": [
+        {"export_name": "other", "source_file": "src/none.py", "source_line": 9},
+        {"export_name": "search", "source_file": "src/api.py", "source_line": 2}]}), encoding="utf-8")
+    call = _call(rule, KIND_AT_CALL).replace("<staging-skill-dir>", staged.as_posix()).replace("<i>", "1")
+    words = _fill(call, {"verifyProvenanceCompletenessHelper": "v.py", "source_root": tmp_path.as_posix(),
+                         "extractionPatternsData": patterns.as_posix()})
     result = _run(words, VERIFIER, REPO_ROOT)
     assert result.returncode == 0, result.stderr
     found = json.loads(result.stdout)

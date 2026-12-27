@@ -29,8 +29,7 @@ repository's HEAD.
 
 CLI:
   uv run skf-check-workspace-drift.py <source-root> \\
-      --pinned-commit <SHA or empty> \\
-      [--source-ref <ref>] \\
+      --metadata <metadata.json> | --pinned-commit <SHA or empty> [--source-ref <ref>] \\
       [--allow-drift] \\
       [--workflow update-skill|test-skill]
 
@@ -38,6 +37,11 @@ Inputs:
   source_root       Filesystem path to the workspace under test (a leading
                     `~/` is the home folder, so the `git -C` the messages
                     print always names the absolute path).
+  --metadata        The skill's metadata.json, whose `source_commit` and
+                    `source_ref` are the two values below: a step passes
+                    the file, so its command need not hold them. A stack
+                    skill records one of each per repository, and the pair
+                    read is the one under <source-root> as given.
   --pinned-commit   The pinned commit SHA (full or short). Pass an empty
                     string OR the literal "local" to declare that this
                     skill has no pinned commit; the guard skips with
@@ -104,7 +108,12 @@ Exit codes:
 upstream: has the remote moved past the baseline?
 
   uv run skf-check-workspace-drift.py upstream --source-root <path> \\
-      --baseline-commit <SHA> --baseline-ref <ref> [--timeout <seconds>]
+      --provenance-map <file> [--metadata <metadata.json>] \\
+      | --baseline-commit <SHA> --baseline-ref <ref> [--timeout <seconds>]
+
+  The baseline is the `source_commit` and `source_ref` of the provenance
+  map. A map that records no one commit takes the `source_commit` of
+  --metadata, when it is given.
 
   A first argument `upstream` selects this command; a source root that is
   a folder named `upstream` in the current folder is passed as
@@ -185,6 +194,7 @@ import importlib.util
 import json
 import os
 import re
+import shlex
 import shutil
 import subprocess
 import sys
@@ -469,7 +479,8 @@ def build_halt_message(
 ) -> str:
     ref_display = source_ref if source_ref else "unset"
     ref = (source_ref or "").strip()
-    checkout_target = pinned_commit if ref.lower() in NO_CHECKOUT_REFS else ref
+    # Both are recorded text: quoted when a shell would read more than one word of it.
+    checkout_target = shlex.quote(pinned_commit if ref.lower() in NO_CHECKOUT_REFS else ref)
     record_hint = ""
     local = is_local_folder(source_root, ref)
     if local:
@@ -485,6 +496,37 @@ def build_halt_message(
         checkout_target=checkout_target,
         record_hint=record_hint,
     )
+
+
+# --------------------------------------------------------------------------
+# What the skill records
+# --------------------------------------------------------------------------
+
+
+def _recorded(path: str) -> dict:
+    """The JSON object at `path`, a metadata.json or a provenance map. Raises ValueError."""
+    try:
+        data = json.loads(Path(path).read_bytes())
+    except (OSError, ValueError, RecursionError) as exc:
+        raise ValueError(f"cannot read {Path(path).as_posix()}: {exc}") from exc
+    if not isinstance(data, dict):
+        raise ValueError(f"{Path(path).as_posix()} is not a JSON object")
+    return data
+
+
+def _text(value) -> str:
+    return value if isinstance(value, str) else ""
+
+
+def recorded_pin(metadata: dict, source_root: str) -> tuple[str, str | None]:
+    """The (source_commit, source_ref) metadata.json records for the tree `source_root`; a stack skill's are
+    maps, keyed by repository path as the caller gives it. Raises ValueError for a path the maps lack."""
+    commit, ref = metadata.get("source_commit"), metadata.get("source_ref")
+    if isinstance(commit, dict):
+        if source_root not in commit:
+            raise ValueError(f"metadata.json records no commit for {source_root}")
+        commit, ref = commit.get(source_root), ref.get(source_root) if isinstance(ref, dict) else None
+    return _text(commit), _text(ref) or None
 
 
 # --------------------------------------------------------------------------
@@ -718,11 +760,13 @@ def _family(prefix: str):
 
 
 def _newest(tags: dict, counts, releases_only: bool) -> tuple[str | None, tuple | None]:
-    """(name, key) of the newest tag counts(name, prefix) takes, else (None, None)."""
+    """(name, key) of the newest tag counts(name, prefix) takes, else (None, None).
+
+    Never a tag a step could not type into a command (can_be_typed)."""
     best, best_key = None, None
     for name in tags:
         split = _sibling().split_version(name)
-        if split is None or not counts(name, split[0]):
+        if split is None or not _sibling().can_be_typed(name) or not counts(name, split[0]):
             continue
         if releases_only and split[1][1] == 0:
             continue
@@ -931,8 +975,19 @@ def upstream(
     return newer(latest, latest_commit, "newer-tag")
 
 
+class _UpstreamParser(argparse.ArgumentParser):
+    """Refuses a baseline given in neither form, in both or in half."""
+
+    def parse_args(self, args=None, namespace=None):
+        given = super().parse_args(args, namespace)
+        typed = given.baseline_commit is not None, given.baseline_ref is not None
+        if any(typed) if given.provenance_map is not None else not all(typed) or given.metadata is not None:
+            self.error("give --provenance-map (and --metadata), or --baseline-commit and --baseline-ref")
+        return given
+
+
 def _build_upstream_parser() -> argparse.ArgumentParser:
-    parser = argparse.ArgumentParser(
+    parser = _UpstreamParser(
         prog="skf-check-workspace-drift upstream",
         description=(
             "Tell whether the remote moved past the commit and ref a skill was "
@@ -945,14 +1000,20 @@ def _build_upstream_parser() -> argparse.ArgumentParser:
         help="the skill's source clone",
     )
     parser.add_argument(
+        "--provenance-map",
+        help="the skill's provenance map, whose source_commit and source_ref are the baseline",
+    )
+    parser.add_argument(
+        "--metadata",
+        help="the skill's metadata.json, whose source_commit stands in for one the map does not record",
+    )
+    parser.add_argument(
         "--baseline-commit",
-        required=True,
-        help="the commit the skill was built from",
+        help="the commit the skill was built from, without --provenance-map",
     )
     parser.add_argument(
         "--baseline-ref",
-        required=True,
-        help="the tag, branch or HEAD it was built from",
+        help="the tag, branch or HEAD it was built from, without --provenance-map",
     )
     parser.add_argument(
         "--timeout",
@@ -966,10 +1027,17 @@ def _build_upstream_parser() -> argparse.ArgumentParser:
 def upstream_main(argv: list[str]) -> int:
     args = _build_upstream_parser().parse_args(argv)
     try:
+        commit, ref = args.baseline_commit, args.baseline_ref
+        if args.provenance_map is not None:
+            record = _recorded(args.provenance_map)
+            commit, ref = record.get("source_commit"), _text(record.get("source_ref"))
+            if not isinstance(commit, str) and args.metadata is not None:
+                commit = _recorded(args.metadata).get("source_commit")
+            commit = _text(commit)
         result = upstream(
             Path(os.path.expanduser(args.source_root)),
-            baseline_commit=args.baseline_commit,
-            baseline_ref=args.baseline_ref,
+            baseline_commit=commit,
+            baseline_ref=ref,
             timeout=args.timeout,
         )
     except Exception as e:  # noqa: BLE001 - one JSON error line, never a traceback
@@ -998,9 +1066,13 @@ def main(argv: list[str] | None = None) -> int:
         ),
     )
     parser.add_argument("source_root", help="path to the workspace under test")
-    parser.add_argument(
+    pin = parser.add_mutually_exclusive_group(required=True)
+    pin.add_argument(
+        "--metadata",
+        help="the skill's metadata.json: its source_commit and source_ref are the pin",
+    )
+    pin.add_argument(
         "--pinned-commit",
-        required=True,
         help='pinned commit SHA; pass "" or "local" to skip the guard',
     )
     parser.add_argument(
@@ -1020,6 +1092,15 @@ def main(argv: list[str] | None = None) -> int:
         help="the workflow the halt message speaks for (default update-skill)",
     )
     args = parser.parse_args(argv)
+    pinned_commit, source_ref = args.pinned_commit, args.source_ref
+    if args.metadata is not None:
+        if source_ref is not None:
+            parser.error("--source-ref goes with --pinned-commit")
+        try:
+            pinned_commit, source_ref = recorded_pin(_recorded(args.metadata), args.source_root)
+        except ValueError as exc:
+            print(f"error: {exc}", file=sys.stderr)
+            return 1
 
     source_root = Path(os.path.expanduser(args.source_root))
     if not source_root.is_dir():
@@ -1031,8 +1112,8 @@ def main(argv: list[str] | None = None) -> int:
 
     result = check(
         source_root,
-        pinned_commit=args.pinned_commit,
-        source_ref=args.source_ref,
+        pinned_commit=pinned_commit,
+        source_ref=source_ref,
         allow_drift=args.allow_drift,
         workflow=args.workflow,
     )

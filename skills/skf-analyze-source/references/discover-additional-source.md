@@ -92,7 +92,7 @@ It detects each new unit's language and takes its scope patterns, its brief `inc
 
 Load, read the entire file, then execute {unitExportsFile} for the new units that are not deferred, each with `{unit_root}` its path under the new scan root and, from {unitsFile}, its scope type, its language from §3 and its file count the `files_count` of its §3 record. It writes each unit's record to `{run_dir}/unit-records/{unit_name}.json`, checks the records, records their problems and warnings, and returns them.
 
-**Import graph.** Run this block only when §3 kept a new unit that is not deferred: without one, the new path has no import graph. `units-from` writes the units JSON of the new units from {unitsFile} (add `--module <unit name>=<import name>` to it only for a folder without a manifest that code imports by name), then:
+**Import graph.** Run this block only when §3 kept a new unit that is not deferred: without one, the new path has no import graph. `units-from` writes the units JSON of the new units from {unitsFile} (add `--module='<unit name>=<import name>'` to it only for a folder without a manifest that code imports by name), then:
 
 ```bash
 uv run {countImportsHelper} units-from --units-file "{unitsFile}" --project-path "{project_path}" > "{run_dir}/discover-{i}-units.json"

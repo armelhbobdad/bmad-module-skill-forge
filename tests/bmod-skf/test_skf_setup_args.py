@@ -176,12 +176,12 @@ def test_item_1_runs_the_parser_once_through_uv():
     assert command.startswith("skf_args() { uv run \"<parser>\" <<'SKF_ARGS'\n")
     for gone in ("for r in", "python3", "python ", "py -3", "done\n"):
         assert gone not in command, gone
-    assert "<<'SKF_ARGS'\n<the arguments>\nSKF_ARGS\n}\nout=$(skf_args) && " in command
+    assert "<<'SKF_ARGS'\n<the arguments, on one line>\nSKF_ARGS\n}\nout=$(skf_args) && " in command
     # macOS's /bin/bash (3.2) cannot parse a heredoc inside $( ) whose text holds an unbalanced quote.
     assert not re.search(r"\$\([^)\n]*<<", command), command
     # The parser reads stdin to its end, so a run with no arguments keeps the heredoc rather than
     # leave the parser on a stdin the host may hold open.
-    assert "exactly as given (keep the heredoc, empty, when there are none):" in item
+    assert "run it on the arguments as given, each line break a space (keep the heredoc, empty, for none):" in item
     assert command.endswith('case "$out" in "{"*) printf \'%s\\n\' "$out" ;; esac\n')
     for key in DEFAULTS:
         assert f"`{key}`" in item, key
@@ -193,7 +193,7 @@ def test_item_1_runs_the_parser_once_through_uv():
 
 
 def _filled(arguments: str) -> str:
-    return _item_1_command().replace("<parser>", PARSER.as_posix()).replace("<the arguments>", arguments)
+    return _item_1_command().replace("<parser>", PARSER.as_posix()).replace("<the arguments, on one line>", arguments)
 
 
 @pytest.mark.skipif(os.name == "nt" or shutil.which("bash") is None, reason="POSIX shell")

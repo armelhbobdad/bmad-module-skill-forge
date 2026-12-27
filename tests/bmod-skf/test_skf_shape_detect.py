@@ -2274,3 +2274,65 @@ dependencies = ["fastapi>=0.110", "lark>=1"]
         assert result["shape"] == "language-reference"
         assert "parser_producer:winnow" in result["signals"]
         assert PARSER_QUESTION not in result["signals"]
+
+
+class TestMemberTreeTo:
+    """The caller hands on the repository's whole list: the script takes the member's files from it."""
+
+    @staticmethod
+    def _run(root: Path, envelope: str, member: str, tree: str, own: Path) -> subprocess.CompletedProcess:
+        return run_manifests_file("--manifests-file", envelope, "--manifest-dir", str(root), "--member", member,
+                                  "--tree-file", tree, "--member-tree-to", str(own))
+
+    @pytest.mark.parametrize("member", ["packages/core", "./packages/cli/", "tools/gen", "packages/lang"])
+    def test_it_answers_as_the_filtered_list_does(self, tmp_path, member):
+        root, envelope, tree = _member_repo(tmp_path)
+        own = tmp_path / "tree-own.txt"
+        proc = self._run(root, envelope, member, tree, own)
+        filtered = run_member(root, envelope, member, tree)
+        assert (proc.returncode, json.loads(proc.stdout)) == (filtered.returncode, json.loads(filtered.stdout))
+        assert own.read_bytes() == (tmp_path / "tree-member.txt").read_bytes()
+
+    def test_a_folder_is_matched_whole_and_by_its_text(self, tmp_path):
+        """`packages/it's $HOME` takes no file of `packages/it's $HOMEpage`, and no pattern is read in it."""
+        folder = "packages/it's $HOME `a.b"
+        root = tmp_path / "repo"
+        files = {f"{folder}/package.json": json.dumps({"name": "odd", "main": "index.js"}),
+                 f"{folder}/index.js": "module.exports = 1;\n", f"{folder}page/index.js": "module.exports = 2;\n",
+                 "packages/it's $HOME `axb/index.js": "module.exports = 3;\n"}
+        for rel, text in files.items():
+            _write_bytes(root, rel, text.encode("utf-8"))
+        scan = subprocess.run([sys.executable, str(SCAN_SCRIPT), "scan", str(root)], capture_output=True, timeout=60)
+        envelope = tmp_path / "manifests.json"
+        envelope.write_bytes(scan.stdout)
+        own = tmp_path / "own.txt"
+        proc = self._run(root, str(envelope), folder, _tree_file(tmp_path, sorted(files)), own)
+        assert proc.returncode == 0, proc.stderr
+        assert own.read_text(encoding="utf-8").splitlines() == sorted(f for f in files if f.startswith(f"{folder}/"))
+        assert json.loads(proc.stdout)["source_file_count"] == 1
+
+    def test_the_scan_root_takes_every_file(self, tmp_path):
+        root, envelope, tree = _member_repo(tmp_path)
+        own = tmp_path / "own.txt"
+        proc = self._run(root, envelope, ".", tree, own)
+        assert proc.returncode in (0, 1), proc.stderr
+        assert own.read_text(encoding="utf-8").splitlines() == sorted(MEMBERS)
+
+    def test_a_member_with_no_file_in_the_list_is_an_error(self, tmp_path):
+        root, envelope, _tree = _member_repo(tmp_path)
+        own = tmp_path / "own.txt"
+        proc = self._run(root, envelope, "packages/core", _tree_file(tmp_path, ["tools/gen/index.js"]), own)
+        assert (proc.returncode, own.read_bytes()) == (2, b"")
+        err = json.loads(proc.stderr)
+        assert err["code"] == "MEMBER_EMPTY" and "packages/core" in err["error"]
+
+    def test_it_goes_with_the_member_and_the_whole_list(self, tmp_path):
+        root, envelope, tree = _member_repo(tmp_path)
+        own = tmp_path / "own.txt"
+        for args in (("--member", "packages/core"), ("--tree-file", tree), ()):
+            proc = run_manifests_file("--manifests-file", envelope, "--manifest-dir", str(root), *args,
+                                      "--member-tree-to", str(own))
+            assert (proc.returncode, json.loads(proc.stderr)["code"]) == (2, "INVALID_ARGS"), args
+        proc = self._run(root, envelope, "packages/core", tree, tmp_path / "no" / "own.txt")
+        assert (proc.returncode, json.loads(proc.stderr)["code"]) == (2, "TREE_FILE_ERROR")
+        assert not own.exists()

@@ -138,7 +138,7 @@ Any answer that is not kept leaves the claim unread, with the reason.
 CLI:
   uv run claims-ledger.py list --skill-dir <package>
                           [--source-root <dir> --commit <commit>] [--output <file>]
-  uv run claims-ledger.py plan --skill-dir <package> --source-root <dir> --commit <commit>
+  uv run claims-ledger.py plan --skill-dir <package> --source-root <dir> [--commit <commit>]
                           --ledger <file> --plan <file> --batch <file> [--mode on|changed]
   uv run claims-ledger.py record --plan <file> --plan-sha256 <sum> --readings <file>
                           --source-root <dir> --ledger <file> [--report <file>]
@@ -149,6 +149,8 @@ CLI:
                    file of that commit is marked no-source. Files are read from
                    the commit, never from the working tree. A link is not
                    followed, and is no file.
+  --commit         the commit the skill pins. plan without it reads the
+                   `source_commit` of the package's metadata.json
   --output         write the ledger to this file (claims-ledger-{run_id}.json in
                    the version's forge folder); stdout then carries its summary
   --ledger         the ledger of this run, claims-ledger-{run_id}.json in the
@@ -770,6 +772,18 @@ def resolve_commit(source_root: str, commit: str) -> str:
     if not re.fullmatch(r"(?:[0-9a-f]{40}|[0-9a-f]{64})\n", out):
         raise ValueError(f"{commit!r} names no one commit in {source_root}")
     return out.strip()
+
+
+def recorded_commit(skill_dir) -> str:
+    """The `source_commit` of the package's metadata.json. Raises ValueError when it records none."""
+    path = Path(skill_dir) / "metadata.json"
+    try:
+        commit = json.loads(path.read_bytes())["source_commit"]
+    except (OSError, ValueError, KeyError, TypeError, RecursionError) as exc:
+        raise ValueError(f"{path} gives no source_commit: {type(exc).__name__}: {exc}") from exc
+    if not (isinstance(commit, str) and commit.strip()):
+        raise ValueError(f"{path} records no one source_commit")
+    return commit
 
 
 class Source:
@@ -1558,7 +1572,8 @@ def _build_parser() -> argparse.ArgumentParser:
                          help="Write the ledger to this file; stdout then carries only its summary.")
 
     plan.add_argument("--source-root", required=True, metavar="DIR", help="The source tree the skill was made from.")
-    plan.add_argument("--commit", required=True, metavar="COMMIT", help="The commit the skill pins.")
+    plan.add_argument("--commit", metavar="COMMIT",
+                      help="The commit the skill pins (default: the source_commit of the package's metadata.json).")
     plan.add_argument("--ledger", required=True, metavar="FILE",
                       help="The ledger to come, claims-ledger-<run id>.json. Earlier ones are read beside it.")
     plan.add_argument("--plan", required=True, metavar="FILE", help="Write the plan to this file.")
@@ -1610,7 +1625,7 @@ def cmd_list(args) -> str:
 
 def cmd_plan(args) -> str:
     path = Path(args.ledger)
-    source = Source(args.source_root, args.commit)
+    source = Source(args.source_root, args.commit if args.commit is not None else recorded_commit(args.skill_dir))
     plan, batch = make_plan(args.skill_dir, source, path.parent, run_id_of(path), args.mode)
     text = render(plan)
     write_file(args.plan, text)

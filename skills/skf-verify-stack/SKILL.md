@@ -15,6 +15,7 @@ Cross-references generated skills against architecture and PRD documents to prod
 
 - Bare paths (e.g. `references/<name>.md`) resolve from the skill root, inside a `references/` file too: only a stage's frontmatter `nextStepFile` names a file beside it.
 - `references/` holds the workflow stages, chained by frontmatter `nextStepFile`; the rules file a stage loads (`integrations.md` loads `integration-verification-rules.md`); the halt reference the stages point to (`exit-codes.md`); and the caller contract (`invocation-contract.md`). `scripts/` holds this skill's deterministic helpers and `assets/` the report template.
+- Commands need a POSIX shell: keep the single quotes they show around a value, each `'` in it written `'\''`, or its text may run.
 - `{skill-root}` resolves to this skill's installed directory (where `customize.toml` lives, if present).
 - `{project-root}`-prefixed paths resolve from the project working directory.
 - `{skill-name}` resolves to the skill directory's basename.

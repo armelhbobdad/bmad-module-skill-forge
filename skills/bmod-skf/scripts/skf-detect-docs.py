@@ -53,6 +53,11 @@ Output (JSON array on stdout):
       "content_type": "api-docs"
     }
   ]
+  A step types each URL into a command, and the repository writes its
+  homepage and its README's links. So a character a shell reads inside
+  quotes is percent-encoded (`$` as `%24`), as filter-urls prints it; every
+  other URL is as it was found. The `file://` URL of a local docs/ file (see
+  --local-path) holds its path as it is, never percent-encoded.
 
 Exit codes:
   0  found >=1 documentation source
@@ -1134,7 +1139,10 @@ def detect(
     """Every doc source of the repository. A `ref` the GitHub API answers
     is no commit of a repository it can read (_ref_resolves) reads the
     README and docs/ on the default branch instead, and appends a
-    REF_FALLBACK warning to `warnings` when given."""
+    REF_FALLBACK warning to `warnings` when given. The repository writes
+    its homepage and its README's links, so each URL is given as
+    shell_encoded prints it, save the `file://` path of a local docs/ file,
+    which is read back as it is written."""
     m = _GITHUB_URL_RE.match(repo_url.strip())
     if not m:
         return []
@@ -1155,6 +1163,9 @@ def detect(
     if not skip_pages_api:
         all_results.extend(_detect_pages_api(owner, repo))
     all_results.extend(_detect_docs_folder(owner, repo, local_path, ref))
+    for entry in all_results:
+        if not (local_path and entry["detected_via"] == "docs_folder"):
+            entry["url"] = shell_encoded(entry["url"])
 
     filtered = [r for r in all_results if not _is_excluded(r["url"])]
 

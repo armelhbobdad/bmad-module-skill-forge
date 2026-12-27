@@ -476,6 +476,38 @@ def test_older_versions_are_the_manifest_versions_newest_first(tmp_path, invento
     assert demo["older_versions"] == ["0.11.0", "0.9.0", "0.2.0"]
 
 
+@pytest.mark.parametrize("inventory", [True, False], ids=["with-the-scan", "manifest-rows-alone"])
+def test_a_version_no_command_can_hold_is_listed_with_a_message(tmp_path, inventory):
+    """An earlier release named a folder as the source did. No step can drop it alone, so it is no choice; the counts
+    still count it, since a drop of the whole skill takes it."""
+    skills, forge = tmp_path / "skills", tmp_path / "forge"
+    odd = "0.9.0;it's"
+    for version in ("0.10.0", odd, "0.8.0"):
+        _skill(skills, "demo", version)
+    forge.mkdir()
+    _manifest(skills, {"demo": _entry("0.10.0", {"0.10.0": "active", odd: "archived", "0.8.0": "archived"})})
+    script = SCRIPT if inventory else _copy_without(tmp_path, "skf-skill-inventory.py")
+    code, result = _run("skills", str(skills), "--forge-data-folder", str(forge), "--skill", "demo", script=script)
+    [demo] = result["skills"]
+    assert code == 0 and result["inventory"] is inventory
+    assert [row["version"] for row in demo["versions"]] == ["0.10.0", "0.8.0"]
+    assert (demo["older_versions"], demo["keep_candidate"]) == (["0.8.0"], "0.8.0" if inventory else None)
+    assert demo["counts"]["non_deprecated"] == 3
+    [left_out] = demo["unusable_versions"]
+    assert left_out["version"] == odd and repr(odd) in left_out["message"]
+    assert "Drop the whole skill" in left_out["message"]
+    # with every other version deprecated, none is left to keep: the odd one is never the offer
+    _manifest(skills, {"demo": _entry("0.10.0", {"0.10.0": "active", odd: "archived", "0.8.0": "deprecated"})})
+    code, result = _run("skills", str(skills), "--forge-data-folder", str(forge), "--skill", "demo", script=script)
+    assert (code, result["skills"][0]["keep_candidate"]) == (0, None)
+
+
+def test_plain_versions_leave_out_none(project):
+    skills, forge = project
+    _, result = _run("skills", str(skills), "--forge-data-folder", str(forge))
+    assert [s["unusable_versions"] for s in result["skills"]] == [[], [], []]
+
+
 def test_older_versions_are_empty_when_only_the_active_one_is_left(tmp_path):
     skills, forge = tmp_path / "skills", tmp_path / "forge"
     for version in ("0.6.0", "0.5.0"):

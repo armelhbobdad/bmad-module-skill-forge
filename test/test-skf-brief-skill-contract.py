@@ -492,7 +492,7 @@ def test_the_write_probe_halt_still_reports_a_resolver_failure():
     """#1134 review: the write probe halts before the run folder exists, so the resolver warning On Activation
     step 3 kept is in no sink; the documented command passes it on stdin, and the line carries it."""
     command, body = _heredoc(_read(PREFLIGHT), "SKF_REASON")
-    assert body == "{customization_resolver_unavailable}"
+    assert body == "<{customization_resolver_unavailable}, on one line>"
     assert "--run-dir" not in command and command.endswith("--customization-resolver-unavailable-from - <<'SKF_REASON'")
     hostile = "SKF helper skf-resolve-customization.py not found: it's `$(touch pwned)`"
     proc = _run([*_argv(command), "--mode", "auto"], stdin=hostile + "\n")
@@ -1539,7 +1539,7 @@ def test_step_two_and_the_recommender_show_the_same_export_count(tmp_path):
     analyze = _read(ANALYZE_TARGET)
     procedure = _section(analyze, "#### 4.1 Procedure: script-supported languages")
     [call] = [line for line in re.findall(r"^ *(uv run \{extractPublicApiHelper\} --mode quick [^\n]*)$", procedure,
-                                          re.M) if "--entry-file" in line]
+                                          re.M) if "--entries-file" in line]
     assert '> "{run_dir}/extract.json"' in call
     source = tmp_path / "source"
     for rel, text in {"package.json": '{"name": "demo", "version": "1.0.0", "dependencies": {"zod": "3"}}\n',
@@ -1550,11 +1550,12 @@ def test_step_two_and_the_recommender_show_the_same_export_count(tmp_path):
     run_dir = tmp_path / "run"
     run_dir.mkdir()
     (run_dir / "tree.json").write_bytes(json.dumps(["package.json", "src/a.ts", "src/b.ts"]).encode("utf-8"))
-    # a local source: no --repo or --ref, and one --entry-file per entry file
+    # a local source: no --repo or --ref, and the entry files come from the file entries mode writes
+    (run_dir / "entries.json").write_text(
+        json.dumps({"manifest": "package.json", "entry_files": ["src/a.ts", "src/b.ts"]}), encoding="utf-8")
     line = (re.sub(r" \[--repo [^\]]*\]", "", call.split(" > ", 1)[0])
             .replace("<language>", "typescript").replace("<source root>", source.as_posix())
-            .replace("{run_dir}", run_dir.as_posix()).replace("<manifest path>", "package.json")
-            .replace('--entry-file "<entry path>"', '--entry-file "src/a.ts" --entry-file "src/b.ts"'))
+            .replace("{run_dir}", run_dir.as_posix()))
     proc = _run([sys.executable, str(EXTRACTOR), *shlex.split(line)[3:]])
     assert proc.returncode == 0, proc.stderr
     (run_dir / "extract.json").write_bytes(proc.stdout.encode("utf-8"))
@@ -1638,11 +1639,11 @@ def test_skill_md_names_the_one_recipe_runner_exception():
 
 CHECK_URLS = REPO / "skills" / "bmod-skf" / "scripts" / "skf-check-urls.py"
 DETECT_DOCS = REPO / "skills" / "bmod-skf" / "scripts" / "skf-detect-docs.py"
-CHECK_URLS_CALL = "uv run {checkUrlsHelper} --timeout 5 --urls-file - <<'SKF_URLS'"
+CHECK_URLS_CALL = 'uv run {checkUrlsHelper} --timeout 5 --urls-file "{run_dir}/urls.txt"\n'
 CHECK_URLS_HELPER = "{project-root}/_bmad/skf/scripts/skf-check-urls.py"
 PORTFOLIO_HELPER = "{project-root}/_bmad/skf/scripts/skf-qmd-portfolio-similarity.py"
-CURL_FALLBACK = ("When `{checkUrlsHelper}` is missing, run `curl -sIL --max-time 5 \"{url}\"` for each URL instead and "
-                 "take a 2xx or 3xx on its last status line as `ok`.")
+NO_HELPER = ("When `{checkUrlsHelper}` is missing, skip the check and say so: never type a URL into a command in its "
+             "place.")
 DOCS_BRANCH = "#### 3.2 Branch: Documentation URLs (docs-only)"
 SUPPLEMENTAL = "### 2b. Confirm Supplemental Documentation (if doc_urls collected)"
 DERIVE = "### 5. Derive the Brief Fields"
@@ -1659,21 +1660,22 @@ PLACEHOLDER_NAME_RE = re.compile(r"\{([A-Za-z][A-Za-z0-9_-]*)\}")
 
 @pytest.mark.parametrize("path,heading,outcome", [pytest.param(*site, id=site[0].stem) for site in URL_CHECK_SITES])
 def test_each_doc_url_check_is_one_helper_call(path, heading, outcome):
-    """determinism-5: the three sites hold the same call and helper path, branch on `ok`, and run curl only when the
+    """determinism-5: the three sites hold the same call and helper path, branch on `ok`, and skip the check when the
     helper is missing."""
     text = _read(path)
     section = _section(text, heading)
-    command, body = _heredoc(section, "SKF_URLS")
-    assert command == CHECK_URLS_CALL and "one per line" in body
+    assert section.count(f"```bash\n{CHECK_URLS_CALL}```") == 1 and text.count("--urls-file") == 1
+    assert ("one per line and without their labels, to `{run_dir}/urls.txt` with a file write, never `echo` or a "
+            "heredoc, then run:") in section
     assert _frontmatter(path)["checkUrlsHelper"] == CHECK_URLS_HELPER
     assert re.search(r"[Uu]se `\{checkUrlsHelper\}` \(SKF's `skf-check-urls\.py` helper under the module root\)",
                      section)
     assert "A URL that is `ok` passes silently." in section
     assert outcome in section and "with `{status or error}` from its entry" in section
-    # No header dump is read by hand: the one curl is the clause for a missing helper.
-    for gone in ("curl -sI ", "HEAD-check", "parallel Bash calls"):
+    # No header dump is read by hand, and no command holds a URL.
+    for gone in ("curl ", "HEAD-check", "parallel Bash calls"):
         assert gone not in text, gone
-    assert text.count("curl ") == 1 and CURL_FALLBACK in section
+    assert NO_HELPER in section
     for line in section.splitlines():
         if "{checkUrlsHelper}" in line or "could not reach" in line.lower():
             assert "\u2014" not in line, line
@@ -1709,18 +1711,19 @@ class _RefusesHead(http.server.BaseHTTPRequestHandler):
         pass
 
 
-def test_the_headless_call_takes_a_url_that_refuses_head():
+def test_the_headless_call_takes_a_url_that_refuses_head(tmp_path):
     """The input gate's documented call, run on a local server URL whose HEAD answers 405 and GET 200: its entry is
     `ok`, so §5 records nothing for it, while a missing page is not."""
-    command, _ = _heredoc(_section(_read(HEADLESS_ARGS), DERIVE), "SKF_URLS")
-    words = shlex.split(command.split(" <<", 1)[0])
+    assert CHECK_URLS_CALL in _section(_read(HEADLESS_ARGS), DERIVE)
+    words = shlex.split(CHECK_URLS_CALL.replace("{run_dir}", tmp_path.as_posix()))
     assert words[:3] == ["uv", "run", "{checkUrlsHelper}"]
     httpd = http.server.ThreadingHTTPServer(("127.0.0.1", 0), _RefusesHead)
     threading.Thread(target=httpd.serve_forever, daemon=True).start()
     try:
         base = f"http://127.0.0.1:{httpd.server_address[1]}"
         env = {key: value for key, value in os.environ.items() if "proxy" not in key.lower()}
-        proc = subprocess.run([sys.executable, str(CHECK_URLS), *words[3:]], input=f"{base}/docs\n{base}/gone\n",
+        (tmp_path / "urls.txt").write_bytes(f"{base}/docs\n{base}/gone\n".encode("utf-8"))
+        proc = subprocess.run([sys.executable, str(CHECK_URLS), *words[3:]], stdin=subprocess.DEVNULL,
                               capture_output=True, text=True, encoding="utf-8", timeout=60, check=False, env=env)
     finally:
         httpd.shutdown()
@@ -1797,10 +1800,9 @@ def test_the_portfolio_and_embed_checks_are_helper_calls():
     assert _frontmatter(QMD_REGISTRATION)["qmdPortfolioSimilarityHelper"] == PORTFOLIO_HELPER
     assert "qmdPortfolioSimilarityHelper" not in _read(WRITE_BRIEF)
     portfolio = _read(PORTFOLIO_CHECK)
-    command, body = _heredoc(portfolio, "SKF_QUERY")
-    assert command == ('uv run {qmdPortfolioSimilarityHelper} similar --name "{name}" --text-file - --cap 12 '
-                       "--concurrency 4 --timeout 20 --min-score 0.6 --top 3 <<'SKF_QUERY'")
-    assert body == "<the §4 intent>"
+    assert ('```bash\nuv run {qmdPortfolioSimilarityHelper} similar --name "{name}" --text-file "{run_dir}/intent.txt" '
+            "--cap 12 --concurrency 4 --timeout 20 --min-score 0.6 --top 3\n```") in portfolio
+    assert "`{run_dir}/intent.txt` with a file write, never `echo` or a heredoc" in portfolio
     procedure = _section(portfolio, "## Procedure")
     assert "**Heads up: these existing briefs look semantically close to `{name}`:**\n" in procedure
     assert "- {hit-name} (similarity: {score}): {description}\n" in procedure

@@ -46,7 +46,8 @@ Subcommands:
   rename-candidates --category-a <file> --provenance-map <file>
                     --tier Quick|Forge|Forge+|Deep [--category-b-diff <file>]
                     [--extraction <file>] [--export-details <file>]
-                    [--source-root <dir> [--sizes-commit <commit>]] [-o <file>]
+                    [--source-root <dir> [--sizes-commit <commit> |
+                     --metadata <metadata.json>]] [-o <file>]
       Category C by fixed rules (see "Rename candidates" below): pairs
       Category A's deleted files with its added ones, and the diff's
       removed exports with its added ones and the added files' exports.
@@ -63,7 +64,7 @@ Subcommands:
       when given. Prints a summary with the warnings for a person.
 
   metadata --metadata <metadata.json> --lists <file> --stats <file>
-           --skill-md <SKILL.md> --version <version> --generation-date <iso>
+           --skill-md <SKILL.md> [--version <version>] --generation-date <iso>
            [--source-commit <sha>] [--source-ref <ref>] [--source-root <path>]
            [--project-root <dir>]
            [--skf-root <dir>] [--extraction <file>] [--qmd-version <version>]
@@ -235,8 +236,9 @@ Rename candidates (update-skill detect-changes Category C):
   left out here. For the rest:
     files, Quick tier   the added file's size is within 20% of the deleted
                         file's (the deleted size is `git cat-file -s` of
-                        <commit>:<path> under --source-root; with no
-                        --sizes-commit, a local source whose file is gone,
+                        <commit>:<path> under --source-root, the commit
+                        --sizes-commit or the source_commit of --metadata;
+                        with neither, a local source whose file is gone,
                         the size test is skipped) and the export names
                         overlap above 70% (shared names over all names of
                         the two files)
@@ -504,7 +506,8 @@ Apply (update-skill write.md §3):
   source-read entry keeps T1-low and no node kind. Each signature_source
   it changes is listed in `relabeled`, {name, file, from, to}, each with a
   warning. An internal-unreachable NEW_EXPORT takes none.
-  Under the drift override (--drift-head and --drift-pinned) each warning
+  Under the drift override (--drift-head, and --drift-pinned, else the
+  source_commit --metadata-in records, cut to 7 characters) each warning
   names the drift, after the outcome's cause.
 
   full (degraded mode) makes every fresh record an entry.
@@ -518,7 +521,9 @@ Apply (update-skill write.md §3):
   (docs/authoritative/<path>, promoted-authoritative). A row whose
   source_file the map already holds is never added twice.
 
-  Last it sets the top-level source_commit and source_ref (when given),
+  Last it sets the top-level source_commit and source_ref (--source-commit
+  and --source-ref, else the ones --metadata-in records; without either
+  they stay),
   puts the source_repo, and the source_root of an older map, in the form
   skf-source-root.py gives a recorded one (see "Metadata"; a source_repo
   that named the folder --metadata-in records as source_root names
@@ -573,7 +578,7 @@ Apply (update-skill write.md §3):
 Metadata (update-skill write.md §3b):
 
   metadata.json as --metadata holds it, with what the update sets: version
-  (--version) and generation_date (--generation-date, YYYY-MM-DDTHH:MM:SSZ);
+  (--version; without it, the one the file records stays) and generation_date (--generation-date, YYYY-MM-DDTHH:MM:SSZ);
   description, the frontmatter description of --skill-md (the merged
   SKILL.md), read as create-skill's metadata call reads the staged one;
   source_commit, source_ref and source_root when --source-commit,
@@ -2926,8 +2931,8 @@ def apply_update(*, update_type: str, provenance: dict | None, skill_name: str, 
     file_changes = _apply_files(pmap, compare, new_files, promoted, source_root)
     doc = pmap.doc
     for key, value in (("source_commit", source_commit), ("source_ref", source_ref)):
-        if value is not None:
-            doc[key] = value or None
+        if value is not None or metadata is not None:
+            doc[key] = (value if value is not None else metadata.get(key)) or None
     warnings += _absolute_path_warning("provenance", _record_map_paths(
         doc, project_root, (metadata or {}).get("source_root"), source_root))
     block = {
@@ -3047,7 +3052,7 @@ def stats_after(old_stats: dict, new_stats: dict, scope_type: object) -> tuple[d
     return {**new_stats, **kept}, dropped, warnings
 
 
-def update_metadata(metadata: object, lists: object, stats: object, *, version: str, generation_date: str,
+def update_metadata(metadata: object, lists: object, stats: object, *, version: str | None, generation_date: str,
                     source_commit: str | None = None, source_ref: str | None = None,
                     source_root: str | None = None,
                     skf_version: str | None = None, skf_root: str | Path | None = None,
@@ -3065,7 +3070,11 @@ def update_metadata(metadata: object, lists: object, stats: object, *, version: 
             or not isinstance(stats.get("confidence_distribution"), dict):
         raise ValueError("--stats file must hold the stats helper's JSON: a stats and a confidence_distribution "
                          "object")
-    if not version.strip():
+    if version is None:
+        version = metadata.get("version")
+        if not isinstance(version, str) or not version.strip():
+            raise ValueError("--metadata file names no version to keep: pass --version")
+    elif not version.strip():
         raise ValueError("--version must not be empty")
     if not GENERATION_DATE_RE.fullmatch(generation_date):
         raise ValueError(f"--generation-date must be YYYY-MM-DDTHH:MM:SSZ, read from the clock; got "
@@ -4151,13 +4160,17 @@ def _cmd_rename_candidates(args: argparse.Namespace) -> int:
         diff = _load_helper_file(Path(args.category_b_diff), "--category-b-diff file", "removed") \
             if args.category_b_diff else None
         provenance = _load_json_file(Path(args.provenance_map), "--provenance-map file")
+        sizes_commit = args.sizes_commit
+        if args.metadata:
+            recorded = (_metadata_in(args.metadata, "--metadata file") or {}).get("source_commit")
+            sizes_commit = recorded if isinstance(recorded, str) else None
         result = rename_candidates(
             category_a_doc, diff, provenance,
             _optional_json(args.extraction, "--extraction file"),
             _optional_json(args.export_details, "--export-details file"),
             args.tier,
             source_root=Path(args.source_root) if args.source_root else None,
-            sizes_commit=args.sizes_commit or None,
+            sizes_commit=sizes_commit or None,
         )
         _emit(result, args.output)
     except ValueError as exc:
@@ -4181,13 +4194,13 @@ def _apply_categories(args: argparse.Namespace) -> dict | None:
     return {**(categories or {}), "category_c": cat_c}
 
 
-def _metadata_in(path: str | None) -> dict | None:
-    """apply's --metadata-in: the skill's metadata.json, an object."""
+def _metadata_in(path: str | None, what: str = "--metadata-in file") -> dict | None:
+    """The skill's metadata.json, an object: apply's --metadata-in, or rename-candidates' --metadata."""
     if not path:
         return None
-    metadata = _load_json_file(Path(path), "--metadata-in file")
+    metadata = _load_json_file(Path(path), what)
     if not isinstance(metadata, dict):
-        raise ValueError("--metadata-in file must hold a JSON object (the skill's metadata.json)")
+        raise ValueError(f"{what} must hold a JSON object (the skill's metadata.json)")
     return metadata
 
 
@@ -4495,8 +4508,8 @@ def _cmd_shorten_paths(args: argparse.Namespace) -> int:
 
 
 def _cmd_apply(args: argparse.Namespace) -> int:
-    if bool(args.drift_head) != bool(args.drift_pinned):
-        print("error: --drift-head and --drift-pinned go together", file=sys.stderr)
+    if args.drift_pinned and not args.drift_head or args.drift_head and not (args.drift_pinned or args.metadata_in):
+        print("error: --drift-pinned goes with --drift-head, which needs it or --metadata-in", file=sys.stderr)
         return 1
     if bool(args.metadata_in) != bool(args.lists_out):
         print("error: --metadata-in and --lists-out go together", file=sys.stderr)
@@ -4505,6 +4518,7 @@ def _cmd_apply(args: argparse.Namespace) -> int:
         promoted = _optional_json(args.promoted_docs, "--promoted-docs file")
         if promoted is not None and not isinstance(promoted, list):
             raise ValueError("--promoted-docs file must hold a JSON array")
+        metadata = _metadata_in(args.metadata_in)
         doc, summary = apply_update(
             update_type=args.update_type,
             provenance=_optional_json(args.provenance_map, "--provenance-map file"),
@@ -4525,8 +4539,9 @@ def _cmd_apply(args: argparse.Namespace) -> int:
             manual_sections_preserved=args.manual_sections_preserved,
             source_commit=args.source_commit,
             source_ref=args.source_ref,
-            drift=(args.drift_head, args.drift_pinned) if args.drift_head else None,
-            metadata=_metadata_in(args.metadata_in),
+            drift=(args.drift_head, args.drift_pinned or str(metadata.get("source_commit"))[:7])
+            if args.drift_head else None,
+            metadata=metadata,
             project_root=args.project_root,
         )
     except ValueError as exc:
@@ -4733,8 +4748,11 @@ def _build_parser() -> argparse.ArgumentParser:
                           help="the workers' export details: params, return types and exports read by eye")
     p_rename.add_argument("--tier", required=True, choices=TIERS, help="the forge tier, which picks the rules")
     p_rename.add_argument("--source-root", metavar="DIR", help="the source tree: the added files' sizes")
-    p_rename.add_argument("--sizes-commit", metavar="COMMIT",
-                          help="the commit the deleted files' sizes are read at (git cat-file -s)")
+    p_sizes = p_rename.add_mutually_exclusive_group()
+    p_sizes.add_argument("--sizes-commit", metavar="COMMIT",
+                         help="the commit the deleted files' sizes are read at (git cat-file -s)")
+    p_sizes.add_argument("--metadata", metavar="FILE",
+                         help="the skill's metadata.json, whose source_commit is that commit")
     p_rename.add_argument("-o", "--output", metavar="FILE", help="write the JSON here instead of stdout")
     p_rename.set_defaults(func=_cmd_rename_candidates)
 
@@ -4761,10 +4779,13 @@ def _build_parser() -> argparse.ArgumentParser:
     p_apply.add_argument("--confidence-tier", required=True, help="the forge tier the update ran at")
     p_apply.add_argument("--manual-sections-preserved", required=True, type=int,
                          help="the [MANUAL] blocks the post-merge check found intact")
-    p_apply.add_argument("--source-commit", default=None, help="the map's source_commit (empty: null)")
-    p_apply.add_argument("--source-ref", default=None, help="the map's source_ref (empty: null)")
+    p_apply.add_argument("--source-commit", default=None,
+                         help="the map's source_commit (empty: null; not given: the one --metadata-in records)")
+    p_apply.add_argument("--source-ref", default=None,
+                         help="the map's source_ref (empty: null; not given: the one --metadata-in records)")
     p_apply.add_argument("--drift-head", default=None, help="under the drift override: HEAD's short SHA")
-    p_apply.add_argument("--drift-pinned", default=None, help="under the drift override: the pinned short SHA")
+    p_apply.add_argument("--drift-pinned", default=None,
+                         help="under the drift override: the pinned short SHA (default: from --metadata-in)")
     p_apply.add_argument("--not-public-out", metavar="FILE",
                          help="also write the summary's not_public list here (a JSON array)")
     p_apply.add_argument("--metadata-in", metavar="FILE",
@@ -4799,7 +4820,8 @@ def _build_parser() -> argparse.ArgumentParser:
                         help="the JSON skf-render-metadata-stats.py wrote (its -o file)")
     p_meta.add_argument("--skill-md", required=True, metavar="FILE",
                         help="the merged SKILL.md, whose frontmatter description metadata.json takes")
-    p_meta.add_argument("--version", required=True, help="the version this update writes")
+    p_meta.add_argument("--version", default=None,
+                        help="the version this update writes (not given: the one --metadata records)")
     p_meta.add_argument("--generation-date", required=True, help="the clock's UTC time, YYYY-MM-DDTHH:MM:SSZ")
     p_meta.add_argument("--source-commit", default=None, help="the commit this update read (an empty one: null)")
     p_meta.add_argument("--source-ref", default=None, help="the ref this update read (an empty one: null)")

@@ -232,7 +232,7 @@ EXPORT_REFS = SRC / "skf-export-skill" / "references"
 ATOMIC_WRITE_HELPER = "\natomicWriteHelper: '{project-root}/_bmad/skf/scripts/skf-atomic-write.py'\n"
 FLIP_CALL = ('uv run {atomicWriteHelper} flip-link --link "{skills_output_folder}/{skill-name}/active" '
              '--target "{requested_version}"')
-SET_CALL = "uv run {manifestOpsHelper} {skills_output_folder} set {skill-name} {version} [--ides {ides_written}]"
+SET_CALL = "uv run {manifestOpsHelper} {skills_output_folder} set {skill-name} '{version}' [--ides {ides_written}]"
 DRY_RUN_ACTIVE = "**[DRY RUN] `active` would point at v{requested_version} for {skill-name}.**"
 
 

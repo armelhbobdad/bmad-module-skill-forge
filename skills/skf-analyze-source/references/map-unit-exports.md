@@ -1,6 +1,6 @@
 # Map Each Unit's Exports
 
-The per-unit export analysis, stated once for the two files that run it: map-and-detect section 2, for every qualifying unit, and discover-additional-source section 4, for the units it adds. The file that loads this one has resolved `{extractPublicApiHelper}` and `{checkUnitRecordsHelper}` and gives each unit its name (`{unit_name}`), its scope type (`{unit_scope_type}`), its language (`{language}`), its folder (`{unit_root}`: its path under the scan root of its project path) and its file count (`{files_count}`: the `files_count` of its disqualification record, which the Files column of Identified Units shows); `{forge_tier}` is the report's. This file returns to it with the checked records.
+The per-unit export analysis, stated once for the two files that run it: map-and-detect section 2, for every qualifying unit, and discover-additional-source section 4, for the units it adds. The file that loads this one has resolved `{extractPublicApiHelper}` and `{checkUnitRecordsHelper}` and gives each unit its name (`{unit_name}`), its scope type (`{unit_scope_type}`), its language (`{language}`), its folder (`{unit_root}`: its path under `{scan_root}`, the scan root of its project path) and its file count (`{files_count}`: the `files_count` of its disqualification record, which the Files column of Identified Units shows); `{forge_tier}` is the report's. This file returns to it with the checked records.
 
 ## 1. Write Each Record, Then Delegate What Is Left
 
@@ -15,16 +15,16 @@ Launch a subagent task only for a unit whose printed `to_read` is not empty, or 
 
 ## 2. Analyze One Unit
 
-**Export surface (every tier):** one line per unit, which the parent runs (§1). The extractor writes its output to the run folder, and `from-extract` writes the unit's record from it to `{run_dir}/unit-records/{unit_name}.json` with every field of §3 set (a namespace given as its members' names), so no one maps the extractor's JSON into the record by hand. A Java, Kotlin or Swift unit runs quick mode's parser over every source file the language's scope patterns include (`--all-sources`, its tests left out), with `strategy_used: "parser"` and `confidence: "T1"`:
+**Export surface (every tier):** one line per unit, which the parent runs (§1). The extractor writes its output to the run folder, and `from-extract` writes the unit's record from it to `{run_dir}/unit-records/{unit_name}.json` with every field of §3 set (a namespace given as its members' names), so no one maps the extractor's JSON into the record by hand. The extractor finds the unit's folder itself, in {unitsFile} by the unit's name. A Java, Kotlin or Swift unit runs quick mode's parser over every source file the language's scope patterns include (`--all-sources`, its tests left out), with `strategy_used: "parser"` and `confidence: "T1"`:
 
 ```bash
-mkdir -p "{run_dir}/extract" && uv run {extractPublicApiHelper} --mode quick --language {language} --source-root "{unit_root}" --all-sources > "{run_dir}/extract/{unit_name}.json"; uv run {checkUnitRecordsHelper} from-extract --extract "{run_dir}/extract/{unit_name}.json" --exit-code $? --unit-name "{unit_name}" --files-count {files_count} --language {language} --dir "{run_dir}/unit-records"
+mkdir -p "{run_dir}/extract" && uv run {extractPublicApiHelper} --mode quick --language {language} --source-root "{scan_root}" --units-file "{unitsFile}" --unit "{unit_name}" --all-sources > "{run_dir}/extract/{unit_name}.json"; uv run {checkUnitRecordsHelper} from-extract --extract "{run_dir}/extract/{unit_name}.json" --exit-code $? --unit-name "{unit_name}" --files-count {files_count} --language {language} --dir "{run_dir}/unit-records"
 ```
 
 Every other unit runs the recipe runner on its own folder. For the languages it has ast-grep recipes for (Python, JavaScript and TypeScript, Rust, Go, Vue) it lists the files, runs the recipes, follows the entry points and counts the public API, with `strategy_used: "ast-grep"` and `confidence: "T1"`:
 
 ```bash
-mkdir -p "{run_dir}/extract" && uv run {extractPublicApiHelper} --mode full --source-root "{unit_root}" --scope-type {unit_scope_type} --tier {forge_tier} -o "{run_dir}/extract/{unit_name}.json"; uv run {checkUnitRecordsHelper} from-extract --extract "{run_dir}/extract/{unit_name}.json" --exit-code $? --unit-name "{unit_name}" --files-count {files_count} --language {language} --dir "{run_dir}/unit-records"
+mkdir -p "{run_dir}/extract" && uv run {extractPublicApiHelper} --mode full --source-root "{scan_root}" --units-file "{unitsFile}" --unit "{unit_name}" --scope-type {unit_scope_type} --tier {forge_tier} -o "{run_dir}/extract/{unit_name}.json"; uv run {checkUnitRecordsHelper} from-extract --extract "{run_dir}/extract/{unit_name}.json" --exit-code $? --unit-name "{unit_name}" --files-count {files_count} --language {language} --dir "{run_dir}/unit-records"
 ```
 
 The script prints one JSON line: `record` (the file it wrote), `strategy_used`, `exports_count` and `to_read`. It exits 2 and writes nothing on the extractor's own input error (a wrong path or flag) and on a wrong argument of its own, naming either on stderr: fix what it names and run the line again.
@@ -64,9 +64,9 @@ The subagent changes no other field: the script set `unit_name`, `files_count`, 
 Once every subagent has returned its path (a main-thread analysis writes its record the same way), check all the records in one call:
 
 ```bash
-uv run {checkUnitRecordsHelper} --dir "{run_dir}/unit-records"
+uv run {checkUnitRecordsHelper} --dir "{run_dir}/unit-records" --warnings-to "{run_dir}/unit-warnings.json" [--unit "{unit_name}" ...]
 ```
 
-The script drops a wrapping markdown fence (a subagent sometimes writes one despite the contract), checks each record against the contract above and fills a missing or wrong-typed key with its empty value, so a degraded record still goes on. Its `records` are the per-unit payloads. Record each `problems` entry as the warning `{unit_name}: {problem}` and each `warnings` entry as it is, so they reach the envelope's `warnings`: one `uv run {emitEnvelopeHelper} record --run-dir "{run_dir}" --warning '<the warning>'` per entry, a single quote in it written as a backtick. A unit with no file in the folder, or a file the script lists in `unreadable` (it held no JSON object), is analyzed again in the main thread (graceful degradation, §1), and the check runs once more. Record only the entries of the units this pass analyzed: a record an earlier pass checked was recorded then.
+The script drops a wrapping markdown fence (a subagent sometimes writes one despite the contract), checks each record against the contract above and fills a missing or wrong-typed key with its empty value, so a degraded record still goes on. Its `records` are the per-unit payloads. Pass one `--unit` for each unit this pass analyzed (a record an earlier pass checked was recorded then): the script writes their problems and warnings, which name files of the repository, to that file. Record them, so they reach the envelope's `warnings`, with `uv run {emitEnvelopeHelper} record --run-dir "{run_dir}" --warnings-file "{run_dir}/unit-warnings.json"`. A unit with no file in the folder, or a file the script lists in `unreadable` (it held no JSON object), is analyzed again in the main thread (graceful degradation, §1), and the check runs once more before anything is recorded.
 
 Return to the file that loaded this one with the checked `records` of these units.

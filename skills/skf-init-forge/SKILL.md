@@ -51,11 +51,11 @@ You are a system executor: run each step in sequence, write the configuration fi
 
 On any halt that names a phase, load `references/halt-contract.md` and follow it.
 
-1. **Parse invocation flags first**, so every halt below knows whether to emit. `<parser>` is {project-root}/_bmad/skf/scripts/skf-setup-args.py, SKF's flag parser under the module root; run it on the invocation's arguments exactly as given (keep the heredoc, empty, when there are none):
+1. **Parse invocation flags first**, so every halt knows whether to emit. `<parser>` is {project-root}/_bmad/skf/scripts/skf-setup-args.py, SKF's flag parser under the module root; run it on the arguments as given, each line break a space (keep the heredoc, empty, for none):
 
    ```bash
    skf_args() { uv run "<parser>" <<'SKF_ARGS'
-   <the arguments>
+   <the arguments, on one line>
    SKF_ARGS
    }
    out=$(skf_args) && case "$out" in "{"*) printf '%s\n' "$out" ;; esac

@@ -18,8 +18,8 @@ whether a borderline candidate really is the registry.
 
 CLI:
   uv run skf-detect-registry.py demo (--source-root <dir> | --files-from <list>) \\
-      [--brief <skill-brief.yaml>] [--pattern GLOB]... [--files-to <file>] \\
-      [--kept-to <file>]
+      [--brief <skill-brief.yaml>] [--pattern GLOB]... [--patterns-file <file>] \\
+      [--files-to <file>] [--kept-to <file>]
   uv run skf-detect-registry.py registry --files-from <list> --source-root <dir>
   uv run skf-detect-registry.py registry --source-root <dir> --path <file> [--entries]
   uv run skf-detect-registry.py registry --files-from <list> --candidates-only
@@ -48,10 +48,12 @@ that list, and --kept-to the files of it no demo pattern matches, each as a
 JSON list, which --files-from here and skf-extract-public-api.py's
 --files-from both read whatever the paths hold.
 
-Which patterns. Without --pattern, the auto-detected patterns (DEMO_FOLDERS
-as `**/<folder>/**`, DEMO_FILE_PATTERNS as `**/<pattern>`) are tried and
-only those that match a file are reported. With --pattern (the brief's
-`scope.demo_patterns`, or the patterns the user gave), each is reported,
+Which patterns. The given patterns are those of --pattern and of
+--patterns-file (one per line), or, with neither, the `scope.demo_patterns`
+of --brief when it sets them, so no caller types a brief's glob into the
+command. Without any, the auto-detected patterns (DEMO_FOLDERS as
+`**/<folder>/**`, DEMO_FILE_PATTERNS as `**/<pattern>`) are tried and only
+those that match a file are reported. With given patterns, each is reported,
 matched or not, and `also_matched` reports the auto-detected patterns that
 match a file the given ones leave in. A given pattern is read as a glob,
 with two shorthands: a name ending in `/` with no other `/` is a folder at
@@ -70,7 +72,7 @@ inside one.
     "excluded": N,        # files at least one pattern matches
     "directories": N,     # distinct folders holding them
     "kept": N,
-    "also_matched": [{"pattern", "files", "sample"}, ...],  # with --pattern
+    "also_matched": [{"pattern", "files", "sample"}, ...],  # with given patterns
     "files_file": "<path>" | null,
     "kept_file": "<path>" | null
   }
@@ -388,6 +390,28 @@ def brief_scope(brief: str) -> tuple[list[str], list[str]]:
     except ValueError as exc:
         raise UsageError(str(exc)) from exc
     return [g for g in map(_norm, includes) if g], [g for g in map(_norm, excludes) if g]
+
+
+def given_patterns(args: argparse.Namespace) -> list[str] | None:
+    """demo's given patterns: --pattern and --patterns-file, else the brief's
+    scope.demo_patterns, else None (the auto-detected ones)."""
+    if args.pattern is not None or args.patterns_file is not None:
+        given = list(args.pattern or [])
+        if args.patterns_file is not None:
+            try:
+                text = Path(args.patterns_file).read_text(encoding="utf-8-sig")
+            except (OSError, UnicodeDecodeError) as exc:
+                raise UsageError(f"cannot read --patterns-file {args.patterns_file}: {exc}") from exc
+            given += text.split("\n")  # detect_demo drops a blank line
+        return given
+    if args.brief is None:
+        return None
+    try:
+        scope = _sibling("skf-resolve-authoritative-files.py").load_brief(Path(args.brief)).get("scope")
+    except ValueError as exc:
+        raise UsageError(str(exc)) from exc
+    patterns = scope.get("demo_patterns") if isinstance(scope, dict) else None
+    return [p for p in patterns if isinstance(p, str)] or None if isinstance(patterns, list) else None
 
 
 def in_scope(files: list[str], includes: list[str], excludes: list[str]) -> list[str]:
@@ -1312,9 +1336,11 @@ def _build_parser() -> argparse.ArgumentParser:
     files.add_argument("--source-root", metavar="DIR", help="list the files under this folder")
     files.add_argument("--files-from", metavar="FILE",
                        help="a file list: one path per line, a JSON list or a tree listing; - for stdin")
-    demo.add_argument("--brief", metavar="FILE", help="keep the files in this skill brief's scope")
-    demo.add_argument("--pattern", action="append", metavar="GLOB",
-                      help="a demo pattern (the brief's scope.demo_patterns or the user's); repeatable")
+    demo.add_argument("--brief", metavar="FILE",
+                      help="keep the files in this skill brief's scope, and take its scope.demo_patterns when "
+                           "neither --pattern nor --patterns-file is given")
+    demo.add_argument("--pattern", action="append", metavar="GLOB", help="a demo pattern; repeatable")
+    demo.add_argument("--patterns-file", metavar="FILE", help="more demo patterns, one per line")
     demo.add_argument("--files-to", metavar="FILE", help="write the files in scope here, as a JSON list")
     demo.add_argument("--kept-to", metavar="FILE", help="write the files no pattern matches here, as a JSON list")
     registry = sub.add_parser("registry", help="find and score the component registry candidates")
@@ -1378,7 +1404,7 @@ def _run(args: argparse.Namespace) -> int:
         else:
             listed = read_file_list(args.files_from)
         files = in_scope(listed, *brief_scope(args.brief)) if args.brief else listed
-        result, kept = detect_demo(files, args.pattern)
+        result, kept = detect_demo(files, given_patterns(args))
         result["files_listed"] = len(listed)
         for option, key, paths in ((args.files_to, "files_file", files), (args.kept_to, "kept_file", kept)):
             if option:

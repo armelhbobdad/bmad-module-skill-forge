@@ -70,7 +70,7 @@ Skill Forge is a [BMAD](https://github.com/bmad-code-org/BMAD-METHOD) v7 module.
 
 ```bash
 npx skills@~1.12.2 add "bmad-code-org/BMAD-METHOD/skills/core-tools#v7.2.1" --skill "*"
-npx skills@~1.12.2 add "armelhbobdad/bmad-module-skill-forge#v14.2.0" --skill "*"
+npx skills@~1.12.2 add "armelhbobdad/bmad-module-skill-forge#v14.3.0" --skill "*"
 ```
 
 Run both commands yourself, in your own terminal. Each asks where and how to install. When it could fetch findings from third-party scanners, it then shows a "Security Risk Assessments" table, with a link to the skills.sh page of each skill they flagged, and asks "Security findings flagged above. Proceed with installation anyway?", with No as the default. Read the table and those pages before you answer; with no table, read the skills' pages on skills.sh yourself, [Skill Forge's](https://skills.sh/armelhbobdad/bmad-module-skill-forge) and [BMAD's core tools'](https://skills.sh/bmad-code-org/BMAD-METHOD). Use a terminal that no coding agent opened, or the skills CLI asks nothing. An agent's install stops when the skills CLI could fetch a critical rating: run the command in your own terminal then, to see the review ([what the skills CLI asks](https://armelhbobdad.github.io/bmad-module-skill-forge/getting-started/#what-the-skills-cli-asks)).

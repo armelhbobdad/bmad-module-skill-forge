@@ -332,7 +332,7 @@ def _surfaces() -> str:
 
 
 MERGE = ('uv run {skillSummariesScript} merge --dir "{run_dir}/summaries" --inventory "{inventoryFile}" '
-         '--skills "<every name>" --subagent-skills "<names>" -o "{run_dir}/skill-summaries.json"')
+         '--skills=\'<every name>\' --subagent-skills=\'<names>\' -o "{run_dir}/skill-summaries.json"')
 RECORD = 'uv run {emitEnvelopeHelper} record --run-dir "{run_dir}" --warning '
 RATIONALE = '"API surface unreadable: re-run [VS]"'
 HALT_7 = ('HALT (exit code 7, `halt_reason: "inventory-unreliable"`) at phase `integrations:api-surfaces` with '
@@ -374,9 +374,9 @@ def _stage_merge_argv(run, names, subagent_names):
     """The stage's merge call, split as a shell splits it, with its placeholders filled."""
     words = shlex.split(MERGE)[3:]
     if subagent_names is None:
-        at = words.index("--subagent-skills")
-        del words[at:at + 2]
-    fill = {"<every name>": names, "<names>": subagent_names, "{inventoryFile}": str(run.inventory)}
+        words.remove("--subagent-skills=<names>")
+    fill = {"--skills=<every name>": f"--skills={names}", "--subagent-skills=<names>": f"--subagent-skills={subagent_names}",
+            "{inventoryFile}": str(run.inventory)}
     return [fill[word] if word in fill else word.replace("{run_dir}", str(run.root)) for word in words]
 
 

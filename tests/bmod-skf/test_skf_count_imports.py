@@ -1621,6 +1621,23 @@ class TestScope:
             {"library": "acme", "reason": "excluded by scope_overrides"},
         ]
 
+    @pytest.mark.parametrize("libraries, typed", [(["lodash", " zod ", 4, ""], "lodash,zod"), ("lodash", ""), (None, "")])
+    def test_prior_metadata_gives_what_its_two_flags_give(self, tmp_path: Path, libraries, typed) -> None:
+        path = tmp_path / "metadata.json"
+        path.write_text(json.dumps({"version": "1.2.0", "libraries": libraries}), encoding="utf-8")
+        read = self._scope(tmp_path, COUNTS, "--prior-metadata", str(path))
+        assert read == self._scope(tmp_path, COUNTS, "--prior-version", "1.2.0", "--prior-libraries", typed)
+        assert (read["prior_kept"] == ["zod"]) is ("zod" in typed)
+
+    def test_prior_metadata_stands_alone_and_must_be_read(self, tmp_path: Path) -> None:
+        (tmp_path / "counts.json").write_text(json.dumps(COUNTS), encoding="utf-8")
+        (tmp_path / "list.json").write_text("[]", encoding="utf-8")
+        (tmp_path / "metadata.json").write_text("{}", encoding="utf-8")
+        both = ("metadata.json", "--prior-version", "1.0.0", "--prior-libraries", "a")
+        for name, *more in (("none.json",), ("list.json",), both):
+            done = _run_cli("scope", str(tmp_path / "counts.json"), "--prior-metadata", str(tmp_path / name), *more)
+            assert done.returncode == 1 and "--prior-metadata" in done.stderr, name
+
     def test_a_name_two_ecosystems_share_counts_from_either_entry(self, tmp_path: Path) -> None:
         """A dev entry ranked first does not hide a runtime one above the threshold, and a counted name takes no
         unresolved reason from another ecosystem's entry."""
@@ -1742,3 +1759,43 @@ class TestScope:
         proc = _run_cli("scope", *args, stdin=stdin)
         assert proc.returncode == 1, proc.stderr
         assert proc.stderr.startswith("error: ") and message in proc.stderr and proc.stdout == ""
+
+
+class TestBriefExcludes:
+    """`--brief` stands for one `--exclude` per scope.exclude glob, so no caller types one."""
+
+    @staticmethod
+    def _tree(tmp_path: Path) -> tuple[Path, Path]:
+        root = tmp_path / "root"
+        for rel in ("src/a.ts", "it's $HOME/b.ts", "old/c.ts"):
+            _write(root / rel, "import 'zod';\n")
+        return root, _write(tmp_path / "deps.json", json.dumps(["zod"]))
+
+    def test_it_leaves_out_what_the_globs_match(self, tmp_path: Path) -> None:
+        root, deps = self._tree(tmp_path)
+        brief = _write(tmp_path / "skill-brief.yaml",
+                       json.dumps({"name": "x", "scope": {"exclude": ["it's $HOME/**", "old/**"]}}))
+        by_brief = _run_cli("count", str(root), "--deps", str(deps), "--brief", str(brief))
+        by_flags = _run_cli("count", str(root), "--deps", str(deps), "--exclude", "it's $HOME/**", "--exclude", "old/**")
+        assert by_brief.returncode == 0, by_brief.stderr
+        assert by_brief.stdout == by_flags.stdout
+        assert _paths(json.loads(by_brief.stdout)["dependencies"][0]) == ["src/a.ts"]
+        both = _run_cli("count", str(root), "--deps", str(deps), "--brief", str(brief), "--exclude", "src/**")
+        assert both.returncode == 0, both.stderr
+        assert [_paths(d) for d in json.loads(both.stdout)["dependencies"] if d["files"]] == []
+
+    def test_a_brief_with_no_exclude_leaves_nothing_out(self, tmp_path: Path) -> None:
+        root, deps = self._tree(tmp_path)
+        brief = _write(tmp_path / "skill-brief.yaml", "name: x\nscope: {type: full-library}\n")
+        proc = _run_cli("count", str(root), "--deps", str(deps), "--brief", str(brief))
+        assert proc.returncode == 0, proc.stderr
+        assert len(_paths(json.loads(proc.stdout)["dependencies"][0])) == 3
+
+    @pytest.mark.parametrize("content", [None, "- a list\n", "a: [\n"], ids=["missing", "no-mapping", "no-yaml"])
+    def test_a_brief_it_cannot_read_is_an_input_error(self, tmp_path: Path, content: str | None) -> None:
+        root, deps = self._tree(tmp_path)
+        brief = tmp_path / "skill-brief.yaml"
+        if content is not None:
+            _write(brief, content)
+        proc = _run_cli("count", str(root), "--deps", str(deps), "--brief", str(brief))
+        assert (proc.returncode, proc.stdout) == (1, "") and "--brief" in proc.stderr

@@ -34,7 +34,7 @@ Resolve `{version}` ← the `version` of `{run_dir}/metadata.json`, which step 4
 **Ownership check.** Run it before creating any directory and before the overwrite prompt below. Use `{skillInventoryHelper}` (SKF's `skf-skill-inventory.py` helper under the module root) and run:
 
 ```bash
-uv run {skillInventoryHelper} {skills_output_folder} --skill {repo_name} --write-check --write-version {version} --forge-data-folder {forge_data_folder}
+uv run {skillInventoryHelper} {skills_output_folder} --skill {repo_name} --write-check --write-version '{version}' --forge-data-folder {forge_data_folder}
 ```
 
 `--forge-data-folder` only tells the helper whether both settings name one folder.

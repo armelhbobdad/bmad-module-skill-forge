@@ -15,6 +15,7 @@ checks the contract's keys by hand:
   uv run skf-check-unit-records.py from-extract --extract <file> --exit-code N
       --unit-name <name> --files-count N --language <language> --dir <folder>
   uv run skf-check-unit-records.py --dir <folder>
+      [--warnings-to <file> [--unit <name>]...]
 
 from-extract
 ------------
@@ -109,9 +110,16 @@ Output (JSON on stdout):
 A reply in `unreadable` gave no record: the parent analyzes that unit in
 the main thread instead.
 
+--warnings-to writes what the run records as warnings, a JSON array of
+strings, for skf-emit-result-envelope.py record --warnings-file: each
+problem as "<unit_name>: <problem>", then each of `warnings`. With --unit
+(repeatable) it holds those of the named units alone. They name files of the
+repository, so they go through a file.
+
 Exit codes (--dir):
   0  the folder was read (whatever the replies held)
-  2  usage error: the folder is missing or cannot be read
+  2  usage error: the folder is missing or cannot be read, or the
+     --warnings-to file cannot be written
 """
 
 from __future__ import annotations
@@ -221,6 +229,14 @@ def check_folder(folder: Path) -> dict:
         out["problems"] += [{"file": path.name, "unit_name": unit, "problem": p} for p in problems]
         out["warnings"] += [f"{unit or path.name}: {w}" for w in checked["warnings"]]
     return out
+
+
+def warnings_to_record(result: dict, units: list[str] | None) -> list[str]:
+    """Each problem and warning of check_folder's result as one line, of `units` alone when given. A record that
+    names no unit is always in: nothing says whose it is."""
+    lines = [(p["unit_name"], p["file"], p["problem"]) for p in result["problems"]]
+    lines += [(r["unit_name"], "a record with no unit_name", w) for r in result["records"] for w in r["warnings"]]
+    return [f"{unit or place}: {text}" for unit, place, text in lines if units is None or not unit or unit in units]
 
 
 # --------------------------------------------------------------------------
@@ -423,6 +439,9 @@ def main(argv: list[str] | None = None) -> int:
                "output: `from-extract --help` lists its flags.",
     )
     parser.add_argument("--dir", required=True, help="The folder that holds one saved reply per unit.")
+    parser.add_argument("--warnings-to", metavar="FILE", help="Write the problems and warnings, as one list, to FILE.")
+    parser.add_argument("--unit", action="append", metavar="NAME",
+                        help="With --warnings-to: a unit whose problems and warnings go there (repeatable; default: all).")
     args = parser.parse_args(argv)
     folder = Path(args.dir)
     if not folder.is_dir():
@@ -433,6 +452,12 @@ def main(argv: list[str] | None = None) -> int:
     except OSError as exc:
         print(f"skf-check-unit-records: cannot read {folder.as_posix()}: {exc.strerror or exc}", file=sys.stderr)
         return 2
+    if args.warnings_to:
+        try:
+            Path(args.warnings_to).write_text(json.dumps(warnings_to_record(result, args.unit)) + "\n", encoding="utf-8")
+        except OSError as exc:
+            print(f"skf-check-unit-records: cannot write {args.warnings_to}: {exc.strerror or exc}", file=sys.stderr)
+            return 2
     print(json.dumps(result, ensure_ascii=False))
     return 0
 

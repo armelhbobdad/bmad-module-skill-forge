@@ -49,7 +49,7 @@ The remote's default branch is at `{remote_head_short}`. Auditing the baseline t
 - **[C]:** Use `{sourceTreeHelper}` (SKF's `skf-source-tree.py` helper under the module root); it stays bound for the rest of the run (step 6 and every HALT use it). Bind `{tree_timeout}` to the seconds the helper may take: `100` when your shell tool stops a command after two minutes or you do not know its limit, otherwise a little under that limit, such as `540` under a 10-minute limit. The helper stops itself within `--timeout` seconds and still prints its result, so give the command a shell timeout longer than `{tree_timeout}`. From `{project-root}`, run:
 
   ```bash
-  uv run {sourceTreeHelper} resolve --source-repo "{source_repo}" --source-root "{source_root}" --target-ref "{upstream_ref}" --timeout "{tree_timeout}"
+  uv run {sourceTreeHelper} resolve --source-repo='{source_repo}' --source-root "{source_root}" --target-ref='{upstream_ref}' --timeout "{tree_timeout}"
   ```
 
   Display each entry of its `warnings`, then:

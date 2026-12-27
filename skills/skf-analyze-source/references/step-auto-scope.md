@@ -67,13 +67,13 @@ This section validates and resolves version pins. Initialize `{pinned_ref}`, `{p
 `{validatePinsHelper}` is SKF's `skf-validate-pins.py` helper under the module root. If it is missing, HARD HALT (exit code 3, `halt_reason: "resolution-failure"`, phase `step-auto-scope:0b`): "`skf-validate-pins.py` is missing. Ask the bmad skill to run `bmad setup skf` from the project root."
 
 ```bash
-uv run {validatePinsHelper} --repo-url "{clone_url}" --pin {pin_value}
+uv run {validatePinsHelper} --repo-url='{clone_url}' --pin='{pin_value}'
 ```
 
 Handle exit codes:
 
 - **Exit 0** (`status: "valid"`): Store `{pinned_ref}` = `resolved_ref`, `{pinned_ref_type}` = `ref_type`, `{pinned_version}` = `version`. Continue to §0c.
-- **Exit 1** (`status: "invalid"`): HARD HALT (exit code 3, `halt_reason: "pin-invalid"`, phase `step-auto-scope:0b`): "Version pin '{pin_value}' not found in {project_path}. Available matches: {suggestions}. Use a valid tag, branch, or omit --pin for latest."
+- **Exit 1** (`status: "invalid"`): HARD HALT (exit code 3, `halt_reason: "pin-invalid"`, phase `step-auto-scope:0b`): its `message` when it gives one (a pin a shell would act on), else "Version pin '{pin_value}' not found in {project_path}. Available matches: {suggestions}. Use a valid tag, branch, or omit --pin for latest."
 - **Exit 2** (error): HARD HALT (exit code 3, `halt_reason: "resolution-failure"`, phase `step-auto-scope:0b`): "The version pin could not be checked: {the helper's error}."
 
 **For repo URLs when `--pin` is not provided (default):**
@@ -81,13 +81,13 @@ Handle exit codes:
 Using the same `{validatePinsHelper}` resolved above:
 
 ```bash
-uv run {validatePinsHelper} --repo-url "{clone_url}"
+uv run {validatePinsHelper} --repo-url='{clone_url}'
 ```
 
 Handle exit codes:
 
 - **Exit 0** (`status: "resolved"`): Store `{pinned_ref}` = `resolved_ref`, `{pinned_ref_type}` = `ref_type`, `{pinned_version}` = `version`. Log: "Default pin resolved: {resolved_ref}". Continue to §0c.
-- **Exit 1** (no releases found): Set `{pinned_ref}` = null, `{pinned_ref_type}` = null, `{pinned_version}` = null. Log: "No release tags found; using HEAD." Continue to §0c without pinning.
+- **Exit 1** (no release to use): Set `{pinned_ref}` = null, `{pinned_ref_type}` = null, `{pinned_version}` = null. Log its `message` and "Using HEAD." when it gives one (a name a shell would act on), else "No release tags found; using HEAD." Continue to §0c without pinning.
 - **Exit 2**: record the warning with `uv run {emitEnvelopeHelper} record --run-dir "{run_dir}" --warning 'pin_unresolved: <the helper message, a single quote written as a backtick>'` (if it fails, go on), then continue to §0c without pinning, as on exit 1.
 
 ### 0c. Coexistence Detection
@@ -116,7 +116,7 @@ Load `references/step-shape-detect.md`: it holds the two judgments §4 makes and
 
 Enumerate package manifests **deterministically** via `{scanManifestsHelper}` (the same helper the interactive `scan-project.md` uses): do not hand-scan. `{scanManifestsHelper}` is SKF's `skf-scan-manifests.py` helper under the module root; if it is missing, HARD HALT (exit code 3, `halt_reason: "resolution-failure"`, phase `step-auto-scope:2`): "`skf-scan-manifests.py` is missing. Ask the bmad skill to run `bmad setup skf` from the project root." The scanner reads a **local directory**, so how you point it at the target depends on the `{kind}` §0 gave:
 
-- **`kind` is `local`:** scan it directly. Its **scan root** is the path itself, with a leading `~` written as `$HOME`: the commands below quote every path, and a `~` inside double quotes does not expand.
+- **`kind` is `local`:** scan it directly. Its **scan root** is the path itself, with a leading `~` written as the home folder's full path: the commands below quote every path, and a quoted `~` does not expand.
 
   ```bash
   uv run {scanManifestsHelper} scan "<the path's scan root>" > "{run_dir}/manifests-1.json"
@@ -125,13 +125,13 @@ Enumerate package manifests **deterministically** via `{scanManifestsHelper}` (t
 - **`kind` is `remote`:** auto-scope has no working tree yet and the scanner cannot read a URL. Fetch **just the manifests** into the run folder (blobless + sparse + depth-1: no source blobs, typically KB to MB even for large monorepos); `{run_dir}/clone-1` is its **scan root**:
 
   ```bash
-  git clone --filter=blob:none --no-checkout --depth 1 {pinned_branch_flag} "{clone_url}" "{run_dir}/clone-1"
+  git clone --filter=blob:none --no-checkout --depth 1 {pinned_branch_flag} '{clone_url}' "{run_dir}/clone-1"
   git -C "{run_dir}/clone-1" sparse-checkout set --no-cone '**/package.json' '**/Cargo.toml' '**/pyproject.toml' '**/go.mod' '**/pom.xml' '**/build.gradle' '**/build.gradle.kts' '**/Package.swift' 'pnpm-workspace.yaml' '**/pnpm-workspace.yaml' 'lerna.json' 'rush.json' 'nx.json'
   git -C "{run_dir}/clone-1" checkout
   uv run {scanManifestsHelper} scan "{run_dir}/clone-1" > "{run_dir}/manifests-1.json"
   ```
 
-  where `{pinned_branch_flag}` is `--branch {pinned_ref}` when a pin was resolved in §0b (so manifests match the target version), otherwise omitted. If a `git` command fails, HARD HALT (exit code 3, `halt_reason: "resolution-failure"`, phase `step-auto-scope:2`, path `{project_path}`): "{project_path} could not be fetched: {the first stderr line}." The clone stays in the run folder until the run ends, so §3 and §5 read it in later commands.
+  where `{pinned_branch_flag}` is `--branch='{pinned_ref}'` when a pin was resolved in §0b (so manifests match the target version), otherwise omitted. If a `git` command fails, HARD HALT (exit code 3, `halt_reason: "resolution-failure"`, phase `step-auto-scope:2`, path `{project_path}`): "{project_path} could not be fetched: {the first stderr line}." The clone stays in the run folder until the run ends, so §3 and §5 read it in later commands.
 
 `{run_dir}/manifests-1.json` holds the scanner's JSON envelope: `{manifests: [{path, ecosystem, ...}], total_unique, monorepo, warnings?}`, each `path` relative to the scan root. The scanner discovers the project root plus monorepo workspace members (npm/pnpm/yarn `workspaces`, Cargo `[workspace]`, and other ecosystems) and sets the `monorepo` flag. Shape detection (§3) reads `{run_dir}/manifests-1.json` itself, so no manifest list passes through you. From the envelope, record:
 

@@ -585,10 +585,12 @@ def test_the_audit_upstream_call_runs_through_the_upstream_parser():
     _build_upstream_parser() with the flags the prose passes."""
     (call,) = [c for c in CALLS if c.rel == "skills/skf-audit-skill/references/init.md"
                and c.script == WORKSPACE_DRIFT]
-    words = _words(call.rest)
+    words = _words(SYNOPSIS_RE.sub(lambda m: " " + m.group(1) + " ", call.rest))
     assert words[0] == "upstream"
     args = _upstream_parser().parse_args(words[1:])
-    assert {args.source_root, args.baseline_commit, args.baseline_ref} == {OPAQUE + OPAQUE}
+    assert all(OPAQUE in value for value in (args.source_root, args.provenance_map, args.metadata))
+    # this call takes the baseline's commit and ref from the files
+    assert (args.baseline_commit, args.baseline_ref) == (None, None)
     assert call_error(WORKSPACE_DRIFT, call.rest) is None
 
 
@@ -651,6 +653,8 @@ def test_manifest_ops_commands_are_read_from_its_parser():
     # The upstream check: a required flag left out, an unknown flag, the
     # check that runs without `upstream`.
     ("skf-check-workspace-drift.py", ' upstream --source-root "{r}" --baseline-commit "{c}"'),
+    ("skf-check-workspace-drift.py", ' upstream --source-root "{r}" --metadata "{m}"'),
+    ("skf-check-workspace-drift.py", ' upstream --source-root "{r}" --provenance-map "{p}" --baseline-ref "{b}"'),
     ("skf-check-workspace-drift.py", ' upstream --source-root "{r}" --baseline-commit "{c}" --baseline-ref "{b}" --fetch'),
     ("skf-check-workspace-drift.py", ' "{r}" --pinned-commit "{c}"'),
     # The health check's helper: a flag lookup lacks, an action record does not write, version takes no argument,
@@ -693,6 +697,7 @@ def test_the_checker_rejects_broken_calls(script, rest):
      " --skill {skill-root} --project-root {project-root} --key workflow.persistent_facts | uv run {kickoffScript}"),
     ("skf-check-workspace-drift.py",
      ' upstream --source-root "{r}" --baseline-commit "{c}" --baseline-ref "{b}" [--timeout "{t}"]'),
+    ("skf-check-workspace-drift.py", ' upstream --source-root "{r}" --provenance-map "{p}" [--metadata "{m}"]'),
     # A repeatable synopsis group: quick-skill's entry files, audit-skill's by-eye details.
     ("skf-extract-public-api.py",
      " --mode quick --language {l} --source-root {r} --entry-file {e} [--entry-file {e}]..."),

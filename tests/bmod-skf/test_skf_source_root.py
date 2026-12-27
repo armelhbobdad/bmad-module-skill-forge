@@ -380,6 +380,17 @@ class TestTheResolveCommand:
         assert (proc.returncode, proc.stdout) == (1, "")
         assert proc.stderr.startswith("error: ") and proc.stderr.count("\n") == 1
 
+    @pytest.mark.parametrize("fields", [
+        {"version": "1.0.0-rc.1+b5", "source_ref": "@scope/pkg@1.0.0", "source_commit": "0" * 40},
+        {"version": "2.0 (beta)", "source_ref": "livekit/v0.7.42", "source_commit": "local"},
+        {"version": None, "source_ref": None, "source_commit": None}, {"version": 1, "source_ref": ["'"]},
+        {"source_ref": {"a": "v1.0.0", "b": None}, "source_commit": {"a": "0" * 40}},
+        {"source_ref": "the user's local copy", "source_commit": "v1`0", "version": "1.0.0$HOME"},
+        {"source_ref": {"a": "v1.0.0", "b": "v1.0.0'x"}}, {"description": "It's `$HOME`"}])
+    def test_what_the_other_fields_hold_stops_nothing(self, tmp_path, fields):
+        """`resolve` gives the source root alone, whatever the other fields hold."""
+        assert _ok(self._resolve(tmp_path, {"source_root": URL, **fields}))["source_root"] == URL
+
 
 # --------------------------------------------------------------------------
 # every writer, then every reader

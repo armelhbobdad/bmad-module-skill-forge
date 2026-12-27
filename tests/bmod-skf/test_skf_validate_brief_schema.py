@@ -542,6 +542,19 @@ class TestTargetVersionMatchesVersion:
         assert result["valid"] is True
 
 
+class TestARefNoCommandCanHold:
+    @pytest.mark.parametrize("field", ["target_ref", "source_ref"])
+    @pytest.mark.parametrize("ref", ["the user's branch", "v1$HOME", "v1;0", "livekit/v0.7.42"])
+    def test_it_passes_since_no_step_types_it(self, field, ref) -> None:
+        result = mod.validate_brief({**_valid_brief(), field: ref})
+        assert result["valid"] is True, result["errors"]
+
+    @pytest.mark.parametrize("field", ["version", "target_version"])
+    def test_the_schema_keeps_them_out_of_a_version(self, field) -> None:
+        for value in ("1.0.0'x", "1.0.0$HOME", "1.0.0-`x", "1.0 beta"):
+            assert mod.validate_brief({**_valid_brief(), field: value})["valid"] is False, value
+
+
 # --------------------------------------------------------------------------
 # Date-scalar guard (issue #385) — unquoted YAML dates must not crash
 # --------------------------------------------------------------------------
