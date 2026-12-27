@@ -77,7 +77,9 @@ describes, so a change on one side that the other does not follow fails:
   its table or its question says to answer Yes, in the forms
   _tells_to_say_yes sees.
 - Updating BMAD in Getting Started adds each BMAD module at the release the
-  install step names, and leaves the override forms to Troubleshooting.
+  install step names, and leaves the override forms to Troubleshooting;
+  BMAD Synergy says which BMAD release each difference is about, and puts a
+  content skill under `[agent]` in Amelia's own file.
 
 Every slicer asserts its markers, so a renamed heading fails instead of
 passing vacuously.
@@ -3369,6 +3371,38 @@ def test_updating_bmad_leaves_the_override_forms_to_troubleshooting():
     for form in TYPED_FORMS:
         key = form.split(" = ")[0]
         assert key == "persistent_facts" or key not in section, key
+
+
+def test_synergy_puts_the_content_skill_in_amelias_own_file():
+    """From BMAD 7.3.0 Amelia builds, and reads `persistent_facts` under `[agent]` in her own file only: under
+    `[workflow]` there she does not start, and an entry in a Build skill's file does not reach her."""
+    build = _slice(_read(SYNERGY), "### Implement and Validate", "### Unattended Builds")
+    [block] = re.findall(r"```toml\n(.*?)```", build, re.S)
+    assert tomllib.loads(block) == {"agent": {"persistent_facts": ["file:.claude/skills/hono/SKILL.md"]}}
+    lead = _paragraph(build, "To keep one skill in front of Amelia in every session")
+    assert "to `persistent_facts` under `[agent]` in `_bmad/custom/bmad-agent-dev.toml`" in lead
+    after = _paragraph(build, "Write it under `[agent]`, not `[workflow]`")
+    for token in ("stops Amelia before she starts, with a `HALT` that names the key",
+                  "but on BMAD 7.3.0 Amelia does not read it: move it to her file"):
+        assert token in after, token
+    assert "(/docs/bmad-synergy.md#implement-and-validate)" in _updating_bmad()
+
+
+def test_synergy_says_which_bmad_release_it_describes():
+    """The page describes the release the install steps add. Skill Forge accepts an older one too, so each thing that
+    differs there is said of that release by name."""
+    synergy = _read(SYNERGY)
+    assert (f"it describes BMAD {CORE_TOOLS_RELEASE}, and says where {REQUIRED_BMAD}, the oldest release Skill Forge accepts, "
+            "differs.") in synergy
+    for token in (f"On BMAD {REQUIRED_BMAD}, Amelia hands each build to `bmad-build` or `bmad-build-auto`.",
+                  f"On BMAD {REQUIRED_BMAD} the unattended skill is `bmad-build-auto`",
+                  f"On BMAD {REQUIRED_BMAD} it always stops and says so",
+                  f"On BMAD {REQUIRED_BMAD}, `bmad-project-context` keeps its rules in a block between"):
+        assert token in synergy, token
+    # The skills that 7.3.0 deprecates stand in no diagram and no trigger, where a reader would start one.
+    for line in synergy.splitlines():
+        if "-->" in line or line.startswith("**Trigger"):
+            assert "bmad-build" not in line, line
 
 
 def test_the_docs_give_the_commands_the_helper_cli_prints():
