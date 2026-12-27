@@ -574,6 +574,17 @@ test('the guide gives an IDE left without SKF 13 the command migrate prints for 
   const command = addAgainCommand('<version>', 'project');
   assert.match(command, / -p$/, 'migrate names no scope, so the skills CLI asks for one');
   assert.ok(relay.includes(`\`${command}\``), `the guide does not give ${command}`);
+  // -p installs into the folder the command runs in, and the skills CLI picks the agents chosen last, not the one left.
+  const told = relay.slice(relay.indexOf(command));
+  assert.ok(
+    told.includes('to run from the project folder, choosing that agent '),
+    'the guide does not say where to run it and what to pick',
+  );
+  assert.ok(relay.includes('For iFlow, say that the skills CLI cannot add SKF.'), 'the guide gives iFlow a command that cannot add it');
+  assert.ok(
+    relay.includes('For each entry but iFlow, and Kiro once `.agents/skills/bmod-skf` is there, give the user'),
+    'the guide gives Kiro a command that only puts Skill Forge where it is',
+  );
 });
 
 test('migrate refuses and changes nothing when [modules.skf] is missing, as the precautions say', () => {
