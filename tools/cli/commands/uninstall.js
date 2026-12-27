@@ -14,7 +14,7 @@
  * removes anything, pointing to migrate, when Skill Forge 13 is there or set
  * up: the removal would delete what of the SKF 13 skill folders, its module
  * root _bmad/skf/scripts/ and the sidecar it reads is there. A record in the
- * home folder's skills folders (npx skills add -g) stops it too, though the
+ * home folder's skills folders (the skills CLI's add -g) stops it too, though the
  * removal leaves it: the refusal then names the install steps, whose migrate
  * keeps the SKF 12 settings, and the Skill Forge 12 package's uninstall. In a
  * BMAD v6 project,
@@ -31,6 +31,7 @@ const { readManifest, MANIFEST_DIR, MANIFEST_FILE } = require('../lib/manifest')
 const { SkillsCliInstallError, classifyIdeTargets, ideTargetEntryCount, removeAllSkfSkills } = require('../lib/ide-skills');
 const { GITKEEP, resolveProjectFolder } = require('../lib/project-folders');
 const { readProjectState } = require('../lib/project-state');
+const { guideOptions } = require('../lib/prompts');
 const { commands, removeSteps } = require('../lib/steps');
 
 // The SKF module folder the installer writes, whatever the manifest's skf_folder says.
@@ -321,6 +322,7 @@ module.exports = {
       const shouldProceed = await confirm({
         message: 'Proceed with uninstall?',
         initialValue: false,
+        ...guideOptions(),
       });
 
       if (isCancel(shouldProceed) || !shouldProceed) {
@@ -386,7 +388,7 @@ module.exports = {
       await removeEmptyDir(path.join(projectDir, MANIFEST_DIR));
       await removeEmptyDir(path.join(projectDir, '_bmad'));
 
-      outro('SKF uninstalled successfully.');
+      outro('SKF uninstalled successfully.', guideOptions());
 
       process.exit(0);
     } catch (error) {

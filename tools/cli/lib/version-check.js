@@ -6,6 +6,8 @@
 
 const https = require('node:https');
 const chalk = require('chalk');
+const { readLockPin } = require('./lock-pin');
+const { readProjectState } = require('./project-state');
 
 const PACKAGE_NAME = 'bmad-module-skill-forge';
 const REGISTRY_URL = `https://registry.npmjs.org/${PACKAGE_NAME}/latest`;
@@ -138,11 +140,29 @@ function compareVersions(current, latest) {
 }
 
 /**
+ * The subcommand the update notice names for the project in `root`: update in
+ * a BMAD v6 project, which update keeps on Skill Forge 12 whatever is
+ * installed; pin when Skill Forge is installed there pinned to a tag, which
+ * only adding it again moves, or only in the home folder, whose install pin
+ * moves with -g; else update, whose steps fit every other project.
+ */
+async function noticeSubcommand(root) {
+  try {
+    const { records, v6Only } = await readProjectState(root);
+    if (v6Only || records.length === 0) return 'update';
+    // Records in the project come first, and its lock describes no install in the home folder.
+    return records[0].scope === 'global' || (await readLockPin(root))?.tag ? 'pin' : 'update';
+  } catch {
+    return 'update';
+  }
+}
+
+/**
  * Start an async version check. Call the returned function after your
  * command finishes to print the update notice (if any).
  */
 function startVersionCheck(currentVersion) {
-  const checkPromise = fetchLatestVersion().then((latestVersion) => {
+  const checkPromise = fetchLatestVersion().then(async (latestVersion) => {
     if (!latestVersion || !compareVersions(currentVersion, latestVersion)) {
       return null;
     }
@@ -150,7 +170,7 @@ function startVersionCheck(currentVersion) {
       '\n' +
       chalk.hex('#F59E0B')(`  Update available: ${chalk.dim(currentVersion)} → ${chalk.hex('#FBBF24').bold(latestVersion)}`) +
       '\n' +
-      chalk.dim(`  Run: npx bmad-module-skill-forge@latest install`) +
+      chalk.dim(`  Run: npx bmad-module-skill-forge@latest ${await noticeSubcommand(process.cwd())}`) +
       '\n'
     );
   });

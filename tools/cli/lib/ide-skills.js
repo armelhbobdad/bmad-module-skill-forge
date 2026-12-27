@@ -7,7 +7,7 @@
  * link and keeps every file SKF did not install.
  *
  * The installer that wrote these folders is gone: Skill Forge 13 installs
- * through the skills CLI (npx skills add) and `bmad setup skf`.
+ * through the skills CLI and `bmad setup skf`.
  */
 
 const path = require('node:path');
@@ -258,7 +258,7 @@ class SkillsCliInstallError extends Error {
         `Skill Forge 13 or later is installed or set up for this project:\n${listed}\n` +
         `The Skill Forge 12 uninstall would delete what Skill Forge 13 or later uses: ${atRiskText}. ` +
         `Move the Skill Forge 12 files into a backup instead: run ${c.migrateByHand}. To remove Skill Forge 13 or later, ` +
-        'ask the bmad skill to remove module skf, then run "npx skills remove". Nothing was changed.';
+        `ask the bmad skill to remove module skf, then run "${c.skillsRemove}". Nothing was changed.`;
     }
     super(message);
     this.name = 'SkillsCliInstallError';
