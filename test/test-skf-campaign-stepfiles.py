@@ -230,9 +230,14 @@ class TestSetupOpening:
         # A pasted list goes in through a file, in a run folder this step makes and removes.
         written = "written to `{run_dir}/targets.txt` with a file write, never `echo` or a heredoc, then parsed with `uv run "
         assert written + '{manifestScript} "{run_dir}/targets.txt"`' in intake
-        assert '"{project-root}/_bmad-output/.skf-run/skf-campaign-XXXXXXXX"`, with `{run_dir}`' in intake
+        assert ('`mkdir -p "{project-root}/_bmad-output/.skf-run" && mktemp -d '
+                '"{project-root}/_bmad-output/.skf-run/skf-campaign-XXXXXXXX"`, with `{run_dir}` ← the path it prints') in intake
+        # A run cut short before §2 leaves its folder, which the next one sweeps, as Init Forge and the forger do.
+        assert intake.index("`uv run {emitEnvelopeHelper} sweep-runs --run-root "
+                            '"{project-root}/_bmad-output/.skf-run" --prefix skf-campaign-`') < intake.index("`mkdir -p ")
         setup = (CAMPAIGN_DIR / "references" / "step-01-setup.md").read_text(encoding="utf-8")
-        assert 'remove it once `init` exits 0: `rm -rf "{run_dir}"`' in setup
+        assert 'or `"{run_dir}/targets.txt"`, which holds the corrected manifest lines):' in setup
+        assert 'remove it once `init` has run, whatever its exit code: `rm -rf "{run_dir}"`' in setup
 
     def test_paste_takes_the_documented_manifest_format(self, intake: str) -> None:
         # One copy of the line format, here beside the parser call that reads it, not in SKILL.md.
