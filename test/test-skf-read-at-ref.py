@@ -143,6 +143,12 @@ PINS = {
                   "another version than the skill names. `HEAD` is the default branch, also for a run that resolved no ref, and a "
                   "full commit works as a tag or a branch does. `local` marks a source read from disk and names nothing on GitHub: "
                   "never pass it.\n"),
+    # Audit Skill always has the folder it compares with: a read through GitHub would be of another commit
+    "audit-quick": ("skf-audit-skill/references/re-index.md",
+                    "- **Quick:** no runner runs: §3 reads every file by text pattern, from `{source_root}`.\n"),
+    "audit-tools": ("skf-audit-skill/references/re-index.md",
+                    "**Tool resolution:** `gh_bridge` → direct file I/O under `{source_root}`, never the GitHub API: the audit "
+                    "compares the skill with that folder, and GitHub would answer with its default branch."),
     # Brief Skill's auto path: the docs of the version the skill is built from
     "auto-docs-ref": ("skf-brief-skill/references/step-auto-brief.md",
                       "Pass `--ref` when the brief holds a `target_ref` and its `forge_tier` is not `Quick`: the helper then reads the "
