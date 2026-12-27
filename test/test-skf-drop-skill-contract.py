@@ -2098,6 +2098,64 @@ def test_a_headless_refusal_names_the_keep_to_re_run_with(tmp_path):
     assert envelope["error"]["reason"].endswith("`keep=0.5.0` to make `0.5.0` active and drop `0.6.0` in one run.")
 
 
+# select.md §7's condition of the active-version guard, which _guard_refuses restates over the roster's entry.
+GUARD_CHECK = ("When `target_in_manifest` is true, one version was selected (§6 [N]), its `{version_rows}` entry's `status` is "
+               "`\"active\"`, `{version_counts}.non_deprecated` (§5) is above `1` and no `keep_version` is bound, the drop "
+               "would leave `{target_skill}` without an active version:")
+
+
+def _guard_refuses(entry: dict, version: str, keep: str | None = None) -> bool:
+    [row] = [row for row in entry["versions"] if row["version"] == version]
+    return entry["in_manifest"] and row["status"] == "active" and entry["counts"]["non_deprecated"] > 1 and keep is None
+
+
+@pytest.mark.parametrize("before", [{"1.0.0": "active"}, {"1.2.3": "archived", "1.0.0": "archived", "1.2.3+build.5": "active"},
+                                    {"1.0.0": "archived", "1.2.3+build.5": "active"}],
+                         ids=["first-export", "the-folder-was-listed", "the-folder-was-never-listed"])
+def test_the_guard_applies_to_the_exported_folder_of_a_version_with_build_metadata(tmp_path, before):
+    """The folder is `1.2.3` and metadata.json says `1.2.3+build.5`. After Export Skill's `set`, as documented, the roster
+    lists the folder as the active version: a headless `version=1.2.3` is refused with exit 5 and names the `keep=` to
+    add, Older versions leave it out, and the run with that `keep=` drops it and keeps the other."""
+    [active] = [version for version, status in before.items() if status == "active"]
+    skills, forge = _cognee(tmp_path, before, active, on_disk=("1.2.3", "1.0.0"))
+    package = skills / "cognee" / "1.2.3" / "cognee" / "metadata.json"
+    package.write_bytes(json.dumps({"name": "cognee", "version": "1.2.3+build.5", "generated_by": "create-skill"}).encode())
+    _link_active(skills / "cognee", "1.2.3")
+    row = next(row for row in _roster_entry(skills, forge, "cognee")["versions"] if row["version"] == "1.2.3")
+    assert row["status"] != "active", "before this export the guard did not apply to the folder"
+    [record] = [line for block in _fenced(_read(EXPORT_UPDATE), "bash") for line in block.split("\n")
+                if '{manifestOpsHelper} "{skills_output_folder}" set ' in line]
+    record = record.replace("[--ides='{ides_written}']", "--ides='claude-code'").replace("{skill-name}", "cognee")
+    proc = _run(record, _values(skills, resolved_version="1.2.3"))
+    assert proc.returncode == 0, proc.stderr
+
+    entry = _roster_entry(skills, forge, "cognee")
+    assert (entry["active_version"], entry["keep_candidate"]) == ("1.2.3", "1.0.0")
+    assert "1.2.3" not in entry["older_versions"] and "1.0.0" in entry["older_versions"]
+    guard = _section(_read(SELECT), "### 7. Active Version Guard", "### 8. ")
+    assert GUARD_CHECK in guard and _guard_refuses(entry, "1.2.3")
+    [ending] = re.findall(r'ends with: "(Or re-run with [^"]+)"', guard)
+    ending = ending.replace("{keep_candidate}", entry["keep_candidate"]).replace("{version}", "1.2.3")
+    envelope = _emit_halt(tmp_path, {"phase": "select:active-version-guard", "halt_reason": "active-version-guard-refused",
+                                     "exit_code": 5, "skill": "cognee", "versions_affected": ["1.2.3"],
+                                     "reason": "Cannot drop the active version `1.2.3`. " + ending})
+    assert (envelope["exit_code"], envelope["versions_affected"]) == (5, ["1.2.3"])
+    assert envelope["error"]["reason"].endswith("Or re-run with `keep=1.0.0` to make `1.0.0` active and drop `1.2.3` in one run.")
+
+    assert _keep_is_valid({row["version"]: row for row in entry["versions"]}, "1.0.0", ["1.2.3"])
+    assert not _guard_refuses(entry, "1.2.3", keep="1.0.0")
+    calls = _version_level_calls()
+    for command in (calls["update"], calls["set"], calls["deprecate"].replace(EACH_VERSION, "'1.2.3'")):
+        proc = _run(command, _values(skills, keep_version="1.0.0"))
+        assert proc.returncode == 0, (command, proc.stderr)
+    entry = _roster_entry(skills, forge, "cognee")
+    assert entry["active_version"] == "1.0.0"
+    assert {row["version"]: row["status"] for row in entry["versions"] if row["on_disk"]} == {
+        "1.2.3": "deprecated", "1.0.0": "active"}
+    assert (skills / "cognee" / "active").resolve() == (skills / "cognee" / "1.0.0").resolve()
+    assert _final_state(skills, ["1.2.3"])["failures"] == []
+
+
 @pytest.mark.parametrize("link, keep", [("0.7.0", None), ("0.4.0", "0.4.0")],
                          ids=["unexported-version", "older-version-made-active-by-hand"])
 def test_a_keep_leaves_a_link_that_names_another_version_where_it_is(tmp_path, link, keep):
