@@ -1149,7 +1149,7 @@ def _scan(work: Path, *args: str) -> subprocess.CompletedProcess:
 
 @pytest.mark.parametrize("form, named", [
     (".", False), ("./", False), ("{project}", True), ("{project}/", True), ("{url}", True), ("../myproj", True),
-    ("./sub", False), ("..", False), ("o/myproj", True), ("o/lib", False), ("https://github.com/o/myproj.git", True),
+    ("./sub", False), ("..", False), ("sub/..", False), ("{project}/sub/..", False), ("o/myproj", True), ("o/lib", False), ("https://github.com/o/myproj.git", True),
     ("https://docs.example.com/myproj/", True), ("C:\\src\\myproj", True),
 ])
 def test_the_brief_names_the_package_as_its_source_repo_typed_did(tmp_path, form, named):
@@ -1172,6 +1172,15 @@ def test_the_brief_names_the_package_as_its_source_repo_typed_did(tmp_path, form
             assert (read.returncode, read.stderr, read.stdout) == (0, "", typed.stdout), read.stderr
             [match] = json.loads(read.stdout)["matches"]
             assert match["context_line"] == ("- `b` was renamed to `y`." if named else "- `a` was renamed to `x`."), work
+
+
+def test_the_brief_and_each_package_flag_name_the_package_together(tmp_path):
+    releases, brief = tmp_path / "releases.md", tmp_path / "skill-brief.yaml"
+    releases.write_text("## one@1.0.0\n- `a` was renamed to `x`.\n\n## two@1.0.0\n- `b` was renamed to `y`.\n\n## 4.1.0\n"
+                        "- `c` was renamed to `z`.\n", encoding="utf-8")
+    brief.write_text("source_repo: o/two\n", encoding="utf-8")
+    done = _scan(tmp_path, "--version=4.1.0", "--package=one", "--brief", str(brief), "--max-candidates", "1", str(releases))
+    assert [match["line_number"] for match in json.loads(done.stdout)["matches"]] == [8], done.stderr
 
 
 @pytest.mark.parametrize("text", ["name: demo\n", "source_repo:\n", "source_repo: 3\n", "source_repo: [o/lib]\n", "", "- a\n"])
