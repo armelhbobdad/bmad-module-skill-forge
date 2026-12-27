@@ -13,7 +13,7 @@ await cognee.search(  # [AST:cognee/api/v1/search/search.py:L45]
 )
 ```
 
-The exports the skill documents carry a receipt: the file and line in the upstream repo each one came from. `AST` means ast-grep matched the definition there; an export SKF read by eye instead carries an `[SRC:...]` receipt and a lower confidence label. Create Skill records the commit SHA those lines were read at in the skill's `metadata.json`, and Stack Skill one per repository in its provenance map. Quick Skill records only the tag or ref it read, and nothing when it read the default branch. Your AI reads these instead of guessing from training data, and you can open the source at that commit to confirm the function exists. If the skill and the source disagree, that's a bug.
+In a skill compiled with Create Skill, almost every documented export carries a receipt: the file and line in the source it came from, or the documentation page. `AST` means ast-grep matched the definition there; an export SKF read by eye instead carries an `[SRC:...]` receipt and a lower confidence label. When Create Skill clones the source repository, the skill's `metadata.json` also records the commit SHA it read. Your AI reads these instead of guessing from training data, and you can open the source at that commit to confirm the function exists. If the skill and the source at that commit disagree, that's a bug. Quick Skill writes no receipts for its exports: it records only the tag or ref it read, and nothing when it read the default branch. A stack skill cites your project's code and installed libraries, or the skills it was composed from, and its `metadata.json` names no commit.
 
 Want to see the full audit on a real shipped skill before you install anything? → [Verifying a Skill](/docs/verifying-a-skill.md).
 
@@ -125,7 +125,7 @@ One command turns a repo URL (or a doc URL) into a verified skill. It scopes the
 @Ferris QS https://github.com/bmad-code-org/BMAD-METHOD
 ```
 
-Ferris reads the repository, extracts the public API, and generates a skill in under a minute. It is a best-effort draft: it lists the exports and usage examples but carries no receipt on each instruction, so use `forge-auto` or `forge` when you need receipts. The skill lands in your skills folder (`skills/` by default) under `<name>/<version>/<name>/`, as `SKILL.md`, `context-snippet.md` and `metadata.json`. Quick Skill stops there. To test and export the skill in the same run, use `@Ferris forge-quick <package-or-url>` instead, or run `@Ferris TS` and then `@Ferris EX`, each in a fresh session.
+Ferris reads the repository, extracts the public API, and generates a skill in under a minute. It is a best-effort draft: it lists the exports and usage examples but carries no receipts for its exports, so use `forge-auto` or `forge` when you need receipts. The skill lands in your skills folder (`skills/` by default) under `<name>/<version>/<name>/`, as `SKILL.md`, `context-snippet.md` and `metadata.json`. Quick Skill stops there. To test and export the skill in the same run, use `@Ferris forge-quick <package-or-url>` instead, or run `@Ferris TS` and then `@Ferris EX`, each in a fresh session.
 
 **Targeting a specific version:** Append `@version` to pin the skill to a library version:
 ```
