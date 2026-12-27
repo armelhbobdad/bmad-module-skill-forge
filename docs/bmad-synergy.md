@@ -33,13 +33,13 @@ A BMAD project that also uses SKF ends up with two different kinds of `SKILL.md`
 | | BMAD skill | SKF content skill |
 |---|---|---|
 | **Created by** | Installing a BMAD module (`npx skills add`, `npx bmad-method install` or a [plugin](#bmad-plugin-installs), then `bmad setup`) | `@Ferris CS` / `QS` / `SS` |
-| **File contains** | How a BMAD agent or workflow runs: its persona, steps and checks | The instructions themselves, with citations to real source code |
+| **File contains** | How a BMAD agent or workflow runs: its persona, steps and checks | The instructions themselves, built from real source code and docs |
 | **Updates when** | You reinstall or upgrade BMAD | You run `@Ferris US` after the upstream source changes |
-| **Provenance** | Ships with its BMAD module, at that module's version | Points to upstream repo commits, files, and line ranges |
+| **Provenance** | Ships with its BMAD module, at that module's version | Points to the source files and lines, or the documentation pages, behind the exports (a Quick Skill draft names only the repository) |
 | **Checked by** | `bmad-eval` (from Toolsmith), on eval cases you write and keep under `evals/`, such as those for a skill Smithy builds | `@Ferris TS` against its source, `@Ferris AS` for drift |
 | **Example** | `bmad-agent-pm/SKILL.md` runs John, who coaches a PRD | `skills/hono/4.6.0/hono/SKILL.md` contains verified Hono API signatures |
 
-> BMAD skills *run workflows*. SKF skills *are a workflow's output, frozen with citations*. Both coexist in the same IDE skills directory on purpose.
+> BMAD skills *run workflows*. SKF skills *are a workflow's output, frozen at the version they were built from*. Both coexist in the same IDE skills directory on purpose.
 
 When a BMAD agent runs a workflow, that workflow can consult SKF content skills for verified API knowledge. The two kinds of skills work together; they don't compete.
 

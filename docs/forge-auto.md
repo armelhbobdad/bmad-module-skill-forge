@@ -57,7 +57,7 @@ forge-auto's `[auto]` flags activate several behaviors that normally require man
 
 A successful forge-auto run writes a complete skill package to your skills folder (`skills/<name>/<version>/<name>/` by default), then exports it, ready for use. The package includes:
 
-- `SKILL.md`: the compiled skill, where each instruction cites the source it came from
+- `SKILL.md`: the compiled skill, where almost every documented export cites the source it came from
 - `references/`: detail files, one per group of functions or types
 - `metadata.json`: version, source, and how many exports landed in each confidence tier
 - `context-snippet.md`: a short index of the skill, which export adds to your IDE's context file (CLAUDE.md, AGENTS.md or .cursorrules)

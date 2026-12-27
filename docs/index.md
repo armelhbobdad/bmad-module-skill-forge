@@ -1,10 +1,10 @@
 ---
 title: Skill Forge (SKF)
-description: "Skills whose documented exports cite their source: a file and line at a pinned commit, or a documentation URL. Check a citation yourself, in three steps."
+description: "Skills built from source code and docs. Create Skill cites a file and line, or a documentation URL, for almost every export it documents. Check a citation yourself, in three steps."
 template: splash
 hero:
   title: Skill Forge
-  tagline: "Instructions for your AI that cite their source: a file and line at a pinned commit, or a documentation URL."
+  tagline: "Instructions for your AI, built from source code and docs. Create Skill cites the file and line, or the documentation URL, for almost every export it documents."
   actions:
     - text: Why Skill Forge?
       link: ./why-skf/
@@ -22,7 +22,7 @@ AI agents hallucinate API calls. They invent function names, guess parameter typ
 
 ## The fix
 
-Skill Forge reads a library's source code and docs and writes a skill: an instruction file (SKILL.md) your AI agent loads before it writes code. The exports it documents come with a receipt. The receipt points back to where the export came from: a file and line at a pinned commit in the upstream repository, or the documentation page it was read from.
+Skill Forge reads a library's source code and docs and writes a skill: an instruction file (SKILL.md) your AI agent loads before it writes code. With Create Skill, almost every documented export comes with a receipt. The receipt points back to where the export came from: a file and line in the source, or the documentation page it was read from. When the source is in git, the skill also records the commit it was at.
 
 <div class="receipt-sample">
   <span class="receipt-sample__label">An ast-grep receipt looks like</span>
@@ -30,7 +30,7 @@ Skill Forge reads a library's source code and docs and writes a skill: an instru
   <span class="receipt-sample__check" aria-label="verified">✓</span>
 </div>
 
-When SKF reads a definition by eye instead, the receipt says so: `[SRC:...]`, with a lower confidence label. SKF's rule is to leave out what it can't cite. The main exception is Quick Skill (QS), a fast, best-effort draft with no receipt on each instruction.
+When SKF reads a definition by eye instead, the receipt says so: `[SRC:...]`, with a lower confidence label. SKF's rule is to leave out what it can't cite. The main exception is Quick Skill (QS), a fast, best-effort draft with no receipt on each instruction. A stack skill (SS) has receipts of another kind: they name your project's code and installed libraries, or the skills it was composed from.
 
 <!-- Raw HTML bypasses rehype-markdown-links, so this href ships verbatim and
      cannot take the `/docs/*.md` form the Markdown links use: nothing would
@@ -51,7 +51,7 @@ When SKF reads a definition by eye instead, the receipt says so: `[SRC:...]`, wi
 | RAG (retrieval) or pasting code into the prompt | Finds relevant code snippets | Hands over loose fragments, not a finished skill your agent can follow |
 | Manual authoring | High initial accuracy | Drifts as the source code changes, doesn't scale across dependencies |
 | IDE built-in context (Copilot, Cursor) | Convenient, zero setup | Uses generic training data, not your project's specific integration patterns |
-| **Skill Forge** | **Documented exports cite their source: an upstream `file:line` at a pinned commit, or a doc URL for docs-only skills. You can check a citation yourself, in three steps.** | **How deep it digs depends on which analysis tools you have installed. SKF detects them and picks a tier for you: Quick, Forge, Forge+ or Deep.** |
+| **Skill Forge** | **With Create Skill, almost every documented export cites its source: a `file:line`, or a doc URL for docs-only skills. When the source is in git, the skill records its commit too. You can check a citation yourself, in three steps.** | **How deep it digs depends on which analysis tools you have installed. SKF detects them and picks a tier for you: Quick, Forge, Forge+ or Deep.** |
 
 </div>
 

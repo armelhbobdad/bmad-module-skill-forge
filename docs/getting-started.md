@@ -13,7 +13,7 @@ await cognee.search(  # [AST:cognee/api/v1/search/search.py:L45]
 )
 ```
 
-The exports the skill documents carry a receipt: the file and line in the upstream repo each one came from. `AST` means ast-grep matched the definition there; an export SKF read by eye instead carries an `[SRC:...]` receipt and a lower confidence label. Create Skill records the commit SHA those lines were read at in the skill's `metadata.json`, and Stack Skill one per repository in its provenance map. Quick Skill records only the tag or ref it read, and nothing when it read the default branch. Your AI reads these instead of guessing from training data, and you can open the source at that commit to confirm the function exists. If the skill and the source disagree, that's a bug.
+In a skill compiled with Create Skill, almost every documented export carries a receipt: the file and line in the source it came from. `AST` means ast-grep matched the definition there; an export SKF read by eye instead carries an `[SRC:...]` receipt and a lower confidence label. When the source is in git, Create Skill also records the commit SHA it was at in the skill's `metadata.json`. Your AI reads these instead of guessing from training data, and you can open the source at that commit to confirm the function exists. If the skill and the source disagree, that's a bug. Quick Skill writes no receipts: it records only the tag or ref it read, and nothing when it read the default branch. A stack skill's receipts name your project's code and installed libraries, or the skills it was composed from.
 
 Want to see the full audit on a real shipped skill before you install anything? → [Verifying a Skill](/docs/verifying-a-skill.md).
 

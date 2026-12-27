@@ -1,6 +1,6 @@
 # Contributing to Skill Forge
 
-SKF turns code and docs into verified agent skills. The exports a skill documents cite where they come from: a file and a line at a pinned commit, or a documentation URL. See [README.md](README.md) for the pitch; this file covers how to land changes without setting the test suite on fire.
+SKF turns code and docs into verified agent skills. In a skill compiled with Create Skill, almost every documented export cites where it comes from: a file and a line in the source, or a documentation URL. See [README.md](README.md) for the pitch; this file covers how to land changes without setting the test suite on fire.
 
 SKF is a [BMAD](https://github.com/bmad-code-org/BMAD-METHOD) module. For BMAD philosophy, framework conventions, and module-authoring patterns in general, start at [docs.bmad-method.org](https://docs.bmad-method.org). This doc stays scoped to what's SKF-specific.
 
@@ -267,7 +267,7 @@ Forger-sidecar (`skills/bmod-skf/scripts/forger/`) is Ferris's own memory: `pref
 
 - **The fixture shared with UltraCode Goal.** `test/fixtures/health-check-shared.json` pins what `skf-health-check-seen.py` shares with UltraCode Goal's `health_check_fp.py`: the golden fingerprints, the defect-key and section-slug rules, the seen verdicts with their opening lines, and the record rules. It is byte-identical in both repositories, and each runs every row through its own helper (`test/test-skf-health-check-shared-fixture.py` here). A change to it, or to a rule it pins, is one pull request per repository: make the same edit, byte for byte, in both copies, and set `FIXTURE_SHA256` in both adapters to the new file's sha256. The pin catches an accidental edit only, since a deliberate one updates it. The [drift job](.github/workflows/health-check-fixture-drift.yaml) compares this copy with the one on UltraCode Goal's `main` every day; run it on demand with `gh workflow run health-check-fixture-drift.yaml`. It is red between the merges of the two pull requests, as expected, and turns green once both are merged.
 
-- **Provenance failures are always bugs.** If an AST citation in a SKF-compiled skill doesn't resolve to the claimed line at the claimed commit, that's the whole deal breaking — please file it.
+- **Provenance failures are bugs.** If an `[AST:...]` citation in a skill that Create Skill compiled from a repository doesn't resolve to the claimed line at the claimed commit, please file it: that's the whole deal breaking. For a skill compiled from a local folder, first check that the folder held no uncommitted changes, since the skill does not record them.
 
 ## What We Don't Accept
 

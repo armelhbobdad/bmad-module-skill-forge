@@ -29,7 +29,7 @@ Provenance means a skill says where its content came from. For code, that's a fi
 - `[QMD:oms-cognee-temporal:releases.md]`: found in indexed release notes and other developer discourse (T2)
 - `[EXT:https://docs.cognee.ai/getting-started/quickstart]`: taken from external documentation (T3)
 
-This is the opposite of how most AI tools work. They generate plausible-sounding content from training data; SKF works from what it can cite. Skills compiled at the Quick tier rely on best-effort source reading rather than AST verification, but they still cite their sources, as `[SRC:file:Lnn]` (T1-low). Not every line of a compiled skill has a citation: almost every documented export does, while overviews and notes that tie them together may not. Two kinds of uncited content are marked: sections you write yourself between `[MANUAL]` markers, and integrations labeled `[inferred from shared domain]` in a stack skill assembled from existing skills. Quick Skill (`@Ferris QS`) is the exception: it writes a fast, best-effort draft from the source and README, with no citation on each instruction and no provenance map.
+This is the opposite of how most AI tools work. They generate plausible-sounding content from training data; SKF works from what it can cite. Skills compiled at the Quick tier rely on best-effort source reading rather than AST verification, but they still cite their sources, as `[SRC:file:Lnn]` (T1-low). Not every line of a skill compiled with Create Skill has a citation: almost every documented export does, while overviews and notes that tie them together may not. Two kinds of uncited content are marked: sections you write yourself between `[MANUAL]` markers, and integrations labeled `[inferred from shared domain]` in a stack skill assembled from existing skills. Quick Skill (`@Ferris QS`) is the exception: it writes a fast, best-effort draft from the source and README, with no citation on each instruction and no provenance map. Stack Skill (`@Ferris SS`) cites other places: a stack built from your project names files and lines in its code and installed libraries, and one assembled from existing skills names the skill each export came from. [What each workflow records](/docs/verifying-a-skill.md#what-each-workflow-records) says which of them record a commit.
 
 ---
 
@@ -37,7 +37,7 @@ This is the opposite of how most AI tools work. They generate plausible-sounding
 
 Each piece of information in a skill carries a confidence level based on where it came from:
 
-- **T1 (AST extraction):** An ast-grep rule matched the export in the source code, so its signature comes from the code's structure at the pinned commit. Cited as `[AST:file:Lnn]`.
+- **T1 (AST extraction):** An ast-grep rule matched the export in the source code, so its signature comes from the code's structure. Cited as `[AST:file:Lnn]`.
 - **T1-low (source reading):** Found by reading source files directly without an ast-grep match. The location is correct but the type signature may be inferred. Produced by Quick tier, and by Forge, Forge+, or Deep when ast-grep cannot parse a specific file or when an export is read directly while ast-grep works. Cited as `[SRC:file:Lnn]`.
 - **T2 (evidence, Deep tier only):** Found by QMD, a local search engine that SKF uses to index the project's issues, pull requests, changelogs, and fetched documentation. Reliable context, but less definitive than source code itself. Cited as `[QMD:collection:document]`. T2 has two temporal subtypes:
   - **T2-past:** Historical context (closed issues, merged PRs, changelogs) explaining API design decisions. Surfaces in the skill's `references/` directory.
@@ -77,7 +77,7 @@ Audit Skill also checks the documentation pages a skill tracked when it was buil
 
 ## Version Pinning
 
-Every skill records the exact version (or commit) of the source code it was built from. This means you always know which version of the library the instructions apply to.
+SKF keeps each skill under a version, so you can see which version of the library the instructions apply to. Create Skill also records the commit the source was at, when the source is in git.
 
 By default, the version is auto-detected from the source (package.json, pyproject.toml, etc.). You can also target a specific version, either by giving it during `@Ferris BS` (Brief Skill) or by adding `@version` to a Quick Skill command (`@Ferris QS cognee@1.6.14`). This is especially useful for docs-only skills, where there is no source code to detect a version from. When you target a version on a remote repository, SKF finds the matching git tag and clones from it. That way the extracted API signatures come from that version's code, not from whatever is on the default branch with a label added. If no tag matches, Quick Skill lists the tags it found and offers to build from one of them, to drop the version or to cancel (a headless run stops), while Create Skill warns you and falls back to the default branch.
 

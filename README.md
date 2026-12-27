@@ -18,7 +18,7 @@
 [![Discord](https://img.shields.io/badge/Discord-Join%20Community-7289da?logo=discord&logoColor=white)](https://discord.gg/gk8jAdXWmj)
 [![GitHub stars](https://img.shields.io/github/stars/armelhbobdad/bmad-module-skill-forge?style=social)](https://github.com/armelhbobdad/bmad-module-skill-forge/stargazers)
 
-_Skill Forge analyzes your code repositories, documentation, and developer discourse to build verified instruction files for AI agents. The exports a skill documents link back to their upstream: a specific `file:line` at a pinned commit when source is available, or a documentation URL when it isn't._
+_Skill Forge analyzes your code repositories, documentation, and developer discourse to build verified instruction files for AI agents. In a skill compiled with Create Skill, almost every documented export cites its source: a specific `file:line`, or a documentation URL when there is no source to read. When the source is in git, the skill records its commit too._
 
 **If SKF fixes your agent's API guesses, give it a ⭐. It helps others find this tool.**
 **If it saved you an afternoon, [grab me a coffee ☕](https://buymeacoffee.com/armelhbobdad). It helps me keep forging.**
@@ -108,18 +108,20 @@ A skeptical reader is probably already considering one of these alternatives:
 
 |                            | **Skill Forge**                           | MCP doc servers   | Hand-edited `.cursorrules` | awesome-\* lists |
 | -------------------------- | ----------------------------------------- | ----------------- | -------------------------- | ---------------- |
-| Reproducible from upstream | AST + pinned commit (or pinned doc URL)   | varies; opaque    | whatever you wrote         | none             |
+| Reproducible from upstream | source commit, or doc URL and page hash   | varies; opaque    | whatever you wrote         | none             |
 | Version-pinned & immutable | yes, per-version directories              | runtime-dependent | rots silently              | no               |
 | Audit trail                | `provenance-map.json` + test + evidence   | depends on server | none                       | none             |
 | Runtime cost               | zero (markdown + JSON)                    | a running process | zero                       | zero             |
 | Lifecycle tooling          | rename, drop, update, export transactions | varies            | file surgery               | none             |
 | Checkable by a reader      | yes, export by export, in three steps     | rarely            | no                         | no               |
 
-The others aren't bad. They solve different problems. **SKF solves exactly one: where a documented export comes from. The citation names a file and a line at one commit, or a documentation page, so you can check it against the source yourself.**
+The Skill Forge column describes a skill that Create Skill compiled from a git repository or from documentation pages. A Quick Skill draft has no provenance map and no citation for each export, and a stack skill cites your project's code and installed libraries, or the skills it was composed from.
+
+The others aren't bad. They solve different problems. **SKF solves exactly one: where a documented export comes from. The citation names a file and a line, or a documentation page, so you can check it against the source yourself.**
 
 ## How Skill Forge Fixes This
 
-SKF extracts real function signatures, types, and patterns from code, docs, and developer discourse. What it extracts cites where it came from: the exact file and line for code, or the source document for docs and discussions. On top of that foundation:
+SKF extracts real function signatures, types, and patterns from code, docs, and developer discourse. In a skill compiled with Create Skill, almost every documented export cites where it came from: the file and line for code, or the page for docs. What it takes from discussions names the document it was read in. On top of that foundation:
 
 1. **Version-pinned:** skills are stored per-version, so updating to v2.0 doesn't replace your v1.x skill. Compatible with [skills.sh](https://skills.sh) and [npx skills](https://www.npmjs.com/package/skills)
 2. **Lifecycle tooling:** rename a skill, or deprecate or delete one version or the whole skill, without manual file surgery. Destructive operations are transactional.
@@ -129,13 +131,21 @@ SKF extracts real function signatures, types, and patterns from code, docs, and 
 
 ## Verifying a Skill
 
-You can check for yourself where an export in an SKF-compiled skill comes from, in three steps. Start in the skill's original folder, not in an installed copy: `npx skills add` does not copy `metadata.json`, the file that names the upstream commit. For a skill you compiled, that folder is `skills/<name>/<version>/<name>/` in your project (by default). For a skill you installed, it is in the repository, or the folder on your disk, that you installed it from. The skills CLI records which one: in your project's `skills-lock.json`, or for a global install in `~/.agents/.skill-lock.json` (by default). Quick Skill output is the exception: it keeps no provenance map, and its `source_commit` holds only the tag or ref it read (empty for the default branch), so this audit does not apply to it.
+You can check for yourself where an export comes from, in three steps, in a skill compiled with Create Skill from a repository. Start in the skill's original folder, not in an installed copy: `npx skills add` does not copy `metadata.json`, the file that names the upstream commit. For a skill you compiled, that folder is `skills/<name>/<version>/<name>/` in your project (by default). For a skill you installed, it is in the repository, or the folder on your disk, that you installed it from. The skills CLI records which one: in your project's `skills-lock.json`, or for a global install in `~/.agents/.skill-lock.json` (by default).
 
-1. **Open the skill's `metadata.json`** (next to the `SKILL.md` in that folder) and read `source_commit` and `source_repo`. A stack skill lists them per repository in its `provenance-map.json` instead.
+Three kinds of skill are exceptions:
+
+- **Quick Skill output:** it keeps no provenance map, and its `source_commit` holds only the tag or ref it read (empty for the default branch), so this audit does not apply to it.
+- **A stack skill:** its `metadata.json` names no repository and no commit. It cites your project's code and installed libraries, or the skills it was composed from.
+- **A skill built from a local folder:** `source_repo` is that folder, and `source_commit` is the commit it was on, or `null` when it is not in git. Changes you had not committed are read, but nothing records them.
+
+[Verifying a Skill](https://armelhbobdad.github.io/bmad-module-skill-forge/verifying-a-skill/#what-each-workflow-records) lists what each workflow records. The three steps:
+
+1. **Open the skill's `metadata.json`** (next to the `SKILL.md` in that folder) and read `source_commit` and `source_repo`.
 2. **Find the export's citation** in `SKILL.md` or a file in `references/`: `[AST:<file>:L<line>]` or `[SRC:<file>:L<line>]`.
 3. **Jump to the upstream repo at that commit**, open that file, find that line. The signature in the skill should match the one you're reading.
 
-`provenance-map.json` lists the exports with their files and lines in one place. It is not in the skill's folder: it stays in the forge workspace of the project that compiled the skill (`forge-data/<skill>/<version>/` by default). So you have it for a skill you compiled, and for a skill you installed only when its repository shares it, as oh-my-skills does. When it does not, you cannot look up a stack skill's commits. Almost every export has a file and a line there, not all: [oh-my-skills names the ones that have none](https://github.com/armelhbobdad/oh-my-skills#dont-trust-us-audit-us).
+`provenance-map.json` lists the exports with their files and lines in one place. It is not in the skill's folder: it stays in the forge workspace of the project that compiled the skill (`forge-data/<skill>/<version>/` by default). So you have it for a skill you compiled, and for a skill you installed only when its repository shares it, as oh-my-skills does. Almost every export has a file and a line there, not all: [oh-my-skills names the ones that have none](https://github.com/armelhbobdad/oh-my-skills#dont-trust-us-audit-us).
 
 For docs-only skills, the audit shape is the same, but `metadata.json` records no commit, the citations are `[EXT:{url}]` instead of a file and a line, and step 3 becomes "open the doc URL and confirm the signature matches."
 

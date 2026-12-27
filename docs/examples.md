@@ -44,7 +44,7 @@ description: >
 
 Every line number above is copied from the real SKILL.md and points at the line where that function is defined in the cognee source, so none of it is illustrative. SKF also ships its extraction record for this skill in oh-my-skills: [`forge-data/oms-cognee/1.6.14/provenance-map.json`](https://github.com/armelhbobdad/oh-my-skills/blob/main/forge-data/oms-cognee/1.6.14/provenance-map.json). The tags follow the tool that read each definition: that record lists the five functions as ast-grep matches (`T1`), so the skill cites them `[AST:...]`, while `DataPoint` is an alias that `cognee/low_level.py` re-binds, read by eye and cited `[SRC:...]` (`T1-low`). [Verifying a Skill](/docs/verifying-a-skill.md#2-open-the-skills-provenance-mapjson) walks through the `search` entry.
 
-Provenance tags trace each instruction to its source:
+Provenance tags say where a cited line came from:
 - `[AST:file:Lnn]` (T1): an ast-grep rule matched the definition in the code (highest confidence)
 - `[SRC:file:Lnn]` (T1-low): read from source code by eye, without an ast-grep match, at any forge tier
 - `[QMD:collection:doc]` (T2): surfaced from indexed developer discourse (issues, PRs, changelogs)
