@@ -76,6 +76,8 @@ describes, so a change on one side that the other does not follow fails:
   which commands it does not see); and no paragraph that names the review,
   its table or its question says to answer Yes, in the forms
   _tells_to_say_yes sees.
+- Updating BMAD in Getting Started adds each BMAD module at the release the
+  install step names, and leaves the override forms to Troubleshooting.
 
 Every slicer asserts its markers, so a renamed heading fails instead of
 passing vacuously.
@@ -177,6 +179,15 @@ def _core_tools_release() -> str:
 
 
 CORE_TOOLS_RELEASE = _core_tools_release()
+
+
+def _required_bmad() -> str:
+    """The oldest `bmad` release Skill Forge accepts (REQUIRED_BMAD in v13-defaults.js)."""
+    [found] = re.findall(r"^const REQUIRED_BMAD = Object\.freeze\(\{[^}]*?version: '(\d+\.\d+\.\d+)'", _read(V13_DEFAULTS_JS), re.M)
+    return found
+
+
+REQUIRED_BMAD = _required_bmad()
 
 
 def _slice(text: str, start: str, end: str) -> str:
@@ -2943,7 +2954,7 @@ def test_update_steps_add_skill_forge_again_at_the_newer_tag_first():
     the re-add, as the helper's do, and name `npx skills update` only for an install from the default branch."""
     readd = f'{SKILLS_CLI} add "armelhbobdad/bmad-module-skill-forge#v14.x.y" --skill "*"'
     for name, section in (
-        ("getting-started", _slice(_read(GETTING_STARTED), "### Updating Skill Forge", "### The helper CLI")),
+        ("getting-started", _slice(_read(GETTING_STARTED), "### Updating Skill Forge", "### Updating BMAD")),
         ("upgrading-to-13", _slice(_read(UPGRADING), "## Updating Skill Forge 13 later", "## Rolling back")),
     ):
         default_branch = f"Installed from the default branch, not a tag? `{SKILLS_CLI} update`"
@@ -3319,6 +3330,47 @@ def test_the_install_pages_quote_the_skills_cli_question_and_leave_the_answer_to
     assert "`npx bmad-method`. That installer shows no security findings." in _read(SYNERGY)
 
 
+def _updating_bmad() -> str:
+    return _slice(_read(GETTING_STARTED), "### Updating BMAD", "### The helper CLI")
+
+
+def test_updating_bmad_adds_each_module_at_the_release_of_the_install_step():
+    """The section's three commands add the core tools, the Method and Toolsmith at the release step 1 installs. What it
+    says `bmad setup` asks and removes was seen on the move from the oldest release Skill Forge accepts to that one, so
+    a move of either fails here until the section is followed again."""
+    section, install = _updating_bmad(), _slice(_read(GETTING_STARTED), "## Install", "### Updating BMAD")
+    [block] = re.findall(r"```bash\n(.*?)```", section, re.S)
+    commands = [f'{SKILLS_CLI} add "bmad-code-org/BMAD-METHOD/skills/{module}#v{CORE_TOOLS_RELEASE}" --skill "*"'
+                for module in ("core-tools", "method", "toolsmith")]
+    assert block.splitlines() == commands
+    assert commands[0] in install
+    for token in (f"such as from {REQUIRED_BMAD} to {CORE_TOOLS_RELEASE}, add each BMAD module you have again at the new tag. "
+                  "From your project folder, in your own terminal, run the line of each:",
+                  "[read the security findings](#what-the-skills-cli-asks) before you answer, and choose the same scope as then",
+                  f"From {REQUIRED_BMAD} to {CORE_TOOLS_RELEASE}, these three modules ask nothing new.",
+                  f"in {CORE_TOOLS_RELEASE}, `bmad-ingest`, which `bmad-distill` replaces, and `bmad-qa-generate-e2e-tests`",
+                  # The words of 7.3.0's `bmad setup`, which lists a retired skill until it is removed.
+                  "Until you agree, it lists each as a problem, such as \"does not list the skill 'bmad-ingest'\", and does not "
+                  "call the install current.",
+                  "The first shows no security findings, and the second adds no new skill, which `bmad setup` then offers."):
+        assert token in section, token
+
+
+def test_updating_bmad_leaves_the_override_forms_to_troubleshooting():
+    """An override `bmad setup` lists is corrected as the troubleshooting entry shows: the section links to that entry,
+    by the anchor of its heading, and gives no form of its own, so the two cannot come apart."""
+    section = _updating_bmad()
+    [heading] = [line for line in _read(TROUBLESHOOTING).splitlines()
+                 if line.startswith("### `bmad setup` lists an SKF override")]
+    anchor = re.sub(r"[^a-z0-9 -]", "", heading.removeprefix("### ").lower()).replace(" ", "-")
+    assert f"[Troubleshooting](/docs/troubleshooting.md#{anchor})" in section
+    assert "do not delete the setting to clear the report" in section
+    assert _forms_in(section, section) == []
+    for form in TYPED_FORMS:
+        key = form.split(" = ")[0]
+        assert key == "persistent_facts" or key not in section, key
+
+
 def test_the_docs_give_the_commands_the_helper_cli_prints():
     """The docs say the helper prints their install steps, and quote what it prints: both have one form of each command, and
     neither a step that installs through BMAD's own installer, which shows no security findings."""
@@ -3330,8 +3382,8 @@ def test_the_docs_give_the_commands_the_helper_cli_prints():
     assert "bmad-method install" not in steps
     core = f'{SKILLS_CLI} add "bmad-code-org/BMAD-METHOD/skills/core-tools#v{CORE_TOOLS_RELEASE}" --skill "*"'
     assert core in _read(REPO_ROOT / "CONTRIBUTING.md")
-    # No page adds the core tools at another release (the minimum included), at a branch, or at no ref.
-    source = r"bmad-code-org/BMAD-METHOD/skills/core-tools"
+    # No page adds a BMAD module at another release (the minimum included), at a branch, or at no ref.
+    source = r"bmad-code-org/BMAD-METHOD/skills/(?:core-tools|method|toolsmith)"
     for name, text in _printed_texts():
         for ref in re.findall(rf"add [\"']?{source}([^\s\"'`]*)", text) + re.findall(rf"{source}(#[^\s\"'`]*)", text):
             assert ref == f"#v{CORE_TOOLS_RELEASE}", (name, ref)
@@ -3347,7 +3399,7 @@ def test_the_docs_give_the_commands_the_helper_cli_prints():
     assert "addAgainCommand(at, 'project')" in _read(REPO_ROOT / "tools" / "cli" / "commands" / "migrate.js")
     # The commands the pages give to update have no scope, and the skills CLI proposes the last one chosen, for any skill.
     scope = "When it asks for the scope, choose the same one as in your first install."
-    updating = _slice(_read(GETTING_STARTED), "### Updating Skill Forge", "### The helper CLI")
+    updating = _slice(_read(GETTING_STARTED), "### Updating Skill Forge", "### Updating BMAD")
     for paragraph in (_paragraph(updating, "From your project folder, in your own terminal, add SKF again"),
                       _paragraph(guide, "Step 2 pinned Skill Forge to a tag"),
                       _paragraph(guide, "1. **Add Skill Forge again at a 14 tag**")):

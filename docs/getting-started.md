@@ -74,6 +74,33 @@ From your project folder, in your own terminal, add SKF again at the newer tag, 
 
 To find the newest tag, run `npx bmad-module-skill-forge@latest pin` from your project folder: it reads the releases from npm and prints the `npx skills add` command for the newest stable release of the major you have, or says there is nothing to move. Its command never moves you to another major (when a newer one is out, a note says so), and `pin --yes` runs the command it prints. That command names the scope, so the skills CLI does not ask for it. It asks its other questions, so run it in your own terminal too. In the home folder itself, where both scopes use the same `.agents/skills/`, the command names none and the skills CLI asks: choose the same scope as in your first install. When you answer No, `pin` says that nothing moved. Offline, it says it could not read the registry and points to the [releases](https://github.com/armelhbobdad/bmad-module-skill-forge/releases).
 
+### Updating BMAD
+
+Step 1 pins BMAD's core tools to a release tag, and `npx skills@~1.12.2 update` keeps them on it. To move to a newer BMAD release, such as from 7.2.1 to 7.3.0, add each BMAD module you have again at the new tag. From your project folder, in your own terminal, run the line of each:
+
+```bash
+npx skills@~1.12.2 add "bmad-code-org/BMAD-METHOD/skills/core-tools#v7.3.0" --skill "*"
+npx skills@~1.12.2 add "bmad-code-org/BMAD-METHOD/skills/method#v7.3.0" --skill "*"
+npx skills@~1.12.2 add "bmad-code-org/BMAD-METHOD/skills/toolsmith#v7.3.0" --skill "*"
+```
+
+Every project has the core tools; `/bmad status` lists the other modules you have. Another module of the same repository, such as Creative, takes the same line with its own folder (`skills/creative`); one with a repository of its own, such as TEA, has its own tags. Each line asks what the first install asked, so [read the security findings](#what-the-skills-cli-asks) before you answer, and choose the same scope as then. `/bmad status` prints a command for a pinned module too, but that one names only the skills you have, so it leaves out any the new release adds, such as 7.3.0's `bmad-distill`.
+
+Then ask your agent to run `bmad setup` (in Claude Code, `/bmad setup`):
+
+- It refreshes BMAD's scripts in `_bmad/` and keeps your answers. From 7.2.1 to 7.3.0, these three modules ask nothing new.
+- It asks before it removes the skills the new release retired: in 7.3.0, `bmad-ingest`, which `bmad-distill` replaces, and `bmad-qa-generate-e2e-tests`, which Amelia's `TEST` action replaces. Until you agree, it lists each as a problem, such as "does not list the skill 'bmad-ingest'", and does not call the install current.
+- From 7.3.0, it checks your overrides in `_bmad/custom/`. When it lists a Skill Forge one as incompatible, correct it as [Troubleshooting](/docs/troubleshooting.md#bmad-setup-lists-an-skf-override-as-incompatible) shows, and do not delete the setting to clear the report.
+
+Your Skill Forge skills, scripts and settings stay as they are.
+
+**Did BMAD's own installer add the modules?** `npx bmad-method install` pins a module only when you name a tag, as in `-m method#v7.3.0`. A module it did not pin follows BMAD's default branch: `npx bmad-method@7 update` or `npx skills@~1.12.2 update` moves it to the newest version there. The first shows no security findings, and the second adds no new skill, which `bmad setup` then offers. Run `bmad setup` as above after either. **BMAD from a plugin?** Update it through your tool's plugin manager, then run `bmad setup` ([BMAD Plugin Installs](/docs/bmad-synergy.md#bmad-plugin-installs)).
+
+Two changes in BMAD 7.3.0 reach a Skill Forge project:
+
+- **Amelia (`bmad-agent-dev`) builds.** `bmad-build` and `bmad-build-auto` run only when you call them by name, and Amelia does not read the overrides you wrote for them. If one keeps a content skill in `persistent_facts`, [move it to her file](/docs/bmad-synergy.md#implement-and-validate).
+- **`bmad-project-context` edits the whole of `AGENTS.md`,** and a retrospective can propose cutting lines from it. When either proposes to move or delete SKF's section, keep it ([why](/docs/bmad-synergy.md#delivery-and-lifecycle-in-a-bmad-project)).
+
 ### The helper CLI
 
 The npm package, `bmad-module-skill-forge`, is a helper that installs nothing. Run it from your project folder:
