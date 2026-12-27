@@ -442,7 +442,9 @@ class Context:
         self, project: Path, *flags: str, label: str, ok: tuple[int, ...] = (0,)
     ) -> subprocess.CompletedProcess[str]:
         """Run migrate with an empty home folder: it looks there for Skill Forge too, and one that whoever runs this has
-        installed would take Cursor out of agents_left. Every other command keeps the real one, for npm's and uv's caches."""
+        installed would take Cursor out of agents_left. Every other command keeps the real one, for npm's and uv's
+        caches. The empty one covers migrate's own fallback to uv too, when no Python on PATH is 3.11 or later: that uv
+        finds none of the real one's caches and Pythons."""
         home = self.work / "empty-home"
         home.mkdir(exist_ok=True)
         argv = [self.node, CLI, "migrate", "--project-root", project, *flags]
