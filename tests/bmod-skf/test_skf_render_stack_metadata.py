@@ -497,6 +497,8 @@ IN_PROJECT = {
     "packages/ui/package.json": '\ufeff{"name": "@acme/ui"}\n',
     "packages/ui/src/button.ts": "import { cx } from '@acme/ui/cx';\n\nexport function Button() {\n  return cx();\n}\n"
                                  "export { cx };\n",
+    # A line of an import list that reads like the declaration `type Size`.
+    "packages/ui/src/size.ts": "import {\ntype Size,\n} from '@acme/ui/types';\n\nexport const small: Size = 1;\n",
     "web/package.json": '{"name": "web"}\n',
     "web/page.ts": "import { Button } from '@acme/ui';\n\nexport const page = Button();\n",
 }
@@ -514,13 +516,14 @@ IN_PROJECT = {
     ("connect", "liba", "libs/liba/liba/__init__.py", 2, False),
     ("Conn", "liba", "libs/liba/liba/__init__.py", 4, False),
     ("cx", "@acme/ui", "packages/ui/src/button.ts", 6, False),
+    ("Size", "@acme/ui", "packages/ui/src/size.ts", 2, False),
     ("connect", "liba", "libs/liba/tools/demo.py", 4, False),
     ("connect", "liba", "app/main.py", 1, False),
     ("connect", "liba", "app/wrap.py", 4, False),
     ("Button", "@acme/ui", "web/page.ts", 3, False),
 ], ids=["python-def", "line-as-text", "python-method", "python-src-module", "typescript-function",
-        "python-import", "python-call", "no-line", "python-import-item", "python-import-renamed", "typescript-re-export",
-        "tool-beside-the-package", "consumer-import", "consumer-wrapper", "consumer-call"])
+        "python-import", "python-call", "no-line", "python-import-item", "python-import-renamed",
+        "typescript-re-export", "typescript-import-item", "tool-beside-the-package", "consumer-import", "consumer-wrapper", "consumer-call"])
 def test_a_package_of_the_project_keeps_t1_only_at_its_definitions(tmp_path, name, library, file, line, kept):
     """A package of the project can import itself by name, so its own files are among its importers."""
     counts = project(tmp_path, IN_PROJECT, "liba", "lib_b", "@acme/ui")
