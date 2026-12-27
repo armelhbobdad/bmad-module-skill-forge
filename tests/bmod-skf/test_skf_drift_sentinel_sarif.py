@@ -544,13 +544,7 @@ def test_a_windows_path_gives_the_same_uri() -> None:
 
 @needs_ast_grep
 def test_without_sarif_the_lines_the_exit_code_and_the_saved_files_are_the_same(project, monkeypatch) -> None:
-    class Fixed(datetime):
-        @classmethod
-        def now(cls, tz=None):
-            moment = datetime(2026, 12, 21, 12, 0, tzinfo=timezone.utc)
-            return moment.astimezone(tz) if tz else moment.astimezone().replace(tzinfo=None)
-
-    monkeypatch.setattr(mod, "datetime", Fixed)
+    monkeypatch.setattr(mod, "datetime", checks.clock_at(datetime(2026, 12, 21, 12, 0, tzinfo=timezone.utc)))
     library = Remote(project.tmp, "lib")
     first = library.push(ONE, "v1.0.0")
     library.push(TWO, "v1.1.0")

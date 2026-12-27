@@ -30,7 +30,7 @@
       "name": "skf",
       "source": "./",
       "description": "Needs BMAD v7 (on BMAD v6, add the source at @v12.0.1). Evidence-based agent skills compiler with progressive capability tiers (Quick/Forge/Forge+/Deep).",
-      "version": "14.2.0",
+      "version": "14.3.0",
       "author": {
         "name": "Armel"
       },
