@@ -13,7 +13,11 @@ section 3, generate-output sections 6 and 7):
     changed, prints each relabeled export and the label counts, exits 1
     when a violation no rule fixes is left, and exits 2 with nothing
     written when the stats helper is not beside it or the records are
-    malformed
+    malformed; with --imports and --source-root, a record of an ast-grep
+    match that cites a file importing its own library becomes
+    source_reading / T1-low, unless the library is a package of the project
+    and the cited line defines the export in it, and a check that cannot
+    run is left out and named in `importer_check`
   - `provenance` writes the map in the bundle's mode, its entries from the
     records and its integrations from the extraction bundle's pairs (a, b,
     type and tier renamed to the schema's fields, and the detection_method
@@ -380,6 +384,379 @@ def test_relabel_needs_the_stats_helper_beside_it(tmp_path):
     assert (result.returncode, result.stdout) == (2, "")
     assert "skf-render-metadata-stats.py not found" in result.stderr
     assert path.read_bytes() == data
+
+
+# --------------------------------------------------------------------------
+# relabel --imports: a match on a project's import or call is no definition
+# --------------------------------------------------------------------------
+
+COUNT_IMPORTS = SCRIPTS / "skf-count-imports.py"
+DEFINITION_LINES = SCRIPTS / "skf-verify-provenance-completeness.py"
+LOW = ("source_reading", "T1-low", "T1-low")
+AST = ("ast_bridge", "T1", "T1")
+
+# The project of the run that showed the fault: three dependencies, none of them installed, and the
+# ten records step 4 wrote for them, each an ast-grep match on an import or a call.
+APP = {
+    "package.json": '{"name": "skf-accept-app", "type": "module"}\n',
+    "src/config.js": "import dotenv from 'dotenv';\nimport ms from 'ms';\n\ndotenv.config();\n\n"
+                     "export function loadConfig() {\n  return {\n    interval: ms('5m'),\n  };\n}\n",
+    "src/log.js": "import kleur from 'kleur';\nimport ms from 'ms';\n\nexport function logStart(name) {\n"
+                  "  console.log(kleur.cyan(`start ${name}`));\n}\n\nexport function logDone(name, took) {\n"
+                  "  console.log(kleur.green(`done ${name} in ${ms(took, { long: true })}`));\n}\n\n"
+                  "export function logError(name, err) {\n  console.error(kleur.red().bold(`${name}: ${err}`));\n}\n",
+    "src/retry.js": "import kleur from 'kleur';\nimport ms from 'ms';\n\n"
+                    "export const warn = (wait) => console.warn(kleur.yellow(`retrying in ${ms(wait)}`));\n",
+    "src/run.js": "import dotenv from 'dotenv';\nimport kleur from 'kleur';\n\n"
+                  "dotenv.config({ override: true });\nconsole.log(kleur.dim('next run'));\n",
+}
+APP_EXPORTS = [
+    ("ms", "ms", "src/config.js", 2),
+    ("kleur", "kleur", "src/log.js", 1),
+    ("kleur.cyan", "kleur", "src/log.js", 5),
+    ("kleur.green", "kleur", "src/log.js", 9),
+    ("kleur.red", "kleur", "src/log.js", 13),
+    ("kleur.bold", "kleur", "src/log.js", 13),
+    ("kleur.yellow", "kleur", "src/retry.js", 4),
+    ("kleur.dim", "kleur", "src/run.js", 5),
+    ("dotenv", "dotenv", "src/config.js", 1),
+    ("dotenv.config", "dotenv", "src/config.js", 4),
+]
+
+
+def project(root: Path, files: dict[str, str], *deps, scope: str = "") -> Path:
+    """Write `files` under `root`, count the imports of `deps` as step 3 does, and return the counts file."""
+    for name, text in files.items():
+        path = root / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(text.encode("utf-8"))
+    counted = subprocess.run(
+        [sys.executable, str(COUNT_IMPORTS), "count", str(root / scope), "--deps", "-", "--relative-to", str(root)],
+        input=json.dumps(list(deps)), capture_output=True, text=True, encoding="utf-8")
+    assert counted.returncode == 0, counted.stderr
+    counts = root / "import-counts.json"
+    counts.write_bytes(counted.stdout.encode("utf-8"))
+    return counts
+
+
+def matched(name, library, file, line, method="ast_bridge", **extra) -> dict:
+    """A record of an ast-grep match at `file`:`line`, labeled T1."""
+    return record(name, method, "T1", "T1", library=library, source_file=file, source_line=line, **extra)
+
+
+def labels(entry: dict) -> tuple:
+    return entry["extraction_method"], entry["confidence"], entry["signature_source"]
+
+
+def relabel_with_imports(root: Path, counts: Path, entries: list[dict]) -> tuple[dict, list[dict]]:
+    """(the printed JSON, the records after it) of a `relabel --imports` run that exits 0."""
+    path = root / "export-records.json"
+    path.write_bytes(json.dumps({"entries": entries}).encode("utf-8"))
+    result = run("relabel", "--records", str(path), "--imports", str(counts), "--source-root", str(root))
+    assert result.returncode == 0, result.stderr
+    return json.loads(result.stdout), json.loads(path.read_bytes().decode("utf-8"))["entries"]
+
+
+def test_a_match_on_the_projects_imports_and_calls_is_read_by_eye(tmp_path):
+    """The run that showed the fault: ten exports of three libraries, none installed, all printed as T1."""
+    counts = project(tmp_path, APP, "ms", "kleur", "dotenv")
+    entries = [matched(*export) for export in APP_EXPORTS]
+    entries[0] = dict(entries[0], extraction_method="ast-grep", ast_node_type="import_statement")
+    assert mod.relabel(stats_mod, json.loads(json.dumps(entries)))[0] == [], "without --imports they keep T1"
+    out, after = relabel_with_imports(tmp_path, counts, entries)
+    low = [{"field": "extraction_method", "from": "ast_bridge", "to": "source_reading"},
+           {"field": "confidence", "from": "T1", "to": "T1-low"},
+           {"field": "signature_source", "from": "T1", "to": "T1-low"}]
+    kind = [dict(low[0], **{"from": "ast-grep"}), *low[1:],
+            {"field": "ast_node_type", "from": "import_statement", "to": None}]
+    assert out["relabeled"] == [
+        {"entry_index": i, "export_name": name, "source_library": library, "changes": low if i else kind}
+        for i, (name, library, _file, _line) in enumerate(APP_EXPORTS)]
+    assert out["confidence_distribution"] == {"t1": 0, "t1_low": 10, "t2": 0, "t3": 0}
+    assert out["coherence"] == {"ok": True, "violations": []} and "importer_check" not in out
+    # Only the labels moved.
+    assert after == [dict(matched(*export), extraction_method=LOW[0], confidence=LOW[1], signature_source=LOW[2])
+                     for export in APP_EXPORTS]
+    assert relabel_with_imports(tmp_path, counts, after)[0]["relabeled"] == [], "a second run relabels nothing"
+    assert [(row["tier"], row["ast_bridge_count"]) for row in
+            mod.library_tiers({"entries": after}, ["ms", "kleur", "dotenv"])] == [("T1-low", 0)] * 3
+
+
+# A package of the project that imports itself by name, in Python and in TypeScript, beside a consumer.
+IN_PROJECT = {
+    "libs/liba/pyproject.toml": '[project]\nname = "LibA"\n',
+    "libs/liba/liba/__init__.py": "from liba.api import (\n    connect,\n)\nfrom liba.client import Client as Conn\n",
+    "libs/liba/liba/client.py": "class Client:\n    pass\n",
+    "libs/liba/liba/api.py": "from liba.client import Client\n\n\ndef connect(url: str):\n    return Client()\n"
+                             "\n\nclass Api:\n    def open(self):\n        return connect('')\n\n\nconnect('warm')\n",
+    "libs/liba/tools/demo.py": "import liba\n\n\ndef connect(url: str):\n    return liba.connect(url)\n",
+    "libs/lib-b/pyproject.toml": '[project]\nversion = "1"\n\n[tool.poetry]\nname = "lib-b"\n',
+    "libs/lib-b/src/lib_b.py": "import lib_b\n\n\ndef parse(text: str) -> dict:\n    return {}\n",
+    "app/main.py": "from liba import connect\n\nconnect('x')\n",
+    "app/wrap.py": "import liba\n\n\ndef connect(url: str):\n    return liba.connect(url)\n",
+    "packages/ui/package.json": '\ufeff{"name": "@acme/ui"}\n',
+    "packages/ui/src/button.ts": "import { cx } from '@acme/ui/cx';\n\nexport function Button() {\n  return cx();\n}\n"
+                                 "export { cx };\n",
+    "web/package.json": '{"name": "web"}\n',
+    "web/page.ts": "import { Button } from '@acme/ui';\n\nexport const page = Button();\n",
+}
+
+
+@pytest.mark.parametrize("name, library, file, line, kept", [
+    ("connect", "liba", "libs/liba/liba/api.py", 4, True),
+    ("connect", "liba", "libs/liba/liba/api.py", "4", True),
+    ("Api.open", "liba", "libs/liba/liba/api.py", 9, True),
+    ("parse", "lib_b", "libs/lib-b/src/lib_b.py", 4, True),
+    ("Button", "@acme/ui", "packages/ui/src/button.ts", 3, True),
+    ("Client", "liba", "libs/liba/liba/api.py", 1, False),
+    ("connect", "liba", "libs/liba/liba/api.py", 13, False),
+    ("connect", "liba", "libs/liba/liba/api.py", None, False),
+    ("connect", "liba", "libs/liba/liba/__init__.py", 2, False),
+    ("Conn", "liba", "libs/liba/liba/__init__.py", 4, False),
+    ("cx", "@acme/ui", "packages/ui/src/button.ts", 6, False),
+    ("connect", "liba", "libs/liba/tools/demo.py", 4, False),
+    ("connect", "liba", "app/main.py", 1, False),
+    ("connect", "liba", "app/wrap.py", 4, False),
+    ("Button", "@acme/ui", "web/page.ts", 3, False),
+], ids=["python-def", "line-as-text", "python-method", "python-src-module", "typescript-function",
+        "python-import", "python-call", "no-line", "python-import-item", "python-import-renamed", "typescript-re-export",
+        "tool-beside-the-package", "consumer-import", "consumer-wrapper", "consumer-call"])
+def test_a_package_of_the_project_keeps_t1_only_at_its_definitions(tmp_path, name, library, file, line, kept):
+    """A package of the project can import itself by name, so its own files are among its importers."""
+    counts = project(tmp_path, IN_PROJECT, "liba", "lib_b", "@acme/ui")
+    listed = {row["name"]: [f["path"] for f in row["files"]]
+              for row in json.loads(counts.read_text(encoding="utf-8"))["dependencies"]}
+    assert file in listed[library], "the case does not reach the importer check"
+    out, (after,) = relabel_with_imports(tmp_path, counts, [matched(name, library, file, line)])
+    assert labels(after) == (AST if kept else LOW)
+    assert "importer_check" not in out
+
+
+@pytest.mark.parametrize("library, file, text, name, line", [
+    # The lines that kept T1 under the first two rules alone, as they are.
+    ("express", "a.js", "const express = require('express');\nconst { Router } = express;\n", "Router", 2),
+    ("react", "a.js", "import React from 'react';\nconst { useState } = React;\n", "useState", 2),
+    ("axios", "a.js", "import axios from 'axios';\nconst get = axios.get;\n", "get", 2),
+    ("ms", "a.js", "import ms from 'ms';\nexport { ms };\n", "ms", 2),
+    ("requests", "a.py", "import requests\nget = requests.get\n", "get", 2),
+    ("dotenv", "a.js", "const {\n  config,\n} = require('dotenv');\n", "config", 2),
+    ("requests", "a.py", "from requests import (\n    get,\n)\n", "get", 2),
+    ("requests", "a.py", "import requests\ndef get(u): return requests.get(u)\n", "get", 2),
+    # An import on one line, which the definition-line rules pass too.
+    ("ms", "a.js", "const ms = require('ms');\nms('1s');\n", "ms", 1),
+    ("requests", "a.py", "from requests import get\nget('u')\n", "get", 1),
+], ids=["destructured-from-require", "destructured-from-import", "alias", "re-export", "python-alias",
+        "require-over-lines", "from-import-over-lines", "wrapper", "require", "from-import"])
+def test_a_call_site_that_reads_as_a_definition_is_demoted(tmp_path, library, file, text, name, line):
+    """Each cited line binds the export's name, so the definition-line rules pass it, and it is no definition of
+    the library's: these lines are why a file must be part of the library's own package to keep T1."""
+    counts = project(tmp_path, {"package.json": '{"name": "app"}\n', "pyproject.toml": '[project]\nname = "app"\n',
+                                file: text}, library)
+    lines = _load(DEFINITION_LINES, "skf_definition_lines_for_stack_metadata")
+    assert lines.definition_lines_report(file, name, tmp_path, line)["line_is_definition"] is True
+    out, (after,) = relabel_with_imports(tmp_path, counts, [matched(name, library, file, line)])
+    assert labels(after) == LOW and len(out["relabeled"]) == 1
+
+
+WRAPS_REQUESTS = "import requests\n\n\ndef get(url: str):\n    return requests.get(url)\n"
+WRAPS_EXPRESS = "const express = require('express');\n\nfunction Router() {\n  return express.Router();\n}\n"
+
+
+@pytest.mark.parametrize("manifest, text, file", [
+    (None, None, "adapters/requests/client.py"),
+    ("pyproject.toml", '[project]\nname = "app"\n', "adapters/requests/client.py"),
+    ("pyproject.toml", '[project]\nname = "app"\n', "requests/client.py"),
+    ("pyproject.toml", '[project]\nname = "requests"\n', "adapters/requests/client.py"),
+    ("fixtures/requests/pyproject.toml", '[project]\nname = "requests"\n', "fixtures/requests/requests/api.py"),
+    ("adapters/express/package.json", '{"name": "adapters"}', "adapters/express/index.js"),
+    ("fixtures/express/package.json", '{"name": "express"}', "fixtures/express/index.js"),
+    ("web/__fixtures__/express/package.json", '{"name": "express"}', "web/__fixtures__/express/index.js"),
+    ("testdata/express/package.json", '{"name": "express"}', "testdata/express/index.js"),
+    ("third_party/express/package.json", '{"name": "express"}', "third_party/express/index.js"),
+    ("vendor/express/package.json", '{"name": "express"}', "vendor/express/index.js"),
+    ("node_modules/express/package.json", '{"name": "express"}', "node_modules/express/index.js"),
+], ids=["no-manifest", "folder-of-another-package", "top-folder-of-another-package", "not-where-it-is-imported-from",
+        "python-fixture", "folder-only-named-like-it", "fixture", "jest-fixture", "testdata", "third-party", "vendor",
+        "node-modules"])
+def test_a_folder_named_like_the_library_is_not_its_package(tmp_path, manifest, text, file):
+    """A wrapper whose folder has the library's name, and a copy no project code is part of, prove nothing."""
+    python = file.endswith(".py")
+    library, name = ("requests", "get") if python else ("express", "Router")
+    line = 4 if python else 3
+    files = {file: WRAPS_REQUESTS if python else WRAPS_EXPRESS}
+    if manifest:
+        files[manifest] = text
+    counts = project(tmp_path, files, library)
+    if file.startswith(("vendor/", "node_modules/")):  # step 3 never counts a file there: list it by hand
+        counts.write_text(json.dumps({"dependencies": [
+            {"name": library, "import_names": [library], "files": [{"path": file, "line": 1}]}]}), encoding="utf-8")
+    out, (after,) = relabel_with_imports(tmp_path, counts, [matched(name, library, file, line)])
+    assert labels(after) == LOW and len(out["relabeled"]) == 1
+
+
+@pytest.mark.parametrize("manifest, data", [
+    ("package.json", b"{"),
+    ("package.json", b"[]"),
+    ("package.json", b'{"type": "module"}'),
+    ("package.json", b'{"name": ["ui"]}'),
+    ("package.json", b'{"name": "ui\xff"}'),
+    ("package.json", b"[" * 200_000),
+    ("package.json", None),
+    ("pyproject.toml", b"[project"),
+    ("pyproject.toml", b"[build-system]\n"),
+    ("pyproject.toml", b"project = 1\ntool = 1\n"),
+    ("pyproject.toml", None),
+], ids=["not-json", "not-an-object", "no-name", "name-not-text", "not-utf-8", "nested-too-deep", "folder",
+        "not-toml", "no-table", "tables-not-tables", "pyproject-folder"])
+def test_a_manifest_that_names_no_package_gives_t1_low(tmp_path, manifest, data):
+    """What cannot be told claims less: the record takes T1-low, and the run neither stops nor skips the check,
+    whatever a manifest further up names."""
+    python = manifest == "pyproject.toml"
+    file, text, line = (("ui/ui.py", "import ui\n\n\ndef open(): pass\n", 4) if python else
+                        ("ui/ui.js", "import 'ui/x';\n\nexport function open() {}\n", 3))
+    counts = project(tmp_path, {file: text, "package.json": '{"name": "ui"}',
+                                "pyproject.toml": '[project]\nname = "ui"\n'}, "ui")
+    out, (after,) = relabel_with_imports(tmp_path, counts, [matched("open", "ui", file, line)])
+    assert labels(after) == AST, "the control: the manifest further up names the library"
+    if data is None:
+        (tmp_path / "ui" / manifest).mkdir()
+    else:
+        (tmp_path / "ui" / manifest).write_bytes(data)
+    out, (after,) = relabel_with_imports(tmp_path, counts, [matched("open", "ui", file, line)])
+    assert labels(after) == LOW and "importer_check" not in out
+
+
+def test_a_package_in_a_language_with_no_definition_rules_gives_t1_low(tmp_path):
+    """The definition-line rules read Python, TypeScript and JavaScript: nothing shows a Go match is a definition."""
+    text = 'package api\n\nimport "acme.com/liba/core"\n\nfunc Connect() { core.Dial() }\n'
+    files = {"liba/go.mod": "module acme.com/liba\n", "liba/package.json": '{"name": "acme.com/liba"}',
+             "liba/api/api.go": text}
+    counts = project(tmp_path, files, {"name": "acme.com/liba", "ecosystem": "go"})
+    out, (after,) = relabel_with_imports(tmp_path, counts, [matched("Connect", "acme.com/liba", "liba/api/api.go", 5)])
+    assert labels(after) == LOW and "importer_check" not in out
+
+
+@pytest.mark.parametrize("spelled", ["./src/log.js", "src\\log.js", "src/../src/log.js", " src/log.js ", None],
+                         ids=["dot", "backslash", "dot-dot", "spaces", "absolute"])
+def test_a_source_file_is_matched_however_it_is_spelled(tmp_path, spelled):
+    counts = project(tmp_path, APP, "kleur")
+    spelled = spelled or str(tmp_path / "src" / "log.js")
+    out, (after,) = relabel_with_imports(tmp_path, counts, [matched("kleur.cyan", "kleur", spelled, 5)])
+    assert labels(after) == LOW and after["source_file"] == spelled, "only the labels move"
+
+
+@pytest.mark.parametrize("entry", [
+    matched("ms", "ms", "node_modules/ms/index.js", 1),
+    matched("ms", "ms", "src/run.js", 5),
+    matched("ms", "other", "src/config.js", 2),
+    matched("ms", ["ms"], "src/config.js", 2),
+    matched("ms", "ms", None, 2),
+    record("ms", "source_reading", "T1-low", "T1-low", library="ms", source_file="src/config.js", source_line=2),
+], ids=["library-source", "imports-another-library", "library-not-counted", "library-not-a-name", "no-file",
+        "read-by-eye"])
+def test_any_other_record_is_left_as_it_is(tmp_path, entry):
+    counts = project(tmp_path, dict(APP, **{"node_modules/ms/index.js": "module.exports = function ms(v) {};\n"}),
+                     "ms", "kleur", "dotenv")
+    out, after = relabel_with_imports(tmp_path, counts, [entry])
+    assert (out["relabeled"], after) == ([], [entry])
+
+
+def test_the_importer_check_leaves_every_other_relabel_rule_as_it_is(tmp_path):
+    counts = project(tmp_path, APP, "ms")
+    for before, _after in RELABEL_CASES:
+        entry = dict(before, source_library="ms", source_file="node_modules/ms/index.js", source_line=1)
+        plain = [dict(entry)]
+        relabeled, distribution, coherence = mod.relabel(stats_mod, plain)
+        out, after = relabel_with_imports(tmp_path, counts, [entry])
+        assert (out, after) == ({"relabeled": relabeled, "confidence_distribution": distribution,
+                                 "coherence": coherence}, plain), before["export_name"]
+
+
+def test_a_half_labeled_record_lists_only_what_changed(tmp_path):
+    """The importer check and the label check note their changes on one record, each field once."""
+    counts = project(tmp_path, APP, "ms")
+    half = matched("ms", "ms", "src/config.js", 2)
+    del half["signature_source"]
+    out, (after,) = relabel_with_imports(tmp_path, counts, [dict(half, confidence="T1-low")])
+    assert [(c["field"], c["from"], c["to"]) for c in out["relabeled"][0]["changes"]] == [
+        ("extraction_method", "ast_bridge", "source_reading"), ("signature_source", None, "T1-low")]
+    assert labels(after) == LOW
+
+
+@pytest.mark.parametrize("counts, why", [
+    (None, "cannot read the input"),
+    ("{", "not valid JSON"),
+    ("[]", "`dependencies` array"),
+    ('{"dependencies": [{"name": "ms"}]}', "dependencies[0]"),
+    ('{"dependencies": [{"name": "ms", "files": ["src/config.js"]}]}', "dependencies[0]"),
+    ('{"dependencies": ["ms"]}', "dependencies[0]"),
+], ids=["missing", "not-json", "not-an-object", "no-files", "files-not-objects", "row-not-an-object"])
+def test_unreadable_import_counts_leave_out_only_the_importer_check(tmp_path, counts, why):
+    project(tmp_path, APP, "ms")
+    path = tmp_path / "broken.json"
+    if counts is not None:
+        path.write_text(counts, encoding="utf-8")
+    entries = [matched("ms", "ms", "src/config.js", 2), record("magic", "regex", "T1", "T1")]
+    out, after = relabel_with_imports(tmp_path, path, entries)
+    assert out["importer_check"].startswith("skipped: ") and why in out["importer_check"]
+    assert "\n" not in out["importer_check"]
+    # The label check still ran, as it does without the flags.
+    assert [r["entry_index"] for r in out["relabeled"]] == [1]
+    assert [labels(entry) for entry in after] == [AST, LOW]
+
+
+def test_a_source_root_that_is_no_folder_leaves_out_the_importer_check(tmp_path):
+    counts = project(tmp_path, APP, "ms")
+    records_file = tmp_path / "export-records.json"
+    data = json.dumps({"entries": [matched("ms", "ms", "src/config.js", 2)]}).encode("utf-8")
+    records_file.write_bytes(data)
+    result = run("relabel", "--records", str(records_file), "--imports", str(counts),
+                 "--source-root", str(tmp_path / "gone"))
+    assert result.returncode == 0, result.stderr
+    assert json.loads(result.stdout)["importer_check"].startswith("skipped: --source-root is not a folder")
+    assert records_file.read_bytes() == data
+
+
+@pytest.mark.parametrize("missing", [COUNT_IMPORTS, DEFINITION_LINES], ids=["import-rules", "definition-lines"])
+def test_a_missing_helper_leaves_out_only_the_importer_check(tmp_path, missing):
+    """An install without one of the two helpers the importer check reads still checks the labels."""
+    counts = project(tmp_path / "app", APP, "ms")
+    scripts = tmp_path / "scripts"
+    scripts.mkdir()
+    for path in {SCRIPT, STATS, COUNT_IMPORTS, DEFINITION_LINES} - {missing}:
+        (scripts / path.name).write_bytes(path.read_bytes())
+    records_file = tmp_path / "export-records.json"
+    entries = [matched("ms", "ms", "src/config.js", 2), record("magic", "regex", "T1", "T1")]
+    records_file.write_bytes(json.dumps({"entries": entries}).encode("utf-8"))
+    result = subprocess.run(
+        [sys.executable, str(scripts / SCRIPT.name), "relabel", "--records", str(records_file),
+         "--imports", str(counts), "--source-root", str(tmp_path / "app")], capture_output=True, text=True)
+    assert result.returncode == 0, result.stderr
+    out = json.loads(result.stdout)
+    assert out["importer_check"].startswith(f"skipped: {missing.name} not found")
+    assert [r["entry_index"] for r in out["relabeled"]] == [1]
+
+
+@pytest.mark.parametrize("flags, needle", [
+    (["--imports", "counts.json"], "--imports and --source-root go together"),
+    (["--source-root", "."], "--imports and --source-root go together"),
+    (["--imports", "-", "--source-root", "."], "relabel reads --imports from a file, not stdin"),
+], ids=["no-root", "no-imports", "stdin"])
+def test_a_half_given_importer_check_is_a_usage_error(tmp_path, flags, needle):
+    path = tmp_path / "export-records.json"
+    data = json.dumps({"entries": [record("magic", "regex", "T1", "T1")]}).encode("utf-8")
+    path.write_bytes(data)
+    result = run("relabel", "--records", str(path), *flags, stdin="{}")
+    assert (result.returncode, result.stdout) == (2, "")
+    assert needle in result.stderr
+    assert path.read_bytes() == data
+
+
+def test_a_name_two_ecosystems_list_keeps_both(tmp_path):
+    """An npm and a Python dependency of one name are two rows of the import counts."""
+    rows = [{"name": "ms", "import_names": ["ms"], "files": [{"path": "a.js", "line": 1}]},
+            {"name": "ms", "import_names": ["millis"], "files": [{"path": "b.py", "line": 1}]}]
+    assert mod.importing_files({"dependencies": rows}) == {"ms": ({"a.js", "b.py"}, {"ms", "millis"})}
 
 
 def _skf_record(skills: Path, version: str) -> None:
