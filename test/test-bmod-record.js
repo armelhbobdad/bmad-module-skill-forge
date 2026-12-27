@@ -566,6 +566,16 @@ test('the detect signals are the ones the CLI finds on test/fixtures/v12-install
   assert.ok(!signals.includes('.claude/skills/skf-forger/'), 'an SKF 13 skill, which carries a bmod.toml, is no signal');
 });
 
+test('the guide gives an IDE left without SKF 13 the command migrate prints for it', () => {
+  const { addAgainCommand } = require('../tools/cli/lib/steps.js');
+  const relay = migration()
+    .guide.split('\n')
+    .find((line) => line.includes('`agents_left` entry'));
+  const command = addAgainCommand('<version>', 'project');
+  assert.match(command, / -p$/, 'migrate names no scope, so the skills CLI asks for one');
+  assert.ok(relay.includes(`\`${command}\``), `the guide does not give ${command}`);
+});
+
 test('migrate refuses and changes nothing when [modules.skf] is missing, as the precautions say', () => {
   const py = python();
   if (!py) return { skipped: 'no Python 3.11 or later' };
