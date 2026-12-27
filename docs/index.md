@@ -4,7 +4,7 @@ description: "Skill Forge turns source code and docs into skills for your AI age
 template: splash
 hero:
   title: Skill Forge
-  tagline: "Instructions for your AI, built from real source code and docs that you can open and check."
+  tagline: "Instructions for your AI, built from real source code and docs you can check them against."
   actions:
     - text: Why Skill Forge?
       link: ./why-skf/
@@ -22,7 +22,7 @@ AI agents hallucinate API calls. They invent function names, guess parameter typ
 
 ## The fix
 
-Skill Forge reads a library's source code and docs and writes a skill: an instruction file (SKILL.md) your AI agent loads before it writes code. With Create Skill, which [forge-auto](/docs/forge-auto.md) runs for you, almost every documented export comes with a receipt. The receipt points back to where the export came from: a file and line in the source, or the documentation page it was read from. When Create Skill clones the source repository, the skill also records the commit it read.
+Skill Forge reads a library's source code and docs and writes a skill: an instruction file (SKILL.md) your AI agent loads before it writes code. With Create Skill, which [forge-auto](/docs/forge-auto.md) runs for you, almost every documented export comes with a receipt. The receipt points back to where the export came from: a file and line in the source, or the documentation page it was read from. When Create Skill clones the source repository, the skill also records the commit it read. Create Skill clones a remote repository at Forge tier and above.
 
 <div class="receipt-sample">
   <span class="receipt-sample__label">An ast-grep receipt looks like</span>
@@ -50,7 +50,7 @@ When SKF reads a definition by eye instead, the receipt says so: `[SRC:...]`, wi
 | LLM summarization | Understands context and intent | Generates plausible-sounding content that may not match the actual API |
 | RAG (retrieval) or pasting code into the prompt | Finds relevant code snippets | Hands over loose fragments, not a finished skill your agent can follow |
 | Manual authoring | High initial accuracy | Drifts as the source code changes, doesn't scale across dependencies |
-| IDE built-in context | Convenient, zero setup | Uses generic training data, not your project's specific integration patterns |
+| IDE built-in context | Convenient, zero setup | Knows the code that is open or indexed, which may not include the library's own source at the version you use |
 | **Skill Forge** | **With Create Skill, almost every documented export cites its source: a `file:line`, or a doc URL for docs-only skills. When Create Skill clones the source repository, the skill also records the commit it read. You can check a citation yourself, in three steps.** | **How deep it digs depends on which analysis tools you have installed. SKF detects them and picks a tier for you: Quick, Forge, Forge+ or Deep.** |
 
 </div>

@@ -106,7 +106,7 @@ See the [workflows docs](https://armelhbobdad.github.io/bmad-module-skill-forge/
 
 A skeptical reader is probably already considering one of these alternatives:
 
-|                            | **Skill Forge**                           | MCP doc servers   | Hand-edited `.cursorrules` | awesome-\* lists |
+|                            | **Skill Forge**                           | MCP doc servers   | Hand-edited rules files    | awesome-\* lists |
 | -------------------------- | ----------------------------------------- | ----------------- | -------------------------- | ---------------- |
 | Reproducible from upstream | source commit, or doc URL and page hash   | varies; opaque    | whatever you wrote         | none             |
 | Version-pinned & immutable | yes, per-version directories              | runtime-dependent | rots silently              | no               |
@@ -131,14 +131,14 @@ SKF extracts real function signatures, types, and patterns from code, docs, and 
 
 ## Verifying a Skill
 
-In a skill that Create Skill compiled from a remote repository, you can check for yourself where an export comes from, in three steps. Start in the skill's original folder, not in an installed copy: `npx skills add` does not copy `metadata.json`, the file that names the source and its commit. For a skill you compiled, that folder is `skills/<name>/<version>/<name>/` in your project (by default). For a skill you installed, it is in the repository, or the folder on your disk, that you installed it from. The skills CLI records which one: in your project's `skills-lock.json`, or for a global install in `~/.agents/.skill-lock.json` (by default).
+In a skill that Create Skill compiled from a remote repository it cloned, or from a folder that git tracks, with no uncommitted changes, you can check for yourself where an export comes from, in three steps. Start in the skill's original folder, not in an installed copy: `npx skills add` does not copy `metadata.json`, the file that names the source and its commit. For a skill you compiled, that folder is `skills/<name>/<version>/<name>/` in your project (by default). For a skill you installed, it is in the repository, or the folder on your disk, that you installed it from. The skills CLI records which one: in your project's `skills-lock.json`, or for a global install in `~/.agents/.skill-lock.json` (by default).
 
-Four kinds of skill are exceptions:
+Other kinds of skill record less:
 
 - **Quick Skill output:** it has no provenance map and no citations for its exports, and its `source_commit` holds only the tag or ref it read (empty for the default branch), so this audit does not apply to it.
 - **A stack skill:** its `metadata.json` names no repository and no commit. It cites your project's code and installed libraries, or the skills it was composed from.
-- **A skill built from a local folder:** `source_repo` is that folder, and `source_commit` is the commit its git repository was on, or `null` outside git. Changes you had not committed are read too, and nothing marks them as uncommitted.
-- **A skill built from a repository that Create Skill did not clone** (at Quick tier, or when the clone failed): its files were read from the default branch on GitHub. At Quick tier `source_commit` is the commit GitHub gave for that branch, if it gave one, and after a failed clone it is `null`.
+- **A skill built from any other local folder:** `source_repo` is that folder, and `source_commit` is the commit its git repository was on, or `null` outside git. Changes you had not committed are read too, and nothing marks them as uncommitted. A folder that git ignores gets the commit of the project around it, which holds none of its files.
+- **A skill built from a repository that Create Skill did not clone:** its files were read from GitHub one by one. At Quick tier, they come from the default branch, and `source_commit` is the commit GitHub gave for that branch, if it gave one. After a failed clone, they come from the ref Create Skill resolved (the `source_ref` in `metadata.json`), or from the default branch when it resolved none, and `source_commit` is `null`.
 
 [Verifying a Skill](https://armelhbobdad.github.io/bmad-module-skill-forge/verifying-a-skill/#what-each-workflow-records) lists what each workflow records. The three steps:
 
