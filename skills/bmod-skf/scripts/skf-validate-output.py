@@ -376,8 +376,9 @@ _EXPORT_GATE_CONFIDENCE_TIERS = {
 # description or source_repo, so a stack is never warned about them.
 # ast_node_count is written only when ast-grep ran, so a single skill is
 # expected to carry it only when confidence_distribution counts T1
-# (AST-verified) signatures. A stack is never asked for it: its T1 count is
-# inherited from its libraries, not from an AST pass of its own.
+# (AST-verified) signatures. A stack is never asked for it: its T1 count is a
+# count of libraries (each at the tier step 4 set in code mode, or at its
+# constituent skill's), not of AST matches.
 _EXPORT_GATE_RECOMMENDED = {
     "single": ("description", "source_repo", "language", "tool_versions"),
     "stack": ("language", "tool_versions"),
