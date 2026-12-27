@@ -3613,34 +3613,65 @@ def test_the_docs_say_how_ides_lists_add_up_across_config_files(tmp_path):
     assert ides("claude-code,cursor") == ["claude-code", "cursor"]
 
 
-# A step that reads a commit, or that looks for uncommitted changes, whatever the command it uses. Each part has a sample in
-# test_the_step_patterns_see_each_way_to_say_it.
-_READS_A_COMMIT = re.compile(r"rev-parse|rev-list|ls-remote|commit_sha|commits/|\bHEAD\b|\bgit\b[^\n`]*\b(?:log|show|describe)\b")
-_CHECKS_THE_TREE = re.compile(r"uncommitted|not committed|--porcelain|\bdirty\b|\bworking[- ]tree\b"
+# The words of a step that reads or names a commit, and of one that looks for uncommitted changes. Both are word lists: a step
+# that says it in other words passes. Each part has a sample in test_the_step_patterns_see_each_way_to_say_it.
+_READS_A_COMMIT = re.compile(r"source_commit|(?<!pre-)\bcommits?\b(?!-dir)|rev-parse|rev-list|ls-remote|for-each-ref|cat-file|merge-base|name-rev"
+                             r"|commit_sha|branches/|git/refs?/|\b(?-i:HEAD)\b|\bgit\b[^\n`]*\b(?:log|show|describe)\b", re.I)
+_CHECKS_THE_TREE = re.compile(r"uncommitted|not (?:yet )?committed|local(?:ly)? modif|--porcelain|update-index|\bdirty\b|\bworking[- ]tree\b"
                               r"|\bgit\b[^\n`]*\b(?:status|diff|stash|ls-files)\b", re.I)
+# What Stack Skill and its render script say of a commit today: a field that no step fills, and the folder swap.
+_STACK_COMMIT_WORDS = (
+    '"source_commit": {"{repo_1}": "{hash_1}", "{repo_2}": "{hash_2}"}', '"source_commit": null', "(`source_repo` / `source_commit` / `source_ref`)",
+    "`source_repo` and `source_commit` capture the upstream anchor(s)", "(`source_repo`, `source_commit`, `source_ref`) are `null`",
+    "`source_repo`, `source_commit` and `generated_at`", "source_commit, source_ref and generated_at)", "which §9 commits whole",
+    "### 9. Commit Staging Directory")
+# What Create Skill's extract step says of one: where the capture is described, the field of the run's record, and the default branch.
+_EXTRACT_COMMIT_WORDS = ("source-commit capture, version reconciliation", "Source Commit Capture and Version Reconciliation",
+                         "`source_ref`, `source_commit`, `tag_resolution` (the object", '"source_commit": "<source_commit>"', "its `source_ref` is `HEAD`")
+_DOCS_FOLLOW = ("a step now speaks of a commit or of uncommitted changes. When it makes a row of the table in Verifying a Skill false, change the docs "
+                "first. When it does not, add its words to the known ones above.")
+
+
+def _beyond(texts: dict[str, str], pattern: re.Pattern, known: tuple[str, ...] = ()) -> list[str]:
+    """Where the pattern matches the texts, once the known words are taken out."""
+    found = []
+    for name, text in texts.items():
+        for words in known:
+            text = text.replace(words, "")
+        found += [f"{name}: {match.group(0)}" for match in pattern.finditer(text)]
+    return found
 
 
 def test_the_step_patterns_see_each_way_to_say_it():
     for text in ("git rev-parse main", "git rev-list -1 main", "git ls-remote origin", "the commit_sha field", "gh api repos/o/r/commits/main",
-                 "the project's HEAD", "`git -C {project-root} log -1 --format=%H`", "git show -s", "git describe --always"):
+                 "the project's HEAD", "`git -C {project-root} log -1 --format=%H`", "git show -s", "git describe --always", "git for-each-ref",
+                 "git cat-file -t main", "git merge-base a b", "git name-rev main", "gh api repos/o/r/branches/main --jq .sha",
+                 "gh api repos/o/r/git/ref/heads/main", "gh api repos/o/r/git/refs/heads/main", "Fill `source_commit`.",
+                 "the commit its lock file pins", "Record the commits.", "COMMIT ID"):
         assert _READS_A_COMMIT.search(text), text
     for text in ("Halt on uncommitted changes", "Uncommitted changes halt the run", "edits that are not committed", "status --porcelain", "a dirty folder", "the working tree",
-                 "the working-tree", "`git -C {source_root} status --short`", "`git diff --quiet main`", "git stash list", "git ls-files -m"):
+                 "the working-tree", "`git -C {source_root} status --short`", "`git diff --quiet main`", "git stash list", "git ls-files -m",
+                 "changes not yet committed", "local modifications", "a locally modified file", "git update-index --refresh"):
         assert _CHECKS_THE_TREE.search(text), text
-    for text in ("Record the commit resolve read.", "git clone the repository", "`git fetch`, then log the result", "the status of the run", "a git work tree with no .git in it"):
+    for text in ("the committed package", "`commit-dir` puts it in place", "the pre-commit gate", "git clone the repository", "`git fetch`, then log the result",
+                 "gh api repos/o/r/git/trees/main", "the head of the list", "the status of the run", "a git work tree with no .git in it", "Do not modify the inventory."):
         assert not _READS_A_COMMIT.search(text) and not _CHECKS_THE_TREE.search(text), text
+    # Known words are taken out, and what stands next to them is still seen.
+    assert _beyond({"step": "It writes `source_commit`."}, _READS_A_COMMIT, ("It writes `source_commit`.",)) == []
+    assert _beyond({"step": "It writes `source_commit` from HEAD."}, _READS_A_COMMIT, ("It writes `source_commit`",)) == ["step: HEAD"]
 
 
 def test_the_docs_say_which_workflows_record_a_commit_sha():
     """Create Skill records the commit it read when it clones a remote repository. At Quick tier it records what GitHub
-    gives for the default branch, after a failed clone null, and for a local folder the HEAD of the folder's repository,
-    read as it stands. No step of Stack Skill says which commit its provenance map holds, and its metadata.json has no
-    field for one. Quick Skill records the ref it read. The README and the docs say so.
+    gives for the default branch, after a failed clone null beside the ref it read, and for a local folder the HEAD of the
+    folder's repository, read as it stands. No step of Stack Skill says which commit its provenance map holds, and its
+    metadata.json has no field for one. Quick Skill records the ref it read. The README and the docs say so.
 
-    What it reads of the skills: the sentences below, and with _READS_A_COMMIT and _CHECKS_THE_TREE every text file of
-    skf-create-skill and skf-create-stack-skill, source-resolution-protocols.md and skf-render-stack-metadata.py. When one of
-    these starts to look up a commit or to look for uncommitted changes, it fails until the docs follow. It does not see such
-    a change in another script of bmod-skf that the steps come to call."""
+    What it reads of the skills: the sentences below, and two word lists. _CHECKS_THE_TREE runs on every text file of
+    skf-create-skill and skf-create-stack-skill, on source-resolution-protocols.md and on skf-render-stack-metadata.py.
+    _READS_A_COMMIT runs on skf-create-stack-skill and skf-render-stack-metadata.py, and on Create Skill's extract.md alone,
+    since its other steps read commits on purpose. It fails on a new hit, until the docs follow or the words are known. It does
+    not see a step that uses other words, or a change in another script of bmod-skf that the steps come to call."""
     texts = _skill_texts()
     shared, scripts = "skills/bmod-skf/scripts/shared/references/", "skills/bmod-skf/scripts/"
     protocols, render = texts[f"{shared}source-resolution-protocols.md"], texts[f"{scripts}skf-render-stack-metadata.py"]
@@ -3671,13 +3702,15 @@ def test_the_docs_say_which_workflows_record_a_commit_sha():
                         (capture, "(not a git repo, API unavailable), set `source_commit: null`"),
                         *((texts[f"{shared}skill-sections.md"], f"[{tag}:") for tag in ("AST", "SRC", "EXT"))):
         assert token in text, token
-    assert [name for name, text in {**create, "protocols": protocols}.items() if _CHECKS_THE_TREE.search(text)] == []
+    assert '"source_ref"' not in unavailable, "a failed clone keeps no ref: the docs say source_ref names it"
+    assert _beyond({**create, **stack, "protocols": protocols, "render": render}, _CHECKS_THE_TREE) == [], _DOCS_FOLLOW
+    assert _beyond({"extract": extract}, _READS_A_COMMIT, _EXTRACT_COMMIT_WORDS) == [], _DOCS_FOLLOW
     # Stack Skill: the map's field, no field in metadata.json, no step that fills the map's, the two citation forms.
     schema = stack["skills/skf-create-stack-skill/assets/provenance-map-schema.md"]
     assert '"source_commit": {"{repo_1}": "{hash_1}"' in schema and '"source_commit": null' in schema
     contract = _slice(stack["skills/skf-create-stack-skill/assets/metadata-contract.md"], "```json", "\n```\n")
     assert '"skill_type": "stack"' in contract and "source_commit" not in contract and "source_repo" not in contract
-    assert [name for name, text in {**stack, "render": render}.items() if _READS_A_COMMIT.search(text)] == []
+    assert _beyond({**stack, "render": render}, _READS_A_COMMIT, _STACK_COMMIT_WORDS) == [], _DOCS_FOLLOW
     assert "[from skill: {library}]" in render and '({_flat(source)}:{number})' in render
     # Quick Skill: the ref it read, no provenance map and no citation.
     assert '"source_commit": "<source_ref or empty>"' in quick["skills/skf-quick-skill/references/compile.md"]
@@ -3781,6 +3814,7 @@ def test_each_page_keeps_the_scope_of_its_claims():
         DOCS / "how-it-works.md": ("that path also reads a remote repository at one commit when it can clone it, and records that commit.",),
         DOCS / "why-skf.md": (not_a_bug,),
         DOCS / "index.md": ("It scopes the skill, compiles it with Create Skill, tests it and exports it",
+                            "Instructions for your AI, built from real source code and docs you can check them against.",
                             f"{TAGLINE_COMMIT} Create Skill clones a remote repository at Forge tier and above.\n"),
         DOCS / "examples.md": ("its draft has no citations for its exports.",),
         VERIFYING: (not_a_bug, "- `source_commit`: the commit SHA Create Skill recorded for the source ([what it says about each kind of source]"
@@ -3806,26 +3840,26 @@ TAGLINE_CITES = "In a skill compiled with Create Skill, almost every documented 
 TAGLINE_ADVICE = (f"A tagline speaks of a commit in these words only: {TAGLINE_COMMIT!r} To say that exports cite their source, follow this one: "
                   f"{TAGLINE_CITES!r} It names Create Skill and no other workflow, and says 'almost every'. What a Quick Skill draft or a stack "
                   "skill lacks is true too, but belongs further down the page.")
-_A_COMMIT = re.compile(r"(?<![^\W_])(?:commit(?:s|ted)?|shas?|revisions?|pin(?:s|ned)?|hash(?:es)?|(?-i:HEAD))(?![^\W_])", re.I)
-_CITES_ITS_SOURCE = re.compile(r"\b(?:cit(?:e|es|ed|ing)|(?<!check a )citations?|receipts?|file:line|files? and (?:an? |the )?lines?"
-                               r"|(?:link(?:s|ed)?|point(?:s|ed)?|trac(?:e|es|ed|eable)) (?:back|to))\b", re.I)
-_CITES_ELSEWHERE = re.compile(r"\b(?:(?:quick|stack) skills?|QS|SS)\b", re.I)
+_A_COMMIT = re.compile(r"(?<![^\W_])(?:commit(?:s|ted)?|shas?|revisions?|pin(?:s|ned)?|hash(?:es)?|tags?|snapshots?|(?-i:HEAD))(?![^\W_])", re.I)
+_CITES_ITS_SOURCE = re.compile(r"\b(?:cit(?:e|es|ed|ing)|(?<!check a )citations?|receipts?|file:line|files? and lines?"
+                               r"|(?:an?|the|its|exact) lines?|(?:link(?:s|ed)?|point(?:s|ed)?|trac(?:e|es|ed|eable)|tied|anchored) (?:back|to))\b", re.I)
+_CITES_ELSEWHERE = re.compile(r"\b(?:(?:quick|stack) skills?|QS|SS|forge-quick|capstones?|other workflows?)\b", re.I)
 
 
 def _tagline_faults(text: str) -> list[str]:
     """Each sentence of a tagline that promises more than every skill keeps: one that speaks of a commit and is not
     TAGLINE_COMMIT, or one that says exports cite their source and does not name Create Skill alone or say "almost
-    every". "Check a citation" invites, and promises nothing."""
+    every". "Check a citation" invites, and promises nothing. The three patterns are word lists: a promise in other words
+    passes."""
     return [sentence for sentence in re.split(r"(?<=[.!?])\s+", _plain(text, "*`"))
             if (_A_COMMIT.search(sentence) and sentence != TAGLINE_COMMIT)
             or (_CITES_ITS_SOURCE.search(sentence) and not (
-                "Create Skill" in sentence and "almost every" in sentence and not _CITES_ELSEWHERE.search(sentence)))]
+                "Create Skill" in sentence and "almost every" in sentence.lower() and not _CITES_ELSEWHERE.search(sentence)))]
 
 
 def test_no_tagline_promises_a_commit_or_a_citation_for_every_skill():
-    """A Quick Skill draft has no citations for its exports, a stack skill cites other places, and only a skill that Create
-    Skill compiled from a repository it cloned records the commit it read
-    (test_the_docs_say_which_workflows_record_a_commit_sha). So the taglines of the README and the site, the site's description and
+    """A Quick Skill draft has no citations for its exports, a stack skill cites other places, and what a skill records of a
+    commit depends on its workflow and its source (test_the_docs_say_which_workflows_record_a_commit_sha). So the taglines of the README and the site, the site's description and
     the first lines of CONTRIBUTING speak of a commit in one sentence only, and say whose exports cite their source."""
     for wrong in (
             # Taglines before this check, and a commit under other names.
@@ -3834,7 +3868,9 @@ def test_no_tagline_promises_a_commit_or_a_citation_for_every_skill():
             "When the source is in git, the skill records its commit too.",
             *(f"Every skill is built {what}." for what in ("at a commit", "from commits", "from committed code", "at a SHA", "from SHAs", "at one revision",
                                                            "from known revisions", "from a pinned source", "from source it pins", "on a pin",
-                                                           "at a git hash", "from hashes", "at its source's HEAD")),
+                                                           "at a git hash", "from hashes", "at its source's HEAD", "at a tag", "from tags",
+                                                           "from an upstream snapshot", "from snapshots")),
+            TAGLINE_COMMIT.upper(), "Every skill records the tag it was built from.", "Every skill is anchored to the exact upstream snapshot.",
             "Every skill records its `source_commit`.", f"{TAGLINE_CITES} Every skill records its `source_commit`.",
             f"{TAGLINE_CITES} Every skill records its commit too.", f"{TAGLINE_COMMIT} So every skill has a commit.",
             # Exports that cite, with no scope or half of one.
@@ -3844,17 +3880,21 @@ def test_no_tagline_promises_a_commit_or_a_citation_for_every_skill():
             *(f"Each export has {what}." for what in ("a citation", "citations", "a receipt", "receipts", "a file:line", "a file and line",
                                                       "a file and a line", "a file and the line", "files and lines", "a `file` and a `line`")),
             "In a skill compiled with Create Skill, every documented export cites its source.",
-            "In a skill, almost every documented export cites its source.",
+            "In a skill, almost every documented export cites its source.", "Create Skill almost always cites every export.",
+            "Each export is tied to its source.", "Each export is anchored to its source.", "Instructions for your AI, each tied to a line of real source code.",
+            *(f"Each export names {line} it came from." for line in ("the line", "a line", "an exact line", "its line", "the exact lines")),
             # Another workflow beside Create Skill, before it or after it.
             *(TAGLINE_CITES.replace("Create Skill", names) for names in (
                 "Create Skill or Quick Skill", "Stack Skill or Create Skill", "Create Skill, Quick Skill or Stack Skill", "Create Skill (or QS)",
-                "Create Skill or SS")),
+                "Create Skill or SS", "Create Skill or forge-quick", "Create Skill or a campaign's capstone", "Create Skill (or one of the capstones)")),
+            f"{TAGLINE_CITES[:-1]}, and so does every other workflow's skill.", f"{TAGLINE_CITES[:-1]}, as in other workflows.",
             "In stack skills and what Create Skill writes, almost every export cites its source.",
             "In quick skills and what Create Skill writes, almost every export cites its source."):
         assert _tagline_faults(wrong), wrong
     for true in (TAGLINE_CITES, TAGLINE_COMMIT, f"{TAGLINE_CITES} {TAGLINE_COMMIT}", f"_{TAGLINE_CITES}_ **{TAGLINE_COMMIT}**",
                  "Instructions for your AI, built from source code and docs.", "Head to the docs to see how.",
                  "Create Skill cites the file and line, or the documentation URL, for almost every export it documents.",
+                 "Almost every documented export cites its source in a skill compiled with Create Skill.", "Install it with one line in a terminal.",
                  "Check a citation yourself, in three steps."):
         assert _tagline_faults(true) == [], true
     front = yaml.safe_load(_read(DOCS / "index.md").split("---\n")[1])
@@ -3913,8 +3953,8 @@ DISPROVED_CLAIMS = (
     "uses generic training data, not your project",
 )
 DISPROVED_ADVICE = ("These words are kept out of the public pages wherever they stand, in a denial, a quotation or a code block too. Say a true sentence "
-                    "in other words: 'almost every documented export' and 'in a skill compiled with Create Skill' for a citation, 'when Create Skill clones "
-                    "the source repository' for a commit, 'names no commit' or 'no citations for its exports' for what a skill lacks.")
+                    "in other words: 'almost every documented export' and 'in a skill compiled with Create Skill' for a citation, "
+                    f"{TAGLINE_COMMIT!r} word for word for a commit, 'names no commit' or 'no citations for its exports' for what a skill lacks.")
 # Each documented export cites its source, in other words. "Not all exports cite one", "almost every export does", "if
 # each export cites one" and "checks that each export has one" say something else.
 EVERY_EXPORT_CITES = re.compile(
