@@ -90,7 +90,9 @@ from __future__ import annotations
 import ast
 import importlib.util
 import json
+import os
 import re
+import subprocess
 import tomllib
 from pathlib import Path
 
@@ -3772,22 +3774,27 @@ _READS_A_COMMIT = re.compile(r"source_commit|(?<!pre-)\bcommits?\b(?!-dir)|rev-p
                              r"|commit_sha|branches/|git/refs?/|\b(?-i:HEAD)\b|\bgit\b[^\n`]*\b(?:log|show|describe)\b", re.I)
 _CHECKS_THE_TREE = re.compile(r"uncommitted|not (?:yet )?committed|local(?:ly)? modif|--porcelain|update-index|\bdirty\b|\bworking[- ]tree\b"
                               r"|\bgit\b[^\n`]*\b(?:status|diff|stash|ls-files)\b", re.I)
-# What Stack Skill and its render script say of a commit today: a field that no step fills, and the folder swap.
-_STACK_COMMIT_WORDS = (
+# What Stack Skill and its render script say of a commit today, each once: a field that no step fills, and the folder swap.
+_STACK_COMMIT_WORDS = dict.fromkeys((
     '"source_commit": {"{repo_1}": "{hash_1}", "{repo_2}": "{hash_2}"}', '"source_commit": null', "(`source_repo` / `source_commit` / `source_ref`)",
     "`source_repo` and `source_commit` capture the upstream anchor(s)", "(`source_repo`, `source_commit`, `source_ref`) are `null`",
     "`source_repo`, `source_commit` and `generated_at`", "source_commit, source_ref and generated_at)", "which §9 commits whole",
-    "### 9. Commit Staging Directory")
-# What Create Skill's extract step says of one: where the capture is described, the field of the run's record, and the default branch.
-_EXTRACT_COMMIT_WORDS = ("source-commit capture, version reconciliation", "Source Commit Capture and Version Reconciliation",
-                         "`source_ref`, `source_commit`, `tag_resolution` (the object", '"source_commit": "<source_commit>"', "its `source_ref` is `HEAD`")
+    "### 9. Commit Staging Directory"), 1)
+# What Create Skill's extract step says of one, and how often: where the capture is described, the field of the run's record,
+# and the default branch.
+_EXTRACT_COMMIT_WORDS = {"source-commit capture, version reconciliation": 1, "Source Commit Capture and Version Reconciliation": 2,
+                         "`source_ref`, `source_commit`, `tag_resolution` (the object": 1, '"source_commit": "<source_commit>"': 1,
+                         "its `source_ref` is `HEAD`": 1}
 _DOCS_FOLLOW = ("a step now speaks of a commit or of uncommitted changes. When it makes a row of the table in Verifying a Skill false, change the docs "
-                "first. When it does not, add its words to the known ones above.")
+                "first. When it does not, add its words, and how often they stand, to a list of known words for that scan.")
 
 
-def _beyond(texts: dict[str, str], pattern: re.Pattern, known: tuple[str, ...] = ()) -> list[str]:
-    """Where the pattern matches the texts, once the known words are taken out."""
-    found = []
+def _beyond(texts: dict[str, str], pattern: re.Pattern, known: dict[str, int] | None = None) -> list[str]:
+    """Where the pattern matches the texts, once the known words are taken out, and the known words that do not stand in them
+    as often as `known` says: a new step can use the same words."""
+    known = known or {}
+    counts = {words: sum(text.count(words) for text in texts.values()) for words in known}
+    found = [f"{words!r} stands {count} times, not {known[words]}" for words, count in counts.items() if count != known[words]]
     for name, text in texts.items():
         for words in known:
             text = text.replace(words, "")
@@ -3810,8 +3817,12 @@ def test_the_step_patterns_see_each_way_to_say_it():
                  "gh api repos/o/r/git/trees/main", "the head of the list", "the status of the run", "a git work tree with no .git in it", "Do not modify the inventory."):
         assert not _READS_A_COMMIT.search(text) and not _CHECKS_THE_TREE.search(text), text
     # Known words are taken out, and what stands next to them is still seen.
-    assert _beyond({"step": "It writes `source_commit`."}, _READS_A_COMMIT, ("It writes `source_commit`.",)) == []
-    assert _beyond({"step": "It writes `source_commit` from HEAD."}, _READS_A_COMMIT, ("It writes `source_commit`",)) == ["step: HEAD"]
+    assert _beyond({"step": "It writes `source_commit`."}, _READS_A_COMMIT, {"It writes `source_commit`.": 1}) == []
+    assert _beyond({"step": "It writes `source_commit` from HEAD."}, _READS_A_COMMIT, {"It writes `source_commit`": 1}) == ["step: HEAD"]
+    # They are known as often as they stand: a new step can say the same, and one that goes takes its entry with it.
+    known, step = {"Set `source_commit`": 1}, "Set `source_commit` from the clone."
+    assert _beyond({"a": step, "b": step}, _READS_A_COMMIT, known) == ["'Set `source_commit`' stands 2 times, not 1"]
+    assert _beyond({"a": "Set nothing."}, _READS_A_COMMIT, known) == ["'Set `source_commit`' stands 0 times, not 1"]
 
 
 def test_the_docs_say_which_workflows_record_a_commit_sha():
@@ -3883,7 +3894,8 @@ def test_the_docs_say_which_workflows_record_a_commit_sha():
                   "- **A stack skill:** its `metadata.json` names no repository and no commit.",
                   "- **A skill built from any other local folder:**",
                   "`source_commit` is the commit its git repository was on, or `null` outside git. Changes you had not committed are read too, "
-                  "and nothing marks them as uncommitted. A folder that git ignores gets the commit of the project around it, which holds none of its files.",
+                  "and nothing marks them as uncommitted. A folder that git ignores, unless it is a git repository of its own, gets the "
+                  "commit of the project around it, which holds none of its files.",
                   "- **A skill built from a repository that Create Skill did not clone:** its files were read from GitHub one by one. At Quick tier, they "
                   "come from the default branch, and `source_commit` is the commit GitHub gave for that branch, if it gave one. After a failed clone, they "
                   "come from the ref Create Skill resolved (the `source_ref` in `metadata.json`), or from the default branch when it resolved none, and "
@@ -3905,7 +3917,8 @@ def test_the_docs_say_which_workflows_record_a_commit_sha():
             "resolved none | `null`",),
         "Create Skill, from a local folder": (
             "which `source_repo` names | The commit the folder's git repository was on, or `null` outside git.",
-            "does not check for uncommitted changes", "A folder that git ignores inside your project gets your project's commit"),
+            "does not check for uncommitted changes", "A folder that git ignores inside your project, unless it is a git repository of its own, gets your project's commit, which holds "
+            "none of its files"),
         "Create Skill, docs only": ("(`[EXT:...]`) | `null`",),
         "Stack Skill, from your project's code": (
             "in your own code or in a library's installed copy | Not in `metadata.json`.",
@@ -3928,6 +3941,32 @@ def test_the_docs_say_which_workflows_record_a_commit_sha():
         assert token in why, token
 
 
+def test_an_ignored_folder_has_the_commit_the_docs_say(tmp_path):
+    """The capture is `git -C <folder> rev-parse HEAD`: in a folder the project ignores, the project's commit, which holds none
+    of its files, unless the folder is a git repository of its own, whose commit holds them."""
+    env = {key: value for key, value in os.environ.items() if not key.startswith("GIT_")}
+    env.update(GIT_CONFIG_GLOBAL=os.devnull, GIT_CONFIG_NOSYSTEM="1")
+
+    def git(folder, *args):
+        options = ["-c", "user.name=t", "-c", "user.email=t@example.invalid", "-c", "commit.gpgsign=false"]
+        return subprocess.run(["git", "-C", str(folder), *options, *args], env=env, capture_output=True, text=True, encoding="utf-8",
+                              check=True).stdout.strip()
+
+    project, plain, clone = tmp_path / "project", tmp_path / "project" / "vendor" / "plain", tmp_path / "project" / "vendor" / "clone"
+    for folder in (plain, clone):
+        folder.mkdir(parents=True)
+        (folder / "index.js").write_text("", encoding="utf-8")
+    (project / ".gitignore").write_text("vendor/\n", encoding="utf-8")
+    for folder in (project, clone):
+        git(folder, "init", "-q")
+        git(folder, "add", ".")
+        git(folder, "commit", "-q", "-m", "first")
+    heads = {folder: git(folder, "rev-parse", "HEAD") for folder in (project, plain, clone)}
+    assert heads[plain] == heads[project] != heads[clone]
+    assert git(project, "ls-tree", "-r", "--name-only", "HEAD") == ".gitignore"
+    assert git(clone, "ls-tree", "-r", "--name-only", "HEAD") == "index.js"
+
+
 def test_the_docs_say_that_a_version_is_a_label_at_quick_tier():
     """At Quick tier Create Skill reads the default branch of a remote repository. A version the brief targets, which forge-auto
     sets from its pin or from the latest release, still becomes the skill's version, and nothing warns. The docs say so where
@@ -3948,6 +3987,9 @@ def test_the_docs_say_that_a_version_is_a_label_at_quick_tier():
         "forge-auto.md": ("Without `--pin`, SKF targets a GitHub repo's latest release tag, and otherwise uses the latest commit. Both need Forge tier or "
                           "above: at Quick tier, Create Skill reads the default branch, whatever you pin, while the skill still carries the version of the "
                           "tag you pinned, or of the latest release SKF found, and no warning says that its code came from the default branch.",),
+        "workflows.md": ("- `target_version` pins a version, at Forge tier and above; at Quick tier it only labels the skill (see [Version "
+                         "Pinning](/docs/concepts.md#version-pinning)).",
+                         "(add `--pin <version>` to pin a version, at Forge tier and above: see [Version Pinning](/docs/concepts.md#version-pinning))"),
     }.items():
         for token in tokens:
             assert token in _read(DOCS / page), (page, token)
@@ -3955,7 +3997,9 @@ def test_the_docs_say_that_a_version_is_a_label_at_quick_tier():
 
 def test_each_page_keeps_the_scope_of_its_claims():
     """The parts of the scope that no wording in DISPROVED_CLAIMS can hold, since a page would lack them: a mismatch is no bug
-    when a folder held uncommitted changes, forge-auto runs Create Skill, and what the two metadata.json fields hold."""
+    when a folder held uncommitted changes, forge-auto runs Create Skill, what the two metadata.json fields hold, which skills
+    the README's audit describes, which mismatch CONTRIBUTING asks to report, what a draft and a composed stack name, the
+    site's hero, and that Create Skill clones a remote repository when it can, and records no commit when it cannot."""
     not_a_bug = "unless the skill was built from a local folder with changes you had not committed."
     for page, tokens in {
         README: (not_a_bug, "compiles it with Create Skill, then tests and exports it",
@@ -3968,11 +4012,13 @@ def test_each_page_keeps_the_scope_of_its_claims():
         DOCS / "why-skf.md": (not_a_bug,),
         DOCS / "index.md": ("It scopes the skill, compiles it with Create Skill, tests it and exports it",
                             "Instructions for your AI, built from real source code and docs you can check them against.",
-                            f"{TAGLINE_COMMIT} Create Skill clones a remote repository at Forge tier and above.\n"),
+                            f"{TAGLINE_COMMIT} At Forge tier and above, Create Skill clones a remote repository when it can.\n"),
         DOCS / "examples.md": ("its draft has no citations for its exports.",),
         VERIFYING: (not_a_bug, "- `source_commit`: the commit SHA Create Skill recorded for the source ([what it says about each kind of source]"
                     "(#what-each-workflow-records))", "- `source_repo`: the source repository, or the local folder",
                     "records the commit the folder's git repository is on, or `null` outside git, without checking for uncommitted changes.",
+                    "When it cannot read the source into a checkout, it reads the files from GitHub one by one and records `null`: see [What each "
+                    "workflow records](#what-each-workflow-records).",
                     "| What commit was the source at? | `skills/{name}/{version}/{name}/metadata.json` → `source_commit` (see [What each workflow "
                     "records](#what-each-workflow-records)) |"),
     }.items():
@@ -3995,7 +4041,8 @@ TAGLINE_ADVICE = (f"A tagline speaks of a commit in these words only: {TAGLINE_C
                   "skill lacks is true too, but belongs further down the page.")
 _A_COMMIT = re.compile(r"(?<![^\W_])(?:commit(?:s|ted)?|shas?|revisions?|pin(?:s|ned)?|hash(?:es)?|tags?|snapshots?|(?-i:HEAD))(?![^\W_])", re.I)
 _CITES_ITS_SOURCE = re.compile(r"\b(?:cit(?:e|es|ed|ing)|(?<!check a )citations?|receipts?|file:line|files? and lines?"
-                               r"|(?:an?|the|its|exact) lines?|(?:link(?:s|ed)?|point(?:s|ed)?|trac(?:e|es|ed|eable)|tied|anchored) (?:back|to))\b", re.I)
+                               # A line to copy into a terminal is no line of a source.
+                               r"|(?<!copy )(?<!paste )(?<!run )(?<!add )(?:an?|the|its|exact) lines?|(?:link(?:s|ed)?|point(?:s|ed)?|trac(?:e|es|ed|eable)|tied|anchored) (?:back|to))\b", re.I)
 _CITES_ELSEWHERE = re.compile(r"\b(?:(?:quick|stack) skills?|QS|SS|forge-quick|capstones?|other workflows?)\b", re.I)
 
 
@@ -4048,6 +4095,7 @@ def test_no_tagline_promises_a_commit_or_a_citation_for_every_skill():
                  "Instructions for your AI, built from source code and docs.", "Head to the docs to see how.",
                  "Create Skill cites the file and line, or the documentation URL, for almost every export it documents.",
                  "Almost every documented export cites its source in a skill compiled with Create Skill.", "Install it with one line in a terminal.",
+                 "Copy a line into your terminal to install it.", "Paste the line below into your terminal.", "Run the line below to install it.",
                  "Check a citation yourself, in three steps."):
         assert _tagline_faults(true) == [], true
     front = yaml.safe_load(_read(DOCS / "index.md").split("---\n")[1])
@@ -4154,7 +4202,7 @@ def _public_pages() -> dict[str, str]:
 
 # Products an approach could be named after, and a rules file, which names one. A page may list a platform SKF supports anywhere
 # else, a table that compares nothing included.
-_PRODUCT = re.compile(r"\b(?:copilot|cursor|windsurf|cline|codeium|tabnine|context7)|\.\w+rules\b", re.I)
+_PRODUCT = re.compile(r"\b(?:copilot|cursor|windsurf|cline|codeium|tabnine|context7)\b|\.\w+rules\b", re.I)
 
 
 def _compared(text: str) -> list[list[str]]:
@@ -4176,7 +4224,7 @@ def test_a_comparison_names_an_approach_and_no_product():
         for named in ("IDE built-in context (Copilot, Cursor)", "IDE built-in context (Cursor, Copilot)", "IDE built-in context (GitHub Copilot)",
                       "Hand-edited `.cursorrules`", "Hand-edited `.windsurfrules`", "Cursor", "Windsurf", "Cline", "Codeium", "Tabnine", "Context7", "Hand-edited `.airules`"):
             assert any(_PRODUCT.search(cell) for cells in _compared(f"Text.\n\n{table.format(named)}\nMore.") for cell in cells), (table, named)
-        for approach in ("IDE built-in context", "Hand-edited rules files", "MCP doc servers", "Skill scaffolding (`npx skills init`)"):
+        for approach in ("IDE built-in context", "Hand-edited rules files", "MCP doc servers", "Skill scaffolding (`npx skills init`)", "Cursory reading of the docs"):
             assert [_PRODUCT.findall(" ".join(cells)) for cells in _compared(table.format(approach))] == [[]], (table, approach)
     # A platform outside a comparison, and in another cell of one, may be named.
     assert _compared("It works in Cursor.\n\n| Platform | File |\n|---|---|\n| Cursor | `.cursorrules` |\n") == []

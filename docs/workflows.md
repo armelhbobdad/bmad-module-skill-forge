@@ -51,7 +51,7 @@ Each workflow is also a skill you can run directly, without Ferris: `/skf-init-f
 
 - `name`: the skill's folder name, in kebab-case.
 - `source_repo`: a GitHub URL or local path. Set `source_type: docs-only` and list `doc_urls` to build from documentation instead.
-- `target_version` pins a version. `target_ref` names the exact tag or branch when the tags do not match the version.
+- `target_version` pins a version, at Forge tier and above; at Quick tier it only labels the skill (see [Version Pinning](/docs/concepts.md#version-pinning)). `target_ref` names the exact tag or branch when the tags do not match the version.
 - `scope.type` (`full-library`, `specific-modules`, `public-api`, `component-library`, `reference-app` or `docs-only`), with `scope.include` and `scope.exclude` globs.
 - `scope.coverage_surface: command` has Test Skill score a CLI skill on the commands its source declares instead of its exports (`export` keeps the exports even where they count no name). Leave it out to keep the export score, with the command score shown beside it.
 - `description`: one to three sentences that must contain the words `Use when`. A headless run composes it from `intent`, else from the GitHub repository's description; without either, `skf-compose-description.py` seeds it from a local target's own manifest description (`package.json`, `pyproject.toml`, `Cargo.toml` and the other manifests SKF reads a version from: the manifest of `language_hint`, else the only one with a description, never one marked private or unpublished nor a template's placeholder), else the first sentence of its README after the title, else another manifest's description, and adds `Use when working with <name>.`, else writes `The <name> skill, from <target>. Use when working with code or content from <target>.`. Since none of these is your words, the run records a warning that names where the description came from. The same helper then checks the description: the `Use when` clause, 50 to 1,024 characters counted as SKF Skill Check counts them (in UTF-16 units, so an emoji counts two), and no angle brackets.
@@ -523,7 +523,7 @@ The `forge-auto` alias is the recommended way to create skills: one command, no 
 
 | Alias         | Expands To                           | First Workflow | Required Target                                                |
 | ------------- | ------------------------------------ | -------------- | -------------------------------------------------------------- |
-| `forge-auto`  | `AN[auto] BS[auto] CS TS[min:90] EX` | AN             | Repo URL, local path or doc URL (add `--pin <version>` to pin a version) |
+| `forge-auto`  | `AN[auto] BS[auto] CS TS[min:90] EX` | AN             | Repo URL, local path or doc URL (add `--pin <version>` to pin a version, at Forge tier and above: see [Version Pinning](/docs/concepts.md#version-pinning)) |
 | `forge`       | `BS CS TS EX`                        | BS             | GitHub URL or local path **+** skill name                      |
 | `forge-quick` | `QS TS EX`                           | QS             | GitHub URL **or** package name                                 |
 | `maintain`    | `AS US TS EX`                        | AS             | Existing skill name                                            |
