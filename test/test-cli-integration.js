@@ -874,6 +874,88 @@ function migrateJson(run) {
 }
 
 /**
+ * The IDEs migrate warns about when Skill Forge 13 is in .agents/skills, the
+ * one folder skills 1.12.2 installs most agents into. The project's Skill
+ * Forge 12 manifest names every platform, so each one is checked: with the
+ * record there in the project, in the home folder, and nowhere.
+ */
+async function checkUniversalFolder(root, preload) {
+  const project = path.join(root, 'universal');
+  await makeV13Project(project);
+  const manifestFile = path.join(project, '_bmad', '_config', 'skf-manifest.yaml');
+  const manifest = yaml.load(await fs.readFile(manifestFile, 'utf8'));
+  const { platforms } = yaml.load(await fs.readFile(path.join(__dirname, '..', 'tools', 'cli', 'lib', 'platform-codes.yaml'), 'utf8'));
+  const every = Object.keys(platforms).toSorted();
+  await fs.writeFile(manifestFile, yaml.dump({ ...manifest, ides: every }, { lineWidth: -1 }));
+
+  const emptyHome = path.join(root, 'universal-empty-home');
+  const home = path.join(root, 'universal-home');
+  await fs.ensureDir(emptyHome);
+  const record = (base) => path.join(base, '.agents', 'skills', 'bmod-skf', 'bmod.toml');
+  const claude = path.join(project, '.claude', 'skills', 'bmod-skf');
+  const migrate = (homeDir, ...flags) =>
+    runCli(preload, ['migrate', '--dry-run', ...flags], project, { ...process.env, HOME: homeDir, USERPROFILE: homeDir });
+  const left = (homeDir) => {
+    const run = migrate(homeDir, '--json');
+    const plan = run.status === 0 ? migrateJson(run) : null;
+    return plan?.agents_left.map((agent) => agent.ide).toSorted() ?? run.output;
+  };
+  const same = (found, expected, message) =>
+    assert(JSON.stringify(found) === JSON.stringify(expected), message, `${JSON.stringify(found)}, not ${JSON.stringify(expected)}`);
+
+  same(
+    left(emptyHome),
+    every.filter((code) => code !== 'claude-code'),
+    'Skill Forge 13 in .claude/skills alone: every other IDE of Skill Forge 12 is left',
+  );
+  await fs.ensureDir(path.dirname(record(home)));
+  same(
+    left(home),
+    every.filter((code) => code !== 'claude-code'),
+    "a bmod-skf folder with no record in the home folder's .agents/skills serves no IDE",
+  );
+
+  await fs.outputFile(record(project), BMOD_SKF_RECORD);
+  same(
+    left(emptyHome),
+    ['codebuddy', 'iflow', 'trae'],
+    "Skill Forge 13 in the project's .agents/skills: only the IDEs the skills CLI does not install there are left",
+  );
+  const text = migrate(emptyHome).stdout;
+  const warned = text.split('These IDEs had Skill Forge 12')[1] ?? '';
+  assert(
+    warned.includes('CodeBuddy (.codebuddy/skills/)') && warned.includes(' -p and pick those agents.') && !warned.includes('Cursor'),
+    "Skill Forge 13 in the project's .agents/skills: the text names CodeBuddy with the command, and not Cursor",
+    text,
+  );
+
+  // The install is in the home folder alone, so nothing in the project serves an IDE.
+  await fs.remove(path.join(project, '.agents'));
+  await fs.remove(claude);
+  await fs.outputFile(record(home), BMOD_SKF_RECORD);
+  for (const name of ['skf-forger', 'skf-init-forge']) await fs.remove(path.join(project, '.claude', 'skills', name));
+  same(
+    left(home),
+    ['antigravity', 'claude-code', 'codebuddy', 'iflow', 'ona', 'trae'],
+    "Skill Forge 13 in the home folder's .agents/skills: the IDEs the skills CLI gives another folder there are left too",
+  );
+
+  // Skill Forge 12 for Cursor alone, which .agents/skills serves: no warning, and no command to run.
+  await fs.writeFile(manifestFile, yaml.dump({ ...manifest, ides: ['cursor'] }, { lineWidth: -1 }));
+  const config = path.join(project, '_bmad', 'skf', 'config.yaml');
+  await fs.writeFile(config, yaml.dump({ ...yaml.load(await fs.readFile(config, 'utf8')), ides: ['cursor'] }));
+  const quiet = migrate(home);
+  assert(
+    quiet.status === 0 &&
+      quiet.stdout.includes('.cursor/skills/skf-forger') &&
+      !quiet.stdout.includes('These IDEs had Skill Forge 12') &&
+      !quiet.stdout.includes(`${SKILLS} add`),
+    'Skill Forge 12 for Cursor alone, Skill Forge 13 where the skills CLI puts it for Cursor: no warning and no command to run',
+    quiet.output,
+  );
+}
+
+/**
  * Every file and folder under `dir`, keyed by its path from `dir` with
  * forward slashes: a file maps to its bytes as base64, a folder to '/'.
  */
@@ -2035,10 +2117,11 @@ async function testMigrateRuns() {
       JSON.stringify(dry?.restores),
     );
     assert(
-      dry?.agents_left.length === 1 && dry.agents_left[0].ide === 'cursor',
+      JSON.stringify(dry?.agents_left) === JSON.stringify([{ ide: 'cursor', name: 'Cursor', folder: '.cursor/skills' }]),
       'dry run --json: Cursor is named as left with no Skill Forge 13 skills',
       JSON.stringify(dry?.agents_left),
     );
+    await checkUniversalFolder(root, preload);
     // The command that adds Skill Forge 13 for those IDEs names the installed record's version, the project's before
     // the home folder's, not this helper's: npx can run another helper than the release installed (#1315).
     const recorded = path.join(root, 'recorded');

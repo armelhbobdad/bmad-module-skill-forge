@@ -39,6 +39,7 @@
  * with, so it never reports success while SKF 13 cannot start.
  */
 
+const os = require('node:os');
 const path = require('node:path');
 const fs = require('fs-extra');
 const yaml = require('js-yaml');
@@ -65,8 +66,9 @@ const {
   unreadableModuleText,
 } = require('./project-state');
 const { findPython, preflightConfig, readTomlFiles, resolveConfig } = require('./python');
+const { UNIVERSAL_FOLDER, usesUniversalFolder } = require('./skills-cli');
 const { v6UpgradeText } = require('./steps');
-const { CONFIG_QUESTIONS, FOLDER_KEYS, LIST_KEYS, MODULE_CODE, MODULE_DEFAULTS } = require('./v13-defaults');
+const { CONFIG_QUESTIONS, FOLDER_KEYS, LIST_KEYS, MODULE_CODE, MODULE_DEFAULTS, RECORD_FOLDER } = require('./v13-defaults');
 
 const BACKUP_PREFIX = '.skf-v12-backup-';
 const CUSTOM_CONFIG = path.join('_bmad', 'custom', 'config.toml');
@@ -588,9 +590,19 @@ function listRestore(key, v12Value, layered, own = null) {
 /**
  * For each IDE the SKF 12 install named, its skills folder when no SKF 13
  * skill will be left there: no bmod-skf record and no skf-* folder that stays.
+ * An IDE the skills CLI installs into .agents/skills instead is served by the
+ * bmod-skf record there, in the project or in the home folder (-g), and is
+ * not left.
  */
 async function agentsLeftWithoutSkf(projectDir, ideCodes, moves) {
   const platforms = platformsByCode();
+  const universal = [];
+  for (const [scope, dir] of [
+    ['project', projectDir],
+    ['global', os.homedir()],
+  ]) {
+    if (await isFile(path.join(dir, UNIVERSAL_FOLDER, RECORD_FOLDER, 'bmod.toml'))) universal.push(scope);
+  }
   const moving = new Set(moves.map((move) => move.path));
   const left = [];
   const seen = new Set();
@@ -598,10 +610,11 @@ async function agentsLeftWithoutSkf(projectDir, ideCodes, moves) {
     const platform = platforms.get(code);
     if (!platform?.folder || seen.has(platform.folder)) continue;
     seen.add(platform.folder);
+    if (universal.some((scope) => usesUniversalFolder(code, scope))) continue;
     const dir = path.join(projectDir, platform.folder);
     const names = await fs.readdir(dir).catch(() => []);
     const stays = names.some(
-      (name) => (name === `bmod-${MODULE_CODE}` || name.startsWith('skf-')) && !moving.has(posix(path.join(platform.folder, name))),
+      (name) => (name === RECORD_FOLDER || name.startsWith('skf-')) && !moving.has(posix(path.join(platform.folder, name))),
     );
     if (!stays) left.push({ ide: code, name: platform.name, folder: posix(platform.folder) });
   }

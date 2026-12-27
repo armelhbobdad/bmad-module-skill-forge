@@ -491,8 +491,12 @@ function runMigrate(root, project, ...args) {
       ].join('\n'),
     );
   }
+  // No Skill Forge in the home folder of whoever runs the tests reaches the plan: os.homedir() reads one of the two.
+  const home = path.join(root, 'home');
+  fs.mkdirSync(home, { recursive: true });
   const run = spawnSync(process.execPath, ['--require', preload, CLI, 'migrate', '--project-root', project, ...args, '--json'], {
     cwd: root,
+    env: { ...process.env, HOME: home, USERPROFILE: home },
     encoding: 'utf8',
     timeout: 120_000,
   });

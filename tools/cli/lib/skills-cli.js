@@ -1,10 +1,10 @@
 /**
  * SKF Skills CLI - The skills CLI version every command of this helper names,
- * the Node version it needs, and whether it would take this run for an
- * agent's. No other file spells the version: a command is built with
- * skillsCli(), and test/test-cli-pin.js fails on one that is not.
- * test/test-skf-user-docs.py reads SKILLS_CLI from this file and holds the
- * docs and the skills to it.
+ * the Node version it needs, whether it would take this run for an agent's,
+ * and which platforms it installs into .agents/skills. No other file spells
+ * the version: a command is built with skillsCli(), and test/test-cli-pin.js
+ * fails on one that is not. test/test-skf-user-docs.py reads SKILLS_CLI from
+ * this file and holds the docs and the skills to it.
  */
 
 const fs = require('node:fs');
@@ -12,9 +12,9 @@ const fs = require('node:fs');
 /**
  * The package spec npx runs: a patch range, so later 1.12 fixes reach a user
  * without a Skill Forge release, and a new minor waits for one. Before you
- * change it, read the new version's review, agent detection and prompts, and
- * test an install in a terminal (the comments that name 1.12.2 say what
- * depends on them).
+ * change it, read the new version's review, agent detection, agent table and
+ * prompts, and test an install in a terminal (the comments that name 1.12.2
+ * say what depends on them).
  */
 const SKILLS_CLI = 'skills@~1.12.2';
 
@@ -62,4 +62,51 @@ function runByAgent(env = process.env, exists = fs.existsSync) {
   return env.OPENCODE === '1' || AGENT_VARIABLES.some((name) => Boolean(env[name])) || exists(DEVIN);
 }
 
-module.exports = { SKILLS_CLI, SKILLS_CLI_NODE, runByAgent, skillsCli };
+/** The folder skills 1.12.2 installs every agent it treats as universal into, in the project or, with -g, the home folder. */
+const UNIVERSAL_FOLDER = '.agents/skills';
+
+/**
+ * The platforms of platform-codes.yaml that skills 1.12.2 treats as
+ * universal: those whose skillsDir is .agents/skills in its agent table
+ * (AGENT_SPECS in dist/_chunks/discovery.mjs of the npm package, the "Project
+ * Path" column of its docs/agents.md). Five have another id there: augment
+ * (auggie here), gemini-cli (gemini), kiro-cli (kiro), qwen-code (qwen) and
+ * rovodev (rovo-dev). Of the other platforms, claude-code, codebuddy and trae
+ * have a folder of their own there, and iflow is not in the table.
+ */
+const UNIVERSAL_PLATFORMS = new Set([
+  'antigravity',
+  'auggie',
+  'cline',
+  'codex',
+  'crush',
+  'cursor',
+  'gemini',
+  'github-copilot',
+  'junie',
+  'kilo',
+  'kiro',
+  'ona',
+  'opencode',
+  'pi',
+  'qoder',
+  'qwen',
+  'roo',
+  'rovo-dev',
+  'windsurf',
+]);
+
+/**
+ * The two of them that -g installs into a folder of their own, so the home
+ * folder's .agents/skills does not serve them: ~/.gemini/config/skills and
+ * ~/.ona/skills (globalReadsCanonical is false in the same table, the "Global
+ * Path" column of docs/agents.md).
+ */
+const OWN_HOME_FOLDER = new Set(['antigravity', 'ona']);
+
+/** Whether skills 1.12.2 installs the skills of the platform `code` into .agents/skills of `scope`: `project` or `global`. */
+function usesUniversalFolder(code, scope) {
+  return UNIVERSAL_PLATFORMS.has(code) && !(scope === 'global' && OWN_HOME_FOLDER.has(code));
+}
+
+module.exports = { SKILLS_CLI, SKILLS_CLI_NODE, UNIVERSAL_FOLDER, runByAgent, skillsCli, usesUniversalFolder };
