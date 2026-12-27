@@ -111,8 +111,10 @@ Action-first actions (the action name comes first):
                 skf-manifest-ops.py) whose active_version has an entry under
                 `versions` that is not deprecated, plus each --include at its
                 version (which wins over the manifest; a package whose
-                metadata.json states a version that is not a plain folder
-                name is an error, for the manifest will hold it). Each one's
+                metadata.json states a version that --include cannot hold is
+                an error: one that is no plain folder name, or one whose `,`
+                starts an entry that is no NAME@VERSION or names a skill
+                again). Each one's
                 context-snippet.md comes from its versioned package, else its
                 `active` link, else the flat layout (--snippet names the file
                 to use instead, and --snippet-dir a folder of staged drafts,
@@ -1023,15 +1025,34 @@ def _find_snippet(skills_folder, name, version, given):
     return None, None, None, tried
 
 
-def _version_no_section_takes(package):
-    """The `version` of the package's metadata.json when it is text that no active_version of the manifest can be
-    (not a plain folder name, or with the `,` that parts --include), else None. Export records that text: a later
-    call would find it there and leave the skill's row out."""
-    try:
-        stated = json.loads((package / METADATA_FILE).read_text(encoding="utf-8"))["version"]
-    except (OSError, ValueError, KeyError, TypeError):
-        return None  # the export gate answers for a file it cannot read, and for one that states no version
-    return stated if isinstance(stated, str) and stated and not (is_plain_name(stated) and "," not in stated) else None
+def _stated_version_error(skills_folder, includes):
+    """An error for the first package whose metadata.json states a `version` that --include could not hold, else None.
+
+    Export's --include names the version folder, and the export then records that `version`. Up to Skill Forge 14.3.0
+    the --include held the version itself, so this puts it through the same parse and the same check for a name given
+    twice, and refuses no other: `1.0.0,` and `1.0.0,other@2.0.0` go through, as they did.
+    """
+    read = []  # (metadata.json, stated version, folder, the entries --include would hold)
+    for name, folder in includes:
+        path = Path(skills_folder) / name / folder / name / METADATA_FILE
+        try:
+            stated = json.loads(path.read_text(encoding="utf-8"))["version"]
+        except (OSError, ValueError, KeyError, TypeError):
+            stated = None
+        if not isinstance(stated, str) or not stated:
+            stated = folder  # the export gate answers for a file it cannot read, and for one that states no version
+        try:
+            read.append((path, stated, folder, _include_list(f"{name}@{stated}")))
+        except argparse.ArgumentTypeError:
+            read.append((path, stated, folder, None))
+    names = [name for *_, items in read for name, _ in items or ()]
+    for path, stated, folder, items in read:
+        if items is None or (len(items) > 1 and any(names.count(name) > 1 for name, _ in items)):
+            why = "which is not a plain folder name"
+            if is_plain_name(stated.strip()):
+                why = "whose `,` --include reads as the start of another NAME@VERSION"
+            return f"{path} states the version {stated!r}, {why}: set `version` to {folder!r} there"
+    return None
 
 
 def _row_shape(row_text):
@@ -1139,15 +1160,9 @@ def cmd_assemble(
     if err:
         return {"status": "error", "error": f"{err}. Nothing was written."}
     include_versions = dict(includes)
-    for name, version in includes:
-        package = Path(skills_folder) / name / version / name
-        stated = _version_no_section_takes(package)
-        if stated is not None:
-            return {
-                "status": "error",
-                "error": f"{package / METADATA_FILE} states the version {stated!r}, which is not a plain folder name: "
-                f"set `version` to {version!r} there. Nothing was written.",
-            }
+    err = _stated_version_error(skills_folder, includes)
+    if err:
+        return {"status": "error", "error": f"{err}. Nothing was written."}
 
     wanted = {}  # name -> active_version
     skipped_deprecated, skipped_integrity = [], []

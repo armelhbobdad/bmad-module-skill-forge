@@ -1592,22 +1592,47 @@ class TestAssemble:
         r, body = forge.assemble(claude)
         assert _rows(body) == [] and r["orphan_rows"] == []
 
-    @pytest.mark.parametrize(("stated", "taken"), [
-        ("1.0.0", True), ("1.0.0+build.5", True), ("v1.0.0", True), ("1.0.0$HOME", True), ("", True), (None, True), (1.4, True),
-        ("1/4", False), ("1,4", False), ("1\\4", False), ("1:1.0.0", False), ("..", False)])
-    def test_include_refuses_a_package_whose_version_the_manifest_cannot_use(self, forge, stated, taken):
-        """The --include names the folder, and the export then records the `version` of its metadata.json. One that no
-        active_version can be stops here, before anything is written, as when the --include held it."""
-        metadata = forge.package("fresh", "1.0.0") / "metadata.json"
-        _put(metadata, json.dumps({"name": "fresh", "skill_type": "single", "version": stated}))
+    def _include(self, forge, stated, *more):
+        """`assemble --include fresh@1.0.0` over a package whose metadata.json states `stated`: (exit code, result)."""
+        held = stated if isinstance(stated, bytes) else json.dumps({"name": "fresh", "skill_type": "single", "version": stated}).encode()
+        (forge.package("fresh", "1.0.0") / "metadata.json").write_bytes(held)
         out = forge.root / "section.md"
         proc = _run("assemble", str(forge.root / "CLAUDE.md"), "--skills-folder", str(forge.skills), "--skill-root",
-                    "skills/", "--include", "fresh@1.0.0", "--out", str(out))
-        result = json.loads(proc.stdout)
-        assert (proc.returncode == 0, result["status"] == "ok", out.exists()) == (taken, taken, taken), result
-        if not taken:
-            assert f"states the version {stated!r}, which is not a plain folder name: set `version` to '1.0.0'" in result["error"]
-            assert not mod.is_plain_name(stated) or "," in stated
+                    "skills/", "--include", ",".join(["fresh@1.0.0", *more]), "--out", str(out))
+        assert out.exists() == (proc.returncode == 0)
+        return proc.returncode, json.loads(proc.stdout)
+
+    @pytest.mark.parametrize("stated", [
+        "1.0.0", "1.0.0+build.5", "v1.0.0", "1.0.0$HOME", "1.0.0@x", "1.0.0 rc", "-1.0.0", "it's 1.0.0",
+        "1.0.0,", "1.0.0, ", "1.0.0,,", "1.0.0,other@2.0.0", "1.0.0, other@2.0.0,",
+        "", None, 1.4, b"{", b"[]", b"{}", b"\xff"])
+    def test_include_takes_each_version_it_could_hold(self, forge, stated):
+        """--include names the folder, and the export then records the `version` of its metadata.json. Up to 14.3.0 the
+        --include held that version: what went through then goes through now, one that ends in a `,` or whose `,` starts
+        another NAME@VERSION too. The export gate answers for a package that states none."""
+        code, result = self._include(forge, stated)
+        assert (code, result["status"]) == (0, "ok"), result
+        assert [(i["skill_name"], i["active_version"]) for i in result["included"]] == [("fresh", "1.0.0")]
+
+    @pytest.mark.parametrize(("stated", "why"), [
+        *((stated, "which is not a plain folder name") for stated in ("1/4", "1\\4", "1:1.0.0", ".", "..", "1.0.0,other@2/0")),
+        *((stated, "whose `,` --include reads as the start of another NAME@VERSION")
+          for stated in ("1,4", ",", "1.0.0,other", "1.0.0,other@", "1.0.0,@2.0.0", "1.0.0,fresh@2.0.0", "1.0.0,a@1,a@2"))])
+    def test_include_refuses_each_version_it_could_not_hold(self, forge, stated, why):
+        """The same versions stopped the export here when the --include held them, before anything was written: one that
+        no folder can have, and one whose `,` starts an entry that is no NAME@VERSION or names a skill again."""
+        code, result = self._include(forge, stated)
+        assert (code, result["status"]) == (1, "error")
+        path = forge.skills / "fresh" / "1.0.0" / "fresh" / "metadata.json"
+        assert result["error"] == f"{path} states the version {stated!r}, {why}: set `version` to '1.0.0' there. Nothing was written."
+
+    def test_include_refuses_a_version_that_names_another_skill_of_the_call(self, forge):
+        """`--include fresh@1.0.0,other@2.0.0,other@2.0.0` named a skill twice."""
+        forge.package("other", "2.0.0")
+        code, result = self._include(forge, "1.0.0,other@2.0.0", "other@2.0.0")
+        assert code == 1 and "states the version '1.0.0,other@2.0.0', whose `,` --include reads" in result["error"]
+        code, result = self._include(forge, "1.0.0,", "other@2.0.0")
+        assert (code, len(result["included"])) == (0, 2)
 
     def test_include_adds_the_skills_being_exported(self, forge):
         forge.export("foo", "1.0.0")
