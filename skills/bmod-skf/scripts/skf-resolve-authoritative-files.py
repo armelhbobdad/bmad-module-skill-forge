@@ -116,8 +116,9 @@ import yaml
 # and extract_scope, skf-extract-public-api.py for glob_match and
 # parse_brief_yaml, and every other script that reads a skill brief
 # (skf-validate-brief-schema.py, skf-provenance-gap-dispatch.py,
-# skf-derive-assembly-shape.py, skf-write-skill-brief.py, skf-source-tree.py
-# and skf-test-skill's load-coverage-inputs.py) for parse_brief_yaml,
+# skf-derive-assembly-shape.py, skf-write-skill-brief.py, skf-source-tree.py,
+# skf-detect-docs.py, skf-create-skill's scan-doc-rot.py and
+# skf-test-skill's load-coverage-inputs.py) for parse_brief_yaml,
 # load-coverage-inputs.py also for _amendment_action: keep those names and
 # what they take and return.
 

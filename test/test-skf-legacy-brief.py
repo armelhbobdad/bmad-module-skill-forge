@@ -353,6 +353,7 @@ def test_detect_registry_demo(brief, tmp_path):
 READ_NAMES = {"parse_brief_yaml", "load_brief", "load_brief_text", "load_scope", "read_brief", "_parse_brief"}
 TEST_SKILL = REPO / "skills" / "skf-test-skill" / "scripts"
 UPDATE_SKILL = REPO / "skills" / "skf-update-skill" / "scripts"
+CREATE_SKILL = REPO / "skills" / "skf-create-skill" / "scripts"
 ENTRY = {"export_name": "hello", "export_type": "function", "source_file": "src/pkg/__init__.py", "source_line": 1,
          "confidence": "T1", "signature_source": "T1"}
 # (script, its arguments, its stdin, the exit code of a brief of two documents). `{t}` is the test's folder, whose files
@@ -371,6 +372,7 @@ READS = [
     (SHARED / "skf-build-change-manifest.py", "gap-records --plan --manifest {t}/changes.json --provenance-map {t}/map.json "
      "--source-root {t}/source --brief {b}", "", 1),
     (UPDATE_SKILL / "skf-new-file-diff.py", "{t}/map.json --brief {b}", '{"scripts": [], "assets": []}', 2),
+    (CREATE_SKILL / "scan-doc-rot.py", "--brief {b} {t}/SKILL.md", "", 1),
     (TEST_SKILL / "stage-helper-payload.py", "detect-workspaces --source-root {t}/source --brief {b}", "", 1),
     (TEST_SKILL / "read-command-surface.py", "read --source-root {t}/source --brief {b} --output {t}/surface.json", "", 1),
 ]

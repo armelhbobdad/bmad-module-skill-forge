@@ -145,12 +145,10 @@ class TestCandidateScan:
         # the version the skill documents, which the cap ranks old releases against
         assert args.version == "{version}"
         # R2-F6: the names a release heading may give the package before its version
-        # (the helper takes the repository from the staged map)
+        # (the helper takes the repository from the brief step 1 loaded)
         assert args.packages == ["{skill-name}"]
-        # a source that is the project itself is a `.` in that map: its folder names the package
-        [own] = re.findall(r"A brief whose `source_repo` is the path of the project itself needs `([^`]+)` too", _scan_section())
-        args = parser.parse_args([*words[3:], *shlex.split(own.replace("{project-root}", root))])
-        assert args.packages == ["{skill-name}", root]
+        assert args.brief == "{brief_path}"
+        assert "the skill's name as `--package` and the brief as `--brief`, whose `source_repo` names the package too" in _scan_section()
         assert args.positional_feeders == [
             f"{stage}/evidence-report.md",
             f"{stage}/provenance-map.json",

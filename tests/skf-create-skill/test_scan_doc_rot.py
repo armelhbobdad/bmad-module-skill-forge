@@ -1142,31 +1142,61 @@ def test_package_names(values, names):
     assert mod.package_names(values) == names
 
 
-def test_the_map_gives_the_repositorys_name(tmp_path, monkeypatch):
-    """The source_repo a provenance map records names the package as --package with that value does, so the step
-    types no repository. A source that is the project itself is recorded as `.`, which names nothing, whatever
-    folder the scan runs in: the step then gives the project's folder as --package."""
-    changelog = tmp_path / "releases.md"
-    changelog.write_text("## lib@1.0.0\n- `a` was renamed to `x`.\n\n## 4.1.0\n- `b` was renamed to `y`.\n", encoding="utf-8")
-    project = tmp_path / "lib"
-    project.mkdir()
-    monkeypatch.chdir(project)
-    provenance = tmp_path / "provenance-map.json"
+def _scan(work: Path, *args: str) -> subprocess.CompletedProcess:
+    return subprocess.run([sys.executable, str(SCRIPT_PATH), *args], cwd=work, capture_output=True, text=True,
+                          encoding="utf-8", timeout=60)
 
-    def kept(source_repo, packages=()):
-        provenance.write_text(json.dumps({"source_repo": source_repo, "entries": []}), encoding="utf-8")
-        out = scan_files([str(changelog)], None, version="4.1.0", max_candidates=1, provenance=str(provenance),
-                         packages=packages)
-        return [m["context_line"] for m in out["matches"]]
 
-    newest, first = ["- `b` was renamed to `y`."], ["- `a` was renamed to `x`."]
-    for repo in ("https://github.com/o/lib.git", "o/lib", "~/it's a `$HOME`/lib", ["https://x/y", "o/lib"]):
-        assert kept(repo) == newest, repo
-        if isinstance(repo, str):
-            assert kept(None, [repo]) == newest, repo
-    for repo in ("o/other", None, 3, {}, ".", "./"):
-        assert kept(repo) == first, repo
-    assert kept(None, [".", "./"]) == first and kept(".", [str(project)]) == newest
+@pytest.mark.parametrize("form, named", [
+    (".", False), ("./", False), ("{project}", True), ("{project}/", True), ("{url}", True), ("../myproj", True),
+    ("./sub", False), ("..", False), ("o/myproj", True), ("o/lib", False), ("https://github.com/o/myproj.git", True),
+    ("https://docs.example.com/myproj/", True), ("C:\\src\\myproj", True),
+])
+def test_the_brief_names_the_package_as_its_source_repo_typed_did(tmp_path, form, named):
+    """A folder `myproj`, a release headed `myproj@1.0.0` and one place: the line of that old release gives it up only
+    when the brief's source_repo names `myproj`. --brief gives what --package gives for the same text, whatever folder
+    the scan runs in and whatever the provenance map records for it."""
+    project, elsewhere = tmp_path / "myproj", tmp_path / "elsewhere"
+    for folder in (project / "sub", elsewhere):
+        folder.mkdir(parents=True)
+    releases, brief, provenance = project / "releases.md", project / "skill-brief.yaml", project / "provenance-map.json"
+    releases.write_text("## myproj@1.0.0\n- `a` was renamed to `x`.\n\n## 4.1.0\n- `b` was renamed to `y`.\n", encoding="utf-8")
+    source_repo = form.replace("{project}", project.as_posix()).replace("{url}", project.as_uri())
+    # The map records `.` for each form of the project's own path, and a folder's name for `..`.
+    provenance.write_text(json.dumps({"source_repo": "/src/myproj" if form == ".." else ".", "entries": []}), encoding="utf-8")
+    call = ["--provenance", str(provenance), "--version=4.1.0", "--package=demo", "--max-candidates", "1", str(releases)]
+    for text in (f"---\nname: demo\nsource_repo: '{source_repo}'\n---\n", f"\ufeffsource_repo: '{source_repo}'\n"):
+        brief.write_text(text, encoding="utf-8")
+        for work in (project, elsewhere):
+            read, typed = _scan(work, "--brief", str(brief), *call), _scan(work, f"--package={source_repo}", *call)
+            assert (read.returncode, read.stderr, read.stdout) == (0, "", typed.stdout), read.stderr
+            [match] = json.loads(read.stdout)["matches"]
+            assert match["context_line"] == ("- `b` was renamed to `y`." if named else "- `a` was renamed to `x`."), work
+
+
+@pytest.mark.parametrize("text", ["name: demo\n", "source_repo:\n", "source_repo: 3\n", "source_repo: [o/lib]\n", "", "- a\n"])
+def test_a_brief_that_names_no_repository_adds_no_name(tmp_path, text):
+    brief = tmp_path / "skill-brief.yaml"
+    brief.write_text(text, encoding="utf-8")
+    assert mod.brief_source_repo(str(brief)) == ""
+
+
+def test_a_brief_that_cannot_be_read_is_one_error_line(tmp_path):
+    changelog = tmp_path / "changelog.md"
+    changelog.write_text("- `a` was renamed to `x`.\n", encoding="utf-8")
+    (tmp_path / "bytes.yaml").write_bytes(b"source_repo: \xff\n")
+    (tmp_path / "broken.yaml").write_text("source_repo: [\n", encoding="utf-8")
+    for name in ("missing.yaml", "bytes.yaml", "broken.yaml"):
+        done = _scan(tmp_path, "--brief", name, str(changelog))
+        assert (done.returncode, done.stdout) == (1, ""), name
+        [line] = done.stderr.splitlines()
+        assert line.startswith(f"error: cannot read --brief {name}: ")
+
+
+def test_a_brief_without_the_shared_reader_names_the_missing_script(tmp_path, monkeypatch):
+    monkeypatch.setattr(mod, "SHARED_SCRIPTS", tmp_path)
+    with pytest.raises(ValueError, match="skf-resolve-authoritative-files.py not found in "):
+        mod.brief_source_repo(str(tmp_path / "skill-brief.yaml"))
 
 
 def test_cli_package_flag_dates_a_release_under_the_package_name(tmp_path):

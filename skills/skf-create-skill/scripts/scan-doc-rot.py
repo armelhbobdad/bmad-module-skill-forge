@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 # /// script
 # requires-python = ">=3.11"
+# dependencies = ["pyyaml"]
 # ///
 """Doc-rot correction-candidate scan (step-doc-rot.md §2).
 
@@ -89,7 +90,7 @@ Nothing is silently destroyed: a collapsed record carries `occurrences` and
 so the step can log them.
 
 CLI usage:
-  uv run scan-doc-rot.py --skill-md <staged SKILL.md> [--provenance <map>] [FEEDER ...]
+  uv run scan-doc-rot.py --skill-md <staged SKILL.md> [--provenance <map>] [--brief <skill-brief.yaml>] [FEEDER ...]
   uv run scan-doc-rot.py --feeder evidence-report.md --feeder provenance-map.json
 
   --skill-md         the compiled/staged SKILL.md feeder (feeder #4); matches
@@ -124,11 +125,12 @@ CLI usage:
                      (`owner/repo`, a URL, a folder), repeatable: a release
                      heading that starts with that name before its version
                      (`lib@2.3.0`, `@scope/lib@2.3.0`, `lib-v2.3.0`) is
-                     dated for --version. The source_repo the --provenance
-                     map records counts as one too, so no command holds it
-                     (a `.`, the project itself, names none).
-                     Under any other name (`typescript@5.0`), such a heading
-                     dates nothing.
+                     dated for --version. Without it, or under another name
+                     (`typescript@5.0`), such a heading dates nothing.
+  --brief            the skill brief: its source_repo counts as one more
+                     --package, as the brief writes it (`.`, the project itself,
+                     names none), so no command holds it. A brief that names
+                     no repository adds nothing.
 
   Missing or empty files are skipped silently (not an error), matching §1's
   "attempt to load; if it does not exist or is empty, skip it."
@@ -164,18 +166,26 @@ Output (stdout, one object):
 
 Exit codes:
   0: scan emitted successfully (including the zero-match case)
-  1: invalid arguments (no feeders supplied)
+  1: invalid arguments (no feeders supplied), or a --brief that cannot be read
+     or parsed
 """
 
 from __future__ import annotations
 
 import argparse
 import bisect
+import importlib.util
 import itertools
 import json
 import re
 import sys
 from pathlib import Path
+
+# Shipped scripts are consumer files, not a place for interpreter caches.
+sys.dont_write_bytecode = True
+
+# SKF's shared scripts: this skill's folder and bmod-skf/ sit side by side, in an agent skills folder as in the repository.
+SHARED_SCRIPTS = Path(__file__).resolve().parent.parent.parent / "bmod-skf" / "scripts"
 
 # Fixed keyword table: (pattern, candidate_category). A hit makes the line a
 # candidate for step-doc-rot.md §2's judgment pass, never a correction by itself.
@@ -611,8 +621,7 @@ def package_names(values: list[str] | tuple[str, ...] | None) -> frozenset[str]:
     """The names a release heading may give the documented package before
     its version, lowercased: each value as given, the last path part of a
     repository (`owner/repo`, a URL, a folder), and `lib` for a scoped
-    `@scope/lib`. A `.`, as the provenance map records a source that is the
-    project itself, names no package."""
+    `@scope/lib`."""
     names: set[str] = set()
     for value in values or ():
         value = value.strip().rstrip("/\\")
@@ -768,28 +777,37 @@ def _load(path: str) -> str | None:
     return text
 
 
-def _load_map(path: str | None) -> dict:
-    """The JSON object of a provenance map; empty when the path is None, missing, empty or holds no object."""
-    text = _load(path) if path else None
-    try:
-        data = json.loads(text) if text is not None else None
-    except ValueError:
-        data = None
-    return data if isinstance(data, dict) else {}
-
-
 def load_exports(path: str | None) -> frozenset[str]:
     """The entries[].export_name values of a provenance map; empty when the
     path is None, missing, empty or not a provenance map."""
-    entries = _load_map(path).get("entries")
+    text = _load(path) if path else None
+    if text is None:
+        return frozenset()
+    try:
+        data = json.loads(text)
+    except ValueError:
+        return frozenset()
+    entries = data.get("entries") if isinstance(data, dict) else None
     names = {e.get("export_name") for e in entries or [] if isinstance(e, dict)}
     return frozenset(n for n in names if isinstance(n, str) and n and n not in IGNORED_EXPORT_NAMES)
 
 
-def load_repositories(path: str | None) -> list[str]:
-    """The source_repo of a provenance map, a list of them item by item; empty when load_exports is."""
-    recorded = _load_map(path).get("source_repo")
-    return [repo for repo in (recorded if isinstance(recorded, list) else [recorded]) if isinstance(repo, str)]
+def brief_source_repo(path: str) -> str:
+    """The source_repo of the skill brief at `path`, as the brief writes it, empty when it names none, read by
+    skf-resolve-authoritative-files.py's parse_brief_yaml, as skf-source-tree.py reads a brief. Raises ValueError for a
+    file that cannot be read or parsed."""
+    label, helper = Path(path).as_posix(), SHARED_SCRIPTS / "skf-resolve-authoritative-files.py"
+    if not helper.is_file():
+        raise ValueError(f"cannot read --brief {label}: {helper.name} not found in {SHARED_SCRIPTS.as_posix()}")
+    spec = importlib.util.spec_from_file_location("skf_resolve_authoritative_files", helper)
+    resolver = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(resolver)
+    try:
+        brief = resolver.parse_brief_yaml(Path(path).read_text(encoding="utf-8-sig"))
+    except (OSError, UnicodeDecodeError, resolver.yaml.YAMLError) as exc:
+        raise ValueError(f"cannot read --brief {label}: {' '.join(str(exc).split())}") from exc
+    value = brief.get("source_repo") if isinstance(brief, dict) else None
+    return value if isinstance(value, str) else ""
 
 
 def scan_files(
@@ -833,8 +851,7 @@ def scan_files(
     matches, front_excluded = apply_frontmatter_exclusion(matches, skill_md, skill_md_text)
     matches, section_excluded = apply_migration_exclusion(matches, skill_md, skill_md_text)
     matches, deduped = collapse_duplicates(matches)
-    names = package_names([*(packages or ()), *load_repositories(provenance)])
-    matches, capped = apply_cap(matches, max_candidates, skill_md, version, names)
+    matches, capped = apply_cap(matches, max_candidates, skill_md, version, package_names(packages))
     for match in matches:
         match.pop("_sections", None)
     return {
@@ -910,6 +927,12 @@ def _build_parser() -> argparse.ArgumentParser:
         "for --version. Another name before a version dates nothing.",
     )
     parser.add_argument(
+        "--brief",
+        dest="brief",
+        default=None,
+        help="The skill brief, whose source_repo counts as one more --package.",
+    )
+    parser.add_argument(
         "--max-candidates",
         dest="max_candidates",
         type=int,
@@ -930,8 +953,13 @@ def main(argv=None) -> int:
         parser.print_usage(file=sys.stderr)
         print("error: supply at least one feeder path or --skill-md", file=sys.stderr)
         return 1
+    try:
+        packages = [*args.packages, brief_source_repo(args.brief)] if args.brief else args.packages
+    except ValueError as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        return 1
     result = scan_files(feeders, args.skill_md, max_candidates=args.max_candidates, provenance=args.provenance,
-                        version=args.version, packages=args.packages)
+                        version=args.version, packages=packages)
     print(json.dumps(result, indent=2))
     return 0
 
