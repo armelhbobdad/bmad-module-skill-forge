@@ -457,7 +457,8 @@ class TestCheckoutTarget:
 
     @pytest.mark.skipif(os.name == "nt", reason="a Windows folder's name holds no double quote, and cmd.exe has no single ones")
     @pytest.mark.parametrize("name", [
-        "it's a lib", 'a "lib"', "a $HOME lib", "a `lib`", "back\\slash", "lib!old", "it's $HOME", "it's `a` lib!"])
+        "it's a lib", "a*b #1 & ~x", "(a) [b] {c}; <d>|e?", 'a "lib"', "a $HOME lib", "a `lib`", "back\\slash", "lib!old", "it's $HOME",
+        "it's `a` lib!"])
     def test_a_folder_of_any_name_is_typed_as_one_word(self, tmp_path: Path, name) -> None:
         """The message's git lines name the folder as it is: in double quotes, as before, unless a shell reads a
         character of its name inside them, each of which is here on its own (`!` is read by an interactive one)."""
@@ -468,7 +469,7 @@ class TestCheckoutTarget:
             folder, pinned_commit=pin, source_ref="local", allow_drift=False, workflow="test-skill"
         )["halt_message"]
         lines = [line.strip() for line in message.splitlines() if line.startswith("  git -C ")]
-        typed = f'"{folder}"' if name == "it's a lib" else "'" + str(folder).replace("'", "'\"'\"'") + "'"
+        typed = f'"{folder}"' if not set(name) & set('"$`\\!') else "'" + str(folder).replace("'", "'\"'\"'") + "'"
         assert lines == [f"git -C {typed} checkout {pin}", f"git -C {typed} checkout -"]
         assert f"workspace HEAD ({folder}):" in message
         env = {k: v for k, v in os.environ.items() if k not in mod.GIT_LOCATION_VARS}

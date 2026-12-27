@@ -538,19 +538,20 @@ class TestVersionOf:
             "1.0.0": {"ides": ["claude-code"], "last_exported": "2026-02-01", "status": "active"}}}}}
         metadata.write_bytes(json.dumps({"name": "demo", "version": stated, "spec_version": "1.3"}).encode("utf-8"))
         entries = []
-        for version in (["--version-of", str(metadata), "--", "demo"], ["--", "demo", stated]):
+        for version in (["--version-of", str(metadata), "--", "demo"], [f"--version-of={metadata}", "--", "demo"], ["--", "demo", stated]):
             manifest_path.write_bytes(json.dumps(before).encode("utf-8"))
             code, out = _cli(manifest_path.parent, "set", "--ides=cursor", *version)
             assert (code, out["status"], out["version"]) == (0, "ok", stated)
             entry = mod.cmd_get(manifest_path, "demo")["entry"]
             assert entry["versions"][stated].pop("last_exported") in _today()
             entries.append(entry)
-        assert entries[0] == entries[1] == {"active_version": stated, "versions": {
+        assert entries[0] == entries[1] == entries[2] == {"active_version": stated, "versions": {
             "1.0.0": {"ides": ["claude-code"], "last_exported": "2026-02-01", "status": "archived"},
             stated: {"ides": ["cursor"], "status": "active"}}}
 
     @pytest.mark.parametrize(("held", "error"), [
         (None, "cannot read the version of"), (b"{", "cannot read the version of"), (b"\xff", "cannot read the version of"),
+        (b'\xef\xbb\xbf{"version": "1.2.3"}', "cannot read the version of"),  # a byte order mark, as the gate reads it
         (b"[]", "names no `version`"), (b"{}", "names no `version`"), (b'{"version": ""}', "names no `version`"),
         (b'{"version": null}', "names no `version`"), (b'{"version": 1.4}', "names no `version`")])
     def test_a_file_that_states_none_leaves_the_manifest_as_it_was(self, manifest_path, metadata, held, error):
@@ -562,7 +563,7 @@ class TestVersionOf:
         assert (code, out["status"]) == (1, "error") and error in out["error"] and str(metadata) in out["error"]
         assert manifest_path.read_bytes() == b'{"schema_version": "2", "exports": {}}'
 
-    @pytest.mark.parametrize("typed", [["demo", "2.0.0"], ["demo", "--ide", "cursor"], []])
+    @pytest.mark.parametrize("typed", [["demo", "2.0.0"], ["demo", "--ide", "cursor"], ["--", "demo", "--keep"], ["--", "demo", "-1.2.3"], []])
     def test_it_takes_no_version_beside_it(self, manifest_path, metadata, typed):
         metadata.write_bytes(b'{"version": "1.2.3"}')
         code, out = _cli(manifest_path.parent, "set", "--version-of", str(metadata), *typed)
