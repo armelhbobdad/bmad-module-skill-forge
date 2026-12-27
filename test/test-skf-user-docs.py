@@ -3315,7 +3315,14 @@ def test_the_docs_give_the_commands_the_helper_cli_prints():
     left = _paragraph(guide, "When Skill Forge 12 was installed for several IDEs")
     # As migrate prints it: for the project's folders, so with -p.
     assert (f'To add Skill Forge for it at the version you installed in step 2, run `{SKILLS_CLI} add '
-            '"armelhbobdad/bmad-module-skill-forge#v14.x.y" --skill "*" -p` in your own terminal') in left
+            '"armelhbobdad/bmad-module-skill-forge#v14.x.y" --skill "*" -p` from the project folder, in your own terminal, as in '
+            "step 2, choosing that agent if the skills CLI lists it to pick (Claude Code, CodeBuddy or Trae).") in left
+    # And as its lines below the command say: which IDEs need no pick, which it cannot add, and why Kiro stays in the warning.
+    for told in ("The skills CLI includes the others without asking, unless it lists them to pick too, and it cannot add Skill Forge "
+                 "for iFlow.",
+                 "For Kiro, it adds Skill Forge to `.agents/skills/` alone, which Kiro's docs name for Kiro CLI 3.7.1 or later only, "
+                 "so the plan still warns about Kiro."):
+        assert told in left, told
     assert "addAgainCommand(at, 'project')" in _read(REPO_ROOT / "tools" / "cli" / "commands" / "migrate.js")
     # The commands the pages give to update have no scope, and the skills CLI proposes the last one chosen, for any skill.
     scope = "When it asks for the scope, choose the same one as in your first install."
