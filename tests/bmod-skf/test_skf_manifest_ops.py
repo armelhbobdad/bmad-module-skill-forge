@@ -21,13 +21,14 @@ spec = importlib.util.spec_from_file_location(
 )
 mod = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(mod)
-_CLOCK_SPEC = importlib.util.spec_from_file_location("held_clock_for_manifest_ops",
-                                                     Path(__file__).parents[2] / "test" / "held_clock.py")
+HELD_CLOCK = Path(__file__).parents[2] / "test" / "held_clock.py"
+_CLOCK_SPEC = importlib.util.spec_from_file_location("held_clock_for_manifest_ops", HELD_CLOCK)
 held_clock = importlib.util.module_from_spec(_CLOCK_SPEC)
 _CLOCK_SPEC.loader.exec_module(held_clock)
 clock_at = held_clock.clock_at
 
-# One day in UTC. In any other time zone its first second or its last falls in another day.
+# One day in UTC. Its last second falls in the next day where the time is ahead of UTC, its first in the day before
+# where it is behind.
 FIRST, LAST = (datetime(2026, 12, 21, *at, tzinfo=timezone.utc) for at in ((0, 0, 0), (23, 59, 59)))
 
 
@@ -456,6 +457,23 @@ def test_a_date_written_just_before_midnight_is_one_of_today_s(manifest_path, mo
     monkeypatch.setitem(globals(), "datetime", clock_at(LAST + timedelta(seconds=1)))
     written = mod.cmd_get(manifest_path, "cocoindex")["entry"]["versions"]["1.0.0"]["last_exported"]
     assert (written, _today()) == ("2026-12-21", {"2026-12-21", "2026-12-22"})
+
+
+@pytest.mark.parametrize("zone, moment, here", [("SKF-14", LAST, "2026-12-22"), ("SKF+12", FIRST, "2026-12-20")],
+                         ids=["ahead", "behind"])
+def test_the_date_written_is_the_one_in_utc_not_the_one_here(manifest_path, zone, moment, here):
+    """In a zone of the test's own: where the machine is in UTC, as in CI, the two dates are always the same. The script
+    runs as a process of its own, since on Windows a process that runs cannot change its time zone."""
+    def run(script: Path, *args: str) -> str:
+        return subprocess.run([sys.executable, str(HELD_CLOCK), moment.isoformat(), str(script), *args], check=True,
+                              capture_output=True, timeout=60, env={**os.environ, "TZ": zone}).stdout.decode().strip()
+
+    date_here = manifest_path.with_name("date_here.py")
+    date_here.write_text("import datetime\nprint(datetime.datetime.now().date())\n", encoding="utf-8")
+    assert run(date_here) == here, "the process does not read this form of TZ"
+    run(SCRIPT, str(manifest_path.parent), "set", "cocoindex", "1.0.0")
+    written = mod.cmd_get(manifest_path, "cocoindex")["entry"]["versions"]["1.0.0"]["last_exported"]
+    assert written == "2026-12-21"
 
 
 @pytest.mark.skipif(sys.platform == "win32", reason="POSIX permission bits")
