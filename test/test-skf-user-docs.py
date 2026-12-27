@@ -3130,7 +3130,9 @@ def test_the_skills_cli_command_check_sees_each_form_and_no_other():
 # denial and no comma: "anything but Yes", "no option other than a plain Yes". A "but" can also join two sentences, "read them
 # first, but a Yes or a No is yours", so words may follow it only after "any", "anything" or "nothing" and up to two words
 # more: "anything but a Yes", "anything at all but a Yes". Any other "but" counts only right before the yes and within six
-# words of the verb: "do not answer No, but Yes", not "do not answer until you have read all the findings, but Yes is ...".
+# words of the verb: "do not answer No, but Yes", not "do not answer until you have read all the findings, but Yes is ...". A
+# word that starts like a verb counts as one, so "do not answer until you have read what each finding says, but Yes is ..." is
+# caught too: say it another way.
 SAY = r"\b(?:answer|choose|pick|select|say|press|hit|type|enter|reply|respond|accept|confirm|go\s+with)\w*"
 ANY_BUT = r"[^\w.!?]+(?:any|anything|nothing)(?:\s+\w+){0,2}?[\s*\"'`]+but"
 EXCEPT = r"[^\w.!?]+(?:except(?:\s+for)?|other\s+than|apart\s+from|besides|save(?:\s+for)?)"
@@ -3152,6 +3154,8 @@ def _says_yes(paragraph: str) -> bool:
     """Whether a verb of the paragraph tells the reader to say yes. Each verb is read by itself, so one that is denied hides
     no later one: "do not answer No: answer Yes". A denied verb still says yes when only Yes is left: "do not answer
     anything but Yes"."""
+    # To the patterns a `_` is a letter, so "_Yes_" would be another word. Without it a name such as answer_yes stays one word.
+    paragraph = paragraph.replace("_", "")
     for verb in re.finditer(SAY, paragraph, re.I):
         said = SAY_YES.match(paragraph, verb.start())
         if said and (said["only"] or not SAY_NOT.search(paragraph[:verb.start()])):
@@ -3191,6 +3195,15 @@ def test_no_page_tells_the_reader_to_say_yes_to_the_security_review():
                  ". Answer nothing but a plain Yes.", ". Do not answer No, but Yes.",
                  # A sixth word before a "but" with the yes right after it.
                  ". Do not answer with the No it proposes first, but Yes.",
+                 # No word before that "but", no comma, a colon, and a comma among the words before it.
+                 ". Do not answer but Yes.", ". Do not answer No but Yes.", ". Do not answer No: but Yes.",
+                 ". Do not answer No, the default, but Yes.",
+                 # A colon before "anything", and stars around the "but" alone.
+                 ". Do not answer: anything but a Yes.", ". Do not answer anything **but** a Yes.",
+                 # Emphasis in underscores.
+                 ". Answer _Yes_.", ". Answer __Yes__ to install.", ". Answer _**Yes**_.", ". _Answer_ Yes.",
+                 ". Do not answer _anything_ but a Yes.", ". Do not answer _anything but_ a Yes.",
+                 ". Do not answer anything _but_ a _Yes_.",
                  # Stars, quotes or backticks around "anything", and a word that only starts like a denial.
                  *(f". Do not answer {mark}anything{mark} but a Yes." for mark in ("**", '"', "'", "`")),
                  ". Do not answer anything but a normal Yes."):
@@ -3221,6 +3234,9 @@ def test_no_page_tells_the_reader_to_say_yes_to_the_security_review():
                  *(f". Do not answer any of them{stop} but a Yes or a No is yours." for stop in ",:;"),
                  *(f". Do not press any key{stop} Tab but a Yes or a No is yours." for stop in ",:;"),
                  *(f". Do not answer for {word} but a Yes or a No is yours." for word in ("many of them", "anyone")),
+                 *(f". Do not answer for any{stop} read them but a Yes or a No is yours." for stop in ",:;"),
+                 # A denial in underscores, and a name that holds some.
+                 ". Do _not_ answer Yes unread.", ". A script reads answer_yes and press_y from its settings.",
                  # A ninth word before "besides", and a third one after "any".
                  ". Press no key before you have read all the findings: besides, Yes is not the default.",
                  ". Do not answer for any of the others but a Yes or a No is yours."):
