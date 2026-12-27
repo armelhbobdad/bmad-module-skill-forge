@@ -1411,14 +1411,18 @@ def test_the_time_is_saved_in_utc_and_the_age_is_by_the_calendar_here(project, m
 
 
 def test_a_check_read_after_midnight_was_made_yesterday(project, monkeypatch) -> None:
-    """Midnight passes between this check and its line. In the other tests the clock of `project` stands at noon."""
+    """Midnight passes between this check and its line. In the other tests the clock of `project` stands at noon.
+
+    The day is a fixed one, on which no time zone sets its clocks. Some set them back at midnight: the second after
+    23:59:59 is then 23:00:00 of the same day, and the check was made today."""
+    assert mod.datetime.now().strftime("%H:%M:%S") == "12:00:00"
     library = Remote(project.tmp, "lib")
     result = project.skill("demo", library, "v1.0.0", library.push(ONE, "v1.0.0"))
-    assert project.run("check").code == 0
-    assert datetime.fromisoformat(_saved(result)["checked_at"]).astimezone().strftime("%H:%M:%S") == "12:00:00"
-    last = _noon().replace(hour=23, minute=59, second=59)
+    last = datetime(2026, 12, 21, 23, 59, 59).astimezone()
     monkeypatch.setattr(mod, "datetime", clock_at(last))
     assert project.run("check").lines == {"demo": "up to date with v1.0.0 (checked today)."}
+    saved = datetime.fromisoformat(_saved(result)["checked_at"]).astimezone()
+    assert saved.strftime("%Y-%m-%d %H:%M:%S") == "2026-12-21 23:59:59"
     monkeypatch.setattr(mod, "datetime", clock_at(last + timedelta(seconds=1)))
     assert project.run("line").lines == {"demo": "up to date with v1.0.0 (checked yesterday)."}
 
