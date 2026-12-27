@@ -924,11 +924,14 @@ async function checkUniversalFolder(root, preload) {
       .slice(0, -1)
       .map((code) => platforms[code].name)
       .join(', ')} and ${platforms[codes.at(-1)].name}`;
-  const command = (pick) =>
-    `Run ${SKILLS} add "armelhbobdad/bmad-module-skill-forge#v13.0.0" --skill "*" -p from the project folder to install Skill Forge 13.0.0 for them${pick}.`;
-  const included = (names) =>
-    `For ${names}, it goes into the project's .agents/skills/, with no agent to pick: the skills CLI always includes it.`;
-  const kiroThere = 'Skill Forge is already in .agents/skills/, the one folder where the skills CLI installs it for Kiro.';
+  const command = (served, pick = '') =>
+    `Run ${SKILLS} add "armelhbobdad/bmad-module-skill-forge#v13.0.0" --skill "*" -p from the project folder to install Skill Forge 13.0.0 for ${served}${pick}.`;
+  // The skills CLI lists no agent to pick when it detects one alone on the machine, and every agent when it detects none.
+  const pick = (names, them = 'them') => `, and pick ${names} if the skills CLI lists ${them} to pick`;
+  const included = (names, them = 'them') =>
+    `For ${names}, Skill Forge goes into the project's .agents/skills/: the skills CLI includes ${them} without asking, unless it lists ${them} to pick.`;
+  const kiroThere = (where) =>
+    `Skill Forge is already in ${where} .agents/skills/: for Kiro, the skills CLI installs it into .agents/skills/ alone.`;
   const kiroDocs = "Kiro's docs name .agents/skills/ for Kiro CLI 3.7.1 or later only, and .kiro/skills/ for every Kiro.";
   const noIflow = 'The skills CLI cannot add Skill Forge for iFlow: it has no such agent.';
   const setIdes = async (ides) => {
@@ -945,13 +948,13 @@ async function checkUniversalFolder(root, preload) {
   same(
     advice(emptyHome),
     [
-      command(', and pick CodeBuddy and Trae'),
+      command(named(every.filter((code) => !['claude-code', 'iflow'].includes(code))), pick('CodeBuddy and Trae')),
       included(named(every.filter((code) => !['claude-code', 'codebuddy', 'iflow', 'trae'].includes(code)))),
       kiroDocs,
       noIflow,
       '(notes)',
     ],
-    'Skill Forge 13 in .claude/skills alone: the text says which agents to pick, which need no pick, and that iFlow cannot be added',
+    'Skill Forge 13 in .claude/skills alone: the text says which IDEs the command serves, which to pick, which the skills CLI includes, and that iFlow cannot be added',
   );
   await fs.ensureDir(path.dirname(record(home)));
   same(
@@ -975,7 +978,7 @@ async function checkUniversalFolder(root, preload) {
   );
   same(
     advice(emptyHome),
-    [command(', and pick CodeBuddy and Trae'), kiroThere, kiroDocs, noIflow, '(notes)'],
+    [command('CodeBuddy and Trae', pick('CodeBuddy and Trae')), kiroThere("the project's"), kiroDocs, noIflow, '(notes)'],
     "Skill Forge 13 in the project's .agents/skills: the command is for CodeBuddy and Trae, and Kiro has it there already",
   );
 
@@ -984,6 +987,17 @@ async function checkUniversalFolder(root, preload) {
     left(home),
     ['codebuddy', 'iflow', 'kiro', 'trae'],
     "Skill Forge 13 in both .agents/skills: the home folder's takes no IDE from those the project's serves",
+  );
+  same(
+    advice(home),
+    [
+      command('CodeBuddy and Trae', pick('CodeBuddy and Trae')),
+      kiroThere("the project's and your home folder's"),
+      kiroDocs,
+      noIflow,
+      '(notes)',
+    ],
+    'Skill Forge 13 in both .agents/skills: the text names both for Kiro, and the command is for CodeBuddy and Trae',
   );
 
   // The install is in the home folder alone, so nothing in the project serves an IDE.
@@ -998,14 +1012,14 @@ async function checkUniversalFolder(root, preload) {
   same(
     advice(home),
     [
-      command(', and pick Claude Code, CodeBuddy and Trae'),
+      command('Google Antigravity, Claude Code, CodeBuddy, Ona and Trae', pick('Claude Code, CodeBuddy and Trae')),
       included('Google Antigravity and Ona'),
-      kiroThere,
+      kiroThere("your home folder's"),
       kiroDocs,
       noIflow,
       '(notes)',
     ],
-    "Skill Forge 13 in the home folder's .agents/skills: Antigravity and Ona get it from the project's, with no agent to pick",
+    "Skill Forge 13 in the home folder's .agents/skills: Antigravity and Ona get it from the project's, and Kiro has it in the home folder's",
   );
 
   await fs.outputFile(path.join(project, '.trae', 'skills', 'bmod-skf', 'bmod.toml'), BMOD_SKF_RECORD);
@@ -1021,13 +1035,21 @@ async function checkUniversalFolder(root, preload) {
   await setIdes(['kiro']);
   same(
     advice(home),
-    [kiroThere, kiroDocs],
-    'Kiro alone, Skill Forge 13 in .agents/skills: no command, which would only put it there again',
+    [kiroThere("your home folder's"), kiroDocs],
+    "Kiro alone, Skill Forge 13 in the home folder's .agents/skills: no command, which would only add a second copy",
   );
   same(
     advice(emptyHome),
-    [command(''), included('Kiro'), kiroDocs, '(notes)'],
-    'Kiro alone, Skill Forge 13 not in .agents/skills: the command, with no agent to pick',
+    [command('Kiro'), included('Kiro', 'Kiro'), kiroDocs, '(notes)'],
+    'Kiro alone, Skill Forge 13 not in .agents/skills: the command, which the skills CLI includes Kiro in',
+  );
+
+  // One IDE alone with a folder of its own: the command names it, and picks it only if the skills CLI lists it.
+  await setIdes(['codebuddy']);
+  same(
+    advice(home),
+    [command('CodeBuddy', pick('CodeBuddy', 'it')), '(notes)'],
+    'CodeBuddy alone: the command, and CodeBuddy to pick if the skills CLI lists it',
   );
 
   // Skill Forge 12 for Cursor alone, which .agents/skills serves: no warning, and no command to run.
@@ -2227,7 +2249,7 @@ async function testMigrateRuns() {
     );
     const homeEnv = { ...process.env, HOME: recordHome, USERPROFILE: recordHome };
     const addFor = (version) =>
-      `Run ${SKILLS} add "armelhbobdad/bmad-module-skill-forge#v${version}" --skill "*" -p from the project folder to install Skill Forge ${version} for them.`;
+      `Run ${SKILLS} add "armelhbobdad/bmad-module-skill-forge#v${version}" --skill "*" -p from the project folder to install Skill Forge ${version} for Cursor.`;
     await setRecord('version = "13.0.7"');
     const recordedText = runCli(preload, ['migrate', '--dry-run'], recorded, homeEnv);
     assert(

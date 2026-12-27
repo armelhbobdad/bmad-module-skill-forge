@@ -745,8 +745,9 @@ async function planMigration(projectDir, { now = new Date(), env = process.env }
     notes,
     warnings,
     agentsLeft,
-    // Whether Skill Forge is in an .agents/skills, so the text gives Kiro no command that would only put it there again.
-    inUniversalFolder: universal.length > 0,
+    // The scopes whose .agents/skills holds Skill Forge, so the text names them for Kiro, and gives it no command: one could only
+    // put Skill Forge into the project's .agents/skills, again or as a second copy.
+    universalScopes: universal,
     // A version only, so nothing else reaches a command the user runs (skf-preflight.py's VERSION_RE); null for none.
     installedVersion: /^[\dA-Za-z][\dA-Za-z.+-]*$/.test(recorded) ? recorded : null,
     sidecar: sidecar ? posix(SIDECAR_DIR) : null,

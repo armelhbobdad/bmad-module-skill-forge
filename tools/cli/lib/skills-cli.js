@@ -125,12 +125,17 @@ const KIRO = 'kiro';
 const NOT_IN_TABLE = new Set(['iflow']);
 
 /**
- * What a person does for the platform `code` when skills 1.12.2 asks which
+ * What a person does for the platform `code` when skills 1.12.2 lists the
  * agents to install for in a project: `pick` it, or nothing. Nothing when it
- * is `included`, as every agent whose folder is .agents/skills always is (the
- * list shows some of them as locked and the others as a count alone), and
- * nothing when it is `unknown`, as the CLI has no such agent. (When it detects
- * no agent on the machine, its list offers every one of them to pick instead.)
+ * is `included`, as the CLI adds every agent whose folder is .agents/skills
+ * itself (the Universal section of its list shows some of them as locked and
+ * the others as a count alone), and nothing when it is `unknown`, as the CLI
+ * has no such agent.
+ *
+ * That is the list for two or more agents detected on the machine. With one,
+ * the CLI shows no list: it installs for that agent and the `included` ones,
+ * so no other agent can be picked. With none, it lists every agent to pick,
+ * the `included` ones too, and adds none of them itself.
  */
 function agentChoice(code) {
   if (NOT_IN_TABLE.has(code)) return 'unknown';
