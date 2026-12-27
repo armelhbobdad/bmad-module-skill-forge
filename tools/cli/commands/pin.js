@@ -90,8 +90,8 @@ function pinName(pin) {
  * and what to read first in a hosted shell, which can have no other. `yes`
  * (the command to move runs next) keeps only the note on the review, for the
  * person about to answer it. A BMAD v6 project gets what update prints there
- * (what to fix before running pin again when _bmad/skf/ cannot be read, else
- * how to stay on 12), and no command.
+ * (what to fix before running pin again when _bmad/skf/ or its scripts/ cannot
+ * be read, else how to stay on 12), and no command.
  */
 async function pinPlan(state, lock, version, { fetch = fetchReleases, agent = false, yes = false } = {}) {
   const record = state.records[0];

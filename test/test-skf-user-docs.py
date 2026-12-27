@@ -3345,8 +3345,8 @@ def test_the_docs_say_what_pin_tells_after_a_no():
     assert ("In a shell it takes for an agent's, the skills CLI asks no security question, so `pin` then says so and links the "
             "skills.sh pages") in started
     # A BMAD v6 project stays on Skill Forge 12, so pin gives update's advice there and no command. The advice is another when
-    # _bmad/skf/ cannot be read.
-    advice = "to stay on Skill Forge 12, or first to fix a `_bmad/skf/` it cannot read"
+    # _bmad/skf/, or the scripts folder in it, cannot be read.
+    advice = "to stay on Skill Forge 12, or first to fix a `_bmad/skf/`, or the scripts folder in it, that it cannot read"
     assert f"In a BMAD v6 project `pin` prints what `update` prints there: {advice}. `--yes` runs nothing there." in started
     contract = _slice(_read(STABILITY), "### User-Facing Command Output Formats", "\n### ")
     assert (f"in a BMAD v6 project it conveys what `update` prints there instead: {advice}, and `--yes` runs nothing there. It "
@@ -3359,8 +3359,8 @@ def test_the_docs_say_what_pin_tells_after_a_no():
                   "runs a command that succeeds (the skills CLI exits `0` in a terminal on a No to its security review too, "
                   "which moves nothing)",
                   "In a BMAD v6 project, which stays on Skill Forge 12, it prints what `update` prints there, with `pin` as the "
-                  "command to run again when it cannot read `_bmad/skf/`, and no command that moves the install, and `--yes` runs "
-                  "nothing.",
+                  "command to run again when it cannot read `_bmad/skf/`, or the scripts folder in it, and no command that moves "
+                  "the install, and `--yes` runs nothing.",
                   "prints in a BMAD v6 project what `update` prints there, or runs a command that succeeds",
                   "and when `pin` finds no Skill Forge 13 or later, or, outside a BMAD v6 project, cannot tell its version, cannot "
                   "read the npm registry, or runs a command that fails."):
