@@ -1,0 +1,5 @@
+type: fixed
+scope: helper-cli
+prs: [1485]
+summary: |
+  For most IDEs, Cursor, Windsurf and GitHub Copilot among them, the skills CLI puts Skill Forge in one folder, `.agents/skills/`. `migrate` no longer warns that such an IDE has no Skill Forge 13 skills when they are there. `migrate` looked only in the IDE's own folder in the project, so it listed Cursor as left without Skill Forge and gave a command to add it again for nothing. Now such an IDE counts as served when `.agents/skills/` holds Skill Forge, in the project or in your home folder. Claude Code, CodeBuddy, iFlow, Kiro and Trae keep the warning when their folder in the project has none, and so do Antigravity and Ona when Skill Forge is in your home folder alone: a global install for Claude Code, CodeBuddy, Trae, Antigravity or Ona is still warned about. Kiro keeps it because its docs name `.agents/skills/` for Kiro CLI 3.7.1 or later only. In the output of `migrate --json`, `agents_left` keeps its name and shape, and leaves out the IDEs that are served.

@@ -137,7 +137,7 @@ Nothing is deleted. The only folders removed are the ones a move left empty insi
 - The SKF section in `CLAUDE.md`, `AGENTS.md` or `.cursorrules`.
 - Your workflow overrides in `_bmad/custom/skf-*.toml`. `bmad setup` moves the overrides of the renamed skill, `_bmad/custom/skf-setup.toml` and `_bmad/custom/skf-setup.user.toml`, to the `skf-init-forge` names.
 
-When Skill Forge 12 was installed for several IDEs and you added Skill Forge 13 for fewer agents, the plan warns about each IDE left with no SKF skill. To add Skill Forge for it at the version you installed in step 2, run `npx skills@~1.12.2 add "armelhbobdad/bmad-module-skill-forge#v14.x.y" --skill "*" -p` in your own terminal, as in step 2, choosing that agent. That version is `version` under `[bmod]` in `bmod-skf/bmod.toml`, in any skills folder Skill Forge 13 was installed into.
+When Skill Forge 12 was installed for several IDEs and you added Skill Forge 13 for fewer agents, the plan warns about each IDE left with no SKF skill. To add Skill Forge for it at the version you installed in step 2, run `npx skills@~1.12.2 add "armelhbobdad/bmad-module-skill-forge#v14.x.y" --skill "*" -p` from the project folder, in your own terminal, as in step 2, choosing that agent if the skills CLI lists it to pick (Claude Code, CodeBuddy or Trae). The skills CLI includes the others without asking, unless it lists them to pick too, and it cannot add Skill Forge for iFlow. For Kiro, it adds Skill Forge to `.agents/skills/` alone, which Kiro's docs name for Kiro CLI 3.7.1 or later only, so the plan still warns about Kiro. The version you installed is `version` under `[bmod]` in `bmod-skf/bmod.toml`, in any skills folder Skill Forge 13 was installed into.
 
 ### The checklist
 
