@@ -581,9 +581,8 @@ jobs:
         if: ${{ !cancelled() }}
         run: npm run toolsmith:gate -- --bmad-root bmad-method
 
-      # The gate runs a newer BMAD than the oldest one SKF supports, so this
-      # keeps the minimum behind a required check: a manifest that only a
-      # newer BMAD reads fails here.
+      # 7.2.1's own manifest check, so a record 7.2.1's setup cannot read
+      # fails here; keys it does not know it ignores.
       - name: Check the manifests with BMAD's minimum
         if: ${{ !cancelled() }}
         run: uv run bmad-method-minimum/skills/core-tools/bmad/scripts/validate_manifests.py --project-root .

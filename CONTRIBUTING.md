@@ -34,7 +34,7 @@ npm install           # also wires husky pre-commit hooks via "prepare"
 npm run quality       # run the full local pre-flight
 ```
 
-**BMAD for maintainer workflows (optional).** Building and testing SKF needs no BMAD install: CI runs without one. Maintainers who drive changes with BMAD skills (Amelia, `bmad-agent-dev`, `bmad-code-review`, Toolsmith's `bmad-toolsmith` and `bmad-eval`) install BMAD v7 into the checkout at a pinned release, then ask the `bmad` skill to run `bmad setup`:
+**BMAD for maintainer workflows (optional).** Building and testing SKF needs no BMAD install: CI runs without one. Maintainers who drive changes with BMAD skills (Amelia (`bmad-agent-dev`), `bmad-code-review`, Toolsmith's `bmad-toolsmith` and `bmad-eval`) install BMAD v7 into the checkout at a pinned release, then ask the `bmad` skill to run `bmad setup`:
 
 ```bash
 npx skills@~1.12.2 add "bmad-code-org/BMAD-METHOD/skills/core-tools#v7.3.0" --skill "*" -a claude-code --copy

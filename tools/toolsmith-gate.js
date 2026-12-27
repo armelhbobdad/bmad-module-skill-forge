@@ -18,6 +18,7 @@
  * Its advisories (customization findings other than an invalid token, menu
  * target or id key, and help frontmatter findings) are counted and never fail
  * the gate; its prose metrics (long paragraphs, repeated passages) are not read.
+ * A link in skills/ is a finding of its own, and no run follows it.
  *
  * Each finding is keyed by skill, path, rule and text (never its line, which
  * moves with any edit above it) and compared with the baseline. The gate
@@ -46,11 +47,15 @@
  *   node tools/toolsmith-gate.js [--bmad-root <dir>] [--root <dir>] [--baseline <file>]
  *
  * Exit codes: 0 every finding is in the baseline and every entry was found;
- * 1 a new finding or a stale entry, and nothing else; 2 the gate could not
- * run, so it found nothing: a usage error or a broken setup (a --root with
- * no skills/ folder, a baseline that is missing, cannot be read or does not
- * load, BMAD scripts missing or at another version, uv missing, or a
- * validator that did not run).
+ * 1 a new finding or a stale entry, and nothing else; 2 the gate has no
+ * verdict, for one of these causes:
+ *   - a usage error, or a broken setup: a --root with no skills/ folder, a
+ *     baseline that is missing, cannot be read or does not load, BMAD scripts
+ *     missing or at another version, or uv missing;
+ *   - a validator that did not run to its report;
+ *   - a report this gate cannot read in full: a list or the target is missing,
+ *     check_skill counts more or fewer findings than the gate read, or its
+ *     manifest check failed where validate_manifests passed.
  */
 
 const { spawnSync } = require('node:child_process');
@@ -205,10 +210,12 @@ function splitLocation(location) {
 
 /**
  * What one check_skill.py run on skills/<skill> found. Its JSON holds one
- * entry in `skills`, the folder itself. A folder with no SKILL.md is a
- * finding, whether check_skill exits 1 with only `no SKILL.md found` on
- * stderr or checks the skills nested under it; so is an old-format module
- * (`legacy_module`), whose run checks nothing.
+ * entry in `skills`, the folder itself, whose `path` is then the run's
+ * `target`: check_skill writes both from one resolved path, with forward
+ * slashes on every system. A folder with no SKILL.md is a finding, whether
+ * check_skill exits 1 with only `no SKILL.md found` on stderr or checks the
+ * skills nested under it, one of the same name included; so is an old-format
+ * module (`legacy_module`), whose run checks nothing.
  *
  * check_skill counts what fails its run (`counts`), its manifest check apart
  * (`bmod`). That count must equal the findings read here, so that a kind of
@@ -230,7 +237,8 @@ function fromCheckSkill(skill, run) {
   const report = jsonReport('check_skill', skill, run, [0, 1]);
   if (report.legacy_module) return only({ path: '', rule: 'legacy-module', text: String(report.message) });
   if (!Array.isArray(report.skills)) throw new GateError(`check_skill ${skill}: no skills list in its JSON`);
-  if (report.skills.length !== 1 || report.skills[0].skill !== skill) return noSkill;
+  if (typeof report.target !== 'string') throw new GateError(`check_skill ${skill}: no target in its JSON`);
+  if (report.skills.length !== 1 || report.skills[0].path !== report.target) return noSkill;
 
   const [entry] = report.skills;
   const missing = SKILL_LISTS.filter((list) => !Array.isArray(entry[list]));
@@ -318,13 +326,31 @@ function resolveBmad(bmadRoot, version) {
   return paths;
 }
 
-/** Every folder under skills/, sorted: each is checked as a skill, so a folder with no SKILL.md is reported. */
-function skillFolders(root) {
+/**
+ * Every folder and every link directly in skills/, sorted by name. Each folder
+ * is checked as a skill, so one with no SKILL.md is reported.
+ */
+function skillEntries(root) {
   return fs
     .readdirSync(path.join(root, 'skills'), { withFileTypes: true })
-    .filter((entry) => entry.isDirectory() && !entry.name.startsWith('.') && entry.name !== '__pycache__')
-    .map((entry) => entry.name)
-    .sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
+    .filter((entry) => (entry.isDirectory() || entry.isSymbolicLink()) && !entry.name.startsWith('.') && entry.name !== '__pycache__')
+    .sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
+}
+
+/**
+ * The finding a link in skills/ is. check_skill.py resolves its target first,
+ * so on a link it would check another folder: under that folder's name, and
+ * away from the module record beside the link.
+ */
+function linkFinding(name) {
+  return {
+    tool: 'toolsmith-gate',
+    skill: name,
+    path: '',
+    rule: 'skill-folder-link',
+    text: 'a link, which check_skill cannot check in its place',
+    fix: 'put the folder itself in skills/',
+  };
 }
 
 function uvRun(root, script, args) {
@@ -368,8 +394,9 @@ function collectFindings(root, scripts, uv = uvRun) {
     );
   }
 
-  const skills = skillFolders(root);
-  const skillFindings = [];
+  const entries = skillEntries(root);
+  const skills = entries.filter((entry) => entry.isDirectory()).map((entry) => entry.name);
+  const skillFindings = entries.filter((entry) => entry.isSymbolicLink()).map((entry) => linkFinding(entry.name));
   let advisories = 0;
   let readFindings = null;
   for (const skill of skills) {

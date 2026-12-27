@@ -52,11 +52,11 @@ function test(name, fn) {
 /** The customization rules check_skill.py fails a run on. */
 const FAILING_CUSTOMIZATION = new Set(['unknown-token', 'menu-item-target', 'mixed-id-keys']);
 
-/** One skill entry of check_skill.py's `skills`, every list empty unless given. */
-function skillEntry(skill, lists = {}) {
+/** One skill entry of check_skill.py's `skills`, for the folder `place` under skills/, every list empty unless given. */
+function skillEntry(place, lists = {}) {
   return {
-    skill,
-    path: `skills/${skill}`,
+    skill: place.split('/').at(-1),
+    path: `/w/skills/${place}`,
     init_findings: [],
     path_findings: [],
     script_findings: [],
@@ -86,6 +86,7 @@ function checkSkillRun(skill, lists = {}, more = {}) {
   counts.total = Object.values(counts).reduce((sum, count) => sum + count, 0);
   const report = {
     ok: counts.total === 0,
+    target: `/w/skills/${skill}`,
     legacy_module: false,
     message: null,
     skills: [entry],
@@ -264,9 +265,12 @@ test('check_skill: a folder with no SKILL.md, nested skills, or an old-format mo
   const missing = { tool: 'check_skill', skill: 'skf-x', path: 'SKILL.md', rule: 'skill-md-missing', text: 'no SKILL.md', line: 1 };
   const refused = { status: 1, stdout: '', stderr: 'check_skill: no SKILL.md found under /w/skills/skf-x\n' };
   assert.deepStrictEqual(gate.fromCheckSkill('skf-x', refused).findings, [missing]);
-  const nested = (...names) => edited(checkSkillRun('skf-x'), (report) => (report.skills = names.map((name) => skillEntry(name))));
-  assert.deepStrictEqual(gate.fromCheckSkill('skf-x', nested('inner')).findings, [missing]);
-  assert.deepStrictEqual(gate.fromCheckSkill('skf-x', nested('skf-x', 'inner')).findings, [missing]);
+  const holding = (...places) => edited(checkSkillRun('skf-x'), (report) => (report.skills = places.map((place) => skillEntry(place))));
+  assert.deepStrictEqual(gate.fromCheckSkill('skf-x', holding('skf-x')).findings, []);
+  // The one skill it holds may carry its own name (skills/skf-x/skf-x/SKILL.md): that is not the folder itself.
+  for (const places of [['skf-x/inner'], ['skf-x/skf-x'], ['skf-x/skf-x', 'skf-x/inner'], ['skf-x', 'skf-x/inner'], []]) {
+    assert.deepStrictEqual(gate.fromCheckSkill('skf-x', holding(...places)).findings, [missing], JSON.stringify(places));
+  }
   const message = 'old-format module: convert it with the migrate mode';
   const legacy = checkSkillRun('skf-x', {}, { ok: false, legacy_module: true, message, skills: [] });
   assert.deepStrictEqual(gate.fromCheckSkill('skf-x', legacy).findings, [
@@ -286,6 +290,13 @@ test('check_skill: a run with no report, or with a report this gate cannot read 
   refused(
     edited(checkSkillRun('skf-x'), (report) => delete report.skills),
     /no skills list in its JSON/,
+  );
+  refused(
+    edited(checkSkillRun('skf-x'), (report) => {
+      delete report.target;
+      delete report.skills[0].path;
+    }),
+    /no target in its JSON/,
   );
   for (const list of ['init_findings', 'path_findings', 'script_findings', 'toml_errors', 'customize_findings', 'help_findings']) {
     refused(
@@ -501,11 +512,16 @@ const SCRIPTS = { validate_manifests: '/b/validate_manifests.py', check_skill: '
 const NO_READS = { ...CONFIG_READS_REPORT, unasked: [], unread: [] };
 const VALID = { status: 0, stdout: 'bmod files valid: 1 skills\n', stderr: '' };
 
-/** collectFindings over a repository with these skill folders, whose runs `answers` gives by skill (`''` for the manifest check). */
-function collect(skills, answers) {
+/**
+ * collectFindings over a repository with these skill folders, whose runs `answers` gives by skill (`''` for the manifest
+ * check), and these links in skills/, by name: the path each leads to.
+ */
+function collect(skills, answers, links = {}) {
   const work = fs.mkdtempSync(path.join(os.tmpdir(), 'skf-toolsmith-gate-'));
   tmpRoots.push(work);
   for (const skill of [...skills, '.hidden', '__pycache__']) fs.mkdirSync(path.join(work, 'skills', skill), { recursive: true });
+  // A junction is the folder link Windows lets any user make; elsewhere the type is ignored.
+  for (const [name, to] of Object.entries(links)) fs.symlinkSync(path.join(work, to), path.join(work, 'skills', name), 'junction');
   fs.writeFileSync(path.join(work, 'skills', 'module.yaml'), 'code: skf\n');
   const calls = [];
   const result = gate.collectFindings(work, SCRIPTS, (root, script, args) => {
@@ -553,7 +569,46 @@ test('no module record to check the config reads against is a finding, not a che
   assert.deepStrictEqual(clean.findings, []);
 });
 
-test("check_skill's manifest check: a problem validate_manifests lists too is reported once, one it does not list stops the gate", () => {
+test('the config reads of every run that has some are findings, not only the last one, nor only those of a bmod- folder', () => {
+  const reads = (skill, key) => ({
+    ...NO_READS,
+    unasked: [{ skill, file: `${skill}/SKILL.md`, line: 3, key }],
+  });
+  const { findings, summary } = collect(['bmod-skf', 'skf-solo'], {
+    '': VALID,
+    'bmod-skf': checkSkillRun('bmod-skf', {}, { config_reads: reads('skf-forger', 'modules.skf.colour') }),
+    'skf-solo': checkSkillRun('skf-solo', {}, { config_reads: reads('skf-solo', 'modules.solo.size') }),
+  });
+  assert.deepStrictEqual(
+    findings.map(({ skill, rule, text }) => [skill, rule, text]),
+    [
+      ['skf-forger', 'unasked', 'modules.skf.colour'],
+      ['skf-solo', 'unasked', 'modules.solo.size'],
+    ],
+  );
+  assert.strictEqual(summary.at(-1), 'config_reads: 2 findings');
+});
+
+test('a link in skills/ is a finding, wherever it leads, and check_skill is not run on it', () => {
+  const answers = { '': VALID, 'bmod-skf': checkSkillRun('bmod-skf', {}, { config_reads: NO_READS }) };
+  for (const to of ['skills/bmod-skf', 'elsewhere']) {
+    const { findings, summary, calls } = collect(['bmod-skf'], answers, { 'skf-linked': to, '.linked': 'skills/bmod-skf' });
+    assert.deepStrictEqual(
+      calls.map((call) => call[1]),
+      ['--project-root', 'skills/bmod-skf'],
+      to,
+    );
+    assert.strictEqual(summary[1], 'check_skill: 1 skill, 1 finding, 0 advisories');
+    const { lines, annotations } = gate.report(gate.compareFindings(findings, []), 'b.json');
+    assert.deepStrictEqual(lines.slice(0, 2), [
+      'toolsmith-gate: 1 finding not in b.json:',
+      '  skills/skf-linked [toolsmith-gate skill-folder-link] a link, which check_skill cannot check in its place (fix: put the folder itself in skills/)',
+    ]);
+    assert.match(annotations[0], /^::error file=skills\/skf-linked::Toolsmith skill-folder-link: /);
+  }
+});
+
+test("check_skill's manifest check: its failure stops the gate when validate_manifests passes, and adds nothing when that fails too", () => {
   const failed = { ok: false, roots: [], output: 'No bmad validator found.\nPass --root.' };
   const record = checkSkillRun('bmod-skf', {}, { config_reads: NO_READS, bmod_validation: failed });
   const both = collect(['bmod-skf'], { '': { status: 1, stdout: '', stderr: VALIDATE_MANIFESTS_STDERR }, 'bmod-skf': record });
@@ -599,14 +654,24 @@ const MINIMUM = /^required_skills = .*\{ skill = "bmad", version = "(\d+\.\d+\.\
   fs.readFileSync(path.join(REPO, 'skills', 'bmod-skf', 'bmod.toml'), 'utf8'),
 )?.[1];
 const CHECKOUTS = STEPS.filter((step) => step.with?.repository === 'bmad-code-org/BMAD-METHOD');
+/**
+ * The commit of each BMAD-METHOD release tag the job checks out, as
+ * `git ls-remote https://github.com/bmad-code-org/BMAD-METHOD 'v<version>^{}'` prints it: a pin's own comment names the
+ * release it is meant to be, not the one it is.
+ */
+const RELEASE_COMMITS = {
+  '7.2.1': '5b9138e610fb5f9d16e302b4be3f5f031f440864',
+  '7.3.0': '8ab4695d53138a554fb473030fd11cfb47c6dafc',
+};
 
-/** The BMAD-METHOD checkout the step running `command` reads, its version comment checked, and that step. */
+/** The BMAD-METHOD checkout the step running `command` reads, its commit and version comment checked, and that step. */
 function checkoutFor(command, version) {
   const step = STEPS.find((item) => command.test(item.run ?? ''));
   assert.ok(step, `the python job runs no ${command}`);
   const checkout = CHECKOUTS.find((item) => item.with.path === command.exec(step.run)[1]);
   assert.ok(checkout, `no BMAD-METHOD checkout at the path ${command} reads`);
-  assert.match(checkout.with.ref, /^[0-9a-f]{40}$/, 'the BMAD-METHOD ref is not a commit SHA');
+  assert.ok(RELEASE_COMMITS[version], `RELEASE_COMMITS holds no commit for v${version}: add the one its tag points at`);
+  assert.strictEqual(checkout.with.ref, RELEASE_COMMITS[version], `${checkout.with.path} is not at the commit of v${version}`);
   assert.ok(WORKFLOW.includes(`ref: ${checkout.with.ref} # v${version}\n`), `${checkout.with.path} is not pinned at v${version}`);
   assert.strictEqual(checkout.with['sparse-checkout-cone-mode'], false, 'file patterns need cone mode off');
   return { step, checkout, sparse: checkout.with['sparse-checkout'].split('\n').filter(Boolean) };
@@ -621,6 +686,8 @@ test("quality.yaml's python job checks out BMAD-METHOD at the baseline's release
     '/skills/core-tools/bmad/scripts/',
     '/skills/core-tools/bmod-core-tools/bmod.toml',
     '/skills/toolsmith/bmad-toolsmith/scripts/',
+    // Without these templates check_skill skips its memory-agent script checks, with no word of it.
+    '/skills/toolsmith/bmad-toolsmith/shapes/memory-agent/assets/',
     '/skills/toolsmith/bmod-toolsmith/bmod.toml',
     '/skills/*/*/retired.toml',
   ]) {
