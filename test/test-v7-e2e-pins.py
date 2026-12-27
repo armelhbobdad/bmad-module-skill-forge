@@ -2,9 +2,9 @@
 
 test/e2e/v7_e2e.py takes them from the sources of truth: the skills CLI from SKILLS_CLI (tools/cli/lib/skills-cli.js),
 the release the install steps add from CORE_TOOLS_RELEASE (tools/cli/lib/v13-defaults.js), and the oldest release Skill
-Forge accepts from required_skills (skills/bmod-skf/bmod.toml). .github/workflows/v7-e2e.yaml cannot read them, so
-a move of one of the three fails here until the workflow's legs follow. The end-to-end test itself runs in that workflow
-only: it needs the network.
+Forge accepts from required_skills (skills/bmod-skf/bmod.toml). .github/workflows/v7-e2e.yaml cannot read them, and
+neither can the docs, so a move of one of the three fails here until the workflow's legs and the "Tested with" sentence
+follow. The end-to-end test itself runs in that workflow only: it needs the network.
 """
 
 import importlib.util
@@ -181,3 +181,15 @@ def test_the_workflow_runs_each_leg():
     assert all(run["shell"] == "bash" for run in runs if run["os"] == windows)
     # Two artifacts of one name in a run: the second upload fails.
     assert len({run["logs"] for run in runs}) == len(runs), [run["logs"] for run in runs]
+
+
+def test_the_docs_say_what_the_e2e_runs_on():
+    """The "Tested with" sentence of the README and Getting Started holds for the install the two pages give, at a tag and
+    with that skills CLI, so it names both. BMAD's own installer takes the default branch."""
+    line = (
+        f"Skill Forge needs the `bmad` skill {e2e.REQUIRED_BMAD} or later. Tested with BMAD's core tools "
+        f"{' and '.join(e2e.BMAD_RELEASES)}, each installed at its release tag with `{e2e.SKILLS_CLI}`."
+    )
+    for page in ("README.md", "docs/getting-started.md"):
+        text = (REPO / page).read_text(encoding="utf-8")
+        assert text.count("Tested with BMAD") == 1 and line in text, page
