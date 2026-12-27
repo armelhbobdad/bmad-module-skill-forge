@@ -929,15 +929,28 @@ async function checkUniversalFolder(root, preload) {
     text,
   );
 
+  await fs.outputFile(record(home), BMOD_SKF_RECORD);
+  same(
+    left(home),
+    ['codebuddy', 'iflow', 'trae'],
+    "Skill Forge 13 in both .agents/skills: the home folder's takes no IDE from those the project's serves",
+  );
+
   // The install is in the home folder alone, so nothing in the project serves an IDE.
   await fs.remove(path.join(project, '.agents'));
   await fs.remove(claude);
-  await fs.outputFile(record(home), BMOD_SKF_RECORD);
   for (const name of ['skf-forger', 'skf-init-forge']) await fs.remove(path.join(project, '.claude', 'skills', name));
   same(
     left(home),
     ['antigravity', 'claude-code', 'codebuddy', 'iflow', 'ona', 'trae'],
     "Skill Forge 13 in the home folder's .agents/skills: the IDEs the skills CLI gives another folder there are left too",
+  );
+
+  await fs.outputFile(path.join(project, '.trae', 'skills', 'bmod-skf', 'bmod.toml'), BMOD_SKF_RECORD);
+  same(
+    left(home),
+    ['antigravity', 'claude-code', 'codebuddy', 'iflow', 'ona'],
+    "an IDE whose own skills folder holds Skill Forge 13's record is not left",
   );
 
   // Skill Forge 12 for Cursor alone, which .agents/skills serves: no warning, and no command to run.
