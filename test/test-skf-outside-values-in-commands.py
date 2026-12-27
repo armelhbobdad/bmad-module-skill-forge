@@ -26,9 +26,12 @@ What the tests read as a command (_commands): each shell block; in a block that 
 a tool of TOOL or an option; and in a sentence, each text in backticks that starts so. In any other line of such a block, and
 in a shell block's comments, an option with its value counts too, and a tool after a colon. They do not read:
 
-- a command in a block of another language, in an indented block with no fence, or in a fence inside a quote (`> `);
+- a command in a block of another language, in an indented block with no fence, or, inside a quote (`> `), in a fence that
+  names no language;
 - one a sentence gives with no backticks, or one in the text of a message or a warning;
-- one led by `$ `, `$(` or `NAME=`, or by a tool TOOL does not name, but for an option with its value in a block;
+- one led by `$ `, `$(` or `NAME=`, but for an option with its value in a block;
+- one led by a tool TOOL does not name, but for an option with its value in a block, and, in a sentence, for a `--` option
+  right after the tool's name or its subcommand;
 - a script's subcommand with no option (`version order <a> <b>`);
 - a placeholder whose name starts with no letter and no `_` (`<1st tag>`);
 - a program in single quotes that another shell or an interpreter reads (`sh -c '...'`), whose values count as quoted;

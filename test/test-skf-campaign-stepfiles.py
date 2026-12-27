@@ -232,7 +232,7 @@ class TestSetupOpening:
         assert written + '{manifestScript} "{run_dir}/targets.txt"`' in intake
         assert ('`mkdir -p "{project-root}/_bmad-output/.skf-run" && mktemp -d '
                 '"{project-root}/_bmad-output/.skf-run/skf-campaign-XXXXXXXX"`, with `{run_dir}` ← the path it prints') in intake
-        # A run cut short before §2 leaves its folder, which the next one sweeps, as Init Forge and the forger do.
+        # A run cut short before §2 leaves its folder: a later run that takes a pasted list sweeps it once it is 7 days old.
         assert intake.index("`uv run {emitEnvelopeHelper} sweep-runs --run-root "
                             '"{project-root}/_bmad-output/.skf-run" --prefix skf-campaign-`') < intake.index("`mkdir -p ")
         setup = (CAMPAIGN_DIR / "references" / "step-01-setup.md").read_text(encoding="utf-8")
