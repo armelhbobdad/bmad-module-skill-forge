@@ -1,0 +1,4 @@
+type: changed
+scope: all workflows
+summary: |
+  A workflow's halt, warning or helper error that has you add Skill Forge again now says which terminal to use: your own, not one a coding agent opened, where the skills CLI asks nothing. In such a terminal it takes you for an agent, so you were never shown the question the message tells you to answer. The migration from Skill Forge 12 that the `bmad` skill runs says the same when an IDE is left with no Skill Forge skill.

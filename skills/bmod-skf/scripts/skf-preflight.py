@@ -175,8 +175,8 @@ SKF_SKILLS_SOURCE = "armelhbobdad/bmad-module-skill-forge"
 # third-party scanners and asks, and since 1.12.1 it stops an agent when one is critical. The same text in each
 # script that names the command (READD_SCRIPTS in tests/bmod-skf/test_skf_preflight.py and skf-preflight.py).
 SKILLS_CLI = "npx skills@~1.12.2"
-REVIEW = ("a person runs it in their own terminal and reads the security findings before answering, and an agent never "
-          "runs it with a flag that skips them")
+REVIEW = ("a person runs it in their own terminal, not one a coding agent opened, where it asks nothing, and reads the "
+          "security findings before answering, and an agent never runs it with a flag that skips them")
 VERSION_RE = re.compile(r"\A[0-9A-Za-z][0-9A-Za-z.+-]*\Z")
 
 

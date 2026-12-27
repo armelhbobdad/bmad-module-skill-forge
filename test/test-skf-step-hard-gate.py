@@ -1866,7 +1866,8 @@ class TestReportTerminalSequence:
                 "when it is the bundled `assets/test-report-template.md`, "
                 "add Skill Forge again with the skills CLI at the installed version (`npx skills@~1.12.2 add "
                 "\"armelhbobdad/bmad-module-skill-forge#v<version>\" --skill \"*\"`, with -g for a global install; "
-                "a person runs it in their own terminal and reads the security findings before answering, and an agent "
+                "a person runs it in their own terminal, not one a coding agent opened, where it asks nothing, and reads "
+                "the security findings before answering, and an agent "
                 "never runs it with a flag that skips them; `<version>` is the `version` under `[bmod]` in `bmod-skf/bmod.toml` in your skills folder), then ask "
                 "the bmad skill to run `bmad setup skf` from the project root.") in flow
         assert "releases the lock and stages `{run_dir}/halt.json` as the **Halt envelope** paragraph says" in flow

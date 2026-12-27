@@ -1058,8 +1058,9 @@ class TestPreflightHelpers:
             ". Add Skill Forge again with the skills CLI at the installed version: npx skills@~1.12.2 add "
             '"armelhbobdad/bmad-module-skill-forge#vX.Y.Z" --skill "*" (X.Y.Z is the version under [bmod] in '
             "bmod-skf/bmod.toml in your skills folder), with -g for a global install (a person runs it in their own "
-            "terminal and reads the security findings before answering, and an agent never runs it with a flag that "
-            "skips them). Then ask the bmad skill to run bmad setup skf from the project root, then retry.")
+            "terminal, not one a coding agent opened, where it asks nothing, and reads the security findings before "
+            "answering, and an agent never runs it with a flag that skips them). Then ask the bmad skill to run bmad "
+            "setup skf from the project root, then retry.")
         assert "\n" not in out["error"]
         assert str(skill if stages is None else skill / "references" / "a.md") in out["error"]
         assert out["config"]["project_name"] == "test-project"
@@ -1528,15 +1529,28 @@ def test_every_skills_cli_remedy_says_where_its_version_is():
     """#1315 item 15: a step file's remedy that adds Skill Forge again at `#v<version>` says where `<version>` is
     read, as the skill scripts' remedy does when it cannot read the record, and who runs the command, in the same
     words."""
-    where = ("; a person runs it in their own terminal and reads the security findings before answering, and an agent "
-             "never runs it with a flag that skips them; `<version>` is the `version` under `[bmod]` in "
-             "`bmod-skf/bmod.toml` in your skills folder)")
+    where = ("; a person runs it in their own terminal, not one a coding agent opened, where it asks nothing, and "
+             "reads the security findings before answering, and an agent never runs it with a flag that skips them; "
+             "`<version>` is the `version` under `[bmod]` in `bmod-skf/bmod.toml` in your skills folder)")
     files = [p for p in _shipped_files() if p.is_relative_to(REPO / "skills") and p.suffix == ".md"]
     remedies = [(f"{p.relative_to(REPO).as_posix()}:{n}", line)
                 for p in files for n, line in enumerate(p.read_text(encoding="utf-8").splitlines(), 1)
                 if '#v<version>" --skill' in line]
     assert len(remedies) >= 6, remedies
     assert [at for at, line in remedies if line.count('#v<version>" --skill') != line.count(where)] == []
+
+
+def test_every_text_that_sends_a_person_to_their_terminal_says_which_one():
+    """The skills CLI asks nothing in a terminal a coding agent opened, so "their own terminal" is not enough: each
+    script's, step file's and migration's text says so, as Getting Started does."""
+    told = {p.relative_to(REPO).as_posix(): (len(re.findall(r"own\s+terminal", text)),
+                                             text.count("own terminal, not one a coding agent opened, where it asks nothing,"))
+            for p in _shipped_files() if p.is_relative_to(REPO / "skills")
+            and (text := p.read_text(encoding="utf-8", errors="replace"))}
+    told = {name: counts for name, counts in told.items() if counts[0]}
+    assert {"bmod-skf/migration-1.toml", "bmod-skf/scripts/skf-preflight.py", "skf-audit-skill/SKILL.md", *READD_SCRIPTS} <= {
+        name.removeprefix("skills/") for name in told}
+    assert {name: counts for name, counts in told.items() if counts[0] != counts[1]} == {}
 
 
 class TestForgerMenu:
