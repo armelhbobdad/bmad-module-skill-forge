@@ -344,10 +344,10 @@ def test_the_setting_stays_a_standing_approval():
     assert tomllib.loads(toml)["workflow"]["force_source_authority_in_headless"] == ""
     comment = _section(toml, "# --- Optional safety scalar ---", '\nforce_source_authority_in_headless = ""')
     assert FLAG in comment and "standing approval" in comment and "TOML boolean" in comment
-    # From BMAD 7.3.0, `bmad setup` lists the boolean under custom_incompatible, so neither text offers it to write.
+    # From BMAD 7.3.0, `bmad setup` lists the boolean under custom_incompatible. test-skf-user-docs.py holds that no
+    # text offers it to write.
     words = " ".join(line.lstrip("#").strip() for line in comment.splitlines())
     assert 'Set it to "true", in quotes, in a team or personal override' in words
-    assert "(or the TOML boolean" not in words and "(or the TOML boolean" not in _read("docs/workflows.md")
     binding = next(line for line in _read(SKILL).splitlines() if "`{forceSourceAuthorityInHeadless}` ←" in line)
     assert 'is `"true"` or the TOML boolean `true`' in binding, "a TOML bool true must not halt"
 
@@ -368,7 +368,8 @@ def test_the_setting_is_written_under_the_workflow_table():
         assert token in comment, token
     # The comment's form, under the one `[workflow]` line of a file that holds another setting, is the key the gate
     # reads. A second `[workflow]` line would stop the file from parsing.
-    form = re.search(r"under the file's `\[workflow\]` line \(add one if the file has none\): `([^`]+)`", comment).group(1)
+    form = re.search(r"under the file's `\[workflow\]` line \(add one if the file has none\): `([^`]+)`",
+                     comment).group(1)
     written = tomllib.loads(f"[workflow]\npersistent_facts = []\n{form}\n")["workflow"]
     assert written["force_source_authority_in_headless"] == "true"
     # The same key without the table line parses, but `workflow` holds no setting: the gate keeps halting.

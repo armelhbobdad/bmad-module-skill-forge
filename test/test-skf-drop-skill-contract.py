@@ -928,8 +928,10 @@ def test_the_guard_is_set_under_the_workflow_table():
             "7.3.0, `bmad setup` lists it under `custom_incompatible`.") in headless
     # The comment's form, under the one `[workflow]` line of a file that holds another setting, is the key the guard
     # reads. A second `[workflow]` line would stop the file from parsing.
-    form = re.search(r"under the file's `\[workflow\]` line \(add one if the file has none\): `([^`]+)`", comment).group(1)
-    assert tomllib.loads(f"[workflow]\npersistent_facts = []\n{form}\n")["workflow"]["forbid_purge_in_headless"] == "true"
+    form = re.search(r"under the file's `\[workflow\]` line \(add one if the file has none\): `([^`]+)`",
+                     comment).group(1)
+    written = tomllib.loads(f"[workflow]\npersistent_facts = []\n{form}\n")["workflow"]
+    assert written["forbid_purge_in_headless"] == "true"
     # The same key without the table line parses, but `workflow` holds no guard: the warning stays true.
     bare = tomllib.loads(form)
     assert bare == {"forbid_purge_in_headless": "true"}

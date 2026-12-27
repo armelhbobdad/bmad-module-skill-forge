@@ -493,7 +493,8 @@ def test_the_copied_force_setting_reaches_the_gate(tmp_path):
     comment = " ".join(line.lstrip("#").strip() for line in
                        text[:text.index('\nforce_source_authority_in_headless = ""')].rsplit("\n\n", 1)[-1]
                        .splitlines())
-    form = re.search(r"under the file's `\[workflow\]` line \(add one if the file has none\): `([^`]+)`", comment).group(1)
+    form = re.search(r"under the file's `\[workflow\]` line \(add one if the file has none\): `([^`]+)`",
+                     comment).group(1)
     root = tmp_path / "project"
     assert _resolve(root, skill, f"[workflow]\n{form}\n")["force_source_authority_in_headless"] == "true"
     assert _resolve(root, skill, form + "\n")["force_source_authority_in_headless"] == ""
