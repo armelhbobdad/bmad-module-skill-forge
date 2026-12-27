@@ -64,7 +64,7 @@ Run each command from the project root, in this order. Run those of steps 1 and 
 2. **Install Skill Forge** with the skills CLI, pinned to a release tag (take the newest `v14.x.y` from the [releases](https://github.com/armelhbobdad/bmad-module-skill-forge/releases)):
 
    ```bash
-   npx skills@~1.12.2 add "armelhbobdad/bmad-module-skill-forge#v14.2.0" --skill "*"
+   npx skills@~1.12.2 add "armelhbobdad/bmad-module-skill-forge#v14.3.0" --skill "*"
    ```
 
    The skills CLI asks which agents to install it for, unless it detects only one. Write `"*"` in double quotes, as here: Windows' cmd.exe passes single quotes on, and the skills CLI then finds no skill named `'*'`. `npx bmad-module-skill-forge@14 install` prints these two installs, Skill Forge's at its own version, and the steps below. The `bmad` skill shows Skill Forge's install message only when it installs or updates Skill Forge itself, so an install with the skills CLI, as here, shows none: steps 3 and 4 give its advice.
