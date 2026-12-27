@@ -44,7 +44,8 @@ GIT_ID = ["-c", "user.name=SKF test", "-c", "user.email=skf-test@example.invalid
 
 FRONTMATTER_RE = re.compile(r"\A---\r?\n(.*?\r?\n)---\r?\n", re.DOTALL)
 PROBE_KEY_RE = re.compile(r"^\w+ProbeOrder:", re.MULTILINE)
-# scan_paths' BACKTICK_REF_RE and SKILL_DIR_RE (bmad-toolsmith v7.2.1): a backticked path into `_bmad/skf/`.
+# A backticked path into `_bmad/skf/`: check_skill's BACKTICK_REF_RE (bmad-toolsmith v7.3.0, the one scan_paths had
+# in v7.2.1), then the folder.
 BACKTICK_REF_RE = re.compile(r"`([^`\s]+/[^`\s]+\.(?:md|yaml|yml|toml|json|csv|txt|xml|py|html))`")
 SKF_DIR_RE = re.compile(r"(?:^|/)_bmad/skf/")
 WHITESPACE_FREE_PATH_RE = re.compile(r"`(?:\{project-root\}/)?(?:_bmad/skf|skills)/[^`\s]*`")
