@@ -1006,7 +1006,7 @@ def test_the_test_report_comes_from_the_shared_helper_for_the_resolved_version()
     assert "findTestReportHelper: '{project-root}/_bmad/skf/scripts/skf-find-test-report.py'\n" in frontmatter
     report = _section(load, "### 4b. Check Test Report (Quality Gate)", "### 5. ")
     assert [line for block in _fenced_blocks(report) for line in block] == [
-        "uv run {findTestReportHelper} find --forge-data-folder \"{forge_data_folder}\" --skill-name '{skill-name}' "
+        "uv run {findTestReportHelper} find --forge-data-folder \"{forge_data_folder}\" --skill-name='{skill-name}' "
         "[--version='{resolved_version}']"]
     assert "never the manifest's `active_version`" in report
     # The lookup order is the helper's to state: its docstring, not a copy here.
@@ -1282,9 +1282,9 @@ def test_a_version_run_whose_flip_fails_leaves_the_manifest_alone(tmp_path):
 
 # #1164: the two documented calls of the rebuild helper's `gotchas` action.
 PRIOR_CALL = ('uv run {rebuildManagedSectionsHelper} gotchas prior "{resolved_skill_package}/context-snippet.md" '
-              "--skills-folder \"{skills_output_folder}\" --skill '{skill-name}'")
+              "--skills-folder \"{skills_output_folder}\" --skill='{skill-name}'")
 RESOLVE_CALL = ('uv run {rebuildManagedSectionsHelper} gotchas resolve "{resolved_skill_package}/context-snippet.md" '
-                "--skills-folder \"{skills_output_folder}\" --skill '{skill-name}' "
+                "--skills-folder \"{skills_output_folder}\" --skill='{skill-name}' "
                 '--judgments "{export_stage_dir}/gotchas/{skill-name}.json" --skill-md "{resolved_skill_package}/SKILL.md" '
                 '[--test-report "{test_report_path}"]')
 FILL_GOTCHAS = "`gotchas` from `{gotchas_line}` (omit the line when it is null)"

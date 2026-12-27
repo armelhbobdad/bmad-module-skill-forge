@@ -1496,13 +1496,13 @@ def test_export_reads_the_manifest_only_through_the_helper():
     # The call sits in the shared snippet content rules, whose §2.5 the snippet step runs.
     snippet = _read(EXPORT_SNIPPET) + _read(SNIPPET_RULES)
     assert ('uv run {rebuildManagedSectionsHelper} gotchas prior "{resolved_skill_package}/context-snippet.md" '
-            "--skills-folder \"{skills_output_folder}\" --skill '{skill-name}'") in snippet
+            "--skills-folder \"{skills_output_folder}\" --skill='{skill-name}'") in snippet
     assert "{manifestOpsHelper}" not in snippet
     assert "uv run {skillRosterHelper} skills " in _section(
         _read(RENAME_SELECT), "### 2. Read the Skill Roster", "### 3. ")
     verify = _section(_read(DROP_EXECUTE), "### 5. Verify Final State", "### 7. ")
     # #1158: drop-roster.py verify reads the manifest through skf-manifest-ops.py.
-    assert "uv run {dropRosterHelper} verify \"{skills_output_folder}\" --skill '{target_skill}'" in verify
+    assert "uv run {dropRosterHelper} verify \"{skills_output_folder}\" --skill='{target_skill}'" in verify
     assert "Re-read `{skills_output_folder}/.export-manifest.json`" not in verify
 
 
@@ -1764,7 +1764,7 @@ def test_export_drop_and_rename_write_byte_identical_sections(tmp_path, override
 
 def test_drop_and_rename_calls_name_what_the_operation_removed():
     """Without --dropped or --renamed, the removed skill's old rows would stay as orphan rows."""
-    assert "--dropped '{target_skill}'" in _call("drop", "rebuild", "rebuild")
+    assert "--dropped='{target_skill}'" in _call("drop", "rebuild", "rebuild")
     assert "--renamed '{old_name}:{new_name}'" in _call("rename", "assemble", "assemble")
     export = _call("export", "assemble", "assemble")
     assert "--include='{batch_includes}'" in export and '--out "{export_stage_dir}/previews/' in export

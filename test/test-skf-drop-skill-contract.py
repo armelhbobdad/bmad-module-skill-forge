@@ -1126,7 +1126,7 @@ def _write_manifest(skills: Path, name: str, active: str, statuses: dict) -> Non
 def _roster_entry(skills: Path, forge: Path, name: str) -> dict:
     """The roster entry of `name`, from select.md §2's documented call with its `--skill` group kept."""
     command = _one_command(_section(_read(SELECT), "### 2. Read the Roster", "### 3. "), "{dropRosterHelper} skills")
-    command = command.replace("[--skill '{skill_name}']", "--skill '{skill_name}'")
+    command = command.replace("[--skill='{skill_name}']", "--skill='{skill_name}'")
     proc = _run(command, {"dropRosterHelper": str(ROSTER), "skills_output_folder": str(skills),
                           "forge_data_folder": str(forge), "skill_name": name})
     result = json.loads(proc.stdout.decode("utf-8"))
@@ -1463,7 +1463,7 @@ def test_the_roster_comes_from_one_helper_call():
     roster = _section(select, "### 2. Read the Roster", "### 3. ")
     assert _one_command(roster, "{dropRosterHelper} skills") == (
         'uv run {dropRosterHelper} skills "{skills_output_folder}" --forge-data-folder "{forge_data_folder}" '
-        "[--skill '{skill_name}']")
+        "[--skill='{skill_name}']")
     assert "dropRosterHelper: 'scripts/drop-roster.py'" in select.split("\n---\n", 1)[0]
     for stale in ("{manifestOpsHelper}", "affected-versions", "manifest.exports", "result.skills[]",
                   "result.not_skf_output"):
@@ -1667,7 +1667,7 @@ def test_the_context_check_reads_no_snippet_text():
     determinism-4: the manifest check is the same call, never `get` JSON read by hand."""
     verify = _section(_read(EXECUTE), "### 5. Verify Final State", "### 7. ")
     assert _one_command(verify, "{dropRosterHelper} verify") == (
-        "uv run {dropRosterHelper} verify \"{skills_output_folder}\" --skill '{target_skill}' --mode {drop_mode} "
+        "uv run {dropRosterHelper} verify \"{skills_output_folder}\" --skill='{target_skill}' --mode {drop_mode} "
         "[--version='{version}'] {each file in context_files_updated, quoted}")
     for gone in ("orphan-detect", "orphan_managed_rows", "{manifestOpsHelper}", "entry.versions", '"not_found"'):
         assert gone not in verify, gone
@@ -1712,7 +1712,7 @@ def test_no_step_decides_what_a_helper_computes():
     rebuild = _section(_read(EXECUTE), "### 3. Rebuild Context Files", "### 4. ")
     assert _one_command(rebuild, "{rebuildManagedSectionsHelper}") == (
         "uv run {rebuildManagedSectionsHelper} rebuild --project-root \"{project-root}\" --ides='{ides}' "
-        "--skills-folder \"{skills_output_folder}\" --dropped '{target_skill}' "
+        "--skills-folder \"{skills_output_folder}\" --dropped='{target_skill}' "
         '[--skill-root-override "{snippet_skill_root_override}"]')
     assert ("`rebuild` resolves `target_context_files` again from the same `{ides}` (the comma-joined `ides` list of "
             "SKF's config, as select.md §9b passed it), so it rebuilds the files §10 counted") in rebuild
@@ -1723,7 +1723,7 @@ def test_no_step_decides_what_a_helper_computes():
     remaining = _section(_read(REPORT), "### 1. Determine Remaining Versions", "### 2. ")
     assert _one_command(remaining, "{dropRosterHelper}") == (
         'uv run {dropRosterHelper} skills "{skills_output_folder}" --forge-data-folder "{forge_data_folder}" '
-        "--skill '{target_skill}'")
+        "--skill='{target_skill}'")
     assert "whose `in_manifest` is true, in the roster's order" in remaining
     assert "dropRosterHelper: 'scripts/drop-roster.py'" in _read(REPORT).split("\n---\n", 1)[0]
 

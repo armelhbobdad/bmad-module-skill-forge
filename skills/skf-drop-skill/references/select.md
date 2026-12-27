@@ -42,7 +42,7 @@ and display the line it prints verbatim. Write the payload as valid JSON: in the
 Read every skill this drop can offer in one call:
 
 ```bash
-uv run {dropRosterHelper} skills "{skills_output_folder}" --forge-data-folder "{forge_data_folder}" [--skill '{skill_name}']
+uv run {dropRosterHelper} skills "{skills_output_folder}" --forge-data-folder "{forge_data_folder}" [--skill='{skill_name}']
 ```
 
 Pass `--skill` when a `skill_name` argument was supplied: the roster then holds that skill only. Bind `{roster}` ← the result.

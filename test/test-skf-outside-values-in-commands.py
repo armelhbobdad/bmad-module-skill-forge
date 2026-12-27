@@ -23,16 +23,17 @@ a title and a halt's mark (WORDS), a warning of the step's own words with WARNIN
 Campaign's log entries and the operator's notes.
 
 What the tests read as a command (_commands): each shell block; in a block that names no language, each line that starts with
-a tool of TOOL or an option; and in a sentence, each text in backticks that starts so. In any other line of such a block, and
-in a shell block's comments, an option with its value counts too, and a tool after a colon. They do not read:
+a tool of TOOL or an option, or that has a `--` option right after a tool's name or its subcommand; and in a sentence, each
+text in backticks that starts so. In any other line of such a block, and in a shell block's comments, an option with its value
+counts too, and a tool after a colon. They do not read:
 
-- a command in a block of another language, in an indented block with no fence, or, inside a quote (`> `), in a fence that
-  names no language;
+- a command in a block of another language, or in an indented block with no fence;
+- one in a fence inside a quote (`> `), unless the word after the fence is one of TOOL: `bash`, `sh` and `python` are,
+  `shell`, `console`, `zsh` and no word are not;
 - one a sentence gives with no backticks, or one in the text of a message or a warning;
-- one led by `$ `, `$(` or `NAME=`, but for an option with its value in a block;
-- one led by a tool TOOL does not name, but for an option with its value in a block, and, in a sentence, for a `--` option
-  right after the tool's name or its subcommand;
-- a script's subcommand with no option (`version order <a> <b>`);
+- outside a shell block, one led by `$ `, `$(` or `NAME=`, or by a tool TOOL does not name with no `--` option right after its
+  name or its subcommand, but for an option with its value in a block that names no language;
+- outside a shell block, a script's subcommand with no option (`version order <a> <b>`);
 - a placeholder whose name starts with no letter and no `_` (`<1st tag>`);
 - a program in single quotes that another shell or an interpreter reads (`sh -c '...'`), whose values count as quoted;
 - what no shell reads: a call in the chat (`@Ferris ...`, USER_CALLS), one a helper runs itself (HELPER_CALLS), a bridge's
@@ -341,7 +342,8 @@ STATED_VALUES = frozenset({
     "{tessl_run_id}", "{tessl_workspace}", "{tessl_version}", "{project_path}", "{context-file}",
 })
 # A skill goes by its folder's name, which SKF reads as it is; a stack, a unit of a source, and the owner of a run's lock,
-# which holds a skill's name. The commands give them after a space, too.
+# which holds a skill's name. The commands of Export Skill and Drop Skill give a skill's name after `=` or `--` (NAMED), the
+# others after a space, too.
 NAMES = frozenset({
     "{skill_name}", "{skill-name}", "{target_skill}", "{old_name}", "{new_name}", "{stack_name}", "{name}",
     "{unit_name}", "{unit-name}", "{draft_name}", "{lock_owner}", "{run_owner}", "{stale_replaced.held_by}", "{test_report_run_id}",
@@ -571,6 +573,14 @@ def test_the_reader_sees_every_form_a_command_takes():
         ("\nls\n", True), ("-c {a}/x.yml", False), ("git -C {d} log", True), ('--x "{e}/f"', False), ("-c {a}", False),
         ("-- {_a}", False), ("uv run {b} --x={c}", True), ('(cd "{d}" && ls)', True), ('sub --e "{f}"', False), ("--tier <x\\|y>", False)]
     assert _bare("-- {_a} '{_b}' <_c>") == ["{_a}", "<_c>"]
+    # A fence inside a quote is read when its word is a tool's, and a tool that TOOL does not name when a `--` option follows.
+    quoted = {word: [_bare(command) for _line, command, _whole in _commands(f"> ```{word}\n> git clone {{a}}\n> ```\n")]
+              for word in ("bash", "sh", "python", "shell", "console", "zsh", "json", "")}
+    assert quoted == {word: [["{a}"]] if word in ("bash", "sh", "python") else [] for word in quoted}
+    for call, block, sentence in (("jq --arg x {a} {b}", ["{a}", "{b}"], ["{a}", "{b}"]), ("jq -r {a} {b}", ["{a}"], []),
+                                  ("$ git -C {a} log {b}", ["{a}"], []), ("jq {a}", [], []), ("version order {a} {b}", [], [])):
+        for text, read in ((f"```\n{call}\n```\n", block), (f"Run `{call}`.\n", sentence)):
+            assert [name for _line, command, _whole in _commands(text) for name in _bare(command)] == read, text
     typed = """a {a} '{b}' "{c}" "x $(b '{d}' "{e}" {f}) {g}" ${HOME} \\"{h} "it's {i}\""""
     assert [(m.group(0)[1], quote) for m, quote in _placeholders(typed)] == [
         ("a", ""), ("b", "'"), ("c", '"'), ("d", "'"), ("e", '"'), ("f", ""), ("g", '"'), ("h", ""), ("i", '"')]
@@ -606,6 +616,22 @@ def test_a_stated_value_that_is_a_whole_argument_sits_in_single_quotes():
                 wrong.append((path, line, command[max(m.start() - 40, 0):m.end() + 1]))
     assert wrong == [], "write it as --option='<value>'"
     assert seen == STATED_VALUES | NAMES, (STATED_VALUES | NAMES) - seen
+
+
+# The files whose commands take a skill by any name, one that starts with a dash among them.
+NAMED = ("skf-export-skill/", "skf-drop-skill/", "bmod-skf/scripts/shared/references/snippet-content-rules.md")
+
+
+def test_export_and_drop_take_a_skill_whose_name_starts_with_a_dash():
+    """Each option of theirs gets the name after `=`, but for skf-skill-inventory.py, whose own parser takes it after a
+    space, and skf-manifest-ops.py gets it after `--`."""
+    calls = [(path, call.strip()) for path, _line, command, _whole in _every_command() if path.startswith(NAMED)
+             for call in re.sub(r"\\\n\s*", "", command).splitlines() if "uv run" in call]
+    named = [(path, call) for path, call in calls if re.search(r"'(?:\{(?:skill|target|requested)[^}]*\}|<name>)'", call)]
+    assert len(named) > 12, named
+    wrong = [(path, call) for path, call in named if "{skillInventoryHelper}" not in call and (
+        re.search(r"--[a-z-]+ '", call) or "{manifestOpsHelper}" in call and not re.search(r" -- '\{(?:skill-name|target_skill)\}'", call))]
+    assert wrong == [], "write --option='<name>', or the name after ` -- `"
 
 
 def _scripts() -> dict[str, str]:
@@ -928,53 +954,73 @@ def _block_call(path: str, needle: str) -> str:
 
 @POSIX
 @pytest.mark.parametrize("shell", SHELLS)
-@pytest.mark.parametrize("stated", ["1.0.0", "1.0.0+build.5", "2.0.0", f"1.0.0'{SUBSTITUTED}"],
-                         ids=["the-folder", "build-metadata", "another", "shell-text"])
-def test_export_records_the_version_its_package_states(tmp_path, shell, stated):
-    """Export Skill's calls for one skill, as typed: `resolve`, the managed section and `set`. The manifest records the
-    `version` of the package's metadata.json as it stands there, which no command holds, and the next `resolve` finds
-    the folder by the `active` link when that version names none."""
-    package = tmp_path / "skills" / "demo" / "1.0.0" / "demo"
+@pytest.mark.parametrize(("name", "folder", "stated"), [
+    ("demo", "1.0.0", "1.0.0"), ("demo", "1.0.0", "1.0.0+build.5"), ("demo", "1.0.0", "2.0.0"),
+    ("demo", "1.0.0", f"1.0.0'{SUBSTITUTED}"), ("-demo", "1.0.0", "1.0.0"), ("demo", "-rc1", "-rc1"), ("-demo", "-rc1", "1.0.0")],
+    ids=["the-folder", "build-metadata", "another", "shell-text", "dash-name", "dash-folder", "both"])
+def test_export_records_the_version_its_package_states(tmp_path, shell, name, folder, stated):
+    """Export Skill's calls for one skill, as typed: `resolve`, the test report, the gotchas, the managed section, with
+    `--version` the `active` link, and `set`. The manifest records the `version` of the package's metadata.json as it
+    stands there, which no command holds, and the next `resolve` finds the folder by the `active` link when that version
+    names none. A skill and a version folder whose names start with a dash go through them all. The folder `-rc1` is
+    exported by `--version`: `active` names another one before."""
+    asked = folder != "1.0.0"
+    package = tmp_path / "skills" / name / folder / name
     package.mkdir(parents=True)
     (package / "SKILL.md").write_text("---\nname: demo\ndescription: Runs.\n---\n# demo\n", encoding="utf-8")
-    (package / "metadata.json").write_text(json.dumps({"name": "demo", "version": stated, "generated_by": "create-skill",
+    (package / "metadata.json").write_text(json.dumps({"name": name, "version": stated, "generated_by": "create-skill",
                                                        "skill_type": "single"}), encoding="utf-8")
-    (tmp_path / "skills" / "demo" / "active").symlink_to("1.0.0", target_is_directory=True)
-    draft = tmp_path / "stage" / "drafts" / "demo" / "context-snippet.md"
+    link = tmp_path / "skills" / name / "active"
+    link.symlink_to("0.9.0" if asked else folder, target_is_directory=True)
+    draft = tmp_path / "stage" / "drafts" / name / "context-snippet.md"
     draft.parent.mkdir(parents=True)
-    draft.write_text("[demo v1.0.0]|root: .claude/skills/demo/\n|IMPORTANT: demo v1.0.0: read SKILL.md first.\n",
+    draft.write_text(f"[{name} v1.0.0]|root: .claude/skills/{name}/\n|IMPORTANT: {name} v1.0.0: read SKILL.md first.\n",
                      encoding="utf-8")
+    judged = tmp_path / "stage" / "gotchas" / f"{name}.json"
+    judged.parent.mkdir()
+    judged.write_text('{"backed": [], "new_gotchas": ["call it first"]}', encoding="utf-8")
     values = {"{skillInventoryHelper}": "skf-skill-inventory.py", "{manifestOpsHelper}": "skf-manifest-ops.py",
-              "{rebuildManagedSectionsHelper}": "skf-rebuild-managed-sections.py"}
-    values = {f"uv run {name}": f'{PYTHON} "{(SCRIPTS / script).as_posix()}"' for name, script in values.items()}
-    values |= {"{skills_output_folder}": (tmp_path / "skills").as_posix(), "{skill-name}": "demo",
+              "{rebuildManagedSectionsHelper}": "skf-rebuild-managed-sections.py",
+              "{findTestReportHelper}": "skf-find-test-report.py", "{atomicWriteHelper}": "skf-atomic-write.py"}
+    values = {f"uv run {helper}": f'{PYTHON} "{(SCRIPTS / script).as_posix()}"' for helper, script in values.items()}
+    values |= {"{skills_output_folder}": (tmp_path / "skills").as_posix(), "{skill-name}": name, "{requested_version}": folder,
                "{forge_data_folder}": (tmp_path / "forge").as_posix(), "{ides_written}": "claude-code,cursor",
                "{context_path}": (tmp_path / "CLAUDE.md").as_posix(), "{target_skill_root}": ".claude/skills/",
                "{export_stage_dir}": (tmp_path / "stage").as_posix(), "{context_file}": "CLAUDE.md",
                "{target_paths}": f'"{(tmp_path / "CLAUDE.md").as_posix()}"', "{orphan_mode}": "keep"}
 
     def typed(path: str, needle: str) -> dict:
-        command = re.sub(r" \[--(?:version|skill-root-override)[^\]]*\]", "", _block_call(path, needle))
-        for name, value in values.items():
-            command = command.replace(name, value)
-        done = _in_shell(shell, re.sub(r"\[(--ides=[^\]]*)\]", r"\1", command), tmp_path / "work")
+        left_out = "skill-root-override|test-report" + ("" if asked else "|version")
+        command = re.sub(rf" \[--(?:{left_out})\b[^\]]*\]", "", _block_call(path, needle))
+        for placeholder, value in values.items():
+            command = command.replace(placeholder, value)
+        done = _in_shell(shell, re.sub(r"\[(--(?:ides|version)[= ][^\]]*)\]", r"\1", command), tmp_path / "work")
         assert done.returncode == 0, (command, done.stdout, done.stderr)
         return json.loads(done.stdout)
 
-    load, update = (f"skf-export-skill/references/{name}.md" for name in ("load-skill", "update-context"))
+    load, update = (f"skf-export-skill/references/{step}.md" for step in ("load-skill", "update-context"))
     resolved = typed(load, "{skillInventoryHelper} resolve ")["resolve"]
-    values |= {"{batch_includes}": f"demo@{resolved['chosen_version']}", "{resolved_skill_package}": resolved["skill_package"]}
+    assert resolved["chosen_version"] == folder
+    values |= {"{batch_includes}": f"{name}@{folder}", "{resolved_skill_package}": resolved["skill_package"],
+               "{resolved_version}": folder}
+    assert typed(load, "{findTestReportHelper} find ")["status"] == "not-found"
+    assert typed(NAMED[-1], " gotchas prior ")["is_first_export"] is True
+    assert typed(NAMED[-1], " gotchas resolve ")["line"] == "call it first"
     assert "comma-joined `{skill-name}@{resolved_version}` of every skill in `skill_batch`" in _read(update)
     body = Path(typed(update, "{rebuildManagedSectionsHelper} assemble ")["content_file"]).read_text(encoding="utf-8")
-    assert "[demo v1.0.0]" in body
+    assert f"[{name} v1.0.0]" in body
+    if asked:
+        typed(update, "{atomicWriteHelper} flip-link ")
+        assert os.readlink(link) == folder
     typed(update, "{manifestOpsHelper} ")
-    entry = json.loads((tmp_path / "skills" / ".export-manifest.json").read_text(encoding="utf-8"))["exports"]["demo"]
+    entry = json.loads((tmp_path / "skills" / ".export-manifest.json").read_text(encoding="utf-8"))["exports"][name]
     assert (entry["active_version"], list(entry["versions"])) == (stated, [stated])
     assert entry["versions"][stated]["ides"] == ["claude-code", "cursor"]
+    asked = False
     after = typed(load, "{skillInventoryHelper} resolve ")["resolve"]
-    assert after["chosen_version"] == "1.0.0"
-    assert after["reason"] == {"1.0.0": "manifest-and-link", "1.0.0+build.5": "manifest-lags-link",
-                               "2.0.0": "manifest-lags-link"}.get(stated, "link"), "one no folder can have is not used"
+    assert after["chosen_version"] == folder
+    lags = {"1.0.0": "manifest-lags-link", "1.0.0+build.5": "manifest-lags-link", "2.0.0": "manifest-lags-link"}
+    assert after["reason"] == {**lags, folder: "manifest-and-link"}.get(stated, "link"), "one no folder can have is not used"
 
 
 @POSIX
@@ -1007,6 +1053,63 @@ def test_a_version_that_starts_with_a_dash_is_the_one_drop_names(tmp_path, shell
     assert (deprecated(after["demo"]), deprecated(after["-demo"])) == (["-2.0.0"], [])
     after = typed("deprecate -- '{target_skill}'\n", "-demo")
     assert (deprecated(after["demo"]), deprecated(after["-demo"])) == (["-2.0.0"], ["1.0.0", "-2.0.0"])
+
+
+@POSIX
+@pytest.mark.parametrize("shell", SHELLS)
+@pytest.mark.parametrize("name", ["demo", "-demo"])
+@pytest.mark.parametrize("mode", ["deprecate", "purge"])
+def test_a_whole_skill_whose_name_starts_with_a_dash_is_dropped(tmp_path, shell, name, mode):
+    """Drop Skill's calls for one skill, as typed: the roster, the purge check, the manifest, the context file, the check
+    of what the drop left and the report. A name with a dash goes through each of them as another does."""
+    skills, claude, forge = tmp_path / "skills", tmp_path / "CLAUDE.md", tmp_path / "forge"
+    exports, rows = {}, []
+    for skill in (name, "other"):
+        package = skills / skill / "1.0.0" / skill
+        package.mkdir(parents=True)
+        (package / "SKILL.md").write_text("# it\n", encoding="utf-8")
+        (package / "metadata.json").write_text(json.dumps({"name": skill, "version": "1.0.0", "generated_by": "create-skill"}),
+                                               encoding="utf-8")
+        rows.append(f"[{skill} v1.0.0]|root: .claude/skills/{skill}/")
+        (package / "context-snippet.md").write_text(rows[-1] + "\n", encoding="utf-8")
+        exports[skill] = {"active_version": "1.0.0", "versions": {
+            "1.0.0": {"ides": ["claude-code"], "last_exported": "2026-01-01", "status": "active"}}}
+    manifest = skills / ".export-manifest.json"
+    manifest.write_text(json.dumps({"schema_version": "2", "exports": exports}), encoding="utf-8")
+    body = "\n|\n".join(["[SKF Skills]|2 skills|0 stack", *(f"|{row}" for row in rows)])
+    claude.write_text(f"<!-- SKF:BEGIN updated:2026-01-01 -->\n{body}\n<!-- SKF:END -->\n", encoding="utf-8")
+    helpers = {"{dropRosterHelper}": SKILLS / "skf-drop-skill" / "scripts" / "drop-roster.py",
+               "{skillInventoryHelper}": SCRIPTS / "skf-skill-inventory.py", "{manifestOpsHelper}": SCRIPTS / "skf-manifest-ops.py",
+               "{rebuildManagedSectionsHelper}": SCRIPTS / "skf-rebuild-managed-sections.py"}
+    values = {f"uv run {helper}": f'{PYTHON} "{script.as_posix()}"' for helper, script in helpers.items()}
+    values |= {"{skills_output_folder}": skills.as_posix(), "{forge_data_folder}": forge.as_posix(), "{skill_name}": name,
+               "{target_skill}": name, "{project-root}": tmp_path.as_posix(), "{ides}": "claude-code", "{drop_mode}": mode,
+               "{each file in context_files_updated, quoted}": f'"{claude.as_posix()}"'}
+
+    def typed(step: str, needle: str) -> dict:
+        command = _block_call(f"skf-drop-skill/references/{step}.md", needle)
+        command = re.sub(r" \[--(?:purge-version|version|skill-root-override)\b[^\]]*\]", "", command)
+        command = re.sub(r"\[(--skill=[^\]]*)\]", r"\1", command)
+        for placeholder, value in values.items():
+            command = command.replace(placeholder, value)
+        done = _in_shell(shell, command, tmp_path / "work")
+        assert done.returncode == 0, (command, done.stdout, done.stderr)
+        return json.loads(done.stdout)
+
+    [entry] = typed("select", "{dropRosterHelper} skills ")["skills"]
+    assert (entry["name"], entry["in_manifest"]) == (name, True)
+    check = typed("select", " --purge-check")["purge_check"]
+    assert (check["verdict"], check["affected_directories"]) == ("ok", [str(skills / name)])
+    typed("execute", "deprecate -- '{target_skill}'\n" if mode == "deprecate" else "{manifestOpsHelper} \"{skills_output_folder}\" remove ")
+    left = json.loads(manifest.read_text(encoding="utf-8"))["exports"]
+    assert (left.get(name) and left[name]["versions"]["1.0.0"]["status"]) == ("deprecated" if mode == "deprecate" else None)
+    assert left["other"]["versions"]["1.0.0"]["status"] == "active"
+    assert typed("execute", "{rebuildManagedSectionsHelper} rebuild ")["updated"] == [str(claude)]
+    assert re.findall(r"^\|\[(\S+) v", claude.read_text(encoding="utf-8"), re.M) == ["other"]
+    assert typed("execute", "{dropRosterHelper} verify ")["failures"] == []
+    if mode == "deprecate":
+        [entry] = typed("report", "{dropRosterHelper} skills ")["skills"]
+        assert [row["status"] for row in entry["versions"]] == ["deprecated"]
 
 
 # Each call of a workflow that reads metadata.json, the provenance map or the brief before the run goes on, with the

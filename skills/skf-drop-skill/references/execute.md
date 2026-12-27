@@ -83,7 +83,7 @@ The helper checks every version before it marks any, sets the `status` of each t
 - **Purge:** the helper deletes the `exports.{target_skill}` key entirely:
 
   ```bash
-  uv run {manifestOpsHelper} "{skills_output_folder}" remove '{target_skill}'
+  uv run {manifestOpsHelper} "{skills_output_folder}" remove -- '{target_skill}'
   ```
 
 When the helper exits 0 (`status: "ok"`), set context flag `manifest_updated = true`.
@@ -95,10 +95,10 @@ When the helper exits 0 (`status: "ok"`), set context flag `manifest_updated = t
 Rebuild the managed section of each context file step 1 counted the way export-skill writes it, through `{rebuildManagedSectionsHelper}`. `rebuild` resolves `target_context_files` again from the same `{ides}` (the comma-joined `ides` list of SKF's config, as select.md §9b passed it), so it rebuilds the files §10 counted:
 
 ```bash
-uv run {rebuildManagedSectionsHelper} rebuild --project-root "{project-root}" --ides='{ides}' --skills-folder "{skills_output_folder}" --dropped '{target_skill}' [--skill-root-override "{snippet_skill_root_override}"]
+uv run {rebuildManagedSectionsHelper} rebuild --project-root "{project-root}" --ides='{ides}' --skills-folder "{skills_output_folder}" --dropped='{target_skill}' [--skill-root-override "{snippet_skill_root_override}"]
 ```
 
-Add `--skill-root-override` only when `snippet_skill_root_override` is set in SKF's config. For each file the helper builds the body export-skill would write for the manifest section 2 left, with that file's own skill root and the rows of skills the manifest does not know (orphan rows) kept verbatim, and replaces the section; `--dropped '{target_skill}'` keeps the dropped skill's old rows from staying as orphan rows. A file with no section is skipped, since export-skill adds one on its next run. The drop does not halt on a context file: section 2 already updated the manifest, which is the canonical state, and the next `[EX] Export Skill` run rebuilds a file once it is repaired.
+Add `--skill-root-override` only when `snippet_skill_root_override` is set in SKF's config. For each file the helper builds the body export-skill would write for the manifest section 2 left, with that file's own skill root and the rows of skills the manifest does not know (orphan rows) kept verbatim, and replaces the section; `--dropped='{target_skill}'` keeps the dropped skill's old rows from staying as orphan rows. A file with no section is skipped, since export-skill adds one on its next run. The drop does not halt on a context file: section 2 already updated the manifest, which is the canonical state, and the next `[EX] Export Skill` run rebuilds a file once it is repaired.
 
 Bind `context_files_updated` ← `updated` and `context_files_failed` ← the `file` of each `failed` entry, show each `warnings[]` line, and record the warning `context_rebuild_failed: {context_file}: {error}` for each `failed` entry. When the helper exits non-zero, or prints no JSON, bind `context_files_updated` ← `[]` and `context_files_failed` ← the path under `{project-root}` of every `target_context_files` entry, and record `context_rebuild_failed: all context files: {its error, or its first stderr line}`.
 
@@ -147,7 +147,7 @@ Report: "**Rebuilt managed sections in:** {list of updated files}. {if any faile
 Check the state the drop left, the manifest entry and the rows the rebuilt context files still hold for the dropped skill, in one call:
 
 ```bash
-uv run {dropRosterHelper} verify "{skills_output_folder}" --skill '{target_skill}' --mode {drop_mode} [--version='{version}'] {each file in context_files_updated, quoted}
+uv run {dropRosterHelper} verify "{skills_output_folder}" --skill='{target_skill}' --mode {drop_mode} [--version='{version}'] {each file in context_files_updated, quoted}
 ```
 
 Pass `--version` once per `target_versions` entry for a version-level drop. Each `failures` entry is one failed check: its `detail` is what failed and its `manual_fix` the fix. When the call exits non-zero, or prints no JSON, the check itself failed: what failed is the helper's `error` (its stderr when stdout holds no JSON), and the fix is to check the `{target_skill}` entry of `{skills_output_folder}/.export-manifest.json` by hand and re-run `[EX] Export Skill`.
