@@ -1,4 +1,5 @@
 type: fixed
 scope: skf 12 migration
+prs: [1485]
 summary: |
   When an IDE is left with no Skill Forge skill, the migration from Skill Forge 12 that the `bmad` skill runs now gives you the command that `migrate` prints, with `-p`, so the skills CLI adds Skill Forge to this project. Without it, the skills CLI asks where to install and proposes the place you chose last, whatever skill that was for, so an Enter could put it in your home folder instead.
