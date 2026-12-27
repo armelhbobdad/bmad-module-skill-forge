@@ -81,13 +81,15 @@ on_complete = ""
 # source-authority-blocked unless its invocation passes
 # --acknowledge-official, which approves that one run and is the preferred
 # answer: a rename does not reach the copies people already installed. Set it
-# to "true" (or the TOML boolean true) in a team or personal override to
-# let every headless rename of an official skill proceed; each run still
-# records the decision in its headless_decisions. In
+# to "true", in quotes, in a team or personal override to let every headless
+# rename of an official skill proceed; each run still records the decision in
+# its headless_decisions. In
 # {project-root}/_bmad/custom/skf-rename-skill.toml (or .user.toml) write it
-# under the table, as two lines: `[workflow]` then
-# `force_source_authority_in_headless = "true"`. A key above the
-# `[workflow]` line is ignored without a warning, and headless renames of an
-# official skill keep halting.
+# under the file's `[workflow]` line (add one if the file has none):
+# `force_source_authority_in_headless = "true"`. The workflow ignores a key
+# above the `[workflow]` line, without a warning of its own, and headless
+# renames of an official skill keep halting. From BMAD 7.3.0, bmad setup
+# lists such a key under custom_incompatible, and the TOML boolean true too,
+# which this workflow reads as "true" all the same.
 
 force_source_authority_in_headless = ""

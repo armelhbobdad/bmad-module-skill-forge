@@ -84,6 +84,10 @@ campaign_workspace_path = "{forge_data_folder}/_campaign"
 # its threshold unless it scores at least 80 (its threshold fallback), so a
 # soft_fallback below 80 only matters for Tier B skills, checked by their
 # quick-skill (SKF Skill Check) score, or for a soft_target below 80.
+#
+# Write both as whole numbers without quotes, as below. Campaign reads a
+# quoted or decimal number the same way, but from BMAD 7.3.0 bmad setup lists
+# it under custom_incompatible.
 
 quality_gate_soft_target = 90
 quality_gate_soft_fallback = 80

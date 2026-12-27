@@ -879,7 +879,7 @@ def test_activation_checks_the_templates_before_mode_routing() -> None:
     events = " ".join(_step("campaign-contracts.md").split())
     assert ("For the non-numbered routing/terminal steps (`resume`, `health-check`), and for a HARD HALT in SKILL.md "
             "On Activation (slug `activation`), emit `\"stage\":null` with the slug.") in events
-    assert ("`activation_steps_append` runs at step 5, after step 3's template check has passed and step 4 has "
+    assert ("`workflow.activation_steps_append` runs at step 5, after step 3's template check has passed and step 4 has "
             "parsed the CLI overrides.") in flat
 
 

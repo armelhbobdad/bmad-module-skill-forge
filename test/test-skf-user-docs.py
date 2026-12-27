@@ -65,6 +65,10 @@ describes, so a change on one side that the other does not follow fails:
   record a commit SHA, why the skills CLI install shows no install
   message, and, on every pin page, that a later BMAD v6 run must keep
   Skill Forge selected; no page names a release candidate.
+- every override form the docs, the skills' Markdown and the customize.toml
+  comments show has the type of its bundled value, and BMAD's own check
+  takes it; Troubleshooting names the forms that check refuses, which SKF
+  reads as before, and says to correct a setting rather than delete it.
 - every skills CLI command the docs and skills give, run by npx or by
   another package runner, names the version tools/cli/lib/skills-cli.js
   holds, or is listed in UNPINNED with the reason it names none; it quotes
@@ -2298,7 +2302,8 @@ def test_settings_list_names_only_settings_that_take_effect():
                   'An override file that fails to parse, the team one or your personal one, stops the '
                   'customization script: the run warns as above and ignores both override files, which leaves '
                   'the guard off, so write the value quoted, such as `"true"`.',
-                  'Write it as two lines, `[workflow]` then `forbid_purge_in_headless = "true"`.',
+                  "Write it under the file's `[workflow]` line (add one if the file has none): "
+                  '`forbid_purge_in_headless = "true"`.',
                   "`--acknowledge-official`", "the TOML boolean `true`", "the six house-style tables"):
         assert token in settings, token
     rules = _headings(RA_REFS / "refinement-rules.md")
@@ -2362,8 +2367,9 @@ def test_customizing_section_and_chain_docs_follow_the_activation():
     customizing = _slice(doc, "## Customizing a Workflow", "Settings every workflow has:")
     # The resolver reads the `[workflow]` table only, the first table of every bundled file.
     opening = _paragraph(customizing, "Every workflow ships a `customize.toml`")
-    assert ("Start the file with a `[workflow]` line, as the bundled file does: a setting above it is ignored "
-            "without a warning.") in opening
+    assert ("Start the file with a `[workflow]` line, as the bundled file does: the workflow ignores a setting above "
+            "it without a warning of its own, while from BMAD 7.3.0 `bmad setup` lists it under "
+            "`custom_incompatible`.") in opening
     for skill in _workflow_skills():
         tables = re.findall(r"^\[[^\]]+\]", _read(SRC / skill / "customize.toml"), flags=re.M)
         assert tables[:1] == ["[workflow]"], skill
@@ -2391,7 +2397,8 @@ def test_customizing_section_and_chain_docs_follow_the_activation():
         assert token in resolver, token
     forger = _paragraph(customizing, "Ferris reads `_bmad/custom/skf-forger.toml`")
     # Ferris resolves `--key agent`: his override opens with `[agent]`, not the `[workflow]` the opening names.
-    assert "under an `[agent]` line, as his bundled file does (a `[workflow]` table there is ignored)" in forger
+    assert ("under an `[agent]` line, as his bundled file does (he ignores a `[workflow]` table there, and from BMAD "
+            "7.3.0 `bmad setup` lists it under `custom_incompatible`)") in forger
     tables = re.findall(r"^\[[^\]]+\]", _read(SRC / "skf-forger" / "customize.toml"), flags=re.M)
     assert tables[:1] == ["[agent]"], tables
     assert "--key agent" in _read(SRC / "skf-forger" / "SKILL.md")
@@ -2399,7 +2406,9 @@ def test_customizing_section_and_chain_docs_follow_the_activation():
     arrays = sorted(key for key, value in agent.items() if isinstance(value, list))
     assert arrays == ["activation_steps_append", "activation_steps_prepend", "persistent_facts"], arrays
     for token in [f"`{key}`" for key in arrays] + ["`_bmad/custom/skf-forger.user.toml`",
-                                                   "roster values stay as shipped", "he has no `on_complete`",
+                                                   "His own run keeps his name, title and the other agent roster values as "
+                                                   "shipped, while BMAD's roster shows an `[agent]` name, title or "
+                                                   "icon override.", "He has no `on_complete`.",
                                                    "the warning line opens his greeting"]:
         assert token in forger, token
     assert "on_complete" not in agent
@@ -2471,6 +2480,7 @@ def test_customizing_section_and_chain_docs_follow_the_activation():
         _read(SRC / "skf-rename-skill" / "customize.toml"), "on_complete")
     [on_complete] = [line for line in settings.splitlines() if line.startswith("- `on_complete`:")]
     for token in ("`on_complete`: a shell command to run after", DOCS_HOOK_CONTRAST,
+                  "Write it as one string: BMad core's list form is not read as a command here.",
                   "Every workflow except Campaign, Verify Stack and Setup Forge (Quick Skill and Stack Skill "
                   "included) calls it from your project root with",
                   "`--result-path=<result file>`", "the hook is skipped when the emitter wrote no result file",
@@ -4304,3 +4314,282 @@ def test_the_docs_name_the_description_seeds_of_brief_and_analyze_source():
     assert fallback.format(name="<name>", target="<url>") in analyze
     assert fallback.format(name="<name>", target="<target>") in brief
 
+
+# --------------------------------------------------------------------------
+# Override forms: each in the type of its bundled value. From BMAD 7.3.0, `bmad setup` compares the two and lists what
+# does not fit under custom_incompatible.
+# --------------------------------------------------------------------------
+
+BMAD_CONFIG_UTILS = REPO_ROOT / "test" / "fixtures" / "bmad-v7" / "config_utils.py"
+# A `key = value` in backticks, and one alone on its line: an example to copy, in a TOML block or a comment. Either may
+# name its table (`workflow.key`), leave out the spaces around `=` or, on its own line, be indented.
+FORM = r"(?:(?:workflow|agent)\.)?([a-z_]+)[ \t]*=[ \t]*(?!=)"
+INLINE_FORM_RE = re.compile(rf"`{FORM}([^`\n]+)`")
+LONE_FORM_RE = re.compile(rf"^[ \t]*(?:#[ \t]*)?{FORM}(\S.*)$", re.M)
+# A step's own record of a value it has bound, `key={binding}`: no override to copy.
+BOUND_VALUE_RE = re.compile(r"\{\w+\}")
+# The form of each setting whose type is easy to get wrong, and the files that show it. The last two stand alone on
+# their line, in a comment and in a TOML block.
+TYPED_FORMS = {
+    'forbid_purge_in_headless = "true"': ("docs/workflows.md", "docs/troubleshooting.md",
+                                          "skills/skf-drop-skill/customize.toml"),
+    'force_source_authority_in_headless = "true"': ("docs/workflows.md", "docs/troubleshooting.md",
+                                                    "skills/skf-rename-skill/customize.toml",
+                                                    "skills/skf-rename-skill/references/select.md"),
+    'default_threshold = "85"': ("docs/workflows.md", "docs/verifying-a-skill.md", "docs/troubleshooting.md",
+                                 "skills/skf-test-skill/customize.toml"),
+    "quality_gate_soft_target = 85": ("docs/workflows.md", "docs/campaign.md", "docs/troubleshooting.md"),
+    "quality_gate_soft_fallback = 75": ("docs/troubleshooting.md",),
+    'on_complete = "{project-root}/scripts/publish-skill.sh"': ("skills/skf-export-skill/customize.toml",),
+    'persistent_facts = ["file:.claude/skills/hono/SKILL.md"]': ("docs/bmad-synergy.md",),
+}
+# The overrides the docs and comments say `bmad setup` lists, and what BMAD's own check says of each. BMAD's setup.py
+# is not vendored: the check run here is the one behind `resolve_customization.py --check`, in config_utils.py, the same
+# file in 7.2.1 and 7.3.0. It refuses each of these, as 7.3.0's setup does, but the two differ in two places:
+# - It is stricter on `workflow.on_complete`: it refuses a list of strings, which setup accepts for a skill with no
+#   workflow.md, so for every SKF skill.
+# - It is looser on a bundled decimal number: it accepts a whole number there, which setup lists. SKF bundles no
+#   decimal, and test_each_override_form_shown_has_the_type_of_its_bundled_value is as strict as setup.
+REFUSED_OVERRIDES = {
+    "rename-boolean": ("skf-rename-skill", "[workflow]\nforce_source_authority_in_headless = true\n",
+                       ("type-mismatch", "workflow.force_source_authority_in_headless")),
+    "rename-false": ("skf-rename-skill", "[workflow]\nforce_source_authority_in_headless = false\n",
+                     ("type-mismatch", "workflow.force_source_authority_in_headless")),
+    "drop-true": ("skf-drop-skill", "[workflow]\nforbid_purge_in_headless = true\n",
+                  ("type-mismatch", "workflow.forbid_purge_in_headless")),
+    "drop-false": ("skf-drop-skill", "[workflow]\nforbid_purge_in_headless = false\n",
+                   ("type-mismatch", "workflow.forbid_purge_in_headless")),
+    "threshold-number": ("skf-test-skill", "[workflow]\ndefault_threshold = 85\n",
+                         ("type-mismatch", "workflow.default_threshold")),
+    "gate-quoted": ("skf-campaign", '[workflow]\nquality_gate_soft_target = "85"\n',
+                    ("type-mismatch", "workflow.quality_gate_soft_target")),
+    "gate-decimal": ("skf-campaign", "[workflow]\nquality_gate_soft_fallback = 77.5\n",
+                     ("type-mismatch", "workflow.quality_gate_soft_fallback")),
+    "above-the-table": ("skf-drop-skill", 'forbid_purge_in_headless = "true"\n',
+                        ("unknown-key", "forbid_purge_in_headless")),
+    "ferris-workflow-table": ("skf-forger", '[workflow]\npersistent_facts = ["Ship on Fridays."]\n',
+                              ("unknown-key", "workflow")),
+    "ferris-on-complete": ("skf-forger", '[agent]\non_complete = "./notify.sh"\n',
+                           ("unknown-key", "agent.on_complete")),
+    "removed-setting": ("skf-test-skill", '[workflow]\nscoring_rules_path = "rules.md"\n',
+                        ("unknown-key", "workflow.scoring_rules_path")),
+    "not-toml": ("skf-drop-skill", "[workflow]\nforbid_purge_in_headless = yes\n", ("invalid-toml", "")),
+}
+
+
+# Advice to take a setting out, in any of its usual words.
+DELETING = (r"\b(?:delet|remov|eras|unset|omit|discard)|\bget rid of\b|\bdrop (?:it|the|that|your)\b"
+            r"|\b(?:take|leave|comment|cut) (?:\S+ ){0,3}out\b")
+
+
+def _bundled_overrides() -> dict[str, dict[str, tuple[str, object]]]:
+    """{setting: {skill: (table, bundled value)}} of every customize.toml, Ferris's roster values left out."""
+    found: dict[str, dict[str, tuple[str, object]]] = {}
+    for path in sorted(SRC.glob("*/customize.toml")):
+        for table, values in tomllib.loads(_read(path)).items():
+            for key, value in values.items():
+                if table == "workflow" or isinstance(value, list):
+                    found.setdefault(key, {})[path.parent.name] = (table, value)
+    return found
+
+
+def _forms_in(inline: str, lone: str) -> list[tuple[str, str]]:
+    """(key, value) of each form in backticks in `inline`, and of each alone on its line in `lone`."""
+    return [(key, value.strip()) for key, value in INLINE_FORM_RE.findall(inline) + LONE_FORM_RE.findall(lone)
+            if not BOUND_VALUE_RE.fullmatch(value.strip())]
+
+
+def _shown_forms() -> set[tuple[str, str, str]]:
+    """(file, setting, value) for each override form the docs, the skills' Markdown and the customize.toml comments
+    show, for a setting some customize.toml holds."""
+    settings, shown = _bundled_overrides(), set()
+    for path in [README, *DOCS.rglob("*.md"), *SRC.rglob("*.md"), *SRC.glob("*/customize.toml")]:
+        inline = lone = _read(path)
+        if path.suffix == ".toml":
+            comments = [line for line in inline.splitlines() if line.startswith("#")]
+            inline, lone = " ".join(line.lstrip("#").strip() for line in comments), "\n".join(comments)
+        for key, value in _forms_in(inline, lone):
+            if key in settings:
+                shown.add((path.relative_to(REPO_ROOT).as_posix(), key, value))
+    return shown
+
+
+def _sentences(text: str) -> list[str]:
+    return [sentence for sentence in re.split(r"(?<=[.!?])\s+|\n+", text) if sentence]
+
+
+def _bmad_check(bmad, root: Path, skill: str, override: str) -> list[tuple[str, str]]:
+    """What BMAD's check says of `override` as the skill's team file: a (kind, key) pair for each error."""
+    team = root / "_bmad" / "custom" / f"{skill}.toml"
+    team.parent.mkdir(parents=True, exist_ok=True)
+    team.write_text(override, encoding="utf-8")
+    result = bmad.check_customization([root], SRC / skill)
+    assert result["checked_files"] == [str(team)], result
+    team.unlink()
+    return [(error["kind"], error["key"]) for error in result["errors"]]
+
+
+@pytest.mark.parametrize("line,forms", [
+    ("Set `workflow.forbid_purge_in_headless = true`.", [("forbid_purge_in_headless", "true")]),
+    ("Set `agent.persistent_facts = []`.", [("persistent_facts", "[]")]),
+    ("Set `forbid_purge_in_headless=true`.", [("forbid_purge_in_headless", "true")]),
+    ("  forbid_purge_in_headless = true", [("forbid_purge_in_headless", "true")]),
+    ("#   workflow.forbid_purge_in_headless=true", [("forbid_purge_in_headless", "true")]),
+    ("output_folder_path={outputFolderPath}", []),
+    ("When `default_threshold == 80`, stop.", []),
+], ids=["table-named", "agent-named", "no-spaces", "indented", "comment", "bound-value", "comparison"])
+def test_a_form_is_read_however_it_is_spaced(line, forms):
+    assert _forms_in(line, line) == forms
+
+
+def test_each_override_form_shown_has_the_type_of_its_bundled_value():
+    """From BMAD 7.3.0, `bmad setup` asks for `type(value) is type(bundled value)`, and for strings in these lists. It
+    also accepts a list of strings for `on_complete`, which SKF does not run: that one must be a string here."""
+    settings, shown = _bundled_overrides(), _shown_forms()
+    for form, files in TYPED_FORMS.items():
+        key, value = form.split(" = ", 1)
+        for file in files:
+            assert (file, key, value) in shown, f"{file} does not show `{form}`"
+    for file, key, value in sorted(shown):
+        written = tomllib.loads(f"value = {value}")["value"]
+        for skill, (_, bundled) in settings[key].items():
+            assert type(written) is type(bundled), f"{file}: `{key} = {value}`, but {skill} bundles {bundled!r}"
+        if isinstance(written, list):
+            assert all(isinstance(item, str) for item in written), f"{file}: `{key} = {value}`"
+
+
+def test_bmads_check_takes_each_override_form_shown(tmp_path):
+    """Written under the bundled file's own table, as the docs say, no form is a type mismatch or an unknown key."""
+    bmad, settings, checked = _script(BMAD_CONFIG_UTILS), _bundled_overrides(), set()
+    for key, value in sorted({(key, value) for _, key, value in _shown_forms()}):
+        for skill, (table, _) in settings[key].items():
+            found = _bmad_check(bmad, tmp_path, skill, f"[{table}]\n{key} = {value}\n")
+            # The project is empty, so a `file:` path a form names is missing there: no matter of its type.
+            assert [error for error in found if error[0] != "missing-file-ref"] == [], (skill, key, value)
+            checked.add(skill)
+    assert checked == {path.parent.name for path in SRC.glob("*/customize.toml")}, "a skill no form was checked for"
+
+
+@pytest.mark.parametrize("skill,override,finding", REFUSED_OVERRIDES.values(), ids=REFUSED_OVERRIDES)
+def test_bmads_check_refuses_what_the_docs_say_is_listed(tmp_path, skill, override, finding):
+    assert _bmad_check(_script(BMAD_CONFIG_UTILS), tmp_path, skill, override) == [finding]
+
+
+def test_the_docs_say_which_type_to_write_and_what_bmad_setup_lists():
+    customizing = _slice(_read(WORKFLOWS), "## Customizing a Workflow", "Settings every workflow has:")
+    types = _paragraph(customizing, "Write each value in the type it has in the bundled `customize.toml`")
+    for token in ('in quotes where that is a string, even an empty one (`default_threshold = "85"`)',
+                  "without quotes where it is a whole number (`quality_gate_soft_target = 85`)",
+                  "as a list of strings where it is a list",
+                  "From BMAD 7.3.0, `bmad setup` lists a value of another type, or a key the bundled file does not have "
+                  "there, under `custom_incompatible`. The one exception is `on_complete`, where `bmad setup` also "
+                  "accepts a list of strings, while SKF needs one string. That report does not change how a workflow "
+                  "reads your file.",
+                  "(/docs/troubleshooting.md#bmad-setup-lists-an-skf-override-as-incompatible)"):
+        assert token in types, token
+    assert not list(SRC.glob("*/workflow.md")), "for a skill with a workflow.md, setup accepts no list as on_complete"
+    settings = _slice(_read(WORKFLOWS), "Useful settings in specific workflows:", "\n---\n")
+    for token in ("The bundled value is a string, so write the number in quotes, under the file's `[workflow]` line (add "
+                  'one if the file has none): `default_threshold = "85"`.',
+                  "From BMAD 7.3.0, `bmad setup` also lists a TOML `true` or `false` here under `custom_incompatible`.",
+                  "Write the value quoted: SKF reads the TOML boolean `true` the same way, but from BMAD 7.3.0 `bmad "
+                  "setup` lists it under `custom_incompatible`."):
+        assert token in settings, token
+    assert ('write `default_threshold = "85"`, with the number in quotes, under the `[workflow]` line of '
+            "`_bmad/custom/skf-test-skill.toml` (add one if the file has none)") in _read(VERIFYING)
+    assert ("Write each under `[workflow]` as a whole number without quotes, such as `quality_gate_soft_target = 85`: "
+            "from BMAD 7.3.0, `bmad setup` lists a quoted or decimal number here under `custom_incompatible`."
+            ) in _read(CAMPAIGN_DOC)
+
+
+@pytest.mark.parametrize("skill,setting,bullet,effect", [
+    ("skf-rename-skill", "force_source_authority_in_headless", "- Rename Skill: pass", None),
+    # What the guard makes of a value already written, a TOML boolean included.
+    ("skf-drop-skill", "forbid_purge_in_headless", "- Drop Skill `forbid_purge_in_headless`:",
+     'Any value other than the empty string turns the guard on ("true", a TOML true, and even "false" or false), so a '
+     "mistyped value that still parses blocks the purge rather than allowing it."),
+], ids=["rename", "drop"])
+def test_no_text_offers_a_toml_boolean_to_write(skill, setting, bullet, effect):
+    """A sentence that names a TOML boolean beside one of these settings says that `bmad setup` lists it."""
+    [docs] = [line for line in _read(WORKFLOWS).splitlines() if line.startswith(bullet)]
+    for text in (docs, _comment_above(_read(SRC / skill / "customize.toml"), setting)):
+        named = [sentence for sentence in _sentences(text)
+                 if re.search(r'boolean|(?<!["\w])(?:true|false)(?!["\w])', sentence) and sentence != effect]
+        assert named, f"{skill}: no sentence says what a TOML boolean does"
+        for sentence in named:
+            assert re.search(r"\bbmad setup`? (?:also )?lists ", sentence), sentence
+            assert "custom_incompatible" in sentence, sentence
+
+
+@pytest.mark.parametrize("skill,setting,sentence", [
+    ("skf-rename-skill", "force_source_authority_in_headless",
+     "From BMAD 7.3.0, bmad setup lists such a key under custom_incompatible, and the TOML boolean true too, which "
+     'this workflow reads as "true" all the same.'),
+    ("skf-drop-skill", "forbid_purge_in_headless",
+     "From BMAD 7.3.0, bmad setup lists such a key under custom_incompatible, and a TOML true or false too, which "
+     "still turns the guard on."),
+    ("skf-test-skill", "default_threshold",
+     "In {project-root}/_bmad/custom/skf-test-skill.toml (or .user.toml) write it with the number in quotes, under "
+     "the file's `[workflow]` line (add one if the file has none): "
+     '`default_threshold = "85"`. This workflow reads a number without quotes the same way, '
+     "but from BMAD 7.3.0 bmad setup lists it under custom_incompatible."),
+    ("skf-campaign", "quality_gate_soft_target",
+     "Write both as whole numbers without quotes, as below. Campaign reads a quoted or decimal number the same way, "
+     "but from BMAD 7.3.0 bmad setup lists it under custom_incompatible."),
+], ids=["rename", "drop", "test", "campaign"])
+def test_the_comment_beside_the_setting_says_which_form_bmad_setup_lists(skill, setting, sentence):
+    assert sentence in _comment_above(_read(SRC / skill / "customize.toml"), setting)
+
+
+def test_troubleshooting_corrects_a_listed_override_and_keeps_the_setting():
+    """BMAD's own text says a listed override halts its skill, and to update or remove it. SKF reads the four settings
+    in either form, and deleting the guard or the approval changes what a headless run does."""
+    entry = _slice(_read(TROUBLESHOOTING), "### `bmad setup` lists an SKF override as incompatible\n", "\n### ")
+    for token in ("From BMAD 7.3.0, `bmad setup` compares each override file",
+                  "lists under `custom_incompatible`, and calls the install not current until you fix it",
+                  "the TOML boolean `true` for `force_source_authority_in_headless` or `forbid_purge_in_headless`, a "
+                  "number without quotes for `default_threshold`, or a number in quotes for `quality_gate_soft_target` "
+                  "(for `on_complete`, `bmad setup` also accepts a list of strings, while SKF needs one string);",
+                  "- a file that does not parse.",
+                  "No SKF workflow halts because of this report: each one reads the file as it did before BMAD 7.3.0.",
+                  "The four settings above work in either form",
+                  "under the file's `[workflow]` line (`[agent]` for Ferris; add the line if the file has none), in "
+                  "the type of its bundled value",
+                  "Keep the value you meant: the table turns the purge guard and the rename approval on. "
+                  '`force_source_authority_in_headless = ""` (or `"false"`) keeps the approval off. '
+                  '`forbid_purge_in_headless = ""` turns the guard off, while `"false"` leaves it on.',
+                  "A setting you move under the right table (`[workflow]`, or `[agent]` for Ferris) takes effect from "
+                  "then on.",
+                  "ask your agent to run `bmad setup skf` again"):
+        assert token in entry, token
+    # Every sentence that speaks of deleting something: BMAD's advice, the one that says not to, and what may go.
+    assert [sentence for sentence in _sentences(entry) if re.search(DELETING, sentence, re.I)] == [
+        "- a key the bundled file does not have there, such as one written above the `[workflow]` line, one under "
+        "`[workflow]` in Ferris's file, or Test Skill's `scoring_rules_path`, which SKF removed;",
+        "BMAD may add that the skill will halt on its next run, and that you should update or remove the override.",
+        "**Fix:** correct how the setting is written, and do not delete one that is in effect just to clear the report: "
+        "without `forbid_purge_in_headless`, the headless purge guard is off, and without "
+        "`force_source_authority_in_headless`, a headless rename of an official skill halts unless you pass "
+        "`--acknowledge-official`.",
+        "A key above the `[workflow]` line has never applied, so deleting it changes nothing, while moving it below the "
+        "line turns it on.",
+        "Ferris has no `on_complete`, so delete it from his file.",
+        "Delete a key that SKF removed too, such as `scoring_rules_path`: it does nothing."]
+    rows = re.findall(r"^\| (\w+)(?: Skill)? `([a-z_]+)` \| `([^`]+)` \|$", entry, re.M)
+    assert [form for _, _, form in rows] == [
+        form for form, files in TYPED_FORMS.items() if "docs/troubleshooting.md" in files], rows
+    skills = {"Drop": "skf-drop-skill", "Rename": "skf-rename-skill", "Test": "skf-test-skill", "Campaign": "skf-campaign"}
+    for name, key, form in rows:
+        assert form.startswith(f"{key} = ") and key in _settings(skills[name]), (name, key, form)
+
+    # "work in either form": the two readers that are scripts, then the bindings of the two an agent reads.
+    activation = _script(SRC / "skf-drop-skill" / "scripts" / "drop-roster.py").activation
+    for table, on in (({"forbid_purge_in_headless": "true"}, True), ({"forbid_purge_in_headless": True}, True),
+                      ({"forbid_purge_in_headless": False}, True), ({"forbid_purge_in_headless": "false"}, True),
+                      ({"forbid_purge_in_headless": ""}, False), ({}, False)):
+        assert activation(json.dumps({"workflow": table}).encode("utf-8"))[0]["purge_forbidden"] is on, table
+    number = _script(SRC / "skf-campaign" / "scripts" / "campaign-quality-gate.py")._number
+    assert (number("85"), number("77.5")) == (85, 77.5)
+    assert ('`{forceSourceAuthorityInHeadless}` ← true when `workflow.force_source_authority_in_headless` is `"true"` '
+            "or the TOML boolean `true`, else false") in _read(SRC / "skf-rename-skill" / "SKILL.md")
+    assert "`{defaultThreshold}` ← `workflow.default_threshold` when it is non-empty" in _read(TEST_SKILL / "SKILL.md")
