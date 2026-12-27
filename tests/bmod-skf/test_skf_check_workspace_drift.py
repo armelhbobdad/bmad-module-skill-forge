@@ -458,7 +458,7 @@ class TestCheckoutTarget:
     @pytest.mark.skipif(os.name == "nt", reason="a Windows folder's name holds no double quote, and cmd.exe has no single ones")
     @pytest.mark.parametrize("name", [
         "it's a lib", "a*b #1 & ~x", "(a) [b] {c}; <d>|e?", "a=b%c^d+e,f@g:h.i", 'a "lib"', "a $HOME lib", "a `lib`", "back\\slash", "lib!old", "it's $HOME",
-        "it's `a` lib!"])
+        "it's `a` lib!", "a\tlib"])
     def test_a_folder_of_any_name_is_typed_as_one_word(self, tmp_path: Path, name) -> None:
         """The message's git lines name the folder as it is: in double quotes, as before, unless a shell reads a
         character of its name inside them, each of which is here on its own (`!` is read by an interactive one)."""

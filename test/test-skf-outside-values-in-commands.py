@@ -28,8 +28,8 @@ text in backticks that starts so. In any other line of such a block, and in a sh
 counts too, and a tool after a colon. They do not read:
 
 - a command in a block of another language, or in an indented block with no fence;
-- one in a fence inside a quote (`> `), unless the word after the fence is one of TOOL: `bash`, `sh` and `python` are,
-  `shell`, `console`, `zsh` and no word are not;
+- one in a fence inside a quote (`> `), unless it is a backtick fence whose word is one of TOOL: `bash`, `sh` and `python`
+  are, `shell`, `console`, `zsh` and no word are not;
 - one a sentence gives with no backticks, or one in the text of a message or a warning;
 - outside a shell block, one led by `$ `, `$(` or `NAME=`, or by a tool TOOL does not name with no `--` option right after its
   name or its subcommand, but for an option with its value in a block that names no language;
@@ -342,8 +342,8 @@ STATED_VALUES = frozenset({
     "{tessl_run_id}", "{tessl_workspace}", "{tessl_version}", "{project_path}", "{context-file}",
 })
 # A skill goes by its folder's name, which SKF reads as it is; a stack, a unit of a source, and the owner of a run's lock,
-# which holds a skill's name. The commands of Export Skill and Drop Skill give a skill's name after `=` or `--` (NAMED), the
-# others after a space, too.
+# which holds a skill's name. The commands of Export Skill and Drop Skill give a skill's name after `=` or `--` (NAMED), but
+# to skf-skill-inventory.py after a space; the others give it after a space, too.
 NAMES = frozenset({
     "{skill_name}", "{skill-name}", "{target_skill}", "{old_name}", "{new_name}", "{stack_name}", "{name}",
     "{unit_name}", "{unit-name}", "{draft_name}", "{lock_owner}", "{run_owner}", "{stale_replaced.held_by}", "{test_report_run_id}",
@@ -573,10 +573,12 @@ def test_the_reader_sees_every_form_a_command_takes():
         ("\nls\n", True), ("-c {a}/x.yml", False), ("git -C {d} log", True), ('--x "{e}/f"', False), ("-c {a}", False),
         ("-- {_a}", False), ("uv run {b} --x={c}", True), ('(cd "{d}" && ls)', True), ('sub --e "{f}"', False), ("--tier <x\\|y>", False)]
     assert _bare("-- {_a} '{_b}' <_c>") == ["{_a}", "<_c>"]
-    # A fence inside a quote is read when its word is a tool's, and a tool that TOOL does not name when a `--` option follows.
+    # A fence inside a quote is read when it is one of backticks and its word is a tool's, and a tool that TOOL does not name
+    # when a `--` option follows.
     quoted = {word: [_bare(command) for _line, command, _whole in _commands(f"> ```{word}\n> git clone {{a}}\n> ```\n")]
               for word in ("bash", "sh", "python", "shell", "console", "zsh", "json", "")}
     assert quoted == {word: [["{a}"]] if word in ("bash", "sh", "python") else [] for word in quoted}
+    assert list(_commands("> ~~~bash\n> git clone {a}\n> ~~~\n")) == []
     for call, block, sentence in (("jq --arg x {a} {b}", ["{a}", "{b}"], ["{a}", "{b}"]), ("jq -r {a} {b}", ["{a}"], []),
                                   ("$ git -C {a} log {b}", ["{a}"], []), ("jq {a}", [], []), ("version order {a} {b}", [], [])):
         for text, read in ((f"```\n{call}\n```\n", block), (f"Run `{call}`.\n", sentence)):
@@ -618,7 +620,7 @@ def test_a_stated_value_that_is_a_whole_argument_sits_in_single_quotes():
     assert seen == STATED_VALUES | NAMES, (STATED_VALUES | NAMES) - seen
 
 
-# The files whose commands take a skill by any name, one that starts with a dash among them.
+# The files whose commands take a skill by any name, one that starts with a single `-` among them.
 NAMED = ("skf-export-skill/", "skf-drop-skill/", "bmod-skf/scripts/shared/references/snippet-content-rules.md")
 
 

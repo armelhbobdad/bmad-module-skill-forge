@@ -1617,7 +1617,8 @@ class TestAssemble:
 
     @pytest.mark.parametrize(("stated", "why"), [
         *((stated, "which is not a plain folder name") for stated in (
-            "1/4", "1\\4", "1:1.0.0", ".", "..", "  ", ",", ".,", "..,", "1/4,", ",other@2.0.0", " , other@2.0.0", "..,other@2.0.0")),
+            "1/4", "1\\4", "1:1.0.0", ".", "..", "  ", ",", ".,", "..,", "1/4,", ",other@2.0.0", " , other@2.0.0", "..,other@2.0.0",
+            "1.0.0@x/y,", "1.0.0@x/y,other@2.0.0", "1\x004")),
         *((stated, "whose `,` --include reads as the start of another NAME@VERSION") for stated in (
             "1,4", "1.0.0,other", "1.0.0,other@", "1.0.0,@2.0.0", "1.0.0,other@2/0", "1.0.0,fresh@2.0.0", "1.0.0,a@1,a@2"))])
     def test_include_refuses_each_version_it_could_not_hold(self, forge, stated, why):
@@ -1641,6 +1642,34 @@ class TestAssemble:
             assert "set `version` to '1.0.0' there" in result["error"]
         code, result = self._include(forge, "1.0.0,", "other@2.0.0")
         assert (code, len(result["included"])) == (0, 2)
+
+    @pytest.mark.parametrize(("listed", "package", "row", "gives"), [
+        ("active", True, False, {"rows": ["1.6.16"]}),
+        ("active", False, False, {"skipped_missing_snippet": ["1.6.16"]}),
+        ("deprecated", True, False, {"skipped_deprecated": ["1.6.16"]}),
+        (None, False, False, {}),
+        (None, True, True, {"rows": ["2.0.0"], "orphan_rows": ["2.0.0"]})])
+    def test_the_skill_a_version_names_after_its_comma_goes_by_the_manifest(self, forge, listed, package, row, gives):
+        """`fresh` states `1.0.0,other@2.0.0`. Up to 14.4.0 the --include held that, so `other` was one of the skills being
+        exported, at 2.0.0. Now the manifest answers for it: its row and the warnings are for the version active there, a
+        deprecated one is skipped, and for a skill the manifest does not list there is no warning, and the row a context
+        file has stays as it is."""
+        if listed:
+            folder = forge.export("other", "1.6.16", status=listed)
+        if package:
+            forge.package("other", "2.0.0")
+        elif listed:
+            shutil.rmtree(folder)
+        if row:
+            forge.context("CLAUDE.md", "|[other v2.0.0]|root: elsewhere/other/")
+        code, result = self._include(forge, "1.0.0,other@2.0.0")
+        body = (forge.root / "section.md").read_text(encoding="utf-8")
+        assert code == 0 and ("|[other v2.0.0]|root: elsewhere/other/" in body) == row
+        found = {"rows": [version for name, version in _rows(body) if name == "other"]}
+        for key in ("skipped_missing_snippet", "skipped_deprecated", "orphan_rows"):
+            assert {item["skill_name"] for item in result[key]} <= {"other"}
+            found[key] = [item["version"] for item in result[key]]
+        assert {key: versions for key, versions in found.items() if versions} == gives
 
     def test_include_adds_the_skills_being_exported(self, forge):
         forge.export("foo", "1.0.0")
