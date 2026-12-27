@@ -81,6 +81,30 @@ Since Skill Forge 14.0, a halt message names the step that brings back a missing
 
 Then re-run the workflow that stopped. Neither step touches the skills you generated or your forge data.
 
+### `bmad setup` lists an SKF override as incompatible
+
+From BMAD 7.3.0, `bmad setup` compares each override file, `_bmad/custom/<skill-name>.toml` and `_bmad/custom/<skill-name>.user.toml`, with the `customize.toml` its skill ships. It lists under `custom_incompatible`, and calls the install not current until you fix it:
+
+- a value of another type than the bundled one, such as the TOML boolean `true` for `force_source_authority_in_headless` or `forbid_purge_in_headless`, a number without quotes for `default_threshold`, or a number in quotes for `quality_gate_soft_target` (for `on_complete`, `bmad setup` also accepts a list of strings, while SKF needs one string);
+- a key the bundled file does not have there, such as one written above the `[workflow]` line, one under `[workflow]` in Ferris's file, or Test Skill's `scoring_rules_path`, which SKF removed;
+- a file that does not parse.
+
+BMAD may add that the skill will halt on its next run, and that you should update or remove the override. No SKF workflow halts because of this report: each one reads the file as it did before BMAD 7.3.0. The four settings above work in either form, a key above the `[workflow]` line is ignored, and a file that does not parse makes the workflow warn and use its bundled settings.
+
+**Fix:** correct how the setting is written, and do not delete one that is in effect just to clear the report: without `forbid_purge_in_headless`, the headless purge guard is off, and without `force_source_authority_in_headless`, a headless rename of an official skill halts unless you pass `--acknowledge-official`. Write each setting under the file's `[workflow]` line (`[agent]` for Ferris; add the line if the file has none), in the type of its bundled value:
+
+| Setting | How to write it |
+| --- | --- |
+| Drop Skill `forbid_purge_in_headless` | `forbid_purge_in_headless = "true"` |
+| Rename Skill `force_source_authority_in_headless` | `force_source_authority_in_headless = "true"` |
+| Test Skill `default_threshold` | `default_threshold = "85"` |
+| Campaign `quality_gate_soft_target` | `quality_gate_soft_target = 85` |
+| Campaign `quality_gate_soft_fallback` | `quality_gate_soft_fallback = 75` |
+
+Keep the value you meant: the table turns the purge guard and the rename approval on. `force_source_authority_in_headless = ""` (or `"false"`) keeps the approval off. `forbid_purge_in_headless = ""` turns the guard off, while `"false"` leaves it on.
+
+A key above the `[workflow]` line has never applied, so deleting it changes nothing, while moving it below the line turns it on. A setting you move under the right table (`[workflow]`, or `[agent]` for Ferris) takes effect from then on. Ferris has no `on_complete`, so delete it from his file. Delete a key that SKF removed too, such as `scoring_rules_path`: it does nothing. Then ask your agent to run `bmad setup skf` again. [Customizing a Workflow](/docs/workflows.md#customizing-a-workflow) describes the settings.
+
 ### Forge reports ast-grep is unavailable
 
 If setup reports that ast-grep was not detected, install it to unlock the Forge tier: <https://ast-grep.github.io>. Re-run `@Ferris SF` afterward and your tier upgrades automatically. If `tier_override` is set in `_bmad/_memory/forger-sidecar/preferences.yaml`, setup keeps that tier instead; set it to `~` to use the detected one.

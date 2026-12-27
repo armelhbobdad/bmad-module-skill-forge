@@ -485,18 +485,19 @@ def test_the_copied_hook_example_sets_on_complete(tmp_path):
 
 
 def test_the_copied_force_setting_reaches_the_gate(tmp_path):
-    """#1108: Rename Skill's comment gives its standing approval as two lines; written as the team override, the
-    step's own command resolves `"true"`, which SKILL.md binds to a true `{forceSourceAuthorityInHeadless}`.
+    """#1108: Rename Skill's comment gives its standing approval; written under the team override's `[workflow]` line,
+    the step's own command resolves `"true"`, which SKILL.md binds to a true `{forceSourceAuthorityInHeadless}`.
     The same key without the `[workflow]` line resolves the bundled empty value."""
     skill = "skf-rename-skill"
     text = _read(SRC / skill / "customize.toml")
     comment = " ".join(line.lstrip("#").strip() for line in
                        text[:text.index('\nforce_source_authority_in_headless = ""')].rsplit("\n\n", 1)[-1]
                        .splitlines())
-    lines = re.search(r"as two lines: `(\[workflow\])` then `([^`]+)`", comment).groups()
+    form = re.search(r"under the file's `\[workflow\]` line \(add one if the file has none\): `([^`]+)`",
+                     comment).group(1)
     root = tmp_path / "project"
-    assert _resolve(root, skill, "\n".join(lines) + "\n")["force_source_authority_in_headless"] == "true"
-    assert _resolve(root, skill, lines[1] + "\n")["force_source_authority_in_headless"] == ""
+    assert _resolve(root, skill, f"[workflow]\n{form}\n")["force_source_authority_in_headless"] == "true"
+    assert _resolve(root, skill, form + "\n")["force_source_authority_in_headless"] == ""
     binding = next(line for line in _skill_md(skill).splitlines() if "`{forceSourceAuthorityInHeadless}` ←" in line)
     assert 'true when `workflow.force_source_authority_in_headless` is `"true"`' in binding
 
