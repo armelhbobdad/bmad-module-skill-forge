@@ -149,12 +149,15 @@ class Runner:
         self.count = 0
 
     def __call__(
-        self, args: list[object], *, cwd: Path, label: str, ok: tuple[int, ...] = (0,)
+        self, args: list[object], *, cwd: Path, label: str, ok: tuple[int, ...] = (0,), home: Path | None = None
     ) -> subprocess.CompletedProcess[str]:
+        """`home`: the folder the command takes as the home folder (HOME, and USERPROFILE on Windows)."""
         argv = [str(arg) for arg in args]
         self.count += 1
         log = self.logs / f"{self.count:03d}-{label}.log"
         env = {**os.environ, **QUIET_ENV}
+        if home is not None:
+            env.update(HOME=str(home), USERPROFILE=str(home))
         try:
             proc = subprocess.run(
                 argv,
@@ -438,7 +441,12 @@ class Context:
     def migrate(
         self, project: Path, *flags: str, label: str, ok: tuple[int, ...] = (0,)
     ) -> subprocess.CompletedProcess[str]:
-        return self.run([self.node, CLI, "migrate", "--project-root", project, *flags], cwd=project, label=label, ok=ok)
+        """Run migrate with an empty home folder: it looks there for Skill Forge too, and one that whoever runs this has
+        installed would take Cursor out of agents_left. Every other command keeps the real one, for npm's and uv's caches."""
+        home = self.work / "empty-home"
+        home.mkdir(exist_ok=True)
+        argv = [self.node, CLI, "migrate", "--project-root", project, *flags]
+        return self.run(argv, cwd=project, label=label, ok=ok, home=home)
 
     def migrate_json(self, project: Path, *flags: str, label: str, ok: tuple[int, ...] = (0,)) -> dict:
         return json_of(self.migrate(project, *flags, "--json", label=label, ok=ok), label)
