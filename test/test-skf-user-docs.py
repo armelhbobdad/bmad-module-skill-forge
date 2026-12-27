@@ -3314,14 +3314,14 @@ def test_the_install_pages_quote_the_skills_cli_question_and_leave_the_answer_to
             if "skills CLI" in text and "your own terminal" in text:
                 assert "Use a terminal that no coding agent opened, or the skills CLI asks nothing." in text, name
     # BMAD's installer is not a way round that review, and no page says its questions hold one.
-    assert "Run with `--yes`, it shows no security review, so it does not replace that one" in _read(GETTING_STARTED)
-    assert ("Do not count on it for a security review: with `--yes` it shows none, and SKF has not tested whether it shows "
-            "one without.") in _read(UPGRADING)
+    assert "It shows no security findings, so it does not replace that review" in _read(GETTING_STARTED)
+    assert "Do not count on it for a security review: it shows none." in _read(UPGRADING)
+    assert "`npx bmad-method`. That installer shows no security findings." in _read(SYNERGY)
 
 
 def test_the_docs_give_the_commands_the_helper_cli_prints():
     """The docs say the helper prints their install steps, and quote what it prints: both have one form of each command, and
-    neither a step that installs through BMAD's own installer, which shows no security review with `--yes`."""
+    neither a step that installs through BMAD's own installer, which shows no security findings."""
     steps = _read(STEPS)
     for built in ('bmad: skillsCli(`add "${core}#v${CORE_TOOLS_RELEASE}" --skill "*"`),',
                   'skf: skillsCli(`add "${REPOSITORY}#v${version}" --skill "*"`),',
