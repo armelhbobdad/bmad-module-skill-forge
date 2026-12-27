@@ -1592,6 +1592,23 @@ class TestAssemble:
         r, body = forge.assemble(claude)
         assert _rows(body) == [] and r["orphan_rows"] == []
 
+    @pytest.mark.parametrize(("stated", "taken"), [
+        ("1.0.0", True), ("1.0.0+build.5", True), ("v1.0.0", True), ("1.0.0$HOME", True), ("", True), (None, True), (1.4, True),
+        ("1/4", False), ("1,4", False), ("1\\4", False), ("1:1.0.0", False), ("..", False)])
+    def test_include_refuses_a_package_whose_version_the_manifest_cannot_use(self, forge, stated, taken):
+        """The --include names the folder, and the export then records the `version` of its metadata.json. One that no
+        active_version can be stops here, before anything is written, as when the --include held it."""
+        metadata = forge.package("fresh", "1.0.0") / "metadata.json"
+        _put(metadata, json.dumps({"name": "fresh", "skill_type": "single", "version": stated}))
+        out = forge.root / "section.md"
+        proc = _run("assemble", str(forge.root / "CLAUDE.md"), "--skills-folder", str(forge.skills), "--skill-root",
+                    "skills/", "--include", "fresh@1.0.0", "--out", str(out))
+        result = json.loads(proc.stdout)
+        assert (proc.returncode == 0, result["status"] == "ok", out.exists()) == (taken, taken, taken), result
+        if not taken:
+            assert f"states the version {stated!r}, which is not a plain folder name: set `version` to '1.0.0'" in result["error"]
+            assert not mod.is_plain_name(stated) or "," in stated
+
     def test_include_adds_the_skills_being_exported(self, forge):
         forge.export("foo", "1.0.0")
         forge.package("foo", "2.0.0")  # re-exported at a new version
