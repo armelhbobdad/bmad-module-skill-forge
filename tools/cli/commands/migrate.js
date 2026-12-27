@@ -33,6 +33,7 @@ const chalk = require('chalk');
 const { BACKUP_PREFIX, MigrateRefusal, REPORT_FILE, applyMigration, planMigration } = require('../lib/migrate');
 const { guideOptions } = require('../lib/prompts');
 const { describe } = require('../lib/python');
+const { KIRO, UNIVERSAL_FOLDER, agentChoice } = require('../lib/skills-cli');
 const { addAgainCommand, nodeNote, reviewNote } = require('../lib/steps');
 
 const brand = { amber: chalk.hex('#F59E0B'), gold: chalk.hex('#FBBF24') };
@@ -138,18 +139,47 @@ function planLines(plan, { preview = false } = {}) {
  * command that adds Skill Forge 13 at the installed record's version, or at
  * this helper's `version` when no record gives one, and what to know before
  * running it. The command has -p wherever Skill Forge is installed: the
- * folders named are the project's.
+ * folders named are the project's, so it runs from the project folder. A
+ * line follows for the IDEs the skills CLI has no agent to pick for
+ * (agentChoice), and no command when it can do nothing for any of them.
  */
 function agentLines(plan, version) {
   if (plan.agentsLeft.length === 0) return [];
   const at = plan.installedVersion ?? version;
-  return [
+  const lines = [
     chalk.yellow('These IDEs had Skill Forge 12 and have no skills of Skill Forge 13 or later in their skills folder:'),
     ...plan.agentsLeft.map((agent) => chalk.yellow(`  ${agent.name} (${agent.folder}/)`)),
-    chalk.dim(`Install Skill Forge ${at} for them with ${addAgainCommand(at, 'project')} and pick those agents.`),
-    ...reviewNote(),
-    ...nodeNote(),
   ];
+  const kiro = plan.agentsLeft.some((agent) => agent.ide === KIRO);
+  const kiroThere = kiro && plan.inUniversalFolder;
+  const names = (choice) =>
+    nameList(
+      plan.agentsLeft.filter((agent) => agentChoice(agent.ide) === choice && !(kiroThere && agent.ide === KIRO)).map((agent) => agent.name),
+    );
+  const [picked, included, unknown] = [names('pick'), names('included'), names('unknown')];
+  const command = Boolean(picked || included);
+  if (command) {
+    const pick = picked ? `, and pick ${picked}` : '';
+    lines.push(chalk.dim(`Run ${addAgainCommand(at, 'project')} from the project folder to install Skill Forge ${at} for them${pick}.`));
+  }
+  if (included)
+    lines.push(
+      chalk.dim(
+        `For ${included}, it goes into the project's ${UNIVERSAL_FOLDER}/, with no agent to pick: the skills CLI always includes it.`,
+      ),
+    );
+  if (kiroThere)
+    lines.push(chalk.dim(`Skill Forge is already in ${UNIVERSAL_FOLDER}/, the one folder where the skills CLI installs it for Kiro.`));
+  if (kiro)
+    lines.push(chalk.dim(`Kiro's docs name ${UNIVERSAL_FOLDER}/ for Kiro CLI 3.7.1 or later only, and .kiro/skills/ for every Kiro.`));
+  if (unknown) lines.push(chalk.dim(`The skills CLI cannot add Skill Forge for ${unknown}: it has no such agent.`));
+  if (command) lines.push(...reviewNote(), ...nodeNote());
+  return lines;
+}
+
+/** `names` as a phrase: "A", "A and B", "A, B and C"; empty for none. */
+function nameList(names) {
+  return names.length < 2 ? names.join('') : `${names.slice(0, -1).join(', ')} and ${names.at(-1)}`;
 }
 
 /** What the restores wrote, for the done line: Skill Forge 12 settings restored, values replaced with the defaults, or both. */

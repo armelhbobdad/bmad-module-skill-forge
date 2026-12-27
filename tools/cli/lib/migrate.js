@@ -587,22 +587,27 @@ function listRestore(key, v12Value, layered, own = null) {
   return { value: own ? [...own, ...missing] : missing, expect, note };
 }
 
-/**
- * For each IDE the SKF 12 install named, its skills folder when no SKF 13
- * skill will be left there: no bmod-skf record and no skf-* folder that stays.
- * An IDE the skills CLI installs into .agents/skills instead is served by the
- * bmod-skf record there, in the project or in the home folder (-g), and is
- * not left.
- */
-async function agentsLeftWithoutSkf(projectDir, ideCodes, moves) {
-  const platforms = platformsByCode();
-  const universal = [];
+/** The scopes whose .agents/skills holds the bmod-skf record: `project`, and `global` for the home folder (-g). */
+async function universalScopes(projectDir) {
+  const scopes = [];
   for (const [scope, dir] of [
     ['project', projectDir],
     ['global', os.homedir()],
   ]) {
-    if (await isFile(path.join(dir, UNIVERSAL_FOLDER, RECORD_FOLDER, 'bmod.toml'))) universal.push(scope);
+    if (await isFile(path.join(dir, UNIVERSAL_FOLDER, RECORD_FOLDER, 'bmod.toml'))) scopes.push(scope);
   }
+  return scopes;
+}
+
+/**
+ * For each IDE the SKF 12 install named, its skills folder when no SKF 13
+ * skill will be left there: no bmod-skf record and no skf-* folder that stays.
+ * An IDE the skills CLI installs into .agents/skills instead is served by the
+ * bmod-skf record there, in one of the scopes `universal` (universalScopes),
+ * and is not left.
+ */
+async function agentsLeftWithoutSkf(projectDir, ideCodes, moves, universal) {
+  const platforms = platformsByCode();
   const moving = new Set(moves.map((move) => move.path));
   const left = [];
   const seen = new Set();
@@ -704,8 +709,9 @@ async function planMigration(projectDir, { now = new Date(), env = process.env }
   const ideCodes = [
     ...new Set([...(Array.isArray(manifest?.ides) ? manifest.ides : []), ...(Array.isArray(v12?.ides) ? v12.ides : [])]),
   ].filter((code) => typeof code === 'string');
+  const universal = await universalScopes(root);
   const agentsLeft = planned.moves.some((move) => move.kind.startsWith('ide-'))
-    ? await agentsLeftWithoutSkf(root, ideCodes, planned.moves)
+    ? await agentsLeftWithoutSkf(root, ideCodes, planned.moves, universal)
     : [];
   const sidecar = await fs.pathExists(path.join(root, SIDECAR_DIR));
   const gitignore = sidecar && !(await gitignoreCovers(root));
@@ -739,6 +745,8 @@ async function planMigration(projectDir, { now = new Date(), env = process.env }
     notes,
     warnings,
     agentsLeft,
+    // Whether Skill Forge is in an .agents/skills, so the text gives Kiro no command that would only put it there again.
+    inUniversalFolder: universal.length > 0,
     // A version only, so nothing else reaches a command the user runs (skf-preflight.py's VERSION_RE); null for none.
     installedVersion: /^[\dA-Za-z][\dA-Za-z.+-]*$/.test(recorded) ? recorded : null,
     sidecar: sidecar ? posix(SIDECAR_DIR) : null,

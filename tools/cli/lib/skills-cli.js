@@ -1,10 +1,11 @@
 /**
  * SKF Skills CLI - The skills CLI version every command of this helper names,
  * the Node version it needs, whether it would take this run for an agent's,
- * and which platforms it installs into .agents/skills. No other file spells
- * the version: a command is built with skillsCli(), and test/test-cli-pin.js
- * fails on one that is not. test/test-skf-user-docs.py reads SKILLS_CLI from
- * this file and holds the docs and the skills to it.
+ * which platforms it installs into .agents/skills, and which a person picks in
+ * its list of agents. No other file spells the version: a command is built
+ * with skillsCli(), and test/test-cli-pin.js fails on one that is not.
+ * test/test-skf-user-docs.py reads SKILLS_CLI from this file and holds the
+ * docs and the skills to it.
  */
 
 const fs = require('node:fs');
@@ -66,13 +67,19 @@ function runByAgent(env = process.env, exists = fs.existsSync) {
 const UNIVERSAL_FOLDER = '.agents/skills';
 
 /**
- * The platforms of platform-codes.yaml that skills 1.12.2 treats as
- * universal: those whose skillsDir is .agents/skills in its agent table
- * (AGENT_SPECS in dist/_chunks/discovery.mjs of the npm package, the "Project
- * Path" column of its docs/agents.md). Five have another id there: augment
- * (auggie here), gemini-cli (gemini), kiro-cli (kiro), qwen-code (qwen) and
- * rovodev (rovo-dev). Of the other platforms, claude-code, codebuddy and trae
- * have a folder of their own there, and iflow is not in the table.
+ * The platforms of platform-codes.yaml that a Skill Forge in .agents/skills
+ * serves: those whose skillsDir is that folder in the agent table of skills
+ * 1.12.2 (AGENT_SPECS in dist/_chunks/discovery.mjs of the npm package, the
+ * "Project Path" column of its docs/agents.md), but for Kiro (KIRO). Four
+ * have another id there: augment (auggie here), gemini-cli (gemini),
+ * qwen-code (qwen) and rovodev (rovo-dev). Of the other platforms,
+ * claude-code, codebuddy and trae have a folder of their own there, and iflow
+ * is not in the table.
+ *
+ * The list holds for skills 1.12.2, the version the range of SKILLS_CLI was
+ * tested with. A later 1.12 patch the range takes can move an agent to
+ * another folder: nothing checks its table, so read it before you count on
+ * the list for that version.
  */
 const UNIVERSAL_PLATFORMS = new Set([
   'antigravity',
@@ -85,7 +92,6 @@ const UNIVERSAL_PLATFORMS = new Set([
   'github-copilot',
   'junie',
   'kilo',
-  'kiro',
   'ona',
   'opencode',
   'pi',
@@ -104,9 +110,36 @@ const UNIVERSAL_PLATFORMS = new Set([
  */
 const OWN_HOME_FOLDER = new Set(['antigravity', 'ona']);
 
-/** Whether skills 1.12.2 installs the skills of the platform `code` into .agents/skills of `scope`: `project` or `global`. */
+/**
+ * Kiro, kiro-cli ("Kiro CLI") in the same table: skills 1.12.2 installs it
+ * into .agents/skills and nowhere else, but a Skill Forge there may not reach
+ * it. The note under the table of docs/agents.md has its default agent load
+ * .kiro/skills, and Kiro's own docs (https://kiro.dev/docs/skills/, as of
+ * 2026-12-22) name .agents/skills for Kiro CLI 3.7.1 or later only, not for
+ * its IDE. The platform here is any Kiro, so .agents/skills does not count as
+ * serving it: a warning too many is safer than one too few.
+ */
+const KIRO = 'kiro';
+
+/** The platforms that are not in the agent table of skills 1.12.2, which can add no skill for them. */
+const NOT_IN_TABLE = new Set(['iflow']);
+
+/**
+ * What a person does for the platform `code` when skills 1.12.2 asks which
+ * agents to install for in a project: `pick` it, or nothing. Nothing when it
+ * is `included`, as every agent whose folder is .agents/skills always is (the
+ * list shows some of them as locked and the others as a count alone), and
+ * nothing when it is `unknown`, as the CLI has no such agent. (When it detects
+ * no agent on the machine, its list offers every one of them to pick instead.)
+ */
+function agentChoice(code) {
+  if (NOT_IN_TABLE.has(code)) return 'unknown';
+  return code === KIRO || UNIVERSAL_PLATFORMS.has(code) ? 'included' : 'pick';
+}
+
+/** Whether a Skill Forge that skills 1.12.2 put into .agents/skills of `scope`, `project` or `global`, serves the platform `code`. */
 function usesUniversalFolder(code, scope) {
   return UNIVERSAL_PLATFORMS.has(code) && !(scope === 'global' && OWN_HOME_FOLDER.has(code));
 }
 
-module.exports = { SKILLS_CLI, SKILLS_CLI_NODE, UNIVERSAL_FOLDER, runByAgent, skillsCli, usesUniversalFolder };
+module.exports = { KIRO, SKILLS_CLI, SKILLS_CLI_NODE, UNIVERSAL_FOLDER, agentChoice, runByAgent, skillsCli, usesUniversalFolder };
