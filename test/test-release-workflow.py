@@ -602,10 +602,11 @@ def test_wait_covers_the_slowest_check_and_ends_before_its_backstop():
     # 2026-12-22 (81.5 in those read on 2026-12-18), and a job can wait 18.7
     # minutes for a Windows runner first: the wait covers both.
     assert loop >= 160 * 60
-    # The loop counts only its 20 s sleeps toward TIMEOUT, so the step's own
-    # timeout leaves 5 s a tick for the gh and jq calls (0.55 s each in run
-    # 51174091520) and the registration poll: the loop's error, which reads
-    # the PR's state, must come first.
+    # The loop counts only the 20 s sleep of each tick toward TIMEOUT, so the
+    # step's own timeout leaves 5 s a tick for the gh and jq calls (0.55 s a
+    # tick in run 51174091520), the 10 s waits between two reads of a
+    # cancelled check's annotations or of the PR's state, and the registration
+    # poll: the loop's error, which reads the PR's state, must come first.
     assert wait["timeout-minutes"] * 60 >= loop + loop // 20 * 5
     # GitHub ends a job after 360 minutes. On top of the backstop come gate
     # 2's wait and the rest of the job: 29.2 minutes before the wait in run
@@ -879,6 +880,9 @@ def test_a_cancel_not_known_to_be_for_want_of_a_runner_fails_at_once(tmp_path, a
     # One that does not say is read three times, with a wait between two.
     assert len(result.called("gh", "/annotations")) == reads
     assert result.slept(10) == reads - 1
+    # The log says what the reads gave: a reason, or that none was found.
+    why = "false" if reads == 1 else "unknown, its annotations could not be read or do not say why"
+    assert f"was cancelled; for want of a runner: {why}\n" in result.out
     # Today's text, with nothing on a bound that was not reached.
     assert error.endswith(f'read docs/_internal/RELEASING.md, "{NO_RUNNER}".')
 
@@ -926,6 +930,71 @@ def test_the_wait_starts_the_checks_again_at_most_max_restarts_times(tmp_path):
 
 
 @needs_shell
+def test_a_second_new_run_starts_at_the_time_a_second_cancel_comes(tmp_path):
+    # As in the cuts of 2026-12-22 and 23, the wait has lasted 880 seconds when
+    # it reads the first cancel; the second one comes at about 1780.
+    first, second = 880 // 20, 1780 // 20
+    cancelled = run_of(0, lint="cancelled", validate=None)
+    again = cancelled + run_of(15, lint="cancelled", validate=None)
+    # One read for the registration poll, then one a tick; a failed read counts its 20 s too, and is quicker here.
+    reads = [run_of(0, lint=None, validate=None)] + [None] * first + [cancelled]
+    reads += [cancelled + run_of(15, lint=None, validate=None)] + [None] * (second - first - 2) + [again]
+    result = run_step(tmp_path, WAIT, WAIT_ENV, gh=restart_rules([*reads, again + run_of(30)]))
+    assert result.code == 0, result.out
+    assert started(result) == 2
+    for elapsed in (880, 1780):
+        assert f"(elapsed {elapsed}s of {wait_timeout()}s)" in result.out
+    assert result.slept(20) == second + 1
+
+
+@needs_shell
+@pytest.mark.parametrize("bound", ["the most new runs", "too little room left"])
+def test_a_cancel_for_another_reason_past_a_bound_gets_no_word_of_the_bound(tmp_path, bound):
+    # The reason is read first: "GitHub had no runner again" would be false of a check a person cancelled.
+    notes = {("lint", minute): [ok(json.dumps(NOT_ACQUIRED))] for minute in (0, 15)}
+    if bound == "the most new runs":
+        most, by_a_person = assigned_number(WAIT, "MAX_RESTARTS"), 30
+        two = run_of(0, lint="cancelled", validate=None) + run_of(15, lint="cancelled", validate=None)
+        reads = [two[:2], two[:2], two, two + run_of(30, lint="cancelled", validate=None)]
+    else:
+        most, by_a_person = 0, 0
+        late = (wait_timeout() - assigned_number(WAIT, "RESTART_ROOM")) // 20 + 1
+        reads = [run_of(0, lint=None, validate=None)] + [None] * late + [run_of(0, lint="cancelled", validate=None)]
+    notes[("lint", by_a_person)] = [ok(json.dumps(BY_A_PERSON))]
+    result = run_step(tmp_path, WAIT, WAIT_ENV, gh=restart_rules(reads, notes))
+    error = the_error(result)
+    assert started(result) == most
+    assert len(result.called("gh", "/annotations")) == most + 1
+    assert f"@{MINUTE.format(by_a_person)})" in error
+    assert error.endswith(f'read docs/_internal/RELEASING.md, "{NO_RUNNER}".')
+
+
+@needs_shell
+def test_a_check_of_the_first_run_that_a_runner_takes_late_is_the_newest(tmp_path):
+    # GitHub sets started_at when a runner takes the job: the first run's `validate` still waits when the checks start
+    # again, and starts after the new run's `validate` was queued. RELEASING.md says that its result counts.
+    first = [*run_of(0, lint="cancelled")[:1], check_run(VALIDATE, None, MINUTE.format(0), status="queued")]
+    new = run_of(15, lint=None, validate=None)
+    late = check_run(VALIDATE, "failure", MINUTE.format(16))
+    result = run_step(tmp_path, WAIT, WAIT_ENV, gh=restart_rules([first, first, first + new, [first[0], late, *new]]))
+    assert f"{VALIDATE}(conclusion=failure, run={late['html_url']})" in the_error(result)
+    assert started(result) == 1
+    runbook = " ".join(RELEASING.read_text(encoding="utf-8").split())
+    assert "GitHub dates a check from when a runner takes its job, so that one becomes the newest once it starts" in runbook
+
+
+def test_the_runbook_says_what_a_new_run_leaves_to_the_maintainer():
+    runbook = " ".join(RELEASING.read_text(encoding="utf-8").split())
+    assert "a new run that cannot be started, and a cancel past the bound" in runbook
+    # The first run and every new one can still run when the cleanup, which cancels none, closes the bot PR.
+    assert "gh run cancel" not in step("Close the bot PR and delete its branch after a failed run")["run"]
+    runs = 1 + assigned_number(WAIT, "MAX_RESTARTS")
+    assert f"cancels no run, so up to {runs} `quality.yaml` runs of its commit go on" in runbook
+    minutes = step("Wait for merge completion")["timeout-minutes"]
+    assert f"An approval whose auto-merge does not fire fails the run after {minutes} minutes" in runbook
+
+
+@needs_shell
 @pytest.mark.parametrize("room", [True, False], ids=["just enough room", "a tick too late"])
 def test_no_new_run_once_the_wait_has_too_little_room_left(tmp_path, room):
     last_tick = (wait_timeout() - assigned_number(WAIT, "RESTART_ROOM")) // 20
@@ -956,12 +1025,17 @@ def test_the_room_for_a_new_run_covers_the_slowest_check_and_every_restart_fits(
     # longest wait for a Windows runner read (18.7), as for TIMEOUT itself.
     assert room >= (136.5 + 18.7) * 60
     # GitHub gives up on a job 902 or 903 seconds after it is queued (check-runs
-    # 157605576060, 157970514522 and 158383920723); a tick later at most the
-    # step reads it, and one more for the new run to register. The last new
-    # run must still find its room then.
+    # 157605576060, 157970514522, 158383920723 and 158609175461); a tick later
+    # at most the step reads it, and one more for the new run to register. The
+    # last new run must still find its room then.
     assert wait_timeout() - room >= most * (903 + 2 * 20)
     # The texts give the numbers the step uses.
     limit = assigned_number(WAIT, "REGISTER_LIMIT")
+    comments = comment_text(step(WAIT)["run"])
+    second = re.search(r"A second such cancel comes at about (\d+), which leaves room for a second new run in (\d+) "
+                       r"minutes, and would not in (\d+)\.", comments)
+    assert second and int(second[2]) == wait_timeout() // 60, "the comment gives another length for the wait"
+    assert wait_timeout() - int(second[1]) >= room > int(second[3]) * 60 - int(second[1])
     runbook = " ".join(RELEASING.read_text(encoding="utf-8").split())
     assert f"at most {most} new runs per release, each only while {room // 60} minutes of the wait are left" in runbook
     assert f"check of that name does not register within {limit // 60} minutes" in runbook
