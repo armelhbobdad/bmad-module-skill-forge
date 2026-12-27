@@ -3713,7 +3713,7 @@ def test_the_docs_say_which_workflows_record_a_commit_sha():
                         (protocols, "--ref='{source_ref}'"),
                         (create["skills/skf-create-skill/references/compile.md"], "and `source_ref` (a tag, a branch or `HEAD`) from the inventory's `run`"),
                         (extract, "A Quick-tier remote source is read through `gh_bridge`"),
-                        (extract, "its `source_ref` is `HEAD`"), (texts[f"{shared}extraction-patterns.md"], "`gh_bridge.read_file(owner, repo, path)`"),
+                        (extract, "its `source_ref` is `HEAD`"), (texts[f"{shared}extraction-patterns.md"], "`gh_bridge.read_file(owner, repo, path, source_ref)`"),
                         (capture, '- **Local path:** `git -C "{source_root}" rev-parse HEAD`, if the path is a git repo'),
                         (capture, "- **Quick tier (remote, no clone):** `gh api"),
                         (capture, "(not a git repo, API unavailable), set `source_commit: null`"),
