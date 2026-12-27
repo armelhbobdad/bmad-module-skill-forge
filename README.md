@@ -69,7 +69,7 @@ Linux, Windows, and macOS supported ([platform details](https://armelhbobdad.git
 Skill Forge is a [BMAD](https://github.com/bmad-code-org/BMAD-METHOD) v7 module. From your project folder, install it with the skills CLI, pinned to a release tag (take the newest `v14.x.y` from the [releases](https://github.com/armelhbobdad/bmad-module-skill-forge/releases)), adding BMAD v7's `bmad` skill first when the project does not have it:
 
 ```bash
-npx skills@~1.12.2 add "bmad-code-org/BMAD-METHOD/skills/core-tools#v7.2.1" --skill "*"
+npx skills@~1.12.2 add "bmad-code-org/BMAD-METHOD/skills/core-tools#v7.3.0" --skill "*"
 npx skills@~1.12.2 add "armelhbobdad/bmad-module-skill-forge#v14.4.0" --skill "*"
 ```
 

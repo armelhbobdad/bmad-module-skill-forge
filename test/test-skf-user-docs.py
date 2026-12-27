@@ -119,6 +119,7 @@ MIGRATION_1 = SRC / "bmod-skf" / "migration-1.toml"
 MIGRATE_COMMAND = REPO_ROOT / "tools" / "cli" / "commands" / "migrate.js"
 STEPS = REPO_ROOT / "tools" / "cli" / "lib" / "steps.js"
 SKILLS_CLI_JS = REPO_ROOT / "tools" / "cli" / "lib" / "skills-cli.js"
+V13_DEFAULTS_JS = REPO_ROOT / "tools" / "cli" / "lib" / "v13-defaults.js"
 UPGRADING = DOCS / "upgrading-to-13.md"
 CHANGES = REPO_ROOT / "changes"
 # The pin that keeps a BMAD v6 custom module on Skill Forge 12, as run against bmad-method 6.12.4, in the form the docs
@@ -161,6 +162,17 @@ def _skills_spec() -> str:
 
 SKILLS_SPEC = _skills_spec()
 SKILLS_CLI = f"npx {SKILLS_SPEC}"
+
+
+def _core_tools_release() -> str:
+    """The BMAD core-tools release the helper CLI's install steps add (CORE_TOOLS_RELEASE in v13-defaults.js), which each
+    command of the docs that adds the core tools names too. It is not the minimum SKF accepts (REQUIRED_BMAD there)."""
+    found = re.findall(r"^const CORE_TOOLS_RELEASE = '(\d+\.\d+\.\d+)';$", _read(V13_DEFAULTS_JS), re.M)
+    assert len(found) == 1, found
+    return found[0]
+
+
+CORE_TOOLS_RELEASE = _core_tools_release()
 
 
 def _slice(text: str, start: str, end: str) -> str:
@@ -3301,12 +3313,18 @@ def test_the_docs_give_the_commands_the_helper_cli_prints():
     """The docs say the helper prints their install steps, and quote what it prints: both have one form of each command, and
     neither a step that installs through BMAD's own installer, which shows no security review with `--yes`."""
     steps = _read(STEPS)
-    for built in ('bmad: skillsCli(`add "${core}#v${REQUIRED_BMAD.version}" --skill "*"`),',
+    for built in ('bmad: skillsCli(`add "${core}#v${CORE_TOOLS_RELEASE}" --skill "*"`),',
                   'skf: skillsCli(`add "${REPOSITORY}#v${version}" --skill "*"`),',
                   "skillsUpdate: skillsCli('update'),", "skillsRemove: skillsCli('remove'),"):
         assert built in steps, built
     assert "bmad-method install" not in steps
-    core = f'{SKILLS_CLI} add "bmad-code-org/BMAD-METHOD/skills/core-tools#v7.2.1" --skill "*"'
+    core = f'{SKILLS_CLI} add "bmad-code-org/BMAD-METHOD/skills/core-tools#v{CORE_TOOLS_RELEASE}" --skill "*"'
+    assert core in _read(REPO_ROOT / "CONTRIBUTING.md")
+    # No page adds the core tools at another release (the minimum included), at a branch, or at no ref.
+    source = r"bmad-code-org/BMAD-METHOD/skills/core-tools"
+    for name, text in _printed_texts():
+        for ref in re.findall(rf"add [\"']?{source}([^\s\"'`]*)", text) + re.findall(rf"{source}(#[^\s\"'`]*)", text):
+            assert ref == f"#v{CORE_TOOLS_RELEASE}", (name, ref)
     skf = re.compile(re.escape(f'{SKILLS_CLI} add "armelhbobdad/bmad-module-skill-forge#v') + r'\d+\.\d+\.\d+" --skill "\*"\n')
     for path in (README, DOCS / "index.md", GETTING_STARTED, UPGRADING):
         assert core in _read(path) and skf.search(_read(path)), path.name

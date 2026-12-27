@@ -3,8 +3,9 @@
  * 13 is a BMAD v7 module: the skills CLI installs it and `bmad setup skf`
  * sets it up, so this package only says what to run. Every skills CLI command
  * names the version in skills-cli.js, and every source in one is pinned:
- * BMAD's core tools to the version SKF requires, Skill Forge to this
- * package's own version. So is every command of this package it prints:
+ * BMAD's core tools to CORE_TOOLS_RELEASE (v13-defaults.js), which can be
+ * newer than the version SKF requires, Skill Forge to this package's own
+ * version. So is every command of this package it prints:
  * npx can reuse a cached Skill Forge 12 copy, which has no migrate, and npm's
  * latest can still be a 12 release. migrate is pinned to this package's
  * major (`@14` for a 14.x package), the one form every message gives,
@@ -17,7 +18,7 @@
 const chalk = require('chalk');
 const { version: PACKAGE_VERSION } = require('../../../package.json');
 const { SKILLS_CLI_NODE, skillsCli } = require('./skills-cli');
-const { MODULE_CODE, REPOSITORY, REQUIRED_BMAD } = require('./v13-defaults');
+const { CORE_TOOLS_RELEASE, MODULE_CODE, REPOSITORY, REQUIRED_BMAD } = require('./v13-defaults');
 
 const brand = { amber: chalk.hex('#F59E0B'), gold: chalk.hex('#FBBF24') };
 
@@ -57,7 +58,7 @@ function commands(version = PACKAGE_VERSION) {
   const core = REQUIRED_BMAD.source.replace(/^github:/, '');
   const migrateCli = `npx bmad-module-skill-forge@${migratePin(version)} migrate`;
   return {
-    bmad: skillsCli(`add "${core}#v${REQUIRED_BMAD.version}" --skill "*"`),
+    bmad: skillsCli(`add "${core}#v${CORE_TOOLS_RELEASE}" --skill "*"`),
     skf: skillsCli(`add "${REPOSITORY}#v${version}" --skill "*"`),
     setup: 'bmad setup skf',
     migrate: 'bmad migrate skf',
@@ -74,7 +75,7 @@ function commands(version = PACKAGE_VERSION) {
     stayOn12Uninstall: 'npx bmad-module-skill-forge@12 uninstall',
     skillsUpdate: skillsCli('update'),
     setupAll: 'bmad setup',
-    // BMAD v7's own installer, as BMAD-METHOD 7.2.1 documents the move from v6 (it asks which modules and agents).
+    // BMAD v7's own installer, as BMAD-METHOD 7.2.1 and 7.3.0 document the move from v6 (it asks which modules and agents).
     bmadV7Install: 'npx bmad-method@7 install',
     skillsRemove: skillsCli('remove'),
     removeModule: 'bmad remove module skf',
@@ -166,7 +167,7 @@ function installSteps({ version, bmadFound, v12, installed = false }) {
   return lines;
 }
 
-/** The steps that move a BMAD v6 project to BMAD v7, as BMAD-METHOD 7.2.1 documents them. */
+/** The steps that move a BMAD v6 project to BMAD v7, as BMAD-METHOD 7.2.1 and 7.3.0 document them. */
 function v6UpgradeSteps() {
   const c = commands('0');
   return [
