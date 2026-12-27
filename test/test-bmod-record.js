@@ -582,8 +582,10 @@ test('the guide gives an IDE left without SKF 13 the command migrate prints for 
   );
   assert.ok(relay.includes('For iFlow, say that the skills CLI cannot add SKF.'), 'the guide gives iFlow a command that cannot add it');
   assert.ok(
-    relay.includes('For each entry but iFlow, and Kiro once `.agents/skills/bmod-skf` is there, give the user'),
-    'the guide gives Kiro a command that only puts Skill Forge where it is',
+    relay.includes(
+      'For each entry except iFlow, and except Kiro when `bmod-skf/bmod.toml` is in `.agents/skills` of the project or of the home folder, give the user',
+    ),
+    'the guide gives Kiro a command that migrate does not, with Skill Forge in one of the two .agents/skills',
   );
 });
 
