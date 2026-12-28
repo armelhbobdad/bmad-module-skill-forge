@@ -1105,7 +1105,7 @@ async function testInstallAndUpdateSteps() {
     const version = PACKAGE_VERSION;
     // Double quotes: cmd.exe passes single quotes on, so the skills CLI would get a skill named '*'.
     // And around a source, whose # zsh with EXTENDED_GLOB takes for a pattern.
-    const core = `${SKILLS} add "bmad-code-org/BMAD-METHOD/skills/core-tools#v7.2.1" --skill "*"`;
+    const core = `${SKILLS} add "bmad-code-org/BMAD-METHOD/skills/core-tools#v7.3.0" --skill "*"`;
     const skf = `${SKILLS} add "armelhbobdad/bmad-module-skill-forge#v${version}" --skill "*"`;
     // What to know before a skills CLI command that installs, under the steps that hold one.
     const review = [
@@ -1114,9 +1114,10 @@ async function testInstallAndUpdateSteps() {
       '  - When it could fetch findings from third-party scanners, it shows them before it installs: add in a "Security Risk Assessments" table, update for each skill a scanner flagged. Read them before you answer.',
       "  - With no findings shown, read the skills' pages on skills.sh yourself: https://skills.sh/armelhbobdad/bmad-module-skill-forge (Skill Forge) and https://skills.sh/bmad-code-org/BMAD-METHOD (BMAD's core tools).",
     ].join('\n');
-    // Every pinned ref in an output: SKF's at this package's version, the core tools' at 7.2.1.
+    // Every pinned ref in an output: SKF's at this package's version, the core tools' at the release the steps
+    // add (CORE_TOOLS_RELEASE, 7.3.0), not at the 7.2.1 minimum SKF requires.
     const pins = (output) => [...output.matchAll(/#v(\S+?)(?=['"\s]|$)/gm)].map((match) => match[1]);
-    const pinnedRight = (output) => pins(output).every((pin) => pin === version || pin === '7.2.1');
+    const pinnedRight = (output) => pins(output).every((pin) => pin === version || pin === '7.3.0');
     const inOrder = (output, parts) =>
       parts.every((part, index) => output.includes(part) && (index === 0 || output.indexOf(part) > output.indexOf(parts[index - 1])));
 
@@ -1137,7 +1138,7 @@ async function testInstallAndUpdateSteps() {
       assert(!result.output.includes('\u2014'), `${label}: ${command} prints no em dash`);
       assert(
         pinnedRight(result.output),
-        `${label}: every ref ${command} names is v${version} or the core tools' v7.2.1`,
+        `${label}: every ref ${command} names is v${version} or the core tools' v7.3.0`,
         pins(result.output).join(', '),
       );
       assert(!/\n {2}Tools\n/.test(result.stdout), `${label}: ${command} prints no tool report`, result.stdout);

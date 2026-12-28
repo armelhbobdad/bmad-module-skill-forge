@@ -20,7 +20,7 @@ const { stripVTControlCharacters } = require('node:util');
 const yaml = require('js-yaml');
 // The YAML parser BMAD v6's installer uses (bmad-method 6.x depends on yaml ^2.7.0).
 const YAML = require('yaml');
-const { stayOn12Lines } = require('../tools/cli/lib/steps');
+const { compareReleases, stayOn12Lines } = require('../tools/cli/lib/steps');
 
 async function pathExists(filePath) {
   try {
@@ -600,6 +600,13 @@ async function runTests() {
       same(defaults.REQUIRED_BMAD, { skill: 'bmad', version: '7.2.1', source: 'github:bmad-code-org/BMAD-METHOD/skills/core-tools' }),
       'SKF 13 requires the bmad skill 7.2.1 from the BMAD core tools',
       JSON.stringify(defaults.REQUIRED_BMAD),
+    );
+    // What a new project gets, apart from what SKF accepts: moving it must not take the minimum above with it.
+    assert(
+      /^\d+\.\d+\.\d+$/.test(defaults.CORE_TOOLS_RELEASE) &&
+        [0, 1].includes(compareReleases(defaults.CORE_TOOLS_RELEASE, defaults.REQUIRED_BMAD.version)),
+      'the install steps add a core-tools release (CORE_TOOLS_RELEASE) that is no older than the bmad minimum',
+      defaults.CORE_TOOLS_RELEASE,
     );
     assert(
       defaults.UPDATE_SOURCE === 'github:armelhbobdad/bmad-module-skill-forge/skills' &&

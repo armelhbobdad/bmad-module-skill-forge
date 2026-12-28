@@ -23,12 +23,27 @@ const UPDATE_SOURCE = 'github:armelhbobdad/bmad-module-skill-forge/skills';
 /** The GitHub repository the install commands name. */
 const REPOSITORY = 'armelhbobdad/bmad-module-skill-forge';
 
-/** The `bmad` skill SKF 13 requires (`[bmod] required_skills`). */
+/**
+ * The `bmad` skill SKF 13 requires (`[bmod] required_skills`): the oldest
+ * release SKF accepts. Raising it is breaking (docs/_internal/STABILITY.md).
+ */
 const REQUIRED_BMAD = Object.freeze({
   skill: 'bmad',
   version: '7.2.1',
   source: 'github:bmad-code-org/BMAD-METHOD/skills/core-tools',
 });
+
+/**
+ * The BMAD core-tools release the install steps add (`#v<release>`), which
+ * bmod.toml does not hold: the newest release test/e2e/v7_e2e.py runs on,
+ * never older than REQUIRED_BMAD.version. Moving it changes what a new
+ * project gets, not what SKF accepts. The skills CLI commands in the docs that
+ * add the core tools name it too, and no page names another release of them to
+ * add (test/test-skf-user-docs.py); `npx bmad-method@7 install` names none and
+ * takes the default branch. .github/workflows/v7-e2e.yaml runs on it
+ * (test/test-v7-e2e-pins.py).
+ */
+const CORE_TOOLS_RELEASE = '7.3.0';
 
 /** `[[bmod.config_questions]]`: key and default answer. */
 const CONFIG_QUESTIONS = Object.freeze({
@@ -62,6 +77,7 @@ const LIST_KEYS = Object.freeze(['ides']);
 module.exports = {
   CONFIG_DEFAULTS,
   CONFIG_QUESTIONS,
+  CORE_TOOLS_RELEASE,
   FOLDER_KEYS,
   LIST_KEYS,
   MODULE_CODE,

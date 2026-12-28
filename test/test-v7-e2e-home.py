@@ -48,7 +48,8 @@ def e2e(monkeypatch, tmp_path):
     real = tmp_path / "real-home"
     for name in HOME_VARIABLES:
         monkeypatch.setenv(name, str(real))
-    return SimpleNamespace(context=module.Context(tmp_path / "work"), ran=ran, real=real)
+    context = module.Context(tmp_path / "work", module.CORE_TOOLS_RELEASE, "skills-cli")
+    return SimpleNamespace(context=context, ran=ran, real=real)
 
 
 def homes(ran):

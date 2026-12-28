@@ -269,7 +269,7 @@ test('the install messages name bmad migrate skf for SKF 12 and skf-init-forge a
   for (const key of ['pre_install_message', 'post_install_message']) assert.ok(!bmod[key].includes(EM_DASH), `${key} holds an em dash`);
 });
 
-// knowledge.py (BMAD v7.2.1) lists a migration-<n>.toml only when [migration] has these as non-empty
+// knowledge.py (BMAD v7.2.1 and v7.3.0) lists a migration-<n>.toml only when [migration] has these as non-empty
 // strings and `checklist` as a non-empty list of non-empty strings, `module` is the record's code, and
 // no other migration of the record has the same <n>. `target` and `precautions` are keys this one defines.
 test('migration-1.toml parses and has every key bmad migrate reads, for this record, from 12 to 13', () => {
