@@ -3921,7 +3921,9 @@ def test_the_docs_say_which_workflows_record_a_commit_sha():
     for text, token in ((access, "`source_commit` ← `source_commit`"), (access, "- **`unavailable`** (exit 3): no commit could be read"),
                         (unavailable, '"source_commit"'),
                         # A failed clone keeps the ref resolve picked, and the steps read the files at it.
-                        (access, "bind `source_ref` ← `source_ref` when it is not null and `HEAD` otherwise, and extract with the Quick tier strategy"),
+                        (access, "bind `source_ref` ← `source_ref` when it is not null and as **The Ref Without Git** below says otherwise, and extract with the Quick tier strategy"),
+                        (access, "uv run {sourceTreeHelper} ref --source-repo='{source_repo}' --brief \"{brief_path}\""),
+                        (access, "Keep `{source_root}` the remote URL and `source_commit` null"),
                         (resolve, "out.update(source_ref=ref, ref_kind=kind)"),
                         *((text, "'repos/{github_repo}/git/trees/{source_ref}?recursive=1'") for text in (
                             texts[f"{shared}entry-points-by-hand.md"], create["skills/skf-create-skill/references/component-extraction.md"], protocols)),

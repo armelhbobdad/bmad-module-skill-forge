@@ -59,6 +59,13 @@
       "skill": "bmod-skf",
       "path": "scripts/skf-github-probe.py",
       "rule": "network-call",
+      "text": "http.client",
+      "reason": "Tells whether a GitHub repository can be read, and why not."
+    },
+    {
+      "skill": "bmod-skf",
+      "path": "scripts/skf-github-probe.py",
+      "rule": "network-call",
       "text": "socket",
       "reason": "Tells whether a GitHub repository can be read, and why not."
     },

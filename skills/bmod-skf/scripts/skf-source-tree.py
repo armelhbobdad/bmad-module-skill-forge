@@ -14,7 +14,9 @@ update-skill run a private tree at one commit, moves the shared clone to
 the commit the update recorded, and removes the tree at the end. resolve
 does the same for a run that starts from a brief or a chosen ref
 (create-skill, audit-skill): it turns a version into a tag, reads that
-tag into a private tree, and moves the shared clone there when asked.
+tag into a private tree, and moves the shared clone there when asked. When
+git cannot read a github.com repository, ref finds the ref resolve would
+have read through GitHub, so that the run reads its files at that ref.
 
 CLI:
 
@@ -26,6 +28,9 @@ CLI:
       [--version <version> [--name <name>] [--implicit]] \\
       [--update-clone] [--hygiene-helper <path>] \\
       [--lock-timeout <seconds>] [--timeout <seconds>]
+  uv run skf-source-tree.py ref --source-repo <repo> \\
+      [--brief <skill-brief.yaml>] [--target-ref <ref>] \\
+      [--version <version> [--name <name>] [--implicit]] [--timeout <seconds>]
   uv run skf-source-tree.py advance --clone <path> --source-repo <repo> \\
       --target <sha> [--metadata <metadata.json> | --expect-commit <sha>] \\
       [--target-ref <ref>] [--tree <path>] [--hygiene-helper <path>] [--drift-helper <path>] \\
@@ -40,7 +45,7 @@ A caller passes the file that records a ref, a commit or a version, so no
 command holds the value: --metadata gives open the skill's `source_ref` and
 `source_commit` (--source-ref and --pinned-commit below) and advance the
 `source_commit` the clone must still hold (--expect-commit), and --brief
-gives resolve the brief's `target_ref`, and its `target_version` with its
+gives resolve and ref the brief's `target_ref`, and its `target_version` with its
 `name`, else its `version` as an --implicit one. A --target-ref, or a
 --version, on the command line stands in place of everything --brief gives.
 
@@ -200,6 +205,55 @@ resolve
 
   Remove the tree with close once the run no longer reads it.
 
+ref
+
+  Says which ref of a github.com repository resolve would read, for a run
+  whose resolve was `unavailable` and that reads the files through GitHub
+  instead. It reads the same arguments by the same rules as resolve, but
+  asks GitHub through skf-github-probe.py (the sibling in this folder). It
+  needs no git, makes no tree and moves no clone.
+
+  A --target-ref is what resolve takes: HEAD, a full commit, or the name of
+  a tag or a branch, looked up by that name. A short commit, `tags/<name>`,
+  `heads/<name>`, `refs/...` and `@` are none of these, though GitHub reads
+  some of them: a brief names the same ref whether git or GitHub is asked.
+  One input differs: a full commit the repository does not have is a missing
+  ref here (a warning, then the version or HEAD), where resolve stops with
+  `fetch-failed`.
+
+  A --version is looked up by the names its tag can have, one short call
+  for each. The tag list, which can take minutes, is read in the time left,
+  and only when it can change the answer: when no name was found (for the
+  nearest tags), or with --name (for a scoped `@<scope>/<name>@<v>` tag). A
+  list read to its end decides, as in resolve, together with the names found.
+  Otherwise the names found decide, with a warning. When none was found and
+  GitHub answered for every name the tag can have, no tag matches, and the
+  warning says that the nearest tags are not known.
+
+  Output (one ASCII line; every key is always present):
+    status          "found" | "ambiguous" | "skipped" | "unavailable"
+    skip_reason     null | "not-github" (--source-repo is no github.com
+                    repository: GitHub's repository of that name is another
+                    one)
+    message         one line for the user (ambiguous, unavailable), else null
+    source_ref      the ref to read: the --target-ref, the version's tag, or
+                    "HEAD" (the default branch) when neither is there, none
+                    was given or GitHub did not say (unavailable); null when
+                    ambiguous or skipped
+    tag_resolution  as resolve prints it; `reason` is "not-read" when
+                    GitHub did not say: a name got no answer, or a scoped
+                    tag could match and the list was not read
+    via             the probe that found the ref or listed the tags ("gh",
+                    "api" or "git"), else null
+    warnings        list of strings: every fallback to a version or to
+                    `HEAD` names the ref that was asked for, and a tag list
+                    that was not read to its end is named when another tag
+                    could match too
+
+  It gives no commit. metadata.json then keeps `source_commit` null, as in
+  every run that read no tree: skf-drift-sentinel.py would ask git for a
+  skill that records one, and git could not read this repository.
+
 advance
 
   Moves the shared clone (--clone) to --target, the commit the update
@@ -273,9 +327,10 @@ classify
 
 Exit codes:
   0  open: ready, offline or skipped; resolve: ready, ambiguous or
-     skipped; advance, close and classify: always once JSON is printed
+     skipped; ref: found, ambiguous or skipped; advance, close and classify: always once JSON is printed
      (they never gate)
-  3  open, resolve: unavailable (JSON on stdout; the caller halts)
+  3  open, resolve, ref: unavailable (JSON on stdout; the caller halts, or
+     reads the files another way)
   1  unexpected error: {"status": "error", "message": ...} on stderr,
      nothing on stdout
   2  usage error (argparse)
@@ -943,6 +998,12 @@ def _ref_ok(ref: str) -> bool:
     return _ok(_git(tempfile.gettempdir(), "check-ref-format", "--allow-onelevel", f"refs/tags/{ref}"))
 
 
+def _ref_ok_without_git(ref: str) -> bool:
+    """_ref_ok for a machine that has no git: git's own rules, for the characters REF_RE lets through."""
+    return (bool(REF_RE.fullmatch(ref)) and ref != "@" and ".." not in ref and not ref.endswith(".")
+            and all(part and not part.startswith(".") and not part.endswith(".lock") for part in ref.split("/")))
+
+
 def resolve_ref(url: str, ref: str) -> tuple[str, str | None, str | None, str | None, str | None]:
     """(state, kind, sha, remote_ref, error) for ref on the remote at url.
 
@@ -1006,6 +1067,15 @@ def can_be_typed(tag: str) -> bool:
     return not tag.startswith("-") and not _SHELL_ACTIVE_RE.search(tag)
 
 
+def _tag_forms(version: str, name: str | None, implicit: bool) -> tuple[list[str], str, list[str]]:
+    """The names a tag of `version` can have, in the order they are tried: those before the scoped one, the version
+    without its leading `v`, and those after the scoped one, which no one can write down without the tag list."""
+    bare = version[1:] if re.match(r"^[vV]\d", version) else version
+    if not name or implicit:
+        return [version, f"v{bare}"], bare, []
+    return [version, f"v{bare}", f"{name}@{bare}"], bare, [f"{name}/v{bare}", f"{name}/{bare}", f"{name}-v{bare}"]
+
+
 def match_tags(tags, version: str, name: str | None = None, implicit: bool = False) -> list[str]:
     """The tags that name `version`, in the order the forms are tried.
 
@@ -1014,12 +1084,10 @@ def match_tags(tags, version: str, name: str | None = None, implicit: bool = Fal
     `<name>/v<v>`, `<name>/<v>` and `<name>-v<v>`, where <v> drops a
     leading `v` of the version. Only tags can_be_typed takes.
     """
-    bare = version[1:] if re.match(r"^[vV]\d", version) else version
-    forms = [version, f"v{bare}"]
-    if name and not implicit:
+    forms, bare, after = _tag_forms(version, name, implicit)
+    if after:
         scoped = re.compile(rf"@[^/@]+/{re.escape(name)}@{re.escape(bare)}")
-        forms += [f"{name}@{bare}", *sorted(t for t in tags if scoped.fullmatch(t)),
-                  f"{name}/v{bare}", f"{name}/{bare}", f"{name}-v{bare}"]
+        forms += [*sorted(t for t in tags if scoped.fullmatch(t)), *after]
     return [tag for tag in dict.fromkeys(forms) if tag in tags and can_be_typed(tag)]
 
 
@@ -1389,12 +1457,45 @@ def _given(value: str | None) -> str:
     return "" if value.lower() in ("null", "none") else value
 
 
+def _tag_resolution() -> dict:
+    return {"status": "none", "mode": None, "requested": None, "candidates": [], "nearest": [], "reason": None}
+
+
+def _no_target_ref(out: dict, source_repo: str, target_ref: str, version: str) -> None:
+    """Say that the repository does not have --target-ref."""
+    out["tag_resolution"].update(status="fallback-head", reason="target-ref-not-found")
+    out["warnings"].append(f"target_ref ({target_ref}) does not resolve in {source_repo}; "
+                           + ("falling back to version matching" if version else "reading HEAD"))
+
+
+def _pick_tag(out: dict, tags, source_repo: str, version: str, name: str, args: argparse.Namespace,
+              unlisted: str | None = None) -> str | None:
+    """The one tag of `tags` that names `version`, else None: with `status` set to ambiguous when several do, and
+    with the warning that `HEAD` is read when none does. `unlisted` says why the tag list could not be read."""
+    picked = out["tag_resolution"]
+    picked["candidates"] = candidates = match_tags(tags, version, name or None, implicit=args.implicit)
+    if len(candidates) > 1:
+        picked["status"] = "ambiguous"
+        out.update(status="ambiguous",
+                   message=(f"Several tags of {source_repo} match version {version}: {', '.join(candidates)}. "
+                            f"Run {args.cmd} again with the one to use as --target-ref."))
+        return None
+    if candidates:
+        picked["status"] = "matched"
+        return candidates[0]
+    nearest = nearest_tags(tags, version)
+    picked.update(status="fallback-head", reason="no-matching-tag", nearest=nearest)
+    near = f"nearest tags: {', '.join(nearest) or 'none'}" if unlisted is None else (
+        f"the tag list could not be read, so the nearest tags are not known: {unlisted}")
+    out["warnings"].append(f"no tag of {source_repo} matches version {version}; reading HEAD, the default branch ({near})")
+    return None
+
+
 def resolve(args: argparse.Namespace) -> tuple[int, dict]:
     out = {
         "status": None, "skip_reason": None, "reason": None, "message": None, "workspace_path": None,
         "clone": None, "source_ref": None, "ref_kind": None, "source_commit": None, "tree": None,
-        "tag_resolution": {"status": "none", "mode": None, "requested": None, "candidates": [], "nearest": [],
-                           "reason": None},
+        "tag_resolution": _tag_resolution(),
         "clone_status": None, "clone_skip_reason": None, "clone_created": False, "warnings": [],
     }
     tags_out = out["tag_resolution"]
@@ -1444,9 +1545,7 @@ def resolve(args: argparse.Namespace) -> tuple[int, dict]:
             ref = wanted
             tags_out["status"] = "target-ref"
         else:
-            tags_out.update(status="fallback-head", reason="target-ref-not-found")
-            out["warnings"].append(f"target_ref ({target_ref}) does not resolve in {source_repo}; "
-                                   + ("falling back to version matching" if version else "reading HEAD"))
+            _no_target_ref(out, source_repo, target_ref, version)
 
     if ref is None and version:
         mode = "implicit" if args.implicit else "explicit"
@@ -1455,23 +1554,11 @@ def resolve(args: argparse.Namespace) -> tuple[int, dict]:
         if tags is None:
             return _unavailable_or_late("upstream-unreachable",
                                         f"Could not list the tags of {source_repo} ({error})")
-        candidates = match_tags(tags, version, name or None, implicit=args.implicit)
-        tags_out["candidates"] = candidates
-        if len(candidates) > 1:
-            tags_out["status"] = "ambiguous"
-            out.update(status="ambiguous",
-                       message=(f"Several tags of {source_repo} match version {version}: "
-                                f"{', '.join(candidates)}. Run resolve again with the one to use as "
-                                "--target-ref."))
+        ref = _pick_tag(out, tags, source_repo, version, name, args)
+        if out["status"] == "ambiguous":
             return 0, out
-        if candidates:
-            ref, kind, sha, remote_ref = candidates[0], "tag", tags[candidates[0]], f"refs/tags/{candidates[0]}"
-            tags_out["status"] = "matched"
-        else:
-            nearest = nearest_tags(tags, version)
-            tags_out.update(status="fallback-head", reason="no-matching-tag", nearest=nearest)
-            out["warnings"].append(f"no tag of {source_repo} matches version {version}; reading HEAD, the "
-                                   f"default branch (nearest tags: {', '.join(nearest) or 'none'})")
+        if ref is not None:
+            kind, sha, remote_ref = "tag", tags[ref], f"refs/tags/{ref}"
 
     if ref is None:
         state, kind, sha, remote_ref, error = resolve_ref(url, "HEAD")
@@ -1512,6 +1599,100 @@ def resolve(args: argparse.Namespace) -> tuple[int, dict]:
             out.update(clone_status=moved["status"], clone_skip_reason=moved["skip_reason"],
                        clone_created=moved["created"])
             out["warnings"].extend(f"clone: {w}" for w in moved["warnings"])
+    return 0, out
+
+
+# --------------------------------------------------------------------------
+# ref
+# --------------------------------------------------------------------------
+
+
+def _github_probe():
+    """skf-github-probe.py from this folder, whose probes ask GitHub without a clone."""
+    path = Path(__file__).resolve().parent / "skf-github-probe.py"
+    spec = importlib.util.spec_from_file_location("skf_github_probe", path)
+    probe = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(probe)
+    return probe
+
+
+def ref_on_github(args: argparse.Namespace) -> tuple[int, dict]:
+    """ref: the ref resolve would read, as GitHub answers for it (see the module docstring)."""
+    out = {"status": None, "skip_reason": None, "message": None, "source_ref": None,
+           "tag_resolution": _tag_resolution(), "via": None, "warnings": []}
+    picked = out["tag_resolution"]
+    source_repo = args.source_repo.strip()
+    target_ref, version, name = _given(args.target_ref), _given(args.version), _given(args.name)
+    probe = _github_probe()
+    parsed = probe.parse_repo(source_repo)
+    if parsed is None:
+        out.update(status="skipped", skip_reason="not-github")
+        return 0, out
+    probe._start_clock(args.timeout)
+
+    def _not_read(wanted: str, message: str) -> tuple[int, dict]:
+        picked.update(status="fallback-head", reason="not-read")
+        out["warnings"].append(f"GitHub did not say whether {source_repo} has {wanted}; reading HEAD, the "
+                               "default branch")
+        out.update(status="unavailable", source_ref="HEAD", message=message)
+        return 3, out
+
+    ref = None
+    if target_ref:
+        picked["requested"] = target_ref
+        wanted = "HEAD" if target_ref.lower() == "head" else target_ref
+        wanted = wanted.lower() if re.fullmatch(r"[0-9A-Fa-f]{40}", wanted) else wanted
+        answer = None
+        if wanted == "HEAD":
+            there = True
+        elif SHA40_RE.match(wanted):
+            answer = probe.probe_tree(*parsed, wanted, recursive=False)
+            there = answer["status"] == "ok"
+        elif _ref_ok_without_git(wanted):
+            answer = probe.probe_refs(*parsed, [f"tags/{wanted}", f"heads/{wanted}"], first=True)
+            there = bool(answer["found"])
+        else:
+            there = False
+        if there:
+            ref = wanted
+            picked["status"] = "target-ref"
+            out["via"] = answer and answer["via"]
+        elif answer is None or answer["status"] == "ok" or answer["cause"] == "ref-not-found":
+            _no_target_ref(out, source_repo, target_ref, version)
+        else:
+            return _not_read(f"the ref {target_ref}", answer["message"])
+
+    if ref is None and version:
+        picked.update(mode="implicit" if args.implicit else "explicit", requested=version, reason=None)
+        before, _bare, after = _tag_forms(version, name or None, args.implicit)
+        forms = list(dict.fromkeys([*before, *after]))
+        asked = [f"tags/{form}" for form in forms if _ref_ok_without_git(form)]
+        answer = probe.probe_refs(*parsed, asked)
+        tags = [tag.removeprefix("tags/") for tag in answer["found"]]
+        all_asked = answer["status"] == "ok" and len(asked) == len(forms) and not after
+        unlisted = None
+        if not (tags and all_asked):
+            # A gh that has just hung would take the time git needs.
+            hung = [call["result"] for call in answer["probes"] if call["probe"] == "gh"][-1:] == ["timeout"]
+            listed = probe.probe_tags(*parsed, [], 0, patient=True, ask_gh=not hung)
+            why = "; ".join(dict.fromkeys(call["detail"] for call in listed["probes"]
+                                          if call["target"] == "tags" and call["detail"]))
+            if listed["status"] == "ok":
+                answer, tags = listed, list(dict.fromkeys([*listed["tags"], *tags]))
+            elif all_asked:
+                unlisted = why
+            elif tags:
+                out["warnings"].append(f"the tag list of {source_repo} was not read to its end; version {version} was "
+                                       f"looked up by name ({', '.join(tags)}), and another tag can match it too")
+            else:
+                return _not_read(f"a tag of version {version}", listed["message"] if answer["via"] is None else (
+                    f"GitHub answered for {source_repo}, but its tag list could not be read ({why})."))
+        out["via"] = answer["via"]
+        ref = _pick_tag(out, tags, source_repo, version, name, args, unlisted)
+        if out["status"] == "ambiguous":
+            return 0, out
+
+    out.update(status="found", source_ref=ref or "HEAD")
     return 0, out
 
 
@@ -1844,6 +2025,18 @@ def _build_parser() -> argparse.ArgumentParser:
     p_resolve.add_argument("--timeout", type=float, default=DEFAULT_TIMEOUT_SEC,
                            help="seconds resolve may take (default 100)")
 
+    p_ref = sub.add_parser("ref", help="find the ref resolve would read through GitHub, without git")
+    p_ref.add_argument("--source-repo", required=True, help="the github.com repository (URL or owner/repo)")
+    p_ref.add_argument("--brief", default="",
+                       help="the skill brief, in place of --target-ref, --version, --name and --implicit")
+    p_ref.add_argument("--target-ref", default="", help="tag, branch, HEAD or commit to look for")
+    p_ref.add_argument("--version", default="", help="version to find among the tags")
+    p_ref.add_argument("--name", default="", help="skill name, for the monorepo tag forms")
+    p_ref.add_argument("--implicit", action="store_true",
+                       help="--version is only a hint: try the version and v<version> alone")
+    p_ref.add_argument("--timeout", type=float, default=DEFAULT_TIMEOUT_SEC,
+                       help="seconds ref may take (default 100)")
+
     p_advance = sub.add_parser("advance", help="move the workspace clone to the recorded commit")
     p_advance.add_argument("--clone", required=True, help="the workspace clone open reported")
     p_advance.add_argument("--source-repo", required=True, help="metadata.json source_repo")
@@ -1897,13 +2090,13 @@ def _parse_brief(raw: bytes):
 
 
 def _read_recorded(args: argparse.Namespace) -> None:
-    """Fill the arguments --metadata (open, advance) or --brief (resolve) stands for. Raises ValueError."""
+    """Fill the arguments --metadata (open, advance) or --brief (resolve, ref) stands for. Raises ValueError."""
     path = getattr(args, "metadata", "") or getattr(args, "brief", "")
     if not path:
         return
     try:
         raw = Path(path).read_bytes()
-        data = _parse_brief(raw) if args.cmd == "resolve" else json.loads(raw)
+        data = _parse_brief(raw) if args.cmd in ("resolve", "ref") else json.loads(raw)
     except (OSError, ValueError, RecursionError) as exc:
         raise ValueError(f"cannot read {Path(path).as_posix()}: {exc}") from exc
     if not isinstance(data, dict):
@@ -1928,6 +2121,8 @@ def main(argv: list[str] | None = None) -> int:
             code, out = open_tree(args)
         elif args.cmd == "resolve":
             code, out = resolve(args)
+        elif args.cmd == "ref":
+            code, out = ref_on_github(args)
         elif args.cmd == "advance":
             code, out = 0, advance(args)
         elif args.cmd == "classify":
