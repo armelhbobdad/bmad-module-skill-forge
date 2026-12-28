@@ -303,6 +303,17 @@ def test_another_host_git_cannot_read_gives_the_halt_its_message(hosts):
     assert out["message"]
 
 
+def test_without_git_the_message_names_git(hosts, monkeypatch):
+    """No git on the PATH, at Quick tier too: the halt says what is missing, and no other tool is tried."""
+    brief, empty = hosts / "brief.yaml", hosts / "bin"
+    brief.write_text(f"name: widgets\nsource_repo: {GITLAB}\ntarget_version: '1.0.0'\n", encoding="utf-8")
+    empty.mkdir()
+    monkeypatch.setenv("PATH", str(empty))
+    code, out = _resolve(GITLAB, brief)
+    assert (code, out["status"], out["reason"], out["tree"]) == (3, "unavailable", "git-unavailable", None)
+    assert out["message"].startswith("git is not installed")
+
+
 HALT = ("**HARD HALT** (exit code 3, `source-not-found`, phase `extract`): \"Could not read `{source_repo}`: "
         "{source_resolve_message}. Skill Forge reads a repository on another host than github.com only through git. Clone it and "
         "set `source_repo` in the brief to that folder. If `gh` is signed in to the host, `gh auth setup-git --hostname {host}` "
@@ -358,6 +369,29 @@ def test_brief_skill_halts_for_another_host():
     # Before anything asks GitHub, and before the first command that takes the repository.
     assert headless.index(words) < headless.index("gh api --hostname github.com user") < headless.index("'repos/{github_repo}'")
     assert analyze.index(words) < analyze.index("--repo-url='https://github.com/{github_repo}'")
+
+
+def test_the_contract_and_the_docs_say_where_another_host_ends():
+    """The exit table names the step, and each page that says what Quick tier reads says it of GitHub alone."""
+    contract = _read(BRIEF + "invocation-contract.md")
+    assert "step 1 §4 (a headless `target_repo` on another host than github.com: target inaccessible)" in contract
+    assert ("at Forge tier or above, or at any tier from another host than github.com, records, as its `source_root`, the clone"
+            in _read("skf-update-skill/references/load-baseline.md"))
+    for page, sentences in {
+        "troubleshooting.md": (
+            "only through git, at every tier. When git cannot read it, Create Skill stops with exit code 3 (`source-not-found`)",
+            "`gh auth setup-git --hostname <host>` lets git use that login. Otherwise clone the repository yourself and set "
+            "`source_repo` in the brief to the folder.",
+            "its headless run stops with exit code 3 (`target-inaccessible`) for a repository on another host.",
+            "from documentation only, or at Quick tier from a repository on GitHub.\n"),
+        "verifying-a-skill.md": (
+            "it cloned (Forge tier and above, and at Quick tier when the repository is on another host than GitHub) |",
+            "| Create Skill at Quick tier, from a repository on GitHub (it clones none) |",
+            "| Create Skill, from a repository on GitHub it failed to clone (Forge tier and above) |"),
+    }.items():
+        text = (REPO / "docs" / page).read_text(encoding="utf-8")
+        for sentence in sentences:
+            assert text.count(sentence) == 1, (page, sentence)
 
 
 def test_quick_tier_reads_another_host_as_it_reads_a_folder():

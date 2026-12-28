@@ -3845,12 +3845,13 @@ def test_the_docs_say_which_workflows_record_a_commit_sha():
             "uncommitted changes.") in records
     rows = dict(re.findall(r"^\| ((?:Create|Stack|Quick) Skill[^|]*) \| (.*) \|$", records, re.M))
     for row, tokens in {
-        "Create Skill, from a remote repository it cloned (Forge tier and above)": (
+        "Create Skill, from a remote repository it cloned (Forge tier and above, and at Quick tier when the repository is on another host than "
+        "GitHub)": (
             "A file and a line in the repository | The commit the files were read at",),
-        "Create Skill at Quick tier, from a remote repository (it clones none)": (
+        "Create Skill at Quick tier, from a repository on GitHub (it clones none)": (
             "read from GitHub one by one, from the default branch, whatever version you target | The commit GitHub gave for that branch when the run asked, "
             "or `null` when it gave none",),
-        "Create Skill, from a remote repository it failed to clone (Forge tier and above)": (
+        "Create Skill, from a repository on GitHub it failed to clone (Forge tier and above)": (
             "read from GitHub one by one, at the ref Create Skill resolved (the `source_ref` in `metadata.json`), or from the default branch when it "
             "resolved none | `null`",),
         "Create Skill, from a local folder": (
