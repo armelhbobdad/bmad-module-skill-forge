@@ -648,6 +648,19 @@ class TestGhCall:
         status, out, detail = _mod()._gh(["search", "issues", "--repo", "acme/lib", "parse"], 30.0)
         assert (status, out) == (result, "") and detail
 
+    @pytest.mark.parametrize("set_up_for", [None, "ghe.example.com"])
+    def test_every_call_asks_github_whatever_gh_is_set_up_for(self, tmp_path, fake_gh, monkeypatch, set_up_for):
+        """`gh search` has no option for a host: it asks the one GH_HOST names, or the only one gh is signed in to."""
+        script = tmp_path / "bin" / "gh"
+        script.write_text(f"#!{sys.executable}\nimport os\nprint(os.environ.get('GH_HOST'), os.environ.get('LC_ALL'))\n",
+                          encoding="utf-8")
+        monkeypatch.delenv("GH_HOST", raising=False)
+        if set_up_for:
+            monkeypatch.setenv("GH_HOST", set_up_for)
+        for args in (["search", "issues", "--repo", "acme/lib", "parse"], ["issue", "list", "-R", "github.com/acme/lib"]):
+            assert _mod()._gh(args, 30.0) == ("ok", "github.com C\n", "")
+        assert os.environ.get("GH_HOST") == set_up_for
+
     def test_a_hanging_gh_is_stopped(self, fake_gh, monkeypatch):
         monkeypatch.setenv("FAKE_GH_MODE", "hang")
         status, _out, detail = _mod()._gh(["issue", "list"], 1.0)

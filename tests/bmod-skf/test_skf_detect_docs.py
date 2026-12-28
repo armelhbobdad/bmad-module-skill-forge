@@ -406,7 +406,7 @@ class TestDetectDocsFolder:
         completed = subprocess.CompletedProcess(["gh"], returncode, stdout="0123abc\n", stderr=stderr)
         with patch.object(mod.subprocess, "run", return_value=completed) as run:
             assert mod._gh_api_error("repos/o/r/commits/v1") == expected
-        assert run.call_args.args[0] == ["gh", "api", "repos/o/r/commits/v1", "--silent"]
+        assert run.call_args.args[0] == ["gh", "api", "--hostname", "github.com", "repos/o/r/commits/v1", "--silent"]
         with patch.object(mod.subprocess, "run", side_effect=FileNotFoundError):
             assert mod._gh_api_error("repos/o/r/commits/v1") == ""
 

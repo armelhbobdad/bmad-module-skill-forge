@@ -106,7 +106,7 @@ def test_the_clone_takes_a_tag_as_it_is(tmp_path, shell):
     clone = _line("skf-brief-skill/references/analyze-target.md", "git clone --depth 1 --branch")
     run_dir = tmp_path / "run"
 
-    done = _in_shell(shell, clone.replace("https://github.com/{owner}/{repo}.git", origin.as_uri())
+    done = _in_shell(shell, clone.replace("https://github.com/{github_repo}.git", origin.as_uri())
                      .replace("{run_dir}", run_dir.as_posix()).replace("{analysis_ref}", _quoted(TAG)), tmp_path / "work")
     assert done.returncode == 0, done.stderr
     assert (run_dir / "clone" / "a.txt").read_bytes() == b"one\n"
@@ -293,7 +293,7 @@ def test_a_version_file_and_a_maven_property_are_read_the_same_way(tmp_path):
 # version, a URL, and the name of a package, a dependency or a stack's library.
 OUTSIDE_VALUES = frozenset({
     "{analysis_ref}", "{source_ref}", "{source_ref or HEAD}", "{target_ref}", "{target_ref_override}", "{ref}",
-    "{upstream_ref}", "{pin_value}", "{pinned_ref}", "{chosen tag}", "{branch}", "<tag>", "{source_version}",
+    "{upstream_ref}", "{pin_value}", "{pinned_ref}", "{chosen tag}", "{github_repo}", "<tag>", "{source_version}",
     "{clone_url}", "{origin}", "{llms-url}", "{sitemap-url}", "{url}", "{temporal_repo}", "{source_repo}",
     "{the first line it printed}",
     "{libA}", "{libB}", "{a}", "{b}", "{skillName}", "{stack_libraries}",

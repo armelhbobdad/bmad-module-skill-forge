@@ -22,7 +22,7 @@ AI agents hallucinate API calls. They invent function names, guess parameter typ
 
 ## The fix
 
-Skill Forge reads a library's source code and docs and writes a skill: an instruction file (SKILL.md) your AI agent loads before it writes code. With Create Skill, which [forge-auto](/docs/forge-auto.md) runs for you, almost every documented export comes with a receipt. The receipt points back to where the export came from: a file and line in the source, or the documentation page it was read from. When Create Skill clones the source repository, the skill also records the commit it read. Create Skill clones a remote repository at Forge tier and above.
+Skill Forge reads a library's source code and docs and writes a skill: an instruction file (SKILL.md) your AI agent loads before it writes code. With Create Skill, which [forge-auto](/docs/forge-auto.md) runs for you, almost every documented export comes with a receipt. The receipt points back to where the export came from: a file and line in the source, or the documentation page it was read from. When Create Skill clones the source repository, the skill also records the commit it read. At Forge tier and above, and at Quick tier from another host than GitHub, Create Skill clones a remote repository when it can.
 
 <div class="receipt-sample">
   <span class="receipt-sample__label">An ast-grep receipt looks like</span>
@@ -61,7 +61,7 @@ Requires [Node.js](https://nodejs.org/) >= 22, [Python](https://www.python.org/)
 
 ```bash
 npx skills@~1.12.2 add "bmad-code-org/BMAD-METHOD/skills/core-tools#v7.3.0" --skill "*"
-npx skills@~1.12.2 add "armelhbobdad/bmad-module-skill-forge#v14.4.0" --skill "*"
+npx skills@~1.12.2 add "armelhbobdad/bmad-module-skill-forge#v14.5.0" --skill "*"
 ```
 
 Run both commands yourself, in your own terminal, not through your AI coding tool. Use a terminal that no coding agent opened, or the skills CLI asks nothing. When it could fetch findings from third-party scanners, each shows them in a table, then asks "Security findings flagged above. Proceed with installation anyway?", with No as the default. Read the findings before you answer; with no table, read the skills' pages on skills.sh yourself, [Skill Forge's](https://skills.sh/armelhbobdad/bmad-module-skill-forge) and [BMAD's core tools'](https://skills.sh/bmad-code-org/BMAD-METHOD) ([what the skills CLI asks](/docs/getting-started.md#what-the-skills-cli-asks)).

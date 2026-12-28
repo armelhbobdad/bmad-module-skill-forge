@@ -1148,7 +1148,7 @@ async function testInstallAndUpdateSteps() {
         `${label}: every skills CLI command ${command} prints names the one version`,
         skillsCli.join('\n'),
       );
-      // BMAD's own installer shows no security review with --yes, so no step installs Skill Forge through it.
+      // BMAD's own installer shows no security findings, so no step installs Skill Forge through it.
       assert(!/npx bmad-method install/.test(result.output), `${label}: ${command} names no install through BMAD's installer`);
       const installs = skillsCli.some((text) => / (?:add|update)$/.test(text));
       assert(

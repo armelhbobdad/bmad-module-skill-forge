@@ -76,6 +76,10 @@ describes, so a change on one side that the other does not follow fails:
   which commands it does not see); and no paragraph that names the review,
   its table or its question says to answer Yes, in the forms
   _tells_to_say_yes sees.
+- Updating BMAD in Getting Started adds each BMAD module at the release the
+  install step names, and leaves the override forms to Troubleshooting;
+  BMAD Synergy says which BMAD release each difference is about, and puts a
+  content skill under `[agent]` in Amelia's own file.
 
 Every slicer asserts its markers, so a renamed heading fails instead of
 passing vacuously.
@@ -86,7 +90,9 @@ from __future__ import annotations
 import ast
 import importlib.util
 import json
+import os
 import re
+import subprocess
 import tomllib
 from pathlib import Path
 
@@ -171,13 +177,22 @@ SKILLS_CLI = f"npx {SKILLS_SPEC}"
 def _core_tools_release() -> str:
     """The BMAD core-tools release the helper CLI's install steps add (CORE_TOOLS_RELEASE in v13-defaults.js). Each skills
     CLI command of the docs that adds the core tools names it too, and no page names another one to add
-    (_core_tools_refs). It is not the minimum SKF accepts (REQUIRED_BMAD there)."""
+    (_module_refs). It is not the minimum SKF accepts (REQUIRED_BMAD there)."""
     found = re.findall(r"^const CORE_TOOLS_RELEASE = '(\d+\.\d+\.\d+)';$", _read(V13_DEFAULTS_JS), re.M)
     assert len(found) == 1, found
     return found[0]
 
 
 CORE_TOOLS_RELEASE = _core_tools_release()
+
+
+def _required_bmad() -> str:
+    """The oldest `bmad` release Skill Forge accepts (REQUIRED_BMAD in v13-defaults.js)."""
+    [found] = re.findall(r"^const REQUIRED_BMAD = Object\.freeze\(\{[^}]*?version: '(\d+\.\d+\.\d+)'", _read(V13_DEFAULTS_JS), re.M)
+    return found
+
+
+REQUIRED_BMAD = _required_bmad()
 
 
 def _slice(text: str, start: str, end: str) -> str:
@@ -725,7 +740,7 @@ def test_getting_started_names_the_statuses_the_tool_report_prints():
         assert token in report, token
     commands = _slice(_read(GETTING_STARTED), "### The helper CLI", "### The tool report")
     install = next(line for line in commands.splitlines() if "skill-forge@latest update" in line)
-    assert ("print the install or update steps above, with Skill Forge pinned to the helper's version, and change "
+    assert ("print the install steps or the Skill Forge update steps above, with Skill Forge pinned to the helper's version, and change "
             "nothing") in install
     assert "they add the migration step after setup" in install
     status = next(line for line in commands.splitlines() if "skill-forge status" in line)
@@ -2977,7 +2992,7 @@ def test_update_steps_add_skill_forge_again_at_the_newer_tag_first():
     the re-add, as the helper's do, and name `npx skills update` only for an install from the default branch."""
     readd = f'{SKILLS_CLI} add "armelhbobdad/bmad-module-skill-forge#v14.x.y" --skill "*"'
     for name, section in (
-        ("getting-started", _slice(_read(GETTING_STARTED), "### Updating Skill Forge", "### The helper CLI")),
+        ("getting-started", _slice(_read(GETTING_STARTED), "### Updating Skill Forge", "### Updating BMAD")),
         ("upgrading-to-13", _slice(_read(UPGRADING), "## Updating Skill Forge 13 later", "## Rolling back")),
     ):
         default_branch = f"Installed from the default branch, not a tag? `{SKILLS_CLI} update`"
@@ -3348,21 +3363,123 @@ def test_the_install_pages_quote_the_skills_cli_question_and_leave_the_answer_to
             if "skills CLI" in text and "your own terminal" in text:
                 assert "Use a terminal that no coding agent opened, or the skills CLI asks nothing." in text, name
     # BMAD's installer is not a way round that review, and no page says its questions hold one.
-    assert "Run with `--yes`, it shows no security review, so it does not replace that one" in _read(GETTING_STARTED)
-    assert ("Do not count on it for a security review: with `--yes` it shows none, and SKF has not tested whether it shows "
-            "one without.") in _read(UPGRADING)
+    assert "It shows no security findings, so it does not replace that review" in _read(GETTING_STARTED)
+    assert "Do not count on it for a security review: it shows none." in _read(UPGRADING)
+    assert "`npx bmad-method`. That installer shows no security findings." in _read(SYNERGY)
 
 
-def _core_tools_refs(text: str) -> set[str]:
-    """Each ref the text gives BMAD's core tools to add, led by its `#`, in the three forms that can name one: after
-    `core-tools`, as in the skills CLI's source and in the `-m` or `--modules` value of BMAD's own installer, and in the
-    folder's address on GitHub. A skills CLI `add` with the source right after it and no ref gives an empty one. A
+def _updating_bmad() -> str:
+    return _slice(_read(GETTING_STARTED), "### Updating BMAD", "### The helper CLI")
+
+
+def test_updating_bmad_adds_each_module_at_the_release_of_the_install_step():
+    """The section's three commands add the core tools, the Method and Toolsmith at the release step 1 installs. What it
+    says `bmad setup` asks and removes was seen on the move from the oldest release Skill Forge accepts to that one, so
+    a move of either fails here until the section is followed again. The commands work over what BMAD's own installer
+    added too, which that installer's update moves with no findings shown."""
+    section, install = _updating_bmad(), _slice(_read(GETTING_STARTED), "## Install", "### Updating BMAD")
+    [block] = re.findall(r"```bash\n(.*?)```", section, re.S)
+    commands = [f'{SKILLS_CLI} add "bmad-code-org/BMAD-METHOD/skills/{module}#v{CORE_TOOLS_RELEASE}" --skill "*"'
+                for module in ("core-tools", "method", "toolsmith")]
+    assert block.splitlines() == commands
+    assert commands[0] in install
+    for token in (f"such as from {REQUIRED_BMAD} to {CORE_TOOLS_RELEASE}, add each BMAD module you have again at the new tag. "
+                  "Every project has the core tools; `/bmad status` lists the others. From your project folder, in your own terminal, run "
+                  "the line of each one you have:",
+                  "[read the security findings](#what-the-skills-cli-asks) before you answer, and choose the same scope as then",
+                  f"From {REQUIRED_BMAD} to {CORE_TOOLS_RELEASE}, these three modules ask nothing new.",
+                  f"in {CORE_TOOLS_RELEASE}, `bmad-ingest`, which `bmad-distill` replaces, and `bmad-qa-generate-e2e-tests`",
+                  # The words of 7.3.0's `bmad setup`, which lists a retired skill until it is removed.
+                  "Until you agree, it lists each as a problem, such as \"does not list the skill 'bmad-ingest'\", and does not "
+                  "call the install current.",
+                  "`npx bmad-method install` pins a module only when you name a tag. The lines above work for such an install too: they "
+                  "pin each module at the release Skill Forge is tested with, and show the security findings.",
+                  "The installer's own `npx bmad-method@7 update` moves every module installed without a tag to the newest commit of its "
+                  "default branch, Skill Forge included, and shows no security findings."):
+        assert token in section, token
+
+
+def test_updating_bmad_leaves_the_override_forms_to_troubleshooting():
+    """An override `bmad setup` lists is corrected as the troubleshooting entry shows: the section links to that entry,
+    by the anchor of its heading, and gives no form of its own, so the two cannot come apart. It may name a setting. Both
+    keep a setting that is in effect: one that is not, such as a key Skill Forge removed, is there to delete."""
+    section = _updating_bmad()
+    [heading] = [line for line in _read(TROUBLESHOOTING).splitlines()
+                 if line.startswith("### `bmad setup` lists an SKF override")]
+    anchor = re.sub(r"[^a-z0-9 -]", "", heading.removeprefix("### ").lower()).replace(" ", "-")
+    assert f"[Troubleshooting](/docs/troubleshooting.md#{anchor})" in section
+    assert "and do not delete a setting that is in effect just to clear the report" in section
+    assert "do not delete one that is in effect just to clear the report" in _read(TROUBLESHOOTING)
+    assert _forms_in(section, section) == []
+    for form in TYPED_FORMS:
+        key = form.split(" = ")[0]
+        assert not re.search(rf"\b{key}\s*=", section), key
+
+
+def test_synergy_puts_the_content_skill_in_amelias_own_file():
+    """From BMAD 7.3.0 Amelia builds, and reads `persistent_facts` under `[agent]` in her own file only: under
+    `[workflow]` there she does not start, and an entry in a Build skill's file does not reach her."""
+    build = _slice(_read(SYNERGY), "### Implement and Validate", "### Unattended Builds")
+    [block] = re.findall(r"```toml\n(.*?)```", build, re.S)
+    assert tomllib.loads(block) == {"agent": {"persistent_facts": ["file:.claude/skills/hono/SKILL.md"]}}
+    lead = _paragraph(build, "To keep one skill in front of Amelia in every session")
+    assert "to `persistent_facts` under `[agent]` in `_bmad/custom/bmad-agent-dev.toml`" in lead
+    after = _paragraph(build, "Write it under `[agent]`, not `[workflow]`")
+    for token in ("stops Amelia before she starts, with a `HALT` that names the key",
+                  "but on BMAD 7.3.0 Amelia does not read it: move it to her file"):
+        assert token in after, token
+    # On the older release, the sessions she starts for unattended work read another file.
+    many = _paragraph(build, f"On BMAD {CORE_TOOLS_RELEASE}, when Amelia orchestrates several stories, a fresh `bmad-agent-dev` builds each one")
+    assert many.endswith(f"and loads the same entry. On {REQUIRED_BMAD}, her unattended runs start `bmad-build-auto` instead, which does not read "
+                         "her file: add the entry to `persistent_facts` under `[workflow]` in `_bmad/custom/bmad-build-auto.toml` too.")
+    assert "(/docs/bmad-synergy.md#implement-and-validate)" in _updating_bmad()
+
+
+def test_synergy_says_which_bmad_release_it_describes():
+    """The page describes the release the install steps add. Skill Forge accepts an older one too, so each thing that
+    differs there is said of that release by name."""
+    synergy = _read(SYNERGY)
+    assert (f"it describes BMAD {CORE_TOOLS_RELEASE}, and says where {REQUIRED_BMAD}, the oldest release Skill Forge accepts, "
+            "differs.") in synergy
+    old, new = REQUIRED_BMAD, CORE_TOOLS_RELEASE
+    for token in (f"On BMAD {old}, Amelia hands each build to `bmad-build` or `bmad-build-auto`. BMAD {new} deprecates both: they still "
+                  "run, but only when you call them by name.",
+                  f"on BMAD {new}, its report holds a cited comparison that names no winner, and any advice stays in the chat; on {old} the "
+                  "report itself helps you choose.",
+                  f"On BMAD {old}, the default review of `bmad-build` reads both `AGENTS.md` and `CLAUDE.md`.",
+                  f"The entry works on BMAD {old} too, in a session you start with Amelia.",
+                  f"On BMAD {old}, `bmad-build` copies those paths into its plan,",
+                  f"On BMAD {old} the unattended skill is `bmad-build-auto`:",
+                  f"BMAD {new} still runs it, as a deprecated skill you call by name.",
+                  f"When it finds none, BMAD {new}'s `bmad-eval` writes them with you:",
+                  f"On BMAD {old} it always stops and says so, and you write the cases,",
+                  f"On BMAD {new} it edits the whole file, with no markers of its own,",
+                  f"A {new} retrospective (`bmad-retrospective`) can also propose cutting lines from `AGENTS.md`:",
+                  f"On BMAD {old}, `bmad-project-context` keeps its rules in a block between",
+                  f"BMAD {new} offers to remove those two markers."):
+        assert token in synergy, token
+    # The skills that 7.3.0 deprecates stand in no diagram and no trigger, where a reader would start one.
+    diagrams = re.findall(r"```mermaid\n(.*?)```", synergy, re.S)
+    triggers = [line for line in synergy.splitlines() if line.startswith("**Trigger")]
+    assert diagrams and triggers
+    for line in [*"".join(diagrams).splitlines(), *triggers]:
+        assert "bmad-build" not in line, line
+
+
+# The BMAD modules the docs give a command for.
+BMAD_MODULES = "core-tools|method|toolsmith"
+
+
+def _module_refs(text: str) -> set[str]:
+    """Each ref the text gives one of BMAD_MODULES to add, led by its `#`, in the three forms that can name one: after
+    the module's name, as in the skills CLI's source and in the `-m` or `--modules` value of BMAD's own installer, and in the
+    address on GitHub of the module's own folder, not of a skill or a file in it: that one shows a source. A skills CLI `add` with the source right after it and no ref gives an empty one. A
     command of BMAD's installer that names no release (`npx bmad-method@7 install`) gives none: it takes the default
     branch, and the pages for a project on BMAD v6 give it on purpose."""
-    source = r"bmad-code-org/BMAD-METHOD/skills/core-tools"
+    source = rf"bmad-code-org/BMAD-METHOD/skills/(?:{BMAD_MODULES})"
     return {*re.findall(rf"add [\"']?{source}([^\s\"'`]*)", text, re.I),
-            *re.findall(r"(?<![\w-])core-tools(#[^\s\"'`,)]*)", text, re.I),
-            *(f"#{ref}" for ref in re.findall(r"BMAD-METHOD/tree/([^\s\"'`)]+?)/skills/core-tools(?![\w-])", text, re.I))}
+            *re.findall(rf"(?<![\w-])(?:{BMAD_MODULES})(#[^\s\"'`,)]*)", text, re.I),
+            *(f"#{ref}" for ref in re.findall(rf"BMAD-METHOD/tree/([^\s\"'`)]+?)/skills/(?:{BMAD_MODULES})(?!/?[\w-])", text, re.I))}
 
 
 @pytest.mark.parametrize("text,refs", [
@@ -3370,26 +3487,29 @@ def _core_tools_refs(text: str) -> set[str]:
     ("npx skills@~1.12.2 add bmad-code-org/BMAD-METHOD/skills/core-tools --skill bmad", {""}),
     ('npx skills add "bmad-code-org/BMAD-METHOD/skills/core-tools#main"', {"#main"}),
     ("npx bmad-method@7.2.1 install -m 'core-tools#v1.2.3' -t claude-code", {"#v1.2.3"}),
-    ("npx bmad-method install --modules=method#v7.3.0,core-tools#v1.2.3,toolsmith -y", {"#v1.2.3"}),
+    ("npx bmad-method install --modules=method#v7.3.0,core-tools#v1.2.3,toolsmith#dev -y", {"#v7.3.0", "#v1.2.3", "#dev"}),
     ("npx bmad-method install \\\n  -m core-tools#main", {"#main"}),
     ("Name a tag for each, as in `-m core-tools#v1.2.3`.", {"#v1.2.3"}),
     ('npx skills add "https://github.com/bmad-code-org/BMAD-METHOD/tree/v1.2.3/skills/core-tools" --skill "*"', {"#v1.2.3"}),
     ("[the core tools](https://github.com/bmad-code-org/bmad-method/tree/main/skills/core-tools)", {"#main"}),
-    # No release named, and no release of the core tools.
+    ("https://github.com/bmad-code-org/BMAD-METHOD/tree/v1.2.3/skills/method", {"#v1.2.3"}),
+    ("(https://github.com/bmad-code-org/BMAD-METHOD/tree/main/skills/toolsmith/)", {"#main"}),
+    # No release named, and no release of these modules.
     ("npx bmad-method@7 install", set()),
     ("npx bmad-method@7 install -m core-tools,method", set()),
-    ("npx bmad-method@7 install -m method#v1.2.3", set()),
+    ("npx bmad-method@7 install -m creative#v1.2.3", set()),
     ("`github:bmad-code-org/BMAD-METHOD/skills/core-tools`", set()),
-    ("https://github.com/bmad-code-org/BMAD-METHOD/tree/v1.2.3/skills/method", set()),
+    ("https://github.com/bmad-code-org/BMAD-METHOD/tree/v1.2.3/skills/creative", set()),
+    ("[her skill](https://github.com/bmad-code-org/BMAD-METHOD/tree/main/skills/method/bmad-agent-dev)", set()),
 ], ids=["source", "no-ref", "branch", "installer", "installer-list", "installer-continued", "option-alone", "github-folder",
-        "github-link", "installer-plain", "installer-no-ref", "installer-other-module", "record-source", "github-other-folder"])
-def test_the_refs_of_the_core_tools_are_read_in_each_form(text, refs):
-    assert _core_tools_refs(text) == refs
+        "github-link", "github-method", "github-slash", "installer-plain", "installer-no-ref", "installer-other-module", "record-source", "github-other-folder", "github-skill"])
+def test_the_refs_of_bmads_modules_are_read_in_each_form(text, refs):
+    assert _module_refs(text) == refs
 
 
 def test_the_docs_give_the_commands_the_helper_cli_prints():
     """The docs say the helper prints their install steps, and quote what it prints: both have one form of each command, and
-    neither a step that installs through BMAD's own installer, which shows no security review with `--yes`."""
+    neither a step that installs through BMAD's own installer, which shows no security findings."""
     steps = _read(STEPS)
     for built in ('bmad: skillsCli(`add "${core}#v${CORE_TOOLS_RELEASE}" --skill "*"`),',
                   'skf: skillsCli(`add "${REPOSITORY}#v${version}" --skill "*"`),',
@@ -3398,10 +3518,10 @@ def test_the_docs_give_the_commands_the_helper_cli_prints():
     assert "bmad-method install" not in steps
     core = f'{SKILLS_CLI} add "bmad-code-org/BMAD-METHOD/skills/core-tools#v{CORE_TOOLS_RELEASE}" --skill "*"'
     assert core in _read(REPO_ROOT / "CONTRIBUTING.md")
-    # Where a page or a skill names a release of the core tools to add, it is this one: not the minimum, another release
-    # or a branch. _core_tools_refs says which forms it reads, and that BMAD's own installer with no release passes.
+    # Where a page or a skill names a release of one of these BMAD modules to add, it is this one: not the minimum, another
+    # release or a branch. _module_refs says which forms it reads, and that BMAD's own installer with no release passes.
     for name, text in _printed_texts():
-        assert _core_tools_refs(text) <= {f"#v{CORE_TOOLS_RELEASE}"}, name
+        assert _module_refs(text) <= {f"#v{CORE_TOOLS_RELEASE}"}, name
     skf = re.compile(re.escape(f'{SKILLS_CLI} add "armelhbobdad/bmad-module-skill-forge#v') + r'\d+\.\d+\.\d+" --skill "\*"\n')
     for path in (README, DOCS / "index.md", GETTING_STARTED, UPGRADING):
         assert core in _read(path) and skf.search(_read(path)), path.name
@@ -3421,7 +3541,7 @@ def test_the_docs_give_the_commands_the_helper_cli_prints():
     assert "addAgainCommand(at, 'project')" in _read(REPO_ROOT / "tools" / "cli" / "commands" / "migrate.js")
     # The commands the pages give to update have no scope, and the skills CLI proposes the last one chosen, for any skill.
     scope = "When it asks for the scope, choose the same one as in your first install."
-    updating = _slice(_read(GETTING_STARTED), "### Updating Skill Forge", "### The helper CLI")
+    updating = _slice(_read(GETTING_STARTED), "### Updating Skill Forge", "### Updating BMAD")
     for paragraph in (_paragraph(updating, "From your project folder, in your own terminal, add SKF again"),
                       _paragraph(guide, "Step 2 pinned Skill Forge to a tag"),
                       _paragraph(guide, "1. **Add Skill Forge again at a 14 tag**")):
@@ -3721,23 +3841,28 @@ _READS_A_COMMIT = re.compile(r"source_commit|(?<!pre-)\bcommits?\b(?!-dir)|rev-p
                              r"|commit_sha|branches/|git/refs?/|\b(?-i:HEAD)\b|\bgit\b[^\n`]*\b(?:log|show|describe)\b", re.I)
 _CHECKS_THE_TREE = re.compile(r"uncommitted|not (?:yet )?committed|local(?:ly)? modif|--porcelain|update-index|\bdirty\b|\bworking[- ]tree\b"
                               r"|\bgit\b[^\n`]*\b(?:status|diff|stash|ls-files)\b", re.I)
-# What Stack Skill and its render script say of a commit today: a field that no step fills, and the folder swap.
-_STACK_COMMIT_WORDS = (
+# What Stack Skill and its render script say of a commit today, each once: a field that no step fills, and the folder swap.
+_STACK_COMMIT_WORDS = dict.fromkeys((
     '"source_commit": {"{repo_1}": "{hash_1}", "{repo_2}": "{hash_2}"}', '"source_commit": null', "(`source_repo` / `source_commit` / `source_ref`)",
     "`source_repo` and `source_commit` capture the upstream anchor(s)", "(`source_repo`, `source_commit`, `source_ref`) are `null`",
     "`source_repo`, `source_commit` and `generated_at`", "source_commit, source_ref and generated_at)", "which §9 commits whole",
-    "### 9. Commit Staging Directory")
-# What Create Skill's extract step says of one: where the capture is described, the field of the run's record, and the default branch.
-_EXTRACT_COMMIT_WORDS = ("source-commit capture, version reconciliation", "Source Commit Capture and Version Reconciliation",
-                         "`source_ref`, `source_commit`, `tag_resolution` (the object", '"source_commit": "<source_commit>"', "its `source_ref` is `HEAD`",
-                         "A Quick-tier remote source is listed at `HEAD`, whatever `source_ref` the brief holds.")
+    "### 9. Commit Staging Directory"), 1)
+# What Create Skill's extract step says of one, and how often: where the capture is described, the field of the run's record,
+# and the default branch.
+_EXTRACT_COMMIT_WORDS = {"source-commit capture, version reconciliation": 1, "Source Commit Capture and Version Reconciliation": 2,
+                         "`source_ref`, `source_commit`, `tag_resolution` (the object": 1, '"source_commit": "<source_commit>"': 1,
+                         "its `source_ref` is `HEAD`": 1,
+                         "A Quick-tier source on github.com is listed at `HEAD`, whatever `source_ref` the brief holds.": 1}
 _DOCS_FOLLOW = ("a step now speaks of a commit or of uncommitted changes. When it makes a row of the table in Verifying a Skill false, change the docs "
-                "first. When it does not, add its words to the known ones above.")
+                "first. When it does not, add its words, and how often they stand, to a list of known words for that scan.")
 
 
-def _beyond(texts: dict[str, str], pattern: re.Pattern, known: tuple[str, ...] = ()) -> list[str]:
-    """Where the pattern matches the texts, once the known words are taken out."""
-    found = []
+def _beyond(texts: dict[str, str], pattern: re.Pattern, known: dict[str, int] | None = None) -> list[str]:
+    """Where the pattern matches the texts, once the known words are taken out, and the known words that do not stand in them
+    as often as `known` says: a new step can use the same words."""
+    known = known or {}
+    counts = {words: sum(text.count(words) for text in texts.values()) for words in known}
+    found = [f"{words!r} stands {count} times, not {known[words]}" for words, count in counts.items() if count != known[words]]
     for name, text in texts.items():
         for words in known:
             text = text.replace(words, "")
@@ -3760,8 +3885,12 @@ def test_the_step_patterns_see_each_way_to_say_it():
                  "gh api repos/o/r/git/trees/main", "the head of the list", "the status of the run", "a git work tree with no .git in it", "Do not modify the inventory."):
         assert not _READS_A_COMMIT.search(text) and not _CHECKS_THE_TREE.search(text), text
     # Known words are taken out, and what stands next to them is still seen.
-    assert _beyond({"step": "It writes `source_commit`."}, _READS_A_COMMIT, ("It writes `source_commit`.",)) == []
-    assert _beyond({"step": "It writes `source_commit` from HEAD."}, _READS_A_COMMIT, ("It writes `source_commit`",)) == ["step: HEAD"]
+    assert _beyond({"step": "It writes `source_commit`."}, _READS_A_COMMIT, {"It writes `source_commit`.": 1}) == []
+    assert _beyond({"step": "It writes `source_commit` from HEAD."}, _READS_A_COMMIT, {"It writes `source_commit`": 1}) == ["step: HEAD"]
+    # They are known as often as they stand: a new step can say the same, and one that goes takes its entry with it.
+    known, step = {"Set `source_commit`": 1}, "Set `source_commit` from the clone."
+    assert _beyond({"a": step, "b": step}, _READS_A_COMMIT, known) == ["'Set `source_commit`' stands 2 times, not 1"]
+    assert _beyond({"a": "Set nothing."}, _READS_A_COMMIT, known) == ["'Set `source_commit`' stands 0 times, not 1"]
 
 
 def test_the_docs_say_which_workflows_record_a_commit_sha():
@@ -3794,14 +3923,14 @@ def test_the_docs_say_which_workflows_record_a_commit_sha():
                         # A failed clone keeps the ref resolve picked, and the steps read the files at it.
                         (access, "bind `source_ref` ← `source_ref` when it is not null and `HEAD` otherwise, and extract with the Quick tier strategy"),
                         (resolve, "out.update(source_ref=ref, ref_kind=kind)"),
-                        *((text, "'repos/{owner}/{repo}/git/trees/{source_ref}?recursive=1'") for text in (
+                        *((text, "'repos/{github_repo}/git/trees/{source_ref}?recursive=1'") for text in (
                             texts[f"{shared}entry-points-by-hand.md"], create["skills/skf-create-skill/references/component-extraction.md"], protocols)),
                         (protocols, "--ref='{source_ref}'"),
                         (create["skills/skf-create-skill/references/compile.md"], "and `source_ref` (a tag, a branch or `HEAD`) from the inventory's `run`"),
-                        (extract, "A Quick-tier remote source is read through `gh_bridge`"),
-                        (extract, "its `source_ref` is `HEAD`"), (texts[f"{shared}extraction-patterns.md"], "`gh_bridge.read_file(owner, repo, path, source_ref)`"),
+                        (extract, "The Quick-tier source is read through `gh_bridge`"),
+                        (extract, "its `source_ref` is `HEAD`"), (texts[f"{shared}extraction-patterns.md"], "`gh_bridge.read_file(github_repo, path, source_ref)`"),
                         (capture, '- **Local path:** `git -C "{source_root}" rev-parse HEAD`, if the path is a git repo'),
-                        (capture, "- **Quick tier (remote, no clone):** `gh api"),
+                        (capture, "- **Quick tier, source on github.com:** `gh api"),
                         (capture, "(not a git repo, API unavailable), set `source_commit: null`"),
                         *((texts[f"{shared}skill-sections.md"], f"[{tag}:") for tag in ("AST", "SRC", "EXT"))):
         assert token in text, token
@@ -3833,7 +3962,8 @@ def test_the_docs_say_which_workflows_record_a_commit_sha():
                   "- **A stack skill:** its `metadata.json` names no repository and no commit.",
                   "- **A skill built from any other local folder:**",
                   "`source_commit` is the commit its git repository was on, or `null` outside git. Changes you had not committed are read too, "
-                  "and nothing marks them as uncommitted. A folder that git ignores gets the commit of the project around it, which holds none of its files.",
+                  "and nothing marks them as uncommitted. A folder that git ignores, unless it is a git repository of its own, gets the "
+                  "commit of the project around it, which holds none of its files.",
                   "- **A skill built from a repository that Create Skill did not clone:** its files were read from GitHub one by one. At Quick tier, they "
                   "come from the default branch, and `source_commit` is the commit GitHub gave for that branch, if it gave one. After a failed clone, they "
                   "come from the ref Create Skill resolved (the `source_ref` in `metadata.json`), or from the default branch when it resolved none, and "
@@ -3845,17 +3975,19 @@ def test_the_docs_say_which_workflows_record_a_commit_sha():
             "uncommitted changes.") in records
     rows = dict(re.findall(r"^\| ((?:Create|Stack|Quick) Skill[^|]*) \| (.*) \|$", records, re.M))
     for row, tokens in {
-        "Create Skill, from a remote repository it cloned (Forge tier and above)": (
+        "Create Skill, from a remote repository it cloned (Forge tier and above, and at Quick tier when the repository is on another host than "
+        "GitHub)": (
             "A file and a line in the repository | The commit the files were read at",),
-        "Create Skill at Quick tier, from a remote repository (it clones none)": (
+        "Create Skill at Quick tier, from a repository on GitHub (it clones none)": (
             "read from GitHub one by one, from the default branch, whatever version you target | The commit GitHub gave for that branch when the run asked, "
             "or `null` when it gave none",),
-        "Create Skill, from a remote repository it failed to clone (Forge tier and above)": (
+        "Create Skill, from a repository on GitHub it failed to clone (Forge tier and above)": (
             "read from GitHub one by one, at the ref Create Skill resolved (the `source_ref` in `metadata.json`), or from the default branch when it "
             "resolved none | `null`",),
         "Create Skill, from a local folder": (
             "which `source_repo` names | The commit the folder's git repository was on, or `null` outside git.",
-            "does not check for uncommitted changes", "A folder that git ignores inside your project gets your project's commit"),
+            "does not check for uncommitted changes", "A folder that git ignores inside your project, unless it is a git repository of its own, gets your project's commit, which holds "
+            "none of its files"),
         "Create Skill, docs only": ("(`[EXT:...]`) | `null`",),
         "Stack Skill, from your project's code": (
             "in your own code or in a library's installed copy | Not in `metadata.json`.",
@@ -3878,6 +4010,32 @@ def test_the_docs_say_which_workflows_record_a_commit_sha():
         assert token in why, token
 
 
+def test_an_ignored_folder_has_the_commit_the_docs_say(tmp_path):
+    """The capture is `git -C <folder> rev-parse HEAD`: in a folder the project ignores, the project's commit, which holds none
+    of its files, unless the folder is a git repository of its own, whose commit holds them."""
+    env = {key: value for key, value in os.environ.items() if not key.startswith("GIT_")}
+    env.update(GIT_CONFIG_GLOBAL=os.devnull, GIT_CONFIG_NOSYSTEM="1")
+
+    def git(folder, *args):
+        options = ["-c", "user.name=t", "-c", "user.email=t@example.invalid", "-c", "commit.gpgsign=false"]
+        return subprocess.run(["git", "-C", str(folder), *options, *args], env=env, capture_output=True, text=True, encoding="utf-8",
+                              check=True).stdout.strip()
+
+    project, plain, clone = tmp_path / "project", tmp_path / "project" / "vendor" / "plain", tmp_path / "project" / "vendor" / "clone"
+    for folder in (plain, clone):
+        folder.mkdir(parents=True)
+        (folder / "index.js").write_text("", encoding="utf-8")
+    (project / ".gitignore").write_text("vendor/\n", encoding="utf-8")
+    for folder in (project, clone):
+        git(folder, "init", "-q")
+        git(folder, "add", ".")
+        git(folder, "commit", "-q", "-m", "first")
+    heads = {folder: git(folder, "rev-parse", "HEAD") for folder in (project, plain, clone)}
+    assert heads[plain] == heads[project] != heads[clone]
+    assert git(project, "ls-tree", "-r", "--name-only", "HEAD") == ".gitignore"
+    assert git(clone, "ls-tree", "-r", "--name-only", "HEAD") == "index.js"
+
+
 def test_the_docs_say_that_a_version_is_a_label_at_quick_tier():
     """At Quick tier Create Skill reads the default branch of a remote repository. A version the brief targets, which forge-auto
     sets from its pin or from the latest release, still becomes the skill's version, and nothing warns. The docs say so where
@@ -3885,19 +4043,28 @@ def test_the_docs_say_that_a_version_is_a_label_at_quick_tier():
     texts = _skill_texts()
     protocols = texts["skills/bmod-skf/scripts/shared/references/source-resolution-protocols.md"]
     auto_scope = texts["skills/skf-analyze-source/references/step-auto-scope.md"]
-    for text, token in ((protocols, "A Quick-tier remote source reads `HEAD`."),
+    for text, token in ((protocols, "A Quick-tier source on github.com reads `HEAD`."),
                         (protocols, "If `brief.target_version` is present, use it as the authoritative version for the skill. Do not warn about a "
                                     "brief-vs-source version mismatch"),
+                        # A local folder is read as it stands.
+                        (protocols, "When `brief.target_version` is set AND `source_repo` is a local path:"),
+                        (protocols, 'Proceed with local files as-is. Set `source_ref` to `"local"`.'),
+                        (auto_scope, "**For a local path (`{kind}` is `local`) when `--pin` is provided:** Emit a warning:"),
                         (auto_scope, "**For repo URLs when `--pin` is not provided (default):**"),
                         (auto_scope, '| `"tag"` | `{pinned_version}` | `{pinned_ref}` |')):
         assert token in text, token
     for page, tokens in {
-        "concepts.md": ("With Create Skill at Quick tier, a version you target is a label only, as described below.",
-                        "At Quick tier, Create Skill does read the default branch, whatever version you target: the skill still carries that version, and no "
+        "concepts.md": ("With Create Skill at Quick tier, a version you target on GitHub is a label only, as described below.",
+                        "At Quick tier, Create Skill does read the default branch of a GitHub repository, whatever version you target: the skill still carries that version, and no "
                         "warning says that its code came from the default branch."),
-        "forge-auto.md": ("Without `--pin`, SKF targets a GitHub repo's latest release tag, and otherwise uses the latest commit. Both need Forge tier or "
-                          "above: at Quick tier, Create Skill reads the default branch, whatever you pin, while the skill still carries the version of the "
-                          "tag you pinned, or of the latest release SKF found, and no warning says that its code came from the default branch.",),
+        "forge-auto.md": ("Without `--pin`, SKF targets a GitHub repo's latest release tag, and otherwise uses the latest commit. For a repository on "
+                          "GitHub, both need Forge tier or above: at Quick tier, Create Skill reads its default branch, whatever you pin, while the skill "
+                          "still carries the version of the tag you pinned, or of the latest release SKF found, and no warning says that its code came from "
+                          "the default branch. A repository on another host is read through git at every tier, at the version its brief names.",),
+        "workflows.md": ("- `target_version` pins a version of a remote repository, at Forge tier and above, and at Quick tier when it is on another "
+                         "host than GitHub; for a GitHub repository at Quick tier, and for a local folder, it only labels the skill (see [Version Pinning](/docs/concepts.md#version-pinning)).",
+                         "(add `--pin <version>` to pin a version of a GitHub repository, at Forge tier and above: see [Version "
+                         "Pinning](/docs/concepts.md#version-pinning))"),
     }.items():
         for token in tokens:
             assert token in _read(DOCS / page), (page, token)
@@ -3905,7 +4072,9 @@ def test_the_docs_say_that_a_version_is_a_label_at_quick_tier():
 
 def test_each_page_keeps_the_scope_of_its_claims():
     """The parts of the scope that no wording in DISPROVED_CLAIMS can hold, since a page would lack them: a mismatch is no bug
-    when a folder held uncommitted changes, forge-auto runs Create Skill, and what the two metadata.json fields hold."""
+    when a folder held uncommitted changes, forge-auto runs Create Skill, what the two metadata.json fields hold, which skills
+    the README's audit describes, which mismatch CONTRIBUTING asks to report, what a draft and a composed stack name, the
+    site's hero, and that Create Skill clones a remote repository when it can, and records no commit when it cannot."""
     not_a_bug = "unless the skill was built from a local folder with changes you had not committed."
     for page, tokens in {
         README: (not_a_bug, "compiles it with Create Skill, then tests and exports it",
@@ -3918,11 +4087,14 @@ def test_each_page_keeps_the_scope_of_its_claims():
         DOCS / "why-skf.md": (not_a_bug,),
         DOCS / "index.md": ("It scopes the skill, compiles it with Create Skill, tests it and exports it",
                             "Instructions for your AI, built from real source code and docs you can check them against.",
-                            f"{TAGLINE_COMMIT} Create Skill clones a remote repository at Forge tier and above.\n"),
+                            f"{TAGLINE_COMMIT} At Forge tier and above, and at Quick tier from another host than GitHub, Create Skill clones a "
+                            "remote repository when it can.\n"),
         DOCS / "examples.md": ("its draft has no citations for its exports.",),
         VERIFYING: (not_a_bug, "- `source_commit`: the commit SHA Create Skill recorded for the source ([what it says about each kind of source]"
                     "(#what-each-workflow-records))", "- `source_repo`: the source repository, or the local folder",
                     "records the commit the folder's git repository is on, or `null` outside git, without checking for uncommitted changes.",
+                    "When it cannot read a GitHub repository into a checkout, it reads the files from GitHub one by one and records `null`: see "
+                    "[What each workflow records](#what-each-workflow-records). When it cannot read a repository on another host, it stops.",
                     "| What commit was the source at? | `skills/{name}/{version}/{name}/metadata.json` → `source_commit` (see [What each workflow "
                     "records](#what-each-workflow-records)) |"),
     }.items():
@@ -3945,7 +4117,8 @@ TAGLINE_ADVICE = (f"A tagline speaks of a commit in these words only: {TAGLINE_C
                   "skill lacks is true too, but belongs further down the page.")
 _A_COMMIT = re.compile(r"(?<![^\W_])(?:commit(?:s|ted)?|shas?|revisions?|pin(?:s|ned)?|hash(?:es)?|tags?|snapshots?|(?-i:HEAD))(?![^\W_])", re.I)
 _CITES_ITS_SOURCE = re.compile(r"\b(?:cit(?:e|es|ed|ing)|(?<!check a )citations?|receipts?|file:line|files? and lines?"
-                               r"|(?:an?|the|its|exact) lines?|(?:link(?:s|ed)?|point(?:s|ed)?|trac(?:e|es|ed|eable)|tied|anchored) (?:back|to))\b", re.I)
+                               # A line to copy into a terminal is no line of a source.
+                               r"|(?<!copy )(?<!paste )(?<!run )(?<!add )(?<!type )(?<!enter )(?:an?|the|its|exact) lines?|(?:link(?:s|ed)?|point(?:s|ed)?|trac(?:e|es|ed|eable)|tied|anchored) (?:back|to))\b", re.I)
 _CITES_ELSEWHERE = re.compile(r"\b(?:(?:quick|stack) skills?|QS|SS|forge-quick|capstones?|other workflows?)\b", re.I)
 
 
@@ -3998,6 +4171,8 @@ def test_no_tagline_promises_a_commit_or_a_citation_for_every_skill():
                  "Instructions for your AI, built from source code and docs.", "Head to the docs to see how.",
                  "Create Skill cites the file and line, or the documentation URL, for almost every export it documents.",
                  "Almost every documented export cites its source in a skill compiled with Create Skill.", "Install it with one line in a terminal.",
+                 "Copy a line into your terminal to install it.", "Paste the line below into your terminal.", "Run the line below to install it.",
+                 "Type the line below into your terminal to install it.", "Enter the line below in a terminal.",
                  "Check a citation yourself, in three steps."):
         assert _tagline_faults(true) == [], true
     front = yaml.safe_load(_read(DOCS / "index.md").split("---\n")[1])
@@ -4104,7 +4279,7 @@ def _public_pages() -> dict[str, str]:
 
 # Products an approach could be named after, and a rules file, which names one. A page may list a platform SKF supports anywhere
 # else, a table that compares nothing included.
-_PRODUCT = re.compile(r"\b(?:copilot|cursor|windsurf|cline|codeium|tabnine|context7)|\.\w+rules\b", re.I)
+_PRODUCT = re.compile(r"\b(?:copilot|cursor|windsurf|cline|codeium|tabnine|context7)\b|\.\w+rules\b", re.I)
 
 
 def _compared(text: str) -> list[list[str]]:
@@ -4126,7 +4301,7 @@ def test_a_comparison_names_an_approach_and_no_product():
         for named in ("IDE built-in context (Copilot, Cursor)", "IDE built-in context (Cursor, Copilot)", "IDE built-in context (GitHub Copilot)",
                       "Hand-edited `.cursorrules`", "Hand-edited `.windsurfrules`", "Cursor", "Windsurf", "Cline", "Codeium", "Tabnine", "Context7", "Hand-edited `.airules`"):
             assert any(_PRODUCT.search(cell) for cells in _compared(f"Text.\n\n{table.format(named)}\nMore.") for cell in cells), (table, named)
-        for approach in ("IDE built-in context", "Hand-edited rules files", "MCP doc servers", "Skill scaffolding (`npx skills init`)"):
+        for approach in ("IDE built-in context", "Hand-edited rules files", "MCP doc servers", "Skill scaffolding (`npx skills init`)", "Cursory reading of the docs"):
             assert [_PRODUCT.findall(" ".join(cells)) for cells in _compared(table.format(approach))] == [[]], (table, approach)
     # A platform outside a comparison, and in another cell of one, may be named.
     assert _compared("It works in Cursor.\n\n| Platform | File |\n|---|---|\n| Cursor | `.cursorrules` |\n") == []
