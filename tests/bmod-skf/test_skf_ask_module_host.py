@@ -482,6 +482,7 @@ MAJOR_VERSIONS = [
     # A page that names its module: the last part of that path alone.
     ("pkg.go.dev/a.example/x/v3/y@v3.1.0/z", "v3/y/z", None, "v3/y/v3.1.0", ["v3.1.0", "z/v3.1.0"]),
     ("pkg.go.dev/a.example/x/v3/y@v1.2.0/z", "v3/y/z", None, "v3/y/v1.2.0", ["v1.2.0", "z/v1.2.0"]),
+    ("pkg.go.dev/a.example/x/y/v5@v4.0.0/z", "y/v5/z", "y/z", "y/v4.0.0", ["v4.0.0", "z/v4.0.0"]),
 ]
 
 

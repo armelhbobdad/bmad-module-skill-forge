@@ -725,9 +725,9 @@ def test_quick_skill_searches_the_web_for_package_sites_and_maven_coordinates_al
     assert route.count("web-search step") == 1
     # The whole step: no other sentence speaks of a search, nor of the web in other words.
     text = _read("skf-quick-skill/references/resolve-target.md")
-    assert re.findall(r"[\w-]*search[\w-]*(?!\.maven)(?=(.{12}))", text, re.I) == [
+    assert re.findall(r"[\w-]*search[\w-]*(?!\.maven)(?=(.{0,12}))", text, re.I) == [
         " step of §3'", ". When it fi", " and ask tha", ", and show t", ", and show §", " the web for", " also finds ", " the file fo"]
-    assert re.findall(r"(.{11})\b(?:web(?!.search)|internet|online|google(?!/|\.guava))\b(?=(.{12}))", text, re.I) == [
+    assert re.findall(r"(.{0,11})\b(?:web(?!.search)|internet|online|google(?!/|\.guava))\b(?=(.{0,12}))", text, re.I) == [
         ("search the ", ' for `"{pack')]
     resolver = _load(SCRIPTS / "skf-resolve-package.py")
     assert CODE_HOSTS == ["github.com", *resolver.CODE_HOSTS]

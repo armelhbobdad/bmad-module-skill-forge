@@ -725,7 +725,7 @@ def _without_secret(address: str) -> str:
     colon = re.search(r":(?!//|[0-9]+/)", address[:max(end, 0)])  # not a scheme's, nor a port's
     if not colon:
         return address
-    return address[:max(address.rfind(mark, 0, colon.start()) for mark in "/@") + 1] + address[end + 1:]
+    return address[:address.rfind("/", 0, colon.start()) + 1] + address[end + 1:]
 
 
 def _page_part(tail: str) -> str:

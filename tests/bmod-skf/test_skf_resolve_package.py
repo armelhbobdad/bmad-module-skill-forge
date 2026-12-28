@@ -978,6 +978,8 @@ class TestResolvePackage:
         ("https://git.example.com/https://me:sec/ret@gitlab.com/widgets", "https://git.example.com/https://gitlab.com/widgets",
          "git.example.com"),
         ("https://me@a.example:sec/ret@gitlab.com/acme/widgets", "https://gitlab.com/acme/widgets", "gitlab.com"),
+        ("https://git.example.com/me@a.example:secret@gitlab.com/widgets", "https://git.example.com/gitlab.com/widgets",
+         "git.example.com"),
         ("git@git.example.com:x/https://me:secret@gitlab.com/widgets", "git@git.example.com:x/https://gitlab.com/widgets",
          "git.example.com"),
         # An `@` without a secret before it is part of the path, and so is one after the login.
@@ -1041,7 +1043,7 @@ class TestResolvePackage:
         "file://C:/Users/me/widgets", "file://./widgets", "file://files.example.com/widgets", "ftp://ftp.example.com/widgets",
         "sshfs://files.example.com/widgets",
         # A code host without an owner and a name.
-        "https://gitlab.com/acme", "https://www.gitlab.com/acme/", "https://gitlab.com:8443/acme", "gitlab:acme",
+        "https://\uff47\uff49\uff54\uff4c\uff41\uff42.com/acme", "https://gitlab.com/acme", "https://www.gitlab.com/acme/", "https://gitlab.com:8443/acme", "gitlab:acme",
     ])
     def test_these_name_no_repository_on_another_host(self, address):
         assert mod._other_host(address) is None
