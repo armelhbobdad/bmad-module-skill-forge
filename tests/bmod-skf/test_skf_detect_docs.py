@@ -820,6 +820,71 @@ class TestExclusionPatterns:
     def test_non_excluded_urls(self, url):
         assert not mod._is_excluded(url), f"Expected {url} to NOT be excluded"
 
+    @staticmethod
+    def _detect(repo_url, ref=None, docs=(), readme="", local_path=None):
+        """The URLs detect() keeps for a repository whose docs/ folder and README are the ones given."""
+        slug = repo_url.split("github.com/")[1]
+        query = f"?ref={urllib.parse.quote(ref, safe='')}" if ref else ""
+        raw = f"https://raw.githubusercontent.com/{slug}/{ref or 'main'}/docs/"
+        answers = {f"repos/{slug}/contents/docs{query}": json.dumps(
+                       [{"name": name, "download_url": raw + urllib.parse.quote(name)} for name in docs]),
+                   f"repos/{slug}/readme{query}": _make_readme_content(readme)}
+        with patch.object(mod, "_run_gh", side_effect=lambda args: answers.get(args[1])), \
+                patch.object(mod, "_gh_api_error", return_value=None), \
+                patch.object(mod, "_fetch_and_hash", side_effect=_null_hash):
+            return [r["url"] for r in mod.detect(repo_url, local_path=local_path, skip_pages_api=True, ref=ref)]
+
+    @pytest.mark.parametrize("repo_url, ref", [
+        ("https://github.com/example/repo", "release/1.2"),
+        ("https://github.com/example/repo", "releases/v2"),
+        ("https://github.com/acme/history", None),
+        ("https://github.com/acme/history", "v1.0.0"),
+        ("https://github.com/security/lib", None),
+    ])
+    def test_the_owner_name_and_ref_of_a_repository_leave_no_docs_page_out(self, repo_url, ref):
+        """PR #1489 review: the pattern read the whole raw URL, so a ref with a `release` segment, or a repository
+        named `history`, dropped every docs/ page with no warning. The pages the pattern is for stay out."""
+        pages = ("guide.md", "release-notes.md", "CHANGELOG.md", "Migration.md")
+        kept = self._detect(repo_url, ref, docs=pages)
+        slug = repo_url.split("github.com/")[1]
+        assert kept == [f"https://raw.githubusercontent.com/{slug}/{ref or 'main'}/docs/guide.md"]
+
+    @pytest.mark.parametrize("link, kept", [
+        ("https://github.com/acme/history/blob/release/1.2/docs/api.md", True),
+        ("https://github.com/acme/history/tree/release/1.2/docs/", True),
+        ("https://github.com/acme/history/blob/main/docs/api.md", True),
+        ("https://raw.githubusercontent.com/acme/history/release/1.2/docs/api.md", True),
+        ("https://raw.githubusercontent.com/acme/history/refs/heads/release/1.2/docs/api.md", True),
+        ("https://www.github.com/acme/history/wiki/", True),
+        ("https://github.com/acme/history/blob/release/1.2/docs/CHANGELOG.md", False),
+        ("https://github.com/acme/history/blob/main/docs/releases/v1.md", False),
+        ("https://raw.githubusercontent.com/acme/history/release/1.2/docs/MIGRATION.md", False),
+        ("https://github.com/acme/history/releases", False),
+        # another repository, or another site, is read whole, as before
+        ("https://github.com/acme/history-docs/blob/release/docs/api.md", False),
+        ("https://raw.githubusercontent.com/acme/history.js/main/docs/api.md", False),
+        ("https://docs.example.com/history/docs/api.md", False),
+    ])
+    def test_a_readme_link_into_the_repository_is_read_by_its_path_there(self, link, kept):
+        found = self._detect("https://github.com/acme/history", "release/1.2", readme=f"[Documentation]({link})\n")
+        assert found == ([link] if kept else [])
+
+    def test_the_ref_of_the_run_ends_where_it_does_in_a_link(self):
+        """A link does not say how many segments its ref has, so the run's own ref does."""
+        link = "https://github.com/acme/lib/blob/hotfix/release/1.2/docs/"
+        found = self._detect("https://github.com/acme/lib", "hotfix/release/1.2",
+                             readme=f"[Documentation]({link}api.md)\n[Documentation]({link}CHANGELOG.md)\n")
+        assert found == [link + "api.md"]
+
+    def test_a_local_docs_page_is_read_by_its_path_in_the_folder(self, tmp_path):
+        """A checkout under a folder named `releases` says nothing about its pages either."""
+        folder = tmp_path / "releases" / "lib"
+        (folder / "docs" / "history").mkdir(parents=True)
+        for name in ("guide.md", "CHANGELOG.md", "history/2024.md"):
+            (folder / "docs" / name).write_bytes(b"# Page\n")
+        assert self._detect("https://github.com/acme/lib", local_path=str(folder)) == [
+            "file://" + (folder / "docs" / "guide.md").as_posix()]
+
 
 # --------------------------------------------------------------------------
 # Gap: content hash integration through detect() pipeline

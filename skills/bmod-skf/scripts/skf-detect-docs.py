@@ -18,6 +18,10 @@ Detection chain (all four methods attempted, results aggregated):
 The README scan reads no link inside a code span or a fenced code block:
 there a link is example text, not a page to fetch.
 
+A page named for changes, releases, migration, contributing, a license or
+security is left out. For a page of the repository itself, the names of its
+file and folders decide, never the owner, the repository's name or the ref.
+
 CLI:
   uv run skills/bmod-skf/scripts/skf-detect-docs.py \\
       --repo-url <url> [--local-path <path>] [--skip-pages-api] [--ref <ref>]
@@ -579,6 +583,32 @@ def _is_excluded(url: str) -> bool:
     return bool(_EXCLUSION_PATTERNS.search(url))
 
 
+def _page_path(url: str, owner: str, repo: str, ref: Optional[str] = None) -> str:
+    """What _is_excluded reads of a link: for a page of the repository, its
+    path inside it, since a repository named `history` or a ref such as
+    `release/1.2` says nothing about the page; for any other URL, the URL.
+    The ref ends where `ref` does when the link names it, else at the first
+    `/`: a link does not say how many segments its ref has."""
+    m = re.match(
+        rf"https?://(?:(?P<raw>raw\.githubusercontent)|(?:www\.)?github)\.com/{re.escape(owner)}/{re.escape(repo)}(?=[/?#]|$)",
+        url,
+        re.IGNORECASE,
+    )
+    if not m:
+        return url
+    rest = urllib.parse.unquote(url[m.end():]).lstrip("/")
+    if not m["raw"]:
+        view, _, at_ref = rest.partition("/")
+        if view not in ("blob", "tree", "raw"):
+            return rest
+        rest = at_ref
+    rest = re.sub(r"^refs/(?:heads|tags)/", "", rest)
+    ref = (ref or "").strip()
+    if ref and f"{rest}/".startswith(f"{ref}/"):
+        return rest[len(ref):].lstrip("/")
+    return rest.partition("/")[2]
+
+
 def _is_github_self_url(url: str, owner: str, repo: str) -> bool:
     return bool(re.match(
         rf"https?://(?:www\.)?github\.com/{re.escape(owner)}/{re.escape(repo)}/?$",
@@ -1095,6 +1125,8 @@ def _detect_docs_folder(
         docs_dir = Path(local_path) / "docs"
         if docs_dir.is_dir():
             for md_file in sorted(docs_dir.rglob("*.md")):
+                if _is_excluded(md_file.relative_to(local_path).as_posix()):
+                    continue
                 file_url = "file://" + md_file.as_posix()
                 results.append({
                     "url": file_url,
@@ -1113,7 +1145,7 @@ def _detect_docs_folder(
             return []
         for entry in entries:
             name = entry.get("name", "")
-            if not name.lower().endswith(".md"):
+            if not name.lower().endswith(".md") or _is_excluded(f"docs/{name}"):
                 continue
             download_url = entry.get("download_url", "")
             if download_url:
@@ -1167,7 +1199,9 @@ def detect(
         if not (local_path and entry["detected_via"] == "docs_folder"):
             entry["url"] = shell_encoded(entry["url"])
 
-    filtered = [r for r in all_results if not _is_excluded(r["url"])]
+    # _detect_docs_folder left its own out by their path in the repository.
+    filtered = [r for r in all_results if r["detected_via"] == "docs_folder"
+                or not _is_excluded(_page_path(r["url"], owner, repo, ref))]
 
     seen: set = set()
     deduped: List[Dict[str, Any]] = []

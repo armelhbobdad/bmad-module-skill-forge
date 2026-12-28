@@ -713,7 +713,8 @@ def test_an_incomplete_run_runs_again_and_reads_its_unread_files_by_eye() -> Non
     assert ("(an extraction gap, a `file_issues` file, a file an `errors[]` item lists in `unread`, a language no "
             "recipe reads, or every export when the runner did not run)") in _section(EXTRACT, "5")
     six = _slice(_read(COMPONENT), "### Phase 6:", "## RETURN PROTOCOL")
-    assert f"(Quick tier, a `file_issues` file, {unread}, or the runner's fallback)" in six
+    # Phase 6 names no case of its own: Phase 4 says which exports are read by eye
+    assert "an entry below for each export read by eye (as Phase 4 says)" in six and "`file_issues`" not in six
 
 
 def test_phase_4_sorts_an_export_read_by_eye_by_its_shape() -> None:
@@ -731,7 +732,8 @@ def test_phase_4_sorts_an_export_read_by_eye_by_its_shape() -> None:
               "`export_type` and name (a `*Props` interface read by eye is a Props contract).")
     assert clause + " Read by eye, as T1-low, each file its `file_issues` lists" in head
     assert re.findall(r"`([^`]+)`", clause) == ["ast_recipe", "export_type", "*Props"], "the clause names no recipe id"
-    assert "At Quick tier no recipe runs: read the shapes the steps below name from source, as T1-low." in head
+    assert ("At Quick tier, and at any tier with no local tree, no recipe runs: read the shapes the steps below name "
+            "from source, as T1-low.") in head
     assert "is a Props contract for Steps 1 and 3" not in phase_4
     detect = _module("skf_create_extraction_detect_registry", DETECT_REGISTRY)
     result = detect.detect_components([
