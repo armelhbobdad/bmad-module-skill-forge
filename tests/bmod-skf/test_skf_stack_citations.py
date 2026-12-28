@@ -6,11 +6,12 @@ record is. `stamp` records a hash of each cited line and file when the stack
 is built, and `compare` looks for that text in the project later (#1496).
 
 ROWS is what an audit says, one record and one edit each, from `stamp`
-through the severity helper and the report's renderer: with LF and with CRLF
-files, in both directions, and on a stack built before `stamp` existed. The
-stack of a real run follows (tests/fixtures/stack-citations/accept-run.json,
+through the severity helper and the report's renderer, with LF and with CRLF
+files, in both directions. The stack of a real run follows (tests/fixtures/stack-citations/accept-run.json,
 the map Create Stack Skill 14.4.0 wrote over a small project). Last come
 generated projects in eight languages, for what must hold whatever the edit.
+An audit with nothing to compare gives no score but stops: that is run through
+the steps' own rules, the emitter, and the pipeline's gate and journal.
 """
 
 from __future__ import annotations
@@ -23,6 +24,7 @@ import os
 import random
 import re
 import shlex
+import subprocess
 import sys
 from pathlib import Path
 
@@ -46,6 +48,8 @@ citations = _load(SCRIPTS / "skf-stack-citations.py")
 classify = _load(SCRIPTS / "skf-severity-classify.py")
 render = _load(AUDIT / "scripts" / "render-drift-tables.py")
 context = _load(AUDIT / "scripts" / "build-result-context.py")
+provenance_helper = _load(SCRIPTS / "skf-load-provenance.py")
+gate, journal = (_load(REPO / "skills" / "skf-forger" / "scripts" / f"pipeline-{name}.py") for name in ("gate", "journal"))
 
 HEADINGS = {"missing": "No Longer Named", "changed": "Lines That Read Differently (not graded)",
             "not_compared": "Not Compared (not graded)", "same": "Lines That Read The Same"}
@@ -90,17 +94,27 @@ def stack(tmp_path: Path, files: dict, entries: list, end: str = "\n", stamped: 
 
 
 def audit(tmp_path: Path) -> dict:
-    """Steps 1d and 5 and the report's tables, each helper by its `main`."""
+    """Steps 1d and 5 and the report's tables, each helper by its `main`. The score is None when nothing was compared:
+    step 1d stops the run there, and step 5's helper refuses the file too."""
     saved, findings, severity = (tmp_path / name for name in ("stack-citations.json", "findings.json", "severity.json"))
-    for module, args in ((citations, ["compare", tmp_path / "provenance-map.json", "--project-root", tmp_path / "proj",
-                                      "-o", saved]),
-                         (classify, ["--citations", saved, "-o", findings]), (classify, [findings, "-o", severity])):
-        code, out = call(module, *args)
-        assert code == 0, out
+    code, out = call(citations, "compare", tmp_path / "provenance-map.json", "--project-root", tmp_path / "proj", "-o", saved)
+    assert code == 0, out
+    result = json.loads(saved.read_text(encoding="utf-8"))
+    for key, value in json.loads(out).items():  # the step reads these from the printed line
+        assert key in ("status", "output") or result[key] == value, key
+    left, total = result["stats"]["not_compared"], result["stats"]["total"]
+    assert result["compared"] == total - left and bool(result["not_compared"]) == bool(left)
+    assert result["warning"] == (f"citations_not_compared: {left} of {total}" if left else None)
     code, tables = call(render, "citations", saved)
     assert code == 0, tables
+    code, out = call(classify, "--citations", saved, "-o", findings)
+    if not result["compared"]:
+        assert code == 1 and "no cited line could be compared" in json.loads(out)["error"] and not findings.exists()
+        return {**result, "score": None, "findings": [], "tables": tables}
+    assert code == 0, out
+    code, out = call(classify, findings, "-o", severity)
+    assert code == 0, out
     graded = json.loads(severity.read_text(encoding="utf-8"))
-    result = json.loads(saved.read_text(encoding="utf-8"))
     return {**result, "score": graded["drift_score"], "findings": graded["findings"], "tables": tables}
 
 
@@ -214,7 +228,7 @@ def test_what_an_audit_says(tmp_path, row, ends):
     result = audit(tmp_path)
     (got,) = result["records"]
     assert (got["status"], got["today"]) == (status, today), got
-    assert result["score"] == ("SIGNIFICANT" if status == "missing" else "CLEAN")
+    assert result["score"] == {"missing": "SIGNIFICANT", "not_compared": None}.get(status, "CLEAN")
     assert [(f["type"], f["category"], f["severity"]) for f in result["findings"]] == (
         [("changed", "citation", "MEDIUM")] if status == "missing" else [])
     assert in_tables(result["tables"]) == {**dict.fromkeys(HEADINGS, 0), status: 1}
@@ -224,29 +238,12 @@ def test_what_an_audit_says(tmp_path, row, ends):
         assert got["why"] == ("there is no text to compare with today" if row.endswith(" now") else
                               "when the stack was built, its file could not be read or had no line that names it" if today else
                               "the path leads out of the project" if file else "the record names no file")
+        assert result["not_compared"] == [f"{file or name}: {got['why']}"]
     # An edit of the cited file is counted, whatever the record's own status is.
     touched = file in edit and file in files
     assert result["files_changed"] == ([file] if touched else [])
     assert ("1 of 1 cited files has changed since the build" in result["beside_score"]) == touched
     assert bool(result["beside_score"]) == (touched or status in ("changed", "not_compared"))
-
-
-@pytest.mark.parametrize("row", ROWS)
-def test_a_stack_built_before_the_hashes_is_not_compared(tmp_path, row):
-    """Nothing is graded, not even a deleted file: the report says so, and shows what the project holds."""
-    files, name, file, line, edit, status, today = ROWS[row]
-    stack(tmp_path, files, [record(name, file, line)], stamped=False)
-    write(tmp_path / "proj", {**files, **edit})
-    result = audit(tmp_path)
-    (got,) = result["records"]
-    assert (got["status"], result["score"], result["recorded"]) == ("not_compared", "CLEAN", False)
-    assert result["beside_score"] == ("nothing was compared: the stack does not hold the text of its cited lines. Build it "
-                                      "again with Create Stack Skill")
-    assert result["tables"].startswith("**Nothing was compared:** this stack does not hold the text of its cited lines")
-    unseen = today in ("the file does not name it", "there is no file at this path")
-    assert result["stats"]["not_found_today"] == unseen
-    if unseen or today is None:
-        assert got["today"] == today
 
 
 def test_the_stack_of_a_real_run(tmp_path):
@@ -321,14 +318,14 @@ def test_a_record_whose_hashes_cannot_be_read_is_not_compared(tmp_path, change):
     write(tmp_path / "proj", {"a.js": None})
     result = audit(tmp_path)
     assert result["records"][0]["why"] == "the stack does not hold its text"
-    assert result["recorded"] and result["beside_score"] and result["stats"]["missing"] == (key == "source_line_hash")
+    assert result["beside_score"] and result["stats"]["missing"] == (key == "source_line_hash")
 
 
 @pytest.mark.parametrize("entries", [[], None, "x", ["x", None]], ids=str)
-def test_a_stack_that_cites_no_line_says_so(tmp_path, entries):
+def test_a_stack_that_cites_no_line_gets_no_score(tmp_path, entries):
     stack(tmp_path, {}, entries)
     result = audit(tmp_path)
-    assert (result["score"], result["beside_score"]) == ("CLEAN", "nothing was compared: the stack cites no line")
+    assert (result["score"], result["compared"], result["not_compared"]) == (None, 0, [])
 
 
 @pytest.mark.skipif(sys.platform == "win32" or not hasattr(os, "geteuid") or os.geteuid() == 0, reason="POSIX modes, no root")
@@ -461,6 +458,131 @@ def test_the_steps_route_these_stacks_and_say_what_was_not_compared():
     assert "**No cited export went missing**, among the lines that could be compared." in report
 
 
+# --------------------------------------------------------------------------
+# Nothing compared is never CLEAN: the run stops, and so does a pipeline
+# --------------------------------------------------------------------------
+
+STEP_1, STEP_1D = (AUDIT / "references" / name for name in ("init.md", "stack-citations.md"))
+EMITTER = SCRIPTS / "skf-emit-result-envelope.py"
+HALT = re.compile(r'HALT with \*\*exit (\d)\*\*, `halt_reason: "([a-z-]+)"`, phase `([a-z:-]+)`, `"path": "\{provenanceMap\}"`')
+
+
+def emitter(run: Path, *args, payload: dict | None = None) -> str:
+    """What the shared emitter printed: the envelope line of a run or a halt."""
+    done = subprocess.run([sys.executable, str(EMITTER), *map(str, args), "--run-dir", str(run)], capture_output=True, text=True,
+                          encoding="utf-8", input=json.dumps(payload) if payload is not None else None, check=False)
+    assert done.returncode == 0, done.stdout + done.stderr
+    return next((row for row in (done.stdout + done.stderr).splitlines() if row.startswith("SKF_AUDIT_RESULT_JSON: ")), "")
+
+
+def piped(tmp_path: Path, line: str) -> dict:
+    """What a `maintain` pipeline does with the envelope line: the gate's answer, which its journal must share."""
+    decision, runs = gate.gate("AS", line, next_code="US"), tmp_path / "runs"
+    started = {}
+    for stdin, args in (("maintain s\n", ["start", "--run-root", runs]), (line, ["step", "--code", "AS", "--envelope"])):
+        with pytest.MonkeyPatch.context() as patch:
+            patch.setattr(sys, "stdin", io.StringIO(stdin))
+            code, out = call(journal, *args, *(["--journal", started["journal"]] if started else []))
+        assert code == 0, out
+        started = started or json.loads(out)
+    step = json.loads(out)
+    assert step["gate"] == decision
+    return {**decision, "recorded": step["recorded"], "skipped": [skipped["code"] for skipped in step.get("skipped") or []]}
+
+
+def halted(tmp_path: Path, rule: str, message: str) -> dict:
+    """The pipeline's answer to the halt a step's rule words, through the emitter."""
+    ((code, reason, phase),) = HALT.findall(rule)
+    run = tmp_path / "run"
+    run.mkdir()
+    line = emitter(run, "emit-halt", "--workflow", "skf-audit-skill", "--target", "stderr", payload={
+        "phase": phase, "reason": message, "halt_reason": reason, "skill_name": "s", "path": str(tmp_path / "provenance-map.json")})
+    envelope = json.loads(line.partition(": ")[2])
+    assert (envelope["status"], envelope["exit_code"], envelope["drift_score"], code) == ("error", 3, None, "3")
+    answer = piped(tmp_path, line)
+    assert (answer["decision"], answer["reason"], answer["skip"], answer["skipped"]) == ("halt", reason, None, [])
+    assert (answer["recorded"]["status"], answer["recorded"]["reason"]) == ("halted", reason)
+    return {"reason": reason, "phase": phase}
+
+
+def baseline_of(tmp_path: Path) -> dict:
+    """Step 1 section 3's helper call, on a stack compiled at Deep tier years before."""
+    metadata = tmp_path / "metadata.json"
+    metadata.write_text(json.dumps({"name": "s", "forge_tier": "Deep"}), encoding="utf-8")
+    code, out = call(provenance_helper, "baseline", "--metadata", metadata, "--provenance-map", tmp_path / "provenance-map.json",
+                     "--current-tier", "Quick", "--project-root", tmp_path, "--now", "2030-01-01T00:00:00Z")
+    assert code == 0, out
+    return json.loads(out)
+
+
+@pytest.mark.parametrize("entries, stamped, reason", [
+    ([record("kleur.cyan", "a.js", 4)], False, "no-line-hashes"),
+    ([record("kleur.cyan", "a.js", 4)], True, None),
+    ([record("absent", None, None)], True, None),
+    ([], False, "no-cited-lines"), ([], True, "no-cited-lines"), (None, True, "no-cited-lines"), (["x"], False, "no-cited-lines"),
+], ids=["built-before", "stamped", "stamped-with-null", "empty", "empty-stamped", "null", "no-record"])
+def test_a_stack_with_no_baseline_stops_in_step_1(tmp_path, entries, stamped, reason):
+    """It stops in section 3, before section 7 asks about the tier or the map's age, and a pipeline halts with it."""
+    stack(tmp_path, {"a.js": JS}, entries, stamped=stamped)
+    assert baseline_of(tmp_path)["no_baseline"] == reason
+    if reason:
+        section = STEP_1.read_text(encoding="utf-8").split("### 3. Load Skill Artifacts")[1].split("### 4.")[0]
+        (rule,) = section.split("**`no-line-hashes`**")[1:]
+        assert "**`no-cited-lines`**" in rule and "in either mode" in rule and "`[SS] Create Stack Skill`" in rule
+        assert halted(tmp_path, rule, "nothing to audit against") == {"reason": "no-baseline", "phase": "init:baseline"}
+
+
+@pytest.mark.parametrize("change", [{"entries": [{"source_line_hash": None}]}, {"cited_files": {}, "entries": [{}]}], ids=str)
+def test_either_field_shows_that_the_hashes_were_recorded(change):
+    assert provenance_helper._stack_no_baseline(change) is None
+
+
+@pytest.mark.parametrize("change", [{"provenance_version": "1"}, {"constituents": []}, {"skill_type": "single"}], ids=str)
+def test_no_other_skill_is_stopped_for_hashes_it_never_records(tmp_path, change):
+    path = stack(tmp_path, {"a.js": JS}, [record("kleur.cyan", "a.js", 4)], stamped=False)
+    path.write_text(json.dumps({**json.loads(path.read_text(encoding="utf-8")), **change}), encoding="utf-8")
+    assert baseline_of(tmp_path)["no_baseline"] is None
+
+
+def step_1d_rules() -> list[str]:
+    """Step 1d's two rules on a saved comparison: nothing compared, and something left out."""
+    text = STEP_1D.read_text(encoding="utf-8").split("**Once the comparison is saved,**")[1].split("### 2.")[0]
+    nothing, some = text.split("- **Otherwise,**")
+    assert "- **`compared` is 0:**" in nothing and "when `warning` is not null, record it" in some
+    return [nothing, some]
+
+
+def test_a_stack_none_of_whose_lines_can_be_compared_stops_in_step_1d(tmp_path):
+    stack(tmp_path, {"a.js": JS, "b.js": JS}, [record("kleur.cyan", "a.js", 4), record("kleur", "a.js", 1), record("absent", "b.js", 1)])
+    write(tmp_path / "proj", {"a.js": b"\0"})
+    result = audit(tmp_path)
+    assert (result["compared"], result["score"]) == (0, None)
+    assert result["not_compared"] == [
+        "a.js: there is no text to compare with today",
+        "b.js: when the stack was built, its file could not be read or had no line that names it"]
+    assert halted(tmp_path, step_1d_rules()[0], "; ".join(result["not_compared"])) == {
+        "reason": "source-unreadable", "phase": "stack-citations:compare"}
+
+
+@pytest.mark.parametrize("left", [0, 1])
+def test_a_score_that_leaves_lines_out_goes_on_with_a_warning(tmp_path, left):
+    stack(tmp_path, {"a.js": JS}, [record("kleur.cyan", "a.js", 4), record("kleur", "a.js", 1), *[record("absent", "a.js", 1)] * left])
+    result = audit(tmp_path)
+    assert (result["score"], result["warning"]) == ("CLEAN", "citations_not_compared: 1 of 3" if left else None)
+    run, report = tmp_path / "run", tmp_path / "drift-report.md"
+    if left:
+        (command,) = re.findall(r"`uv run \{emitEnvelopeHelper\} (record [^`]+)`", step_1d_rules()[1])
+        assert shlex.split(command) == ["record", "--run-dir", "{run_dir}", "--warning", "{warning}"]
+        emitter(run, "record", "--warning", result["warning"])
+    run.mkdir(exist_ok=True)
+    report.write_text("---\nskill_name: s\nupstream_moved: null\n---\n", encoding="utf-8")
+    payload = context.build(str(report), str(tmp_path / "severity.json"))
+    line = emitter(run, "emit", "--workflow", "skf-audit-skill", "--result-dir", tmp_path, payload=payload)
+    assert json.loads(line.partition(": ")[2]).get("warnings") == ([result["warning"]] if left else None)
+    answer = piped(tmp_path, line)
+    assert (answer["decision"], answer["reason"], answer["skipped"]) == ("skip", "CLEAN", ["US"])
+
+
 LANGUAGES = {  # extension: (an import, a call, a definition's lines, a comment mark)
     "js": ("import {{ {m} }} from 'lib';", "  {m}({n});", ("export function {d}(a) {{", "  return a + {n};", "}}"), "//"),
     "ts": ("import {{ {m} }} from 'lib';", "  {m}({n});", ("export function {d}(a: number): number {{", "  return {n};", "}}"), "//"),
@@ -533,6 +655,7 @@ def test_what_holds_whatever_the_edit(tmp_path, block):
         assert sorted((r["name"], r["file"], r["line"]) for r in rows) == sorted(
             (r["export_name"], r["source_file"], r["source_line"]) for r in records), where
         assert in_tables(result["tables"]) == {status: sum(r["status"] == status for r in rows) for status in HEADINGS}, where
+        assert (result["score"] is None) == all(row["status"] == "not_compared" for row in rows), where
         # Each edited file is counted and named, and no other.
         edited = {file for file in files if now[file] != files[file]}
         assert set(result["files_changed"]) == edited & {r["source_file"] for r in records}, where

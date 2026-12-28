@@ -108,16 +108,13 @@ Append to {outputFile}:
 {IF the Out-of-Scope New Public API table above has rows:}
 **New public API outside the scope.** update-skill's scope reconciliation offers each path to bring into the brief's scope; review them there, or refine the scope with `skf-brief-skill` before running update-skill.
 
-{IF `{auditDataFolder}/stack-citations.json` exists (a code-mode stack) and its `recorded` is false:}
-**Recommended:** Run `[SS] Create Stack Skill` to build the stack again. This one does not hold the text of the lines it cites, so nothing was compared; the new build records it for the next audit.
-
-{IF `{auditDataFolder}/stack-citations.json` exists, its `recorded` is true, and there is a finding or a `beside_score`:}
+{IF `{auditDataFolder}/stack-citations.json` exists (a code-mode stack), and there is a finding or a `beside_score`:}
 **Recommended:** Read the tables of the Structural Drift section. When a change there matters to the skill, run `[SS] Create Stack Skill` to build the stack again from the project as it is now: `[US] Update Skill` does not take a stack.
 
 {IF only MEDIUM or LOW findings, and {next_workflow} is null, and no `stack-citations.json`:}
 **Optional:** Minor drift detected. Manual updates sufficient, or run `[US] Update Skill` for automated remediation.
 
-{IF CLEAN, with `stack-citations.json` whose `recorded` is true:}
+{IF CLEAN, with `stack-citations.json`:}
 **No cited export went missing**, among the lines that could be compared. This audit compared only the text of the lines the stack cites: it does not say that the stack matches the libraries, or that the code around those lines is unchanged.
 
 {IF CLEAN, with no `stack-citations.json`:}

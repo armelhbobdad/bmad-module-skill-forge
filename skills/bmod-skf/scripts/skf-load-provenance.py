@@ -125,7 +125,7 @@ Subcommand:
           "scope_type_source": "metadata" | "brief" | null,
           "brief_error": "<why an existing brief could not be read, or null>",
           "docs_only_skill": <bool>,
-          "no_baseline": "no-doc-hashes" | "no-provenance-map" | null,
+          "no_baseline": "no-doc-hashes" | "no-provenance-map" | "no-cited-lines" | "no-line-hashes" | null,
           "compose_mode_stack": <bool or null>,
           "provenance_age_days": <int or null>,
           "tier_dropped": <bool>,
@@ -149,7 +149,10 @@ Subcommand:
       - `no_baseline`: "no-doc-hashes" for a docs-only skill whose
         `doc_sources` is missing, not a list, or holds no entry with a
         `content_hash`; "no-provenance-map" for any other skill when
-        --provenance-map is absent or empty; else null.
+        --provenance-map is absent or empty; for a code-mode stack,
+        "no-cited-lines" when its map holds no entry, and "no-line-hashes"
+        when it holds neither `cited_files` nor a `source_line_hash`, as a
+        map written before create-stack-skill recorded them; else null.
       - `compose_mode_stack` and `provenance_age_days` are the
         `compose_mode_stack` and `age_days` that `normalize
         --age-from-last-update` gives for the map; both are null when the
@@ -354,6 +357,15 @@ def detect_stack_flags(data: dict) -> tuple[bool, bool]:
     if has_libraries or skill_type == "stack":
         return True, True
     return False, False
+
+
+def _stack_no_baseline(data: dict) -> str | None:
+    """Why a code-mode stack's map holds nothing to audit it against, or None."""
+    entries = [entry for entry in data["entries"] if isinstance(entry, dict)] if isinstance(data.get("entries"), list) else []
+    if not entries:
+        return "no-cited-lines"
+    recorded = "cited_files" in data or any("source_line_hash" in entry for entry in entries)
+    return None if recorded else "no-line-hashes"
 
 
 def is_code_mode_stack(data: dict) -> bool:
@@ -609,6 +621,7 @@ def baseline(
         projection = normalize(data, mtime, now, from_last_update=True)
         compose, age_days = projection["compose_mode_stack"], projection["age_days"]
         code_stack = projection["code_mode_stack"]
+        no_baseline = _stack_no_baseline(data) if code_stack else None
     tier_dropped = (compose is False and not code_stack and compiled is not None
                     and VALID_TIERS.index(current_tier) < VALID_TIERS.index(compiled))
     return {

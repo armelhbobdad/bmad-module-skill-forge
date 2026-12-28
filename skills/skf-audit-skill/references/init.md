@@ -24,7 +24,7 @@ Load the existing skill artifacts, provenance map, and forge tier configuration 
 - Focus only on loading skill artifacts and establishing the baseline; do not perform any diff or analysis
 - Do not proceed if skill path is invalid or SKILL.md not found
 - Present the baseline summary clearly, and ask for confirmation only when §7 finds a reason to doubt the baseline
-- A skill is audited against the baseline it recorded: a provenance map for a skill built from source (§4), the documents' content hashes for a docs-only skill (§3). A skill that records neither stops at step 1 (`no-baseline`)
+- A skill is audited against the baseline it recorded: a provenance map for a skill built from source (§4), the documents' content hashes for a docs-only skill (§3), the hashes of the lines it cites for a code-mode stack (§3). A skill that records none of them stops at step 1 (`no-baseline`)
 
 ## MANDATORY SEQUENCE
 
@@ -149,7 +149,7 @@ If it exits 1, HALT with **exit 3**, `halt_reason: "provenance-invalid"`, phase 
 - `{docs_only_skill}` ← `docs_only_skill`: true when the `scope_type` metadata.json records, or the `source_type` an older one records, is `docs-only`, never from the brief
 - `{tier_dropped}` ← `tier_dropped` and `{baseline_old}` ← `baseline_old`: §7's two doubts
 
-Then route on `no_baseline`. **`no-doc-hashes`**: a docs-only skill has no source tree, so create-skill recorded each document it was built from in `doc_sources`, with its content hash, for step 5a to compare; here no entry of it has a `content_hash` (create-skill records null for a document it could not fetch), so nothing records the documents' state: HALT with **exit 3**, `halt_reason: "no-baseline"`, phase `init:baseline`: "**`{skill_name}` records no documentation hashes, so there is no baseline to audit it against.** Re-create it with `[CS] Create Skill`, which records them." **A docs-only skill** (`{docs_only_skill}` true) otherwise skips §4, Stack Skill Detection and §5, takes §5b's docs-only skip, and continues at §6. Every other skill continues at §4.
+Then route on `no_baseline`. **`no-doc-hashes`**: a docs-only skill has no source tree, so create-skill recorded each document it was built from in `doc_sources`, with its content hash, for step 5a to compare; here no entry of it has a `content_hash` (create-skill records null for a document it could not fetch), so nothing records the documents' state: HALT with **exit 3**, `halt_reason: "no-baseline"`, phase `init:baseline`: "**`{skill_name}` records no documentation hashes, so there is no baseline to audit it against.** Re-create it with `[CS] Create Skill`, which records them." **`no-line-hashes`** (a stack built from this project before SKF recorded what each line it cites held) and **`no-cited-lines`** (such a stack whose map cites no line): there is nothing to compare the project with, so HALT with **exit 3**, `halt_reason: "no-baseline"`, phase `init:baseline`, `"path": "{provenanceMap}"`, in either mode: "**`{skill_name}` {was built before Skill Forge recorded the lines a stack cites / cites no line of this project}, so there is no baseline to audit it against.** Build it again with `[SS] Create Stack Skill`, which records them." **A docs-only skill** (`{docs_only_skill}` true) otherwise skips §4, Stack Skill Detection and §5, takes §5b's docs-only skip, and continues at §6. Every other skill continues at §4.
 
 ### 4. Load Provenance Map
 

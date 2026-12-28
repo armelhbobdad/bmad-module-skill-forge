@@ -195,7 +195,8 @@ Classify (the default mode):
     --citations     a skf-stack-citations.py result, the whole drift of a
                     code-mode stack: each record whose status is missing is
                     changed/citation, with its source_library; every other
-                    status is no finding
+                    status is no finding. A result that compared nothing is
+                    an error (exit 1), never a CLEAN score
   Each may be given with or without --from-diff. A FILE of these five
   that does not exist is skipped (the stage that saves it did not run),
   but at least one source file must exist. The summary line's sources
@@ -1091,9 +1092,13 @@ def project_doc_drift(data):
 def project_citations(data):
     """The findings for a skf-stack-citations.py result (see --citations).
 
-    Raises ValueError when data is not one.
+    Raises ValueError when data is not one, or compared nothing: CLEAN would
+    vouch for lines nobody read.
     """
     _lists(data, ("records", "files_changed"), "a stack citations result (the output of skf-stack-citations.py)")
+    if not data.get("compared"):
+        raise ValueError("no cited line could be compared, so there is nothing to score: stop the run as step 1d says "
+                         "(source-unreadable)")
     return [_finding("changed", "citation", rec, f"{rec.get('why')}; today {rec.get('today')}")
             for rec in data["records"] if isinstance(rec, dict) and rec.get("status") == "missing"]
 

@@ -2152,6 +2152,7 @@ def test_audit_section_documents_upstream_the_baseline_and_label_differences():
     for token in ("stops with `no-baseline` (exit `3`) in every mode", "`@Ferris TS`", "`@Ferris CS`",
                   "a changed document is graded HIGH", "`source-unreadable` (exit `3`)", "`doc_fetch_failed`",
                   "`doc_not_hashed`", "`helper-missing` (exit `3`)",
+                  "with no recorded hash of the lines it cites it stops with `no-baseline`", "`citations_not_compared`",
                   "The `degraded` input and the `severity_rules_path` setting are gone"):
         assert token in baseline, token
     labels = _paragraph(section, "**Provenance labels:**")
@@ -2160,7 +2161,8 @@ def test_audit_section_documents_upstream_the_baseline_and_label_differences():
         assert token in labels, token
     stack = _paragraph(section, "**Stack skill support:**")
     for token in ("records a hash of each cited line and file (never their text)", "is MEDIUM drift",
-                  "is listed but not graded", "A stack built before SKF recorded these hashes is not compared at all"):
+                  "is listed but not graded",
+                  "A stack built before SKF recorded these hashes stops with `no-baseline` (exit `3`)"):
         assert token in stack, token
     report = _read(SRC / "skf-audit-skill" / "references" / "report.md")
     assert "The skill matches the source at `{audit_ref}`" in report

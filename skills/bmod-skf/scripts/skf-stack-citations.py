@@ -44,8 +44,12 @@ records not compared that the project does not show today
 (`not_found_today`, listed first), the cited files whose hash could be
 compared (`files_compared`) and those that differ (`files_changed`).
 `beside_score` is the text that stands beside the drift score, "" when there
-is nothing to add. `recorded` is false for a map that holds no hash field at
-all, a stack built before `stamp`: nothing is compared.
+is nothing to add. `compared` counts the records that are not `not_compared`:
+with 0 there is nothing to score, so step 1d stops the run and shows
+`not_compared`, each file with its `why`. `warning` is what the run records
+when the score leaves some out (`citations_not_compared: 3 of 10`), else null.
+A stack built before `stamp` never gets here: skf-load-provenance.py
+`baseline` stops its audit in step 1.
 
 Exit codes: 0 written; 1 the map cannot be read, or the output not written
 ({"status": "error", "error"} on stdout); 2 usage.
@@ -69,8 +73,6 @@ sys.dont_write_bytecode = True
 STATUSES = ("missing", "changed", "not_compared", "same")
 NOT_THERE, NOT_NAMED = "there is no file at this path", "the file does not name it"
 UNREADABLE, NO_TEXT = "the file cannot be read", "the file is no text"
-NOT_RECORDED = "nothing was compared: the stack does not hold the text of its cited lines. Build it again with Create Stack Skill"
-NO_LINES = "nothing was compared: the stack cites no line"
 _NAME = re.compile(r"@?[\w$]+(?:-[\w$]+)*(?:[.:#/]+[\w$]+(?:-[\w$]+)*)*[!?]?")
 _HASH = re.compile(r"sha256:[0-9a-f]{64}")
 
@@ -222,7 +224,6 @@ def audit(provenance: dict, root: Path) -> dict:
     records, files = records_of(provenance, root)
     then = provenance.get("cited_files")
     then = then if isinstance(then, dict) else {}
-    recorded = "cited_files" in provenance or any("source_line_hash" in entry for entry, _ in records)
     rows = [compare(record, entry.get("source_line_hash", ""), then.get(record["file"]), files.get(record["file"]))
             for entry, record in records]
     compared = [file for file in files if _is_hash(then.get(file)) and files[file].state != UNREADABLE]
@@ -230,8 +231,11 @@ def audit(provenance: dict, root: Path) -> dict:
     stats = {"total": len(rows), **{status: sum(row["status"] == status for row in rows) for status in STATUSES},
              "not_found_today": sum(row["status"] == "not_compared" and row["today"] in (NOT_THERE, NOT_NAMED) for row in rows),
              "files_compared": len(compared), "files_changed": len(changed)}
-    return {"built": provenance.get("generated_at"), "recorded": recorded, "stats": stats,
-            "beside_score": NOT_RECORDED if not recorded else _beside(stats) if rows else NO_LINES, "files_changed": sorted(changed),
+    left_out = {f"{row['file'] or row['name']}: {row['why']}" for row in rows if row["status"] == "not_compared"}
+    count = len(rows) - stats["not_compared"]
+    return {"built": provenance.get("generated_at"), "compared": count, "not_compared": sorted(left_out),
+            "warning": f"citations_not_compared: {stats['not_compared']} of {len(rows)}" if count < len(rows) else None,
+            "stats": stats, "beside_score": _beside(stats), "files_changed": sorted(changed),
             "records": sorted(rows, key=lambda row: row["today"] not in (NOT_THERE, NOT_NAMED))}
 
 
@@ -267,7 +271,7 @@ def main(argv: list[str] | None = None) -> int:
             _write_map(Path(args.provenance), provenance)
         else:
             whole = audit(provenance, Path(args.project_root))
-            result = {"output": args.output, **{key: whole[key] for key in ("recorded", "stats", "beside_score")}}
+            result = {"output": args.output, **{key: whole[key] for key in ("compared", "not_compared", "warning", "stats", "beside_score")}}
             try:
                 Path(args.output).write_text(json.dumps(whole, indent=2) + "\n", encoding="utf-8")
             except OSError as exc:

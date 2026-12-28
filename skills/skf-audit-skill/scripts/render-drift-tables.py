@@ -1001,16 +1001,11 @@ def render_citations(data) -> str:
         raise RenderError("not a stack citations result: expected an object with stats and records (the output of "
                           "skf-stack-citations.py compare)")
     stats, records = data["stats"], _records(data, "records")
-    if data.get("recorded"):
-        changed = ", ".join(code(file) for file in data.get("files_changed") or [])
-        out = [f"**Compared with:** the text each cited line had when the stack was built ({text(data.get('built'))}). The "
-               "stack holds it as a hash, so the old text is not shown.", "",
-               f"**Cited files changed since the build:** {_count(stats, 'files_changed')} of "
-               f"{_count(stats, 'files_compared')}{': ' + changed if changed else ''}."]
-    else:
-        out = ["**Nothing was compared:** this stack does not hold the text of its cited lines, so no record below is "
-               "graded. Build it again with `[SS] Create Stack Skill`, which records that text for the next audit. The "
-               "table shows what the project holds today."]
+    changed = ", ".join(code(file) for file in data.get("files_changed") or [])
+    out = [f"**Compared with:** the text each cited line had when the stack was built ({text(data.get('built'))}). The "
+           "stack holds it as a hash, so the old text is not shown.", "",
+           f"**Cited files changed since the build:** {_count(stats, 'files_changed')} of "
+           f"{_count(stats, 'files_compared')}{': ' + changed if changed else ''}."]
     out += ["", _table(("Cited Lines", "Count"), [[title, str(_count(stats, status))] for status, title in CITATION_TABLES]
                        + [["**Total**", f"**{_count(stats, 'total')}**"]])]
     for status, title in CITATION_TABLES:
