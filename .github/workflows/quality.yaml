@@ -475,6 +475,7 @@ jobs:
           tests/bmod-skf/test_skf_extract_public_api.py
           tests/bmod-skf/test_skf_extraction_inventory.py
           tests/bmod-skf/test_skf_extraction_snapshot.py
+          tests/bmod-skf/test_skf_stack_uses.py
           tests/bmod-skf/test_skf_verify_provenance_completeness.py
           tests/skf-test-skill/test_load_coverage_inputs.py
           tests/skf-test-skill/test_score_signatures.py

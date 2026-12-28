@@ -77,11 +77,15 @@ Classify (the default mode):
     moved[]    moved/export
     changed[]  one finding per export, its category settled by the
                diff's fields (see Changed exports below)
+    uses_gone[]  removed/use: a code-mode stack's map cites a place where
+               the project's code used a library, and the file no longer
+               shows it (its reason in detail)
   A removed or added finding whose name the diff lists in ambiguous_names[]
   carries "ambiguous_name": true. It stays as projected unless
   --pair-move records it as a move: a finding that keeps ambiguous_name
   with another type fits no rule.
-  label_changes[] and signature_unverified[] are never findings. Only the
+  label_changes[] and signature_unverified[] are never findings.
+  uses_unchecked[] is none either: nothing shows what became of it. Only the
   findings with category_choices or ambiguous_name need judgment (the
   summary line's judge lists them); the rest are fixed.
 
@@ -246,6 +250,7 @@ PUBLIC_EXPORTS = ("export", "function", "class", "type", "interface")
 STRUCTURAL_TYPES = ("added", "removed", "changed", "moved", "renamed")
 
 LINE_ONLY_RULE = "Line-only changes (same export and file, only the line number changed)"
+USE_GONE_RULE = "Library uses the project's code no longer holds (code-mode stacks)"
 CONSTITUENT_CHANGED_RULE = "Constituent skills changed since the stack was composed (compose-mode stacks)"
 CONSTITUENT_MISSING_RULE = "Constituent skills that can no longer be found (compose-mode stacks)"
 SCRIPT_ASSET_RULE = "Added or changed script, asset or doc files (Script/Asset Drift)"
@@ -304,6 +309,7 @@ RULES = (
           ("semantic",), ("pattern", "convention", "deprecated_pattern")),
     _rule("MEDIUM", SCRIPT_ASSET_RULE, ("added", "changed"), ("file",)),
     _rule("MEDIUM", CONSTITUENT_MISSING_RULE, ("removed",), ("constituent",)),
+    _rule("MEDIUM", USE_GONE_RULE, ("removed",), ("use",)),
     _rule("LOW", "Style or convention changes (formatting, naming patterns)",
           STRUCTURAL_TYPES, ("style", "convention")),
     _rule("LOW", "Comment or documentation changes in source",
@@ -1002,6 +1008,9 @@ def project_diff(diff):
             f"to {_where(rec.get('current_file'), rec.get('line'))}"
         )
         findings.append(_finding("moved", "export", {**rec, "file": rec.get("current_file")}, detail))
+    for rec in diff.get("uses_gone") or []:
+        if isinstance(rec, dict):
+            findings.append(_finding("removed", "use", rec, f"use gone: {rec.get('reason')}"))
     return findings
 
 

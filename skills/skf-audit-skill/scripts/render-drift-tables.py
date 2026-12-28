@@ -33,8 +33,18 @@ structural DIFF [--file-drift FILE]
                                 field; a line change reads `location`)
     ### Ambiguous Names (N)     Export | Removed At | Added At (only when
                                 ambiguous_names[] is non-empty)
+    ### Uses Gone (N)           Use | Cited At | What the File Shows |
+                                Confidence (a code-mode stack: only when
+                                uses_gone[] is non-empty)
+    ### Uses Not Checked (N)    Use | Cited At | Why (only when
+                                uses_unchecked[] is non-empty; not drift)
     ### Summary                 Added, Removed, Moved, Changed and
-                                **Total Drift Items**, their sum
+                                **Total Drift Items**, their sum (Uses gone
+                                too, when the diff holds uses)
+    **Uses of the libraries:**  (only when the diff holds uses: how many
+                                the cited files still name, how many are
+                                gone or not checked, and that a use is
+                                checked by name, not by signature)
     **Signatures not compared:** (only when summary.signature_unverified
                                 is above 0)
     **Off the public surface:** (only when summary.not_public is above 0:
@@ -55,7 +65,8 @@ structural DIFF [--file-drift FILE]
                                 `name` for `base` (`file`), then `and N
                                 more`)
     ### By Library              a stack diff (--group-by source_library):
-                                each groups[] entry's counts
+                                each groups[] entry's counts, its uses'
+                                too when the diff holds uses
     ### Script/Asset Drift (added N, removed N, changed N)
                                 File | Change | Detail, from FILE, the
                                 skf-compare-file-hashes.py compare result
@@ -665,10 +676,30 @@ def render_structural(diff, file_drift=None, file_drift_skipped=None) -> str:
         parts.append(f"### Ambiguous Names ({_count(summary, 'ambiguous_names')})\n\n"
                      + _table(("Export", "Removed At", "Added At"), rows))
 
+    held_uses = "uses_named" in summary
+    gone, unread = _records(diff, "uses_gone"), _records(diff, "uses_unchecked")
+    if gone:
+        parts.append(f"### Uses Gone ({_count(summary, 'uses_gone')})\n\n" + _table(
+            ("Use", "Cited At", "What the File Shows", "Confidence"),
+            [[export_cell(u), where(u.get("file"), u.get("line")), text(u.get("reason")), text(u.get("confidence"))]
+             for u in gone]))
+    if unread:
+        parts.append(f"### Uses Not Checked ({_count(summary, 'uses_unchecked')})\n\n" + _table(
+            ("Use", "Cited At", "Why"),
+            [[export_cell(u), where(u.get("file"), u.get("line")), text(u.get("reason"))] for u in unread]))
+
     counts = [(label, _count(summary, key)) for label, key in
-              (("Added", "added"), ("Removed", "removed"), ("Moved", "moved"), ("Changed", "changed"))]
+              (("Added", "added"), ("Removed", "removed"), ("Moved", "moved"), ("Changed", "changed"),
+               *([("Uses gone", "uses_gone")] if held_uses else []))]
     rows = [[label, str(n)] for label, n in counts] + [["**Total Drift Items**", str(sum(n for _, n in counts))]]
     block = "### Summary\n\n" + _table(("Category", "Count"), rows)
+    if held_uses:
+        named, lost, unsure = (_count(summary, key) for key in ("uses_named", "uses_gone", "uses_unchecked"))
+        block += (f"\n\n**Uses of the libraries:** the provenance map cites {named + lost + unsure} "
+                  f"{'place' if named + lost + unsure == 1 else 'places'} where the project's own code uses a library: "
+                  f"{named} still named in the cited file, {lost} gone, {unsure} not checked. A use is checked by name "
+                  "in the file the map cites, not by its signature or the library's version"
+                  + (", and one not checked is neither drift nor known to be unchanged." if unsure else "."))
     unverified = _count(summary, "signature_unverified")
     if unverified:
         block += (f"\n\n**Signatures not compared:** {unverified} matched exports hold their signature in "
@@ -733,10 +764,14 @@ def render_structural(diff, file_drift=None, file_drift_skipped=None) -> str:
 
     groups = _records(diff, "groups")
     if groups:
+        columns = [("Added", "added"), ("Removed", "removed"), ("Moved", "moved"), ("Changed", "changed")]
+        if held_uses:
+            columns += [("Uses Still Named", "uses_named"), ("Uses Gone", "uses_gone"),
+                        ("Uses Not Checked", "uses_unchecked")]
         rows = [[text(g.get("source_library")) if g.get("source_library") is not None else NONE,
-                 *(str(_count(g.get("summary") or {}, k)) for k in ("added", "removed", "moved", "changed"))]
+                 *(str(_count(g.get("summary") or {}, k)) for _, k in columns)]
                 for g in groups]
-        parts.append("### By Library\n\n" + _table(("Library", "Added", "Removed", "Moved", "Changed"), rows))
+        parts.append("### By Library\n\n" + _table(("Library", *(label for label, _ in columns)), rows))
 
     if file_drift_skipped is not None:
         parts.append(f"### Script/Asset Drift: skipped ({file_drift_skipped})")

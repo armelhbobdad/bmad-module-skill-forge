@@ -48,7 +48,7 @@ uv run {structuralDiffHelper} "{provenanceMap}" "{extractionSnapshot}" -o "{audi
 
 For a stack skill with v2 provenance, add `--group-by source_library` (see Stack-Specific Structural Diff): `{is_stack_skill}` true and `{legacy_stack_provenance}` false.
 
-With `-o` the helper saves the diff to the file and prints one line, `{"status": "ok", "output": ..., "summary": {...}}`. Exit `0` (no export added, removed, changed or moved) and exit `1` (differences found) both saved it. Exit `2` saved nothing; act on its `error`:
+With `-o` the helper saves the diff to the file and prints one line, `{"status": "ok", "output": ..., "summary": {...}}`. Exit `0` (no export added, removed, changed or moved, and no use of a stack gone) and exit `1` (differences found) both saved it. Exit `2` saved nothing; act on its `error`:
 
 - It names `{extractionSnapshot}` (unreadable, not JSON, or, with `--group-by`, no export with a `source_library`): step 2 wrote that file, so fix it as re-index §3 describes and run the command again.
 - It starts `Cannot write output`: HALT with **exit 4**, `halt_reason: "write-failed"`, phase `structural-diff:diff`, `"path": "{auditDataFolder}/structural-diff.json"`.
@@ -112,6 +112,7 @@ If `{is_stack_skill}` is true:
 **A code-mode stack (v2 provenance, per-export entries with `source_library`):** step 2 re-indexed it from the project root step 1 §5 bound.
 - §1 runs with `--group-by source_library`: the helper diffs each library on its own and tags every listed item with its `source_library`
 - §5's renderer adds a By Library table, each library's counts from `groups[]` (the top-level `summary` sums them)
+- The uses the map cites (places where the project's own code imports or calls a library) are no exports: step 2 checked each by its name, and the helper leaves them out of every export list. `uses_gone[]` holds the ones the code no longer shows, which step 5 grades MEDIUM, `uses_unchecked[]` the ones nothing could check, which are neither drift nor known to be unchanged, and `summary.uses_named` counts the rest. A use still named on another line is a `line` change. §1b never searches for a use
 
 A compose-mode stack never reaches this step: step 1 sends it to step 1c (`constituent-freshness.md`), which checks its constituents' freshness instead.
 
@@ -123,7 +124,7 @@ Render the section's tables from the saved files, never by hand: a hand copy of 
 uv run {renderDriftTablesScript} structural "{auditDataFolder}/structural-diff.json" --file-drift "{auditDataFolder}/file-drift.json"
 ```
 
-It prints the section's tables (`--help` lists them). Among them, a **Provenance label differences (not drift)** table comes only when `label_changes[]` is non-empty and three notes under the Summary each come only when their set is non-empty: **Off the public surface:** (`not_public[]`), **Provenance map entries to fix:** (`no_source_file[]`; it also names a removed entry that names no file and was found in several places, or whose name a line of the source may give without holding it (`unseen_in`): that one stays counted) and **Second names in the map:** (`folded_variants[]`). Nothing else they name is counted in Total Drift Items. A rollup changes no count: the headings and the summary come from the JSON.
+It prints the section's tables (`--help` lists them). Among them, a **Provenance label differences (not drift)** table comes only when `label_changes[]` is non-empty and three notes under the Summary each come only when their set is non-empty: **Off the public surface:** (`not_public[]`), **Provenance map entries to fix:** (`no_source_file[]`; it also names a removed entry that names no file and was found in several places, or whose name a line of the source may give without holding it (`unseen_in`): that one stays counted) and **Second names in the map:** (`folded_variants[]`). For a code-mode stack with uses it adds a **Uses Gone** table, a **Uses Not Checked** table and the **Uses of the libraries:** note, which says that a use is checked by name, not by signature. Nothing else they name is counted in Total Drift Items. A rollup changes no count: the headings and the summary come from the JSON.
 
 Append to {outputFile}, with `{provenance_age_from}` from its own frontmatter (its `provenance_generated_at` when that is null) and `{scan_date}` ← the `extraction_date` that `head -n 2 "{extractionSnapshot}"` shows:
 

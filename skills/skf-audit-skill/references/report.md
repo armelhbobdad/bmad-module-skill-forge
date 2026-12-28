@@ -111,6 +111,9 @@ Append to {outputFile}:
 {IF only MEDIUM or LOW findings, and {next_workflow} is null:}
 **Optional:** Minor drift detected. Manual updates sufficient, or run `[US] Update Skill` for automated remediation.
 
+{IF `{auditDataFolder}/structural-diff.json` exists and its `summary` holds `uses_named` (a code-mode stack):}
+**Uses are checked by name.** {uses_named} of the places where the project's code uses a library still name it, {uses_gone} are gone and {uses_unchecked} could not be checked. This audit reads neither their signatures nor the libraries' versions.
+
 {IF CLEAN:}
 **No drift against `{audit_ref}`.** The skill matches the source at `{audit_ref}` (`{audit_commit_short}`){; upstream has not moved past `{baseline_ref}`, when `upstream_moved` is false; upstream was not checked ({upstream_fetch}), when it is null; and when it is true, the Upstream moved recommendation above applies}.{ The skill is ready for `[EX] Export Skill`, when `upstream_moved` is not true.}
 ```
