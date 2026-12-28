@@ -689,8 +689,12 @@ def test_a_documentation_only_brief_is_described_by_its_repository(tmp_path):
 
 
 # The sites Quick Skill still searches the web for: each lists packages, and none hosts a repository.
-PACKAGE_SITES = ["docs.rs", "rubygems.org", "packagist.org", "hex.pm", "nuget.org", "jsr.io", "mvnrepository.com", "pub.dev", "lib.rs",
-                 "hackage.haskell.org", "metacpan.org", "central.sonatype.com"]
+PACKAGE_SITES = ["docs.rs", "rubygems.org", "packagist.org", "hex.pm", "nuget.org", "jsr.io", "mvnrepository.com", "search.maven.org",
+                 "central.sonatype.com", "clojars.org", "pub.dev", "cocoapods.org", "hackage.haskell.org", "metacpan.org",
+                 "cran.r-project.org", "yarnpkg.com"]
+# Two sites list packages below one folder alone: lib.rs has pages for code on GitHub and GitLab too, `/gh/` and `/lab/`.
+PACKAGE_FOLDERS = ["lib.rs/crates/", "deno.land/x/"]
+CODE_HOSTS = ["github.com", "gitlab.com", "bitbucket.org", "codeberg.org", "git.sr.ht", "gitee.com"]
 
 
 def _quick_tries() -> tuple[str, dict[str, str]]:
@@ -700,43 +704,102 @@ def _quick_tries() -> tuple[str, dict[str, str]]:
     return route, {name: text for name, text in re.findall(r"^  - \*\*([^*]+):\*\* (.+?)(?=^  \S|\Z)", tries, re.M | re.S)}
 
 
+def _listed(names: list[str]) -> str:
+    return ", ".join(f"`{name}`" for name in names[:-1]) + f" or `{names[-1]}`"
+
+
 def test_quick_skill_searches_the_web_for_package_sites_and_maven_coordinates_alone():
     route, tries = _quick_tries()
     assert list(tries) == ["A package page", "A Maven coordinate", "A Go module path"]
-    named = ", ".join(f"`{site}`" for site in PACKAGE_SITES[:-1]) + f" or `{PACKAGE_SITES[-1]}`"
     assert tries["A package page"] == (
-        f"an `other-host` input written with no scheme whose `host` is {named} (`www.` before it or not) names a package. Take the "
-        "input as `package_name` and run the web-search step of §3's `fallthrough` branch.\n")
+        f"an `other-host` input written with no scheme whose `host` is {_listed(PACKAGE_SITES)} (`www.` before it or not) names a "
+        f"package, and so does one below {_listed(PACKAGE_FOLDERS)}. Take the input as `package_name` and run the web-search step of "
+        "§3's `fallthrough` branch.\n")
     assert tries["A Maven coordinate"] == (
-        "an `unparsed` input `<group>:<artifact>`, with or without a version after it, that holds no `/`, such as "
-        "`com.google.guava:guava`. Search for it the same way.\n")
+        "an `unparsed` input `<group>:<artifact>`, with or without a version after it, such as `com.google.guava:guava`, that holds "
+        "no `/`, `\\` or `%`, does not end in `.git`, and whose `<group>` is neither an IP address nor a code host "
+        f"({_listed(CODE_HOSTS)}, `www.` before it or not). Search for `<group>:<artifact>` the same way. When a version follows it, "
+        'log "the version `{version}` of a Maven coordinate is not used; auto-detecting it".\n')
     assert route.count("web-search step") == 1
-    parse = _load(SCRIPTS / "skf-resolve-package.py").parse_target
-    for site in PACKAGE_SITES:
-        assert [(out["kind"], out["host"]) for out in map(parse, (f"{site}/x", f"www.{site}/x"))] == [
+    resolver = _load(SCRIPTS / "skf-resolve-package.py")
+    assert CODE_HOSTS == ["github.com", *resolver.CODE_HOSTS]
+    for page in (*PACKAGE_SITES, *PACKAGE_FOLDERS):
+        site = page.split("/")[0]
+        assert [(out["kind"], out["host"]) for out in map(resolver.parse_target, (f"{page.strip('/')}/x", f"www.{site}/x"))] == [
             ("other-host", site), ("other-host", f"www.{site}")]
 
 
 def test_quick_skill_asks_the_host_of_any_other_path_and_searches_for_none():
+    """Whole paragraphs: a sentence added to one, a search among them, has to be added here too."""
     route, tries = _quick_tries()
-    rule = tries["A Go module path"]
-    assert rule.startswith("any other `other-host` input, such as `go.uber.org/zap`. Quick Skill takes a GitHub repository for it only "
-                           "when the path's own host names it, so make no web search and ask that host:\n")
-    for sentence in (
-        'On `status: "ok"` (exit 0), take its `resolved_url` as the target and go back to §1b, keeping a `target_version` already stored;',
-        'when `version_query` is set, log "`{version_query}` pins no version; auto-detecting it".',
-        'On `status: "none"` (exit 1), show the `other-host` redirect. When its `reason` is `no-answer`, add to it: "The host of '
-        "`{module_path}` gave no answer, so Quick Skill could not ask it for the repository. Try again later, or paste the GitHub "
-        'URL."',
-    ):
-        assert sentence in rule, sentence
-    assert ("\n  An `unparsed` input that starts with a host name and a `:` and holds a `/`, such as `gitlab.com:acme/widgets`, is an "
-            "address: make no web search, and show the `other-host` redirect for it, with the input as `{url}` and the part before "
-            "the `:` as `{host}`.\n") in route
-    assert ("\n**GATE [default: HALT]**: in headless mode, after the one try above when the input gets it, emit the redirect for the "
-            "kind (") in route
+    assert tries["A Go module path"] == (
+        "any other `other-host` input, such as `go.uber.org/zap`. Quick Skill takes a GitHub repository for it only when the path's "
+        "own host names it, so make no web search and ask that host:\n\n"
+        "    ```bash\n"
+        '    uv run {packageResolver} ask-module-host --target-file "{run_dir}/target.txt"\n'
+        "    ```\n\n"
+        '    On `status: "ok"` (exit 0), set, from the JSON, `resolved_url`, `owner` ← `repo_owner`, `repo` ← `repo_name` and '
+        "`repo_name` ← `skill_name`; when its `target_version` is set, `target_version` ← it; and when `subdir`, the package's "
+        "folder, is set and no scope hint was given, `scope_hint` ← `subdir`, which §4 looks up in the repository's files. When "
+        '`version_query` is set, log "`{version_query}` names no release tag; auto-detecting the version". Skip to §3a, then §4, as '
+        'for `github`. On `status: "none"` (exit 1), show the `other-host` redirect. When its `reason` is `no-answer`, add to it: '
+        '"The host of `{module_path}` gave no answer, so Quick Skill could not ask it for the repository. Try again later, or paste '
+        'the GitHub URL."\n\n')
+    before = route[route.index("- **`other-host`**, **`local-path`** or **`unparsed`**:"):route.index("  - **A package page:**")]
+    assert before == (
+        "- **`other-host`**, **`local-path`** or **`unparsed`**: quick-skill cannot resolve the input to a GitHub repository. Instead "
+        "of a registry lookup that can only fail, show the redirect for its kind, then, in interactive mode, wait for new input and "
+        "go back to §1b. Some of these inputs still lead to a repository on GitHub, so they get one try first, and the redirect is "
+        "shown only when it gives none:\n\n")
+    after = route[route.index("paste the GitHub URL.\"\n\n") + len("paste the GitHub URL.\"\n\n"):route.index("  The redirects:")]
+    assert after == (
+        "  Any other `unparsed` input `<host>:<path>` whose `<host>` is a host name or an IP address, such as "
+        "`gitlab.com:acme/widgets` or `git.example.com:widgets.git`, is an address: make no web search, and show the `other-host` "
+        "redirect for it, with the input as `{url}` and the part before the `:` as `{host}`. An input with `refused_ref` set, or "
+        "whose `<host>` is `github.com` or ends in `.github.com`, keeps the `unparsed` redirect.\n\n")
     parse = _load(SCRIPTS / "skf-resolve-package.py").parse_target
-    assert parse("gitlab.com:acme/widgets")["kind"] == parse("com.google.guava:guava")["kind"] == "unparsed"
+    for address in ("gitlab.com:acme/widgets", "git.example.com:widgets.git", "192.168.1.5:widgets", "com.google.guava:guava",
+                    "com.google.guava:guava:33.0.0-jre", "github.com:acme/", "github.com:acme/widgets/tree/a$b"):
+        assert parse(address)["kind"] == "unparsed", address
+
+
+def test_the_headless_halt_says_which_redirect_and_why():
+    route, _ = _quick_tries()
+    [gate] = [line for line in route.splitlines() if line.startswith("**GATE [default: HALT]**")]
+    assert ("after the one try above when the input gets it, emit the redirect for the kind (for `unparsed`, the one `refused_ref` or "
+            "`targets` selects, or the `other-host` one for an address `<host>:<path>`)") in gate
+    assert gate.endswith(
+        '"details": {"kind": "<the kind whose redirect was shown>", "cause": "<cause>"}}` as `{run_dir}/halt.json`. `<cause>` is the '
+        "`reason` `ask-module-host` gave (`no-answer` is worth a second run, `no-github-repository` and `not-a-module-path` are not), "
+        "or `registry-entry` for §3's redirect; leave `cause` out for any other input.")
+    doc = _load(SCRIPTS / "skf-resolve-package.py").__doc__
+    for reason in ("no-answer", "no-github-repository", "not-a-module-path"):
+        assert f'"{reason}"' in doc, reason
+
+
+def test_quick_skill_searches_for_no_package_whose_entry_names_another_host():
+    [branch] = [line for line in _read("skf-quick-skill/references/resolve-target.md").splitlines()
+                if line.startswith('- **On `status: "fallthrough"`**')]
+    assert branch.startswith(
+        '- **On `status: "fallthrough"`**: no registry gave a GitHub URL. When `other_host` is set, the package\'s own entry on '
+        "`other_host.registry` names its repository, and it is on another host: make no web search, and show §2's `other-host` "
+        "redirect with `other_host.url` as `{url}` and `other_host.host` as `{host}`. Then, as in §2, wait for new input and go back "
+        "to §1b, or in headless mode run §2's GATE. Otherwise search the web for ")
+
+
+def test_quick_skill_looks_the_folder_of_a_module_path_up():
+    text = _read("skf-quick-skill/references/resolve-target.md")
+    assert text.count("**The folder of a module path:**") == 1
+    rule = text[text.index("**The folder of a module path:**"):text.index("Determine primary language:")]
+    assert text.index('--ref=\'{source_ref or HEAD}\' > "{run_dir}/tree.json"') < text.index(rule)
+    assert rule == (
+        "**The folder of a module path:** when `scope_hint` is §2's `subdir`, look in `{run_dir}/tree.json` whether a file lies below "
+        "that folder. Search the file for it, and do not print the listing. When none does and the listing is not `truncated`:\n\n"
+        "- When the folder has a part `v<N>`, look for it without that part (`pgxpool` for `v5/pgxpool`), and when a file lies there, "
+        "set `scope_hint` to it.\n"
+        "- Otherwise clear `scope_hint`, set `repo_name` ← `{repo}` in kebab-case, so the skill covers the whole repository under the "
+        "repository's name, and record it with `uv run {emitEnvelopeHelper} record --run-dir \"{run_dir}\" --warning "
+        "'folder_not_found: {owner}/{repo} has no folder {subdir}; read the whole repository'`.\n\n")
 
 
 def test_the_command_quick_skill_types_reads_the_target_file(tmp_path):
@@ -752,6 +815,7 @@ def test_the_command_quick_skill_types_reads_the_target_file(tmp_path):
         out = json.loads(done.stdout)
         assert (done.returncode, out["resolved_url"], out["reason"]) == (code, url, reason)
         assert out["version_query"] == ("latest" if code == 0 else None)
+        assert {"repo_owner", "repo_name", "skill_name", "target_version", "subdir", "version_tag", "module_path"} <= set(out)
 
 
 def test_test_skill_asks_another_host_only_when_gh_is_signed_in_there():

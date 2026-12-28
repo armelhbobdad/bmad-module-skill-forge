@@ -12,6 +12,8 @@ from __future__ import annotations
 import http.client
 import importlib.util
 import json
+import ssl
+import subprocess
 import sys
 import threading
 import time
@@ -99,7 +101,8 @@ def _named(tags: str, path: str = "a.example/x/y"):
     """What the tags of a page give for a path, read as an answer is."""
     page = mod._ModuleTags()
     page.feed(tags)
-    return mod._named_repository(path, page.tags)
+    found = mod._named_repository(path, page.tags)
+    return found and found[0]
 
 
 def _import(prefix: str, repository: str, vcs: str = "git", more: str = "") -> str:
@@ -118,30 +121,36 @@ GH = "https://github.com/acme/"
 # --------------------------------------------------------------------------
 
 
-@pytest.mark.parametrize("path, repository", [
-    ("go.uber.org/zap/zapcore", "uber-go/zap"),
-    ("k8s.io/client-go", "kubernetes/client-go"),
-    ("golang.org/x/net", "golang/net"),
-    ("golang.org/x/tools/gopls", "golang/tools"),
-    ("gopkg.in/yaml.v3", "go-yaml/yaml"),
-    ("google.golang.org/protobuf", "protocolbuffers/protobuf-go"),
-    ("cloud.google.com/go/storage", "googleapis/google-cloud-go"),
-    ("go.etcd.io/etcd/client/v3", "etcd-io/etcd"),
-    ("go.mongodb.org/mongo-driver/v2", "mongodb/mongo-go-driver"),
-    ("helm.sh/helm/v3", "helm/helm"),
-    ("gonum.org/v1/gonum", "gonum/gonum"),
-    ("mvdan.cc/sh/v3", "mvdan/sh"),
-    ("filippo.io/age", "FiloSottile/age"),
-    ("modernc.org/sqlite", None),
-    ("gitlab.gnome.org/GNOME/glib", None),
+NONE = dict.fromkeys(("module_path", "resolved_url", "repo_owner", "repo_name", "subdir", "skill_name", "target_version",
+                      "version_tag", "version_query", "reason"))
+
+
+@pytest.mark.parametrize("path, repository, subdir, skill", [
+    ("go.uber.org/zap/zapcore", "uber-go/zap", "zapcore", "zapcore"),
+    ("k8s.io/client-go", "kubernetes/client-go", None, "client-go"),
+    ("golang.org/x/net", "golang/net", None, "net"),
+    ("golang.org/x/tools/gopls", "golang/tools", "gopls", "gopls"),
+    ("gopkg.in/yaml.v3", "go-yaml/yaml", None, "yaml"),
+    ("google.golang.org/protobuf", "protocolbuffers/protobuf-go", None, "protobuf-go"),
+    ("cloud.google.com/go/storage", "googleapis/google-cloud-go", "storage", "storage"),
+    ("go.etcd.io/etcd/client/v3", "etcd-io/etcd", "client", "client"),
+    ("go.mongodb.org/mongo-driver/v2", "mongodb/mongo-go-driver", None, "mongo-go-driver"),
+    ("helm.sh/helm/v3", "helm/helm", None, "helm"),
+    ("gonum.org/v1/gonum", "gonum/gonum", None, "gonum"),
+    ("mvdan.cc/sh/v3", "mvdan/sh", None, "sh"),
+    ("filippo.io/age", "FiloSottile/age", None, "age"),
+    ("modernc.org/sqlite", None, None, None),
+    ("gitlab.gnome.org/GNOME/glib", None, None, None),
 ])
-def test_what_a_real_host_names(host, path, repository):
+def test_what_a_real_host_names(host, path, repository, subdir, skill):
     saved = PAGES[path]
     host.answer = _page(saved["page"], saved["status"])
-    out = mod.ask_module_host(path)
-    assert out == {"status": "ok" if repository else "none", "module_path": path,
-                   "resolved_url": f"https://github.com/{repository}" if repository else None, "version_query": None,
-                   "reason": None if repository else "no-github-repository"}
+    owner, _, repo = (repository or "/").partition("/")
+    assert mod.ask_module_host(path) == {
+        **NONE, "status": "ok" if repository else "none", "module_path": path,
+        "resolved_url": f"https://github.com/{repository}" if repository else None, "repo_owner": owner or None,
+        "repo_name": repo or None, "subdir": subdir, "skill_name": skill,
+        "reason": None if repository else "no-github-repository"}
     name, _, rest = path.partition("/")
     [(asked, line, _headers)] = host.asked
     assert (asked, line) == (name, f"/{rest}?go-get=1")
@@ -149,7 +158,7 @@ def test_what_a_real_host_names(host, path, repository):
 
 def test_every_saved_page_is_tested():
     [mark] = test_what_a_real_host_names.pytestmark
-    assert sorted(path for path, _ in mark.args[1]) == sorted(PAGES)
+    assert sorted(path for path, *_ in mark.args[1]) == sorted(PAGES)
 
 
 # --------------------------------------------------------------------------
@@ -176,6 +185,18 @@ def test_every_saved_page_is_tested():
     (_import("a.example/x", GH + "one") + _import("a.example/x", GH + "two"), None),
     (_import("a.example/x", GH + "one") + _import("a.example/x", "https://github.com/Acme/One.git"), "one"),
     (_import("a.example/x", GH + "one") + _import("a.example/x", GH + "two") + _source("a.example/x", GH + "one"), None),
+    # Whatever their host: a tag that names another one counts, and none falls through to the next kind of tag.
+    (_import("a.example/x", GH + "one") + _import("a.example/x", "https://gitlab.com/acme/one"), None),
+    (_import("a.example/x", "https://gitlab.com/acme/one") + _import("a.example/x", GH + "one"), None),
+    (_import("a.example/x", GH + "one") + _import("a.example/x", "https://hg.a.example/one", vcs="hg"), None),
+    (_import("a.example/x", "https://gitlab.com/a/b") + _import("a.example/x", "https://gitlab.com/a/c")
+     + _source("a.example/x", GH + "one"), None),
+    (_import("a.example/x", "https://gitlab.com/a/b") + _import("a.example/x", "https://gitlab.com/a/b.git/")
+     + _source("a.example/x", GH + "one"), "one"),
+    (_source("a.example/x", GH + "one") + _source("a.example/x", "https://gitlab.com/acme/one"), None),
+    (_source("a.example/x", GH + "one") + _source("a.example/x", GH + "two"), None),
+    (_source("a.example/x", GH + "one") + _source("a.example/x", "_"), "one"),
+    (_import("a.example/x", GH + "one") + _source("a.example/x", "https://gitlab.com/acme/one"), "one"),
     # go-import: three words or four, vcs git, a whole URL of github.com that names a repository.
     (_import("a.example/x", GH + "one", more=" sub/folder"), "one"),
     (_import("a.example/x", GH + "one", more=" sub folder"), None),
@@ -219,23 +240,28 @@ GO = "https://go.googlesource.com/"
     ("golang.org/x/net", _import("golang.org/x/net", GO + "net"), "golang/net"),
     ("golang.org/x/net", _import("golang.org/x/net", GO + "net/"), "golang/net"),
     ("golang.org/x/tools/cmd/goimports", _import("golang.org/x/tools", GO + "tools"), "golang/tools"),
-    # It reads the repository the tag names, not the path's text.
-    ("a.example/x/net", _import("a.example/x/net", GO + "text"), "golang/text"),
+    # The prefix and the repository hold the same name, and the prefix is golang.org/x/<name>.
+    ("golang.org/x/net", _import("golang.org/x/net", GO + "text"), None),
+    ("golang.org/x/protobuf", _import("golang.org/x", GO + "protobuf"), None),
+    ("golang.org/protobuf", _import("golang.org/protobuf", GO + "protobuf"), None),
+    ("a.example/x/net", _import("a.example/x/net", GO + "net"), None),
+    ("google.golang.org/protobuf", _import("google.golang.org/protobuf", GO + "protobuf"), None),
+    ("golang.org/x/net/html", _import("golang.org/x/net/html", GO + "html"), None),
     ("golang.org/x/net", _import("golang.org/x/net", "https://a.example/net"), None),
     ("golang.org/x/net", "", None),
-    # Another googlesource host, a deeper path, no path, or another scheme gets nothing.
-    ("a.example/x", _import("a.example/x", "https://android.googlesource.com/x"), None),
-    ("a.example/x", _import("a.example/x", "https://go-review.googlesource.com/net"), None),
-    ("a.example/x", _import("a.example/x", "https://go.googlesource.com.a.example/net"), None),
-    ("a.example/x", _import("a.example/x", "https://goxgooglesource.com/net"), None),
-    ("a.example/x", _import("a.example/x", GO + "a/net"), None),
-    ("a.example/x", _import("a.example/x", GO), None),
-    ("a.example/x", _import("a.example/x", GO + "a%2Fnet"), None),
-    ("a.example/x", _import("a.example/x", "http://go.googlesource.com/net"), None),
-    ("a.example/x", _import("a.example/x", GO + "net", vcs="hg"), None),
-    ("a.example/x", _source("a.example/x", GO + "net"), None),
-    # The tags' own word for GitHub comes first.
-    ("a.example/x", _import("a.example/x", GO + "net") + _source("a.example/x", GH + "one"), "acme/one"),
+    # Another googlesource host, a deeper path, no path, another scheme, vcs or tag gets nothing.
+    ("golang.org/x/net", _import("golang.org/x/net", "https://android.googlesource.com/net"), None),
+    ("golang.org/x/net", _import("golang.org/x/net", "https://go-review.googlesource.com/net"), None),
+    ("golang.org/x/net", _import("golang.org/x/net", "https://go.googlesource.com.a.example/net"), None),
+    ("golang.org/x/net", _import("golang.org/x/net", "https://goxgooglesource.com/net"), None),
+    ("golang.org/x/net", _import("golang.org/x/net", GO + "a/net"), None),
+    ("golang.org/x/net", _import("golang.org/x/net", GO), None),
+    ("golang.org/x/net", _import("golang.org/x/net", "http://go.googlesource.com/net"), None),
+    ("golang.org/x/net", _import("golang.org/x/net", GO + "net", vcs="hg"), None),
+    ("golang.org/x/net", _source("golang.org/x/net", GO + "net"), None),
+    # Two repositories give none here too, and the tags' own word for GitHub comes first.
+    ("golang.org/x/net", _import("golang.org/x/net", GO + "net") + _import("golang.org/x/net", "https://a.example/net"), None),
+    ("golang.org/x/net", _import("golang.org/x/net", GO + "net") + _source("golang.org/x/net", GH + "one"), "acme/one"),
 ])
 def test_the_one_fixed_hop(path, tags, repository):
     assert _named(tags, path) == (f"https://github.com/{repository}" if repository else None)
@@ -286,9 +312,89 @@ def test_a_tag_is_read_wherever_the_network_cuts_the_page():
     assert mod._page_tags(_Pieces(*(page[n:n + 1] for n in range(len(page)))), time.monotonic() + 60) == whole
 
 
-def test_a_malformed_declaration_stops_nothing_but_the_page(host):
+def test_a_page_the_parser_gives_up_on_is_no_answer(host, monkeypatch):
+    """Older versions of html.parser raise AssertionError for a malformed declaration. The run goes on without the page."""
+    def gives_up(self, _text):
+        raise AssertionError("unknown status keyword")
+    monkeypatch.setattr(mod._ModuleTags, "feed", gives_up)
     host.answer = _page("<![unknown[ x ]]>" + ZAP)
-    assert mod.ask_module_host("go.uber.org/zap")["status"] in ("ok", "none")
+    assert mod.ask_module_host("go.uber.org/zap")["reason"] == "no-answer"
+
+
+# --------------------------------------------------------------------------
+# The package's folder and the version
+# --------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("target, tag, subdir, skill", [
+    ("a.example/x", _import("a.example/x", GH + "one"), None, "one"),
+    ("a.example/x/y", _import("a.example/x", GH + "one"), "y", "y"),
+    ("a.example/x/y/Z_z", _import("a.example/x", GH + "one"), "y/Z_z", "z-z"),
+    ("a.example/x/y", _source("a.example/x", GH + "one"), "y", "y"),
+    ("a.example/x", _import("a.example", GH + "one"), "x", "x"),
+    # The folder a go-import tag names is where the module lies.
+    ("a.example/x", _import("a.example/x", GH + "one", more=" sub/folder"), "sub/folder", "folder"),
+    ("a.example/x/y", _import("a.example/x", GH + "one", more=" sub"), "sub/y", "y"),
+    ("a.example/x", _import("a.example/x", GH + "one", more=" ../sub"), None, "one"),
+    ("a.example/x", _import("a.example/x", GH + "one", more=" sub/$(id)"), None, "one"),
+    # A major version suffix at the end is no folder. Inside the path, and for v0 and v1, it may be one.
+    ("a.example/x/v2", _import("a.example/x", GH + "one"), None, "one"),
+    ("a.example/x/v12", _import("a.example/x/v12", GH + "one"), None, "one"),
+    ("a.example/x/y/v10", _import("a.example/x", GH + "one"), "y", "y"),
+    ("a.example/x/v2/y", _import("a.example/x", GH + "one"), "v2/y", "y"),
+    ("a.example/x/core/v1", _import("a.example/x", GH + "one"), "core/v1", "core-v1"),
+    ("a.example/x/yv2", _import("a.example/x", GH + "one"), "yv2", "yv2"),
+    ("a.example/x/v2x", _import("a.example/x", GH + "one"), "v2x", "v2x"),
+])
+def test_the_folder_of_the_package(host, target, tag, subdir, skill):
+    host.answer = _page(tag)
+    out = mod.ask_module_host(target)
+    assert (out["resolved_url"], out["repo_owner"], out["repo_name"]) == (GH + "one", "acme", "one")
+    assert (out["subdir"], out["skill_name"]) == (subdir, skill)
+
+
+def test_the_skill_of_a_folder_has_the_name_its_tree_url_gives(host):
+    host.answer = _page(_import("a.example/x", GH + "one"))
+    for folder in ("y", "y/Z_z", "deep/er/folder.go"):
+        parsed = mod.parse_target(f"{GH}one/tree/main/{folder}")
+        out = mod.ask_module_host(f"a.example/x/{folder}")
+        assert (out["subdir"], out["skill_name"]) == (parsed["subdir"], parsed["skill_name"])
+
+
+@pytest.mark.parametrize("target, version, tag", [
+    # A module at the root of its repository has the version for its tag.
+    ("a.example/x@v1.2.3", "v1.2.3", None),
+    ("pkg.go.dev/a.example/x@v1.2.3/y", "v1.2.3", None),
+    # One in a folder has the folder before it, whatever package of the module the page shows.
+    ("a.example/x/y@v1.2.3", "v1.2.3", "y/v1.2.3"),
+    ("pkg.go.dev/a.example/x/y@v1.2.3/z", "v1.2.3", "y/v1.2.3"),
+    ("pkg.go.dev/a.example/x/y/v3@v3.0.1/z", "v3.0.1", "y/v3.0.1"),
+    # `+incompatible` is Go's mark, and no part of the tag.
+    ("pkg.go.dev/a.example/x@v2.0.0+incompatible/y", "v2.0.0", None),
+    ("a.example/x@v2.0.0+incompatible", "v2.0.0", None),
+    ("a.example/x", None, None),
+    ("a.example/x/y", None, None),
+])
+def test_the_tag_of_the_version(host, target, version, tag):
+    host.answer = _page(_import("a.example/x", GH + "one"))
+    out = mod.ask_module_host(target)
+    assert (out["status"], out["target_version"], out["version_tag"]) == ("ok", version, tag)
+
+
+def test_the_module_s_own_tag_comes_before_the_repository_s():
+    """Quick Skill gives version_tag to the tag probe as --want: `v1.50.0` alone is the root module's tag."""
+    spec_ = importlib.util.spec_from_file_location("skf_github_probe_module_host", SCRIPT.with_name("skf-github-probe.py"))
+    probe = importlib.util.module_from_spec(spec_)
+    spec_.loader.exec_module(probe)
+    out = mod.ask_module_host("pkg.go.dev/github.com/aws/aws-sdk-go-v2/service/s3@v1.50.0/types")
+    assert (out["subdir"], out["version_tag"]) == ("service/s3/types", "service/s3/v1.50.0")
+    tags = json.dumps([{"name": name, "commit": {"sha": "a" * 40}} for name in ("v1.50.0", "service/s3/v1.50.0")])
+    original, probe.Probe.gh_call = probe.Probe.gh_call, lambda *_: ("ok", tags)
+    try:
+        for wants, match in (([out["version_tag"]], "service/s3/v1.50.0"), ([], "v1.50.0")):
+            assert probe.probe_tags("aws", "aws-sdk-go-v2", wants, 5, "v1.50.0", "types")["match"] == match
+    finally:
+        probe.Probe.gh_call = original
 
 
 # --------------------------------------------------------------------------
@@ -306,6 +412,33 @@ def test_the_host_gets_a_plain_https_request(host, monkeypatch, tmp_path):
     [(_name, _line, headers)] = host.asked
     assert sorted(name.lower() for name in headers) == ["accept", "accept-encoding", "connection", "host", "user-agent"]
     assert headers["User-Agent"] == mod.USER_AGENT and "secret" not in str(headers)
+    assert headers["Accept-Encoding"] == "identity"
+
+
+def test_the_opener_checks_certificates_and_keeps_the_proxy(monkeypatch):
+    monkeypatch.setenv("https_proxy", "http://proxy.a.example:3128")
+    monkeypatch.setenv("no_proxy", "")
+    handlers = mod._module_opener().handlers
+    [tls] = [handler for handler in handlers if isinstance(handler, urllib.request.HTTPSHandler)]
+    context = tls._context or ssl._create_default_https_context()  # None on Python 3.11: http.client makes the default one
+    assert (context.verify_mode, context.check_hostname) == (ssl.CERT_REQUIRED, True)
+    [proxy] = [handler for handler in handlers if isinstance(handler, urllib.request.ProxyHandler)]
+    assert proxy.proxies["https"] == "http://proxy.a.example:3128"
+
+
+def test_each_request_waits_no_longer_than_the_time_left(monkeypatch):
+    waits = []
+
+    class Opener:
+        def open(self, _request, timeout):
+            waits.append(timeout)
+            raise OSError("refused")
+
+    monkeypatch.setattr(mod, "_module_opener", Opener)
+    for left in (5, -5):
+        with pytest.raises(OSError, match="refused"):
+            mod._module_page("https://a.example/x", time.monotonic() + left)
+    assert 4 < waits[0] <= 5 and waits[1] == 0.01
 
 
 def test_the_page_is_asked_for_over_https_alone(host):
@@ -331,6 +464,14 @@ def test_a_redirect_to_anything_else_is_refused(host, location):
     host.answer = lambda handler: (_page(ZAP, 302, [("Location", to)]) if len(host.asked) == 1 else _page(ZAP))(handler)
     out = mod.ask_module_host("go.uber.org/zap")
     assert (out["status"], out["reason"], len(host.asked)) == ("none", "no-answer", 1)
+
+
+def test_only_a_redirect_with_an_address_is_followed(host):
+    for status, headers in ((302, []), (200, [("Location", "https://b.example/x")]), (404, [("Location", "/x")])):
+        host.asked.clear()
+        host.answer = _page(ZAP, status, headers)
+        assert mod.ask_module_host("go.uber.org/zap")["status"] == "ok"
+        assert len(host.asked) == 1
 
 
 def test_redirects_end(host):
@@ -381,6 +522,22 @@ def test_the_request_ends_by_itself_when_the_time_is_up(host):
     host.answer = _then(HEAD + b"\r\n", _drip(b" "))
     with pytest.raises(TimeoutError):
         mod._module_page("https://a.example/x", time.monotonic() + 0.4)
+
+
+def test_the_command_ends_when_the_time_is_up(tmp_path):
+    """Not only the function: the process does not wait for the request it gave up on."""
+    (tmp_path / "target.txt").write_text("go.uber.org/zap", encoding="utf-8")
+    run = f"""
+import importlib.util, sys, time
+spec = importlib.util.spec_from_file_location("resolver", {str(SCRIPT)!r})
+mod = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(mod)
+mod.MODULE_ANSWER_SECONDS = 0.2
+mod._module_page = lambda url, until: time.sleep(60)
+sys.exit(mod.main(["ask-module-host", "--target-file", sys.argv[1]]))
+"""
+    done = subprocess.run([sys.executable, "-c", run, str(tmp_path / "target.txt")], capture_output=True, text=True, timeout=30)
+    assert (done.returncode, json.loads(done.stdout)["reason"], done.stderr) == (1, "no-answer", "")
 
 
 def test_the_limits():
@@ -436,6 +593,13 @@ def test_an_answer_cut_short_is_none(host, raw):
     assert mod.ask_module_host("go.uber.org/zap")["reason"] == "no-answer"
 
 
+@pytest.mark.parametrize("encoding, reason", [
+    ("gzip", "no-answer"), ("br", "no-answer"), ("identity, gzip", "no-answer"), ("identity", None), (" Identity ", None), ("", None)])
+def test_a_compressed_page_is_no_answer(host, encoding, reason):
+    host.answer = _page(ZAP, headers=[("Content-Encoding", encoding)])
+    assert mod.ask_module_host("go.uber.org/zap")["reason"] == reason
+
+
 def test_a_whole_chunked_answer_counts(host):
     chunk = f"{len(ZAP):x}\r\n{ZAP}\r\n0\r\n\r\n".encode()
     host.answer = lambda handler: handler.wfile.write(HEAD + b"Transfer-Encoding: chunked\r\nContent-Length: 9999\r\n\r\n" + chunk)
@@ -489,11 +653,33 @@ def asks(monkeypatch):
     ("pkg.go.dev/go.uber.org/zap@v1.27.0", "go.uber.org/zap", None),
     ("pkg.go.dev/go.uber.org/zap@latest", "go.uber.org/zap", "latest"),
     ("pkg.go.dev/tailscale.com", "tailscale.com", None),
+    ("godoc.org/go.uber.org/zap", "go.uber.org/zap", None),
+    ("https://www.godoc.org/go.uber.org/zap#Logger", "go.uber.org/zap", None),
+    # A version in the middle of the page's path, or before a query or a fragment.
+    ("pkg.go.dev/go.uber.org/zap@v1.27.0/zapcore", "go.uber.org/zap/zapcore", None),
+    ("https://pkg.go.dev/go.uber.org/zap@v1.27.0/zapcore/?tab=doc#Core", "go.uber.org/zap/zapcore", None),
+    ("https://pkg.go.dev/go.uber.org/zap@v1.27.0?tab=doc", "go.uber.org/zap", None),
+    ("https://pkg.go.dev/go.uber.org/zap@v1.27.0#section-readme", "go.uber.org/zap", None),
+    ("pkg.go.dev/go.uber.org/zap@latest/zapcore", "go.uber.org/zap/zapcore", "latest"),
+    ("pkg.go.dev/go.uber.org/zap@master?tab=doc", "go.uber.org/zap", "master"),
 ])
 def test_a_module_path_is_asked_for(asks, target, path, query):
     out = mod.ask_module_host(target)
     assert (out["module_path"], out["version_query"], out["reason"]) == (path, query, "no-github-repository")
+    assert out["target_version"] == ("v1.27.0" if "@v1.27.0" in target else None)
     assert asks == [path]
+
+
+@pytest.mark.parametrize("version", ["v0.0.0-20240119083558-1b970713d09a", "v1.2.4-0.20240119083558-1b970713d09a",
+                                     "v1.2.3-pre.0.20240119083558-1b970713d09a"])
+def test_the_version_of_a_commit_has_no_tag_to_look_for(asks, version):
+    """A page that gave no version until now goes on, and says so. One at the end of a target is parse-target's to keep."""
+    for target in (f"pkg.go.dev/golang.org/x/exp@{version}/slices", f"https://pkg.go.dev/golang.org/x/exp@{version}?tab=doc"):
+        assert mod.parse_target(target)["target_version"] is None
+        out = mod.ask_module_host(target)
+        assert (out["target_version"], out["version_query"]) == (None, version)
+    out = mod.ask_module_host(f"golang.org/x/exp@{version}")
+    assert (out["target_version"], out["version_query"]) == (version, None)
 
 
 @pytest.mark.parametrize("target", [
@@ -503,31 +689,37 @@ def test_a_module_path_is_asked_for(asks, target, path, query):
     # Characters and parts no module path has.
     "go.uber.org/zap?x=1", "go.uber.org/zap#x", "go.uber.org/za%70", "go.uber.org/a//b", "go.uber.org/../zap",
     "go.uber.org/...", "go.uber.org/z\u00e4p", "go.uber.org/za\\p", "go.uber.org/zap@", "go.uber.org/zap@v1/x",
-    # No module's page: the site itself, the standard library, a search, or a version parse-target did not read.
-    "pkg.go.dev/", "pkg.go.dev/net/http", "pkg.go.dev/std", "https://pkg.go.dev/search?q=go.uber.org/zap",
-    "pkg.go.dev/go.uber.org/zap@v1.27.0/zapcore", "https://pkg.go.dev/go.uber.org/zap@v1.27.0?tab=doc",
+    # No module's page: the site itself, the standard library, a search, or an `@` with no version or two.
+    "pkg.go.dev/", "pkg.go.dev/net/http", "pkg.go.dev/net/http@go1.22.0", "pkg.go.dev/std", "godoc.org/net/http",
+    "https://pkg.go.dev/search?q=go.uber.org/zap", "pkg.go.dev/go.uber.org/zap@", "pkg.go.dev/go.uber.org/zap@/zapcore",
+    "pkg.go.dev/go.uber.org/zap@v1$/zapcore", "pkg.go.dev/go.uber.org/zap@v1.27.0/zapcore@v1.26.0",
+    "pkg.go.dev/go.uber.org/zap@v1.27.0/a@b", "pkg.go.dev/@v1.27.0/zapcore",
+    # Only Go's own pages hold a version in the middle.
+    "go.uber.org/zap@v1.27.0/zapcore", "a.pkg.go.dev/go.uber.org/zap@v1.27.0/zapcore",
     # Other kinds.
     "lodash", "tailscale.com", "acme/widgets", "https://github.com/acme/widgets", "com.google.guava:guava", "./go.uber.org/zap",
     "https://pypi.org/project/requests", "go.uber.org/zap k8s.io/client-go", "",
 ])
 def test_no_host_is_asked_for_anything_else(asks, target):
-    assert mod.ask_module_host(target) == {"status": "none", "module_path": None, "resolved_url": None, "version_query": None,
-                                           "reason": "not-a-module-path"}
+    assert mod.ask_module_host(target) == {**NONE, "status": "none", "reason": "not-a-module-path"}
     assert asks == []
 
 
-@pytest.mark.parametrize("target, repository, version", [
-    ("pkg.go.dev/github.com/spf13/cobra", "spf13/cobra", None),
-    ("https://pkg.go.dev/github.com/spf13/cobra", "spf13/cobra", None),
-    ("https://pkg.go.dev/github.com/spf13/cobra/doc?tab=licenses", "spf13/cobra", None),
-    ("pkg.go.dev/github.com/spf13/cobra@v1.8.0", "spf13/cobra", "v1.8.0"),
-    ("pkg.go.dev/github.com/spf13", None, None),
+@pytest.mark.parametrize("target, repository, subdir, version", [
+    ("pkg.go.dev/github.com/spf13/cobra", "spf13/cobra", None, None),
+    ("https://pkg.go.dev/github.com/spf13/cobra", "spf13/cobra", None, None),
+    ("https://pkg.go.dev/github.com/spf13/cobra/doc?tab=licenses", "spf13/cobra", "doc", None),
+    ("pkg.go.dev/github.com/spf13/cobra@v1.8.0", "spf13/cobra", None, "v1.8.0"),
+    ("pkg.go.dev/github.com/spf13/cobra@v1.8.0/doc", "spf13/cobra", "doc", "v1.8.0"),
+    ("pkg.go.dev/github.com/jackc/pgx/v5@v5.5.0/pgxpool", "jackc/pgx", "v5/pgxpool", "v5.5.0"),
+    ("pkg.go.dev/github.com/jackc/pgx/v5", "jackc/pgx", None, None),
+    ("pkg.go.dev/github.com/spf13", None, None, None),
 ])
-def test_go_s_page_of_a_github_path_names_the_repository_itself(asks, target, repository, version):
+def test_go_s_page_of_a_github_path_names_the_repository_itself(asks, target, repository, subdir, version):
     out = mod.ask_module_host(target)
     assert (out["resolved_url"], out["reason"]) == (
         (f"https://github.com/{repository}", None) if repository else (None, "no-github-repository"))
-    assert mod.parse_target(target)["target_version"] == version and asks == []
+    assert (out["subdir"], out["target_version"], asks) == (subdir, version, [])
 
 
 # --------------------------------------------------------------------------
@@ -543,7 +735,8 @@ def test_the_command(host, tmp_path, capsys, page, code, status):
     assert mod.main(["ask-module-host", "--target-file", str(target)]) == code
     out = json.loads(capsys.readouterr().out)
     assert (out["status"], out["module_path"]) == (status, "go.uber.org/zap")
-    assert list(out) == ["status", "module_path", "resolved_url", "version_query", "reason"]
+    assert list(out) == ["status", "module_path", "resolved_url", "repo_owner", "repo_name", "subdir", "skill_name",
+                         "target_version", "version_tag", "version_query", "reason"]
 
 
 def test_the_command_reads_the_target_from_a_file_alone(tmp_path, monkeypatch, capsys):

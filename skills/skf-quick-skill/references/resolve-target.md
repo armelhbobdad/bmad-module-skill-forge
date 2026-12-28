@@ -63,17 +63,17 @@ When the parser's `target_version` is not `null`, store it as `target_version` i
 - **`package`** or **`registry-page`**: proceed to §3 (Registry Resolution) with `package_name`, and with `registry` when it is set.
 - **`other-host`**, **`local-path`** or **`unparsed`**: quick-skill cannot resolve the input to a GitHub repository. Instead of a registry lookup that can only fail, show the redirect for its kind, then, in interactive mode, wait for new input and go back to §1b. Some of these inputs still lead to a repository on GitHub, so they get one try first, and the redirect is shown only when it gives none:
 
-  - **A package page:** an `other-host` input written with no scheme whose `host` is `docs.rs`, `rubygems.org`, `packagist.org`, `hex.pm`, `nuget.org`, `jsr.io`, `mvnrepository.com`, `pub.dev`, `lib.rs`, `hackage.haskell.org`, `metacpan.org` or `central.sonatype.com` (`www.` before it or not) names a package. Take the input as `package_name` and run the web-search step of §3's `fallthrough` branch.
-  - **A Maven coordinate:** an `unparsed` input `<group>:<artifact>`, with or without a version after it, that holds no `/`, such as `com.google.guava:guava`. Search for it the same way.
+  - **A package page:** an `other-host` input written with no scheme whose `host` is `docs.rs`, `rubygems.org`, `packagist.org`, `hex.pm`, `nuget.org`, `jsr.io`, `mvnrepository.com`, `search.maven.org`, `central.sonatype.com`, `clojars.org`, `pub.dev`, `cocoapods.org`, `hackage.haskell.org`, `metacpan.org`, `cran.r-project.org` or `yarnpkg.com` (`www.` before it or not) names a package, and so does one below `lib.rs/crates/` or `deno.land/x/`. Take the input as `package_name` and run the web-search step of §3's `fallthrough` branch.
+  - **A Maven coordinate:** an `unparsed` input `<group>:<artifact>`, with or without a version after it, such as `com.google.guava:guava`, that holds no `/`, `\` or `%`, does not end in `.git`, and whose `<group>` is neither an IP address nor a code host (`github.com`, `gitlab.com`, `bitbucket.org`, `codeberg.org`, `git.sr.ht` or `gitee.com`, `www.` before it or not). Search for `<group>:<artifact>` the same way. When a version follows it, log "the version `{version}` of a Maven coordinate is not used; auto-detecting it".
   - **A Go module path:** any other `other-host` input, such as `go.uber.org/zap`. Quick Skill takes a GitHub repository for it only when the path's own host names it, so make no web search and ask that host:
 
     ```bash
     uv run {packageResolver} ask-module-host --target-file "{run_dir}/target.txt"
     ```
 
-    On `status: "ok"` (exit 0), take its `resolved_url` as the target and go back to §1b, keeping a `target_version` already stored; when `version_query` is set, log "`{version_query}` pins no version; auto-detecting it". On `status: "none"` (exit 1), show the `other-host` redirect. When its `reason` is `no-answer`, add to it: "The host of `{module_path}` gave no answer, so Quick Skill could not ask it for the repository. Try again later, or paste the GitHub URL."
+    On `status: "ok"` (exit 0), set, from the JSON, `resolved_url`, `owner` ← `repo_owner`, `repo` ← `repo_name` and `repo_name` ← `skill_name`; when its `target_version` is set, `target_version` ← it; and when `subdir`, the package's folder, is set and no scope hint was given, `scope_hint` ← `subdir`, which §4 looks up in the repository's files. When `version_query` is set, log "`{version_query}` names no release tag; auto-detecting the version". Skip to §3a, then §4, as for `github`. On `status: "none"` (exit 1), show the `other-host` redirect. When its `reason` is `no-answer`, add to it: "The host of `{module_path}` gave no answer, so Quick Skill could not ask it for the repository. Try again later, or paste the GitHub URL."
 
-  An `unparsed` input that starts with a host name and a `:` and holds a `/`, such as `gitlab.com:acme/widgets`, is an address: make no web search, and show the `other-host` redirect for it, with the input as `{url}` and the part before the `:` as `{host}`.
+  Any other `unparsed` input `<host>:<path>` whose `<host>` is a host name or an IP address, such as `gitlab.com:acme/widgets` or `git.example.com:widgets.git`, is an address: make no web search, and show the `other-host` redirect for it, with the input as `{url}` and the part before the `:` as `{host}`. An input with `refused_ref` set, or whose `<host>` is `github.com` or ends in `.github.com`, keeps the `unparsed` redirect.
 
   The redirects:
 
@@ -94,7 +94,7 @@ When the parser's `target_version` is not `null`, store it as `target_version` i
 
     Otherwise, paste the package name or GitHub URL of the library you want to wrap, and quick-skill will resolve it."
 
-**GATE [default: HALT]**: in headless mode, after the one try above when the input gets it, emit the redirect for the kind (for `unparsed`, the one `refused_ref` or `targets` selects) and HARD HALT with **exit code 3 (resolution-failure)**: stage `{"phase": "resolve-target", "halt_reason": "resolution-failure", "reason": "<the redirect's first sentence>", "skill_package": null, "details": {"kind": "<kind>"}}` as `{run_dir}/halt.json`.
+**GATE [default: HALT]**: in headless mode, after the one try above when the input gets it, emit the redirect for the kind (for `unparsed`, the one `refused_ref` or `targets` selects, or the `other-host` one for an address `<host>:<path>`) and HARD HALT with **exit code 3 (resolution-failure)**: stage `{"phase": "resolve-target", "halt_reason": "resolution-failure", "reason": "<the redirect's first sentence>", "skill_package": null, "details": {"kind": "<the kind whose redirect was shown>", "cause": "<cause>"}}` as `{run_dir}/halt.json`. `<cause>` is the `reason` `ask-module-host` gave (`no-answer` is worth a second run, `no-github-repository` and `not-a-module-path` are not), or `registry-entry` for §3's redirect; leave `cause` out for any other input.
 
 ### 3. Registry Resolution
 
@@ -108,7 +108,7 @@ Pass `--registry` when §2 set `registry`, and `--language` when a language hint
 
 - **On `status: "ok"`**: set, from the JSON, `resolved_url`, `owner` ← `repo_owner`, `repo` ← `repo_name`, `repo_name` ← `skill_name` and `registry_used`; when `source_subdir` is set and no scope hint was given, set `scope_hint` ← `source_subdir`. Proceed to §3a.
 - **On `status: "ambiguous"`**: another registry answered for the name too, so it may belong to two projects. `resolved_url`, from `registry_used`, is the chain's pick (the first registry, in the order npm, PyPI, crates.io, that gives a GitHub repository), and `also_found_in` lists every other registry that answered. Run the ambiguous-name gate below.
-- **On `status: "fallthrough"`**: no registry gave a GitHub URL. Search the web for `"{package_name} github repository"`, spending at most 15 seconds, and read the top results for a `github.com/<owner>/<repo>` URL. Take a URL only when that repository is the package's source: its name, or the package or module name its page shows, matches `{package_name}` (`serde-rs/serde` for `docs.rs/serde`, `google/guava` for `com.google.guava:guava`). Prefer the project's own repository over a fork, a mirror or a list that links to it, and keep a `/tree/<ref>/<folder>` URL whole when the package is one folder of a larger repository. If found, take that URL as the target and go back to §1b. If web search also finds no such URL in those 15 seconds, HARD HALT below.
+- **On `status: "fallthrough"`**: no registry gave a GitHub URL. When `other_host` is set, the package's own entry on `other_host.registry` names its repository, and it is on another host: make no web search, and show §2's `other-host` redirect with `other_host.url` as `{url}` and `other_host.host` as `{host}`. Then, as in §2, wait for new input and go back to §1b, or in headless mode run §2's GATE. Otherwise search the web for `"{package_name} github repository"`, spending at most 15 seconds, and read the top results for a `github.com/<owner>/<repo>` URL. Take a URL only when that repository is the package's source: its name, or the package or module name its page shows, matches `{package_name}` (`serde-rs/serde` for `docs.rs/serde`, `google/guava` for `com.google.guava:guava`). Prefer the project's own repository over a fork, a mirror or a list that links to it, and keep a `/tree/<ref>/<folder>` URL whole when the package is one folder of a larger repository. If found, take that URL as the target and go back to §1b. If web search also finds no such URL in those 15 seconds, HARD HALT below.
 
 **Ambiguous-name gate** (on `status: "ambiguous"` only). Offer every candidate: the pick first, then each `also_found_in` entry that has a `resolved_url`, numbered on from 2. `{others}` names each entry without one: `no-github-link` knows the name but gives no GitHub repository, `error` could not be read.
 
@@ -151,8 +151,10 @@ When the target carried a version (§1b), verify the tag exists in the resolved 
 List the repository's tags once, looking for every form a tag gives the version: `0.5.0`, `v0.5.0`, or a monorepo package's `<name>@0.5.0`:
 
 ```bash
-uv run {githubProbe} tags --repo {owner}/{repo} --version='{target_version}' --name='{package_name or repo_name}' --limit 5
+uv run {githubProbe} tags --repo {owner}/{repo} --version='{target_version}' --name='{package_name or repo_name}' --limit 5 [--want='{version_tag}']
 ```
+
+Pass `--want` when §2's `ask-module-host` gave a `version_tag`: the tag of a Go module that lies in a folder, such as `service/s3/v1.50.0`, which comes before the repository's own `v1.50.0`.
 
 - **`status: "ok"` with `match` set**: set `source_ref` ← `match`, which replaces a `/tree/` URL's ref. Step 3's ref-aware source reading uses this value to fetch from the tagged commit. Proceed to §4.
 - **`status: "ok"` with `match` null**: the listing lacks the tag. Offer the tags it holds:
@@ -187,6 +189,11 @@ uv run {githubProbe} tree --repo {owner}/{repo} --ref='{source_ref or HEAD}' > "
 The probe reads the tree through gh, and through GitHub's unauthenticated API when gh is missing or logged out, so a public repository needs no login. A `truncated` listing (GitHub cut a very large tree short) is still read.
 
 - **`status: "unavailable"`, any other exit, or a missing `{githubProbe}`**: nothing could list the repository. HARD HALT with **exit code 3 (resolution-failure)**: "**Could not list the files of `{owner}/{repo}`.** {the probe's `message` (on stderr after another exit), or with the helper missing: SKF's GitHub probe (`skf-github-probe.py`) is missing from {project-root}/_bmad/skf/scripts/, so ask the bmad skill to run `bmad setup skf` from the project root.}" Stage `{"phase": "resolve-target", "halt_reason": "resolution-failure", "reason": "Could not list the files of {owner}/{repo}.", "skill_package": null, "details": {"ref": "{source_ref or HEAD}", "cause": "<the probe's cause, probe-error after another exit, or github-probe-missing>"}}` as `{run_dir}/halt.json`.
+
+**The folder of a module path:** when `scope_hint` is §2's `subdir`, look in `{run_dir}/tree.json` whether a file lies below that folder. Search the file for it, and do not print the listing. When none does and the listing is not `truncated`:
+
+- When the folder has a part `v<N>`, look for it without that part (`pgxpool` for `v5/pgxpool`), and when a file lies there, set `scope_hint` to it.
+- Otherwise clear `scope_hint`, set `repo_name` ← `{repo}` in kebab-case, so the skill covers the whole repository under the repository's name, and record it with `uv run {emitEnvelopeHelper} record --run-dir "{run_dir}" --warning 'folder_not_found: {owner}/{repo} has no folder {subdir}; read the whole repository'`.
 
 Determine primary language:
 

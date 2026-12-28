@@ -133,15 +133,16 @@ def parse_host(repo_url: str) -> Optional[str]:
     for the names it also answers to. gh otherwise asks the host it is set up
     for, which need not be this one. No port: gh refuses a host with one.
     None when the address names no host this script can read and is no
-    `owner/repo` either, such as `gitserver/acme/widgets`.
+    `owner/repo` either, such as `gitserver/acme/widgets`. An owner holds no
+    dot, so `git.example.com/widgets` is none.
     """
     url = repo_url.strip()
     match = (re.match(r"^[a-zA-Z][a-zA-Z0-9+.-]*://(?:[^@/]+@)?(?P<host>[^/]+)/", url)
              or re.match(r"^(?:[^@/:]+@)(?P<host>[^/:]+):", url)
-             or re.match(r"^(?P<host>[^/@]+\.[^/@]+)/[^/]+/[^/]", url))
+             or re.match(r"^/*(?:[^@/:]+@)?(?P<host>[A-Za-z0-9][^/@]*\.[^/@]+)/+[^/]+/+[^/]", url))
     if match:
         host = match.group("host").lower().partition(":")[0]
-    elif re.fullmatch(r"[^/:@]+/+[^/:@]+/*", url):
+    elif re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_-]*/+[^/:@]+/*", url):
         host = "github.com"
     else:
         return None

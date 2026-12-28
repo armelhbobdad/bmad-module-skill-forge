@@ -1016,7 +1016,7 @@ def test_a_package_id_on_another_host_gets_one_try_before_the_redirect():
     """W3 re-check enhancement-5: a package page or a Maven coordinate is searched, a Go module path's host is asked."""
     route = _section(_read(RESOLVE_TARGET), "### 2. Route by Kind", "### 3. ")
     for needle in ("such as `go.uber.org/zap`", "an `unparsed` input `<group>:<artifact>`",
-                   "run the web-search step of §3's `fallthrough` branch.", "Search for it the same way.",
+                   "run the web-search step of §3's `fallthrough` branch.", "Search for `<group>:<artifact>` the same way.",
                    "they get one try first, and the redirect is shown only when it gives none:", "`bmad-toolsmith`"):
         assert needle in route, needle
     # BMAD v7 retired the BMad Builder skills; Toolsmith replaces them.
@@ -1169,7 +1169,7 @@ def test_a_url_whose_ref_was_refused_says_so():
                    "URL alone for its default branch."):
         assert needle in refused, needle
     [gate] = [line for line in route.splitlines() if line.startswith("**GATE [default: HALT]**")]
-    assert "(for `unparsed`, the one `refused_ref` or `targets` selects)" in gate
+    assert "(for `unparsed`, the one `refused_ref` or `targets` selects, or the " in gate
     out = _resolver().parse_target("https://github.com/o/r/tree/v1$HOME/packages/a")
     assert (out["kind"], out["refused_ref"], out["targets"], out["ref"]) == ("unparsed", "v1$HOME", None, None)
     for target in ("https://github.com/o/r/tree/v1/packages/a", "lodash axios", "a skill for onboarding"):
@@ -1203,9 +1203,9 @@ def test_several_targets_point_at_batch_mode():
     for sentence in prose:
         assert parse(sentence)["targets"] is None, sentence
     [gate] = [line for line in route.splitlines() if line.startswith("**GATE [default: HALT]**")]
-    assert "emit the redirect for the kind (for `unparsed`, the one `refused_ref` or `targets` selects)" in gate
+    assert "emit the redirect for the kind (for `unparsed`, the one `refused_ref` or `targets` selects, or the " in gate
     halt = _filled(_staged(gate, "halt.json"))
-    assert (halt["reason"], halt["details"]) == ("<the redirect's first sentence>", {"kind": "<kind>"})
+    assert (halt["reason"], halt["details"]) == ("<the redirect's first sentence>", {"kind": "<the kind whose redirect was shown>", "cause": "<cause>"})
     assert "  targets:" in _resolver().__doc__
     when = _paragraph(_section(_read(DOCS), "### Quick Skill (QS)", "**Agent:**"), "**When to Use:**")
     assert ("Quick Skill compiles one target per run, so an input that names several packages or URLs, such as "
@@ -1218,7 +1218,7 @@ def test_the_fallthrough_branch_holds_only_the_web_search():
     the web search registry-resolution.md held until #1173."""
     registry = _step("### 3. Registry Resolution", "### 3a. ")
     [fallthrough] = [line for line in registry.splitlines() if line.startswith('- **On `status: "fallthrough"`**')]
-    for needle in ('Search the web for `"{package_name} github repository"`, spending at most 15 seconds, and read '
+    for needle in ('Otherwise search the web for `"{package_name} github repository"`, spending at most 15 seconds, and read '
                    "the top results for a `github.com/<owner>/<repo>` URL.",
                    "Take a URL only when that repository is the package's source",
                    "(`serde-rs/serde` for `docs.rs/serde`, `google/guava` for `com.google.guava:guava`)",
@@ -1470,7 +1470,7 @@ def test_every_kind_the_parser_returns_has_a_route():
     for kind in ("other-host", "local-path", "unparsed"):
         assert f"  - **`{kind}`**" in route, kind
     [gate] = [line for line in route.splitlines() if line.startswith("**GATE [default: HALT]**")]
-    assert "exit code 3 (resolution-failure)" in gate and '"details": {"kind": "<kind>"}' in gate
+    assert "exit code 3 (resolution-failure)" in gate and '"details": {"kind": "<the kind whose redirect was shown>", "cause": "<cause>"}' in gate
 
 
 def test_every_status_the_resolver_returns_has_a_branch():
@@ -1551,8 +1551,13 @@ def test_the_tag_check_reads_the_github_probe_listing():
     assert "gh api" not in check
     block = _bash_block(check, " tags ")
     assert block == ("uv run {githubProbe} tags --repo {owner}/{repo} --version='{target_version}' "
-                     "--name='{package_name or repo_name}' --limit 5\n")
+                     "--name='{package_name or repo_name}' --limit 5 [--want='{version_tag}']\n")
+    assert ("\nPass `--want` when §2's `ask-module-host` gave a `version_tag`: the tag of a Go module that lies in a folder, such "
+            "as `service/s3/v1.50.0`, which comes before the repository's own `v1.50.0`.\n") in check
     probe = _load(GITHUB_PROBE, "skf_github_probe_for_quick_contract")
+    args = probe._build_parser().parse_args(["tags", "--repo", "o/r", "--version=v1.50.0", "--name=s3", "--limit", "5",
+                                             "--want=service/s3/v1.50.0"])
+    assert args.want == ["service/s3/v1.50.0"]
     for field in ("match", "tags", "nearest"):
         assert field in probe._EMPTY["tags"], field
     assert '- **`status: "ok"` with `match` set**: set `source_ref` ← `match`' in check

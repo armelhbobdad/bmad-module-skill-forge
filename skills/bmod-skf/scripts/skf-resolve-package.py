@@ -147,7 +147,12 @@ resolve output (stdout JSON):
                      anything other than a 404 or a timeout (outcome ok,
                      no-github-link or error), in chain order
   registries_tried:  ["npm", ...]
-  registry_outcomes: {"npm": "ok|404|timeout|error|no-github-link", ...}
+  registry_outcomes: {"npm": "ok|404|timeout|error|no-github-link", ...};
+                     in a fallthrough also "other-host", for a registry whose
+                     entry names a repository on another host
+  other_host:        the repository such an entry names (fallthrough only;
+                     null when none does): {registry, url, host}, of the
+                     first registry in chain order
 
   ok:           one registry answered for the name, and it resolved it.
   ambiguous:    the pick resolved the name, and another registry of the
@@ -155,8 +160,17 @@ resolve output (stdout JSON):
                 also_found_in the others), so the name may belong to two
                 projects. The fields name the pick's repository; the
                 caller decides.
-  fallthrough:  no registry gave a GitHub URL; the LLM step falls back to
-                web search.
+  fallthrough:  no registry gave a GitHub URL. With other_host set, the
+                package's own entry names its repository on another host, and
+                the caller searches for no other. Without, the LLM step
+                falls back to web search.
+
+  An entry names a repository on another host in its repository field (npm's
+  and crates.io's repository, PyPI's source labels), or with a homepage of two
+  path parts or more on one of CODE_HOSTS. An address on a host of GitHub's own
+  or on a package registry names none. `url` is the address as the entry gives
+  it, less `git+` and the user of a web address, with every character that has
+  no place in a URL percent-encoded.
 
   An error (a registry that could not be read: an HTTP error other than
   404, a refused connection, an unreadable answer) counts as an answer,
@@ -179,14 +193,30 @@ it. The output (stdout JSON; every key is always present):
   module_path:    the path asked for, `go.uber.org/zap`; null when the
                   target is no module path
   resolved_url:   ok: https://github.com/<owner>/<repo>
-  version_query:  the word after a trailing `@` that pins no version
-                  (`latest`, a branch), which parse-target leaves in `url`
+  repo_owner, repo_name:  ok: that URL's two parts
+  subdir:         ok: the folder of the path in the repository, null at its
+                  root: the folder a go-import tag names, then the path below
+                  the tag's prefix, less a major version suffix (`/v2` or
+                  higher) at its end. No one has looked whether the repository
+                  holds it
+  skill_name:     ok: the package's skill name, from that folder as
+                  parse-target takes one from a `/tree/` URL's (with the part
+                  before it for a folder such as `core/v1`), else from the
+                  repository
+  target_version: the version after an `@`, `+incompatible` dropped
+  version_tag:    ok: the tag Go gives that version when the module lies in a
+                  folder, `service/s3/v1.50.0`; null for a module at the root,
+                  whose tag is the version
+  version_query:  the word after an `@` that names no version's tag
+                  (`latest`, a branch; on a page, a commit's
+                  `v0.0.0-<time>-<commit>` before a package, `?` or `#`)
   reason:         none: "not-a-module-path": the target has a scheme, a
                   user, a port or a character no module path has, and no
                   host was asked;
                   "no-answer": the host gave no whole answer over https
-                  in MODULE_ANSWER_SECONDS, or no whole head in
-                  MODULE_ANSWER_BYTES;
+                  in MODULE_ANSWER_SECONDS, no whole head in
+                  MODULE_ANSWER_BYTES, or a compressed page, which no
+                  request asked for;
                   "no-github-repository": it answered, and names none
 
   A module path is a parse-target other-host with no scheme. The host is
@@ -199,21 +229,25 @@ it. The output (stdout JSON; every key is always present):
 
   A tag counts when its prefix is the path or a folder above it, so a
   package below the module's root and a `/v2` suffix belong to the
-  module, and only the tags with the longest such prefix are used. The
-  first of these that names a repository on github.com gives it: the
-  go-import tags of vcs git, the go-source tags' home, else their folder
-  template (gopkg.in names GitHub only there). Tags of one kind that name
-  two repositories give none.
+  module, and only the tags with the longest such prefix are used. A
+  go-import tag of vcs `mod` names a module proxy and no repository, so it
+  is left out before that. The first of these that names a repository on
+  github.com gives it: the go-import tags of vcs git, the go-source tags'
+  home, else their folder template (gopkg.in names GitHub only there). Tags
+  of one kind that name two repositories, on whatever host, give none.
 
-  There is one fixed hop, tried last: a go-import tag that names
-  `https://go.googlesource.com/<name>` gives github.com/golang/<name>.
-  The golang.org/x modules name that host and no other, and the Go
-  project keeps a mirror of each of its repositories under that name on
-  GitHub. The rule reads the repository the tag names, never the path.
+  There is one fixed hop, tried last: a go-import tag with the prefix
+  `golang.org/x/<name>` that names `https://go.googlesource.com/<name>`,
+  the same name, gives github.com/golang/<name>. The golang.org/x modules
+  name that host and no other, and the Go project mirrors each of them
+  under its name on GitHub.
 
-  `pkg.go.dev/<path>`, with or without `https://`, is Go's page for the
-  module path after it: that path's host is asked, and a github.com path
-  names its repository itself.
+  `pkg.go.dev/<path>` and `godoc.org/<path>`, with or without `https://`,
+  are Go's pages for the module path after them: that path's host is asked,
+  and a github.com path names its repository itself. Such a page may hold
+  its version in the middle, `<module>@<version>/<package>`, and end in a
+  query or a fragment. The standard library's (`pkg.go.dev/net/http`) are
+  no module path's.
 
 Exit codes:
 
@@ -240,7 +274,7 @@ import time
 import urllib.error
 import urllib.parse
 import urllib.request
-from typing import Optional
+from typing import NamedTuple, Optional, Union
 
 REGISTRY_TIMEOUT_SECONDS = 10.0
 # What a module path's host gets: the time for its whole answer, redirects included, and the most that is read of it.
@@ -267,6 +301,8 @@ PROSE_WORDS = frozenset(
 # PyPI project_urls labels that name the repository, in the order they are
 # read, as PEP 753 normalizes them; the homepage comes last.
 PYPI_SOURCE_LABELS = ("source", "sourcecode", "repository", "github")
+# Hosts of code, whose address with an owner and a name is a repository also where an entry gives it as the homepage.
+CODE_HOSTS = ("gitlab.com", "bitbucket.org", "codeberg.org", "git.sr.ht", "gitee.com")
 
 # skf-github-probe.py loads this file to read --repo with github_target:
 # keep that name and what it takes and returns.
@@ -316,10 +352,15 @@ _PYPI_HOSTS = frozenset({"pypi.org", "www.pypi.org"})
 _CRATES_HOSTS = frozenset({"crates.io", "www.crates.io"})
 _REGISTRY_HOSTS = _NPM_HOSTS | _PYPI_HOSTS | _CRATES_HOSTS | {"pypi.python.org"}
 
-_GO_PAGES_HOST = "pkg.go.dev"
+# GitHub's own: no address there, or below, is on another host.
+_GITHUB_DOMAINS = ("github.com", "github.io", "githubusercontent.com")
+
+_GO_PAGES_HOSTS = frozenset({"pkg.go.dev", "godoc.org"})
 # One part of a Go module path after its host: what `go` allows there, and never dots alone.
 _MODULE_PART_RE = re.compile(r"(?!\.+$)[A-Za-z0-9._~+-]+")
 _GO_REPOSITORY_RE = re.compile(r"https://go\.googlesource\.com/([^/?#]+)/?")
+# The version Go writes for a commit that has no tag, `v0.0.0-20240119083558-1b970713d09a`.
+_GO_COMMIT_RE = re.compile(r".*[.-]\d{14}-[0-9a-f]{12}")
 
 
 # --------------------------------------------------------------------------
@@ -607,12 +648,49 @@ def _http_get_json(url: str, timeout: float) -> tuple[Optional[dict], str]:
         return None, "error"
 
 
-# Each try_* returns ((canonical_url, owner, repo, source_subdir) or None, outcome).
-# A folder comes only from a repository field, never from a homepage.
+# Each try_* returns (found, outcome): (canonical_url, owner, repo, source_subdir) for `ok`, an OtherHost or None for
+# `no-github-link`, None for any other outcome. A folder comes only from a repository field, never from a homepage.
 
 
-def try_npm(package_name: str, timeout: float) -> tuple[Optional[tuple[str, str, str, Optional[str]]], str]:
-    """Try the npm registry. Returns (found_or_None, outcome)."""
+class OtherHost(NamedTuple):
+    """A repository on a host that is not GitHub's, as a registry entry names it."""
+
+    url: str
+    host: str
+
+
+Found = Union[tuple[str, str, str, Optional[str]], OtherHost, None]
+
+
+def _other_host(address, homepage: bool = False) -> Optional[OtherHost]:
+    """The repository on another host an entry's address names, else None (see the module docstring)."""
+    if not isinstance(address, str):
+        return None
+    text = address.strip()
+    if text[:4].lower() == "git+":
+        text = text[4:]
+    for prefix, shortcut in _SHORTCUT_HOSTS.items():
+        if text[:len(prefix)].lower() == prefix:
+            text = f"https://{shortcut}/{text[len(prefix):]}"
+    host, path = _url_host(re.split(r"[?#]", text, maxsplit=1)[0]) or ("", "")
+    named = host.removeprefix("www.")
+    parts = [part for part in path.split("/") if part]
+    if (not named or not parts or host in _REGISTRY_HOSTS
+            or any(f".{named}".endswith(f".{domain}") for domain in _GITHUB_DOMAINS)
+            or (homepage and (named not in CODE_HOSTS or len(parts) < 2))):
+        return None
+    text = re.sub(r"^(https?://)[^/@]*@", r"\1", text, flags=re.IGNORECASE)
+    return OtherHost(urllib.parse.quote(text, safe="%/:?#@+=,~"), urllib.parse.quote(host))
+
+
+def _first_other_host(candidates) -> Optional[OtherHost]:
+    """The first of (address, is a repository field) that names a repository on another host, else None."""
+    return next((other for address, is_repository in candidates
+                 if (other := _other_host(address, homepage=not is_repository))), None)
+
+
+def try_npm(package_name: str, timeout: float) -> tuple[Found, str]:
+    """Try the npm registry. Returns (found, outcome)."""
     encoded = urllib.parse.quote(package_name, safe="@")
     url = f"https://registry.npmjs.org/{encoded}"
     payload, outcome = _http_get_json(url, timeout)
@@ -631,7 +709,7 @@ def try_npm(package_name: str, timeout: float) -> tuple[Optional[tuple[str, str,
         found = _github_found(c, directory)
         if found:
             return (found if is_repository else (*found[:3], None)), "ok"
-    return None, "no-github-link"
+    return _first_other_host((c, is_repository) for c, _, is_repository in candidates), "no-github-link"
 
 
 def _pypi_label(key: str) -> str:
@@ -639,8 +717,8 @@ def _pypi_label(key: str) -> str:
     return "".join(ch for ch in key if ch not in string.punctuation and not ch.isspace()).lower()
 
 
-def try_pypi(package_name: str, timeout: float) -> tuple[Optional[tuple[str, str, str, Optional[str]]], str]:
-    """Try the PyPI registry. Returns (found_or_None, outcome)."""
+def try_pypi(package_name: str, timeout: float) -> tuple[Found, str]:
+    """Try the PyPI registry. Returns (found, outcome)."""
     encoded = urllib.parse.quote(package_name, safe="")
     url = f"https://pypi.org/pypi/{encoded}/json"
     payload, outcome = _http_get_json(url, timeout)
@@ -664,11 +742,11 @@ def try_pypi(package_name: str, timeout: float) -> tuple[Optional[tuple[str, str
         found = _github_found(c)
         if found:
             return (found if is_repository else (*found[:3], None)), "ok"
-    return None, "no-github-link"
+    return _first_other_host(candidates), "no-github-link"
 
 
-def try_crates(package_name: str, timeout: float) -> tuple[Optional[tuple[str, str, str, Optional[str]]], str]:
-    """Try the crates.io registry. Returns (found_or_None, outcome)."""
+def try_crates(package_name: str, timeout: float) -> tuple[Found, str]:
+    """Try the crates.io registry. Returns (found, outcome)."""
     encoded = urllib.parse.quote(package_name, safe="")
     url = f"https://crates.io/api/v1/crates/{encoded}"
     payload, outcome = _http_get_json(url, timeout)
@@ -681,7 +759,8 @@ def try_crates(package_name: str, timeout: float) -> tuple[Optional[tuple[str, s
             found = _github_found(v)
             if found:
                 return (found if key == "repository" else (*found[:3], None)), "ok"
-    return None, "no-github-link"
+    named = [(crate.get(key), key == "repository") for key in ("repository", "homepage")]
+    return _first_other_host(named), "no-github-link"
 
 
 _RESOLVER_NAMES: tuple[tuple[str, str], ...] = (
@@ -709,6 +788,7 @@ def resolve_package(package_name: str, timeout: float = REGISTRY_TIMEOUT_SECONDS
     registries_tried: list[str] = []
     outcomes: dict[str, str] = {}
     found: dict[str, tuple[str, str, str, Optional[str]]] = {}
+    elsewhere: dict[str, OtherHost] = {}
 
     # Dynamic lookup so test code can monkeypatch try_npm / try_pypi / try_crates
     # without re-binding entries in a module-level tuple of function refs.
@@ -717,17 +797,21 @@ def resolve_package(package_name: str, timeout: float = REGISTRY_TIMEOUT_SECONDS
             continue
         registries_tried.append(name)
         result, outcomes[name] = globals()[fn_name](package_name, timeout)
-        if result is not None:
+        if isinstance(result, OtherHost):
+            elsewhere[name] = result
+        elif result is not None:
             found[name] = result
     name_found_in = [n for n in registries_tried if outcomes[n] not in ("404", "timeout")]
     picked = next((n for n in registries_tried if n in found), None)
     if picked is None:
+        first = next(iter(elsewhere), None)
         return {
             "status": "fallthrough",
             "package_name": package_name,
+            "other_host": {"registry": first, **elsewhere[first]._asdict()} if first else None,
             "name_found_in": name_found_in,
             "registries_tried": registries_tried,
-            "registry_outcomes": outcomes,
+            "registry_outcomes": {**outcomes, **dict.fromkeys(elsewhere, "other-host")},
         }
     url, owner, repo, subdir = found[picked]
     also = []
@@ -818,6 +902,8 @@ def _module_page(url: str, until: float) -> list[tuple[str, list[str]]]:
 
 def _page_tags(answer, until: float) -> list[tuple[str, list[str]]]:
     """The tags of an open answer, parsed once, whole: some versions of html.parser lose a tag they get in pieces."""
+    if (answer.headers.get("Content-Encoding") or "identity").strip().lower() != "identity":
+        raise ValueError("a compressed page")
     # read1 gives a short body without a word: compare it with the length the host stated.
     stated = None if answer.headers.get("Transfer-Encoding") else answer.headers.get("Content-Length")
     body = bytearray()
@@ -864,59 +950,110 @@ def _github_url(url: str) -> Optional[str]:
     return f"https://github.com/{location['owner']}/{location['repo']}" if location else None
 
 
-def _named_repository(path: str, tags: list[tuple[str, list[str]]]) -> Optional[str]:
-    """The GitHub repository the tags name for a module path, else None (see the module docstring)."""
+def _package_folder(below: str, folder: str = "") -> Optional[str]:
+    """The folder of a path `below` the root of a module that lies in `folder` of its repository, None at the root."""
+    return _clean_subdir(f"{folder}/{re.sub(r'(?:^|/)v(?:[2-9]|[1-9][0-9]+)$', '', below)}")
+
+
+def _named_repository(path: str, tags: list[tuple[str, list[str]]]) -> Optional[tuple[str, str, str]]:
+    """What the tags name for a module path (see the module docstring), else None.
+
+    Returns (the GitHub repository's URL, the prefix the tag gives it for, the folder a go-import tag names or "").
+    """
     held = [(name, words) for name, words in tags
             if len(words) in ((3, 4) if name == "go-import" else (4,)) and words[1] != "mod"
             and f"{path}/".startswith(f"{words[0]}/")]
-    longest = max((len(words[0]) for _, words in held), default=0)
-    held = [(name, words) for name, words in held if len(words[0]) == longest]
-    imports = [words[2] for name, words in held if name == "go-import" and words[1] == "git"]
-    hops = [_GO_REPOSITORY_RE.fullmatch(url) for url in imports]
-    for named in (
-        [_github_url(url) for url in imports],
-        [_github_url(words[1]) or _github_url(words[2]) for name, words in held if name == "go-source"],
-        [_github_url(f"https://github.com/golang/{hop.group(1)}") for hop in hops if hop],
-    ):
-        found = {url.lower(): url for url in named if url}
-        if found:
-            return next(iter(found.values())) if len(found) == 1 else None
-    return None
+    prefix = path[:max((len(words[0]) for _, words in held), default=0)]
+    imports: list[tuple[str, Optional[str], str]] = []  # (what a tag names, its repository on GitHub, the folder)
+    sources: list[tuple[str, Optional[str], str]] = []
+    mirror = None
+    for name, words in held:
+        if words[0] != prefix:
+            continue
+        if name == "go-import":
+            github = _github_url(words[2]) if words[1] == "git" else None
+            imports.append((github or words[2], github, "".join(words[3:])))
+            hop = _GO_REPOSITORY_RE.fullmatch(words[2]) if words[1] == "git" else None
+            if hop and prefix == f"golang.org/x/{hop.group(1)}":
+                mirror = (f"https://github.com/golang/{hop.group(1)}", prefix, "".join(words[3:]))
+        else:
+            github = _github_url(words[1]) or _github_url(words[2])
+            if github or words[1] != "_":  # `_` stands for no home
+                sources.append((github or words[1], github, ""))
+    for kind in (imports, sources):
+        if len({re.sub(r"(?:\.git)?/*$", "", named.lower()) for named, _, _ in kind}) > 1:
+            return None
+        for _, github, folder in kind:
+            if github:
+                return github, prefix, folder
+    return mirror
 
 
-def _module_path(parsed: dict) -> tuple[Optional[str], Optional[str]]:
-    """(module path, version query) of a parsed target, (None, None) when it is no module path."""
+class ModulePath(NamedTuple):
+    """A module path as a target gives it: `module` is what stands before the `@`, or the whole path."""
+
+    path: str
+    module: str
+    version: Optional[str]
+    query: Optional[str]
+
+
+def _module_path(parsed: dict) -> Optional[ModulePath]:
+    """The module path of a parsed target, else None."""
     if parsed["kind"] != "other-host":
-        return None, None
-    text = parsed["url"]
-    if parsed["host"] == _GO_PAGES_HOST:
-        text = re.split(r"[?#]", _url_host(text)[1], maxsplit=1)[0]
-    path, query = _split_at(text, _DIST_TAG_RE)
-    if query and _VERSION_RE.fullmatch(query):
-        return None, None  # a version parse-target did not read: never drop it
-    host, _, rest = path.rstrip("/").partition("/")
+        return None
+    text, version, query, package = parsed["url"], parsed["target_version"], None, ""
+    if parsed["host"].removeprefix("www.") in _GO_PAGES_HOSTS:
+        text, at, shown = re.split(r"[?#]", _url_host(text)[1], maxsplit=1)[0].partition("@")
+        word, _, package = shown.partition("/")
+        if at:
+            pins = bool(_VERSION_RE.fullmatch(word))
+            if version is not None or not (pins or _DIST_TAG_RE.fullmatch(word)):
+                return None
+            version, query = (word, None) if pins and not _GO_COMMIT_RE.fullmatch(word) else (None, word)
+    else:
+        text, query = _split_at(text, _DIST_TAG_RE)
+        if query and _VERSION_RE.fullmatch(query):
+            return None  # a version parse-target did not read: never drop it
+    host, _, rest = f"{text}/{package}".rstrip("/").partition("/")
     if (not _HOST_RE.fullmatch(host) or ":" in host
             or not all(_MODULE_PART_RE.fullmatch(part) for part in rest.split("/") if rest)):
-        return None, None
-    return f"{host.lower()}/{rest}".rstrip("/"), query
+        return None
+    path = f"{host.lower()}/{rest}".rstrip("/")
+    return ModulePath(path, path[:len(text.rstrip("/"))], version and version.removesuffix("+incompatible"), query)
 
 
 def ask_module_host(text: str) -> dict:
     """Take a target's GitHub repository from the host of its module path (see the module docstring)."""
-    path, query = _module_path(parse_target(text))
-    out = {"status": "none", "module_path": path, "resolved_url": None, "version_query": query, "reason": None}
-    if path is None:
+    asked = _module_path(parse_target(text))
+    out = dict.fromkeys(("status", "module_path", "resolved_url", "repo_owner", "repo_name", "subdir", "skill_name",
+                         "target_version", "version_tag", "version_query", "reason"))
+    out["status"] = "none"
+    if asked is None:
         out["reason"] = "not-a-module-path"
         return out
-    if path.partition("/")[0] in _GITHUB_HOSTS:
-        found = _github_url(f"https://{path}")
+    out.update(module_path=asked.path, target_version=asked.version, version_query=asked.query)
+    parts = asked.path.split("/")
+    if parts[0] in _GITHUB_HOSTS:
+        url = _github_url(f"https://{asked.path}")
+        found = (url, "/".join(parts[:3]), "") if url else None
     else:
-        tags = _ask_host(path)
+        tags = _ask_host(asked.path)
         if tags is None:
             out["reason"] = "no-answer"
             return out
-        found = _named_repository(path, tags)
-    out.update({"status": "ok", "resolved_url": found} if found else {"reason": "no-github-repository"})
+        found = _named_repository(asked.path, tags)
+    if found is None:
+        out["reason"] = "no-github-repository"
+        return out
+    url, prefix, folder = found
+    subdir = _package_folder(asked.path[len(prefix):], folder)
+    module_folder = _package_folder(asked.module[len(prefix):], folder)
+    name = re.search(r"[^/]+(?:/v[0-9]+)?$", subdir or "")
+    owner, repo = url.split("/")[-2:]
+    out.update(status="ok", resolved_url=url, repo_owner=owner, repo_name=repo, subdir=subdir,
+               skill_name=_kebab(name.group() if name else "") or _kebab(repo),
+               version_tag=f"{module_folder}/{asked.version}" if module_folder and asked.version else None)
     return out
 
 

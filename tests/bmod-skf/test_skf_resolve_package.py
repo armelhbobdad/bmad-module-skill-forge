@@ -464,8 +464,10 @@ class TestRegistryPayloadParsers:
     def test_npm_no_github_link(self, monkeypatch):
         self._patch_http(monkeypatch, {"repository": "https://example.com/x", "homepage": "https://example.com/y"})
         result, outcome = mod.try_npm("foo", 5)
-        assert result is None
+        assert result == mod.OtherHost("https://example.com/x", "example.com")
         assert outcome == "no-github-link"
+        self._patch_http(monkeypatch, {"homepage": "https://example.com/y"})
+        assert mod.try_npm("foo", 5) == (None, "no-github-link")
 
     def test_npm_404(self, monkeypatch):
         self._patch_http(monkeypatch, None, outcome="404")
@@ -760,7 +762,7 @@ class TestResolvePackage:
         monkeypatch.setattr(mod, "try_crates", lambda n, t: (None, "404"))
         result = mod.resolve_package("nonexistent")
         assert result["status"] == "fallthrough"
-        assert "resolved_url" not in result
+        assert "resolved_url" not in result and result["other_host"] is None
         assert result["registries_tried"] == ["npm", "pypi", "crates"]
         assert result["registry_outcomes"] == {"npm": "404", "pypi": "404", "crates": "404"}
         assert result["name_found_in"] == []
@@ -852,6 +854,78 @@ class TestResolvePackage:
         called = self._each_registry_knows_it(monkeypatch)
         result = mod.resolve_package("requests", registry="pypi", language="rust")
         assert (called, result["registry_used"]) == (["pypi"], "pypi")
+
+    GITLAB = {"url": "https://gitlab.com/acme/widgets", "host": "gitlab.com"}
+
+    @pytest.mark.parametrize("answers, registry, outcomes", [
+        ({"npm": {"repository": {"url": "git+https://gitlab.com/acme/widgets"}}}, "npm", ("other-host", "404", "404")),
+        ({"pypi": {"info": {"project_urls": {"Source Code": "https://gitlab.com/acme/widgets"}}}}, "pypi",
+         ("404", "other-host", "404")),
+        ({"pypi": {"info": {"home_page": "https://gitlab.com/acme/widgets"}}}, "pypi", ("404", "other-host", "404")),
+        ({"crates": {"crate": {"repository": "https://gitlab.com/acme/widgets"}}}, "crates", ("404", "404", "other-host")),
+        # The first registry of the chain that names one, past those that name none.
+        ({"npm": {"homepage": "https://widgets.example"}, "pypi": {"info": {"project_urls": {
+            "Repository": "https://gitlab.com/acme/widgets"}}}, "crates": {"crate": {
+                "repository": "https://codeberg.org/other/widgets"}}}, "pypi", ("no-github-link", "other-host", "other-host")),
+    ])
+    def test_an_entry_that_names_another_host_is_told_apart(self, monkeypatch, answers, registry, outcomes):
+        urls = {"npm": "https://registry.npmjs.org/widgets", "pypi": "https://pypi.org/pypi/widgets/json",
+                "crates": "https://crates.io/api/v1/crates/widgets"}
+        _registries(monkeypatch, {urls[name]: answer for name, answer in answers.items()})
+        result = mod.resolve_package("widgets")
+        assert result == {"status": "fallthrough", "package_name": "widgets",
+                          "other_host": {"registry": registry, **self.GITLAB}, "name_found_in": list(answers),
+                          "registries_tried": ["npm", "pypi", "crates"],
+                          "registry_outcomes": dict(zip(("npm", "pypi", "crates"), outcomes))}
+
+    def test_an_entry_that_names_no_repository_leaves_the_search(self, monkeypatch):
+        _registries(monkeypatch, {"https://registry.npmjs.org/widgets": {"homepage": "https://widgets.example/docs"}})
+        result = mod.resolve_package("widgets")
+        assert (result["status"], result["other_host"]) == ("fallthrough", None)
+        assert result["registry_outcomes"] == {"npm": "no-github-link", "pypi": "404", "crates": "404"}
+
+    def test_another_registry_s_github_repository_leaves_the_result_as_it_was(self, monkeypatch):
+        """The ambiguous gate reads what it always read."""
+        _registries(monkeypatch, {
+            "https://registry.npmjs.org/widgets": {"repository": "https://gitlab.com/acme/widgets"},
+            "https://pypi.org/pypi/widgets/json": {"info": {"home_page": "https://github.com/acme/widgets"}}})
+        result = mod.resolve_package("widgets")
+        assert (result["status"], result["registry_used"]) == ("ambiguous", "pypi") and "other_host" not in result
+        assert result["registry_outcomes"] == {"npm": "no-github-link", "pypi": "ok", "crates": "404"}
+        assert [(e["registry"], e["outcome"], e["resolved_url"]) for e in result["also_found_in"]] == [
+            ("npm", "no-github-link", None)]
+
+    @pytest.mark.parametrize("address, url, host", [
+        ("https://gitlab.com/acme/widgets.git", "https://gitlab.com/acme/widgets.git", "gitlab.com"),
+        ("git+ssh://git@gitlab.com/acme/widgets.git", "ssh://git@gitlab.com/acme/widgets.git", "gitlab.com"),
+        ("git@gitlab.com:acme/widgets.git", "git@gitlab.com:acme/widgets.git", "gitlab.com"),
+        ("gitlab:acme/widgets", "https://gitlab.com/acme/widgets", "gitlab.com"),
+        ("bitbucket:acme/widgets", "https://bitbucket.org/acme/widgets", "bitbucket.org"),
+        ("codeberg.org/acme/widgets", "codeberg.org/acme/widgets", "codeberg.org"),
+        (" https://Git.Example.com:8443/widgets ", "https://Git.Example.com:8443/widgets", "git.example.com"),
+        ("https://me:secret@git.example.com/acme/widgets", "https://git.example.com/acme/widgets", "git.example.com"),
+        ("https://notgithub.com/acme/widgets", "https://notgithub.com/acme/widgets", "notgithub.com"),
+        # Only characters of a URL reach the page that shows it.
+        ("https://gitlab.com/acme/wid gets`$(id)`'\n", "https://gitlab.com/acme/wid%20gets%60%24%28id%29%60%27", "gitlab.com"),
+    ])
+    def test_a_repository_on_another_host_is_shown_as_the_entry_gives_it(self, address, url, host):
+        assert mod._other_host(address) == mod.OtherHost(url, host)
+
+    @pytest.mark.parametrize("address", [
+        None, "", "none", "acme/widgets", {"url": "https://gitlab.com/acme/widgets"}, "https://example.com", "https://example.com/",
+        "https://example.com?x=/a/b", "https://github.com/acme", "https://www.github.com/acme", "https://gist.github.com/acme/1",
+        "gist:11081aaa281", "https://acme.github.io/widgets", "https://raw.githubusercontent.com/acme/widgets/main/x",
+        "https://www.npmjs.com/package/widgets", "https://pypi.org/project/widgets", "https://crates.io/crates/widgets",
+    ])
+    def test_these_name_no_repository_on_another_host(self, address):
+        assert mod._other_host(address) is None
+
+    @pytest.mark.parametrize("address, counts", [
+        ("https://gitlab.com/acme/widgets", True), ("https://www.gitlab.com/acme/widgets/", True),
+        ("https://git.sr.ht/~acme/widgets", True), ("https://gitlab.com/acme", False),
+        ("https://widgets.example/docs/start", False), ("https://acme.gitlab.com/widgets/docs", False)])
+    def test_a_homepage_is_a_repository_only_on_a_code_host(self, address, counts):
+        assert (mod._other_host(address, homepage=True) is not None) == counts
 
     def test_statuses_and_exit_codes_agree(self):
         assert set(mod.STATUSES) == set(mod.EXIT_CODES)

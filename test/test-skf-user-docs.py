@@ -1342,7 +1342,12 @@ def test_quick_skill_walkthrough_names_the_registry_lookup():
                   "when that host names it."):
         assert token in step, token
     assert ("GitHub URLs, or a Go module path (`go.uber.org/zap`, or its `pkg.go.dev` page) whose own host names a GitHub "
-            "repository.") in _read(DOCS / "workflows.md")
+            "repository. A path or page of one package, such as `cloud.google.com/go/storage`, gives a skill of that package's "
+            "folder.") in _read(DOCS / "workflows.md")
+    assert ("When the package's own entry there names a repository on another host, such as gitlab.com, he stops and shows you that "
+            "address in place of a search.") in step
+    assert ("When none gives a GitHub repository and the package's own entry names one on another host, QS stops, shows that address "
+            "and makes no web search (a headless run exits with `3`).") in _read(DOCS / "workflows.md")
 
 
 def test_forge_auto_entry_names_every_verdict_that_stops_ts():
