@@ -2609,7 +2609,7 @@ def _sink(run_dir: Path, decisions=(), warnings=(), extra_warning_lines=()) -> N
 
 
 MAP = {"provenance_version": "2.0", "skill_name": "demo-stack", "skill_type": "stack", "entries": [
-    {"export_name": "useState", "source_library": "react", "signature_source": "T1", "source_line_hash": None},
+    {"export_name": "useState", "source_library": "react", "signature_source": "T1", "source_line_hash": "sha256:" + "0" * 64},
     {"export_name": "Component", "source_library": "react", "signature_source": "T1", "source_line_hash": None},
     {"export_name": "Fragment", "source_library": "react", "signature_source": "T1-low", "source_line_hash": None},
     {"export_name": "z", "source_library": "zod", "signature_source": "T3", "source_line_hash": None},
@@ -2665,6 +2665,15 @@ def test_a_code_mode_map_that_was_not_stamped_is_refused(tmp_path, provenance):
     assert result.returncode == 2 and result.stdout == ""
     assert "run skf-stack-citations.py stamp on it, then this call again" in result.stderr
     assert not target.exists()
+
+
+def test_a_code_mode_map_with_no_line_recorded_is_refused(tmp_path):
+    """#1496: `stamp` found none of the cited lines, as with a wrong project root, so no audit could compare the stack."""
+    entries = [dict(entry, source_line_hash=None) for entry in MAP["entries"]]
+    result, target = _evidence(tmp_path, provenance=dict(MAP, entries=entries))
+    assert result.returncode == 2 and "recorded none of the lines" in result.stderr and not target.exists()
+    result, target = _evidence(tmp_path, provenance=dict(MAP, entries=[]))
+    assert result.returncode == 0 and target.is_file(), result.stderr
 
 
 def test_a_compose_mode_map_needs_no_hashes(tmp_path):

@@ -202,6 +202,7 @@ import os
 import posixpath
 import re
 import shlex
+import shutil
 import subprocess
 import sys
 from pathlib import Path
@@ -1071,8 +1072,52 @@ def test_step_7_records_the_cited_text_once_the_lines_are_final():
     assert seven.index("run `verify`, `fix`, then `verify` again") < seven.index("**Cited text (code mode only).**")
     part = _from(seven, "**Cited text (code mode only).**")
     assert 'with exit 3, `halt_reason: "helper-missing"` and phase `generate-output:cited-text` for its HALT' in part
+    assert "Once the map's lines are final (after the last `verify`, or after the write above when that check did not run)" in part
+    assert "They are the hashes of the project at this moment, not when step 4 read it." in part
     assert "Never write a hash by hand, and run it again after any later change to the map" in part
+    # What the printed counts mean: nothing recorded is never published, and a part of it is a warning.
+    none, some, failed = (line for line in part.splitlines() if line.startswith("- **"))
+    assert none.startswith("- **`recorded` is 0 and `entries` is not:**") and "do not publish: invoke the rollback contract" in none
+    assert 'with exit 3, `halt_reason: "resolution-failure"` and phase `generate-output:cited-text`' in none
+    assert some.startswith("- **`recorded` is lower than `entries`:** record a `workflow_warnings[]` entry") and "and go on" in some
+    assert '`code: "cited-text-not-recorded"`' in some and "{recorded} of {entries} citations" in some
+    assert failed.startswith("- **Exit `1`:**") and "is not a folder" in failed and "invoke the rollback contract from §1" in failed
+    assert "step 7 §7 a code-mode stack none of whose cited lines could be read (`resolution-failure`)" in _read(CONTRACT)
     assert "for a code-mode map with no recorded hashes, run §7's `stamp` first" in _sections(_body(text))["8b"]
+
+
+@pytest.mark.skipif(sys.platform == "win32" or shutil.which("bash") is None, reason="runs the step's shell lines")
+@pytest.mark.parametrize("ends", ["rolled back", "published", "interrupted"])
+@pytest.mark.parametrize("earlier", ["the old map", None], ids=["a-rerun", "a-first-build"])
+def test_a_build_that_fails_leaves_the_earlier_map_beside_its_package(tmp_path, earlier, ends):
+    """#1496: §7 overwrites the map of a stack that stays published when the run rolls back, and Audit Skill would
+    compare the old stack with hashes of the project as it is now."""
+    sections = _sections(_body(_read(GENERATE)))
+    folder = tmp_path / "forge data" / "1.0.0"
+    folder.mkdir(parents=True)
+    kept, held = folder / "provenance-map.json", folder / "provenance-map.skf-tmp"
+
+    def shell(*lines: str) -> None:
+        script = "\n".join(lines).replace("{forge_version}", str(folder))
+        assert lines and "{" not in script, script
+        done = subprocess.run(["bash", "-e", "-c", script], capture_output=True, text=True, timeout=60)
+        assert done.returncode == 0, done.stderr
+
+    keep = [line for line in _fence_lines(sections["1"]) if "provenance-map" in line]
+    (back,) = re.findall(r"\(`(\[ [^`]*provenance-map[^`]*)`\)", sections["1"])
+    (drop,) = re.findall(r"`(rm -rf [^`]*)`", sections["9"])
+    assert len(keep) == 2 and drop.endswith('"{forge_version}/provenance-map.skf-tmp"')
+    if earlier:
+        kept.write_text(earlier, encoding="utf-8")
+    shell(*keep)
+    kept.write_text("the new map", encoding="utf-8")  # §7
+    if ends == "interrupted":  # the run after it starts from the earlier map again, and fails too
+        shell(*keep)
+        kept.write_text("a newer map", encoding="utf-8")
+    shell('rm -rf "{forge_version}/provenance-map.skf-tmp"' if ends == "published" else back)
+    left = {"published": "the new map", "rolled back": earlier or "the new map",
+            "interrupted": earlier or "the new map"}[ends]
+    assert kept.read_text(encoding="utf-8") == left and not held.exists()
 
 
 def _provenance_call(mode: str = "code") -> str:
@@ -1351,6 +1396,9 @@ def _evidence_report(run_dir: Path, tmp_path: Path, mode: str, entries: list[dic
     (forge_version / "provenance-map.json").write_text(
         json.dumps({"skill_name": "demo-stack", "skill_type": "stack", "entries": entries}), encoding="utf-8")
     if mode == "code":
+        source = tmp_path / "libs" / "liba" / "api.py"
+        source.parent.mkdir(parents=True, exist_ok=True)
+        source.write_bytes(LIBA_API)
         _stamp({"{forge_version}": str(forge_version), "{project_root}": str(tmp_path)})
     call = _mode_calls(_sections(_body(_read(GENERATE)))["8b"], "evidence-report")[mode]
     out = _run_call(call, dict(values, **{"{forge_version}": str(forge_version)}))
