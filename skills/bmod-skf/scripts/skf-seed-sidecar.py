@@ -45,6 +45,7 @@ Output, one JSON object on stdout, exit 0:
 On failure, one JSON object on stderr, {"status": "error", "message": str},
 and exit 1 (2 for a usage error). A failure after preferences.yaml was
 created leaves it in place, so a re-run reports it `kept` and retries the rest.
+A line that did not fit whole into .gitignore is taken off again.
 """
 
 from __future__ import annotations
@@ -142,7 +143,10 @@ def gitignore_covers(text: str) -> bool:
 
 
 def ensure_gitignore(project_root: Path) -> str:
-    """Add the sidecar's line to <project-root>/.gitignore unless one covers it: `added` or `covered`."""
+    """Add the sidecar's line to <project-root>/.gitignore unless one covers it: `added` or `covered`.
+
+    A failed write leaves the lines already there as they were.
+    """
     path = project_root / GITIGNORE
     try:
         raw = path.read_bytes()
@@ -155,8 +159,19 @@ def ensure_gitignore(project_root: Path) -> str:
     # Appended, so the bytes already there stay exactly as they were.
     addition = (b"" if raw == b"" or raw.endswith(b"\n") else b"\n") + GITIGNORE_ENTRY.encode() + b"\n"
     try:
-        with open(path, "ab") as out:
-            out.write(addition)
+        # O_BINARY (Windows only; 0 elsewhere) keeps the LF line endings.
+        fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_APPEND | getattr(os, "O_BINARY", 0), 0o666)
+        try:
+            end = os.fstat(fd).st_size
+            rest = memoryview(addition)
+            try:
+                while rest:
+                    rest = rest[os.write(fd, rest):]  # os.write may write fewer bytes than asked
+            except OSError:
+                os.ftruncate(fd, end)  # cut to `_bmad/`, the line would keep the whole install out of git
+                raise
+        finally:
+            os.close(fd)
     except OSError as error:
         raise SeedError(f"{path} could not be written ({error.strerror or error})") from None
     return "added"

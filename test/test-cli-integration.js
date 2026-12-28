@@ -5027,7 +5027,8 @@ async function testUninstallWithSkillsCliInstall() {
  * Write a preload for the CLI that loads the registry stand-in `registry`,
  * then makes fs-extra fail on cue: `move` from a source path ending in
  * SKF_TEST_FAIL_MOVE (EBUSY, as an editor holding a file open on Windows
- * gives), `appendFile` to a path ending in SKF_TEST_FAIL_APPEND (EACCES),
+ * gives), `appendFile` to a path ending in SKF_TEST_FAIL_APPEND (EACCES) or
+ * in SKF_TEST_CUT_APPEND (ENOSPC after the first 7 bytes, as a full disk gives),
  * `readdir` of one ending in SKF_TEST_FAIL_READDIR (EACCES, or the code in
  * SKF_TEST_FAIL_READDIR_CODE) and `writeFile` to one ending in
  * SKF_TEST_FAIL_WRITE (EACCES), and `remove` of one whose last name starts
@@ -5051,6 +5052,10 @@ async function writeFaultPreload(file, registry) {
       'const appendFile = fs.appendFile;',
       'fs.appendFile = async (target, ...rest) => {',
       "  if (ends(target, process.env.SKF_TEST_FAIL_APPEND)) throw fault('EACCES');",
+      '  if (ends(target, process.env.SKF_TEST_CUT_APPEND)) {',
+      '    await appendFile.call(fs, target, String(rest[0]).slice(0, 7));',
+      "    throw fault('ENOSPC');",
+      '  }',
       '  return appendFile.call(fs, target, ...rest);',
       '};',
       'const readdir = fs.readdir;',
@@ -5647,6 +5652,28 @@ async function testMigrateFailures() {
       ignoreText.status === 0 && !ignoreText.output.includes('failed before moving any file'),
       'run again: only the .gitignore line was left, and it is added',
       ignoreText.output,
+    );
+
+    // The disk fills inside that line: cut to `_bmad/`, it would keep the whole install out of git.
+    const cut = path.join(root, 'gitignore-cut');
+    await makeV13Project(cut);
+    await fs.writeFile(path.join(cut, '.gitignore'), 'node_modules/');
+    const cutRun = runCli(preload, ['migrate', '--yes', '--json'], cut, { ...process.env, SKF_TEST_CUT_APPEND: '.gitignore' });
+    const cutJson = migrateJson(cutRun);
+    assert(
+      cutRun.status === 1 && cutJson?.failed?.path === '.gitignore' && cutJson.failed.error.includes('ENOSPC'),
+      'the disk fills inside the .gitignore line: exit 1, and failed names .gitignore with the error of the write',
+      cutRun.output,
+    );
+    assert(
+      (await fs.readFile(path.join(cut, '.gitignore'), 'utf8')) === 'node_modules/',
+      'the disk fills inside the .gitignore line: what was written of it is taken off again',
+    );
+    const cutAgain = runCli(preload, ['migrate', '--yes', '--json'], cut);
+    assert(
+      cutAgain.status === 0 && (await fs.readFile(path.join(cut, '.gitignore'), 'utf8')) === 'node_modules/\n_bmad/_memory/\n',
+      'run again with room on the disk: the .gitignore line is added whole',
+      cutAgain.output,
     );
   } catch (error) {
     assert(false, 'migrate failures complete without error', error.stack);

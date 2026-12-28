@@ -191,6 +191,45 @@ def test_an_exclude_file_written_in_small_parts_gets_every_line(clone):
         b"\n# SKF: ccc index folders and the workspace lock stay out of git\n.cocoindex_code/\n/.skf-workspace.lock\n")
 
 
+# ─── the project's .gitignore, which Setup Forge appends to ─────────────────
+
+
+@pytest.fixture
+def seeding(tmp_path):
+    """A project whose .gitignore holds lines of the user's, and the call that adds the sidecar's line."""
+    ignore = tmp_path / "p" / ".gitignore"
+    ignore.parent.mkdir()
+    ignore.write_bytes(USERS_LINES)
+    argv = ["--sidecar", str(tmp_path / "p" / "_bmad" / "_memory" / "forger-sidecar"), "--project-root", str(tmp_path / "p")]
+    return SimpleNamespace(argv=argv, ignore=ignore)
+
+
+def test_a_gitignore_keeps_its_lines_when_the_disk_fills(seeding):
+    """Cut in its middle, the added line is `_bmad/`, which keeps the whole install out of git."""
+    proc = _run("skf-seed-sidecar.py", seeding.argv, mode="full", name=".gitignore")
+    assert (proc.returncode, proc.stdout) == (1, b""), proc.stderr
+    message = json.loads(proc.stderr)["message"]
+    assert ".gitignore could not be written" in message and NO_SPACE in message
+    assert seeding.ignore.read_bytes() == USERS_LINES
+    again = json.loads(_run("skf-seed-sidecar.py", seeding.argv).stdout)
+    assert (again["preferences"], again["gitignore"]) == ("kept", "added")
+    assert seeding.ignore.read_bytes() == USERS_LINES + b"\n_bmad/_memory/\n"
+
+
+def test_a_gitignore_written_in_small_parts_gets_the_whole_line(seeding):
+    proc = _run("skf-seed-sidecar.py", seeding.argv, mode="slow")
+    assert proc.returncode == 0, proc.stderr
+    assert seeding.ignore.read_bytes() == USERS_LINES + b"\n_bmad/_memory/\n"
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="no permission bits")
+def test_a_gitignore_that_setup_forge_creates_is_a_plain_file(seeding):
+    seeding.ignore.unlink()
+    assert _run("skf-seed-sidecar.py", seeding.argv).returncode == 0
+    assert seeding.ignore.read_bytes() == b"_bmad/_memory/\n"
+    assert seeding.ignore.stat().st_mode & 0o111 == 0
+
+
 # ─── a run's private source tree, whose record is written twice ─────────────
 
 
@@ -259,4 +298,4 @@ def test_no_helper_ignores_how_much_a_raw_write_wrote():
                 if ast.unparse(node.value.func) in ("os.write", "os.writev", "os.pwrite"):
                     ignored.append(f"{path.relative_to(REPO_ROOT).as_posix()}:{node.lineno}")
     assert ignored == []
-    assert found >= 13  # the walk read the helpers
+    assert found >= 14  # the walk read the helpers

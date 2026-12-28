@@ -837,7 +837,8 @@ async function applyRestores(plan, { env }) {
 /**
  * Append `entry` to the project's .gitignore, on its own line, leaving every
  * byte already there as it is. A .gitignore that is missing is created; one
- * that cannot be read throws, and is not written.
+ * that cannot be read throws, and is not written. A failed append takes off
+ * again what it wrote.
  */
 async function appendGitignore(projectDir, entry) {
   const file = path.join(projectDir, '.gitignore');
@@ -849,7 +850,13 @@ async function appendGitignore(projectDir, entry) {
     bytes = Buffer.alloc(0);
   }
   const lead = bytes.length > 0 && bytes.at(-1) !== 0x0a ? '\n' : '';
-  await fs.appendFile(file, `${lead}${entry}\n`);
+  try {
+    await fs.appendFile(file, `${lead}${entry}\n`);
+  } catch (error) {
+    // Cut to `_bmad/`, the line would keep the whole install out of git. By path: on Windows a file opened to append cannot be cut.
+    await fs.truncate(file, bytes.length).catch(() => {});
+    throw error;
+  }
 }
 
 /**
