@@ -688,26 +688,70 @@ def test_a_documentation_only_brief_is_described_by_its_repository(tmp_path):
     assert (out["kind"], out["owner"], out["repo"]) == ("github", "acme", "widgets")
 
 
-# The hosts a person names for the repositories they hold. Any other host with no scheme can be a package's import path.
-FORGES = ["gitlab.com", "bitbucket.org", "codeberg.org", "git.sr.ht", "gitee.com"]
+# The sites Quick Skill still searches the web for: each lists packages, and none hosts a repository.
+PACKAGE_SITES = ["docs.rs", "rubygems.org", "packagist.org", "hex.pm", "nuget.org", "jsr.io", "mvnrepository.com", "pub.dev", "lib.rs",
+                 "hackage.haskell.org", "metacpan.org", "central.sonatype.com"]
 
 
-def test_quick_skill_searches_no_repository_of_the_same_name():
-    route = _read("skf-quick-skill/references/resolve-target.md")
-    assert ("\n**GATE [default: HALT]**: in headless mode, after the web search above when the input qualifies for it, emit the redirect "
-            "for the kind (") in route
-    named = ", ".join(f"`{host}`" for host in FORGES[:-1]) + f" or `{FORGES[-1]}`"
-    rule = (f"Make no search for an `other-host` input whose `host` is {named} (`www.` before it or not): it names a repository "
-            "there, and one of the same name on GitHub is another repository. Show its redirect at once, as for the same address "
-            "with its scheme.")
-    [line] = [line for line in route.splitlines() if rule in line]
-    assert line.index("run the web-search step of §3's `fallthrough` branch") < line.index(rule)
+def _quick_tries() -> tuple[str, dict[str, str]]:
+    """Quick Skill's §2, and the tries an input gets there before its redirect, by name."""
+    route = _read("skf-quick-skill/references/resolve-target.md").split("### 2. Route by Kind")[1].split("\n### 3. ")[0]
+    tries = route[route.index("they get one try first"):route.index("  The redirects:")]
+    return route, {name: text for name, text in re.findall(r"^  - \*\*([^*]+):\*\* (.+?)(?=^  \S|\Z)", tries, re.M | re.S)}
+
+
+def test_quick_skill_searches_the_web_for_package_sites_and_maven_coordinates_alone():
+    route, tries = _quick_tries()
+    assert list(tries) == ["A package page", "A Maven coordinate", "A Go module path"]
+    named = ", ".join(f"`{site}`" for site in PACKAGE_SITES[:-1]) + f" or `{PACKAGE_SITES[-1]}`"
+    assert tries["A package page"] == (
+        f"an `other-host` input written with no scheme whose `host` is {named} (`www.` before it or not) names a package. Take the "
+        "input as `package_name` and run the web-search step of §3's `fallthrough` branch.\n")
+    assert tries["A Maven coordinate"] == (
+        "an `unparsed` input `<group>:<artifact>`, with or without a version after it, that holds no `/`, such as "
+        "`com.google.guava:guava`. Search for it the same way.\n")
+    assert route.count("web-search step") == 1
     parse = _load(SCRIPTS / "skf-resolve-package.py").parse_target
-    for host in FORGES:
-        assert [(out["kind"], out["host"]) for out in map(parse, (f"{host}/acme/widgets", f"https://{host}/acme/widgets"))] == [
-            ("other-host", host)] * 2
-    for package in ("go.uber.org/zap", "k8s.io/client-go", "gopkg.in/yaml.v3"):
-        assert parse(package)["kind"] == "other-host" and parse(package)["host"] not in FORGES
+    for site in PACKAGE_SITES:
+        assert [(out["kind"], out["host"]) for out in map(parse, (f"{site}/x", f"www.{site}/x"))] == [
+            ("other-host", site), ("other-host", f"www.{site}")]
+
+
+def test_quick_skill_asks_the_host_of_any_other_path_and_searches_for_none():
+    route, tries = _quick_tries()
+    rule = tries["A Go module path"]
+    assert rule.startswith("any other `other-host` input, such as `go.uber.org/zap`. Quick Skill takes a GitHub repository for it only "
+                           "when the path's own host names it, so make no web search and ask that host:\n")
+    for sentence in (
+        'On `status: "ok"` (exit 0), take its `resolved_url` as the target and go back to §1b, keeping a `target_version` already stored;',
+        'when `version_query` is set, log "`{version_query}` pins no version; auto-detecting it".',
+        'On `status: "none"` (exit 1), show the `other-host` redirect. When its `reason` is `no-answer`, add to it: "The host of '
+        "`{module_path}` gave no answer, so Quick Skill could not ask it for the repository. Try again later, or paste the GitHub "
+        'URL."',
+    ):
+        assert sentence in rule, sentence
+    assert ("\n  An `unparsed` input that starts with a host name and a `:` and holds a `/`, such as `gitlab.com:acme/widgets`, is an "
+            "address: make no web search, and show the `other-host` redirect for it, with the input as `{url}` and the part before "
+            "the `:` as `{host}`.\n") in route
+    assert ("\n**GATE [default: HALT]**: in headless mode, after the one try above when the input gets it, emit the redirect for the "
+            "kind (") in route
+    parse = _load(SCRIPTS / "skf-resolve-package.py").parse_target
+    assert parse("gitlab.com:acme/widgets")["kind"] == parse("com.google.guava:guava")["kind"] == "unparsed"
+
+
+def test_the_command_quick_skill_types_reads_the_target_file(tmp_path):
+    """Run as the step gives it, for a target that asks no host: its fields are the ones the step reads."""
+    [command] = re.findall(r"^    (uv run \{packageResolver\} ask-module-host .+)$", _quick_tries()[1]["A Go module path"], re.M)
+    argv = shlex.split(command.replace("{run_dir}", tmp_path.as_posix()))[3:]
+    for target, code, url, reason in (
+        ("https://pkg.go.dev/github.com/spf13/cobra@latest", 0, "https://github.com/spf13/cobra", None),
+        ("https://gitlab.com/acme/widgets", 1, None, "not-a-module-path"),
+    ):
+        (tmp_path / "target.txt").write_text(target, encoding="utf-8")
+        done = _run("skf-resolve-package.py", *argv)
+        out = json.loads(done.stdout)
+        assert (done.returncode, out["resolved_url"], out["reason"]) == (code, url, reason)
+        assert out["version_query"] == ("latest" if code == 0 else None)
 
 
 def test_test_skill_asks_another_host_only_when_gh_is_signed_in_there():

@@ -61,7 +61,21 @@ When the parser's `target_version` is not `null`, store it as `target_version` i
 
 - **`github`**: set `resolved_url` ← `url`, `owner` ← `owner`, `repo` ← `repo` and `repo_name` ← `skill_name`, the name the skill is written under. A `/tree/<ref>/<folder>` URL also gives `ref` and `subdir`: set `source_ref` ← `ref`, and `scope_hint` ← `subdir` when no scope hint was given. Skip to §3a (Verify Target Version Tag), then §4 (Detect Language).
 - **`package`** or **`registry-page`**: proceed to §3 (Registry Resolution) with `package_name`, and with `registry` when it is set.
-- **`other-host`**, **`local-path`** or **`unparsed`**: quick-skill cannot resolve the input to a GitHub repository. Instead of a registry lookup that can only fail, show the redirect for its kind, then, in interactive mode, wait for new input and go back to §1b. Two such inputs still name a package that a web search can place, so they try it first: an `other-host` input written with no scheme, such as the Go module path `go.uber.org/zap` (a Go module proxy serves it, not a registry quick-skill asks), and an `unparsed` Maven coordinate `<group>:<artifact>`, such as `com.google.guava:guava`. Take the input as `package_name` and run the web-search step of §3's `fallthrough` branch; show the redirect only when it finds no GitHub URL. Make no search for an `other-host` input whose `host` is `gitlab.com`, `bitbucket.org`, `codeberg.org`, `git.sr.ht` or `gitee.com` (`www.` before it or not): it names a repository there, and one of the same name on GitHub is another repository. Show its redirect at once, as for the same address with its scheme.
+- **`other-host`**, **`local-path`** or **`unparsed`**: quick-skill cannot resolve the input to a GitHub repository. Instead of a registry lookup that can only fail, show the redirect for its kind, then, in interactive mode, wait for new input and go back to §1b. Some of these inputs still lead to a repository on GitHub, so they get one try first, and the redirect is shown only when it gives none:
+
+  - **A package page:** an `other-host` input written with no scheme whose `host` is `docs.rs`, `rubygems.org`, `packagist.org`, `hex.pm`, `nuget.org`, `jsr.io`, `mvnrepository.com`, `pub.dev`, `lib.rs`, `hackage.haskell.org`, `metacpan.org` or `central.sonatype.com` (`www.` before it or not) names a package. Take the input as `package_name` and run the web-search step of §3's `fallthrough` branch.
+  - **A Maven coordinate:** an `unparsed` input `<group>:<artifact>`, with or without a version after it, that holds no `/`, such as `com.google.guava:guava`. Search for it the same way.
+  - **A Go module path:** any other `other-host` input, such as `go.uber.org/zap`. Quick Skill takes a GitHub repository for it only when the path's own host names it, so make no web search and ask that host:
+
+    ```bash
+    uv run {packageResolver} ask-module-host --target-file "{run_dir}/target.txt"
+    ```
+
+    On `status: "ok"` (exit 0), take its `resolved_url` as the target and go back to §1b, keeping a `target_version` already stored; when `version_query` is set, log "`{version_query}` pins no version; auto-detecting it". On `status: "none"` (exit 1), show the `other-host` redirect. When its `reason` is `no-answer`, add to it: "The host of `{module_path}` gave no answer, so Quick Skill could not ask it for the repository. Try again later, or paste the GitHub URL."
+
+  An `unparsed` input that starts with a host name and a `:` and holds a `/`, such as `gitlab.com:acme/widgets`, is an address: make no web search, and show the `other-host` redirect for it, with the input as `{url}` and the part before the `:` as `{host}`.
+
+  The redirects:
 
   - **`other-host`**: "**Quick Skill reads GitHub repositories only.** `{url}` is on `{host}`. Paste the project's GitHub URL if it has one, or clone it and run `/skf-brief-skill` on the local clone, then `/skf-create-skill`."
   - **`local-path`**: "**Quick Skill reads GitHub repositories, not local folders.** To make a skill from `{path}`, run `/skf-brief-skill` with that path, then `/skf-create-skill`. Or paste the GitHub URL of its repository."
@@ -80,7 +94,7 @@ When the parser's `target_version` is not `null`, store it as `target_version` i
 
     Otherwise, paste the package name or GitHub URL of the library you want to wrap, and quick-skill will resolve it."
 
-**GATE [default: HALT]**: in headless mode, after the web search above when the input qualifies for it, emit the redirect for the kind (for `unparsed`, the one `refused_ref` or `targets` selects) and HARD HALT with **exit code 3 (resolution-failure)**: stage `{"phase": "resolve-target", "halt_reason": "resolution-failure", "reason": "<the redirect's first sentence>", "skill_package": null, "details": {"kind": "<kind>"}}` as `{run_dir}/halt.json`.
+**GATE [default: HALT]**: in headless mode, after the one try above when the input gets it, emit the redirect for the kind (for `unparsed`, the one `refused_ref` or `targets` selects) and HARD HALT with **exit code 3 (resolution-failure)**: stage `{"phase": "resolve-target", "halt_reason": "resolution-failure", "reason": "<the redirect's first sentence>", "skill_package": null, "details": {"kind": "<kind>"}}` as `{run_dir}/halt.json`.
 
 ### 3. Registry Resolution
 
@@ -94,7 +108,7 @@ Pass `--registry` when §2 set `registry`, and `--language` when a language hint
 
 - **On `status: "ok"`**: set, from the JSON, `resolved_url`, `owner` ← `repo_owner`, `repo` ← `repo_name`, `repo_name` ← `skill_name` and `registry_used`; when `source_subdir` is set and no scope hint was given, set `scope_hint` ← `source_subdir`. Proceed to §3a.
 - **On `status: "ambiguous"`**: another registry answered for the name too, so it may belong to two projects. `resolved_url`, from `registry_used`, is the chain's pick (the first registry, in the order npm, PyPI, crates.io, that gives a GitHub repository), and `also_found_in` lists every other registry that answered. Run the ambiguous-name gate below.
-- **On `status: "fallthrough"`**: no registry gave a GitHub URL. Search the web for `"{package_name} github repository"`, spending at most 15 seconds, and read the top results for a `github.com/<owner>/<repo>` URL. Take a URL only when that repository is the package's source: its name, or the package or module name its page shows, matches `{package_name}` (`uber-go/zap` for `go.uber.org/zap`, `google/guava` for `com.google.guava:guava`). Prefer the project's own repository over a fork, a mirror or a list that links to it, and keep a `/tree/<ref>/<folder>` URL whole when the package is one folder of a larger repository. If found, take that URL as the target and go back to §1b. If web search also finds no such URL in those 15 seconds, HARD HALT below.
+- **On `status: "fallthrough"`**: no registry gave a GitHub URL. Search the web for `"{package_name} github repository"`, spending at most 15 seconds, and read the top results for a `github.com/<owner>/<repo>` URL. Take a URL only when that repository is the package's source: its name, or the package or module name its page shows, matches `{package_name}` (`serde-rs/serde` for `docs.rs/serde`, `google/guava` for `com.google.guava:guava`). Prefer the project's own repository over a fork, a mirror or a list that links to it, and keep a `/tree/<ref>/<folder>` URL whole when the package is one folder of a larger repository. If found, take that URL as the target and go back to §1b. If web search also finds no such URL in those 15 seconds, HARD HALT below.
 
 **Ambiguous-name gate** (on `status: "ambiguous"` only). Offer every candidate: the pick first, then each `also_found_in` entry that has a `resolved_url`, numbered on from 2. `{others}` names each entry without one: `no-github-link` knows the name but gives no GitHub repository, `error` could not be read.
 

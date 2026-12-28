@@ -3,10 +3,12 @@
 # dependencies = []
 # ///
 """SKF Resolve Package: read a quick-skill target, and resolve a package
-name to its GitHub repository.
+name or a Go module path to its GitHub repository.
 
-`parse-target` splits what the user typed into its parts. `resolve` asks
-every registry of the canonical chain, in this order:
+`parse-target` splits what the user typed into its parts.
+`ask-module-host` asks the host of a Go module path which GitHub
+repository the path belongs to. `resolve` asks every registry of the
+canonical chain, in this order:
 
   1. npm registry        (JavaScript/TypeScript)
   2. PyPI registry       (Python)
@@ -26,6 +28,7 @@ CLI:
   uv run skf-resolve-package.py parse-target [--target <text> | --target-file <path>] [--local-first]
   uv run skf-resolve-package.py resolve <package_name> \\
       [--registry npm|pypi|crates] [--language <hint>] [--timeout 10]
+  uv run skf-resolve-package.py ask-module-host --target-file <path>
 
 parse-target reads the target from the UTF-8 file --target-file names, so
 no text of it passes through a shell (quick-skill writes it there with a
@@ -168,10 +171,55 @@ resolve output (stdout JSON):
   any other hint leaves the chain whole, and --registry wins over it. A
   result from one registry is never ambiguous.
 
+ask-module-host reads the target file as parse-target does and takes a
+GitHub repository for a module path only when the path's own host names
+it. The output (stdout JSON; every key is always present):
+
+  status:         "ok" | "none"
+  module_path:    the path asked for, `go.uber.org/zap`; null when the
+                  target is no module path
+  resolved_url:   ok: https://github.com/<owner>/<repo>
+  version_query:  the word after a trailing `@` that pins no version
+                  (`latest`, a branch), which parse-target leaves in `url`
+  reason:         none: "not-a-module-path": the target has a scheme, a
+                  user, a port or a character no module path has, and no
+                  host was asked;
+                  "no-answer": the host gave no whole answer over https
+                  in MODULE_ANSWER_SECONDS, or no whole head in
+                  MODULE_ANSWER_BYTES;
+                  "no-github-repository": it answered, and names none
+
+  A module path is a parse-target other-host with no scheme. The host is
+  asked as `go` asks it, `https://<path>?go-get=1`: https only, redirects
+  included, with no credentials. Of the answer, whatever its status, only
+  the go-import and go-source tags before `</head>` or `<body>` are read:
+
+    go-import  `<prefix> <vcs> <repository> [<folder>]`
+    go-source  `<prefix> <home> <folder template> <file template>`
+
+  A tag counts when its prefix is the path or a folder above it, so a
+  package below the module's root and a `/v2` suffix belong to the
+  module, and only the tags with the longest such prefix are used. The
+  first of these that names a repository on github.com gives it: the
+  go-import tags of vcs git, the go-source tags' home, else their folder
+  template (gopkg.in names GitHub only there). Tags of one kind that name
+  two repositories give none.
+
+  There is one fixed hop, tried last: a go-import tag that names
+  `https://go.googlesource.com/<name>` gives github.com/golang/<name>.
+  The golang.org/x modules name that host and no other, and the Go
+  project keeps a mirror of each of its repositories under that name on
+  GitHub. The rule reads the repository the tag names, never the path.
+
+  `pkg.go.dev/<path>`, with or without `https://`, is Go's page for the
+  module path after it: that path's host is asked, and a github.com path
+  names its repository itself.
+
 Exit codes:
 
-  0  parse-target printed its result; resolve: status == "ok"
-  1  status == "fallthrough"
+  0  parse-target printed its result; resolve, ask-module-host:
+     status == "ok"
+  1  status == "fallthrough" (resolve), "none" (ask-module-host)
   2  usage error (argparse), or a --target-file that cannot be read
   3  status == "ambiguous"
 """
@@ -179,25 +227,33 @@ Exit codes:
 from __future__ import annotations
 
 import argparse
+import html.parser
+import http.client
 import json
 import os
 import re
 import socket
 import string
 import sys
+import threading
+import time
 import urllib.error
 import urllib.parse
 import urllib.request
 from typing import Optional
 
 REGISTRY_TIMEOUT_SECONDS = 10.0
+# What a module path's host gets: the time for its whole answer, redirects included, and the most that is read of it.
+MODULE_ANSWER_SECONDS = 10.0
+MODULE_ANSWER_BYTES = 1_000_000
+MODULE_REDIRECTS = 10
 USER_AGENT = "skf-resolve-package/1.0 (+https://github.com/armelhbobdad/bmad-module-skill-forge)"
 
 KINDS = ("github", "package", "registry-page", "other-host", "local-path", "unparsed")
 REGISTRIES = ("npm", "pypi", "crates")
 STATUSES = ("ok", "ambiguous", "fallthrough")
 EXIT_CODES = {"ok": 0, "fallthrough": 1, "ambiguous": 3}
-COMMANDS = ("parse-target", "resolve")
+COMMANDS = ("parse-target", "resolve", "ask-module-host")
 LANGUAGE_REGISTRIES = {"javascript": "npm", "typescript": "npm", "js": "npm", "ts": "npm",
                        "python": "pypi", "py": "pypi", "rust": "crates"}
 # Words that mark a description rather than a list of targets: every word of
@@ -259,6 +315,11 @@ _NPM_HOSTS = frozenset({"npmjs.com", "www.npmjs.com", "npmjs.org", "www.npmjs.or
 _PYPI_HOSTS = frozenset({"pypi.org", "www.pypi.org"})
 _CRATES_HOSTS = frozenset({"crates.io", "www.crates.io"})
 _REGISTRY_HOSTS = _NPM_HOSTS | _PYPI_HOSTS | _CRATES_HOSTS | {"pypi.python.org"}
+
+_GO_PAGES_HOST = "pkg.go.dev"
+# One part of a Go module path after its host: what `go` allows there, and never dots alone.
+_MODULE_PART_RE = re.compile(r"(?!\.+$)[A-Za-z0-9._~+-]+")
+_GO_REPOSITORY_RE = re.compile(r"https://go\.googlesource\.com/([^/?#]+)/?")
 
 
 # --------------------------------------------------------------------------
@@ -693,6 +754,173 @@ def resolve_package(package_name: str, timeout: float = REGISTRY_TIMEOUT_SECONDS
 
 
 # --------------------------------------------------------------------------
+# Go module paths
+# --------------------------------------------------------------------------
+
+
+class _NoRedirect(urllib.request.HTTPRedirectHandler):
+    """A redirect comes back as an answer, for _module_page to follow or refuse."""
+
+    def redirect_request(self, *args, **kwargs):
+        return None
+
+
+class _ModuleTags(html.parser.HTMLParser):
+    """The go-import and go-source tags of a page, as (name, the words of its content).
+
+    `ended` is set at `</head>` or `<body>`, where `go` stops reading too.
+    """
+
+    def __init__(self):
+        super().__init__(convert_charrefs=True)
+        self.tags: list[tuple[str, list[str]]] = []
+        self.ended = False
+
+    def handle_starttag(self, tag, attrs):
+        if tag == "body":
+            self.ended = True
+        elif tag == "meta" and not self.ended:
+            given = dict(reversed(attrs))  # of two attributes with one name, the first counts
+            if given.get("name") in ("go-import", "go-source"):
+                self.tags.append((given["name"], (given.get("content") or "").split()))
+
+    def handle_endtag(self, tag):
+        if tag == "head":
+            self.ended = True
+
+
+def _module_opener() -> urllib.request.OpenerDirector:
+    return urllib.request.build_opener(_NoRedirect)
+
+
+def _module_page(url: str, until: float) -> list[tuple[str, list[str]]]:
+    """The tags of the page at `url`, read before the clock reaches `until`.
+
+    Raises when the page, or one it redirects to, is not https, or does not come whole within the limits.
+    """
+    opener = _module_opener()
+    for _ in range(MODULE_REDIRECTS + 1):
+        if urllib.parse.urlsplit(url).scheme != "https":
+            raise ValueError("not https")
+        request = urllib.request.Request(url, headers={"Accept": "text/html", "User-Agent": USER_AGENT})
+        try:
+            answer = opener.open(request, timeout=max(until - time.monotonic(), 0.01))
+        except urllib.error.HTTPError as exc:  # a redirect, or a status such as 404, whose page can hold the tags
+            answer = exc
+        with answer:
+            location = answer.headers.get("Location")
+            if answer.code in (301, 302, 303, 307, 308) and location:
+                url = urllib.parse.urljoin(url, location)
+                continue
+            return _page_tags(answer, until)
+    raise ValueError("too many redirects")
+
+
+def _page_tags(answer, until: float) -> list[tuple[str, list[str]]]:
+    """The tags of an open answer, parsed once, whole: some versions of html.parser lose a tag they get in pieces."""
+    # read1 gives a short body without a word: compare it with the length the host stated.
+    stated = None if answer.headers.get("Transfer-Encoding") else answer.headers.get("Content-Length")
+    body = bytearray()
+    while len(body) <= MODULE_ANSWER_BYTES:
+        if time.monotonic() > until:
+            raise TimeoutError("no whole answer in time")
+        chunk = answer.read1(65536)
+        if not chunk:
+            if stated is not None and len(body) < int(stated):
+                raise http.client.IncompleteRead(b"", int(stated) - len(body))
+            break
+        body += chunk
+    page = _ModuleTags()
+    page.feed(body.decode("utf-8", errors="replace"))
+    if len(body) > MODULE_ANSWER_BYTES and not page.ended:
+        raise ValueError("the head is too large")
+    return page.tags
+
+
+def _ask_host(path: str) -> Optional[list[tuple[str, list[str]]]]:
+    """The tags the host of a module path answers with, or None for no whole answer in time.
+
+    The request runs in a thread of its own: a socket's time limit holds for one read, and none covers the name
+    lookup or an answer's headers.
+    """
+    until = time.monotonic() + MODULE_ANSWER_SECONDS
+    answers: list = []
+
+    def ask():
+        try:
+            answers.append(_module_page(f"https://{path}?go-get=1", until))
+        except (OSError, http.client.HTTPException, ValueError, AssertionError):
+            pass  # AssertionError: older versions of html.parser raise it for a malformed declaration
+
+    asking = threading.Thread(target=ask, daemon=True)
+    asking.start()
+    asking.join(MODULE_ANSWER_SECONDS)
+    return answers[0] if answers else None
+
+
+def _github_url(url: str) -> Optional[str]:
+    """https://github.com/<owner>/<repo> of a URL a tag names, else None."""
+    location = _github_location(url) if _SCHEME_RE.match(url) else None
+    return f"https://github.com/{location['owner']}/{location['repo']}" if location else None
+
+
+def _named_repository(path: str, tags: list[tuple[str, list[str]]]) -> Optional[str]:
+    """The GitHub repository the tags name for a module path, else None (see the module docstring)."""
+    held = [(name, words) for name, words in tags
+            if len(words) in ((3, 4) if name == "go-import" else (4,)) and words[1] != "mod"
+            and f"{path}/".startswith(f"{words[0]}/")]
+    longest = max((len(words[0]) for _, words in held), default=0)
+    held = [(name, words) for name, words in held if len(words[0]) == longest]
+    imports = [words[2] for name, words in held if name == "go-import" and words[1] == "git"]
+    hops = [_GO_REPOSITORY_RE.fullmatch(url) for url in imports]
+    for named in (
+        [_github_url(url) for url in imports],
+        [_github_url(words[1]) or _github_url(words[2]) for name, words in held if name == "go-source"],
+        [_github_url(f"https://github.com/golang/{hop.group(1)}") for hop in hops if hop],
+    ):
+        found = {url.lower(): url for url in named if url}
+        if found:
+            return next(iter(found.values())) if len(found) == 1 else None
+    return None
+
+
+def _module_path(parsed: dict) -> tuple[Optional[str], Optional[str]]:
+    """(module path, version query) of a parsed target, (None, None) when it is no module path."""
+    if parsed["kind"] != "other-host":
+        return None, None
+    text = parsed["url"]
+    if parsed["host"] == _GO_PAGES_HOST:
+        text = re.split(r"[?#]", _url_host(text)[1], maxsplit=1)[0]
+    path, query = _split_at(text, _DIST_TAG_RE)
+    if query and _VERSION_RE.fullmatch(query):
+        return None, None  # a version parse-target did not read: never drop it
+    host, _, rest = path.rstrip("/").partition("/")
+    if (not _HOST_RE.fullmatch(host) or ":" in host
+            or not all(_MODULE_PART_RE.fullmatch(part) for part in rest.split("/") if rest)):
+        return None, None
+    return f"{host.lower()}/{rest}".rstrip("/"), query
+
+
+def ask_module_host(text: str) -> dict:
+    """Take a target's GitHub repository from the host of its module path (see the module docstring)."""
+    path, query = _module_path(parse_target(text))
+    out = {"status": "none", "module_path": path, "resolved_url": None, "version_query": query, "reason": None}
+    if path is None:
+        out["reason"] = "not-a-module-path"
+        return out
+    if path.partition("/")[0] in _GITHUB_HOSTS:
+        found = _github_url(f"https://{path}")
+    else:
+        tags = _ask_host(path)
+        if tags is None:
+            out["reason"] = "no-answer"
+            return out
+        found = _named_repository(path, tags)
+    out.update({"status": "ok", "resolved_url": found} if found else {"reason": "no-github-repository"})
+    return out
+
+
+# --------------------------------------------------------------------------
 # CLI
 # --------------------------------------------------------------------------
 
@@ -739,6 +967,9 @@ def _build_parser() -> argparse.ArgumentParser:
         default=REGISTRY_TIMEOUT_SECONDS,
         help=f"Per-registry timeout in seconds (default: {REGISTRY_TIMEOUT_SECONDS}).",
     )
+    p_ask = sub.add_parser("ask-module-host", allow_abbrev=False,
+                           help="ask the host of a Go module path which GitHub repository the path belongs to")
+    p_ask.add_argument("--target-file", required=True, help="a UTF-8 file that holds the target as typed")
     return parser
 
 
@@ -746,7 +977,7 @@ def main(argv: list[str]) -> int:
     if argv and argv[0] not in COMMANDS and not argv[0].startswith("-"):
         argv = ["resolve", *argv]  # the form before the subcommands: <package_name> [--timeout N]
     args = _build_parser().parse_args(argv)
-    if args.cmd == "parse-target":
+    if args.cmd in ("parse-target", "ask-module-host"):
         if args.target_file is not None:
             try:
                 text = _read_target_file(args.target_file)
@@ -757,6 +988,10 @@ def main(argv: list[str]) -> int:
         else:
             text = args.target if args.target is not None else _read_stdin()
         text = text.removeprefix("\ufeff")
+        if args.cmd == "ask-module-host":
+            result = ask_module_host(text)
+            print(json.dumps(result, indent=2))
+            return 0 if result["status"] == "ok" else 1
         print(json.dumps(parse_target(text, local_first=args.local_first), indent=2))
         return 0
     result = resolve_package(args.package_name, timeout=args.timeout, registry=args.registry,

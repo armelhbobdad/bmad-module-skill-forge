@@ -1012,12 +1012,12 @@ def test_the_rescope_option_loads_quick_extract_by_its_references_path():
     assert "then load `references/quick-extract.md` to re-extract" in line
 
 
-def test_a_package_id_on_another_host_tries_the_web_search_first():
-    """W3 re-check enhancement-5: a Go module path or a Maven coordinate is searched before the redirect."""
+def test_a_package_id_on_another_host_gets_one_try_before_the_redirect():
+    """W3 re-check enhancement-5: a package page or a Maven coordinate is searched, a Go module path's host is asked."""
     route = _section(_read(RESOLVE_TARGET), "### 2. Route by Kind", "### 3. ")
-    for needle in ("the Go module path `go.uber.org/zap`", "an `unparsed` Maven coordinate `<group>:<artifact>`",
-                   "run the web-search step of §3's `fallthrough` branch; show the redirect only when it finds no "
-                   "GitHub URL", "`bmad-toolsmith`"):
+    for needle in ("such as `go.uber.org/zap`", "an `unparsed` input `<group>:<artifact>`",
+                   "run the web-search step of §3's `fallthrough` branch.", "Search for it the same way.",
+                   "they get one try first, and the redirect is shown only when it gives none:", "`bmad-toolsmith`"):
         assert needle in route, needle
     # BMAD v7 retired the BMad Builder skills; Toolsmith replaces them.
     for retired in ("bmad-workflow-builder", "bmad-agent-builder"):
@@ -1221,7 +1221,7 @@ def test_the_fallthrough_branch_holds_only_the_web_search():
     for needle in ('Search the web for `"{package_name} github repository"`, spending at most 15 seconds, and read '
                    "the top results for a `github.com/<owner>/<repo>` URL.",
                    "Take a URL only when that repository is the package's source",
-                   "(`uber-go/zap` for `go.uber.org/zap`, `google/guava` for `com.google.guava:guava`)",
+                   "(`serde-rs/serde` for `docs.rs/serde`, `google/guava` for `com.google.guava:guava`)",
                    "keep a `/tree/<ref>/<folder>` URL whole when the package is one folder of a larger repository.",
                    "If web search also finds no such URL in those 15 seconds, HARD HALT below."):
         assert needle in fallthrough, needle
@@ -1229,9 +1229,9 @@ def test_the_fallthrough_branch_holds_only_the_web_search():
         assert stale not in fallthrough, stale
     assert "registryResolutionData" not in _read(RESOLVE_TARGET).split("---\n", 2)[1]
     assert "`skills/skf-quick-skill/references/resolve-target.md` §3" in _resolver().__doc__
-    # The Go and Maven examples it names parse as the kinds that reach the search.
+    # The package page and the Maven coordinate it names parse as the kinds that reach the search.
     parse = _resolver().parse_target
-    assert parse("go.uber.org/zap")["kind"] == "other-host"
+    assert (parse("docs.rs/serde")["kind"], parse("docs.rs/serde")["host"]) == ("other-host", "docs.rs")
     assert parse("com.google.guava:guava")["kind"] == "unparsed"
 
 

@@ -1337,8 +1337,12 @@ def test_quick_skill_walkthrough_names_the_registry_lookup():
     step = _paragraph(_read(HOW_IT_WORKS), "Ferris turns your input into a GitHub repository.")
     for token in ("looked up on every registry of npm, PyPI and crates.io",
                   "(a language hint asks only that language's registry)", "an interactive run lists every candidate",
-                  "keeps the first registry's pick (npm, then PyPI, then crates.io)", "an `also_found_in` warning"):
+                  "keeps the first registry's pick (npm, then PyPI, then crates.io)", "an `also_found_in` warning",
+                  "For a Go module path such as `go.uber.org/zap`, he asks the path's own host and takes a GitHub repository only "
+                  "when that host names it."):
         assert token in step, token
+    assert ("GitHub URLs, or a Go module path (`go.uber.org/zap`, or its `pkg.go.dev` page) whose own host names a GitHub "
+            "repository.") in _read(DOCS / "workflows.md")
 
 
 def test_forge_auto_entry_names_every_verdict_that_stops_ts():

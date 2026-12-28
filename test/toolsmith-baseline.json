@@ -73,6 +73,13 @@
       "skill": "bmod-skf",
       "path": "scripts/skf-resolve-package.py",
       "rule": "network-call",
+      "text": "http.client",
+      "reason": "Asks the host of a Go module path which GitHub repository the path belongs to."
+    },
+    {
+      "skill": "bmod-skf",
+      "path": "scripts/skf-resolve-package.py",
+      "rule": "network-call",
       "text": "socket",
       "reason": "Resolves a package name to its GitHub repository through the npm, PyPI and crates.io registries."
     },
