@@ -90,6 +90,53 @@ Rules:
       when an ast-grep rule matched it (ast_bridge or ast-grep) and T1-low
       otherwise.
 
+      With --imports and --source-root, an importer check runs first. A file
+      that imports a library holds its imports and calls, so an ast-grep
+      match there says nothing of the library's definition: a record of one
+      (ast_bridge or ast-grep) whose source_file is in its own library's
+      files[] becomes source_reading, T1-low and T1-low, its ast_node_type
+      dropped. It is left as it is only when the match is the library's own
+      definition, which takes all three:
+        - the file is part of the library: of a package of the project, or
+          of an installed copy inside the project (both rules are below);
+        - the definition-line rules of skf-verify-provenance-completeness.py
+          (Python, TypeScript and JavaScript) find that the cited line
+          defines the export, not that it imports or re-exports it. In the
+          library's own files an alias (`get = api.get`), a destructuring or
+          a wrapper counts as a definition too;
+        - the line is no import statement by skf-count-imports.py's rules.
+      A package of the project: the nearest package.json, or pyproject.toml
+      for a Python file, names the library, and
+        - no folder of the file's path, above or below that manifest, holds
+          installed or vendored copies (node_modules, bower_components, venv,
+          site-packages, dist-packages, __pypackages__, vendor, vendored,
+          _vendor, third_party, third-party, thirdparty), tests (test, tests,
+          __tests__, spec, specs, e2e, fixture, fixtures, __fixtures__,
+          testdata) or stand-ins and samples (mock, mocks, __mocks__, stub,
+          stubs, example, examples, demo, demos, sample, samples);
+        - for a package.json, the first folder below it is none of docs,
+          scripts, migrations, playground, bench, benchmark, benchmarks,
+          testing, env, esm, cjs, umd, dist, build, out, target, coverage
+          and __pycache__, and no hidden folder. Above the manifest or deeper
+          in the package such a folder can hold package code, so it is no
+          reason there;
+        - a Python file lies where the package is imported from: in an import
+          name of the library (`liba/`, `liba.py`) beside that
+          pyproject.toml, or in its `src/`.
+      An installed copy (Python): the library's own install record, the
+      RECORD file that pip and uv write in <name>-<version>.dist-info, lies
+      in a folder above the file and lists it. Where the file lies proves
+      nothing: the packages of a namespace (opentelemetry, google) share
+      their folders, and a test's folder can look like an install.
+      Where one of these cannot be told, the record takes T1-low, which
+      claims less: a manifest that is missing, broken or names nothing, an
+      installed copy with no RECORD, or a package of the project in a
+      language with no definition-line rules (Go, Rust, Java, Ruby, PHP,
+      Swift and the rest).
+      source_file is compared relative to --source-root, with the symlinks
+      of both resolved, so `./src/a.js`, `src\\a.js` and an absolute path
+      are one file.
+
   snippet trim
       While the snippet's tokens, len(text)//4 as skf-validate-output.py and
       skf-count-tokens.py count them, exceed --budget (120 unless given),
@@ -149,7 +196,13 @@ Subcommands:
                                              "from": <old>, "to": <new>}]}, ...],
                  "confidence_distribution": {"t1": 0, "t1_low": 0, "t2": 0, "t3": 0},
                  "coherence": {"ok": true, "violations": []}}
-              A removed ast_node_type shows "to": null.
+              A removed ast_node_type shows "to": null. With --imports, the
+              skf-count-imports.py count result (step 3), and --source-root,
+              the project root, the importer check above runs first; one
+              flag without the other is a usage error. When the import
+              counts, the root or a helper that check loads cannot be read,
+              only that check is left out, and the JSON adds
+                "importer_check": "skipped: <why>"
   library-tiers
               each library's tier, in the order --libraries gives
               (parallel-extract section 3a):
@@ -314,6 +367,7 @@ Subcommands:
 
 CLI:
   uv run skf-render-stack-metadata.py relabel --records export-records.json
+  uv run skf-render-stack-metadata.py relabel --records export-records.json --imports import-counts.json --source-root .
   uv run skf-render-stack-metadata.py library-tiers --records export-records.json --libraries "react,zod"
   uv run skf-render-stack-metadata.py pair-tiers --input -
   uv run skf-render-stack-metadata.py pair-tiers --bundle extraction-bundle.json --pairs -
@@ -346,6 +400,8 @@ from __future__ import annotations
 
 import argparse
 import contextlib
+import csv
+import functools
 import importlib.util
 import json
 import math
@@ -354,6 +410,7 @@ import re
 import secrets
 import sys
 import time
+import tomllib
 from pathlib import Path, PurePosixPath, PureWindowsPath
 
 # Shipped scripts are consumer files, not a place for interpreter caches.
@@ -401,11 +458,29 @@ _STATS_SHAPE = "stack"
 # The installed SKF's version (metadata --skf-root): skf-render-quick-metadata.py
 # beside this script reads it, the one reader Quick Skill and Create Skill share.
 _QUICK_HELPER = "skf-render-quick-metadata.py"
+# The importer check (relabel --imports) reads a file's import statements by
+# skf-count-imports.py's rules and an export's definition lines by
+# skf-verify-provenance-completeness.py's, both beside this script.
+_IMPORTS_HELPER = "skf-count-imports.py"
+_LINES_HELPER = "skf-verify-provenance-completeness.py"
+# Folders of installed copies, test input, stand-ins and samples, beside the
+# vendored and test folders the definition-line helper names: at any depth, a
+# file there is no part of a package of the project (relabel's docstring rule).
+_COPY_AND_SAMPLE_FOLDERS = frozenset({
+    "node_modules", "bower_components", "venv", "site-packages", "dist-packages", "__pypackages__", "_vendor",
+    "fixture", "fixtures", "testdata", "mock", "mocks", "__mocks__", "stub", "stubs",
+    "example", "examples", "demo", "demos", "sample", "samples",
+})
+_PYTHON_SUFFIXES = (".py", ".pyi")
 # The method a record takes when nothing shows an ast-grep rule matched it.
 _READ_BY_EYE_METHOD = "source_reading"
 # The extraction_method values that name an ast-grep match, and the label a
 # record of each kind takes when it has no valid signature_source.
 _AST_METHODS = ("ast_bridge", "ast-grep")
+# The labels of a record the importer check demotes: an export known only from
+# the project's imports and calls. None removes the field.
+_IMPORTER_LABELS = (("extraction_method", _READ_BY_EYE_METHOD), ("confidence", "T1-low"),
+                    ("signature_source", "T1-low"), ("ast_node_type", None))
 # The violation field of a record: provenance.entries[<index>].<field>.
 _RECORD_FIELD_RE = re.compile(r"^provenance\.entries\[(\d+)\]\.(\w+)$")
 # The `expected` value of an ast-grep record's missing node kind.
@@ -785,13 +860,211 @@ def relabel_pass(stats, entries: list[dict], violations: list[dict], changes: di
     return changed
 
 
-def relabel(stats, entries: list[dict]) -> tuple[list[dict], dict, dict]:
+def importing_files(data) -> dict[str, tuple[set[str], set[str]]]:
+    """Each dependency of a skf-count-imports.py `count` result by its name:
+    (the paths of the files that import it, its import names). A name two
+    ecosystems list keeps both. Raises InputError."""
+    rows = data.get("dependencies") if isinstance(data, dict) else None
+    if not isinstance(rows, list):
+        raise InputError("the import counts (--imports) must be a JSON object with a `dependencies` array")
+    out: dict[str, tuple[set[str], set[str]]] = {}
+    for i, row in enumerate(rows):
+        row = row if isinstance(row, dict) else {}
+        name, files, names = row.get("name"), row.get("files"), row.get("import_names", [])
+        if not (isinstance(name, str) and isinstance(files, list) and isinstance(names, list)
+                and all(isinstance(item, dict) and isinstance(item.get("path"), str) for item in files)):
+            raise InputError(f"the import counts' dependencies[{i}] must be an object with a `name`, its "
+                             "`import_names` and its `files`, each a {path, line} object")
+        paths, known = out.setdefault(name, (set(), set()))
+        paths.update(item["path"] for item in files)
+        known.update(item for item in names if isinstance(item, str) and item)
+    return out
+
+
+def _project_path(value, root: str) -> str | None:
+    """A record's source_file as the import counts spell a path: relative to
+    `root`, with forward slashes and symlinks resolved, as step 3 resolves
+    both. `./src/a.js`, `src\\a.js` and an absolute path, through a symlink
+    or not, give one answer. None when it names no path, or one on another
+    drive."""
+    if not isinstance(value, str) or not value.strip():
+        return None
+    try:
+        path = os.path.realpath(os.path.join(root, value.strip().replace("\\", "/")))
+        return os.path.relpath(path, os.path.realpath(root)).replace(os.sep, "/")
+    except ValueError:
+        return None
+
+
+def _package_name(manifest: Path) -> str | None:
+    """The package a package.json or a pyproject.toml ([project], else
+    [tool.poetry]) names; None when it cannot be read or names none."""
+    try:
+        text = manifest.read_text(encoding="utf-8-sig")
+        data = json.loads(text) if manifest.suffix == ".json" else tomllib.loads(text)
+    except (OSError, ValueError, RecursionError):
+        return None
+    if not isinstance(data, dict):
+        return None
+    tool = data.get("tool")
+    tables = [data] if manifest.suffix == ".json" else [
+        data.get("project"), tool.get("poetry") if isinstance(tool, dict) else None]
+    names = [table.get("name") for table in tables if isinstance(table, dict)]
+    return next((name for name in names if isinstance(name, str) and name), None)
+
+
+def _in_import_name(file: PurePosixPath, folder: PurePosixPath, import_names: set[str]) -> bool:
+    """True when `file`, imported from `folder`, is one of `import_names` or
+    lies in one."""
+    module = file.relative_to(folder).with_suffix("").parts
+    return any(module[:len(run)] == run for run in (tuple(name.split(".")) for name in import_names))
+
+
+def _in_project_package(path: str, library: str, import_names: set[str], root: Path, imports, lines) -> bool:
+    """True when the project file `path` is part of a package of the project
+    that `library` names, by relabel's docstring rule. A folder that is only
+    named like the library is no package of it, nor is a vendored copy or a
+    test's sample. False when any of it cannot be told.
+    """
+    file = PurePosixPath(path)
+    skipped = lines._VENDORED_SEGMENTS | lines.TEST_FOLDERS | lines.LOOKUP_WALK_FOLDERS | _COPY_AND_SAMPLE_FOLDERS
+    if any(part.lower() in skipped for part in file.parent.parts):
+        return False
+    python = file.suffix in _PYTHON_SUFFIXES
+    manifest = "pyproject.toml" if python else "package.json"
+    folder = next((parent for parent in file.parents if os.path.lexists(root / parent / manifest)), None)
+    name = None if folder is None else _package_name(root / folder / manifest)
+    if name is None:
+        return False
+    if not python:
+        first = file.parent.relative_to(folder).parts[:1]
+        return name == library and not any(lines._walk_skips_folder(part, True) for part in first)
+    return imports._pep503(name) == imports._pep503(library) and (
+        _in_import_name(file, folder, import_names)
+        or file.is_relative_to(folder / "src") and _in_import_name(file, folder / "src", import_names))
+
+
+def _recorded_files(folder: Path, library: str, imports) -> dict[str, list[str]]:
+    """The files that `library`'s install records in `folder` list, by their
+    path with its letter case folded: the RECORD of each of the library's
+    <name>-<version>.dist-info folders there, one CSV row per file, its path
+    relative to `folder`. A record that cannot be read lists none."""
+    files: dict[str, list[str]] = {}
+    for info in folder.glob("*.dist-info"):
+        # A version holds no dash.
+        if imports._pep503(info.stem.rpartition("-")[0]) != imports._pep503(library):
+            continue
+        try:
+            with (info / "RECORD").open(encoding="utf-8", errors="replace", newline="") as record:
+                rows = list(csv.reader(record))
+        except (OSError, csv.Error):
+            continue
+        for row in filter(None, rows):
+            path = os.path.normpath(folder / row[0])
+            files.setdefault(path.casefold(), []).append(path)
+    return files
+
+
+def _in_installed_copy(path: str, library: str, root: Path, recorded) -> bool:
+    """True when the project file `path` is part of an installed copy of the
+    Python package `library`: the library's own install record in a folder
+    above it lists it (relabel's docstring rule). `recorded` gives the files
+    a folder's records list for a library (_recorded_files)."""
+    file = root / path
+    if file.suffix not in _PYTHON_SUFFIXES:
+        return False
+    key = os.path.normpath(file).casefold()
+    for folder in PurePosixPath(path).parents:
+        for listed in recorded(root / folder, library).get(key, ()):
+            # Two names that differ in letter case only: the file system says whether they are one file.
+            with contextlib.suppress(OSError):
+                if os.path.samefile(listed, file):
+                    return True
+    return False
+
+
+def _cites_definition(record: dict, path: str, root: Path, imports, lines, cache, import_lines: dict) -> bool:
+    """True when the line a record cites in the project file `path` defines
+    its export: the definition-line rules find it there and it is no import
+    statement. False for a language those rules do not read.
+
+    The rules pass an import, a re-export and a `require` as the line that
+    binds a name, so an undotted name is asked for its declarations only. A
+    dotted one is a class member, which that mode leaves out.
+
+    `cache` and `import_lines` (path to the lines of its import statements)
+    keep each file's lines and statements, so a file is read and parsed once.
+    """
+    name, line = record.get("export_name"), lines._coerce_line(record.get("source_line"))
+    if not isinstance(name, str) or not isinstance(line, int):
+        return False
+    found = lines._definition_matches(path, name, root, cache, declarations_only="." not in name)
+    if found is None or line not in found.lines:
+        return False
+    if path not in import_lines:
+        suffix = PurePosixPath(path).suffix
+        language = next((key for key, suffixes in imports.LANGUAGE_EXTENSIONS.items() if suffix in suffixes), None)
+        if language is None:
+            return False
+        text = "\n".join(cache.lines((root / path).resolve()))
+        import_lines[path] = {number for number, _kind, _value in imports.extract_records(language, text, path)}
+    return line not in import_lines[path]
+
+
+def importer_check(entries: list[dict], imports_file: str, source_root: str,
+                   changes: dict[int, list[dict]]) -> str | None:
+    """Demote, in place, each record of an ast-grep match that cites a file
+    importing its own library, unless the match is the library's definition in
+    a package of the project or an installed copy (the docstring's relabel
+    rule), and note each change in `changes`.
+
+    Returns None, or `skipped: <why>` with no record changed when the import
+    counts, the source root or a helper beside this script cannot be read.
+    """
+    root = Path(source_root)
+    try:
+        if not root.is_dir():
+            raise InputError(f"--source-root is not a folder: {source_root}")
+        importing = importing_files(_read_input(imports_file))
+        cited = []
+        for index, record in enumerate(entries):
+            library = record.get("source_library")
+            if not isinstance(library, str) or library not in importing:
+                continue
+            if _known_method(record.get("extraction_method"), _AST_METHODS) is None:
+                continue
+            path = _project_path(record.get("source_file"), source_root)
+            if path in importing[library][0]:
+                cited.append((index, library, path))
+        if not cited:
+            return None
+        imports = _load_sibling(_IMPORTS_HELPER, "skf_count_imports_rules", "no import statement can be read")
+        lines = _load_sibling(_LINES_HELPER, "skf_definition_line_rules", "no definition line can be read")
+        recorded = functools.cache(functools.partial(_recorded_files, imports=imports))
+        own = {(library, path): _in_project_package(path, library, importing[library][1], root, imports, lines)
+               or _in_installed_copy(path, library, root, recorded)
+               for library, path in {row[1:] for row in cited}}
+        cache, import_lines = lines._SourceCache(), {}
+        demoted = [index for index, library, path in cited
+                   if not own[library, path]
+                   or not _cites_definition(entries[index], path, root, imports, lines, cache, import_lines)]
+    except (InputError, ImportError, OSError) as exc:
+        return f"skipped: {' '.join(str(exc).split())}"
+    for index in demoted:
+        for field, value in _IMPORTER_LABELS:
+            if entries[index].get(field) != value:
+                _set(changes, entries, index, field, value)
+    return None
+
+
+def relabel(stats, entries: list[dict], changes: dict[int, list[dict]] | None = None) -> tuple[list[dict], dict, dict]:
     """Relabel the records in place until they pass the label check.
 
+    `changes` holds what the importer check already changed, by entry index.
     Returns (relabeled, confidence_distribution, coherence), `relabeled`
     holding each changed record once, in entries[] order, with its changes.
     """
-    changes: dict[int, list[dict]] = {}
+    changes = {} if changes is None else changes
     for _ in range(_RELABEL_PASSES):
         _distribution, coherence = label_check(stats, entries)
         if coherence["ok"] or not relabel_pass(stats, entries, coherence["violations"], changes):
@@ -1734,10 +2007,19 @@ def _cmd_relabel(args: argparse.Namespace) -> tuple[dict, int]:
     stats = _load_stats_rules()
     data = _read_input(_records_file(args.records, "relabel"))
     entries = parse_records(data)
-    relabeled, distribution, coherence = relabel(stats, entries)
+    if (args.imports is None) != (args.source_root is None):
+        raise InputError("--imports and --source-root go together")
+    changes: dict[int, list[dict]] = {}
+    skipped = None
+    if args.imports is not None:
+        imports_file = _records_file(args.imports, "relabel", "--imports")
+        skipped = importer_check(entries, imports_file, args.source_root, changes)
+    relabeled, distribution, coherence = relabel(stats, entries, changes)
     if relabeled:
         _write_atomic(Path(args.records), data)
     result = {"relabeled": relabeled, "confidence_distribution": distribution, "coherence": coherence}
+    if skipped is not None:
+        result["importer_check"] = skipped
     return result, 0 if coherence["ok"] else 1
 
 
@@ -1948,11 +2230,18 @@ def _build_parser() -> argparse.ArgumentParser:
         ),
     )
     sub = parser.add_subparsers(dest="command", required=True)
-    text = ("relabel the export records against the label check, rewrite the file when a "
-            "label changed, and print the relabeled exports and the label counts as JSON")
+    text = ("relabel the export records against the label check and, with --imports, the files that "
+            "import each library, rewrite the file when a label changed, and print the relabeled "
+            "exports and the label counts as JSON")
     command = sub.add_parser("relabel", help=text, description=text)
     command.add_argument(
         "--records", required=True, help="path to the export records JSON ({entries: [...]}), rewritten in place")
+    command.add_argument(
+        "--imports",
+        help="path to the skf-count-imports.py count JSON: a record of an ast-grep match that cites a file importing "
+             "its library becomes source_reading / T1-low, unless the match is the library's definition there; with "
+             "--source-root")
+    command.add_argument("--source-root", help="the folder each source_file and each --imports path is relative to")
     command.set_defaults(func=_cmd_relabel)
     text = "print each library's tier from its checked export records as JSON"
     command = sub.add_parser("library-tiers", help=text, description=text)

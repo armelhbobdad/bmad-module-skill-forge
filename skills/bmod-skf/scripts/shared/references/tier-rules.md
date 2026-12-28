@@ -10,7 +10,7 @@ Describe what each tier gives, never what it lacks.
 "Quick tier active. You have fast, template-driven skill generation with package-name resolution. Perfect for getting started quickly."
 
 ### Forge Tier
-"Forge tier active. You have AST-backed structural code analysis with line-level citations, plus template-driven generation. Every skill instruction traces to verified source code."
+"Forge tier active. You have AST-backed structural code analysis with line-level citations, plus template-driven generation. When Create Skill reads source code, almost every export it documents cites its file and line."
 
 ### Forge+ Tier
 "Forge+ tier active. Semantic-guided precision compilation: cocoindex-code maps the codebase semantically before AST extraction runs. Every skill begins with a ranked discovery pass that surfaces the most relevant source regions, then AST-backed verification gives each export its line-level citation."
