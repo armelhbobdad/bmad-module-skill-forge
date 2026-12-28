@@ -127,9 +127,12 @@ def cpu_growth():
 
     Give two inputs of one shape, the large one 8 times as long as the small one. Work that reads its input once then
     grows about 8 times and work that reads it again for each of its parts about 64 times, so a test asserts a growth
-    under 24. Both are CPU time of this process and are taken one after the other, so other load on the machine moves
-    the result little, where it makes a time on the clock several times as long. Each call is repeated until 0.1 s has
-    been used, so one short run, or a coarse clock (15 ms on Windows), does not decide the result.
+    under 24. A fault that reads a bounded stretch again is slow without growing faster than its input: compare that
+    one with a harmless input of the same length, given as `small`.
+
+    Both are CPU time of this process and are taken one after the other, so other load on the machine moves the result
+    little, where it makes a time on the clock several times as long. Each call is repeated until 0.1 s has been used,
+    so one short run, or a coarse clock (15 ms on Windows), does not decide the result.
     """
     def cost(call, given) -> float:
         runs, spent, began = 0, 0.0, time.process_time()

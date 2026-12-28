@@ -503,10 +503,11 @@ def test_a_long_line_is_left_out_and_named(tmp_path, monkeypatch):
     lambda k: "## Notes" + " " * (3_750 * k) + "x",
     lambda k: "- 1" + " " * (3_750 * k) + "x:",
     lambda k: "1 " * (1_875 * k) + ":",
+    lambda k: "1 " * (1_875 * k) + ",:",
     lambda k: "1 T1 " * (750 * k),
     lambda k: "`a` 2 b: " * (375 * k),
     lambda k: "- 3 globs, not 4 " * (188 * k),
-], ids=["spaces-in-a-heading", "spaces-in-an-item", "numbers", "tier-counts", "code-and-counts", "corrections"])
+], ids=["spaces-in-a-heading", "spaces-in-an-item", "numbers", "numbers-and-a-comma", "tier-counts", "code-and-counts", "corrections"])
 def test_no_rule_backtracks_on_a_long_line(tmp_path, cpu_growth, line):
     short, long = (_package(tmp_path / str(k), [line(k), line(k)]) for k in (1, 8))
     assert cpu_growth(_prose, short, long) < 24

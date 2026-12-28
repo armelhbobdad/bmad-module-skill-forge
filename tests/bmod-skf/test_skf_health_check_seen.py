@@ -617,7 +617,7 @@ class TestFixedForm:
         lambda n: ("x" + ":1" * (n // 2), "x"),  # one location after another, each dropped in its own round
         lambda n: ("x" + ":1`" * (n // 3 + 1), "x"),  # a location, then an edge, then a location, and so on
         lambda n: ("x" + ":`" * (n // 2), "x"),
-        lambda n: ("x" + (":" + "1" * 499) * (n // 500), "x"),  # long numbers, each searched again by the rounds after it
+        lambda n: ("x" + (":" + "1" * 19) * (n // 20), "x"),  # long numbers, each searched again by the rounds after it
         lambda n: ("x:" + "1" * n + "y", "x" + "1" * n + "y"),  # no location, however long its number
         lambda n: ("a" + " " * n + "b", "a-b"),  # a run of edges that does not end the name
         lambda n: ("(" * (n // 2) + "x" + ")" * (n // 2), "x"),
@@ -625,11 +625,11 @@ class TestFixedForm:
             "brackets"])
     def test_a_long_name_gives_its_key_in_linear_time(self, cpu_growth, named):
         """A 100,000-character name: a search for each location from the start, or a backtracking edge pattern,
-        would take minutes."""
-        (short, _), (name, key) = named(12_500), named(100_000)
+        would take minutes. The growth is measured on shorter names, so either one fails here within seconds."""
+        assert cpu_growth(_mod().defect_key, named(1_000)[0], named(8_000)[0]) < 24
+        name, key = named(100_000)
         assert len(name) >= 100_000
         assert _mod().defect_key(name) == key
-        assert cpu_growth(_mod().defect_key, short, name) < 24
 
     @pytest.mark.parametrize("raw", [b"", b"not json", b"[1]", b'{"section": "x", "defect_name": "y"}',
                                      b'{"section_heading": "x", "defect_name": "y", "short_description": 1}',
@@ -3042,9 +3042,8 @@ class TestCheckDraft:
         def found(line):
             return [bool(pattern.search(reading)) for reading in posix._readings(line)]
 
-        short, line = (piece * (length // len(piece)) for length in (6_250, 50_000))
-        assert not any(found(line))
-        assert cpu_growth(found, short, line) < 24
+        assert cpu_growth(found, piece * (1_000 // len(piece)), piece * (8_000 // len(piece))) < 24
+        assert not any(found(piece * (50_000 // len(piece))))
 
     # ------------------------------------------------ Windows, run on any system
 
