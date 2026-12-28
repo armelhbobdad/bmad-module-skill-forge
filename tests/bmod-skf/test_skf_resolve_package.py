@@ -948,7 +948,7 @@ class TestResolvePackage:
         ("gitlab:me:secret@acme/widgets", "https://gitlab.com/acme/widgets", "gitlab.com"),
         ("secret@gitlab.com:acme/widgets.git", "gitlab.com:acme/widgets.git", "gitlab.com"),
         ("https://gitlab.com/acme/widgets.git?private_token=secret", "https://gitlab.com/acme/widgets.git", "gitlab.com"),
-        ("https://gitlab.com/acme/widgets?x=1&%61ccess_token=secret#a", "https://gitlab.com/acme/widgets", "gitlab.com"),
+        ("https://gitlab.com/acme/widgets?x=1&%74oken=secret#a", "https://gitlab.com/acme/widgets", "gitlab.com"),
         ("https://gitlab.com/acme/widgets#password=secret", "https://gitlab.com/acme/widgets", "gitlab.com"),
         ("https://gitlab.com/acme/widgets?u=https://me:secret@a.example/", "https://gitlab.com/acme/widgets", "gitlab.com"),
         # Any other query stays whole.
@@ -977,6 +977,7 @@ class TestResolvePackage:
         "https://git+https://github.com/acme/widgets", "https://localhost:3000/acme/widgets", "https://192.168.1/acme/widgets",
         # A scheme no repository uses.
         "file://C:/Users/me/widgets", "file://./widgets", "file://files.example.com/widgets", "ftp://ftp.example.com/widgets",
+        "sshfs://files.example.com/widgets",
         # A code host without an owner and a name.
         "https://gitlab.com/acme", "https://www.gitlab.com/acme/", "https://gitlab.com:8443/acme", "gitlab:acme",
     ])

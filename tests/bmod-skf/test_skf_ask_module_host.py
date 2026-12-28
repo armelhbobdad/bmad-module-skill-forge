@@ -463,6 +463,12 @@ def test_the_host_is_asked_for_the_module_a_page_names(host, target, asked, repo
     assert out["module_path"] == "a.example" + {"/x": "/x/y/z" if "/z" in target else "/x/y"}.get(asked, asked)
 
 
+def test_a_tag_below_the_module_a_page_names_does_not_count(host):
+    host.answer = _page(_import("a.example/x", GH + "one") + _import("a.example/x/y", GH + "two"))
+    assert mod.ask_module_host("pkg.go.dev/a.example/x@v1.2.3/y")["resolved_url"] == GH + "one"
+    assert mod.ask_module_host("a.example/x/y")["resolved_url"] == GH + "two"
+
+
 def test_the_module_s_own_tag_comes_before_the_repository_s():
     """Quick Skill gives version_tag to the tag probe as --want: `v1.50.0` alone is the root module's tag."""
     spec_ = importlib.util.spec_from_file_location("skf_github_probe_module_host", SCRIPT.with_name("skf-github-probe.py"))
