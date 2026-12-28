@@ -16,8 +16,9 @@ section 3, generate-output sections 6 and 7):
     malformed; with --imports and --source-root, a record of an ast-grep
     match that cites a file importing its own library becomes
     source_reading / T1-low, unless the cited line defines the export in a
-    package of the project or in an installed copy of the library, and a
-    check that cannot run is left out and named in `importer_check`
+    package of the project or in an installed copy of the library, a file
+    the library's own RECORD lists, and a check that cannot run is left out
+    and named in `importer_check`
   - `provenance` writes the map in the bundle's mode, its entries from the
     records and its integrations from the extraction bundle's pairs (a, b,
     type and tier renamed to the schema's fields, and the detection_method
@@ -575,23 +576,23 @@ ANYWHERE = ("node_modules bower_components venv site-packages dist-packages __py
             "third_party third-party thirdparty test tests __tests__ spec specs e2e fixture fixtures __fixtures__ "
             "testdata mock mocks __mocks__ stub stubs example examples demo demos sample samples").split()
 FIRST = ("docs scripts migrations playground bench benchmark benchmarks testing env esm cjs umd dist build out target "
-         "coverage").split()
+         "coverage __pycache__").split()
 
 
-def test_the_docstring_names_every_folder_of_the_two_lists():
+def test_the_docstring_gives_the_two_folder_lists_exactly():
     lines = _load(DEFINITION_LINES, "skf_definition_lines_for_stack_metadata")
     anywhere = (lines._VENDORED_SEGMENTS | lines.TEST_FOLDERS | lines.LOOKUP_WALK_FOLDERS
                 | mod._COPY_AND_SAMPLE_FOLDERS)
-    assert anywhere == set(ANYWHERE)
     first = (lines.LOOKUP_SKIPPED_FOLDERS | lines.LOOKUP_TOP_FOLDERS) - anywhere
-    # Python's bytecode folder holds no source, and the rule names hidden folders as a kind.
-    assert {name for name in first if not name.startswith(".")} - {"__pycache__"} == set(FIRST)
-    text = " ".join(mod.__doc__.split())
-    rule = text.partition("A package of the project: the nearest package.json")[2]
-    above, _, below = rule.partition("for a package.json, the first folder below it is none of")
-    names = re.compile(r"[\w.-]*\w")
-    assert set(ANYWHERE) <= set(names.findall(above)), "a folder of the first list is not in the docstring"
-    assert set(FIRST) <= set(names.findall(below.partition("a Python file lies")[0]))
+    first = {name for name in first if not name.startswith(".")}  # the rule names hidden folders as a kind
+    assert (sorted(ANYWHERE), sorted(FIRST)) == (sorted(anywhere), sorted(first))
+    rule = " ".join(mod.__doc__.split()).partition("no folder of the file's path, above or below that manifest,")[2]
+    above, _, below = rule.partition("; - for a package.json, the first folder below it is none of ")
+    groups = re.findall(r"\(([^()]*)\)", above)
+    assert [len(group.split(", ")) for group in groups] == [12, 10, 11], "the copies, the tests, the samples"
+    assert sorted(", ".join(groups).split(", ")) == sorted(ANYWHERE)
+    named = below.partition(", and no hidden folder.")[0]
+    assert sorted(named.replace(" and ", ", ").split(", ")) == sorted(FIRST)
 
 
 def test_a_folder_name_counts_by_where_it_lies(tmp_path):
@@ -637,54 +638,134 @@ def test_a_python_package_can_have_the_name_of_a_listed_folder(tmp_path):
     assert labels(after) == AST
 
 
-# A module of an installed copy that imports its own package by name, as FastAPI's applications.py does.
-INSTALLED = "from {0} import util\n\n\ndef connect(url: str):\n    return util.open(url)\n\n\nconnect('')\n"
+# Files of installed packages. A library's own module, which imports its package by name as FastAPI's applications.py
+# does, and what another package of the namespace holds: a subclass, a wrapper and an alias of the library's exports.
+OWN = "from {0} import util\n\n\ndef connect(url: str):\n    return util.open(url)\n\n\nconnect('')\n"
+OTHERS = ("from {0} import connect as _connect\n\n\ndef connect(url: str, retries: int = 3):\n"
+          "    return _connect(url)\n\n\nopen = _connect\n")
+SITE = "env/lib/python3.11/site-packages"
 
 
-@pytest.mark.parametrize("library, name, file, beside, line, kept", [
-    ("liba", "liba", "env/lib/python3.11/site-packages/liba/api.py", None, 4, True),
-    ("liba", "liba", "myenv/Lib/Site-Packages/liba/api.py", None, 4, True),
-    ("liba", "liba", "image/usr/lib/python3/dist-packages/liba/api.py", None, 4, True),
-    ("liba", "liba", "__pypackages__/3.11/lib/liba/api.py", None, 4, True),
-    ("liba", "liba", "lib/liba/deep/api.py", "lib/liba-1.2.0.dist-info/METADATA", 4, True),
-    ("lib-b", "lib_b", "lib/lib_b.py", "lib/Lib_B-1.0+cu118.dist-info/METADATA", 4, True),
-    ("liba", "liba", "liba/api.pyi", "liba-1.2.0.dist-info/METADATA", 4, True),
-    ("google-auth", "google.auth", "env/lib/python3.11/site-packages/google/auth/api.py", None, 4, True),
-    # The other two conditions still hold in an installed copy.
-    ("liba", "liba", "env/lib/python3.11/site-packages/liba/api.py", None, 1, False),
-    ("liba", "liba", "env/lib/python3.11/site-packages/liba/api.py", None, 8, False),
-    # Another package's file, installed beside the library, holds call sites and wrappers of its own.
-    ("liba", "liba", "env/lib/python3.11/site-packages/other/api.py", None, 4, False),
-    ("liba", "liba", "env/lib/python3.11/site-packages/other/liba/api.py", None, 4, False),
-    ("liba", "liba", "lib/other/api.py", "lib/liba-1.2.0.dist-info/METADATA", 4, False),
-    ("google-auth", "google.auth", "env/lib/python3.11/site-packages/google/cloud/api.py", None, 4, False),
-    # Nothing shows an install there.
-    ("liba", "liba", "lib/liba/api.py", None, 4, False),
-    ("liba", "liba", "lib/liba/api.py", "lib/other-1.2.0.dist-info/METADATA", 4, False),
-    ("liba", "liba", "lib/liba/api.py", "lib/liba-extra-1.2.0.dist-info/METADATA", 4, False),
-    ("liba", "liba", "lib/liba/api.py", "lib/liba-1.2.0.dist-info", 4, False),
-    ("liba", "liba", "__pypackages__/3.11/bin/liba/api.py", None, 4, False),
-    ("liba", "liba", "__pypackages__/lib/liba/api.py", None, 4, False),
-], ids=["site-packages", "windows-spelling", "dist-packages", "pypackages", "dist-info", "dist-info-spelling",
-        "dist-info-in-the-root", "namespace", "its-import", "its-call", "another-package", "copy-in-another-package",
-        "another-package-beside-dist-info", "another-package-of-the-namespace", "no-dist-info",
-        "dist-info-of-another", "dist-info-of-a-longer-name", "dist-info-is-a-file", "pypackages-scripts",
-        "pypackages-no-version"])
-def test_an_installed_copy_keeps_t1_only_at_the_librarys_definitions(tmp_path, library, name, file, beside, line, kept):
-    """Step 3 skips venv/ but counts env/, a pip -t folder and __pypackages__/, where the library imports itself."""
-    files = {"pyproject.toml": '[project]\nname = "app"\n', file: INSTALLED.format(name)}
-    if beside:
-        files[beside] = "Metadata-Version: 2.1\n"
-    counts = project(tmp_path, files, library)
-    assert file in counts.read_text(encoding="utf-8"), "the case does not reach the importer check"
-    out, (after,) = relabel_with_imports(tmp_path, counts, [matched("connect", library, file, line)])
+def installed(root: Path, folder: str, dist: str, *files: str, extra: str = "") -> None:
+    """Write what an installer does beside `files`: the package's dist-info folder with its RECORD."""
+    info = root / folder / f"{dist}.dist-info"
+    info.mkdir(parents=True)
+    (info / "METADATA").write_bytes(b"Metadata-Version: 2.1\n")
+    rows = [f"{file},sha256=47DEQpj8HBSa-_TImW-5JCeuQeRkm5NMpJWZG3hSuFU,12\n" for file in files]
+    (info / "RECORD").write_bytes(("".join(rows) + extra + f"{dist}.dist-info/RECORD,,\n").encode("utf-8"))
+
+
+@pytest.mark.parametrize("library, imported, folder, dist, own, other", [
+    ("opentelemetry-api", "opentelemetry", SITE, "opentelemetry_api-1.27.0", "opentelemetry/trace/__init__.py",
+     ("opentelemetry_sdk-1.27.0", "opentelemetry/sdk/trace/__init__.py")),
+    ("opentelemetry-api", "opentelemetry", "lib", "opentelemetry_api-1.27.0", "opentelemetry/trace/__init__.py",
+     ("opentelemetry_instrumentation_requests-0.48b0", "opentelemetry/instrumentation/requests/__init__.py")),
+    ("apache-airflow", "airflow", SITE, "apache_airflow-2.10.0", "airflow/models/dag.py",
+     ("apache_airflow_providers_http-4.13.0", "airflow/providers/http/hooks/http.py")),
+    ("google-auth", "google.auth", SITE, "google_auth-2.35.0", "google/auth/default.py",
+     ("google_auth_httplib2-0.2.0", "google/auth/compat.py")),
+    ("lib-b", "lib_b", "myenv/Lib/site-packages", "Lib_B-1.0+cu118", "lib_b.py", ("requests_b-1.0", "requests_b.py")),
+    ("liba", "liba", "__pypackages__/3.11/lib", "liba-1.2.0", "liba/api.pyi", ("libb-1.0", "libb/api.py")),
+    ("liba", "liba", ".", "liba-1.2.0", "liba/api.py", ("liba_extra-1.2.0", "liba/extra.py")),
+], ids=["opentelemetry-sdk", "opentelemetry-instrumentation-pip-t", "airflow-provider", "google", "windows-venv",
+        "pypackages", "in-the-root"])
+def test_an_installed_copy_is_what_the_librarys_own_record_lists(tmp_path, library, imported, folder, dist, own, other):
+    """Step 3 skips venv/ but counts env/, a pip -t folder and __pypackages__/. The packages of a namespace share its
+    folders, so only the library's RECORD tells its files from another package's."""
+    other_dist, other_file = other
+    paths = [os.path.normpath(f"{folder}/{file}").replace(os.sep, "/") for file in (own, other_file)]
+    installed(tmp_path, folder, dist, own)
+    installed(tmp_path, folder, other_dist, other_file)
+    counts = project(tmp_path, {"pyproject.toml": '[project]\nname = "app"\n', paths[0]: OWN.format(imported),
+                                paths[1]: OTHERS.format(imported)}, {"name": library, "ecosystem": "python"})
+    (row,) = json.loads(counts.read_text(encoding="utf-8"))["dependencies"]
+    assert {item["path"] for item in row["files"]} >= set(paths), "the case does not reach the importer check"
+    out, after = relabel_with_imports(tmp_path, counts, [
+        matched("connect", library, paths[0], 4), matched("util", library, paths[0], 1),
+        matched("connect", library, paths[0], 8), matched("connect", library, paths[1], 4),
+        matched("open", library, paths[1], 8)])
+    # Its own definition; its import and its call; the other package's wrapper and alias.
+    assert [labels(entry) for entry in after] == [AST, LOW, LOW, LOW, LOW]
+    assert "importer_check" not in out
+
+
+@pytest.mark.parametrize("file, dists, kept", [
+    (f"{SITE}/requests/api.py", [], False),
+    (f"{SITE}/requests/api.py", [("requests-2.31.0", None)], False),
+    (f"{SITE}/requests/api.py", [("requests-2.31.0", ["requests/models.py"])], False),
+    (f"{SITE}/requests/api.py", [("requests_oauthlib-2.0.0", ["requests/api.py"])], False),
+    # An upgrade in place can leave the older version's folder: a file of either version is the library's.
+    (f"{SITE}/requests/api.py", [("requests-2.30.0", ["requests/api.py"]), ("requests-2.31.0", None)], True),
+    (f"{SITE}/requests/api.py", [("requests-2.30.0", []), ("requests-2.31.0", ["requests/api.py"])], True),
+    (f"{SITE}/requests/api.py", [("requests-2.30.0", []), ("requests-2.31.0", ["requests/a.py"])], False),
+    # A folder that only looks like an install, and a module of the project beside a dist-info folder.
+    ("fixtures/env/lib/python3.11/site-packages/requests/api.py", [], False),
+    ("mocks/site-packages/requests/__init__.py", [], False),
+    ("src/requests/__init__.py", [("requests-2.31.0", None)], False),
+    ("requests.py", [("requests-2.31.0", None)], False),
+], ids=["no-dist-info", "no-record", "not-listed", "listed-by-another", "older-version-lists-it",
+        "newer-version-lists-it", "no-version-lists-it", "fixture-tree", "mock-tree", "project-module",
+        "project-root-module"])
+def test_a_file_that_no_record_of_the_library_lists_gets_t1_low(tmp_path, file, dists, kept):
+    folder = file.partition("/requests")[0] if "/" in file else "."
+    for dist, listed in dists:
+        installed(tmp_path, folder, dist, *(listed or []))
+        if listed is None:
+            (tmp_path / folder / f"{dist}.dist-info" / "RECORD").unlink()
+    files = {"pyproject.toml": '[project]\nname = "app"\n', file: OWN.format("requests")}
+    counts = project(tmp_path, files, "requests")
+    out, (after,) = relabel_with_imports(tmp_path, counts, [matched("connect", "requests", file, 4)])
     assert labels(after) == (AST if kept else LOW)
     assert "importer_check" not in out
 
 
+@pytest.mark.parametrize("data, kept", [
+    # As pip writes it on Windows: CRLF, a script outside the folder, a name with a comma in quotes, and a name in an
+    # old code page.
+    (b'../../../bin/liba,sha256=a,1\r\nliba/caf\xe9.py,,\r\n\r\n"liba/a,b/api.py",sha256=b,2\r\n./liba/core.py,,\r\n',
+     ["liba/a,b/api.py", "liba/core.py"]),
+    (b"liba/../liba/core.py,,\n", ["liba/core.py"]),
+    (b"liba/core.py\n", ["liba/core.py"]),
+    (b"", []),
+    (b"liba/core.py,,\n" + b"x" * 200_000 + b",,\n", []),
+    (None, []),
+], ids=["quotes-crlf-and-bytes", "dot-dot", "path-alone", "empty", "field-too-long", "record-is-a-folder"])
+def test_a_record_is_read_as_installers_write_it(tmp_path, data, kept):
+    files = ["liba/a,b/api.py", "liba/core.py", "liba/other.py"]
+    info = tmp_path / SITE / "liba-1.2.0.dist-info"
+    info.mkdir(parents=True)
+    if data is None:
+        (info / "RECORD").mkdir()
+    else:
+        (info / "RECORD").write_bytes(data)
+    counts = project(tmp_path, {f"{SITE}/{file}": OWN.format("liba") for file in files}, "liba")
+    out, after = relabel_with_imports(tmp_path, counts, [
+        matched("connect", "liba", f"{SITE}/{file}", 4) for file in files])
+    assert [file for file, entry in zip(files, after, strict=True) if labels(entry) == AST] == kept
+    assert "importer_check" not in out
+
+
+@pytest.mark.parametrize("both", [False, True], ids=["one-folder", "two-folders"])
+def test_a_record_is_compared_in_letter_case_as_the_file_system_does(tmp_path, both):
+    """A RECORD that spells the folder `Liba`: the same file where letter case is ignored, another one elsewhere."""
+    (tmp_path / "Probe").mkdir()
+    ignored = (tmp_path / "probe").is_dir()
+    installed(tmp_path, SITE, "liba-1.2.0", "Liba/api.py")
+    files = {f"{SITE}/liba/api.py": OWN.format("liba")}
+    if both:
+        files[f"{SITE}/Liba/api.py"] = OWN.format("liba")
+    counts = project(tmp_path, files, "liba")
+    listed = json.loads(counts.read_text(encoding="utf-8"))["dependencies"][0]["files"]
+    _out, after = relabel_with_imports(tmp_path, counts, [
+        matched("connect", "liba", item["path"], 4) for item in listed])
+    assert {item["path"]: labels(entry) for item, entry in zip(listed, after, strict=True)} == {
+        item["path"]: AST if ignored or "/Liba/" in item["path"] else LOW for item in listed}
+
+
 def test_an_installed_copy_is_python_only(tmp_path):
-    """site-packages holds Python packages: a script a package ships there is no copy of an npm library."""
-    file = "env/lib/python3.11/site-packages/express/index.js"
+    """A Python package can ship a script: it is no copy of the npm library of that name."""
+    installed(tmp_path, SITE, "express-1.0.0", "express/index.js")
+    file = f"{SITE}/express/index.js"
     counts = project(tmp_path, {file: WRAPS_EXPRESS}, "express")
     _out, (after,) = relabel_with_imports(tmp_path, counts, [matched("Router", "express", file, 3)])
     assert labels(after) == LOW
@@ -786,9 +867,12 @@ def test_a_source_file_is_matched_through_a_symlink(tmp_path, rooted_at, cited_f
     except (OSError, NotImplementedError) as exc:
         pytest.skip(f"symlinks unavailable: {exc}")
     root, spelled = tmp_path / rooted_at, str(tmp_path / cited_from / "src" / "log.js")
-    _out, after = relabel_with_imports(root, root / "import-counts.json", [
-        matched("kleur.cyan", "kleur", spelled, 5), matched("ms", "kleur", str(tmp_path / "log.js"), 1)])
-    assert [labels(entry) for entry in after] == [LOW, AST]
+    installed(tmp_path / "real", SITE, "liba-1.2.0", "liba/api.py")
+    counts = project(root, {f"{SITE}/liba/api.py": OWN.format("liba")}, "kleur", "liba")
+    _out, after = relabel_with_imports(root, counts, [
+        matched("kleur.cyan", "kleur", spelled, 5), matched("ms", "kleur", str(tmp_path / "log.js"), 1),
+        matched("connect", "liba", str(tmp_path / cited_from / SITE / "liba" / "api.py"), 4)])
+    assert [labels(entry) for entry in after] == [LOW, AST, AST]
 
 
 def test_a_path_no_file_can_have_is_no_importer(tmp_path):
@@ -825,6 +909,23 @@ def test_each_cited_file_is_read_and_parsed_once(tmp_path, monkeypatch):
     files = ["libs/liba/liba/api.py", "packages/ui/src/button.ts"]
     assert parses == files
     assert reads == [(tmp_path / file).resolve() for file in files]
+
+
+def test_each_install_record_is_read_once(tmp_path, monkeypatch):
+    files = ["liba/api.py", "liba/core.py", "liba/deep/api.py"]
+    installed(tmp_path, SITE, "liba-1.2.0", *files)
+    counts = project(tmp_path, {f"{SITE}/{file}": OWN.format("liba") for file in files}, "liba")
+    real, read = mod._recorded_files, []
+
+    def recorded(folder, library, imports):
+        read.append((folder, library))
+        return real(folder, library, imports)
+
+    monkeypatch.setattr(mod, "_recorded_files", recorded)
+    entries = [matched("connect", "liba", f"{SITE}/{file}", 4) for file in files]
+    assert mod.importer_check(entries, str(counts), str(tmp_path), {}) is None
+    assert [labels(entry) for entry in entries] == [AST] * 3
+    assert read.count((tmp_path / SITE, "liba")) == 1 and len(read) == len(set(read))
 
 
 @pytest.mark.parametrize("entry", [

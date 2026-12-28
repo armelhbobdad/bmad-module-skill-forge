@@ -116,20 +116,23 @@ Rules:
           stubs, example, examples, demo, demos, sample, samples);
         - for a package.json, the first folder below it is none of docs,
           scripts, migrations, playground, bench, benchmark, benchmarks,
-          testing, env, esm, cjs, umd, dist, build, out, target and coverage,
-          and no hidden folder. Above the manifest or deeper in the package
-          such a folder can hold package code, so it is no reason there;
+          testing, env, esm, cjs, umd, dist, build, out, target, coverage
+          and __pycache__, and no hidden folder. Above the manifest or deeper
+          in the package such a folder can hold package code, so it is no
+          reason there;
         - a Python file lies where the package is imported from: in an import
           name of the library (`liba/`, `liba.py`) beside that
           pyproject.toml, or in its `src/`.
-      An installed copy (Python): the file lies in an import name of the
-      library right below a site-packages or dist-packages folder, a
-      __pypackages__/<version>/lib folder, or a folder that holds the
-      library's own <name>-<version>.dist-info folder.
+      An installed copy (Python): the library's own install record, the
+      RECORD file that pip and uv write in <name>-<version>.dist-info, lies
+      in a folder above the file and lists it. Where the file lies proves
+      nothing: the packages of a namespace (opentelemetry, google) share
+      their folders, and a test's folder can look like an install.
       Where one of these cannot be told, the record takes T1-low, which
-      claims less: a manifest that is missing, broken or names nothing, or a
-      package of the project in a language with no definition-line rules
-      (Go, Rust, Java, Ruby, PHP, Swift and the rest).
+      claims less: a manifest that is missing, broken or names nothing, an
+      installed copy with no RECORD, or a package of the project in a
+      language with no definition-line rules (Go, Rust, Java, Ruby, PHP,
+      Swift and the rest).
       source_file is compared relative to --source-root, with the symlinks
       of both resolved, so `./src/a.js`, `src\\a.js` and an absolute path
       are one file.
@@ -397,6 +400,8 @@ from __future__ import annotations
 
 import argparse
 import contextlib
+import csv
+import functools
 import importlib.util
 import json
 import math
@@ -909,8 +914,8 @@ def _package_name(manifest: Path) -> str | None:
 
 
 def _in_import_name(file: PurePosixPath, folder: PurePosixPath, import_names: set[str]) -> bool:
-    """True when the module `file` is, with `folder` as an import root, is
-    one of `import_names` or lies in it."""
+    """True when `file`, imported from `folder`, is one of `import_names` or
+    lies in one."""
     module = file.relative_to(folder).with_suffix("").parts
     return any(module[:len(run)] == run for run in (tuple(name.split(".")) for name in import_names))
 
@@ -939,24 +944,42 @@ def _in_project_package(path: str, library: str, import_names: set[str], root: P
         or file.is_relative_to(folder / "src") and _in_import_name(file, folder / "src", import_names))
 
 
-def _in_installed_copy(path: str, library: str, import_names: set[str], root: Path, imports) -> bool:
+def _recorded_files(folder: Path, library: str, imports) -> dict[str, list[str]]:
+    """The files that `library`'s install records in `folder` list, by their
+    path with its letter case folded: the RECORD of each of the library's
+    <name>-<version>.dist-info folders there, one CSV row per file, its path
+    relative to `folder`. A record that cannot be read lists none."""
+    files: dict[str, list[str]] = {}
+    for info in folder.glob("*.dist-info"):
+        # A version holds no dash.
+        if imports._pep503(info.stem.rpartition("-")[0]) != imports._pep503(library):
+            continue
+        try:
+            with (info / "RECORD").open(encoding="utf-8", errors="replace", newline="") as record:
+                rows = list(csv.reader(record))
+        except (OSError, csv.Error):
+            continue
+        for row in filter(None, rows):
+            path = os.path.normpath(folder / row[0])
+            files.setdefault(path.casefold(), []).append(path)
+    return files
+
+
+def _in_installed_copy(path: str, library: str, root: Path, recorded) -> bool:
     """True when the project file `path` is part of an installed copy of the
-    Python package `library`, by relabel's docstring rule. A file of another
-    package installed beside it is not: its module has another name."""
-    file = PurePosixPath(path)
+    Python package `library`: the library's own install record in a folder
+    above it lists it (relabel's docstring rule). `recorded` gives the files
+    a folder's records list for a library (_recorded_files)."""
+    file = root / path
     if file.suffix not in _PYTHON_SUFFIXES:
         return False
-    for folder in file.parents:
-        if not _in_import_name(file, folder, import_names):
-            continue
-        tail = [part.lower() for part in folder.parts[-3:]]
-        # [::2]: __pypackages__/<version>/lib without the version
-        if tail[-1:] in (["site-packages"], ["dist-packages"]) or tail[::2] == ["__pypackages__", "lib"]:
-            return True
-        # <name>-<version>.dist-info: a version holds no dash.
-        names = (info.stem.rpartition("-")[0] for info in (root / folder).glob("*.dist-info") if info.is_dir())
-        if any(imports._pep503(name) == imports._pep503(library) for name in names):
-            return True
+    key = os.path.normpath(file).casefold()
+    for folder in PurePosixPath(path).parents:
+        for listed in recorded(root / folder, library).get(key, ()):
+            # Two names that differ in letter case only: the file system says whether they are one file.
+            with contextlib.suppress(OSError):
+                if os.path.samefile(listed, file):
+                    return True
     return False
 
 
@@ -1017,8 +1040,9 @@ def importer_check(entries: list[dict], imports_file: str, source_root: str,
             return None
         imports = _load_sibling(_IMPORTS_HELPER, "skf_count_imports_rules", "no import statement can be read")
         lines = _load_sibling(_LINES_HELPER, "skf_definition_line_rules", "no definition line can be read")
+        recorded = functools.cache(functools.partial(_recorded_files, imports=imports))
         own = {(library, path): _in_project_package(path, library, importing[library][1], root, imports, lines)
-               or _in_installed_copy(path, library, importing[library][1], root, imports)
+               or _in_installed_copy(path, library, root, recorded)
                for library, path in {row[1:] for row in cited}}
         cache, import_lines = lines._SourceCache(), {}
         demoted = [index for index, library, path in cited
