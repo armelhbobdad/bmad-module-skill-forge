@@ -608,11 +608,12 @@ def _brief_ref(path: str) -> str | None:
     return ref if isinstance(ref, str) else None
 
 
-def probe_tree(owner: str, repo: str, ref: str | None) -> dict:
+def probe_tree(owner: str, repo: str, ref: str | None, recursive: bool = True) -> dict:
+    """The files at `ref`; without `recursive`, only whether `ref` can be read (the top folder's files)."""
     p = Probe(owner, repo)
     ref = _tree_ref(ref)
     empty = {**_EMPTY["tree"], "ref": ref}
-    path = f"repos/{owner}/{repo}/git/trees/{urllib.parse.quote(ref, safe='')}?recursive=1"
+    path = f"repos/{owner}/{repo}/git/trees/{urllib.parse.quote(ref, safe='')}{'?recursive=1' if recursive else ''}"
 
     def read(body: str, via: str) -> dict | None:
         try:

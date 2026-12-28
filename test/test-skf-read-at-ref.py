@@ -21,6 +21,7 @@ import json
 import re
 import shlex
 import sys
+import urllib.parse
 from pathlib import Path
 
 import pytest
@@ -239,8 +240,8 @@ PINS = {
                  "2. Read each file that defines public API, locally or, with no local tree, with " + READ_FILE +
                  ": the ref the file list was read at\n"),
     "failed-clone": (CREATE + "remote-source-access.md",
-                     "bind `source_ref` ← `source_ref` when it is not null and `HEAD` otherwise, and extract with the Quick tier "
-                     "strategy in §4. Every later read of the source lists and reads its files at that `source_ref` (" + READ_FILE +
+                     "bind `source_ref` ← `source_ref` when it is not null and as **The Ref Without Git** below says otherwise, and extract "
+                     "with the Quick tier strategy in §4. Every later read of the source lists and reads its files at that `source_ref` (" + READ_FILE +
                      "), the ref metadata.json records."),
     "failed-clone-list": (CREATE + "remote-source-access.md",
                           "When §2 built the filtered file list already (a `component-library` brief), build it again at that ref, since "
@@ -427,6 +428,93 @@ def test_a_fetch_reads_no_other_ref_than_the_one_it_is_given(fetch, tmp_path, ca
         assert json.loads(capsys.readouterr().out)["ref"] == "HEAD"
         assert (tmp_path / "files" / "src" / "api.py").read_text(encoding="utf-8") == DEFAULT["src/api.py"]
         assert {ref for _reader, ref, _path in asked} == {"HEAD"}
+
+
+def _ref_command() -> str:
+    """The command remote-source-access.md gives a run whose clone failed."""
+    [command] = [line for line in _read(CREATE + "remote-source-access.md").splitlines()
+                 if line.startswith("uv run {sourceTreeHelper} ref ")]
+    return command
+
+
+@pytest.fixture
+def without_git(monkeypatch, tmp_path, capsys):
+    """Type the documented command for a brief, with a GitHub that has GITHUB's refs and git out of reach: a function
+    from the brief's fields, or a chosen tag, to (exit code, JSON)."""
+    trees = _load("skf-source-tree.py")
+    probe = trees._github_probe()
+    tags = [ref for ref in GITHUB if ref.lstrip("v")[0].isdigit() and ref != COMMIT or "@" in ref]
+
+    def gh(*args):
+        if args[-1] == "repos/acme/lib/tags?per_page=100":
+            return "ok", json.dumps([{"name": tag, "commit": {"sha": COMMIT}} for tag in tags]), ""
+        if args[-1] == "repos/acme/lib":
+            return "ok", "{}", ""
+        ref = urllib.parse.unquote(re.fullmatch(r"repos/acme/lib/git/trees/([^/?]+)", args[-1]).group(1))
+        return ("ok", json.dumps({"tree": []}), "") if ref in GITHUB else ("not-found", "", "gh: Not Found (HTTP 404)")
+
+    monkeypatch.setattr(probe, "_gh", gh)
+    monkeypatch.setattr(probe, "_api", lambda path: pytest.fail(f"asked the API for {path}"))
+    monkeypatch.setattr(probe, "_git", lambda *args: pytest.fail(f"ran git {args}"))
+    monkeypatch.setattr(trees, "_github_probe", lambda: probe)
+
+    def run(chosen: str | None = None, **fields) -> tuple[int, dict]:
+        brief = tmp_path / "skill-brief.yaml"
+        brief.write_text(json.dumps({"name": "lib", "version": "3.0.0", **fields}), encoding="utf-8")
+        command = _ref_command().replace("{source_repo}", "https://github.com/acme/lib")
+        command = command.replace("{brief_path}", brief.as_posix())
+        if chosen:
+            command = re.sub(r'--brief "[^"]*"', f"--target-ref='{chosen}'", command)
+        assert "{" not in command.replace("{sourceTreeHelper}", ""), command
+        code = trees.main(shlex.split(command)[3:])
+        return code, json.loads(capsys.readouterr().out)
+
+    return run
+
+
+@pytest.mark.parametrize("fields, ref, status", [
+    ({"target_ref": "release/1.2"}, "release/1.2", "target-ref"),
+    ({"target_ref": COMMIT}, COMMIT, "target-ref"),
+    ({"version": "1.2.0"}, "v1.2.0", "matched"),
+    ({"version": "9.9.9"}, "HEAD", "fallback-head"),
+    ({"target_ref": "gone", "version": "1.2.0"}, "v1.2.0", "matched"),
+])
+def test_a_failed_clone_reads_the_ref_the_brief_names(fields, ref, status, without_git, fetch, tmp_path, monkeypatch, capsys):
+    """The command the step gives, then the file read that follows it: the files are those of the version the brief names,
+    where the run read the default branch's before."""
+    code, found = without_git(**fields)
+    assert (code, found["status"], found["source_ref"], found["tag_resolution"]["status"]) == (0, "found", ref, status)
+    module, asked = fetch
+    protocols = SHARED + "source-resolution-protocols.md"
+    _code, result, dest = _type(_piped_call(protocols), CALLS[protocols], found["source_ref"], tmp_path, module, monkeypatch, capsys)
+    assert result["ref"] == ref and {asked_ref for _reader, asked_ref, _path in asked} == {ref}
+    assert (dest / "src" / "api.py").read_text(encoding="utf-8") == GITHUB[ref]["src/api.py"]
+
+
+def test_several_tags_leave_the_choice_to_the_rule_that_never_halts(without_git):
+    """A headless run takes the first candidate, by the one rule resolve's `ambiguous` has, and goes on."""
+    code, found = without_git(target_version="1.2.0")
+    assert (code, found["status"], found["source_ref"]) == (0, "ambiguous", None)
+    candidates = found["tag_resolution"]["candidates"]
+    assert candidates == ["v1.2.0", "@acme/lib@1.2.0"]
+    code, chosen = without_git(chosen=candidates[0])
+    assert (code, chosen["status"], chosen["source_ref"]) == (0, "found", "v1.2.0")
+    section = _read(CREATE + "remote-source-access.md").split("### The Ref Without Git\n", 1)[1].split("\n## ", 1)[0]
+    assert "choose one and run this command again with it, as for resolve's `ambiguous` above." in section
+    assert "None of these outcomes halts the run." in section and "HALT" not in section
+    # A choice made before resolve failed is not asked again, and what the command cannot answer still reads a ref.
+    assert "When this run chose a tag already (**`ambiguous`** above), pass `--target-ref='{chosen tag}'` in place of `--brief`." in section
+    assert ("**or `unavailable`** (exit 3: GitHub did not say, and its `source_ref` is `HEAD`): bind `source_ref` ← `source_ref` and "
+            "`tag_resolution` ← `tag_resolution`, display each entry of `warnings`") in section
+    assert ("or it prints no JSON or `skipped`): bind `source_ref` ← `HEAD` and ⚠️ warn: \"Could not look for {the brief's `target_ref`, else "
+            "its `target_version`, else its `version`} in `{source_repo}`, so this run reads `HEAD`, the default branch.\"") in section
+    protocols = _read(SHARED + "source-resolution-protocols.md")
+    assert ("When git cannot read a repository on github.com, the helper's `ref` subcommand picks the ref by the same rules from what GitHub "
+            "answers, and prints the same `tag_resolution`") in protocols
+    assert "Step 3 §2a then runs the same command again with the chosen tag (or `HEAD`) as `--target-ref`." in protocols
+    assert "the commit the tree holds, or null when resolve read no tree\n" in protocols
+    rule = _read(SHARED + "source-resolution-protocols.md").split("### Several Matching Tags\n", 1)[1].split("\n### ", 1)[0]
+    assert "**GATE [default: first candidate]**" in rule and "HALT" not in rule
 
 
 @pytest.mark.parametrize("given", [True, False], ids=["target-ref", "no-target-ref"])

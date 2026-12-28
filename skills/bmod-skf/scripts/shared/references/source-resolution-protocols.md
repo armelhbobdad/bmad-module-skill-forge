@@ -6,7 +6,7 @@ Every shell snippet in this document and in step 3 §2a uses `{...}` placeholder
 
 ## Tag Resolution
 
-Tag resolution maps a declared version in the brief onto a concrete git ref, so the skill is built from code matching its declared version. Three signals can drive it, in priority order: an explicit `brief.target_ref` (a ref the user states verbatim, highest priority), an **explicit** `brief.target_version` (deliberate user intent), or an **implicit** `brief.version` (auto-populated hint from `brief-skill`). They apply only to a remote source read into a tree (at Forge tier or above, and at Quick tier from another host than github.com): step 3 §2a hands them to the `resolve` subcommand of `{sourceTreeHelper}` as flags (its command shows which), and resolve lists the remote's tags and does the matching. A Quick-tier source on github.com reads `HEAD`.
+Tag resolution maps a declared version in the brief onto a concrete git ref, so the skill is built from code matching its declared version. Three signals can drive it, in priority order: an explicit `brief.target_ref` (a ref the user states verbatim, highest priority), an **explicit** `brief.target_version` (deliberate user intent), or an **implicit** `brief.version` (auto-populated hint from `brief-skill`). They apply only to a remote source read into a tree (at Forge tier or above, and at Quick tier from another host than github.com): step 3 §2a hands them to the `resolve` subcommand of `{sourceTreeHelper}` as flags (its command shows which), and resolve lists the remote's tags and does the matching. When git cannot read a repository on github.com, the helper's `ref` subcommand picks the ref by the same rules from what GitHub answers, and prints the same `tag_resolution`: what this section says of resolve holds for it too. A Quick-tier source on github.com reads `HEAD`.
 
 | The brief sets | What resolve reads |
 |---|---|
@@ -23,7 +23,7 @@ Outcomes, from `tag_resolution.status`:
 
 - **`matched`:** one form matched. resolve read that tag, and it is `source_ref`.
 - **`ambiguous`:** several tags matched, and nothing was read yet: see Several Matching Tags below.
-- **`fallback-head`:** no tag matched, and resolve read `HEAD`; the warning it printed names the nearest tags. ⚠️ Add: "**Extracted code may not match target version {target_version}.**"
+- **`fallback-head`:** no tag matched (or, with `reason` `not-read`, GitHub did not say), and resolve read `HEAD`; the warning it printed names the nearest tags. ⚠️ Add: "**Extracted code may not match target version {target_version}.**"
 
 ### Implicit Tag Resolution (when only brief.version is set)
 
@@ -33,7 +33,7 @@ Outcomes, from `tag_resolution.status`:
 
 - **`matched`:** no warning; this is the expected path.
 - **`ambiguous`:** see Several Matching Tags below, where `HEAD` is one of the choices.
-- **`fallback-head`:** no tag matched, and resolve read `HEAD`; the warning it printed names the nearest tags. ⚠️ Add: "**Extracted code may not match the declared version {brief.version}.** If you intended to pin a specific version, set `target_version` explicitly in the brief." Keep the `tag_resolution` record resolve printed (`status: "fallback-head"`, `requested`, `reason: "no-matching-tag"`) in the in-context evidence-report payload so step 5 §7 surfaces the fallback in the evidence report: a persistent audit trail a reviewer can grep later, not just a one-shot warning.
+- **`fallback-head`:** no tag matched (or, with `reason` `not-read`, GitHub did not say), and resolve read `HEAD`; the warning it printed names the nearest tags. ⚠️ Add: "**Extracted code may not match the declared version {brief.version}.** If you intended to pin a specific version, set `target_version` explicitly in the brief." Keep the `tag_resolution` record resolve printed (`status: "fallback-head"`, `requested`, `reason`) in the in-context evidence-report payload so step 5 §7 surfaces the fallback in the evidence report: a persistent audit trail a reviewer can grep later, not just a one-shot warning.
 
 **Do not halt on zero matches.** Implicit resolution never blocks compilation: `brief.version` is an auto-populated hint, and some repositories simply do not tag releases. The warning is sufficient notice; the evidence report in step 8 will surface the HEAD fallback for reviewers.
 
@@ -46,7 +46,7 @@ When resolve prints `ambiguous`, it read nothing, and `tag_resolution.candidates
 - Ask: "Multiple tags match version {tag_resolution.requested}: {candidates}. Which one should I use?", adding "or should I fall back to HEAD?" for an implicit version, and "Setting `target_ref` in the brief skips this question next time." Wait for the selection.
 - **GATE [default: first candidate]**: under `{headless_mode}`, take the first candidate, log "headless: tag {tag} chosen from {candidates} for version {tag_resolution.requested}", and record the auto-decision per the Workflow Rules (step `extract`, gate `tag-choice`, decision `{tag}`): stage `{"step": "extract", "gate": "tag-choice", "decision": "{tag}", "rationale": "headless mode: first matching tag in priority order"}` as `{run_dir}/decision.json` and run `uv run {emitEnvelopeHelper} record --workflow skf-create-skill --run-dir "{run_dir}" --decision < "{run_dir}/decision.json"`.
 
-Step 3 §2a then runs resolve again with the chosen tag (or `HEAD`) as `--target-ref`.
+Step 3 §2a then runs the same command again with the chosen tag (or `HEAD`) as `--target-ref`.
 
 ### Local Source Warning
 
@@ -70,7 +70,7 @@ A remote source (a GitHub URL, an `owner/repo` shorthand or another git URL) rea
 
 **Scope filtering:** the tree is a full checkout (no sparse-checkout), so apply `include_patterns` and `exclude_patterns` from the brief as **file-level filters** when building the extraction file list. Always-included root files (`pyproject.toml`, `package.json`, `Cargo.toml`, `go.mod`, `pom.xml`, `build.gradle`, `build.gradle.kts`, `Package.swift`, `setup.py`, `setup.cfg`, `VERSION`) are exempt from pattern filtering.
 
-**When no tree can be read** (resolve prints `unavailable`, or does not finish), step 3 §2a warns the user and degrades this run to source reading (T1-low), with the Quick tier extraction strategy, when the source is on github.com, and halts for a source on another host, which only git reads.
+**When no tree can be read** (resolve prints `unavailable`, or does not finish), step 3 §2a warns the user and degrades this run to source reading (T1-low), with the Quick tier extraction strategy, at the ref the brief names when GitHub has it, when the source is on github.com, and halts for a source on another host, which only git reads.
 
 ---
 
@@ -81,7 +81,7 @@ A remote source (a GitHub URL, an `owner/repo` shorthand or another git URL) rea
 After the source path is accessible, capture the current commit hash for provenance tracking:
 
 - **Local path:** `git -C "{source_root}" rev-parse HEAD`, if the path is a git repo
-- **Remote source step 3 §2a resolves** (every one but a Quick-tier source on github.com)**:** the `source_commit` resolve printed in step 3 §2a, the commit the tree holds
+- **Remote source step 3 §2a resolves** (every one but a Quick-tier source on github.com)**:** the `source_commit` resolve printed in step 3 §2a, the commit the tree holds, or null when resolve read no tree
 - **Quick tier, source on github.com:** `gh api --hostname github.com 'repos/{github_repo}/commits/{source_ref}' --jq '.sha'`
 
 Store the result as `source_commit` in context. If capture fails (not a git repo, API unavailable), set `source_commit: null`; this is not an error.

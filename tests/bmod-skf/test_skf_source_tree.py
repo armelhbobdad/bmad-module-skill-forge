@@ -35,6 +35,7 @@ import tempfile
 import time
 from pathlib import Path
 from types import SimpleNamespace
+from urllib.parse import unquote
 
 import pytest
 
@@ -1650,6 +1651,149 @@ def _tag(env, *names: str, at: str = "main") -> None:
     """Create lightweight tags in the upstream at `at` (a ref or commit)."""
     for name in names:
         _g(env.bare, "tag", name, at)
+
+
+@pytest.fixture
+def github(env, monkeypatch, capsys):
+    """Run ref in this process, with a GitHub that answers for the fixture's upstream: a function from the flags to
+    (exit code, JSON), with the paths asked for in `asked` and the answers to give instead, by path, in `said`."""
+    mod = _mod()
+    probe = mod._github_probe()
+    run = SimpleNamespace(asked=[], said={})
+
+    def gh(*args):
+        path = args[-1]
+        run.asked.append(path)
+        if path in run.said:
+            return run.said[path]
+        if path == "repos/acme/lib":
+            return "ok", "{}", ""
+        if path == "repos/acme/lib/tags?per_page=100":
+            names = _g(env.bare, "tag").splitlines()
+            return "ok", json.dumps([{"name": name, "commit": {"sha": env.sha(name)}} for name in names]), ""
+        ref = unquote(path.removeprefix("repos/acme/lib/git/trees/"))
+        assert "?" not in ref, f"a whole listing was asked for: {path}"
+        found = subprocess.run(["git", "-C", str(env.bare), "rev-parse", "--quiet", "--verify", f"{ref}^{{commit}}"],
+                               capture_output=True, env=_env()).returncode == 0
+        return ("ok", json.dumps({"tree": []}), "") if found else ("not-found", "", "gh: Not Found (HTTP 404)")
+
+    def unexpected(*args):
+        raise AssertionError(f"asked another probe: {args}")
+
+    monkeypatch.setattr(probe, "_gh", gh)
+    monkeypatch.setattr(probe, "_api", unexpected)
+    monkeypatch.setattr(probe, "_git", unexpected)
+    monkeypatch.setattr(mod, "_github_probe", lambda: probe)
+
+    def call(*flags: str, repo: str = URL):
+        run.asked.clear()
+        code = mod.main(["ref", "--source-repo", repo, *flags])
+        return code, json.loads(capsys.readouterr().out)
+
+    run.call = call
+    return run
+
+
+class TestRef:
+    """ref: what resolve would read, found through GitHub."""
+
+    @pytest.mark.parametrize("flags", [
+        (),
+        ("--target-ref", "v1"),
+        ("--target-ref", "main"),
+        ("--target-ref", "topic/x"),
+        ("--target-ref", "hEaD", "--version", "1"),
+        ("--target-ref", "null", "--version", "none"),
+        ("--target-ref", "gone"),
+        ("--target-ref", "gone", "--version", "1"),
+        ("--target-ref", "gone", "--version", "8.0.0", "--implicit"),
+        ("--target-ref", "no such ref"),
+        ("--version", "2", "--implicit"),
+        ("--version", "3.0.0", "--name", "lib"),
+        ("--version", "3.0.0", "--name", "lib", "--implicit"),
+        ("--version", "4.0.0"),
+        ("--version", "8.0.0"),
+        ("--version", "not-a-version"),
+    ])
+    def test_picks_the_ref_resolve_picks(self, env, github, flags):
+        """One rule for both: the same ref, the same record and the same warnings."""
+        _tag(env, "@acme/lib@3.0.0", "4.0.0", "v4.0.0")
+        _g(env.bare, "branch", "topic/x", "v1")
+        code, found = github.call(*flags)
+        read = _resolve(env, *flags).json
+        assert (code, found["source_ref"], found["tag_resolution"]) == (0, read["source_ref"], read["tag_resolution"])
+        assert found["warnings"] == read["warnings"]
+        assert found["status"] == {"ready": "found", "ambiguous": "ambiguous"}[read["status"]]
+        assert found["message"] == (read["message"] and read["message"].replace("Run resolve again", "Run ref again"))
+
+    def test_a_commit_is_looked_up_in_lower_case(self, env, github):
+        code, found = github.call("--target-ref", env.sha("v1").upper())
+        assert (code, found["source_ref"], found["via"]) == (0, env.sha("v1"), "gh")
+        code, found = github.call("--target-ref", "a" * 40, "--version", "1")
+        assert (found["source_ref"], found["tag_resolution"]["status"]) == ("v1", "matched")
+        assert any("target_ref" in w and "falling back to version matching" in w for w in found["warnings"])
+
+    def test_head_and_nothing_given_ask_github_nothing(self, env, github):
+        for flags in ((), ("--target-ref", "HEAD")):
+            code, found = github.call(*flags)
+            assert (code, found["source_ref"], found["via"], github.asked) == (0, "HEAD", None, [])
+
+    @pytest.mark.parametrize("flags, path, wanted, requested", [
+        (("--target-ref", "v1", "--version", "2"), "repos/acme/lib/git/trees/v1", "the ref v1", "v1"),
+        (("--version", "2"), "repos/acme/lib/tags?per_page=100", "a tag of version 2", "2"),
+    ])
+    def test_no_answer_reads_head_and_names_the_ref_wanted(self, github, monkeypatch, flags, path, wanted, requested):
+        """GitHub that does not answer is no proof that the ref is missing: the run is told, and reads HEAD."""
+        github.said[path] = ("network", "", "gh: timeout")
+        probe = _mod()._github_probe()
+        monkeypatch.setattr(probe, "_api", lambda path: ("network", "", "no network"))
+        monkeypatch.setattr(probe, "_git", lambda *args: ("network", "", "no network"))
+        code, found = github.call(*flags)
+        assert (code, found["status"], found["source_ref"], found["via"]) == (3, "unavailable", "HEAD", None)
+        record = found["tag_resolution"]
+        assert (record["status"], record["reason"], record["requested"]) == ("fallback-head", "not-read", requested)
+        assert found["warnings"] == [f"GitHub did not say whether {URL} has {wanted}; reading HEAD, the default branch"]
+        assert found["message"].startswith("Could not reach GitHub to read acme/lib")
+
+    @pytest.mark.parametrize("repo", ["https://gitlab.com/acme/lib", "git@git.example.com:acme/lib.git"])
+    def test_another_host_is_skipped_and_never_asked_for(self, github, repo):
+        """GitHub's repository of that name is another one."""
+        code, found = github.call("--target-ref", "v1", repo=repo)
+        assert (code, found["status"], found["skip_reason"], found["source_ref"]) == (0, "skipped", "not-github", None)
+        assert github.asked == []
+
+    @pytest.mark.parametrize("fields, ref, mode", [
+        ("target_ref: v1\nversion: 2", "v1", None),
+        ("target_ref: null\ntarget_version: 3.0.0\nversion: 2", "lib/v3.0.0", "explicit"),
+        ("version: 3.0.0", "HEAD", "implicit"),
+        ("version: '2'", "v2", "implicit"),
+    ])
+    def test_reads_the_brief_as_resolve_does(self, env, github, tmp_path, fields, ref, mode):
+        _tag(env, "lib/v3.0.0")
+        brief = tmp_path / "skill-brief.yaml"
+        brief.write_text(f"name: lib\n{fields}\n", encoding="utf-8")
+        code, found = github.call("--brief", str(brief))
+        assert (code, found["source_ref"], found["tag_resolution"]["mode"]) == (0, ref, mode)
+
+    def test_makes_no_tree_and_gives_no_commit(self, env, github):
+        """A commit in metadata.json has the drift sentinel ask git for a repository git could not read."""
+        _code, found = github.call("--target-ref", "v1")
+        assert set(found) == {"status", "skip_reason", "message", "source_ref", "tag_resolution", "via", "warnings"}
+        assert _trees(env) == [] and not env.clone.exists()
+
+    def test_the_time_limit_reaches_the_probe(self, github, monkeypatch):
+        seen = []
+        monkeypatch.setattr(_mod()._github_probe(), "_start_clock", seen.append)
+        github.call("--target-ref", "v1", "--timeout", "7")
+        assert seen == [7.0]
+
+    def test_without_the_probe_beside_it_ref_is_an_error(self, tmp_path):
+        """One line on stderr and exit 1: the step then reads HEAD with its own warning."""
+        alone = tmp_path / HELPER.name
+        shutil.copy(HELPER, alone)
+        ran = subprocess.run([sys.executable, str(alone), "ref", "--source-repo", URL], capture_output=True,
+                             encoding="utf-8", stdin=subprocess.DEVNULL)
+        assert (ran.returncode, ran.stdout, json.loads(ran.stderr)["status"]) == (1, "", "error")
 
 
 class TestSplitVersion:
