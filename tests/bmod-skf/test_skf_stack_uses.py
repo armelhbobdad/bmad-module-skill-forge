@@ -566,6 +566,25 @@ CASES = [
          {"libs/m/core/api.py": "__all__ = ['connect']\n"}, "removed", row="package export"),
     case("js use in a file named like the library, import and call gone", ("ms", "ms", "src/ms.js", 1),
          {"src/ms.js": JS}, {"src/ms.js": "export const a = 1;\n"}, "unchecked", "gone"),
+    case("a php class recorded, its line now names it, beside an import of its own package",
+         ("Client", guzzle[1], "in/http/Client.php", 6),
+         {"in/http/Client.php": "<?php\nnamespace GuzzleHttp;\n\nuse GuzzleHttp\\Psr7\\Request;\n\nclass Client {}\n"},
+         {"in/http/Client.php": "<?php\nnamespace GuzzleHttp;\n\nuse GuzzleHttp\\Psr7\\Request;\n\n"
+                                "$c = Client::class;\n"}, "unchecked", "removed", row="untied export"),
+    case("a module recorded, its file gone", ("api", "my-lib", "libs/x/api.py", 1, "module"),
+         {"libs/x/api.py": CORE_PY}, {"libs/x/api.py": None}, "gone", "removed"),
+    case("a second name of an export, both gone", ("connect_def", "my-lib", "libs/x/api.py", 1),
+         {"libs/x/api.py": CORE_PY}, {"libs/x/api.py": "x = 1\n"}, "unchecked", "removed"),
+    # Rows that hold the name in another way
+    case("a use in a spread", ("ms", "ms", "src/a.js", 3),
+         {"src/a.js": "import ms from 'ms';\n\nconst all = [...ms];\n"}, {}, "named", row="use"),
+    case("the call gone, another object's name ends like the library's", ("kleur.cyan", "kleur", "src/a.js", 3),
+         {"src/a.js": "import kleur from 'kleur';\nkleur.red('x');\nkleur.cyan('x');\n"},
+         {"src/a.js": "import kleur from 'kleur';\nkleur.red('x');\nmykleur.cyan('x');\n"}, "unchecked", "gone",
+         row="call gone"),
+    case("the call gone, its import goes on after a backslash", ("safe_load", "pyyaml", "app/a.py", 4),
+         {"app/a.py": "from yaml import \\\n    safe_load\n\nsafe_load('a')\n"},
+         {"app/a.py": "from yaml import \\\n    safe_load\n"}, "unchecked", "gone", row="call gone"),
     # Texts whose comments and strings are easily misread
     case("a call after a pattern that holds a slash and a star", ("ms", "ms", "src/a.js", 4),
          {"src/a.js": "import ms from 'ms';\n\nconst re = /[/*]/;\nms('5m');\n"}, {}, "named"),
@@ -1068,6 +1087,31 @@ def test_all_calls_of_git_share_one_time_limit(tmp_path, monkeypatch):
 # --------------------------------------------------------------------------
 # Reading the files
 # --------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("file, text, name, may", [
+    ("a.js", "exports.make = function () {};", "make", True), ("a.js", "A.make = () => 1;", "A.make", True),
+    ("a.py", "from x import y as make", "make", True), ("a.py", "class A:\n    b = 1\n\nA.make = 1", "A.make", True),
+    ("a.js", "export default (a) => 1;", "default", True), ("a.js", "module.exports = 1;", "default", False),
+    ("a.js", "import { make } from './x.js';\nconst x = lib.make;\nuse(make(1));", "make", False),
+    ("a.py", "from x import make\nx = make(lib.make(1))", "make", False)])
+def test_only_a_name_a_row_may_declare_is_looked_up(tmp_path, file, text, name, may):
+    """The filter before the verifier's lookup, which reads the whole file for each name."""
+    _write(tmp_path, {file: text + "\n"})
+    assert snapshots._CitedText(file, text).may_declare(name) == may
+    entry = {"export_name": name, "source_file": file, "export_type": "function"}
+    assert bool(snapshots._verifier().baseline_gaps({"entries": [entry]}, tmp_path, set(), {file})[0]) == may
+
+
+def test_unclosed_heredocs_take_time_in_step_with_their_number():
+    """Looking for the end of each one again took 91 s for 16,000."""
+    took = {}
+    for count in (1000, 8000):
+        text = "<?php\n" + "$a = <<<EOT;\n" * count
+        began = time.process_time()
+        assert snapshots._CitedText("a.php", text).readable
+        took[count] = time.process_time() - began
+    assert took[8000] < 24 * max(took[1000], 0.05), took
 
 
 def test_a_large_file_is_read_once_for_all_its_records(tmp_path, monkeypatch):
