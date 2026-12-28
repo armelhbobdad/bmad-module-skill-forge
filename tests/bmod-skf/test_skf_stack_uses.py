@@ -317,7 +317,15 @@ CASES = [
          "same"),
     case("a wrapper with the library's name, gone while the library's is called", ("get", "axios", "src/w.js", 3),
          {"src/w.js": "import * as axios from 'axios';\n\nexport function get(u) {\n  return axios.get(u);\n}\n"},
-         {"src/w.js": "import * as axios from 'axios';\n\naxios.get('/x');\n"}, "named", "removed"),
+         {"src/w.js": "import * as axios from 'axios';\n\nexport const x = 1;\naxios.get('/x');\n"}, "removed",
+         added=["x"]),
+    # which no text can tell from a call recorded under its bare name that moved: only the commit can
+    case("a call recorded under its bare name, one line down", ("safe_load", "pyyaml", "app/a.py", 3),
+         {"app/a.py": "import yaml\n\nyaml.safe_load('a: 1')\n"},
+         {"app/a.py": "import yaml\n\n\nyaml.safe_load('a: 1')\n"}, "removed", "named, line 4"),
+    case("a call of an imported name, one line down", ("cyan", "kleur", "src/a.js", 3),
+         {"src/a.js": "import { cyan } from 'kleur';\n\ncyan('x');\n"},
+         {"src/a.js": "import { cyan } from 'kleur';\n\n\ncyan('x');\n"}, "named, line 4"),
 ]
 
 

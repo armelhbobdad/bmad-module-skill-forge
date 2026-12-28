@@ -178,7 +178,10 @@ build
 
   A definition is in no list here: step 3 diffs it as any other export. An
   entry rule 4 calls a use, whose name the file does not hold, stays a
-  definition when the nearest manifest names the library. In a file that is
+  definition when the nearest manifest names the library. So does one whose
+  recorded line no longer holds the name, when the file holds it only behind
+  the library's (`axios.get` for `get`) and no commit can be read: the
+  project's own `get` may be what is gone. In a file that is
   `parse-failed` or `unread`, rule 4 takes only an import as a sign of a use.
 
   The `state` of a use, with the `reason` in words:
@@ -1133,6 +1136,12 @@ class _CitedText:
         return [number for number, row in enumerate(self.rows, 1)
                 if any(its_own(row[:found.start()]) for found in whole.finditer(row))]
 
+    def alone(self, name: str) -> bool:
+        """True when a row holds `name` with no qualifier before it: a call
+        of what an import statement brings in by that name, or the import."""
+        return any(QUALIFIED_RE.search(row[:found.start()]) is None for row in self.rows
+                   for found in re.finditer(rf"(?<![\w$]){re.escape(name)}(?![\w$])", row))
+
     def declares(self, name: str) -> bool:
         """True when a row declares `name` (the last part of a dotted or a
         `::` name) with a definition keyword, or, in Go, in a group."""
@@ -1345,6 +1354,8 @@ def _uses(provenance: dict, source_root: Path, roots: list[Path], held: set[tupl
             state = UNCHECKED, None, "the file cannot be read"
         else:
             state = _use_state(name, library, line, text, before, names, known)
+        if before is None and state[0] == NAMED and line not in (None, state[1]) and not text.alone(name):
+            continue  # the project's own `get`, now gone, or a call of `axios.get` that moved: compared as an export
         if not proven and state[0] != NAMED:
             if ownership.project(library, file):
                 continue
