@@ -1601,10 +1601,10 @@ class TestAtomicWriteWindowsRename:
         assert tmp_target.read_bytes() == b"new: true\n"
         assert sorted(p.name for p in tmp_target.parent.iterdir()) == ["forge-tier.yaml"]
 
-    def test_a_rename_refused_past_the_wait_exits_2_and_keeps_the_file(self, tmp_target, monkeypatch, capsys, own_clock):
+    def test_a_rename_refused_past_the_wait_exits_2_and_keeps_the_file(self, tmp_target, monkeypatch, capsys, stepped_clock):
         tmp_target.write_bytes(b"old: true\n")
         calls: list = []
-        now = own_clock(mod)
+        now = stepped_clock(mod)
         monkeypatch.setattr(mod, "_IS_WINDOWS", True)
         monkeypatch.setattr(mod.os, "replace", self._refuse(None, calls))
         with pytest.raises(SystemExit) as exit_info:

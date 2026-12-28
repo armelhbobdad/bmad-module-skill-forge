@@ -195,10 +195,10 @@ class TestFlipLink:
         assert (group / "active").resolve() == (group / "0.6.0").resolve()
         assert sorted(p.name for p in group.iterdir()) == ["0.6.0", "active"], "no lock or temp link left"
 
-    def test_a_lock_file_windows_keeps_refusing_exits_2_as_a_held_lock(self, tmp_path, monkeypatch, capsys, own_clock):
+    def test_a_lock_file_windows_keeps_refusing_exits_2_as_a_held_lock(self, tmp_path, monkeypatch, capsys, stepped_clock):
         group = _group(tmp_path)
         _pending_lock_file(group)
-        now = own_clock(mod)
+        now = stepped_clock(mod)
         monkeypatch.setattr(mod, "_IS_WINDOWS", True)
         calls = _refuse_lock_open(monkeypatch)
         with pytest.raises(SystemExit) as exc:
@@ -357,14 +357,14 @@ class TestFlipLockOnPosix:
         assert os.readlink(link) == "1.0.0"
         assert sorted(p.name for p in group.iterdir()) == THREE_VERSIONS + ["active"], "no lock or temp link left"
 
-    def test_a_longer_wait_also_extends_the_retry_for_a_file_that_left_the_path(self, tmp_path, monkeypatch, own_clock):
+    def test_a_longer_wait_also_extends_the_retry_for_a_file_that_left_the_path(self, tmp_path, monkeypatch, stepped_clock):
         # #723: about 0.3 s into a 1 s wait, past _LOCK_OPEN_WAIT_SECONDS, the holder removes its file
         # and lets go between this call's open and its lock: the call opens the path again.
         group = _three_versions(tmp_path)
         link, lock = group / "active", group / "active.skf-lock"
         real_acquire = mod._acquire_lock
         holder = [_hold_lock(lock)]
-        now = own_clock(mod)
+        now = stepped_clock(mod)
 
         def holder_lets_go_after_a_while(fd):
             if holder and now[0] >= 0.3:
@@ -386,12 +386,12 @@ class TestFlipLockOnPosix:
             mod.release_flip_lock(link, got)
         assert sorted(p.name for p in group.iterdir()) == THREE_VERSIONS + ["active"], "no lock file left"
 
-    def test_a_file_that_keeps_leaving_the_path_exits_2_after_the_wait(self, tmp_path, monkeypatch, capsys, own_clock):
+    def test_a_file_that_keeps_leaving_the_path_exits_2_after_the_wait(self, tmp_path, monkeypatch, capsys, stepped_clock):
         group = _three_versions(tmp_path)
         link, lock = group / "active", group / "active.skf-lock"
         real_acquire = mod._acquire_lock
         calls: list[int] = []
-        now = own_clock(mod)
+        now = stepped_clock(mod)
 
         def holder_removes_the_file_each_time(fd):
             calls.append(fd)
@@ -430,12 +430,12 @@ class TestFlipLockOnPosix:
         assert json.loads(capsys.readouterr().out)["points_to"] == "1.0.0"
         assert sorted(p.name for p in group.iterdir()) == THREE_VERSIONS + ["active"]
 
-    def test_take_flip_lock_raises_after_its_wait_and_at_once_with_none(self, tmp_path, own_clock):
+    def test_take_flip_lock_raises_after_its_wait_and_at_once_with_none(self, tmp_path, stepped_clock):
         # skf-update-active-symlink.py update waits; flip-link passes no wait (#723).
         group = _three_versions(tmp_path)
         link, lock = group / "active", group / "active.skf-lock"
         fd = _hold_lock(lock)
-        now = own_clock(mod)
+        now = stepped_clock(mod)
         try:
             with pytest.raises(mod.FlipLockHeld) as exc:
                 mod.take_flip_lock(link, wait=0.3)

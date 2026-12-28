@@ -1444,10 +1444,10 @@ class TestAtomicWriteWindowsRename:
         assert target.read_bytes() == b'{"new": true}\n'
         assert sorted(p.name for p in tmp_path.iterdir()) == ["seen.json"]
 
-    def test_a_rename_refused_past_the_wait_fails_and_keeps_the_file(self, tmp_path, monkeypatch, own_clock):
+    def test_a_rename_refused_past_the_wait_fails_and_keeps_the_file(self, tmp_path, monkeypatch, stepped_clock):
         target = _bytes(tmp_path / "seen.json", b"{}\n")
         calls: list = []
-        now = own_clock(_mod())
+        now = stepped_clock(_mod())
         monkeypatch.setattr(_mod(), "_IS_WINDOWS", True)
         monkeypatch.setattr(_mod().os, "replace", self._refuse(None, calls))
         with pytest.raises(PermissionError):

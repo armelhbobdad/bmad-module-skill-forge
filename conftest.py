@@ -27,7 +27,7 @@ command line; only --noconftest skips it.
 
 It also holds `cpu_growth`, for a test that some work grows no faster than
 its input: a limit on the clock fails on a busy machine. `limit_from`,
-`grandchild` and `own_clock` keep a test of a wait or a time limit from
+`grandchild` and `stepped_clock` keep a test of a wait or a time limit from
 failing because the machine was slow for a few seconds.
 """
 
@@ -186,8 +186,8 @@ def grandchild(tmp_path_factory):
 
 
 @pytest.fixture
-def own_clock(monkeypatch):
-    """own_clock(mod): mod gets a clock that only its own sleeps move, returned as [seconds].
+def stepped_clock(monkeypatch):
+    """stepped_clock(mod): mod gets a clock that only its own sleeps move, returned as [seconds].
 
     A short wait then ends after the same tries on every machine, where a pause could use it up before the second."""
     def give(mod) -> list[float]:
