@@ -280,6 +280,20 @@ def test_a_github_address_binds_its_repository(address, monkeypatch, capsys):
     assert (target["kind"], target["owner"], target["repo"], target["url"]) == ("github", "acme", "widgets", GITHUB)
 
 
+def test_git_is_given_the_repository_the_probe_bound(hosts):
+    """Create Skill binds `{github_repo}` by the GitHub grammar and reads the source by the address git takes: both name one
+    repository. Two forms git has no reading for: it takes a number after `user@host:` as a folder, and a slash after
+    `owner/repo` as a local path, so git reads neither, as before."""
+    parse_remote = _load(SCRIPTS / "skf-source-tree.py").parse_remote
+    other = {"acme/widgets/": None, "git@github.com:22/acme/widgets.git": ("github.com", ("22", "acme"), "widgets")}
+    for address in GITHUB_FORMS:
+        host, *rest = parse_remote(address) or (None,)
+        if address in other:
+            assert parse_remote(address) == other[address], address
+        else:
+            assert rest == [("acme",), "widgets"] and host in ("github.com", "www.github.com", "ssh.github.com"), address
+
+
 @pytest.mark.parametrize("address", [
     "notgithub.com:acme/widgets", "git@github.com.example.com:acme/widgets.git", "https://ssh.github.com.example.com/acme/widgets",
     "gist@xgithub.com:acme/widgets", "example.com/x@github.com:acme/widgets", "https://example.com/github.com:acme/widgets",

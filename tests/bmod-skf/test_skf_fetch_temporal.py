@@ -508,8 +508,10 @@ class TestRepo:
         "https://github.com/acme/lib.git",
         "git@github.com:acme/lib.git",
         "ssh://git@github.com/acme/lib",
+        "github.com/acme/lib",
     ])
-    def test_github_forms(self, gh, value):
+    def test_github_forms(self, gh, value, tmp_path, monkeypatch):
+        monkeypatch.chdir(tmp_path)
         gh()
         assert _mod().resolve_repo(value) == {"repo": "acme/lib", "via": "url", "gh": "ok", "skip_reason": None}
 
@@ -523,7 +525,8 @@ class TestRepo:
         assert _mod().resolve_repo("https://github.com/acme/lib.git")["repo"] == "acme/lib"
         assert "https://github.com/acme/lib.git" in seen
 
-    @pytest.mark.parametrize("value", ["https://gitlab.com/acme/lib", "https://github.com/acme/group/lib"])
+    @pytest.mark.parametrize("value", ["https://gitlab.com/acme/lib", "gitlab.com/acme/lib",
+                                       "https://github.com/acme/group/lib"])
     def test_other_hosts_and_paths_are_skipped(self, gh, value):
         fake = gh()
         result = _mod().resolve_repo(value)

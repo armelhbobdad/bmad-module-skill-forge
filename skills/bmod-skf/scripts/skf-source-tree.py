@@ -262,7 +262,10 @@ classify
   Output (one ASCII line):
     {"remote": true | false,   true when --source-repo names a remote
                                repository (parse_remote), whatever
-                               --source-root holds
+                               --source-root holds; an address without
+                               its scheme (`github.com/owner/repo`) counts
+                               only with a --source-root named as SKF's
+                               clone of it
      "skip_reason": null | "not-remote" | "not-workspace-clone"  (as open)
      "clone": SKF's clone of --source-repo, as open reports it, else null
      "usable": true when that clone is on disk with the same origin
@@ -361,6 +364,10 @@ _URL_RE = re.compile(
 )
 _SCP_RE = re.compile(r"^(?:[^@/:]+@)?(?P<host>[^/:]{2,}):(?P<path>[^/].*?)/?$")
 _SHORTHAND_RE = re.compile(r"^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$")
+# An address without its scheme: a host name with a dot, a port or none, then
+# at least an owner and a repository.
+_HOST_PATH_RE = re.compile(
+    r"^(?P<host>[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+)(?::\d{1,5})?/(?P<path>[^/\s]+(?:/[^/\s]+)+)/?$")
 _DRIVE_RE = re.compile(r"^[A-Za-z]:[\\/]")
 # Characters that stop a host, owner or repository name from naming one
 # folder: Windows reads `\` as a separator and `C:` as a drive.
@@ -756,12 +763,27 @@ def _one_name(part: str) -> bool:
     return bool(part.rstrip(". ")) and not _NOT_A_NAME_RE.search(part)
 
 
+def _host_path(value: str) -> re.Match | None:
+    """The match of an https address without its scheme, else None.
+
+    `github.com/owner/repo`, `gitlab.com/group/sub/repo` and
+    `git.example.com:8443/owner/repo` are such addresses. As with the
+    `owner/repo` shorthand, a local path of that name comes first: a Go
+    workspace holds folders named `github.com/owner/repo`. Analyze Source
+    reads the same form by the same rule (clone_url in
+    skf-skill-inventory.py), and its briefs keep it as it was typed.
+    """
+    m = _HOST_PATH_RE.match(value)
+    return m if m and not os.path.exists(value) else None
+
+
 def parse_remote(value: str | None) -> tuple[str, tuple[str, ...], str] | None:
     """(host, owner_parts, repo) for a remote repository, else None.
 
-    Accepts https/http/ssh/git URLs, scp-like `user@host:owner/repo` and the
-    `owner/repo` shorthand (github.com; only when no such local path
-    exists). A local path, `file:` URL or `<transport>::` address is None,
+    Accepts https/http/ssh/git URLs, scp-like `user@host:owner/repo`, an
+    https address without its scheme (see _host_path) and the `owner/repo`
+    shorthand (github.com); the last two only when no such local path
+    exists. A local path, `file:` URL or `<transport>::` address is None,
     and so is a host, owner or repository part that is not one folder name
     (see _one_name): SKF's clone and this run's tree are folders named
     after them.
@@ -777,7 +799,7 @@ def parse_remote(value: str | None) -> tuple[str, tuple[str, ...], str] | None:
         or _DRIVE_RE.match(value)
     ):
         return None
-    m = _URL_RE.match(value)
+    m = _URL_RE.match(value) or _host_path(value)
     if m:
         host, path = m.group("host"), m.group("path")
     else:
@@ -802,8 +824,10 @@ def _key(parsed: tuple[str, tuple[str, ...], str]) -> tuple:
 
 
 def _url(source_repo: str, parsed: tuple[str, tuple[str, ...], str]) -> str:
-    """The URL git reads: source_repo itself, or https for the shorthand."""
+    """The URL git reads: source_repo itself, or https for the shorthand and an address without its scheme."""
     value = source_repo.strip()
+    if _host_path(value):
+        return f"https://{value.rstrip('/')}"
     if "://" in value or (_SCP_RE.match(value) and not _SHORTHAND_RE.match(value)):
         return value
     host, owner, repo = parsed
@@ -857,6 +881,17 @@ def _clone_matches(path: str | Path, parsed: tuple[str, tuple[str, ...], str]) -
     return origin is not None and _key(origin) == _key(parsed)
 
 
+def _named_as_clone(root: str, parsed: tuple[str, tuple[str, ...], str]) -> bool:
+    """True when root ends as SKF's clone of parsed does: `repos/<host>/<owner...>/<repo>`.
+
+    Letter case never matters: create-skill copies the host as the URL
+    spells it, and _clone_matches checks the origin.
+    """
+    host, owner, repo = parsed
+    tail = tuple(p.casefold() for p in ("repos", host, *owner, repo))
+    return tuple(p.casefold() for p in Path(os.path.abspath(root)).parts[-len(tail):]) == tail
+
+
 def classify(source_repo: str, source_root: str) -> dict:
     """Decide whether source_root is SKF's clone of source_repo."""
     out = {"parsed": None, "clone": None, "usable": False, "skip_reason": None, "warnings": []}
@@ -864,8 +899,13 @@ def classify(source_repo: str, source_root: str) -> dict:
     if parsed is None or not _stays_inside(parsed):
         out["skip_reason"] = "not-remote"
         return out
-    out["parsed"] = parsed
     root = os.path.expanduser(source_root.strip()) if source_root else ""
+    if _host_path(source_repo.strip()) and not (root and _named_as_clone(root, parsed)):
+        # Through 14.4.0 SKF read this form as a local folder: a skill from
+        # then has no clone, and `--source-root` says where its source is.
+        out["skip_reason"] = "not-remote"
+        return out
+    out["parsed"] = parsed
     if not root:
         out["skip_reason"] = "not-workspace-clone"
         return out
@@ -883,17 +923,7 @@ def classify(source_repo: str, source_root: str) -> dict:
                 "this run reads a fresh copy and leaves that folder alone"
             )
         return out
-    host, owner, repo = parsed
-    # Letter case never matters here: create-skill copies the host as the
-    # URL spells it, and _clone_matches checks the origin.
-    tail = tuple(p.casefold() for p in ("repos", host, *owner, repo))
-    parts = Path(os.path.abspath(root)).parts
-    if (
-        _stat_dir(root) is True
-        and len(parts) >= len(tail)
-        and tuple(p.casefold() for p in parts[-len(tail):]) == tail
-        and _clone_matches(root, parsed)
-    ):
+    if _stat_dir(root) is True and _named_as_clone(root, parsed) and _clone_matches(root, parsed):
         out["clone"] = root
         out["usable"] = True
         return out
@@ -1845,7 +1875,7 @@ def classify_source(args: argparse.Namespace) -> dict:
     """classify: open's verdict on --source-repo and --source-root, with no network call."""
     source_repo = args.source_repo.strip()
     found = classify(source_repo, args.source_root)
-    return {"remote": parse_remote(source_repo) is not None, "skip_reason": found["skip_reason"],
+    return {"remote": found["skip_reason"] != "not-remote", "skip_reason": found["skip_reason"],
             "clone": found["clone"], "usable": found["usable"], "warnings": found["warnings"]}
 
 
