@@ -1730,11 +1730,11 @@ class TestRef:
         code, found = github.call("--target-ref", env.sha("v1").upper())
         assert (code, found["source_ref"], found["via"]) == (0, env.sha("v1"), "gh")
         code, found = github.call("--target-ref", "a" * 40, "--version", "1")
-        assert (found["source_ref"], found["tag_resolution"]["status"]) == ("v1", "matched")
+        assert (found["source_ref"], found["tag_resolution"]["status"], found["via"]) == ("v1", "matched", "gh")
         assert any("target_ref" in w and "falling back to version matching" in w for w in found["warnings"])
 
     def test_head_and_nothing_given_ask_github_nothing(self, env, github):
-        for flags in ((), ("--target-ref", "HEAD")):
+        for flags in ((), ("--target-ref", "HEAD"), ("--target-ref", "hEaD")):
             code, found = github.call(*flags)
             assert (code, found["source_ref"], found["via"], github.asked) == (0, "HEAD", None, [])
 
