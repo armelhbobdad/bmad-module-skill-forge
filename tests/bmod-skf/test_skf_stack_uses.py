@@ -59,7 +59,9 @@ snapshots = _load(SCRIPTS / "skf-extraction-snapshot.py")
 diffs = _load(SCRIPTS / "skf-structural-diff.py")
 severity = _load(SCRIPTS / "skf-severity-classify.py")
 runner = _load(SCRIPTS / "skf-extract-public-api.py")
-tables = _load(REPO / "skills" / "skf-audit-skill" / "scripts" / "render-drift-tables.py")
+AUDIT = REPO / "skills" / "skf-audit-skill"
+tables = _load(AUDIT / "scripts" / "render-drift-tables.py")
+contexts = _load(AUDIT / "scripts" / "build-result-context.py")
 # Which ast-grep the real runs expect: package.json's test:python pin, or ast-grep's minimum under
 # SKF_AST_GREP_AT_MINIMUM=1 (test/ast_grep_pin.py).
 _AST_GREP_PIN_SPEC = importlib.util.spec_from_file_location("ast_grep_pin", REPO / "test" / "ast_grep_pin.py")
@@ -1157,6 +1159,56 @@ def test_a_snapshot_whose_uses_alone_name_a_library_is_grouped(tmp_path):
     assert [(e["name"], e.get("source_library")) for e in result["snapshot"]["exports"]] == [("get", None)]
     assert (verdict(result, "ms"), verdict(result, "get")) == ("named", "same")
     assert [(item["name"], item["file"]) for item in result["diff"]["removed"]] == [("createCore", "../x.js")]
+
+
+# --------------------------------------------------------------------------
+# The count beside the score
+# --------------------------------------------------------------------------
+
+
+def _finished(root: Path, provenance: dict) -> tuple[dict, dict]:
+    """(what the audit found, the result JSON's summary step 6 writes of it)."""
+    result = audit(root, provenance)
+    work = root.parent / f"{root.name}-audit"
+    (work / "structural-diff.json").write_bytes((work / "diff.json").read_bytes())
+    report = work / "drift-report.md"
+    report.write_text("---\nskill_name: s\naudit_ref: v1\n---\n\n# Drift Report: s\n", encoding="utf-8")
+    out = work / "result-context.json"
+    assert _main(contexts, "--report", report, "--classification", work / "severity.json", "--output", out) == 0
+    return result, json.loads(out.read_text(encoding="utf-8"))["result_contract"]["summary"]
+
+
+@real_run
+def test_the_result_json_counts_the_records_not_checked(tmp_path):
+    """A stack can score CLEAN while a record nothing could check may be a definition that was removed. With none,
+    the summary is the one every other audit writes."""
+    _write(tmp_path / "proj", {**APP, "src/a.js": JS, "in/lib/client.go": "package lib\n"})
+    checked = [record(*cyan), record(*ms)]
+    result, summary = _finished(tmp_path / "proj", stack_map(
+        [*checked, record("NewClient", "example.com/lib", "in/lib/client.go", 3)]))
+    assert result["severity"]["drift_score"] == summary["severity"] == "CLEAN"
+    assert summary["records_not_checked"] == result["diff"]["summary"]["uses_unchecked"] == 1
+    _, summary = _finished(tmp_path / "proj", stack_map(checked))
+    assert set(summary) == {"drift_count", "severity", "next_workflow", "audit_ref", "upstream_moved", "upstream_ref"}
+
+
+def test_the_reports_summary_gives_the_count_beside_the_score():
+    """Step 6 section 1 fills the top of the report. The frontmatter keeps the bare score, which other helpers read."""
+    report = (AUDIT / "references" / "report.md").read_text(encoding="utf-8")
+    section = report[report.index("### 1. Complete Audit Summary"):report.index("### 1b.")]
+    line = next(line for line in section.splitlines() if line.startswith("- Set the overall drift score"))
+    assert "`{auditDataFolder}/structural-diff.json` exists and its `summary.uses_unchecked` is above 0" in line
+    assert "`**Overall Drift Score:** {drift_score}, {uses_unchecked} records not checked`" in line
+    assert "- Set `drift_score` to the score from step 5's classification helper\n" in report
+    clean = report[report.index("{IF CLEAN:}"):]
+    assert "{, except for the {uses_unchecked} records that could not be checked, when that count is above 0}" in clean
+
+
+def test_the_closing_message_gives_the_count_beside_the_score():
+    report = (AUDIT / "references" / "report.md").read_text(encoding="utf-8")
+    section = report[report.index("### 5. Present Final Report Summary"):report.index("### Result Contract")]
+    assert ("the **overall drift score** (CLEAN / MINOR / SIGNIFICANT / CRITICAL), with the count of records not "
+            "checked beside it when §1 wrote one") in section
 
 
 def test_a_gone_use_alone_makes_the_diff_exit_1(tmp_path, capsys):
