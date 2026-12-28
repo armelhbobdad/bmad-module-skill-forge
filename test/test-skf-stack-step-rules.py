@@ -815,8 +815,8 @@ def test_the_label_check_runs_between_extraction_and_the_summary():
                    "label-check-skipped",
                    "or prints an `importer_check` (the check of the files that import each library did not run), append",
                    "With the import counts, it also sets to `source_reading` an ast-grep match in a project file that "
-                   "imports the library, unless the match is the library's definition in its own package or "
-                   "installed copy."):
+                   "imports the library, unless the match is the library's definition, in a package of this "
+                   "project or in a Python copy installed inside it."):
         assert needle in check, needle
     # The helper relabels and reruns the check: the step copies no `expected` value, runs no loop
     # and leaves the helper's own steps to its --help.
@@ -941,7 +941,8 @@ def test_only_a_match_at_the_definition_is_labeled_ast_bridge():
     assert "known only from the project's imports and calls, even when a rule matched that import or call" in by_eye
     reads = _from(sections["2"], "Each subprocess reads the files that import its library").split("```")[0]
     assert ("a record that cites one is `source_reading`, unless the file is the library's own (in a package of this "
-            "project, or in an installed copy inside it) and the cited line defines the export there.") in reads
+            "project, or in a Python copy installed inside it) and the cited line defines the export there.") in reads
+    assert "one record per export the project uses, labeled by how its definition was read (§1)" in reads
     assert "an export whose definition no tool read is `source_reading`" in _read(EXTRACT).split("## MANDATORY")[0]
     assert "the line that imports or first calls it" in _from(sections["2"], "`source_line` is the export's")
     assert "matched every export at its definition" in _sections(_body(_read(REPORT)))["1"]
