@@ -312,6 +312,7 @@ class TestParseRemote:
          "https://github.com/docs.example.com/guide"),
         ("git.example.com:8443/lib", ("git.example.com", ("8443",), "lib"), "git.example.com:8443/lib"),
         ("git.example.com:acme/lib", ("git.example.com", ("acme",), "lib"), "git.example.com:acme/lib"),
+        ("git.example.com:acme/sub/lib", ("git.example.com", ("acme", "sub"), "lib"), "git.example.com:acme/sub/lib"),
         ("github-work:22/acme/lib", ("github-work", ("22", "acme"), "lib"), "github-work:22/acme/lib"),
         ("git@git.example.com:8443/o/r", ("git.example.com", ("8443", "o"), "r"), "git@git.example.com:8443/o/r"),
     ])
@@ -338,6 +339,30 @@ class TestParseRemote:
         assert _mod().parse_remote(value) is None
         monkeypatch.chdir(tmp_path)
         assert _mod().parse_remote(value) is not None
+
+    def test_a_file_of_that_name_is_local_too(self, tmp_path, monkeypatch):
+        (tmp_path / "github.com" / "acme").mkdir(parents=True)
+        (tmp_path / "github.com" / "acme" / "lib").write_text("", encoding="utf-8")
+        monkeypatch.chdir(tmp_path)
+        assert _mod().parse_remote("github.com/acme/lib") is None
+
+    @pytest.mark.skipif(os.name == "nt", reason="Windows allows no `:` in a name")
+    def test_a_folder_named_with_a_port_leaves_the_ssh_address(self, tmp_path, monkeypatch):
+        value = "git.example.com:8443/o/r"
+        (tmp_path / value).mkdir(parents=True)
+        monkeypatch.chdir(tmp_path)
+        parsed = _mod().parse_remote(value)
+        assert parsed == ("git.example.com", ("8443", "o"), "r") and _mod()._url(value, parsed) == value
+
+    def test_the_steps_name_the_form(self):
+        """An agent picks the remote branch of a step by these words before any helper runs."""
+        skills = REPO_ROOT / "skills"
+        form = "an address without `https://` such as `github.com/owner/repo`, or another git URL)"
+        for step in ("bmod-skf/scripts/shared/references/source-resolution-protocols.md",
+                     "skf-create-skill/references/generate-artifacts.md"):
+            assert (skills / step).read_text(encoding="utf-8").count(form) == 1, step
+        assert ("(an address without `https://`, such as `github.com/owner/repo`, counts as one only when "
+                "`{source_root}` is SKF's clone of it)") in INIT.read_text(encoding="utf-8")
 
 
 # --------------------------------------------------------------------------
