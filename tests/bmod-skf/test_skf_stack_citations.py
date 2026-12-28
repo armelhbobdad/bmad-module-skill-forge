@@ -100,8 +100,9 @@ def audit(tmp_path: Path) -> dict:
     code, out = call(citations, "compare", tmp_path / "provenance-map.json", "--project-root", tmp_path / "proj", "-o", saved)
     assert code == 0, out
     result = json.loads(saved.read_text(encoding="utf-8"))
-    for key, value in json.loads(out).items():  # the step reads these from the printed line
-        assert key in ("status", "output") or result[key] == value, key
+    printed = json.loads(out)  # the line step 1d reads
+    for key in ("compared", "not_compared", "warning", "stats", "beside_score"):
+        assert printed[key] == result[key], key
     left, total = result["stats"]["not_compared"], result["stats"]["total"]
     assert result["compared"] == total - left and bool(result["not_compared"]) == bool(left)
     assert result["warning"] == (f"citations_not_compared: {left} of {total}" if left else None)
