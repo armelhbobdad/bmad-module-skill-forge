@@ -1,5 +1,4 @@
 type: fixed
 scope: skf-create-skill, skf-brief-skill, skf-analyze-source, skf-campaign
 summary: |
-  When the GitHub CLI is set up for a GitHub Enterprise host (`GH_HOST`, or a login to that host alone), the version check of a pin, doc detection and the steps that ask GitHub about a github.com repository now ask github.com, not the enterprise host. A campaign asks the host each repository's address names, so it reads an enterprise repository even when the GitHub CLI is set up for github.com.
-prs: []
+  When the GitHub CLI is set up for a GitHub Enterprise host (`GH_HOST`, or a login to that host alone), the version check of a pin, doc detection and the steps that ask GitHub about a github.com repository now ask github.com, not the enterprise host. A campaign asks the host each repository's address names, so it reads an enterprise repository even when the GitHub CLI is set up for github.com. What moves: a campaign whose brief names a repository on a host the GitHub CLI has no login for, such as gitlab.com, now stops at its access check with `inaccessible-repo` (exit code 6) even when github.com has a repository of the same owner and name. Until now it recorded that repository's commit and went on. An enterprise token in `GH_ENTERPRISE_TOKEN` goes only to the host `GH_HOST` names.
