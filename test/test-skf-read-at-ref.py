@@ -252,6 +252,7 @@ PINS = {
                           "At Quick tier, and at any tier with no local tree, no recipe runs: read the shapes the steps below name "
                           "from source, as T1-low. With no local tree, read each file at `{source_ref}`, as Phase 1's file list is (" +
                           READ_FILE + "). Otherwise, at Forge, Forge+ and Deep tiers, run"),
+    "load-brief": (CREATE + "load-brief.md", "- `{branch}` is the default branch, never the brief's `target_ref`: step 3's helper reads that ref"),
     "component-by-eye": (CREATE + "component-extraction.md", "an entry below for each export read by eye (as Phase 4 says), the list"),
     "quick-list": (CREATE + "extract.md",
                    "by step 1 of `{entryPointsByHandData}`. A Quick-tier remote source is listed at `HEAD`, whatever `source_ref` the "
@@ -264,7 +265,7 @@ PINS = {
     "tool-row": (RESOLUTION,
                  "| `gh_bridge`  | `read_file(owner, repo, path, ref)` | `skf-github-fetch.py --ref='{ref}'` with the paths in a "
                  "`--patterns-file` | the same call  | the same call "),
-    "tool-path": (RESOLUTION, "with `{githubFetchHelper}` ← `{project-root}/_bmad/skf/scripts/skf-github-fetch.py` and the paths written"),
+    "tool-path": (RESOLUTION, "with `{githubFetchHelper}` ← {project-root}/_bmad/skf/scripts/skf-github-fetch.py and the paths written"),
     "tool-note": (RESOLUTION,
                   "Always pass the ref the step names (`source_ref` in Create Skill): a call without one reads the default branch, which can hold "
                   "another version than the skill names. `HEAD` is the default branch, also for a run that resolved no ref, and a "
