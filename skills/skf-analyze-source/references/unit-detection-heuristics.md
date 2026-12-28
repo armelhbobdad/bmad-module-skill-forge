@@ -112,7 +112,7 @@ Do not recommend a boundary as a skillable unit when:
 3. **Pure configuration**: Only config files with no logic
 4. **Test-only**: Test utilities with no production code
 5. **Vendor/dependency**: Third-party code copied into project
-6. **Already skilled**: Existing skill found in forge_data_folder (recommend update-skill instead)
+6. **Already skilled**: Existing skill found in forge_data_folder (recommend update-skill instead, or create-stack-skill for a stack skill)
 
 ## Unit Names
 

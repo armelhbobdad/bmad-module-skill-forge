@@ -87,7 +87,7 @@ Present each recommendation card, then after ALL cards:
 
 **Summary:**
 - **Recommended for new skills:** {count}
-- **Already-skilled (recommend update-skill):** {count}
+- **Already-skilled (recommend update-skill, or create-stack-skill for a stack skill):** {count}
 - **Stack skill candidates:** {count}
 - **Deferred (outside the stated goal, not analyzed):** {count, with their names}
 
