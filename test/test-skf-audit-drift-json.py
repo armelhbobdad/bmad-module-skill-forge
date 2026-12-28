@@ -118,6 +118,7 @@ HEADLESS = REFS / "headless-contract.md"
 INIT = REFS / "init.md"
 COMPOSE = REFS / "constituent-freshness.md"
 DOC_DRIFT = REFS / "doc-drift.md"
+CITATIONS = REFS / "stack-citations.md"
 RE_INDEX = REFS / "re-index.md"
 STRUCTURAL = REFS / "structural-diff.md"
 SEMANTIC = REFS / "semantic-diff.md"
@@ -175,7 +176,7 @@ SEMANTIC_RE = re.compile(r"([A-Z][a-z]+ [A-Z][a-z]+) `([a-z_]+)`")
 # The run context the drift report's frontmatter carries, by the step that writes it.
 RUN_CONTEXT = {
     INIT: ("audited_version", "audited_version_reason", "manifest_version", "docs_only_skill", "scope_type",
-           "is_stack_skill", "legacy_stack_provenance", "compose_mode_stack",
+           "is_stack_skill", "legacy_stack_provenance", "compose_mode_stack", "code_mode_stack",
            "provenance_map", "provenance_generated_at", "provenance_age_days", "provenance_age_source",
            "provenance_age_from", "baseline_ref",
            "baseline_commit", "audit_ref", "audit_ref_source", "audit_commit", "latest_tag",
@@ -192,6 +193,7 @@ ROUTE_FLAGS = {
     "is_stack_skill": (STRUCTURAL,),
     "legacy_stack_provenance": (STRUCTURAL,),
     "compose_mode_stack": (COMPOSE, SEVERITY, REPORT),
+    "code_mode_stack": (CITATIONS,),
 }
 # Each Provenance row of report.md, with the frontmatter keys it shows.
 PROVENANCE_ROWS = {

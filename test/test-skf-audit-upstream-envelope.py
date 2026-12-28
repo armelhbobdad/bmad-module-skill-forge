@@ -73,6 +73,7 @@ STRUCTURAL = REFS / "structural-diff.md"
 SEVERITY = REFS / "severity-classify.md"
 COMPOSE = REFS / "constituent-freshness.md"
 DOC_DRIFT = REFS / "doc-drift.md"
+STACK_CITATIONS = REFS / "stack-citations.md"
 CHECKOUT = REFS / "upstream-checkout.md"
 REPORT = REFS / "report.md"
 SCRIPTS = SRC / "bmod-skf" / "scripts"
@@ -603,6 +604,7 @@ SHARED_HELPERS = [
     (STRUCTURAL, "structuralDiff", "skf-structural-diff.py"),
     (SEVERITY, "severityClassify", "skf-severity-classify.py"),
     (DOC_DRIFT, "compareDocHashes", "skf-detect-docs.py"),
+    (STACK_CITATIONS, "stackCitations", "skf-stack-citations.py"),
 ]
 
 
@@ -625,7 +627,8 @@ def test_activation_checks_uv_and_the_shared_helpers():
         assert "On Activation checked that one exists" in resolve, path.name
         assert "If no candidate exists" not in resolve and "If it is missing" not in resolve, path.name
     assert ("check that `skf-load-provenance.py`, `skf-forge-tier-rw.py`, `skf-structural-diff.py`, "
-            "`skf-severity-classify.py` and `skf-detect-docs.py` each exist in {project-root}/_bmad/skf/scripts/.") \
+            "`skf-severity-classify.py`, `skf-detect-docs.py` and `skf-stack-citations.py` each exist in "
+            "{project-root}/_bmad/skf/scripts/.") \
         in activation
     assert ('If `uv --version` fails, or a helper is missing, HALT (exit code 3, '
             '`halt_reason: "helper-missing"`) at phase `on-activation:helpers`') in activation

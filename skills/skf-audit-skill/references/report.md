@@ -39,7 +39,7 @@ Display the line it prints, then stop with the halt's exit code. If the emitter 
 Update the ## Audit Summary section at the top of {outputFile} with final calculated values:
 
 - Fill in the severity count table from `{auditDataFolder}/severity.json`, the classification step 5 saved: `by_severity` for each level and `total_items` for **Total**
-- Set the overall drift score (its `drift_score`). When `{auditDataFolder}/stack-citations.json` exists (a code-mode stack) and its `beside_score` is not empty, write that text after the score, as it stands: `CLEAN, 1 of 10 cited lines reads differently`
+- Set the overall drift score (its `drift_score`). When `{auditDataFolder}/stack-citations.json` exists (a code-mode stack) and its `beside_score` is not empty, write that text after the score, as it stands: `CLEAN, 1 of 10 citations reads differently`
 - Include the doc drift counts, the `stats` of `{auditDataFolder}/doc-drift.json`, the comparison step 5a saved:
   - If `changed > 0`: "**Doc Drift:** {changed} of {total_tracked} tracked doc(s) have changed since compile." Then, for a docs-only skill (`{docs_only_skill}`, whose score these changes set): "Run `[US] Update Skill` to bring the skill up to them."; otherwise: "Consider re-running CS to update doc_sources."
   - If `fetch_failed > 0`: "{fetch_failed} doc URL(s) could not be reached during audit."

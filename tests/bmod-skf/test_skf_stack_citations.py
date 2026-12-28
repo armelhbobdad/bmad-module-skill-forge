@@ -51,8 +51,14 @@ context = _load(AUDIT / "scripts" / "build-result-context.py")
 provenance_helper = _load(SCRIPTS / "skf-load-provenance.py")
 gate, journal = (_load(REPO / "skills" / "skf-forger" / "scripts" / f"pipeline-{name}.py") for name in ("gate", "journal"))
 
-HEADINGS = {"missing": "No Longer Named", "changed": "Lines That Read Differently (not graded)",
-            "not_compared": "Not Compared (not graded)", "same": "Lines That Read The Same"}
+HEADINGS = {"missing": "No Longer Named", "changed": "Citations That Read Differently (not graded)",
+            "not_compared": "Not Compared (not graded)", "same": "Citations That Read The Same"}
+NOT_NAMED, NOT_THERE = "the file does not name it", "there is no file at this path"
+NO_NAME = "the file is there; its name cannot be looked for"
+# Why a record is not compared.
+NOTHING_NAMED, NOT_READ, NO_TEXT_CITED = (f"when the stack was built, {why}" for why in (
+    "no line of its file named it", "its file could not be read", "it cited no line that holds text"))
+NO_TEXT_NOW, NOT_INSTALLED = "there is no text to compare with today", "it cites a library's installed copy, which is not installed here"
 
 
 def call(module, *args) -> tuple[int, str]:
@@ -83,6 +89,7 @@ def record(name, file, line, library="lib") -> dict:
 
 def stack(tmp_path: Path, files: dict, entries: list, end: str = "\n", stamped: bool = True) -> Path:
     """A project and the map of the stack built from it, `stamp` included."""
+    (tmp_path / "proj").mkdir()
     write(tmp_path / "proj", files, end)
     path = tmp_path / "provenance-map.json"
     path.write_text(json.dumps({"provenance_version": "2.0", "skill_name": "s", "skill_type": "stack",
@@ -90,6 +97,11 @@ def stack(tmp_path: Path, files: dict, entries: list, end: str = "\n", stamped: 
     if stamped:
         code, out = call(citations, "stamp", path, "--project-root", tmp_path / "proj")
         assert code == 0, out
+        written = json.loads(path.read_text(encoding="utf-8"))
+        hashes = [entry["source_line_hash"] for entry in written["entries"] or [] if isinstance(entry, dict)] \
+            if isinstance(written["entries"], list) else []
+        assert json.loads(out) == {"status": "ok", "entries": len(hashes), "recorded": sum(value is not None for value in hashes),
+                                   "cited_files": len(written["cited_files"])}
     return path
 
 
@@ -146,7 +158,11 @@ DEFINED = {  # language: (file, its text, the exported name, its line, the text 
     "ruby": ("lib/a.rb", "class A\n  def empty?\n  end\nend\n", "A#empty?", 2, "class A\n  def empty\n  end\nend\n"),
 }
 
-# id: (the project, the record's name, file and line, the edit, its status, what `today` says)
+OWN = "export function foo(a) {\n  return a;\n}\nexport const bar = foo(1);\n"  # a definition of the project's own, and its use
+MACRO = "macro_rules! v {\n    () => {};\n}\nfn main() {\n    v!();\n}\n"
+VENV = ".venv/lib/python3.12/site-packages/yaml/__init__.py"
+
+# id: (the project, the record's name, file and line, the edit, its status, what `today` says, why it is not compared)
 ROWS = {
     # Nothing that matters changed: no finding, whatever the record is.
     "a use, untouched": ({"a.js": JS}, "kleur.cyan", "a.js", 4, {}, "same", "line 4 reads the same"),
@@ -165,42 +181,56 @@ ROWS = {
     "a label": ({"a.js": JS}, "color helpers (kleur)", "a.js", 4, {}, "same", "line 4 reads the same"),
     # The file never spells the name: nothing to compare, and no false finding.
     "a Vue component": ({"MyButton.vue": "<template>\n  <button/>\n</template>\n"}, "MyButton", "MyButton.vue", 1, {},
-                        "not_compared", "the file does not name it"),
-    "a barrel": ({"index.js": "export * from './a.js';\n"}, "parse", "index.js", 1, {}, "not_compared", "the file does not name it"),
+                        "not_compared", NOT_NAMED, NOTHING_NAMED),
+    "a barrel": ({"index.js": "export * from './a.js';\n"}, "parse", "index.js", 1, {}, "not_compared", NOT_NAMED, NOTHING_NAMED),
     "a defined method": ({"a.rb": "%w[a b].each { |n| define_method(\"get_#{n}\") {} }\n"}, "get_a", "a.rb", 1, {},
-                         "not_compared", "the file does not name it"),
+                         "not_compared", NOT_NAMED, NOTHING_NAMED),
     "an inherited member": ({"a.js": "export class Client extends Base {}\n"}, "Client.send", "a.js", 1, {},
-                            "not_compared", "the file does not name it"),
-    "a file that was not there": ({"a.js": JS}, "kleur.cyan", "b.js", 1, {"b.js": JS}, "not_compared", "line 4 names it"),
-    "a binary file": ({"a.js": b"kleur.cyan\0"}, "kleur.cyan", "a.js", 1, {"a.js": b"cyan\0\0"}, "not_compared", "the file is no text"),
-    "a file that is binary now": ({"a.js": JS}, "kleur.cyan", "a.js", 4, {"a.js": b"cyan\0"}, "not_compared", "the file is no text"),
+                            "not_compared", NOT_NAMED, NOTHING_NAMED),
+    "a file that was not there": ({"a.js": JS}, "kleur.cyan", "b.js", 1, {"b.js": JS}, "not_compared", "line 4 names it", NOT_READ),
+    "a binary file": ({"a.js": b"kleur.cyan\0"}, "kleur.cyan", "a.js", 1, {"a.js": b"cyan\0\0"}, "not_compared", "the file is no text",
+                      NOTHING_NAMED),
+    "a file that is binary now": ({"a.js": JS}, "kleur.cyan", "a.js", 4, {"a.js": b"cyan\0"}, "not_compared", "the file is no text",
+                                  NO_TEXT_NOW),
     "a file in UTF-16 now": ({"a.js": JS}, "kleur.cyan", "a.js", 4, {"a.js": JS.encode("utf-16")}, "not_compared",
-                             "the file is no text"),
-    "a path out of the project": ({"a.js": JS}, "kleur.cyan", "../proj2/a.js", 4, {}, "not_compared", None),
-    "an absolute path": ({"a.js": JS}, "kleur.cyan", "/etc/hosts", 1, {}, "not_compared", None),
-    "no file": ({"a.js": JS}, "kleur.cyan", None, 4, {}, "not_compared", None),
+                             "the file is no text", NO_TEXT_NOW),
+    "a path out of the project": ({"a.js": JS}, "kleur.cyan", "../proj2/a.js", 4, {}, "not_compared", None,
+                                  "the path leads out of the project"),
+    "an absolute path": ({"a.js": JS}, "kleur.cyan", "/etc/hosts", 1, {}, "not_compared", None, "the path leads out of the project"),
+    "no file": ({"a.js": JS}, "kleur.cyan", None, 4, {}, "not_compared", None, "the record names no file"),
+    **{f"an export default cited {where}": ({"a.js": "\nexport default 1;\n"}, "default", "a.js", line, {}, "not_compared", NO_NAME,
+                                            NO_TEXT_CITED)
+       for where, line in {"on no line": 0, "on a blank line": 1, "past the end": 9}.items()},
+    # A library's installed copy that is not installed here says nothing about the project. `vendor` is committed.
+    **{f"an installed copy that is gone, {file.split('/')[0]}": ({file: PY}, "yaml.load", file, 4, {file: None}, "not_compared",
+                                                                 NOT_THERE, NOT_INSTALLED)
+       for file in (VENV, "venv/lib/a.py", "env/Lib/site-packages/a.py", "usr/lib/python3/dist-packages/a.py",
+                    "app/node_modules/kleur/index.js")},
+    "a vendored copy that is gone": ({"vendor/a.py": PY}, "yaml.load", "vendor/a.py", 4, {"vendor/a.py": None}, "missing", NOT_THERE),
+    "a file named like such a folder": ({"src/venv": PY}, "yaml.load", "src/venv", 4, {"src/venv": None}, "missing", NOT_THERE),
+    "an installed copy that lost the export": ({VENV: PY}, "yaml.load", VENV, 4, {VENV: "import yaml\n"}, "missing", NOT_NAMED),
     # The name is gone, or the file: the one finding.
-    **{f"an export removed, {lang}": ({file: text}, name, file, line, {file: left}, "missing", "the file does not name it")
+    **{f"an export removed, {lang}": ({file: text}, name, file, line, {file: left}, "missing", NOT_NAMED)
        for lang, (file, text, name, line, left) in DEFINED.items()},
-    **{f"its file gone, {lang}": ({file: text}, name, file, line, {file: None}, "missing", "there is no file at this path")
+    **{f"its file gone, {lang}": ({file: text}, name, file, line, {file: None}, "missing", NOT_THERE)
        for lang, (file, text, name, line, _left) in DEFINED.items()},
     "the call is gone, the import stays": ({"a.js": JS}, "kleur.cyan", "a.js", 4, {"a.js": JS.replace("kleur.cyan(x)", "x")},
-                                           "missing", "the file does not name it"),
+                                           "missing", NOT_NAMED),
     "a member cited at its import, its call gone": (
-        {"a.js": JS}, "kleur.cyan", "a.js", 1, {"a.js": JS.replace("kleur.cyan(x)", "x")}, "missing", "the file does not name it"),
+        {"a.js": JS}, "kleur.cyan", "a.js", 1, {"a.js": JS.replace("kleur.cyan(x)", "x")}, "missing", NOT_NAMED),
     "an export default, its file gone": ({"a.js": "export default 1;\n"}, "default", "a.js", 1, {"a.js": None}, "missing",
-                                         "there is no file at this path"),
+                                         NOT_THERE),
     "a folder in its place": ({"a.js": JS}, "kleur.cyan", "a.js", 4, {"a.js": None, "a.js/b.js": JS}, "missing",
-                              "there is no file at this path"),
+                              NOT_THERE),
     "a file in place of its folder": ({"src/a.js": JS}, "kleur.cyan", "src/a.js", 4, {"src/a.js": None, "src": JS}, "missing",
-                                      "there is no file at this path"),
+                                      NOT_THERE),
     # The one result that can rise (it was CLEAN, or LOW): the export is still there, but no text names it any more.
     "an inherited member, its only call gone": (
         {"a.js": "class Client extends Base {}\nclient.send(1);\n"}, "Client.send", "a.js", 1,
-        {"a.js": "class Client extends Base {}\n"}, "missing", "the file does not name it"),
+        {"a.js": "class Client extends Base {}\n"}, "missing", NOT_NAMED),
     "a Vue component a comment named": (
         {"MyButton.vue": "<!-- MyButton -->\n<template/>\n"}, "MyButton", "MyButton.vue", 2,
-        {"MyButton.vue": "<template/>\n"}, "missing", "the file does not name it"),
+        {"MyButton.vue": "<template/>\n"}, "missing", NOT_NAMED),
     # The text is gone, the name is not: listed, never graded.
     "only a comment names it": ({"a.js": JS}, "kleur.cyan", "a.js", 4, {"a.js": COMMENTED}, "changed", "line 4 names it"),
     "a wrapper gone, its call stays": ({"a.js": WRAP}, "get", "a.js", 3, {"a.js": "import axios from 'axios';\naxios.get(1);\n"
@@ -208,7 +238,28 @@ ROWS = {
     "a changed signature": ({"a.py": PY}, "load", "a.py", 4, {"a.py": PY.replace("(text)", "(text, *more)")}, "changed",
                             "line 4 names it"),
     "an export default, edited": ({"a.js": "export default 1;\n"}, "default", "a.js", 1, {"a.js": "export default 2;\n"},
-                                  "changed", "the file is there"),
+                                  "changed", NO_NAME),
+    "a label, its line gone": ({"a.js": JS}, "color helpers (kleur)", "a.js", 4, {"a.js": "x\n"}, "changed", NO_NAME),
+    "a longer hyphenated name stays": (
+        {"a.js": "import React from 'react';\nimport { createRoot } from 'react-dom/client';\n"}, "react", "a.js", 1,
+        {"a.js": "import { createRoot } from 'react-dom/client';\n"}, "changed", "line 1 names it"),
+    # A definition that moved: graded only when its old file names it no more.
+    "a definition moved": ({"a.js": OWN}, "foo", "a.js", 1, {"a.js": "export const bar = 1;\n", "b.js": OWN}, "missing", NOT_NAMED),
+    "a definition moved, its old file calls it": (
+        {"a.js": OWN}, "foo", "a.js", 1, {"a.js": "import { foo } from './b.js';\nexport const bar = foo(1);\n", "b.js": OWN},
+        "changed", "lines 1, 2 name it"),
+    "a definition moved, its old file re-exports it": (
+        {"a.js": OWN}, "foo", "a.js", 1, {"a.js": "export { foo } from './b.js';\n", "b.js": OWN}, "changed", "line 1 names it"),
+    # A Rust macro stands without its `!` where it is defined or imported; Ruby's `!` is part of the name.
+    "a macro whose only call is gone": ({"a.rs": MACRO}, "v!", "a.rs", 1, {"a.rs": MACRO.replace("    v!();\n", "")}, "same",
+                                        "line 1 reads the same"),
+    "an imported macro, never called": ({"a.rs": "x;\npub(crate) use anyhow::bail;\n"}, "anyhow::bail!", "a.rs", 2, {}, "same",
+                                        "line 2 reads the same"),
+    "a macro that is gone": ({"a.rs": MACRO}, "v!", "a.rs", 1, {"a.rs": "fn v() {}\n// use v\n"}, "missing", NOT_NAMED),
+    "a macro whose definition changed": ({"a.rs": MACRO}, "v!", "a.rs", 1, {"a.rs": "#[macro_export] macro_rules! v { () => { 1 } }\n"},
+                                         "changed", "line 1 names it"),
+    "a Ruby method with a mark": ({"a.rb": "def save!\nend\n"}, "User#save!", "a.rb", 1, {"a.rb": "def save\nend\nuse save\n"},
+                                  "missing", NOT_NAMED),
     # Another line reads as the cited one did: the record reads the same, and the file is counted.
     "a twin line": ({"a.py": TWIN}, "A.run", "a.py", 2, {"a.py": TWIN.replace("    def run(self):\n        return 1", "    pass")},
                     "same", "line 6 reads the same"),
@@ -223,7 +274,7 @@ ROWS = {
 @pytest.mark.parametrize("ends", [("\n", "\n"), ("\n", "\r\n"), ("\r\n", "\n")], ids=["lf", "lf-crlf", "crlf-lf"])
 @pytest.mark.parametrize("row", ROWS)
 def test_what_an_audit_says(tmp_path, row, ends):
-    files, name, file, line, edit, status, today = ROWS[row]
+    files, name, file, line, edit, status, today, why = (*ROWS[row], None)[:8]
     stack(tmp_path, files, [record(name, file, line)], ends[0])
     write(tmp_path / "proj", {**files, **edit}, ends[1])
     result = audit(tmp_path)
@@ -233,15 +284,20 @@ def test_what_an_audit_says(tmp_path, row, ends):
     assert [(f["type"], f["category"], f["severity"]) for f in result["findings"]] == (
         [("changed", "citation", "MEDIUM")] if status == "missing" else [])
     assert in_tables(result["tables"]) == {**dict.fromkeys(HEADINGS, 0), status: 1}
-    unseen = status == "not_compared" and today in ("the file does not name it", "there is no file at this path")
-    assert result["stats"]["not_found_today"] == unseen
+    assert result["stats"]["not_found_today"] == (status == "not_compared" and today in (NOT_NAMED, NOT_THERE))
     if status == "not_compared":
-        assert got["why"] == ("there is no text to compare with today" if row.endswith(" now") else
-                              "when the stack was built, its file could not be read or had no line that names it" if today else
-                              "the path leads out of the project" if file else "the record names no file")
-        assert result["not_compared"] == [f"{file or name}: {got['why']}"]
-    # An edit of the cited file is counted, whatever the record's own status is.
-    touched = file in edit and file in files
+        assert got["why"] == why
+        assert result["not_compared"] == [f"{file or name}: {why}"]
+    if status == "missing":
+        assert got["why"] == ("its file named it when the stack was built" if citations.parts_of(name) else
+                              "its file was there when the stack was built")
+        # The finding step 5 grades names the library and the line, as the report's table does.
+        (found,) = result["findings"]
+        assert (found["name"], found["source_library"], found["file"], found["line"]) == (name, "lib", file, line)
+    if file and line:
+        assert f"| lib: `{name}` | `{file}:{line}` |" in result["tables"]
+    # An edit of the cited file is counted, whatever the record's own status is; a copy not installed here is no edit.
+    touched = file in edit and file in files and why != NOT_INSTALLED
     assert result["files_changed"] == ([file] if touched else [])
     assert ("1 of 1 cited files has changed since the build" in result["beside_score"]) == touched
     assert bool(result["beside_score"]) == (touched or status in ("changed", "not_compared"))
@@ -258,9 +314,48 @@ def test_the_stack_of_a_real_run(tmp_path):
     result = audit(tmp_path)
     assert [f["name"] for f in result["findings"]] == ["kleur.cyan"]
     assert result["findings"][0]["detail"] == ("its file named it when the stack was built; today the file does not name it")
-    assert result["beside_score"] == ("1 of 10 cited lines reads differently, 1 of "
+    assert result["beside_score"] == ("1 of 10 citations reads differently, 1 of "
                                       f"{result['stats']['files_compared']} cited files has changed since the build")
     assert "**Cited files changed since the build:** 1 of " in result["tables"] and "`src/log.js`." in result["tables"]
+    assert "had when the stack was built (2026-12-14T15:04:00Z)" in result["tables"]
+    for title, count in (("No Longer Named", 1), ("Citations That Read Differently (not graded)", 1), ("Not Compared (not graded)", 0),
+                         ("Citations That Read The Same", 8), ("**Total**", "**10**")):
+        assert f"| {title} | {count} |" in result["tables"], title
+
+
+def test_two_records_of_one_line_are_two_citations(tmp_path):
+    stack(tmp_path, {"a.js": JS}, [record("kleur", "a.js", 4), record("kleur.cyan", "a.js", 4)])
+    write(tmp_path / "proj", {"a.js": JS.replace("cyan(x)", "cyan(x, 1)")})
+    result = audit(tmp_path)
+    assert result["beside_score"] == "2 of 2 citations read differently, 1 of 1 cited files has changed since the build"
+    assert "| Citations | Count |" in result["tables"] and "| **Total** | **2** |" in result["tables"]
+
+
+def test_each_spelling_of_a_path_is_one_file(tmp_path):
+    spellings = ["src/a.js", "./src/a.js", "././src/a.js", "src//a.js", "src/../src/a.js", "src\\a.js"]
+    path = stack(tmp_path, {"src/a.js": JS, "b.js": JS}, [record("kleur.cyan", file, 4) for file in (*spellings, "b.js")])
+    assert sorted(json.loads(path.read_text(encoding="utf-8"))["cited_files"]) == ["b.js", "src/a.js"]
+    write(tmp_path / "proj", {"src/a.js": COMMENTED})
+    result = audit(tmp_path)
+    assert result["beside_score"] == "6 of 7 citations read differently, 1 of 2 cited files has changed since the build"
+    assert result["files_changed"] == ["src/a.js"]
+
+
+def test_the_report_says_what_the_comparison_leaves_out(tmp_path):
+    """A deleted file that only shows an integration changes nothing, so the note has to say it is not read."""
+    path = stack(tmp_path, {"a.js": JS, "b.js": JS}, [record("kleur.cyan", "a.js", 4)], stamped=False)
+    provenance = json.loads(path.read_text(encoding="utf-8"))
+    provenance["integrations"] = [{"libraries": ["kleur", "ms"], "co_import_files": [{"path": "b.js", "line_a": 1, "line_b": 2}]}]
+    path.write_text(json.dumps(provenance), encoding="utf-8")
+    assert call(citations, "stamp", path, "--project-root", tmp_path / "proj")[0] == 0
+    write(tmp_path / "proj", {"b.js": None})
+    result = audit(tmp_path)
+    assert (result["score"], result["beside_score"], result["stats"]["files_compared"]) == ("CLEAN", "", 1)
+    note = result["tables"].split("**What this does not say:**")[1]
+    for said in ("A name counts wherever it stands in its file, comments included", "a longer hyphenated name counts too (`react-dom` "
+                 "for `react`)", "its signature, new exports, the files that show the integrations (`co_import_files`) and the versions "
+                 "of the libraries were not checked."):
+        assert said in note, said
 
 
 def test_the_text_beside_the_score_counts_what_the_score_leaves_out(tmp_path):
@@ -269,7 +364,7 @@ def test_the_text_beside_the_score_counts_what_the_score_leaves_out(tmp_path):
                             record("kleur.cyan", "c.js", 4), record("absent", "c.js", 1), record("blue", "gone.js", 1)])
     write(tmp_path / "proj", {"a.js": COMMENTED + "blue\n", "b.js": WRAP.replace("get(url)", "get(url, more)")})
     result = audit(tmp_path)
-    assert result["beside_score"] == ("2 of 6 cited lines read differently, 3 of 6 cited lines not compared (2 not found today), "
+    assert result["beside_score"] == ("2 of 6 citations read differently, 3 of 6 citations not compared (2 not found today), "
                                       "2 of 3 cited files have changed since the build")
     assert result["stats"] == {"total": 6, "missing": 0, "changed": 2, "not_compared": 3, "same": 1, "not_found_today": 2,
                                "files_compared": 3, "files_changed": 2}
@@ -282,7 +377,8 @@ def test_the_result_json_holds_the_counts_for_these_stacks_only(tmp_path):
     stack(tmp_path, {"a.js": JS}, [record("kleur.cyan", "a.js", 4)])
     write(tmp_path / "proj", {"a.js": COMMENTED})
     stats = audit(tmp_path)["stats"]
-    report = tmp_path / "drift-report.md"
+    report = tmp_path / "forge" / "drift-report.md"  # a run keeps it apart from the stage data folder
+    report.parent.mkdir()
     report.write_text("---\nskill_name: s\nupstream_moved: null\n---\n", encoding="utf-8")
     payload = context.build(str(report), str(tmp_path / "severity.json"))
     assert payload["result_contract"]["summary"]["citations"] == stats and payload["next_workflow"] is None
@@ -345,7 +441,7 @@ def test_a_file_that_cannot_be_read_is_never_called_gone(tmp_path, kind):
     finally:
         locked.chmod(0o755)
     if kind == "pipe":  # no file any more, and reading it would hang
-        assert (got["status"], got["today"]) == ("missing", "there is no file at this path")
+        assert (got["status"], got["today"]) == ("missing", NOT_THERE)
     else:
         assert (got["status"], got["today"], stats["files_compared"]) == ("not_compared", "the file cannot be read", 0)
 
@@ -387,9 +483,60 @@ def test_a_file_names_an_export_by_the_last_part_as_a_whole_word(tmp_path, name,
     assert citations.File(tmp_path / "a.x").naming(citations.parts_of(name)) == ([2] if named else [])
 
 
-@pytest.mark.parametrize("name", ["default", "lib.default", "color helpers", "get(url)", "v1.2", "", None, 7])
-def test_a_label_names_nothing(name):
+# spelling: (the export's own name, its cited line, the text without it)
+SPELLINGS = {
+    "Illuminate\\Support\\Facades\\Route": ("Route", "use Illuminate\\Support\\Facades\\Route;", "use Illuminate\\Support\\Str;"),
+    "\\Monolog\\Logger": ("Logger", "$log = new \\Monolog\\Logger('a');", "$log = null; // LoggerInterface"),
+    "Facades\\Route::get": ("get", "Route::get('/', $home);", "Route::post('/', $home);"),
+    "A.bar(String)": ("bar", "new A().bar(\"x\");", "new A().foo(\"x\");"),
+    "kleur.red().bold(x)": ("bold", "kleur.red().bold(x);", "kleur.red(x);"),
+    "List<int>": ("List", "List<int> all;", "ListView all;"),
+    "Map<string, List<int>>": ("Map", "Map<string, List<int>> all;", "List<int> all;"),
+    "Foo::<T>::bar": ("bar", "Foo::<u8>::bar();", "Foo::<u8>::baz();"),
+    "Enum.map/2": ("map", "Enum.map(all, f)", "Enum.each(all, f)"),
+    "frame(width:height:)": ("frame", ".frame(width: 1, height: 2)", ".padding(width: 1)"),
+    "(*Engine).GET": ("GET", "r.GET(\"/\", home)", "r.POST(\"/\", home)"),
+    "(*Stack[T]).Push": ("Push", "s.Push(1)", "s.Pop()"),
+    "::std::move": ("move", "auto b = std::move(a);", "auto b = a;"),
+    "example.com/client/v3": ("v3", "import \"example.com/client/v3\"", "import \"example.com/client/v2\""),
+    "नमस्ते.हिन्दी": ("हिन्दी", "नमस्ते.हिन्दी()", "नमस्ते.हिन्दीभाषा()"),
+}
+
+
+@pytest.mark.parametrize("name", SPELLINGS)
+def test_each_spelling_of_a_name_is_looked_for(tmp_path, name):
+    own, line, gone = SPELLINGS[name]
+    assert citations.parts_of(name)[-1] == own
+    stack(tmp_path, {"a.x": f"first\n{line}\n"}, [record(name, "a.x", 2)])
+    for text, status, today, score in ((f"{line}\n", "same", "line 1 reads the same", "CLEAN"),
+                                       (f"x {own} y\n", "changed", "line 1 names it", "CLEAN"),
+                                       (f"first\n{gone}\n", "missing", NOT_NAMED, "SIGNIFICANT")):
+        write(tmp_path / "proj", {"a.x": text})
+        result = audit(tmp_path)
+        (got,) = result["records"]
+        assert (got["status"], got["today"], result["score"]) == (status, today, score), text
+
+
+@pytest.mark.parametrize("name", ["default", "lib.default", "default()", "color helpers", "helpers (kleur)", "GET /users", "/users", "v1.2",
+                                  "example.com/api/2", "operator<", "[Symbol.iterator]", "(x)", "@", ".", "a.", "", None, 7])
+def test_a_label_names_nothing(tmp_path, name):
+    """Its record is compared by its line alone: never graded while the file is there, and the report says why."""
     assert citations.parts_of(name) == []
+    stack(tmp_path, {"a.x": "first\nsecond\n"}, [record(name, "a.x", 2)])
+    for text, status, today in (("second\n", "same", "line 1 reads the same"), ("", "changed", NO_NAME)):
+        write(tmp_path / "proj", {"a.x": text})
+        result = audit(tmp_path)
+        assert [(row["status"], row["today"]) for row in result["records"]] == [(status, today)] and result["score"] == "CLEAN"
+
+
+def test_many_names_in_a_long_file_take_no_search_each(tmp_path, monkeypatch):
+    """500 names in 20,000 lines took 30 s: only a line that holds a name's text is looked at letter by letter."""
+    looked, letter = [], citations._letter
+    monkeypatch.setattr(citations, "_letter", lambda char: looked.append(char) or letter(char))
+    write(tmp_path, {"a.x": "export const other = 1;\n" * 2000 + "blue, blueish;\n"})
+    file = citations.File(tmp_path / "a.x")
+    assert [file.naming([f"name{n}"]) for n in range(50)] == [[]] * 50 and not looked
+    assert file.naming(["blue"]) == [2001] and file.naming(["blueis"]) == [] and len(looked) < 10
 
 
 def test_the_nearest_line_stands_for_a_cited_line_that_names_nothing(tmp_path):
@@ -406,6 +553,19 @@ def test_many_lines_that_name_it_are_cut(tmp_path):
     stack(tmp_path, {"a.js": "dim(0);\n"}, [record("dim", "a.js", 1)])
     write(tmp_path / "proj", {"a.js": "dim(1);\n" * 12})
     assert audit(tmp_path)["records"][0]["today"] == "lines 1, 2, 3, 4, 5, 6, 7, 8, 9, 10 and 2 more name it"
+
+
+@pytest.mark.parametrize("command", ["stamp", "compare"])
+@pytest.mark.parametrize("root", ["", "{project_root}", "nowhere", "a file"])
+def test_a_project_root_that_is_no_folder_is_exit_1(tmp_path, monkeypatch, command, root):
+    """`stamp` would record nothing and say ok, and `compare` call every record missing."""
+    path = stack(tmp_path, {"a.js": JS}, [record("kleur.cyan", "a.js", 4)])
+    monkeypatch.chdir(tmp_path)
+    write(tmp_path, {"a file": "x"})
+    before = path.read_bytes()
+    code, out = call(citations, command, path, "--project-root", root, *(["-o", "out.json"] if command == "compare" else []))
+    assert (code, json.loads(out)) == (1, {"status": "error", "error": f"the project root {root!r} is not a folder"})
+    assert path.read_bytes() == before and not (tmp_path / "out.json").exists()
 
 
 @pytest.mark.parametrize("command", ["stamp", "compare"])
@@ -428,31 +588,55 @@ def test_an_input_or_output_that_fails_is_exit_1(tmp_path, command, monkeypatch)
     assert path.read_text(encoding="utf-8") == "{}"
 
 
+def bash_block(text: str) -> list[list[str]]:
+    """The commands of a step's one bash block that names a stage data file, each split as a shell does."""
+    (block,) = [block for block in re.findall(r"```bash\n(.*?)```", text, re.DOTALL) if "stack-citations.json" in block]
+    return [shlex.split(line) for line in block.strip().splitlines()]
+
+
 def test_the_step_runs_as_written(tmp_path):
-    """Step 1d's commands and step 5's, their placeholders filled, on the stack step 7 of Create Stack Skill stamped."""
+    """Step 1d's blocks and step 5's, whole and in order, on a stack step 7 of Create Stack Skill stamped. Nothing has
+    made the stage data folder yet."""
     stack(tmp_path, {"a.js": JS}, [record("kleur.cyan", "a.js", 4)])
-    values = {"{provenanceMap}": tmp_path / "provenance-map.json", "{project-root}": tmp_path / "proj", "{auditDataFolder}": tmp_path}
-    steps = [(AUDIT / "references" / name).read_text(encoding="utf-8") for name in ("stack-citations.md", "severity-classify.md")]
+    values = {"{provenanceMap}": tmp_path / "provenance-map.json", "{project-root}": tmp_path / "proj",
+              "{auditDataFolder}": tmp_path / ".skf-audit" / "20261228-160500"}
+    helpers = {"{stackCitationsHelper}": citations, "{severityClassifyHelper}": classify, "{renderDriftTablesScript}": render}
+    step, severity = ((AUDIT / "references" / name).read_text(encoding="utf-8") for name in ("stack-citations.md", "severity-classify.md"))
+    one, two = step.split("### 2. ")
     ran = []
-    for helper, module, text in (("stackCitationsHelper", citations, steps[0]), ("severityClassifyHelper", classify, steps[1]),
-                                 ("renderDriftTablesScript", render, steps[0])):
-        (line,) = [line for line in text.splitlines() if line.startswith(f"uv run {{{helper}}} ") and "citations" in line]
-        argv = shlex.split(line)[3:]
+    for argv in bash_block(one) + bash_block(severity) + bash_block(two):
         for placeholder, value in values.items():
             argv = [arg.replace(placeholder, value.as_posix()) for arg in argv]
-        code, out = call(module, *argv)
-        assert code == 0 and "{" not in "".join(argv), out
-        ran.append(argv[0])
-    assert ran == ["compare", "--citations", "citations"]
-    for halt in ('`halt_reason: "helper-missing"`, phase `stack-citations:compare`', '`halt_reason: "write-failed"`, phase '
-                 '`stack-citations:save`', '`halt_reason: "provenance-invalid"`, phase `stack-citations:compare`'):
-        assert halt in steps[0], halt
+        if argv[:2] == ["mkdir", "-p"]:
+            Path(argv[2]).mkdir(parents=True, exist_ok=True)
+        else:
+            assert argv[:2] == ["uv", "run"], argv
+            code, out = call(helpers[argv[2]], *argv[3:])
+            assert code == 0, out
+        assert "{" not in "".join(argv[3:]), argv
+        ran.append(argv[3] if argv[0] == "uv" else argv[0])
+    assert ran == ["mkdir", "compare", "--citations", "citations"]
+    assert re.findall(r"^nextStepFile: '(.+)'$", step, re.MULTILINE) == ["severity-classify.md"]
+    assert "load, read fully, and execute `{nextStepFile}` (severity classification)" in two
+
+
+def test_step_1d_says_what_each_failure_of_its_helper_means():
+    text = STEP_1D.read_text(encoding="utf-8").split("When it does not exit 0,")[1].split("**Once the comparison is saved,**")[0]
+    root, output, other, crash = (line for line in text.splitlines() if line.startswith("- **"))
+    assert "`the project root`" in root and "run it again" in root and "HALT" not in root
+    assert "`Cannot write output`" in output and '**exit 4**, `halt_reason: "write-failed"`, phase `stack-citations:save`' in output
+    assert 'any other `error`' in other and '**exit 3**, `halt_reason: "provenance-invalid"`, phase `stack-citations:compare`' in other
+    assert crash.startswith("- **Any other exit, or no JSON:**") and "showing its first stderr line" in crash
+    assert '**exit 3**, `halt_reason: "helper-missing"`, phase `stack-citations:compare`' in crash
 
 
 def test_the_steps_route_these_stacks_and_say_what_was_not_compared():
     init, report, skill = ((AUDIT / name).read_text(encoding="utf-8")
                            for name in ("references/init.md", "references/report.md", "SKILL.md"))
     assert "codeStackStepFile: 'stack-citations.md'" in init and "or `{codeStackStepFile}` when `{code_mode_stack}` is true" in init
+    # A session compacted at step 1's question reads the route back from the report.
+    assert "Read the three flags from {outputFile}'s frontmatter, not from memory" in init.split("### 7. ")[1]
+    assert "§6 records all four in the drift report's frontmatter" in init
     assert "| 1d | Stack Citations (code-mode stacks only) | references/stack-citations.md | Yes |" in skill
     assert "its `beside_score` is not empty, write that text after the score, as it stands" in report
     assert "with the text §1 wrote after it" in report, "the closing message gives the score alone"
@@ -560,9 +744,21 @@ def test_a_stack_none_of_whose_lines_can_be_compared_stops_in_step_1d(tmp_path):
     assert (result["compared"], result["score"]) == (0, None)
     assert result["not_compared"] == [
         "a.js: there is no text to compare with today",
-        "b.js: when the stack was built, its file could not be read or had no line that names it"]
+        f"b.js: {NOTHING_NAMED}"]
     assert halted(tmp_path, step_1d_rules()[0], "; ".join(result["not_compared"])) == {
         "reason": "source-unreadable", "phase": "stack-citations:compare"}
+
+
+def test_a_stack_of_installed_copies_only_stops_until_they_are_installed(tmp_path):
+    """A fresh clone holds no `.venv`: the project has not changed, so nothing is graded and the halt says what to do."""
+    stack(tmp_path, {VENV: PY}, [record("yaml.load", VENV, 4), record("yaml", VENV, 1)])
+    write(tmp_path / "proj", {VENV: None})
+    result = audit(tmp_path)
+    assert (result["compared"], result["score"], result["files_changed"]) == (0, None, [])
+    assert result["not_compared"] == [f"{VENV}: {NOT_INSTALLED}"]
+    rule = step_1d_rules()[0]
+    assert "for a library's installed copy, install the project's dependencies first" in rule
+    assert halted(tmp_path, rule, "; ".join(result["not_compared"]))["reason"] == "source-unreadable"
 
 
 @pytest.mark.parametrize("left", [0, 1])

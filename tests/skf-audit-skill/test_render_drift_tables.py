@@ -682,8 +682,9 @@ def test_the_docstring_names_what_each_stage_keeps():
     """The model keeps only the lines no saved file holds, stage by stage."""
     flow = _flow(render.__doc__)
     assert ("The model keeps only what the files do not hold: each section's heading, the Comparison and Method "
-            "lines of steps 1c and 3, step 4's Method and QMD Collection lines, step 1c's Semantic Drift skip and "
-            "step 6's Confidence Legend.") in flow
+            "lines of steps 1c, 1d and 3, step 4's Method and QMD Collection lines, the Semantic Drift skip of steps 1c "
+            "and 1d, and step 6's Confidence Legend.") in flow
+    assert "citations CITATIONS CITATIONS is the skf-stack-citations.py compare result step 1d section 1 saved" in flow
 
 
 # --------------------------------------------------------------------------
@@ -1182,8 +1183,8 @@ def test_provenance_reads_each_row_from_its_keys(tmp_path):
         "Upstream Latest": "`v1.1.0` (fetch: ok)",
         "Upstream Moved": "true: to `v1.1.0`",
         "Stage Data": "`forge/demo/1.0.0/.skf-audit/20260101-000000/`: the JSON this run saved and classified (the "
-                      "structural diff, the constituents' freshness or the documents' comparison, the findings and "
-                      "their classification)",
+                      "structural diff, the constituents' freshness, the comparison of the cited lines "
+                      "(`stack-citations.json`) or the documents' comparison, the findings and their classification)",
     }
     assert COMMIT_A not in proc.stdout and COMMIT_B[:8] not in proc.stdout
 

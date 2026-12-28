@@ -16,28 +16,42 @@ the cited line had when the stack was built with the text the file has now.
 the proof into the map, as hashes, since a line can hold a key:
 
   entries[].source_line_hash  sha256 of the cited line, each run of spaces as
-                              one; null when the file could not be read or
-                              no line there names the export
+                              one; null when the file could not be read, when
+                              no line there names the export, or, for a name
+                              that cannot be looked for, when the recorded
+                              line is 0, blank or past the end of the file
   cited_files                 {source_file: sha256 of its text, line endings
-                              as one; null when it could not be read}
+                              as one; null when it could not be read}, each
+                              cited file inside the project once, by its
+                              normalised path
+
+It prints how many `entries` the map holds and how many were `recorded` (got
+a hash). The evidence of the integrations (`co_import_files`) gets none.
 
 The cited line is the recorded one when it holds a part of the export's name,
 else the nearest line that names the export (an import over several lines, a
 decorator above a `def`). A file names an export when the last part of its
-name (`dim` for `kleur.dim`) stands there as a whole word, comments and
-strings included. `default`, and a label that is no name, name nothing: such
-a record is hashed and compared by its line alone.
+name (`dim` for `kleur.dim`, `Route` for `Facades\\Route`, `map` for
+`Enum.map/2`, `GET` for `(*Engine).GET(string)`) stands there as a whole word,
+comments and strings included. A hyphen ends a word, so `react-dom` names
+`react` too. In a `.rs` file a macro (`v!`) is also named by the bare word on
+a `macro_rules!` or `use` line. `default`, and a label that is no name, cannot
+be looked for: such a record is hashed and compared by its line alone, and is
+never `missing` while its file exists.
 
 `compare` (audit-skill step 1d, in place of steps 2 to 4) gives each record
 of `entries[]` one `status`, the first that fits:
 
   not_compared  the map holds no hash for the record, its path leads out of
-                the project, or the file can no longer be read as text: `why`
-                says which
+                the project, the file can no longer be read as text, or it
+                is gone and was a library's installed copy (in a `.venv`,
+                `venv`, `site-packages`, `dist-packages` or `node_modules`
+                folder): `why` says which
   missing       its file is gone, or names the export nowhere now. The one
                 finding (step 5: MEDIUM)
   same          the hashed text is still in the file, on any line
-  changed       it is not, and the file still names the export
+  changed       it is not, and the file still names the export, or the
+                name cannot be looked for
 
 `today` says what the project shows now. `stats` counts the statuses, the
 records not compared that the project does not show today
@@ -51,8 +65,9 @@ when the score leaves some out (`citations_not_compared: 3 of 10`), else null.
 A stack built before `stamp` never gets here: skf-load-provenance.py
 `baseline` stops its audit in step 1.
 
-Exit codes: 0 written; 1 the map cannot be read, or the output not written
-({"status": "error", "error"} on stdout); 2 usage.
+Exit codes: 0 written; 1 the project root is no folder, the map cannot be
+read, or the output not written ({"status": "error", "error"} on stdout);
+2 usage.
 """
 
 from __future__ import annotations
@@ -61,10 +76,12 @@ import argparse
 import hashlib
 import json
 import os
+import posixpath
 import re
 import stat
 import subprocess
 import sys
+import unicodedata
 from pathlib import Path
 
 # Shipped scripts are consumer files, not a place for interpreter caches.
@@ -73,7 +90,14 @@ sys.dont_write_bytecode = True
 STATUSES = ("missing", "changed", "not_compared", "same")
 NOT_THERE, NOT_NAMED = "there is no file at this path", "the file does not name it"
 UNREADABLE, NO_TEXT = "the file cannot be read", "the file is no text"
-_NAME = re.compile(r"@?[\w$]+(?:-[\w$]+)*(?:[.:#/]+[\w$]+(?:-[\w$]+)*)*[!?]?")
+# Folders package managers fill: a fresh clone does not have them. `vendor` is usually committed, so it is not one.
+INSTALLED = frozenset({".venv", "venv", "site-packages", "dist-packages", "node_modules"})
+_SEPARATORS = r"[.:#/\\]+"
+_NAME = re.compile(rf"(?:@|[.:#\\]+)?[\w$]+(?:-[\w$]+)*(?:{_SEPARATORS}[\w$]+(?:-[\w$]+)*)*[!?]?")
+_GROUP = re.compile(r"(?<=.)(?:\([^()]*\)|<[^<>]*>|\[[^][]*\])")  # arguments and type parameters, the innermost first
+_RECEIVER = re.compile(r"\(\*?([^()]+)\)(?=\.)")  # Go's `(*Engine).GET`
+_ARITY = re.compile(r"([^/]+)/\d+")  # `Enum.map/2`, never the last folder of `example.com/api/2`
+_MACRO_LINE = re.compile(r"(?:pub(?:\([^)]*\))? )?use |.*\bmacro_rules!")
 _HASH = re.compile(r"sha256:[0-9a-f]{64}")
 
 
@@ -93,16 +117,33 @@ def line_digest(line: str) -> str:
     return digest(line.encode("utf-8", "surrogateescape"))
 
 
+def _letter(char: str) -> bool:
+    """Whether `char` belongs to a word: a letter, a digit, `_`, `$`, or a mark that joins the letter before it (Hindi)."""
+    return char.isalnum() or char in "_$\u200c\u200d" or unicodedata.category(char)[0] == "M"
+
+
 def parts_of(name) -> list[str]:
-    """The parts of an export's name, its own last; [] for one that no text names."""
-    if not isinstance(name, str) or not _NAME.fullmatch(name.strip()):
+    """The parts of an export's name, its own last; [] for one that cannot be looked for."""
+    name, before = name.strip() if isinstance(name, str) else "", None
+    while name != before:
+        name, before = _GROUP.sub("", name), name
+    name = _RECEIVER.sub(r"\1", name, count=1)
+    name = arity[1] if (arity := _ARITY.fullmatch(name)) else name
+    if not _NAME.fullmatch("".join("a" if _letter(char) else char for char in name)):
         return []
-    parts = re.split(r"[.:#/]+", name.strip().removeprefix("@"))
+    parts = [part for part in re.split(_SEPARATORS, name.removeprefix("@")) if part]
     return [] if parts[-1] == "default" or parts[-1].isdigit() else parts
 
 
-def _word(part: str) -> re.Pattern:
-    return re.compile(rf"(?<![\w$]){re.escape(part)}(?![\w$])")
+def _holds(line: str, part: str) -> bool:
+    """Whether `part` stands in `line` as a whole word."""
+    at = line.find(part)
+    while at >= 0:
+        end = at + len(part)
+        if not (at and _letter(line[at - 1])) and not (end < len(line) and _letter(line[end])):
+            return True
+        at = line.find(part, at + 1)
+    return False
 
 
 def _nearest(numbers: list[int], line: int | None) -> int | None:
@@ -114,6 +155,7 @@ class File:
 
     def __init__(self, path: Path) -> None:
         self.digest, self.lines, self.state, self._naming = None, [], None, {}
+        self.rust = path.suffix == ".rs"
         try:
             if not stat.S_ISREG(os.stat(path).st_mode):
                 raise FileNotFoundError
@@ -136,10 +178,12 @@ class File:
         """The lines that hold the export's own name, the last of `parts`."""
         if not parts:
             return []
-        if parts[-1] not in self._naming:
-            word = _word(parts[-1])
-            self._naming[parts[-1]] = [number for number, line in enumerate(self.lines, 1) if word.search(line)]
-        return self._naming[parts[-1]]
+        own = parts[-1]
+        if own not in self._naming:
+            macro = own[:-1] if self.rust and own.endswith("!") else None
+            self._naming[own] = [number for number, line in enumerate(self.lines, 1) if _holds(line, own)
+                                 or macro and _holds(line, macro) and _MACRO_LINE.match(line)]
+        return self._naming[own]
 
     def cited(self, line: int | None, parts: list[str]) -> str:
         """The text of the line a record cites (see the module's docstring), "" when the file has none."""
@@ -148,7 +192,7 @@ class File:
             named = self.naming(parts)
             if not named:
                 return ""
-            if not any(_word(part).search(text) for part in parts):
+            if line not in named and not any(_holds(text, part) for part in parts):
                 return self.lines[_nearest(named, line) - 1]
         return text
 
@@ -161,7 +205,8 @@ def records_of(provenance: dict, root: Path) -> tuple[list[tuple[dict, dict]], d
         if not isinstance(entry, dict):
             continue
         file, line = entry.get("source_file"), entry.get("source_line")
-        file = file.strip().replace("\\", "/").removeprefix("./") if isinstance(file, str) else ""
+        file = file.strip().replace("\\", "/") if isinstance(file, str) else ""
+        file = posixpath.normpath(file) if file else ""
         records.append((entry, {"name": entry.get("export_name"), "source_library": entry.get("source_library"),
                                 "file": file or None, "line": line if type(line) is int and line > 0 else None}))
         path = Path(os.path.abspath(top / file))
@@ -184,9 +229,14 @@ def stamp(provenance: dict, root: Path) -> dict:
 def _today(file: File, parts: list[str]) -> str:
     named = file.naming(parts)
     if file.state or not named:
-        return file.state or (NOT_NAMED if parts else "the file is there")
+        return file.state or (NOT_NAMED if parts else "the file is there; its name cannot be looked for")
     more = f" and {len(named) - 10} more" if len(named) > 10 else ""
     return f"line {named[0]} names it" if len(named) == 1 else f"lines {', '.join(map(str, named[:10]))}{more} name it"
+
+
+def _not_installed(path: str, file: File) -> bool:
+    """Whether a cited file is gone because its library is not installed here, which says nothing about the project."""
+    return file.state == NOT_THERE and not INSTALLED.isdisjoint(path.split("/")[:-1])
 
 
 def compare(record: dict, line_hash, file_hash, file: File | None) -> dict:
@@ -196,12 +246,16 @@ def compare(record: dict, line_hash, file_hash, file: File | None) -> dict:
         return {**row, "why": "the path leads out of the project" if record["file"] else "the record names no file"}
     parts = parts_of(record["name"])
     row["today"] = _today(file, parts)
-    if line_hash is None:
-        return {**row, "why": "when the stack was built, its file could not be read or had no line that names it"}
+    if line_hash is None and (file_hash is None or _is_hash(file_hash)):
+        return {**row, "why": "when the stack was built, " + (
+            "its file could not be read" if file_hash is None else "no line of its file named it" if parts else
+            "it cited no line that holds text")}
     if not (_is_hash(line_hash) and _is_hash(file_hash)):
         return {**row, "why": "the stack does not hold its text"}
     if file.state in (UNREADABLE, NO_TEXT):
         return {**row, "why": "there is no text to compare with today"}
+    if _not_installed(record["file"], file):
+        return {**row, "why": "it cites a library's installed copy, which is not installed here"}
     if file.state or (parts and not file.naming(parts)):
         return {**row, "status": "missing", "why": f"its file {'named it' if parts else 'was there'} when the stack was built"}
     if line_hash in file.at:
@@ -212,8 +266,8 @@ def compare(record: dict, line_hash, file_hash, file: File | None) -> dict:
 def _beside(stats: dict) -> str:
     """What the drift score leaves out, for the line it stands on; "" for nothing."""
     changed, skipped, unseen, files = (stats[key] for key in ("changed", "not_compared", "not_found_today", "files_changed"))
-    parts = [f"{changed} of {stats['total']} cited lines {'reads' if changed == 1 else 'read'} differently" if changed else "",
-             f"{skipped} of {stats['total']} cited lines not compared" + (f" ({unseen} not found today)" if unseen else "")
+    parts = [f"{changed} of {stats['total']} citations {'reads' if changed == 1 else 'read'} differently" if changed else "",
+             f"{skipped} of {stats['total']} citations not compared" + (f" ({unseen} not found today)" if unseen else "")
              if skipped else "",
              f"{files} of {stats['files_compared']} cited files {'has' if files == 1 else 'have'} changed since the build"
              if files else ""]
@@ -224,9 +278,10 @@ def audit(provenance: dict, root: Path) -> dict:
     records, files = records_of(provenance, root)
     then = provenance.get("cited_files")
     then = then if isinstance(then, dict) else {}
-    rows = [compare(record, entry.get("source_line_hash", ""), then.get(record["file"]), files.get(record["file"]))
+    rows = [compare(record, entry.get("source_line_hash", ""), then.get(record["file"], ""), files.get(record["file"]))
             for entry, record in records]
-    compared = [file for file in files if _is_hash(then.get(file)) and files[file].state != UNREADABLE]
+    compared = [file for file in files if _is_hash(then.get(file)) and files[file].state != UNREADABLE
+                and not _not_installed(file, files[file])]
     changed = [file for file in compared if files[file].digest != then[file]]
     stats = {"total": len(rows), **{status: sum(row["status"] == status for row in rows) for status in STATUSES},
              "not_found_today": sum(row["status"] == "not_compared" and row["today"] in (NOT_THERE, NOT_NAMED) for row in rows),
@@ -260,6 +315,8 @@ def main(argv: list[str] | None = None) -> int:
     command.add_argument("-o", "--output", required=True, help="the JSON file to write")
     args = parser.parse_args(argv)
     try:
+        if not args.project_root or not Path(args.project_root).is_dir():
+            raise CitationError(f"the project root {args.project_root!r} is not a folder")
         try:
             provenance = json.loads(Path(args.provenance).read_bytes().decode("utf-8-sig"))
         except (OSError, ValueError) as exc:

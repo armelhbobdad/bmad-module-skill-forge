@@ -14,7 +14,8 @@ Audit a stack built from this project in place of steps 2 to 4: check whether th
 
 ## Rules
 
-- Run only when step 1 §7 loaded this step (`{code_mode_stack}`): every other skill runs steps 2 to 4, step 1c or step 5a
+- Run only for a stack built from this project (`{code_mode_stack}`, step 1 §4): every other skill runs steps 2 to 4, step 1c or step 5a
+- `{code_mode_stack}` is the `code_mode_stack` value step 1 §6 wrote into {outputFile}'s frontmatter: read it there, not from memory, so a compacted session still takes this route
 - Never say that a library's export was added, removed or changed: this step compares the text of the project's own lines, nothing else
 - Do not classify severity (step 5) or suggest remediation (step 6)
 
@@ -30,7 +31,7 @@ Display the line it prints, then stop with the halt's exit code. If the emitter 
 
 ### 1. Compare the Cited Lines
 
-`{stackCitationsHelper}` is SKF's `skf-stack-citations.py` helper under the module root. If it is missing, HALT with **exit 3**, `halt_reason: "helper-missing"`, phase `stack-citations:compare`: "`skf-stack-citations.py` is not installed. Ask the bmad skill to run `bmad setup skf` from the project root." From `{project-root}`, run:
+`{stackCitationsHelper}` is SKF's `skf-stack-citations.py` helper under the module root (SKILL.md On Activation checked that one exists). From `{project-root}`, run:
 
 ```bash
 mkdir -p "{auditDataFolder}"
@@ -39,11 +40,16 @@ uv run {stackCitationsHelper} compare "{provenanceMap}" --project-root "{project
 
 It compares each cited line with the hash Create Stack Skill recorded of it (`--help` states the rules) and gives each record one `status`: `missing` (its file named the export when the stack was built, and today does not or is gone: step 5 grades it MEDIUM), or `changed`, `not_compared` or `same` (no finding). A stack built before those hashes were recorded never reaches this step: step 1 §3 stops it (`no-baseline`).
 
-On exit 1, an `error` that starts `Cannot write output` HALTs with **exit 4**, `halt_reason: "write-failed"`, phase `stack-citations:save`, `"path": "{auditDataFolder}/stack-citations.json"`; any other HALTs with **exit 3**, `halt_reason: "provenance-invalid"`, phase `stack-citations:compare`, `"path": "{provenanceMap}"`, showing the `error`.
+When it does not exit 0, act on the JSON it printed:
+
+- **Exit 1 with an `error` that starts `the project root`:** the command was run without the project root. Fill `{project-root}` in and run it again.
+- **Exit 1 with an `error` that starts `Cannot write output`:** HALT with **exit 4**, `halt_reason: "write-failed"`, phase `stack-citations:save`, `"path": "{auditDataFolder}/stack-citations.json"`.
+- **Exit 1 with any other `error`:** HALT with **exit 3**, `halt_reason: "provenance-invalid"`, phase `stack-citations:compare`, `"path": "{provenanceMap}"`, showing the `error`.
+- **Any other exit, or no JSON:** the helper crashed or could not run. HALT with **exit 3**, `halt_reason: "helper-missing"`, phase `stack-citations:compare`, showing its first stderr line.
 
 **Once the comparison is saved,** read `compared` and `warning` from the line the command printed:
 
-- **`compared` is 0:** no cited line could be compared, and a CLEAN score would vouch for lines nobody read. HALT with **exit 3**, `halt_reason: "source-unreadable"`, phase `stack-citations:compare`, `"path": "{provenanceMap}"`: "**No line `{skill_name}` cites could be compared.** {each item of `not_compared`: a file with the reason}. Run the audit again once those files can be read, or build the stack again with `[SS] Create Stack Skill`."
+- **`compared` is 0:** no cited line could be compared, and a CLEAN score would vouch for lines nobody read. HALT with **exit 3**, `halt_reason: "source-unreadable"`, phase `stack-citations:compare`, `"path": "{provenanceMap}"`: "**No line `{skill_name}` cites could be compared.** {each item of `not_compared`: a file with the reason}. Run the audit again once those files can be read{; for a library's installed copy, install the project's dependencies first, when an item names one}, or build the stack again with `[SS] Create Stack Skill`."
 - **Otherwise,** when `warning` is not null, record it, so the envelope shows that the score leaves those lines out: `uv run {emitEnvelopeHelper} record --run-dir "{run_dir}" --warning "{warning}"`.
 
 ### 2. Compile the Structural Drift Section
