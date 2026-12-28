@@ -1230,6 +1230,14 @@ def test_docs_say_what_a_code_mode_stack_cites_and_what_t1_means_there():
     assert ("A stack built from your project's code is an exception: most of its citations name a line where your "
             "project imports or calls an export, not its definition") in label
     assert "(/docs/skill-model.md#confidence-tiers) says what T1 means there" in label
+    # The other sentences that say which matches are T1 name the definition.
+    for page, rule in [
+        (concepts, "T1 for an ast-grep match on the export's definition, T1-low for any other read of the source."),
+        (concepts, "each export whose definition an ast-grep rule matches is T1"),
+        (_read(DOCS / "troubleshooting.md"), "each export whose definition an ast-grep rule matches is AST-verified"),
+        (model, "the structural guarantee covers the exports whose definition an ast-grep rule matched"),
+    ]:
+        assert rule in page, rule
 
 
 def test_receipt_pages_say_ast_means_an_ast_grep_match():
