@@ -681,14 +681,19 @@ def test_unc_and_drive_link_targets_are_reported_without_a_lookup(tmp_path, monk
     assert not [p for p in probed if "host" in p or "docs" in p or "z.md" in p or "w.md" in p]
 
 
-def test_link_positions_are_computed_in_linear_time(tmp_path):
-    lines = [f"line {i} [l{i}](missing-{i}.md)" for i in range(20000)]
-    skill(tmp_path, "a", f"name: a\ndescription: {GOOD}", body="\n" + "\r\n".join(lines) + "\n")
-    started = time.monotonic()
-    code, report = check_json(tmp_path, "skills")
-    assert time.monotonic() - started < 20
+def test_link_positions_are_computed_in_linear_time(tmp_path, cpu_growth):
+    for root, count in (("short", 1000), ("long", 8000)):
+        lines = [f"line {i} [l{i}](missing-{i}.md)" for i in range(count)]
+        skill(tmp_path / root, "a", f"name: a\ndescription: {GOOD}", body="\n" + "\r\n".join(lines) + "\n")
+    reports = {}
+
+    def check(root):
+        reports[root.name] = check_json(root, "skills")[1]
+
+    assert cpu_growth(check, tmp_path / "short", tmp_path / "long") < 24
+    report = reports["long"]
     positions = [(d["line"], d["column"]) for d in report["diagnostics"] if d["ruleId"].startswith("links.")]
-    assert len(positions) == 20000 and positions[0] == (6, 8) and positions[-1] == (20005, 12)
+    assert len(positions) == 8000 and positions[0] == (6, 8) and positions[-1] == (8005, 11)
 
 
 # --------------------------------------------------------------------------- the skf profile

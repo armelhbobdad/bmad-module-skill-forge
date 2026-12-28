@@ -31,7 +31,6 @@ import shutil
 import string
 import subprocess
 import sys
-import time
 from pathlib import Path
 
 import pytest
@@ -252,14 +251,24 @@ def test_at_most_200_findings_are_listed_and_every_one_is_counted(tmp_path):
                            "listed")
 
 
-def test_a_hostile_line_scans_in_linear_time(tmp_path):
+def test_a_hostile_line_scans_in_linear_time(tmp_path, cpu_growth):
     """A 2 MB line of decode commands and no pipe once took about a minute: each command re-read 400 characters
-    looking for a pipe. The chain reader reads each pipe once."""
-    package = _package(tmp_path / "pkg", {"SKILL.md": "base64 -d " * 200_000 + "\n" + "curl x | tee y " * 130_000 + "\n"})
-    start = time.monotonic()
-    out = mod.run_scan(package, timeout=600)
-    assert out["security_result"] == "pass"
-    assert time.monotonic() - start < 30
+    looking for a pipe, 12 times the CPU time of a line of the same length that names no command. The chain reader
+    reads each pipe once, which takes 2 times."""
+    results = []
+
+    def package(name, line):
+        return _package(tmp_path / name, {"SKILL.md": line + "\n"})
+
+    def scan(root):
+        results.append(mod.run_scan(root, timeout=600)["security_result"])
+
+    decodes = package("decodes", "base64 -d " * 20_000)
+    assert cpu_growth(scan, package("harmless", "base65 -d " * 20_000), decodes) < 5
+    assert cpu_growth(scan, package("fewer-decodes", "base64 -d " * 2_500), decodes) < 24
+    pipes = [package(f"pipes-{count}", "curl x | tee y " * count) for count in (1_625, 13_000)]
+    assert cpu_growth(scan, *pipes) < 24
+    assert set(results) == {"pass"}
 
 
 # ---------------------------------------------------------------------------
@@ -930,16 +939,18 @@ def test_a_short_run_of_direction_marks_or_soft_hyphens_is_no_finding(tmp_path, 
     assert [(f["rule"], f["severity"]) for f in out["findings"]] == expected
 
 
-def test_a_hostile_substitution_line_scans_in_linear_time(tmp_path):
+def test_a_hostile_substitution_line_scans_in_linear_time(tmp_path, cpu_growth):
     """exec-perf-1: a decode flag followed by a long run of letters made the substitution patterns backtrack over
     the square of its length (40,000 letters took about 15 s a line); the flag and the span are now bounded."""
-    package = _package(tmp_path / "pkg", {"SKILL.md": SKILL + 'eval "$(base64 -' + "d" * 40_000 + "0\n"
-                                          + "bash <(base64 -" + "d" * 40_000 + "0\n"
-                                          + 'eval "$(base64 ' * 20_000 + "\n"})
-    start = time.monotonic()
-    out = mod.run_scan(package, timeout=600)
-    assert out["security_result"] == "pass"
-    assert time.monotonic() - start < 10
+    def package(name, letters):
+        return _package(tmp_path / name, {"SKILL.md": SKILL + 'eval "$(base64 -' + "d" * letters + "0\n"
+                                          + "bash <(base64 -" + "d" * letters + "0\n"
+                                          + 'eval "$(base64 ' * (letters // 2) + "\n"})
+
+    results = []
+    assert cpu_growth(lambda pkg: results.append(mod.run_scan(pkg, timeout=600)), package("short", 5_000),
+                      package("long", 40_000)) < 24
+    assert {out["security_result"] for out in results} == {"pass"}
 
 
 @pytest.mark.parametrize("rel,line", [
