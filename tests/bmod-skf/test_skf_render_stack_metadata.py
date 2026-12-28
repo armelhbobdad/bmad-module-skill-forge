@@ -494,6 +494,10 @@ IN_PROJECT = {
     "libs/liba/tools/demo.py": "import liba\n\n\ndef connect(url: str):\n    return liba.connect(url)\n",
     "libs/lib-b/pyproject.toml": '[project]\nversion = "1"\n\n[tool.poetry]\nname = "lib-b"\n',
     "libs/lib-b/src/lib_b.py": "import lib_b\n\n\ndef parse(text: str) -> dict:\n    return {}\n",
+    # A package whose import name has two parts, and another folder of the first part beside it.
+    "libs/auth/pyproject.toml": '[project]\nname = "google-auth"\n',
+    "libs/auth/google/auth/api.py": "import google.auth\n\n\ndef default():\n    return None\n",
+    "libs/auth/google/cloud/api.py": "import google.auth\n\n\ndef default():\n    return google.auth.default()\n",
     "app/main.py": "from liba import connect\n\nconnect('x')\n",
     "app/wrap.py": "import liba\n\n\ndef connect(url: str):\n    return liba.connect(url)\n",
     "packages/ui/package.json": '\ufeff{"name": "@acme/ui"}\n',
@@ -512,6 +516,7 @@ IN_PROJECT = {
     ("Api.open", "liba", "libs/liba/liba/api.py", 9, True),
     ("connect", "liba", "libs/liba/liba/cli.py", 3, True),
     ("parse", "lib-b", "libs/lib-b/src/lib_b.py", 4, True),
+    ("default", "google-auth", "libs/auth/google/auth/api.py", 4, True),
     ("Button", "@acme/ui", "packages/ui/src/button.ts", 3, True),
     ("Client", "liba", "libs/liba/liba/api.py", 1, False),
     ("connect", "liba", "libs/liba/liba/api.py", 13, False),
@@ -521,16 +526,17 @@ IN_PROJECT = {
     ("cx", "@acme/ui", "packages/ui/src/button.ts", 6, False),
     ("Size", "@acme/ui", "packages/ui/src/size.ts", 2, False),
     ("connect", "liba", "libs/liba/tools/demo.py", 4, False),
+    ("default", "google-auth", "libs/auth/google/cloud/api.py", 4, False),
     ("connect", "liba", "app/main.py", 1, False),
     ("connect", "liba", "app/wrap.py", 4, False),
     ("Button", "@acme/ui", "web/page.ts", 3, False),
 ], ids=["python-def", "line-as-text", "python-method", "alias-in-the-package", "import-name-of-its-own",
-        "typescript-function", "python-import", "python-call", "no-line", "python-import-item", "python-import-renamed",
-        "typescript-re-export", "typescript-import-item", "tool-beside-the-package", "consumer-import",
-        "consumer-wrapper", "consumer-call"])
+        "import-name-of-two-parts", "typescript-function", "python-import", "python-call", "no-line",
+        "python-import-item", "python-import-renamed", "typescript-re-export", "typescript-import-item",
+        "tool-beside-the-package", "same-first-part-only", "consumer-import", "consumer-wrapper", "consumer-call"])
 def test_a_package_of_the_project_keeps_t1_only_at_its_definitions(tmp_path, name, library, file, line, kept):
     """A package of the project can import itself by name, so its own files are among its importers."""
-    counts = project(tmp_path, IN_PROJECT, "liba", "lib-b", "@acme/ui")
+    counts = project(tmp_path, IN_PROJECT, "liba", "lib-b", "@acme/ui", {"name": "google-auth", "ecosystem": "python"})
     listed = {row["name"]: [f["path"] for f in row["files"]]
               for row in json.loads(counts.read_text(encoding="utf-8"))["dependencies"]}
     assert file in listed[library], "the case does not reach the importer check"
