@@ -655,8 +655,11 @@ def test_a_source_file_is_matched_however_it_is_spelled(tmp_path, spelled):
     matched("ms", ["ms"], "src/config.js", 2),
     matched("ms", "ms", None, 2),
     record("ms", "source_reading", "T1-low", "T1-low", library="ms", source_file="src/config.js", source_line=2),
+    # The other spelling of a read by eye is as good a label.
+    record("ms", "source-read", "T1-low", "T1-low", library="ms", source_file="src/config.js", source_line=2),
+    record("ms", "qmd_bridge", "T2", "T1-low", library="ms", source_file="src/config.js", source_line=2),
 ], ids=["library-source", "imports-another-library", "library-not-counted", "library-not-a-name", "no-file",
-        "read-by-eye"])
+        "read-by-eye", "read-by-eye-other-spelling", "history"])
 def test_any_other_record_is_left_as_it_is(tmp_path, entry):
     counts = project(tmp_path, dict(APP, **{"node_modules/ms/index.js": "module.exports = function ms(v) {};\n"}),
                      "ms", "kleur", "dotenv")
