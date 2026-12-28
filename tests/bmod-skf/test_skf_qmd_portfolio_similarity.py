@@ -32,9 +32,9 @@ spec = importlib.util.spec_from_file_location("skf_qmd_portfolio_similarity", HE
 mod = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(mod)
 
-# How long the stand-in sleeps for a query that times out: past `--timeout 1`, and short, so a stand-in a kill
+# How long the stand-in sleeps for a query that times out: past `--timeout 5`, and short, so a stand-in a kill
 # missed ends soon.
-SLEEP = 3
+SLEEP = 15
 # A child the stand-in starts, as qmd's launcher starts its CLI, writes its marker this long after it starts.
 GRANDCHILD = ("import pathlib, sys, time; time.sleep(3); pathlib.Path(sys.argv[1]).write_text('x')")
 
@@ -134,8 +134,16 @@ class Qmd:
                               timeout=120, check=False, env=env, cwd=self.project)
 
 
-SIMILAR = ("similar", "--name", "demo", "--text-file", "-", "--cap", "12", "--concurrency", "4", "--timeout", "1",
+# The time limit is the helper's own default: a stand-in that answers starts Python first, which took 0.9 s on a busy
+# machine. A test of the limit itself gives its own.
+SIMILAR = ("similar", "--name", "demo", "--text-file", "-", "--cap", "12", "--concurrency", "4", "--timeout", "20",
            "--min-score", "0.6", "--top", "3")
+
+
+def _similar_within(seconds: int) -> list[str]:
+    args = list(SIMILAR)
+    args[args.index("--timeout") + 1] = str(seconds)
+    return args
 
 
 def _json(proc: subprocess.CompletedProcess):
@@ -149,12 +157,12 @@ def _json(proc: subprocess.CompletedProcess):
 # --------------------------------------------------------------------------
 
 
-@pytest.fixture
-def portfolio(tmp_path) -> Qmd:
+def _portfolio(root: Path, slow: dict | None = None) -> Qmd:
     """Fourteen -brief collections, the proposed name's own third, beside collections of other kinds.
 
     The sweep takes the first twelve -brief collections but `demo-brief`, so `b12` and `b13` stay out, though
-    `b13` would score highest. `b04` times out; `b05` exits non-zero and `b06` prints no JSON.
+    `b13` would score highest. `b04` finds nothing, or answers as `slow` says; `b05` exits non-zero and `b06`
+    prints no JSON.
     """
     names = ["b01-brief", "b02-brief", "demo-brief", "b03-brief", "notes", "b04-brief", "b05-brief", "demo-temporal",
              "b06-brief", "b07-brief", "b08-brief", "b09-brief", "b10-brief", "b11-brief", "b12-brief", "b13-brief"]
@@ -162,7 +170,7 @@ def portfolio(tmp_path) -> Qmd:
         "b01-brief": _hit(0.71, _brief("Markdown parsing for agents.")),
         "b02-brief": _hit(0.88, "not: [a brief"),
         "b03-brief": _hit(0.93, _brief("Render   markdown\n  to HTML.")),
-        "b04-brief": {**_hit(0.99, _brief("Slow.")), "sleep": SLEEP},
+        "b04-brief": slow or {"stdout": "[]\n"},
         "b05-brief": {"stderr": "boom\nmore\n", "exit": 2},
         "b06-brief": {"stdout": "No results found.\n"},
         "b07-brief": _hit(0.88, _brief(None)),
@@ -172,12 +180,18 @@ def portfolio(tmp_path) -> Qmd:
         "b13-brief": _hit(0.97, _brief("Past the cap.")),
         "demo-brief": _hit(1.0, _brief("Its own.")),
     }
-    return Qmd(tmp_path, _listing(*[(name, 1) for name in names]), queries=queries)
+    return Qmd(root, _listing(*[(name, 1) for name in names]), queries=queries)
 
 
-def test_similar_sweeps_the_cap_and_keeps_the_three_best_past_a_timeout(portfolio):
+@pytest.fixture
+def portfolio(tmp_path) -> Qmd:
+    return _portfolio(tmp_path)
+
+
+def test_similar_sweeps_the_cap_and_keeps_the_three_best_past_a_timeout(tmp_path):
+    portfolio = _portfolio(tmp_path, slow={**_hit(0.99, _brief("Slow.")), "sleep": SLEEP})
     started = time.monotonic()
-    result = _json(portfolio.run(*SIMILAR, stdin="Parse markdown\n  fast and   safe.\n"))
+    result = _json(portfolio.run(*_similar_within(5), stdin="Parse markdown\n  fast and   safe.\n"))
     assert time.monotonic() - started < 60
     assert result["hits"] == [
         {"name": "b03", "collection": "b03-brief", "score": 0.93, "description": "Render markdown to HTML. Use when "
@@ -186,7 +200,7 @@ def test_similar_sweeps_the_cap_and_keeps_the_three_best_past_a_timeout(portfoli
         {"name": "b07", "collection": "b07-brief", "score": 0.88, "description": None},
     ]
     assert result["skipped"] == [
-        {"collection": "b04-brief", "reason": "timed out after 1s"},
+        {"collection": "b04-brief", "reason": "timed out after 5s"},
         {"collection": "b05-brief", "reason": "exited 2: boom"},
         {"collection": "b06-brief", "reason": "printed no JSON"},
     ]
@@ -277,7 +291,7 @@ def test_a_timed_out_query_stops_what_it_started(tmp_path):
     marker = tmp_path / "grandchild-survived"
     qmd = Qmd(tmp_path, _listing(("b01-brief", 1)), queries={"b01-brief": {"sleep": 60, "grandchild": str(marker)}})
     started = time.monotonic()
-    result = _json(qmd.run(*SIMILAR, stdin="markdown"))
+    result = _json(qmd.run(*_similar_within(1), stdin="markdown"))
     assert result == {"hits": [], "skipped": [{"collection": "b01-brief", "reason": "timed out after 1s"}]}
     assert time.monotonic() - started < 30
     time.sleep(4)

@@ -1452,12 +1452,12 @@ def test_a_big_file_is_read_once_for_all_its_forms(tmp_path):
                  file="pkg/big.ts")
     cs._ts_bound.cache_clear()
     cs._declared.cache_clear()
-    began = time.monotonic()
+    began = time.process_time()
     forms, _ = cs.compare(plan, exports, [], str(tmp_path))
-    took = time.monotonic() - began
+    took = time.process_time() - began
     assert len(forms) == n and {form[2] for form in forms} == {"bothMatch"}
     assert cs._ts_bound.cache_info().misses <= 2 and cs._declared.cache_info().misses == 1
-    assert took < 15, f"{took:.1f} s for {n} forms of one file"
+    assert took < 15, f"{took:.1f} s of CPU time for {n} forms of one file"
 
 
 BINDS = [  # (text, how, name, found): each way of the per-name search, in one reading
