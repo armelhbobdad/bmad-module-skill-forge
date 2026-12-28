@@ -139,7 +139,7 @@ def _in_word(line: str, at: int) -> bool:
 def parts_of(name) -> list[str]:
     """The parts of an export's name, its own last; [] for one that cannot be looked for."""
     name, before = _RETURNS.sub("", name.strip()) if isinstance(name, str) else "", None
-    name = _RECEIVER.sub(r"\1", name)
+    name = _RECEIVER.sub(r"\1", name).replace("::<", "<")  # Rust's `foo::<T>()`
     while name != before:
         name, before = _GROUP.sub("\0", name), name
     name = _GROUPS.sub("", name)
@@ -148,7 +148,7 @@ def parts_of(name) -> list[str]:
     if not _NAME.fullmatch(shape) or name.endswith("::class"):
         return []
     parts = [part for part in re.split(_SEPARATORS, name.removeprefix("@")) if part]
-    return [] if parts[-1] == "default" or parts[-1].isdigit() else parts
+    return [] if parts[-1] in ("default", "operator") or parts[-1].isdigit() else parts
 
 
 def _holds(line: str, part: str) -> bool:

@@ -94,7 +94,7 @@ mkdir -p {forge_version}
 
 The provenance map of the stack this run replaces stays in place: §7 and §8 write the new one beside it, `{forge_version}/provenance-map.skf-tmp`, and §9 publishes it together with the package. So a run that fails or is killed before that leaves the earlier map beside the package it describes.
 
-**Rollback contract.** If a write of §2 to §9 fails, run `uv run {atomicWriteHelper} commit-dir --rollback --target {skill_package}`, purge any `{forge_version}/*-tmp` staging artifacts (the new provenance map is one) and HALT (exit 4, `halt_reason: "write-failure"`, phase `generate-output:write`, unless the section names another halt), keeping the run folder.
+**Rollback contract.** If a write of §2 to §9 fails, run `uv run {atomicWriteHelper} commit-dir --rollback --target {skill_package}`, purge any `{forge_version}/*-tmp` staging artifacts, `provenance-map.skf-tmp` only once §7 of this run has written it (one found at the start may be the only map of the published package), and HALT (exit 4, `halt_reason: "write-failure"`, phase `generate-output:write`, unless the section names another halt), keeping the run folder.
 
 ### 2. Stage SKILL.md
 

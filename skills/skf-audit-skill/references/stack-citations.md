@@ -49,7 +49,7 @@ When it does not exit 0, act on the JSON it printed:
 
 **Once the comparison is saved,** read `compared` and `warning` from the line the command printed:
 
-- **`compared` is 0:** no cited line could be compared, and a CLEAN score would vouch for lines nobody read. HALT with **exit 3**, `halt_reason: "source-unreadable"`, phase `stack-citations:compare`, `"path": "{provenanceMap}"`: "**No line `{skill_name}` cites could be compared.** {each item of `not_compared`: a file with the reason}. Run the audit again once those files can be read{; when an item names a folder that package managers fill, install the project's dependencies first}, or build the stack again with `[SS] Create Stack Skill`."
+- **`compared` is 0:** no cited line could be compared, and a CLEAN score would vouch for lines nobody read. HALT with **exit 3**, `halt_reason: "source-unreadable"`, phase `stack-citations:compare`, `"path": "{provenanceMap}"`: "**No line `{skill_name}` cites could be compared.** {each item of `not_compared`: a file with the reason}. {advice}" `{advice}` is "Build the stack again with `[SS] Create Stack Skill`." when every reason begins with `when the stack was built`, since nothing read today can help there. Otherwise it is "Run the audit again once those files can be read{; when an item names a folder that package managers fill, install the project's dependencies first}, or build the stack again with `[SS] Create Stack Skill`."
 - **Otherwise,** when `warning` is not null, record it, so the envelope shows that the score leaves those lines out: `uv run {emitEnvelopeHelper} record --run-dir "{run_dir}" --warning "{warning}"`.
 
 ### 2. Compile the Structural Drift Section

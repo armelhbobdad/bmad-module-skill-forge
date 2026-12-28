@@ -529,6 +529,10 @@ SPELLINGS = {
     "Foo(a)::bar": ("bar", "Foo(a)::bar", "Foo(a)::baz"),
     "obj():send()": ("send", "obj():send()", "obj():post()"),
     "Foo::<T>::bar": ("bar", "Foo::<u8>::bar();", "Foo::<u8>::baz();"),
+    "foo::<T>()": ("foo", "foo::<u8>();", "food::<u8>();"),
+    "foo(Bar).baz": ("baz", "foo(Bar).baz", "foo(Bar).bat"),
+    "dataclass": ("dataclass", "@dataclass", "class A:"),
+    "Foo.class": ("class", "load(Foo.class)", "load(Foo)"),
     "Enum.map/2": ("map", "Enum.map(all, f)", "Enum.each(all, f)"),
     "frame(width:height:)": ("frame", ".frame(width: 1, height: 2)", ".padding(width: 1)"),
     "(*Engine).GET": ("GET", "r.GET(\"/\", home)", "r.POST(\"/\", home)"),
@@ -544,9 +548,10 @@ SPELLINGS = {
 def test_a_line_that_names_the_receiver_is_the_cited_one():
     """A record's own line stands when it holds any part of the name, the type before it included."""
     assert [citations.parts_of(name) for name in ("(*Engine).GET", "Map<string, List<int>>.get(key)", "Facades\\Route::get", "@a/b-c.d",
-                                                  "Client.parse(a):Config", "app.use(json).listen(80)", "User.class")] \
+                                                  "Client.parse(a):Config", "app.use(json).listen(80)", "User.class", "foo(Bar).baz",
+                                                  "Vec::<Option::<T>>::new")] \
         == [["Engine", "GET"], ["Map", "get"], ["Facades", "Route", "get"], ["a", "b-c", "d"], ["Client", "parse"],
-            ["app", "use", "listen"], ["User", "class"]]
+            ["app", "use", "listen"], ["User", "class"], ["foo", "baz"], ["Vec", "new"]]
 
 
 @pytest.mark.parametrize("name", SPELLINGS)
@@ -565,7 +570,8 @@ def test_each_spelling_of_a_name_is_looked_for(tmp_path, name):
 
 @pytest.mark.parametrize("name", ["default", "lib.default", "default()", "color helpers", "helpers (kleur)", "GET /users", "/users", "v1.2",
                                   "example.com/api/2", "size()I", "NewClient(ctx)error", "use<Endpoint>Query", "Nullable<T>?", "f(x) -> T",
-                                  "(a)b", "<T as Into<U>>::into", "get(): (a) => b", "App\\Models\\User::class", "Foo<T>::class", "\u2764\ufe0fkleur", "operator<", "[Symbol.iterator]", "(x)", "@", ".", "a.", "", None, 7])
+                                  "(a)b", "<T as Into<U>>::into", "get(): (a) => b", "App\\Models\\User::class", "Foo<T>::class", "\u2764\ufe0fkleur", "operator<", "operator()", "Foo::operator[]",
+                                  "<T as Trait>::method", "::<T>", "Foo.<init>", "[Symbol.iterator]", "(x)", "@", ".", "a.", "", None, 7])
 def test_a_label_names_nothing(tmp_path, name):
     """Its record is compared by its line alone: never graded while the file is there, and the report says why."""
     assert citations.parts_of(name) == []
@@ -716,7 +722,7 @@ SAID = {
                                 "that reads differently is listed but not graded, so neither `drift_score` nor `warnings` shows it"),
     "the warning": ("bmod-skf/scripts/schemas/skf-audit-result-envelope.v1.json", "citations_not_compared (with their count of all) when a "
                     "code-mode stack's score leaves out citations that could not be compared"),
-    "the helper a build needs": ("skf-create-stack-skill/references/invocation-contract.md", "`skf-stack-citations.py` (step 7 §7, code mode)"),
+    "the helper a build needs": ("skf-create-stack-skill/references/invocation-contract.md", "`skf-stack-citations.py` (step 7 §7, code mode, also when it crashes)"),
     "the file of the comparison": ("bmod-skf/scripts/knowledge/version-paths.md", "or, for a stack built from the project, "
                                    "`stack-citations.json`,"),
     "a stack is built again": ("skf-update-skill/references/init.md", "the drift report says what changed: which constituent skills, or, for a "
@@ -846,6 +852,20 @@ def test_a_stack_none_of_whose_lines_can_be_compared_stops_in_step_1d(tmp_path):
         f"b.js: {NOTHING_NAMED}"]
     assert halted(tmp_path, step_1d_rules()[0], "; ".join(result["not_compared"])) == {
         "reason": "source-unreadable", "phase": "stack-citations:compare"}
+
+
+def test_a_stack_built_with_no_text_recorded_is_only_ever_told_to_build_again(tmp_path):
+    """No file read today can help: its hashes stay null. So the halt does not offer another audit."""
+    path = stack(tmp_path, {"b.js": JS}, [record("kleur.cyan", "a.js", 4), record("absent", "b.js", 1), record("default", "b.js", 99)])
+    assert [entry["source_line_hash"] for entry in json.loads(path.read_text(encoding="utf-8"))["entries"]] == [None] * 3
+    write(tmp_path / "proj", {"a.js": JS})  # readable now
+    result = audit(tmp_path)
+    assert result["compared"] == 0 and len(result["not_compared"]) == 3
+    build_again, otherwise = step_1d_rules()[0].split("`{advice}` is ")[1].split(" Otherwise it is ")
+    start = re.search(r"when every reason begins with `([^`]+)`", build_again)[1]
+    assert all(item.split(": ", 1)[1].startswith(start) for item in result["not_compared"])
+    assert build_again.startswith('"Build the stack again with `[SS] Create Stack Skill`."') and "Run the audit again" not in build_again
+    assert "Run the audit again once those files can be read" in otherwise and "or build the stack again" in otherwise
 
 
 def test_a_stack_of_installed_copies_only_stops_until_they_are_installed(tmp_path):

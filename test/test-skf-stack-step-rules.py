@@ -1148,7 +1148,8 @@ def test_a_build_replaces_the_published_map_only_with_its_package(tmp_path, reru
     if ends in ("rolled back", "the commit fails"):
         contract = sections["1"].split("**Rollback contract.**")[1]
         (back,) = re.findall(r"`(uv run \{atomicWriteHelper\} commit-dir --rollback [^`]*)`", contract)
-        (purge,) = re.findall(r"purge any `([^`]*)` staging artifacts \(the new provenance map is one\)", contract)
+        (purge,) = re.findall(r"purge any `([^`]*)` staging artifacts, `provenance-map\.skf-tmp` only once §7 of this run has written it",
+                              contract)
         assert contract.index(back) < contract.index(purge)
         _shell(back, values)  # exit 1: nothing was swapped in
         assert _shell(f"rm -rf {purge}", values).returncode == 0
@@ -1158,6 +1159,26 @@ def test_a_build_replaces_the_published_map_only_with_its_package(tmp_path, reru
         assert _shell(publish.split(" && ")[1], values).returncode == 0
     assert published() == (earlier if ends in ("rolled back", "the commit fails") else ["new", "new"])
     assert not list(folder.glob("*-tmp"))
+
+
+def test_a_staged_map_found_at_the_start_outlives_a_build_that_fails_before_section_7():
+    """#1496: a run that ended between the swap and the `mv` left the new package beside the earlier map, and the staged
+    map is the only one that describes it. A next build that fails early must not take it away."""
+    contract = _sections(_body(_read(GENERATE)))["1"].split("**Rollback contract.**")[1]
+    assert (f"`{STAGED_MAP}` only once §7 of this run has written it (one found at the start may be the only map of the "
+            "published package), and HALT") in contract
+
+
+def test_every_failed_write_before_the_swap_goes_back_to_the_earlier_stack():
+    """#1496: the sentences that send a failure of §7 to §9 to the rollback contract, each at its own call."""
+    sections = _sections(_body(_read(GENERATE)))
+    assert ("under its staging name `{forge_version}/provenance-map.skf-tmp`; if the write fails, invoke the rollback "
+            "contract from §1.") in sections["7"]
+    (failed,) = [line for line in sections["7"].splitlines() if line.startswith("- **Exit `1`:**")]
+    assert failed.endswith("or the write that failed (invoke the rollback contract from §1).")
+    assert sections["7"].rstrip().endswith("§8b refuses a code-mode map it never ran on.")
+    after = sections["9"].split("```")[2]
+    assert after.strip().startswith("When `commit-dir` fails, invoke the rollback contract from §1. When it printed `committed`")
 
 
 def test_only_the_publish_names_the_published_map():
