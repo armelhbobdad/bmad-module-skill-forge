@@ -68,7 +68,7 @@ Load `{sourceResolutionData}` completely. It says which brief field picks the re
 
 **A repository on another host than github.com that git could not read** (`{remoteSourceAccessData}` sends the run here)**:** no other tool of this run reads that host, and a repository of the same name on GitHub is another repository. **HARD HALT** (exit code 3, `source-not-found`, phase `extract`): "Could not read `{source_repo}`: {source_resolve_message}. Skill Forge reads a repository on another host than github.com only through git. Clone it and set `source_repo` in the brief to that folder. {access} Then re-run create-skill." `{host}` is the host the address names, without a port, and `{access}` goes by the kind of address:
 
-- `https://`, or no scheme and a `/` after the host: "If `gh` is signed in to the host, `gh auth setup-git --hostname {host}` lets git read it too."
+- `https://`, or no scheme and a `/` after the host or its port: "If `gh` is signed in to the host, `gh auth setup-git --hostname {host}` lets git read it too."
 - SSH (`ssh://`, or a `:` after the host as in `git@{host}:owner/name`): "Or check that your SSH key has access to {host}. If `gh` is signed in to the host, you can also write the address in its `https://` form and run `gh auth setup-git --hostname {host}`, which has no effect on an SSH address."
 - Any other: leave it out.
 

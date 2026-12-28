@@ -363,7 +363,8 @@ _URL_RE = re.compile(
     re.IGNORECASE,
 )
 _SCP_RE = re.compile(r"^(?:[^@/:]+@)?(?P<host>[^/:]{2,}):(?P<path>[^/].*?)/?$")
-_SHORTHAND_RE = re.compile(r"^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$")
+# `owner/repo`. A GitHub owner has no dot, so `<host>/<name>` never matches.
+_SHORTHAND_RE = re.compile(r"^[A-Za-z0-9_-]+/[A-Za-z0-9_.-]+$")
 # An address without its scheme: a host name with a dot, a port or none, then
 # at least an owner and a repository.
 _HOST_PATH_RE = re.compile(
