@@ -327,6 +327,9 @@ CASES = [
     case("js call gone, its import list over several lines", ("cyan", "kleur", "src/a.js", 6),
          {"src/a.js": "import {\n  cyan,\n  red,\n} from 'kleur';\n\ncyan(red('x'));\n"},
          {"src/a.js": "import {\n  cyan,\n  red,\n} from 'kleur';\n\nred('x');\n"}, "unchecked", "gone"),
+    case("js call gone, its require list over several lines", ("cyan", "kleur", "src/a.js", 6),
+         {"src/a.js": "const {\n  cyan,\n  red,\n} = require('kleur');\n\ncyan(red('x'));\n"},
+         {"src/a.js": "const {\n  cyan,\n  red,\n} = require('kleur');\n\nred('x');\n"}, "unchecked", "gone"),
     case("js call in a dynamic import's callback gone", ("cyan", "kleur", "src/a.js", 2),
          {"src/a.js": "import('kleur').then((kleur) => {\n  kleur.cyan('x');\n});\n"},
          {"src/a.js": "import('kleur').then((kleur) => {\n  kleur.red('x');\n});\n"}, "unchecked", "gone"),
@@ -450,6 +453,8 @@ CASES = [
     case("a call as far from its line as the import", ("cyan", "kleur", "src/a.js", 3),
          {"src/a.js": "import { cyan } from 'kleur';\n\ncyan('x');\n"},
          {"src/a.js": "import { cyan } from 'kleur';\n\n\n\ncyan('x');\n"}, "named, line 5"),
+    case("a file that starts with a byte order mark", ms, {"src/a.js": "\ufeff" + JS}, {}, "named"),
+    case("a file with Windows line ends", cyan, {"src/a.js": JS.replace("\n", "\r\n")}, {}, "named"),
     case("a call by optional chaining", ("kleur.cyan", "kleur", "src/a.js", 3),
          {"src/a.js": "import kleur from 'kleur';\n\nkleur?.cyan('x');\n"}, {}, "named"),
     # A use no rule can follow
@@ -465,7 +470,8 @@ CASES = [
     # A definition in a package of the project
     case("py package named by setup.py, export removed, a list still names it",
          ("connect", "liba", "libs/a/core.py", 3),
-         {"libs/a/setup.py": "raise SystemExit('never run')\nsetup(\n    name='liba',\n)\n",
+         {"libs/a/setup.py": "raise SystemExit('never run')\next = Extension(name='liba._fast')\nsetup(\n"
+                           "    name='liba',\n)\n",
           "libs/a/core.py": "__all__ = ['connect']\n\n" + CORE_PY},
          {"libs/a/core.py": "__all__ = ['connect']\n\nprint('no connect')\n"}, "removed", row="package export"),
     case("py package named by setup.cfg, export removed", ("connect", "lib-a", "libs/a/core.py", 1),
@@ -619,6 +625,16 @@ CASES = [
           RECORD + "click/utils.py,,\n"},
          {"libs/click/utils.py": None, "libs/click-8.1.7.dist-info/RECORD": None}, "unchecked", "removed",
          row="uninstalled"),
+    case("a copy with no install record that imports itself, export removed, a list still names it",
+         ("connect", "pyyaml", "libs/yaml/api.py", 4),
+         {"libs/yaml/api.py": "import yaml.reader\n\n__all__ = ['connect']\n" + CORE_PY},
+         {"libs/yaml/api.py": "import yaml.reader\n\n__all__ = ['connect']\n"}, "unchecked", "removed",
+         row="vendored"),
+    case("a use by a star import, untouched", ("safe_load", "pyyaml", "app/a.py", 3),
+         {"app/a.py": "from yaml import *\n\nsafe_load('a')\n"}, {}, "named", row="use"),
+    case("a use by a star import, one line down", ("safe_load", "pyyaml", "app/a.py", 3),
+         {"app/a.py": "from yaml import *\n\nsafe_load('a')\n"},
+         {"app/a.py": "from yaml import *\n\n\nsafe_load('a')\n"}, "unchecked", "named, line 4"),
     # A project file that defines the name of the library export it calls
     *(case(f"a wrapper on one line, {title} renamed", ("get", library, file, 3), {file: head + before},
            {file: head + before.replace("get(url)", "fetchIt(url)", 1).replace("get = ", "fetchIt = ", 1)}, "unchecked",
@@ -630,6 +646,15 @@ CASES = [
            "export const get = (url) => axios.get(url);\n"),
           ("a py function", "requests", "app/w.py", "import requests\n\n", "def get(url): return requests.get(url)\n"),
           ("a py lambda", "requests", "app/w.py", "import requests\n\n", "get = lambda url: requests.get(url)\n"))),
+    case("a wrapper moved to another module, its name imported from there", ("get", "axios", "src/w.js", 4),
+         {"src/w.js": "import axios from 'axios';\n\n\nexport function get(u) {\n  return axios.get(u);\n}\n"},
+         {"src/w.js": "import axios from 'axios';\nimport { get } from './http.js';\n\n"
+                      "get('/x') || axios.post('/y');\n"},
+         "unchecked", "removed", row="wrapper gone"),
+    case("a wrapper gone, a call of its name left", ("get", "requests", "app/w.py", 4),
+         {"app/w.py": "import requests\n\n\ndef get(url):\n    return requests.get(url)\n\n\nget('/x')\n"},
+         {"app/w.py": "import requests\n\n\nget('/x')\nrequests.post('/x')\n\nget('/y')\n".replace(
+             "\nget('/x')\n", "\n")}, "unchecked", "removed", row="wrapper gone"),
     case("a wrapper gone, its line now holds the library's call", ("get", "requests", "app/w.py", 4),
          {"app/w.py": "import requests\n\n\ndef get(url):\n    return requests.get(url)\n"},
          {"app/w.py": "import requests\n\n\nrequests.get('/x')\n"}, "named", "removed", row="wrapper gone, line"),
@@ -1196,17 +1221,16 @@ def test_no_generated_project_stops_the_audit_or_loses_a_record(tmp_path, monkey
             continue
         listed = {key: {(item["name"], item["file"]) for item in result["diff"].get(key, [])}
                   for key in ("removed", "added", "uses_gone", "uses_unchecked")}
-        public = {entry["export_name"]: entry.get("reexported_as") for entry in provenance["entries"]}
-        uses = {(name, use["file"]) for use in result["snapshot"].get("uses", [])
-                for name in (use["name"], public.get(use["name"]))}
+        uses = {(name, use["file"]) for use in result["snapshot"].get("uses", []) for name in (use["name"], "Public")}
         if without is not None:
             # The rule only takes away, but for a move from or to a file whose exports it leaves out. A record it takes
-            # from the removed ones is in its own list.
+            # from the removed ones is in its own list, or was also an added one: of a file two libraries are cited
+            # in, an export matches its record once the other library's is known to be a use.
             before = {key: {(item["name"], item["file"]) for item in without[key]} for key in ("removed", "added")}
             moved = {item["name"] for item in without["moved"]}
             for key in ("removed", "added"):
                 assert {item for item in listed[key] - before[key] if item[0] not in moved} == set(), why
-            assert before["removed"] - listed["removed"] <= uses, why
+            assert before["removed"] - listed["removed"] <= uses | (before["added"] - listed["added"]), why
         assert listed["uses_gone"] | listed["uses_unchecked"] <= uses, why
         assert all(use["reason"] for use in result["snapshot"].get("uses", [])), why
         assert not (untouched and listed["uses_gone"]), why

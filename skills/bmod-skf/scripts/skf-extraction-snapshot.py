@@ -213,8 +213,9 @@ build
                    a name in a language whose comments nothing here can
                    tell from code (Groovy); or, with no commit to read, a
                    name the file holds only behind the library's
-                   (`axios.get` for `get`) while the line the entry cites
-                   does not hold it or defines a function: that call may
+                   (`axios.get` for `get`), or that no import of the library
+                   brings, while the line the entry cites does not hold it or
+                   defines a function, or another module gives it: a call may
                    have moved, or the project's own `get` be gone
 
   Comments do not count, nor does what a Python triple-quoted string or any
@@ -489,7 +490,7 @@ FUNCTION_ROW_RE = re.compile(
     r"|[\w$]\s*(?::[^=]*)?=\s*(?:async\b\s*)?(?:function\b|lambda\b|(?:\([^()]*\)|[\w$]+)\s*(?::[^=]+)?=>)"
     r"|^\s*(?!(?:if|for|while|switch|catch|with|return)\b)(?:[\w$<>\[\],.?]+\s+)*[\w$]+\s*\([^()]*\)[^;(){}=]*\{")
 GO_MODULE_RE = re.compile(r'^\s*module\s+"?(?P<name>[^\s"]+)', re.M)
-# The literal `name=` of a setup.py's setup() call.
+# The first literal `name=` after `setup(` in a setup.py.
 SETUP_NAME_RE = re.compile(r"^[^#\n]*?\bname\s*=\s*(?P<quote>['\"])(?P<name>[\w.-]+)(?P=quote)", re.M)
 PHP_NAMESPACE_RE = re.compile(r"^\s*namespace\s+(?P<name>[A-Za-z_]\w*(?:\\\w+)*)", re.M)
 RUN_STAMP_RE = re.compile(r"(\d{4})(\d{2})(\d{2})-(\d{2})(\d{2})(\d{2})")
@@ -538,7 +539,7 @@ def _verifier():
     a file is (`_module_name`), the base of a variant name (`fold_base`) and
     the lines of a TS/JS file outside every bracket (`_js_line_depths`)."""
     return _sibling("skf-verify-provenance-completeness.py", "baseline_gaps", "declared_line", "_module_name",
-                    "fold_base", "_js_line_depths", "_cited_parts", "_js_import_list_lines", "_walk_skips_folder",
+                    "fold_base", "_js_line_depths", "_cited_parts", "_walk_skips_folder",
                     "_VENDORED_SEGMENTS", "TEST_FOLDERS", "LOOKUP_WALK_FOLDERS")
 
 
@@ -1244,7 +1245,6 @@ class _CitedText:
         rules, suffix = _import_rules(), Path(file).suffix
         self.language = next((language for language, suffixes in rules.LANGUAGE_EXTENSIONS.items()
                               if suffix in suffixes), None)
-        text = text.removeprefix("\ufeff")
         self.records = rules.extract_records(self.language, text, file) if self.language else []
         self.lines = rules._lines(text)
         joined, self.readable = "\n".join(self.lines), True
@@ -1267,13 +1267,8 @@ class _CitedText:
         # crate and is a use.
         self.import_rows: set[int] = set()
         for number in {number for number, _, _ in self.records}:
-            # A TS/JS record gives the row of its `from` or its call, so what follows it is no part of the import.
-            if self.language == "js":
-                self.import_rows.add(number)
-            elif self.language != "rust" or RUST_IMPORT_RE.match(self.rows[number - 1]):
+            if self.language != "rust" or RUST_IMPORT_RE.match(self.rows[number - 1]):
                 self.import_rows |= self._statement(number)
-        if self.language == "js":
-            self.import_rows |= _verifier()._js_import_list_lines(self.rows)
         # word -> the rows that hold it, so that a name is looked for on its own rows only
         self.words: dict[str, list[int]] = {}
         for number, row in enumerate(self.rows, 1):
@@ -1282,15 +1277,21 @@ class _CitedText:
         self._imported: dict[tuple, set[int]] = {}
         self._brought: dict[tuple, set[str]] = {}
 
-    def _statement(self, first: int) -> set[int]:
-        """The rows of the import statement that starts at `first`: to where its brackets close."""
-        depth, last = 0, first
+    def _statement(self, number: int) -> set[int]:
+        """The rows of the import statement recorded at `number`: down to
+        where its brackets close. A TS/JS one is recorded at its `from` or
+        its call, so what follows is no part of it, and its rows go up from a
+        `}` that starts that row to where it opens."""
+        up = self.language == "js"
+        if up and not self.rows[number - 1].lstrip().startswith("}"):
+            return {number}
+        depth, last = 0, number
         while True:
             row = self.rows[last - 1]
-            depth += sum(row.count(c) for c in "([{") - sum(row.count(c) for c in ")]}")
-            if last == len(self.rows) or (depth <= 0 and not row.rstrip().endswith("\\")):
-                return set(range(first, last + 1))
-            last += 1
+            depth += (sum(row.count(c) for c in "([{") - sum(row.count(c) for c in ")]}")) * (-1 if up else 1)
+            if last == (1 if up else len(self.rows)) or (depth <= 0 and (up or not row.rstrip().endswith("\\"))):
+                return set(range(min(number, last), max(number, last) + 1))
+            last += -1 if up else 1
 
     def _wanted(self, names: tuple[str, ...]) -> set[str]:
         return {_import_rules()._key(self.language, name) for name in names} if self.language else set()
@@ -1307,8 +1308,7 @@ class _CitedText:
         """The words that stand for the library in this file: those of its
         import statements and of its import names."""
         if names not in self._brought:
-            rows = {row for number in self.imported(names) & self.import_rows
-                    for row in ({number} if self.language == "js" else self._statement(number))}
+            rows = {row for number in self.imported(names) & self.import_rows for row in self._statement(number)}
             self._brought[names] = {word for text in (*(self.lines[row - 1] for row in rows), *names)
                                     for word in WORD_RE.findall(text)}
         return self._brought[names]
@@ -1331,16 +1331,11 @@ class _CitedText:
                 qualified = QUALIFIED_RE.match(row[max(start - QUALIFIER_LENGTH, 0):start][::-1])
                 yield number, found, (qualified["by"] or "")[::-1] if qualified else None
 
-    def named(self, name: str, names: tuple[str, ...]) -> tuple[list[int], bool]:
-        """(the rows that hold `name`, True when one holds it alone): bare,
-        or after a qualifier that stands for the library
-        (`yaml.safe_load`, never `other.safe_load`)."""
-        rows, alone, own = [], False, self.brought(names)
-        for number, _, qualified in self._found(name):
-            alone = alone or qualified is None
-            if (qualified is None or qualified in own) and (not rows or rows[-1] != number):
-                rows.append(number)
-        return rows, alone
+    def named(self, name: str, names: tuple[str, ...]) -> list[int]:
+        """The rows that hold `name`: bare, or after a qualifier that stands
+        for the library (`yaml.safe_load`, never `other.safe_load`)."""
+        own = self.brought(names)
+        return sorted({number for number, _, qualified in self._found(name) if qualified is None or qualified in own})
 
     def declares(self, name: str, names: tuple[str, ...]) -> bool:
         """True when a row declares `name` with a definition keyword or
@@ -1511,7 +1506,8 @@ class _Ownership:
             except configparser.Error:
                 return None
             return config.get("metadata", "name", fallback=None) or None
-        found = (GO_MODULE_RE if path.name == "go.mod" else SETUP_NAME_RE).search(text)
+        found = GO_MODULE_RE.search(text) if path.name == "go.mod" else SETUP_NAME_RE.search(
+            re.split(r"\bsetup\s*\(", text, maxsplit=1)[-1])
         return found["name"] if found else None
 
     def _names_it(self, folder: PurePosixPath, manifest: str, library: str, file: str) -> bool:
@@ -1593,7 +1589,7 @@ class _Ownership:
 def _regular_text(path: Path) -> str | None:
     """The UTF-8 text of `path`, or None: a pipe, a device or a link to one is never opened."""
     try:
-        return path.read_bytes().decode("utf-8") if path.is_file() else None
+        return path.read_bytes().decode("utf-8-sig") if path.is_file() else None
     except (OSError, UnicodeDecodeError):
         return None
 
@@ -1622,7 +1618,7 @@ def _state_since(name: str, library: str, line: int | None, now: _CitedText, the
                  names: tuple[str, ...]) -> tuple[str, int | None, str]:
     """(state, the line it is named on today, why) of a use the map's commit
     proves: `then` is the file there, `now` the one of today."""
-    at, was = now.named(name, names)[0], then.named(name, names)[0]
+    at, was = now.named(name, names), then.named(name, names)
     if not now.imported(names) and then.imported(names):
         return GONE, None, f"the file does not import {library}"
     if not at:
@@ -1640,7 +1636,7 @@ def _state_today(name: str, library: str, line: int | None, now: _CitedText, nam
     """The same of a use only today's file can prove, by its import of the
     library. `known` is True when `names` are no guess, and `read` when git
     could read the file at the map's commit, which did not name it."""
-    (at, alone), imported = now.named(name, names), now.imported(names)
+    at, imported = now.named(name, names), now.imported(names)
     if not imported:
         if at:
             return UNCHECKED, None, f"the file names it, but no import of {library} was found there"
@@ -1654,10 +1650,12 @@ def _state_today(name: str, library: str, line: int | None, now: _CitedText, nam
     calls = [number for number in at if number not in now.import_rows]
     if not calls:
         return UNCHECKED, None, "only an import still names it"
-    if not alone and (line not in at or FUNCTION_ROW_RE.search(now.rows[line - 1][:1000])):
-        # The project's own `get`, now gone, or a call of `axios.get` recorded as `get`.
-        return UNCHECKED, None, (f"the file names it only as part of {library}, and nothing shows whether the file "
-                                 "defined it")
+    # A name the library's import brings is the library's. Any other may be the project's own `get`, now gone, while
+    # `axios.get` is still called or `get` comes from another module: only the cited line can show a use of it.
+    if re.split(r"\.|::", name)[0] not in now.brought(names) and (
+            line not in at or FUNCTION_ROW_RE.search(now.rows[line - 1][:1000])
+            or any(number in now.import_rows - imported for number in at)):
+        return UNCHECKED, None, f"nothing shows whether the name the file holds is {library}'s or was the file's own"
     # Nothing shows whether the record cited the import or a call, so the nearest of both, a call before an import.
     return NAMED, line if line in at else _nearest(calls + at, line), "still named in the file"
 
@@ -1706,7 +1704,7 @@ def _uses(provenance: dict, source_root: Path, roots: list[Path], held: set[tupl
         ruled = file not in unread and Path(file).suffix in (*PYTHON_FILES, *_import_rules().LANGUAGE_EXTENSIONS["js"])
         own = any(at is not None and at.inside(names) for at in (text, before)) or (
             Path(file).suffix in (".rb", ".swift") and ownership.like(library, file))
-        proven = not own and before is not None and bool(before.named(name, names)[0]) and (
+        proven = not own and before is not None and bool(before.named(name, names)) and (
             ruled or bool(before.imported(names)))
         settled = proven or ruled or (not own and text is not None and bool(text.imported(names)))
         if not settled:
