@@ -192,7 +192,7 @@ class File:
             named = self.naming(parts)
             if not named:
                 return ""
-            if line not in named and not any(_holds(text, part) for part in parts):
+            if not any(_holds(text, part) for part in parts):
                 return self.lines[_nearest(named, line) - 1]
         return text
 

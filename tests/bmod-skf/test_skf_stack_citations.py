@@ -202,9 +202,9 @@ ROWS = {
                                             NO_TEXT_CITED)
        for where, line in {"on no line": 0, "on a blank line": 1, "past the end": 9}.items()},
     # A library's installed copy that is not installed here says nothing about the project. `vendor` is committed.
-    **{f"an installed copy that is gone, {file.split('/')[0]}": ({file: PY}, "yaml.load", file, 4, {file: None}, "not_compared",
+    **{f"an installed copy that is gone, {file}": ({file: PY}, "yaml.load", file, 4, {file: None}, "not_compared",
                                                                  NOT_THERE, NOT_INSTALLED)
-       for file in (VENV, "venv/lib/a.py", "env/Lib/site-packages/a.py", "usr/lib/python3/dist-packages/a.py",
+       for file in (".venv/src/yaml/a.py", VENV, "venv/lib/a.py", "env/Lib/site-packages/a.py", "usr/lib/python3/dist-packages/a.py",
                     "app/node_modules/kleur/index.js")},
     "a vendored copy that is gone": ({"vendor/a.py": PY}, "yaml.load", "vendor/a.py", 4, {"vendor/a.py": None}, "missing", NOT_THERE),
     "a file named like such a folder": ({"src/venv": PY}, "yaml.load", "src/venv", 4, {"src/venv": None}, "missing", NOT_THERE),
@@ -240,6 +240,10 @@ ROWS = {
     "an export default, edited": ({"a.js": "export default 1;\n"}, "default", "a.js", 1, {"a.js": "export default 2;\n"},
                                   "changed", NO_NAME),
     "a label, its line gone": ({"a.js": JS}, "color helpers (kleur)", "a.js", 4, {"a.js": "x\n"}, "changed", NO_NAME),
+    "the same text on several lines": ({"a.js": "cyan(x)\n" * 9}, "cyan", "a.js", 4, {"a.js": "cyan(x)\n1\n2\n3\ncyan(x)\n4\ncyan(x)\n"},
+                                       "same", "line 5 reads the same"),
+    "a name after a longer word that starts like it": ({"a.js": JS}, "kleur.cyan", "a.js", 4, {"a.js": "cyanide; cyan;\n"}, "changed",
+                                                       "line 1 names it"),
     "a longer hyphenated name stays": (
         {"a.js": "import React from 'react';\nimport { createRoot } from 'react-dom/client';\n"}, "react", "a.js", 1,
         {"a.js": "import { createRoot } from 'react-dom/client';\n"}, "changed", "line 1 names it"),
@@ -499,8 +503,16 @@ SPELLINGS = {
     "(*Stack[T]).Push": ("Push", "s.Push(1)", "s.Pop()"),
     "::std::move": ("move", "auto b = std::move(a);", "auto b = a;"),
     "example.com/client/v3": ("v3", "import \"example.com/client/v3\"", "import \"example.com/client/v2\""),
+    "\u0645\u06cc\u200c\u062e\u0648\u0627\u0647\u0645": (  # Persian, with the mark that keeps two letters apart
+        "\u0645\u06cc\u200c\u062e\u0648\u0627\u0647\u0645", "x = \u0645\u06cc\u200c\u062e\u0648\u0627\u0647\u0645()", "x = \u0645\u06cc()"),
     "नमस्ते.हिन्दी": ("हिन्दी", "नमस्ते.हिन्दी()", "नमस्ते.हिन्दीभाषा()"),
 }
+
+
+def test_a_line_that_names_the_receiver_is_the_cited_one():
+    """A record's own line stands when it holds any part of the name, the type before it included."""
+    assert [citations.parts_of(name) for name in ("(*Engine).GET", "Map<string, List<int>>.get(key)", "Facades\\Route::get", "@a/b-c.d")] \
+        == [["Engine", "GET"], ["Map", "get"], ["Facades", "Route", "get"], ["a", "b-c", "d"]]
 
 
 @pytest.mark.parametrize("name", SPELLINGS)
@@ -641,6 +653,46 @@ def test_the_steps_route_these_stacks_and_say_what_was_not_compared():
     assert "its `beside_score` is not empty, write that text after the score, as it stands" in report
     assert "with the text §1 wrote after it" in report, "the closing message gives the score alone"
     assert "**No cited export went missing**, among the lines that could be compared." in report
+
+
+# What a file must say of these stacks for a run, or a reader, to act right: (the file, its words).
+SAID = {
+    "the route": ("skf-audit-skill/references/init.md", "If `{code_mode_stack}` is true (a v2 stack built from this project), its provenance "
+                  "entries mostly cite"),
+    "the plan shown": ("skf-audit-skill/references/init.md", "- {Code-mode stack, at any tier: the project lines the stack cites, compared as "
+                       "text with what they held when the stack was built (step 1d), with no source re-index}"),
+    "why there is no baseline, in the order of its two causes": (
+        "skf-audit-skill/references/init.md", "{was built before Skill Forge recorded the lines a stack cites / cites no line of this project}"),
+    "step 1d as done": ("skf-audit-skill/references/stack-citations.md", "append `'stack-citations'` to `stepsCompleted`"),
+    "one source of findings": ("skf-audit-skill/references/severity-classify.md", "A code-mode stack has none either: when "
+                               "`{auditDataFolder}/stack-citations.json` exists, step 1d saved it, so the command projects that file alone:"),
+    "what to do, also at CLEAN": ("skf-audit-skill/references/report.md", "and there is a finding or a `beside_score`:}"),
+    "the counts beside the score": ("skf-audit-skill/references/report.md", "`CLEAN, 1 of 10 citations reads differently`"),
+    "not Update Skill": ("skf-audit-skill/references/report.md", "to build the stack again from the project as it is now: `[US] Update Skill` "
+                         "does not take a stack."),
+    "the stages skipped": ("skf-audit-skill/SKILL.md", "Stage 1d replaces them in the same way for a code-mode stack."),
+    "the re-index skipped": ("skf-audit-skill/references/structural-diff.md", "Nor does a stack built from this project: step 1 sends it to "
+                             "step 1d (`stack-citations.md`)."),
+    "the halt of step 1d": ("skf-audit-skill/references/headless-contract.md", "step 1d §1 (no cited line of a code-mode stack could be compared)"),
+    "the halt of step 1": ("skf-audit-skill/references/headless-contract.md", "a code-mode stack that cites no line or was built before SKF "
+                           "recorded the lines it cites"),
+    "the counts for a caller": ("skf-audit-skill/references/headless-contract.md", "its `summary` also holds `citations`: how many citations read "
+                                "the same, read differently, are named no longer or could not be compared, and how many cited files changed. A line "
+                                "that reads differently is listed but not graded, so neither `drift_score` nor `warnings` shows it"),
+    "the warning": ("bmod-skf/scripts/schemas/skf-audit-result-envelope.v1.json", "citations_not_compared (with their count of all) when a "
+                    "code-mode stack's score leaves out citations that could not be compared"),
+    "the helper a build needs": ("skf-create-stack-skill/references/invocation-contract.md", "`skf-stack-citations.py` (step 7 §7, code mode)"),
+    "a hash, never the text": ("skf-create-stack-skill/assets/provenance-map-schema.md", "the sha256 of the cited line"),
+    "the field of an entry": ("skf-create-stack-skill/assets/provenance-map-schema.md", '"source_line_hash": "sha256:{hash of the cited line}"'),
+    "what is checked": ("../docs/concepts.md", "A stack built from your project's code is checked by the lines of your project it cites: does each "
+                        "still read as it did when the stack was built?"),
+}
+
+
+@pytest.mark.parametrize("what", SAID)
+def test_the_files_say(what):
+    file, words = SAID[what]
+    assert (REPO / "skills" / file).read_text(encoding="utf-8").count(words) >= 1
 
 
 # --------------------------------------------------------------------------
