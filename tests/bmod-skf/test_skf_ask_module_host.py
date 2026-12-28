@@ -388,7 +388,7 @@ def test_the_folder_of_the_package(host, target, tag, subdir, skill):
     # The path does not say which of two such parts is the module's: one folder for each, the first part first.
     ("a.example/x/v2/y/v3", "v2/y/v3", "y-v3", [("y/v3", "y-v3"), ("v2/y", "y")]),
     ("a.example/x/v3/y/v2/z", "v3/y/v2/z", "z", [("y/v2/z", "z"), ("v3/y/z", "z")]),
-    ("a.example/x/v2/v2", "v2/v2", "v2-v2", [("v2", "one")]),
+    ("a.example/x/v2/v2", "v2/v2", "v2-v2", [("v2", "one"), ("v2", "one")]),
     # With a version, those of its own number.
     ("a.example/x/v3/y/v2/z@v2.1.0", "v3/y/v2/z", "z", [("v3/y/z", "z")]),
     ("a.example/x/v3/y/v2/z@v4.1.0", "v3/y/v2/z", "z", []),
@@ -665,6 +665,17 @@ def test_the_tag_found_says_which_folder_comes_first(probe, monkeypatch):
     out = mod.ask_module_host("pkg.go.dev/github.com/acme/x/v2/a/v2/b/v2@v2.1.0")
     assert [entry["version_tag"] for entry in out["fallbacks"]] == [None, "v2/a/v2.1.0", "v2/a/v2/b/v2.1.0"]
     assert _folder_of_the_step(out, ["a/v2/b/v2/a.go", "v2/a/b/v2/a.go", "v2/a/v2/b/a.go"], "v2/a/v2.1.0") == ("v2/a/b/v2", "b-v2")
+
+
+def test_two_parts_side_by_side_keep_a_tag_each(probe, monkeypatch):
+    """Leaving either `v2` out gives one folder, and each has a tag of its own that leads to it."""
+    out = mod.ask_module_host("pkg.go.dev/github.com/acme/x/v2/a/v2/v2@v2.1.0")
+    assert [(entry["subdir"], entry["version_tag"]) for entry in out["fallbacks"]] == [
+        ("a/v2/v2", None), ("v2/a/v2", "v2/a/v2.1.0"), ("v2/a/v2", "v2/a/v2/v2.1.0")]
+    files = ["a/v2/v2/a.go", "v2/a/v2/a.go"]
+    for tag, folder in (("v2/a/v2/v2.1.0", "v2/a/v2"), ("v2/a/v2.1.0", "v2/a/v2"), ("v2.1.0", "a/v2/v2")):
+        assert _tag_of_the_step(probe, monkeypatch, out, [tag])[0] == tag
+        assert _folder_of_the_step(out, files, tag)[0] == folder
 
 
 @pytest.mark.parametrize("target, modules", [
@@ -1098,8 +1109,11 @@ def test_the_docstring_says_what_the_fields_hold():
     """The step's author reads the fields there: each sentence is one the tests above prove."""
     doc = " ".join(mod.__doc__.split())
     for sentence in (
+        "From its version 2 on a module's path ends in `/v<N>`, for which a repository need not hold a folder, and a path alone does not "
+        "say which `v<N>` part that is.",
         "So each entry leaves one such part out, N being 2 or higher, the first part of the path first: `v4/plugins/v4` gives "
-        "`plugins/v4` and `v4/plugins`, `v5/pgxpool` gives `pgxpool`, and `v2` the root (null) under the repository's name.",
+        "`plugins/v4` and `v4/plugins`, `v5/pgxpool` gives `pgxpool`, and `v2` the root (null) under the repository's name. "
+        "Two entries can name one folder (`v2/v2`).",
         'a list of {"subdir", "skill_name", "version_tag", "module"}, the last two being the tag in version_tags (null for the version '
         "itself) and the path of the module that has the package there.",
         "Empty when there is none, and for a version with `+incompatible` target_version: the version after an `@`, "

@@ -226,11 +226,11 @@ it. The output (stdout JSON; every key is always present):
                   higher, the first part of the path first: `v4/plugins/v4`
                   gives `plugins/v4` and `v4/plugins`, `v5/pgxpool` gives
                   `pgxpool`, and `v2` the root (null) under the repository's
-                  name. Where a page names its module, only the last part of
-                  that module's path counts; else, with a target_version, only
-                  the parts of its own number (`v3/y` at v1.2.0 has none).
-                  Empty when there is none, and for a version with
-                  `+incompatible`
+                  name. Two entries can name one folder (`v2/v2`). Where a page
+                  names its module, only the last part of that module's path
+                  counts; else, with a target_version, only the parts of its own
+                  number (`v3/y` at v1.2.0 has none). Empty when there is none,
+                  and for a version with `+incompatible`
   target_version: the version after an `@`, `+incompatible` dropped
   version_tag:    ok: the tag Go gives that version when the module lies in a
                   folder, `service/s3/v1.50.0`, with no major version in the
@@ -745,12 +745,7 @@ def _without_secret(address: str) -> str:
     """
     login = _LOGIN_RE.match(address)
     if login and _asked_host(login.group(2)):
-        return login.group(1) + address[login.start(2):login.end()] + _without_secret_in(address[login.end():])
-    return _without_secret_in(address)
-
-
-def _without_secret_in(address: str) -> str:
-    """An address, or its path, less one `<user>:<secret>@`, wherever it stands."""
+        address = login.group(1) + address[login.start(2):]
     ends = [match.start() for match in re.finditer(r"@([^/:@]*)", address) if _asked_host(match.group(1))]
     end = ends[-1] if ends else address.rfind("@")
     colon = re.search(r":(?!//|[0-9]+/)", address[:max(end, 0)])  # not a scheme's, nor a port's
@@ -1193,12 +1188,10 @@ def ask_module_host(text: str) -> dict:
         return f"{place}/v{asked.version.lstrip('vV')}" if place else None
 
     if subdir:
-        others: dict[Optional[str], dict] = {}
         for n in majors:
             other = _clean_subdir("/".join((folder, *below[:n], *below[n + 1:])))
-            others.setdefault(other, {"subdir": other, "skill_name": _folder_skill_name(other, repo),
-                                      "version_tag": tag_in(below[:n]), "module": "/".join((prefix, *below[:n + 1]))})
-        out["fallbacks"] = list(others.values())
+            out["fallbacks"].append({"subdir": other, "skill_name": _folder_skill_name(other, repo),
+                                     "version_tag": tag_in(below[:n]), "module": "/".join((prefix, *below[:n + 1]))})
     if majors:
         modules = [below[:n] for n in reversed(majors)]
     elif asked.module:
