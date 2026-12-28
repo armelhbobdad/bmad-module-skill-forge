@@ -1070,7 +1070,8 @@ class TestComponentExtractionProse:
                 '[--patterns-file "{component_scan}/patterns.txt"] --files-to "{component_scan}/files.txt" '
                 '--kept-to "{component_scan}/kept.txt"') in phase_1
         flat = " ".join(phase_1.split())
-        assert ("pipe it the repository's file list, `gh api 'repos/{owner}/{repo}/git/trees/{source_ref}?recursive=1' "
+        assert ("pipe it the repository's file list, "
+                "`gh api --hostname github.com 'repos/{github_repo}/git/trees/{source_ref}?recursive=1' "
                 "--jq '.tree[] | select(.type == \"blob\") | .path'`, with `--files-from -` in place of `--source-root`") in flat
         assert "Write the filtered file list" not in _text()
         assert "Count matches per pattern category" not in _text()
