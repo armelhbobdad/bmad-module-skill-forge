@@ -1207,6 +1207,39 @@ def test_tier_text_promises_t1_only_for_an_ast_grep_match():
     assert "one it cannot match is read by eye and stays T1-low" in _slice(concepts, "- **Forge:**", "\n")
 
 
+def test_docs_say_what_a_code_mode_stack_cites_and_what_t1_means_there():
+    """Step 4 of Stack Skill reads the project files that import a library, so a match there can be an import or a
+    call. SKF 14.4.0 and earlier labeled each match T1, whatever it matched."""
+    extract = _read(SRC / "skf-create-stack-skill" / "references" / "parallel-extract.md")
+    assert "Each subprocess reads the files that import its library" in extract
+    model, concepts = _read(SKILL_MODEL), _read(CONCEPTS)
+    tiers = _slice(model, "## Confidence Tiers\n", "\n## ")
+    note = _paragraph(tiers, "**A stack built from your project's code cites how your project uses a library.**")
+    for token in ("reads the files of your project that import each library",
+                  "names a line that imports or calls an export, not the line that defines it in the library",
+                  "check it in the library before you rely on it", "`T1` stands for a match on the definition here too",
+                  "a stack built by SKF 14.4.0 or earlier can also carry it on an import or a call"):
+        assert token in note, token
+    # Each sentence that ties T1 to any match, or names the cited lines, leads to that paragraph.
+    [forge] = [line for line in model.splitlines() if line.startswith("| **Forge** |")]
+    assert "[A stack built from your project's code](#confidence-tiers) is an exception" in forge
+    code_mode = _paragraph(model, "In code-mode, the source is your project repo")
+    assert "Most of those lines import or call an export; they do not define it" in code_mode
+    assert "[Confidence Tiers](#confidence-tiers)" in code_mode
+    label = _paragraph(concepts, "**The label follows the tool, not the tier.**")
+    assert ("A stack built from your project's code is an exception: most of its citations name a line where your "
+            "project imports or calls an export, not its definition") in label
+    assert "(/docs/skill-model.md#confidence-tiers) says what T1 means there" in label
+    # The other sentences that say which matches are T1 name the definition.
+    for page, rule in [
+        (concepts, "T1 for an ast-grep match on the export's definition, T1-low for any other read of the source."),
+        (concepts, "each export whose definition an ast-grep rule matches is T1"),
+        (_read(DOCS / "troubleshooting.md"), "each export whose definition an ast-grep rule matches is AST-verified"),
+        (model, "the structural guarantee covers the exports whose definition an ast-grep rule matched"),
+    ]:
+        assert rule in page, rule
+
+
 def test_receipt_pages_say_ast_means_an_ast_grep_match():
     """Each page that shows the `search` receipt says `[AST:]` is an ast-grep match and `[SRC:]` a read by eye."""
     pages = {
