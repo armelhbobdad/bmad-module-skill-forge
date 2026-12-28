@@ -3920,7 +3920,8 @@ def test_each_page_keeps_the_scope_of_its_claims():
         DOCS / "why-skf.md": (not_a_bug,),
         DOCS / "index.md": ("It scopes the skill, compiles it with Create Skill, tests it and exports it",
                             "Instructions for your AI, built from real source code and docs you can check them against.",
-                            f"{TAGLINE_COMMIT} Create Skill clones a remote repository at Forge tier and above.\n"),
+                            f"{TAGLINE_COMMIT} Create Skill clones a remote repository at Forge tier and above, and at Quick tier "
+                            "from another host than GitHub.\n"),
         DOCS / "examples.md": ("its draft has no citations for its exports.",),
         VERIFYING: (not_a_bug, "- `source_commit`: the commit SHA Create Skill recorded for the source ([what it says about each kind of source]"
                     "(#what-each-workflow-records))", "- `source_repo`: the source repository, or the local folder",

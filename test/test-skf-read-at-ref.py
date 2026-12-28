@@ -285,8 +285,8 @@ PINS = {
                     "read the entry point remotely, at the ref metadata.json records (its `source_commit`, else its `source_ref`), to "
                     "build the export inventory from scratch."),
     "test-fallback": (SHARED + "source-access-protocol.md",
-                      "When neither names one (null, empty, `HEAD` or `local`), or it cannot be read there, read the default branch "
-                      "instead and say so on the **Impact** line of the report's Access Degradation Notice: its exports can be another "
+                      "When neither `source_commit` nor `source_ref` names a ref (null, empty, `HEAD` or `local`), or it cannot be "
+                      "read there, read the default branch instead and say so on the **Impact** line of the report's Access Degradation Notice: its exports can be another "
                       "version's. A tool that reads an index of the repository cannot choose a ref, so its read counts as one of the "
                       "default branch. Set `analysis_confidence: remote-only`."),
     # Brief Skill's auto path: the docs of the version the skill is built from
