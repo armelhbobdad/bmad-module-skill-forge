@@ -466,16 +466,11 @@ _LINES_HELPER = "skf-verify-provenance-completeness.py"
 # Folders of installed copies, test input, stand-ins and samples, beside the
 # vendored and test folders the definition-line helper names: at any depth, a
 # file there is no part of a package of the project (relabel's docstring rule).
-# skf-extraction-snapshot.py loads the installed ones, with the two file rules
-# below (_in_project_package, _in_installed_copy), to tell a stack's uses from
-# its definitions: one home, so a label and an audit cannot disagree.
-_INSTALL_FOLDERS = frozenset({
+_COPY_AND_SAMPLE_FOLDERS = frozenset({
     "node_modules", "bower_components", "venv", "site-packages", "dist-packages", "__pypackages__", "_vendor",
-})
-_COPY_AND_SAMPLE_FOLDERS = _INSTALL_FOLDERS | {
     "fixture", "fixtures", "testdata", "mock", "mocks", "__mocks__", "stub", "stubs",
     "example", "examples", "demo", "demos", "sample", "samples",
-}
+})
 _PYTHON_SUFFIXES = (".py", ".pyi")
 # The method a record takes when nothing shows an ast-grep rule matched it.
 _READ_BY_EYE_METHOD = "source_reading"

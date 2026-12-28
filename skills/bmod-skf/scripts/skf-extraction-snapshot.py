@@ -45,8 +45,6 @@ build
                    promoted doc): step 3 compares its content hash, so
                    nothing reads it for exports
     read-by-eye    the details name it in `files` (the step read it)
-    use-checked    only uses of a stack's libraries cite it (see Uses): it
-                   is read for their names, never for exports
     parse-failed   the runner listed it in `file_issues` (a syntax error,
                    not UTF-8, unreadable, or a language no recipe reads):
                    read it by eye
@@ -149,84 +147,6 @@ build
   holds it. Each line is read by itself, so
   `module.exports = require('x')` split over several is not seen.
 
-  Uses (with the --provenance-map of a code-mode stack). Such a map holds
-  two kinds of entry and does not say which is which: a definition, in the
-  library's own source, and a use, in a file of the project that only imports
-  or calls the library. No recipe finds a use, so it is checked by its name
-  instead and listed in `uses`. An entry leaves step 3's comparison only when
-  something proves it is a use. It is, by the first rule that says so:
-
-    1. a definition when the snapshot accounts for it (an export, a gap or a
-       variant of its name at its file) or a line of its file declares the
-       name. A project file that defines the name of the library export it
-       calls falls here;
-    2. a definition when its file belongs to the library, asked before the
-       name is looked for: it lies in a folder that installs or vendors
-       packages (`node_modules`, `site-packages`, `vendor`, ...), where a
-       stack records no use; it is part of an installed copy by the rules
-       that label a stack's records (skf-render-stack-metadata.py's, loaded
-       from beside this script), or its folder holds another file the
-       library's install record lists; or the nearest manifest above it that
-       names a package (package.json; pyproject.toml, setup.cfg or the
-       literal `name=` of a setup.py, read as text; go.mod; Cargo.toml)
-       names the library. A test or a sample below that manifest belongs to
-       it unless it imports the library. A file that is gone belongs to it
-       while a manifest anywhere in the project names the library. The two
-       rules on an install record's folder and on the nearest go.mod or
-       Cargo.toml are this script's own: no label of a stack uses them;
-    3. what its file was at the map's `source_commit`, when git finds the
-       file there from --source-root or --source-path (a stack's map gives a
-       commit per repository, often its libraries' and not the project's:
-       each is tried, nothing is fetched): a definition when it declares the
-       name there, else a use when it names it and, in a file that is neither
-       Python nor TS/JS, whose declarations are found by fewer rules, also
-       imports the library;
-    4. a use when the file imports the library, or is a Python or TS/JS file
-       that has been read. An import proves no use in a Java, Kotlin, Scala
-       or PHP file whose own package or namespace lies under the library's
-       import name, nor in a Ruby or Swift one below a folder of that name;
-    5. else nothing shows which it is: `unchecked`, and it stays in the list
-       `unchecked` too, to be read by eye.
-
-  A definition is in no list here: step 3 diffs it as any other export.
-
-  The `state` of an entry of `uses`, with the `reason` in words:
-
-    still-named    the file holds the name on a line of code, bare or behind
-                   a name its import of the library gives (`yaml.safe_load`):
-                   `line` is that line, the one nearest to `recorded_line`,
-                   or `recorded_line` itself when the entry cites the line
-                   of the import, or a line that did not hold the name at the
-                   map's commit either, so that is no move.
-                   Not that the call is the same: neither its arguments nor
-                   the library's version is read
-    gone           the file is gone; it does not import the library any more
-                   (with no commit to read, only when the library's import
-                   name is known, not a guess); or the name it held at the
-                   map's commit is on no line, or on an import alone
-    unchecked      nothing shows which: rule 5; a name the file does not
-                   hold, with no commit that shows it ever did (a call that
-                   is gone while its import stays, a chained call, an
-                   alias); a file that cannot be read (a pipe or a device is
-                   never opened); a file that is gone or no longer imports
-                   the library, when a folder on its path is named like it;
-                   a name in a language whose comments nothing here can
-                   tell from code (Groovy); or, with no commit to read, a
-                   name the file holds only behind the library's
-                   (`axios.get` for `get`), or that no import of the library
-                   brings, while the line the entry cites does not hold it or
-                   defines a function, or another module gives it: a call may
-                   have moved, or the project's own `get` be gone
-
-  Comments do not count, nor does what a Python triple-quoted string or any
-  Go or Rust string holds; an import is found by skf-count-imports.py's
-  rules. A file is `use-checked` when every entry that cites it is a use. The
-  exports of such a file, and of one whose entries are all uses or
-  unchecked, are the project's own, so they are left out; a file with one
-  entry compared as a definition keeps them all, under that entry's library.
-  Every other map has no `uses`, no `use-checked` file and the same snapshot
-  as without this rule. One warning names the unchecked entries.
-
   Details file: {"files": [paths read by eye], "exports": [export objects]}
   (either key may be absent). Give --details once per file: one per worker.
 
@@ -250,8 +170,7 @@ build
                  "fallback": bool, "exports": N}, ...],
       "files_by_status": {"extracted": N, "read-by-eye": N,
                           "hash-tracked": N, "missing": N,
-                          "parse-failed": N, "unread": N,
-                          "use-checked"?: N},     # only when a file has it
+                          "parse-failed": N, "unread": N},
       "ast_fallback_files": ["<file>", ...],
       "extraction_gaps": [{"name", "file", "line", "entry",
                            "export_type"?}, ...],
@@ -273,9 +192,6 @@ build
       "public_surface": {"problem": "<why no surface was read>" | null,
                          "marked_not_public": N} | null,
       "relocations": [{"name", "file", "line"}, ...],   # relocate's
-      "uses"?: [{"name", "source_library", "file", "recorded_line",
-                 "state": "still-named" | "gone" | "unchecked",
-                 "line": N | null, "reason"}, ...],     # a stack's, when any
       "warnings": ["..."]
     }
 
@@ -334,9 +250,8 @@ build
   Prints {"status": "ok", "output", "runner_status", "complete",
   "to_read": [{"file", "status", "issue"}, ...] (the `parse-failed` and
   `unread` files), "extraction_gaps", "unchecked", "ast_fallback_files",
-  "files_by_status", "counts", "public_surface", "uses" (with any: how many
-  in each state), "warnings"} on stdout: what step 2 acts on, so it never
-  opens the runner's JSON.
+  "files_by_status", "counts", "public_surface", "warnings"} on stdout:
+  what step 2 acts on, so it never opens the runner's JSON.
 
 relocation-candidates
 
@@ -396,12 +311,10 @@ import re
 import shutil
 import subprocess
 import sys
-import tempfile
-import time
 from bisect import bisect_left
 from collections import Counter
-from functools import cached_property, lru_cache
-from pathlib import Path, PurePosixPath
+from functools import lru_cache
+from pathlib import Path
 from typing import Callable
 
 # Shipped scripts are consumer files, not a place for interpreter caches.
@@ -412,14 +325,6 @@ TO_READ = ("parse-failed", "unread")
 RUNNER_READ = frozenset({"ok", "incomplete"})
 # The files whose provenance entries a baseline gap checks: the ones read.
 BASELINE_GAP_STATUSES = ("extracted", "read-by-eye")
-# The status of a file of a stack's project that only uses of its libraries
-# cite: read for those names, never for exports. In `files_by_status` only
-# when a file has it.
-USE_CHECKED = "use-checked"
-# What became of a use a code-mode stack's map records.
-NAMED, GONE, UNCHECKED = "still-named", "gone", "unchecked"
-# The extraction_method of a compose-mode stack's entries, which cite skills.
-COMPOSE_METHOD = "compose-from-skill"
 AST_GREP_UNAVAILABLE = "all files (ast-grep unavailable)"
 # The scope type whose exports are marked by the public-surface rule.
 PUBLIC_API = "public-api"
@@ -427,8 +332,6 @@ PUBLIC_API = "public-api"
 MODULE_TYPES = ("module", "package")
 PYTHON_SUFFIXES = (".py",)
 TSJS_SUFFIXES = (".ts", ".tsx", ".mts", ".cts", ".js", ".jsx", ".mjs", ".cjs")
-# Python's source files, stubs included: an install record lists both.
-PYTHON_FILES = (".py", ".pyi")
 # The file that marks a ccc index root, and how many results one name takes.
 CCC_INDEX = ".cocoindex_code"
 CCC_SETTINGS = "settings.yml"
@@ -465,34 +368,6 @@ STRING_RE = re.compile(r"'(?:\\.|[^'\\])*'" r'|"(?:\\.|[^"\\])*"|`(?:\\.|[^`\\])
 DECLARED_KINDS = ("const", "component")
 JS_LANGUAGES = ("typescript", "tsx", "javascript")
 # The run's timestamp, which audit-skill stamps in UTC.
-WORD_RE = re.compile(r"[\w$]+")
-# What stands right before a qualified name, read backwards from it so that a long line is not searched for its end:
-# `yaml.`, `pkg::`, `a?.`, or `).`, which nothing names (`by` is None). A spread (`...name`) qualifies nothing.
-QUALIFIED_RE = re.compile(r"\s*(?:\.(?!\.)|::|>-)(?:\??\s*(?P<by>[\w$]+))?")
-QUALIFIER_LENGTH = 200
-# What stands before a Python or TS/JS name that is only called there (`return `, `x = `, `(`), so that the row
-# declares it in no way.
-CALLED_RE = re.compile(r"(?:[=(\[!+?&|]|=>|(?<![\w$.])(?:return|await|yield|new|throw|typeof|and|or|not|in|if))\s*$")
-# The same of a name an import statement gives the file for something else, or a type in an import list.
-RENAMED_RE = re.compile(r"(?<![\w$.])(?:as|type)\s+$")
-RUST_IMPORT_RE = re.compile(r"\s*(?:pub(?:\s*\([^)]*\))?\s+)?(?:use|extern\s+crate)\b")
-# A line that defines a name, in the languages the verifier has no rule for: a definition keyword before it (a Go
-# receiver may stand between), or a method behind a modifier. Then a Go name in a `const (`, `var (` or `type (` group.
-DEFINITION = (r"(?<![\w$.])(?:class|interface|enum|record|struct|trait|union|object|protocol|actor|module|mod|namespace"
-              r"|def|func|fun|fn|function|macro_rules!|type|typealias|const|static|var|val|let)\s+(?:\([^)]*\)\s*|self\.)?"
-              r"{0}(?![\w$])|^\s*(?:public|protected|private|internal|open|static|final)\b[^=;(]*\s{0}\s*[(=;]")
-GO_GROUP_OPENS_RE = re.compile(r"(?:const|var|type)\s*\(\s*$")
-GO_GROUP = r"\s+{0}(?:\s*,\s*\w+)*(?:\s*$|\s[^=:(]*=[^=]|\s+(?:struct|interface|func|map|\*|\[|[\w.]+\s*$))"
-# A row that defines a function, whatever its name: `def f(`, `func (c *C) f(`, `f = (a) =>`, `f = lambda`, or a method
-# with its body on its row.
-FUNCTION_ROW_RE = re.compile(
-    r"(?<![\w$.])(?:def|func|fun|fn|function)\b\s*\*?\s*(?:\([^)]*\)\s*)?[\w$]"
-    r"|[\w$]\s*(?::[^=]*)?=\s*(?:async\b\s*)?(?:function\b|lambda\b|(?:\([^()]*\)|[\w$]+)\s*(?::[^=]+)?=>)"
-    r"|^\s*(?!(?:if|for|while|switch|catch|with|return)\b)(?:[\w$<>\[\],.?]+\s+)*[\w$]+\s*\([^()]*\)[^;(){}=]*\{")
-GO_MODULE_RE = re.compile(r'^\s*module\s+"?(?P<name>[^\s"]+)', re.M)
-# The first literal `name=` after `setup(` in a setup.py.
-SETUP_NAME_RE = re.compile(r"^[^#\n]*?\bname\s*=\s*(?P<quote>['\"])(?P<name>[\w.-]+)(?P=quote)", re.M)
-PHP_NAMESPACE_RE = re.compile(r"^\s*namespace\s+(?P<name>[A-Za-z_]\w*(?:\\\w+)*)", re.M)
 RUN_STAMP_RE = re.compile(r"(\d{4})(\d{2})(\d{2})-(\d{2})(\d{2})(\d{2})")
 EXIT_ERROR = 2
 
@@ -529,8 +404,7 @@ def _sibling(filename: str, *needs: str):
 def _provenance():
     """skf-load-provenance.py, for the scan list and the libraries (the
     verifier's `baseline_gaps` reads the re-export map itself)."""
-    return _sibling("skf-load-provenance.py", "bounded_scan_files", "source_library_by_file", "detect_stack_flags",
-                    "extract_reexport_map")
+    return _sibling("skf-load-provenance.py", "bounded_scan_files", "source_library_by_file")
 
 
 def _verifier():
@@ -539,15 +413,14 @@ def _verifier():
     a file is (`_module_name`), the base of a variant name (`fold_base`) and
     the lines of a TS/JS file outside every bracket (`_js_line_depths`)."""
     return _sibling("skf-verify-provenance-completeness.py", "baseline_gaps", "declared_line", "_module_name",
-                    "fold_base", "_js_line_depths", "_cited_parts", "_walk_skips_folder",
-                    "_VENDORED_SEGMENTS", "TEST_FOLDERS", "LOOKUP_WALK_FOLDERS")
+                    "fold_base", "_js_line_depths")
 
 
 def _runner_rules():
     """skf-extract-public-api.py, for the rules it writes and reads a
     declaration's signature by."""
-    return _sibling("skf-extract-public-api.py", "_blank", "_js_regex_end", "_declaration_signature",
-                    "_file_language", "_read_text", "_split_top", "signature_parts")
+    return _sibling("skf-extract-public-api.py", "_declaration_signature", "_file_language", "_read_text",
+                    "_split_top", "signature_parts")
 
 
 def _source_root():
@@ -894,16 +767,13 @@ class _Pinned:
         """(git's exit code, None when it did not run; its output; what it said on stderr)."""
         try:
             result = subprocess.run(["git", "-C", str(root), *args], stdin=subprocess.DEVNULL, capture_output=True,
-                                    check=False, timeout=BLOB_TIMEOUT, env=_git_env())
+                                    check=False, timeout=BLOB_TIMEOUT, env={
+                                        **os.environ, "GIT_NO_LAZY_FETCH": "1", "GIT_TERMINAL_PROMPT": "0",
+                                        "GIT_OPTIONAL_LOCKS": "0"})
         except (OSError, subprocess.TimeoutExpired):
             return None, "", ""
         return (result.returncode, result.stdout.decode("utf-8", "replace"),
                 result.stderr.decode("utf-8", "replace").strip())
-
-
-def _git_env() -> dict[str, str]:
-    """What git runs with: it fetches nothing, asks nothing and takes no lock."""
-    return {**os.environ, "GIT_NO_LAZY_FETCH": "1", "GIT_TERMINAL_PROMPT": "0", "GIT_OPTIONAL_LOCKS": "0"}
 
 
 def _names(text: str, name: str) -> bool:
@@ -1064,671 +934,6 @@ def _same_declarations(provenance: dict, pinned: _Pinned, source_root: Path, var
     return [{"name": name, "file": file} for (name, file), proven in same.items() if proven]
 
 
-# --------------------------------------------------------------------------
-# The uses a code-mode stack records (see the module docstring)
-# --------------------------------------------------------------------------
-
-
-def _import_rules():
-    """skf-count-imports.py, for the import statements of a file and the
-    names a library is imported by: the rules that chose a stack's files."""
-    return _sibling("skf-count-imports.py", "extract_records", "candidates", "import_names", "_lines", "_py_code", "_key",
-                    "_pep503", "_JVM_PACKAGE", "LANGUAGE_EXTENSIONS", "ECOSYSTEM_LANGUAGE", "SEPARATORS")
-
-
-def _file_rules():
-    """skf-render-stack-metadata.py, for the rules that say a file is a
-    library's own: a package of the project, or an installed copy."""
-    return _sibling("skf-render-stack-metadata.py", "_in_project_package", "_in_installed_copy", "_recorded_files",
-                    "_package_name", "_INSTALL_FOLDERS", "_COPY_AND_SAMPLE_FOLDERS")
-
-
-def _stack_records(provenance: dict) -> dict[tuple[str, str, str], dict]:
-    """(name, library, file) -> its entry, for each entry of a code-mode
-    stack's map that names a library and a file inside the source root; {}
-    for any other map. Of a repeated one, the entry on the first line, the
-    one step 3's diff takes."""
-    is_stack, legacy = _provenance().detect_stack_flags(provenance)
-    if not is_stack or legacy or isinstance(provenance.get("constituents"), list):
-        return {}
-    records: dict[tuple[str, str, str], dict] = {}
-    for name, file, entry in _map_entries(provenance):
-        library = entry.get("source_library")
-        if not name or not isinstance(library, str) or not library.strip() \
-                or entry.get("extraction_method") == COMPOSE_METHOD \
-                or _verifier()._cited_parts(file) != tuple(file.split("/")):
-            continue
-        key, line = (name, library.strip(), file), _line(entry)
-        held = records.get(key)
-        if held is None or (line is not None and (_line(held) is None or line < _line(held))):
-            records[key] = entry
-    return records
-
-
-def _line(entry: dict) -> int | None:
-    line = _first(entry, "line", "source_line")
-    return line if isinstance(line, int) and not isinstance(line, bool) and line > 0 else None
-
-
-class _Syntax:
-    """How a language writes comments and strings: `line` (a pattern that
-    starts a comment up to the end of its line), `blocks` ((open, close) of
-    each block comment, both patterns; `nested` when one may hold another),
-    `strings` ((quote, True when it may span lines, True when a backslash
-    escapes)), `code` ((open, close) of the code a string may hold),
-    `heredoc` (what stands before the tag of a text up to a line that starts
-    with that tag) and `outside` (text that is no code at all)."""
-
-    def __init__(self, line: str, blocks: tuple = ((r"/\*", r"\*/"),), nested: bool = False,
-                 strings: tuple = (('"', False, True), ("'", False, True)), code: tuple | None = None,
-                 heredoc: str | None = None, outside: str | None = None) -> None:
-        self.line, self.opens, self.nested, self.quotes = line, blocks, nested, strings
-        self.code, self.heredoc, self.outside = code, heredoc, outside
-
-    # Each pattern is compiled for the first file of its language.
-    @cached_property
-    def blocks(self) -> list[re.Pattern]:
-        """What closes each block comment and, when they nest, what opens another (`open`)."""
-        return [re.compile(f"(?P<open>{opened})|{closed}" if self.nested else closed, re.M)
-                for opened, closed in self.opens]
-
-    @cached_property
-    def strings(self) -> dict[str, tuple[bool, re.Pattern]]:
-        """quote -> (True when it may span lines, what to stop at in it)."""
-        return {quote: (across, re.compile("|".join(filter(None, (
-            f"(?P<code>{re.escape(self.code[0])})" if self.code and quote != "'" else None,
-            r"\\." if escapes else None, f"(?P<end>{re.escape(quote)})", r"(?P<line>\n)" if not across else None))),
-            re.S)) for quote, across, escapes in self.quotes}
-
-    @cached_property
-    def token(self) -> re.Pattern:
-        """What a text is read for outside its comments and strings."""
-        quotes = "|".join(re.escape(quote) for quote in sorted(self.strings, key=len, reverse=True))
-        return re.compile("|".join((
-            f"(?P<outside>{self.outside or '(?!)'})",
-            rf"{self.heredoc or '(?!)'}(?P<mark>['\"`]?)(?P<tag>[A-Za-z_]\w*)(?P=mark)",
-            *(f"(?P<block{number}>{opened})" for number, (opened, _) in enumerate(self.opens)),
-            f"(?P<line>{self.line})", f"(?P<quote>{quotes})", r"(?P<brace>[{}()/])")), re.M | re.S)
-
-
-_C_STRINGS = (('"""', True, True), ('"', False, True), ("'", False, True))
-_JS_LINE = r"(?<!http:)(?<!https:)//"  # the `//` of a URL in JSX text starts no comment
-_JS_STRINGS = (("`", True, True), ('"', False, True), ("'", False, True))
-# By suffix. A language whose comments no entry reads (Groovy, whose /.../ strings may hold `//`) has none, and a
-# name such a file holds is never said to be still named. Python, Go and Rust are read by the helpers beside this one.
-SYNTAX = {
-    **dict.fromkeys((".js", ".jsx", ".mjs", ".cjs", ".ts", ".tsx", ".mts", ".cts"),
-                    _Syntax(_JS_LINE, strings=_JS_STRINGS, code=("${", "}"))),
-    **dict.fromkeys((".vue", ".svelte", ".astro"),
-                    _Syntax(_JS_LINE, ((r"/\*", r"\*/"), ("<!--", "-->")), strings=_JS_STRINGS, code=("${", "}"))),
-    ".java": _Syntax("//", strings=_C_STRINGS),
-    **dict.fromkeys((".kt", ".kts", ".scala"), _Syntax("//", nested=True, code=("${", "}"), strings=(
-        ('"""', True, False), ('"', False, True), ("'", False, True)))),
-    ".swift": _Syntax("//", nested=True, strings=(('"""', True, True), ('"', False, True)), code=("\\(", ")")),
-    ".php": _Syntax(r"//[^\n]*?(?=\?>)|#(?!\[)[^\n]*?(?=\?>)|//|#(?!\[)", code=("{$", "}"), strings=(
-        ('"', True, True), ("'", True, True)), heredoc=r"<<<[ \t]*", outside=r"(?:\A|\?>).*?(?:<\?(?:php\b|=)|\Z)"),
-    # A `#` right after anything else is one of a pattern or a string: `/[^#]/`, `%q(a#b)`.
-    ".rb": _Syntax(r"(?<![^\s;,)\]}])#(?!\{)", ((r"^=begin\b", r"^=end\b[^\n]*"), (r"^__END__$", r"\Z")),
-                   strings=(('"', False, True), ("'", False, True), ("`", False, True)), code=("#{", "}"),
-                   heredoc=r"<<[~-]?(?=['\"`A-Z_])"),
-}
-
-
-def _without_comments(text: str, syntax: _Syntax, js: bool) -> str:
-    """`text` with its comments turned into spaces, its lines and strings
-    kept: a `//` in a string starts no comment, code in one (`${...}`) is
-    read as code, and a quote its line does not close (an apostrophe in JSX
-    text) opens no string. In TS/JS a regular expression literal is stepped
-    over by the runner's rule."""
-    out, at, size = list(text), 0, len(text)
-    # The strings whose code is being read, innermost last: [quote, how many brackets that code has open].
-    inside: list[list] = []
-    unclosed: set[str] = set()  # the heredoc tags no later line holds
-
-    def string(quote: str, start: int) -> int:
-        """Where to go on after the part of a string that starts at `start`."""
-        across, ends = syntax.strings[quote]
-        found = ends.search(text, start)
-        while found is not None and not (kind := found.lastgroup):
-            found = ends.search(text, found.end())
-        if found is None:
-            return size if across else start
-        if kind == "code":
-            inside.append([quote, 0])
-        return start if kind == "line" else found.end()
-
-    while at < size and (token := syntax.token.search(text, at)) is not None:
-        start = token.start()
-        if token["quote"]:
-            at = string(token["quote"], token.end())
-        elif token["brace"]:
-            at, brace = token.end(), token["brace"]
-            if brace == "/":
-                end = _runner_rules()._js_regex_end(text, out, start) if js else None
-                at = at if end is None else end + 1
-            elif inside and brace in "({" and brace == syntax.code[0][-1]:
-                inside[-1][1] += 1
-            elif inside and brace == syntax.code[1]:
-                inside[-1][1] -= 1
-                if inside[-1][1] < 0:
-                    at = string(inside.pop()[0], at)
-        elif token["outside"] is not None:
-            at = token.end()
-        elif (tag := token["tag"]) is not None:
-            closes = None if tag in unclosed else re.compile(rf"^[ \t]*{tag}\b", re.M).search(text, token.end())
-            if closes is None:
-                unclosed.add(tag)
-            at = token.end() if closes is None else closes.end()
-        else:
-            block = next((n for n in range(len(syntax.opens)) if token[f"block{n}"] is not None), None)
-            if block is None:
-                end = token.end() if token.end() - start > 2 else text.find("\n", start)
-                end = size if end < 0 else end
-            else:
-                end, depth, closes = token.end(), 1, syntax.blocks[block]
-                while depth:
-                    found = closes.search(text, end)
-                    end = size if found is None else found.end()
-                    depth = 0 if found is None else depth + (1 if syntax.nested and found["open"] else -1)
-            out[start:end] = [char if char == "\n" else " " for char in text[start:end]]
-            at = end
-        at = max(at, start + 1)
-    return "".join(out)
-
-
-class _CitedText:
-    """One text of a cited file, read for the uses of a library it holds.
-    `rows` are its lines less the comments, `readable` False when nothing
-    here tells its language's comments."""
-
-    def __init__(self, file: str, text: str) -> None:
-        rules, suffix = _import_rules(), Path(file).suffix
-        self.language = next((language for language, suffixes in rules.LANGUAGE_EXTENSIONS.items()
-                              if suffix in suffixes), None)
-        self.records = rules.extract_records(self.language, text, file) if self.language else []
-        self.lines = rules._lines(text)
-        joined, self.readable = "\n".join(self.lines), True
-        if self.language == "python":  # what a triple-quoted string holds goes too
-            self.rows, quote = [], None
-            for line in self.lines:
-                code, quote = rules._py_code(line, quote)
-                self.rows.append(code)
-        elif self.language in ("go", "rust"):  # what any string holds goes too
-            self.rows = _runner_rules()._blank(joined, self.language).split("\n")
-        elif suffix in SYNTAX:
-            self.rows = _without_comments(joined, SYNTAX[suffix], self.language == "js").split("\n")
-        else:
-            self.rows, self.readable = self.lines, False
-        # The package or namespace a JVM or PHP file says it is part of.
-        own = {"jvm": rules._JVM_PACKAGE, "php": PHP_NAMESPACE_RE}.get(self.language)
-        own = own.search("\n".join(self.rows)) if own else None
-        self.package = own["name"] if own else None
-        # The rows of its import statements. A Rust path (`serde_json::to_string(...)`) counts as an import of its
-        # crate and is a use.
-        self.import_rows: set[int] = set()
-        for number in {number for number, _, _ in self.records}:
-            if self.language != "rust" or RUST_IMPORT_RE.match(self.rows[number - 1]):
-                self.import_rows |= self._statement(number)
-        # word -> the rows that hold it, so that a name is looked for on its own rows only
-        self.words: dict[str, list[int]] = {}
-        for number, row in enumerate(self.rows, 1):
-            for word in set(WORD_RE.findall(row)):
-                self.words.setdefault(word, []).append(number)
-        self._imported: dict[tuple, set[int]] = {}
-        self._brought: dict[tuple, set[str]] = {}
-
-    def _statement(self, number: int) -> set[int]:
-        """The rows of the import statement recorded at `number`: down to
-        where its brackets close. A TS/JS one is recorded at its `from` or
-        its call, so what follows is no part of it, and its rows go up from a
-        `}` that starts that row to where it opens."""
-        up = self.language == "js"
-        if up and not self.rows[number - 1].lstrip().startswith("}"):
-            return {number}
-        depth, last = 0, number
-        while True:
-            row = self.rows[last - 1]
-            depth += (sum(row.count(c) for c in "([{") - sum(row.count(c) for c in ")]}")) * (-1 if up else 1)
-            if last == (1 if up else len(self.rows)) or (depth <= 0 and (up or not row.rstrip().endswith("\\"))):
-                return set(range(min(number, last), max(number, last) + 1))
-            last += -1 if up else 1
-
-    def _wanted(self, names: tuple[str, ...]) -> set[str]:
-        return {_import_rules()._key(self.language, name) for name in names} if self.language else set()
-
-    def imported(self, names: tuple[str, ...]) -> set[int]:
-        """The rows that import a library of these import names."""
-        if names not in self._imported:
-            wanted = self._wanted(names)
-            self._imported[names] = {number for number, kind, value in self.records if kind == "module"
-                                     and wanted.intersection(_import_rules().candidates(self.language, value))}
-        return self._imported[names]
-
-    def brought(self, names: tuple[str, ...]) -> set[str]:
-        """The words that stand for the library in this file: those of its
-        import statements and of its import names."""
-        if names not in self._brought:
-            rows = {row for number in self.imported(names) & self.import_rows for row in self._statement(number)}
-            self._brought[names] = {word for text in (*(self.lines[row - 1] for row in rows), *names)
-                                    for word in WORD_RE.findall(text)}
-        return self._brought[names]
-
-    def inside(self, names: tuple[str, ...]) -> bool:
-        """True when the file's own package lies under one of the library's
-        import names: what it imports there may be its own library."""
-        return self.package is not None and bool(
-            self._wanted(names).intersection(_import_rules().candidates(self.language, self.package)))
-
-    def _found(self, name: str):
-        """(row, its match there, what qualifies it) for each place that holds `name` as a whole word: the word before
-        its `.` or `::`, "" when that is no word, None when nothing qualifies it."""
-        words = WORD_RE.findall(name)
-        whole = _whole(name)
-        for number in min((self.words.get(word, []) for word in words), key=len) if words else []:
-            row = self.rows[number - 1]
-            for found in whole.finditer(row):
-                start = found.start()
-                qualified = QUALIFIED_RE.match(row[max(start - QUALIFIER_LENGTH, 0):start][::-1])
-                yield number, found, (qualified["by"] or "")[::-1] if qualified else None
-
-    def named(self, name: str, names: tuple[str, ...]) -> list[int]:
-        """The rows that hold `name`: bare, or after a qualifier that stands
-        for the library (`yaml.safe_load`, never `other.safe_load`)."""
-        own = self.brought(names)
-        return sorted({number for number, _, qualified in self._found(name) if qualified is None or qualified in own})
-
-    def declares(self, name: str, names: tuple[str, ...]) -> bool:
-        """True when a row declares `name` with a definition keyword or
-        behind a modifier or, in Go, in a `const (`, `var (` or `type (`
-        group. Of a dotted or a `::` name that is its last part, unless what
-        stands before it is the library: a `func New` is no `uuid.New` where
-        the file imports uuid."""
-        *before, last = [part for part in re.split(r"\.|::", name) if part] or [name]
-        if before and self.imported(names) and before[-1] in self.brought(names):
-            return False
-        keyword, group = _definition(last)
-        return any(number not in self.import_rows and (
-            keyword.search(self.rows[number - 1]) or number in self.go_groups and group.match(self.rows[number - 1]))
-            for number in self.words.get(last, []))
-
-    def may_declare(self, name: str) -> bool:
-        """False when every row of a Python or TS/JS file that holds the last
-        part of `name` only calls it (`x = name(`), takes it from something
-        else (`lib.name(`) or imports it as it is, so that no rule can find
-        it declared. The verifier reads the whole file for each name it is
-        asked about."""
-        for number, found, qualified in self._found(re.split(r"\.|::", name)[-1]):
-            row, start, end = self.rows[number - 1], *found.span()
-            before, after = row[max(start - 20, 0):start], row[end:end + QUALIFIER_LENGTH].lstrip()[:1]
-            if qualified is not None:
-                other = after in ("", *"(),.;")
-            elif after == "(":
-                other = CALLED_RE.search(before)
-            else:
-                other = number in self.import_rows and after in ("", *"),}") and not RENAMED_RE.search(before)
-            if not other:
-                return True
-        return False
-
-    @cached_property
-    def go_groups(self) -> set[int]:
-        """The rows right inside a Go `const (`, `var (` or `type (` group: no field of a struct, no code."""
-        rows, depth = set(), None
-        for number, row in enumerate(self.rows, 1) if self.language == "go" else ():
-            if depth is None:
-                depth = 0 if GO_GROUP_OPENS_RE.match(row) else None
-                continue
-            if depth == 0:
-                if row.startswith(")"):
-                    depth = None
-                    continue
-                rows.add(number)
-            depth += sum(row.count(c) for c in "([{") - sum(row.count(c) for c in ")]}")
-        return rows
-
-
-@lru_cache(maxsize=None)
-def _whole(name: str) -> re.Pattern:
-    """`name` as a whole word; `a.b` also finds `a?.b`."""
-    return re.compile(r"(?<![\w$])" + re.escape(name).replace(r"\.", r"\??\.") + r"(?![\w$])")
-
-
-@lru_cache(maxsize=None)
-def _definition(name: str) -> tuple[re.Pattern, re.Pattern]:
-    return re.compile(DEFINITION.format(re.escape(name))), re.compile(GO_GROUP.format(re.escape(name)))
-
-
-def _at_build(provenance: dict, roots: list[Path], files: set[str]) -> dict[str, bytes]:
-    """Each of `files` git can read at the commit the map records: from the
-    first of `roots` that holds the commit and the file. A stack's map gives
-    one commit per repository, so each is looked for in the project's own.
-    Nothing is fetched, and all the calls share one time limit. A map may
-    hold edits no commit shows, so a name the file does not hold there
-    proves nothing."""
-    recorded = provenance.get("source_commit")
-    commits = list(dict.fromkeys(
-        commit.strip() for commit in (recorded.values() if isinstance(recorded, dict) else [recorded])
-        if isinstance(commit, str) and COMMIT_RE.fullmatch(commit.strip())))
-    held: dict[str, bytes] = {}
-    ends = time.monotonic() + BLOB_TIMEOUT
-    for root in roots if commits else ():
-        found = _git_objects(root, "--batch-check", [f"{commit}^{{commit}}" for commit in commits], ends)
-        for commit in (commit for commit, kind in zip(commits, found) if kind is not None):
-            wanted = sorted(file for file in files if file not in held and "\n" not in file)
-            blobs = _git_objects(root, "--batch", [f"{commit}:./{file}" for file in wanted], ends) if wanted else []
-            held.update((file, blob) for file, blob in zip(wanted, blobs) if blob is not None)
-    return held
-
-
-def _git_objects(root: Path, mode: str, names: list[str], ends: float) -> list[bytes | None]:
-    """What one `git cat-file <mode>` says of each object name: its content
-    with `--batch`, an empty text with `--batch-check`, None for one it does
-    not hold. All None when git does not run or is not done at `ends`."""
-    try:
-        done = subprocess.run(["git", "-C", str(root), "cat-file", mode], input="".join(f"{name}\n" for name in names)
-                              .encode("utf-8", "surrogateescape"), capture_output=True, check=False, env=_git_env(),
-                              timeout=max(ends - time.monotonic(), 0.01))
-    except (OSError, subprocess.TimeoutExpired):
-        return [None] * len(names)
-    said: list[bytes | None] = []
-    at, out = 0, done.stdout
-    while at < len(out) and len(said) < len(names):
-        end = out.find(b"\n", at)
-        header, at = out[at:end], end + 1
-        # `<object> <type> <size>`, else `<name> missing`, `<name> ambiguous`
-        found = re.fullmatch(rb"[0-9a-f]{40,64} (\w+) (\d+)", header)
-        if found is None:
-            said.append(None)
-        elif mode == "--batch-check":
-            said.append(b"")
-        else:
-            size = int(found[2])
-            said.append(out[at:at + size] if found[1] == b"blob" else None)
-            at += size + 1
-    return said + [None] * (len(names) - len(said))
-
-
-class _Ownership:
-    """Whether a file under `root` belongs to a library, by its path and by
-    the manifests of the project: asked before its text is."""
-
-    def __init__(self, root: Path) -> None:
-        self.root, self.rules, self.counts = root, _file_rules(), _import_rules()
-        lines = _verifier()
-        self.installs = lines._VENDORED_SEGMENTS | self.rules._INSTALL_FOLDERS
-        self.samples = self.rules._COPY_AND_SAMPLE_FOLDERS | lines.TEST_FOLDERS | lines.LOOKUP_WALK_FOLDERS
-        self.recorded = lru_cache(None)(
-            lambda folder, library: self.rules._recorded_files(folder, library, self.counts))
-        self.copy = lru_cache(None)(self._copy)
-        self.manifest = lru_cache(None)(self._manifest)
-        self.names = lru_cache(None)(self._names)
-        self.package = lru_cache(None)(self._package)
-
-    def _names(self, library: str, file: str) -> tuple[tuple[str, ...], bool]:
-        """(the names the file's language imports `library` by, True when they are no guess)."""
-        language = next((key for key, suffixes in self.counts.LANGUAGE_EXTENSIONS.items()
-                         if Path(file).suffix in suffixes), None)
-        ecosystem = next((key for key, value in self.counts.ECOSYSTEM_LANGUAGE.items() if value == language), None)
-        if ecosystem is None:
-            return (), False
-        names, resolution = self.counts.import_names(library, ecosystem, self.root)
-        return tuple(names), resolution in ("exact", "mapped")
-
-    def _manifests(self, file: str) -> tuple[str, ...]:
-        """The files that name a package in the language of `file`, the first that names one deciding for its folder."""
-        suffix = Path(file).suffix
-        if suffix in PYTHON_FILES:
-            return "pyproject.toml", "setup.cfg", "setup.py"
-        if suffix in self.counts.LANGUAGE_EXTENSIONS["js"]:
-            return ("package.json",)
-        return {".go": ("go.mod",), ".rs": ("Cargo.toml",)}.get(suffix, ())
-
-    def _package(self, path: Path) -> str | None:
-        """The package the manifest at `path` names, or None. A setup.py is read as text, never run."""
-        if path.name in ("package.json", "pyproject.toml"):
-            return self.rules._package_name(path) if path.is_file() else None
-        text = _regular_text(path)
-        if text is None:
-            return None
-        if path.name == "Cargo.toml":
-            import tomllib  # here, as configparser below: few runs meet such a file
-            try:
-                package = tomllib.loads(text).get("package")
-            except (tomllib.TOMLDecodeError, RecursionError):
-                return None
-            name = package.get("name") if isinstance(package, dict) else None
-            return name if isinstance(name, str) else None
-        if path.name == "setup.cfg":
-            import configparser
-            config = configparser.RawConfigParser(strict=False)
-            try:
-                config.read_string(text)
-            except configparser.Error:
-                return None
-            return config.get("metadata", "name", fallback=None) or None
-        found = GO_MODULE_RE.search(text) if path.name == "go.mod" else SETUP_NAME_RE.search(
-            re.split(r"\bsetup\s*\(", text, maxsplit=1)[-1])
-        return found["name"] if found else None
-
-    def _names_it(self, folder: PurePosixPath, manifest: str, library: str, file: str) -> bool:
-        """True when the `manifest` in `folder` names `library`, or a Go
-        module that has it as a package whose folder holds `file`."""
-        package = self.package(self.root / folder / manifest)
-        if not package:
-            return False
-        if manifest == "go.mod":
-            inner = library.removeprefix(package)
-            return library.startswith(package) and (not inner or inner.startswith("/")) and (
-                not inner or PurePosixPath(file).is_relative_to(folder / inner[1:]))
-        fold = {"package.json": str, "Cargo.toml": lambda name: name.replace("-", "_")}.get(
-            manifest, self.counts._pep503)
-        return fold(package) == fold(library)
-
-    def _manifest(self, library: str, file: str) -> PurePosixPath | None:
-        """The folder of the nearest manifest above `file` that names a package, when it names `library`."""
-        for folder in PurePosixPath(file).parents:
-            for manifest in self._manifests(file):
-                if self.package(self.root / folder / manifest):
-                    return folder if self._names_it(folder, manifest, library, file) else None
-        return None
-
-    @cached_property
-    def packages(self) -> list[tuple[PurePosixPath, str]]:
-        """(folder, manifest) of each manifest of the project, outside installs, samples and tests."""
-        kinds = {"package.json", "pyproject.toml", "setup.cfg", "setup.py", "go.mod", "Cargo.toml"}
-        skipped, held = self.installs | self.samples, []
-        for folder, inner, files in os.walk(self.root):
-            inner[:] = [name for name in inner if name.lower() not in skipped and not name.startswith(".")]
-            below = PurePosixPath(Path(folder).relative_to(self.root).as_posix())
-            held += [(below, name) for name in sorted(kinds.intersection(files))]
-        return held
-
-    def _copy(self, library: str, file: str) -> bool:
-        """True when `file` lies in a folder that installs or vendors
-        packages, where a stack records no use, is the library's own by the
-        rule that labels a stack's records, or lies beside a file an install
-        record of the library lists, which an upgrade may have dropped."""
-        if self.installs.intersection(part.lower() for part in PurePosixPath(file).parent.parts):
-            return True
-        if self.rules._in_project_package(file, library, set(self.names(library, file)[0]), self.root, self.counts,
-                                          _verifier()) \
-                or self.rules._in_installed_copy(file, library, self.root, self.recorded):
-            return True
-        above = list(PurePosixPath(file).parents) if Path(file).suffix in PYTHON_FILES else []
-        for at, folder in enumerate(above):
-            beside = {os.path.normpath(self.root / inner).casefold() for inner in above[:at]}
-            if beside and beside.intersection(map(os.path.dirname, self.recorded(self.root / folder, library))):
-                return True
-        return False
-
-    def belongs(self, library: str, file: str, text: _CitedText | None) -> bool:
-        """True when `file` belongs to `library`. A sample or a test of a
-        package that imports it is a use of it like any other."""
-        if self.copy(library, file):
-            return True
-        if not os.path.lexists(self.root / file):
-            return any(manifest in self._manifests(file) and self._names_it(folder, manifest, library, file)
-                       for folder, manifest in self.packages)
-        folder = self.manifest(library, file)
-        if folder is None:
-            return False
-        below = PurePosixPath(file).relative_to(folder).parent.parts
-        sample = bool(self.samples.intersection(part.lower() for part in PurePosixPath(file).parent.parts)) or (
-            self._manifests(file) == ("package.json",) and any(
-                _verifier()._walk_skips_folder(part, True) for part in below[:1]))
-        return not (sample and text is not None and text.imported(self.names(library, file)[0]))
-
-    def like(self, library: str, file: str) -> bool:
-        """True when `file` is, or lies in, a folder named as `library` is
-        imported: a copy of it, or the project's own code named like it."""
-        parts = PurePosixPath(file).with_suffix("").parts
-        runs = [tuple(re.split(r"[./\\]|::", name)) for name in self.names(library, file)[0]]
-        return any(parts[at:at + len(run)] == run for run in runs for at in range(len(parts)))
-
-
-def _regular_text(path: Path) -> str | None:
-    """The UTF-8 text of `path`, or None: a pipe, a device or a link to one is never opened."""
-    try:
-        return path.read_bytes().decode("utf-8-sig") if path.is_file() else None
-    except (OSError, UnicodeDecodeError):
-        return None
-
-
-def _declared(keys: set[tuple[str, str, str]], records: dict[tuple[str, str, str], dict], root: Path,
-              texts: dict[str, _CitedText | None], unread: set[str],
-              ownership: _Ownership) -> set[tuple[str, str, str]]:
-    """The `keys` whose file below `root` declares the name, or the one it
-    is a second name of (`X_def` of `X`): by the verifier's `baseline_gaps`
-    in a Python or TS/JS file, and by `_CitedText.declares` in any other and
-    in one of `unread`."""
-    asked = [(key, name) for key in sorted(keys) if texts.get(key[2]) is not None
-             for name in (key[0], _verifier().fold_base(key[0])) if name]
-    entries = [{"export_name": name, "source_file": key[2], "export_type": kind} for key, name in asked
-               for kind in [_first(records[key], "type", "export_type")]
-               # A module needs no row that names it.
-               if texts[key[2]].may_declare(name) or kind in ("module", "package")]
-    gaps, _ = _verifier().baseline_gaps({"entries": entries}, root, set(), {entry["source_file"] for entry in entries})
-    held = {(gap["name"], gap["file"]) for gap in gaps}
-    return {key for key, name in asked if (name, key[2]) in held or (
-        (key[2] in unread or Path(key[2]).suffix not in PYTHON_FILES + TSJS_SUFFIXES)
-        and texts[key[2]].declares(name, ownership.names(key[1], key[2])[0]))}
-
-
-def _state_since(name: str, library: str, line: int | None, now: _CitedText, then: _CitedText,
-                 names: tuple[str, ...]) -> tuple[str, int | None, str]:
-    """(state, the line it is named on today, why) of a use the map's commit
-    proves: `then` is the file there, `now` the one of today."""
-    at, was = now.named(name, names), then.named(name, names)
-    if not now.imported(names) and then.imported(names):
-        return GONE, None, f"the file does not import {library}"
-    if not at:
-        return GONE, None, "the file no longer names it"
-    if line not in then.import_rows and any(number not in then.import_rows for number in was):
-        at = [number for number in at if number not in now.import_rows]
-        if not at:
-            return GONE, None, "only an import still names it"
-    # A line that never named it moved nowhere.
-    return NAMED, line if line in at or line not in was else _nearest(at, line), "still named in the file"
-
-
-def _state_today(name: str, library: str, line: int | None, now: _CitedText, names: tuple[str, ...],
-                 known: bool, read: bool) -> tuple[str, int | None, str]:
-    """The same of a use only today's file can prove, by its import of the
-    library. `known` is True when `names` are no guess, and `read` when git
-    could read the file at the map's commit, which did not name it."""
-    at, imported = now.named(name, names), now.imported(names)
-    if not imported:
-        if at:
-            return UNCHECKED, None, f"the file names it, but no import of {library} was found there"
-        return (GONE, None, f"the file does not import {library}") if known else (
-            UNCHECKED, None, f"the file does not name it, nor an import known to be {library}")
-    if not at:
-        return UNCHECKED, None, "the file does not name it, " + (
-            "nor did it at the map's commit" if read else "and the source at the map's commit cannot be read")
-    if line in imported or line in now.import_rows and line in at:
-        return NAMED, line, "still named in the file"  # the record cites the import: no call to compare its line with
-    calls = [number for number in at if number not in now.import_rows]
-    if not calls:
-        return UNCHECKED, None, "only an import still names it"
-    # A name the library's import brings is the library's. Any other may be the project's own `get`, now gone, while
-    # `axios.get` is still called or `get` comes from another module: only the cited line can show a use of it.
-    if re.split(r"\.|::", name)[0] not in now.brought(names) and (
-            line not in at or FUNCTION_ROW_RE.search(now.rows[line - 1][:1000])
-            or any(number in now.import_rows - imported for number in at)):
-        return UNCHECKED, None, f"nothing shows whether the name the file holds is {library}'s or was the file's own"
-    # Nothing shows whether the record cited the import or a call, so the nearest of both, a call before an import.
-    return NAMED, line if line in at else _nearest(calls + at, line), "still named in the file"
-
-
-def _nearest(rows: list[int], line: int | None) -> int:
-    return rows[0] if line is None else min(rows, key=lambda number: abs(number - line))
-
-
-def _uses(provenance: dict, source_root: Path, roots: list[Path], held: set[tuple[str, str]],
-          unread: set[str]) -> tuple[list[dict], set[str]]:
-    """(uses, project_files). `uses` holds every entry of a code-mode stack's
-    map that something proves to be a use of its library in the project's
-    own code, with what became of it, and every one nothing proves to be a
-    use or a definition (`settled` false). `held` holds the (name, file) of
-    each entry the snapshot already accounts for, and `unread` the files
-    step 2 still has to read by eye, where only an import shows a use.
-    `project_files` holds each file that no entry is compared in: its
-    exports are the project's, no library's."""
-    records = _stack_records(provenance)
-    renamed = _provenance().extract_reexport_map(provenance)
-    left = {key for key in records if (key[0], key[2]) not in held and (renamed.get(key[0]), key[2]) not in held}
-    if not left:
-        return [], set()
-    ownership = _Ownership(source_root)
-
-    def read(root: Path, files: set[str]) -> dict[str, _CitedText | None]:
-        texts = {file: _regular_text(root / file) for file in files}
-        return {file: None if text is None else _CitedText(file, text) for file, text in texts.items()}
-
-    now = read(source_root, {file for _, _, file in left})
-    left -= _declared(left, records, source_root, now, unread, ownership)
-    left = {(name, library, file) for name, library, file in left if not ownership.belongs(library, file, now[file])}
-    blobs = _at_build(provenance, roots, {file for _, _, file in left}) if left else {}
-    with tempfile.TemporaryDirectory(prefix="skf-stack-uses-") as folder:
-        for file, blob in blobs.items():
-            (Path(folder) / file).parent.mkdir(parents=True, exist_ok=True)
-            (Path(folder) / file).write_bytes(blob)
-        then = read(Path(folder), set(blobs))
-        left -= _declared(left, records, Path(folder), then, set(), ownership)
-
-    uses = []
-    for name, library, file in sorted(left):
-        text, before, line = now[file], then.get(file), _line(records[name, library, file])
-        names, known = ownership.names(library, file)
-        # What the file imports proves a use, unless it may be the library's own package that imports its neighbours.
-        ruled = file not in unread and Path(file).suffix in (*PYTHON_FILES, *_import_rules().LANGUAGE_EXTENSIONS["js"])
-        own = any(at is not None and at.inside(names) for at in (text, before)) or (
-            Path(file).suffix in (".rb", ".swift") and ownership.like(library, file))
-        proven = not own and before is not None and bool(before.named(name, names)) and (
-            ruled or bool(before.imported(names)))
-        settled = proven or ruled or (not own and text is not None and bool(text.imported(names)))
-        if not settled:
-            state = UNCHECKED, None, f"nothing shows whether the file defines it or uses {library}"
-        elif not (source_root / file).exists():
-            state = GONE, None, "the file is gone"
-        elif text is None:
-            state = UNCHECKED, None, "the file cannot be read"
-        elif proven:
-            state = _state_since(name, library, line, text, before, names)
-        else:
-            state = _state_today(name, library, line, text, names, known, before is not None)
-        if state[0] == GONE and not proven and ownership.like(library, file):
-            state = UNCHECKED, None, f"{state[2]}, and nothing shows whether the file defined it or used {library}"
-        elif state[0] == NAMED and not text.readable:
-            state = UNCHECKED, None, "the file names it, but nothing here tells a comment from code in its language"
-        uses.append({"name": name, "source_library": library, "file": file, "recorded_line": line, "state": state[0],
-                     "line": state[1], "reason": state[2], "settled": settled})
-    keys = {(use["name"], use["source_library"], use["file"]) for use in uses}
-    compared = {file for name, file, entry in _map_entries(provenance)
-                if (name, str(entry.get("source_library") or "").strip(), file) not in keys}
-    return uses, {use["file"] for use in uses} - compared
-
-
 def _run_date(date: str) -> str:
     """The run's timestamp with its zone: audit-skill's `YYYYMMDD-HHMMSS`
     stamp is UTC, so it is written as `YYYY-MM-DDTHH:MM:SSZ`; any other
@@ -1828,11 +1033,15 @@ def build(source_root: Path, tier: str, date: str, provenance: dict | None, runn
         library = libraries.get(record["file"])
         if library is not None:
             record["source_library"] = library
+    by_status = Counter(f["status"] for f in files)
     recipes = [r for r in runner.get("recipes") or [] if isinstance(r, dict)]
     cap_hits = [r.get("id") for r in recipes if r.get("truncated")]
+    if ran:
+        fallback_files = [f["file"] for f in files if f["fallback"]]
+    else:
+        fallback_files = [] if tier.strip().lower() == "quick" else [AST_GREP_UNAVAILABLE]
     gaps = _extraction_gaps(runner, ordered) if ran else []
     unchecked: list[dict] = []
-    uses: list[dict] = []
     variants: list[dict] = []
     same: list[dict] = []
     unsourced: list[dict] = []
@@ -1851,37 +1060,6 @@ def build(source_root: Path, tier: str, date: str, provenance: dict | None, runn
         lines = _module_lines(provenance, source_root, found)
         modules = [_module_export(g, lines.get((g["name"], g["file"]), 1)) for g in found]
         gaps += [g for g in baseline if not _module_type(g)]
-        uses, project_files = _uses(provenance, source_root, pinned.roots, {
-            (item["name"], item["file"]) for item in ordered + gaps + modules + variants},
-            {file for file, status in statuses.items() if status in TO_READ})
-        if uses:
-            keys = {(use["name"], use["source_library"], use["file"]) for use in uses}
-            cited = {(use["name"], use["file"]) for use in uses}
-            unproven = [u for u in unproven if (u["name"], u["file"]) not in cited]
-            unsettled = {(use["name"], use["file"]) for use in uses if not use["settled"]}
-            unchecked = [u for u in unchecked if (u["name"], u["file"]) not in cited - unsettled]
-            ordered = [e for e in ordered if e["file"] not in project_files]
-            gaps = [g for g in gaps if g["file"] not in project_files]
-            libraries = _provenance().source_library_by_file({"entries": [
-                entry for name, file, entry in _map_entries(provenance)
-                if (name, str(entry.get("source_library") or "").strip(), file) not in keys]})
-            per_file = Counter(e["file"] for e in ordered)
-            for record in ordered:
-                record.pop("source_library", None)
-                if record["file"] in libraries:
-                    record["source_library"] = libraries[record["file"]]
-            for entry in files:
-                entry["exports"] = per_file[entry["file"]]
-                if entry["file"] in project_files - {use["file"] for use in uses if not use["settled"]} \
-                        and entry["status"] in ("extracted", *TO_READ):
-                    entry.update(status=USE_CHECKED, issue=None, fallback=False)
-            left = [use for use in uses if use["state"] == UNCHECKED]
-            if left:
-                warnings.append(f"{len(left)} record{'' if len(left) == 1 else 's'} of the stack's map could not be "
-                                "checked (a use of a library or a definition), so step 3 lists "
-                                f"{'it' if len(left) == 1 else 'them'} under Records Not Checked, neither gone nor "
-                                "still named: "
-                                + "; ".join(f"{use['name']} ({use['file']}: {use['reason']})" for use in left))
         if unproven:
             one = len(unproven) == 1
             warnings.append(f"{len(unproven)} map entr{'y' if one else 'ies'} may be another name of an export the "
@@ -1899,20 +1077,13 @@ def build(source_root: Path, tier: str, date: str, provenance: dict | None, runn
             per_file = Counter(e["file"] for e in ordered)
             for entry in files:
                 entry["exports"] = per_file[entry["file"]]
-        # step 3 reports an entry nothing settles as unchecked, never as removed
-        removable = [u for u in unchecked if (u["name"], u["file"]) not in {(use["name"], use["file"]) for use in uses}]
-        if removable:
-            warnings.append(f"{len(removable)} map entr{'y' if len(removable) == 1 else 'ies'} the snapshot "
+        if unchecked:
+            warnings.append(f"{len(unchecked)} map entr{'y' if len(unchecked) == 1 else 'ies'} the snapshot "
                             f"lacks that no rule can check (in a file neither Python nor TS/JS, a file the "
                             f"declaration lookup does not read, a dotted module name, or a class member its file "
                             f"neither declares nor proves gone), so step 3 may report "
-                            f"{'it' if len(removable) == 1 else 'them'} removed: "
-                            + ", ".join(f"{u['name']} ({u['file']})" for u in removable))
-    if ran:
-        fallback_files = [f["file"] for f in files if f["fallback"]]
-    else:
-        fallback_files = [] if tier.strip().lower() == "quick" else [AST_GREP_UNAVAILABLE]
-    by_status = Counter(f["status"] for f in files)
+                            f"{'it' if len(unchecked) == 1 else 'them'} removed: "
+                            + ", ".join(f"{u['name']} ({u['file']})" for u in unchecked))
     surface_state = _mark_public(ordered, runner, scope_type)
     return {
         "extraction_date": _run_date(date),
@@ -1925,8 +1096,7 @@ def build(source_root: Path, tier: str, date: str, provenance: dict | None, runn
         "files_scanned": len(scope),
         "complete": not any(by_status[status] for status in TO_READ),
         "files": files,
-        "files_by_status": {status: by_status[status] for status in STATUSES} | (
-            {USE_CHECKED: by_status[USE_CHECKED]} if by_status[USE_CHECKED] else {}),
+        "files_by_status": {status: by_status[status] for status in STATUSES},
         "ast_fallback_files": fallback_files,
         "extraction_gaps": gaps,
         "unchecked": unchecked,
@@ -1942,8 +1112,6 @@ def build(source_root: Path, tier: str, date: str, provenance: dict | None, runn
         "exports": ordered,
         "public_surface": surface_state,
         "relocations": [],
-        **({"uses": [{key: use[key] for key in ("name", "source_library", "file", "recorded_line", "state", "line",
-                                                "reason")} for use in uses]} if uses else {}),
         "warnings": warnings,
     }
 
@@ -2135,9 +1303,7 @@ def _cmd_build(args: argparse.Namespace) -> dict:
             "extraction_gaps": snapshot["extraction_gaps"], "unchecked": snapshot["unchecked"],
             "ast_fallback_files": snapshot["ast_fallback_files"],
             "files_by_status": snapshot["files_by_status"], "counts": snapshot["counts"],
-            "public_surface": snapshot["public_surface"],
-            **({"uses": dict(Counter(use["state"] for use in snapshot["uses"]))} if "uses" in snapshot else {}),
-            "warnings": snapshot["warnings"]}
+            "public_surface": snapshot["public_surface"], "warnings": snapshot["warnings"]}
 
 
 def _cmd_relocation_candidates(args: argparse.Namespace) -> dict:

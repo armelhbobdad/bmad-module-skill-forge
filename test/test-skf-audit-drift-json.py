@@ -490,10 +490,9 @@ def test_what_the_diff_decides_lives_where_it_acts():
     # step 5 grades only the sets --from-diff projects: not_public[], label_changes[] and signature_unverified[] never
     projected = _slice(classify_mod.__doc__, "--from-diff DIFF:", "Changed exports.")
     buckets = re.findall(r"^ +([a-z_]+)\[\] {2,}\S", projected, re.M)
-    assert sorted(buckets) == ["added", "changed", "moved", "removed", "uses_gone"], buckets
+    assert sorted(buckets) == ["added", "changed", "moved", "removed"], buckets
     assert "not_public" not in projected
     assert "label_changes[] and signature_unverified[] are never findings." in _flow(projected)
-    assert "uses_unchecked[] is none either: nothing shows what became of it." in _flow(projected)
     rules = _flow(_slice(_read(SEVERITY), "## Rules", "## MANDATORY SEQUENCE"))
     assert ("A provenance label difference (step 3's **Provenance label differences (not drift)** table) is never a "
             "finding: do not classify it, count it or let it move the drift score") in rules

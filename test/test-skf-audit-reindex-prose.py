@@ -659,8 +659,7 @@ def test_a_baseline_gap_is_read_with_the_kind_its_declaration_has() -> None:
     # an entry no rule can check has no line: the read settles it, and the last build's warnings name it
     assert "- **`to_read`, `extraction_gaps` or `unchecked` is not empty**" in build
     assert ("An `unchecked` entry that read did not find is gone: step 3 reports it as removed, and the `warnings` of "
-            "the last build name it. In a code-mode stack, one that nothing shows to be a definition is not checked "
-            "instead: step 3 lists it under Records Not Checked.") in build
+            "the last build name it.") in build
     assert "without a warning" not in build
     assert ("each name in `unchecked`, in its `file`: a provenance map entry no rule could check, so it has no line. "
             "Record it as a gap whose `entry` is null, at the line that declares it, only when the file still declares "
@@ -688,8 +687,7 @@ def test_the_step_shows_the_snapshots_warnings() -> None:
     for token in ('- **`warnings` is not empty** on the build that goes on to §4: display each as "**Snapshot '
                   'warning:** {warning}"', "write `snapshot_warning: {warning}` to `{run_dir}/warning.txt`"):
         assert token in build, token
-    assert ('"counts", "public_surface", "uses" (with any: how many in each state), "warnings"} on stdout'
-            ) in _flow(SNAPSHOT_MOD.__doc__)
+    assert '"counts", "public_surface", "warnings"} on stdout' in _flow(SNAPSHOT_MOD.__doc__)
     schema = json.loads((SRC / "bmod-skf" / "scripts" / "schemas" / "skf-audit-result-envelope.v1.json")
                         .read_text(encoding="utf-8"))["properties"]["warnings"]["description"]
     assert "snapshot_warning (with the warning)" in schema and "map_entries_without_source_file" in schema

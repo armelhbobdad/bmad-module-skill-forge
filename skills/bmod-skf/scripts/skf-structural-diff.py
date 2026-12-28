@@ -235,25 +235,12 @@ Provenance labels:
   the spelling each side wrote. Label changes never enter changed[], never
   make an export count as changed, and never affect the exit code.
 
-Uses:
-  A code-mode stack's map also cites uses of its libraries: places in the
-  project's own code that only import or call them. An extraction snapshot
-  lists each in `uses` with what became of it (skf-extraction-snapshot.py's
-  docstring gives the rule). Those entries are no exports, so they are taken
-  out of the baseline before anything is matched: they are never in
-  removed[], moved[], label_changes[] or unchanged_count. A `gone` one goes to
-  uses_gone[], an `unchecked` one to uses_unchecked[], a `still-named` one is
-  counted in the summary's uses_named and, when the name stands on another
-  line than the baseline's, gives a `line` item of changed[]. With no use the
-  output holds none of these keys.
-
 Output:
   JSON object:
     summary:            { added, removed, changed, moved, unchanged,
                           label_changes, ambiguous_names,
                           signature_unverified, not_public,
-                          no_source_file, folded_variants }, and with uses
-                        (see Uses) uses_named, uses_gone, uses_unchecked
+                          no_source_file, folded_variants }
     added:              list of entries present in current but not baseline
     removed:            list of entries present in baseline but not current
     changed:            list of { name, field, baseline_value, current_value,
@@ -288,12 +275,6 @@ Output:
     folded_variants:    list of { name, base, file }: the baseline entries
                         compared as their base (see Bookkeeping variants).
                         Not drift, never in the exit code
-    uses_gone:          with uses only: list of { name, file, line, reason,
-                        confidence }: the uses the project's code no longer
-                        holds, at the line the baseline gives
-    uses_unchecked:     with uses only: the same fields for the records
-                        nothing could check, each a use or a definition. Not
-                        drift, never in the exit code
     unchanged_count:    number of entries that matched with no field change
                         (a label change or an unverified signature alone
                         leaves an entry unchanged)
@@ -332,7 +313,7 @@ Output:
   { status: "ok", output: <file>, summary: {...} }.
 
 Exit codes:
-  0  no export added, removed, changed or moved, and no use gone
+  0  no export added, removed, changed or moved
   1  differences found
   2  error: an input that cannot be read or parsed, a --files file that is
      neither a path list nor a classify output, --group-by over an
@@ -341,9 +322,8 @@ Exit codes:
      error} on stdout, or argparse's usage on stderr)
   Label differences (label_changes), unverified signatures
   (signature_unverified), exports off the public surface (not_public),
-  entries that name no file (no_source_file), folded variants
-  (folded_variants) and unchecked records (uses_unchecked) do not count toward
-  the exit code.
+  entries that name no file (no_source_file) and folded variants
+  (folded_variants) do not count toward the exit code.
 """
 
 from __future__ import annotations
@@ -711,61 +691,6 @@ def same_from_data(data: object) -> set[tuple]:
             if isinstance(item, dict) and isinstance(item.get("name"), str) and _file_key(item.get("file"))}
 
 
-def uses_from_data(data: object) -> dict[tuple, dict]:
-    """The uses of a code-mode stack's libraries an extraction snapshot
-    checked by name, as {(name, source_library, file key): use}; {} for an
-    inventory that lists none. An item that is not {name, source_library,
-    file, state}, its state one of USE_STATES, is skipped.
-
-    >>> uses_from_data({"uses": [{"name": "ms", "source_library": "ms", "file": "./a.js", "state": "gone"}, 1]})
-    {('ms', 'ms', 'a.js'): {'name': 'ms', 'source_library': 'ms', 'file': './a.js', 'state': 'gone'}}
-    """
-    listed = data.get("uses") if isinstance(data, dict) else None
-    return {(item["name"].strip(), item["source_library"].strip(), _file_key(item.get("file"))): item
-            for item in (listed if isinstance(listed, list) else [])
-            if isinstance(item, dict) and isinstance(item.get("name"), str)
-            and isinstance(item.get("source_library"), str) and _file_key(item.get("file"))
-            and item.get("state") in USE_STATES}
-
-
-def _without_uses(entries: list, uses: dict[tuple, dict]) -> tuple[list, list[dict]]:
-    """(the entries that are no use, a {use, line, confidence} of each of
-    `uses` an entry holds: its line and label from the entry on the first
-    line)."""
-    kept, held = [], {}
-    for entry in entries:
-        name, library = (entry.get("export_name") or entry.get("name"), entry.get("source_library")) \
-            if isinstance(entry, dict) else (None, None)
-        key = (name.strip(), library.strip(), _file_key(_first(entry, "file", "source_file"))) \
-            if isinstance(name, str) and isinstance(library, str) else None
-        if key not in uses:
-            kept.append(entry)
-            continue
-        line = _first(entry, "line", "source_line")
-        if key not in held or _is_line(line) and not (_is_line(held[key]["line"]) and held[key]["line"] <= line):
-            held[key] = {"use": uses[key], "line": line, "confidence": entry.get("confidence")}
-    return kept, list(held.values())
-
-
-def _uses_part(held: list[dict]) -> dict:
-    """The lists and counts of a diff that a stack's uses fill: the ones
-    gone, the ones nothing could check, how many are still named, and a
-    `line` change for each of those that stands on another line."""
-    part: dict = {"uses_gone": [], "uses_unchecked": [], "uses_named": 0, "changed": []}
-    for item in sorted(held, key=lambda item: (item["use"]["name"], item["use"]["file"])):
-        use, line, at = item["use"], item["line"], item["use"].get("line")
-        if use["state"] != "still-named":
-            part["uses_gone" if use["state"] == "gone" else "uses_unchecked"].append({
-                "name": use["name"], "file": use["file"], "line": line, "reason": use.get("reason"),
-                "confidence": item["confidence"]})
-            continue
-        part["uses_named"] += 1
-        if _is_line(line) and _is_line(at) and line != at:
-            part["changed"].append({"name": use["name"], "field": "line", "baseline_value": line, "current_value": at,
-                                    "file": use["file"], "line": at, "confidence": item["confidence"]})
-    return part
-
-
 # --------------------------------------------------------------------------
 # Re-export map
 # --------------------------------------------------------------------------
@@ -1083,9 +1008,6 @@ def _unverified_signature(base_rec: dict, curr_rec: dict) -> dict | None:
 
 LISTS = ["added", "removed", "changed", "moved", "ambiguous_names", "label_changes", "signature_unverified",
          "not_public", "no_source_file", "folded_variants"]
-# The lists a diff has besides, only when the current inventory checked uses of a stack's libraries by name.
-USE_LISTS = ["uses_gone", "uses_unchecked"]
-USE_STATES = ("still-named", "gone", "unchecked")
 
 
 def _key_order(key: tuple) -> tuple:
@@ -1287,11 +1209,6 @@ def _diff_records(
 
 
 def _summary(part: dict) -> dict:
-    uses = {} if "uses_named" not in part else {
-        "uses_named": part["uses_named"],
-        "uses_gone": len(part["uses_gone"]),
-        "uses_unchecked": len(part["uses_unchecked"]),
-    }
     return {
         "added": len(part["added"]),
         "removed": len(part["removed"]),
@@ -1304,7 +1221,6 @@ def _summary(part: dict) -> dict:
         "not_public": len(part["not_public"]),
         "no_source_file": len(part["no_source_file"]),
         "folded_variants": len(part["folded_variants"]),
-        **uses,
     }
 
 
@@ -1332,39 +1248,32 @@ def diff_inventories(
     variants: dict[tuple, str] | None = None,
     same: set[tuple] | frozenset = frozenset(),
     unsourced: tuple[dict[str, bool], dict[str, list[str]], dict[str, dict]] | None = None,
-    uses: dict[tuple, dict] | None = None,
 ) -> dict:
     """Compute the structural diff between two export inventories.
 
     Returns a dict with keys: summary, added, removed, changed, moved,
     ambiguous_names, label_changes, signature_unverified, not_public,
     no_source_file, folded_variants, unchanged_count, applied_transforms;
-    with group_by, group_by and groups; with files, file_scope; and with
-    uses, uses_gone and uses_unchecked (see the module docstring).
-    files limits the diff to the exports of those files,
+    with group_by, group_by and groups; and with files, file_scope (see the
+    module docstring). files limits the diff to the exports of those files,
     and every other export is taken as unchanged. signature_format is the
     baseline map's (the CLI reads it from the baseline's header): below
     SIGNATURE_FORMAT, or None, both sides' signatures take the older shape
     (see the module docstring). variants is variants_from_data of the current
-    inventory, same its same_from_data, unsourced its unsourced_from_data
-    and uses its uses_from_data.
+    inventory, same its same_from_data and unsourced its unsourced_from_data.
 
     Raises ValueError when group_by is set and one side has entries but
     none with a group_by value while the other side has some; the message
     names that side as sources does (the CLI passes the two file paths).
     """
     if group_by:
-        # What the current inventory says of the uses counts too: it may hold no other entry with a library.
-        listed = [*current_entries, *(uses or {}).values()]
         sides = (
-            (baseline_entries, listed, sources[0]),
-            (listed, baseline_entries, sources[1]),
+            (baseline_entries, current_entries, sources[0]),
+            (current_entries, baseline_entries, sources[1]),
         )
         for entries, other, source in sides:
             if entries and not _grouped(entries, group_by) and _grouped(other, group_by):
                 raise ValueError(f"--group-by {group_by}: {source} has no entry with {group_by}")
-    # A use is compared by name in the snapshot, never as an export here.
-    baseline_entries, held_uses = _without_uses(baseline_entries, uses) if uses else (baseline_entries, [])
 
     reexport_map = reexport_map or {}
     transform_counts: collections.Counter = collections.Counter()
@@ -1373,25 +1282,16 @@ def diff_inventories(
     files_recorded = any(isinstance(entry, dict) and _file_key(_first(entry, "file", "source_file"))
                          for entry in baseline_entries)
 
-    if scope is not None:
-        held_uses = [item for item in held_uses if _file_key(item["use"]["file"]) in scope]
-    lists = LISTS + USE_LISTS if held_uses else LISTS
-
     base_groups: dict[str | None, list] = collections.defaultdict(list)
     curr_groups: dict[str | None, list] = collections.defaultdict(list)
-    use_groups: dict[str | None, list] = collections.defaultdict(list)
-    for item in held_uses:
-        use_groups[_group_of(item["use"], group_by) if group_by else None].append(item)
     for entry in baseline_entries:
         base_groups[_group_of(entry, group_by) if group_by else None].append(entry)
     for entry in current_entries:
         curr_groups[_group_of(entry, group_by) if group_by else None].append(entry)
-    values = sorted(set(base_groups) | set(curr_groups) | set(use_groups), key=lambda v: (v is None, v or ""))
+    values = sorted(set(base_groups) | set(curr_groups), key=lambda v: (v is None, v or ""))
 
-    total: dict = {name: [] for name in lists}
+    total: dict = {name: [] for name in LISTS}
     total.update(unchanged_count=0, changed_exports=0)
-    if held_uses:
-        total["uses_named"] = 0
     groups: list[dict] = []
     left_out = {"baseline": 0, "current": 0}
     for value in values or [None]:
@@ -1423,18 +1323,11 @@ def diff_inventories(
             same,
             unsourced,
         )
-        if held_uses:
-            checked = _uses_part(use_groups.get(value, []))
-            moved_lines = checked.pop("changed")
-            part.update(checked)
-            part["changed"] = part["changed"] + moved_lines
-            part["changed_exports"] += len(moved_lines)
-            total["uses_named"] += part["uses_named"]
         if group_by:
-            for name in lists:
+            for name in LISTS:
                 part[name] = [{group_by: value, **item} for item in part[name]]
             groups.append({group_by: value, "summary": _summary(part)})
-        for name in lists:
+        for name in LISTS:
             total[name].extend(part[name])
         total["unchanged_count"] += part["unchanged_count"]
         total["changed_exports"] += part["changed_exports"]
@@ -1446,7 +1339,7 @@ def diff_inventories(
     ]
 
     result = {"summary": _summary(total)}
-    result.update((name, total[name]) for name in lists)
+    result.update((name, total[name]) for name in LISTS)
     result["unchanged_count"] = total["unchanged_count"]
     result["applied_transforms"] = applied_transforms
     if group_by:
@@ -1588,7 +1481,6 @@ def main(argv: list[str] | None = None) -> int:
             variants=variants_from_data(current_data),
             same=same_from_data(current_data),
             unsourced=unsourced_from_data(current_data),
-            uses=uses_from_data(current_data),
         )
     except ValueError as exc:
         return _fail(str(exc))
@@ -1605,8 +1497,7 @@ def main(argv: list[str] | None = None) -> int:
         print(output_text)
 
     summary = result["summary"]
-    has_diff = summary["added"] or summary["removed"] or summary["changed"] or summary["moved"] \
-        or summary.get("uses_gone")
+    has_diff = summary["added"] or summary["removed"] or summary["changed"] or summary["moved"]
     return EXIT_DIFFERENT if has_diff else EXIT_SAME
 
 

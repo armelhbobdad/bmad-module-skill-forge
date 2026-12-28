@@ -39,7 +39,7 @@ Display the line it prints, then stop with the halt's exit code. If the emitter 
 Update the ## Audit Summary section at the top of {outputFile} with final calculated values:
 
 - Fill in the severity count table from `{auditDataFolder}/severity.json`, the classification step 5 saved: `by_severity` for each level and `total_items` for **Total**
-- Set the overall drift score (its `drift_score`). When `{auditDataFolder}/structural-diff.json` exists and its `summary.uses_unchecked` is above 0 (a code-mode stack), give that count beside it, since the score does not count those records: `**Overall Drift Score:** {drift_score}, {uses_unchecked} records not checked` (`1 record not checked` for one)
+- Set the overall drift score (its `drift_score`)
 - Include the doc drift counts, the `stats` of `{auditDataFolder}/doc-drift.json`, the comparison step 5a saved:
   - If `changed > 0`: "**Doc Drift:** {changed} of {total_tracked} tracked doc(s) have changed since compile." Then, for a docs-only skill (`{docs_only_skill}`, whose score these changes set): "Run `[US] Update Skill` to bring the skill up to them."; otherwise: "Consider re-running CS to update doc_sources."
   - If `fetch_failed > 0`: "{fetch_failed} doc URL(s) could not be reached during audit."
@@ -47,7 +47,7 @@ Update the ## Audit Summary section at the top of {outputFile} with final calcul
 
 ### 1b. Build the Result Context
 
-Build the result payload and the route it hands on from the drift report's frontmatter and the classification step 5 saved, never by hand: `{resultContextScript}` (it resolves relative to the skill root) reads both, works out `next_workflow` and writes the payload the Result Contract hands the emitter. It takes the count of records not checked from the diff saved beside the classification. When On Activation step 3 kept a `{customization_resolver_unavailable}` reason, first write it to `{run_dir}/resolver-unavailable.txt` with a file write, never `echo` (the reason can hold quotes, backticks or `$( )`), and pass that file's text. From `{project-root}`, run:
+Build the result payload and the route it hands on from the drift report's frontmatter and the classification step 5 saved, never by hand: `{resultContextScript}` (it resolves relative to the skill root) reads both, works out `next_workflow` and writes the payload the Result Contract hands the emitter. When On Activation step 3 kept a `{customization_resolver_unavailable}` reason, first write it to `{run_dir}/resolver-unavailable.txt` with a file write, never `echo` (the reason can hold quotes, backticks or `$( )`), and pass that file's text. From `{project-root}`, run:
 
 ```bash
 uv run {resultContextScript} --report "{outputFile}" --classification "{auditDataFolder}/severity.json" [--resolver-unavailable "$(cat "{run_dir}/resolver-unavailable.txt")"] --output "{run_dir}/result-context.json"
@@ -111,11 +111,8 @@ Append to {outputFile}:
 {IF only MEDIUM or LOW findings, and {next_workflow} is null:}
 **Optional:** Minor drift detected. Manual updates sufficient, or run `[US] Update Skill` for automated remediation.
 
-{IF `{auditDataFolder}/structural-diff.json` exists and its `summary` holds `uses_named` (a code-mode stack):}
-**Uses are checked by name.** {uses_named} uses of a library in the project's code are still named in the file the map cites and {uses_gone} are gone; {uses_unchecked} more records, each a use or a definition, could not be checked. This audit reads neither their signatures nor the libraries' versions.
-
 {IF CLEAN:}
-**No drift against `{audit_ref}`.** The skill matches the source at `{audit_ref}` (`{audit_commit_short}`){, except for the {uses_unchecked} records that could not be checked, when that count is above 0}{; upstream has not moved past `{baseline_ref}`, when `upstream_moved` is false; upstream was not checked ({upstream_fetch}), when it is null; and when it is true, the Upstream moved recommendation above applies}.{ The skill is ready for `[EX] Export Skill`, when `upstream_moved` is not true.}
+**No drift against `{audit_ref}`.** The skill matches the source at `{audit_ref}` (`{audit_commit_short}`){; upstream has not moved past `{baseline_ref}`, when `upstream_moved` is false; upstream was not checked ({upstream_fetch}), when it is null; and when it is true, the Upstream moved recommendation above applies}.{ The skill is ready for `[EX] Export Skill`, when `upstream_moved` is not true.}
 ```
 
 ### 3. Add Provenance Section
@@ -154,7 +151,7 @@ If finalizing the report fails (read-only mount, disk full, permissions denied) 
 
 ### 5. Present Final Report Summary
 
-Present a concise completion summary to the user conveying: the skill name, the **overall drift score** (CLEAN / MINOR / SIGNIFICANT / CRITICAL), with the count of records not checked beside it when §1 wrote one, the severity-count table (CRITICAL / HIGH / MEDIUM / LOW / Total), and the saved report path (`{outputFile}`). Close with the recommendation §2's Workflow Recommendation chose: each block it wrote, read from `{outputFile}`.
+Present a concise completion summary to the user conveying: the skill name, the **overall drift score** (CLEAN / MINOR / SIGNIFICANT / CRITICAL), the severity-count table (CRITICAL / HIGH / MEDIUM / LOW / Total), and the saved report path (`{outputFile}`). Close with the recommendation §2's Workflow Recommendation chose: each block it wrote, read from `{outputFile}`.
 
 This summary reads as final but is **not** the terminal step: proceed to §6.
 

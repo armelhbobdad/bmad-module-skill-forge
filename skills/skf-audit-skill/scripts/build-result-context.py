@@ -18,9 +18,7 @@ them from memory:
     reader, beside this script): skill_name, and audit_ref, upstream_moved
     and upstream_ref, which step 1 sections 5b and 6 wrote;
   - the classification step 5 saved (severity.json): drift_score,
-    by_severity and total_findings;
-  - the diff step 3 saved beside it (structural-diff.json), when there is
-    one: how many records of a code-mode stack nothing could check.
+    by_severity and total_findings.
 
 next_workflow() is the one statement of the route rule.
 
@@ -32,9 +30,7 @@ Payload (written to --output, UTF-8 JSON):
      "outputs": [{"type": "report", "path": REPORT}],
      "summary": {"drift_count" (total_findings), "severity" (drift_score),
                  "next_workflow", "audit_ref", "upstream_moved",
-                 "upstream_ref", "records_not_checked" (the diff's
-                 uses_unchecked, only when above 0: the score does not
-                 count them)}},
+                 "upstream_ref"}},
    "customization_resolver_unavailable" (only when --resolver-unavailable
    is not blank: the emitter turns it into a warning)}
 
@@ -54,7 +50,7 @@ stdout (one object): {"status": "ok", "next_workflow", "drift_score",
 
 Exit codes:
   0  the payload was written
-  1  REPORT, the classification or the diff cannot be read, REPORT has no
+  1  REPORT or the classification cannot be read, REPORT has no
      frontmatter or no skill_name, the classification holds no drift_score
      of CLEAN, MINOR, SIGNIFICANT or CRITICAL, no by_severity count or no
      total_findings, upstream_moved is true with no upstream_ref, or
@@ -131,17 +127,6 @@ def _read_json(path: str, label: str):
         raise ContextError(f"{label} {path} cannot be read: {exc}") from None
 
 
-def _not_checked(classification: str) -> int:
-    """How many records the diff saved beside the classification lists as
-    not checked: 0 when there is no diff (a compose-mode stack, a docs-only
-    skill) or it counts none (every audit but a code-mode stack's)."""
-    path = Path(classification).with_name("structural-diff.json")
-    diff = _read_json(str(path), "the structural diff") if path.is_file() else None
-    summary = diff.get("summary") if isinstance(diff, dict) else None
-    count = summary.get("uses_unchecked") if isinstance(summary, dict) else None
-    return count if _is_count(count) else 0
-
-
 def build(report: str, classification: str, resolver_unavailable: str | None = None) -> dict:
     """The emitter payload for the audit whose drift report and saved
     classification are given."""
@@ -199,9 +184,6 @@ def build(report: str, classification: str, resolver_unavailable: str | None = N
                         "upstream_moved": moved, "upstream_ref": upstream_ref},
         },
     }
-    unchecked = _not_checked(classification)
-    if unchecked:
-        payload["result_contract"]["summary"]["records_not_checked"] = unchecked
     reason = (resolver_unavailable or "").strip()
     if reason:
         payload["customization_resolver_unavailable"] = reason
