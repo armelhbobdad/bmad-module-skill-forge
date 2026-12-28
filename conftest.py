@@ -26,9 +26,9 @@ package.json test:python collects the folder or one file is named on the
 command line; only --noconftest skips it.
 
 It also holds `cpu_growth`, for a test that some work grows no faster than
-its input: a limit on the clock fails on a busy machine. `limit_from` and
-`grandchild` keep a test of a time limit from failing because the machine
-was slow for a few seconds.
+its input: a limit on the clock fails on a busy machine. `limit_from`,
+`grandchild` and `own_clock` keep a test of a wait or a time limit from
+failing because the machine was slow for a few seconds.
 """
 
 from __future__ import annotations
@@ -183,6 +183,23 @@ def grandchild(tmp_path_factory):
 
     return SimpleNamespace(argv=["-c", GRANDCHILD, str(started), str(go), str(marker)], started=started,
                            survived=survived)
+
+
+@pytest.fixture
+def own_clock(monkeypatch):
+    """own_clock(mod): mod gets a clock that only its own sleeps move, returned as [seconds].
+
+    A short wait then ends after the same tries on every machine, where a pause could use it up before the second."""
+    def give(mod) -> list[float]:
+        now = [0.0]
+
+        def sleep(seconds: float) -> None:
+            now[0] += seconds
+
+        monkeypatch.setattr(mod, "time", SimpleNamespace(monotonic=lambda: now[0], sleep=sleep))
+        return now
+
+    return give
 
 
 @pytest.fixture
