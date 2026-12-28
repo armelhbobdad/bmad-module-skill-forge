@@ -12,6 +12,8 @@ step that runs those tests on ast-grep's minimum.
   ast-grep's minimum, runs test:python's command otherwise, and names exactly
   the test files that load test/ast_grep_pin.py: a new test file that loads
   it is run on the minimum too.
+- Each pytest run of the python job is in parallel (`-n auto`), and
+  test:python itself is not.
 - A test file whose own text names ast-grep as a run (a PATH lookup, an
   ast-grep scan or run argv, an ast-grep-cli pin) loads test/ast_grep_pin.py,
   and no test file reads the pin from package.json on its own.
@@ -42,6 +44,7 @@ THIS_FILE = Path(__file__).resolve().relative_to(REPO).as_posix()
 HELPER = "test/ast_grep_pin.py"
 WORKFLOW = REPO / ".github" / "workflows" / "quality.yaml"
 LOADER = 'spec_from_file_location("ast_grep_pin"'
+PARALLEL = ["-n", "auto"]  # what the python job adds to test:python's command
 # How a test file's own text shows it runs a real ast-grep: it looks it up on
 # PATH, runs a search with it, or pins ast-grep-cli itself. A bare
 # ["ast-grep"] list is data (a missing-tools list, a mocked argv), so it does
@@ -144,9 +147,12 @@ def _pytest_at(words: list[str]) -> int:
     return next(i for i, w in enumerate(words) if w == "pytest" and words[i - 1] != "--with")
 
 
+def _python_job_steps() -> list[dict]:
+    return yaml.safe_load(WORKFLOW.read_text(encoding="utf-8"))["jobs"]["python"]["steps"]
+
+
 def _floor_step() -> list[str]:
-    steps = yaml.safe_load(WORKFLOW.read_text(encoding="utf-8"))["jobs"]["python"]["steps"]
-    runs = [s for s in steps if (s.get("env") or {}).get(pin.AT_MINIMUM_ENV) == "1"]
+    runs = [s for s in _python_job_steps() if (s.get("env") or {}).get(pin.AT_MINIMUM_ENV) == "1"]
     assert len(runs) == 1, f"the python job has {len(runs)} steps setting {pin.AT_MINIMUM_ENV}=1, not 1"
     return shlex.split(runs[0]["run"])
 
@@ -190,10 +196,18 @@ def test_the_run_on_the_minimum_is_test_pythons_command_on_its_files():
     assert script[script_at + 1:script_at + 3] == ["test", "tests"]
     expected_head = [f"ast-grep-cli=={_minimum()}" if w.startswith("ast-grep-cli==") else w for w in script[:script_at]]
     assert words[:at] == expected_head
-    assert words[at + 1 + len(files):] == script[script_at + 3:]
+    assert words[at + 1 + len(files):] == [*script[script_at + 3:], *PARALLEL]
     assert files == _loaders(), (
         "the run on ast-grep's minimum in .github/workflows/quality.yaml must name, in this order, "
         f"every test file that loads {HELPER}")
+
+
+def test_the_python_job_runs_test_python_in_parallel_and_its_other_callers_do_not():
+    """Both runs of the whole suite pass the flag; the script, which `npm test` runs too, holds none of its own."""
+    runs = [shlex.split(s["run"]) for s in _python_job_steps() if "test:python" in s.get("run", "")]
+    assert runs == [["npm", "run", "test:python", "--", *PARALLEL]] * 2
+    script = _test_python()
+    assert "pytest-xdist" in script and not [w for w in script if w.startswith(("-n", "--numprocesses", "--dist"))]
 
 
 def test_the_helper_finds_the_files_that_run_a_real_ast_grep():
