@@ -1,3 +1,3 @@
 type: docs
 summary: |
-  Getting Started has a new section, "Updating BMAD": which commands move BMAD's core tools, Method and Toolsmith from 7.2.1 to 7.3.0, what `bmad setup` then asks and removes, how to update an install made by BMAD's own installer or by a plugin, and which two changes reach a Skill Forge project. The install and upgrade steps now also say that BMAD's own installer shows no security findings, with or without `--yes`.
+  Getting Started has a new section, "Updating BMAD": which commands move BMAD's core tools, Method and Toolsmith from 7.2.1 to 7.3.0, what `bmad setup` then asks and removes, how to update an install made by BMAD's own installer or by a plugin, and which two changes reach a Skill Forge project. The install and upgrade steps now also say that BMAD's own installer shows no security findings.

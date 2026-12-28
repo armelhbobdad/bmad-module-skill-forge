@@ -740,7 +740,7 @@ def test_getting_started_names_the_statuses_the_tool_report_prints():
         assert token in report, token
     commands = _slice(_read(GETTING_STARTED), "### The helper CLI", "### The tool report")
     install = next(line for line in commands.splitlines() if "skill-forge@latest update" in line)
-    assert ("print the install or update steps above, with Skill Forge pinned to the helper's version, and change "
+    assert ("print the install steps or the Skill Forge update steps above, with Skill Forge pinned to the helper's version, and change "
             "nothing") in install
     assert "they add the migration step after setup" in install
     status = next(line for line in commands.splitlines() if "skill-forge status" in line)
@@ -3342,7 +3342,8 @@ def _updating_bmad() -> str:
 def test_updating_bmad_adds_each_module_at_the_release_of_the_install_step():
     """The section's three commands add the core tools, the Method and Toolsmith at the release step 1 installs. What it
     says `bmad setup` asks and removes was seen on the move from the oldest release Skill Forge accepts to that one, so
-    a move of either fails here until the section is followed again."""
+    a move of either fails here until the section is followed again. The commands work over what BMAD's own installer
+    added too, which that installer's update moves with no findings shown."""
     section, install = _updating_bmad(), _slice(_read(GETTING_STARTED), "## Install", "### Updating BMAD")
     [block] = re.findall(r"```bash\n(.*?)```", section, re.S)
     commands = [f'{SKILLS_CLI} add "bmad-code-org/BMAD-METHOD/skills/{module}#v{CORE_TOOLS_RELEASE}" --skill "*"'
@@ -3350,26 +3351,32 @@ def test_updating_bmad_adds_each_module_at_the_release_of_the_install_step():
     assert block.splitlines() == commands
     assert commands[0] in install
     for token in (f"such as from {REQUIRED_BMAD} to {CORE_TOOLS_RELEASE}, add each BMAD module you have again at the new tag. "
-                  "From your project folder, in your own terminal, run the line of each:",
+                  "Every project has the core tools; `/bmad status` lists the others. From your project folder, in your own terminal, run "
+                  "the line of each one you have:",
                   "[read the security findings](#what-the-skills-cli-asks) before you answer, and choose the same scope as then",
                   f"From {REQUIRED_BMAD} to {CORE_TOOLS_RELEASE}, these three modules ask nothing new.",
                   f"in {CORE_TOOLS_RELEASE}, `bmad-ingest`, which `bmad-distill` replaces, and `bmad-qa-generate-e2e-tests`",
                   # The words of 7.3.0's `bmad setup`, which lists a retired skill until it is removed.
                   "Until you agree, it lists each as a problem, such as \"does not list the skill 'bmad-ingest'\", and does not "
                   "call the install current.",
-                  "The first shows no security findings, and the second adds no new skill, which `bmad setup` then offers."):
+                  "`npx bmad-method install` pins a module only when you name a tag. The lines above work for such an install too: they "
+                  "pin each module at the release Skill Forge is tested with, and show the security findings.",
+                  "The installer's own `npx bmad-method@7 update` moves every module installed without a tag to the newest commit of its "
+                  "default branch, Skill Forge included, and shows no security findings."):
         assert token in section, token
 
 
 def test_updating_bmad_leaves_the_override_forms_to_troubleshooting():
     """An override `bmad setup` lists is corrected as the troubleshooting entry shows: the section links to that entry,
-    by the anchor of its heading, and gives no form of its own, so the two cannot come apart."""
+    by the anchor of its heading, and gives no form of its own, so the two cannot come apart. It may name a setting. Both
+    keep a setting that is in effect: one that is not, such as a key Skill Forge removed, is there to delete."""
     section = _updating_bmad()
     [heading] = [line for line in _read(TROUBLESHOOTING).splitlines()
                  if line.startswith("### `bmad setup` lists an SKF override")]
     anchor = re.sub(r"[^a-z0-9 -]", "", heading.removeprefix("### ").lower()).replace(" ", "-")
     assert f"[Troubleshooting](/docs/troubleshooting.md#{anchor})" in section
-    assert "do not delete the setting to clear the report" in section
+    assert "and do not delete a setting that is in effect just to clear the report" in section
+    assert "do not delete one that is in effect just to clear the report" in _read(TROUBLESHOOTING)
     assert _forms_in(section, section) == []
     for form in TYPED_FORMS:
         key = form.split(" = ")[0]
@@ -3388,6 +3395,10 @@ def test_synergy_puts_the_content_skill_in_amelias_own_file():
     for token in ("stops Amelia before she starts, with a `HALT` that names the key",
                   "but on BMAD 7.3.0 Amelia does not read it: move it to her file"):
         assert token in after, token
+    # On the older release, the sessions she starts for unattended work read another file.
+    many = _paragraph(build, f"On BMAD {CORE_TOOLS_RELEASE}, when Amelia orchestrates several stories, a fresh `bmad-agent-dev` builds each one")
+    assert many.endswith(f"and loads the same entry. On {REQUIRED_BMAD}, her unattended runs start `bmad-build-auto` instead, which does not read "
+                         "her file: add the entry to `persistent_facts` under `[workflow]` in `_bmad/custom/bmad-build-auto.toml` too.")
     assert "(/docs/bmad-synergy.md#implement-and-validate)" in _updating_bmad()
 
 
@@ -4014,9 +4025,10 @@ def test_the_docs_say_that_a_version_is_a_label_at_quick_tier():
         "forge-auto.md": ("Without `--pin`, SKF targets a GitHub repo's latest release tag, and otherwise uses the latest commit. Both need Forge tier or "
                           "above: at Quick tier, Create Skill reads the default branch, whatever you pin, while the skill still carries the version of the "
                           "tag you pinned, or of the latest release SKF found, and no warning says that its code came from the default branch.",),
-        "workflows.md": ("- `target_version` pins a version, at Forge tier and above; at Quick tier it only labels the skill (see [Version "
-                         "Pinning](/docs/concepts.md#version-pinning)).",
-                         "(add `--pin <version>` to pin a version, at Forge tier and above: see [Version Pinning](/docs/concepts.md#version-pinning))"),
+        "workflows.md": ("- `target_version` pins a version of a remote repository, at Forge tier and above; at Quick tier, and for a local folder, it "
+                         "only labels the skill (see [Version Pinning](/docs/concepts.md#version-pinning)).",
+                         "(add `--pin <version>` to pin a version of a remote repository, at Forge tier and above: see [Version "
+                         "Pinning](/docs/concepts.md#version-pinning))"),
     }.items():
         for token in tokens:
             assert token in _read(DOCS / page), (page, token)

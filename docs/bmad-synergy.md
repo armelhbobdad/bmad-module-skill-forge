@@ -178,7 +178,11 @@ persistent_facts = ["file:.claude/skills/hono/SKILL.md"]
 
 Write it under `[agent]`, not `[workflow]`: in her file, a `persistent_facts` under `[workflow]` stops Amelia before she starts, with a `HALT` that names the key. The entry works on BMAD 7.2.1 too, in a session you start with Amelia. `bmad-build` and `bmad-build-auto` keep the key under `[workflow]`, each in its own file, such as `_bmad/custom/bmad-build.toml`. An entry there still works when you call that skill by name, but on BMAD 7.3.0 Amelia does not read it: move it to her file, or ask `bmad-customize` to.
 
-Point the entry at the installed skill in your IDE's skill folder, as above, which changes only when you install a new version, or at `skills/<name>/active/<name>/SKILL.md`, which follows every update, exported or not. A path through a version folder, such as `skills/hono/4.6.0/hono/SKILL.md`, keeps that version after an update. When Amelia orchestrates several stories, a fresh `bmad-agent-dev` builds each one and loads the same entry. To put the skill in front of one story only, list its `SKILL.md` in the story's `context:`: Amelia reads those files before she builds, and a `high` review reads them too. On BMAD 7.2.1, `bmad-build` copies those paths into its plan, for the subagent that writes the code of a larger story and for the reviewer.
+Point the entry at the installed skill in your IDE's skill folder, as above, which changes only when you install a new version, or at `skills/<name>/active/<name>/SKILL.md`, which follows every update, exported or not. A path through a version folder, such as `skills/hono/4.6.0/hono/SKILL.md`, keeps that version after an update.
+
+On BMAD 7.3.0, when Amelia orchestrates several stories, a fresh `bmad-agent-dev` builds each one and loads the same entry. On 7.2.1, her unattended runs start `bmad-build-auto` instead, which does not read her file: add the entry to `persistent_facts` under `[workflow]` in `_bmad/custom/bmad-build-auto.toml` too.
+
+To put the skill in front of one story only, list its `SKILL.md` in the story's `context:`: Amelia reads those files before she builds, and a `high` review reads them too. On BMAD 7.2.1, `bmad-build` copies those paths into its plan, for the subagent that writes the code of a larger story and for the reviewer.
 
 **Trigger B (after `bmad-retrospective`):** The retrospective flagged something like "we kept getting API X wrong in this epic."
 
