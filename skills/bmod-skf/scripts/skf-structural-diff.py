@@ -1339,7 +1339,8 @@ def diff_inventories(
     ambiguous_names, label_changes, signature_unverified, not_public,
     no_source_file, folded_variants, unchanged_count, applied_transforms;
     with group_by, group_by and groups; with files, file_scope; and with
-    uses, uses_gone and uses_unchecked (see the module docstring). files limits the diff to the exports of those files,
+    uses, uses_gone and uses_unchecked (see the module docstring).
+    files limits the diff to the exports of those files,
     and every other export is taken as unchanged. signature_format is the
     baseline map's (the CLI reads it from the baseline's header): below
     SIGNATURE_FORMAT, or None, both sides' signatures take the older shape

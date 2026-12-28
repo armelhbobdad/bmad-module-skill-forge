@@ -207,7 +207,30 @@ CASES = [
     case("js call in a dynamic import's callback gone", ("cyan", "kleur", "src/a.js", 2),
          {"src/a.js": "import('kleur').then((kleur) => {\n  kleur.cyan('x');\n});\n"},
          {"src/a.js": "import('kleur').then((kleur) => {\n  kleur.red('x');\n});\n"}, "unchecked", "gone"),
+    case("the nearest of several lines", cyan,
+         {"src/a.js": "import kleur from 'kleur';\n\n\n\nkleur.cyan('x');\n"},
+         {"src/a.js": "import kleur from 'kleur';\nkleur.cyan('a');\n\n\n\nkleur.cyan('x');\n\n\nkleur.cyan('b');\n"},
+         "named, line 6"),
     # A use that is gone
+    case("go call gone, a comment names it", gin, {"main.go": GO},
+         put({"main.go": GO}, ("gin.Default()", "gin.New() // not gin.Default")), "unchecked", "gone"),
+    case("rust call gone, a comment names it", from_str, {"src/lib.rs": RUST},
+         put({"src/lib.rs": RUST}, ("serde_json::from_str(text).unwrap()", "Value::Null // not serde_json::from_str")),
+         "unchecked", "gone"),
+    case("rust call by its path gone, the import still names it", ("from_str", "serde_json", "src/lib.rs", 4),
+         {"src/lib.rs": "use serde_json::{from_str, Value};\n\npub fn read(text: &str) -> Value {\n"
+                        "    serde_json::from_str(text).unwrap()\n}\n"},
+         {"src/lib.rs": "use serde_json::{from_str, Value};\n\npub fn read(text: &str) -> Value {\n"
+                        "    Value::Null\n}\n"}, "unchecked", "gone"),
+    case("py call gone, its import list over several lines", ("command", "click", "app/a.py", 6),
+         {"app/a.py": "from click import (\n    command,\n    group,\n)\n\n@command()\ndef main():\n    group()\n"},
+         {"app/a.py": "from click import (\n    command,\n    group,\n)\n\n\ndef main():\n    group()\n"},
+         "unchecked", "gone"),
+    case("js call gone, the callback's list still names it", ("cyan", "kleur", "src/a.js", 2),
+         {"src/a.js": "import('kleur').then(({ cyan, red }) => {\n  cyan('x');\n});\n"},
+         {"src/a.js": "import('kleur').then(({ cyan, red }) => {\n  red('x');\n});\n"}, "unchecked", "gone"),
+    case("js call gone, a longer name begins with it", cyan, A_JS, put(A_JS, ("kleur.cyan(", "kleur.cyanBright(")),
+         "unchecked", "gone"),
     case("js call gone", cyan, A_JS, put(A_JS, ("kleur.cyan(ms('5m'))", "ms('5m')")), "unchecked", "gone"),
     case("py call gone", safe_load, A_PY, put(A_PY, ("yaml.safe_load('a: 1')", "yaml.dump({})")), "unchecked", "gone"),
     case("go call gone", gin, {"main.go": GO}, put({"main.go": GO}, ("gin.Default()", "gin.New()")), "unchecked",
@@ -275,6 +298,14 @@ CASES = [
     case("go file with no manifest of its library, export removed",
          ("NewClient", "example.com/lib", "in/lib/client.go", 3),
          {"in/lib/client.go": CORE_GO}, {"in/lib/client.go": "package lib\n"}, "unchecked", "removed"),
+    case("go constant in a group, removed with no manifest of its library",
+         ("MaxSize", "example.com/lib", "in/lib/size.go", 4),
+         {"in/lib/size.go": "package lib\n\nconst (\n\tMaxSize = 10\n)\n"}, {"in/lib/size.go": "package lib\n"},
+         "unchecked", "removed"),
+    case("a call of the go package in its own examples",
+         ("lib.NewClient", "example.com/lib", "lib/examples/main.go", 6),
+         {"lib/go.mod": "module example.com/lib\n", "lib/client.go": CORE_GO, "lib/examples/main.go":
+          'package main\n\nimport lib "example.com/lib"\n\nfunc main() {\n\tlib.NewClient("u")\n}\n'}, {}, "named"),
     case("rust crate, untouched", ("connect", "my-crate", "crates/c/src/lib.rs", 1),
          {"crates/c/Cargo.toml": '[package]\nname = "my-crate"\n', "crates/c/src/lib.rs": CORE_RUST}, {}, "same"),
     case("rust crate, export removed", ("connect", "my-crate", "crates/c/src/lib.rs", 1),
@@ -282,6 +313,10 @@ CASES = [
          {"crates/c/src/lib.rs": "mod x {}\n"}, "removed"),
     case("rust file with no manifest of its library, export removed", ("connect", "other", "src/copied.rs", 1),
          {"src/copied.rs": CORE_RUST}, {"src/copied.rs": "mod x {}\n"}, "unchecked", "removed"),
+    case("rust function of a type, removed with no manifest of its library",
+         ("Client::new", "other", "src/copied.rs", 4),
+         {"src/copied.rs": "pub struct Client;\n\nimpl Client {\n    pub fn new() -> Self { Client }\n}\n"},
+         {"src/copied.rs": "pub struct Client;\n"}, "unchecked", "removed"),
     case("java class, removed", ("Client", "lib:lib", "lib/Client.java", 3), {"lib/Client.java": CORE_JAVA},
          {"lib/Client.java": "package lib;\n"}, "unchecked", "removed"),
     # A definition in an installed copy
@@ -300,6 +335,9 @@ CASES = [
     case("a RECORD that lists the file, export removed", ("connect", "click", "libs/click/core.py", 1),
          {"libs/click/core.py": CORE_PY, "libs/click-8.1.7.dist-info/RECORD": RECORD},
          {"libs/click/core.py": "X = 1\n"}, "removed"),
+    case("a RECORD that lists a module of one file, export removed", ("ensure", "six", "libs/six.py", 1),
+         {"libs/six.py": "def ensure(s):\n    return s\n", "libs/six-1.16.0.dist-info/RECORD": "six.py,sha256=x,1\n"},
+         {"libs/six.py": "X = 1\n"}, "removed"),
     case("an upgrade that dropped the file, now gone", ("connect", "click", "libs/click/old.py", 1),
          {"libs/click/old.py": CORE_PY, "libs/click-8.1.7.dist-info/RECORD": RECORD + "click/old.py,,\n"},
          {"libs/click/old.py": None, "libs/click-8.1.7.dist-info/RECORD": None,
@@ -378,6 +416,7 @@ def test_the_accept_runs_stack_is_clean_and_says_what_it_checked(tmp_path):
     assert (result["severity"]["drift_score"], result["severity"]["findings"]) == ("CLEAN", [])
     assert result["diff"]["summary"] | {"uses_named": 9, "uses_gone": 0, "uses_unchecked": 1} == {
         key: {"uses_named": 9, "uses_unchecked": 1}.get(key, 0) for key in result["diff"]["summary"]}
+    assert result["snapshot"]["unchecked"] == [], "nothing is left to read by eye"
     assert result["snapshot"]["files_by_status"]["use-checked"] == 4 and result["snapshot"]["complete"] is True
     assert result["snapshot"]["warnings"] == [
         "1 recorded use of a library could not be checked, so step 3 reports it as unchecked, neither gone nor still "
@@ -434,6 +473,77 @@ def test_a_file_that_defines_one_library_and_uses_another(tmp_path):
         ("fresh", "packages/core/src/i.js", "@demo/core")]
     assert {f["file"]: (f["status"], f["exports"]) for f in result["snapshot"]["files"]} == {
         "packages/core/src/i.js": ("extracted", 2), "src/a.js": ("use-checked", 0)}
+
+
+@real_run
+def test_a_go_package_that_uses_another_library_keeps_its_exports(tmp_path):
+    root = tmp_path / "proj"
+    text = ('package lib\n\nimport "github.com/gin-gonic/gin"\n\nfunc NewClient() { gin.Default() }\n\n'
+            "func Fresh() {}\n")
+    _write(root, {**APP, "lib/go.mod": "module example.com/lib\n", "lib/client.go": text})
+    result = audit(root, stack_map([record("NewClient", "example.com/lib", "lib/client.go", 5),
+                                    record("gin.Default", "github.com/gin-gonic/gin", "lib/client.go", 5)]))
+    assert [verdict(result, name) for name in ("NewClient", "gin.Default")] == ["same", "named"]
+    assert [(item["name"], item["source_library"]) for item in result["diff"]["added"]] == [
+        ("Fresh", "example.com/lib")]
+
+
+def test_a_go_use_is_not_left_to_be_read_by_eye(tmp_path):
+    root = tmp_path / "proj"
+    _write(root, {**APP, "main.go": GO})
+    snapshot = snapshots.build(root, "Quick", "t", stack_map([record(*gin)]), None, ["main.go"], [])
+    assert snapshot["unchecked"] == [] and [use["state"] for use in snapshot["uses"]] == ["still-named"]
+
+
+def test_a_declaration_no_recipe_finds_is_left_to_the_read_as_before(tmp_path):
+    """No recipe finds a Rust struct, so step 2 reads for it by eye. The file declares it: it is no use, nor is it
+    said to be unchecked."""
+    root = tmp_path / "proj"
+    _write(root, {**APP, "src/copied.rs": "pub struct Client;\n"})
+    snapshot = snapshots.build(root, "Quick", "t", stack_map([record("Client", "other", "src/copied.rs", 1)]), None,
+                               ["src/copied.rs"], [])
+    assert "uses" not in snapshot and [item["name"] for item in snapshot["unchecked"]] == ["Client"]
+
+
+def test_an_import_of_a_type_declares_nothing(tmp_path):
+    """`import type Config` reads like `type Config`, in a file no recipe has read."""
+    root = tmp_path / "proj"
+    _write(root, {**APP, "src/a.ts": "import type Config from 'acme';\n\nexport const c: Config = {};\n"})
+    provenance = stack_map([record("Config", "acme", "src/a.ts", 1, "type")])
+    snapshot = snapshots.build(root, "Quick", "t", provenance, None, [], [])
+    assert [use["state"] for use in snapshot["uses"]] == ["still-named"]
+
+
+def test_an_entry_the_snapshot_holds_under_its_public_name_is_a_definition(tmp_path):
+    root = tmp_path / "proj"
+    _write(root, {**APP, "src/i.js": "import { impl } from 'acme';\nexport { impl as Public };\n"})
+    provenance = stack_map([{**record("impl", "acme", "src/i.js", 1), "reexported_as": "Public"}])
+    details = (["src/i.js"], [{"name": "Public", "file": "src/i.js", "line": 1, "type": "function"}])
+    result = audit(root, provenance, "Quick", details)
+    assert "uses" not in result["snapshot"]
+    assert result["severity"]["drift_score"] == "CLEAN" and result["diff"]["summary"]["unchanged"] == 1
+
+
+def test_a_gap_of_a_project_file_is_not_read_by_eye(tmp_path):
+    """An entry point of the project exports a name no recipe finds: it is no export of the library the file uses."""
+    root = tmp_path / "proj"
+    _write(root, {**APP, "src/a.js": JS})
+    gap = {"name": "paint", "file": "src/a.js", "line": 4, "entry": "src/a.js"}
+    ran = {"status": "ok", "exports": [], "file_issues": [], "recipes": [], "truncated": False,
+           "entry_point_diff": {"extraction_gaps": [gap]}}
+    assert snapshots.build(root, "Forge", "t", {**stack_map([record(*cyan)]), "skill_type": "single"}, ran, [], [])[
+        "extraction_gaps"] == [gap], "a single skill's is"
+    assert snapshots.build(root, "Forge", "t", stack_map([record(*cyan)]), ran, [], [])["extraction_gaps"] == []
+
+
+@real_run
+def test_a_use_the_map_cites_twice_is_compared_at_its_first_line(tmp_path):
+    root = tmp_path / "proj"
+    _write(root, {**APP, "src/a.js": JS})
+    for entries in ([record(*cyan), record(*cyan[:3], 9)], [record(*cyan[:3], 9), record(*cyan)]):
+        result = audit(root, stack_map(entries))
+        assert (verdict(result, "kleur.cyan"), result["diff"]["summary"]["uses_named"]) == ("named", 1)
+        assert [use["recorded_line"] for use in result["snapshot"]["uses"]] == [5]
 
 
 @real_run
@@ -498,10 +608,11 @@ def test_what_nothing_settles_is_read_by_eye_and_is_a_definition_once_found(tmp_
     (lambda sha: {"other": "0" * 40, "demo": sha}, "gone"),
     (lambda sha: {"demo": sha[:12]}, "gone"),
     (lambda sha: {"demo": "0" * 40}, "unchecked"),
-    (lambda sha: {"demo": "main"}, "unchecked"),
+    (lambda sha: {"demo": "HEAD"}, "unchecked"),
     (lambda sha: {"demo": 7}, "unchecked"),
     (lambda sha: None, "unchecked"),
-], ids=["one commit", "one per repository", "a short one", "not in this repository", "a branch", "no string", "none"])
+], ids=["one commit", "one per repository", "a short one", "not in this repository", "a name git knows",
+        "no string", "none"])
 def test_the_commit_is_looked_for_in_the_projects_own_repository(tmp_path, recorded, state):
     """The project may lie in a folder of its repository, as a stack's root does in a monorepo."""
     root = tmp_path / "mono" / "apps" / "web"
@@ -539,6 +650,8 @@ CONTROLS = {
     "a map of version 1": {**stack_map(USES), "provenance_version": "1.0"},
     "a compose-mode stack": {**stack_map([{**entry, "extraction_method": "compose-from-skill"} for entry in USES]),
                              "constituents": []},
+    "a compose-mode stack whose entries name no method": {
+        **stack_map([{**entry, "extraction_method": None} for entry in USES]), "constituents": []},
     "a stack with compose entries and no constituents":
         stack_map([{**entry, "extraction_method": "compose-from-skill"} for entry in USES]),
     "a stack whose records name no library": stack_map([{**entry, "source_library": None} for entry in USES]),
@@ -588,6 +701,17 @@ def test_the_command_line_carries_the_uses_from_step_to_step(tmp_path):
     code, line = run("skf-severity-classify.py", str(work / "found.json"), "-o", str(work / "severity.json"))
     assert (code, line["drift_score"], line["by_severity"]["MEDIUM"], line["by_severity"]["LOW"]) == (
         0, "SIGNIFICANT", 1, 1)
+
+
+def test_a_diff_limited_to_files_lists_the_uses_of_those_files_only(tmp_path, capsys):
+    uses = [{"name": name, "source_library": "ms", "file": file, "recorded_line": 1, "line": None, "state": "gone",
+             "reason": "r"} for name, file in (("a", "src/a.js"), ("b", "src/b.js"))]
+    _write(tmp_path, {"map.json": json.dumps(stack_map([record(use["name"], "ms", use["file"], 1) for use in uses])),
+                      "snap.json": json.dumps({"exports": [], "uses": uses}), "files.json": '["src/a.js"]'})
+    assert diffs.main([str(tmp_path / "map.json"), str(tmp_path / "snap.json"), "--files",
+                       str(tmp_path / "files.json")]) == 1
+    out = json.loads(capsys.readouterr().out)
+    assert [use["name"] for use in out["uses_gone"]] == ["a"] and out["summary"]["removed"] == 0
 
 
 def test_a_gone_use_alone_makes_the_diff_exit_1(tmp_path, capsys):
