@@ -834,6 +834,16 @@ def test_an_older_skill_of_an_address_without_its_scheme_stays_local(env, root):
         r = env.run("classify", "--source-repo", bare, "--source-root", str(clone))
         assert (r.json["remote"], r.json["usable"]) == (True, usable), r.stdout
         assert r.json == env.run("classify", "--source-repo", URL, "--source-root", str(clone)).json
+    r = env.run("classify", "--source-repo", "GitHub.com/Acme/Lib", "--source-root", str(env.clone))
+    assert (r.json["remote"], r.json["usable"]) == (True, True), "the letter case of the address never matters"
+
+
+def test_the_users_own_clone_is_not_skfs(env):
+    """The origin alone does not make a folder SKF's: only one named `repos/<host>/<owner>/<repo>` is, so a clone the
+    user works in is never moved."""
+    mine = env.clone_at("v2", dest=env.tmp_path / "work" / "lib")
+    r = env.run("classify", "--source-repo", URL, "--source-root", str(mine))
+    assert (r.json["remote"], r.json["skip_reason"], r.json["usable"]) == (True, "not-workspace-clone", False)
 
 
 def test_tree_unaffected_by_later_clone_checkout(env):
