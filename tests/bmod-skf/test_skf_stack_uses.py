@@ -355,12 +355,12 @@ CASES = [
          "same"),
     case("a wrapper with the library's name, gone while the library's is called", ("get", "axios", "src/w.js", 3),
          {"src/w.js": "import * as axios from 'axios';\n\nexport function get(u) {\n  return axios.get(u);\n}\n"},
-         {"src/w.js": "import * as axios from 'axios';\n\nexport const x = 1;\naxios.get('/x');\n"}, "removed",
-         added=["x"]),
+         {"src/w.js": "import * as axios from 'axios';\n\nexport const x = 1;\naxios.get('/x');\n"}, "unchecked",
+         "removed", commit_added=["x"]),
     # which no text can tell from a call recorded under its bare name that moved: only the commit can
     case("a call recorded under its bare name, one line down", ("safe_load", "pyyaml", "app/a.py", 3),
          {"app/a.py": "import yaml\n\nyaml.safe_load('a: 1')\n"},
-         {"app/a.py": "import yaml\n\n\nyaml.safe_load('a: 1')\n"}, "removed", "named, line 4"),
+         {"app/a.py": "import yaml\n\n\nyaml.safe_load('a: 1')\n"}, "unchecked", "named, line 4"),
     case("a call of an imported name, one line down", ("cyan", "kleur", "src/a.js", 3),
          {"src/a.js": "import { cyan } from 'kleur';\n\ncyan('x');\n"},
          {"src/a.js": "import { cyan } from 'kleur';\n\n\ncyan('x');\n"}, "named, line 4"),
@@ -384,7 +384,8 @@ def test_what_an_audit_says_of_one_record(tmp_path, cited, files, after, bare, w
     expected = with_commit if commit else bare
     assert verdict(result, cited[0]) == expected, json.dumps(result["snapshot"].get("uses"), indent=1)
     # The project's own functions are no exports of a library, and the score follows the verdict.
-    assert [item["name"] for item in result["diff"]["added"]] == how.get("added", [])
+    assert [item["name"] for item in result["diff"]["added"]] == how.get(
+        "commit_added" if commit and "commit_added" in how else "added", [])
     word = expected.partition(",")[0]
     score = {"removed": "CRITICAL", "gone": "SIGNIFICANT"}.get(word, "MINOR" if "line" in expected else "CLEAN")
     assert result["severity"]["drift_score"] == score

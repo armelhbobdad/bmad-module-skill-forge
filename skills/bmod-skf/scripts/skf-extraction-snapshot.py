@@ -178,10 +178,7 @@ build
 
   A definition is in no list here: step 3 diffs it as any other export. An
   entry rule 4 calls a use, whose name the file does not hold, stays a
-  definition when the nearest manifest names the library. So does one whose
-  recorded line no longer holds the name, when the file holds it only behind
-  the library's (`axios.get` for `get`) and no commit can be read: the
-  project's own `get` may be what is gone. In a file that is
+  definition when the nearest manifest names the library. In a file that is
   `parse-failed` or `unread`, rule 4 takes only an import as a sign of a use.
 
   The `state` of a use, with the `reason` in words:
@@ -199,7 +196,10 @@ build
     unchecked      nothing shows which: a name the file never held as the map
                    writes it (a chained call, an alias), a commit git cannot
                    read, a file that cannot be read, or an import name that
-                   is only a guess
+                   is only a guess. So is, with no commit to read, a name its
+                   recorded line lost and the file holds only behind the
+                   library's (`axios.get` for `get`): that call may have
+                   moved, or the project's own `get` be gone
 
   Comments do not count in Python (nor does triple-quoted text), TS/JS, Go
   and Rust; an import is found by skf-count-imports.py's rules. A file that
@@ -1355,7 +1355,9 @@ def _uses(provenance: dict, source_root: Path, roots: list[Path], held: set[tupl
         else:
             state = _use_state(name, library, line, text, before, names, known)
         if before is None and state[0] == NAMED and line not in (None, state[1]) and not text.alone(name):
-            continue  # the project's own `get`, now gone, or a call of `axios.get` that moved: compared as an export
+            # The project's own `get`, now gone, or a call of `axios.get` recorded as `get` that moved.
+            state = UNCHECKED, None, (f"its line no longer names it, the file names it only as part of {library}, and "
+                                      "nothing shows whether the file defined it")
         if not proven and state[0] != NAMED:
             if ownership.project(library, file):
                 continue
