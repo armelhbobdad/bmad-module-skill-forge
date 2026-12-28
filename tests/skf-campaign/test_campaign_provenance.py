@@ -105,8 +105,8 @@ EXPECTED_CLASS = {
 
 def _ok_runner(args):
     """Every gh call succeeds; default branch = main, sha = deadbeef."""
-    assert args[:2] == ["gh", "api"], args
-    if "/commits/" in args[2]:
+    assert args[:4] == ["gh", "api", "--hostname", "github.com"], args
+    if "/commits/" in args[4]:
         return 0, "deadbeef\n", ""
     return 0, "main\n", ""
 
@@ -159,7 +159,7 @@ class TestRun:
         calls = []
 
         def runner(args):
-            calls.append(args[2])
+            calls.append(args[4])
             return _ok_runner(args)
 
         sf, bf = _write(
@@ -177,7 +177,7 @@ class TestRun:
 
     def test_one_inaccessible_exit_1(self, tmp_path, capsys):
         def runner(args):
-            if args[2].startswith("repos/o/bad"):
+            if args[4].startswith("repos/o/bad"):
                 return GH_STDERR["not-found"][0], "", GH_STDERR["not-found"][1]
             return _ok_runner(args)
 
@@ -246,9 +246,63 @@ class TestRun:
         )
         assert mod.run(str(sf), str(bf), runner=runner) == 0
         assert calls == [
-            ["gh", "api", "repos/o/a", "--jq", ".default_branch"],
-            ["gh", "api", "repos/o/a/commits/main", "--jq", ".sha"],
+            ["gh", "api", "--hostname", "github.com", "repos/o/a", "--jq", ".default_branch"],
+            ["gh", "api", "--hostname", "github.com", "repos/o/a/commits/main", "--jq", ".sha"],
         ]
+
+    @pytest.mark.parametrize("url, host", [
+        ("https://github.com/o/r", "github.com"), ("https://www.github.com/o/r.git", "github.com"), ("o/r", "github.com"),
+        ("github.com/o/r", "github.com"), ("git@github.com:o/r.git", "github.com"), ("https://GitHub.com/o/r/", "github.com"),
+        ("https://ghe.example.com/o/r", "ghe.example.com"), ("git@ghe.example.com:o/r.git", "ghe.example.com"),
+        ("ssh://git@ghe.example.com/o/r", "ghe.example.com"), ("ghe.example.com/o/r", "ghe.example.com"),
+        ("https://me@ghe.example.com:8443/o/r", "ghe.example.com"), ("https://gitlab.com/group/sub/r", "gitlab.com"),
+        ("ghe.example.com:8443/o/r", "ghe.example.com"), ("https://github.com:443/o/r", "github.com"),
+        ("ssh://git@ssh.github.com:443/o/r.git", "github.com"),
+    ])
+    def test_every_call_asks_the_host_the_address_names(self, tmp_path, url, host):
+        """github.com for the shorthand and for the names it also answers to, whatever host gh is set up for."""
+        assert mod.parse_host(url) == host
+        calls = []
+
+        def runner(args):
+            if ":" in args[3]:  # as gh does
+                return 1, "", "invalid hostname"
+            calls.append(args)
+            return 0, "deadbeef\n" if "/commits/" in args[4] else "main\n", ""
+
+        sf, bf = _write(tmp_path, skills=[{"name": "a", "status": "pending", "tier": "A", "pin": None}],
+                        targets=[{"name": "a", "repo_url": url}])
+        assert mod.run(str(sf), str(bf), runner=runner) == 0
+        assert [args[:4] for args in calls] == [["gh", "api", "--hostname", host]] * 2
+
+    def test_a_host_gh_cannot_read_is_named_in_the_error(self, tmp_path, capsys):
+        sf, bf = _write(tmp_path, skills=[{"name": "a", "status": "pending", "tier": "A", "pin": None}],
+                        targets=[{"name": "a", "repo_url": "https://gitlab.com/o/a"}])
+        assert mod.run(str(sf), str(bf), runner=_failing_runner("unauthenticated")) == 1
+        [record] = json.loads(capsys.readouterr().out)["results"]
+        assert (record["status"], record["error_class"], record["commit_sha"]) == ("inaccessible", "unauthenticated", None)
+        assert record["error"] == ("gitlab.com: a campaign reads repositories on github.com. gh said: "
+                                   + GH_STDERR["unauthenticated"][1].strip())
+
+    @pytest.mark.parametrize("host, gh_host, kept", [
+        ("github.com", None, True), ("github.com", "ghe.example.com", True),
+        ("ghe.example.com", "ghe.example.com", True), ("ghe.example.com", "GHE.example.com ", True),
+        ("ghe.example.com", None, False), ("gitlab.com", None, False), ("gitlab.com", "ghe.example.com", False),
+        ("gitlab.com", "github.com", False),
+    ])
+    def test_the_enterprise_token_goes_with_the_host_it_is_for(self, monkeypatch, host, gh_host, kept):
+        seen = []
+        monkeypatch.setattr(mod.subprocess, "run", lambda args, **kw: seen.append(kw["env"])
+                            or mod.subprocess.CompletedProcess(args, 0, "main\n", ""))
+        monkeypatch.setenv("GH_ENTERPRISE_TOKEN", "one")
+        monkeypatch.setenv("GITHUB_ENTERPRISE_TOKEN", "two")
+        monkeypatch.setenv("GH_TOKEN", "three")
+        monkeypatch.delenv("GH_HOST", raising=False)
+        if gh_host is not None:
+            monkeypatch.setenv("GH_HOST", gh_host)
+        mod._default_runner(["gh", "api", "--hostname", host, "repos/o/r"])
+        assert [("GH_ENTERPRISE_TOKEN" in env, "GITHUB_ENTERPRISE_TOKEN" in env) for env in seen] == [(kept, kept)]
+        assert seen[0]["GH_TOKEN"] == "three" and "PATH" in seen[0]
 
     def test_missing_repo_url_in_brief(self, tmp_path, capsys):
         sf, bf = _write(

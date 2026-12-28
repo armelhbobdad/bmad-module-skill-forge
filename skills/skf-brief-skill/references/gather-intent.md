@@ -214,7 +214,7 @@ Take the name §3.1 pre-filled, else derive one in kebab-case from the target re
 
 ### 7. Summarize Gathered Intent
 
-**Source authority.** When neither the §3.1 answer nor a resumed draft gave `source_authority` (§3.2 sets it for docs-only), set it first. For a GitHub target, compare `gh api user --jq .login` (5-second timeout) with the URL's owner, both lower-cased: a match is `official`. Another login, a local path or a failed call is `community`. Record no warning: the summary marks the value (default), and the user changes it there. An authority the user states, in the §3.1 answer or here, is `official` for a maintainer, `internal` for a private or company codebase and `community` otherwise.
+**Source authority.** When neither the §3.1 answer nor a resumed draft gave `source_authority` (§3.2 sets it for docs-only), set it first. For a GitHub target, compare `gh api --hostname github.com user --jq .login` (5-second timeout) with the URL's owner, both lower-cased: a match is `official`. Another login, a local path or a failed call is `community`. Record no warning: the summary marks the value (default), and the user changes it there. An authority the user states, in the §3.1 answer or here, is `official` for a maintainer, `internal` for a private or company codebase and `community` otherwise.
 
 Compose the §7b description first, then show this summary, the description and the §8 menu in one message, and wait once. "(default)" marks a value the user did not give: the run derived, detected or defaulted it, and the user can change it here or at step 4.
 

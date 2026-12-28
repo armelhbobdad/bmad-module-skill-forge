@@ -2262,7 +2262,8 @@ def test_the_contract_and_the_guide_say_which_addresses_are_a_repository():
                   "A repository page whose repository git finds neither way, such as a SourceForge or Launchpad code "
                   "page, a page of a repository one folder below the host (`https://git.example.com/<repo>/tree/...`) "
                   "or of one git reads only without `.git` (a sourcehut page), is still read as documentation: give "
-                  "its clone URL instead.",
+                  "its clone URL instead. For the repository one folder below the host, clone it and give the folder, "
+                  "because Create Skill needs an address with an owner and a name.",
                   # The address and every shorter part share one budget (#1123 review 2).
                   "The address and the shorter parts SKF tries share one 20-second limit, so a long link on a slow "
                   "server can run out of time before its repository is found and is then read as documentation too.",

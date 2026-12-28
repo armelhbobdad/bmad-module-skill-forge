@@ -451,9 +451,9 @@ def test_every_halt_site_emits_its_envelope_before_it_stops():
             # Only step 0 §1's write probe runs before the run folder exists.
             probe = "**On any non-zero exit:**" in line and path == PREFLIGHT
             assert (match.group("run_dir") is None) is probe, where
-    # preflight 3, headless-args 1, gather-intent-ratify 2, analyze-target 4, headless-boundary-defaults 1 (#1138:
+    # preflight 3, headless-args 2, gather-intent-ratify 2, analyze-target 5, headless-boundary-defaults 1 (#1138:
     # scope-definition.md's, moved with the defaults), step-auto-brief 4, step-auto-validate 2, write-brief 3
-    assert sites == 20, sites
+    assert sites == 22, sites
 
 
 def test_write_brief_leaves_each_halt_to_its_own_command():
@@ -1296,7 +1296,7 @@ def test_step_one_shows_what_it_derived_or_defaulted_instead_of_asking():
     assert "- **Target version:** 1.0.0 (default). With no source code to read it from" in summary
     # The authority is set as the headless gate sets it, with no warning: the summary shows it for the user to change.
     [authority] = [part for part in summary.split("\n\n") if part.startswith("**Source authority.**")]
-    for needle in ("neither the §3.1 answer nor a resumed draft gave `source_authority`", "`gh api user --jq .login`",
+    for needle in ("neither the §3.1 answer nor a resumed draft gave `source_authority`", "`gh api --hostname github.com user --jq .login`",
                    "both lower-cased: a match is `official`", "Another login, a local path or a failed call is "
                    "`community`", "Record no warning", "(5-second timeout)",
                    "is `official` for a maintainer, `internal` for a private or company codebase and `community`"):
@@ -1553,7 +1553,7 @@ def test_step_two_and_the_recommender_show_the_same_export_count(tmp_path):
     # a local source: no --repo or --ref, and the entry files come from the file entries mode writes
     (run_dir / "entries.json").write_text(
         json.dumps({"manifest": "package.json", "entry_files": ["src/a.ts", "src/b.ts"]}), encoding="utf-8")
-    line = (re.sub(r" \[--repo [^\]]*\]", "", call.split(" > ", 1)[0])
+    line = (re.sub(r" \[--repo=[^\]]*\]", "", call.split(" > ", 1)[0])
             .replace("<language>", "typescript").replace("<source root>", source.as_posix())
             .replace("{run_dir}", run_dir.as_posix()))
     proc = _run([sys.executable, str(EXTRACTOR), *shlex.split(line)[3:]])

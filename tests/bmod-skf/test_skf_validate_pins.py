@@ -72,7 +72,8 @@ def _make_gh_mock(tags: Optional[List[str]] = None, latest_release: Optional[str
                 result.stdout = "gh version 2.0.0"
                 return result
             if cmd[1] == "api":
-                endpoint = cmd[2]
+                assert cmd[2:4] == ["--hostname", "github.com"], cmd
+                endpoint = cmd[4]
                 if "releases/latest" in endpoint:
                     if latest_release:
                         result.returncode = 0

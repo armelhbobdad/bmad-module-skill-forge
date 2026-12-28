@@ -79,7 +79,7 @@ def test_remote_source_guard_skips_with_a_notice() -> None:
     scan = _scan_section()
     guard = next(p for p in scan.split("\n\n") if p.startswith("**Remote source guard:**"))
     assert "if `source_root` is still a remote URL after §2a" in guard
-    assert "a Quick-tier remote source, which §2a never clones" in guard
+    assert "a Quick-tier source on github.com, which §2a never clones" in guard
     assert "a remote source §2a could not read into a tree" in guard
     assert "Skip the scan and continue to §2c" in guard
     assert f"record `{SKIP_RECORD}` for the evidence report" in guard

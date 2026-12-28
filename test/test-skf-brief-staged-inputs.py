@@ -202,7 +202,7 @@ def _extract_shim(tmp_path: Path, served: Path) -> str:
 
 
 def _fill_github(block: str, run_dir: Path, fetch: str) -> str:
-    return (block.replace("{run_dir}", run_dir.as_posix()).replace("{owner}/{repo}", "o/r")
+    return (block.replace("{run_dir}", run_dir.as_posix()).replace("{github_repo}", "o/r")
             .replace("{analysis_ref}", "main").replace("uv run {githubFetchHelper}", fetch))
 
 
@@ -320,7 +320,7 @@ def test_step_two_lists_the_repository_through_the_probe():
     which holds every field but the paths, so no listing of any size is read into the conversation."""
     section = _section(_read(ANALYZE_TARGET), "### 1. Resolve Target Location")
     [call] = [line for line in section.splitlines() if line.startswith("uv run {githubProbeHelper} tree")]
-    assert call == ('uv run {githubProbeHelper} tree --repo "{owner}/{repo}" --ref=\'{analysis_ref}\' '
+    assert call == ('uv run {githubProbeHelper} tree --repo=\'{github_repo}\' --ref=\'{analysis_ref}\' '
                     '--out "{run_dir}/tree.json"')
     assert "--out" in _run("skf-github-probe.py", "tree", "--help").stdout
     assert "Branch on that line." in section and "Read the fields" not in section
@@ -375,7 +375,7 @@ def test_a_version_the_manifest_does_not_state_is_looked_up_by_a_script():
     assert "gh api" not in resolution and "- **Go:**" not in resolution
     [tag] = [line for line in resolution.splitlines() if line.startswith("2. The tag lookup.")]
     call = re.search(r"`(uv run \{githubProbeHelper\} tags [^`]*)`", tag).group(1)
-    assert call == 'uv run {githubProbeHelper} tags --repo "{owner}/{repo}" --ref=\'{analysis_ref}\' --limit 1'
+    assert call == "uv run {githubProbeHelper} tags --repo='{github_repo}' --ref='{analysis_ref}' --limit 1"
     assert "`release.version`" in tag and "describe --tags --abbrev=0" in tag
     help_text = _run("skf-github-probe.py", "tags", "--help").stdout
     for flag in re.findall(r"(--[a-z-]+)", call):
@@ -427,7 +427,7 @@ def test_the_clone_reaches_a_tag_a_commit_and_a_sparse_subset(tmp_path):
 
     def run(commands: str, run_dir: Path, ref: str) -> Path:
         run_dir.mkdir()
-        script = (commands.replace('"https://github.com/{owner}/{repo}.git"', f'"{origin.as_uri()}"')
+        script = (commands.replace("'https://github.com/{github_repo}.git'", f'"{origin.as_uri()}"')
                   .replace("{run_dir}", run_dir.as_posix()).replace("{analysis_ref}", ref))
         proc = _bash(script)
         assert proc.returncode == 0, proc.stderr
@@ -545,7 +545,7 @@ def test_step_two_finds_the_entry_files_and_follows_their_re_exports(tmp_path):
         block = (_fill_github(re.sub(r' \[--scope="[^\]]*\]', "", block), run_dir, fetch)
                  .replace("uv run {extractPublicApiHelper}", extract)
                  .replace("<language>", "typescript").replace("<source root>", staged.as_posix()))
-        block = re.sub(r" \[(--repo [^\]]*)\]", r" \1", block)  # a GitHub source passes --repo and --ref
+        block = re.sub(r" \[(--repo=[^\]]*)\]", r" \1", block)  # a GitHub source passes --repo and --ref
         assert not re.findall(r"\{[A-Za-z_]+\}|<[a-z ]+>|\[--", block), block
         proc = _bash(block)
         assert proc.returncode == 0, proc.stderr
@@ -642,12 +642,12 @@ def test_java_kotlin_and_swift_count_every_source_file(tmp_path, source):
         filled = (block.replace("<extension>", extension).replace("<language>", language)
                   .replace("<source root>", root.as_posix()).replace("<manifest name>", manifest))
         if source == "github":
-            filled = re.sub(r" \[(--repo [^\]]*)\]", r" \1", filled)
+            filled = re.sub(r" \[(--repo=[^\]]*)\]", r" \1", filled)
             filled = (_fill_github(filled, run_dir, _fetch_shim(tmp_path / language, repo))
                       .replace("uv run {extractPublicApiHelper}", _extract_shim(tmp_path / language, repo)))
         else:  # a local source: no fetch line, no --repo or --ref
             filled = "\n".join(line for line in filled.splitlines() if "{githubFetchHelper}" not in line)
-            filled = (re.sub(r" \[--repo [^\]]*\]", "", filled).replace("{run_dir}", run_dir.as_posix())
+            filled = (re.sub(r" \[--repo=[^\]]*\]", "", filled).replace("{run_dir}", run_dir.as_posix())
                       .replace("uv run {extractPublicApiHelper}", _script("skf-extract-public-api.py")))
         assert not re.findall(r"\{[A-Za-z_]+\}|<[a-z ]+>|\[--", filled), filled
         proc = _bash(filled)
@@ -698,7 +698,7 @@ def test_a_public_repository_is_read_without_gh():
     for path in sorted(REFERENCES.glob("*.md")):
         text = _read(path)
         assert "gh api -H" not in text and "/contents/" not in text, path.name
-    prefix = ('uv run {githubFetchHelper} --repo "{owner}/{repo}" --ref=\'{analysis_ref}\' '
+    prefix = ('uv run {githubFetchHelper} --repo=\'{github_repo}\' --ref=\'{analysis_ref}\' '
               '--tree-file "{run_dir}/tree.json" --dest "{run_dir}/files" ')
     calls = []
     for path in (ANALYZE_TARGET, SCOPE_DEFINITION):
@@ -1326,7 +1326,7 @@ def test_the_quick_tier_candidates_are_step_twos_reexport_files(tmp_path):
              .replace("<language>", "typescript").replace("<source root>", staged.as_posix()))
     (run_dir / "entries.json").write_text(
         json.dumps({"manifest": "package.json", "entry_files": ["src/index.ts"]}), encoding="utf-8")
-    block = re.sub(r" \[(--repo [^\]]*)\]", r" \1", block)
+    block = re.sub(r" \[(--repo=[^\]]*)\]", r" \1", block)
     proc = _bash(block)
     assert proc.returncode == 0, proc.stderr
     out = json.loads((run_dir / "extract.json").read_text(encoding="utf-8"))

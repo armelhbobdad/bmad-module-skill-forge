@@ -1,0 +1,5 @@
+type: fixed
+scope: skf-quick-skill
+summary: |
+  Quick Skill now shows its redirect at once for a repository on GitLab, Bitbucket, Codeberg, sourcehut or Gitee whose address is written without `https://`, such as `gitlab.com/acme/widgets`, as it already did for the same address with `https://`. What moves: until now it searched the web first and could go on with a GitHub repository whose name matched, so a headless run that finished this way now stops with `resolution-failure` (exit code 3). Give the project's GitHub URL if it has one, or clone it and run Brief Skill, then Create Skill, on the folder. Import paths on other hosts, such as `go.uber.org/zap`, still go to the web search. Quick Skill also takes forms of a github.com address that it turned away until now: another SSH user or none (`org-123@github.com:owner/name`, `github.com:owner/name`), GitHub's SSH host `ssh.github.com`, a port without `https://` (`github.com:443/owner/name`) and `owner/name/` with a slash at the end.
+prs: [1497]
